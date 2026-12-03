@@ -3,7 +3,7 @@
     /root/dn2-emu-venv/bin/python -u scripts/emu_mirror_writers.py --build out/lfo4-tlm
 
 **The question, and why this shape of it.** LFO4's row table is keyed by track
-and the engine's index is a voice (`docs/lfo4-build-plan.md`, "the engine's
+and the engine's index is a voice (`docs/design/modulation/lfo4-build-plan.md`, "the engine's
 index is a VOICE"). The owner's point is that stock LFO1-3 never look anything
 up: their parameters are already in the row the engine hands the evaluator,
 because something put them there. Finding *that* writer is the fix.
@@ -13,7 +13,7 @@ chosen candidate, `Sound::updateMirror` at `0x4004ca80`, and reported zero calls
 -- which says nothing, because it was a plain boot: no kit loads and the audio
 engine never runs, so the delivery moment never arrives. A negative from a probe
 that was never in the path is not evidence, and this project has twice recorded
-a wrong static reading of this same area (`docs/display-path.md`, "a vtable-only
+a wrong static reading of this same area (`docs/research/coldfire/display-path.md`, "a vtable-only
 lambda nothing calls"). So this asks the machine the question directly: **watch
 the memory, not a guess about who writes it.**
 

@@ -21,7 +21,7 @@ probe answers HELLO with, or --json), or
 
 `--slot S` also reads slot S of the active track's value array (0x800068e4 + 34 +
 202 t + 2 s): the value heard, as the audio tick left it, at the record's own scale for a linear
-parameter (instrument: POS 74 reads 0x4a00 = 74 << 8; docs/modulation-display.md).
+parameter (instrument: POS 74 reads 0x4a00 = 74 << 8; docs/design/modulation/modulation-display.md).
 Only reads; read-only PEEK.
 """
 from __future__ import annotations

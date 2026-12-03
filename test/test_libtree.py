@@ -94,8 +94,11 @@ def test_lib_c_is_the_model():
     assert "g < 64" not in page and "f < 64" not in page
     assert "cmd == 30" in c and "cmd == 31" in c and "folder_path(rq + 3" in c
     link = (ROOT / "csrc/sampler/link.c").read_text()
-    assert re.search(r"#define PROTO (\d+)", link).group(1) == "7"
-    assert "cmd == 30 || cmd == 31" in link
+    # link 9 (2026-12-01): upstream v0.79's MOVE (its 32) and MOVE FOLDER (its 33) as 77 and 78 here, since our 32 is
+    # TLM and 33 the test channel's BUILDINFO; link 8 (reading back) kept 30 and 31 as v0.40 made them
+    assert re.search(r"#define PROTO (\d+)", link).group(1) == "9"
+    assert "cmd == 30 || cmd == 31 || cmd == 77 || cmd == 78" in link
+    assert "cmd == 77" in c and "cmd == 78" in c and "smp_lib_folder_move(" in c
     # (LIST's reply, 132 bytes, fits the reply buffer: it ran on into rq before v0.40; 2026-11-11 the buffer is
     # 160, the test channel's, devtest.c)
     assert int(re.search(r"static u8 rp\[(\d+)\]", link).group(1)) >= 132

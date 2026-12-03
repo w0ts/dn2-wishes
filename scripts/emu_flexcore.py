@@ -1,4 +1,4 @@
-"""v0.49 FLEX on the ColdFire (docs/flex-design.md; replaces v0.48's bouncegone). FLEX takes
+"""v0.49 FLEX on the ColdFire (docs/design/sampling/flex-design.md; replaces v0.48's bouncegone). FLEX takes
 BOUNCE's type 17, so an older project's BOUNCE track and recorder trigs are a FLEX track's now:
 recorder trigs (the lock store's third kind, stored id 202) and a slide beside them go through SAVE
 and LOAD byte for byte; the buffers are on with a directory (rt_poll); the sequencer playing over
@@ -322,7 +322,7 @@ def main() -> int:
             return ((code - 1) // 8, (code - 1) % 8)
         put32(SEQ_PLAYING, 0)
         panel.settle(5_000_000)
-        # v0.45: the trig LEDs (stock's LedManager, docs/leds.md: modes at +40, palette values at
+        # v0.45: the trig LEDs (stock's LedManager, docs/research/coldfire/leds.md: modes at +40, palette values at
         # +256, 4 bytes an LED; the trig keys are ids 26..41) -- stock's before the panel opens
         LM_PTR = 0x446488E0
 
@@ -352,7 +352,7 @@ def main() -> int:
         check(".. and the trig LEDs show its recorder trigs (not stock's)", led_up != led_stock,
               f"{led_up[:4]} vs {led_stock[:4]}")
         # v0.53 (NiKo): the page LEDs (ids 42..49) follow FLEX REC's page, as stock's follow the edited
-        # page in grid recording (docs/leds.md): a 64-step pattern, PAGE twice -> page 3 green
+        # page in grid recording (docs/research/coldfire/leds.md): a 64-step pattern, PAGE twice -> page 3 green
         def pg_leds():
             lm = machine.long(LM_PTR)
             got = [(machine.long(lm + 40 + 4 * i), machine.long(lm + 256 + 4 * i)) for i in range(42, 50)] if lm else []

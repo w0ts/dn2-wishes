@@ -1,4 +1,4 @@
-"""EFM: the Machinedrum's FM machines (docs/md.md), from DSP2's EFM-BD .. EFM-CY and their
+"""EFM: the Machinedrum's FM machines (docs/design/md-mnm/md.md), from DSP2's EFM-BD .. EFM-CY and their
 host scale functions (the research's md_models.py / host_scale.py are the specification).
 
 Every EFM operator pair feeds back on itself (the modulator, or the carrier), by up to a
@@ -9,7 +9,7 @@ integers: every host word is an integer in W (as the host sends it), and the 563
 (`xprod`: the 48-bit accumulator as two words; `xround`: hi(rnd(mpy)), convergent;
 `xfloor`: a truncated product, the envelopes). A phase is two words, the 15-bit index's
 integer and the accumulator's low 24 bits (`add2`, `index2`). Exactness also needs the
-sine table to be DSP2's own word for word (see docs/md.md).
+sine table to be DSP2's own word for word (see docs/design/md-mnm/md.md).
 
 Outside the feedback loops (the output envelopes, the noise, the one-pole high-pass) the
 arithmetic is float where a float follows the firmware closely enough:
@@ -231,22 +231,52 @@ def xprod(p: Prog, ah: int, al: int, b: int, sh: int) -> None:
     p.lsh(10, 10, -8)                          # bits sh .. sh + 23
 
 
+# v0.72 (upstream's engine rewrite, owner 2026-11-23: lighter, the sound kept): xround's product in
+# float32, one multiply rounded by one FIX ... BY, where it rounds a signal. A result can differ from
+# the 56300's by one 24-bit LSB (-138 dB) where the exact product sits near a rounding boundary.
+# xfloor (the phase increments) stays exact, so the pitch is the Machinedrum's to the LSB. EXACT = True
+# is the Machinedrum's arithmetic bit for bit (our SSF/SSI form, 2026-11-10..21).
+EXACT = False
+
+
 def xround(p: Prog, d: int, ah: int, al: int, b: int) -> None:
     """Rd = hi(rnd(mpy(a, Rb))) exactly, a >= 0 given as the halves of A = 2a (Fah 2^12 +
     Fal), Rb a signed 24-bit integer: round(A Rb / 2^24), a tie to even. d may be b.
-    Clobbers R1-R3, R12, R13."""
+    Clobbers R1-R3, R12, R13. (EXACT False: in float, within one LSB.)"""
     assert b not in (1, 2, 3, 12) and al != 1
+    if not EXACT:
+        p.fconst(12, 4096.0)
+        p.fop(1, ah, "*", 12)
+        p.fop(1, 1, "+", al)                   # A
+        p.iconst(12, 0)
+        p.float_(2, b, 12)                     # b (read before d is written: d may be b)
+        p.fop(1, 1, "*", 2)                    # A b (float32)
+        p.iconst(12, -24)
+        p.fix_by(d, 1, 12)                     # round(A b / 2^24), a tie to even
+        return
     _unsplit(p, 1, ah, al)                     # A < 2^25
     xround_i(p, d, 1, b)
 
 
-def xround_i(p: Prog, d: int, a: int, b: int, cr: tuple[int, int, int] | None = None, a7: int | None = None) -> None:
+def xround_i(p: Prog, d: int, a: int, b: int, cr: tuple[int, int, int] | None = None, a7: int | None = None,
+             k24: int | None = None) -> None:
     """xround with A = 2a an integer in Ra (0 <= A < 2^25), not halves (perf, 2026-11-10: where the
     integer is at hand, or kept as one). CR: registers the caller holds M24, 1 and 0x7FFFFF in
     (opt-md, 2026-11-12: three constant loads fewer). A7 (2026-11-21, filt-opt): a register the caller holds A 2^7 in
     (A < 2^24): q from A 2^7 x Rb, the same integer product as A x Rb 2^7, so no shift here. Clobbers R2, R3, R12,
     R13."""
     assert a not in (2, 3, 12, 13) and b not in (2, 3, 12, 13) and a7 not in (3, 12, 13)
+    if not EXACT:                              # (v0.72's float form: within one LSB)
+        # engines-fast (2026-11-29): K24 a register the caller holds -24 in (else loaded into R12)
+        p.iconst(12, 0)
+        p.float_(2, a, 12)
+        p.float_(3, b, 12)                     # (b read before d is written: d may be b)
+        p.fop(2, 2, "*", 3)
+        if k24 is None:
+            p.iconst(12, -24)
+            k24 = 12
+        p.fix_by(d, 2, k24)
+        return
     if a7 is not None:
         p.mul_ssf(3, a7, b)                    # q = floor(A 2^7 Rb / 2^31)
     else:
@@ -1314,9 +1344,9 @@ class EFMCY:
             stw(o["mph"] + j, 13)
             sine(2)
             ldw(5, o["w10"])
-            xround_i(p, 7, 5, 7, cr, a7=6)     # round(MOD * sine)
+            xround_i(p, 7, 5, 7, cr, a7=6, k24=8)     # round(MOD * sine)
             ldw(5, o["env2"])
-            xround_i(p, 7, 5, 7, cr, a7=1)     # * the mod env (rounded)
+            xround_i(p, 7, 5, 7, cr, a7=1, k24=8)     # * the mod env (rounded)
             ldw(13, o["fb"] + j)
             p.iop(7, 13, "+", 7)               # b = fb + mod
             ldw(13, o["cph"] + j)
@@ -1329,13 +1359,14 @@ class EFMCY:
             ldw(2, o["w12"] + 1)               # FB 2^7 (rides on sine's TRUNC)
             p.iop(11, 11, "+", 7)              # the sum (R11)
             ldw(5, o["w12"])
-            xround_i(p, 7, 5, 7, cr, a7=2)     # fb = round(FB * sine)
+            xround_i(p, 7, 5, 7, cr, a7=2, k24=8)     # fb = round(FB * sine)
             stw(o["fb"] + j, 7)
 
         p.geti(13, 3)                          # (opt-md, 2026-11-14: once a block, nothing in the loop moves I0)
         p.iconst(12, p.ioff(3, 4 * (K.S0 + 16)))                           # (I3 is biased: shrink)
         p.iop(13, 12, "+", 13)
         p.seti(0, 13, "I0 = slot state word 16")
+        p.iconst(8, -24)                       # (engines-fast: xround_i's FIX count, held: nothing in the loop takes R8)
 
         def one():
             p.iconst(0, 1)                     # (opt-md) for the four operators: R0 1, R9 0x7FFF, F10 2^23
@@ -1355,7 +1386,7 @@ class EFMCY:
             p.ash(7, 7, -2)                    # the mix
             s(p, 11, o["amp"])
             p.lsh(11, 11, 1)
-            xround_i(p, 7, 11, 7, cr)
+            xround_i(p, 7, 11, 7, cr, k24=8)
             ss(p, TMP, 7)
             edec(p, o["amp"], o["dec"])
             s(p, 1, TMP)

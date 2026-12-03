@@ -1,11 +1,11 @@
-"""Parameter slides under digikit's ColdFire emulator (docs/slides.md): the gate's check.
+"""Parameter slides under digikit's ColdFire emulator (docs/design/modulation/slides.md): the gate's check.
 
     DT2_SECTIONS=../sec111 DT2_MAIN_IMG=../sec111/section_3_MAIN_OS.bin \\
     DNFW_EMU_FLAGS='{"weakptr": false}' ../digikit/.venv/bin/python -u scripts/emu_slides.py \\
         --build out/bsl --snapshot ../digikit/out/snapshots/dn2-1.11/ui800M-v014.snap \\
         --json out/slides-build.json [--stock]
 
-The sequencer does not play under the emulator (docs/emulator.md; scripts/emu_arp_plocks.py),
+The sequencer does not play under the emulator (docs/guides/tools/emulator.md; scripts/emu_arp_plocks.py),
 so a trig is what the frame ISR does for one: the routines its note block runs for a voice
 are called in its order (the voice's sound into the mirror, the locks' undo, the lock-list
 builder, the applier), with the build's hooks where the build has them; every frame after
@@ -84,7 +84,7 @@ def idx(v, s):
 # what SAMP N (SLCE N) set on the track plays, whatever the track's own value is.
 SAMP_SLOT, SLCE_SLOT, SOUND_TYPE_AT = 43, 44, 222
 CF_FRAME = 0x80005E60
-LFO_DESTS = (4, 12, 20)                     # LFO1..3 DEST (docs/fx-master-modulation.md 4c)
+LFO_DESTS = (4, 12, 20)                     # LFO1..3 DEST (docs/research/parameters/fx-master-modulation.md 4c)
 N_LOADED = 24                               # the user's "5 or 6 values": 128 / 24 = 5.3
 
 
@@ -249,7 +249,7 @@ def main() -> int:
         from emulib import attkit
         attkit.store_kit(machine)  # (2026-11-21) a converted kit stored back: converted once
         # v0.39 (the merge with v0.38): the sample link's RAM window (SMP_MIRROR, 5 MB above
-        # BSS, docs/memory-map.md) is DDR on the unit; the snapshot maps only the pages stock
+        # BSS, docs/research/coldfire/memory-map.md) is DDR on the unit; the snapshot maps only the pages stock
         # touched, and since v0.38 the mod's power-on writes there (link.c's per-slot sums at
         # SMP_MIRROR + 0x22C000) while this check runs the UI. Mapped here as the unit has it
         from unicorn import UC_PROT_ALL, UcError

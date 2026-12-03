@@ -1,4 +1,4 @@
-"""docs/paraphonic-study.md (opt-md, 2026-11-14): each engine's OWN cost split by the innermost engine function on the Python
+"""docs/design/dsp-load/paraphonic-study.md (opt-md, 2026-11-14): each engine's OWN cost split by the innermost engine function on the Python
 stack (dsp_cost.py's method and schedule; only the attribution is finer). Prints, per engine, steady-block buckets.
 
     python3 scripts/dsp_cost_split.py OUT.json "NAME,NAME,.."   (from the tree root; MD_OS_BIN / MNM_OS as dsp_cost.py)

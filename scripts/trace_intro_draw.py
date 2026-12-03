@@ -63,7 +63,7 @@ def main() -> int:
 
     digikit = os.environ.get("DIGIKIT")
     if not digikit:
-        raise SystemExit("set DIGIKIT to the digikit checkout (see docs/emulator.md)")
+        raise SystemExit("set DIGIKIT to the digikit checkout (see docs/guides/tools/emulator.md)")
     sys.path.insert(0, digikit)
     os.chdir(digikit)                       # snapshot paths are relative to it
 

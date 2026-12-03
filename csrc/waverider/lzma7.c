@@ -1,4 +1,4 @@
-/* 2026-11-11 (lzma-dsp): section 7, the DSP program, stored as LZMA (docs/lzma7.md).
+/* 2026-11-11 (lzma-dsp): section 7, the DSP program, stored as LZMA (docs/design/system/lzma7.md).
  *
  * MAIN OS's SHARC uploader (0x400cf4b0) reads section 7 from flash into a 1 MiB buffer,
  * writes 0x03 at the start of a second 1 MiB buffer and depacks after it with stock's aPLib
@@ -33,6 +33,12 @@
 /* the copy on the +Drive (lzma7cache.c, 2026-11-11): read instead of decoding, written after */
 int dn7c_load(const uint8_t *id, uint8_t *dst, uint32_t len, uint32_t crc);
 void dn7c_store(const uint8_t *id, uint8_t *dst, uint32_t len, uint32_t crc);
+
+/* 2026-11-26: Multitone's bar on a guest boot (csrc/multitone/guestbar.c): the bytes done, every 32 KB; nothing on
+ * any other boot */
+void mt_prog_dsp(uint32_t done, uint32_t total);
+void mt_prog_decode(void);                 /* 2026-12-02: ... decoded, not read: its share of the bar */
+#define DN7_TICK 0x8000u
 
 typedef long (*depack_fn)(const uint8_t *src, uint8_t *dst);
 /* stock's malloc answers in d0; GCC's m68k ABI reads a pointer result from a0, so the call is
@@ -154,7 +160,12 @@ static long lzma_decode(const uint8_t *in, uint32_t inlen, uint8_t *out, uint32_
         r.code = (r.code << 8) | in[i];
     uint32_t rep0 = 0, rep1 = 0, rep2 = 0, rep3 = 0, state = 0;
     uint32_t pbm = (1u << pb) - 1, lpm = (1u << lp) - 1;
+    uint32_t tick = 0;
     while (o < outlen) {
+        if (o >= tick) {
+            mt_prog_dsp(o, outlen);
+            tick = o + DN7_TICK;
+        }
         uint32_t ps = o & pbm;
         if (!bit(&r, probs + IS_MATCH + (state << 4) + ps)) {
             uint32_t prev = o ? out[o - 1] : 0;
@@ -284,8 +295,10 @@ long dn_depack7(const uint8_t *src, uint8_t *dst)
     if (dn7c_load(src, dst, outlen, want)) {       /* the copy on the +Drive (lzma7cache.c) */
         dn7_status = 8;
         dn7_length = outlen;
+        mt_prog_dsp(outlen, outlen);
         return (long)outlen;
     }
+    mt_prog_decode();
     probs = (uint16_t *)(uintptr_t)DN7_MALLOC(NPROBS * sizeof(uint16_t));
     if (!probs)
         return refuse(7);
@@ -299,5 +312,6 @@ long dn_depack7(const uint8_t *src, uint8_t *dst)
     dn7_status = 2;
     dn7_length = outlen;
     dn7c_store(src, dst, outlen, want);            /* for the next boot */
+    mt_prog_dsp(outlen, outlen);
     return (long)outlen;
 }

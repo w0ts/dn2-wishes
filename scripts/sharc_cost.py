@@ -3,7 +3,7 @@
     python scripts/sharc_cost.py --image STOCK.syx --digikit DIGIKIT [--steps cost,stock] [--only NAME,..]
                                  [--json out/dsp_cost/runner_TAG.json]
 
-The same cost (instructions + 4 x L2 + 10 x DDR accesses, docs/dsp-cost.md) and the same block schedule as
+The same cost (instructions + 4 x L2 + 10 x DDR accesses, docs/design/dsp-load/dsp-cost.md) and the same block schedule as
 scripts/dsp_cost.py, on the section 7 the build ships (sharc_waverider_m5's images, frames and memory counts;
 that file is imported, not changed):
 

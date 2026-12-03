@@ -289,7 +289,7 @@ def main() -> int:
             return ((code - 1) // 8, (code - 1) % 8)
         put32(SEQ_PLAYING, 0)
         panel.settle(5_000_000)
-        # v0.45: the trig LEDs (stock's LedManager, docs/leds.md: modes at +40, palette values at
+        # v0.45: the trig LEDs (stock's LedManager, docs/research/coldfire/leds.md: modes at +40, palette values at
         # +256, 4 bytes an LED; the trig keys are ids 26..41) -- stock's before the panel opens
         LM_PTR = 0x446488E0
 

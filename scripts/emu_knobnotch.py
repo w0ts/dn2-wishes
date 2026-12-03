@@ -1,4 +1,4 @@
-"""Knob notches and our popups' slow turns (csrc/knobs, docs/knob-notch.md; the User, 2026-11-19) on the ColdFire
+"""Knob notches and our popups' slow turns (csrc/knobs, docs/design/ui/knob-notch.md; the User, 2026-11-19) on the ColdFire
 emulator, OS 1.12. The constants are read from csrc/knobs/knob.h, so a retune needs no edit here.
 
     emu_knobnotch.py --build BUILD.syx --snapshot <ui800M snapshot of this build> [--scenario ...] [--json OUT]

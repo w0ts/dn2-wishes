@@ -6,5 +6,6 @@
 #define QUIET_UPGRADE 2u                /* an OS upgrade arriving or being written (Transfer's OsUpgrade RPC) */
 
 unsigned int mtr_quiet_why(void);
+int mtr_upgrading(void);            /* OsUpgradeState 1..3: an upgrade arriving or being written */
 
 #endif

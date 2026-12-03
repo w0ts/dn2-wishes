@@ -1,5 +1,5 @@
 """csrc/fxpage/fxp_derive.h from dnfw.xdly.design and dnfw.fdn8.design: the ColdFire's side of the second pages'
-formulas, so that the DSP gets the same float32 words dnfw.*.design.derive gives (docs/fxpage.md).
+formulas, so that the DSP gets the same float32 words dnfw.*.design.derive gives (docs/design/effects/fxpage.md).
 
     python scripts/gen_fxp_derive.py [--check]
 """

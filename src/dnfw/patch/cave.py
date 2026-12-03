@@ -7,13 +7,13 @@ that does not relocate the image is a **detour**: overwrite a handful of stock
 bytes at a hook site with a `jmp` into unused space (a "cave"), run the new
 code there, replay the stock instructions the jmp displaced, and jump back.
 
-The model is octabam's and midisc's (both MIT, ColdFire, `docs/references.md`):
+The model is octabam's and midisc's (both MIT, ColdFire, `docs/research/references.md`):
 a hook address, the **stock bytes asserted** at it, and the displaced
 instructions replayed in the cave. Two guards make it safe to apply:
 
 - the stock bytes at the hook must match, or the image is the wrong build and
   nothing is written (the `patch/spec.py` discipline, here for a cave);
-- the cave must lie in space that is actually free. `docs/memory-map.md` is
+- the cave must lie in space that is actually free. `docs/research/coldfire/memory-map.md` is
   strict about this on the DN2: the only safe caves are the **unreferenced
   padding runs** in the constants region (~0x4026e000..0x402e2000). The bytes
   copied to SDRAM at boot (0x402e2000..0x40300000, the .data/BSS initializer)
@@ -178,7 +178,7 @@ def plan(image: LoadedImage, hook: CaveHook) -> CavePlan:
         first = next(i for i, b in enumerate(existing) if b)
         raise CaveError(
             f"{hook.id}: cave at 0x{hook.cave.address + first:08x} is not free "
-            f"(0x{existing[first]:02x}) -- refusing to overwrite. See docs/memory-map.md "
+            f"(0x{existing[first]:02x}) -- refusing to overwrite. See docs/research/coldfire/memory-map.md "
             "for which runs are safe."
         )
 
@@ -223,7 +223,7 @@ def find_free_runs(image: LoadedImage, start: int, end: int, min_size: int) -> l
     """Runs of `min_size`+ zero bytes in [start, end).
 
     A zero run is only a *candidate* cave. Whether it is safe is the memory
-    map's call (`docs/memory-map.md`): the padding in the constants region is
+    map's call (`docs/research/coldfire/memory-map.md`): the padding in the constants region is
     safe; the .data/BSS initializer at 0x402e2000+ is all zero here too but is
     copied to SDRAM at boot, so it is not. This finds runs; it does not bless
     them. Default the range to the blessed region and it will not mislead.
@@ -280,7 +280,7 @@ def suspect_arrays(runs: list[FreeRun], *, min_members: int = 3,
     `0xff` — an **array of 1,036-byte records, shipped zeroed and written at
     runtime**, sixteen being this machine's track and voice count. The firmware
     overwrote the caves while the keyboard was played and the device took an
-    address error (`docs/flashing.md`).
+    address error (`docs/guides/process/flashing.md`).
 
     A compiler pads to an alignment boundary; it does not emit a dozen equal
     gaps at a constant pitch. **Regular spacing is positive evidence that a run
@@ -338,7 +338,7 @@ def qualified_references(image: LoadedImage, lo: int, hi: int) -> dict[int, tupl
     """Addresses in [lo, hi) that the code actually *loads*, and from where.
 
     Complements `suspect_arrays`, and neither is sufficient alone — this is the
-    lesson of `0x40287ef6` (`docs/code-caves.md`):
+    lesson of `0x40287ef6` (`docs/design/system/code-caves.md`):
 
     * the array's **base** carries 9 qualified references, because the code
       holds it in a register;

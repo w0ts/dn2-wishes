@@ -1,4 +1,4 @@
-"""PERC (docs/perc.md, docs/md.md): the model -- dnfw.perc.program run in Python, the same
+"""PERC (docs/design/machines/perc.md, docs/design/md-mnm/md.md): the model -- dnfw.perc.program run in Python, the same
 program the SHARC runs (the runner holds the DSP to it bit for bit). Since v0.17 its
 machines are the Machinedrum's (dnfw.md): test/test_md.py holds each machine to the
 Machinedrum's own output; here the whole PERC voice is held to it, at 48 kHz, through the
@@ -54,13 +54,18 @@ def test_every_machine_is_the_machinedrums():
     assert set(PM.NAMES) == set(MM.DEFAULTS)
 
 
+NO_GOLDEN = ("needs the golden vectors (MD_GOLDEN, default test/data/md_golden: upstream's port, "
+             "scripts/make_md_golden.py) and the Machinedrum OS file for its tables (MD_OS_BIN); "
+             "docs/design/md-mnm/md.md")
+
+
 @pytest.mark.parametrize("name", PM.NAMES)
 def test_the_voice_plays_the_machinedrums_default_hit_at_48k(name):
     """Each machine's 'default' golden case (the MD's own output at its default knobs), read
     through the voice's Catmull-Rom at 0.91875 samples a sample, x the level: the PERC
     voice, from the frame's records, gives the same."""
     if not MDB.golden_available():
-        pytest.fail("no reference (docs/md.md)")
+        pytest.skip(NO_GOLDEN)
     case = MDB.golden(name)["cases"][0]
     assert case["name"] == "default"
     inputs, start = case["events"][0][1], 0

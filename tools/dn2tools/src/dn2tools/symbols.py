@@ -28,15 +28,15 @@ VBR = 0x40000000
 IDLE_PC = 0x400CF246                     # the idle task's spin, bra.s * (csrc/meter/hooks.S IDLE_PC)
 IDLE_TCB = 0x4243D900                    # the idle task, prio 1 (csrc/meter/hooks.S IDLE_TCB)
 AUDIO_ISR = 0x40025E36                   # vector 191, 1,500 Hz (csrc/sampler/hooks.S)
-ABOVE_BSS = (0x466B74D0, 0x48000000)     # the mods' RAM (docs/memory-map.md)
+ABOVE_BSS = (0x466B74D0, 0x48000000)     # the mods' RAM (docs/research/coldfire/memory-map.md)
 
 # names measured on OS 1.12 in this repository (address -> (name, where))
 STOCK_NAMES = {
-    0x40000410: ("rtos_switch", "context switch, trap #0 / vector 205 (docs/coldfire-tasks.md, 1.12 disasm)"),
+    0x40000410: ("rtos_switch", "context switch, trap #0 / vector 205 (docs/research/coldfire/coldfire-tasks.md, 1.12 disasm)"),
     0x40001252: ("default_exception", "the handler 0x40001992 puts in all 256 vectors"),
     0x400012C8: ("task_create", "TASK_CREATE(tcb, entry, prio, stack, size): the idle task's call at 0x400ced30"),
     0x400CED18: ("prio0_task", "TASK_CREATE(0x424398ac, here, prio 0) at 0x400cf26c; creates the idle task, spins"),
-    0x400CED46: ("prio0_spin", "its bra.s * (1.11: prio 0 never runs, docs/coldfire-tasks.md)"),
+    0x400CED46: ("prio0_spin", "its bra.s * (1.11: prio 0 never runs, docs/research/coldfire/coldfire-tasks.md)"),
     0x400CEDFC: ("idle_task", "TASK_CREATE(0x4243d900, here, prio 1) at 0x400ced30: the boot's setup, then the spin"),
     0x400CF246: ("idle_spin", "the idle task's bra.s * (csrc/meter/hooks.S IDLE_PC)"),
     0x400CF248: ("idle_task_tail", "after the spin (two calls, then the spin), 1.12 disasm"),
@@ -56,7 +56,7 @@ STOCK_NAMES = {
     0x4011FFBC: ("panel_rx_byte", "csrc/devtest/devtest.c"),
     0x4012194E: ("sysex_router", "csrc/sampler/hooks.S smp_rx_hook"),
     0x401236D2: ("sysex_send", "csrc/sampler/link.c SYSEX_SEND"),
-    0x40131FD2: ("panel_diff", "docs/remote-ui.md (OS 1.12)"),
+    0x40131FD2: ("panel_diff", "docs/guides/tools/remote-ui.md (OS 1.12)"),
 }
 
 _LINE = re.compile(r"^\s*([0-9a-f]{8}):\t[0-9a-f ]+\t(\S+)\s*(.*)$")
@@ -131,13 +131,16 @@ class Symbols:
     names: list[str] = field(default_factory=list)
     origin: list[str] = field(default_factory=list)          # "stock" or "ours"
     regions: list[tuple[int, int, str]] = field(default_factory=list)   # (lo, hi, name) code extents
+    # True when the stock starts are only STOCK_NAMES (no objdump): their extents are unknown, so a stock PC
+    # past a start is NOT that function (2026-12-01: 640 KB of stock code was reported as "panel_diff")
+    stock_sparse: bool = False
 
     @classmethod
     def build(cls, stock: dict[int, str] | None = None, ours: dict[int, str] | None = None,
-              regions: list[tuple[int, int, str]] | None = None) -> "Symbols":
+              regions: list[tuple[int, int, str]] | None = None, stock_sparse: bool = False) -> "Symbols":
         merged = {a: (n, "stock") for a, n in (stock or {}).items()}
         merged.update({a: (n, "ours") for a, n in (ours or {}).items()})
-        s = cls(regions=sorted(regions or []))
+        s = cls(regions=sorted(regions or []), stock_sparse=stock_sparse)
         for a in sorted(merged):
             s.starts.append(a)
             s.names.append(merged[a][0])
@@ -159,7 +162,7 @@ class Symbols:
                 return self.names[k], self.origin[k]
             return f"{reg[2]}+{pc - reg[0]:#x}", "ours"
         if STOCK_BASE <= pc < STOCK_END:
-            if k >= 0 and self.origin[k] == "stock":
+            if k >= 0 and self.origin[k] == "stock" and (not self.stock_sparse or self.starts[k] == pc):
                 return self.names[k], "stock"
             return f"stock@{pc & ~0xFF:08x}", "stock"
         if ABOVE_BSS[0] <= pc < ABOVE_BSS[1]:

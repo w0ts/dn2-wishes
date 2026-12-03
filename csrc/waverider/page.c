@@ -1,4 +1,4 @@
-/* The SYN pages of our machines on the ColdFire: PERC (type 5, docs/perc.md),
+/* The SYN pages of our machines on the ColdFire: PERC (type 5, docs/design/machines/perc.md),
  * RESONATOR (6) and CZ (7). (v0.45: the TYPE cell of PING's filter page went with PING.)
  *
  * The layout is Tonverk's Wavefinder page (User Manual OS 1.4.1, p. 94), on a screen of
@@ -23,10 +23,8 @@
  */
 #include "wr_gen.h"
 
-/* DN2_LFO4 (a generation option, on by default since v0.56.2; dnfw.waverider.pages.lfo4_on): our code's side of lfo4 -- the
- * parameter table and the LFO state it moves (REC_BASE, LFO_LIVE, LFO_STRIDE), LFO4's stored values in the wishes
- * record (csrc/wishes/lfo4.c), the cascade with LFO4 both ways (csrc/modulation/cascade.c), and lfo4 in
- * dnfw.mods.SHIPPED (docs/lfo-112-port.md). Off until it has passed its gate steps (6m4); then main asks the User. */
+/* REC_BASE, LFO_LIVE, LFO_STRIDE: stock's parameter records and live LFO state (dnfw.waverider.pages; LFO4, which
+ * moved them behind DN2_LFO4, was removed 2026-11-29). */
 
 typedef unsigned int u32;
 typedef unsigned char u8;
@@ -82,7 +80,7 @@ extern int wpop_slot_of(int x0, int y0);
 
 /* is the active track one of ours? (pages.is_wr's test: the active track's sound,
  * [0x800052a0] + 52 + 1163 t, has machine type 5..12 at +0xDE) -> 1 PERC,
- * 2 RESONATOR, 3 CZ, 4..8 the sample machines (types 8..12, docs/sampler.md), 0 none */
+ * 2 RESONATOR, 3 CZ, 4..8 the sample machines (types 8..12, docs/design/sampling/sampler.md), 0 none */
 static int wr_active(void)
 {
     u8 t = UI_TRACK;
@@ -107,12 +105,12 @@ int wr_track_ours(void)                         /* the active track's machine is
  * track, as stock. */
 #define STOCK_MASK ((u32 (*)(u32))0x400DC472u)
 
-/* 2026-11-11 (owner: "Open 13 closed controls"; docs/modulation-more.md): the thirteen per-voice
+/* 2026-11-11 (owner: "Open 13 closed controls"; docs/design/modulation/modulation-more.md): the thirteen per-voice
  * records stock 1.12 ships with mask 0 are offered with an ordinary parameter's 0x1e00, to every
  * LFO and to MOD SETUP: PTIM, PORT, the amp envelope's DEL, MODE and RSET, and FM TONE's ATRG,
  * ARST, BTRG, BRST, PHRT, KSA, KSB1, KSB2. Only the list changes: the evaluator never reads the
  * mask, and on 1.11 the same thirteen, opened in the table, listed and modulated on the unit
- * (docs/modulation-mask.md, 2026-09-12). Every list goes through this lookup (the builder
+ * (docs/research/parameters/modulation-mask.md, 2026-09-12). Every list goes through this lookup (the builder
  * 0x4003951e is the only reader of a non-DEST record's mask; the step code and the cascades read
  * the DEST records' bits 16..18 only). */
 static const unsigned short wr_opened[] = {34, 35, 61, 73, 74, 221, 222, 224, 225, 226, 235, 236, 237};
@@ -249,18 +247,28 @@ static void flt_fmt(int w, int v, char *buf)
 FFN(0) FFN(1) FFN(2) FFN(3) FFN(4) FFN(5) FFN(6) FFN(7) FFN(8)
 static void (*const flt_fmts[NFFMT])(int, char *) = {flf0, flf1, flf2, flf3, flf4, flf5, flf6, flf7, flf8};
 
+/* 2026-11-26 (csrc/filter2/f2_page.c): while FILTER 2's page draws, the records' names and texts are its type's,
+ * not filter 1's: wr_flt_as(filter type) for the draw, wr_flt_as(-2) after it (-2: the active track's filter again) */
+static int flt_as_type __attribute__((section(".data"))) = -2;
+
+static int flt_set_of(int f)                    /* filter type F -> which of flt_filters it is, or -1 */
+{
+    for (int k = 0; k < FLT_SETS; k++)
+        if (f == flt_filters[k])
+            return k;
+    return -1;
+}
+
 /* -> which of flt_filters the active track's filter is (0..FLT_SETS-1), or -1 */
 static int flt_active(void)
 {
     u8 t = UI_TRACK;
     unsigned char *kit = KIT_POINTER;
+    if (flt_as_type != -2)
+        return flt_set_of(flt_as_type);
     if (t > 15 || !kit)
         return -1;
-    signed char f = (signed char)kit[52u + 1163u * t + 0xDFu];
-    for (int k = 0; k < FLT_SETS; k++)
-        if (f == flt_filters[k])
-            return k;
-    return -1;
+    return flt_set_of((signed char)kit[52u + 1163u * t + 0xDFu]);
 }
 
 static void flt_names(void)
@@ -287,25 +295,22 @@ static void flt_names(void)
     flt_on = on;
 }
 
-/* their MODE (record 38) and MOD2 (44) cells as the mode's name, a dot a choice under it */
-static void flt_cell(void *view, void *canvas, int x0, int y0, u32 id)
+/* their MODE (record 38) and MOD2 (44) cells as the mode's name, a dot a choice under it: record ID's value V (record
+ * units) in filter set SET */
+static void flt_mode_draw(void *canvas, int x0, int y0, u32 id, int v, int set)
 {
     int ti = -1;
     for (int k = 0; k < FLT_TEXT_IDS; k++)
         if (id == flt_text_ids[k])
             ti = k;
-    if (ti < 0)
-        return;
-    int set = flt_active();
-    if (set < 0 || !flt_type_count[set][ti])
+    if (ti < 0 || set < 0 || !flt_type_count[set][ti])
         return;
     for (int x = x0; x < x0 + 24; x++)
         for (int y = y0 + 8; y < y0 + 24; y++)
             SET_PIXEL(canvas, x, y, 0);
-    u8 flag;
     const int *r = RECORD(id);
     int n = flt_type_count[set][ti], span = r[3] - r[2];
-    int v = GET_VALUE(view, id, &flag) - r[2];
+    v -= r[2];
     int at = span > 0 ? v * n / span : 0;     /* as the DSP: trunc(v / span * n), the top clamped */
     if (at < 0) at = 0;
     if (at >= n) at = n - 1;
@@ -320,6 +325,37 @@ static void flt_cell(void *view, void *canvas, int x0, int y0, u32 id)
         }
     }
 }
+
+static void flt_cell(void *view, void *canvas, int x0, int y0, u32 id)
+{
+    u8 flag;
+    int set = flt_active();
+    if (set >= 0)
+        flt_mode_draw(canvas, x0, y0, id, GET_VALUE(view, id, &flag), set);
+}
+
+/* csrc/filter2/f2_page.c: the names and texts as filter type FTYPE's while FILTER 2's page draws (-2: back) */
+void wr_flt_as(int ftype)
+{
+    flt_as_type = ftype;
+    flt_names();
+}
+
+/* ... an ANALOG FILTER 2's MODE (38) or MOD2 (44) cell, value V (record units), as its filter type FTYPE's */
+void wr_flt_mode(void *canvas, int x0, int y0, u32 id, int v, int ftype)
+{
+    flt_mode_draw(canvas, x0, y0, id, v, flt_set_of(ftype));
+}
+#else
+void wr_flt_as(int ftype)
+{
+    (void)ftype;
+}
+
+void wr_flt_mode(void *canvas, int x0, int y0, u32 id, int v, int ftype)
+{
+    (void)canvas, (void)x0, (void)y0, (void)id, (void)v, (void)ftype;
+}
 #endif
 
 /* v0.22: the UI loop's draw of its screen (0x4011d60a(screen, canvas), at 0x4002e4ca),
@@ -328,6 +364,67 @@ static void flt_cell(void *view, void *canvas, int x0, int y0, u32 id)
 u32 wr_drawn_at __attribute__((section(".data"), aligned(4))) = 0;    /* the panel tick at the end of the last full draw */
 void *wr_screen_obj __attribute__((section(".data"), aligned(4))) = 0;   /* v0.30: its views (rec.c) */
 u32 wr_draws __attribute__((section(".data"), aligned(4))) = 0;   /* v0.40: the screen's draws (smp_page.c) */
+
+/* 2026-11-22 (the User, an OS upgrade sent with the scope up: "UPGRADE OS NOW?" not shown, the scope drawn on top: "we
+ * should make sure all our screens are not showing on top of the upgrade stuff for sure. bug!"). ONE check for every
+ * screen of ours: a stock system dialog or state is up -- an OS upgrade arriving or being written (OsUpgradeState 1..3,
+ * csrc/meter/quiet.c: its receiving screen, UPGRADE OS NOW?, PREPARING / ERASING), a stock question (ConfirmWindow:
+ * SAVE ...?, UPGRADE OS NOW?), its SAVING bar or message (rec.c smp_question_up), the NAME screen (sn_up). While it is,
+ * wr_screen draws nothing of ours over stock's frame, wr_poll draws nothing alone into the glass, and the overlays that
+ * sit on top of a page close (the scope, the page keys' overviews, the big system meter); our own full pages (RECORDER,
+ * browser, PERFORM, ...) are only hidden and come back when the dialog is gone. emu_dialogs.py proves it (gate step
+ * `dialogs`). */
+u32 wr_dialog_draws __attribute__((section(".data"), aligned(4))) = 0;   /* draws with a dialog up (the checks read it) */
+
+/* 2026-11-25 (the User: "some of our page resist the screen saver. the paging dots remained while the rest of the
+ * screen was off. sometime other parts"). Stock 1.12's screen saver: the UI loop (0x4002e322) counts idle passes at
+ * UI+228; past the first time (UI+236) it dims the panel (state UI+232 = 1, 0x4011fb28: the whole glass), past the
+ * second (UI+240) it pushes a TimeoutView(0) onto the screen's views (state 2; ctor 0x4010e9aa, vtable 0x40205c94,
+ * draw 0x4010e6d0: a count of 0 fills all 128 x 64 black), and the first key takes it away. Everything of ours drawn
+ * after stock's views (the page dots, the overlays, the lines drawn alone) showed on the black. So the saver counts as
+ * a stock dialog. Read from the screen's own view list, as its draw 0x4011d60a walks it (the first node at +28, the
+ * end at +20, the view at node+8, the next node at node+0): exact on the very pass a key takes the view away. The
+ * screen is UI+64, the object wr_screen and wr_poll are handed. */
+#define SAVER_VTABLE 0x40205C94u                /* TimeoutView's vtable (stock 1.12) */
+#define SAVER_WALK   16                         /* views looked at, at most (the list holds a few) */
+static int saver_ram(u32 a)
+{
+    return a >= 0x40000000u && a < 0x48000000u && !(a & 1u);
+}
+
+int wr_saver_up(void)
+{
+    u32 s = (u32)wr_screen_obj;
+    if (!saver_ram(s))
+        return 0;
+    u32 end = s + 20u, n = *(volatile u32 *)(s + 28u);
+    for (int k = 0; k < SAVER_WALK && n != end; k++) {
+        if (!saver_ram(n))
+            return 0;
+        u32 v = *(volatile u32 *)(n + 8u);
+        if (saver_ram(v) && *(volatile u32 *)v == SAVER_VTABLE)
+            return 1;
+        n = *(volatile u32 *)n;
+    }
+    return 0;
+}
+
+int wr_dialog_up(void)
+{
+    extern int mtr_upgrading(void), smp_question_up(void), sn_up(void);
+    return mtr_upgrading() || smp_question_up() || sn_up() || wr_saver_up();
+}
+
+static void dialog_yield(void)                  /* our overlays closed, every "drawn alone next" buffer forgotten */
+{
+    extern void scope_yield(void), ovw_yield(void), mtr_yield(void), lc_msg_yield(void), jk_yield(void);
+    scope_yield();
+    ovw_yield();
+    mtr_yield();
+    lc_msg_yield();                             /* live control's MESSAGE (csrc/livectl/msg.c) */
+    jk_yield();                                 /* live control's JANK page closes (csrc/livectl/jank.c, reason 4) */
+}
+
 void wr_screen(void *screen, void *canvas)
 {
     wr_screen_obj = screen;
@@ -358,12 +455,17 @@ void wr_screen(void *screen, void *canvas)
     extern void mv_end(void *canvas, int drew);
     int drew = (IS_DIRTY(screen) & 0xFF) != 0;  /* stock draws only when its byte is set (isDirty: move.b, %d0's low byte only) */
     SCREEN_DRAW(screen, canvas);
-    extern int sn_up(void);
-    if (sn_up()) {                              /* v0.54: the stock NAME screen: nothing of ours over it */
+    if (wr_dialog_up()) {                       /* a stock dialog (v0.54: the NAME screen; 2026-11-22: every one, the OS
+                                                 * upgrade's screens too): nothing of ours over it, nothing alone after */
+        wr_dialog_draws++;
+        dialog_yield();
         sl_screen(1, 1);
-        mv_end(canvas, drew);                   /* moving controls: which lines may move alone */
+        mv_end(canvas, 0);                      /* moving controls: no line moves alone over it */
         { extern void scope_end(void *canvas, int clean); scope_end(canvas, 0); }
         { extern void mxp_end(void *canvas, int clean); mxp_end(canvas, 0); }
+        { extern void mix_end(void *canvas, int clean); mix_end(canvas, 0); }
+        { extern void ldp_end(void *canvas, int clean); ldp_end(canvas, 0); }
+        { extern void ovw_end(void *canvas, int drew); ovw_end(canvas, 0); }
         wr_drawn_at = *(volatile u32 *)0x466768B0u;   /* the panel tick (wr_poll's turns) */
         return;
     }
@@ -372,15 +474,21 @@ void wr_screen(void *screen, void *canvas)
     extern void tn_kb_draw(void *canvas);
     extern int pf_visible(void);                /* v0.69: PERFORM (csrc/sampler/perf.c) */
     extern void pf_draw(void *canvas);
+    extern int jk_visible(void);                /* 2026-11-25: live control's JANK page (csrc/livectl/jank.c) */
+    extern void jk_draw(void *canvas);
     {   /* (2026-11-19: the scope covers TRIG page 2's SLD and SLEN too: E and F are its, not the slides') */
         extern int scope_visible(void);
         sl_screen(1, rec_visible() || slc_visible() || smp_fb_visible() || smp_list_visible() || scope_visible()
-                     || tn_visible() || pf_visible());
+                     || tn_visible() || pf_visible() || jk_visible());
     }
-    if (pf_visible())                           /* v0.69: PERFORM (csrc/sampler/perf.c) */
+    if (jk_visible())                           /* the JANK page, over SETTINGS (jank.c) */
+        jk_draw(canvas);
+    else if (pf_visible())                      /* v0.69: PERFORM (csrc/sampler/perf.c) */
         pf_draw(canvas);
-    else if (tn_visible())                           /* (as REC and SLICE: no list popup, routes or DEST popup under it) */
+    else if (tn_visible()) {                         /* (as REC and SLICE: no routes or DEST popup under it) */
         tn_draw(canvas);
+        wpop_draw(canvas);                      /* 2026-12-01: its TUNE list (tune.c) */
+    }
     else if (rec_visible())
         rec_screen_draw(canvas);
     else if (slc_visible())
@@ -401,6 +509,8 @@ void wr_screen(void *screen, void *canvas)
         extern void env2_draw(void *canvas);
         extern int msel_visible(void);
         extern void msel_draw(void *canvas);
+        extern int f2_visible(void);
+        extern void f2_draw(void *canvas), f2_dots(void *canvas);
         if (msel_visible()) {                   /* MACHINE SEL in two columns (csrc/msel, 2026-11-11) */
             wpop_begin();
             msel_draw(canvas);
@@ -413,14 +523,21 @@ void wr_screen(void *screen, void *canvas)
         } else if (env2_visible()) {            /* AMP's ENV2 page (csrc/matrix/env2_page.c) */
             wpop_begin();
             env2_draw(canvas);
+        } else if (f2_visible()) {              /* FILTER 2's page, FLTR 3/3 (csrc/filter2) */
+            wpop_begin();
+            f2_draw(canvas);
         } else {
             ins_dots(canvas);                   /* stock's FX page: FX 1/2's dots */
+            { extern void fxs_draw(void *canvas); fxs_draw(canvas); }   /* FX 1/3's swapped knobs: their FX's icon (csrc/fxswap) */
             scope_dots(canvas);                 /* stock's AMP page: AMP 1/2's dots */
+            f2_dots(canvas);                    /* stock's FLTR page: FLTR 1/3, 2/3 (csrc/filter2) */
             { extern void fxp_draw(void *canvas); fxp_draw(canvas); }   /* XDLY's and FDN8's page 1/2, 2/2 */
             { extern void vm_draw(void *canvas); vm_draw(canvas); }     /* PARA on the VOICE menu's B */
+            { extern void mac_draw(void *canvas); mac_draw(canvas); }   /* MACROS' top lines (csrc/macros) */
             tn_kb_draw(canvas);                 /* v0.61: KB SETUP's H slot (TUNE), when KB SETUP is on top */
             { extern void mix_draw(void *canvas); mix_draw(canvas); }   /* the MIXER pages' meters (csrc/meter/mixer.c) */
         }
+        { extern void wr_dots_star(void *canvas); wr_dots_star(canvas); }   /* the overview's star in the dots (dots.c) */
         {   /* the item's icon in the title bar while it names the page (csrc/inserts/ins.c; not under a list of ours) */
             extern void ins_title_icon(void *canvas);
             extern int isel_up(void);
@@ -431,31 +548,56 @@ void wr_screen(void *screen, void *canvas)
         { extern void mxp_draw(void *canvas); mxp_draw(canvas); }   /* the routes popup, over everything of ours (csrc/matrix) */
         { extern void ldp_draw(void *canvas); ldp_draw(canvas); }   /* the DEST popup, over everything of ours (csrc/matrix) */
     }
+    /* upstream v0.80: stock's pop-up strip (KB Octave, a parameter's "Name=value", SLCE / LEN's read-outs) again over
+     * our page, as a stock dialog wins over our pages (wr_dialog_up, above). Stock draws it as part of the screen (its
+     * view, vtable 0x402008e8 (1.11: 0x402004d8), draw slot 4 = 0x400f8716 (1.11: 0x400f854a): the strip, sliding
+     * in over 9 frames, only while its counter is above 0); our page, drawn after stock's, covered it. The same call
+     * on the same view: the same pixels, the same timing, nothing drawn when no pop-up is up. Under the meter's box,
+     * the overview and live control's messages, which stay over everything. Not over the browser and the sample
+     * list: they own the title bar (the path, AUTO) and the keys, so a pop-up there is the page's underneath
+     * ("Oneshot (1/2)" over the browser's path, measured 2026-12-02) */
+    if (!smp_fb_visible() && !smp_list_visible()) {
+        extern u32 smp_view_of(u32 want);
+        u32 popv = smp_view_of(0x402008E8u);
+        if (popv)
+            ((void (*)(void *, void *))0x400F8716u)((void *)popv, canvas);
+    }
     extern void mtr_draw(void *canvas);
     mtr_draw(canvas);                           /* the system meter's box (and the load labels), over everything */
+    extern int lc_msg_visible(void);            /* 2026-11-24: live control's MESSAGE, over everything (csrc/livectl/msg.c): */
+    extern void lc_msg_draw(void *canvas);      /* while it is up, nothing of ours is drawn alone over this frame */
+    extern int ps_visible(void);                /* 2026-11-28: the transfer pause's message (csrc/sampler/pause.c) */
+    extern void ps_draw(void *canvas);
+    extern int pt_visible(void);                /* 2026-11-30: live control's PRESET preview modal (csrc/livectl/preset.c) */
+    extern void pt_draw(void *canvas);
+    int lcm = lc_msg_visible() || jk_visible() || ps_visible() || pt_visible();   /* (2026-11-25: and nothing alone over the JANK page either) */
     { extern int ovw_visible(void); extern void ovw_draw(void *canvas); extern void ovw_end(void *canvas, int drew);
       if (ovw_visible()) ovw_draw(canvas);     /* a page key's overview, held a second, over the meter's icons too
                                                  * (its own title bar carries its figures; csrc/inserts/ovw.c) */
-      ovw_end(canvas, drew); }                 /* ... its next frames alone over this one (ovw.c) */
-    mv_end(canvas, drew);                       /* moving controls: which lines may move alone, the frame complete */
+      ovw_end(canvas, drew && !lcm); }         /* ... its next frames alone over this one (ovw.c) */
+    if (lc_msg_visible())
+        lc_msg_draw(canvas);
+    pt_draw(canvas);                            /* the preview modal, over the message too */
+    ps_draw(canvas);                            /* the transfer pause's message, over everything */
+    mv_end(canvas, drew && !lcm);               /* moving controls: which lines may move alone, the frame complete */
     {   /* the scope's next frames may be drawn alone over this one if nothing of ours drew over it (csrc/scope) */
         extern void scope_end(void *canvas, int clean);
         extern int wpop_shown(void);
         extern int mxp_visible(void);
         extern int ovw_visible(void);
         extern int ldp_visible(void);
-        scope_end(canvas, drew && !wpop_shown() && !mxp_visible() && !ldp_visible() && !ovw_visible());
+        scope_end(canvas, drew && !lcm && !wpop_shown() && !mxp_visible() && !ldp_visible() && !ovw_visible());
         extern void mxp_end(void *canvas, int clean);   /* the routes popup's moving layer alone, likewise: only the
                                                          * meter's title-bar icons may come after it (csrc/matrix) */
-        mxp_end(canvas, drew && !ovw_visible());
+        mxp_end(canvas, drew && !lcm && !ovw_visible());
         extern int mtr_big;                     /* the mixer meters' updates alone over this frame (csrc/meter/mixer.c) */
         extern void mix_end(void *canvas, int clean);
-        mix_end(canvas, drew && !wpop_shown() && !mxp_visible() && !ldp_visible() && !ovw_visible() && !mtr_big);
+        mix_end(canvas, drew && !lcm && !wpop_shown() && !mxp_visible() && !ldp_visible() && !ovw_visible() && !mtr_big);
     }
     {   /* the DEST popup's next frames may be drawn alone over this one if nothing of ours drew over it */
         extern int ovw_visible(void);
         extern void ldp_end(void *canvas, int clean);
-        ldp_end(canvas, !ovw_visible());
+        ldp_end(canvas, !lcm && !ovw_visible());
     }
     wr_drawn_at = *(volatile u32 *)0x466768B0u; /* the panel tick: a knob turning, the next full draw TURN_GAP after this one (wr_poll) */
 }
@@ -466,8 +608,8 @@ int wr_env2_covers(void)
 {
     extern int sn_up(void), rec_visible(void), slc_visible(void), smp_fb_visible(void), smp_list_visible(void);
     extern int msel_visible(void), ins_visible(void), scope_visible(void), env2_visible(void);
-    extern int tn_visible(void);
-    return !sn_up() && !tn_visible() && !rec_visible() && !slc_visible() && !smp_fb_visible() && !smp_list_visible()
+    extern int tn_visible(void), jk_visible(void);
+    return !sn_up() && !jk_visible() && !tn_visible() && !rec_visible() && !slc_visible() && !smp_fb_visible() && !smp_list_visible()
            && !msel_visible() && !ins_visible() && !scope_visible() && env2_visible();
 }
 
@@ -595,12 +737,20 @@ int wr_poll(void *screen)
     extern void smp_er_poll(void);
     extern void mtr_poll(void *screen);
     extern int mtr_big;
+    wr_screen_obj = screen;                     /* the same screen wr_screen draws (UI+64): wr_saver_up reads its views */
+    int dlg = wr_dialog_up();                  /* 2026-11-22: a stock dialog up: our overlays closed, nothing alone */
+    if (dlg)
+        dialog_yield();
+    extern int ps_poll(void *screen);
+    int xfer = ps_poll(screen);                 /* 2026-11-28: a sample transfer active (csrc/sampler/pause.c): the work that
+                                                 * can wait is skipped below and in mtr_poll, its message over the page */
     mtr_poll(screen);                           /* the system meter, FUNC tapped then held, every page (csrc/meter) */
     { extern void ovw_poll(void *screen); ovw_poll(screen); }   /* the page keys' overviews, FX's tap (csrc/inserts/ovw.c) */
     extern void wpop_poll(void *screen);
-    wpop_poll(screen);                          /* the list popup's redraws (popup.c; 2026-11-19: before the lines, so the
+    if (!dlg && !xfer)
+        wpop_poll(screen);                      /* the list popup's redraws (popup.c; 2026-11-19: before the lines, so the
                                                  * polls that draw alone into BACK come last, together) */
-    if (!mtr_big) {                             /* (2026-11-19: the meter's box covers the page body: nothing of ours is
+    if (!mtr_big && !dlg && !xfer) {                    /* (2026-11-19: the meter's box covers the page body: nothing of ours is
                                                  * drawn alone into BACK under it; any key or turn takes it down first) */
         { extern void mv_poll(void *screen); mv_poll(screen); }   /* moving controls: a line moved (csrc/modulation) */
         { extern void scope_poll(void *screen); scope_poll(screen); }   /* the scope's frames, 15 a second */
@@ -609,29 +759,40 @@ int wr_poll(void *screen)
         { extern void mix_poll(void *screen); mix_poll(screen); }   /* the MIXER pages' meters (csrc/meter/mixer.c) */
     }
     smp_er_poll();                              /* v0.39: ERASE MOD DATA, a step a pass (erase.c) */
-    { extern void wish_poll(void); wish_poll(); }   /* the wishes record's cells, read and written (csrc/wishes) */
-    { extern void mx_poll(void); mx_poll(); }       /* the matrix's routes laid out for the frame (csrc/matrix) */
+    { extern void mt_slotchk_poll(void); mt_slotchk_poll(); }   /* a slot LOAD after its YES (csrc/mtdata/slotchk112.c) */
+    if (!xfer) {                                /* (2026-11-28: both catch up 2 s after a transfer) */
+        { extern void wish_poll(void); wish_poll(); }   /* the wishes record's cells, read and written (csrc/wishes) */
+        { extern void mx_poll(void); mx_poll(); }       /* the matrix's routes laid out for the frame (csrc/matrix) */
+    }
     { extern void ins_ui_poll(void); ins_ui_poll(); }   /* the inserts: MIX 0 kept running under a MIX route or lock (csrc/inserts) */
     smp_boot();
     jmp_poll();                                 /* DIRECT JUMP's setting, read and written (csrc/jump) */
+    { extern void mt_rx_poll(void); mt_rx_poll(); }   /* Multitone's RESTART (10): the reset 200 ms after it (csrc/multitone/guestrx.c) */
     { extern void msel_poll(void); msel_poll(); }   /* LIVE SELECT: MACHINE SEL's resting cursor, FUNC + G (csrc/msel) */
     { extern void ins_title_poll(void); ins_title_poll(); }   /* a page name slid in: its icon with it (csrc/inserts/ins.c) */
     { extern void load_poll(void); load_poll(); }   /* the DSP load budget: each track's cost (csrc/load) */
     rec_poll();
     { extern void mono_poll(void); mono_poll(); }   /* 2026-11-11: a host's SEL turned (MONOMACHINE's ENGN, DRUM's TYPE): that place's start (rec.c) */
     { extern void as_poll(void); as_poll(); }       /* 2026-11-20: AMP ON/OFF's mask for the DSP (csrc/msel/ampsw.c) */
+    { extern void fxs_poll(void); fxs_poll(); }     /* 2026-11-28: FX 1/3's swaps: picks, slots, labels (csrc/fxswap) */
+    { extern void f2_poll(void); f2_poll(); }       /* 2026-11-22: FILTER 2's knobs, each track's (csrc/filter2) */
+    if (!dlg) { extern void mac_poll(void *screen); mac_poll(screen); }   /* 2026-12-01: MACROS opened (csrc/macros) */
     { extern void hold_poll(void); hold_poll(); }   /* DRONE's HOLD latch (csrc/hold) */
     { extern int dt_poll(void); if (dt_poll()) SET_DIRTY(screen); }   /* the test channel's keys; a redraw turns the glass (csrc/devtest) */
+    { extern void lc_poll(void); lc_poll(); }       /* 2026-11-23: live control's note push, one message a pass at most (csrc/livectl) */
+    { extern void lc_msg_poll(void *screen, int dialog); lc_msg_poll(screen, dlg); }   /* 2026-11-24: its MESSAGE up or gone (msg.c) */
+    { extern void jk_poll(void *screen, int dialog); jk_poll(screen, dlg); }   /* 2026-11-25: its JANK page (jank.c) */
+    { extern void un_poll(int dialog); un_poll(dlg); }   /* 2026-12-02: what the USB link switched to, in the MESSAGE box (csrc/usbfs/usbnote.c) */
     { extern void sm_poll(void); sm_poll(); }       /* 2026-11-21: SAFE MODE's healthy mark and STOP entry (csrc/safemode) */
+    { extern void wr_quest_poll(void *screen, int dirty); wr_quest_poll(screen, IS_DIRTY(screen) & 0xFF); }   /* 2026-11-26: Multitone's
+                                                 * LOAD / NEW question and +Drive stamps (csrc/mtdata/boot112.c); 2026-11-29: it opens on a
+                                                 * quiet main page, one redraw when it opens and one when it closes (wquest.c) */
     wr_names();
 #if FLT_SETS
     flt_names();                                /* the A2 filter machines' FLTR names */
 #endif
 #if DN2_STOCK_UNITS
     { extern void stu_poll(void); stu_poll(); }    /* stock records' units, a build option (md_page.c) */
-#endif
-#if DN2_LFO4
-    { extern void wish_lfo4_poll(void); wish_lfo4_poll(); }   /* LFO4's values from loaded records (csrc/wishes/lfo4.c) */
 #endif
     extern void rvt_poll(void);
     rvt_poll();                                 /* FDN8: the Reverb page's TYPE and names (csrc/fdn8) */
@@ -762,7 +923,7 @@ static void perc_picture(void *c, void *view)
     }
 }
 
-/* v0.26: the Monomachine's machines (types 6, 7: docs/mnm.md), each one page of its eight
+/* v0.26: the Monomachine's machines (types 6, 7: docs/design/md-mnm/mnm.md), each one page of its eight
  * parameters on PERC's eight records. A parameter's knob (0..127) as the DSP reads it
  * (dnfw.perc.program: p = clamp((value >> 8) - lo, 0, top) / top, knob = p x 127, rounded);
  * an enumerated one shows its choice by name, as the Monomachine's screen does. */
@@ -808,7 +969,7 @@ static const char *mnm_text_k(int m, int j, int k)  /* machine M's control J at 
     return mnm_choice_names[mnm_choice_at[m][j] + c];
 }
 
-/* The sample machines (docs/sampler.md). A control's 0..top value, as the DSP reads it
+/* The sample machines (docs/design/sampling/sampler.md). A control's 0..top value, as the DSP reads it
  * (dnfw.sampler.program.ctl). */
 static int smp_get(void *view, u32 id)
 {
@@ -945,6 +1106,11 @@ static void smp_picture(void *c, void *view, int kind)
  * PING's TYPE cell as a name; v0.45: PING removed.) */
 void wr_cell(void *view, void *canvas, int x0, int y0, u32 id)
 {
+    extern int f2_field_drawn(u32 id);          /* (2026-11-26) FILTER 2's page draws its own values through stock's
+                                                 * cells (csrc/filter2/f2_page.c): nothing of filter 1's over them (its
+                                                 * ANALOG MODE, the routes popup's places, the lists, the moving lines) */
+    if (f2_field_drawn(id))
+        return;
     extern void sl_cell(void *view, void *canvas, int x, int y, u32 id);
     sl_cell(view, canvas, x0, y0, id);          /* parameter slides: SLD/SLEN on TRIG page 2 */
     extern void rvt_cell(void *view, void *canvas, int x, int y, u32 id);

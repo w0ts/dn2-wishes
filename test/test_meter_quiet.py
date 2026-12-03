@@ -1,8 +1,8 @@
-"""The CPU label's quiet (csrc/meter/quiet.c, docs/meter.md): compiled for the host and driven through ctypes over a
+"""The CPU label's quiet (csrc/meter/quiet.c, docs/design/ui/meter.md): compiled for the host and driven through ctypes over a
 model of the stock 1.12 memory it reads (the loading view at *0x44648980, the title's message line at *0x446488c8,
 the RPC dispatcher's OsUpgradeState at *0x445fb5d0). What meter.c does with the answer (the label unlit, its hold and
 hysteresis cleared, C read again only from a fresh window) is the emulator's check; the addresses are traced in stock
-1.12's code (docs/meter.md)."""
+1.12's code (docs/design/ui/meter.md)."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""scripts/flash_cli.py against the builder page's own code (tools/web/wishes-flash.js), on the host only.
+"""scripts/flash_cli.py against the builder page's own code (site/wishes-flash.js), on the host only.
 
 Both sides run a whole session against the same fake Digitone II (in-process; no MIDI port is opened):
 the page's createFlasher in node, flash_cli's Flasher here. Every message each side sends (Ping, Version,
@@ -61,8 +61,11 @@ fl = F.createFlasher({ paceMs: 0, send: (b) => { sent.push(Buffer.from(b)); cons
 """
 
 
-def fake_dn2(syx_len: int, bad_crc_at: int | None = None, silent_op: int | None = None, end_status: int = 0):
-    """-> respond(msg) -> reply bytes or None: the same fake as NODE_SESSION's"""
+def fake_dn2(syx_len: int, bad_crc_at: int | None = None, silent_op: int | None = None, end_status: int = 0,
+             start_status: int = 0, mt_info: tuple[int, list[int]] | None = None):
+    """-> respond(msg) -> reply bytes or None: the same fake as NODE_SESSION's. START_STATUS: OsUpgradeStart's
+    answer (1: "Could not initiate OS upgrade", a Multitone guest's); MT_INFO: (status, words) answered to a
+    Multitone INFO (F0 00 20 3C 7D 03), None: no answer (stock)"""
     dev = [0x700]
 
     def reply(ref: int, op: int, payload: bytes) -> bytes:
@@ -71,6 +74,13 @@ def fake_dn2(syx_len: int, bad_crc_at: int | None = None, silent_op: int | None 
         return fc.HEADER + fc.encode87(body) + b"\xF7"
 
     def respond(msg: bytes) -> bytes | None:
+        if msg[:6] == fc.MT_HEADER:
+            if mt_info is None:
+                return None
+            b = fc.decode87(msg[6:-1])
+            st, words = mt_info
+            body = b[:2] + bytes([b[2] | 0x80, st]) + b"".join(fc.be32(w) for w in words)
+            return fc.MT_HEADER + fc.encode87(body) + b"\xF7"
         r = fc.parse(msg)
         if r.op == silent_op:
             return None
@@ -79,7 +89,8 @@ def fake_dn2(syx_len: int, bad_crc_at: int | None = None, silent_op: int | None 
         if r.op == 0x02:
             return reply(r.seq, r.op, b"B123\x001.12\x00")
         if r.op == 0x50:
-            return reply(r.seq, r.op, b"\0\0")
+            return reply(r.seq, r.op, bytes([start_status]) + (b"Could not initiate OS upgrade\0" if start_status
+                                                               else b"\0"))
         if r.op == 0x51:
             n, off = int.from_bytes(r.payload[4:8], "big"), int.from_bytes(r.payload[8:12], "big")
             if off == bad_crc_at:
@@ -103,7 +114,7 @@ def py_session(syx: bytes, install: bool = False, **kw) -> tuple[list[bytes], ob
         if a is not None:
             fl.receive(a)
     fl = fc.Flasher(send, log=lambda s: None, pace_ms=0, timeouts={"PROBE_TIMEOUT_MS": 200, "WRITE_TIMEOUT_MS": 200,
-                                                                    "CANCEL_WAIT_MS": 100,
+                                                                    "CANCEL_WAIT_MS": 100, "MT_INFO_TIMEOUT_MS": 100,
                                                                     "INSTALL_TIMEOUT_MS": 200})
     err = None
     try:
@@ -137,7 +148,7 @@ def test_same_bytes_as_the_web_page(tmp_path):
     js = tmp_path / "session.cjs"
     js.write_text(NODE_SESSION)
     out = tmp_path / "web.bin"
-    r = subprocess.run(["node", str(js), str(ROOT / "tools" / "web" / "wishes-flash.js"), str(syx_path), str(out)],
+    r = subprocess.run(["node", str(js), str(ROOT / "site" / "wishes-flash.js"), str(syx_path), str(out)],
                        capture_output=True, text=True, timeout=300)
     assert r.returncode == 0, r.stderr
     web, buf, i = [], out.read_bytes(), 0
@@ -234,3 +245,50 @@ def test_install_refused_or_unanswered_no_retry_no_cancel():
 def test_install_needs_yes_send():
     with pytest.raises(SystemExit):
         fc.main([str(_syx()), "--install"])
+
+
+# the guest's INFO words: proto 3, not receiving, rx slot 0, next 0, pick 3, pending 0, tries 0, booted as a guest 1
+GUEST_INFO = (0, [3, 0, 0, 0, 3, 0, 0, 1])
+
+
+def _mt_sent(sent: list[bytes]) -> list[bytes]:
+    return [m for m in sent if m[:6] == fc.MT_HEADER]
+
+
+def test_refused_start_in_a_multitone_guest_says_why():
+    """Multitone's kernel refuses OsUpgradeStart in a guest (status 1): one INFO, the guest named, then the cancel"""
+    syx = _syx().read_bytes()
+    sent, fl, err = py_session(syx, start_status=1, mt_info=GUEST_INFO)
+    assert err is not None and err.code == "multitone-guest" and fl.state == "failed"
+    assert "Could not initiate OS upgrade" in str(err) and "STOP" in str(err) and "slot 3" in str(err)
+    mt = _mt_sent(sent)
+    assert len(mt) == 1 and fc.decode87(mt[0][6:-1])[2] == fc.MT_INFO
+    rpc = [fc.parse(m).op for m in sent if m[:6] == fc.HEADER]
+    assert rpc == [1, 2, 1, 2, 0x50, 0x52] and fc.parse(sent[-1]).payload == b"\x00"   # no write, the cancel
+
+
+def test_refused_start_without_multitone_adds_nothing():
+    syx = _syx().read_bytes()
+    for info in (None, (0, [3, 0, 0, 0, 0, 0, 0, 0])):             # stock (no answer); stage 1's own stock
+        sent, fl, err = py_session(syx, start_status=1, mt_info=info)
+        assert err is not None and err.code == "start" and "STOP" not in str(err)
+        assert len(_mt_sent(sent)) == 1
+    sent, fl, err = py_session(syx, start_status=1, mt_info=(4, []))
+    assert err.code == "start" and "busy" in str(err)
+
+
+def test_accepted_start_sends_no_multitone_message():
+    syx = _syx().read_bytes()
+    sent, fl, err = py_session(syx, mt_info=GUEST_INFO)
+    assert err is None and fl.state == "confirm" and not _mt_sent(sent)
+
+
+def test_mt_info_framing_matches_mt_cli():
+    """the INFO request is mt_cli.py's (stock7_cli's pack7 framing on 7D 03)"""
+    import importlib.util as iu
+    sp = iu.spec_from_file_location("stock7_cli", ROOT / "scripts" / "stock7_cli.py")
+    s7 = iu.module_from_spec(sp)
+    sp.loader.exec_module(s7)
+    assert fc.mt_info_message(0x1234) == fc.MT_HEADER + s7.pack7(bytes([0x12, 0x34, 1])) + b"\xF7"
+    assert fc.parse_mt(fc.MT_HEADER + fc.encode87(bytes([0x12, 0x34, 0x81, 0]) + fc.be32(7)) + b"\xF7") == \
+        (0x1234, 0x81, 0, fc.be32(7))

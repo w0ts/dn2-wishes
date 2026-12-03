@@ -1,4 +1,4 @@
-"""Render the CZ audition WAVs (docs/cz.md): python cz/demos.py"""
+"""Render the CZ audition WAVs (docs/design/machines/cz.md): python cz/demos.py"""
 
 import importlib.util
 import pathlib

@@ -24,6 +24,10 @@ typedef unsigned int u32;
 typedef unsigned char u8;
 void *wr_screen_obj = 0;
 int smp_overlay_dirty = 0;
+/* (2026-11-28, fx1-swap) the swaps' neighbours: no pick; an old INSERT 2 of DIST finds a free knob, others none */
+unsigned char fxs_pick[16][3];
+int fxs_migrate(int t, int y, int k1) { (void)t; (void)k1; return y == 10; }
+int f2_title_type(void) { return 0; }
 const char *mu_ins(int type, int knob, int k) { return 0; }      /* the page's draw (ins_draw) is not run here */
 int smp_values_held(void) { return 0; }
 /* (2026-11-21, fx-icons) the FX icons' neighbours (csrc/msel/msel.c): no icon, INSERT SEL never up here */
@@ -39,6 +43,7 @@ void wpop_offer_mv(int slot, const char *label, int n, int cur, const char *(*na
 const char *const amp_title1 = "ENV1/AMP";    /* csrc/scope/scope.c's (matrix's AMP titles; ins_header names it) */
 /* (2026-11-20) the live values' neighbours: no trig held, no lock pool, no route, no line */
 unsigned int sl_ins_held(unsigned int k, unsigned int j) { (void)k; (void)j; return 0x10000u; }
+const unsigned char *(*wpop_icons)(int, int);   /* (2026-11-30: the popup's next icons, popup.c) */
 int sl_ins_set(unsigned int k, unsigned int j, unsigned int v) { (void)k; (void)j; (void)v; return 0; }
 unsigned int mx_ins_routes(unsigned int t) { (void)t; return 0; }
 unsigned char *sl_ui_pool(void) { return 0; }
@@ -63,9 +68,11 @@ int main(void)
             ins_set_record(t, j, f);
         }
     ins_loaded();
-    u32 w[58];
-    ins_words(w);
-    for (int k = 0; k < 58; k++)
+    u32 w[116];
+    extern void ins_words_area(int a, u32 *w);
+    ins_words_area(0, w);                       /* (2026-11-28) both areas */
+    ins_words_area(1, w + 58);
+    for (int k = 0; k < 116; k++)
         printf("%u\n", w[k]);
     for (int t = 0; t < 16; t++)
         for (int j = 0; j < 2; j++) {
@@ -78,6 +85,8 @@ int main(void)
     ins_tpg_words(g);
     for (int k = 0; k < 8; k++)
         printf("%u\n", g[k]);
+    extern unsigned int ins_migrated, ins_dropped;
+    printf("%u\n%u\n", ins_migrated, ins_dropped);
     return 0;
 }
 """
@@ -91,34 +100,40 @@ def exe(tmp_path_factory):
     d = tmp_path_factory.mktemp("insc")
     (d / "h.c").write_text(HARNESS)
     out = d / "insc"
-    r = subprocess.run([cc, "-O1", "-w", "-Dsection(x)=aligned(4)", "-o", str(out), str(d / "h.c"),
+    r = subprocess.run([cc, "-O1", "-w", "-Dsection(x)=aligned(4)", "-DINS_CELL_HOST", "-o", str(out), str(d / "h.c"),
                         str(ROOT / "csrc" / "inserts" / "ins.c")], capture_output=True, text=True)
     if r.returncode:
         pytest.fail(r.stderr[-2000:])
     return out
 
 
+SAVED = 2 * D.TRACKS                            # the records as saved: track t's INSERT 1 and the old INSERT 2 (2 t + j)
+
+
 def run_full(exe, recs: list[list[int]]) -> list[int]:
-    """every number the harness prints: the 58 words, the 32 records as saved, the 8 TAPE PGAIN words"""
+    """every number the harness prints: both areas' 116 words, the 32 records as saved, the 8 TAPE PGAIN words, the
+    migrated and dropped counts"""
     text = "\n".join(str(x) for r in recs for x in r)
     r = subprocess.run([str(exe)], input=text, capture_output=True, text=True, check=True)
     return [int(x) for x in r.stdout.split()]
 
 
 def run(exe, recs: list[list[int]]):
-    text = "\n".join(str(x) for r in recs for x in r)
-    r = subprocess.run([str(exe)], input=text, capture_output=True, text=True, check=True)
-    v = [int(x) for x in r.stdout.split()]
-    return v[:58], [v[58 + 8 * i:58 + 8 * i + 8] for i in range(D.RECORDS)]
+    """-> (the change word, area 2's magic, then both areas' 112 packed words: D.unpack(w[2:]) is the 64 records), the 32
+    records as saved"""
+    v = run_full(exe, recs)
+    return v[:2] + v[2:58] + v[60:116], [v[116 + 8 * i:116 + 8 * i + 8] for i in range(SAVED)]
 
 
 def expected(recs):
-    """what the DSP must get: the record's type with its instance (FDN8 / XDLY: given out in record
-    order, the lowest free; none left: the record OFF), MIX, the knobs"""
+    """what the DSP must get from the 32 saved records: (2026-11-28) INSERT 2 (odd ones) gone, so the 64 records are
+    INSERT 1's at 4 t (the type with its instance: FDN8 / XDLY given out in track order, the lowest free; none left: OFF),
+    the swaps' (no pick here) OFF"""
     used = {D.FDN8: 0, D.XDLY: 0}
     n = {D.FDN8: D.FDN8_INSTANCES, D.XDLY: D.XDLY_INSTANCES}
-    f0s = []
-    for r in recs:
+    out = [0] * (8 * D.RECORDS)
+    for t in range(D.TRACKS):
+        r = recs[2 * t]
         y = r[0] if r[0] < len(D.NAMES) else 0
         f0 = y
         if y in n:
@@ -129,60 +144,61 @@ def expected(recs):
                 f0 = 0
         if y in (D.FUZZ, D.TAPE) and r[1] & 0x80:              # FUZZ's or TAPE's AUTO: saved in MIX's bit 7, sent in field 0's bit 4
             f0 |= D.FZ_AUTO_BIT
-        f0s.append(f0)
-    off = mix_off(recs, f0s)
-    out = []
-    for r, f0, o in zip(recs, f0s, off):
-        knobs = [x & 0x7F for x in r[2:8]]
-        out += [0] * 8 if o else [f0, r[1] & 0x7F] + knobs
+        off = f0 & 0xF != 0 and r[1] & 0x7F == 0                # (2026-11-16) MIX 0: an OFF slot's record, all 0
+        if not off:
+            out[8 * D.rec(t, 0):8 * D.rec(t, 0) + 8] = [f0, r[1] & 0x7F] + [x & 0x7F for x in r[2:8]]
     return out
 
 
-def mix_off(recs, f0s):
-    """2026-11-16 (the User): a record the DSP would run (not OFF, not FULL) at MIX 0 is sent as an OFF slot's record at MIX 0,
-    all eight fields 0 (its instance kept on the ColdFire), but for slot 1 a MOVER while slot 2 sends a voice insert"""
-    off = [f0 & 0xF != 0 and r[1] & 0x7F == 0 for r, f0 in zip(recs, f0s)]
-    for i in range(0, len(recs), 2):
-        if off[i] and f0s[i] & 0xF in D.MOVERS and f0s[i + 1] & 0xF in D.BUILT and not off[i + 1]:
-            off[i] = False
-    return off
+def saved_back(recs):
+    """the records as saved after the load: INSERT 1's as loaded, INSERT 2's OFF (its MIX kept)"""
+    out = []
+    for i, r in enumerate(recs):
+        if i & 1:                                           # (an OFF slot 2 loaded keeps its knobs, as OFF's)
+            out.append([0, r[1] & 0x7F] + ([x & 0x7F for x in r[2:8]] if r[0] == 0 else [0] * 6))
+        else:
+            out.append([r[0], r[1] if r[0] in (D.FUZZ, D.TAPE) else r[1] & 0x7F] + r[2:])
+    return out
 
 
 def test_words_are_design_pack(exe):
     rnd = random.Random(3)
     for _ in range(5):
         recs = [[rnd.choice(range(len(D.NAMES)))] + [rnd.choice((0, 0x80, rnd.randrange(256)))]
-                + [rnd.randrange(128) for _ in range(6)] for _ in range(D.RECORDS)]   # MIX 0 often (2026-11-16)
+                + [rnd.randrange(128) for _ in range(6)] for _ in range(SAVED)]   # MIX 0 often (2026-11-16)
         w, back = run(exe, recs)
-        assert w[2:] == D.pack(expected(recs), 0)[2:]
+        exp = expected(recs)
+        assert w[2:] == D.pack(exp, 0)[2:] + D.pack2(exp, 0)[2:]
         assert w[1] == 0
-        assert back == [[r[0], r[1] if r[0] in (D.FUZZ, D.TAPE) else r[1] & 0x7F] + r[2:]
-                        for r in recs]                         # the record as saved: type, MIX (bit 7 FUZZ's / TAPE's AUTO), knobs
-                                                               # (an old SUB's DRY kept)
+        assert back == saved_back(recs)
 
 
 def test_instances_full_after_the_last(exe):
-    recs = [[D.FDN8, 100, 1, 2, 3, 4, 5, 6] for _ in range(D.RECORDS)]
+    recs = [[D.FDN8, 100, 1, 2, 3, 4, 5, 6] for _ in range(SAVED)]
     w, _ = run(exe, recs)
     table = D.unpack(w[2:])
     sent = [table[8 * i] for i in range(D.RECORDS)]
-    assert sent[:D.FDN8_INSTANCES] == [D.FDN8 | k << D.TYPE_BITS for k in range(D.FDN8_INSTANCES)]
-    assert sent[D.FDN8_INSTANCES:] == [0] * (D.RECORDS - D.FDN8_INSTANCES)   # FULL: OFF to the DSP
+    assert [sent[D.rec(t, 0)] for t in range(D.FDN8_INSTANCES)] == [D.FDN8 | k << D.TYPE_BITS for k in range(D.FDN8_INSTANCES)]
+    assert [sent[D.rec(t, 0)] for t in range(D.FDN8_INSTANCES, D.TRACKS)] == [0] * (D.TRACKS - D.FDN8_INSTANCES)
+    assert all(sent[D.rec(t, j)] == 0 for t in range(D.TRACKS) for j in (1, 2, 3))   # INSERT 2 gone, no swap
 
 
 def test_unknown_type_is_off(exe):
-    recs = [[len(D.NAMES), 100, 1, 2, 3, 4, 5, 6]] + [[0] * 8 for _ in range(D.RECORDS - 1)]   # (13 until JUNO)
+    recs = [[len(D.NAMES), 100, 1, 2, 3, 4, 5, 6]] + [[0] * 8 for _ in range(SAVED - 1)]   # (13 until JUNO)
     w, back = run(exe, recs)
     assert D.unpack(w[2:])[0] == 0 and back[0][0] == 0
 
 
 def test_knobs_off_the_page_are_still_saved_and_sent(exe):
     """2026-11-11: SUB's LEV and DRY, HARM's and RING's LEV are no knobs now; an old project's values play as before"""
-    recs = [[D.SUB, 90, 10, 20, 30, 40, 99, 6], [D.HARM, 80, 1, 2, 3, 4, 77, 6], [D.RING, 70, 1, 2, 3, 66, 5, 6]]
-    recs += [[0] * 8 for _ in range(D.RECORDS - 3)]
+    three = [[D.SUB, 90, 10, 20, 30, 40, 99, 6], [D.HARM, 80, 1, 2, 3, 4, 77, 6], [D.RING, 70, 1, 2, 3, 66, 5, 6]]
+    recs = [[0] * 8 for _ in range(SAVED)]
+    for t, r in enumerate(three):
+        recs[2 * t] = r
     w, back = run(exe, recs)
-    assert D.unpack(w[2:])[:24] == [D.SUB, 90, 10, 20, 30, 40, 99, 6, D.HARM, 80, 1, 2, 3, 4, 77, 6, D.RING, 70, 1, 2, 3, 66, 5, 6]
-    assert back[:3] == recs[:3]
+    got = D.unpack(w[2:])
+    assert [got[8 * D.rec(t, 0):8 * D.rec(t, 0) + 8] for t in range(3)] == three
+    assert [back[2 * t] for t in range(3)] == three
 
 
 def test_new_sub_starts_without_the_dry():
@@ -194,14 +210,17 @@ def test_new_sub_starts_without_the_dry():
 def test_fuzz_auto_is_saved_in_mix_bit_7_and_sent_in_field_0_bit_4(exe):
     """2026-11-13 (the User: AUTO on G for FUZZ, GATE to page 2): an old project's FUZZ (bit 7 clear) loads with AUTO off,
     as before; one saved with AUTO on comes back with it and sends field 0 = FUZZ | bit 4; GATE (field 4) unchanged"""
-    recs = [[D.FUZZ, 100, 10, 20, 30, 40, 55, 66], [D.FUZZ, 0x80 | 90, 1, 2, 3, 4, 77, 88], [D.DIST, 0x80 | 70, 1, 2, 3, 4, 5, 6]]
-    recs += [[0] * 8 for _ in range(D.RECORDS - 3)]
+    three = [[D.FUZZ, 100, 10, 20, 30, 40, 55, 66], [D.FUZZ, 0x80 | 90, 1, 2, 3, 4, 77, 88], [D.DIST, 0x80 | 70, 1, 2, 3, 4, 5, 6]]
+    recs = [[0] * 8 for _ in range(SAVED)]
+    for t, r in enumerate(three):
+        recs[2 * t] = r
     w, back = run(exe, recs)
     got = D.unpack(w[2:])
-    assert got[0:8] == [D.FUZZ, 100, 10, 20, 30, 40, 55, 66]
-    assert got[8:16] == [D.FUZZ | D.FZ_AUTO_BIT, 90, 1, 2, 3, 4, 77, 88]
-    assert got[16:24] == [D.DIST, 70, 1, 2, 3, 4, 5, 6]                      # bit 7 means nothing to DIST: dropped
-    assert back[0] == recs[0] and back[1] == recs[1] and back[2] == [D.DIST, 70, 1, 2, 3, 4, 5, 6]
+    g = [got[8 * D.rec(t, 0):8 * D.rec(t, 0) + 8] for t in range(3)]
+    assert g[0] == [D.FUZZ, 100, 10, 20, 30, 40, 55, 66]
+    assert g[1] == [D.FUZZ | D.FZ_AUTO_BIT, 90, 1, 2, 3, 4, 77, 88]
+    assert g[2] == [D.DIST, 70, 1, 2, 3, 4, 5, 6]                           # bit 7 means nothing to DIST: dropped
+    assert back[0] == three[0] and back[2] == three[1] and back[4] == [D.DIST, 70, 1, 2, 3, 4, 5, 6]
 
 
 def test_fuzz_has_pgain_and_auto_on_page_1_and_gate_on_page_2():
@@ -213,21 +232,21 @@ def test_fuzz_has_pgain_and_auto_on_page_1_and_gate_on_page_2():
 
 def test_tape_pgain_is_saved_in_the_knobs_bit_7_and_sent_by_record(exe):
     """2026-11-13 (the User: PGAIN on F, AUTO on G on TAPE; AGE HISS on page 2): an old project's TAPE (no bit 7s) loads with
-    PGAIN 0 dB and AUTO off, as before; PGAIN -6 dB is saved as 6-bit two's complement in K1..K6's bit 7 and sent, a byte a
-    record, to design.TP_PG_DDR's words; AUTO as FUZZ's (MIX bit 7, field 0 bit 4)"""
+    PGAIN 0 dB and AUTO off, as before; PGAIN -6 dB is saved as 6-bit two's complement in K1..K6's bit 7 and sent, (2026-11-28)
+    a byte a track, to design.TP_PG_DDR's words; AUTO as FUZZ's (MIX bit 7, field 0 bit 4)"""
     s = (-6) & 0x3F
     tape6 = [D.TAPE, 0x80 | 100] + [10 * (k + 1) | ((s >> k) & 1) << 7 for k in range(6)]
-    recs = [[D.TAPE, 100, 10, 20, 30, 40, 50, 60], [0] * 8, [0] * 8, tape6]
-    recs += [[0] * 8 for _ in range(D.RECORDS - 4)]
-    text = "\n".join(str(x) for r in recs for x in r)
-    r = subprocess.run([str(exe)], input=text, capture_output=True, text=True, check=True)
-    v = [int(x) for x in r.stdout.split()]
-    w, back, tpg = v[:58], [v[58 + 8 * i:58 + 8 * i + 8] for i in range(D.RECORDS)], v[58 + 8 * D.RECORDS:]
+    recs = [[0] * 8 for _ in range(SAVED)]
+    recs[0] = [D.TAPE, 100, 10, 20, 30, 40, 50, 60]
+    recs[2] = tape6                                           # track 2's INSERT 1
+    v = run_full(exe, recs)
+    w, back = run(exe, recs)
+    tpg = v[116 + 8 * SAVED:116 + 8 * SAVED + 8]
     got = D.unpack(w[2:])
     assert got[0:8] == [D.TAPE, 100, 10, 20, 30, 40, 50, 60]
-    assert got[24:32] == [D.TAPE | D.FZ_AUTO_BIT, 100, 10, 20, 30, 40, 50, 60]
-    assert back[0] == recs[0] and back[3] == tape6
-    assert len(tpg) == D.TP_PG_WORDS and tpg[0] == ((-6) & 0x7F) << 24 and not any(tpg[1:])   # record 3: word 0 byte 3
+    assert got[8 * D.rec(1, 0):8 * D.rec(1, 0) + 8] == [D.TAPE | D.FZ_AUTO_BIT, 100, 10, 20, 30, 40, 50, 60]
+    assert back[0] == recs[0] and back[2] == tape6
+    assert len(tpg) == 8 and tpg[0] == ((-6) & 0x7F) << 8 and not any(tpg[1:])   # track 2: word 0 byte 1
 
 
 def test_tape_pages_and_pgain_place():
@@ -237,43 +256,52 @@ def test_tape_pages_and_pgain_place():
     link = (ROOT / "csrc" / "sampler" / "link.c").read_text()
     assert "#define TPG_OFFSET (TABLE_READY + 0x100u)" in link and "smp_tables == 2" in link
     from dnfw.sampler import machines as SM
-    assert D.TP_PG_DDR == D.POOL_DDR + SM.TABLE_READY + 0x100 and 4 * D.TP_PG_WORDS == 0x20   # the arbiter's 32 B
+    assert D.TP_PG_DDR == D.POOL_DDR + SM.TABLE_READY + 0x100 and 4 * D.TP_PG_WORDS <= 0x20   # (in) the arbiter's 32 B
 
 
 def test_mix_0_is_sent_off_and_keeps_its_instance(exe):
     """2026-11-16 (the User: an insert at no effect should cost nothing): a slot at MIX 0 gives the dry on the DSP (x + (wet -
     x) x 0) yet ran its type in full; the ColdFire sends it OFF. An FDN8 / XDLY keeps its instance (no FULL elsewhere), and
     its MIX and knobs are still sent and saved"""
-    recs = [[D.FDN8, 0, 1, 2, 3, 4, 5, 6], [D.FDN8, 9, 1, 2, 3, 4, 5, 6], [D.FUZZ, 0x80, 1, 2, 3, 4, 5, 6],
-            [D.TAPE, 0, 7, 7, 7, 7, 7, 7]] + [[0] * 8 for _ in range(D.RECORDS - 4)]
+    four = [[D.FDN8, 0, 1, 2, 3, 4, 5, 6], [D.FDN8, 9, 1, 2, 3, 4, 5, 6], [D.FUZZ, 0x80, 1, 2, 3, 4, 5, 6],
+            [D.TAPE, 0, 7, 7, 7, 7, 7, 7]]
+    recs = [[0] * 8 for _ in range(SAVED)]
+    for t, r in enumerate(four):
+        recs[2 * t] = r
     w, back = run(exe, recs)
     table = D.unpack(w[2:])
-    sent = [table[8 * i] for i in range(4)]
-    assert sent == [0, D.FDN8 | 1 << D.TYPE_BITS, 0, 0]      # slot 0's FDN8 holds instance 0: slot 1's is 1
-    for i in (0, 2, 3):                                       # exactly an OFF slot's record at MIX 0
-        assert table[8 * i:8 * i + 8] == [0] * 8
-    assert table[8 * 1 + 1] == 9
-    assert back[:4] == [r[:] for r in recs[:4]]               # saved as turned
+    sent = [table[8 * D.rec(t, 0)] for t in range(4)]
+    assert sent == [0, D.FDN8 | 1 << D.TYPE_BITS, 0, 0]      # track 1's FDN8 holds instance 0: track 2's is 1
+    for t in (0, 2, 3):                                       # exactly an OFF slot's record at MIX 0
+        assert table[8 * D.rec(t, 0):8 * D.rec(t, 0) + 8] == [0] * 8
+    assert table[8 * D.rec(1, 0) + 1] == 9
+    assert [back[2 * t] for t in range(4)] == four            # saved as turned
 
 
 def test_mix_0_tape_sends_no_pgain_byte(exe):
     """an OFF slot's TAPE PGAIN byte is 0: a TAPE at MIX 0 sends 0 too, at MIX 1 its PGAIN"""
     for mix, want in ((0, 0), (1, 5)):
-        recs = [[D.TAPE, mix] + [(5 >> k & 1) << 7 for k in range(6)]] + [[0] * 8 for _ in range(D.RECORDS - 1)]
+        recs = [[D.TAPE, mix] + [(5 >> k & 1) << 7 for k in range(6)]] + [[0] * 8 for _ in range(SAVED - 1)]
         out = run_full(exe, recs)
-        assert out[-8] & 0x7F == want
+        assert out[-10] & 0x7F == want
 
 
-def test_mix_0_mover_in_slot_1_stays_while_slot_2_is_moved(exe):
-    """slot 1 CHOR at MIX 0 with a voice insert in slot 2: slot 1 is still sent, so slot 2 stays on the bus after it
-    (design.moved); with slot 2 at MIX 0 too, both go OFF"""
-    for slot2_mix, want in ((50, [D.CHOR, D.DIST]), (0, [0, 0])):
-        recs = [[D.CHOR, 0, 1, 2, 3, 4, 5, 6], [D.DIST, slot2_mix, 1, 2, 3, 4, 5, 6]] + \
-            [[0] * 8 for _ in range(D.RECORDS - 2)]
-        w, _ = run(exe, recs)
-        table = D.unpack(w[2:])
-        assert [table[0], table[8]] == want
-        assert D.moved(table, 0) == (slot2_mix != 0)
+def test_an_old_insert_2_moves_to_a_swap_or_is_dropped(exe):
+    """2026-11-28 (fx1-swap, the User): INSERT 2 is gone. A loaded slot 2 of a voice type, not at MIX 0, is offered to FX
+    1/3's swaps (fxs_migrate; the stub takes DIST only); every other slot 2 (a post / bus type, MIX 0, no knob free) is
+    dropped. Slot 2 is OFF after it, saved with its MIX only; INSERT 1 untouched"""
+    recs = [[0] * 8 for _ in range(SAVED)]
+    recs[0], recs[1] = [D.CHOR, 100, 1, 2, 3, 4, 5, 6], [D.DIST, 50, 1, 2, 3, 4, 5, 6]     # track 1: DIST -> a swap
+    recs[3] = [D.FUZZ, 50, 1, 2, 3, 4, 5, 6]                                                # track 2: FUZZ, no knob free
+    recs[5] = [D.DIST, 0, 1, 2, 3, 4, 5, 6]                                                 # track 3: MIX 0: dropped
+    recs[7] = [D.FDN8, 90, 1, 2, 3, 4, 5, 6]                                                # track 4: a bus type
+    v = run_full(exe, recs)
+    w, back = run(exe, recs)
+    assert v[-2:] == [1, 3]                                   # migrated, dropped
+    table = D.unpack(w[2:])
+    assert table[0:8] == [D.CHOR, 100, 1, 2, 3, 4, 5, 6]
+    assert all(table[8 * D.rec(t, j)] == 0 for t in range(D.TRACKS) for j in (1, 2, 3))
+    assert [back[i] for i in (1, 3, 5, 7)] == [[0, 50] + [0] * 6, [0, 50] + [0] * 6, [0] * 8, [0, 90] + [0] * 6]
 
 
 TURN_HARNESS = r"""
@@ -287,6 +315,10 @@ typedef unsigned char u8;
 unsigned char host_track = 0;
 void *wr_screen_obj = 0;
 int smp_overlay_dirty = 0;
+/* (2026-11-28, fx1-swap) the swaps' neighbours: no pick; an old INSERT 2 of DIST finds a free knob, others none */
+unsigned char fxs_pick[16][3];
+int fxs_migrate(int t, int y, int k1) { (void)t; (void)k1; return y == 10; }
+int f2_title_type(void) { return 0; }
 const char *mu_ins(int type, int knob, int k) { return 0; }
 int smp_values_held(void) { return 0; }
 /* (2026-11-21, fx-icons) the FX icons' neighbours (csrc/msel/msel.c): no icon, INSERT SEL never up here */
@@ -299,6 +331,7 @@ unsigned int ovw_pass = 0;
 void wpop_offer(int slot, const char *label, int n, int cur, const char *(*name)(int, int), const char *(*tag)(int, int), int arg) {}
 void wpop_offer_mv(int slot, const char *label, int n, int cur, const char *(*name)(int, int), const char *(*tag)(int, int), int arg,
                    void (*move)(int, int)) {}
+const unsigned char *(*wpop_icons)(int, int);   /* (2026-11-30: the popup's next icons, popup.c) */
 const char *const amp_title1 = "ENV1/AMP";
 /* (2026-11-20) the live values' neighbours: no trig held, no lock pool, no route, no line */
 unsigned int sl_ins_held(unsigned int k, unsigned int j) { (void)k; (void)j; return 0x10000u; }
@@ -352,7 +385,7 @@ def test_a_type_picked_starts_at_mix_0_a_loaded_one_keeps_its_mix(tmp_path):
     (tmp_path / "ins_host.c").write_text(src.replace(line, "extern unsigned char host_track;\n#define UI_TRACK host_track"))
     (tmp_path / "h.c").write_text(TURN_HARNESS)
     out = tmp_path / "turn"
-    r = subprocess.run([cc, "-O1", "-w", "-Dsection(x)=aligned(4)", "-I", str(ROOT / "csrc" / "inserts"), "-o", str(out),
+    r = subprocess.run([cc, "-O1", "-w", "-Dsection(x)=aligned(4)", "-DINS_CELL_HOST", "-I", str(ROOT / "csrc" / "inserts"), "-o", str(out),
                         str(tmp_path / "h.c"), str(tmp_path / "ins_host.c")], capture_output=True, text=True)
     if r.returncode:
         pytest.fail(r.stderr[-2000:])
@@ -373,6 +406,10 @@ typedef unsigned char u8;
 unsigned char host_track = 0;
 void *wr_screen_obj = 0;
 int smp_overlay_dirty = 0;
+/* (2026-11-28, fx1-swap) the swaps' neighbours: no pick; an old INSERT 2 of DIST finds a free knob, others none */
+unsigned char fxs_pick[16][3];
+int fxs_migrate(int t, int y, int k1) { (void)t; (void)k1; return y == 10; }
+int f2_title_type(void) { return 0; }
 const char *mu_ins(int type, int knob, int k) { return 0; }
 int smp_values_held(void) { return 0; }
 /* (2026-11-21, fx-icons) the FX icons' neighbours (csrc/msel/msel.c): no icon, INSERT SEL never up here */
@@ -384,6 +421,7 @@ int ovw_fx_held(void) { return 0; }
 unsigned int ovw_pass = 0;
 void wpop_offer_mv(int slot, const char *label, int n, int cur, const char *(*name)(int, int), const char *(*tag)(int, int), int arg,
                    void (*move)(int, int)) {}
+const unsigned char *(*wpop_icons)(int, int);   /* (2026-11-30: the popup's next icons, popup.c) */
 const char *const amp_title1 = "ENV1/AMP";
 /* (2026-11-20) the live values' neighbours: no trig held, no lock pool, no route, no line */
 unsigned int sl_ins_held(unsigned int k, unsigned int j) { (void)k; (void)j; return 0x10000u; }
@@ -466,7 +504,7 @@ def auto_exe(tmp_path_factory):
     (d / "ins_host.c").write_text(src.replace(line, "extern unsigned char host_track;\n#define UI_TRACK host_track"))
     (d / "h.c").write_text(AUTO_HARNESS)
     out = d / "auto"
-    r = subprocess.run([cc, "-O1", "-w", "-Dsection(x)=aligned(4)", "-I", str(ROOT / "csrc" / "inserts"), "-o", str(out),
+    r = subprocess.run([cc, "-O1", "-w", "-Dsection(x)=aligned(4)", "-DINS_CELL_HOST", "-I", str(ROOT / "csrc" / "inserts"), "-o", str(out),
                         str(d / "h.c"), str(d / "ins_host.c")], capture_output=True, text=True)
     if r.returncode:
         pytest.fail(r.stderr[-2000:])
@@ -519,10 +557,10 @@ def test_a_saved_auto_on_stays_on_after_a_reload(auto_exe):
             D.HARM: [D.HARM, 90, 1, 2, 3, 4, 5, 127], D.FUZZ: [D.FUZZ, 0x80 | 90, 1, 2, 3, 4, 5, 6],
             D.TAPE: [D.TAPE, 0x80 | 90, 1, 2, 3, 4, 5, 6]}
     for y, rec in recs.items():
-        rows = drive(auto_exe, ["t 5", "u 2", "l 5 1 " + " ".join(map(str, rec)), "r", "w", "k 8 -3", "k 3 2", "r"])
+        rows = drive(auto_exe, ["t 5", "u 1", "l 5 0 " + " ".join(map(str, rec)), "r", "w", "k 8 -3", "k 3 2", "r"])
         assert rows[0] == rec and auto_of(rows[0])
         table = D.unpack(rows[1][2:])
-        sent = table[8 * 11:8 * 11 + 8]                                    # record 2 t + j = 11
+        sent = table[8 * D.rec(5, 0):8 * D.rec(5, 0) + 8]                 # (2026-11-28: INSERT 1, record 4 t; INSERT 2 gone)
         assert (sent[0] & D.FZ_AUTO_BIT) if y in (D.FUZZ, D.TAPE) else sent[7] == 127
         assert auto_of(rows[2]) and rows[2][1] & 0x7F == 87
 

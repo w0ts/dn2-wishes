@@ -1,4 +1,4 @@
-"""Stereo study (docs/stereo-assessment.md): where in the per-track chain (sw 0x1c8ef1) the
+"""Stereo study (docs/design/sampling/stereo-assessment.md): where in the per-track chain (sw 0x1c8ef1) the
 mono track buffer becomes the per-track stereo buffer 0x257ee8 + 0x100 t.
 
     python scripts/sharc_stereo_probe.py [--blocks N]
@@ -25,7 +25,7 @@ import sharc_waverider_m4 as m4          # noqa: E402
 
 STEREO = 0x257EE8
 WATCH = (0x257EE8, 0x258F68, 0x259F68)     # per-track stereo; routing A (post-chain); B (raw panned)
-SENDS = (0x25AF68, 0x25B268, 0x25B568)     # the FX sends 0x1c1738 writes (docs/link-research.md)
+SENDS = (0x25AF68, 0x25B268, 0x25B568)     # the FX sends 0x1c1738 writes (docs/research/sharc/link-research.md)
 CHAIN = 0x1C8EF1
 
 

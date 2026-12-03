@@ -9,7 +9,7 @@ was meant in earlier hand-written patches.
 
 What transfers is purely the ColdFire ISA. Nothing about the Octatrack's
 memory map, engine or safe-cave addresses is carried here; that is
-`patch/cave.py`'s and `docs/memory-map.md`'s business, keyed to the DN2.
+`patch/cave.py`'s and `docs/research/coldfire/memory-map.md`'s business, keyed to the DN2.
 
 Divergences from the source, so the next reader does not assume a verbatim copy:
 
@@ -22,7 +22,7 @@ Divergences from the source, so the next reader does not assume a verbatim copy:
 
 This encoder is the no-toolchain path and the way to build one-line hook
 branches. For anything larger than a few instructions, `patch/assemble.py`
-runs the real assembler instead; see `docs/references.md` (ems-octakit).
+runs the real assembler instead; see `docs/research/references.md` (ems-octakit).
 """
 
 from __future__ import annotations

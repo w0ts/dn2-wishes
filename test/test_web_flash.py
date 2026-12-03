@@ -1,4 +1,5 @@
-"""The builder's "Flash from this page" step (tools/web/wishes-flash.js, wired in tools/web/builder.html).
+"""The OS update protocol of site/wishes-flash.js (no page loads it any more; scripts/flash_cli.py is its port,
+test_flash_cli.py), and the builder's install of Wishes into a Multitone slot (Wishes is never flashed).
 
 It sends an OS image to the Digitone II over USB, so it is held to what Elektron Transfer was recorded
 sending (2026-11-21): the same OsUpgradeStart, the same OsUpgradeWrite bytes (2,048-byte chunks, Transfer's
@@ -21,7 +22,7 @@ import subprocess
 import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-WEB = ROOT / "tools" / "web"
+WEB = ROOT / "site"
 HARNESS = ROOT / "scripts" / "web_flash_check.mjs"
 SYX_SHA8 = "9b89e2b9"          # DN2wishes v0.65.1, the file the recording carried
 
@@ -71,44 +72,25 @@ def test_the_page_replays_transfers_recorded_update_byte_for_byte():
     assert rep["writes"] == 1245
 
 
-def test_the_page_offers_the_flash_only_beside_the_cleared_build():
+def test_the_builder_never_flashes():
+    """the builder only builds, saves and installs into a Multitone slot (the User, 2026-11-25: "Remove it now"): no
+    flash section, no OS update code; wishes-flash.js stays only as what scripts/flash_cli.py ports (test_flash_cli)"""
     page = (WEB / "builder.html").read_text(encoding="utf-8")
-    assert '<script src="wishes-flash.js"></script>' in page
-    # (2026-11-21, the User: connect without waiting for the build) the section shows at load and Connect works;
-    # with no build there are no bytes, the image check fails, and Flash stays disabled
-    assert '<section id="flashSec" hidden>' in page and '$("#flashSec").hidden = false;' in page
-    assert "function flashBytes() { return built ? built.syx : null; }" in page
-    assert "fl.img = b ? WishesFlash.checkImage(b) : { ok: false, errors: [] };" in page
-    assert '$("#fGo").disabled = !midi || fl.busy || !fl.img.ok' in page
-    assert "if (fl.busy || !built || !fl.flasher" in page
-    # built is set only by the verdict; the bytes are re-checked right before they are sent
-    assert "built = v.save ? { syx, got, r, rec, stock: stockOk ? stock : null } : null;" in page
-    assert "if (!(await flashVerified()))" in page
-    assert "verdictOf(built.r, built.rec, await hex(built.syx)).save" in page    # no stock flash (the User, 2026-11-22)
-    # never a file picked for the flash: the only file inputs are step 1's
+    assert 'id="flashSec"' not in page and "wishes-flash.js" not in page and "WishesFlash" not in page
+    assert "OsUpgrade" not in page and "UPGRADE OS NOW" not in page
     assert page.count('<input type="file"') == 4                       # the four of step 1
-    assert "<input type=\"file\"" not in page.split('id="flashSec"', 1)[1].split("</section>", 1)[0]
 
 
-def test_the_page_never_starts_by_itself():
-    page = (WEB / "builder.html").read_text(encoding="utf-8")
-    script = page.split("<script>")[1]
-    assert script.count("requestMIDIAccess({ sysex: true })") == 1
-    assert re.search(r'\$\("#fConnect"\)\.onclick = async \(\) => \{.*?requestMIDIAccess\(\{ sysex: true \}\)', script, re.S)
-    assert script.count(".flash(") == 1
-    go = script.split('$("#fGo").onclick = async () => {', 1)[1]
-    assert go.index("confirm(") < go.index(".flash(")                  # clicked, then confirmed once more
-    assert go.index("flashVerified()") < go.index(".flash(")
-    for tick in ("+Drive", "Stable power", "Transfer, Overbridge", "DIN MIDI cable", "UPGRADE OS NOW?"):
-        assert tick in page.split('id="fChecks"', 1)[1].split("</div>", 1)[0], tick
-    assert "every(i => i.checked)" in script and "!(fl.dev && fl.dev.ok)" in script
-
-
-def test_the_site_carries_the_module(tmp_path):
-    out = tmp_path / "site"
-    subprocess.run(["bash", str(ROOT / "scripts" / "make_site.sh"), str(out), "--preview"], check=True, capture_output=True)
-    assert (out / "wishes-flash.js").read_bytes() == (WEB / "wishes-flash.js").read_bytes()
-    assert '<script src="wishes-flash.js"></script>' in (out / "builder.html").read_text(encoding="utf-8")
+def test_wishes_goes_into_a_multitone_slot(tmp_path):
+    """with a pretend DN2 in the page: Multitone present: the build into a slot and PICK; absent: the installer with
+    the step 1 stock file, then after the restart into a slot and PICK (scripts/web_builder_install_check.mjs)"""
+    from test.web_site import build_site, run_check, served
+    out = build_site(tmp_path / "site")
+    with served(out) as base:
+        rep = run_check("web_builder_install_check.mjs", base)
+    names = {c["name"] for c in rep["checks"]}
+    assert "into slot 1, the checked container byte for byte (its CRC read back), then PICK 1" in names
+    assert "the installer mounts with the step 1 file (not asked twice)" in names
 
 
 # -- the local test switch (2026-11-21): a brick-risk-only TEST build, localhost + --preview + ?localtest=1 only --
@@ -156,12 +138,13 @@ def test_the_public_bundle_refuses_the_switch(tmp_path):
     # make_site.sh in a layout whose wishes/ holds that row: refused without --preview, marker with it
     repo = tmp_path / "repo"
     repo.mkdir()
-    for n in ("scripts", "tools", "presets", "docs", "LICENSE", "THIRD-PARTY.md"):
+    for n in ("scripts", "site", "presets", "docs", "third_party", "LICENSE", "THIRD-PARTY.md", "site.json"):
         (repo / n).symlink_to(ROOT / n)
     shutil.copytree(wish, repo / "wishes")
     site = tmp_path / "public"
     r = subprocess.run(["bash", str(repo / "scripts" / "make_site.sh"), str(site)], capture_output=True, text=True)
-    assert r.returncode != 0 and "--preview" in r.stderr and not site.exists()
+    # (refused by the Pages check, site.json's first step, before the layout's own --preview refusal)
+    assert r.returncode != 0 and ("--preview" in r.stderr or "--check-site" in r.stderr) and not site.exists()
     prev = tmp_path / "preview"
     subprocess.run(["bash", str(repo / "scripts" / "make_site.sh"), str(prev), "--preview"], check=True, capture_output=True)
     assert json.loads((prev / "localtest-preview.json").read_text()) == {"preview": True}
@@ -176,4 +159,4 @@ def test_the_page_shows_the_banner_and_asks_the_marker_only_for_the_switch():
     page = (WEB / "builder.html").read_text(encoding="utf-8")
     assert 'id="testBanner" class="banner err" hidden' in page and "TEST BUILD" in page.split('id="testBanner"')[1][:200]
     assert 'getJson("localtest-preview.json")' in page and "localtest=1" in page
-    assert page.count("verdictOf(") >= 3 and "WishesVerdict.verdict(" not in page
+    assert page.count("verdictOf(") >= 2 and "WishesVerdict.verdict(" not in page   # the build and Save (no flash any more)

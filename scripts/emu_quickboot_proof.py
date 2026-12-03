@@ -1,4 +1,4 @@
-"""v0.43 (docs/emu-speed.md): boot N instructions with and without dspboot's global per-instruction
+"""v0.43 (docs/guides/gate/emu-speed.md): boot N instructions with and without dspboot's global per-instruction
 hook and hash the end state (all mapped memory, PC, SR, A0-A7, D0-D7). Usage: MODE IMAGE N, MODE
 cover or nocover; the two lines must match."""
 import sys, os, time, hashlib

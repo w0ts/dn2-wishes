@@ -1,6 +1,6 @@
 """SHFT as the DSP computes it: the contract `ping.asm`'s SHFT path is held to, bit for bit.
 
-`shft/model.py` is the sound (`docs/shft.md`). This is the same design in float32, in
+`shft/model.py` is the sound (`docs/design/effects/shft.md`). This is the same design in float32, in
 the operations and the order the SHARC code performs them (`dnfw.ping.live`'s rules:
 add, subtract, multiply, min/max, compare, FLOAT/TRUNC, table reads; no division, no
 sin, no tanh). It reuses PING's float32 helpers and its ATK and DEC tables.

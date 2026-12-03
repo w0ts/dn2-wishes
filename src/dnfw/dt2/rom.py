@@ -1,5 +1,5 @@
 """The Digitakt II's DSP image (section 7 of the owner's DT2 OS 1.16/1.17 file), read at
-build time for the two tables its sample reader uses (docs/sampler.md, v0.18).
+build time for the two tables its sample reader uses (docs/design/sampling/sampler.md, v0.18).
 
 The image is Elektron's, so neither it nor anything copied out of it is in this
 repository: the build reads the owner's copy (`DT2_SECTION7`, default

@@ -1,6 +1,6 @@
 """Does the real loader lay out the platform's area the way `dnfw.mods.platform` says?
 
-    # in WSL, with digikit's venv (docs/emulator.md):
+    # in WSL, with digikit's venv (docs/guides/tools/emulator.md):
     DT2_SECTIONS=/root/dn2-sections-111 /root/dn2-emu-venv/bin/python -u \
         scripts/emu_platform_check.py out/platform/trio/section_3_MAIN_OS.bin
 

@@ -4,7 +4,7 @@
     python tools/dn2screen.py NAME --gif SECONDS      # an animation, in real time
 
 Reads the two 1,024-byte panel buffers (`0x44622bc8` and `0x44622fc8`, 128 x 64 at
-1 bpp; docs/display-path.md) over the read-only probe's PEEK and writes each as a
+1 bpp; docs/research/coldfire/display-path.md) over the read-only probe's PEEK and writes each as a
 PNG: `DIR/NAME.K.a.png` and `DIR/NAME.K.b.png`. The firmware double-buffers, so one
 of the two is the frame on the glass and the other the one being drawn; a read can
 also land mid-draw, so take a few (`--n`) and keep the clean ones.

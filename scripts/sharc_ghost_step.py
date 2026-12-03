@@ -1,5 +1,5 @@
 """The SHARC runner's ghost step (2026-11-20, the User: a ghost delay long after, the unit idle; "are we sure we
-don't have overlaps?"). Gate step sharc:ghost (parts ghost-z, ghost-d, ghost-h; docs/memory-map.md "The DSP's write windows").
+don't have overlaps?"). Gate step sharc:ghost (parts ghost-z, ghost-d, ghost-h; docs/research/coldfire/memory-map.md "The DSP's write windows").
 
 Every scenario runs with a WRITE WATCH: every DM write the image's code makes (not the harness's pokes) is
 attributed to the code object its PC lies in (our L1 / L2 objects by their spans, everything else "stock") and to
@@ -281,7 +281,7 @@ def bus_table(on: bool, b: int = 0) -> bytes:
         if jump and b >= jump:                                # jump into the lines' never-written part
             rows[(0, 0)] = rec(D.XDLY, 0, 127, 127, 127, rows[(0, 0)][4], 0, 90)
         for (t, j), v in rows.items():
-            out[8 * (2 * t + j):8 * (2 * t + j) + 8] = bytes(v)
+            out[8 * (4 * t + j):8 * (4 * t + j) + 8] = bytes(v)
     return bytes(out)
 
 
@@ -307,7 +307,7 @@ def stale_fill(M5, st, seed: int) -> int:
     areas = [(D.MV_RING_DDR, D.MV_INSTANCES * 2048), (plk.BIG_DDR, 16 * plk.BIG_STRIDE),
              (D.FDN8_RING_DDR, D.FDN8_INSTANCES * D.FDN8_RING_STRIDE),
              (D.XDLY_LINES_DDR, D.XDLY_INSTANCES * D.XDLY_LINES_STRIDE),
-             (dsp.PARA_POOL_L2, dsp.PARA_POOL_BYTES)]
+             (dsp.PARA_POOL_L2, dsp.PARA_POOL_BYTES), (dsp.PARA_POOL2_L2, dsp.PARA_POOL2_BYTES)]
     # 2026-11-20, measured on the unit (SCAN, idle, 42 min after power-on): every other word of these areas is
     # non-finite (the bus FDN8 rings, the bus XDLY lines, PLAITS' big buffers: the odd words; the moved inserts'
     # rings: the even ones). So: odd words NaN (0xFFFFFFFF), even words noise

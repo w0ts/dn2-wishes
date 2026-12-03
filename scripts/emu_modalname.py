@@ -1,12 +1,12 @@
 """What string does the destination modal hand its section headers?
 
-    # in WSL, with digikit's venv (docs/emulator.md):
+    # in WSL, with digikit's venv (docs/guides/tools/emulator.md):
     DT2_SECTIONS=/root/dn2-sections-111 /root/dn2-emu-venv/bin/python -u \
         scripts/emu_modalname.py
 
 `fxbrowser2` works — the FX destinations are selectable and they modulate — but
 the **Chorus section header draws `ERR`** while Delay and Reverb draw `DEL` and
-`REV`. `docs/fx-master-modulation.md` §22 has five dead leads and one unread
+`REV`. `docs/research/parameters/fx-master-modulation.md` §22 has five dead leads and one unread
 piece: *what the modal calls to name a section*.
 
 This runs it instead of reading it.
@@ -44,7 +44,7 @@ beside Reverb's and Delay's -- 11 on `fxbrowser2` against stock's 8, groups
 all during construction, on either image**. So the text is fetched when a row is
 drawn, which is why every construction-side theory in §22 failed. The draw is
 `scripts/emu_fxname.py`, and the answer is `0x400dc3f0` and the group-name table
-at `0x401f76f4`: `docs/fx-master-modulation.md` §23.
+at `0x401f76f4`: `docs/research/parameters/fx-master-modulation.md` §23.
 """
 
 from __future__ import annotations

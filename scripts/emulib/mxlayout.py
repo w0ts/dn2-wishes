@@ -3,6 +3,11 @@
 MX_MAGIC is 'MX' << 16 | sizeof(struct mx_state). The size depends on two build switches: DN2_ROUTE8 (a route 8 bytes
 in place of 12) and DN2_LFO4 (env_out's rows 40 words in place of 30). Each pair gives a different size, so the magic
 says which layout a run's MX_RAM holds; the harnesses read offsets from here instead of hard-coding them.
+(2026-12-02, cpusafe 3a) env_out's rows 8 words a voice, 16-byte aligned (lfo_w 8); (2026-12-02, sram-p0) env_out
+moved to on-chip SRAM (lfo_w 0: env_out_at() gives its address) and each track's live table copied to SRAM for the
+frame: the build's layout since; the others are kept for older snapshots. (2026-12-02, round 2 B) those copies moved
+from O / P0 to the mode-keyed homes (csrc/include/sram_pool.h MK; emu_matrix.mk_armed), the envelopes (struct
+mx_state's env) to P0: the struct keeps their place, so its size and these offsets are unchanged.
 
     from emulib import mxlayout
     L = mxlayout.of_magic(m.long(MX_RAM))      # -> Layout, or ValueError for a size no build makes
@@ -13,14 +18,14 @@ from __future__ import annotations
 
 from typing import NamedTuple
 
-SLOTS = 23
+SLOTS = 16                          # (2026-11-30, the User: 16 route slots, was 23)
 HEAD = 720                          # magic .. e2_locked, padded: tab[16][2] starts here (both switches)
 ROW_B = 2 * 16 * 101                # scratch, e2row: 16 rows of 101 cells
 
 
 class Layout(NamedTuple):
     entry: int                      # a route's bytes: 12, or 8 (DN2_ROUTE8)
-    lfo_w: int                      # env_out's words a voice: 30, or 40 (DN2_LFO4)
+    lfo_w: int                      # env_out's words a voice: 8 (2026-12-02, aligned 16), or 30 / 40 (older builds)
     tab_b: int                      # struct mx_tab's bytes
     env2: int                       # its ENV2 knobs (7 bytes), then mute1
     e2w: int                        # its ENV2 knob cells (8 u16)
@@ -34,20 +39,51 @@ class Layout(NamedTuple):
     size: int
 
 
+EO_SRAM = 0x80001010                # (2026-12-02, sram-p0) env_out in on-chip SRAM (csrc/include/sram_pool.h SP_EO)
+TAB_O, TAB_P0 = 0x80001210, 0x8000F990   # ... (sram-p0 builds only) each track's live table's SRAM copy: tracks 0..8
+                                    # in O, 9..15 in P0; (round 2 B) in the mode-keyed homes instead
+KROW_SRAM, KROW_CELLS = 0x80005F50, 40   # ... each voice's knob row (ENV2 0-7, inserts 8-21, FILTER 2 22-35, SPREAD 36,
+                                    # sink 37): the frame's scratch in the DSP frame (F), valid only inside mx_eval
+
+
+def env_out_at(L: "Layout", mx_ram: int) -> int:
+    """the address of env_out's first word: MX_RAM + L.env_out, or SRAM (sram-p0: lfo_w 0)"""
+    return EO_SRAM if L.lfo_w == 0 else mx_ram + L.env_out
+
+
+def tlive_at(t: int) -> int:
+    """(sram-p0 builds only) track T's live table's SRAM copy, the one the frame reads (the master stays at L.tab);
+    (round 2 B) the copies are in the armed mode-keyed home (emu_matrix.mk_armed), or the frame reads the masters"""
+    return TAB_O + 228 * t if t < 9 else TAB_P0 + 228 * (t - 9)
+
+
 def layout(entry: int, lfo_w: int) -> Layout:
+    """LFO_W 0: (2026-12-02, sram-p0) env_out (SRAM, EO_SRAM; rows of 8 words), the scratch row and the knob rows
+    (SRAM, KROW_SRAM: the frame's scratch, KROW_CELLS cells a voice) not in struct mx_state: L.env_out, L.scratch,
+    L.e2row -1"""
     tab_b = SLOTS * entry + 8 + 16 + 12
     none = HEAD + 32 * tab_b
     env_out = none + tab_b
+    if lfo_w == 8:                  # (2026-12-02) env_out aligned 16, the struct's size a multiple of 16
+        env_out = (env_out + 15) & ~15
     scratch = env_out + 4 * 16 * lfo_w
     e2row = scratch + ROW_B
     iroute = e2row + ROW_B
+    if lfo_w == 0:                  # (sram-p0) env_out, the scratch row and the knob rows all out of the struct
+        env_out = scratch = e2row = -1
+        iroute = none + tab_b
+    size = iroute + 32
+    if lfo_w == 8:
+        size = (size + 15) & ~15
     return Layout(entry, lfo_w, tab_b, SLOTS * entry, SLOTS * entry + 8, SLOTS * entry + 24, HEAD, none, env_out,
-                  scratch, e2row, iroute, iroute + 32)
+                  scratch, e2row, iroute, size)
 
 
-ALL = {lay.size: lay for lay in (layout(e, w) for e in (12, 8) for w in (30, 40))}
-assert len(ALL) == 4, "every switch pair a different size"
-assert layout(12, 30).env_out == 0x2B08 and layout(12, 30).nx1 == 300, "the 12-byte layout as before"
+ALL = {lay.size: lay for lay in (layout(e, w) for e in (12, 8) for w in (0, 8, 30, 40))}
+assert len(ALL) == 8, "every switch pair a different size"
+assert layout(12, 30).env_out == 0x2034 and layout(12, 30).nx1 == 216, "the 12-byte layout (16 slots; 23: 0x2B08, 300)"
+assert layout(12, 8).env_out == 0x2040 and layout(12, 8).size == 15264, "the packed rows (host test: 15264 B)"
+assert layout(12, 0).size == 8276 and layout(12, 0).iroute == 8244, "sram-p0: env_out, the rows in SRAM (8276 B)"
 
 
 def of_size(size: int) -> Layout:

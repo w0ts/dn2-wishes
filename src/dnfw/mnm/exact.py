@@ -1,5 +1,5 @@
 """The Monomachine's increments in integer arithmetic, as its kernel and renders compute them
-(docs/mnm.md). The DSP computes them in float from the DN2's pitch (each machine's `pitch`);
+(docs/design/md-mnm/mnm.md). The DSP computes them in float from the DN2's pitch (each machine's `pitch`);
 the tests compute them here from the golden runs' own increment A and pitch word F, so a
 machine's per-sample code is checked on exactly the Monomachine's increments, and `pitch`
 is checked against these separately."""

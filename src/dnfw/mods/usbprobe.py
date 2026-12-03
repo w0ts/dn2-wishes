@@ -7,7 +7,7 @@ The instrument answers SysEx on its own channel, `F0 00 20 3C 7D 00 ... F7`
 a stock OS drops it), over USB only, with three commands, all of which only
 read: HELLO, STATS (the audio-frame ISR's cost, idle time, and DSP liveness)
 and PEEK (DDR, the on-chip SRAM and the SSI0 audio windows; never a peripheral
-register). `tools/dn2probe.py` is the other end; `docs/usbprobe.md` has the
+register). `tools/dn2probe.py` is the other end; `docs/guides/tools/usbprobe.md` has the
 sites, the evidence and the hardware test.
 
 The protocol and the router hook are irpina's (irpina/digihealth, and irpina's

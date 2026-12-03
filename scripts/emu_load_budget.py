@@ -1,4 +1,4 @@
-"""The DSP load budget at note-on (csrc/load, docs/load-budget.md) on stock 1.12's own voice allocator, in the emulator.
+"""The DSP load budget at note-on (csrc/load, docs/design/dsp-load/load-budget.md) on stock 1.12's own voice allocator, in the emulator.
 
     # inside the bench (bench_ns112.sh: DT2_SECTIONS, digikit at /mnt/d/01_Code/Z_Personal/digikit-up):
     python scripts/emu_load_budget.py [--snapshot S] [--json OUT]
@@ -34,6 +34,13 @@ stole, as every voice was released, and judged by a fixed LOAD_AVAIL the unit's 
 16. a heavy note's further releases never take a PARA track's voice (HOLD keeps a chord's note-off back); PARA OFF
     takes its next oldest;
 17. JUNO: a chord priced by JUNO's own BASE and ADD.
+2026-11-25 (the unit: JUNO / ANALOG chords, UNISON and PARA one voice with nothing else playing):
+18. a 3-note chord at the unit's idle rooms (bus pass 44,768, the voices' own 134,800): three slots, none stolen;
+19. the same without the voices' room reported: the bus room decides as before, the later notes steal.
+2026-11-25 (the User: each unison voice carries a copy of the whole PARA chord; csrc/para/one.c), track 0 PARA, UNISON 3:
+20. a PARA note that reaches load_pre asks UNISON x a chord of one: 3 x (voice + BASE);
+21. three copies of a chord of 4 (one a slot) are priced 3 x (BASE + ADD[4]) over the same three slots PARA OFF: the
+    budget prices UNISON x the chord.
 Exit 0 when every check passes.
 """
 
@@ -170,16 +177,6 @@ def install(e: Emu) -> dict:
             i += 1
     for load, code, _what in W._chunks():
         e.write(load, code)
-    # 2026-11-16: with lfo4 shipped (pages.lfo4_on), the wishes' memcpy / memset stubs go on into lfo4's
-    # (csrc/wishes/hooks.S): its CODE chunks too, or the allocator's tick copy (0x4002a414's memcpy) runs into
-    # unmapped code (an exception, the crash printer: every scenario's state was then never built)
-    from dnfw.waverider import pages as PG
-    if PG.lfo4_on():
-        from dnfw.mods import lfo4 as L4
-        from dnfw.mods import platform as PL
-        for _, data in L4._chunks(bytes.fromhex(L4._spec()["blob"])):
-            chunk = PL.area.CodeChunk.unpack(data)
-            e.write(chunk.load, chunk.image + bytes(chunk.bss))
     if hasattr(e.m, "flush"):
         e.m.flush()
     print(f"  installed {n} edited runs and {len(W._chunks())} chunks", flush=True)
@@ -220,8 +217,12 @@ class Kit:
         # the track's next note before the budget sees it: scripts/emu_para_onevoice.py checks that path)
         if "pv_ch" in sym:
             e.write(sym["pv_ch"], bytes(16 * (8 + 10 * 16)))
+            if "pv_live" in sym:                        # (2026-12-02: the packed live flags, one.c pv_live)
+                e.write(sym["pv_live"], bytes(16))
             e.write(sym["pv_cur"], bytes(16))
             e.w32(sym["pv_kept"], 0)
+            if "pv_grp" in sym:                         # (2026-11-25: UNISON copies)
+                e.write(sym["pv_grp"], bytes(32))
         # 2026-11-13: no DSP telemetry yet (no room, no slot costs), nothing measured
         for t in range(16):
             e.w16(sym["load_meas"] + 2 * t, 0)
@@ -285,12 +286,57 @@ def twin(e, sym, build, t, n):
 A2_TYPE, JUNO_TYPE, MOD_AT = 51, 50, 20 + 2 * 37   # (22, 23 until 2026-11-18)   # the PARA engines' machine type values; the sound's MOD (PARA)
 
 
-PV_CHORD, PV_ENTRY = 8 + 10 * 16, 16                # csrc/para/one.h: pv_chord (live, track, seq, pad, ages, 10 places)
+PV_CHORD = 8 + 10 * 16                              # csrc/para/one.h: pv_chord (live, track, seq, pad, ages, then 10
+                                                    # places' note flags seq pitch, 10 lens, 10 ages, 10 births)
 PV_USED, PV_HELD, PV_SOUND = 0x01, 0x02, 0x04
 
 
+def idle_rooms(e: Emu, sym, bus: int, voices: int | None, tail: int) -> None:
+    """an idle packet as link.c keeps it (2026-11-25): BUS the bus pass's room, VOICES the A2 filters pass's (None: not
+    reported), TAIL the guard's (unit 62, x 16), cycles"""
+    e.w16(sym["smp_room_now"] + 2 * 3, (bus + (1 << 19)) // 16)
+    e.w16(sym["smp_room_now"], 0xFFFF if voices is None else (voices + (1 << 19)) // 16)
+    e.w16(sym["smp_ins_tail"], tail // 16)
+    e.w32(sym["smp_room_at"], e.r32(sym["smp_periods"]) | 1)
+
+
+def room_checks(e: Emu, sym, res) -> None:
+    """2026-11-25 (the User: JUNO / ANALOG chords, UNISON and PARA one voice with nothing else playing). The rooms of the
+    coupled sweep at idle D 0.67 (lp6): bus pass 44,768, the voices' own 134,800, TAIL 244,440; a JUNO voice 8,015.
+    18. a 3-note chord, a note a tick, nothing else sounding: every note its own free slot, as stock's (the guard's
+        FLOOR is asked of the voices' room, not of the bus pass's);
+    19. the same rooms without the voices' (not reported): the bus room decides as before 2026-11-25, and the notes
+        after the first steal."""
+    def chord(voices):
+        snap = e.save(SPANS)
+        k = Kit(e, sym, [8015] * 16)
+        o0 = e.r32(sym["load_over"])
+        got, ref = [], []
+        for nn in (60, 64, 67):
+            idle_rooms(e, sym, 44768, voices, 244440)
+            base = e.save(SPANS)
+            got.append(k.play(11, nn, True))
+            after = e.save(SPANS)
+            e.restore(base)
+            ref.append(k.play(11, nn, False))
+            e.restore(after)
+        over = e.r32(sym["load_over"]) - o0
+        vfree = e.r32(sym["load_last_vfree"])
+        e.restore(snap)
+        return got, ref, over, vfree - (1 << 32) if vfree & 0x80000000 else vfree
+    got, ref, over, vfree = chord(134800)
+    res["rooms_18"] = {"hook": got, "stock": ref, "over": over, "voices_room": vfree}
+    check("18 a chord at the unit's idle rooms: three notes, three slots, none stolen (stock's)",
+          got == ref and over == 0 and len({s for s in got if s}) == 3 and not (got[0] & got[1] | got[1] & got[2]),
+          f"hook {[hex(s) for s in got]}, stock {[hex(s) for s in ref]}, over {over}, voices' room {vfree}")
+    got, ref, over, _ = chord(None)
+    res["rooms_19"] = {"hook": got, "stock": ref, "over": over}
+    check("19 no voices' room reported: the bus room decides as before, the later notes steal",
+          over == 2 and got[0] == ref[0], f"hook {[hex(s) for s in got]}, stock {[hex(s) for s in ref]}, over {over}")
+
+
 def para_checks(e: Emu, sym, res) -> None:
-    """13..17: PARA as one voice (load.c para_notes, para_chord, slot_cost, load_pre, load_post; 2026-11-21)"""
+    """13..17, 20, 21: PARA as one voice (load.c para_notes, para_chord, slot_cost, load_pre, load_post; 2026-11-21)"""
     from dnfw import load as LD
     t = LD.load()
     pa, pj, avail = t["para"], t["para_juno"], t["avail"]
@@ -306,8 +352,13 @@ def para_checks(e: Emu, sym, res) -> None:
         c = bytearray(PV_CHORD)
         c[0], c[1] = 1, track
         for k in range(n):
-            struct.pack_into(">BBBBiII", c, 8 + PV_ENTRY * k, 60 + 4 * k, PV_USED | PV_HELD | PV_SOUND, 1, 0, 0, k + 1, 0)
+            struct.pack_into(">BBBB", c, 8 + 4 * k, 60 + 4 * k, PV_USED | PV_HELD | PV_SOUND, 1, 0)
+            struct.pack_into(">i", c, 48 + 4 * k, 0)
+            struct.pack_into(">I", c, 88 + 4 * k, k + 1)
+            struct.pack_into(">I", c, 128 + 4 * k, 0)
         e.write(sym["pv_ch"] + PV_CHORD * slot, bytes(c))
+        if "pv_live" in sym:                            # (2026-12-02) its packed live flag, as one.c start() sets it
+            e.write(sym["pv_live"] + slot, b"\x01")
 
     def chord(value, n, fill, typ=A2_TYPE, n1=10):
         """track 0 (a voice 10,000): one note held, its slot a chord of N notes; track 1: N1 notes of FILL"""
@@ -375,6 +426,39 @@ def para_checks(e: Emu, sym, res) -> None:
         check("16 a heavy note's further releases never take a PARA track's voice; PARA OFF takes its next oldest",
               ups >= 1 and gone and not (gone & ch) and ups0 >= 1 and (gone0 & ch0),
               f"PARA: released {gone:#06x} (track 0 {ch:#06x}); OFF: released {gone0:#06x}")
+        def unison(build):
+            def b():
+                k = build()
+                for at in (LIVE, STAGING):
+                    e.write(at + 0x94, bytes([3]))       # track 0's UNISON: 3 voices a note
+                return k
+            return b
+        _, _, need3 = summed(unison(chord(3, 1, 5000)), tr=0, nn=67)
+        res["para_unison_need"] = need3
+        check("20 PARA with UNISON 3: a note that starts a chord asks three copies of a chord of one: 3 x (voice + BASE)",
+              need3 == 3 * (10000 + pa["base"]), f"need {need3} (3 x {10000 + pa['base']})")
+
+        def copies(value):
+            """track 0 UNISON 3: one note held (three slots), each slot a chord of 4; track 1: 10 notes of 5,000"""
+            def build():
+                k = Kit(e, sym, [10000] + [5000] * 15)
+                for at in (LIVE, STAGING):
+                    e.write(at + 0x94, bytes([3]))
+                k.lead = k.play(0, 60, hook=False)
+                for nn in range(10):
+                    k.play(1, 30 + nn, hook=False)
+                for v in range(16):
+                    if k.lead >> v & 1:
+                        chord_of(v, 0, 4)
+                para(value)
+                return k
+            return build
+        offu, _, _ = summed(copies(0))
+        onu, _, _ = summed(copies(3))
+        res["para_unison_sums"] = {"off": offu, "on": onu}
+        check("21 three UNISON copies of a chord of 4 are priced 3 x (BASE + ADD[4]) over the same slots PARA OFF",
+              onu - offu == 3 * (pa["base"] + pa["add"][4]),
+              f"{onu - offu} (3 x ({pa['base']} + {pa['add'][4]}))")
         offj, _, _ = summed(chord(0, 4, 5000, typ=JUNO_TYPE))
         fourj, _, _ = summed(chord(3, 4, 5000, typ=JUNO_TYPE))
         check("17 JUNO: a chord of 4 priced by JUNO's costs (voice + its BASE + its ADD[4])",
@@ -404,11 +488,50 @@ def main() -> int:
     # 1. fits: 2 light voices, a light note
     got, ref, same = twin(e, sym, kit([8000] * 16, [(0, 60), (0, 62)]), 2, 64)
     check("1 the budget fits: the same slots and memory as stock's", got == ref and same, f"{got:#06x} / {ref:#06x}")
+    st_pre = e.r32(sym["load_stock_steals"]) if "load_stock_steals" in sym else 0
     # 2. a stock-only kit, heavy: no check at all
     c0 = counters(e, sym)["checks"]
     got, ref, same = twin(e, sym, kit([30000] * 16, [(t % 4, 40 + t) for t in range(15)], stock=set(range(16))), 1, 90)
     check("2 a stock-only kit: stock's result exactly, no check made",
           got == ref and same and counters(e, sym)["checks"] == c0, f"{got:#06x} / {ref:#06x}")
+    # 2026-11-22 (the system meter's CUT, load.c stl_pre / stl_post): stock's own steals counted, free slots not
+    if "load_stock_steals" in sym:
+        st0 = st_pre
+        check("2b a note that took a free slot (15 of 16 held): no stock steal counted",
+              e.r32(sym["load_stock_steals"]) == st0, f"{e.r32(sym['load_stock_steals']) - st0}")
+        snap = e.save(SPANS)
+        k = kit([30000] * 16, [(1 + t % 4, 40 + t) for t in range(16)], stock=set(range(16)))()
+        held = e.r32(HELD)
+        got = k.play(0, 90, True)
+        stole = e.r32(sym["load_stock_steals"]) - st0
+        e.restore(snap)
+        check("2c every slot held by other tracks: stock steals one and it is counted once (no budget steal)",
+              held == 0xFFFF and got and not (got & ~held) and stole == bin(got).count("1"),
+              f"held {held:#06x}, took {got:#06x}, counted {stole}")
+        res["stock_steals"] = {"held": held, "took": got, "counted": stole}
+    # 2d (FILTER 2, csrc/filter2 f2_on): the same stock-only kit with track 1's FILTER 2 ON. Its note takes stock's
+    # allocation, exactly, no check made (2026-11-23: until then it was checked as ours and, over the room, could only
+    # steal a held slot of a stock machine, which frees nothing: the DN2 played every trig on one slot). FILTER 2's
+    # cost is in load_stock (load_f2, load_poll) for the other notes' checks.
+    if "f2_on" in sym:
+        build2b = kit([30000] * 16, [(t % 4, 40 + t) for t in range(15)], stock=set(range(16)))
+
+        def build2d():
+            k = build2b()
+            e.w32(sym["f2_on"], 1 << 1)
+            return k
+        c0 = counters(e, sym)
+        got, ref, same = twin(e, sym, build2d, 1, 90)
+        c1 = counters(e, sym)
+        e.w32(sym["f2_on"], 0)
+        check("2d a stock track with FILTER 2 ON: stock's result exactly, no check made",
+              got == ref and same and c1["checks"] == c0["checks"],
+              f"{got:#06x} / {ref:#06x}, memory equal {same}, checks {c0['checks']}->{c1['checks']}")
+        got, ref, same = twin(e, sym, build2b, 1, 90)
+        check("2d ... FILTER 2 OFF there: stock's result exactly, no check made", got == ref and same,
+              f"{got:#06x} / {ref:#06x}")
+    else:
+        check("2d FILTER 2's f2_on is in the build", False)
     # 3. the setting off, over budget: stock's result
     got, ref, same = twin(e, sym, kit([40000] * 16, [(0, 40 + k) for k in range(8)], off=1), 1, 90)
     check("3 VOICE BUDGET off: stock's result exactly", got == ref and same, f"{got:#06x} / {ref:#06x}")
@@ -534,6 +657,7 @@ def main() -> int:
     check("12 a voice measured dearer than its table: the measure decides (it steals)",
           got and not (got & ~snd) and t1 == t0 + 1, f"hook {got:#06x}, sounding {snd:#06x}")
     para_checks(e, sym, res)
+    room_checks(e, sym, res)
     res["pass"] = all(OK)
     print(("PASS" if all(OK) else "FAIL") + f": {sum(OK)} of {len(OK)} checks")
     if a.json:

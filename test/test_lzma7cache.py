@@ -1,4 +1,4 @@
-"""The DSP program decoded once and kept on the +Drive (csrc/waverider/lzma7cache.c, docs/lzma7.md "The cache"):
+"""The DSP program decoded once and kept on the +Drive (csrc/waverider/lzma7cache.c, docs/design/system/lzma7.md "The cache"):
 lzma7.c and lzma7cache.c compiled for the host, the stock block driver played by a fake +Drive (the cache's
 sectors only). Each run is one boot's dn_depack7: the first writes the copy, the next reads it byte for byte
 without decoding, and a damaged, foreign or half-written copy, a read or a write that fails, or a +Drive that is
@@ -56,6 +56,8 @@ uint32_t host_ready = 1, host_sectors = 48340992;
 static long reads, writes, write_fail_at = -1, read_fail = 0, bad = 0;
 long host_stock(const uint8_t *src, uint8_t *dst) { return 0x100000; }
 unsigned long host_malloc(unsigned int n) { return (unsigned long)malloc(n); }
+void mt_prog_dsp(uint32_t done, uint32_t total) { (void)done; (void)total; }   /* Multitone's bar (guestbar.c) */
+void mt_prog_decode(void) { }
 static int span_ok(uint32_t s, uint32_t n)
 {
     long a = at_of(s);
@@ -79,7 +81,10 @@ int host_write(uint32_t s, uint32_t n, const void *buf)
 }
 int main(int argc, char **argv)
 {
-    static uint8_t src[0x110000], buf[0x100000];
+    static uint8_t src[0x110000];
+    static struct { uint8_t buf[0x100000]; uint8_t guard[1024]; } m;   /* the uploader's buffer, then what follows */
+    uint8_t *buf = m.buf;
+    memset(m.guard, 0xA5, sizeof m.guard);
     FILE *f = fopen(argv[1], "rb");
     fread(src, 1, sizeof src, f);
     fclose(f);
@@ -88,12 +93,14 @@ int main(int argc, char **argv)
     host_ready = atoi(argv[4]);
     write_fail_at = atol(argv[5]);
     read_fail = atoi(argv[6]);
-    memset(buf, 0xEE, sizeof buf);
+    memset(buf, 0xEE, sizeof m.buf);
     buf[0] = 3;                                     /* the uploader's 0x03; dst after it, as stock */
     long got = dn_depack7(src, buf + 1);
     f = fopen(argv[2], "wb");                      /* the +Drive as this boot left it */
     fwrite(disk, 1, sizeof disk, f);
     fclose(f);
+    for (size_t i = 0; i < sizeof m.guard; i++)
+        if (m.guard[i] != 0xA5) { bad += 1000000; break; }        /* a byte past the buffer written */
     printf("%ld %u %u %u %ld %ld %ld\n", got, (unsigned)dn7_status, (unsigned)dn7c_state, (unsigned)dn7c_why,
            reads, writes, bad);
     if (got > 0 && got < 0x100000) {
@@ -137,7 +144,7 @@ def boot(tmp_path_factory):
         res = subprocess.run([str(exe), str(d / "in.bin"), str(disk), str(out), str(ready), str(write_fail_at),
                               str(read_fail)], capture_output=True, text=True, check=True).stdout.split()
         got, status, state, why, reads, writes, bad = map(int, res)
-        assert bad == 0, "a driver call outside the cache's sectors or over 64 KB"
+        assert bad == 0, "a driver call outside the cache's sectors or over 64 KB, or a byte past the buffer written"
         return {"got": got, "status": status, "state": state, "why": why, "reads": reads, "writes": writes,
                 "out": out.read_bytes() if out.exists() else None}
     return run
@@ -158,9 +165,10 @@ def test_first_boot_writes_the_copy_header_last(boot, tmp_path):
     assert hdr[:4] == b"DN7C" and struct.unpack(">III", hdr[4:16]) == (1, len(data), zlib.crc32(data))
     assert hdr[16:40] == stored[:24] and struct.unpack(">I", hdr[40:44])[0] == zlib.crc32(hdr[:40])
     assert img[512:512 + len(data)] == data
-    # writes: the move record (v0.69.2: nothing at the old place to copy), the header cleared, the program in 64 KB
-    # calls, the header
-    assert r["writes"] == 1 + 1 + -(-len(data) // 0x10000) + 1
+    # writes: the move record (v0.69.2: nothing at the old place to copy), the header cleared, the program's whole
+    # sectors in 64 KB calls, its last partial sector (2026-11-24: through the 512-byte buffer), the header
+    full = len(data) // 512 * 512
+    assert r["writes"] == 1 + 1 + -(-full // 0x10000) + (len(data) > full) + 1
     assert img[2 * C_SECTORS * 512:2 * C_SECTORS * 512 + 16] == struct.pack("=4I", 0x444E3256, 0xBBB1CDA9, 2,   # (the host's byte order: the C writes words)
                                                                               2 ^ 0x4D4F5645)
 
@@ -261,6 +269,23 @@ def test_the_largest_program_fits_its_sectors(boot, tmp_path):
     assert boot(stored, disk)["state"] == 3
     r = boot(stored, disk)
     assert (r["status"], r["out"]) == (8, data)
+
+
+@pytest.mark.parametrize("n", [0xFFE01, 1_048_556, 0xFFFFF])
+def test_a_program_whose_whole_sectors_pass_the_buffer_is_kept(boot, tmp_path, n):
+    """2026-11-24: a program whose whole sectors exceed the uploader's buffer (0xFFFFF after its 0x03) by 1 (0xFFE01:
+    2,048 sectors), FILTER 2's 1,048,556 B and the upload limit itself: the copy is written (its last partial sector
+    through the 512-byte buffer, zero past the program), read back byte for byte, nothing past the buffer touched"""
+    rnd = random.Random(n)
+    data = bytes(rnd.randrange(4) for _ in range(n))
+    stored = _stored(lzma7.pack(data))
+    disk = tmp_path / "disk.bin"
+    r = boot(stored, disk)
+    assert (r["state"], r["out"]) == (3, data)
+    img = disk.read_bytes()
+    assert img[512:512 + n] == data and img[512 + n:512 * C_SECTORS] == bytes(512 * C_SECTORS - 512 - n)
+    r = boot(stored, disk)
+    assert (r["status"], r["state"], r["writes"], r["out"]) == (8, 1, 0, data)
 
 
 def test_the_old_copy_moves_once_and_is_never_written(boot, tmp_path):

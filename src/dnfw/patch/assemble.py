@@ -2,7 +2,7 @@
 
 For anything past a few instructions, a hand-encoder is the wrong tool -- the
 lesson of emuyia/ems-octakit (read for architecture only; see
-`docs/references.md`), which assembles hand-written `.S` with `m68k-*-as` and a
+`docs/research/references.md`), which assembles hand-written `.S` with `m68k-*-as` and a
 linker script rather than emitting bytes by hand. We already depend on
 `m68k-linux-gnu-*` for Gate F, so the assembler and objcopy from the same
 binutils are reached the same way -- natively if present, else through WSL.

@@ -1,4 +1,4 @@
-/* v0.65 PROJECT RAM banks (docs/banks.md), the ColdFire's side: what every sampler file shares.
+/* v0.65 PROJECT RAM banks (docs/design/system/banks.md), the ColdFire's side: what every sampler file shares.
  *
  * A GLOBAL SLOT g is bank * POOL_SLOTS + slot: bank g >> 7 (0 A .. 3 D), slot g & 127. Bank A's
  * g is the slot number every file used before v0.65 (0..127), so bank A reads as it always did.

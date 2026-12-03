@@ -6,48 +6,51 @@
 
 `apply` hands the modified section to the ordinary build path, so the output is
 re-signed and **re-verified before it is written** -- nothing leaves this
-command the toolchain cannot check end to end. That is `docs/PRINCIPLES.md`'s
+command the toolchain cannot check end to end. That is `docs/guides/process/PRINCIPLES.md`'s
 rule about flashing, enforced here rather than remembered.
 """
 
+import importlib
 import pathlib
+from collections.abc import Mapping
 
 from ..firmware.build import build as rebuild
 from ..firmware.build import replacement
 from ..firmware.load import load
 from ..firmware.verify import verify
 from ..mods import ModError, check_compatible
-from ..mods import arpmodes as arpmodes_mod
-from ..mods import arpplocks as arpplocks_mod
 from ..mods import bootscreen as bootscreen_mod
-from ..mods import fxmod as fxmod_mod
-from ..mods import lfo4 as lfo4_mod
-from ..mods import lfowaves as lfowaves_mod
-from ..mods import midiarp as midiarp_mod
-from ..mods import moddest as moddest_mod
-from ..mods import safemode as safemode_mod
-from ..mods import songguard as songguard_mod
-from ..mods import transients as transients_mod
-from ..mods import usbprobe as usbprobe_mod
-from ..mods import waverider as waverider_mod
 from .files import read_image
 
 NAME = "mods"
 HELP = "list, extract and apply firmware mods"
 
-REGISTRY = {transients_mod.ID: transients_mod,
-            moddest_mod.ID: moddest_mod,
-            bootscreen_mod.ID: bootscreen_mod,
-            lfowaves_mod.ID: lfowaves_mod,
-            midiarp_mod.ID: midiarp_mod,
-            fxmod_mod.ID: fxmod_mod,
-            arpplocks_mod.ID: arpplocks_mod,
-            arpmodes_mod.ID: arpmodes_mod,
-            lfo4_mod.ID: lfo4_mod,
-            songguard_mod.ID: songguard_mod,
-            waverider_mod.ID: waverider_mod,
-            usbprobe_mod.ID: usbprobe_mod,
-            safemode_mod.ID: safemode_mod}
+# the mods `dnfw mods` knows, in this order (each module's file and ID is this name)
+MOD_IDS = ("transients", "moddest", "bootscreen", "lfowaves", "midiarp", "fxmod", "arpplocks", "arpmodes",
+           "songguard", "waverider", "usbprobe", "safemode", "multitone")
+
+
+class _Registry(Mapping):
+    """id -> the mod's module, imported when it is first asked for (2026-11-26: Multitone's stage 1 is built in the
+    browser from the DN2 file alone, and importing every mod up front read the Machinedrum ROM through waverider's
+    DSP tables)"""
+
+    def __getitem__(self, mid):
+        if mid not in MOD_IDS:
+            raise KeyError(mid)
+        mod = importlib.import_module(f"..mods.{mid}", __package__)
+        if mod.ID != mid:
+            raise ModError(f"dnfw.mods.{mid} says its id is {mod.ID!r}")
+        return mod
+
+    def __iter__(self):
+        return iter(MOD_IDS)
+
+    def __len__(self):
+        return len(MOD_IDS)
+
+
+REGISTRY = _Registry()
 
 
 def configure(parser) -> None:
@@ -317,7 +320,7 @@ def _extract(args) -> int:
 def _apply(args) -> int:
     firmware = load(read_image(args.image))
     chosen = [REGISTRY[m] for m in dict.fromkeys(args.mod)]
-    # A mod that copies stock structures (lfo4 copies the parameter table) goes
+    # A mod that copies stock structures (lfo4 copied the parameter table) goes
     # last, so what the others changed in them is carried into its copy.
     chosen.sort(key=lambda mod: getattr(mod, "APPLY_LAST", False))
 
@@ -376,7 +379,7 @@ def _apply(args) -> int:
 
     from .. import safety
     ok, text = safety.report(safety.preflight(firmware, out))
-    print("\npreflight (docs/SAFETY.md):")
+    print("\npreflight (docs/guides/process/SAFETY.md):")
     print(text)
     if not ok:
         print("\nNot written. A build that fails the preflight never leaves here.")
@@ -387,7 +390,7 @@ def _apply(args) -> int:
     print(f"wrote {args.out} ({len(out):,} bytes)")
     print("\nNothing has been sent to an instrument. Check it with "
           "`dnfw inspect` before it goes anywhere near hardware,")
-    print("and make sure the recovery route in docs/flashing.md is proven on "
+    print("and make sure the recovery route in docs/guides/process/flashing.md is proven on "
           "your device first.")
     return 0
 

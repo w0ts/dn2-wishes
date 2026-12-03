@@ -1,6 +1,6 @@
 """LFO4 step 0 under the emulator: cold-boot the C-hello build, and a stock control.
 
-    # in WSL, with digikit's venv (docs/emulator.md):
+    # in WSL, with digikit's venv (docs/guides/tools/emulator.md):
     DT2_SECTIONS=/root/dn2-sections-111 /root/dn2-emu-venv/bin/python \\
         scripts/emu_c_hello.py [--limit 60000000]
 

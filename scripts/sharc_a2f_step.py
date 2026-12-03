@@ -112,6 +112,13 @@ def run(M5, snap, m2mach, m5img, sound, machines) -> dict:
     numbers["filter machines: the model's steps a block (min, max)"] = (
         min(c["steps"] for c in caps), max(c["steps"] for c in caps)) if caps else None
     numbers["filter machines: run info"] = info if "halt" in info else {"blocks": len(caps)}
+    # 2026-11-29 (a2f-fast): the DSP's instructions a whole block (the pass's cost against another build: the same
+    # frames, so a difference is the pass's), blocks 0-11 (SVF, DIOD, MS20), 12-19 (LADR for MS20), 20-27 (OTA for DIOD)
+    ins = info.get("instructions", [])
+    for name, part in (("0-11", ins[0:12]), ("12-19", ins[12:20]), ("20-27", ins[20:28])):
+        if part:
+            numbers[f"filter machines: the DSP's instructions a block {name} (sum, mean)"] = (sum(part),
+                                                                                             round(sum(part) / len(part)))
 
     caps, info = blocks(10, on=False)
     checks["stock filters: every buffer after the pass is the buffer before it (10 blocks)"] = (

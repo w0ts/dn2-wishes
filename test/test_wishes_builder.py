@@ -1,4 +1,4 @@
-"""The Wishes builder page (tools/web/builder.html, builder-worker.js, wishes-verdict.js) and its bundle
+"""The Wishes builder page (site/builder.html, builder-worker.js, wishes-verdict.js) and its bundle
 (scripts/web_bundle.py --wishes, scripts/wishes_bundle.py).
 
 The rule under test: only a file that a gate record CLEARS can leave the page or the bundler. The
@@ -25,7 +25,7 @@ import zipfile
 import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-WEB = ROOT / "tools" / "web"
+WEB = ROOT / "site"
 SHA = "bc9018e3280e263140246a4f372f8ca116cc7f865432ba5e77801645fa9aaece"     # DN2wishes_v0.56.1.syx
 OTHER = "b6641ca4" + "0" * 56
 
@@ -187,11 +187,12 @@ def test_the_page_saves_only_the_cleared_file():
 
 
 def test_the_page_builds_the_release_with_no_choices():
-    """sections: 1 the stock files (only the release's inputs), 2 build, 3 flash; a release picker only
-    with more than one release; no release published: a plain note, not an error"""
+    """sections (the shared style's builder, 2026-11-22): 1 the stock files (only the release's inputs), 2 build (Save
+    under it), 3 flash (with SAFE MODE's stock sound); Multitone is its own site (only a flag-gated link here); a release picker only with more than one release; no release published: a plain note, not an error"""
     page = (WEB / "builder.html").read_text()
     heads = re.findall(r"<h2>(.*?)</h2>", page)
-    assert heads == ["1 · Your stock files", "2 · Build", "3 · Flash"]
+    assert heads == ["1 · Stock files (.syx or .zip)", "2 · Build", "3 · Install"]                  # never a Flash (the User, 2026-11-25)
+    assert "WishesMultitone" not in page and "wishes-multitone.js" not in page   # Multitone's own components only (mt/)
     body = re.sub(r'<nav class="site".*?</nav>', "", page, flags=re.S)      # the tabs name the presets page
     for gone in ("preset", "What goes in", "details class=\"parts\"", "chips"):
         assert gone not in body, gone
@@ -200,7 +201,7 @@ def test_the_page_builds_the_release_with_no_choices():
     assert '`<p class="note">No release published yet.</p>`' in page          # neutral, not .bad
     assert "if (e.status === 404) rows = [];" in page                           # a missing wishes.json is no error
     assert 'msg err">Could not load the builder\'s data' in page                # a real load error stays red
-    assert "Elektron Transfer" in page
+    assert "MultitoneFw.createManager(" in page and "WishesFlash" not in page     # into a Multitone slot, never flashed
 
 
 def test_the_page_wires_save_to_the_verdict_only():
@@ -216,10 +217,13 @@ def test_the_page_wires_save_to_the_verdict_only():
     assert "selas" not in worker
 
 
-def test_the_workflow_is_manual_only_and_checks_the_site():
+def test_the_workflow_runs_on_main_and_by_hand_and_checks_the_site():
+    """wishes-pages runs on every push to main, like the other w0ts sites (2026-11-24), and by hand; never on a
+    schedule or another branch. Upstream's pages.yml stays manual."""
     wf = (ROOT / ".github" / "workflows" / "wishes-pages.yml").read_text()
     on = wf.split("\non:", 1)[1].split("\npermissions:", 1)[0]
-    assert "workflow_dispatch" in on and "push" not in on and "schedule" not in on
+    assert "workflow_dispatch" in on and "schedule" not in on
+    assert re.search(r"\n  push:\n    branches: \[main\]\n", on) and on.count("branches") == 1
     assert "web_bundle.py --check-site wishes" in wf
     pages = (ROOT / ".github" / "workflows" / "pages.yml").read_text()
     assert "push" not in pages.split("\non:", 1)[1].split("\npermissions:", 1)[0]

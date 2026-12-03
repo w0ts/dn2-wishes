@@ -1,4 +1,4 @@
-| DIRECT JUMP's hooks in stock 1.11 (csrc/jump/jump.c, docs/jump.md). Each replaces one
+| DIRECT JUMP's hooks in stock 1.11 (csrc/jump/jump.c, docs/design/ui/jump.md). Each replaces one
 | 6-byte instruction; the cue's is a jsr, the four in the sequencer tick ISR (0x400d99de)
 | are jmp detours that replay the instruction and jump back. In the ISR every register
 | is live, so the shims touch only the one the replayed instruction writes, or save what

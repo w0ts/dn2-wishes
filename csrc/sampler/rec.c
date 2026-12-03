@@ -1,4 +1,4 @@
-/* The recorder's ColdFire end (docs/sampler.md; v0.22: the DT2's SAMPLING screen, global).
+/* The recorder's ColdFire end (docs/design/sampling/sampler.md; v0.22: the DT2's SAMPLING screen, global).
  *
  * FUNC + VOICE (the DN2's unison toggle, replaced; VOICE alone still opens its menu)
  * opens the RECORDER over whatever page is up, and closes it again. While it is up its
@@ -29,6 +29,13 @@ typedef unsigned int u32;
 typedef unsigned short u16;
 typedef unsigned char u8;
 #include "banks.h"                              /* v0.65: global slots, the banks */
+/* v0.78: the VOICE SETUP page's own calls (VoiceMenuView 0x400282c6): the pattern's VoiceConfig,
+ * a track's VOICES (0 DYN, n locked) and its setter (clamped to the free voices, then notified) */
+#define VC_UI ((u32 (*)(void))0x4018AC5Au)          /* 1.11 0x4018a97a (port_os112: moved) */
+#define VC_PATTERN ((u32 (*)(u32))0x4003E41Au)
+#define VC_OF ((u32 (*)(u32))0x40030AF8u)
+#define VC_VOICES ((int (*)(u32, u32))0x40029054u)
+#define VC_SET_VOICES ((void (*)(u32, u32, int))0x40029094u)
 
 #define FRAMES (*(volatile u32 *)0x4058F8D4u)                         /* frames since boot, 1,500 a second */
 #define REC_THR_FLOOR 33u                       /* v0.30: THRES 0's level, -60 dB, under any real input */
@@ -308,6 +315,9 @@ static void send(int cmd)
         /* v0.50: FLEX REC's monitoring carries GAIN, so H's meter is the take's level */
         extern int bn_active(void);
         u32 g = cmd == CMD_MONITOR && bn_active() ? rec_gain_bits() : 0u;
+        extern u32 rt_lvl_bits(u32 src);
+        if (g)
+            src |= rt_lvl_bits(src);            /* upstream v0.75: and the source track's LEVEL, as its takes */
         u32 m = rec_mon && !bn_active() ? MON_BIT : 0u;   /* v0.59 MON */
         rec_sent_chan = chan | (place / 512u) << 8 | g | m;
         sent_seq = smp_command((u32)cmd, src, rec_sent_chan, thr, (u32)rec_dest << 24 | len);
@@ -384,7 +394,7 @@ u32 bn_pages(void)
 
 /* v0.45 (owner: "Can't we just do a different color for rec trigs ... only visible when rec
  * window is open?"): while the BOUNCE REC panel is up, the 16 [TRIG] LEDs show the page's
- * recorder trigs (stock's LED path, docs/leds.md): the per-refresh compose (0x4002c854)
+ * recorder trigs (stock's LED path, docs/research/coldfire/leds.md): the per-refresh compose (0x4002c854)
  * clears the LedManager's arrays, then walks the views (jsr 0x4011d692, LED_SITE), each
  * view claiming the LEDs it sets, the first write winning (0x4002c318 returns at once for an
  * LED already set this refresh). bn_led_walk is that jsr: it claims the 16 trig LEDs (logical
@@ -403,7 +413,7 @@ u32 bn_pages(void)
 #define LED_SPENT 54u
 #define LED_HEAD 113u
 /* v0.53 (NiKo: FLEX REC's PAGE LED stayed on stock's page): the eight page LEDs, logical ids
- * 42..49, as stock lights them in grid recording (measured, docs/leds.md): the page edited bright
+ * 42..49, as stock lights them in grid recording (measured, docs/research/coldfire/leds.md): the page edited bright
  * green (2, 33), the pattern's other pages dim red (2, 10), the pages past its length (2, 2) */
 #define LED_PAGE0 42u
 #define LED_PG_EDIT 33u
@@ -434,6 +444,8 @@ static u32 bn_led_val(u32 k, u32 *mode)         /* step k of the page shown -> p
 
 void bn_led_walk(void *screen)
 {
+    extern void lk_led(void);
+    lk_led();                                   /* 2026-11-25: LINK MODE's start pending, PLAY blinking (csrc/livectl/linkmode.c) */
     if (bn_active()) {
         u32 lm = LED_MGR();
         if (lm) {
@@ -447,7 +459,11 @@ void bn_led_walk(void *screen)
             bn_led_claims++;
         }
     }
+    extern void cue_led(void);
+    cue_led();                                  /* 2026-11-30: the cued track's key purple (csrc/cue) */
     LED_WALK(screen);
+    extern void ml_led(void);
+    ml_led();                                   /* 2026-12-02: the play mode dim on PTN / SONG, after stock (csrc/modeled) */
 }
 
 /* the UI loop (rt_poll): when what the LEDs should show changes -- the panel opened or
@@ -1016,9 +1032,27 @@ int smp_param_put(u32 id, int value, int click)
     return 0;
 }
 
+/* v0.78: a track's VOICES as the VOICE SETUP page reads it (-1 without a pattern); the
+ * VoiceConfig it read kept in vc_cfg_seen (the gate's step "voices1" calls both) */
+u32 vc_cfg_seen __attribute__((section(".data"))) = 0;
+int vc_track_voices(u32 t)
+{
+    u32 c = VC_OF(VC_PATTERN(VC_UI()));
+    vc_cfg_seen = c;
+    return c && t < 16 ? VC_VOICES(c, t) : -1;
+}
+
 /* v0.30: MACHINE SEL's commit (its call at 0x4005bba0): from one sample machine to another
  * the sample stays (the owner: switching between DT2 machines lost it; the commit resets the
  * sound to the new machine's defaults, SAMP to OFF). Anything else is stock's. */
+/* v0.78: the machine types a track starts on one voice when it is switched to from any other kind
+ * (owner: PERC and the Monomachine machines; 2026-11-29, SLICE). Its own function so the gate's step
+ * "voices1" can ask the compiled rule for every type */
+int vc_one_voice(int ty)
+{
+    return ty == 5 || ty == 13 || (ty >= 4 && mnm_index(ty - 4) >= 0);
+}
+
 u32 smp_machine_commit(u32 model, u32 track, u32 type, u32 a, u32 b)
 {
     u32 keep = 0;                               /* v0.65: the whole word (its bank) */
@@ -1044,7 +1078,7 @@ u32 smp_machine_commit(u32 model, u32 track, u32 type, u32 a, u32 b)
         if (ps)
             SET_VALUE(ps, SMP_LEN_ID, 0x7800u, track, 0, 0, 1);
     }
-    /* v0.49: a fresh FLEX track starts on BUF 01 (docs/flex-design.md): BUF sits on PERC's slot 35,
+    /* v0.49: a fresh FLEX track starts on BUF 01 (docs/design/sampling/flex-design.md): BUF sits on PERC's slot 35,
      * whose shared default is not 0 (it read BUF 06) */
     if (track < 16 && KIT && SOUND_TYPE(track) == (int)type && was != (int)type && (int)type == SMP_BOUNCE_KIND + 4) {
         /* the sound's BUF word where the knob writes it and rectrig.c's ctl() reads it (sound + 20 +
@@ -1074,6 +1108,19 @@ u32 smp_machine_commit(u32 model, u32 track, u32 type, u32 a, u32 b)
             if (ps && mnm_default[mi][j] != 0xFFFFu)   /* page 2: only a machine that has one */
                 SET_VALUE(ps, mnm_rid[j], (u32)mnm_default[mi][j], track, 0, 0, 1);
         }
+    }
+    /* v0.78 (owner, 2026-11-28: "default all monomachine and PERC tracks to one voice, then allow
+     * the user to increase manually"): a track switched to PERC or a Monomachine machine from any
+     * other kind gets VOICES 1 on the VOICE SETUP page, through the page's own setter (it clamps
+     * to the voices still free, keeps the pattern's voice setup and its change notice). From one
+     * of these to another, and on a pattern load, the track's VOICES stay as they are */
+    /* v0.78 (owner, 2026-11-29: "slice should definitely be locked to one voice"): SLICE (13) too */
+    int heavy = vc_one_voice((int)type);
+    int was_heavy = vc_one_voice(was);
+    if (track < 16 && KIT && SOUND_TYPE(track) == (int)type && heavy && !was_heavy) {
+        u32 cfg = VC_OF(VC_PATTERN(VC_UI()));
+        if (cfg && VC_VOICES(cfg, track) != 1)
+            VC_SET_VOICES(cfg, track, 1);
     }
     return r;
 }
@@ -1136,7 +1183,7 @@ int smp_samp_of(int track)
     return *(volatile u8 *)(KIT + 52u + 1163u * (u32)track + 20u + 2u * 43u);
 }
 
-/* v0.65: SAMP's whole word (its bank in the low byte, docs/banks.md) */
+/* v0.65: SAMP's whole word (its bank in the low byte, docs/design/system/banks.md) */
 u32 smp_samp_word(int track)
 {
     if (track < 0 || track > 15 || !KIT)
@@ -1153,7 +1200,7 @@ int smp_trig_track(u32 code)
 
 
 /* v0.54: the DN2's own NAME screen for our names (owner, 2026-11-14: "identical to the stock
- * elektron namer"; docs/name-screen.md). Stock's naming screen is a view of its own class,
+ * elektron namer"; docs/design/sampling/name-screen.md). Stock's naming screen is a view of its own class,
  * NameView, made as PATTERN NAME makes it (0x400795ba): the shared block and the view in one
  * allocation, NameView(title, name, id, max, prefixed, prefix, callback), then opened over the
  * main screen's view. The callback (a std::function<void(std::string, int)>) runs on YES with
@@ -1509,10 +1556,20 @@ static void fb_preview(int slot)
 /* Auto preview (+DRIVE): FUNC + YES on a sample toggles it (it was hold-to-play there). On,
  * the sample under the cursor plays once the cursor has rested on it FB_AUTO_REST, so fast
  * scrolling starts no +Drive reads and sends nothing over the link; each new one stops the
- * one before (fb_preview). Folders play nothing. Off when the browser closes, when it leaves
- * +DRIVE, or at the next FUNC + YES. PROJECT RAM's FUNC + YES stays hold-to-play. */
+ * one before (fb_preview). Folders play nothing. PROJECT RAM's FUNC + YES stays hold-to-play.
+ * 2026-12-02 (upstream v0.80's AUTO-PREVIEW merged into this one): the action menu's last row,
+ * "AUTO-PREVIEW" with stock's tick box (the Digitakt II's), turns the same setting on or off in
+ * both stores, and FUNC + YES in +DRIVE still does; it previews in PROJECT RAM too; it is a
+ * setting kept over power-off (jump.c's WSET, bit 11), no longer turned off when the browser
+ * closes. Kept from ours: the rest before a start (no burst of starts or +Drive reads while
+ * the cursor moves, held arrow or quick taps alike), the retry after a refused +Drive preview,
+ * AUTO in the title. */
 #define FB_AUTO_REST 113u                       /* 75 ms, in the 1.5 kHz ticks of 0x4058f8d4 (was 150) */
-int smp_fb_auto __attribute__((section(".data"))) = 0;
+#define FB_AUTO_BIT 0x800u                      /* WSET's bit 11 (jump.c set_flag) */
+extern int set_flag(u32 bit);
+extern void set_flag_put(u32 bit, int on);
+int smp_fb_auto __attribute__((section(".data"))) = 0;  /* the setting, as set_flag holds it (fb_pv_poll) */
+static int fb_auto_store __attribute__((section(".data"))) = -9;
 u32 smp_fb_auto_starts __attribute__((section(".data"))) = 0;   /* previews it started (the gate reads it) */
 static int fb_auto_cur __attribute__((section(".data"))) = -1;
 static int fb_auto_fold __attribute__((section(".data"))) = -100;
@@ -1520,9 +1577,11 @@ static int fb_auto_slot __attribute__((section(".data"))) = -1;   /* the one las
 static u32 fb_auto_at __attribute__((section(".data"))) = 0;      /* when the cursor got there */
 extern int smp_fb_item(int i, int *slot);
 
-static void fb_auto_toggle(void)
+static void fb_auto_toggle(void)                /* FUNC + YES in +DRIVE, the menu's AUTO-PREVIEW row */
 {
     smp_fb_auto = !smp_fb_auto;
+    set_flag_put(FB_AUTO_BIT, smp_fb_auto);     /* written with the other settings (jump.c) */
+    fb_auto_store = smp_fb_store;
     fb_auto_slot = -1;
     fb_auto_cur = smp_fb_cur;
     fb_auto_fold = smp_fb_folder;
@@ -1532,21 +1591,33 @@ static void fb_auto_toggle(void)
     smp_overlay_dirty = 1;                      /* the title bar's marker */
 }
 
+static int lst_repeating(void);
 static void fb_pv_poll(void)                    /* the browser closed: its preview stops */
 {
-    if (smp_fb_auto && (!smp_fb_open || smp_fb_store != 1)) {
-        smp_fb_auto = 0;
+    int on = set_flag(FB_AUTO_BIT);             /* the setting (read from WSET at power-on) */
+    if (on != smp_fb_auto) {
+        smp_fb_auto = on;
         fb_auto_slot = -1;
-        smp_overlay_dirty = 1;
+        smp_overlay_dirty = 1;                  /* the title's AUTO */
     }
+    if (!smp_fb_open)
+        fb_auto_slot = -1;                      /* opened again: the cursor's sample plays (after the rest) */
     if (fb_pv && !smp_fb_open)
         fb_preview_stop();
-    if (!smp_fb_auto || smp_fb_menu)
+    if (!smp_fb_auto || smp_fb_menu || !smp_fb_open || smp_fb_store < 0)
         return;
     u32 now = *(volatile u32 *)0x4058F8D4u;
-    if (smp_fb_cur != fb_auto_cur || smp_fb_folder != fb_auto_fold) {
+    if (lst_repeating()) {                      /* upstream v0.80: an arrow held, stepping on by itself (12.5 a second,
+                                                 * 80 ms, longer than the rest): nothing until it is let go */
+        fb_auto_at = now;
+        return;
+    }
+    if (smp_fb_cur != fb_auto_cur || smp_fb_folder != fb_auto_fold || smp_fb_store != fb_auto_store) {
         fb_auto_cur = smp_fb_cur;               /* moved: wait until it rests */
         fb_auto_fold = smp_fb_folder;
+        if (smp_fb_store != fb_auto_store)
+            fb_auto_slot = -1;                  /* (another store: its slot numbers are not the same) */
+        fb_auto_store = smp_fb_store;
         fb_auto_at = now;
         return;
     }
@@ -1721,6 +1792,11 @@ static void rpt_start(u32 code)
  * FILE NAME's arrows (owner): 0.4 s, then 12.5 a second, until let go */
 static u32 lrpt_code __attribute__((section(".data"))) = 0;
 static u32 lrpt_next __attribute__((section(".data"))) = 0;
+static u32 lrpt_reps __attribute__((section(".data"))) = 0;    /* upstream v0.80: steps the hold has made by itself */
+static int lst_repeating(void)
+{
+    return lrpt_code && lrpt_reps;
+}
 static void lst_step(u32 code);
 /* v0.39: one step, then (held) on by itself: the browser's every level and its action menu
  * (v0.30..v0.38 repeated only the browser's list: the two stores and the action menu, LOAD
@@ -1729,6 +1805,7 @@ static void lst_press(u32 code)
 {
     lst_step(code);
     lrpt_code = code;
+    lrpt_reps = 0;
     lrpt_next = *(volatile u32 *)0x4058F8D4u + RPT_WAIT;
 }
 #define FB_PAGE 6                               /* v0.39: the browser's rows: FUNC + an arrow, a pushed knob */
@@ -1796,6 +1873,7 @@ static void lrpt_poll(void)
     if ((int)(now - lrpt_next) < 0)
         return;
     lrpt_next = now + RPT_STEP;
+    lrpt_reps++;
     lst_step(lrpt_code);
 }
 
@@ -1951,6 +2029,11 @@ static u32 after_pop(u8 *it, u32 code, u32 flags)
  * While any of them is up every key is stock's */
 #define PROGRESS_VTABLE 0x4020734Cu
 #define MESSAGE_VTABLE 0x40207294u
+/* 2026-11-22: stock's OS upgrade view ("OS UPGRADE / WAITING FOR SYSEX", the receiving screen, its progress): the
+ * screen's only view from OsUpgradeStart on (measured in the 1.12 emulator, scripts/emu_dialogs.py: the list is this
+ * class alone). It is put up and drawn once BEFORE OsUpgradeState's +4 is written 1 (the same run: the draw first), so
+ * the state alone (csrc/meter/quiet.c) is seen one draw late: that draw had the scope on top (the User's report) */
+#define UPGRADE_VTABLE 0x402042E4u
 static int ram_ok(u32 a)
 {
     return a >= 0x40000000u && a < 0x48000000u && !(a & 3);
@@ -1970,7 +2053,8 @@ u32 smp_view_of(u32 want)
             u32 cls = *(volatile u32 *)v;
             if (want ? cls == want
                 : (cls == QUESTION_VTABLE || cls == PROGRESS_VTABLE || cls == MESSAGE_VTABLE
-                   || cls == SN_VIEW_VT))       /* v0.54: the stock NAME screen */
+                   || cls == SN_VIEW_VT         /* v0.54: the stock NAME screen */
+                   || cls == UPGRADE_VTABLE))   /* 2026-11-22: the OS upgrade's screens */
                 return v;
         }
         node = *(volatile u32 *)node;
@@ -2007,6 +2091,7 @@ u32 smp_held_hi __attribute__((section(".data"), aligned(4))) = 0;
 int smp_knob_d __attribute__((section(".data"))) = 0;       /* v0.32: the last knob turn (fmt.c func_turn) */
 u32 smp_knob_at __attribute__((section(".data"))) = 0;
 int smp_knob_code __attribute__((section(".data"))) = 0;     /* v0.48: which knob (1..8: A..H), its value shown */
+u32 smp_knob_n __attribute__((section(".data"))) = 0;        /* upstream v0.80: knob events, one each (smp_page.c's read-outs) */
 int smp_pop_knob __attribute__((section(".data"))) = 0;      /* 2026-11-09: the same, for the list popup (popup.c): its
                                                             * own copy, as v0.48 clears smp_knob_code after a second */
 u32 smp_ui_seq __attribute__((section(".data"))) = 0;      /* every item, counted: the order of the two (the */
@@ -2014,7 +2099,7 @@ u32 smp_knob_seq __attribute__((section(".data"))) = 0;    /* frame counter can 
 u32 smp_key_seq __attribute__((section(".data"))) = 0;
 u32 smp_input_seq __attribute__((section(".data"))) = 0;  /* every key and knob item, presses, releases, repeats */
 
-/* v0.64 KEYBOARD HOLD (docs/kbhold.md; the owner, 2026-11-19/20): PTN + KEYBOARD (below, in
+/* v0.64 KEYBOARD HOLD (docs/design/ui/kbhold.md; the owner, 2026-11-19/20): PTN + KEYBOARD (below, in
  * smp_ui_pop) turns kh_on, and with it stock's own sustain (what MIDI CC 64 sets) on all 16
  * tracks: 0x4012702a(track, on). While a track's sustain is on, stock's note-off for a played
  * note (0x40121b0a: the [TRIG] keys in KEYBOARD mode, MIDI in, the arp's held keys) is kept in
@@ -2035,6 +2120,19 @@ void kh_set(u32 on)                             /* PTN + KEYBOARD */
         SUSTAIN(t, on);
 }
 
+/* a key's press: every other key the tracker holds that stock's own key state (KEY_HELD, jump.c) no longer holds is let go
+ * (its release went to a stock screen, not through here). Only the bits set are asked: a few calls a press */
+#define REC_KEY_HELD ((int (*)(u32))0x4011FAC4u)
+static void held_settle(u32 self)
+{
+    for (u32 c = 0; c < K_ENC_A; c++) {         /* (the panel's keys; the encoders' pushes left as they are) */
+        u32 *w = c < 32u ? &smp_held_lo : &smp_held_hi;
+        u32 b = 1u << (c & 31u);
+        if (c != self && (*w & b) && !REC_KEY_HELD(c))
+            *w &= ~b;
+    }
+}
+
 u32 smp_ui_pop(void *queue)                   /* -> the item, in d0 as the stock receive returns it */
 {
     extern void kn_item(const u8 *it);          /* (2026-11-19) knob notches (csrc/knobs): no item is handled while */
@@ -2049,10 +2147,13 @@ u32 smp_ui_pop(void *queue)                   /* -> the item, in d0 as the stock
     if (it[0] == IT_KEY || it[0] == IT_KNOB)    /* 2026-11-20: any key or knob item (the MIXER's held redraws: a key or a
                                                  * turn redraws at once, csrc/meter/mixer.c mix_dirty) */
         smp_input_seq++;
-    {   /* 2026-11-19: the system meter's gesture (FUNC tapped, then held again), every item before any of ours takes it;
-         * read, never changed (csrc/meter/meter.c) */
-        extern void mtr_key(const u8 *it);
-        mtr_key(it);
+    {   /* the system meter (csrc/meter/meter.c), every item before any of ours takes it; 2026-12-01 (the User): while it
+         * is up, NO turns it off and the keys and knobs do nothing (it takes them: dropped) */
+        extern int mtr_key(const u8 *it);
+        if (mtr_key(it)) {
+            it[0] = IT_DROP;
+            return (u32)it;
+        }
         extern int mxp_seen(u8 *it);            /* the routes popup's plain push: cancelled by any other key or turn */
         if (mxp_seen(it)) {                     /* while it is held (csrc/matrix/routes_pop.c); its own knob's wobble */
             it[0] = IT_DROP;                    /* (under KN_PUSH_WOBBLE counts) held back: no one sees it, as if */
@@ -2071,6 +2172,7 @@ u32 smp_ui_pop(void *queue)                   /* -> the item, in d0 as the stock
         smp_knob_d = (signed char)it[8];
         smp_knob_at = *(volatile u32 *)0x4058F8D4u;
         smp_knob_code = (int)code;
+        smp_knob_n++;                           /* upstream v0.80: one a knob event (smp_page.c slice_readout) */
         /* v0.55: SAMP at 127 turned up on a sample machine's SRC page: on to the FLEX buffers
          * (the stock knob stops at the record's 127, so this turn never reaches the setter) */
         extern int smp_samp_page(void);
@@ -2097,9 +2199,17 @@ u32 smp_ui_pop(void *queue)                   /* -> the item, in d0 as the stock
      * and the list's YES then did nothing (the owner's v0.24 report). Released is "not
      * down", for every key. */
     int down = (flags & F_PRESS) && !(flags & F_RELEASE);
-    {   /* 2026-11-11 (the User's E): FUNC + SYN with MACHINE SEL up switches its page (csrc/msel) */
+    if (it[0] == IT_KEY) {  /* 2026-11-11 (the User's E): FUNC + SYN with MACHINE SEL up switches its page (csrc/msel);
+                             * 2026-11-25: to or from FILTER 2 SEL (ours) the item is dropped */
         extern int msel_key(u8 *it, u32 code, int down);
-        if (it[0] == IT_KEY && msel_key(it, code, down))
+        int took = msel_key(it, code, down);
+        if (took == 2) {
+            if (!down && code < 32)             /* 2026-11-29 (the DN2: SYN left "held"): a release dropped here is */
+                smp_held_lo &= ~(1u << code);   /* still a release for the held keys (FUNC + SYN, FILTER 2 SEL) */
+            it[0] = IT_DROP;
+            return (u32)it;
+        }
+        if (took)
             code = it[7];
     }
     if (it[0] == IT_KEY && down && !rec_overlay
@@ -2119,6 +2229,8 @@ u32 smp_ui_pop(void *queue)                   /* -> the item, in d0 as the stock
     if (it[0] == IT_KEY && code < 64) {
         u32 *h = code < 32 ? &smp_held_lo : &smp_held_hi;
         u32 bit = 1u << (code & 31);
+        if (down && !(flags & F_REPEAT))        /* 2026-11-29 (the DN2: SYN "held" after FUNC + SYN): a stock screen */
+            held_settle(code);                  /* takes some releases itself (MACHINE SEL: SYN's, ovw.c 2026-11-21) */
         *h = down ? *h | bit : *h & ~bit;
         if (down && code >= 25 && code <= 40)   /* v0.33: when each [TRIG] went down */
             smp_trig_at[code - 25] = *(volatile u32 *)0x4058F8D4u;
@@ -2176,6 +2288,13 @@ u32 smp_ui_pop(void *queue)                   /* -> the item, in d0 as the stock
         }
         smp_func_held = down;
     }
+    if (!rec_overlay && !bn_active()) {         /* 2026-11-30: CUE to USB, FUNC tapped / held + [TRIG] (csrc/cue) */
+        extern int cue_key(const u8 *it, u32 code, u32 flags, int func_held);
+        if (cue_key(it, code, flags, smp_func_held)) {
+            it[0] = IT_DROP;
+            return (u32)it;
+        }
+    }
     if (it[0] == IT_KEY && !down && code == rpt_code)
         rpt_code = 0;                           /* v0.27: the held arrow let go */
     if (it[0] == IT_KEY && !down && code == lrpt_code)
@@ -2190,6 +2309,15 @@ u32 smp_ui_pop(void *queue)                   /* -> the item, in d0 as the stock
      * FUNC + YES in +DRIVE restarted its preview on each (misterairplane, v0.33), a held
      * YES ticked and unticked, and a held arrow stepped twice (our own timed repeat, v0.30,
      * and stock's). A repeat of a key whose press we took is ours and does nothing. */
+    if (!rec_overlay) {                         /* 2026-12-01: the page's own key over the routes / DEST popup closes it, no
+                                                 * page step (csrc/matrix/routes_pop.c); before ovw_key, which plays FX's
+                                                 * and AMP's steps */
+        extern int mxp_page_key(const u8 *it);
+        if (mxp_page_key(it)) {
+            it[0] = IT_DROP;
+            return (u32)it;
+        }
+    }
     if (!rec_overlay) {                         /* 2026-11-17: FX on its release, the inserts overview held (csrc/inserts/ovw.c);
                                                  * before the "key we took" lines: FX's release must reach it */
         extern int ovw_key(const u8 *it, u32 code, u32 flags);
@@ -2219,6 +2347,21 @@ u32 smp_ui_pop(void *queue)                   /* -> the item, in d0 as the stock
         extern int slc_stock_asked;             /* v0.30: a stock question's keys; its */
         slc_stock_asked = 0;                    /* answer is not left for the next YES */
         return (u32)it;
+    }
+    {   /* 2026-11-25, live control stage 9 (csrc/livectl): LINK MODE's [PLAY] / [STOP] (linkmode.c), then the JANK page's
+         * keys and turns while it is open (jank.c); each takes a press's repeats and release with it */
+        extern int lk_pop(const u8 *it), jk_pop(u8 *it), pt_pop(const u8 *it);
+        if (pt_pop(it) || lk_pop(it) || jk_pop(it)) {
+            it[0] = IT_DROP;
+            return (u32)it;
+        }
+    }
+    if (!rec_overlay) {                         /* 2026-12-01: MACROS, FUNC + [FLTR] twice and its arrows (csrc/macros) */
+        extern int mac_pop(const u8 *it);
+        if (mac_pop(it)) {
+            it[0] = IT_DROP;
+            return (u32)it;
+        }
     }
     if (!rec_overlay && it[0] == IT_KEY && (code == K_ENC_A + 4 || code == K_ENC_A + 5)) {
         /* v0.50: E or F pushed with a trig held on TRIG page 2 clears SLD / SLEN (slide.c); its
@@ -2250,6 +2393,13 @@ u32 smp_ui_pop(void *queue)                   /* -> the item, in d0 as the stock
             return (u32)it;
         }
     }
+    if (!rec_overlay) {                         /* 2026-11-28: FX 1/3's A..C held 0.5 s, the swaps' list (csrc/fxswap) */
+        extern int fxs_pop(const u8 *it);
+        if (fxs_pop(it)) {
+            it[0] = IT_DROP;
+            return (u32)it;
+        }
+    }
     if (!rec_overlay) {                         /* FUNC + push: the routes into a knob (csrc/matrix/routes_pop.c) */
         extern int mxp_pop(u8 *it);
         if (mxp_pop(it)) {
@@ -2264,16 +2414,21 @@ u32 smp_ui_pop(void *queue)                   /* -> the item, in d0 as the stock
             return (u32)it;
         }
     }
+    if (!rec_overlay && it[0] == IT_KNOB) {     /* 2026-11-30 (the User): a list popup's turns, its knob's and
+                                                 * LEVEL/DATA's, at stock's SETTINGS rate (popup.c wpop_turn) */
+        extern int wpop_turn(unsigned code, int d);
+        if (!pop_first && wpop_turn(code, (signed char)it[8])) {
+            it[0] = IT_DROP;
+            return (u32)it;
+        }
+    }
     if (!rec_overlay && pop_first && it[0] == IT_KNOB) {   /* 2026-11-11 (the User): "for first knob twist only
-                                                         * open the popup": one detent taken, the rest moves */
+                                                         * open the popup"; 2026-11-30: all of its counts (the list
+                                                         * moves at stock's rate from the next, popup.c wpop_turn) */
         extern int sl_page_up;                  /* (TRIG page 2's slides take E and F themselves) */
-        int d = (signed char)it[8];
         if (!(sl_page_up && (code == 5 || code == 6))) {
-            if (d >= -1 && d <= 1) {
-                it[0] = IT_DROP;
-                return (u32)it;
-            }
-            it[8] = (u8)(d > 0 ? d - 1 : d + 1);
+            it[0] = IT_DROP;
+            return (u32)it;
         }
     }
     if (!rec_overlay) {                         /* the per-track inserts' page (csrc/inserts) */
@@ -2281,7 +2436,8 @@ u32 smp_ui_pop(void *queue)                   /* -> the item, in d0 as the stock
         extern int scope_pop(u8 *it);           /* the oscilloscope (csrc/scope) */
         extern int fxp_pop(u8 *it);             /* the send pages' second page (csrc/fxpage) */
         extern int vm_pop(u8 *it);              /* PARA on the VOICE menu's B (csrc/para) */
-        if (ins_pop(it) || scope_pop(it) || fxp_pop(it) || vm_pop(it)) {
+        extern int f2_pop(u8 *it);              /* FILTER 2's page, FLTR 3/3 (csrc/filter2) */
+        if (ins_pop(it) || scope_pop(it) || f2_pop(it) || fxp_pop(it) || vm_pop(it)) {
             if (it[0] == IT_KEY && (flags & F_PRESS) && !(flags & F_RELEASE) && code < 32) {
                 eaten |= 1u << code;
                 if (code == K_UP || code == K_DOWN)
@@ -2432,8 +2588,11 @@ u32 smp_ui_pop(void *queue)                   /* -> the item, in d0 as the stock
                 if (press && code < 32)
                     eaten |= 1u << code;
                 if (press && (code == K_YES || code == K_NO) && smp_er_state != 1 && smp_er_state != 2) {
+                    extern int smp_er_mode, smp_er_lock;
                     if (smp_er_state == 4)
                         smp_er_state = 0;       /* a failure seen: it may be asked again (its details kept) */
+                    else if (smp_er_state == 3 && smp_er_mode == 2 && !smp_er_lock)
+                        smp_er_state = 0;       /* 2026-11-26: a REMOVE FIRMWARE done locks nothing */
                     smp_fb_open = 0;
                     smp_fb_menu = 0;
                     smp_fb_unmark_all();
@@ -2450,7 +2609,11 @@ u32 smp_ui_pop(void *queue)                   /* -> the item, in d0 as the stock
             /* v0.39: turned while pushed in, a page a detent (as Elektron's lists) */
             if (code >= 1 && code <= 8 && (smp_held_hi >> (K_ENC_A + code - 1 - 32) & 1u))
                 d *= FB_PAGE;
-            if (smp_fb_menu == 1) {
+            extern int smp_er_pick;
+            if (smp_fb_menu == 3 && smp_er_pick == 2 && d) {
+                extern void smp_er_fw_step(int d);
+                smp_er_fw_step(d);              /* 2026-11-26: REMOVE FIRMWARE's slot */
+            } else if (smp_fb_menu == 1) {
                 int ks, kf = smp_fb_item(smp_fb_cur, &ks), last = smp_fb_nactions(ks < 0) - 1;
                 (void)kf;
                 smp_fb_mcur += d;
@@ -2491,10 +2654,26 @@ u32 smp_ui_pop(void *queue)                   /* -> the item, in d0 as the stock
             int t = (int)UI_TRACK_NOW;
             int on_folder = slot < 0 && f != -1;
             if (smp_fb_menu >= 3) {             /* v0.39: ERASE MOD DATA's menu and its two questions */
-                extern int smp_er_start(void);
-                if (code == K_YES && smp_fb_menu == 5) {
+                /* 2026-11-26 (eraseall.c): three rows, UP / DOWN: ERASE MOD DATA, ERASE ALL MOD DATA, REMOVE
+                 * FIRMWARE (RIGHT or a knob: the next firmware slot) */
+                extern int smp_er_start(void), smp_er_start_mode(int mode, u32 slot), smp_er_pick;
+                extern u32 smp_er_fw;
+                extern void smp_er_fw_scan(void), smp_er_fw_step(int d);
+                if (smp_fb_menu == 3 && (code == K_UP || code == K_DOWN)) {
+                    smp_er_pick += code == K_DOWN ? 1 : -1;
+                    smp_er_pick = smp_er_pick < 0 ? 0 : smp_er_pick > 2 ? 2 : smp_er_pick;
+                    if (smp_er_pick == 2)
+                        smp_er_fw_scan();
+                } else if (smp_fb_menu == 3 && code == K_RIGHT && smp_er_pick == 2) {
+                    smp_er_fw_step(1);
+                } else if (smp_fb_menu == 3 && code == K_YES && smp_er_pick == 2 && !smp_er_fw) {
+                    ;                           /* no firmware in any slot: nothing to remove */
+                } else if (code == K_YES && smp_fb_menu == 5) {
                     smp_fb_menu = 6;            /* asked twice: erase (erase.c) */
-                    smp_er_start();
+                    if (smp_er_pick == 0)
+                        smp_er_start();
+                    else
+                        smp_er_start_mode(smp_er_pick, smp_er_fw);
                 } else if (code == K_YES) {
                     smp_fb_menu++;              /* 3 the menu -> 4 "ERASE ALL ...?" -> 5 "ARE YOU SURE?" */
                 } else if (code == K_NO || (code == K_LEFT && smp_fb_menu == 3)) {
@@ -2506,7 +2685,9 @@ u32 smp_ui_pop(void *queue)                   /* -> the item, in d0 as the stock
                 if (code == K_UP || code == K_DOWN)
                     lst_press(code);
                 else if (code == K_RIGHT && f == -4) {
+                    extern int smp_er_pick;
                     smp_fb_menu = 3;            /* v0.39: +DRIVE's menu: ERASE MOD DATA */
+                    smp_er_pick = 0;            /* (2026-11-26: its first row) */
                 }
                 else if (code == K_YES && (f == -4 || f == -5)) {
                     smp_fb_store = f == -4 ? 1 : 0;
@@ -2531,6 +2712,8 @@ u32 smp_ui_pop(void *queue)                   /* -> the item, in d0 as the stock
                     lst_press(code);            /* v0.39: held, it goes on */
                 else if (code == K_NO || code == K_LEFT)
                     smp_fb_menu = 0;
+                else if (code == K_YES && act == 9)        /* upstream v0.80: AUTO-PREVIEW ticked or not; */
+                    fb_auto_toggle();                       /* the menu stays (the DT2's) */
                 else if (code == K_YES && act == 3) {      /* v0.29: SELECT ALL (or CLEAR ALL) */
                     smp_fb_menu = 0;
                     if (on_folder)

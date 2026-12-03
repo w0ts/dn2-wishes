@@ -1,6 +1,6 @@
 """Send a Digitone II OS .syx over USB MIDI from the command line: the Wishes builder's "Flash from this page".
 
-A port of tools/web/wishes-flash.js (and the Connect/Flash wiring in tools/web/builder.html), not a new
+A port of site/wishes-flash.js (and the Connect/Flash wiring in site/builder.html), not a new
 protocol. What it sends, as Elektron Transfer was recorded sending it (2026-11-21):
 
   - port: exactly one input and one output whose name holds "Digitone II" (case blind), else it stops.
@@ -28,6 +28,13 @@ protocol. What it sends, as Elektron Transfer was recorded sending it (2026-11-2
     retried, and no cancel follows it (once sent, the install may already run). An End answer other than
     status 0, or none in 5 s: the script stops and says to look at the DN2's screen.
   - On any failure after the start: one 0x52 00 (cancel), waits 1 s for its answer, then stops.
+  - A refused start only (status != 0), before the cancel: one Multitone INFO (F0 00 20 3C 7D 03, cmd 1;
+    csrc/multitone/guestrx.c), to say why. A firmware that Multitone booted from the +Drive (a guest) answers
+    "booted as a guest" 1, and there the refusal is Multitone's by design: its kernel turns the guest's
+    OsUpgradeStart job call (1.12: 0x4012681c) into "Could not initiate OS upgrade" (status 1), so a guest never
+    writes the flash (docs/design/multitone/multiboot.md 1.3). The user then starts the OS in the flash (STOP held at
+    power-on) and sends again. Nothing else is sent; no answer (stock, an older Wishes) adds nothing. An accepted
+    start sends exactly what Transfer sends.
 
 Differences from the page, all on the side of stopping: a bad-CRC reply stops the run (the page resends up to
 3 times; --crc-resends N, N <= 3, allows the page's behaviour), and Ctrl-C is the page's Abort button.
@@ -82,7 +89,14 @@ C = {
     "TRANSPORT_ID": 0x15,
     "STREAM_ID": 0x10,
     "OS_VERSION": "1.12",
+    "MT_INFO_TIMEOUT_MS": 1500,
 }
+# Multitone's firmware receiver (csrc/multitone/guestrx.c, scripts/mt_cli.py): request <u16 seq, u8 cmd, args>,
+# reply <u16 seq, u8 cmd|0x80, u8 status, data>, the same 8-in-7 as the RPC; INFO = cmd 1, word 7 "booted as a guest"
+MT_HEADER = bytes([0xF0, 0x00, 0x20, 0x3C, 0x7D, 0x03])
+MT_INFO = 1
+MT_INFO_NAMES = ("proto", "receiving", "rx_slot", "next", "pick", "pending", "tries", "booted_as_guest")
+MT_BUSY = 4                        # guestrx.c: no +Drive or ERASE MOD DATA (Wishes); stage 1 before its decision
 PORT_MATCH = re.compile(r"Digitone II", re.I)
 # The recording (scratch/flash-capture/capture-20261121-050724.txt, Transfer, 1,245 chunks): 0xD0 after
 # 92 ms, then 8.78 ms a chunk (reply + pace) on average, the last reply 1,135 ms. Used only for the estimate.
@@ -182,6 +196,42 @@ def parse_write_reply(p: bytes) -> tuple[int, int, str] | None:
     if len(p) < 5:
         return None
     return int.from_bytes(p[0:4], "big"), p[4], cstr(p, 5)
+
+
+def mt_info_message(seq: int) -> bytes:
+    return MT_HEADER + encode87(bytes([(seq >> 8) & 0xFF, seq & 0xFF, MT_INFO])) + b"\xF7"
+
+
+def parse_mt(raw: bytes) -> tuple[int, int, int, bytes] | None:
+    """a Multitone receiver reply -> (seq, cmd, status, data), else None"""
+    if not raw or len(raw) < len(MT_HEADER) + 2 or raw[-1] != 0xF7 or raw[:len(MT_HEADER)] != MT_HEADER:
+        return None
+    b = decode87(raw[len(MT_HEADER):-1])
+    if len(b) < 4:
+        return None
+    return (b[0] << 8) | b[1], b[2], b[3], bytes(b[4:])
+
+
+def parse_mt_info(status: int, data: bytes) -> dict:
+    if status != 0:
+        return {"status": status}
+    n = min(len(data) // 4, len(MT_INFO_NAMES))
+    return {"status": 0, **{k: int.from_bytes(data[4 * i:4 * i + 4], "big") for i, k in enumerate(MT_INFO_NAMES[:n])}}
+
+
+def refusal_hint(mt: dict | None) -> tuple[str, str]:
+    """-> (error code, what to add to the refusal) from the Multitone INFO answer (None: no answer)"""
+    if mt and mt.get("status") == 0 and mt.get("booted_as_guest") == 1:
+        pick = mt.get("pick", 0)
+        return "multitone-guest", (
+            f". This DN2 runs a firmware that Multitone booted from its +Drive (a guest{f', slot {pick}' if pick else ''})"
+            ", and Multitone refuses an OS upgrade in a guest by design: only the OS in the flash may write the "
+            "flash (docs/design/multitone/multiboot.md 1.3). Switch the DN2 off, hold STOP while switching it on (Multitone "
+            "then starts the OS in the flash; the pick is kept for the next normal power-on), and send again")
+    if mt and mt.get("status") == MT_BUSY:
+        return "start", (". Multitone answered busy (status 4: still starting, or ERASE MOD DATA running): "
+                         "wait until the DN2's UI is up, then send again")
+    return "start", ""
 
 
 def parse_ping(p: bytes) -> dict | None:
@@ -347,7 +397,7 @@ class Flasher:
             self.log(f"ignored a message that is not an Elektron RPC ({len(raw)} B)")
             return
         if len(raw) == 885:
-            self.log("a reply of exactly 885 bytes: another application may hold the port (docs/midi-rpc.md)")
+            self.log("a reply of exactly 885 bytes: another application may hold the port (docs/research/coldfire/midi-rpc.md)")
         if r.op & 0x80:
             self.log(f"ignored a reply 0x{r.op:x} to request {r.ref} (not this session's)")
 
@@ -363,6 +413,33 @@ class Flasher:
         errors = check_device(p, v)
         self.state = "idle" if errors else "ready"
         return {"ping": p, "version": v, "ok": not errors, "errors": errors}
+
+    def mt_info(self) -> dict | None:
+        """one Multitone INFO (only after a refused start, to say why) -> its fields, or None (no answer: stock, an
+        older Wishes, the port refused it). Never raises."""
+        while not self.inbox.empty():
+            self._ignore(self.inbox.get_nowait())
+        seq = self.next_seq()
+        try:
+            self.send(mt_info_message(seq))
+        except Exception as e:  # the port's own error type varies (rtmidi, OSError)
+            self.log(f"Multitone INFO not sent: {e}")
+            return None
+        end = time.monotonic() + self.t["MT_INFO_TIMEOUT_MS"] / 1000
+        while (left := end - time.monotonic()) > 0:
+            try:
+                raw = self.inbox.get(timeout=left)
+            except queue.Empty:
+                break
+            r = parse_mt(raw)
+            if r and r[0] == seq and r[1] == (MT_INFO | 0x80):
+                got = parse_mt_info(r[2], r[3])
+                self.log(f"Multitone INFO answered: {got}")
+                return got
+            if not r:
+                self._ignore(raw)
+        self.log("no Multitone INFO answer (not a Multitone firmware)")
+        return None
 
     def cancel(self, why: str) -> None:
         self.log(f"cancelling: 0x52 00 ({why})")
@@ -388,7 +465,8 @@ class Flasher:
                                                  lambda s: rpc(s, OP["START"], start_payload(size, not install))).payload)
             started = True
             if st != 0:
-                raise FlashError("start", f"the DN2 refused the update (status {st}{': ' + text if text else ''})")
+                code, hint = refusal_hint(self.mt_info())
+                raise FlashError(code, f"the DN2 refused the update (status {st}{': ' + text if text else ''}){hint}")
             self.state = "writing"
             self.log(f"OsUpgradeStart accepted; {-(-size // C['CHUNK'])} chunks of {C['CHUNK']} B")
             self._write_all(syx)
@@ -585,6 +663,9 @@ def cmd_send(path: pathlib.Path, syx: bytes, crc_resends: int, install: bool = F
         if fl.state == "unknown":
             print(f"STOPPED after the install command ({e.code}): {e}. Do not switch the DN2 off while its "
                   "screen shows PREPARING... or ERASING FLASH...; nothing is retried by this script.")
+            return 1
+        if e.code == "multitone-guest":
+            print(f"STOPPED ({e.code}): {e}. Nothing was written to the DN2's flash.")
             return 1
         print(f"STOPPED ({e.code}): {e}. Nothing is written to the DN2's flash before the install is "
               "confirmed. Switch the DN2 off and on before another try; nothing is retried by this script.")

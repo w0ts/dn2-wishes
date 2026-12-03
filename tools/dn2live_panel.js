@@ -29,7 +29,7 @@ const midiView = el("div", { id: "midi-view" });
 
 // ---- the panel -------------------------------------------------------------
 // the fourth window is the ColdFire -> SHARC USB-audio stream: the frame ISR zeroes it
-// every frame unless USB audio streams in, so STILL is correct (docs/usbprobe.md)
+// every frame unless USB audio streams in, so STILL is correct (docs/guides/tools/usbprobe.md)
 const LINKS = ["SHARC reply", "control frame", "audio in", "USB audio → SHARC"];
 const PIECES = ["on_save", "on_load", "memcpy", "memset", "refresh"];
 // categorical slots 3-7 of the reference palette, dark steps (1-2 are the ISR lines);
@@ -59,7 +59,7 @@ const panel = el("section", { id: "probe" }, `
         <span class="lab">frame, track</span>
         <select id="p-w-track" aria-label="Track">${Array.from({ length: 16 }, (_, i) => `<option>${i + 1}</option>`).join("")}</select>
         <button id="p-w-frame" title="TUN1, WAV1, TBL1, TUN2 and the rest of the track's slot in the ColdFire → SHARC frame, with its note, level and machine">Watch frame</button>
-        <button id="p-w-sharc" title="The SHARC's cycles per frame (its load; docs/sharc-load.md) and the master compressor's gain reduction">Watch SHARC</button>
+        <button id="p-w-sharc" title="The SHARC's cycles per frame (its load; docs/research/sharc/sharc-load.md) and the master compressor's gain reduction">Watch SHARC</button>
         <span class="sep"></span>
         <input type="text" id="p-w-spec" value="0x800068e4+32" aria-label="Watch spec"
           title="ADDR+LEN[:u8|u16|s16|u32], or frame:T">
@@ -414,7 +414,7 @@ function note() {
   else if (cost) bits.push("probe cost: the measurement did not settle; try again with the instrument steady");
   if (lastErr) bits.push("last probe error: " + lastErr);
   if (last && last.layout >= 2)
-    bits.push("the ISR's own time and time lost to nested interrupts cannot be split with the probe's hooks (docs/usbprobe.md): the peak is wall time, nesting included");
+    bits.push("the ISR's own time and time lost to nested interrupts cannot be split with the probe's hooks (docs/guides/tools/usbprobe.md): the peak is wall time, nesting included");
   bits.push("per-second figures use the device's own timer (DTCN0), not the host clock; the ISR peak is per request, so a faster poll shows shorter spikes");
   $("p-note").innerHTML = bits.map(b => "· " + b).join("<br>");
 }

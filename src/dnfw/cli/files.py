@@ -32,7 +32,7 @@ def load_section(path: pathlib.Path, section_id: int) -> LoadedImage:
     a raw section as "stored raw, not code", conflating how a section is
     *stored* with what it *contains*. The updater (id 4) is ColdFire code that
     ships uncompressed, and that refusal is why the analysis in
-    `docs/ideas-backlog.md` §6 was done with throwaway scripts instead of
+    `docs/plans/ideas-backlog.md` §6 was done with throwaway scripts instead of
     `dnfw fn callers` -- which covers more call forms than the throwaway did,
     and would have taken its `dest` from the section rather than from a wrong
     guess. The guard cost more than it saved.

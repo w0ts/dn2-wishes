@@ -1,11 +1,11 @@
 """Map every absolute access to a memory-mapped window, by register and caller.
 
 The DN2's ColdFire reaches its off-chip world through four FlexBus windows --
-`0xec03xxxx`, `0xec07xxxx`, `0xec09xxxx` and `0x8c00xxxx`. `docs/engine-index-
+`0xec03xxxx`, `0xec07xxxx`, `0xec09xxxx` and `0x8c00xxxx`. `docs/research/parameters/engine-index-
 map.md` §9 counted the accesses in each, saw byte-wide registers, and concluded
 none of them could be a boot channel. The count was right and the conclusion
 was wrong: the SHARC's boot stream goes out over a DSPI at `0xec038000`, and
-`0xec09xxxx` is the FPGA register file beside it (`docs/sharc-image.md`).
+`0xec09xxxx` is the FPGA register file beside it (`docs/research/sharc/sharc-image.md`).
 
 A headcount cannot tell those apart. What can is the shape: which addresses are
 read, which written, how wide, and -- the part that does the work -- **which
@@ -14,7 +14,7 @@ private control block and one touched by seven is a shared status port.
 
     python scripts/mmio_window_map.py <image.syx> 0xec090000 0xec0a0000
 
-Reproduces the table in `docs/sharc-image.md`.
+Reproduces the table in `docs/research/sharc/sharc-image.md`.
 """
 
 import argparse

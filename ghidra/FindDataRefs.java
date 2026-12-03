@@ -31,11 +31,11 @@
  *     **from** address, so the first reference pointing anywhere above the
  *     range ends the loop. In practice that is immediately.
  *
- * It therefore returned `total 0` for everything. `docs/modulation-mask.md`
+ * It therefore returned `total 0` for everything. `docs/research/parameters/modulation-mask.md`
  * quoted that zero for the parameter table and explained it as "a property of
  * the reference model", which is a true statement about Ghidra attached to a
  * result that came from a broken loop. The parameter table has 44 `lea` sites
- * against its base (`docs/version-anchors.md`) and a working scan finds them.
+ * against its base (`docs/research/os-file/version-anchors.md`) and a working scan finds them.
  *
  * The fix walks the destination axis -- `getReferenceDestinationIterator` over
  * the range, then `getReferencesTo` each destination -- which is what "who

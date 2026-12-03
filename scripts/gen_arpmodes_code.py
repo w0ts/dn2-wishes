@@ -14,8 +14,8 @@ Then it replays that data on the stock image and refuses to write unless the
 result is the compose output **byte for byte** -- the data is the build, not a
 description of it.
 
-Outputs `src/dnfw/mods/arpmodes_code.json` and `site/js/mods/arpmodes-code.js`,
-the same data for the browser tool page (`site/js/mods/arpmodes.js` applies it).
+Outputs `src/dnfw/mods/arpmodes_code.json` and `upstream-site/js/mods/arpmodes-code.js`,
+the same data for the browser tool page (`upstream-site/js/mods/arpmodes.js` applies it).
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ from dnfw.cli.files import read_image  # noqa: E402
 from dnfw.firmware.load import load  # noqa: E402
 
 OUT_JSON = ROOT / "src/dnfw/mods/arpmodes_code.json"
-OUT_JS = ROOT / "site/js/mods/arpmodes-code.js"
+OUT_JS = ROOT / "upstream-site/js/mods/arpmodes-code.js"
 
 
 def what(va: int) -> str:

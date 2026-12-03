@@ -9,7 +9,7 @@ Stage 2 (a cold boot: the ColdFire's power-on upload and READY) is not covered h
 
 2026-11-14: --ours TRACK:TYPE puts our machine on by MACHINE SEL's commit (the gate's ournote: 2:52 DRONE, then 2:50
 JUNO, each in its own run). Until the runner's G12-G14 only voice slot 0 sounded here, so the gate's runs play their
-note first; with the warm snapshot built under them every slot does (docs/coupled-emulator.md).
+note first; with the warm snapshot built under them every slot does (docs/guides/tools/coupled-emulator.md).
 
 Validated 2026-11-13: r11f (heard on the unit) 0.0232, r14 (silent on the unit) 0.0001, r14b (r14, optstock off)
 0.0232. A gate step that must pass on ours whatever clean does (autobuild report.MUST_PASS).

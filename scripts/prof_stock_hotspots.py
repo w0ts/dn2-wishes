@@ -11,7 +11,7 @@ Each block is one call of the engine's per-block routine (sw 0x1c2712) on the ST
 frame clock fed in. For every executed instruction: the pc; for every data access: its region (L1 / L2
 0x2xxxxxxx / DDR 0x8xxxxxxx), both counted per pc and per phase (the engine's own call sites: the unpack
 and track loop, the voice dispatch, the FX sends, the routing, the output). Cost clock as
-docs/dsp-cost.md: cycles = instructions + S (4 L2 + 10 DDR), S = 0.9. The runner does not model the
+docs/design/dsp-load/dsp-cost.md: cycles = instructions + S (4 L2 + 10 DDR), S = 0.9. The runner does not model the
 stalls of DMA waits, instruction fetch from L2 or cache misses: those are not in the numbers.
 """
 
@@ -39,13 +39,13 @@ P = 666_667
 S = float(os.environ.get("DNFW_MEM_SCALE", "0.9"))
 m2, m3, m4, fx = M5.m2, M5.m3, M5.m4, M5.fx
 
-# the engine's own call sites (docs/link-research.md section 5, docs/inserts.md): a phase starts at each
+# the engine's own call sites (docs/research/sharc/link-research.md section 5, docs/design/effects/inserts.md): a phase starts at each
 PHASE_AT = {0x1C3044: "dispatch", 0x1C3054: "sends", 0x1C305D: "routing", 0x1C307B: "output"}
 PHASE0 = "unpack+loop"
-STOCK_REVERB_CALL = 0x1C1D11          # docs/fdn8.md: the FX bus's CJUMP to the stock reverb (0xb836bc)
+STOCK_REVERB_CALL = 0x1C1D11          # docs/design/effects/fdn8.md: the FX bus's CJUMP to the stock reverb (0xb836bc)
 
 STOCK_MACHINES = {"FM TONE": 0, "WAVETONE": 1, "FM DRUM": 2, "SWARMER": 3}
-SEND_CHR, SEND_DEL, SEND_REV = 88, 86, 87      # frame slot indices (docs/fx-master-modulation.md section 5)
+SEND_CHR, SEND_DEL, SEND_REV = 88, 86, 87      # frame slot indices (docs/research/parameters/fx-master-modulation.md section 5)
 
 
 class Prof:

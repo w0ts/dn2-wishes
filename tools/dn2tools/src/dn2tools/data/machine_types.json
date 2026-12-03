@@ -1,0 +1,6 @@
+{"source": "docs/design/machines/machine-types.md (since the v0.59 merge)",
+ "types": {"0": "FM TONE", "1": "WAVETONE", "2": "FM DRUM", "3": "SWARMER", "4": "MIDI", "5": "MACHINEDRUM (PERC)",
+  "6": "MONOMACHINE", "8": "ONESHOT", "9": "WERP", "10": "STRETCH", "11": "REPITCH", "12": "GRID", "13": "SLICE",
+  "17": "FLEX (BOUNCE)", "18": "FM+ STAT", "19": "FM+ PAR", "20": "FM+ DYN", "50": "JUNO", "51": "ANALOG 2",
+  "52": "DRONE", "53": "SOPHIE", "54": "TB-303", "55": "PLAITS", "56": "DRUM"},
+ "reserved": [7, 14, 15, 16]}

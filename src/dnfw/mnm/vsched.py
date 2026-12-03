@@ -49,19 +49,30 @@ class KTab:
         return None
 
 
+def _st(p: Prog, o, preg) -> None:
+    """a store through the DSL (it joins the compute before it when it may)"""
+    if o.k is None:
+        p.stpost(o.i, preg[o.srcs[0]])
+    else:
+        p.sti(o.k, o.i, preg[o.srcs[0]])
+
+
 class Deadlock(AssertionError):
     pass
 
 
 class Op:
-    __slots__ = ("kind", "op", "d", "srcs", "i", "k", "x", "fn", "cond", "flag", "n", "lone", "alu", "mul", "wishes")
+    __slots__ = ("kind", "op", "d", "srcs", "i", "k", "x", "fn", "cond", "flag", "n", "lone", "alu", "mul", "wishes",
+                 "solo")
 
     def __init__(self, kind, op=None, d=None, srcs=(), i=None, k=None, x=None, fn=None, cond=None, flag=None,
-                 wishes=None):
+                 wishes=None, move=False):
         self.kind, self.op, self.d, self.srcs = kind, op, d, list(srcs)
         self.i, self.k, self.x, self.fn, self.cond, self.flag = i, k, x, fn, cond, flag
         self.wishes = wishes or {}
-        self.lone = kind in ("raw", "if", "k", "br")
+        self.lone = kind in ("raw", "if", "k", "br", "end") and not move
+        # (2026-11-29, plaits-fast) a compute that takes no partner in its instruction (MIN, MAX, a `raw` with MOVE)
+        self.solo = op in ("MIN", "MAX") or kind == "raw"
         self.alu = kind == "f" and op != "*"
         self.mul = kind == "f" and op == "*"
 
@@ -82,6 +93,8 @@ class VS:
         self.ops: list[Op] = []
         self.nv = 0
         self.reserved = set(reserved)
+        self.pre: dict[int, int] = {}            # (2026-11-29, plaits-fast) value -> the register it is in at the start
+        self.preg: dict[int, int] = {}           # after emit: every value's register (the values `end` holds too)
         self.trace: list = []
         self.stats = {"instr": 0, "pairs": 0, "moves": 0, "lone": 0, "imm": 0, "mul": 0, "alu": 0, "nolone": 0,
                       "ops": 0, "miss": 0}
@@ -97,15 +110,41 @@ class VS:
         self.ops.append(Op("f", op, d, (a, b)))
         return d
 
-    def ld(self, i: int, k: int) -> int:
+    def ld(self, i: int, k: int, after=()) -> int:
+        """Fd = DM(k, Ii); AFTER (2026-11-29, plaits-fast): values it must wait for (an order only: nothing read)"""
         assert -32 <= k < 32 and i in range(4)
         d = self.v()
-        self.ops.append(Op("ld", d=d, i=i, k=k))
+        self.ops.append(Op("ld", d=d, i=i, k=k, srcs=after))
         return d
 
-    def st(self, i: int, k: int, a: int) -> None:
+    def st(self, i: int, k: int, a: int, after=()) -> None:
         assert -32 <= k < 32 and i in range(4)
-        self.ops.append(Op("st", srcs=(a,), i=i, k=k))
+        self.ops.append(Op("st", srcs=(a, *after), i=i, k=k))
+
+    def ldp(self, i: int, after=()) -> int:
+        """(2026-11-29, plaits-fast) Fd = DM(Ii, M6): the word at Ii, then Ii one word on. The caller orders every
+        other access through Ii against it (AFTER, and the values it hands on)"""
+        assert i in range(4)
+        d = self.v()
+        self.ops.append(Op("ld", d=d, i=i, k=None, srcs=after))
+        return d
+
+    def stp(self, i: int, a: int, after=()) -> None:
+        """(2026-11-29, plaits-fast) DM(Ii, M6) = Fa: the word at Ii, then Ii one word on (ordered as ldp)"""
+        assert i in range(4)
+        self.ops.append(Op("st", srcs=(a, *after), i=i, k=None))
+
+    def inp(self, reg: int) -> int:
+        """(2026-11-29, plaits-fast) a value already in register REG when the region starts"""
+        assert reg not in self.reserved and reg not in self.pre.values()
+        d = self.v()
+        self.pre[d] = reg
+        return d
+
+    def end(self, *vals: int) -> None:
+        """(2026-11-29, plaits-fast) VALS stay in their registers to the region's end (`preg` names them after
+        emit): an operation that emits nothing, scheduled after every other"""
+        self.ops.append(Op("end", srcs=vals))
 
     def k(self, x: float) -> int:
         """a float constant: from the table as a move when there is one, else an immediate load alone"""
@@ -123,11 +162,16 @@ class VS:
             self.ops.append(Op("k", d=d, x=None if x is None else x, k=word))
         return d
 
-    def raw(self, fn, srcs=(), write: bool = True, wishes=None) -> int | None:
+    def raw(self, fn, srcs=(), write: bool = True, wishes=None, move: bool = False) -> int | None:
         """one instruction of any other kind, alone: FN(p, d, *srcs) emits it on the physical registers;
-        WISHES {source index: registers} where the instruction form needs a register class"""
+        WISHES {source index: registers} where the instruction form needs a register class.
+        MOVE (2026-11-29, plaits-fast): FN emits one plain compute the DSL lets a memory move join (Prog._merge:
+        an integer ALU op, TRUNC, FLOAT; never a shift by an immediate): a move may share its instruction (the move
+        emitted after it through the DSL, which merges it when that is the same as one after the other, else
+        emits it alone); no other compute does. Needs WRITE."""
+        assert write or not move
         d = self.v() if write else None
-        self.ops.append(Op("raw", d=d, srcs=srcs, fn=fn, wishes=wishes))
+        self.ops.append(Op("raw", d=d, srcs=srcs, fn=fn, wishes=wishes, move=move))
         return d
 
     def flag(self, op: str, a: int, b: int) -> int:
@@ -180,7 +224,8 @@ class VS:
         deps = [[] for _ in range(n)]            # (pred, strict): strict = an earlier instruction
         for j, o in enumerate(ops):
             for s in o.srcs:
-                deps[j].append((defs[s], True))
+                if s in defs:                    # (an input, `inp`, has no defining operation)
+                    deps[j].append((defs[s], True))
             if o.kind in ("if", "br"):           # writes d_old's register: every other reader of d_old first
                 for q in uses.get(o.srcs[0], []):
                     deps[j].append((q, True))
@@ -253,7 +298,8 @@ class VS:
         return self.stats["instr"]
 
     def _signature(self) -> tuple:
-        return tuple((o.kind, o.op, o.d, tuple(o.srcs), o.i, o.k, o.cond, o.flag) for o in self.ops)
+        return (tuple((o.kind, o.op, o.d, tuple(o.srcs), o.i, o.k, o.cond, o.flag) for o in self.ops)
+                + ((tuple(sorted(self.pre.items())),) if self.pre else ()))
 
     def _schedule(self, window: int, move_window: int, reserve: int):
         ops = self.ops
@@ -269,8 +315,8 @@ class VS:
             prio[j] = 1 + max((prio[q] for q in succ[j]), default=0)
         uses_left = {v: len(uses.get(v, [])) for v in range(self.nv)}
         at: dict[int, int] = {}
-        phys: dict[int, int] = {}
-        free = [r for r in range(16) if r not in self.reserved]
+        phys: dict[int, int] = dict(self.pre)
+        free = [r for r in range(16) if r not in self.reserved and r not in self.pre.values()]
         cyc = 0
         first = 0
         rank: dict[int, int] = {}
@@ -279,6 +325,8 @@ class VS:
         lines: list[list] = []
 
         def ready(j, c):
+            if ops[j].kind == "end" and len(at) < n - 1:
+                return False
             return j not in at and all(q in at and at[q] < c for q, _s in deps[j])
 
         def need(v: int) -> list[int] | None:
@@ -335,7 +383,7 @@ class VS:
                 return True
             have = set(phys) | {ops[q].d for q in group if ops[q].d is not None} | {o.d}
             for q in uses.get(o.d, []):
-                return all(s in have or ops[defs[s]].kind in ("ld", "k") for s in ops[q].srcs)
+                return all(s in have or (s in defs and ops[defs[s]].kind in ("ld", "k")) for s in ops[q].srcs)
             return False
 
         def roomy(j: int, group: list[int]) -> bool:
@@ -456,9 +504,9 @@ class VS:
                         move = j
                         group.append(j)
                         continue
-                    # a float op
-                    if len(comp) >= 2 or (len(comp) == 1 and (o.alu == ops[comp[0]].alu or o.op in ("MIN", "MAX")
-                                                            or ops[comp[0]].op in ("MIN", "MAX"))):
+                    # a float op (or a `raw` with a move, alone)
+                    if len(comp) >= 2 or (len(comp) == 1 and (o.alu == ops[comp[0]].alu or o.solo
+                                                            or ops[comp[0]].solo)):
                         continue
                     if comp:
                         m, a = (ops[comp[0]], o) if ops[comp[0]].mul else (o, ops[comp[0]])
@@ -519,7 +567,7 @@ class VS:
         self.stats["window"] = window
         self.stats["reserve"] = reserve
         self.stats["cp"] = max(prio)
-        preg: dict[int, int] = {}                 # value -> its register, for the emitter
+        preg: dict[int, int] = dict(self.pre)     # value -> its register, for the emitter
         for line in lines:
             kind, what, regs = line[:3]
             group = what if kind == "par" else [what]
@@ -530,9 +578,12 @@ class VS:
 
     def _emit(self, lines, preg) -> None:
         p, ops = self.p, self.ops
+        self.preg = dict(preg)
         for line in lines:
             kind, what, regs = line[:3]
             group = what if kind == "par" else [what]
+            if kind == "lone" and ops[what].kind == "end":
+                continue                         # (it emits nothing)
             if kind == "br":
                 o = ops[what]
                 regl = [regs[what]] + [preg[s] for s in o.srcs[1:]]
@@ -575,6 +626,26 @@ class VS:
             else:
                 parts = []
                 comps = [j for j in group if ops[j].kind == "f"]
+                rawc = [j for j in group if ops[j].kind == "raw"]
+                if rawc:                         # (plaits-fast) the compute, then its move through the DSL
+                    o = ops[rawc[0]]
+                    early = [j for j in group if ops[j].kind == "st" and preg[ops[j].srcs[0]] == regs[rawc[0]]]
+                    for j in early:              # a store of the register the compute writes: first (the DSL
+                        _st(p, ops[j], preg)     # takes it into the compute)
+                    o.fn(p, regs[rawc[0]], *(preg[s] for s in o.srcs))
+                    for j in group:
+                        m = ops[j]
+                        if j in early:
+                            continue
+                        if m.kind == "ld" and m.k is None:
+                            p.ldpost(regs[j], m.i)
+                        elif m.kind == "ld":
+                            p.ldi(regs[j], m.k, m.i)
+                        elif m.kind == "st":
+                            _st(p, m, preg)
+                    self.stats["lone"] += 1
+                    self.stats["instr"] += 1
+                    continue
                 if len(comps) == 2:
                     m, a = (comps[0], comps[1]) if ops[comps[0]].mul else (comps[1], comps[0])
                     (ma, mb), (aa, ab) = self._pairable(ops[m], ops[a], preg)
@@ -585,8 +656,14 @@ class VS:
                     parts.append(("op", regs[comps[0]], preg[o.srcs[0]], o.op, preg[o.srcs[1]]))
                 for j in group:
                     o = ops[j]
-                    if o.kind == "ld":
+                    if o.kind == "ld" and o.k is None:
+                        parts.append(("ld", regs[j], o.i))
+                        self.stats["moves"] += 1
+                    elif o.kind == "ld":
                         parts.append(("ldk", regs[j], o.k, o.i))
+                        self.stats["moves"] += 1
+                    elif o.kind == "st" and o.k is None:
+                        parts.append(("st", o.i, preg[o.srcs[0]]))
                         self.stats["moves"] += 1
                     elif o.kind == "st":
                         parts.append(("stk", o.k, o.i, preg[o.srcs[0]]))

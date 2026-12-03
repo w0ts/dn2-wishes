@@ -1,4 +1,4 @@
-/* DEP, an LFO's global attenuverter (the User, 2026-11-19; docs/matrix.md "DEP: the attenuverter"). OS 1.12, LFO1-3.
+/* DEP, an LFO's global attenuverter (the User, 2026-11-19; docs/design/modulation/matrix.md "DEP: the attenuverter"). OS 1.12, LFO1-3.
  *
  * Every route of an LFO (its first route, stock's DEST, and the record's) is heard at its own depth x DEP: DEP -64..+63
  * is -100..+100 % (+63 and above exactly 100 %, stock's own scale below; negative inverts). DEP stays stock's
@@ -183,7 +183,7 @@ int mxa_is_converted(u32 sound)
 void mxa_save(struct wish *w, u8 *stored, u32 live)
 {
     u32 at, n;
-    if (!(w->flags & W_ATT) || (w->flags & (W_WANT | W_LOCKED)) || !wish_tlv_find(w->rec, w->len, WT_MX_LFO, &at, &n)
+    if (!(w->flags & W_ATT) || (w->flags & (W_WANT | W_LOCKED)) || !wish_rec_find(w, WT_MX_LFO, &at, &n)
         || n < 12u)
         return;
     u8 nf[12];
@@ -202,9 +202,8 @@ void mxa_save(struct wish *w, u8 *stored, u32 live)
     for (u32 k = 0; k < 12u; k++)
         same &= nf[k] == w->rec[at + k];
     if (!same) {
-        int len = wish_tlv_put(w->rec, w->len, WT_MX_LFO, nf, sizeof nf);
+        int len = wish_rec_put(w, MT_SEC_WISHES, WT_MX_LFO, nf, sizeof nf);   /* our section; others kept */
         if (len > 0) {
-            w->len = (u16)len;
             w->flags |= W_DIRTY;
             w->flags &= (u8)~W_DISK;
             wish_edits++;

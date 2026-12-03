@@ -1,4 +1,4 @@
-"""The preset browser's ENGINE filter (2026-11-12; csrc/presets: engfilt.c, hooks.S; docs/engine-filter.md).
+"""The preset browser's ENGINE filter (2026-11-12; csrc/presets: engfilt.c, hooks.S; docs/design/ui/engine-filter.md).
 
 Its own row in stock's SORTING menu (PRESET > LOAD / SAVE / MANAGE > [LEFT]), ENGINE, after FILTER: its own tick
 list, as FILTER's for the tags (the User: "add a separate engine filter please"), one row per MACHINE SEL engine

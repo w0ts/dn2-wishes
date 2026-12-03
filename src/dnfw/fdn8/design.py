@@ -1,4 +1,4 @@
-"""FDN8 at 48 kHz on the Digitone II: the design's numbers (docs/fdn8.md).
+"""FDN8 at 48 kHz on the Digitone II: the design's numbers (docs/design/effects/fdn8.md).
 
 FDN8 is the owner's reverb from optimist (firmware/src/fx/reverb/reverb_alt.c, the rvf_*
 section, GPL-3.0-only), there at 22.05 kHz in integer arithmetic. Here it runs at the DN2's
@@ -227,7 +227,7 @@ def primes48() -> tuple[tuple[int, ...], tuple[int, ...]]:
 assert primes48() == (L48, A48)
 
 
-# -- the Reverb page's second page (docs/fxpage.md, csrc/fxpage): the ColdFire turns the page's knobs (0..127) into the
+# -- the Reverb page's second page (docs/design/effects/fxpage.md, csrc/fxpage): the ColdFire turns the page's knobs (0..127) into the
 # engine's values and sends them in the directory page at EX (after XDLY's: dnfw.xdly.design.EX + 24): the change
 # word (0: nothing received yet: the constants), then four float32 words sd f wl wr. Each knob's DEFAULT gives the
 # values under which the engine does exactly what it did before (x 1.0, + 0.0, a branch past the width), so a

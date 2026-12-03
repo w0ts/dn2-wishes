@@ -2,7 +2,7 @@
 
 ## Why equal slices, and what that assumes
 
-`docs/pcm-hunt.md` establishes one number: the FM drum transient selector
+`docs/research/sharc/pcm-hunt.md` establishes one number: the FM drum transient selector
 `TRAN` (id 286) spans integer positions 0..124, so **125**. No index table has
 been found -- a scan for monotonic runs of 120-132 entries at every plausible
 width turns up only arithmetic progressions and a saturation curve.
@@ -46,7 +46,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "src"))
 from dnfw.cli.files import read_image          # noqa: E402
 from dnfw.firmware.load import load            # noqa: E402
 
-# The region docs/pcm-hunt.md reports as dense and high-entropy in MAIN OS.
+# The region docs/research/sharc/pcm-hunt.md reports as dense and high-entropy in MAIN OS.
 LO, HI = 0x40238800, 0x40287400
 
 STEP = [7,8,9,10,11,12,13,14,16,17,19,21,23,25,28,31,34,37,41,45,50,55,60,66,73,

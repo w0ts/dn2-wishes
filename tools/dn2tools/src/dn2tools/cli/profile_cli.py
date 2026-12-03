@@ -44,7 +44,7 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--seconds", type=float, default=20.0)
     ap.add_argument("--rate", type=int, default=997, help="samples a second asked (timer 10..10000; audio 10..1500)")
     ap.add_argument("--source", choices=("auto", "timer", "audio"), default="auto",
-                    help="auto: the timer, else the audio interrupt (docs/remote-ui.md: the two sources' bias)")
+                    help="auto: the timer, else the audio interrupt (docs/guides/tools/remote-ui.md: the two sources' bias)")
     ap.add_argument("--label", default="profile")
     ap.add_argument("--out", default="profile-report")
     ap.add_argument("--stock-dis", default=None, help="objdump -D of the 1.12 MAIN OS (--adjust-vma=0x40000400)")

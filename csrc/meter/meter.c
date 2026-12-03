@@ -1,6 +1,7 @@
-/* The system meter (docs/meter.md), OS 1.12: while [TEMPO] is held past a second (2026-11-21, the User: "a long press
- * of the METRONOME button"; until then FUNC tapped and pressed again, "one click and a half"), on every page, a box over the page body reads the DSP's load, the
- * ColdFire's load and the main heap's used share, a row each:
+/* The system meter (docs/design/ui/meter.md), OS 1.12: since 2026-11-28 (the User) [TEMPO] tapped twice toggles it on and off
+ * (csrc/inserts/ovw.c; 2026-11-21..27 it was up while [TEMPO] was held past a second, before that FUNC tapped and pressed
+ * again; a page key's press turns it off, the User 2026-11-28); while on, a box over the page body reads the DSP's load, the ColdFire's load and the main heap's
+ * used share, a row each:
  *
  *     DSP  42  ########|                (a large figure and a bar of 74 px filled to it; DSP and CPU with a
  *     CPU  61  ###########|             tick at their peak over the last 3 s)
@@ -22,6 +23,7 @@
 
 typedef unsigned int u32;
 typedef unsigned char u8;
+typedef unsigned short u16;
 
 #include "quiet.h"
 #include "stamp.h"
@@ -64,7 +66,10 @@ enum {
 _Static_assert(MTR_WORDS * 4 <= 256, "the meter's block");
 #define MTR_MAGIC 0x4D545231u           /* 'MTR1' */
 u32 mtr_loaded __attribute__((section(".data"))) = 0;   /* the block cleared since this load (mtr_poll) */
-extern int mtr_big;                     /* the big meter is up (mtr_key, below) */
+extern int mtr_big;                     /* the box over the page body is up: the meter or the black box (mtr_poll) */
+extern int mtr_on, mtr_box, mtr_held, mtr_hold;   /* the toggle, the black box held, a stock dialog this pass, [TEMPO]
+                                         * held past a second (below) */
+extern int ps_on;                       /* 2026-11-28: a transfer active, the engine's UI work paused (csrc/sampler/pause.c) */
 #define mtr_cpu (*(volatile int *)&MTR[MTR_CPU])
 #define mtr_heap MTR[MTR_HEAP]
 #define mtr_heap_ok MTR[MTR_HEAP_OK]
@@ -380,12 +385,18 @@ static void big_update(void *screen);
 static void big_poll(void *screen, u32 f);
 static void big_heap(u32 f);
 static u8 *big_buf LD_ = 0;             /* the buffer the last full draw drew the meter into (0: none) */
+extern u32 mtr_big_at;
 
 /* the UI loop's redraw test, every pass: the windows; with the meter up its quarter-second update (alone), and a full
  * redraw when it comes and when it goes (stock's screen back whole). (page.c wr_poll reads mtr_big: nothing of ours is
  * drawn alone under the box) */
+static void paused_poll(void);
+
 void mtr_poll(void *screen)
 {
+    mtr_big = (mtr_on || mtr_box || mtr_hold) && !mtr_held && !ps_on;   /* the box: the toggle, [TEMPO] held or the black box, not over a stock
+                                                 * dialog (mtr_yield this pass) nor the transfer pause's message */
+    mtr_held = 0;
     if (MTR[MTR_MAGIC_W] != MTR_MAGIC || !mtr_loaded) {   /* power-on: the block as RAM left it; or a restart that kept
                                                  * it, whose stamps and draw_next are on the old run's clock (FRAMES
                                                  * starts again at 0: a deadline ahead of it waits as long as that run
@@ -396,6 +407,10 @@ void mtr_poll(void *screen)
         mtr_cpu = -1;
         dpk = cpk = -1;
         MTR[MTR_MAGIC_W] = MTR_MAGIC;
+    }
+    if (ps_on) {
+        paused_poll();
+        return;
     }
     u32 f = FRAMES;
     if (!w_at || f - w_at >= WINDOW) {
@@ -418,6 +433,23 @@ void mtr_poll(void *screen)
         big_poll(screen, f);
 }
 
+/* 2026-11-28 (the transfer pause, csrc/sampler/pause.c): while a transfer is active the meter does nothing a pass: no CPU
+ * window, no heap walk (its lock), no load label, no big meter. The labels are cleared (the pause's message asks the full
+ * redraw), the CPU label's quiet starts again (it reads C only from a window wholly after the transfer, as after stock's
+ * own busy times), and no row or blink is drawn alone until a full draw of ours has taken a buffer again (the box itself is
+ * down: mtr_poll; the meter turned on comes back after) */
+static void __attribute__((noinline)) paused_poll(void)
+{
+    MTR[MTR_ICON_SHOWN] = 0;
+    MTR[MTR_ICON_HYS] &= ~2u;
+    MTR[MTR_ICON_AT_C] = 0;
+    MTR[MTR_CPU_FRESH] = 0;
+    w_at = 0;                                   /* (the first window after it starts afresh) */
+    big_was = 0;
+    lbl_buf = 0;
+    big_buf = 0;
+}
+
 /* the meter up or just gone (out of the usual pass's way): the heap walked as it comes and then once a second */
 static void __attribute__((noinline)) big_heap(u32 f)
 {
@@ -431,19 +463,26 @@ static void __attribute__((noinline)) big_heap(u32 f)
 /* ... and after the labels: one full redraw at its coming and at its going, a quarter-second update alone between */
 static void __attribute__((noinline)) big_poll(void *screen, u32 f)
 {
-    u32 big = mtr_big != 0;
-    if (big != big_was) {                       /* come or gone: one full redraw */
+    extern int ubx_view(void);
+    u32 big = !mtr_big ? 0u : ubx_view() ? 2u : 1u;   /* what the box shows: 1 the meter, 2 the USB black box */
+    if (big != big_was) {                       /* come, gone or changed: one full redraw */
         big_was = big;
+        mtr_big_at = big ? (f | 1u) : 0;
         big_buf = 0;                            /* (no update alone before the full draw has drawn the box) */
         draw_next = f + REDRAW;
         SET_DIRTY(screen);
     } else if (big && (int)(f - draw_next) >= 0) {
         draw_next = f + REDRAW;
-        big_update(screen);                     /* the rows that changed, alone */
+        if (big == 2u) {                        /* the USB black box: its lines drawn whole, a quarter second on */
+            big_buf = 0;
+            SET_DIRTY(screen);
+        } else {
+            big_update(screen);                 /* the rows that changed, alone */
+        }
     }
 }
 
-/* The telemetry frame's share (link.c, SysEx 32 TLM; docs/device-tests.md): the figures above as
+/* The telemetry frame's share (link.c, SysEx 32 TLM; docs/guides/tools/device-tests.md): the figures above as
  * 11 words, read only (nothing here is written, none of the icon logic runs: icons_live stamps
  * and moves hysteresis, this only reads what it left):
  *   w[0] D now, permille (0xFFFFFFFF: no figure)   w[1] D peak, percent (0xFFFFFFFF: none)
@@ -493,6 +532,11 @@ static const u8 GLYPH[][5] = {
     {1, 1, 1, 0, 1},    /* 23 ! (1 wide) */
     {4, 4, 4, 4, 7},    /* 24 L (CLIP) */
     {7, 2, 2, 2, 7},    /* 25 I */
+    {6, 5, 5, 5, 5},    /* 26 N (2026-11-22: the meter's bottom line, NOTE CUT FX; O is 0) */
+    {7, 2, 2, 2, 2},    /* 27 T */
+    {7, 4, 6, 4, 7},    /* 28 E */
+    {7, 4, 6, 4, 4},    /* 29 F */
+    {5, 5, 2, 5, 5},    /* 30 X */
 };
 
 static int gi(char ch)
@@ -515,6 +559,12 @@ static int gi(char ch)
     case '!': return 23;
     case 'L': return 24;
     case 'I': return 25;
+    case 'N': return 26;
+    case 'T': return 27;
+    case 'E': return 28;
+    case 'F': return 29;
+    case 'X': return 30;
+    case 'O': return 0;
     default: return 17;
     }
 }
@@ -606,13 +656,17 @@ static int percent(char *b, int n, int pm_or_pct, int is_pm)
     return put_num(b, n, p > 999u ? 999u : p);
 }
 
-/* The big meter (2026-11-19, the User: "could the cpu/dsp/memory meters be bigger"). Since 2026-11-21 it comes on
- * [TEMPO] held a second (csrc/inserts/ovw.c: stock acts on [TEMPO]'s release only, so the release of that hold is
- * dropped and stock's TEMPO screen does not come) and goes at [TEMPO]'s release. Any other key's press (or its
- * repeat), a push or an encoder turn takes it down at once and is left as it came (mtr_key).
+/* The big meter (2026-11-19, the User: "could the cpu/dsp/memory meters be bigger"). Since 2026-11-28 (the User: "[TEMPO]
+ * double tap toggles the CPU meter") [TEMPO] tapped twice turns it on, and it stays up through the other keys and the
+ * knobs until [TEMPO] is tapped twice again or a page key is pressed (mtr_key: the page opens as usual) (csrc/inserts/ovw.c: both taps go on to stock, whose TEMPO screen the
+ * first opens and the second closes). A stock dialog (an OS upgrade's screens, the NAME screen, the screen saver) and the
+ * transfer pause (csrc/sampler/pause.c) hide it while they are up; it comes back after. 2026-11-21..27 it was up only
+ * while [TEMPO] was held past a second, and any other key took it down. [TEMPO] held 6 s shows the USB black box instead
+ * (csrc/livectl/usbbox.c) until [TEMPO] is let go.
  *
  * The box: the page body (rows 0..53, under the title bar, which stays stock's with the load labels), black, three rows
- * of 16 px on page boundaries (DSP pages 4-5, CPU 2-3, RAM 0-1): the word and the figure at twice the labels' 3 x 5
+ * of 16 px (since 2026-11-22 DSP rows 38..53, CPU 22..37, RAM 6..21, then the bottom line 0..5: NOTE, CUT, FX,
+ * what the guard left out since power-on, csrc/meter/skips.c): the word and the figure at twice the labels' 3 x 5
  * glyphs, then a bar of BAR_W px filled to the figure, a dotted floor past it, and on DSP and CPU a tick at the 3 s
  * peak; "--" and the floor alone while not known. A full draw (its coming, stock's own redraws while it is up) draws
  * it whole; every REDRAW frames (a quarter second) the rows whose figures changed are drawn again into BACK, the frame on
@@ -622,35 +676,123 @@ static int percent(char *b, int n, int pm_or_pct, int is_pm)
 #define F_PRESS   0x01u
 #define F_REPEAT  0x08u
 #define F_RELEASE 0x10u
-int mtr_big LD_ = 0;                    /* the meter up (page.c wr_poll: nothing of ours drawn alone under it) */
+int mtr_big LD_ = 0;                    /* the box up (page.c wr_poll: nothing of ours drawn alone under it; mtr_poll) */
+int mtr_on LD_ = 0;                     /* the meter turned on ([TEMPO] tapped twice, ovw.c); code data: off after a load */
+int mtr_box LD_ = 0;                    /* the USB black box: [TEMPO] held 6 s, until its release (ovw.c); or mtr_nums */
+int mtr_nums LD_ = 0;                   /* (2026-12-01) the numbers page: the black box in the meter's place, [TEMPO] held a
+                                         * second with the meter on (ovw.c); stays until NO, a page key, a double tap
+                                         * (meter off) or another hold (the meter again) */
+int mtr_held LD_ = 0;                   /* a stock dialog came this pass (mtr_yield): the box down until mtr_poll */
+u32 mtr_toggles LD_ = 0;                /* (the checks) the meter turned on or off by a double tap */
+u32 mtr_page_offs LD_ = 0;              /* (the checks) the meter turned off by a page key's press */
 u32 mtr_func_ended LD_ = 0;             /* this FUNC release took the meter down (fxp.c: not a tap of its own) */
 u32 mtr_big_shows LD_ = 0, mtr_big_alone LD_ = 0, mtr_big_full LD_ = 0, mtr_big_due LD_ = 0;   /* (the checks) */
 u32 mtr_big_groups LD_ = 0;
+u32 mtr_big_at LD_ = 0;                 /* FRAMES | 1 when the meter came (usbbox.c ubx_view), 0 while down */
 
-/* rec.c smp_ui_pop, every item first: IT (type, then code, flags (keys) or index, delta (knobs)) read, never changed.
- * 2026-11-21 (the User: "on a long press of the METRONOME button and not FUNC click-and-hold"): the meter comes on
- * [TEMPO] held a second (csrc/inserts/ovw.c sets mtr_big and takes it down at the release); FUNC is stock's again.
- * Any other key's press (or its repeat), a push or an encoder turn takes it down here, as before; [TEMPO]'s own items
- * (its repeats while held) do not. */
-void mtr_key(const u8 *it)
+/* the keys that open a page or a menu of their own: TRIG, SRC, FLTR, AMP, FX, MOD, PRESET, SETTINGS (codes 1..8),
+ * LEVEL, VOICE, ARP (49..51) (docs/research/coldfire/ui-map.md) */
+static int page_key(u32 code)
+{
+    return (code >= 1u && code <= 8u) || (code >= 49u && code <= 51u);
+}
+
+/* rec.c smp_ui_pop, every item first: IT (type, then code, flags (keys) or index, delta (knobs)) read, never changed;
+ * -> 1 when the item is the meter's (rec.c drops it).
+ * 2026-11-28: the meter turned on stays up through the other keys and the knobs; a page key's press turns it off
+ * (the User, on the DN2: "pressing any pages should exit it") and goes on to stock, whose page opens as usual.
+ * 2026-12-01 (the User: "NO exits (standard everywhere); while it is up, knobs and keys do nothing (today they change
+ * the page under it)"): while the meter is on the glass (turned on, or [TEMPO] held past a second: mtr_hold; not
+ * under a stock dialog or the transfer pause) NO's press turns it off, and every key and knob item is dropped but a
+ * page key's (it still turns the meter off and opens its page), [TEMPO]'s (its taps and holds, ovw.c) and the
+ * transport's PLAY and STOP; a dropped key's repeats and release are dropped with it, whenever they come. The USB
+ * black box ([TEMPO] held 6 s) goes at any other key's press (or its repeat), a push or an encoder turn, as before;
+ * [TEMPO]'s own items (its repeats while held) do not take it down. */
+#define K_NO      12u
+#define K_PLAY    20u
+#define K_STOP    21u
+int mtr_hold LD_ = 0;                   /* [TEMPO] held past a second: the meter up until its release (ovw.c) */
+u32 mtr_no_offs LD_ = 0, mtr_dropped LD_ = 0;   /* (the checks) the meter turned off by NO; items dropped */
+static u32 eat_lo LD_ = 0, eat_hi LD_ = 0;      /* keys (codes 0..63) whose press the meter took */
+
+static int shown(void)                  /* the meter on the glass (as mtr_poll's mtr_big, without the black box) */
+{
+    extern int wr_dialog_up(void);
+    return (mtr_on || mtr_hold) && !ps_on && !wr_dialog_up();
+}
+
+static int passes(u32 code)             /* the keys that keep working with the meter up */
+{
+    return code == K_TEMPO || code == K_PLAY || code == K_STOP || page_key(code);
+}
+
+int mtr_key(const u8 *it)
 {
     if (it[0] > 1u)                             /* keys (0) and knobs (1) only */
-        return;
+        return 0;
     u32 code = (u32)it[4] << 24 | (u32)it[5] << 16 | (u32)it[6] << 8 | it[7];
     u32 fl = it[11];
+    int down = (fl & F_PRESS) && !(fl & F_RELEASE), fresh = down && !(fl & F_REPEAT);
     mtr_func_ended = 0;                         /* (FUNC no longer ends the meter: fxp.c's taps are all its own) */
+    if (it[0] == 0 && code < 64u) {
+        u32 *w = code < 32u ? &eat_lo : &eat_hi, b = 1u << (code & 31u);
+        if (*w & b) {
+            if (!fresh) {                       /* a key the meter took: its repeat, or its release (the last) */
+                if (!down)
+                    *w &= ~b;
+                mtr_dropped++;
+                return 1;
+            }
+            *w &= ~b;                           /* (a new press: its release went elsewhere) */
+        }
+    }
     if (it[0] == 0 && code == K_TEMPO)
-        return;
-    if (it[0] == 0 && (!(fl & F_PRESS) || (fl & F_RELEASE)))
-        return;                                 /* another key let go: nothing (it went down before) */
-    mtr_big = 0;                                /* another key down (or its repeat), a push, a turn */
+        return 0;
+    if (it[0] == 0 && !down)
+        return 0;                               /* another key let go: nothing (it went down before) */
+    int up = shown();
+    if (it[0] == 0 && mtr_on && fresh && page_key(code)) {
+        mtr_on = 0;                             /* a page key: the meter off (mtr_poll's full redraw brings the page) */
+        mtr_page_offs++;
+        if (mtr_nums)
+            mtr_nums = mtr_box = 0;             /* (and its numbers page) */
+        mtr_big = (mtr_box || mtr_hold) && !ps_on;
+    }
+    if (mtr_box && !mtr_nums) {
+        mtr_box = 0;                            /* another key down (or its repeat), a push, a turn: the black box goes */
+        mtr_big = (mtr_on || mtr_hold) && !ps_on;
+    }
+    if (!up || (it[0] == 0 && passes(code)))
+        return 0;
+    if (it[0] == 0 && code == K_NO && fresh && mtr_on) {
+        mtr_on = 0;                             /* NO: the meter off, the page as it was (mtr_poll's full redraw) */
+        mtr_no_offs++;
+        if (mtr_nums)
+            mtr_nums = mtr_box = 0;             /* (its numbers page too) */
+        mtr_big = (mtr_box || mtr_hold) && !ps_on;
+    }
+    if (it[0] == 0 && code < 64u)
+        *(code < 32u ? &eat_lo : &eat_hi) |= 1u << (code & 31u);
+    mtr_dropped++;
+    return 1;
 }
 
 #define FIG_END 53                      /* the figure, right-aligned, ends before this column (3 digits from x 29, past
                                          * RAM, the widest word, x 1..26) */
 #define BAR_X0  53
 #define BAR_W   74
+/* 2026-11-22 (the User: the counts "at the bottom" of the meter): the three rows 6 px up, into the blank strip under the
+ * title bar, and the bottom line of what the guard left out under them. Glass rows (0 the bottom of the glass, the
+ * title bar 54..63): DSP 38..53, CPU 22..37, RAM 6..21, the line 0..5. A band is drawn into IMG, 3 bytes a column
+ * (the band's pages from its lowest), and put into the frame within its own rows only. */
+#define NBANDS  4                       /* the three rows, then the line */
+static const u8 BAND_Y0[NBANDS] = {38, 22, 6, 0};
+static const u8 BAND_H[NBANDS] = {16, 16, 16, 6};
+#define LINE_FIG_MAX 99999u
+static const u8 LINE_X[3] = {1, 44, 84};        /* NOTE, CUT, FX: each word and its figure (5 digits at most) */
+static const char *const LINE_WORD[3] = {"NOTE", "CUT", "FX"};
 static int big_v[3][2] LD_;             /* each row's figure and peak as drawn */
+static u32 big_line[3] LD_;             /* the line's figures as drawn */
 
 static void big_vals(int v[3][2])
 {
@@ -662,79 +804,120 @@ static void big_vals(int v[3][2])
     v[2][1] = -1;
 }
 
-static void bpx(u8 *img, int x, int t)  /* a row's pixel: x 0..127, t 0..15 from its top */
+static void line_vals(u32 *f)           /* skips.c: notes left out, voices cut short, effects dropped */
 {
-    int ly = 15 - t;
-    img[2 * x + (ly >> 3)] |= (u8)(0x80u >> (ly & 7));
+    extern void skc_figures(u32 *f);
+    skc_figures(f);
+    for (int k = 0; k < 3; k++)
+        if (f[k] > LINE_FIG_MAX)
+            f[k] = LINE_FIG_MAX;
 }
 
-static void big_glyph(u8 *img, int x, int t, const u8 *g, int w)   /* a W-wide glyph at twice its size, top-left (x, t) */
+static void bpx(u8 *img, int band, int x, int t)   /* a band's pixel: x 0..127, t from its top */
+{
+    int y = BAND_Y0[band] + BAND_H[band] - 1 - t;
+    img[3 * x + (y >> 3) - (BAND_Y0[band] >> 3)] |= (u8)(0x80u >> (y & 7));
+}
+
+static void big_glyph(u8 *img, int band, int x, int t, const u8 *g, int w)   /* a W-wide glyph at twice its size */
 {
     for (int r = 0; r < 5; r++)
         for (int c = 0; c < w; c++)
             if (g[r] >> (w - 1 - c) & 1u)
                 for (int d = 0; d < 4; d++)
-                    bpx(img, x + 2 * c + (d & 1), t + 2 * r + (d >> 1));
+                    bpx(img, band, x + 2 * c + (d & 1), t + 2 * r + (d >> 1));
 }
 
-/* row R (0 D, 1 C, 2 M) with V = {figure, peak} into IMG: 2 bytes a column, its lower page then its upper */
+/* row R (0 D, 1 C, 2 M) with V = {figure, peak} into IMG */
 static void big_row_img(u8 *img, int r, const int *v)
 {
-    for (int k = 0; k < 256; k++)
+    for (int k = 0; k < 384; k++)
         img[k] = 0;
     static const char *const NAME[3] = {"DSP", "CPU", "RAM"};   /* (the User, 2026-11-19: words, not D / C / M) */
     for (int i = 0, x = 1; i < 3; i++) {
         char ch = NAME[r][i];
         int w = letter_w(ch);                   /* RAM's M 5 wide: a 3-wide M reads as an H */
-        big_glyph(img, x, 3, ch == 'M' ? WIDE_M : GLYPH[gi(ch)], w);
+        big_glyph(img, r, x, 3, ch == 'M' ? WIDE_M : GLYPH[gi(ch)], w);
         x += 2 * w + 2;
     }
     char b[4];
     int n = percent(b, 0, v[0], 0);
     for (int i = 0; i < n; i++)
-        big_glyph(img, FIG_END - 8 * (n - i), 3, GLYPH[gi(b[i])], 3);
+        big_glyph(img, r, FIG_END - 8 * (n - i), 3, GLYPH[gi(b[i])], 3);
     int pct = v[0];
     int fill = pct < 0 ? 0 : pct >= 100 ? BAR_W : (pct * BAR_W + 50) / 100;
     for (int k = 0; k < BAR_W; k++) {
         if (k < fill)
             for (int t = 4; t <= 11; t++)
-                bpx(img, BAR_X0 + k, t);
+                bpx(img, r, BAR_X0 + k, t);
         else if (!(k & 1))
-            bpx(img, BAR_X0 + k, 11);           /* the dotted floor */
+            bpx(img, r, BAR_X0 + k, 11);        /* the dotted floor */
     }
     if (r < 2 && pct >= 0 && v[1] >= 0) {       /* the 3 s peak's tick, past the bar's height both ways */
         int x = BAR_X0 + (v[1] >= 100 ? BAR_W - 1 : v[1] * BAR_W / 100);
         for (int t = 2; t <= 13; t++)
-            bpx(img, x, t);
+            bpx(img, r, x, t);
     }
 }
 
-static u32 big_put(u8 *b, int r, const u8 *img) /* row R's image into B -> the groups changed: bit (x >> 3) + 16 page */
+/* the bottom line, F its three figures, into IMG: 3 x 5 letters from its second row (a row clear above them) */
+static void line_img(u8 *img, const u32 *f)
 {
-    int p0 = 4 - 2 * r;
-    u32 sent = 0;
-    for (int x = 0; x < 128; x++)
-        for (int k = 0; k < 2; k++) {
-            u8 *q = b + 8 * x + p0 + k;
-            if (*q != img[2 * x + k]) {
-                *q = img[2 * x + k];
-                sent |= 1u << ((x >> 3) + 16 * k);
+    for (int k = 0; k < 384; k++)
+        img[k] = 0;
+    for (int j = 0; j < 3; j++) {
+        char s[12];
+        int n = 0;
+        for (const char *w = LINE_WORD[j]; *w; w++)
+            s[n++] = *w;
+        s[n++] = ' ';
+        n = put_num(s, n, f[j]);
+        int x = LINE_X[j];
+        for (int i = 0; i < n; i++, x += 4) {
+            const u8 *g = GLYPH[gi(s[i])];
+            for (int r = 0; r < 5; r++)
+                for (int c = 0; c < 3; c++)
+                    if (g[r] >> (2 - c) & 1u)
+                        bpx(img, 3, x + c, 1 + r);
+        }
+    }
+}
+
+/* band K's image into B, within its own rows -> the groups changed added to SENT[page] (bit x >> 3) */
+static void big_put(u8 *b, int k, const u8 *img, u16 *sent)
+{
+    int y0 = BAND_Y0[k], y1 = y0 + BAND_H[k], p0 = y0 >> 3;
+    for (int p = p0; p <= (y1 - 1) >> 3; p++) {
+        u8 mask = 0;
+        for (int y = 8 * p; y < 8 * p + 8; y++)
+            if (y >= y0 && y < y1)
+                mask |= (u8)(0x80u >> (y & 7));
+        for (int x = 0; x < 128; x++) {
+            u8 *q = b + 8 * x + p;
+            u8 nv = (u8)((*q & ~mask) | (img[3 * x + p - p0] & mask));
+            if (nv != *q) {
+                *q = nv;
+                sent[p] |= (u16)(1u << (x >> 3));
             }
         }
-    return sent;
+    }
 }
 
 static void big_draw(void *canvas)      /* a full draw: the box whole, into the canvas */
 {
     u8 *b = CANVAS_BUF(canvas);
-    u8 img[256];
-    for (int x = 0; x < 128; x++)
-        b[8 * x + 6] &= 0x03u;                  /* rows 48..53 (page 6 but the title bar's 54, 55) */
+    u8 img[384];
+    u16 sent[7];
+    for (int p = 0; p < 7; p++)             /* (a loop: an aggregate initialiser is a call to memset, which no chunk has) */
+        sent[p] = 0;
     big_vals(big_v);
+    line_vals(big_line);
     for (int r = 0; r < 3; r++) {
         big_row_img(img, r, big_v[r]);
-        big_put(b, r, img);
+        big_put(b, r, img, sent);
     }
+    line_img(img, big_line);
+    big_put(b, 3, img, sent);
     big_buf = b;
     mtr_draws++;
 }
@@ -753,31 +936,56 @@ static void big_update(void *screen)    /* mtr_poll, a quarter second on: the ro
         return;
     }
     int v[3][2];
+    u32 f[3];
     big_vals(v);
-    u8 img[256];
-    int n = 0;
+    line_vals(f);
+    u8 img[384];
+    u16 sent[7];
+    for (int p = 0; p < 7; p++)             /* (a loop: an aggregate initialiser is a call to memset, which no chunk has) */
+        sent[p] = 0;
     for (int r = 0; r < 3; r++) {
         if (v[r][0] == big_v[r][0] && v[r][1] == big_v[r][1])
             continue;
         big_v[r][0] = v[r][0];
         big_v[r][1] = v[r][1];
         big_row_img(img, r, v[r]);
-        u32 sent = big_put(b, r, img);
-        for (u32 g = 0; g < 32u; g++) {
-            if (!(sent >> g & 1u))
+        big_put(b, r, img, sent);
+    }
+    if (f[0] != big_line[0] || f[1] != big_line[1] || f[2] != big_line[2]) {
+        for (int k = 0; k < 3; k++)
+            big_line[k] = f[k];
+        line_img(img, f);
+        big_put(b, 3, img, sent);
+    }
+    int n = 0;
+    for (u32 page = 0; page < 7u; page++)
+        for (u32 g = 0; g < 16u; g++) {
+            if (!(sent[page] >> g & 1u))
                 continue;
-            u32 col = 8u * (g & 15u), page = (u32)(4 - 2 * r) + (g >> 4);
+            u32 col = 8u * g;
             u8 bytes[8];
             for (u32 k = 0; k < 8u; k++)
                 bytes[k] = b[8u * (col + k) + page];
             GLASS_GROUP(col, page, bytes);
             n++;
         }
-    }
     if (n)
         GLASS_SHOW();
     mtr_big_groups += (u32)n;
     mtr_big_alone++;
+}
+
+/* page.c wr_screen / wr_poll while a stock dialog is up (wr_dialog_up): the box down (the meter turned on comes back at
+ * the first pass with no dialog: mtr_poll), the black box gone, and no label or row drawn alone over the frame until a
+ * full draw of ours has taken a buffer again */
+void mtr_yield(void)
+{
+    mtr_big = 0;
+    mtr_box = mtr_nums;                         /* (the numbers page comes back with the meter after the dialog; the
+                                                 * box itself is down this pass: mtr_held) */
+    mtr_held = 1;
+    lbl_buf = 0;
+    big_buf = 0;
 }
 
 /* after stock's screen (page.c wr_screen): the load labels (title bar), and the meter's box while it is up */
@@ -785,6 +993,12 @@ void mtr_draw(void *canvas)
 {
     lbl_take(canvas);                           /* (both phases of the labels' blink, for lbl_alone) */
     icons_draw(canvas);                         /* the load labels */
-    if (mtr_big)
-        big_draw(canvas);
+    if (mtr_big) {
+        extern int ubx_view(void);
+        extern void ubx_draw(void *canvas);
+        if (ubx_view())
+            ubx_draw(canvas);                   /* [TEMPO] held 6 s: the USB black box (over the meter if it is on) */
+        else
+            big_draw(canvas);
+    }
 }

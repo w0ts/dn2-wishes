@@ -1,4 +1,4 @@
-"""The DSP program decoded once and kept on the +Drive (csrc/waverider/lzma7cache.c, docs/lzma7.md "The cache"):
+"""The DSP program decoded once and kept on the +Drive (csrc/waverider/lzma7cache.c, docs/design/system/lzma7.md "The cache"):
 boots from reset in the ColdFire emulator, one +Drive carried from boot to boot.
 
     bench_ns112.sh TREE python scripts/emu_lzma7_cache.py BUILD.syx [--limit N] [--tail-limit N] [--json OUT]

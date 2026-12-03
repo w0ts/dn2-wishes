@@ -4,7 +4,7 @@ This project hooked `0x4004ca80` because a prologue, an epilogue and a
 `Sound::updateMirror` string all fell inside it. The firmware was built, signed
 and flashed, and nothing happened. The reason was one fact nobody had measured:
 **its address appears in the image exactly once, as a vtable slot, and nothing
-calls it directly** (`docs/lfo4-slot-plan.md`).
+calls it directly** (`docs/design/modulation/lfo4-slot-plan.md`).
 
 Three further builds were spent before that surfaced, so the measurement is
 worth having as a module rather than as a helper copied into a build script.
@@ -18,7 +18,7 @@ reachability, never proof of it, and it cuts both ways:
   cannot be assumed to run*, which is the useful half.
 - **many direct callers** does not mean reached *on the path you care about*.
   `parameter_value_getter` has two callers and is demonstrably not the display
-  path (`docs/version-anchors.md`).
+  path (`docs/research/os-file/version-anchors.md`).
 
 The instrument that settles reachability on the device is `patch/trace.py`.
 This module narrows the candidates it is worth spending a flash on.

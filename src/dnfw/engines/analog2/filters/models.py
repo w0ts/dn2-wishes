@@ -31,7 +31,7 @@ from __future__ import annotations
 
 import math
 
-from ....perc.dsl import Prog, f32
+from ....perc.dsl import Prog, f32, imm
 
 MODELS = ("SVF", "LADR", "OTA", "DIOD", "MS20")
 SVF, LADR, OTA, DIOD, MS20 = range(5)
@@ -106,8 +106,11 @@ class Ctx:
     """where a client keeps the models' words (SCRATCH: len(WORDS) words) and their mix tables
     (TABLES: table_layout(models)'s floats), and which models it emits"""
 
-    def __init__(self, scratch: int, tables: int, models=MODELS):
+    def __init__(self, scratch: int, tables: int, models=MODELS, hw: bool = False):
         self.C = {w: scratch + 4 * k for k, w in enumerate(WORDS)}
+        # (perf, 2026-11-29, a2f-fast) HW: the per-sample loops as hardware loops where their body allows it (DHW,
+        # CHW); the A2 filter pass's own copy (a2f.asm, FILTER 2 enters it) only, PERC's ANALOG 2 / JUNO keep theirs
+        self.hw = hw
         self.models = tuple(m for m in MODELS if m in models)
         _, at = table_layout(self.models)
         self.T = {name: (tables + 4 * off, 4 * width) for name, (off, width) in at.items()}
@@ -695,19 +698,59 @@ def _wk(name: str) -> int:
     return WORDS.index(name) - X_MID
 
 
-def _tanh_sched(p: Prog, s):
+def _clip_acc(p: Prog, x: int, cond: str, b: int, acc: int) -> None:
+    """(perf, 2026-11-29, a2f-fast) _clip without a branch: if (Fx COND Fb) Facc = Fb, the word _clip would have
+    stored (COMP and a conditional PASS on its flags: the store's own condition); the loop's end stores Facc once
+    when it is not 0 (_clip_store), so the clip word ends as the same last hit's word (nothing reads it inside the
+    pass)"""
+    from ....perc.dsl import COND
+    p.e(f"COMP(F{x}, F{b});")
+    take = p.run and COND[cond](p._cmp(x, b, "f"))
+    p.e(f"IF {cond} F{acc} = PASS F{b};")
+    if take:
+        p.r[acc] = p.r[b]
+
+
+def _clip_store(p: Prog, acc: int) -> None:
+    """after a loop of _clip_acc: the last hit's word to the voice's clip word, if any"""
+    from ....perc import guard as G
+    p.ifz(acc, "NE", lambda: p.st(G.CLIP_HIT, acc))
+
+
+def _hw16(p: Prog, body, acc: int) -> None:
+    """(a2f-fast, CHW) the 16 samples in a hardware loop, the clip flags into Facc (zero first), stored after"""
+    p.iconst(acc, 0)
+    p.loop_hw(N, body)
+    _clip_store(p, acc)
+
+
+# (perf, 2026-11-29, a2f-fast) LADR / OTA / MS20's loops (the a2f pass's copy, Ctx.hw) branch-free (_clip_acc) in
+# hardware loops. OFF: measured -112 cycles a voice slot (only the count and jump go: a conditional PASS costs what
+# the jump around the store did) for ~+430 B of a2f.asm (selas widens a DO loop's body to 48-bit instructions), which
+# its L2 span does not have
+CHW = False
+ACC = 11                                         # their clip word's register (F11: the counted loop's count before)
+
+
+def _tanh_sched(p: Prog, s, acc: int | None = None):
     """_tanh_body's operations on F15, after the ops already in Sched S (emitted with the first part): its constants
-    from the words (LCONSTS, through I2), the two clip flags between scheduled runs. Returns a new Sched holding the
-    tail (from the MAX on), for the caller to add to and emit."""
+    from the words (LCONSTS, through I2), the two clip flags between scheduled runs (ACC: _clip_acc's register,
+    no branch). Returns a new Sched holding the tail (from the MAX on), for the caller to add to and emit."""
     from ....mnm.sched import Sched
+
+    def clip(cond):
+        if acc is None:
+            _clip(p, 15, cond, 12)
+        else:
+            _clip_acc(p, 15, cond, 12, acc)
     s.ld(12, _kc("k3"), 1)
     s.emit(p)
-    _clip(p, 15, "GT", 12)
+    clip("GT")
     s = Sched(pairs=MFP)
     s.fop(15, 15, "MIN", 12)
     s.ld(12, _kc("km3"), 1)
     s.emit(p)
-    _clip(p, 15, "LT", 12)
+    clip("LT")
     s = Sched(pairs=MFP)
     s.fop(15, 15, "MAX", 12)
     _tanh_core(s, True)
@@ -766,6 +809,13 @@ def _ladder_fast(p: Prog, X: Ctx) -> None:
     _buf_in(p, X)
     _xi(p, X)
     _kci(p, X, 8)
+    acc = ACC if (CHW and X.hw) else None
+
+    def loop(body):
+        if acc is None:
+            _loop16(p, body)
+        else:
+            _hw16(p, body, acc)
 
     def one(ota: bool):
         s = Sched(pairs=MFP)
@@ -789,7 +839,7 @@ def _ladder_fast(p: Prog, X: Ctx) -> None:
             s.add(15, 15, 8)
         else:
             s.raw(lambda q: q.fpass(15, 9), (9,), (15,))
-        s = _tanh_sched(p, s)                    # _tanh_body's operations, its constants from the words
+        s = _tanh_sched(p, s, acc)               # _tanh_body's operations, its constants from the words
         if ota:                                  # u = x - k tanh(G4 t + S)
             s.mul(15, 7, 15)
             s.sub(15, 0, 15)
@@ -809,9 +859,9 @@ def _ladder_fast(p: Prog, X: Ctx) -> None:
         p.stpost(0, 9)
     if both:
         _ld(p, X, 10, "ota")
-        p.ifz(10, "NE", lambda: _loop16(p, lambda: one(True)), lambda: _loop16(p, lambda: one(False)))
+        p.ifz(10, "NE", lambda: loop(lambda: one(True)), lambda: loop(lambda: one(False)))
     else:
-        _loop16(p, lambda: one(only_ota))
+        loop(lambda: one(only_ota))
     _states_out(p, X, (1, 2, 3, 4))
 
 
@@ -894,7 +944,10 @@ def _diod_run(p: Prog, X: Ctx) -> None:
         def one():
             _diod_sample(p, X)
             p.stpost(0, 10)
-        _loop16(p, one)
+        if DHW and X.hw:
+            p.loop_hw(N, one)
+        else:
+            _loop16(p, one)
         _states_out(p, X, (1, 2, 3, 4))
         return
 
@@ -951,6 +1004,10 @@ def _xi(p: Prog, X: Ctx) -> None:
 
 
 DKW = True                                       # (perf, 2026-11-21) DIOD's tanh and bound constants from the words
+# (perf, 2026-11-29, a2f-fast) DIOD's 16 samples in a hardware loop (no count, no jump: 2 instructions a sample fewer);
+# its sample is straight-line (no clip flag). vsched packs it no tighter (measured: 71-72 instructions a sample, 1 to
+# 3 samples a region): every operation sits on the states' chain, so the loop's count and jump are what goes
+DHW = True
 
 
 def _tanh_ops(s) -> None:
@@ -1084,7 +1141,10 @@ def _ms20_run(p: Prog, X: Ctx) -> None:
     if MSCHED:
         _xi(p, X)
         _kci(p, X, 8)
-        _loop16(p, lambda: _ms20_fast(p))
+        if CHW and X.hw:
+            _hw16(p, lambda: _ms20_fast(p, ACC), ACC)
+        else:
+            _loop16(p, lambda: _ms20_fast(p))
         _ld(p, X, 0, "zp")
         p.seti(2, 0)
         p.sti(0, 2, 1)
@@ -1148,7 +1208,7 @@ def _ms20_run(p: Prog, X: Ctx) -> None:
 MSCHED = True                                    # (perf, 2026-11-21) _ms20_fast; False = the loop as before
 
 
-def _ms20_fast(p: Prog) -> None:
+def _ms20_fast(p: Prog, acc: int | None = None) -> None:
     """one sample of _ms20_half's loop: its operations on the same values in the same order (so bit for bit), the
     words (Gk, dn, omG) and the constants read through I2 so their loads ride on the computes, a2th's operations
     inline, the straight runs scheduled (no multifunction pairs)"""
@@ -1167,7 +1227,7 @@ def _ms20_fast(p: Prog) -> None:
     s.mul(15, 8, 7)
     s.mul(9, 2, 5)                               # s2 h
     s.sub(15, 15, 9)
-    s = _tanh_sched(p, s)
+    s = _tanh_sched(p, s, acc)
     s.mul(15, 6, 15)                             # f = k tanh((1 - G) y1 - s2 h)
     s.add(7, 0, 15)                              # x + f
     s.mul(8, 4, 7)
@@ -1224,3 +1284,56 @@ def half(p: Prog, X: Ctx) -> None:
         p.iconst(1, ids[0])
         p.if_(0, "EQ", 1, lambda: fn(p, X), lambda: pick(rest[1:]), kind="i")
     pick(arms)
+
+
+# -- one copy of `half` for two clients (2026-11-22, FILTER 2: the DSP upload has no room for a second copy) -----------
+def _half_bias_out(p: Prog, X: Ctx) -> dict:
+    """the I-register biases `half` leaves, emitted from no bias (a trial emission, its lines dropped)"""
+    mark, outer, n = len(p.lines), p.ibias, p.n_label
+    p.ibias = {}
+    half(p, X)
+    out = dict(p.ibias)
+    del p.lines[mark:]
+    p.ibias, p.n_label = outer, n
+    p._mg = p._mv = None
+    p.known.clear()
+    return out
+
+
+def half_call(p: Prog, X: Ctx, target, note: str = "") -> None:
+    """`half` through its one copy (half_copy): run mode runs it here; emit mode jumps to TARGET (the copy's label in
+    this program, or its sw address in another's) with the return address - 1 in I12, as call() does. The copy saves
+    I12 (its own leaf calls clobber it) and is emitted from no I-register bias: every I register `half` reads, it
+    sets itself"""
+    if p.run:
+        half(p, X)
+        return
+    out = _half_bias_out(p, X)
+    ret = p.label("hret")
+    p._mg = p._mv = None
+    p.known.clear()
+    p.ret_addr(12, ret)
+    p.e("I12 = R12;")
+    if isinstance(target, int):
+        p.jump_abs("", target, note or "the models' one copy (half_copy)")
+    else:
+        p.jump("", target)
+    p.place(ret)
+    p.ibias = out
+
+
+def half_copy(p: Prog, X: Ctx, label: str, ret_word: int) -> None:
+    """emit mode: `half`'s one copy at LABEL, entered by half_call (I12 = the return address - 1), left by a jump
+    back through I12, which RET_WORD keeps while `half` runs"""
+    assert not p.run
+    outer = p.ibias
+    p.ibias = {}
+    p.place(label)
+    p.e(f"DM({imm(ret_word)}) = I12;")
+    half(p, X)
+    p.e(f"I12 = DM({imm(ret_word)});")
+    p.e("NOP;")                                   # (a DAG register loaded, then a jump through it: an instruction apart)
+    p.e("JUMP (M14, I12);")
+    p.ibias = outer
+    p._mg = p._mv = None
+    p.known.clear()

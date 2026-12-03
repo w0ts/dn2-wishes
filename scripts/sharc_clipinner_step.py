@@ -1,6 +1,6 @@
 """The SHARC runner's clipinner step (2026-11-20, clip-inner; the User: "NO DIGITAL CLIPPING. how clear can i make
 that?", "a synth with no effect on should not digitally clip and if it does, i want the alert"; test/test_clipinner.py
-for the parts, docs/mixmeter.md).
+for the parts, docs/design/ui/mixmeter.md).
 
 A voice's own clip on the DSP's real code: track 0 on DRONE, note 60 at block 1, blocks run with the engine's own
 output stage at work (sharc_waverider_m5.run_blocks), and after each block the guard's CLIPMASK and the packet tdm_tx

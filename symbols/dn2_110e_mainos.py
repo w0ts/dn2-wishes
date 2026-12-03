@@ -20,7 +20,7 @@ SYMBOLS = [
         note="Flat array indexed by global parameter id 1..320, 60-byte records, "
         "record[id] = 0x401e29d0 + id*60, offset 0 = short-name pointer. LFO1 ids "
         "75-84, LFO2 85-94, LFO3 95-104. The Phase 2 target. "
-        "docs/parameter-table-consumer.md.",
+        "docs/research/parameters/parameter-table-consumer.md.",
         **_COMMON,
     ),
     Symbol(
@@ -32,7 +32,7 @@ SYMBOLS = [
         note="Draws a parameter page: a grid loop over 8 cells, each fetching its "
         "parameter id from the page-view vtable and reading parameter_table[id] to "
         "draw name and value. The clearest of the ~50 table accessors; the id<0x141 "
-        "bound is the table length. docs/parameter-table-consumer.md.",
+        "bound is the table length. docs/research/parameters/parameter-table-consumer.md.",
         **_COMMON,
     ),
     Symbol(
@@ -42,7 +42,7 @@ SYMBOLS = [
         address=0x400CF906,
         guard="1f56f0afbb351f19090bc2f0b3271b36d6e177df9be1d98e265d4aba4a98a3ad",
         note="Reads a line from the service queue and walks a strcmp chain of "
-        "#-commands (#READ_SERIAL, #WRITE_SERIAL, ...). docs/service-commands.md.",
+        "#-commands (#READ_SERIAL, #WRITE_SERIAL, ...). docs/research/coldfire/service-commands.md.",
         **_COMMON,
     ),
     Symbol(
@@ -53,7 +53,7 @@ SYMBOLS = [
         guard="09aff0f8699eee5e19619e63503128a07c3815df4a4e4b9a6486e074763b736e",
         note="Assembles a service command line byte by byte ('#'/'!'/backtick "
         "prefixes, skips \\r, terminates on \\n) and posts it to the RTOS queue the "
-        "dispatcher reads. docs/service-commands.md.",
+        "dispatcher reads. docs/research/coldfire/service-commands.md.",
         **_COMMON,
     ),
     Symbol(
@@ -65,7 +65,7 @@ SYMBOLS = [
         note="Modulation subsystem: given a parameter id, reads the table's group "
         "field and returns whether it is an LFO parameter -- hardcoded as "
         "group - 0x1a < 3, i.e. group in {26,27,28} = LFO1/2/3. A 4th LFO (group "
-        "29) needs < 4 here. A key Stage-3 site. docs/lfo4-feasibility.md.",
+        "29) needs < 4 here. A key Stage-3 site. docs/design/modulation/lfo4-feasibility.md.",
         **_COMMON,
     ),
     Symbol(
@@ -75,7 +75,7 @@ SYMBOLS = [
         address=0x40064786,
         guard="7851c2a94de3fa11a93d64c12e77c6042659b32e09187b68697821a84ada8db3",
         note="Read path: gets a parameter's current (modulated) value for a page "
-        "cell, resolving p-locks/modulation via the resolver. docs/parameter-table-consumer.md.",
+        "cell, resolving p-locks/modulation via the resolver. docs/research/parameters/parameter-table-consumer.md.",
         **_COMMON,
     ),
     Symbol(
@@ -87,7 +87,7 @@ SYMBOLS = [
         note="Read path (LfoPageView vtable +0x54): reads the already-modulated "
         "value out of the per-track sound engine state (page_view[0x1a] + 0x4f2e0). "
         "The real-time LFO generator writes that state; this only reads it. "
-        "docs/lfo4-feasibility.md.",
+        "docs/design/modulation/lfo4-feasibility.md.",
         **_COMMON,
     ),
 ]

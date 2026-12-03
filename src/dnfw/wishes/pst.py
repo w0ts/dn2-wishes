@@ -1,5 +1,5 @@
 """Wishes records in Digitone II preset files (.dn2pst): the sound's link read, the records carried as a third ZIP
-entry, `wishes.bin` (docs/wishes-record.md "Travel").
+entry, `wishes.bin` (docs/design/system/wishes-record.md "Travel").
 
 Elektron Transfer sends only the payload `manifest.json` names, so a preset sent to another unit arrives with its
 link and without its record. Our tools put the record beside it, and `scripts/wish_pst.py send` gives it to the unit

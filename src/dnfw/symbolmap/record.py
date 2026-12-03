@@ -21,7 +21,7 @@ the firmware the user supplies. Same idea as the patch model's `STOCK_SHA256`.
 Addresses are **run addresses**, the ones a disassembler shows, so `base` is the
 address the section is loaded/run at -- which is not always its ELE3 `dest`. The
 bootstrap is the case that matters: its section table says `0x02000000`, but it
-runs at `0x800003fc` (`docs/bootstrap.md`), and the names were read there.
+runs at `0x800003fc` (`docs/research/os-file/bootstrap.md`), and the names were read there.
 """
 
 import hashlib

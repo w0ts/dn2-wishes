@@ -1,4 +1,4 @@
-| The system meter's ColdFire timing hooks (csrc/meter/meter.c; docs/meter.md), OS 1.12.
+| The system meter's ColdFire timing hooks (csrc/meter/meter.c; docs/design/ui/meter.md), OS 1.12.
 | derived from irpina/digihealth (sysinfo.s) through dn2mk2's usbprobe (csrc/usbprobe/timing.S),
 | GPL-2.0-or-later, used here under GPL-3.0 within this AGPL-3.0-or-later project.
 |
@@ -7,7 +7,7 @@
 | file worker (prio 2, below) runs, credited at the context switch, and the audio ISR's time
 | that fell inside such an interval. CPU is
 | 1 - (idle - ISR in idle) / elapsed. usbprobe measured this method on the unit (1.11,
-| protocol 3, docs/usbprobe.md); every address below is stock 1.12's (byte-checked by
+| protocol 3, docs/guides/tools/usbprobe.md); every address below is stock 1.12's (byte-checked by
 | coldfire.compose: the switch and ISR sites are 1.11's unchanged, BSS +0x1000).
 
         .equ    DTCN0,       0xfc07000c        | DMA timer 0's counter (read by the OS at ten sites)
@@ -48,7 +48,7 @@
 | The audio ISR at 0x40027b82 (was: addq.l #1,FRAMES), before its only rte: d0 and d1
 | are dead (the next instruction loads d0; d1 is written before it is read). mtr_t_in is
 | taken and cleared once a frame, so an exit with no link hook before it (none is known:
-| every transmit mode ends at the hook, docs/link-research.md 6c) adds nothing.
+| every transmit mode ends at the hook, docs/research/sharc/link-research.md 6c) adds nothing.
 mtr_isr_out:
         addq.l  #1, FRAMES              | the instruction this replaced
         move.l  mtr_t_in, %d1

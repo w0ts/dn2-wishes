@@ -9,7 +9,7 @@ of the 34 run when the instrument is drawing a parameter page, and that is the
 question standing between this project and the display path.
 
 `scripts/call_map.py` answered "does it run" (yes, constantly,
-`docs/trace-harness.md`). This answers **"called from where"**, which is the
+`docs/guides/tools/trace-harness.md`). This answers **"called from where"**, which is the
 walk-back: hook the entry, read the return address off the stack, and the
 histogram of return addresses is the set of live call sites.
 
@@ -40,7 +40,7 @@ A runtime site that is **not** in the static list is the interesting failure: it
 means either the caller scan misses a call form, or the entry is being reached
 without a call. Either is worth more than the histogram.
 
-Needs digikit (`docs/emulator.md`) and its patched Unicorn, so run it under WSL
+Needs digikit (`docs/guides/tools/emulator.md`) and its patched Unicorn, so run it under WSL
 with digikit's interpreter. No firmware bytes are read from or written to this
 repository.
 
@@ -56,7 +56,7 @@ import sys
 import time
 
 # MAIN OS loads at 0x40000400; the decoded 1.11 section ends at 0x4030b980
-# (docs/version-anchors.md). A return address outside this is not a call site.
+# (docs/research/os-file/version-anchors.md). A return address outside this is not a call site.
 CODE_LO = 0x40000400
 CODE_HI = 0x4030B980
 

@@ -5,8 +5,8 @@ A 48-bit immediate load `Rn = 0x...;` becomes the 32-bit `Rn = DM(k, I6);` when 
 instruction count. I6 holds POOL_I6 while PERC's code runs: wr_perc saves the caller's I6 with the other
 registers (program.SAVE_REGS) and sets it, and the one exit (the JUMP on to smp.asm) restores it first, so
 smp.asm, PING's tail (whose stock instructions read the stock frame through I6) and stock see their own I6.
-PERC never used I6 (docs/dsp-perf.md: I6 / I7 are the C frame and stack). Stock's interrupt paths read I6
-only to save it and restore it before they return (docs/dsp-room.md, "the I6 proof").
+PERC never used I6 (docs/design/dsp-load/dsp-perf.md: I6 / I7 are the C frame and stack). Stock's interrupt paths read I6
+only to save it and restore it before they return (docs/design/dsp-load/dsp-room.md, "the I6 proof").
 
 The pass runs on the emitted text after dnfw.perc.flow's fold, over the three spans at once (one pool), before
 the jump resolver. Left as they are:

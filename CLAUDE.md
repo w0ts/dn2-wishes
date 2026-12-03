@@ -2,20 +2,37 @@
 
 ## Branching model (owner, 2026-11-17)
 
-- **`main` is the truth:** upstream + every feature of ours that passed. (The pre-2026-11-17 main
-  survives only as the local tag `archive/old-main-2026-11-17`; finished or abandoned branches are
-  archived the same way, `archive/<branch>`, then deleted.)
-- **A feature merges to `main` as soon as** its own tests/gate step AND the brick-risk steps
-  (preflight … overbridge, boot, machines, engine, fuzz, on the build's own snapshot) pass on
-  main + the feature. Then its branch, worktree and session are removed. No feature waits on an
+- **`main` is the truth:** upstream + every feature of ours that passed.
+- **No archive tags (the User, 2026-11-26: "this just a trash bin we will never look at").** A
+  finished branch is merged; a dead one is dropped. Uncommitted edits are looked at and either
+  committed + merged or dropped. Then the worktree and the branch are deleted. Nothing is kept as
+  `archive/*`.
+- **The three rules (the User, 2026-11-25: "can you remember that, once for all"; they replace every
+  earlier wording):**
+  1. **Merge to `main`:** the tests relevant to the change pass (its own gate steps and checks). No
+     brick-risk run per feature: finished features merge, then ONE build is checked.
+  2. **Flash on the User's DN2 (a test build):** the crash tests pass on that exact file: the
+     brick-risk steps (preflight … overbridge, rammap, boot, bootpoison, safeboot, machines, engine, fuzz, and the
+     brick-risk feature steps), on the build's own snapshot.
+     **Multitone guests (the User, 2026-11-25):** with Multitone stage 1 in the DN2's flash, a build
+     installed into a +Drive slot (a guest: never written to the flash) needs only the quick checks:
+     preflight, rebuild, coldfire and boot from reset (~5 min). A guest that fails to boot is dropped
+     after two tries and stock 1.12 boots by itself; STOP held at power-on always gives stock. Stage 1
+     itself (what goes into the flash) keeps its full gate (`ship_gate.py --profile stage1`), and any
+     build flashed as the OS keeps rule 2 as written.
+  3. **Publish a release publicly:** every test passes (the full `ship_gate.py`, CLEARED TO FLASH) AND
+     it has been tested on the real DN2.
+  A merged feature's branch, worktree and session are then removed. No feature waits on an
   integration branch.
 - **A release branch is cut from `main`**; the full `ship_gate.py` run (the release clearing)
   runs there. Fixes it finds go to `main` first, then into the release branch.
 - **A new upstream release** is merged into `main` once.
-- Test builds for the owner = brick-risk steps passed; releases = full gate (below).
+- Test builds for the owner = brick-risk steps passed (rule 2); releases = full gate + tested on the
+  DN2 (rule 3, below).
 - **Tracked files say "the User" and "the farm"**, never the owner's name, e-mail or private
-  hosts/paths (`scripts/privacy_check.py`, `docs/privacy.md`; host settings live in the untracked
-  `~/.config/dn2-wishes/hosts.toml`). `main` goes public as a squashed commit (owner, 2026-11-17).
+  hosts/paths (`scripts/privacy_check.py`, `docs/guides/process/privacy.md`; host settings live in the untracked
+  `~/.config/dn2-wishes/hosts.toml`). `main` goes public as a squashed commit (owner, 2026-11-17;
+  "One main" below).
 
 ## The shipping rule — no exceptions
 
@@ -82,7 +99,7 @@ widen what counts as "unchanged". (v0.28, owner 2026-10-27: the SHARC runner's v
 `ship_gate.py` or the ColdFire's artefacts, which it never reads; DSP identity, never
 reused, ties its pass to the build.)
 
-**Clearing in parallel (2026-11-16, `docs/gate-speed.md`).** `scripts/gate_parallel.py` runs every
+**Clearing in parallel (2026-11-16, `docs/guides/gate/gate-speed.md`).** `scripts/gate_parallel.py` runs every
 reusable step alone (`--only`, each in its own copy of the tree mounted at the tree's path),
 longest first under each step's limit and memory peak (`scripts/gate_times.json`, shown by
 `ship_gate.py --list`), merges their reuse records, then runs ONE full `ship_gate.py`. That
@@ -98,7 +115,7 @@ CLEARED TO FLASH.
 - A new mod that adds a gate (its own SHARC or ColdFire harness) adds it to
   `ship_gate.py` in the same commit.
 
-See `docs/SAFETY.md` for the risks each gate covers.
+See `docs/guides/process/SAFETY.md` for the risks each gate covers.
 
 ## Every cleared build is published
 
@@ -112,8 +129,8 @@ When a build prints `CLEARED TO FLASH`, in the same session:
    branch's `README.md`, and push. Renaming keeps the sha256, so the gate record holds.
 3. Offer it on the Wishes builder page (the User, 2026-11-19): `python scripts/web_bundle.py --wishes
    BUILD.syx X.Y OUTDIR` into the `wishes/` bundle (one build per release, newest first; it refuses a build
-   whose gate record does not clear it), then `scripts/web_bundle.py --check-site wishes` and the manual
-   `wishes-pages` workflow (Actions; the User starts it). The page saves only a result whose sha256 is the
+   whose gate record does not clear it), then `scripts/web_bundle.py --check-site wishes`; the `wishes-pages`
+   workflow publishes the site on the next push of `main` to GitHub (or by hand from Actions). The page saves only a result whose sha256 is the
    cleared build's. New or changed presets go in first: `python scripts/presets_sync.py FOLDER` (the privacy
    check, then the copy into `presets/`; `presets/README.md`), committed; the same workflow publishes their zips.
 4. Firmware never goes on `main` (`.gitignore`); only the `builds` branch carries it.
@@ -131,10 +148,15 @@ When a build prints `CLEARED TO FLASH`, in the same session:
    the User turns it back on, write `releases/vX.Y.md` but expect no post.
 6. **Changelogs, every build sent to the User and every upstream merge** (the User, 2026-11-22: "we
    should remember to update it"): add the build's entry to `CHANGELOG.md`, and each merged upstream
-   release's section to `docs/upstream-history.md` (`autobuild.py rebase history TAG`), on our `main`
-   AND on the public line (`origin/main`, w0ts/dn2-wishes: curated docs + site, diverged from ours; a
-   worktree from `origin/main`, the privacy check, then `git push origin BRANCH:main`). Test builds
+   release's section to `docs/history/upstream-history.md` (`autobuild.py rebase history TAG`), on `main`. Test builds
    (`_TEST.syx`) count: each gets its entry with its sha256, its checks and their results on the DN2.
+
+**One main (the User, 2026-11-26).** There is ONE `main`: firmware, scripts, docs and the site
+(`site`, the curated README/CHANGELOG/upstream-history). No separate public line. GitHub
+(`origin/main`, w0ts/dn2-wishes) gets `main` as ONE squashed commit on top of `origin/main`: a branch
+`claude/github-main` = `git commit-tree main^{tree} -p origin/main`, then `scripts/privacy_check.py --range
+origin/main..claude/github-main` and `--tree claude/github-main` both clean, then `git push origin
+claude/github-main:main`, only on the User's yes. A push to `main` there deploys the site (`wishes-pages`).
 
 **Test builds (owner, 2026-11-14)**, from a feature branch (e.g. `stereo`): gated exactly
 like a release (`CLEARED TO FLASH` on that file). Versioned `X.Y-tN` (e.g. `0.54-t1`), named

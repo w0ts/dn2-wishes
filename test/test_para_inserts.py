@@ -79,7 +79,7 @@ def test_pre_inserts_skip_a_chords_members_and_dropped_slots():
         for s in range(16):
             if masked(rt, words)[s] != rt[s]:
                 assert got[s] == [TI.fbits(TI.fval(TI.fbits(x))) for x in bufs[s]], (b, s)   # untouched
-    assert ref.last[2 * 1] != (0, 0)             # slot 1 ran again after leaving the chord (from silence)
+    assert ref.last[D.SLOTS * 1] != (0, 0)        # slot 1 ran again after leaving the chord (from silence)
 
 
 def test_pre_pass_costs_less_with_a_chord():

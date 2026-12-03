@@ -1,4 +1,4 @@
-"""GRAN, the granular effect (filter type 8, docs/gran.md): the model's properties, the
+"""GRAN, the granular effect (filter type 8, docs/design/effects/gran.md): the model's properties, the
 layout, and the jumps between gran.asm and ping.asm. The SHARC gate (step 7b) holds
 gran.asm to dnfw.grain.live bit for bit."""
 

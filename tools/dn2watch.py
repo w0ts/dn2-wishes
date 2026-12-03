@@ -12,7 +12,7 @@ A spec is one of:
                      (TUN1 25, WAV1 26, TBL1 27, TUN2 31), at `dnfw.waverider.frame`'s
                      offsets. The frame is big-endian 16-bit words at those offsets.
     sharc            the SHARC's reply at 0x800053a4: its per-frame cycle count (word 0,
-                     docs/sharc-load.md) and the master compressor's gain reduction (+0x16)
+                     docs/research/sharc/sharc-load.md) and the master compressor's gain reduction (+0x16)
     ADDR+LEN[:FMT]   LEN bytes at ADDR as FMT words (u8, u16, s16, u32; u16 by default),
                      e.g. 0x800068e4+32 or 0x46700000+16:u32. Only what PEEK allows.
 

@@ -1,10 +1,10 @@
 """Watch the transport's 32-bit marks change, instead of inferring what they are.
 
-    # in WSL, with digikit's venv (docs/emulator.md):
+    # in WSL, with digikit's venv (docs/guides/tools/emulator.md):
     DT2_SECTIONS=/root/dn2-sections-111 /root/dn2-emu-venv/bin/python \\
         scripts/emu_timebase.py [--limit 60000000]
 
-`docs/dsp-control-block.md` reads `0x80005394` / `0x80005398` three times from
+`docs/research/sharc/dsp-control-block.md` reads `0x80005394` / `0x80005398` three times from
 the instruction stream and gets three answers, because `movea.l` does not prove
 a pointer and an unsigned range test does not prove memory. A static read cannot
 settle what a number *is*; watching it move can.

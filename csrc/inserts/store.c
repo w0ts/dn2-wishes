@@ -1,4 +1,4 @@
-/* The inserts saved with the project (docs/inserts.md "Saving"; 2026-11-10, the User: "works with
+/* The inserts saved with the project (docs/design/effects/inserts.md "Saving"; 2026-11-10, the User: "works with
  * project save"). Stock has no record for them (16 tracks x 2 slots x 8 values), so, as the per-project
  * pools (csrc/sampler/pools.c), they keep a record of their own per project slot on the +Drive, beside
  * stock's project, following stock's project code:
@@ -21,7 +21,7 @@
  * 2026-11-22 (v0.69.1, the User: "move our stuff"): until v0.68.1 the records were at 0x6E0400 + 2 p + c
  * (0x6E0400..0x6E0501), sectors upstream gives its tunings (0x6E0400) and PERFORM (0x6E0500..0x6E05FF). They
  * now sit past the bank lists (0x5F0000..0x5FE7FF), below the pool image (0x600000): sectors upstream never
- * names (docs/memory-map.md, "+Drive"). The first time the +Drive is up without the mark, every whole old
+ * names (docs/research/coldfire/memory-map.md, "+Drive"). The first time the +Drive is up without the mark, every whole old
  * copy is copied, byte for byte, to the same copy of the same record here, then the mark is written; the old
  * sectors are only read, never written, and never read again once the mark is there (ERASE MOD DATA erases
  * the records, not the mark, so an erase does not bring the old ones back). A record names types by their number for good (dnfw.inserts.design), so a build that knows

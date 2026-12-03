@@ -1,4 +1,4 @@
-"""P-I: the Machinedrum's physical-model machines (v0.24, docs/md.md), one module a group
+"""P-I: the Machinedrum's physical-model machines (v0.24, docs/design/md-mnm/md.md), one module a group
 (pi_<group>.py, each with its MACHINES)."""
 
 from __future__ import annotations

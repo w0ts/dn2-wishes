@@ -9,7 +9,7 @@ Measured, not assumed: the elapsed time is the audio frames' (1,500 a second); D
 measured against them (its counter is unwrapped from the status polls, at most `POLL_S` apart: it wraps
 every 32.5 s at 132 MHz); the overhead is the firmware's own sum of its handler's time in those ticks.
 "Idle" is a sample at the idle task's spin (0x400cf246, bra.s *) with the interrupt mask at 0: what the
-meter's C label calls idle too, but the meter counts the interrupts that land in it as idle (docs/remote-ui.md).
+meter's C label calls idle too, but the meter counts the interrupts that land in it as idle (docs/guides/tools/remote-ui.md).
 """
 
 from __future__ import annotations

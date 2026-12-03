@@ -3,7 +3,7 @@
     python tools/dn2reply_audio.py LABEL [--n 20] [--dir out/reply-audio]
 
 The reply the ColdFire receives each frame at `0x800053a4` holds, from `+0x1c`,
-32 records of 84 bytes (docs/for-digikit-coldfire-sharc-link.md, section 8): one
+32 records of 84 bytes (docs/research/others/for-digikit-coldfire-sharc-link.md, section 8): one
 per sample of the 32-sample block, 28 channels of 3 bytes each on the reading in
 use (the per-track stream Overbridge carries; not confirmed channel by channel).
 

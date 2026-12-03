@@ -20,7 +20,10 @@ import pathlib
 # 768 x 384 screenshots (128 x 64 at 6x) of v2 against v3 (the still pass): the differing box is rows 0..29 on
 # v0.56.1 bc9018e3 and rows 0..35 on v0.56.2 a43bc22a, columns 102..749, nothing at or below row 36; the
 # waveform and the playhead are below. Rows WAVE_ROW0.. must be byte-identical across that pass.
-WAVE_ROW0 = 37
+# v0.80.1 (upstream v0.80): stock's title-bar pop-up ("Oneshot (2/2)") is drawn over our pages, sliding through the
+# whole title strip, screen rows 0..9 (measured 2026-12-02: v2 against v3 differ in rows 0..7 only): rows 60.. (screen
+# row 10, under the strip) must be byte-identical.
+WAVE_ROW0 = 60
 
 
 def wave_rows(png: bytes) -> bytes:

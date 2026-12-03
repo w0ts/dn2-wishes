@@ -32,7 +32,129 @@ def sv(p: Prog, k: int, s: int) -> None:
     C.sts(p, k, s)
 
 
-mulk, addk, clamp = K.mulk, K.addk, K.clamp
+# engines-fast (2026-11-29): the sample loop's float constants as words of an L1 row read through I2 (as SOPHIE's,
+# 64 words, I2 at the row's word 32), so that a constant's load is a move riding on the compute before it, not an
+# instruction of its own: the same values, bit for bit. _KT[0] is the type's row while its sample loop is emitted
+# (drum.half: kt_loop), else None (everything as before). Never inside a subroutine's body (emitted at the program's
+# end, without the row), but sinp's own copy (dr_sinp: its constants the row's first eight, the same for every type).
+KT_ROW = True
+_KT: list = [None]
+KT_N = 64
+KT_SKIP = ("clap", "snare", "hat", "cym")     # measured: their rows cost more upload room (25-32 instructions each) than
+                                             # their 0.1-0.2k a voice is worth; CLAP's costs more to write than it saves
+
+
+class KTab64:
+    def __init__(self, base: int, values) -> None:
+        from ...perc.dsl import bits, f32
+        self.base, self.ic = base, 2
+        self.words = []
+        for v in values:
+            w = bits(f32(v))
+            if w not in self.words:
+                self.words.append(w)
+        assert len(self.words) <= KT_N
+
+    def write(self, p: Prog) -> None:
+        p.iconst(0, self.base + 4 * 32)
+        p.seti(2, 0)
+        for k, w in enumerate(self.words):
+            p.iconst(12, w)
+            p.sti(k - 32, 2, 12)
+
+    def has(self, x: float) -> bool:
+        from ...perc.dsl import bits, f32
+        return bits(f32(x)) in self.words
+
+    def ld(self, p: Prog, d: int, x: float) -> None:
+        from ...perc.dsl import bits, f32
+        p.ldi(d, self.words.index(bits(f32(x))) - 32, 2)
+
+
+class _Count:
+    """a stand-in row while the constants are counted (every one asked for: none is in it)"""
+
+    def __init__(self):
+        import collections
+        self.n = collections.Counter()
+
+    def has(self, x: float) -> bool:
+        from ...perc.dsl import bits, f32
+        self.n[bits(f32(x))] += 1
+        return False
+
+
+def kc(p: Prog, d: int, x: float) -> None:
+    """Fd = the float constant X: from the row (a move) in a type's sample loop, else a constant load"""
+    kt = _KT[0]
+    if kt is not None and not p.in_sub and kt.has(x):
+        kt.ld(p, d, x)
+    else:
+        p.fconst(d, x)
+
+
+def mulk(p: Prog, d: int, a: int, x: float, t: int = 12) -> None:
+    kc(p, t, x)
+    p.fop(d, a, "*", t)
+
+
+def addk(p: Prog, d: int, a: int, x: float, t: int = 12) -> None:
+    kc(p, t, x)
+    p.fop(d, a, "+", t)
+
+
+def clamp(p: Prog, x: int, lo: float, hi: float) -> None:
+    """CONSTRAIN(x, lo, hi). Clobbers R12."""
+    kc(p, 12, lo)
+    p.fop(x, x, "MAX", 12)
+    kc(p, 12, hi)
+    p.fop(x, x, "MIN", 12)
+
+
+_ROWS: dict = {}
+
+
+def kt_loop(p: Prog, L, key: str, sample) -> None:
+    """the type KEY's sample loop (16 samples, SAMPLE(p) one) with its constant row: sinp's eight first, then the
+    float constants its sample asks for most (counted on an emitted copy, once a layout)"""
+    if not KT_ROW or key in KT_SKIP:
+        p.loop(L.W["n4"], 16, lambda: sample(p))
+        return
+    k = (key, L.XB)
+    if k not in _ROWS:
+        cnt = _Count()
+        _KT[0] = cnt
+        try:
+            q = Prog("emit")
+            q.spill = p.spill
+            sample(q)
+        finally:
+            _KT[0] = None
+        from ...perc.dsl import flt
+        first = list(K.SIN_KTAB)
+        rest = [flt(w) for w, _n in cnt.n.most_common() if flt(w) not in first]
+        _ROWS[k] = KTab64(L.XB, (first + rest)[:KT_N])
+    kt = _ROWS[k]
+    kt.write(p)
+    _KT[0] = kt
+    try:
+        p.loop(L.W["n4"], 16, lambda: sample(p))
+    finally:
+        _KT[0] = None
+
+
+def sinp(p: Prog, d: int, x: int) -> None:
+    """plk.sinp (Fd = sin(2 pi Fx), any Fx), in a type's sample loop as DRUM's own copy whose constants come from
+    the row (plk.sinp_body's KT form: the same values, the loads on the computes). Clobbers R0, R1, R12-R15, I12."""
+    kt = _KT[0]
+    if kt is None or p.in_sub or isinstance(kt, _Count):
+        K.sinp(p, d, x)
+        return
+    assert kt.words[:len(K.SIN_KTAB)] == KTab64(0, K.SIN_KTAB).words
+    p.fpass(15, x)
+    p.call("dr_sinp", lambda: K.sinp_body(p, kt))
+    if d != 15:
+        p.fpass(d, 15)
 
 
 def on_hit(p: Prog, fn) -> None:
@@ -47,13 +169,13 @@ def balance_inline(p: Prog, d1: int, d2: int, x: int) -> None:
     """a balance knob's gains (ref.balance): Fd1 = min(1, (1 - Fx) 127/63), Fd2 = min(1, Fx 127/64). d1, d2, x
     distinct, not R12. Clobbers R12."""
     from . import ref as R
-    p.fconst(12, 1.0)
+    kc(p, 12, 1.0)
     p.fop(d1, 12, "-", x)
     mulk(p, d1, d1, R.BAL_L)
-    p.fconst(12, 1.0)
+    kc(p, 12, 1.0)
     p.fop(d1, d1, "MIN", 12)
     mulk(p, d2, x, R.BAL_R)
-    p.fconst(12, 1.0)
+    kc(p, 12, 1.0)
     p.fop(d2, d2, "MIN", 12)
 
 
@@ -95,7 +217,7 @@ def exp_neg(p: Prog) -> None:
 def exp_neg_body(p: Prog) -> None:
     """exp_neg's subroutine (2026-11-20: kick._coef's tail-jumps to it too)"""
     def series():
-        p.fconst(14, 1.0 / 24.0)
+        kc(p, 14, 1.0 / 24.0)
         p.fop(14, 14, "*", 15)
         addk(p, 14, 14, 1.0 / 6.0)
         p.fop(14, 14, "*", 15)
@@ -108,7 +230,7 @@ def exp_neg_body(p: Prog) -> None:
     def power():                             # (2026-11-20: exp2's one copy, its return this one's)
         mulk(p, 13, 15, LOG2E)
         p.tail("dr_exp2", lambda: K.exp2p(p, 14, 13))
-    p.fconst(13, SERIES_TOP)
+    kc(p, 13, SERIES_TOP)
     p.if_(15, "GT", 13, series, power)
 
 
@@ -135,7 +257,7 @@ def log2_inline(p: Prog) -> None:
     p.iconst(12, 0x3F800000)
     p.iop(11, 11, "OR", 12)                      # m, 1..2
     addk(p, 11, 11, -1.0)                        # t
-    p.fconst(9, LOG2_POLY[0])
+    kc(p, 9, LOG2_POLY[0])
     for c in LOG2_POLY[1:]:
         p.fop(9, 9, "*", 11)
         addk(p, 9, 9, c)
@@ -181,7 +303,7 @@ def soft_antider(p: Prog, t_u: int, t_v: int) -> None:
         ld(p, 15, t_u)
         K.fabs(p, 13, 15)
         addk(p, 13, 13, -3.0)
-        p.fconst(12, 0.0)
+        kc(p, 12, 0.0)
         p.fop(13, 13, "MAX", 12)
         p.fop(9, 9, "+", 13)
         from ...perc import program as PP        # 2026-11-20 (clip-inner): |u| past 3, where the curve is flat: the

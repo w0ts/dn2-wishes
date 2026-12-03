@@ -1,5 +1,5 @@
 """PERC as the DSP runs it, in Python: dnfw.perc.program run on a memory of our own, for the
-tests, the audition WAVs and the comparison with the owner's C (docs/perc.md).
+tests, the audition WAVs and the comparison with the owner's C (docs/design/machines/perc.md).
 
 `Harness` lays out what the DSP's memory would hold for one slot -- the tables, the frame
 words, the note, the trigger, the slot's buffer -- and runs `program.voice` on it block by

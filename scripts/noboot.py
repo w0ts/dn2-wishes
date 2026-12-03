@@ -27,10 +27,16 @@ def install() -> None:
         from dnfw.mods import midiarp as MA
         MA.check(bytes(base_os))
         MA.write(base_os, main_os)
+        # v0.70 (upstream): w-winter's arpscale and degreetranspose (src/dnfw/mods/inkey.py, their 1.12 specs),
+        # their sites checked stock in this image first, a CODE chunk each, as the release apply does
+        from dnfw.mods import inkey as IK
+        IK.check(bytes(base_os))
+        IK.write(base_os)
+        codes += [(platform.area.CODE, platform.area.CodeChunk(va, blob).pack()) for va, blob in IK.chunks()]
         content = platform.join(bytes(base_os), others + codes)
         area_length = len(content) - platform.STOCK_LENGTH
         ext = [e for e in W.extents(firmware, area_length) if "intro hook" not in e.what]
-        # how each section is stored is the release build's (2026-11-11: section 7 as LZMA, docs/lzma7.md);
+        # how each section is stored is the release build's (2026-11-11: section 7 as LZMA, docs/design/system/lzma7.md);
         # a tree whose Result has no codecs stores every section as before
         codecs = getattr(release_apply(firmware), "codecs", None)
         extra = {"codecs": codecs} if codecs else {}

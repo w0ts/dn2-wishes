@@ -2,15 +2,15 @@
  * The browser boot-screen mod against the Python, byte for byte.
  *
  *   PYTHONPATH=src python scripts/py_bootscreen_ref.py STOCK.zip OUT_DIR
- *   node scripts/js_bootscreen_check.mjs --syx STOCK.syx --pgm site/art/chimera.pgm --ref OUT_DIR
+ *   node scripts/js_bootscreen_check.mjs --syx STOCK.syx --pgm upstream-site/art/chimera.pgm --ref OUT_DIR
  *
  * `OUT_DIR` holds MAIN OS from `dnfw.mods.bootscreen.apply` for the cases
  * below -- static, flashing with a re-scaled tunnel, ASCII glitch, spin. Checks:
  * the same section 3 for each, and each rebuilt image verifies.
  */
 import { readFileSync } from "node:fs";
-import { build, load, replacement, verify } from "../site/js/firmware.js";
-import { apply, asciiFrames, imageFromPixels, invert, spinFrames } from "../site/js/mods/bootscreen.js";
+import { build, load, replacement, verify } from "../upstream-site/js/firmware.js";
+import { apply, asciiFrames, imageFromPixels, invert, spinFrames } from "../upstream-site/js/mods/bootscreen.js";
 
 const arg = (n) => { const i = process.argv.indexOf(`--${n}`); return i >= 0 ? process.argv[i + 1] : null; };
 const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);

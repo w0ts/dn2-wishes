@@ -14,11 +14,11 @@ them to `0x1e00` makes them appear as LFO destinations and actually modulate.
 | Amp | `DEL MODE RSET` |
 | Portamento | `PTIM PORT` |
 
-**Confirmed on hardware, 2026-09-12** (`docs/flashing.md`). An image opening all
+**Confirmed on hardware, 2026-09-12** (`docs/guides/process/flashing.md`). An image opening all
 32 closed parameters was flashed: all 13 of these appeared and modulated, and
 the 19 Chorus and Master ones did not. The mask is necessary but not sufficient
 — for global FX the gate is the enumeration, not the mask
-(`docs/modulation-mask.md`, `docs/fx-parameter-space.md`). **This mod ships only
+(`docs/research/parameters/modulation-mask.md`, `docs/research/parameters/fx-parameter-space.md`). **This mod ships only
 the 13 that were measured to work**, because offering a user 19 flips that
 provably do nothing is worse than not offering them.
 
@@ -36,7 +36,7 @@ parameter_id)` **and** checked to be currently closed before anything is
 written, so nothing depends on where the run was judged to start.
 
 The first attempt at that signature was wrong and is worth keeping: it looked
-for the LFO `DEST` masks because `docs/modulation-mask.md` records exactly one
+for the LFO `DEST` masks because `docs/research/parameters/modulation-mask.md` records exactly one
 of each — but that histogram is over the **mask column**, and `0x00040000`
 occurs 303 times in the section as a whole. A count taken down one column says
 nothing about the page.
@@ -68,7 +68,7 @@ CLOSED = 0x0                       # never offered
 DEST_MASKS = (0x40000, 0x20000, 0x10000)
 
 # Every value the mask column is allowed to hold -- the histogram in
-# `docs/modulation-mask.md`, identical in 1.10E and 1.11 value for value.
+# `docs/research/parameters/modulation-mask.md`, identical in 1.10E and 1.11 value for value.
 ALLOWED_MASKS = frozenset((0x1E00, 0x0E00, 0x0600, 0x0200, 0x0) + DEST_MASKS)
 
 # A run shorter than this is not the table. The real one is 320 records.
@@ -101,7 +101,7 @@ def find_table(data: bytes) -> tuple[int, int]:
     """-> (file offset of record 0, record count), located by signature.
 
     **Not by a unique constant.** The first attempt looked for the LFO `DEST`
-    masks on the grounds that `docs/modulation-mask.md` records exactly one of
+    masks on the grounds that `docs/research/parameters/modulation-mask.md` records exactly one of
     each — but that histogram is over the *mask column*, and `0x00040000`
     occurs 303 times in the section as a whole. A count taken down one column
     says nothing about the page.

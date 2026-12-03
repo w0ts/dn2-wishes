@@ -16,7 +16,7 @@ from dnfw.mods import bootscreen
 
 def main() -> int:
     stock, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-    pgm = pathlib.Path(sys.argv[3] if len(sys.argv) > 3 else "site/art/chimera.pgm")
+    pgm = pathlib.Path(sys.argv[3] if len(sys.argv) > 3 else "upstream-site/art/chimera.pgm")
     firmware = load(read_image(stock))
     pix = _read_pgm(pgm)
     mark = bootscreen.image_from_pixels(pix)

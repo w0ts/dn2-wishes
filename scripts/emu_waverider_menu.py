@@ -1,7 +1,7 @@
 """Waverider in the ColdFire emulator: MACHINE SEL offers it, choosing it sets type 5,
 and the frame the ColdFire builds carries it.
 
-    # in WSL, with digikit's venv (docs/emulator.md):
+    # in WSL, with digikit's venv (docs/guides/tools/emulator.md):
     DT2_SECTIONS=/root/dn2-sections-111 /root/dn2-emu-venv/bin/python -u \\
         scripts/emu_waverider_menu.py --build out/waverider-m5 \\
         --snapshot /root/wr-m5/wr-ui800M.snap [--steps "..."] [--json OUT]
@@ -53,7 +53,7 @@ while none is up; kept with the `mem:` reads, in order).
 
 `--watch-types` logs every write to any track's `sound+0xDE` with the step, PC
 and the code addresses on the stack: the persistence check. The selection test
-(fix/waverider-select, `docs/machine-list.md`):
+(fix/waverider-select, `docs/design/machines/machine-list.md`):
 
     --watch-types --args-at 0x40031880 --steps "func-src,wait:20,up,up,yes,wait:20,
       down,down,down,down,yes,wait:20,png:after_yes,types,no,wait:20,func-src,
@@ -110,11 +110,11 @@ GETTER_RTS = 0x4003647C                 # rts of the machine-type getter 0x40036
 TRACK_GETTER_EXIT = 0x4004B81E          # getMachineType(track) 0x4004b7f2: the common exit
 MSEL_FOLLOW, MSEL_ROW_TYPE = 0x4005A956, 0x4005B162   # MACHINE SEL: UP/DOWN's scroll-follow(view); the cursor row's type(view)
 ISR = 0x40025E36                        # the audio frame handler: modulation, frame, send
-ISR_RTE = 0x40027BC6                    # its only rte (docs/usbprobe.md)
+ISR_RTE = 0x40027BC6                    # its only rte (docs/guides/tools/usbprobe.md)
 SEQ_ISR, SEQ_VECTOR = 0x400D99DE, 121   # the sequencer's timer ISR (emu_jump.py)
 SEQ_CALLS_A_TICK = 4                    # its entries a tick (emu_jump.py, measured)
 HEAP_FREE = 0x40120550                  # the heap's free (operator delete 0x4001a0d2 jumps here)
-SYSEX_ROUTER, SYSEX_SENDER = 0x4012194E, 0x401236D2    # docs/usbprobe.md
+SYSEX_ROUTER, SYSEX_SENDER = 0x4012194E, 0x401236D2    # docs/guides/tools/usbprobe.md
 FRAME_BUILT = 0x400275A2                # the builder's sixteen passes are done
 FRAME = 0x80005E60
 FRAME_BYTES = 2688
@@ -125,7 +125,7 @@ TRACK_SYNC, SOUND_STRIDE = 0x4002549C, 1163      # (sound, track) -> the mirror;
 MIRROR_TYPE, MIRROR_STRIDE =0x80003AF0 + 3468, 153   # the builder's per-track type byte
 STACK_TOP, SENTINEL = 0x46A20000, 0x46A20400   # above BSS (0x466b84d0); Machine.write maps it
 GET_SHORT_NAME = 0x400372DA             # getShortName(this, id): record + 0x30
-SET_PIXEL = 0x40113E70                  # Bitmap::setPixel(bitmap, x, y, on), docs/display-path.md
+SET_PIXEL = 0x40113E70                  # Bitmap::setPixel(bitmap, x, y, on), docs/research/coldfire/display-path.md
 PARAM_TABLE, PARAM_RECORDS, PARAM_BYTES = 0x401F83A4, 321, 60
 
 
@@ -133,7 +133,7 @@ BLK_READ, BLK_WRITE = 0x4012C87A, 0x4012CA60
 BLK_READY, BLK_SECTORS = 0x4461C68C, 0x4461C6B0
 STORE_SECTOR = 0x600000
 REPLY_TAIL = 0x80005E40
-ROUTE_OFFSET = 0xA5A                     # the frame's per-track routing words (docs/link-research.md)
+ROUTE_OFFSET = 0xA5A                     # the frame's per-track routing words (docs/research/sharc/link-research.md)
 TDM_TX, TDM_RX = 0x4E6E8100, 0x4E6E7100  # OS 1.12 (1.11: 0x4E6E0100, 0x4E6DF100); checked below
 TDM_OPERAND = 0x4002608A                  # stock's addi.l #<TX base> in the SSI ISR (both OSes)
 
@@ -1448,8 +1448,29 @@ def link16(machine, uc, K, guest_call, syms, scenario, SL, SM, WD):
         out.update(res)
         out["ok"] = bool(res["ok"]) and not route.get("changed")
         out["routing_changed"] = route.get("changed", 0)
+    elif scenario == "linkread":
+        # link 8: reading back (csrc/sampler/linkread.c, pools.c, lib.c): scripts/emu_linkread.py
+        sys.path.insert(0, str(HERE))
+        sys.path.insert(0, str(HERE.parent / "tools"))
+        import emu_linkread                     # noqa: PLC0415
+        from dn2probe import pack7, unpack7     # noqa: PLC0415
+        from dnfw.sampler import machines as SMx   # noqa: PLC0415
+        for _ in range(200):                    # the snapshot's own boot first (the RAM check)
+            period()
+            call("smp_boot")
+            if long("smp_booted") == 2:
+                break
+        res = emu_linkread.run({"machine": machine, "call": call, "long": long, "period": period,
+                                "disk": disk, "io": io, "pool": pool, "dsp": dsp, "syms": syms,
+                                "SL": SL, "SM": SM, "base": base, "uc": uc, "K": K,
+                                "pack7": pack7, "unpack7": unpack7, "UC_HOOK_CODE": UC_HOOK_CODE,
+                                "sender": SYSEX_SENDER, "scratch": SENTINEL + 0x1000, "mirror": SMx.MIRROR})
+        disk.clear()
+        out.update(res)
+        out["ok"] = bool(res["ok"]) and not route.get("changed")
+        out["routing_changed"] = route.get("changed", 0)
     elif scenario == "banks":
-        # v0.65: PROJECT RAM banks (docs/banks.md): scripts/emu_banks.py
+        # v0.65: PROJECT RAM banks (docs/design/system/banks.md): scripts/emu_banks.py
         sys.path.insert(0, str(HERE))
         sys.path.insert(0, str(HERE.parent / "tools"))
         import emu_banks                        # noqa: PLC0415
@@ -1980,7 +2001,7 @@ def main() -> int:
                         "UI's (digikit's SSI0/eDMA48/50 event source: the DMA's minor loops, the "
                         "channel-50 major interrupt, vector 170, the forced vector 191, the ISR "
                         "0x40025e36 preempting whatever runs), as on the unit, where it takes "
-                        "about 55 %% of the ColdFire's time (docs/timing-model.md). 0: only "
+                        "about 55 %% of the ColdFire's time (docs/research/coldfire/timing-model.md). 0: only "
                         "`frame:` steps enter it, as before")
     p.add_argument("--frame-clock", action="store_true",
                    help="2026-11-15: the audio frame counter (FRAMES) moves with the UI's instructions at "
@@ -2021,7 +2042,7 @@ def main() -> int:
     if a.isr_frame:
         from emu.pit import INSTR_PER_SEC as _ips
         assert _ips == INSTR_PER_SEC, "digikit's instruction clock changed: recalibrate --isr-frame"
-        # The snapshot's vector 170 is the frame-alignment routine (docs/audio-dma.md: it
+        # The snapshot's vector 170 is the frame-alignment routine (docs/research/sharc/audio-dma.md: it
         # searches the receive half for the DSP's 0x007FFFFF marker, then installs the
         # pending normal channel-50 callback, which forces vector 191, the audio ISR). The
         # emulator has no DSP to send the marker, so do what its success path does: the
@@ -2067,6 +2088,13 @@ def main() -> int:
                 print(f"  placed {len(blob)} bytes at {va:#010x} (the platform loader's copy)")
             from emulib import attkit
             attkit.store_kit(machine)  # (2026-11-21) a converted kit stored back: converted once
+            # 2026-11-28 (tempo-pause: a build whose C chunk grew before smp_ui_pop faulted at the first UI pass,
+            # vector 4 at the snapshot's return address): the snapshot's UI task sleeps in the queue receive our
+            # smp_ui_pop calls, its stack holding the return as the snapshot's build laid the chunk out; moved to this
+            # build's same return, as emu_modulation.machine does for every other harness (resume_ui)
+            if snap_image.exists():
+                import emu_modulation as EMOD  # noqa: PLC0415
+                EMOD.resume_ui(machine, snap_image.read_bytes(), image)
     else:
         print("  stock: nothing installed (the control)")
 
@@ -2575,6 +2603,7 @@ def main() -> int:
             glass_watch[1].append(bytes(uc_.mem_read(va_, n_)))
     uc.hook_add(UC_HOOK_CODE, at_glass_group, begin=0x40131F0C, end=0x40131F0C)
     uc.hook_add(UC_HOOK_CODE, at_glass_show, begin=0x40131EEC, end=0x40131EEC)
+    held_keep: dict = {}                     # presskeep: each key group's keys held
     for step in [s.strip() for s in steps_text.split(",") if s.strip()]:
         step_now["name"] = step
         if step == "func-src":
@@ -2729,6 +2758,14 @@ def main() -> int:
             _, enc, delta = step.split(":")
             machine.pc = panel.panelin.encoder(machine.m, panel.profile, int(enc), int(delta))
             panel.settle(10_000_000)
+        elif step.startswith("presskeep:"):
+            # (2026-11-23, inkey's PARA chord) a key pressed with the keys already pressed this way kept down: panelin.press
+            # sets its whole group of eight, so plain press: would let go of the others (emu_coupled_para's way)
+            code = int(step[10:])
+            ch_, bit_ = (code - 1) // 8, (code - 1) % 8
+            panel.m.pc = panel.panelin.press(panel.m.m, panel.profile, ch_, bit_, held_keep.get(ch_, 0))
+            held_keep[ch_] = held_keep.get(ch_, 0) | 1 << bit_
+            panel.settle(2_000_000)
         elif step.startswith("press:") or step.startswith("release:"):
             kind, code = step.split(":")
             key = ((int(code) - 1) // 8, (int(code) - 1) % 8)
@@ -2825,7 +2862,7 @@ def main() -> int:
             (path.parent / (path.name + ".replies.json")).write_text(json.dumps(sent))
             print(f"  sysex: {len(msgs)} message(s), {len(sent)} repl(ies), {total:,} instructions")
         elif step.startswith("dt:"):
-            # 2026-11-11, the test channel (csrc/devtest, docs/remote-ui.md) through the stock SysEx router as the
+            # 2026-11-11, the test channel (csrc/devtest, docs/guides/tools/remote-ui.md) through the stock SysEx router as the
             # MIDI task would call it: dt:arm, dt:press:FUNC+SRC, dt:turn:A:+5[:push], dt:screen:NAME (the readout
             # against the front buffer read here and the last frame the panel captured), dt:state:NAME
             sys.path.insert(0, str(HERE.parent / "tools" / "dn2tools" / "src"))

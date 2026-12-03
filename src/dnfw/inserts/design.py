@@ -1,4 +1,4 @@
-"""Per-track inserts (docs/inserts.md): the design's numbers.
+"""Per-track inserts (docs/design/effects/inserts.md): the design's numbers.
 
 Two insert slots per track (2026-11-10, the User), each chosen by its M.SEL, mixed in by its MIX
 (dry / wet), with up to six knobs of its own. Each runs per voice slot on the track's buffer in our own per-block pass, before the
@@ -38,8 +38,13 @@ BUILT = (FUZZ, TAPE, FOLD, HARM) + _ports_built()
 POST = (CHOR, WIDE, JUNO)                        # the types the pass after the pan runs (stereo)
 BUS = (FDN8, XDLY)                               # the types the pass on the track's bus runs (dnfw.inserts.bus)
 TYPE_BITS = 4                                    # field 0 of a record: type | instance << TYPE_BITS
-SLOTS = 2                                        # insert slots a track; slot 1 runs before slot 2 within a stage
-RECORDS = TRACKS * SLOTS                         # record 2 t + j: track t's slot j
+# 2026-11-28 (the User, fx1-swap): four slots a track: INSERT 1 (j 0, any type), then FX 1/3's swaps of BR, OVER and SRR
+# (j 1, 2, 3: a voice insert or OFF, csrc/fxswap). INSERT 2 is gone (an old project's moves into a free swap, ins.c).
+# Only j 0 can be a POST or BUS type: the post and bus passes walk the tracks' records 4 t alone. A swap runs per voice
+# before the filter (stock's BR / OVER / SRR place), after INSERT 1 when that is a voice insert, before it otherwise
+SLOTS = 4                                        # insert slots a track, run in order within the pre pass
+RECORDS = TRACKS * SLOTS                         # record 4 t + j: track t's slot j
+POST_SLOTS = TRACKS                              # the post pass's instances: one a voice slot (INSERT 1's)
 FIELDS = 8                                       # a record: type | instance << 4, MIX, K1..K6 (0..127 each)
 
 # where the values are: the pool's directory page, after the command block (dnfw.sampler.machines:
@@ -56,7 +61,18 @@ PACK_OFFSET = 0xF20
 PACK_WORDS = 56
 GEN = POOL_DDR + GEN_OFFSET
 PACK = POOL_DDR + PACK_OFFSET
-assert PACK_OFFSET + 4 * PACK_WORDS == 0x1000 and RECORDS * FIELDS * 7 == 32 * PACK_WORDS
+assert PACK_OFFSET + 4 * PACK_WORDS == 0x1000
+# 2026-11-28 (four slots): 64 records, 16 groups of 4 (group g: track g's four), 112 packed words. The first area above
+# holds groups 0..7 (tracks 0..7); the second, the same 2 + 56 words, groups 8..15, in the slice area's free tail after
+# FILTER 2's slot words (dnfw.filter2.design.slots_off: no load, page job or recording writes there). That tail is not
+# zeroed at boot: the DSP reads area 2 only while its word 1 is AREA2_MAGIC. Each area its own change word; the DSP
+# unpacks both when their sum moved (program.unpack)
+AREA2_OFFSET = 0x7FF8300
+GEN2 = POOL_DDR + AREA2_OFFSET
+PACK2 = GEN2 + 8
+AREA2_MAGIC = 0x46583153                          # 'FX1S' (bit 31 clear)
+AREA_GROUPS = 8
+assert RECORDS * FIELDS * 7 == 32 * 2 * PACK_WORDS
 # the bus pass's L2 (dnfw.waverider.dsp.INSBUS_L2_LOAD: the 16 KB between the sample machines' code,
 # which ends at 0x200bc000, and PERC's at 0x200be200 (0x200c0000 until 2026-11-12); clear of ports3's 0x200b1800..0x200b6000): its
 # code, then its state
@@ -65,13 +81,14 @@ BUS_STATE_END = 0x200BE200                        # PERC's code starts here (dnf
 # the unpacked records, then the last change word: in the pre pass's state (loaded with zeros). 2026-11-11 (perf):
 # L1 (0x2e3000 + 0x600; was L2 0x200AFA00, 4 cycles an access): the pre and post passes' state and scratch are in
 # L1 0x2e3000..0x2e4050, in the zeros that were PING's state (dnfw.waverider.dsp.INS_STATE_DM, POST_STATE_DM)
-TABLE = 0x2E3600
+# 2026-11-28 (four slots): the records at the claim's start, the state moved to L1 block 2 (program.STATE)
+TABLE = 0x2E3000
 TABLE_BYTES = 4 * (RECORDS * FIELDS + 1)
 # 2026-11-10 (perf): after them, three flags the pre pass's unpack sets when the records change: any
 # record of a BUILT (pre), POST, BUS type. Each pass skips its 32 records' walk when its flag is 0
 # (every record OFF to it: the walk would do nothing). A harness that writes TABLE writes FLAGS too.
 FLAGS = TABLE + TABLE_BYTES
-FLAG_WORDS = 3
+FLAG_WORDS = 4                                   # (2026-11-29: the fourth, any FX 1/3 swap record: program.bypass)
 assert FLAGS + 4 * FLAG_WORDS <= 0x2E3A40
 
 
@@ -79,31 +96,34 @@ assert FLAGS + 4 * FLAG_WORDS <= 0x2E3A40
 # slot 1 of a POST or BUS type with a slot 2 of a BUILT type ran slot 2 first. In that pair slot 2 moves:
 # the pre pass leaves it out and the bus pass runs it on the track's block (L and R, each its own state)
 # after slot 1, so it acts on the summed voices after the filter, amp and pan. Every other pair as before.
-MOVERS = POST + BUS                              # slot 1's types that move a BUILT slot 2 to the bus
-INS_ONE_SW = 0xBD6C03                            # the pre pass's one insert (dnfw.inserts.program.one), after
-                                                 # its entry's 48-bit JUMP (dnfw.waverider.dsp.INS_SW + 3)
-MV_RING_DDR = 0x82540000                         # a moved TAPE's rings: 32 x 2 KB (track t, L 2 t, R 2 t + 1),
-                                                 # after the post rings (0x82510000 + 32 x 4,104 B)
-MV_INSTANCES = 2 * TRACKS
+# 2026-11-28: INSERT 2 gone, so no slot moves to the bus any more (2026-11-11..11-28: a slot 2 of a voice type under a
+# slot 1 of POST or BUS ran on the track's bus, after it: design.MOVERS). The swaps stay at stock's place.
+# 2026-11-29 (fx-cost): stock's per-slot BR / OVER / SRR stages, called from the chain sw 0x1c8ef1 (measured in the runner:
+# each a CJUMP (DB) in a loop over the 16 slots, R15 counting 16 .. 1). Each call goes to its entry in inserts.asm
+# (BYP_SW[k], program.bypass), which leaves the stage out for a slot whose track has swap k (FX 1/3's A, B, C): the
+# swap replaces stock's work. (site, name, stock stage)
+BYP_SITES = ((0x1C9459, "BR", 0xB8251B), (0x1C95C9, "OVER", 0x1CDB56), (0x1C95B4, "SRR", 0xB8265B))
+BYP_SW = tuple(0xBD6C03 + 3 * k for k in range(len(BYP_SITES)))    # after the entry's 48-bit JUMP
+INS_ONE_SW = 0xBD6C03 + 3 * len(BYP_SITES)       # the pre pass's one insert (dnfw.inserts.program.one), after the
+                                                 # entry's and the swaps' 48-bit JUMPs (dnfw.waverider.dsp.INS_SW + 12)
+
+
+def rec(t: int, j: int) -> int:
+    """track T's slot J's record"""
+    return SLOTS * t + j
 
 
 def field0(table: bytes | list[int], r: int) -> int:
     return int(table[FIELDS * r]) & ((1 << TYPE_BITS) - 1)
 
 
-def moved(table: bytes | list[int], t: int) -> bool:
-    """track T's slot 2 runs on the bus, after slot 1 (MOVERS)"""
-    return field0(table, 2 * t) in MOVERS and field0(table, 2 * t + 1) in BUILT
-
-
 def flags(table: bytes | list[int]) -> list[int]:
-    """the FLAGS words for the unpacked records TABLE (32 x 8 fields): any BUILT, any POST, any BUS
-    (or a moved slot 2: the bus pass runs it)"""
+    """the FLAGS words for the unpacked records TABLE (64 x 8 fields): any record of a BUILT, a POST, a BUS type (as the
+    DSP's program.set_flags; only the records 4 t can hold a POST or BUS type, the ColdFire's ins.c)"""
     types = {field0(table, r) for r in range(RECORDS)}
-    out = [int(bool(types & set(g))) for g in (BUILT, POST, BUS)]
-    out[2] |= int(any(moved(table, t) for t in range(TRACKS)))
-    return out
-# the routing's per-track blocks (docs/link-research.md §5, §7: 0x1c1f1e sums each voice slot's stereo
+    swaps = any(int(table[FIELDS * rec(t, j)]) for t in range(TRACKS) for j in range(1, SLOTS))
+    return [int(bool(types & set(g))) for g in (BUILT, POST, BUS)] + [int(swaps)]
+# the routing's per-track blocks (docs/research/sharc/link-research.md §5, §7: 0x1c1f1e sums each voice slot's stereo
 # block, x 14.125, into the block of the track the slot plays): L 32 floats at + 0x100 t, R at + 0x80
 BUS_BLOCKS = 0x258F68
 BUS_R = 0x80
@@ -111,7 +131,7 @@ FDN8_SW, XDLY_SW = 0xBD5000, 0xBD9F00                 # the engines' entries (dn
 BUFFERS = 0x254A60                                # the 16 voice slots' buffers (dnfw.perc.program.BUFFERS)
 ROUTE = 0x257898                                  # 16 x s16: the track each voice slot plays (the frame's
                                                   # 0xa5a + 2 s, from the ColdFire's slot map 0x80005308;
-                                                  # docs/link-research.md §7)
+                                                  # docs/research/sharc/link-research.md §7)
 
 # FUZZ: K1 DRIV, K2 TONE, K3 BIAS, K4 PRE, K5 GATE, K6 LEV
 FZ_DRIVE_OCT = 8.0                                # DRIV: 2^(8 p), 0 .. 48 dB into the clip
@@ -143,7 +163,8 @@ TP_FLUT_HZ = 7.3
 TP_AGE_HI = 16000.0                               # AGE: the high loss, 16 kHz x 2^(-3 p) (16 .. 2 kHz)
 TP_HISS_MAX = 0.03                                # HISS: p^2 x this, white noise
 TP_RING = 512                                     # samples a track
-TP_RING_DDR = 0x82500000                          # 16 x 2 KB
+TP_RING_DDR = 0x82560000                          # 64 x 2 KB, (voice slot, insert slot) i = 4 s + j (2026-11-28: after
+                                                  # the chorus send's JUNO; 0x82500000, 32 x 2 KB, until then)
 PH_PER_HZ = BLOCK / FS * 2 ** 32                  # a block's phase step per Hz, of 2^32
 TP_FLUT_INC = round(TP_FLUT_HZ * PH_PER_HZ)
 W_AGE = -2 * math.pi * TP_AGE_HI / FS / math.log(2)
@@ -153,6 +174,7 @@ LCG_A, LCG_C = 1664525, 1013904223
 # FOLD: K1 AMNT, K2 SYMM, K3 SHPE, K4 TONE, K5 LEV. Gain 2^(4 p) (x 1 .. 16) and an offset (SYMM, 64
 # none) into a wavefolder: triangle at SHPE 0, sine at 127; a DC blocker, TONE a one-pole, LEV.
 FD_GAIN_OCT = 4.0
+FD_SYMM_ZERO = 64 / 127                           # (2026-11-29, fx-cost) SYMM's no-bias point: the knob's 64
 FD_BIAS_MAX = 1.0                                 # SYMM: (p - 0.5) x 2 x this
 FD_OFFSET = 64.0                                  # (keeps the fold's argument positive for TRUNC)
 # HARM: K1 AMNT, K2 FREQ, K3 EVEN, K4 TONE, K5 LEV. The band above FREQ (a one-pole high-pass, 500 Hz
@@ -166,7 +188,7 @@ LOG2_HM_SPAN = math.log2(HM_FREQ_SPAN)
 
 # -- SUB, DIST, GATER, RING: ported from Optimist (GPL-3.0-only, the User's own), firmware/src/fx/insfx/insfx.c
 # (ifx_mod: RING, SUB), firmware/src/fx/fx.c (dist_gains, dist_run: DIST), firmware/src/fx/insfx/gater.c
-# (GATER); rewritten here in float32 for the SHARC (docs/inserts.md). Mono, before the filter, in either
+# (GATER); rewritten here in float32 for the SHARC (docs/design/effects/inserts.md). Mono, before the filter, in either
 # insert slot; each (voice slot, insert slot) its own state.
 
 # SUB: K1 LEV, K2 BAND, K3 TONE, K4 OCT, K5 DRY. An octave down (OCT 64..127: two): a flip-flop on the
@@ -213,7 +235,7 @@ FZ_AUTO_BIT = 1 << TYPE_BITS
 # TP_PG_DDR (the arbiter: pool DDR TABLE_READY + 0x100..+0x120, after the READY page's two words; link.c sends it)
 from ..sampler import machines as _SM          # noqa: E402
 TP_PG_DDR = POOL_DDR + _SM.TABLE_READY + 0x100
-TP_PG_WORDS = RECORDS // 4
+TP_PG_WORDS = TRACKS // 4                         # 2026-11-28: a byte a track (INSERT 1's; a swap's TAPE is 0 dB)
 TP_PG_DB = 1.0 / 6.020599913279624                # 1 dB in octaves (exp2)
 AUTO_ON = 0.5                                     # p6 = field 5 / 127 above this: on (the page writes 0 or 127)
 AUTO_TAU = 0.05
@@ -223,9 +245,8 @@ AUTO_R_MIN, AUTO_R_MAX = 2.0 ** -12, 2.0 ** 12
 # 2026-11-12 (the guard's hold, perc.guard.ins_gate): the same instances' aux words are 4: AUTO's Pin, Pout, the
 # gate's out count, the last block's wet - dry difference at its last sample (program.smooth)
 AUX_WORDS = 4
-AUTO_L2 = 0x200BDA00                              # 32 x 4 words: the pre pass's (voice slot, insert slot) i
-AUTO_MV_L2 = AUTO_L2 + 4 * AUX_WORDS * RECORDS    # 32 x 4 words: a moved slot 2's, 2 t + side
-AUTO_END = AUTO_MV_L2 + 4 * AUX_WORDS * MV_INSTANCES
+AUTO_L2 = 0x200BDA00                              # 64 x 4 words: the pre pass's (voice slot, insert slot) i
+AUTO_END = AUTO_L2 + 4 * AUX_WORDS * RECORDS      # (2026-11-28: the moved slot 2s' 32 gone, the swaps' 32 in)
 # the bus instances' (FDN8's then XDLY's): word 2 the gate's out count (guard.ins_gate; the fade is bus.blend's MIX)
 BUS_AUX_L2 = AUTO_END
 BUS_AUX_END = BUS_AUX_L2 + 4 * AUX_WORDS * 12      # (FDN8_INSTANCES + XDLY_INSTANCES, below)
@@ -233,13 +254,13 @@ BUS_AUX_END = BUS_AUX_L2 + 4 * AUX_WORDS * 12      # (FDN8_INSTANCES + XDLY_INST
 # 14): each per-voice instance's quiet mark (program.quiet): the change word + 1 when its last run, on all-zero input,
 # left zero output and its state and AUTO words as they were; 0 otherwise. The pre pass's 32, then the moved 32
 QUIET_L2 = BUS_AUX_END
-QUIET_END = QUIET_L2 + 4 * (RECORDS + MV_INSTANCES)
+QUIET_END = QUIET_L2 + 4 * RECORDS
 assert QUIET_END <= 0x200BE100 <= BUS_STATE_END     # the bus pass's room (the arbiter, 2026-11-12)
 # the post pass's (CHOR WIDE JUNO): its instances' aux words (32 x 4: the last wet - dry, L and R, the gate's out
 # count) and its gate's own words (8: its L1 scratch is full), in the Monomachine L2 scratch (the arbiter,
 # 2026-11-12: +0x3440..+0x36c0; a loaded span, zeros at every DSP load)
 POST_AUX_L2 = 0x200A7440
-POST_GW_L2 = POST_AUX_L2 + 4 * AUX_WORDS * RECORDS
+POST_GW_L2 = POST_AUX_L2 + 4 * AUX_WORDS * POST_SLOTS
 POST_AUX_END = POST_GW_L2 + 4 * 8
 assert POST_AUX_END <= 0x200A76C0
 
@@ -287,15 +308,15 @@ assert GEN_OFFSET < CLK_OFFSET < PACK_OFFSET
 
 # -- after the pan: the voice in stereo (dnfw.inserts.post). Each voice slot's stereo block, as the
 # stock voice chain leaves it for the FX sends (sw 0x1c1738) and the routing (0x1c1f1e): L 32 floats at
-# STEREO + 0x100 s, R at + 0x80 (byte addresses; docs/inserts.md "After the pan")
+# STEREO + 0x100 s, R at + 0x80 (byte addresses; docs/design/effects/inserts.md "After the pan")
 STEREO = 0x257EE8
 STEREO_STRIDE = 0x100
 STEREO_R = 0x80
 POST_RING = 1024                                  # samples a voice slot (21.3 ms), CHOR's or WIDE's
-POST_RING_DDR = 0x82510000                        # 32 x (4 KB + 16), after TAPE's rings (post.py: mirror words, then the ring)
+POST_RING_DDR = 0x82510000                        # 16 x (4 KB + 16), a voice slot (post.py: mirror words, then the ring)
 POST_RING_STRIDE = 4 * POST_RING + 16             # perf 2026-11-11: CHOR's second tap of a read at the ring's first word;
 POST_MIRROR = 3                                   # 2026-11-12: three mirror words of the ring's last (JUNO's 4-point reads)
-assert MV_RING_DDR >= POST_RING_DDR + RECORDS * POST_RING_STRIDE    # a moved TAPE's rings after them
+assert POST_RING_DDR + POST_SLOTS * POST_RING_STRIDE <= 0x82550000   # the chorus send's JUNO after them
 
 # WIDE: K1 WDTH, K2 TIME, K3 BASS, K4 TONE. Mid and side; the side times 2 WDTH, plus the mid delayed by
 # TIME (0.5 .. 20 ms), high-passed at BASS (40 .. 640 Hz: the lows stay mono) and TONE'd, times WDTH.
@@ -364,7 +385,7 @@ def juno_consts(fs: float = FS) -> dict:
 
 JN = juno_consts()
 
-# the chorus SEND's TYPE JUNO (dnfw.inserts.jsend, docs/inserts.md "The chorus send"): TYPE the send pages' twelfth
+# the chorus SEND's TYPE JUNO (dnfw.inserts.jsend, docs/design/effects/inserts.md "The chorus send"): TYPE the send pages' twelfth
 # word (csrc/fxpage fxp_words w[11], sent by link.c at 0xED0 + 44; 0 until sent: STOCK); MIX and MODE the chorus
 # page's DPTH and SPD, kit slots 25 and 26 in the DSP's frame image (0x25c48c + 0x9c8 + 2 k: 0x9fa the high half of
 # 0x25ce84, 0x9fc the low half of 0x25ce88), 8.8 (knob x 256); its state words and ring in DDR after the moved TAPE rings
@@ -375,20 +396,14 @@ JS_KNOB_K = 1.0 / (127 * 256)
 JS_STATE = 0x82550000                             # 8 words: s0..s5, the last TYPE run (then 8 spare)
 JS_RING = JS_STATE + 0x40 + 4 * POST_MIRROR       # 1,024 floats, three mirror words before them
 JS_END = JS_RING + 4 * POST_RING
-assert JS_STATE >= MV_RING_DDR + MV_INSTANCES * 2048 and JS_END <= 0x82800000   # (FDN8_RING_DDR, below)
+assert JS_END <= TP_RING_DDR and TP_RING_DDR + RECORDS * 2048 <= 0x82800000   # (FDN8_RING_DDR, below)
 assert JN["base"] - JN["dep"][0] * 32768 - 3 >= BLOCK    # every read is of an earlier block's samples
 assert JN["base"] + JN["dep"][0] * 32768 + 3 < POST_RING - BLOCK
 
 
-def pack(table: bytes | list[int], gen: int) -> list[int]:
-    """the 2 + 56 words the ColdFire sends from GEN_OFFSET (csrc/inserts/ins.c ins_words): the change
-    word, a zero (CLK, GATER's clock word: no ColdFire writes it yet), then each group g of 4 records (fields n = 0..31, record 4 g + n // 8, field n % 8):
-    word w holds fields 4w .. 4w+3 in its bits 0..27 (7 each); fields 28..31 are X = the words' top
-    nibbles (word w's at bit 4w), field 28 + m = X >> 7m. Values past 127 are cut to 7 bits."""
-    v = [int(x) & 0x7F for x in table]
-    assert len(v) == RECORDS * FIELDS
-    out = [gen & 0xFFFFFFFF, 0]
-    for g in range(RECORDS * FIELDS // 32):
+def _groups(v: list[int], g0: int, g1: int) -> list[int]:
+    out = []
+    for g in range(g0, g1):
         f = v[32 * g:32 * g + 32]
         x = f[28] | f[29] << 7 | f[30] << 14 | f[31] << 21
         for w in range(7):
@@ -397,18 +412,43 @@ def pack(table: bytes | list[int], gen: int) -> list[int]:
     return out
 
 
-def records(par1: bytes, par2: bytes | None = None) -> bytes:
-    """slot 1's 16 records (8 bytes a track, as the one-slot layout was) and slot 2's -> the 32 records
-    (track t's slot j at 8 (2 t + j))"""
+def pack(table: bytes | list[int], gen: int) -> list[int]:
+    """the 2 + 56 words the ColdFire sends from GEN_OFFSET (csrc/inserts/ins.c ins_take, area 1): the change
+    word, a zero (CLK, GATER's clock word: no ColdFire writes it yet), then each group g of 4 records, g 0..7 (fields n =
+    0..31, record 4 g + n // 8, field n % 8): word w holds fields 4w .. 4w+3 in its bits 0..27 (7 each); fields 28..31
+    are X = the words' top nibbles (word w's at bit 4w), field 28 + m = X >> 7m. Values past 127 are cut to 7 bits."""
+    v = [int(x) & 0x7F for x in table]
+    assert len(v) == RECORDS * FIELDS
+    return [gen & 0xFFFFFFFF, 0] + _groups(v, 0, AREA_GROUPS)
+
+
+def pack2(table: bytes | list[int], gen: int) -> list[int]:
+    """(2026-11-28) area 2's 2 + 56 words, sent to AREA2_OFFSET: its change word, AREA2_MAGIC, groups 8..15"""
+    v = [int(x) & 0x7F for x in table]
+    assert len(v) == RECORDS * FIELDS
+    return [gen & 0xFFFFFFFF, AREA2_MAGIC] + _groups(v, AREA_GROUPS, 2 * AREA_GROUPS)
+
+
+def areas(table: bytes | list[int], gen: int) -> list[tuple[int, list[int]]]:
+    """(2026-11-28) [(address, words)] of both areas for TABLE, each with change word GEN (a harness's write)"""
+    return [(GEN, pack(table, gen)), (GEN2, pack2(table, gen))]
+
+
+def records(*pars: bytes | None) -> bytes:
+    """slot j's 16 records (8 bytes a track, as the one-slot layout was), j = 0.. in order -> the 64 records (track t's
+    slot j at 8 (4 t + j)); a slot not given: OFF"""
     out = bytearray(8 * RECORDS)
-    for j, src in enumerate((par1, par2 or bytes(8 * TRACKS))):
+    assert len(pars) <= SLOTS
+    for j, src in enumerate(pars):
+        if not src:
+            continue
         for t in range(TRACKS):
-            out[8 * (2 * t + j):8 * (2 * t + j) + 8] = src[8 * t:8 * t + 8]
+            out[8 * rec(t, j):8 * rec(t, j) + 8] = src[8 * t:8 * t + 8]
     return bytes(out)
 
 
 def unpack(words: list[int]) -> list[int]:
-    """pack's inverse (the DSP's unpack, dnfw.inserts.program): 56 words -> 256 fields"""
+    """pack's inverse (the DSP's unpack, dnfw.inserts.program): 7 words a group -> 32 fields a group"""
     out = []
     for g in range(len(words) // 7):
         x = 0
@@ -433,7 +473,7 @@ assert XDLY_LINES_DDR + XDLY_INSTANCES * XDLY_LINES_STRIDE <= POOL_DDR
 
 # -- the guard (dnfw.perc.guard, "the inserts never cost a voice"): an insert runs in a block only if
 # it is expected to end before the frame's insert deadline; the bounds are the runner's cost of one
-# unit (docs/inserts.md) x 1.5, x 2 for the DDR-heavy (DDR's cost on the unit is unmeasured)
+# unit (docs/design/effects/inserts.md) x 1.5, x 2 for the DDR-heavy (DDR's cost on the unit is unmeasured)
 # AUTO (2026-11-12): + ~265 a block in the model on FUZZ (DIST's loop), FOLD, HARM, DIST (5 instructions a sample, ~100 a
 # block); their bounds + 1.5 x that (DIST + 1.8 x, its own rule below): 5,700 6,300 4,700 5,400 until then
 # 2026-11-14 (insfx, the loops made cheaper bit for bit): each bound x its unit's new / old cost on the shared scale (the
@@ -468,10 +508,16 @@ COST = {FUZZ: 4_800, TAPE: 7_300, FOLD: 5_800, HARM: 4_300, CHOR: 11_400, WIDE: 
         # eight ring reads and a write a sample)
         JUNO: 5_700}
 # FDN8's cost a block as a bus insert, the model on the shared scale (instructions + 4 L2 + 10 DDR accesses,
-# docs/dsp-cost.md), one instance less the pass with none: a clearing block (its first 32) and a steady one.
+# docs/design/dsp-load/dsp-cost.md), one instance less the pass with none: a clearing block (its first 32) and a steady one.
 # test_inserts_bus measures the clearing block again and holds COST[FDN8] >= 1.2 x it (53,073 / 32,606 until the bus
 # pass's scratch, own words and send set-aside moved to L1, 2026-11-12; the bound is left as it was)
-FDN8_MEASURED = {"clearing": 16_678, "steady": 12_440}   # 2026-11-22: HALF (dnfw.fdn8.lite: the tank at 24 kHz, two
+FDN8_MEASURED = {"clearing": 15_732, "steady": 11_294}   # 2026-11-28 (fx1-swap): the bus walk over 16 tracks, not 32
+                                                         # records (16,678 / 12,106 until then; the bounds unchanged).
+                                                         # 2026-11-22 (fdn8-hw): FDN8's straight sample loops as hardware
+                                                         # loops (dsl.loop_hw: no DEC a pass; this scale counts no back
+                                                         # jump, the unit saves it too; the bus pass's own loops stay, for
+                                                         # insbus.asm's L2 span): 12,440 until then
+                                                         # 2026-11-22: HALF (dnfw.fdn8.lite: the tank at 24 kHz, two
                                                          # diffusers, the instance's words alone swapped; 24,069 / 17,843
                                                          # until then, the whole pass counted)
                                                          # (lever 5, 2026-11-13: the clearing block zeros instance 0's L2

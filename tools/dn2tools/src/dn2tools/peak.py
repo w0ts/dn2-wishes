@@ -1,4 +1,4 @@
-"""Peak and transient cost on the unit (docs/device-tests.md, "Peaks and wake-ups"): what the idle skips
+"""Peak and transient cost on the unit (docs/guides/tools/device-tests.md, "Peaks and wake-ups"): what the idle skips
 (FDN8 quiet gate, A2 quiet skip, chain skip, empty-pass exits) cost when the project is busy, and the spike when a
 skipped part wakes. Steady state is `bench.py`'s; here the polls are every 0.1 s and the max and the 99th percentile
 of the readings are the figures.

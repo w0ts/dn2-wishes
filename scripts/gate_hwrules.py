@@ -57,6 +57,9 @@ def ranges() -> list[tuple[int, int, str]]:
         out += [(sw - 48, sw + 48, f"round {what}") for what, sw in
                 (("AMP ON/OFF's hook A (before the AMP loop)", dsp.AMPSW_A_SW),
                  ("AMP ON/OFF's hook B (after VOL's loop)", dsp.AMPSW_B_SW))]
+    for name, sw in dsp.f2_objects().items():    # 2026-11-22: FILTER 2 (dnfw.filter2), in L2 below the floor since 11-23
+        if name in obj:
+            out.append((sw, sw + len(obj[name]) // 2, f"{name}.asm"))
     for name, sw in (("the entry JUMP", dsp.ENTRY_SW), ("the machine lookup's base", dsp.LOOKUP_SITE_SW),
                      ("the idle loop's back edge", dsp.IDLE_SITE_SW), ("the handler's call", dsp.CALL_SITE_SW),
                      ("the driver's call of the mix", dsp.PVMIX_SITE_SW),

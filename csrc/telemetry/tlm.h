@@ -45,4 +45,7 @@ int tlm_every(u8 slot, u16 n);
  * silent should be able to say whether it never sent or never could. */
 int tlm_available(void);
 
+/* Messages left out because stock's sender would have waited (host not reading, writer mutex held, a SysEx open). */
+extern u32 tlm_skips;
+
 #endif /* TLM_H */

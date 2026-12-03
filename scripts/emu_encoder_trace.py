@@ -1,5 +1,5 @@
 """The stock encoder path, stage by stage (v0.48: STRT/LEN/LOOP's fine resolution is verified
-against stock's own fine controls through this path; docs/display-path.md has the history).
+against stock's own fine controls through this path; docs/research/coldfire/display-path.md has the history).
 
 A stock 1.11 snapshot (the v0.14 build's edits put back to stock), the FLTR page, then an input
 sequence of detents on one encoder, each followed by GAP instructions of the UI running. Every

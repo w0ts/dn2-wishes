@@ -1,4 +1,4 @@
-"""Every ported Machinedrum machine, in the order TYPE offers them (docs/md.md)."""
+"""Every ported Machinedrum machine, in the order TYPE offers them (docs/design/md-mnm/md.md)."""
 
 from __future__ import annotations
 
@@ -52,7 +52,7 @@ NAMES = tuple(M.NAME for M in MACHINES)
 BY_NAME = {M.NAME: M for M in MACHINES}
 
 # the Machinedrum's own defaults for each machine's eight knobs (0..127), as its machine
-# table holds them (docs/md.md)
+# table holds them (docs/design/md-mnm/md.md)
 DEFAULTS = {
     'GND-SN': (73, 96, 0, 0, 0, 0, 0, 0), 'GND-NS': (64, 0, 0, 0, 0, 0, 0, 0),
     'GND-IM': (64, 127, 0, 127, 0, 0, 0, 0), 'TRX-BD': (64, 64, 0, 0, 0, 0, 0, 0),

@@ -1,5 +1,5 @@
 """v0.39, ERASE MOD DATA under digikit's ColdFire emulator (csrc/sampler/erase.c,
-docs/erase-mod-data.md): the gate's check.
+docs/design/system/erase-mod-data.md): the gate's check.
 
     DT2_SECTIONS=../sec111 DT2_MAIN_IMG=../sec111/section_3_MAIN_OS.bin \\
     DNFW_EMU_FLAGS='{"weakptr": false}' ../digikit/.venv/bin/python -u scripts/emu_erase.py \\
@@ -10,7 +10,7 @@ The +Drive is played by Python, as in the link16 and pools checks: the stock blo
 three entries (0x4012c87a read, 0x4012ca60 write, 0x4012c792 TRIM) become `moveq #0,%d0 ;
 rts` and a hook does their work first. Every call is logged as the eMMC commands the stock
 routine sends for it (CMD18 / CMD25 at the sector; TRIM: CMD35 start, CMD36 start + count
-- 1, CMD38 argument 1, the routine's own arithmetic, docs/erase-mod-data.md). The device
+- 1, CMD38 argument 1, the routine's own arithmetic, docs/design/system/erase-mod-data.md). The device
 is the size of the owner's (Kingston, reconfigured: 48,340,992 sectors) unless a scenario
 says otherwise.
 
@@ -69,7 +69,7 @@ BLK_READ, BLK_WRITE, BLK_TRIM = 0x4012C87A, 0x4012CA60, 0x4012C792
 BLK_READY, BLK_SECTORS = 0x4461C68C, 0x4461C6B0
 SYSEX_ROUTER, SYSEX_SENDER = 0x4012194E, 0x401236D2
 KIT, SOUND_STRIDE = 0x4210D08C, 1163
-DEVICE = 48_340_992                     # the Kingston 32 GB part, reconfigured (docs/drive-storage-research.md)
+DEVICE = 48_340_992                     # the Kingston 32 GB part, reconfigured (docs/research/storage/drive-storage-research.md)
 POOL0, POOL_END = 0x600000, 0x6C8001
 FLOOR = 0x5D8000                                # erase.c ER_FLOOR (v0.69.2: the wishes record; 0x5E0000, 0x600000 before)
 PL0, PL_END = 0x6D0000, 0x6E0300
@@ -82,10 +82,17 @@ INS0, INS_END = 0x5FF000, 0x5FF102             # 2026-11-11: the inserts' record
 # bank lists back at upstream's places; the move record DM (never erased)
 SB = 0x5FFB00                                  # 2026-11-21: SAFE MODE's boot record, one sector
 DN7C, DN7C_END = 0x5FF200, 0x5FFA01            # 2026-11-11: the DSP program's copy (waverider/lzma7cache.c)
+S7, S7_END = 0x5EE800, 0x5EF001                 # 2026-11-22: stock's DSP program for SAFE MODE (safemode/stock7.h)
 WS, WS_END = 0x5D8000, 0x5EE800                 # 2026-11-11: the wishes record's cells (csrc/wishes/store.c), 92,160
 BLA, BLA_END = 0x6E0600, 0x6E0600 + 2 * 64 * 464   # v0.65: the bank lists, projects 0..63 (pools.c: upstream's place)
 BLB, BLB_END = 0x6F0800, 0x6F0800 + 2 * 64 * 464   # .. and 64..127
 DM = 0x5FFC00                                  # v0.69.2: the move record (dmove.c), never erased
+WSET = 0x5FFD00                                # 2026-11-25: Wishes' own settings (jump.c), one sector
+
+
+def ceil(dev):
+    """2026-11-25, the library's ceiling (lib.c smp_lib_ceil): the device less 1 GiB, to 1 MiB; LIB_DATA when too small"""
+    return (dev - 0x200000) & ~0x7FF if dev > LIB_DATA + 0x200000 + 0x800 else LIB_DATA
 OLD = ((0x6E0300, 0x6E0301), (0x6E8000, 0x6E8801), (0x6E0600, 0x6E0700), (0x5E0000, 0x5EE800), (0x6F0800, 0x6FF000),
        (0x5F0000, 0x5FE800), (0x6E0400, 0x6E0502))   # v0.69.2: the places the moves read from (once)
 STACK_TOP, SENTINEL = 0x46A20000, 0x46A20400
@@ -110,7 +117,15 @@ def ins_move(k, s, n):
 
 
 def regions(dev):
-    return [(POOL0, POOL_END), (PL0, PL_END), (SB, SB + 1), (INS0, INS_END), (DN7C, DN7C_END), (XA, XA_END), (WS, WS_END), (BLA, BLA_END), (BLB, BLB_END), (SET, SET + 1), (HI, HI_END), (LIB0, dev)]
+    # 2026-11-28: not the library (DN2L, its extension DN2X, its folders DN2F): shared, the samples
+    return [(POOL0, POOL_END), (PL0, PL_END), (SB, SB + 1), (INS0, INS_END), (DN7C, DN7C_END), (WS, WS_END),
+            (S7, S7_END), (BLA, BLA_END), (BLB, BLB_END), (SET, SET + 1), (WSET, WSET + 1)]
+
+
+def library(s, n, dev):
+    """2026-11-28: the library (DN2X, DN2F, DN2L to its ceiling): no longer erased, still Wishes' to read and write at
+    power-on (lib.c makes a fresh one where none checks)"""
+    return any(a <= s and s + n <= b for a, b in ((XA, XA_END), (HI, HI_END), (LIB0, ceil(dev))))
 
 
 def joined(regs):
@@ -316,13 +331,20 @@ def fill(disk, rng):
     def junk():
         return bytes(rng.randrange(1, 255) for _ in range(512))
     mod = [POOL0, POOL0 + 1, POOL0 + 2, POOL0 + 777, 0x6C8000, PL0, PL0 + 1, PL0 + 2, 0x6D00FF, 0x6D0100, 0x6D0101,
-           0x6D0100 + 256 * 7, 0x6D0100 + 256 * 257, 0x6E02FF, SB, INS0, INS0 + 1, INS0 + 256, INS_END - 1, DN7C, DN7C + 1, DN7C_END - 1, XA, XA + 1, XA + 1792, WS, WS + 1, WS + 0x7777, WS_END - 1, BLA, BLA + 1, BLA + 464, BLA_END - 1, BLB, BLB + 465, BLB_END - 1, SET, HI, HI + 4, LIB0, LIB0 + 1, LIB0 + 256, 0x700104, LIB_DATA,
-           LIB_DATA + 1, disk.dev - 2049, disk.dev - 1] + [s for s in (0x800000, 0x1000000) if s < disk.dev]
-    mod += [rng.randrange(POOL0, POOL_END) for _ in range(60)] + [rng.randrange(LIB0, disk.dev) for _ in range(60)]
-    other = [0x0, 0x800, 0x1000, 0x2000, 0x58000, 0x457FFF, 0x458000, 0x500000, 0x5D7FFF, WS_END, 0x5F0000, 0x5FE7FF, INS0 - 1,
+           0x6D0100 + 256 * 7, 0x6D0100 + 256 * 257, 0x6E02FF, SB, INS0, INS0 + 1, INS0 + 256, INS_END - 1, DN7C, DN7C + 1, DN7C_END - 1, WS, WS + 1, WS + 0x7777, WS_END - 1, S7, S7 + 1, S7 + 1176, S7_END - 1, BLA, BLA + 1, BLA + 464, BLA_END - 1, BLB, BLB + 465, BLB_END - 1, SET]
+    mod += [rng.randrange(POOL0, POOL_END) for _ in range(60)]
+    other = [0x0, 0x800, 0x1000, 0x2000, 0x58000, 0x457FFF, 0x458000, 0x500000, 0x5D7FFF, S7_END, 0x5EFFFF, 0x5F0000, 0x5FE7FF, INS0 - 1,
              INS_END, DN7C - 1, DN7C_END, SB - 1, SB + 1, DM, 0x5FFFFF, 0x6C8001, 0x6CFFFF, 0x6E0300, 0x6E03FF, 0x6E0400, 0x6E04FF,
              0x6E0500, BLA - 1, BLA_END, 0x6EFFFF, 0x6F0701, 0x6F07FF, 0x6FF001, 0x6FF7FF, 0x6FF805, 0x6FFFFF]
+    # 2026-11-28: the library stays (shared: the samples), headers, extension, folders and frames
+    other += [XA, XA + 1, XA + 1792, HI, HI + 4, LIB0, LIB0 + 1, LIB0 + 256, 0x700104, LIB_DATA, LIB_DATA + 1,
+              ceil(disk.dev) - 1] + [s for s in (0x800000, 0x1000000) if s < ceil(disk.dev)]
+    other += [rng.randrange(LIB0, ceil(disk.dev)) for _ in range(30)]
     other += [rng.randrange(0, FLOOR) for _ in range(60)]
+    # 2026-11-26: above the library's ceiling (the top 1 GiB, the members' END-relative ranges) only DN2L's own
+    # extents are Wishes' (none here): whatever lies there stays
+    if ceil(disk.dev) < disk.dev:
+        other += [ceil(disk.dev), disk.dev - 2049, disk.dev - 1] + [rng.randrange(ceil(disk.dev), disk.dev) for _ in range(20)]
     for s in mod + other:
         disk.put(s, junk())
     return sorted(set(mod)), sorted(set(other))
@@ -490,20 +512,19 @@ def run_ui(a, lay, SMx):
             merged.append(["OVERLAP", s])
         else:
             merged.append([s, s + n])
-    want = [[POOL0, POOL_END], [PL0, PL_END], [SB, SB + 1], [INS0, INS_END], [DN7C, DN7C_END], [XA, XA_END], [WS, WS_END], [BLA, BLA_END], [BLB, BLB_END], [SET, SET + 1], [HI, HI_END], [LIB0, DEVICE]]
-    check("the TRIMs cover exactly the eleven regions (v0.43: folders 64..127's; v0.45: the library's extension; 2026-11-11: the inserts' records, the DSP program's copy, the wishes record's cells; v0.65 the bank lists), each sector once",
+    want = [list(r) for r in regions(DEVICE)]          # 2026-11-25: + WSET; the library to its ceiling
+    check("the TRIMs cover exactly the regions (2026-11-11: the inserts' records, the DSP program's copy, the wishes record's cells; v0.65 the bank lists; 2026-11-28: not the library), each sector once",
           merged == joined(want), f"{[[hex(x) if isinstance(x, int) else x for x in m] for m in merged]}")
     order = [s for s, _ in trims[:36]]
     nws = (WS_END - WS + 2047) // 2048                  # v0.69.2: the wishes record's calls (45 for 92,160 cells)
-    check("headers first: the pool's, the lists' region, the settings, the library's headers, the inserts' records, "
-          "the DSP program's copy, the wishes record's cells (2026-11-11), then the frames",
-          order[0] == POOL0 and order[1] == PL0 and SET in order[:36] and LIB0 in order[:36]
-          and trims[35] == (LIB0, LIB_DATA - LIB0) and trims[36] == (HI, HI_END - HI)
-          and trims[37] == (XA, XA_END - XA) and trims[38] == (INS0, INS_END - INS0)
-          and trims[39] == (DN7C, 2048) and trims[40] == (DN7C + 2048, DN7C_END - DN7C - 2048)
-          and [s for s, _ in trims[41:41 + nws]] == list(range(WS, WS_END, 2048))
-          and [s for s, _ in trims[41 + nws:41 + nws + 29]] == list(range(BLA, BLA_END, 2048))
-          and [s for s, _ in trims[70 + nws:99 + nws]] == list(range(BLB, BLB_END, 2048)) and trims[99 + nws][0] == POOL0 + 1,
+    check("headers first: the pool's, the lists' region, the settings, the inserts' records, "
+          "the DSP program's copy, the wishes record's cells (2026-11-11), then the frames (2026-11-28: no library)",
+          order[0] == POOL0 and order[1] == PL0 and SET in order[:36]
+          and trims[35] == (INS0, INS_END - INS0)
+          and trims[36] == (DN7C, 2048) and trims[37] == (DN7C + 2048, DN7C_END - DN7C - 2048)
+          and [s for s, _ in trims[38:38 + nws]] == list(range(WS, WS_END, 2048))
+          and [s for s, _ in trims[38 + nws:38 + nws + 29]] == list(range(BLA, BLA_END, 2048))
+          and [s for s, _ in trims[67 + nws:96 + nws]] == list(range(BLB, BLB_END, 2048)) and trims[96 + nws][0] == POOL0 + 1,
           str([hex(x) for x in order[:3]]))
     check("not one write from the first TRIM on", first_t is not None and not [x for x in log[first_t:] if x[0] == "W"],
           f"{len(writes)} write(s) in all")
@@ -568,6 +589,21 @@ def sysex(machine, uc, K, cmd, payload, seq=7):
     return got
 
 
+def foreign_cell():
+    """2026-11-25: a cell (csrc/wishes/store.c's layout) holding an envelope with firmware 9's section (spelling 2)"""
+    rec = struct.pack(">HH", 3, 5) + struct.pack(">HHB", 0x10, 1, 7) + struct.pack(">HH", 9, 5) + struct.pack(">HHB", 1, 1, 9)
+    c = bytearray(512)
+    c[:8] = b"DN2W\x01\x01" + len(rec).to_bytes(2, "big")
+    c[19] = 2
+    c[20:20 + len(rec)] = rec
+    a, b = 1, 0
+    for x in c[:508]:
+        a += x
+        b += a
+    c[508:] = ((((b << 16) ^ a) & 0xFFFFFFFF) ^ 0x57495348).to_bytes(4, "big")
+    return bytes(c)
+
+
 def covered(trims, dev):
     """v0.41: the TRIMs that went through cover exactly the regions (a range may be sent
     again only after it failed, so each still once)"""
@@ -586,13 +622,15 @@ def run_link(a, lay, SMx):
     from unicorn import m68k_const as K
     from emulib.panel import NO, Panel
     out = {}
-    STUCK = LIB_DATA + 2048 * 100 + 5
-    for name, dev, erased, ignore, fail_at in (("erased 0xFF", 0x900000, 0xFF, None, None),
-                                               ("a sector left as it was", 0x900000, 0x00, LIB0, None),
-                                               ("a TRIM error", 0x900000, 0x00, None, 40),
+    STUCK = POOL0 + 1 + 2048 * 50 + 5                  # (2026-11-28: in the pool's frames; the library is not erased)
+    # 2026-11-25: devices large enough for a library below its ceiling (0xA00000 sectors: the ceiling 0x800000)
+    for name, dev, erased, ignore, fail_at in (("erased 0xFF", 0xA00000, 0xFF, None, None),
+                                               ("a sector left as it was", 0xA00000, 0x00, POOL0, None),
+                                               ("a TRIM error", 0xA00000, 0x00, None, 40),
                                                ("a flaky card", 0xA00000, 0x00, None, None),
-                                               ("a card failing at one sector", 0x900000, 0x00, None, None),
-                                               ("a card that stays busy", 0x900000, 0x00, None, None)):
+                                               ("a card failing at one sector", 0xA00000, 0x00, None, None),
+                                               ("a card that stays busy", 0xA00000, 0x00, None, None),
+                                               ("another firmware's cell", 0xA00000, 0x00, None, None)):
         rng = random.Random(7)
         disk = Disk(dev, erased)
         mod, other = fill(disk, rng)
@@ -603,6 +641,8 @@ def run_link(a, lay, SMx):
             disk.stuck = STUCK
         elif name == "a card that stays busy":
             disk.busy_after = 50
+        elif name == "another firmware's cell":
+            disk.put(WS + 777, foreign_cell())          # 2026-11-25: a record with firmware 9's section
         machine, st = harness(a, disk)
         panel = Panel(machine, png_dir=a.png_dir or "out/erase")
         i32 = lambda n: struct.unpack(">i", machine.read(lay[n], 4))[0] if n in lay else 0     # noqa: E731 (v0.41's counters: 0 on v0.39)
@@ -662,7 +702,7 @@ def run_link(a, lay, SMx):
                   f"waited, {i32('smp_er_retries')} retries")
         elif name == "a card failing at one sector":
             first = next((k for k in range(len(trims)) if trims[k][0] <= STUCK < trims[k][0] + trims[k][1]), None)
-            call0 = STUCK - (STUCK - LIB_DATA) % 2048
+            call0 = STUCK - (STUCK - (POOL0 + 1)) % 2048
             tries1 = sum(1 for k, s0, n0 in disk.failed if k == "T" and s0 == call0)
             check("a card failing at one sector: ERASE FAILED (CARD ERASE FAILED) at that call's sector "
                   "after 5 tries, shown; 29 says asking again carries on",
@@ -688,6 +728,13 @@ def run_link(a, lay, SMx):
             panel.tap(NO, after=6_000_000)
             check("a failure seen and closed: it may be asked again (the state idle, the lock kept)",
                   i32("smp_er_state") == 0 and i32("smp_er_lock") == 1 and i32("smp_fb_open") == 0)
+        elif name == "another firmware's cell":
+            cells = [(s, n) for s, n in trims if s < WS_END and s + n > WS]
+            check("2026-11-25: a cell with another firmware's section: ERASED, the cells kept (not one TRIM in "
+                  "them), every other region erased",
+                  stt == 3 and not cells and i32("smp_er_kept_cells") == 1 and disk.get(WS + 777) == foreign_cell()
+                  and all(in_regions(s, n, dev) for s, n in trims) and not writes,
+                  f"state {stt}, err {err}, {len(cells)} TRIMs in the cells, kept {i32('smp_er_kept_cells')}")
         else:
             check("a card that stays busy: CARD STAYED BUSY, no command sent to it while busy",
                   stt == 4 and err == 6 and disk.while_busy == 0 and safe,
@@ -718,7 +765,8 @@ def boot_once(a, lay, disk):
            "jmp_on": machine.read(lay["jmp_on"], 1)[0], "faults": len(faults(machine)) - f0,
            "errors": st.get("errors"),
            "writes": [(s, n, disk.get(s).hex()[:16]) for k, s, n in log if k == "W"],
-           "outside": [(k, hex(s), n) for k, s, n in log if not in_regions(s, n, disk.dev) and s >= FLOOR and not ins_move(k, s, n)],
+           "outside": [(k, hex(s), n) for k, s, n in log if not in_regions(s, n, disk.dev) and s >= FLOOR
+                       and not ins_move(k, s, n) and not library(s, n, disk.dev)],
            "low_writes": [(k, hex(s), n) for k, s, n in log if k != "R" and s < FLOOR]}
     return res
 

@@ -17,7 +17,7 @@ column is eight literal zeros. That is a complete, correctly-sized lane for a
 fourth LFO, sitting unused in the shipped firmware, matching what DNX measured
 independently in the persisted sound format and the pattern p-lock ids.
 
-`docs/engine-index-map.md` is the full reading. This script re-derives it from
+`docs/research/parameters/engine-index-map.md` is the full reading. This script re-derives it from
 a local image so the claim is checkable rather than asserted, and prints the
 LFO block as a grid.
 
@@ -39,7 +39,7 @@ MAIN_OS = 3
 BASE = 0x40000400
 
 # Keyed by decoded MAIN OS size, so the script refuses an image it has not been
-# anchored against (docs/version-anchors.md).
+# anchored against (docs/research/os-file/version-anchors.md).
 ANCHORS = {
     3_192_192: {  # DN2 1.11
         "forward": 0x401FCF20,
@@ -88,7 +88,7 @@ def main() -> int:
     if anchor is None:
         raise SystemExit(
             f"MAIN OS is {len(content):,} bytes -- the mapping tables have not been "
-            f"anchored for this build (docs/version-anchors.md). Re-find them from "
+            f"anchored for this build (docs/research/os-file/version-anchors.md). Re-find them from "
             f"slot_to_engine_index rather than extrapolating an offset."
         )
 

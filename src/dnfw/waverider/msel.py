@@ -94,12 +94,24 @@ OWNER_ICONS = {
     "FLEX": ["..#####", "..#...#", "#####.#", "#...###", "#####.."],      # takes, one behind the other
 }
 OWNER_KEEP: set[int] = set()                     # types upstream draws whose cell keeps ours (none)
+# the six DT2 sample machines, each its own variation of the DT2 sign (the User, 2026-11-22: "the waveform is cool,
+# we can use it as the base for werp, stretch, repitch, grid and slice"; variant A of each); upstream's single
+# "DT2" stays in OWNER_ICONS as the sign they share
+DT2_ICONS = {
+    8: ["##.#...", "#.###..", "#######", "#.###..", "#..#..."],      # ONESHOT: a flagged start line, then the sample
+    9: [".#.....", "###..#.", "####.#.", "###.#..", ".#....."],      # WERP: the tail bent
+    10: [".#...#.", "##...##", "#######", "##...##", ".#...#."],     # STRETCH: pulled out both ways
+    11: [".#...#.", "###.###", "####.#.", "###.###", ".#...#."],     # REPITCH: the sample and an up/down arrow
+    12: [".##.#.#", "##..#.#", "##.#.#.", "##..#.#", ".##.#.#"],     # GRID: lines through, cut where they cross
+    13: [".#.....", "##.#...", "##.##.#", "##.#...", ".#....."],     # SLICE: cut into pieces
+}
 
 
 def owner_icons() -> dict[int, list[str]]:
-    """type -> the owner's 7 x 5 icon, for upstream's machines (dnfw.msicons.TYPE_ICON) but OWNER_KEEP"""
+    """type -> the owner's 7 x 5 icon, for upstream's machines (dnfw.msicons.TYPE_ICON) but OWNER_KEEP;
+    the DT2 machines take their own (DT2_ICONS)"""
     from .. import msicons
-    return {t: OWNER_ICONS[n] for t, n in msicons.TYPE_ICON.items() if t not in OWNER_KEEP}
+    return {t: DT2_ICONS.get(t, OWNER_ICONS[n]) for t, n in msicons.TYPE_ICON.items() if t not in OWNER_KEEP}
 
 
 def machine_icons() -> dict[int, list[str]]:
@@ -143,6 +155,12 @@ FX_ICONS = {
     5: ["...#...", ".#.#.#.", "#..#..#", ".#.#.#.", "...#..."],     # WIDE: from the middle out, both ways
     8: ["#......", "#......", "#.#....", "#.#.#..", "#.#.#.#"],     # XDLY: repeats, each quieter
 }
+# FILTER 2 SEL (2026-11-25, the User: "FILTER 2 like filter 1"): MACHINE SEL's third page. 2026-11-26 (the User: "the
+# same as filter 1, plus OFF"): OFF, then filter 1's 11 filter types with filter 1's names and icons, in filter 1's list
+# order (filter_rows: stock's MULTI-MODE, LOWPASS 4, LEGACY LP/HP, COMB -, COMB +, EQUALIZER, then the ANALOG ones).
+# A row's type is FILTER 2's TYPE (dnfw.filter2.design: 0 OFF, 1..6 filter 1's 0..5, 7..11 filter 1's 7..11), the byte
+# WT_FLT2 stores (csrc/filter2/f2.c f2_sel_row). OFF the insert list's "none" sign.
+F2_TYPES = 12
 NAME_MAX = 12
 DIVIDER = -1
 
@@ -192,6 +210,16 @@ def fx_rows() -> list[int]:
     return [0] + sorted((y for y in FX_NAMES if y), key=lambda y: FX_NAMES[y])
 
 
+def f2_type(ftype: int) -> int:
+    """filter 1's filter type -> FILTER 2's TYPE (dnfw.filter2.design.cf_type's inverse)"""
+    return ftype + 1 if ftype < 6 else ftype
+
+
+def f2_rows() -> list[tuple[int, str, list[str]]]:
+    """FILTER 2 SEL's 12 rows in their order: (TYPE, name, icon)"""
+    return [(0, "OFF", FX_ICONS[0])] + [(f2_type(t), FILTER_NAMES[t], FILTER_ICONS[t]) for t in filter_rows()]
+
+
 def _icon_bytes(rows: list[str]) -> list[int]:
     assert len(rows) == 5 and all(len(r) == 7 for r in rows)
     return [sum(1 << (6 - i) for i, ch in enumerate(r) if ch == "#") for r in rows]
@@ -211,9 +239,18 @@ def c_header() -> str:
             if t >= 0:
                 assert t in names and t in icons, (kind, t)
                 assert len(names[t]) <= NAME_MAX, names[t]
-        out.append(f"static const char *const msel_{kind}name[{top}] = {{"
+        out.append(f"__attribute__((weak)) const char *const msel_{kind}name[{top}] = {{"
                    + ", ".join(f'"{names[t]}"' if t in names else "0" for t in range(top)) + "};")
         out.append(f"static const unsigned char msel_{kind}icon[{top}][5] = {{"
                    + ", ".join("{" + ", ".join(str(b) for b in _icon_bytes(icons[t])) + "}" if t in icons else "{0}"
                                for t in range(top)) + "};")
+    f2 = f2_rows()                              # FILTER 2 SEL: its rows' TYPEs in list order; names, icons by TYPE
+    by_type = {t: (n, ic) for t, n, ic in f2}
+    assert all(len(n) <= NAME_MAX for _, n, _ in f2) and len(f2) == F2_TYPES and sorted(by_type) == list(range(F2_TYPES))
+    out += [f"#define MSEL_F2ROWS {len(f2)}",
+            "static const signed char msel_f2rows[MSEL_F2ROWS] = {" + ", ".join(str(t) for t, _, _ in f2) + "};",
+            "static const char *const msel_f2name[MSEL_F2ROWS] = {"
+            + ", ".join(f'"{by_type[t][0]}"' for t in range(F2_TYPES)) + "};",
+            "static const unsigned char msel_f2icon[MSEL_F2ROWS][5] = {"
+            + ", ".join("{" + ", ".join(str(b) for b in _icon_bytes(by_type[t][1])) + "}" for t in range(F2_TYPES)) + "};"]
     return "\n".join(out) + "\n"

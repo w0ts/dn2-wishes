@@ -1,4 +1,4 @@
-"""DIRECT JUMP in the ColdFire emulator (csrc/jump, docs/jump.md): the sequencer playing, a
+"""DIRECT JUMP in the ColdFire emulator (csrc/jump, docs/design/ui/jump.md): the sequencer playing, a
 pattern cued with PTN + TRIG, ticked through stock's own sequencer ISR.
 
     DT2_SECTIONS=../sec111 DT2_MAIN_IMG=../sec111/section_3_MAIN_OS.bin \\
@@ -76,6 +76,7 @@ FAULT_REPORTER = 0x4011ED4A
 BLK_READ, BLK_WRITE = 0x4012C87A, 0x4012CA60
 BLK_READY, BLK_SECTORS = 0x4461C68C, 0x4461C6B0
 SET_SECTOR = 0x6FF000
+WSET_SECTOR = 0x5FFD00                          # 2026-11-25: Wishes' own settings (jump.c WSET), bits 1..10
 CALLS_A_TICK = 4                                         # ISR entries a tick here (measured)
 CUE_STEP, END_STEP = 3, 36
 # the sequencer's state a trace row keeps (record(); emu_jump_coupled.py reads it through seq_row)
@@ -97,11 +98,59 @@ def seq_row(read, n: int, tag: str = "") -> dict:
             "digest": hashlib.sha256(read(SEQ_STATE, SEQ_STATE_BYTES) + read(SEQ_NODES, SEQ_NODES_BYTES)).hexdigest()[:16]}
 
 
+def set_sector(magic: int, bits: int) -> bytes:
+    """a settings sector as jump.c writes it: magic, version 1, the flags, ~magic ^ version ^ flags"""
+    w = [magic, 1, bits & 0xFFFFFFFF, 0] + [0] * 124
+    w[3] = (~w[0] ^ w[1] ^ w[2]) & 0xFFFFFFFF
+    return struct.pack(">128I", *w)
+
+
+def move(out, m, syms, sym, panel, disk, io, faults, a) -> int:
+    """2026-11-25, one sector one owner: Wishes' bits in DN2S (an earlier build's sector) move once to WSET; DN2S keeps
+    DIRECT JUMP and its unknown bits; a WSET present wins over DN2S's bits (an earlier build writing them again)"""
+    def boot():
+        for name, n in (("jmp_on", 1), ("jmp_loaded", 4), ("jmp_dirty", 1), ("set_move", 1), ("set_bits", 4),
+                        ("set_remote", 1)):
+            m.write(syms[name], bytes(n) if name != "set_remote" else b"\x01")
+        io["writes"].clear()
+        panel.settle(10_000_000)
+
+    old_bits = 1 | 2 | 4 | 3 << 4 | 2 << 8 | 1 << 20  # JUMP, REMOTE OFF, LIVE SEL, scope 3/2, bit 20
+    disk[SET_SECTOR] = set_sector(0x444E3253, old_bits)
+    disk.pop(WSET_SECTOR, None)
+    boot()
+    w1 = struct.unpack(">4I", disk.get(WSET_SECTOR, bytes(16))[:16])
+    s1 = struct.unpack(">4I", disk[SET_SECTOR][:16])
+    out["moved"] = dict(wset=[f"{x:#x}" for x in w1], dn2s=[f"{x:#x}" for x in s1], moves=sym("set_moves", 4),
+                        remote=sym("set_remote"), on=sym("jmp_on"), writes=[f"{s:#x}" for s in io["writes"]])
+    ok1 = (w1[0] == 0x57534554 and w1[2] == old_bits & 0x7FE and s1[2] == (1 | 1 << 20) and sym("set_moves", 4) == 1
+           and sym("set_remote") == 0 and sym("jmp_on") == 1)
+    boot()                                                      # again: WSET read, nothing to move, nothing written
+    ok2 = not io["writes"] and sym("set_remote") == 0 and sym("set_moves", 4) == 1
+    disk[SET_SECTOR] = set_sector(0x444E3253, 1)                # an earlier build cleared REMOTE OFF in DN2S
+    disk[WSET_SECTOR] = set_sector(0x57534554, 2)               # WSET: REMOTE OFF
+    boot()
+    ok3 = sym("set_remote") == 0 and not io["writes"]
+    # 2026-12-02 (v0.80.1): the browser's AUTO-PREVIEW is WSET's bit 11; DN2S's bit 1 (upstream v0.80's own
+    # AUTO-PREVIEW, or an earlier Wishes' REMOTE OFF) is not read while a WSET checks
+    disk[SET_SECTOR] = set_sector(0x444E3253, 1 | 2)            # DIRECT JUMP, upstream's AUTO-PREVIEW
+    disk[WSET_SECTOR] = set_sector(0x57534554, 0x800)           # WSET: AUTO-PREVIEW on, REMOTE CONTROL on
+    boot()
+    ok4 = (sym("set_bits", 4) == 0x800 and sym("set_remote") == 1 and sym("jmp_on") == 1 and not io["writes"])
+    out["ok"] = ok1 and ok2 and ok3 and ok4 and not faults
+    out["parts"] = dict(moved=ok1, again=ok2, wset_wins=ok3, autopv_bit11=ok4)
+    out["faults"] = faults
+    print(f"emu_jump {a.scenario}: {json.dumps(out)}", flush=True)
+    if a.json:
+        pathlib.Path(a.json).write_text(json.dumps(out, indent=1))
+    return 0 if out["ok"] else 1
+
+
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--build", required=True, help="a directory with the build's section_3_MAIN_OS.bin")
     p.add_argument("--snapshot", required=True)
-    p.add_argument("--scenario", required=True, choices=("off", "on", "ref", "pc", "persist", "rapid"))
+    p.add_argument("--scenario", required=True, choices=("off", "on", "ref", "pc", "persist", "rapid", "move"))
     p.add_argument("--variant", default="pp", choices=("pp", "pt", "odd"))
     p.add_argument("--stock", action="store_true", help="install nothing: the control")
     p.add_argument("--png-dir", default=None)
@@ -131,7 +180,7 @@ def main() -> int:
             attkit.store_kit(m)  # (2026-11-21) a converted kit stored back: converted once
         sys.path.insert(0, str(HERE.parent / "src"))
         lay = json.loads((HERE.parent / "src/dnfw/mods/waverider_code.json").read_text())["layout"]
-        syms = {k: v for k, v in lay.items() if k.startswith("jmp_")}
+        syms = {k: v for k, v in lay.items() if k.startswith(("jmp_", "set_"))}
     m.flush()
 
     # the +Drive: served here (the emulator's device is 15 MB and reads zeros)
@@ -282,8 +331,8 @@ def run(a, E) -> int:
         out["writes"] = [f"{s:#x}" for s in io["writes"]]
         out["reads"] = [f"{s:#x}" for s in io["reads"]]
         out["ok"] = (out["on"] == 1 and out["after_boot_1"] == 1 and out["on_after_no"] == 0
-                     and out["after_boot_2"] == 0 and set(io["writes"]) == {SET_SECTOR}
-                     and set(io["reads"]) <= {SET_SECTOR} and not faults
+                     and out["after_boot_2"] == 0 and set(io["writes"]) == {SET_SECTOR, WSET_SECTOR}
+                     and set(io["reads"]) <= {SET_SECTOR, WSET_SECTOR} and not faults
                      and (out["sector_after_yes"] or "").startswith("444e325300000001")
                      and (out["sector_after_no"] or "").startswith("444e325300000001"))
         out["faults"] = faults
@@ -291,6 +340,9 @@ def run(a, E) -> int:
         if a.json:
             pathlib.Path(a.json).write_text(json.dumps(out, indent=1))
         return 0 if out["ok"] else 1
+
+    if a.scenario == "move":
+        return move(out, m, syms, sym, panel, disk, io, faults, a)
 
     if a.scenario == "ref":
         cue_a02()                                    # stopped: stock applies it at once

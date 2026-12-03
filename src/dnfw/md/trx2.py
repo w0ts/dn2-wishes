@@ -1,4 +1,4 @@
-"""TRX, second half: the Machinedrum's TRX-CP, CB, CH, OH, CY, MA and S2 (docs/md.md), from
+"""TRX, second half: the Machinedrum's TRX-CP, CB, CH, OH, CY, MA and S2 (docs/design/md-mnm/md.md), from
 DSP2's code (the integer models in md_models.py) and the OS's scale functions.
 
 Each machine is four steps on the slot's words, as in gnd.py. The firmware runs each stage
@@ -225,6 +225,13 @@ def umulq(p: Prog, a: int, b: int, k: int) -> None:
 # signed) every partial product is exact, and the integer sums floor exactly as the
 # 56300's limiter does. Subroutines (one copy for all machines) take R4 / R5 / R6 and
 # clobber R3-R10, R12-R15, I1; a sample loop keeps what it needs in R1, R2, R11.
+
+# v0.72 (upstream's engine rewrite) put wmul, wmul2, wmul4 in float (one multiply, one FIX ... BY,
+# within one LSB) where its exact form took about 30 instructions. Ours (the SSF multiplier, 2026-11-10)
+# is exact in four, shorter than the float form, so it is kept: WMUL_EXACT stays True (the name is
+# upstream's; dnfw.md.bench reads it).
+WMUL_EXACT = True
+
 
 def _wmul_body(p: Prog, k: int = 23, flag: bool = False, top: int | None = None) -> None:
     # R4 = floor(R5 R6 / 2^k) through the limiter: sat(mpy(a, b)) (k 23), or of 2 mpy (k 22)
@@ -589,10 +596,19 @@ def out_ints(p: Prog, L: K.Layout, body) -> None:
     out_loop(p, L, one)
 
 
+FLOORW_FAST = True
+
+
 def floorw(p: Prog, d: int, f: int) -> None:
     """Rd = floor(Ff) (Ff a product in word units). Clobbers R12, R14."""
     assert d not in (12, 14) and f not in (12, 14)
     p.trunc(d, f)
+    if FLOORW_FAST:                            # engines-fast (2026-11-29): no jump, the same integer
+        p.float0(14, d)                        # (FLOAT R: FLOAT R BY 0's value)
+        p.iconst(12, 1)
+        p.fop(14, f, "-", 14)                  # f < float(trunc f) as the sign of their exact difference
+        p.iop_if("LT", d, d, "-", 12)
+        return
     p.iconst(12, 0)
     p.float_(14, d, 12)
     p.if_(f, "LT", 14, lambda: (p.iconst(12, -1), p.iop(d, 12, "+", d)))

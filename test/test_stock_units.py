@@ -64,10 +64,10 @@ def test_the_formatters_answer_units(monkeypatch, tmp_path):
         "#define MNM_N", "#define MNM_J", "enum { MU_", "static const unsigned char mnm_unit", "static const unsigned char ins_unit",
         "static const unsigned char flt_unit", "static const unsigned char fxp_unit", "static const short mnm_curves", "static const unsigned short mnm_glid",
         "#define STU_", "static const unsigned short stu_", "static const unsigned char stu_", "static const unsigned int stu_"))]
-    # REC_BASE: where our C reads stock's records, as the build passes it (cpage: pages.lfo4_moved(); since
-    # 2026-11-16 lfo4112). Only stu_poll's STU_FMT reads it, which this program never calls
+    # REC_BASE: where our C reads stock's records, as the build passes it (cpage: pages.stock_bases()): stock's
+    # records. Only stu_poll's STU_FMT reads it, which this program never calls
     prog = ("#include <stdio.h>\ntypedef unsigned int u32;\n#define DN2_STOCK_UNITS 1\nint wr_track_ours(void){return 0;}\n"
-            + f"#define REC_BASE {WP.lfo4_moved()['REC_BASE']:#x}u\n"
+            + f"#define REC_BASE {WP.stock_bases()['REC_BASE']:#x}u\n"
             + "\n".join(keep) + "\n" + src[a:b].replace("__attribute__((section(\".data\")))", "")
             + "\nint main(void){char b[16];for(int w=0;w<STU_N;w++)for(int k=0;k<128;k++){stu_fns[w](k<<8,b);"
               "printf(\"%d %d %s\\n\",stu_ids[w],k,b);}return 0;}\n")

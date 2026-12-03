@@ -72,9 +72,9 @@ def test_dt2_section7_checks_its_sha():
 
 
 def test_the_page_saves_only_the_cleared_sha():
-    page = (ROOT / "tools" / "web" / "patcher.html").read_text()
+    page = (ROOT / "site" / "patcher.html").read_text()
     assert "got === b.sha256" in page and "$(\"#save\").disabled = false" in page
-    worker = (ROOT / "tools" / "web" / "patcher-worker.js").read_text()
+    worker = (ROOT / "site" / "patcher-worker.js").read_text()
     assert "zipSha" in worker and "pyodide/v0.27.7" in worker
 
 

@@ -1,4 +1,4 @@
-"""The tables' READY with this build's checksum, on the SHARC runner (docs/mnm.md, "READY carries this build's
+"""The tables' READY with this build's checksum, on the SHARC runner (docs/design/md-mnm/mnm.md, "READY carries this build's
 checksum"): the DSP's own decode (a cold init: nothing pre-filled) in three cases, JUNO's note at block NOTE (its
 tables are zpack's last words, so a wrong decode shows there first):
 

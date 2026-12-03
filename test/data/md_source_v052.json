@@ -4,58 +4,58 @@
  "machines": {
   "TRX-BD": [
    {
-    "hash": "4bc7400897a6be8f350c9f76dc315027719b9a96934c97f1988152ede6daba6a",
+    "hash": "84a86cca7aaeee2734098d12e476549b2f2cb9584ab7f5b3f652505773fe3a7c",
     "peak": 1.405252
    },
    {
-    "hash": "45e4d1b4e15557e0628a8cfbad1eb91dfdfdb9300edd70bd91fa801af95aef03",
-    "peak": 1.477865
+    "hash": "16cb6147e139c177e4f2912beb3df029d7fb185bb33fa6f84f9e23eba631c823",
+    "peak": 1.477864
    },
    {
-    "hash": "9eadfda87d8654a7fd898d2541e6c6efe23bf53e8165a0b58ad069ac2315ad04",
+    "hash": "835248743f86cdf65b01a804cba841e5ee698caf5da662c3b623363ac40557a3",
     "peak": 1.501381
    }
   ],
   "TRX-B2": [
    {
-    "hash": "1859324e5b0325ec12ffa2f10f69bb0f0589510fc8809af868add5ef6132595e",
-    "peak": 0.824528
+    "hash": "a236174cc513d67373b780d4f337012068b29521a3f43d0539f329cf7c48d589",
+    "peak": 0.824721
    },
    {
-    "hash": "b157907116b5def24c1b972d4c75092b5d57e807cda849b33b7bca47ca9b34de",
-    "peak": 1.529669
+    "hash": "cd02cebadbe18375bc57535556fbf62f9e391e039488bd3ab74b4c9380001c42",
+    "peak": 1.529672
    },
    {
-    "hash": "7ef8bdf6594ba3a116d7115e27af5492558ad7eb7862b8ab75259d4f271326e6",
-    "peak": 1.416616
+    "hash": "da8c9a2ac475cf5af9b6d4a5c81072f164740bce35f8382099cc93958f6ab765",
+    "peak": 1.416611
    }
   ],
   "TRX-SD": [
    {
-    "hash": "5c50296906a01fe5883529c37ea10434c6fcf486d0cb4985df3f5e970bb471ff",
+    "hash": "6a5a90db6447416dee1e57bbc78a529ea6b8afb782d9bcdd91ca4590f0b3354c",
     "peak": 1.503663
    },
    {
-    "hash": "925efd4fe99bbb9212f62723c2750f86795849e6169648fbb18622b83ef932a0",
+    "hash": "923b260bd05c1451cc3dd501bbbdbff597f048dcb73247af1c737e43a9dcfdda",
     "peak": 1.503376
    },
    {
-    "hash": "539d37563337e85aee242f86b071d55f40550fe19682b694093b30bd411e4d7f",
-    "peak": 1.165702
+    "hash": "e654e34abc1e1f8f2b54b06d3f9eb59b59b6b731b0f14fe26bd77c7c1d1e0a2a",
+    "peak": 1.165745
    }
   ],
   "TRX-XT": [
    {
-    "hash": "8efbe0c7977b630f822e6f31076651fca1fe3eff50846a4870a52fff24c919ba",
-    "peak": 1.033486
+    "hash": "6f32e0abfd57c80f370645fd2aaa63f258de99ab986c5382cadf7467c6d681ca",
+    "peak": 1.03349
    },
    {
-    "hash": "e204590ed94fced122333ffa4fdb29c88faf850ee2677e7230acd426abee0c4f",
+    "hash": "c98ed49d98f5377c79e1821bc71bfb40c921c6ebb9a7d8e5b153b95a9c77c321",
     "peak": 1.472227
    },
    {
-    "hash": "bb585958574fa7769c022f4de384283f45542085626db4ffdb006ed1eba6e425",
-    "peak": 1.359421
+    "hash": "f318e113baff9b9210a3b15c466019bc17d996088e9cfe85e0cdc55062099ea2",
+    "peak": 1.359465
    }
   ],
   "TRX-CP": [
@@ -74,16 +74,16 @@
   ],
   "TRX-RS": [
    {
-    "hash": "709fbc8437a1c88b6ba726f60c4ce27e05371f5670212101ac9645745a529149",
+    "hash": "91c1ec159fe46d7b460854b9a0a0e52c27911767f1c280efd758970783a02b53",
     "peak": 0.793506
    },
    {
-    "hash": "979e88ec5fd895497d7c10795e8cb7bac24965fe1fde0b036d12ed1762f85dd6",
-    "peak": 0.773937
+    "hash": "746ef4271d3b9c0454921629c19165a6d81e09c508f34da776471cb5e42a11bb",
+    "peak": 0.773941
    },
    {
-    "hash": "a259f0127e1866dd4b09f673418b692442540104581d320adee60a2ecd81f353",
-    "peak": 0.874918
+    "hash": "b43a5720e42b87aad0dd36d27bb13614d3093f4554360aa9a377ee0f22d93c43",
+    "peak": 0.87493
    }
   ],
   "TRX-CB": [
@@ -158,29 +158,29 @@
   ],
   "TRX-CL": [
    {
-    "hash": "52ca632d0434e8cb3a1bd8e392cf9eaf82146d497e4f374f71d5cfef7be2504b",
-    "peak": 0.495656
+    "hash": "24c7b24718bc4335a95800a9ed6b477a9626b7729c88219a4206fb8ffd67ff81",
+    "peak": 0.495667
    },
    {
-    "hash": "b6716f544a52cd1149c2a899a3834f5d6b4843b2b51d13d15cb7524e72de6364",
-    "peak": 1.413629
+    "hash": "6bdccf58472aecd2946de629d1505f0642ca90960a17103c3b91c948a820ff54",
+    "peak": 1.413626
    },
    {
-    "hash": "8860702ba7e315fd53c7540a07cec5221f632416d53fe5fa199b2c1d2004a591",
-    "peak": 1.057348
+    "hash": "6d78b01298ca97ab3d33f372dc19a77b0f01f5e5203edbb6be8a90a6d9b7399e",
+    "peak": 1.057372
    }
   ],
   "TRX-XC": [
    {
-    "hash": "f3b70d955831d82056ceb9d4a77045e70c27f3e464567447a7316fee48b98a1e",
-    "peak": 1.338568
+    "hash": "c089177834f0f5ae1107846afc7c727a401418f7dd739b15db4d19db469b1d9a",
+    "peak": 1.338571
    },
    {
-    "hash": "2c911ce2abd136e595f947a641445d773993f2b1f632fb1ec1451e3fb3d5e066",
+    "hash": "a376537da191a95977b5f3a408ad112e47074a59420a87e0bff64f700f4dd25f",
     "peak": 1.364712
    },
    {
-    "hash": "60c8a08dda12951eb863665344e87994a49866c6c2351ead0208251195d4e7af",
+    "hash": "c277b6538012744780e576aeb8d8027d7c5f13d4cc1adc27b7d8045cccd4d8d8",
     "peak": 1.166804
    }
   ],
@@ -204,7 +204,7 @@
     "peak": 1.395753
    },
    {
-    "hash": "f52d094b21d034f90c30c198f99e615f4ad76b5e5b3aca22c5fbd6d5052c427a",
+    "hash": "1699996bc5d569c30b7357aa80923cc5c976e8af30f042086e7d8cb81ed12d26",
     "peak": 0.887697
    },
    {
@@ -214,7 +214,7 @@
   ],
   "EFM-SD": [
    {
-    "hash": "f0c22d54073ca4c6db96909c809ba6e2a9b4404a57a40b31c7eddbb4ef8a59a0",
+    "hash": "c26977023f459d41977c855faa1258f5601288d9b14dfee7bc50f5f9d615f748",
     "peak": 1.421111
    },
    {
@@ -222,27 +222,27 @@
     "peak": 1.445446
    },
    {
-    "hash": "98c4aac23a68e6f94dc42c98fef04c8cdc8141bfa448c11feb59766291311731",
+    "hash": "d883b2bf57c59a22751543f99bb2b2edba5df32621abe18a9767e2345e3f3b68",
     "peak": 0.68284
    }
   ],
   "EFM-XT": [
    {
-    "hash": "7488667f5f7f4079817e08b12ab6490e376281cc3ba09c920c1f7cf0dfc356c6",
+    "hash": "277b899e5910072ca44074adac5d865afda785fac7b78223a6ce677fb8afa98d",
     "peak": 0.755336
    },
    {
-    "hash": "222f944799ca91620545876b832defd96d401cec0bc5d875d62b5dd4282d1d71",
+    "hash": "3e38ebf0d432e670f35ce086feaab6ac0399d2449120ab3210177f304c342042",
     "peak": 1.537776
    },
    {
-    "hash": "144041ea2387ceadd46489eb5a7f582892b683d67bd79caa7e58364d06666a8b",
+    "hash": "04fc5a468a3db62de81b98e9de018d65f03cb8bbfd8382858bcc7cc22054b2f6",
     "peak": 1.402032
    }
   ],
   "EFM-CP": [
    {
-    "hash": "e83aaa8a52f860d4d3d8e79261ffea6565abed33a86d24c03b6f1aec8a210bcf",
+    "hash": "1c359c5a363e21b1941f6a3d7aa4f4a43fddaab1daaddb074a4221d42fd20cbd",
     "peak": 0.879747
    },
    {
@@ -256,57 +256,57 @@
   ],
   "EFM-RS": [
    {
-    "hash": "9168e7a1cbc9e2c83558c0838a50920670e3bf56f5948811544c9a177812f80a",
+    "hash": "cb2d920cceb0b1f5ebb2d09953da1170399cd9b50812af61a02110069a62ceb1",
     "peak": 1.449349
    },
    {
-    "hash": "d582d29d5cc06beb3d9c576513b1664fa3003e0cd17702e5ec166215944c5f19",
+    "hash": "131e219af5913bda74e934149363cceb495bf8cb63cefbc20a36ebf75f743bc6",
     "peak": 1.430623
    },
    {
-    "hash": "ba78d9d918fdd6bb498ce7bd3dd11cea0b663bff565bb4c33605c592f8d9764f",
+    "hash": "3c77daec3e8f90eec3d2ce1821ce3cbcbf5129a64925ba26ef510d4c8e3a56eb",
     "peak": 0.96674
    }
   ],
   "EFM-CB": [
    {
-    "hash": "e33efba7c42aa3ec3a551668eac34281a626d288e174d659c8e2811827720266",
+    "hash": "ffa2ce8984bc9a6329ff4068f1659c57daad06f5bcdf38a528ada7b1863cb151",
     "peak": 0.876407
    },
    {
-    "hash": "f93013116fd3fb533e7fc8bfffd7127be8ba561247b7a85e257810e77a76d0fd",
+    "hash": "53391a992f8beb91396b2547f7f77dda7de9b49c49677c3c5961c31870449fa7",
     "peak": 1.001451
    },
    {
-    "hash": "c4ddf3e83a30802cb2c7aa3f1902e1d4355a58a13314cb9263800ef062aa4ec5",
+    "hash": "89973c804b8958d61a64795829e2a0b180bf7a423de50d70d8ab5017f243e00d",
     "peak": 0.941808
    }
   ],
   "EFM-HH": [
    {
-    "hash": "741f1532745cf52c3a5b34dddf941d6bc40a6158fad98e91995d155d6aac7afd",
+    "hash": "c36cce6d3157dd2d8e6dc7bd48503d3495ffbe43c9dd795a210f96ecd8195923",
     "peak": 1.406847
    },
    {
-    "hash": "38f5faadd508d85f98c16245aa36edb84e33f149c6f16cee5aea5b02a272efb2",
+    "hash": "b0ba6215a8405175eb2674e492b758c888728e5dc2e20a6f34b770c68fc4e689",
     "peak": 1.330983
    },
    {
-    "hash": "685b810e8451484c2cb5f4f690f3044b5445ba1dfa369cbfc3c69db8c69532a3",
-    "peak": 1.346684
+    "hash": "f2e805235ae7458bee760507a14ac20abd7c25332ee16fcde48bcc27beb4a8cd",
+    "peak": 1.325582
    }
   ],
   "EFM-CY": [
    {
-    "hash": "e77fc121d6937e4a07a11119b0275563e2e5df60f83644e0a9a0e866d707a50b",
-    "peak": 1.235699
+    "hash": "74b9a031355cedc3f2d15d5ee09a0796db97c0ce9b81a1e8801f72898736a77e",
+    "peak": 1.2357
    },
    {
-    "hash": "fa3369f2cab2c9d0d70547d042aa96323a3153e7b4d6942fcaabd8ff7d1d6fe2",
+    "hash": "b22be312094e46467d93cd9bd92b942528e66f87ff7172e86322b9efab1ec346",
     "peak": 1.079975
    },
    {
-    "hash": "6c8c3aee7ccf0c5ef1ca128b3e57d845b5439dc2bcca2102378cc9f0fa07e1fd",
+    "hash": "95456721b026cb7ecbabaa60aba7643743da11d4821b73eb4c03378bfeee3f75",
     "peak": 1.264416
    }
   ],
@@ -396,30 +396,30 @@
   ],
   "PI-ML": [
    {
-    "hash": "f107d8d29ae82d4d8fa2570cc66877f7140cf3f933d9dbf3e1d2f04118237b34",
+    "hash": "48632f2b4fb5e0d7c414b90665b968069c2b53d9903e4b5bf7d82d081bd8e18e",
     "peak": 0.719869
    },
    {
-    "hash": "0a245bbc087a53712da68a714c912304be45c227664432b3318f586dea7d446b",
+    "hash": "ef4c5baba62f48af1822185550a9bb07523cc85638cc50a1bbf309bf6bc93784",
     "peak": 0.758287
    },
    {
-    "hash": "1fdacfc458add8f62c3022feaea7e78f9bfc85b81d48114fe27d158475fdbd91",
+    "hash": "826812dc8e09d70f66d5533b61ac325918ed9d50f303022c7934d06e9c8a595a",
     "peak": 0.732209
    }
   ],
   "PI-MA": [
    {
-    "hash": "82a7a3d829217e5556971e54368fe14982f409c1de4050f8492b455eeb6970ad",
-    "peak": 0.654493
+    "hash": "5d76fb746d38a42d30e17ece96b2bab97d6dbc58a9f1e084bd76473b1a1a9f21",
+    "peak": 0.654548
    },
    {
-    "hash": "d41452069cd009711380405a4d102b221912648792c180245f93b3d0e3c2db15",
-    "peak": 1.135586
+    "hash": "41f81d603679779c73e25b4c3160f9f364521d5d64329affa77febd2d5f8c52a",
+    "peak": 1.136043
    },
    {
-    "hash": "481813ae1af29d203e7371c30b77feada1bbdc39669f577a71bea319f71d9fed",
-    "peak": 1.514981
+    "hash": "84e427a9db644874a6227a322d5e52434de86784430849ede954d65f94ac14a7",
+    "peak": 1.515204
    }
   ],
   "PI-RS": [
@@ -438,45 +438,46 @@
   ],
   "PI-RC": [
    {
-    "hash": "707fea556e81f17d9cb9c0093f87359e6c90fe54d3aedc7dba26b42d142ef391",
+    "hash": "ee372f898641e6cf6b2f7c4455f2c7eff35be92d66c40a8e310b407bd6c8e992",
     "peak": 1.245061
    },
    {
-    "hash": "a56992c96d199c37c989274f33ca54ba88de8a0899e999aa967263f707b6c658",
+    "hash": "9dc6135e521eb1ee348e905808f57e7f141f97b46d609a6a1724bff0613448da",
     "peak": 0.479811
    },
    {
-    "hash": "c614868aca624ebdd717eed17e790f34f6d6cbdc971c94a2be767dab43af7b16",
+    "hash": "577f823f530dde224a4e557fdbecf44b1389d53d5aa4fca012e32d13b92f322d",
     "peak": 1.24943
    }
   ],
   "PI-CC": [
    {
-    "hash": "6577d0c6d6ba7f606b83197f94781fe86599c99329eb8b591ab8a5d4538945e9",
-    "peak": 1.421301
+    "hash": "426869a5b59d73a9b961daa14e5f7fef561974279ca6e29c91d0bc37bea25826",
+    "peak": 1.4213
    },
    {
-    "hash": "c610fe8f364de864cca2cc537e293371ed6dfc0a385f8518d59f7d8d347f57af",
-    "peak": 0.534578
+    "hash": "18d79fd5d498e388c8c8c4de50fe9b0576c4b2aff5bbc1333cab82a0b0a70d30",
+    "peak": 0.534577
    },
    {
-    "hash": "774d4adc48e711ec0dc2c346effff415eb0651737d5f337a3d09830352ef93fe",
+    "hash": "896c54b35d382cf7f1de2304259c8720b6de87bb6d87f1e30f1ca7d7c1a2d39d",
     "peak": 1.082868
    }
   ],
   "PI-HH": [
    {
-    "hash": "98a0ccf69dc30a573ae63fff808889cf9eda0e581617cc85b258cda9b7387dfd",
+    "hash": "d53ff6aef0843a084ac51738f560e8fe4ac3e3fc08c5a096beb6e7d35cb6708e",
     "peak": 1.401094
    },
    {
-    "hash": "8566e38cc52a79041c00e0278b57403e43be62eeb274bd5e01312dfdf447d9c1",
+    "hash": "685e835224a145da7b3cb1661379a9ffb31ce906694459b4c52cb3ab3537e2b6",
     "peak": 1.010317
    },
    {
-    "hash": "b320bc6d25c849fc8cf88d7857755e352a0e05eb030760218303f089a3b8af6c",
-    "peak": 1.264303
+    "hash": "1834b4ef54613808ecbdc93c505e85e9dc2edd008e9cee041c0fa5b1b84bdc60",
+    "peak": 1.264301
    }
   ]
- }
+ },
+ "note": "v0.52 references (recorded in a git archive of v0.52), except: the eight EFM machines, re-recorded 2026-11-25 on main 81f5ee9e with v0.72 upstream float xround (efm.EXACT False, the User's yes); and PI-CC, PI-HH, PI-MA, PI-ML, PI-RC, TRX-B2, TRX-BD, TRX-CL, TRX-RS, TRX-SD, TRX-XC, TRX-XT, re-recorded 2026-11-25 on claude/float-engines with their float forms (pi_ma.EXACT, pi_ml.MODE_EXACT, pi_ml.EXC_EXACT, pi_rc.QF_EXACT, trx1.GRID_EXACT False, the User's go). With all those switches True every machine still matches v0.52"
 }

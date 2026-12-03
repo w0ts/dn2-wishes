@@ -25,7 +25,7 @@
 //   splice: the frame unpack and the stock render loops) as busy - A - C.
 //
 // Reply words 1-4 (bytes 4..0x13) are bytes the ColdFire never reads
-// (docs/for-digikit-waverider-dsp-stop.md); word 5 is not used, since +0x16 is the
+// (docs/research/others/for-digikit-waverider-dsp-stop.md); word 5 is not used, since +0x16 is the
 // compressor's gain reduction. The host differences readings (tools/dn2sharc_load.py).
 //
 // It uses R8-R11, saved to its own area (the render loop's save area is not shared: the

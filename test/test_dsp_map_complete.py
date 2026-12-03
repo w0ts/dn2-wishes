@@ -1,4 +1,4 @@
-"""The DSP map is complete (2026-11-20, the ghost audit, docs/memory-map.md "The DSP's write windows").
+"""The DSP map is complete (2026-11-20, the ghost audit, docs/research/coldfire/memory-map.md "The DSP's write windows").
 
 1. Every literal address in the built SHARC objects' assembly (L1, L2, DDR; negative immediates as their words)
    lies in an area of dsp.regions() or a known stock area, or is in NOT_ADDRESSES (constants read in context).

@@ -1,0 +1,124 @@
+#!/bin/bash
+# farmrun: the ONLY way our sessions and agents start a run on the farm (the User, 2026-11-24).
+#
+#   farmrun AGENT MEM_GB CPUS -- command args...
+#
+# A ledger of our running jobs (agent, mem GB, cpus, pid, start, command) lives in the ledger folder's
+# ledger.tsv, guarded by flock on ledger.lock against concurrent edits. The folder is this machine's own
+# setting (docs/guides/process/privacy.md): $FARMRUN_LEDGER, else farm.ledger in ~/.config/dn2-wishes/hosts.toml
+# (scripts/hostcfg.py, docs/guides/process/hosts.example.toml), else ~/farm-ledger.
+# Before starting, under the lock: dead entries are dropped, then the run is refused (exit 75) unless
+#   our reserved memory + MEM_GB  <=  half of the memory available right now (free's "available", which
+#                                     already counts what everyone else, other people included, is using)
+#   our reserved cpus  + CPUS     <=  half of the cores not busy right now (64 - 1-minute load)
+# The run then starts under its own cap (systemd scope MemoryMax=MEM_GB, OOMPolicy=continue, nice 19),
+# its entry is written with its pid, and removed when it ends. MEM_GB must be 2 x a MEASURED peak;
+# with no measured peak, measure one run alone first with a generous MEM_GB. The scope's measured peak
+# is printed at the end ("farmrun: peak ...") so the next launch can use it.
+set -euo pipefail
+
+ledger_dir() {  # $FARMRUN_LEDGER, else hosts.toml's farm.ledger, else ~/farm-ledger (a leading ~ is this user's home)
+  local d="${FARMRUN_LEDGER:-}"
+  if [ -z "$d" ]; then
+    d=$(python3 -c 'import os, sys, tomllib
+p = os.environ.get("DN2_HOSTS_FILE") or os.path.expanduser("~/.config/dn2-wishes/hosts.toml")
+try:
+    print(tomllib.load(open(p, "rb")).get("farm", {}).get("ledger", ""))
+except (OSError, tomllib.TOMLDecodeError):
+    print("")' 2>/dev/null || true)
+  fi
+  d="${d:-~/farm-ledger}"
+  case "$d" in "~"/*) d="$HOME/${d#\~/}";; esac
+  printf '%s\n' "$d"
+}
+DIR=$(ledger_dir)
+LEDGER=$DIR/ledger.tsv
+LOCK=$DIR/ledger.lock
+mkdir -p "$DIR"
+touch "$LEDGER"
+
+if [ $# -lt 4 ] || [ "$4" != "--" ]; then
+  echo "usage: farmrun AGENT MEM_GB CPUS -- command args..." >&2
+  exit 64
+fi
+AGENT=$1; MEM=$2; CPUS=$3; shift 4
+case "$MEM$CPUS" in *[!0-9]*) echo "farmrun: MEM_GB and CPUS must be whole numbers" >&2; exit 64;; esac
+[ "$MEM" -ge 1 ] && [ "$CPUS" -ge 1 ] || { echo "farmrun: MEM_GB and CPUS must be >= 1" >&2; exit 64; }
+
+UNIT="fr-${AGENT//[^A-Za-z0-9_-]/_}-$$"
+PEAKS=$DIR/peaks.tsv   # AGENT <tab> measured peak in MiB (the largest seen; a cap kill records the cap)
+FIRST_MIN_GB=16        # no recorded peak for this AGENT: the first run must ask at least this much
+touch "$PEAKS"
+
+# The cap is never a guess (the User, 2026-11-24): MEM_GB >= 2 x the recorded peak of this AGENT name,
+# or >= FIRST_MIN_GB when none is recorded yet.
+REC_MB=$(awk -F'\t' -v a="$AGENT" '$1 == a {print $2}' "$PEAKS" | tail -1)
+if [ -n "$REC_MB" ]; then
+  NEED_GB=$(( (2 * REC_MB + 1023) / 1024 ))
+  [ "$MEM" -ge "$NEED_GB" ] || { echo "farmrun: REFUSED, $AGENT peaked at ${REC_MB} MiB: ask at least ${NEED_GB} GiB (2 x the peak)" >&2; exit 75; }
+else
+  [ "$MEM" -ge "$FIRST_MIN_GB" ] || { echo "farmrun: REFUSED, no measured peak for $AGENT yet: its first run asks at least ${FIRST_MIN_GB} GiB" >&2; exit 75; }
+fi
+
+prune() {  # keep only entries whose pid still runs
+  local tmp; tmp=$(mktemp "$DIR/.prune.XXXXXX")
+  while IFS=$'\t' read -r a m c p s cmd; do
+    [ -n "${p:-}" ] && kill -0 "$p" 2>/dev/null && printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$a" "$m" "$c" "$p" "$s" "$cmd"
+  done < "$LEDGER" > "$tmp"
+  mv "$tmp" "$LEDGER"
+}
+
+reserve() {
+  exec 9>"$LOCK"
+  flock -w 60 9 || { echo "farmrun: ledger lock busy for 60 s, not started" >&2; exit 75; }
+  prune
+  local used_mem used_cpu avail cores load free_cpu
+  used_mem=$(awk -F'\t' '{s+=$2} END {print s+0}' "$LEDGER")
+  used_cpu=$(awk -F'\t' '{s+=$3} END {print s+0}' "$LEDGER")
+  avail=$(free -g | awk '/^Mem:/ {print $7}')
+  cores=$(grep -c ^processor /proc/cpuinfo)
+  load=$(awk '{printf "%d", $1 + 0.999}' /proc/loadavg)
+  free_cpu=$(( cores - load )); [ $free_cpu -lt 0 ] && free_cpu=0
+  # our runs already counted in "available" are reserved by cap, so budget = half of (available + our reservations)
+  local mem_budget=$(( (avail + used_mem) / 2 )) cpu_budget=$(( (free_cpu + used_cpu) / 2 ))
+  echo "farmrun: available ${avail} GiB, ours reserved ${used_mem} GiB / ${used_cpu} cpus; budget ${mem_budget} GiB / ${cpu_budget} cpus; asking ${MEM} GiB / ${CPUS} cpus" >&2
+  if [ $(( used_mem + MEM )) -gt $mem_budget ] || [ $(( used_cpu + CPUS )) -gt $cpu_budget ]; then
+    echo "farmrun: REFUSED, does not fit; wait or ask less (ledger: $LEDGER)" >&2
+    exit 75
+  fi
+}
+
+reserve
+# start under the lock so no other launch can take the same room; record the pid, then release
+systemd-run --user --scope -q --unit="$UNIT" -p MemoryMax="${MEM}G" -p OOMPolicy=continue \
+  nice -n 19 "$@" &
+PID=$!
+printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$AGENT" "$MEM" "$CPUS" "$PID" "$(date +%FT%T)" "$*" >> "$LEDGER"
+flock -u 9
+
+set +e
+wait "$PID"; RC=$?
+set -e
+
+exec 9>"$LOCK"; flock -w 60 9 || true; prune; flock -u 9 || true
+PEAK=$(journalctl --user -u "$UNIT.scope" --no-pager 2>/dev/null | grep -oE '[0-9.]+[KMG] memory peak' | tail -1 || true)
+KILLED=$(journalctl --user -u "$UNIT.scope" --no-pager 2>/dev/null | grep -c 'killed by the OOM' || true)
+echo "farmrun: $AGENT exit $RC; peak ${PEAK:-unknown} of cap ${MEM}G" >&2
+to_mb() { awk -v s="$1" 'BEGIN { n = s + 0; u = substr(s, length(s));
+  if (u == "G") n *= 1024; else if (u == "K") n /= 1024; else if (u != "M") n /= 1048576; printf "%d", n + 0.999 }'; }
+NEW_MB=""
+if [ "${KILLED:-0}" -gt 0 ]; then
+  NEW_MB=$(( MEM * 1024 ))   # it needed more than the cap: the next run must ask 2 x the cap
+  echo "farmrun: KILLED BY ITS OWN CAP: re-measure, report it to the User, do not just relaunch" >&2
+elif [ -n "${PEAK:-}" ]; then
+  NEW_MB=$(to_mb "${PEAK%% *}")
+fi
+if [ -n "$NEW_MB" ]; then
+  exec 9>"$LOCK"; flock -w 60 9 || true
+  OLD_MB=$(awk -F'\t' -v a="$AGENT" '$1 == a {print $2}' "$PEAKS" | tail -1)
+  if [ -z "$OLD_MB" ] || [ "$NEW_MB" -gt "$OLD_MB" ]; then
+    { grep -v -P "^\Q$AGENT\E\t" "$PEAKS" || true; printf '%s\t%s\n' "$AGENT" "$NEW_MB"; } > "$PEAKS.tmp" && mv "$PEAKS.tmp" "$PEAKS"
+  fi
+  flock -u 9 || true
+fi
+exit $RC

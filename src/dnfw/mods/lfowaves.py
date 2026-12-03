@@ -3,7 +3,7 @@
 After RAND: STEP, PULS, NOIS, TRAP, WTB1, WTB2, WTB3 -- each with a glyph drawn
 from the waveform itself and SPH renamed for what it does (STPS, WDTH, TYPE,
 SLOP, POS). **Passed on the instrument on 2026-09-17** as `lfo-waves` (and with
-TRAP's linear edge as `lfo-waves2`); `docs/ideas-backlog.md` §8 and §14 carry the
+TRAP's linear edge as `lfo-waves2`); `docs/plans/ideas-backlog.md` §8 and §14 carry the
 whole history.
 
 ## What the user chooses

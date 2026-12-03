@@ -20,7 +20,7 @@ path and stall in the Early Start-up Menu's recovery flash. The normal path can
 decompress into RAM, where any distance works; a bootloader writing flash as
 it goes has no reason to keep more history than the packer that made the image
 ever needed. That is the leading explanation, not a proven one -- see
-`docs/flashing.md`.
+`docs/guides/process/flashing.md`.
 
 `WINDOW` is what an image is checked against. `PACK_MAX_OFFSET` is what we
 emit, and sits a margin inside it on purpose: every offset we produce is then

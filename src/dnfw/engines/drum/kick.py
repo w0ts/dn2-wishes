@@ -88,7 +88,7 @@ def _onepole(p: Prog, s: int, x: int) -> None:
     """state word S = 1 - e^(-2 pi Fx / FS) (Fx a frequency, Hz). Clobbers R0, R1, R12-R15, I12."""
     mulk(p, 15, x, -2.0 * math.pi / FS)
     M.exp_neg(p)
-    p.fconst(12, 1.0)
+    M.kc(p, 12, 1.0)
     p.fop(14, 12, "-", 14)
     sv(p, s, 14)
 
@@ -133,7 +133,7 @@ def vm_f3(p: Prog, L) -> None:
 def tune_oct(p: Prog, per: float) -> None:
     """F3 = (st + note - 60) / 12, st = trunc(TUNE's knob x PER + 0.5) - 24 whole semitones (TUNE is page 1 A on every
     type): one copy (a leaf). Clobbers R0-R3, R5, R12, I12."""
-    p.fconst(5, per)
+    M.kc(p, 5, per)
 
     def body():
         C.knob(p, 0, TUNE)
@@ -178,7 +178,7 @@ def hit(p: Prog, L) -> None:
     addk(p, 6, 6, -1.0)
     ld(p, 4, T_Y)
     p.fop(6, 4, "*", 6)
-    p.fconst(12, R.SWEEP_TOP_HZ)
+    M.kc(p, 12, R.SWEEP_TOP_HZ)
     p.fop(7, 12, "-", 4)
     p.fop(6, 6, "MIN", 7)
     mulk(p, 6, 6, 1.0 / FS)
@@ -238,25 +238,25 @@ def hit(p: Prog, L) -> None:
     _coef(p, D_CLKD, 3, -1.0)
     ld(p, 3, T_Y)
     mulk(p, 3, 3, 0.6)
-    p.fconst(12, 0.0004 * FS)
+    M.kc(p, 12, 0.0004 * FS)
     p.fop(3, 3, "MAX", 12)
     _coef(p, D_CHD, 3, -1.0)
     # CLKT: 0 .. 0.75 the pulse's low-pass 400 Hz .. 16 kHz (held there to CHIRP_AT), from CHIRP_AT the chirp,
     # starting at 1.5 .. 9 kHz
     _u(p, 2, CLKT)
     sv(p, T_Y, 2)
-    p.fconst(3, 0.0)
-    p.fconst(12, R.CHIRP_AT)
-    p.if_(2, "GE", 12, lambda: p.fconst(3, 1.0))
+    M.kc(p, 3, 0.0)
+    M.kc(p, 12, R.CHIRP_AT)
+    p.if_(2, "GE", 12, lambda: M.kc(p, 3, 1.0))
     sv(p, D_CHIRP, 3)
-    p.fconst(12, 0.75)
+    M.kc(p, 12, 0.75)
     p.fop(3, 2, "MIN", 12)
     mulk(p, 3, 3, 1.0 / 0.75)
     _expo(p, 4, 3, 400.0, 16000.0)
     _onepole(p, D_CLKA, 4)
     ld(p, 2, T_Y)
     addk(p, 3, 2, -R.CHIRP_AT)
-    p.fconst(12, 0.0)
+    M.kc(p, 12, 0.0)
     p.fop(3, 3, "MAX", 12)
     mulk(p, 3, 3, 1.0 / (1.0 - R.CHIRP_AT))
     _expo(p, 4, 3, 1500.0 / FS, 9000.0 / FS)
@@ -290,7 +290,7 @@ def hit(p: Prog, L) -> None:
     p.iconst(0, 0)
     sv(p, D_ADAA, 0)
     ld(p, 2, D_G)
-    p.fconst(12, R.ADAA_G)
+    M.kc(p, 12, R.ADAA_G)
 
     def adaa_on():
         p.iconst(0, 1)
@@ -316,10 +316,10 @@ def _start(p: Prog, L) -> None:
     sv(p, S_NZ, 2)
     p.iconst(0, 0)
     sv(p, S_SHN, 0)
-    p.fconst(0, 0.0)
+    M.kc(p, 0, 0.0)
     for k in (S_PH, S_CLKLP, S_CHPH, S_NZLP, S_DC, S_CHP):
         sv(p, k, 0)
-    p.fconst(0, 1.0)
+    M.kc(p, 0, 1.0)
     for k in (S_SW, S_AMP, S_CHE, S_CVR):
         sv(p, k, 0)
     p.iconst(0, 0)
@@ -362,7 +362,7 @@ def drive_level(p: Prog, k: int, top: float, s_g: int, s_comp: int, gain: float 
 def _sine(p: Prog, L, d: int, x: int) -> None:
     """Fd = sin(2 pi Fx), any Fx: plk.sinp (PLAITS' copy, 1.9e-7 off sin). Clobbers R0, R1, R12-R15, I12."""
     from ..plaits import plk as K
-    K.sinp(p, d, x)
+    M.sinp(p, d, x)
 
 
 def sample(p: Prog, L) -> None:
@@ -372,7 +372,7 @@ def sample(p: Prog, L) -> None:
     ld(p, 3, S_AMP)
     ld(p, 2, D_HL)
     p.fop(3, 2, "*", 3)
-    p.fconst(12, 1.0)
+    M.kc(p, 12, 1.0)
     p.fop(3, 3, "MIN", 12)
     p.fop(4, 12, "-", 3)
     ld(p, 2, D_SIGH)
@@ -392,7 +392,7 @@ def sample(p: Prog, L) -> None:
         p.iconst(12, 2)
 
         def concave():
-            p.fconst(12, 2.0)
+            M.kc(p, 12, 2.0)
             p.fop(8, 12, "-", 7)
             p.fop(8, 7, "*", 8)
         p.if_(0, "EQ", 12, concave, kind="i")
@@ -418,7 +418,7 @@ def sample(p: Prog, L) -> None:
         ld(p, 7, S_CVR)                          # CURV's ramp, max(r - dr, 0)
         ld(p, 8, D_CVDR)
         p.fop(7, 7, "-", 8)
-        p.fconst(12, 0.0)
+        M.kc(p, 12, 0.0)
         p.fop(7, 7, "MAX", 12)
         sv(p, S_CVR, 7)
     p.if_(0, "LT", 1, sw_held, sw_fall, kind="i")
@@ -467,7 +467,7 @@ def sample(p: Prog, L) -> None:
         sv(p, S_CLKLP, 10)
         ld(p, 11, S_CHP)                         # stage 5: high-passed (300 Hz) x 2
         p.fop(9, 10, "-", 11)
-        p.fconst(12, CHP_A)
+        M.kc(p, 12, CHP_A)
         p.fop(9, 12, "*", 9)
         p.fop(11, 11, "+", 9)
         sv(p, S_CHP, 11)
@@ -477,7 +477,7 @@ def sample(p: Prog, L) -> None:
 
     def chirp():
         ld(p, 4, D_CHF0)
-        p.fconst(12, CH_END)
+        M.kc(p, 12, CH_END)
         p.fop(4, 4, "-", 12)
         ld(p, 5, S_CHE)
         p.fop(4, 4, "*", 5)
@@ -493,7 +493,7 @@ def sample(p: Prog, L) -> None:
         mulk(p, 6, 6, 1.2)
         sv(p, T_Y, 6)
     ld(p, 2, D_CHIRP)
-    p.fconst(12, 0.0)
+    M.kc(p, 12, 0.0)
     p.if_(2, "GT", 12, chirp, pulse)
     ld(p, 7, T_Y)
     ld(p, 8, S_CLK)
@@ -522,7 +522,7 @@ def sample(p: Prog, L) -> None:
     p.fop(6, 6, "*", 7)
     ld(p, 5, S_DC)
     p.fop(4, 6, "-", 5)
-    p.fconst(12, DC_A)
+    M.kc(p, 12, DC_A)
     p.fop(4, 12, "*", 4)
     p.fop(5, 5, "+", 4)
     sv(p, S_DC, 5)
@@ -544,7 +544,7 @@ def sample(p: Prog, L) -> None:
         ld(p, 8, S_UP)
         p.fop(10, 15, "-", 8)                    # d
         K_fabs(p, 11, 10)
-        p.fconst(12, R.ADAA_EPS)
+        M.kc(p, 12, R.ADAA_EPS)
 
         def near():
             p.fop(15, 15, "+", 8)
@@ -564,7 +564,7 @@ def sample(p: Prog, L) -> None:
     p.fop(4, 4, "*", 5)
     ld(p, 5, S_DC2)
     p.fop(6, 4, "-", 5)
-    p.fconst(12, DC2_A)
+    M.kc(p, 12, DC2_A)
     p.fop(6, 12, "*", 6)
     p.fop(5, 5, "+", 6)
     sv(p, S_DC2, 5)
@@ -574,7 +574,7 @@ def sample(p: Prog, L) -> None:
     p.fop(4, 4, "+", 6)
     ld(p, 6, S_DK)
     p.fop(4, 4, "+", 6)
-    p.fconst(12, DK_D)
+    M.kc(p, 12, DK_D)
     p.fop(6, 6, "*", 12)
     sv(p, S_DK, 6)
     sv(p, S_LAST, 4)
@@ -594,7 +594,7 @@ def _far(p: Prog) -> None:
     ld(p, 15, T_U)
     ld(p, 8, S_UP)
     p.fop(10, 15, "-", 8)                        # d
-    p.fconst(12, 0.0)
+    M.kc(p, 12, 0.0)
 
     def neg():                                   # d < 0: (F(up) - F(u)) / (up - u)
         p.fop(9, 12, "-", 9)

@@ -35,8 +35,13 @@ unsigned int ovw_pass = 0;
 const char *mu_ins(int type, int knob, int k) { static char b[32]; sprintf(b, "u%d.%d=%d", type, knob, k); return b; }
 const char *const amp_title1 = "ENV1/AMP";
 void wpop_offer_mv(int a, const char *b, int c, int d, const char *(*e)(int, int), const char *(*f)(int, int), int g, void (*m)(int, int)) {}
+const unsigned char *(*wpop_icons)(int, int);   /* (2026-11-30: the popup's next icons, popup.c) */
 void wpop_offer(int a, const char *b, int c, int d, const char *(*e)(int, int), const char *(*f)(int, int), int g) {}
 int smp_overlay_dirty; void *wr_screen_obj;
+/* (2026-11-28, fx1-swap) the swaps' neighbours */
+unsigned char fxs_pick[16][3];
+int fxs_migrate(int t, int y, int k1) { (void)t; (void)y; (void)k1; return 0; }
+int f2_title_type(void) { return 0; }
 /* cv_fill lives in csrc/waverider/page.c (the firmware's one rectangle fill, 2026-11-17); the page's drawing is
  * never run here, so a stand-in only links it (as test_inserts_c.py) */
 void cv_fill(void *cv, int x0, int y0, int x1, int y1, int on) { (void)cv; (void)x0; (void)y0; (void)x1; (void)y1; (void)on; }
@@ -92,7 +97,7 @@ def out(tmp_path_factory):
     (d / "ins_host.c").write_text(src)
     (d / "h.c").write_text("typedef unsigned int u32; typedef unsigned char u8;\n" + HARNESS)
     exe = d / "h"
-    r = subprocess.run([cc, "-O0", "-w", "-Dsection(x)=aligned(4)", "-I", str(d), "-o", str(exe), str(d / "h.c")],
+    r = subprocess.run([cc, "-O0", "-w", "-Dsection(x)=aligned(4)", "-DINS_CELL_HOST", "-I", str(d), "-o", str(exe), str(d / "h.c")],
                        capture_output=True, text=True)
     if r.returncode:
         pytest.fail(r.stderr[-3000:])

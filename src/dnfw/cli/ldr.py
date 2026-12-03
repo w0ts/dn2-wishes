@@ -1,7 +1,7 @@
 """`dnfw ldr` -- walk a section as an Analog Devices boot stream.
 
 Section 7, which `elektron-firmware-tool` and digikit both call `blob`, is the
-**SHARC program** in this format (`docs/sharc-image.md`). It was read as opaque
+**SHARC program** in this format (`docs/research/sharc/sharc-image.md`). It was read as opaque
 data for months because a test for a raw 48-bit instruction stream — SHARC's
 instruction width — found no 6-byte period in it. There is none to find: a boot
 stream is 16-byte headers with payloads between them, so the container has no

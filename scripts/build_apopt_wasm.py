@@ -1,4 +1,4 @@
-"""Build src/dnfw/codec/apopt.wasm from apopt.c (v0.65, docs/packer.md).
+"""Build src/dnfw/codec/apopt.wasm from apopt.c (v0.65, docs/design/system/packer.md).
 
     python3 scripts/build_apopt_wasm.py [--check]
 

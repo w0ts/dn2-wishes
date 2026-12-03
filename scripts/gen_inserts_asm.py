@@ -1,4 +1,4 @@
-"""Write the inserts' SHARC source, csrc/waverider/sharc/inserts.asm (docs/inserts.md).
+"""Write the inserts' SHARC source, csrc/waverider/sharc/inserts.asm (docs/design/effects/inserts.md).
 
     python scripts/gen_inserts_asm.py [--no-resolve]
 
@@ -64,15 +64,29 @@ def main(argv=None) -> int:
             (lambda done: JSEND.program(juno_sw=label_sw(*done[OUT_POST], f"wr_ip_{POST.JUNO_ENTRY}")),
              dsp.JSEND_SW, OUT_JSEND)]
     A2F_OUT = ROOT / "csrc" / "waverider" / "sharc" / "a2f.asm"
+    # 2026-11-22: FILTER 2 (dnfw.filter2): a2f -> wr_f2cap -> PING; wr_f2 (from ampsw's hook A) runs a2f.asm's one copy of
+    # the A2 models (wr_a2f_half), so its text is made once a2f.asm is resolved
+    F2 = importlib.import_module("dnfw.filter2.design")
+    FP2 = importlib.import_module("dnfw.filter2.program")
+    F2CAP_OUT = ROOT / "csrc" / "waverider" / "sharc" / "f2cap.asm"
+    F2_OUT = ROOT / "csrc" / "waverider" / "sharc" / "f2.asm"
+    f2_on = F2.BUILT and bool(AD.BUILT_MODELS)
     if AD.BUILT_MODELS:
-        jobs.append((AP.program(dsp.PING_SW), dsp.A2F_SW, A2F_OUT))
+        jobs.append((AP.program(F2.CAP_SW if f2_on else dsp.PING_SW), dsp.A2F_SW, A2F_OUT))
     elif A2F_OUT.exists():
         A2F_OUT.unlink()
+    if f2_on:
+        jobs.append((FP2.cap_program(dsp.PING_SW), F2.CAP_SW, F2CAP_OUT))
+        jobs.append((lambda done: FP2.program(label_sw(*done[A2F_OUT], AP.SLOT)), F2.F2_SW, F2_OUT))
+    else:
+        for out in (F2CAP_OUT, F2_OUT):
+            if out.exists():
+                out.unlink()
     done: dict = {}
     for text, at, out in jobs:
         if callable(text):
             if a.no_resolve:
-                raise SystemExit("jsend.asm needs inspost.asm resolved (JUNO's one copy): run without --no-resolve")
+                raise SystemExit("jsend.asm and f2.asm need inspost.asm and a2f.asm resolved: run without --no-resolve")
             text = text(done)
         if not a.no_resolve:
             R = importlib.import_module("sharc_resolve_jumps")      # (selas)

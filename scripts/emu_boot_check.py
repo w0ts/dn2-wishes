@@ -1,6 +1,6 @@
 """The gate every build passes before it is allowed near the instrument.
 
-    # in WSL, with digikit's venv (docs/emulator.md):
+    # in WSL, with digikit's venv (docs/guides/tools/emulator.md):
     DT2_SECTIONS=/root/dn2-sections-111 /root/dn2-emu-venv/bin/python -u \
         scripts/emu_boot_check.py out/lfo4-bridge/section_3_MAIN_OS.bin
 
@@ -42,7 +42,7 @@ import time
 sys.path.insert(0, "/mnt/d/01_Code/Z_Personal/digikit-up")
 
 from emu import dspboot, symbols                              # noqa: E402
-from emulib import quickboot                                  # noqa: E402
+from emulib import honest, quickboot                          # noqa: E402
 from unicorn import UC_HOOK_CODE                              # noqa: E402
 from unicorn.m68k_const import UC_M68K_REG_A2, UC_M68K_REG_D3  # noqa: E402
 
@@ -124,7 +124,23 @@ def bounce_spec():
     return None if not v else tuple(int(x, 0) for x in v.split(":"))
 
 
-def run(image_path, limit, frame_at, entries=(), aniz=None, guard=False, bounce=None):
+# v0.77: the mod's own RAM (0x46000000..0x48000000: its appended code and data, the banks' RAM)
+# holds whatever the DRAM powered up with on a unit; the emulator maps it zeroed. With --poison
+# SEED it is filled with seeded random bytes before the first instruction, the stock control too
+# (stock boots that way: measured 2026-11-27, as do v0.76 and the pulled 1.12 build)
+POISON_LO, POISON_HI = 0x46000000, 0x48000000
+
+
+def poison_ram(m, seed):
+    import random                                               # noqa: PLC0415
+    rnd = random.Random(seed)
+    for page in range(POISON_LO, POISON_HI, 0x100000):
+        m.ensure(page)
+        for a in range(page, page + 0x100000, 0x10000):
+            m.uc.mem_write(a, rnd.randbytes(0x10000))
+
+
+def run(image_path, limit, frame_at, entries=(), aniz=None, guard=False, bounce=None, poison=None):
     """Boot from reset. -> (instructions, frames, the fault or None, reached, the code guard's failure or None).
 
     `entries` are the build's own routines. Whether they ran is as much a part
@@ -135,6 +151,8 @@ def run(image_path, limit, frame_at, entries=(), aniz=None, guard=False, bounce=
 
     def pre_start(m):
         st = holder["st"]
+        if poison is not None:
+            poison_ram(m, poison)
 
         def at_frame(uc, address, size, user):
             state["frames"] += 1
@@ -192,10 +210,17 @@ def run(image_path, limit, frame_at, entries=(), aniz=None, guard=False, bounce=
         print(f"  +Drive read through the bounce buffer at power-on: {state.get('bounce', 'NOT MADE')}")
         if "bounce" not in state:
             state["guard"] = state["guard"] or "CODEGUARD FAIL: the boot never made its +Drive bounce read"
+        rep = honest.report(m)                         # nobs2 B0 (emulib/honest.py): the DN2's pin and eSDHC rules
+        ctl = rep.get("esdhc", {})
+        print(f"  board models: pin check {rep.get('pin_check')}, MT_READY {rep.get('mt_ready')}, eSDHC "
+              f"{ctl.get('n_violations', '?')} violation(s) {ctl.get('violations', [])[:3]}")
+        if not honest.storage_ok(rep):
+            state["guard"] = state["guard"] or ("MODELS FAIL: the +Drive start-up broke a board rule or did not come "
+                                                f"up: {rep}")
     return st["n"], state["frames"], state["fault"], reached, state["guard"]
 
 
-def control(limit, frame_at, refresh=False):
+def control(limit, frame_at, refresh=False, poison=None):
     """-> what a stock boot does here, cached: stock does not change.
 
     The emulator does, though, so a cache measured under a different `emu/`
@@ -204,18 +229,19 @@ def control(limit, frame_at, refresh=False):
     did not is a wrong answer.
     """
     now = emulator_fingerprint()
-    if CACHE.exists() and not refresh:
-        row = json.loads(CACHE.read_text())
+    cache = CACHE if poison is None else CACHE.with_name(CACHE.stem + f"-poison{poison}" + CACHE.suffix)
+    if cache.exists() and not refresh:
+        row = json.loads(cache.read_text())
         if row.get("emulator") == now:
             return row
         print(f"  the emulator changed since this control was measured "
               f"({row.get('emulator')} -> {now}); re-measuring it")
     started = time.time()
-    ran, frames, fault, _, _ = run(stock_path(), limit, frame_at)
+    ran, frames, fault, _, _ = run(stock_path(), limit, frame_at, poison=poison)
     row = {"ran": ran, "frames": frames, "fault": fault, "limit": limit,
-           "seconds": round(time.time() - started, 1), "emulator": now}
-    CACHE.parent.mkdir(parents=True, exist_ok=True)
-    CACHE.write_text(json.dumps(row, indent=1) + "\n")
+           "seconds": round(time.time() - started, 1), "emulator": now, "poison": poison}
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    cache.write_text(json.dumps(row, indent=1) + "\n")
     return row
 
 
@@ -227,12 +253,15 @@ def main() -> int:
     p.add_argument("--aniz", action="store_true",
                    help="v0.37: the build plays the start-up animation (dnfw.bootanim): every frame the "
                         "stamp shows is checked against his (s!Rwa²'s), and every frame must show")
+    p.add_argument("--poison", type=int, default=None, metavar="SEED",
+                   help="v0.77: the mod's own RAM (0x46000000..0x48000000) full of seeded random bytes "
+                        "before the first instruction, as a unit's DRAM powers up (the control too)")
     args = p.parse_args()
 
     profile = symbols.resolve(open(stock_path(), "rb").read())
     frame_at = profile.panel_diff
 
-    base = control(args.limit, frame_at, args.refresh_control)
+    base = control(args.limit, frame_at, args.refresh_control, poison=args.poison)
     print(f"  control (stock 1.11): {base['frames']} frame(s) in {base['ran']:,} "
           f"instruction(s){'' if base['seconds'] is None else f', {base['seconds']}s'}"
           f"{'  [cached]' if not args.refresh_control else ''}")
@@ -279,7 +308,7 @@ def main() -> int:
         args.limit = max(args.limit, ANIZ_LIMIT)
     bounce = bounce_spec()
     ran, frames, fault, reached, guard = run(args.image, args.limit, frame_at, entries, aniz, guard=True,
-                                             bounce=bounce)
+                                             bounce=bounce, poison=args.poison)
     print(f"  {os.path.basename(os.path.dirname(args.image))}: {frames} frame(s) in "
           f"{ran:,} instruction(s), {round(time.time() - started, 1)}s\n")
 

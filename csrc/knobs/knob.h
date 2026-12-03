@@ -1,4 +1,4 @@
-/* Knob precision: virtual notches and our popups' slow turns (the User, 2026-11-19; docs/knob-notch.md). OS 1.12.
+/* Knob precision: virtual notches and our popups' slow turns (the User, 2026-11-19; docs/design/ui/knob-notch.md). OS 1.12.
  *
  * The encoders have no physical detents: the panel sends counts, about 15 records a second (one every 4 ticks of
  * the 60 Hz timer wheel, clamped to +/-30), each carrying the counts turned since the last. Everything here is in
@@ -49,6 +49,29 @@ int kn_units(int d);
 /* a depth (0 .. top, 1/256 units, a route's or the attenuverter's) turned by UNITS whole units: kept on whole units
  * (a fraction is dropped by the first turn), clamped to 0 .. TOP */
 s32 kn_whole(s32 dep, int units, s32 top);
+
+/* (2026-11-30, the User: "the same speed as is used by the main setting stock menu (setting button) when turning
+ * level/data encoder ... this is THE reference for list of item + encoders") every list of items (the list popup,
+ * the FUNC + G filter list, INSERT SEL, FILTER 2 SEL, FX 1/3's swap list) moves as stock's SETTINGS list moves on
+ * LEVEL/DATA. Measured in the stock 1.12 emulator (docs/design/ui/popups.md "The list rate"): the menu's item handler
+ * 0x4011c304 hands LEVEL (encoder 9) on a row to stock's knob step 0x4011364e with the table 0x44508dec (MACHINE SEL's
+ * LEVEL the same, 0x4005b22a): per record of D counts, the counts are added up the way they turn (a turn back starts
+ * again); while the knob's rest is above KN_LIST_GUARD the record moves nothing and takes KN_LIST_COST x |D| off the
+ * rest (floor 0); else the sum moves sum / KN_LIST_DIV rows (toward zero, no acceleration: the table's multiplier is
+ * 0), and a move drops the leftover and adds KN_LIST_REST to the rest. The rest refills by 1 a knob tick (10 a second)
+ * up to KN_LIST_REST; a knob left alone is at KN_LIST_REST. */
+#define KN_LIST_DIV     6       /* counts a row (the host model's; the instrument runs stock's own step) */
+#define KN_LIST_GUARD  24       /* a rest above this eats the record */
+#define KN_LIST_COST    3       /* rest taken a count eaten */
+#define KN_LIST_REST   48       /* the rest of a knob left alone, and what a move adds */
+#define KN_LIST_TICK  150u      /* frames (1,500 a second) a knob tick: stock's, 10 a second */
+
+/* one list of ours is up at a time: one state. On the instrument it is stock's own (the knob step 0x4011364e and its
+ * tick 0x40113594 run on it, with stock's table 0x44508dec: the SETTINGS list's rate exactly); the host tests run the
+ * model in notch.c. A list opened (or its knob taken up): as a knob left alone */
+void kn_list_open(void);
+/* -> the rows a record of D counts moves the list (stock's SETTINGS rate) */
+int kn_list_rows(int d);
 
 #define KN_KEY_LOCK   0x10000u  /* stock's records: a p-lock's key (the record id beside it) */
 #define KN_KEY_POP    0x20000u  /* our popups: + (popup << 12) + the row */

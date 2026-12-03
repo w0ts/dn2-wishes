@@ -22,7 +22,7 @@ the same day -- `dnfw`'s own MIDI RPC `software_version` asks a connected
 Digitone II, and it answers `0059`.
 
 **A single-device sample made a wrong parse look right**, which is the same
-shape as the detector failures in `docs/pcm-hunt.md`. Nothing checked this for
+shape as the detector failures in `docs/research/sharc/pcm-hunt.md`. Nothing checked this for
 eight days because nothing could.
 
 Sections are laid out on 16-byte boundaries, in ascending offset order, after

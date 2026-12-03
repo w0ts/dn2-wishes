@@ -8,7 +8,7 @@ For each pair, in both orders, three questions with checkable answers:
    expects, so a mod that would silently land on another's work refuses here.
 3. **Order** -- if one order applies and the other does not, the pair combines
    only in the order the CLI uses (`APPLY_LAST`). A mod that copies part of
-   the image (`COPIES`, lfo4's parameter table) also makes a pair order-only
+   the image (`COPIES`; lfo4's parameter table, until LFO4 was removed 2026-11-29) also makes a pair order-only
    when the other mod edits what it copies: applied after it, that edit still
    finds its stock bytes, applies cleanly, and lands on a copy nothing reads.
 
@@ -16,7 +16,7 @@ What this cannot see is a **functional** clash: two mods that write disjoint
 bytes and still fight over one feature. Those are recorded by hand in
 `NOTES`, each with its evidence, and a pair carries its note alongside
 whatever the tooling says. Nor is any of this a hardware result -- no combined
-image has been flashed -- which `docs/mods-compatibility.md` states beside the
+image has been flashed -- which `docs/guides/tools/mods-compatibility.md` states beside the
 table.
 """
 
@@ -37,17 +37,6 @@ NOTES: dict[frozenset, str] = {
     frozenset(("arpmodes", "midiarp")):
         "a MIDI track's arp runs the same step, so SHUF and RAND should reach MIDI tracks; "
         "not run.",
-    frozenset(("fxmod", "lfo4")):
-        "emulator, 2026-09-26: the LFO4 slot harness and a turn of all eight LFO4 dials match "
-        "lfo4 alone; fxmod's DEST checks and names match fxmod alone; every LFO page, LFO4's "
-        "included, gains the same 24 FX destinations. The hooks are on different paths "
-        "(fxmod's slot lookup at 0x400dc02a is asked above slot 100 only while the DEST list "
-        "is built). Not exercised: LFO4 aimed at an FX destination. fxmod's own helper at "
-        "0x4028ea02 keeps the stock table bounds, so it would answer LFO4's own entries with "
-        "-1; it is only ever called with destination entries.",
-    frozenset(("lfo4", "moddest")):
-        "measured: with moddest applied first, all 13 masks it opens are in lfo4's "
-        "relocated table (test/test_lfo4_mod.py).",
 }
 
 

@@ -1,5 +1,5 @@
 /* The DSP and CLIP labels while the DN2 starts (2026-11-20, the User: "at boot it says !CLIP and !DSP... I suppose
- * it's the boot-up, but can we fix it?"; docs/meter.md, "The labels while the DN2 starts").
+ * it's the boot-up, but can we fix it?"; docs/design/ui/meter.md, "The labels while the DN2 starts").
  *
  * At power-on the ColdFire's labels see the DSP's first reports: the guard's skips and its load while every voice and
  * every machine is set up (perc2b), and the clip word of our DSP program's first blocks, when stock's buffers (the

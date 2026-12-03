@@ -1,4 +1,4 @@
-"""LIVE SELECT (csrc/msel/msel.c, live.c, live.S; docs/live-select.md): MACHINE SEL and the FUNC + G filter list
+"""LIVE SELECT (csrc/msel/msel.c, live.c, live.S; docs/design/ui/live-select.md): MACHINE SEL and the FUNC + G filter list
 commit the type under a resting cursor, YES keeps it, NO puts the type and the whole sound back; its setting is a row
 of SETTINGS > PERSONALIZE, kept in the mod's settings sector as a flag that turns it off (default on)."""
 
@@ -73,3 +73,16 @@ def test_the_gate_runs_both_steps():
     assert '("msel", "MACHINE SEL in two columns (ColdFire)")' in gate
     assert '("livesel", "LIVE SELECT (ColdFire)")' in gate
     assert '("ls_commits", "LIVE SELECT (ColdFire)")' in gate and '("msel_draw", "MACHINE SEL in two columns (ColdFire)")' in gate
+
+
+def test_leaving_without_yes_reverts_only_a_committed_preview():
+    # 2026-11-27 (the User): a list closed without YES goes back to its baseline, as NO, only after a LIVE SELECT commit
+    m = re.search(r"static void ls_closed\(void\)\n{\n(.*?)\n}\n", MSEL_C, re.S)
+    assert m and "if (ls_dirty && live_on())" in m.group(1) and "ls_revert(ls_model, 0);" in m.group(1)
+    poll = re.search(r"void msel_poll\(void\)\n{\n(.*?)\n}\n", MSEL_C, re.S).group(1)
+    assert "if (ls_v)\n            ls_closed();" in poll                        # the view gone: closed
+    assert "ls_save(ls_track, ls_model);" in poll                                # a YES that stayed: the new baseline
+    key = re.search(r"static void ls_key\(u32 code\)\n{\n(.*?)\n}\n", MSEL_C, re.S).group(1)
+    assert key.index("ls_commit(v);") < key.index("ls_save(ls_track, ls_model);")   # YES: pending first, then kept
+    assert "how == DISCARD || (how == OTHER && ls_dirty)" in MSEL_C              # FUNC + G: another key or knob
+    assert "else if (how == OTHER)\n            is_back();" in MSEL_C             # INSERT SEL: another key

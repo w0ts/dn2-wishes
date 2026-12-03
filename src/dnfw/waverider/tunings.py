@@ -1,4 +1,4 @@
-"""v0.61 microtuning: the factory tunings (docs/microtuning.md).
+"""v0.61 microtuning: the factory tunings (docs/design/ui/microtuning.md).
 
 A tuning is 12 offsets in tenths of a cent, one per semitone above its ROOT (pc 0..11), against
 12-TET, repeating every octave. The audio side adds them to a voice's NOTE word

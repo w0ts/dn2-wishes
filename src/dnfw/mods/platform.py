@@ -12,7 +12,7 @@ The loader copies the area's header and its data chunks to `RUNTIME_VA` plus
 their offset, and each `CODE` chunk to its own load address, before the BSS
 clear. So a second mod does not undo the first: it **adds** its chunks to the
 area that is already there (`join`). That is octabam's platform loader and
-elekloader's core, reduced to what this firmware needs (`docs/references.md`).
+elekloader's core, reduced to what this firmware needs (`docs/research/references.md`).
 
 ## Order
 

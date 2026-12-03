@@ -18,7 +18,7 @@ does. Every choice above lands in a `BOOT` chunk of the appended data area.
 
 ## How it works, and how it was proven
 
-- The intro is a polar tunnel sampling a **source bitmap** (`docs/display-path.md`).
+- The intro is a polar tunnel sampling a **source bitmap** (`docs/research/coldfire/display-path.md`).
   Each frame the stamp copies the chosen image over that bitmap, keyed on the
   intro's own frame counter, so the mark is scattered by the tunnel like the logo.
 - The images are **appended past the end of MAIN OS** and copied above BSS at

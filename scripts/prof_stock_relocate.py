@@ -59,7 +59,7 @@ def frames(B, nblocks):
 
 def tiny(x, y):
     """both words are floats below 1e-30: the runner's stale-read of the pointer words as audio (the stereo
-    blocks at 0x257ee8 overlap the pointer copy at 0x257ea8, and the runner reads them unscaled: docs/inserts.md),
+    blocks at 0x257ee8 overlap the pointer copy at 0x257ea8, and the runner reads them unscaled: docs/design/effects/inserts.md),
     denormal-level and not on the unit"""
     import struct
     f = lambda w: abs(struct.unpack("<f", struct.pack("<I", (w or 0) & 0xFFFFFFFF))[0])   # noqa: E731

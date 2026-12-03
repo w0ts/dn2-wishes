@@ -17,7 +17,7 @@ they still meet their start.
 
 ## Parity
 
-`site/js/batspin.js` must produce identical pixels (`scripts/js_batspin_check.mjs`).
+`upstream-site/js/batspin.js` must produce identical pixels (`scripts/js_batspin_check.mjs`).
 `sin` is not correctly rounded in either language, so it is computed here from a
 polynomial of plain multiplies and adds, which are.
 """

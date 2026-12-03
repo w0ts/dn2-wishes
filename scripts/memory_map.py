@@ -82,7 +82,7 @@ def site_of(va: int) -> str:
     return next((w for lo, hi, w in SITES if lo <= va < hi), "")
 
 
-# The image, from docs/memory-map.md (1.11 section).
+# The image, from docs/research/coldfire/memory-map.md (1.11 section).
 IMAGE_REGIONS = [
     (0x40000400, 0x40000600, "boot", "reset vector and C runtime bring-up"),
     (0x40000600, 0x401D0000, "code", "program code, about 1.95 MB"),

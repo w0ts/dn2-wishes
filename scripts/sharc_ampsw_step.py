@@ -1,4 +1,4 @@
-"""AMP ON/OFF's bypass in Elektron's own DSP code (2026-11-20, the User; dnfw.waverider.ampsw, docs/live-select.md):
+"""AMP ON/OFF's bypass in Elektron's own DSP code (2026-11-20, the User; dnfw.waverider.ampsw, docs/design/ui/live-select.md):
 the gate's `ampdsp` step, the SHARC runner on this tree's DSP image (dnfw.waverider.dsp.section7).
 
 Voice slot 0 plays SOPHIE (a drum machine of ours) on track 0, slot 1 WaveTone on track 1, each slot on its own track

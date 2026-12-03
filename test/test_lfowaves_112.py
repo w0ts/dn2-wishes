@@ -1,8 +1,8 @@
-"""lfowaves on OS 1.12 (2026-11-14, the User: "Port both"; docs/lfo-112-port.md) and the DN2_LFO4 option.
+"""lfowaves on OS 1.12 (2026-11-14, the User: "Port both"; docs/design/modulation/lfo-112-port.md).
 
 lfowaves was ported with scripts/port_os112.py (its sources and generator chain) and regenerated against stock 1.12
-(scripts/gen_lfo_waves_code.py); the shipped build applies it after waverider (dnfw.mods.SHIPPED). lfo4 waits:
-our code's side of it is behind DN2_LFO4, on by default since v0.56.2 (DN2_LFO4=0 turns it off)."""
+(scripts/gen_lfo_waves_code.py); the shipped build applies it after waverider (dnfw.mods.SHIPPED). lfo4, ported
+behind DN2_LFO4, was removed 2026-11-29."""
 
 from __future__ import annotations
 
@@ -51,31 +51,21 @@ def test_its_hand_written_addresses_are_1_12s():
 
 def test_the_shipped_build_applies_lfowaves_after_waverider():
     from dnfw.mods import shipped
-    assert shipped({"DN2_LFO4": "0"}) == shipped({"DN2_LFO4": ""}) == ("waverider", "lfowaves", "safemode")
+    assert shipped() == ("waverider", "lfowaves", "safemode")
     patcher = (ROOT / "tools/patcher/dn2patch.py").read_text()
-    assert "for mid in SHIPPED" in patcher and '"--mod", "waverider", "-o"' not in patcher
+    # (450286cc, 2026-11-26: the patcher's _apply runs `dnfw mods apply` with a list of mods; the Wishes build's is SHIPPED)
+    assert "_apply(dn2, out, list(SHIPPED))" in patcher and 'for x in ("--mod", mid)' in patcher
+    assert '"--mod", "waverider", "-o"' not in patcher
     gate = (ROOT / "scripts/ship_gate.py").read_text()
     assert gate.count("for mid in SHIPPED") == 1 and '("lfowaves", "LFO waveforms' in gate
     assert "for mid in SHIPPED" in (ROOT / "scripts/web_bundle.py").read_text()
 
 
-def test_dn2_lfo4_is_off_unless_turned_on(monkeypatch):
-    # 2026-11-16 (v0.56.2, the User: "now"): on by default; 2026-11-19 (the User: "lfo4 i think we can drop behind a
-    # build flag"): off by default, DN2_LFO4=1 turns it on
-    from dnfw.waverider import pages
-    monkeypatch.delenv("DN2_LFO4", raising=False)
-    assert not pages.lfo4_on()
-    monkeypatch.setenv("DN2_LFO4", "0")
-    assert not pages.lfo4_on()
-    monkeypatch.setenv("DN2_LFO4", "1")
-    assert pages.lfo4_on()
-    cpage = (ROOT / "src/dnfw/waverider/cpage.py").read_text()
-    assert 'if PG.lfo4_on():\n            defines["DN2_LFO4"] = 1' in cpage
-
-
-def test_dn2_lfo4_on_adds_lfo4_and_its_gate_step():
+def test_lfo4_is_gone_whatever_dn2_lfo4_says(monkeypatch):
+    """2026-11-29 (the User: "LFO4? We don't have it anymore"): no DN2_LFO4 option, no lfo4 mod, no gate step"""
     from dnfw.mods import shipped
-    assert shipped({"DN2_LFO4": "1"}) == ("waverider", "lfowaves", "lfo4", "safemode")   # (safemode last, 2026-11-21)
-    assert shipped({}) == ("waverider", "lfowaves", "safemode")     # (off by default since 2026-11-19)
-    gate = (ROOT / "scripts/ship_gate.py").read_text()
-    assert '("lfo4", "LFO4: modulating' in gate and "scripts/emu_lfo4.py" in gate
+    monkeypatch.setenv("DN2_LFO4", "1")
+    assert shipped() == shipped({"DN2_LFO4": "1"}) == ("waverider", "lfowaves", "safemode")
+    for f in ("src/dnfw/waverider/cpage.py", "src/dnfw/waverider/pages.py", "scripts/ship_gate.py"):
+        assert '"DN2_LFO4"' not in (ROOT / f).read_text() and "lfo4_on" not in (ROOT / f).read_text(), f
+    assert not (ROOT / "src/dnfw/mods/lfo4.py").exists() and not (ROOT / "csrc/lfo4").exists()

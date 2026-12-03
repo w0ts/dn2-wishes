@@ -1,6 +1,6 @@
 """One program, two backends: SHARC assembly text, and its exact execution in Python.
 
-PERC's DSP code (docs/perc.md) is written once, as calls on a `Prog`. In **emit** mode each
+PERC's DSP code (docs/design/machines/perc.md) is written once, as calls on a `Prog`. In **emit** mode each
 call appends the instruction it stands for to the assembly; in **run** mode it performs
 that instruction on a register file and a memory, with the SHARC's semantics for the
 forms we use: float32 arithmetic rounded to nearest, FLOAT/TRUNC, 32-bit integer
@@ -370,6 +370,16 @@ class Prog:
         if self.run:
             x = self.F(a)
             v = int(math.trunc(x)) if math.isfinite(x) else 0
+            self.setR(d, max(-(1 << 31), min((1 << 31) - 1, v)))
+
+    def fix_by(self, d: int, a: int, s: int, note: str = "") -> None:
+        """v0.72: Rd = FIX Fa BY Rs: Fa times 2^Rs, rounded to the nearest integer, a tie to even
+        (MODE1.TRUNCATE is clear in our code, as our float arithmetic's rounding to nearest
+        already requires). One instruction where the exact 56300 products took thirty."""
+        self.e(f"R{d} = FIX F{a} BY R{s};", note)
+        if self.run:
+            x = self.F(a)
+            v = round(x * 2.0 ** s32(self.r[s])) if math.isfinite(x) else 0
             self.setR(d, max(-(1 << 31), min((1 << 31) - 1, v)))
 
     def float_(self, d: int, a: int, s: int, note: str = "") -> None:
@@ -942,19 +952,25 @@ class Prog:
                 self.loop0_subs.setdefault(name, []).append(where)
         return self.loop_r(0, n_from, checked, one)
 
-    def loop_hw(self, n_from: int, body, cnt: int = 12) -> None:
+    def loop_hw(self, n_from: int | None, body, cnt: int = 12) -> None:
         """perf, 2026-11-11: a hardware loop, `R<cnt> = N; LCNTR = R<cnt>, DO end UNTIL LCE;`, the firmware's own
         form (type 12a_ureg: digikit's executor runs it; the standalone 13a it does not): no counter, no jump, no
         loop instructions at all. BODY: straight-line, at least two instructions, no jump or call, and (the
         PRM's VISA rule, gate_hwrules.py) its last 11 instructions all 48-bit encodings, that is each with a
         memory move or a condition (a plain compute is a 32-bit one): the caller adds a harmless move. R<cnt>
-        keeps N (LCNTR is loaded from it). The end label sits on the body's last instruction."""
+        keeps N (LCNTR is loaded from it). The end label sits on the body's last instruction.
+        N_FROM None (2026-11-22, fdn8-hw): the count is in R<cnt> already, and is not 0 (LCNTR = 0 would run the
+        body 2^32 times); unlike loop_r, R<cnt> keeps it after the loop. selas emits every body instruction in
+        its 48-bit form (its DO-loop rule), so the VISA end rule holds without padding moves."""
         self._no_simd()
-        assert n_from >= 2
-        self.iconst(cnt, n_from)
+        if n_from is not None:
+            assert n_from >= 2
+            self.iconst(cnt, n_from)
         if self.run:
+            n = n_from if n_from is not None else s32(self.r[cnt])
+            assert n > 0, "loop_hw: a count of 0 or less would run 2^32 times"
             self.e(f"LCNTR = R{cnt}, DO 0x0 UNTIL LCE;")
-            for _ in range(n_from):
+            for _ in range(n):
                 body()
             return
         end = self.label("hwend")

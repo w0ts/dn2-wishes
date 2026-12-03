@@ -33,7 +33,7 @@ MACHINE_STATE = {
     2: (0x54C8, 0x2E8),      # FM Drum   (init sw 0x1c7069)
     3: (0x8348, 0x55C),      # Swarmer   (init sw 0x1c8246)
 }
-MACHINES = ("FM Tone", "WaveTone", "FM Drum", "Swarmer", "MIDI")   # docs/machine-list.md
+MACHINES = ("FM Tone", "WaveTone", "FM Drum", "Swarmer", "MIDI")   # docs/design/machines/machine-list.md
 
 # the render call each machine type gets from sw 0x1c8ef1's per-type loops
 MACHINE_RENDER = {0: 0x1C54C7, 1: 0x1C6D4A, 2: 0x1C778B, 3: 0x1C85AD}

@@ -1,10 +1,10 @@
 """Who reads a parameter record, and how is its address formed?
 
-    # in WSL, with digikit's venv (docs/emulator.md):
+    # in WSL, with digikit's venv (docs/guides/tools/emulator.md):
     DT2_SECTIONS=/root/dn2-sections-111 DT2_SYX=<the 1.11 .syx> \
         /root/dn2-emu-venv/bin/python -u scripts/emu_param_reader.py
 
-`docs/lfo4-build-plan.md` says a page record's eight entries are parameter
+`docs/design/modulation/lfo4-build-plan.md` says a page record's eight entries are parameter
 table indices plus one, on the strength of the names lining up. Three static
 reads since say the mechanism is unread: the table at `0x401f7fc8` has **no
 literal reference anywhere in the image**, no record boundary from -2 to +39

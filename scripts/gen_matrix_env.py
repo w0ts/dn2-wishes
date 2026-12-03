@@ -1,4 +1,4 @@
-"""The matrix's envelope tables (csrc/matrix/env_table.h, docs/matrix.md): stock 1.12's AMP envelope as measured in
+"""The matrix's envelope tables (csrc/matrix/env_table.h, docs/design/modulation/matrix.md): stock 1.12's AMP envelope as measured in
 Elektron's own DSP code (csrc/matrix/amp_env.json, the SHARC runner), knob by knob, for the ColdFire clone that ENV1
 and ENV2 run once a frame (one DSP block, 32 samples).
 

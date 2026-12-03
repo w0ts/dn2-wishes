@@ -1,4 +1,4 @@
-/* SAFE MODE (docs/safe-mode.md): what the kernel chunk (kernel.c) and the normal-boot half (normal.c, in the
+/* SAFE MODE (docs/design/system/safe-mode.md): what the kernel chunk (kernel.c) and the normal-boot half (normal.c, in the
  * page renderer's chunk) share. Stock Digitone II OS 1.12 addresses.
  *
  *   RAM mark     SM_MARK, 32 B (in a reserved 256 B), above BSS: read and wiped by the kernel's init at every boot,
@@ -27,16 +27,22 @@
 #define SM_KIND_NORMAL 2u                    /* NORMAL-ONCE: one normal boot, old failures not counted */
 
 #define SM_TRIES_MAX  2u                     /* SAFE resets in a row without a healthy boot; then a normal boot */
+#define SM_STOCK_TRIES_MAX 0xFFu             /* (the count stops there; only 0 or not matters) */
 #define SM_HEALTHY    3630u                  /* panel ticks of UI (121 a second on the unit): 30 s */
 
 /* the mark: 32 B */
 struct sm_mark {
-    uint32_t magic, kind, build, why, spare[3], crc;      /* crc: CRC-32 of the 28 bytes before it */
+    uint32_t magic, kind, build, why;
+    uint32_t stock;                         /* 2026-11-22 dual boot: 1 = this SAFE boot tries stock's DSP program */
+    uint32_t spare[2], crc;                 /* crc: CRC-32 of the 28 bytes before it */
 };
 
 /* the record: the first 32 B of the sector, the rest zero */
 struct sm_rec {
-    uint32_t magic, version, build, pending, safe_tries, entered, spare, crc;
+    uint32_t magic, version, build, pending, safe_tries, entered;
+    uint32_t stock_tries;                   /* 2026-11-22 dual boot: SAFE marks with stock's DSP program since the last
+                                             * healthy boot, NO answer or new build (0 before: the spare word) */
+    uint32_t crc;
 };
 
 /* what this boot's mark said, in the kernel's .data (the head itself is constant: the RAM guard checks it) */
@@ -44,6 +50,7 @@ struct sm_live {
     volatile uint32_t kind;                 /* SM_KIND_*, written by the kernel's init */
     volatile uint32_t applied;              /* 1 when this boot runs as SAFE MODE */
     volatile uint32_t reason;               /* the mark's why: 1 a boot that never became healthy, 2 STOP held */
+    volatile uint32_t stock;                /* 2026-11-22: 1 when O5/O6 were written and O1 is sm_stock7 */
 };
 
 extern struct sm_live sm_live;              /* (kernel.c; question.c reads it) */

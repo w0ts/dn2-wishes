@@ -14,7 +14,7 @@ from dnfw.md import rom
 
 def _need_rom():
     if not rom.available():
-        pytest.fail("needs the Machinedrum's firmware: MD_OS_BIN (docs/md.md)")
+        pytest.fail("needs the Machinedrum's firmware: MD_OS_BIN (docs/design/md-mnm/md.md)")
 
 
 def test_each_layout_gets_its_own_tables_whatever_was_built_first():

@@ -14,7 +14,7 @@ branch never holds Elektron firmware (see the note at the end).
 OS's USB upgrade receives into, and the receiver does not check: the transfer stalls at
 the very end (nothing is written to flash; a power cycle clears it). Their sections
 below are kept for the record; the files are gone from `builds`. Every build from v0.8
-on is checked against that limit by the gate (`docs/usb-upgrade-limit.md`).
+on is checked against that limit by the gate (`docs/research/os-file/usb-upgrade-limit.md`).
 
 **Only flash a file whose sha256 matches its gate record** (`CLEARED TO FLASH` from
 `scripts/ship_gate.py`; CLAUDE.md). The sha256 is listed below and in the
@@ -24,7 +24,7 @@ Every flash, every version:
 
 1. **Back up the +Drive** with Elektron Transfer.
 2. **Low volume.** Flash over USB as usual; keep the proven DIN recovery cable at hand.
-3. Run the **regression check** (about 10 minutes, `docs/SAFETY.md`): boots with no
+3. Run the **regression check** (about 10 minutes, `docs/guides/process/SAFETY.md`): boots with no
    `EXCEPTION`; one track each of FM Tone, FM Drum, WaveTone, Swarmer and a MIDI track
    all play as before; chorus, delay, reverb, master overdrive and compressor;
    pattern change, song mode, a p-lock, an LFO on a stock machine; SAVE PROJECT,
@@ -34,6 +34,21 @@ Every flash, every version:
 
 | version | date | adds | download | gated |
 |---|---|---|---|---|
+| v0.80 | 2026-12-02 | **Preview** (AUTO-PREVIEW in the +DRIVE browser's action menu, as the DT2's; SLCE / LEN read-outs "Slice Select=7" / "Slice Length=1" in the title bar; the KB Octave and every stock pop-up now shown over the mod's pages) | `builds/v0.80-PREVIEW/` | yes |
+| v0.79 | 2026-12-01 | **Moves** (move samples and folders, sub-folders too, on the +Drive from Sample Import; no mod screen over a stock question, progress or message; lighter idle frames, oksami) | `builds/v0.79-MOVES/` | yes |
+| v0.78 | 2026-11-30 | **One voice** (PERC, SLICE and Monomachine tracks start on one voice; raise VOICES by hand) | `builds/v0.78-ONEVOICE/` | yes |
+| v0.77 | 2026-11-29 | **Lighter** (less work every audio frame on the ColdFire when slides, MUTE SRC or sample voices aren't in use; one scan of the sample voices a frame) | `builds/v0.77-LIGHTER/` | yes |
+| v0.76-t4 (TEST) | 2026-12-01 | TEST build: **stereo on voices 9-16** -- NOT fixed on the unit: voices 9-16 still play L only (a tester, 2026-12-01; being measured). (t4 changed t3's sum hook: the stereo code read the wrong voice's track and fade, so stereo could still go mono or come out on another track as voices were stolen and reused). v0.76 otherwise unchanged; v0.76 stays the latest release here (v0.78 is out on the release line) | `builds/test/v0.76-t4-STEREO/` | yes |
+| v0.76-t3 (TEST) | 2026-11-30 | TEST build: **stereo on every voice** (fixes t2: on voices 9-16 a stereo sample went mono, and another track's sound could be lost until a power cycle). v0.76 otherwise unchanged; v0.76 stays the latest release here (v0.77 is out on the release line) | `builds/test/v0.76-t3-STEREO/` | yes |
+| v0.76-t2 (TEST) | 2026-11-29 | TEST build: **stereo samples stay stereo** (fixes t1: after a while stereo samples played in mono; a stereo note's slot was never freed). v0.76 otherwise unchanged; v0.76 stays the latest release | `builds/test/v0.76-t2-STEREO/` | yes |
+| v0.76-t1 (TEST) | 2026-11-28 | TEST build: **true stereo samples** (the second try; v0.54-t1 was pulled). v0.76 otherwise unchanged; v0.76 stays the latest release | `builds/test/v0.76-t1-STEREO/` | yes |
+| v0.76 | 2026-11-26 | **FLEX takes on their step** (they started a sixth of a step late: Dubmaster's 41 ms at 60 BPM, 18 at 120; now within ~2 ms) and **PERFORM macros that glide** (fine offsets moved smoothly, no zipper; D4) | `builds/v0.76-FLOW/` | yes |
+| v0.75 | 2026-11-25 | **Lighter P-I machines** (their block memory in the DSP's fast L1, bit-identical: PI-SD/PI-RS -47 %, PI-CC/RC/HH -36 %) and **FLEX takes of a track follow its LEVEL** (NiKo: they were recorded before it) | `builds/v0.75-PILEVEL/` | yes |
+| v0.74 | 2026-11-25 | **Live recording no longer drags the sequencer** (REC + PLAY with 6-7 keys: each recorded key cleared its step's slide locks in three passes; now one) | `builds/v0.74-LIVEREC/` | yes |
+| ~~v0.73-t1 (TEST)~~ PULLED | 2026-11-25 | **pulled (2026-11-25): crashed at start-up on a unit.** TEST build: the mod on OS 1.12, for Outbox 8 (main outputs through it, FUNC + UP/DOWN in its menus); v0.72 otherwise unchanged | `builds/test/v0.73-t1-OS112/` | yes |
+| v0.72 | 2026-11-23 | **Lighter Machinedrum/Monomachine engines**, part one: EFM, TRX and VO-6 use the DSP's float multiply where the 56300's exact arithmetic made no audible difference (EFM-CY -26 %, TRX-S2 -16 %, VO-6 -14 %) | `builds/v0.72-LIGHTER/` | yes |
+| v0.71 | 2026-11-23 | **FLEX levels** to NiKo's measurements: a track's take +6 dB, MAIN/IN takes +4 dB (v0.68's +24 was 18-20 dB too hot) | `builds/v0.71-LEVELS/` | yes |
+| v0.70 | 2026-11-22 | **arp scale lock** (ARP OFS IN SCALE: arp offsets in degrees of the track's scale) and **in-key transpose** ([KEYBOARD] + [FUNC] + [+]/[-] by degrees), w-winter's mods from upstream; **PERFORM fix**: macros move every voice playing their track | `builds/v0.70-INKEY/` | yes |
 | v0.69 | 2026-11-21 | **PERFORM**: eight Analog Four MKII-style macros ([MOD] + [FX]), each offsetting up to five parameters on any tracks, saved per project, PERF MUTE; **DSP limit**: MACHINE SEL refuses a machine that would take the kit past what the DSP can run | `builds/v0.69-PERFORM/` | yes |
 | v0.68 | 2026-11-21 | **machine icons**: MACHINE SEL's left pane shows the mod machine under the cursor, its icon and name (the owner's sheet); **FLEX takes 12 dB louder** (a track's and MAIN/IN's, +24 dB) | `builds/v0.68-ICONS/` | yes |
 | v0.67 | 2026-11-21 | **the arpeggiator on MIDI tracks**: the ARPEGGIATOR menu on a MIDI track, its notes sent over MIDI one per arp step with N.LEN (upstream's midiarp, Angel Linares) | `builds/v0.67-MIDIARP/` | yes |
@@ -98,21 +113,565 @@ Every flash, every version:
 | v0.10 | 2026-10-20 | No more dead notes on RESONATOR/CZ (voice stealing); PING/SHFT TYPE by name; Waverider osc 2 (page 2); GRAN granular filter type | `builds/v0.10-GRAN/` | yes |
 | v0.9 | 2026-10-19 | CZ's release: the DCW envelope runs on past its sustain step at note-off, as on a real CZ | `builds/v0.9-CZ-release/` | yes |
 | v0.8 | 2026-10-18 | Everything in v0.7 (CZ PHASE, RESONATOR, SHIFT, PING, Waverider), sized to fit the USB upgrade: Waverider has 9 tables (BITS, PHAS out) | `builds/v0.8-CZ/` | yes |
-| v0.7 | 2026-10-18 | CZ PHASE machine (Casio CZ phase distortion), 8-step DCW envelope on pages 2–3, up to 6 voices | **withdrawn**: too big for the USB upgrade (`docs/usb-upgrade-limit.md`) | yes, but over 2 MiB |
-| v0.6 | 2026-10-18 | RESONATOR machine (Rings-style modal resonator), up to 4 voices | **withdrawn**: too big for the USB upgrade (`docs/usb-upgrade-limit.md`) | yes, but over 2 MiB |
-| v0.5 | 2026-10-18 | SHIFT filter type (frequency shifter) beside PING; DSP memory packed tighter | **withdrawn**: too big for the USB upgrade (`docs/usb-upgrade-limit.md`) | yes, but over 2 MiB |
-| v0.4 | 2026-10-13 | PING filter type (SVF / LADR / VCFQ / LPG) on the FLTR page, any machine | **withdrawn**: too big for the USB upgrade (`docs/usb-upgrade-limit.md`) | yes, but over 2 MiB |
+| v0.7 | 2026-10-18 | CZ PHASE machine (Casio CZ phase distortion), 8-step DCW envelope on pages 2–3, up to 6 voices | **withdrawn**: too big for the USB upgrade (`docs/research/os-file/usb-upgrade-limit.md`) | yes, but over 2 MiB |
+| v0.6 | 2026-10-18 | RESONATOR machine (Rings-style modal resonator), up to 4 voices | **withdrawn**: too big for the USB upgrade (`docs/research/os-file/usb-upgrade-limit.md`) | yes, but over 2 MiB |
+| v0.5 | 2026-10-18 | SHIFT filter type (frequency shifter) beside PING; DSP memory packed tighter | **withdrawn**: too big for the USB upgrade (`docs/research/os-file/usb-upgrade-limit.md`) | yes, but over 2 MiB |
+| v0.4 | 2026-10-13 | PING filter type (SVF / LADR / VCFQ / LPG) on the FLTR page, any machine | **withdrawn**: too big for the USB upgrade (`docs/research/os-file/usb-upgrade-limit.md`) | yes, but over 2 MiB |
 | v0.3 | 2026-10-11 | Waverider W2: all page-1 controls, built-in scanner, its names in the LFO lists | `builds/v0.3-Waverider-W2/` | yes |
 | v0.2 | 2026-10-11 | Waverider W5: 11 tables, POS glide, display that follows the sound | none (superseded) | before the gate |
 | v0.1 | 2026-10-06 | Waverider: a wavetable machine in MACHINE SEL | none (superseded) | before the gate |
 
 ---
 
+## v0.80 — PREVIEW (AUTO-PREVIEW in +DRIVE; SLCE / LEN read-outs; stock pop-ups over the mod's pages)
+
+`DN2mod_v0.80_PREVIEW_OS1.11.syx`
+sha256 `1242468296d4f6ab556928761218a2b78c60009d125cdbaf6c97d395ebde6d91`
+Gate: CLEARED TO FLASH, 2026-12-02 (every step, incl. the new popup step: KEYBOARD's pop-up over the
+RECORDER pixel for pixel as over a stock page, sliding in and up, v0.79 failing it; readout: SLCE and
+LEN each one read-out a turn with their own text, other knobs none; autopv: ticked in the menu, each
+sample the cursor lands on plays at once, a held arrow plays only where it stops, unticked nothing;
+DIRECT JUMP's persist case now also reads and keeps AUTO-PREVIEW's bit). Source: commit `ab71583`
+(branch `v080`; on the owner's laptop runner).
+
+v0.79 MOVES, plus:
+
+**AUTO-PREVIEW** (owner, as the Digitakt II's sample browser). The +DRIVE and PROJECT RAM browser's
+action menu (RIGHT) has a new last row, **AUTO-PREVIEW**, with a tick box. YES ticks it. Ticked, every
+sample the cursor lands on plays at once (the first ten seconds, as FUNC + YES's preview), and moving
+on stops it; folders play nothing. Holding an arrow down plays nothing while the list runs on, then the
+sample it stopped on. Letting go of YES or FUNC does not stop it. The setting is the instrument's, kept
+with DIRECT JUMP's (not per project). The menu now scrolls when it has more than six rows.
+
+**SLCE and LEN read-outs** (owner, as the Digitakt II's). Turning SLCE or LEN on a SLICE or GRID track
+shows "Slice Select=7" or "Slice Length=1" in the title bar, with the Digitone's own pop-up: it looks,
+slides in and times out like every stock read-out. The value under the knob still shows too.
+
+**Stock pop-ups over the mod's pages** (v0.79's known issue). The KB Octave pop-up (KEYBOARD, or UP in
+KEYBOARD mode), and every other stock title-bar read-out, was drawn under the mod's pages and so never
+seen. It is now drawn over them.
+
+**Tests**
+1. The regression check (top of this file).
+2. +DRIVE browser: RIGHT on a sample, the last row AUTO-PREVIEW, YES: the box ticks, the menu stays.
+   NO: the sample under the cursor plays. DOWN: the next plays. Hold DOWN: nothing until you let go,
+   then the one it stopped on. On a folder: nothing. Untick: nothing plays as you move.
+3. Power off and on: AUTO-PREVIEW as you left it.
+4. A SLICE track: turn SLCE, then LEN: "Slice Select=N" / "Slice Length=N" in the title bar, then it
+   goes away as stock's do.
+5. On a mod page (a sample machine's, the RECORDER, PERC): KEYBOARD: the KB Octave pop-up shows.
+
+**Known issues**
+- This is a 1.11 build.
+- VOICE SETUP does not show the one-voice lock on a track whose machine was loaded before v0.78 (the
+  count reads one less: "15 available"). On the list.
+- Stereo samples are only in the stereo TEST build (v0.76-t4), and on voices 9-16 they still play left
+  only. The likely cause is found (the stereo code read the right-side pan gain from the wrong place),
+  and the emulator agrees as far as it can show; a test build follows once it is confirmed on a unit.
+- Everything listed for v0.79.
+
+## v0.79 — MOVES (move samples and folders on the +Drive; no mod screen over a stock dialog)
+
+`DN2mod_v0.79_MOVES_OS1.11.syx`
+sha256 `10559a825030ec324c0fb9a57a2e57c17f46c66b5480d7c5860cf1f4d94510f2`
+Gate: CLEARED TO FLASH, 2026-12-01 (every step, incl. the new dialogs step: no mod screen drawn over a stock question, progress or message box; the sample library's MOVE checks: a sample into a folder, a folder with all inside it into another or to the top, every refusal, six levels deep, one sector written, read back; oksami's interrupt fast-path checks; passes reused only where every input was byte-identical). Source: commit `39837a9` (branch `v079`; on the owner's laptop runner).
+
+v0.78 ONEVOICE, plus:
+
+**Move samples and folders** (owner). The Sample Import page on the patcher site can now move
+samples and folders on the +Drive: drag onto a folder or onto the path at the top, or tick and use
+**Move to…**. A folder moves with everything inside it, sub-folders too, into another folder or to
+the top. The instrument refuses a move that would put a folder inside itself, go deeper than six
+levels, or clash with a name already there, and nothing is changed when it refuses. The page shows
+these controls only on v0.79 or later (link 8). The computer's own samples now show in their
+folders too, opening and closing like Elektron Transfer's.
+
+**No mod screen over a stock dialog** (an idea from w0ts's DN2 Wishes fork). When the Digitone
+asks a question, shows progress or a message, the mod's own pages now stay out of the way; before,
+only the NAME screen did.
+
+**Lighter interrupt work** (oksami, PR #6). The slide and record locks are found in one scan of a
+trig's locks instead of three, and PERFORM and microtuning skip their per-frame work when nothing is
+active.
+
+**Smaller things**
+- The SMP tag on a sample machine's track box is gone; stock's SYN shows (owner).
+
+**Tests**
+1. The regression check (top of this file).
+2. Sample Import: move a sample into a folder, then a folder with a sub-folder into another
+   folder, then back to the top. Check on the Digitone that the samples are where the page says
+   and still load.
+3. Try to move a folder into its own sub-folder: refused, nothing changes.
+4. SAVE PROJECT AS and a sample LOAD while on a mod page: the stock question and progress boxes
+   show clean, nothing of the mod's page drawn over them.
+5. PERFORM macros, microtuning and slides/REC locks behave as on v0.78.
+
+**Known issues**
+- On a mod page, stock's "KB Octave" pop-up (KEYBOARD, or UP in KEYBOARD mode) is drawn under the
+  mod's page, so you don't see it; the octave still changes. Planned for v0.80.
+- Stereo samples are only in the TEST builds (v0.76-t4), not here; on voices 9-16 they still play left only (being measured).
+- Everything listed for v0.78.
+
+## v0.78 — ONEVOICE (PERC, SLICE and Monomachine tracks start on one voice)
+
+`DN2mod_v0.78_ONEVOICE_OS1.11.syx`
+sha256 `637e6e0bda7a2f1b6b0a3e92c24d19acf58534a6ded6f334d9c8c7b5d234fb89`
+Gate: CLEARED TO FLASH, 2026-11-30 (every step, incl. the new voices1: a track made PERC, SLICE or a Monomachine machine starts on one voice, a Monomachine track set to more keeps them through MACHINE SEL, and the one-voice rule asked for every type in MACHINE SEL's list; passes reused only where every input was byte-identical). Source: commit `8be0ac8` (branch `voices1`).
+
+v0.77 LIGHTER, plus:
+
+**One voice for PERC, SLICE and Monomachine tracks** (owner: "default all monomachine and PERC
+tracks to one voice, then allow the user to increase manually"; "slice should definitely be locked
+to one voice"). When a track becomes PERC, SLICE or a Monomachine machine from any other kind of
+machine, its VOICES are set to 1 through the Digitone's own VOICE SETUP, so heavy machines no longer
+take voices from the rest of the kit by default. You can still raise VOICES on that track by hand.
+From one of these kinds to another (say, DYN to STAT) the track keeps the VOICES it has, and a saved
+pattern keeps what it was saved with.
+
+**Tests**
+1. The regression check (top of this file).
+2. An FM track on DYN, then MACHINE SEL to PERC: VOICE SETUP shows 1 voice for that track; the other
+   tracks keep theirs.
+3. A Monomachine track: VOICES to 3, then MACHINE SEL to another Monomachine machine: still 3.
+4. A REPITCH track on DYN, then MACHINE SEL to SLICE: 1 voice.
+5. A project saved before v0.78 loads with the VOICES it was saved with.
+
+**Known issues**
+- A 1.11 build. Use 1.11 builds.
+- Stereo samples are only in the TEST builds (v0.76-t4), not here; on voices 9-16 they still play left only (being measured).
+- Everything listed for v0.77.
+
+## v0.77 — LIGHTER (less ColdFire work every audio frame)
+
+`DN2mod_v0.77_LIGHTER_OS1.11.syx`
+sha256 `c480c7b8edbf453a11921543b93342315d6f23f4c75bd550e9ac094c264dd887`
+Gate: CLEARED TO FLASH, 2026-11-29 (every step: preflight, DSP identity and hardware rules, ColdFire, unit, all ColdFire emulator steps incl. the new bootpoison (boot from reset with the mod's RAM full of garbage) and flexlag0 (a FLEX take on PLAY's first step), the coupled thres/flex/flexplay/mute/flexlag, boot from reset, fuzz, dead link; SHARC runner types 0-4 bit-identical to stock). Source: commit `6943bff` (branch `pi`).
+
+v0.76 FLOW, plus:
+
+**Less work every audio frame** (oksami: the mod's features cost every frame even when not in
+use). v0.77 skips the parts nothing is using:
+- the slide smoother when no slide is running;
+- MUTE SRC's voice pass when there is no FLEX track in the kit and nothing to fade;
+- the sampler's slot pass when no sample machine is playing.
+The sample voices are found in one scan a frame instead of several, and MUTE SRC reads the kit once.
+Measured in the ColdFire emulator (live recording with 7 keys): the audio interrupt averages
+41,288 instructions a frame, from v0.76's 42,347 (stock 1.11: 39,924). The sound is unchanged:
+the DSP code is the same as v0.76's.
+
+**Tests**
+1. The regression check (top of this file).
+2. A busy pattern: FM tracks, a PERC track, two sample tracks, slides on one track, the
+   sequencer playing: as v0.76, no gaps, no drift.
+3. FLEX: a take with MUTE SRC on, then off; a RECORDER TRK take of a track whose LEVEL you
+   change: the take follows LEVEL, as in v0.76.
+
+**Known issues**
+- A 1.11 build. The 1.12 test build (v0.73-t1) is pulled; use 1.11 builds for now.
+- Stereo samples are only in the TEST builds (v0.76-t2), not here.
+- Everything listed for v0.76.
+
+## v0.76-t4 — STEREO (TEST build: stereo on voices 9-16, for real)
+
+`DN2mod_v0.76-t4_STEREO_OS1.11.syx` (on `builds` under `test/v0.76-t4-STEREO/`)
+sha256 `8b56717f3689453ef74a018bb066888aa32b84e6eaaf1a742225695d2f6ea229`
+Gate: CLEARED TO FLASH, 2026-12-01 (every step, incl. the new check that the stereo code reads each voice's track and fade exactly where the DSP's own mixing loop reads them, on voices 0, 5, 9 and 15 with every voice on a different track; t3 fails that check, t4 passes; passes reused only where every input was byte-identical, run step by step under the two-hour job limit). Source: commit `5324ef6` (branch `stereo-merge`).
+
+**Known issue, found after release (2026-12-01): t4 does not fix voices 9-16.** On the unit a stereo
+sample there still plays the left channel only, on the main out and the track outputs; alone on a
+high voice it plays the mono mix. The emulator checks below could not show it (in the emulator a
+voice above 8 never reaches the track mix). No new stereo test build until the cause is measured on
+a unit and reproduced in the emulator.
+
+**A test build.** v0.76-t3 with one fix. Replaces v0.76-t3.
+
+**Fixed since v0.76-t3** (NiKo, Senpai): on voices 9-16 a stereo sample could still go mono, or
+play on the wrong track's output, as voices were stolen and reused (UNISON makes that happen fast). The
+stereo code looked up which track a voice belongs to, and how far its fade had got, in two DSP
+tables that pack two voices (track) and four voices (fade) to a word; t3 stepped through them one
+word per voice, so most voices read another voice's entry, and from voice 9 on it read the fade
+table as if it were the track table. It now
+reads them the way the DSP's own mixing loop does. The emulator's runner had hidden this because
+all its voices were on track 1; the new check puts every voice on its own track.
+
+**Tests**
+1. NiKo's and Senpai's cases: UNISON on a stereo sample track, and an FM Tone chord on DYN beside
+   a stereo sample track, both for a few minutes: the sample stays stereo, each side on its own
+   track's output, nothing falls silent.
+2. Raise VOICES on the sample track and play enough notes that the sampler uses voices 9-16: still
+   stereo, left left and right right.
+3. The v0.76-t3, t2 and t1 tests (below).
+
+**Known issues**
+- Comb- and Comb+ play a stereo sample's left side on both sides.
+- The recorder and FLEX record mono; the waveform shows the left side.
+- v0.76 underneath: it doesn't have v0.77's LIGHTER or v0.78's ONEVOICE. Stereo moves onto the
+  release line once t4 holds on hardware.
+- Everything listed for v0.76.
+
+## v0.76-t3 — STEREO (TEST build: stereo on every voice)
+
+`DN2mod_v0.76-t3_STEREO_OS1.11.syx` (on `builds` under `test/v0.76-t3-STEREO/`)
+sha256 `5b7fc1a7de081655100808cd55bafa263eced162528b6031a7182252dee881f7`
+Gate: CLEARED TO FLASH, 2026-11-30 (every step, incl. the stereo route on both processors and the SHARC runner's stereo step, now with stereo notes on voices 9 and 15 and every voice's block checked; passes reused only where every input was byte-identical, run step by step under the two-hour job limit). Source: commit `0560ae5` (branch `stereo-merge`).
+
+**A test build.** v0.76-t2 with one fix. Replaced by v0.76-t4.
+
+**Fixed since v0.76-t2** (NiKo): a stereo sample played in stereo on voices 1-8 but went mono
+(L only) on voices 9-16, and with an FM chord taking the low voices the sampler could fall silent
+until a power cycle. The stereo code found a voice's audio through a table that is per voice only
+for the first two voices: on voice 9 it wrote the stereo voice's left side into voice 5's sound and
+left its own holding a level instead of sound. It now uses the table the DSP's own pan stage reads.
+The SHARC runner's stereo step now plays a stereo note on voices 9 and 15 and checks every voice's
+sound after the pan stage against the same run in mono; t2 fails that check, t3 passes.
+
+**Tests**
+1. NiKo's cases: an FM Tone chord on DYN (or 14 voices) playing beside a stereo sample track, both
+   for a few minutes: the sample stays stereo, nothing falls silent, no power cycle needed.
+2. Raise VOICES on the sample track and play enough notes that the sampler uses voices 9-16: still
+   stereo, left left and right right.
+3. The v0.76-t2 and v0.76-t1 tests (below).
+
+**Known issues**
+- Comb- and Comb+ play a stereo sample's left side on both sides.
+- The recorder and FLEX record mono; the waveform shows the left side.
+- Unverified on hardware: several stereo voices at once, voice stealing (the emulator sounds one voice).
+- Everything listed for v0.76.
+
+## v0.76-t2 — STEREO (TEST build: stereo samples stay stereo)
+
+`DN2mod_v0.76-t2_STEREO_OS1.11.syx` (on `builds` under `test/v0.76-t2-STEREO/`)
+sha256 `781b7f3351a57c3d0d9b98e626c7b2cf362130d1bc18c9551872487269c5015b`
+Gate: CLEARED TO FLASH, 2026-11-29 (every step, incl. the stereo route check on both processors and the SHARC runner's stereo step, now with a note that ends; passes reused only where every input was byte-identical, run step by step under the two-hour job limit). Source: commit `8f68a92` (branch `stereo-merge`).
+
+**A test build.** v0.76-t1 with one fix. Replaces v0.76-t1.
+
+**Fixed since v0.76-t1**: stereo samples played in stereo at first, then in mono after a while
+(NiKo). Each stereo note took one of the four stereo slots and never gave it back, so after
+four notes every later one played the mono mix. A slot is now freed when its note's sample
+ends. The SHARC runner's stereo step checks it: a short stereo note holds its slot while it
+plays, the slot is free on every block after it ends, and the voice is silent after.
+
+**Tests**
+1. The v0.76-t1 tests, all of them (below).
+2. NiKo's case: play a stereo sample on a ONESHOT track many times, well past four notes, then
+   for a few minutes in a pattern. It stays stereo (left left, right right) the whole time.
+3. Four stereo notes held or ringing at once, then a fifth: the fifth plays the mono mix; once
+   one of the four ends, the next note is stereo again.
+4. A long stereo sample retriggered before it ends: still stereo after many retriggers.
+
+**Known issues**
+- Comb- and Comb+ play a stereo sample's left side on both sides.
+- The recorder and FLEX record mono.
+- Unverified on hardware: several stereo voices at once, voice stealing (the emulator sounds one voice).
+- Everything listed for v0.76.
+
+## v0.76-t1 — STEREO (TEST build: true stereo samples)
+
+`DN2mod_v0.76-t1_STEREO_OS1.11.syx` (on `builds` under `test/v0.76-t1-STEREO/`)
+sha256 `532b451d5981ed383fe272afb16da78ee4d221b58eeed38ca6ad43ab69ff8dd5`
+Gate: CLEARED TO FLASH, 2026-11-28 (every step, incl. the new stereo route check on both processors and the SHARC runner's stereo step; passes reused only where every input was byte-identical, run step by step under the two-hour job limit). Source: commit `61751a0` (branch `stereo-merge`).
+
+**A test build.** v0.76 FLOW with stereo samples added, nothing else changed. The second try at
+stereo: v0.54-t1 was pulled after testers' reports (a silent stereo track, a click on every
+retrigger, other tracks dropping out, silence after a power cycle).
+
+**What it adds**
+- A stereo file imported with **keep stereo** ticked in the web tool (it shows **ST** in the
+  browser) plays in true stereo on the sample machines: L and R each through the voice's filter,
+  overdrive, envelopes and amp with the same settings, out to their own sides.
+- Up to four stereo voices at once; a fifth plays its mono mix (L + R) / 2.
+- PREVIEW plays a stereo sample in stereo; SLICE finds the slices of a stereo sample.
+
+**Fixed since v0.54-t1**: a stereo track sent a gain level, not its sound, to the main outputs and
+the FX sends. Each side now reaches the main outputs and the sends as it reaches the track
+outputs. The gate's new step `stroute` checks it on both processors: a stereo note's L side is
+bit-exact the same note played from a mono file of its L channel, its R side the one from its R
+channel (within rounding, 4.9e-7), at the track outputs and at the buffer the main bus and the
+sends read (2.6e-7). v0.54-t1 fails that check.
+
+**Tests**
+1. In the web tool tick **keep stereo**, import a stereo file whose sides clearly differ (a
+   hard-panned loop, a tone in one side only). The browser shows **ST**.
+2. Play it on a ONESHOT track on headphones: left comes out left, right comes out right.
+3. An FM Tone track playing beside it the whole time: sounds on every trig, nothing drops out.
+4. Retrigger the stereo sample quickly, then chords of two, three, four notes: no clicks, no side
+   silent, no other track dropping out. **The emulator cannot check this: it hears only the first
+   voice after power-on.**
+5. A fifth stereo voice: plays the mono mix, nothing drops.
+6. Save the project, power cycle, play again: everything sounds, the other tracks too.
+7. PREVIEW a stereo sample in the browser; SLICE it (16 slices).
+8. The FX sends (chorus, delay, reverb) on the stereo track: both sides go in.
+9. The regression check (top of this file).
+
+**Known issues**
+- Comb- and Comb+ play a stereo sample's left side on both sides.
+- The recorder and FLEX record mono.
+- Unverified on hardware: several stereo voices at once, retriggers, the fifth voice, voice
+  stealing (the emulator sounds one voice).
+- Everything listed for v0.76.
+
+## v0.76 — FLOW (FLEX takes on their step, PERFORM macros that glide)
+
+`DN2mod_v0.76_FLOW_OS1.11.syx`
+sha256 `7e8ba30828cab8634b4d140f69c8219b3dc5e4b63a2d1fffdd6c3f0791fb1daf`
+Gate: CLEARED TO FLASH, 2026-11-26 (every step: preflight, DSP identity and hardware rules, ColdFire, unit, all ColdFire emulator steps, the coupled thres/flex/flexplay/mute and the new flexlag (a take's playback on its step), boot from reset, fuzz, dead link; SHARC runner types 0-4 bit-identical to stock). Source: commit `26c6653` (branch `pi`).
+
+v0.75 PILEVEL, plus:
+
+**FLEX takes start on their step** (spknfx, NiKo; measured by Dubmaster: 41 ms late at 60 BPM,
+25 at 90, 18 at 120, put right by microtime -4/24). That is one sequencer tick, a sixth of a
+step. When the pattern reaches a step while it plays, the step's notes go out about a tick after
+the step changes; the recorder trig started its take at the change, so the take held a tick of
+what came before the notes, and played back that much late. A recorder trig now starts its take
+one tick after the step changes, less 2 ms (what the field numbers leave over). On PLAY's own
+first step the notes go out at once, and so does the take. Measured in the coupled emulator
+(`emu_coupled_flexlag.py`, now the gate's `flexlag` step): the take played back 80 samples
+(1.7 ms) from its step; v0.75 on the same check, 1,456 samples (30 ms at 81 BPM).
+
+**PERFORM macros glide** (D4: a macro moved its targets in steps, with a zipper). A macro's
+offset is now kept in the parameter's fine units (1/256 of a step) and moves an eighth of the
+way there each frame, so a turn is smooth. The filter cutoff is on every track's destination
+list as FREQ.
+
+**Tests**
+1. FLEX: a recorder trig and a playback trig on the same step (not step 1), the pattern playing:
+   the take plays in time with its source, no flam. At 60, 90 and 120 BPM.
+2. The same with the recorder trig on step 1, started with PLAY: in time as well.
+3. Trigs you had set to microtime -4/24: back to 0, in time.
+4. PERFORM: a macro on FREQ of a synth track, turned slowly and quickly: smooth, no zipper.
+5. A macro on several targets, PERF MUTE on and off: as in v0.75.
+6. The regression check (top of this file).
+
+**Known issues**
+- A 1.11 build. The 1.12 test build (v0.73-t1) is pulled; use 1.11 builds for now.
+- The 2 ms left off the tick comes from Dubmaster's measurements, not the emulator.
+- Everything listed for v0.72.
+
+## v0.75 — PILEVEL (lighter P-I machines, FLEX takes follow the track's LEVEL)
+
+`DN2mod_v0.75_PILEVEL_OS1.11.syx`
+sha256 `a771dff99acc4a524380eab5f99a10f884e44f94d86d4020c6f94b2867af143e`
+Gate: CLEARED TO FLASH, 2026-11-25 (every step: preflight, DSP identity and hardware rules, ColdFire, unit, all ColdFire emulator steps, the coupled thres/flex/flexplay/mute, boot from reset, fuzz, dead link; SHARC runner types 0-4 bit-identical to stock, flexlevel with the new LEVEL checks). Source: commit `5cb6263` (branch `pi`).
+
+v0.74 LIVEREC, plus:
+
+**The Machinedrum's P-I machines are lighter on the DSP.** Their per-block working memory
+is now in the DSP's fast internal memory (L1), as the Monomachine voices' has been since
+v0.43. Same sound: the reference cases are bit-identical. Cost per voice: PI-SD -47 %,
+PI-RS -47 %, PI-CC -36 %, PI-RC -36 %, PI-HH -37 %, PI-BD -25 %, PI-MT -23 %; PI-ML and
+PI-MA unchanged. More P-I voices fit before the DSP guard drops one (`docs/design/dsp-load/dsp-cost.md`).
+
+**A FLEX take of a track follows the track's LEVEL** (NiKo: FLEX recorded the track before its
+LEVEL). Stock applies LEVEL after the track's buffer, as (LEVEL/100)² with 100 at unity, so a
+take was recorded at LEVEL 100 whatever the knob said. Now the take is scaled the same way:
+LEVEL 100 records as before (unity at GAIN 0), LEVEL 20 records 0.04 of it (-28 dB), LEVEL 127
+1.61 (+4 dB). MAIN and IN takes are unchanged (the main mix already includes the levels). The
+RECORDER (FUNC + VOICE) is unchanged.
+
+**Tests**
+1. A track at LEVEL 100, a FLEX take of it, GAIN 0: the take plays at the track's level, as in
+   v0.74.
+2. The same track at LEVEL 40: the take is as quiet as the track sounds.
+3. LEVEL 127: the take matches the louder track.
+4. A FLEX take of MAIN: as in v0.74.
+5. A kit with several P-I tracks (PI-SD, PI-RS, PI-HH) playing chords or fast rolls: more voices
+   before any drop out than in v0.74; each machine sounds as before.
+6. The regression check (top of this file).
+
+**Known issues**
+- A 1.11 build. The 1.12 test build (v0.73-t1) is pulled; use 1.11 builds for now.
+- FLEX takes start a little late, about 1/6 of a step (Dubmaster: 41 ms at 60 BPM, 18 ms at
+  120). Being fixed; until then, microtime -4/24 on the FLEX playback trig.
+- Everything listed for v0.72.
+
+## v0.74 — LIVEREC (live recording without lag)
+
+`DN2mod_v0.74_LIVEREC_OS1.11.syx`
+sha256 `7f7ef0ca8d5880b608c00ddb8613550607339c93d5fbed496e45aecb746df641`
+Gate: CLEARED TO FLASH, 2026-11-25 (every step: preflight, DSP identity and hardware rules, ColdFire, unit, all ColdFire emulator steps, the coupled thres/flex/flexplay/mute, boot from reset, fuzz, dead link; SHARC runner types 0-4 bit-identical to stock). Source: commit `afe2bec` (branch `livelag`; the fix is `8a00762`).
+
+v0.72 LIGHTER, plus:
+
+**Live recording no longer drags the sequencer** (oksami: REC + PLAY, with or without the
+sequencer running, 6-7 trig keys at once). Live recording clears the step's slide locks for
+each key it records (`sl_clear`, `csrc/slides/slide.c`). Since v0.40 that took three passes
+over the 80 lock records, one per lock, about 3,400 instructions a key. It is now one pass that
+checks the track's tag byte first, with the same result: each of our records on the track loses
+the step's lock, and a record left with none is freed. On the same live-recording run, the
+ColdFire's busy instructions: stock 807k, v0.72 1.11M, v0.74 842k.
+
+**Tests**
+1. REC + PLAY with the sequencer stopped, entering notes step by step with 6-7 keys at once:
+   it keeps up.
+2. Live recording with the sequencer running, chords of 4-7 notes: no lag.
+3. Slides on a track, then a live recording over some of its steps: the recorded steps lose
+   their slide as before, the others keep theirs.
+4. The regression check (top of this file).
+
+**Known issues**
+- A 1.11 build. Outbox 8 users: the 1.12 build is still v0.73-t1 (TEST).
+- Everything listed for v0.72.
+
+## v0.73-t1 — OS112 (TEST build: the mod on OS 1.12, for Outbox 8)
+
+**Pulled 2026-11-25**: on one unit it crashed during the start-up animation (`EXCEPTION ... V0B ... P46708000`: the animation's code was not in RAM). Recovery: hold FUNC at power-on, OS UPGRADE, send stock 1.12. Not to be flashed.
+
+`DN2mod_v0.73-t1_OS112_OS1.12.syx` (on `builds` under `test/v0.73-t1-OS112/`)
+sha256 `487111672c0dffcc59e544a3992269e62e8412d44431c170ce4a28eea8b5d235`
+Gate: CLEARED TO FLASH, 2026-11-25, on stock **OS 1.12** (`DN2_OS=1.12`: every step, incl. the ColdFire emulator steps on new 1.12 snapshots, the coupled thres/flex/flexplay/mute, boot from reset, fuzz, dead link; SHARC runner types 0-4 bit-identical to stock). Source: commit `6494874` (branch `os112`).
+
+**A test build.** v0.72 LIGHTER, nothing removed, on Elektron's OS 1.12 instead of 1.11. 1.12
+routes the main outputs through Outbox 8 and adds [FUNC] + [UP]/[DOWN] in its channel menus.
+
+**How** (`docs/design/system/os112-port.md`): only the main ColdFire program differs between 1.11 and 1.12
+(+4,096 bytes, about 25 functions moved); bootstrap, updater, the DSP program and the Outbox 8's
+firmware are byte for byte the same. The mod is built on 1.11 as always, then the built image is
+moved onto 1.12 (`scripts/port112.py`): every edit to its 1.12 place, every address operand,
+pointer and RAM address translated on evidence from stock's own references, every call checked to
+reach the same code; any constant derived from a moved address is refused. The patcher does the
+same move in the browser from both stock files and checks the result byte for byte.
+
+The gate on 1.12 found and fixed, before this build: a hook sharing its last byte with stock's
+(the porter), a constant GCC folded from two addresses (DIRECT JUMP's per-track jump repeated a
+step), and, in the gate's own harnesses, addresses read back as 1.11's.
+
+**Tests**
+1. Outbox 8: the main outputs through it (1.12's routing), a kit with mod machines (PERC, MD/MM,
+   sample tracks): comes out where routed.
+2. Per-track Outbox outputs with mod machines on them: each on its own output, at the right level.
+3. [FUNC] + [UP]/[DOWN] in Outbox 8's channel menus.
+4. A v0.72 project loads and plays as before: MACHINE SEL, the sample pages, FLEX recording,
+   PERFORM, the arp in key, DIRECT JUMP.
+5. The regression check (top of this file).
+
+**Known issues**
+- First build on 1.12; untested on hardware. Back up the +Drive and projects first.
+- The emulator has no Outbox 8: the routing itself is Elektron's, tested by them on stock 1.12.
+- Everything listed for v0.72.
+
+## v0.72 — LIGHTER (the Machinedrum/Monomachine engines, part one)
+
+`DN2mod_v0.72_LIGHTER_OS1.11.syx`
+sha256 `456b9fc9ba1b45d642d853f0d9a90912c63090097892cd90514440c843f69f69`
+Gate: CLEARED TO FLASH, 2026-11-23 (every step: preflight, DSP identity and hardware rules, ColdFire, unit, all ColdFire emulator steps incl. guardrail and inkey, the coupled thres/flex/flexplay/mute, fuzz, dead link; SHARC runner types 0-4 bit-identical to stock, stress with the guardrail's limits). Source: commit `aa1df0e` (branch `engine`).
+
+Everything in v0.71, plus:
+
+**Lighter machines** (the owner, 2026-11-23: "the md/mm rewrite first ... as to not sacrifice
+the sound and behavior we want to retain"; `docs/design/md-mnm/engine-rewrite.md`). The machines spent much of
+their DSP time reproducing the 56300's exact 24 x 24-bit products, about 30 instructions each.
+Where that made no audible difference they now use one float multiply and the SHARC's
+`FIX ... BY` (a new DSL instruction):
+- EFM (`xround`): EFM-CY 26 % lighter, EFM-CB 12 %, the other EFM machines 7-9 %. `xfloor` (the
+  phase increments) stays exact, so every EFM pitch is still the Machinedrum's to the LSB.
+- TRX (`wmul`): TRX-S2 16 % lighter, TRX-CB, MA, CY, CH, OH 3-7 %; P-I's RC, CC, HH 2 %. TRX-CP
+  keeps its exact copy.
+- VO-6: its accumulators keep float32's precision instead of the 56300's 24-bit truncation, 14 %
+  fewer instructions. Its guardrail weight is 41,000 (measured 39,404; four tracks at that weight
+  lost a voice in the stress test), so a kit still takes three VO-6 tracks.
+
+Each change is one constant (`efm.EXACT`, `trx2.WMUL_EXACT`, `vo6.FLOOR_EXACT`); `True` puts the
+original arithmetic back bit for bit. The model and the DSP stay one program: the SHARC runner
+holds the DSP to the model bit for bit.
+
+**How the sound is held**: every Machinedrum machine against the Machinedrum's own output at 60 dB
+SNR, except the ones that decorrelate through feedback or resonance (EFM-CB, HH, CY; P-I RC, CC,
+HH; the float TRX machines since v0.51), held by level (1 dB) and every octave band (3 dB), with a
+negative control (EFM-CY 2 dB down is refused). VO-6 by level and spectrum likewise.
+
+**Tests**
+1. Machinedrum and Monomachine sounds from a v0.71 project: the same character (EFM cymbals and cowbell, TRX-S2, VO-6 above all).
+2. A busy kit of EFM and TRX machines: no dropped notes; the load meter lower than on v0.71.
+3. Three VO-6 tracks allowed, a fourth refused with DSP LIMIT.
+4. The regression check (top of this file).
+
+**Known issues**
+- The P-I drums (BD, SD, MT, ML, MA, RS) aren't lighter yet: their delay lines need a new memory layout.
+- Everything listed for v0.71.
+
+## v0.71 — LEVELS (FLEX take levels)
+
+`DN2mod_v0.71_LEVELS_OS1.11.syx`
+sha256 `af1a0e5a32aa34b3307c24e3388630b9ff36368dda470a5e5e2a44d098840099`
+Gate: CLEARED TO FLASH, 2026-11-23 (every step: preflight, DSP identity and hardware rules, ColdFire, unit, all ColdFire emulator steps, the coupled thres/flex/flexplay/mute, fuzz, dead link; SHARC runner types 0-4 bit-identical to stock, flexlevel at the new gains). Source: commit `da3759c` (branch `levels`).
+
+Everything in v0.70, plus:
+
+**FLEX take levels** (the owner, 2026-11-22: v0.68's change was wrong; NiKo's numbers instead).
+NiKo measured on v0.67 (both gains +12 dB): a slate tone at -24 dBFS peak, recorded over USB
+into Ableton, needed GAIN -8 on a MAIN take and GAIN -6 on a track take to peak at -24 too. v0.68
+raised both to +24 instead. Now:
+- a track's take: +6 dB (`TRK_HW_DB`, 12 - 6), applied when the take is made;
+- a MAIN or IN take: +4 dB (`MAIN_PLAY_DB`, 12 - 8), applied when the marked take plays.
+
+MAIN and IN takes recorded on v0.68..v0.70 play at the new level by themselves. A track's take
+recorded on v0.68..v0.70 stays 18 dB hot: record it again, or set its GAIN to -18.
+
+**Tests**
+1. A source at -24 dBFS peak, recorded with FLEX REC from a track at GAIN 0: the take peaks at about -24 dBFS.
+2. The same from MAIN: about -24 dBFS.
+3. A MAIN take made on v0.70: now plays 20 dB quieter than it did.
+4. The regression check (top of this file).
+
+**Known issues**
+- A track's takes from v0.68..v0.70 are 18 dB hot (see above).
+- Everything listed for v0.70.
+
+## v0.70 — INKEY (arp scale lock, in-key transpose, a PERFORM fix)
+
+`DN2mod_v0.70_INKEY_OS1.11.syx`
+sha256 `3038228d1ae5fae5e4e7eb4d10d0ae0eb574fac6311e83adf5ee55eeb4ec19fe`
+Gate: CLEARED TO FLASH, 2026-11-22 (every step: preflight, DSP identity and hardware rules, ColdFire, unit, all ColdFire emulator steps incl. the new inkey and performrec's voice fact, the coupled thres/flex/flexplay/mute, fuzz, dead link; SHARC runner types 0-4 bit-identical to stock). Source: commit `4686c45` (branch `inkey`). Notes: `docs/design/ui/inkey.md`.
+
+Everything in v0.69, plus:
+
+**Arp scale lock and in-key transpose** (asked for by edtide on Discord; calliomilope pointed to
+upstream). Both are **w-winter's** mods from upstream (angellinares/dn2_firmware_explore,
+AGPL-3.0, pull requests #212, #214, #278), applied byte for byte through `src/dnfw/mods/inkey.py`
+as midiarp is: every guard and stock site checked first (none is one of ours), 25 edits, two CODE
+chunks at 0x467A8000 and 0x467B8000.
+- **ARP OFS IN SCALE** (SETTINGS > PERSONALIZE, off by default): each arp step's offset counts
+  degrees of the track's KB SETUP scale from its root (C major: E + 2 = G; stock F#). Offset 0
+  plays the held note; a note off the scale moves to the nearest scale note first. [UP] on an
+  active step in the ARPEGGIATOR menu marks it to move in semitones. SCALE CHROMATIC and MODE
+  CHORD MEMORY stay stock.
+- **Degree transpose**: [KEYBOARD] + [FUNC] + [+]/[-] (or [KEYBOARD] + [TRK] + [+]/[-]) moves
+  the active track -7..+7 degrees, one a press; blinks while held, takes effect on release,
+  shown as "+2'" in the track box; kept per track in each pattern; MIDI tracks too.
+
+**PERFORM fix** (Dubmaster, on v0.69: destinations "end up on wrong track or doing nothing",
+"working on some trigs"). The modulated mirror's blocks are VOICES, and a track's notes play on
+any free voice; v0.69 wrote block t for track t. Now each target moves every voice the voice ->
+track table (0x80005308) gives its track, and puts a voice's cell back when it leaves.
+
+**Gate:** `inkey`: the playing pattern C IONIAN, E4 held. The arp with the ISR at its real rate:
+ARP OFS IN SCALE on, every step's note is the held one moved its offset in degrees (E4 + 2 =
+G4); off, stock's semitones (F#4). A track's degrees: +2 plays G4, 0 plays E4, +2 on CHROMATIC
+plays F#4. `performrec` fact 10: track 3 on voice 6 and track 8 on voice 3: track 3's macro
+moves voice 6 only; voice 6 leaving is put back; voice 4 taking track 3 is moved. The [+]/[-]
+keys and the menu's marks are not driven in the emulator ([+] does not reach the transpose
+handler here, stock's neither); upstream's hardware reports cover them.
+
+**Tests**
+1. ARP OFS IN SCALE on, a scale in KB SETUP, an arp with offsets: notes stay in key; off: as before.
+2. [UP] on an active step in the ARPEGGIATOR menu: a plus in the graph, that step in semitones.
+3. [KEYBOARD] + [FUNC] + [+] twice: two degrees up, "+2'" in the track box; save, reload: kept.
+4. The same on a MIDI track.
+5. PERFORM: a macro on two tracks while a pattern plays: every trig of both moves, nothing else does.
+6. The regression check (top of this file).
+
+**Known issues**
+- A pattern with degrees, saved on stock firmware, loses its degrees.
+- Turning a macro isn't recorded into patterns yet; ERASE PROJECT doesn't clear macros or tunings.
+- Everything listed for v0.69.
+
 ## v0.69 — PERFORM (performance macros, the DSP limit)
 
 `DN2mod_v0.69_PERFORM_OS1.11.syx`
 sha256 `bfbd62a33d3e20731eb6874761270da0c45f17d4c050374b07904a83d6ee7f2e`
-Gate: CLEARED TO FLASH, 2026-11-21 (every step: preflight, DSP identity and hardware rules, ColdFire, unit, all ColdFire emulator steps incl. the new perform, performrec and guardrail, the coupled thres/flex/flexplay/mute, fuzz, dead link; SHARC runner types 0-4 bit-identical to stock, the stress part with the guardrail's kits). Source: commit `55e1e97` (branch `perform`). Notes: `docs/perform.md`, `docs/guardrail.md`.
+Gate: CLEARED TO FLASH, 2026-11-21 (every step: preflight, DSP identity and hardware rules, ColdFire, unit, all ColdFire emulator steps incl. the new perform, performrec and guardrail, the coupled thres/flex/flexplay/mute, fuzz, dead link; SHARC runner types 0-4 bit-identical to stock, the stress part with the guardrail's kits). Source: commit `55e1e97` (branch `perform`). Notes: `docs/design/ui/perform.md`, `docs/design/dsp-load/guardrail.md`.
 
 Everything in v0.68, plus:
 
@@ -200,7 +759,7 @@ moves on (the same facts, a harness margin). `flexlevel` and `mainmark` follow t
 
 `DN2mod_v0.67_MIDIARP_OS1.11.syx`
 sha256 `0ab36b2afebebc113bd512f5e671beeecf06de8e929512889d1526f680323ab6`
-Gate: CLEARED TO FLASH, 2026-11-21 (every step: preflight, DSP identity and hardware rules, ColdFire, unit, all ColdFire emulator steps incl. the coupled thres/flex/flexplay/mute and the new `midiarp`, fuzz, dead link; SHARC runner types 0-4 bit-identical to stock). Source: commit `6302a70` (branch `midiarp`). Docs: `docs/midiarp.md`.
+Gate: CLEARED TO FLASH, 2026-11-21 (every step: preflight, DSP identity and hardware rules, ColdFire, unit, all ColdFire emulator steps incl. the coupled thres/flex/flexplay/mute and the new `midiarp`, fuzz, dead link; SHARC runner types 0-4 bit-identical to stock). Source: commit `6302a70` (branch `midiarp`). Docs: `docs/design/ui/midiarp.md`.
 
 Everything in v0.66, plus:
 
@@ -239,7 +798,7 @@ off sends through the MIDI sender as stock, and a synth track starts a voice as 
 
 `DN2mod_v0.66_NXT_OS1.11.syx`
 sha256 `a22a87943318f1cfbe2f3e2fa0eb10f799e2edbfb6304fe6a891c9fbec61f7e1`
-Gate: CLEARED TO FLASH, 2026-11-20 (every step: preflight, DSP identity and hardware rules, ColdFire, unit, all ColdFire emulator steps incl. the coupled thres/flex/flexplay/mute, fuzz, dead link; SHARC runner types 0-4 bit-identical to stock, incl. the new mainmark part). Source: commit `7471bd9` (branch `slidesnext`). Docs: `docs/slides.md` (v0.66 section), `docs/mnm.md`, `docs/flex-design.md`.
+Gate: CLEARED TO FLASH, 2026-11-20 (every step: preflight, DSP identity and hardware rules, ColdFire, unit, all ColdFire emulator steps incl. the coupled thres/flex/flexplay/mute, fuzz, dead link; SHARC runner types 0-4 bit-identical to stock, incl. the new mainmark part). Source: commit `7471bd9` (branch `slidesnext`). Docs: `docs/design/modulation/slides.md` (v0.66 section), `docs/design/md-mnm/mnm.md`, `docs/design/sampling/flex-design.md`.
 
 Everything in v0.65, plus:
 
@@ -300,7 +859,7 @@ applied before the recorder's 16-bit limit.
 
 `DN2mod_v0.65_BANKS_OS1.11.syx`
 sha256 `bec1e2f995d9d34fd159073ed5626320e5803e7f1ef22cc18e3113badf992dd3`
-Gate: CLEARED TO FLASH, 2026-11-20 (every step: preflight, DSP identity and hardware rules, ColdFire, unit, the new `depack` and `banks` steps, all ColdFire emulator steps incl. the coupled thres/flex/flexplay/mute, fuzz, dead link; SHARC runner types 0-4 bit-identical to stock). Source: commit `3f33d64` (branch `banks`). Docs: `docs/banks.md`, `docs/packer.md`.
+Gate: CLEARED TO FLASH, 2026-11-20 (every step: preflight, DSP identity and hardware rules, ColdFire, unit, the new `depack` and `banks` steps, all ColdFire emulator steps incl. the coupled thres/flex/flexplay/mute, fuzz, dead link; SHARC runner types 0-4 bit-identical to stock). Source: commit `3f33d64` (branch `banks`). Docs: `docs/design/system/banks.md`, `docs/design/system/packer.md`.
 
 Everything in v0.64, plus:
 
@@ -363,7 +922,7 @@ the same limits as Elektron's own files): about 87 KB smaller, so new features f
 
 `DN2mod_v0.64_HOLD_OS1.11.syx`
 sha256 `b155e97db50a6e35a6871849beac3b67085a61073b9adead91bf42733acf52bf`
-Gate: CLEARED TO FLASH, 2026-11-20 (every step: preflight, DSP identity and hardware rules, ColdFire, unit, all ColdFire emulator steps incl. the new kbhold and the coupled thres/flex/flexplay/mute, fuzz, dead link; SHARC runner types 0-4 bit-identical to stock). Source: commit `1541dab` (branch `holdv64`). Docs: `docs/kbhold.md`.
+Gate: CLEARED TO FLASH, 2026-11-20 (every step: preflight, DSP identity and hardware rules, ColdFire, unit, all ColdFire emulator steps incl. the new kbhold and the coupled thres/flex/flexplay/mute, fuzz, dead link; SHARC runner types 0-4 bit-identical to stock). Source: commit `1541dab` (branch `holdv64`). Docs: `docs/design/ui/kbhold.md`.
 
 Everything in v0.63, plus:
 
@@ -411,7 +970,7 @@ DIRECT JUMP's setting are unchanged.
 
 `DN2mod_v0.63_FLEXLEVEL_OS1.11.syx`
 sha256 `b73f2179c137afbe67f0c0ce90b7f27141f19fa6b3c5575b4fc43851e3a7c83e`
-Gate: CLEARED TO FLASH, 2026-11-19 (every step: preflight, DSP identity and hardware rules, ColdFire, unit, all ColdFire emulator steps incl. the coupled thres/flex/flexplay/mute, fuzz, dead link; SHARC runner types 0-4 bit-identical to stock, and its flexlevel step). Source: commit `1fd9d24` (branch `flexlevel`). Docs: `docs/sampler.md`.
+Gate: CLEARED TO FLASH, 2026-11-19 (every step: preflight, DSP identity and hardware rules, ColdFire, unit, all ColdFire emulator steps incl. the coupled thres/flex/flexplay/mute, fuzz, dead link; SHARC runner types 0-4 bit-identical to stock, and its flexlevel step). Source: commit `1fd9d24` (branch `flexlevel`). Docs: `docs/design/sampling/sampler.md`.
 
 Everything in v0.62, plus:
 
@@ -455,7 +1014,7 @@ save now keeps the take exactly as recorded, on the +Drive and in the buffer. Ot
 
 `DN2mod_v0.62_SLICE_OS1.11.syx`
 sha256 `33fba4ac03ca02befd2d5ace395bff4a7041577b5ac25745a210fd5c6cee3f1f`
-Gate: CLEARED TO FLASH, 2026-11-19 (every step: preflight, DSP identity and hardware rules, ColdFire, unit, all ColdFire emulator steps incl. the new slicefine and the coupled thres/flex/flexplay/mute, fuzz, dead link; SHARC runner types 0-4 bit-identical to stock). Source: commit `2a37c41` (branch `slicefix`). Docs: `docs/sampler.md` (v0.62).
+Gate: CLEARED TO FLASH, 2026-11-19 (every step: preflight, DSP identity and hardware rules, ColdFire, unit, all ColdFire emulator steps incl. the new slicefine and the coupled thres/flex/flexplay/mute, fuzz, dead link; SHARC runner types 0-4 bit-identical to stock). Source: commit `2a37c41` (branch `slicefix`). Docs: `docs/design/sampling/sampler.md` (v0.62).
 
 Everything in v0.61, plus:
 
@@ -502,7 +1061,7 @@ a jump. E alone still moves one at a time.
 
 `DN2mod_v0.61_MICROTUNING_OS1.11.syx`
 sha256 `6c945a66b627e2bbbfcc29ed0bf4f42c41ef276a560baba2f2a2b924301fb4de`
-Gate: CLEARED TO FLASH, 2026-11-19 (every step: preflight, DSP identity and hardware rules, ColdFire, unit, all ColdFire emulator steps incl. the new tune/tunerec and the coupled thres/flex/flexplay/mute, fuzz, dead link; SHARC runner types 0-4 bit-identical to stock). Source: commit `796f5d6` (branch `microtuning`). Docs: `docs/microtuning.md`.
+Gate: CLEARED TO FLASH, 2026-11-19 (every step: preflight, DSP identity and hardware rules, ColdFire, unit, all ColdFire emulator steps incl. the new tune/tunerec and the coupled thres/flex/flexplay/mute, fuzz, dead link; SHARC runner types 0-4 bit-identical to stock). Source: commit `796f5d6` (branch `microtuning`). Docs: `docs/design/ui/microtuning.md`.
 
 Everything in v0.60, plus:
 
@@ -551,7 +1110,7 @@ its ROOT, repeating every octave. Each of the 16 tracks is tuned or not.
 
 `DN2mod_v0.60_FIXES_OS1.11.syx`
 sha256 `e52b56157c89e4ef69d03610e390d06301a7d96679c6793f7108fa1e760eae53`
-Gate: CLEARED TO FLASH, 2026-11-18 (every step: preflight, DSP identity and hardware rules, ColdFire, unit, all ColdFire emulator steps incl. the coupled thres/flex/flexplay/mute, fuzz, dead link; SHARC runner types 0-4 bit-identical to stock). Source: commit `a4fbca6` (branch `microtuning`; no microtuning code is in the firmware yet). Docs: `docs/mnm.md` (FM+).
+Gate: CLEARED TO FLASH, 2026-11-18 (every step: preflight, DSP identity and hardware rules, ColdFire, unit, all ColdFire emulator steps incl. the coupled thres/flex/flexplay/mute, fuzz, dead link; SHARC runner types 0-4 bit-identical to stock). Source: commit `a4fbca6` (branch `microtuning`; no microtuning code is in the firmware yet). Docs: `docs/design/md-mnm/mnm.md` (FM+).
 
 Everything in v0.59, plus:
 
@@ -583,7 +1142,7 @@ the old locks back. As on the DT2, NO now leaves the menu keeping the locks RAND
 
 `DN2mod_v0.59_FMPLUS_OS1.11.syx`
 sha256 `1c1c62d80910966aa365a995030fb50736ab4f2d2dfd75747999d8953763d594`
-Gate: CLEARED TO FLASH, 2026-11-18 (every step: preflight, DSP identity and hardware rules, ColdFire, unit, all ColdFire emulator steps incl. the coupled thres/flex/flexplay/mute, fuzz, dead link; SHARC runner types 0-4 bit-identical to stock). Source: commit `aee05a8` (branch `fmplus`). Docs: `docs/mnm.md` (FM+), `docs/sampler.md` (MON).
+Gate: CLEARED TO FLASH, 2026-11-18 (every step: preflight, DSP identity and hardware rules, ColdFire, unit, all ColdFire emulator steps incl. the coupled thres/flex/flexplay/mute, fuzz, dead link; SHARC runner types 0-4 bit-identical to stock). Source: commit `aee05a8` (branch `fmplus`). Docs: `docs/design/md-mnm/mnm.md` (FM+), `docs/design/sampling/sampler.md` (MON).
 
 Everything in v0.57, plus (v0.58 SCALES was pulled; it is not in this build):
 
@@ -679,7 +1238,7 @@ control); KB SETUP drawn at 34, 35 and 36 (screens checked: the names fit their 
 
 `DN2mod_v0.57_FLEXMUTE_OS1.11.syx`
 sha256 `1da1cf2fe354464b83c90127bfb192d113d438f39600f79ddc065c5e2f75bcff`
-Gate: CLEARED TO FLASH, 2026-11-16 (56 gates; 50 reused, each a pass of this same build whose every input is byte-identical; the run spanned five jobs: two container restarts and the two-hour limit). Source: commit `f436d8c` (branch `flexmute`). Docs: `docs/flex-pool.md`.
+Gate: CLEARED TO FLASH, 2026-11-16 (56 gates; 50 reused, each a pass of this same build whose every input is byte-identical; the run spanned five jobs: two container restarts and the two-hour limit). Source: commit `f436d8c` (branch `flexmute`). Docs: `docs/design/sampling/flex-pool.md`.
 
 Everything in v0.56, plus:
 
@@ -727,7 +1286,7 @@ The changes:
 
 `DN2mod_v0.56_DDRW_OS1.11.syx`
 sha256 `820bcb6db96746e1dfcc3ce0c07505b551aaaa33cc4471211907aa5db53c0f29`
-Gate: CLEARED TO FLASH, 2026-11-15 (56 gates; 50 reused, each a pass of this same build whose every input is byte-identical; the run spanned three jobs under the two-hour limit). Source: commit `6a5b274` (branch `ddrw`). Docs: `docs/ddrw-fix.md`.
+Gate: CLEARED TO FLASH, 2026-11-15 (56 gates; 50 reused, each a pass of this same build whose every input is byte-identical; the run spanned three jobs under the two-hour limit). Source: commit `6a5b274` (branch `ddrw`). Docs: `docs/design/md-mnm/ddrw-fix.md`.
 
 Everything in v0.55, plus:
 
@@ -766,7 +1325,7 @@ every knob at 127, DSP bit-exact to the model.
 
 `DN2mod_v0.55_FLEXPOOL_OS1.11.syx`
 sha256 `298b02141fd7847b0a6fcc0a174718e4c3be5e21933ba961753c92e2b16c40dc`
-Gate: CLEARED TO FLASH, 2026-11-15 (56 gates; 45 reused, each a pass of this same build whose every input is byte-identical; the run spanned three jobs under the two-hour limit). Source: commit `4c9d64b` (branch `flexpool`). Docs: `docs/flex-pool.md`.
+Gate: CLEARED TO FLASH, 2026-11-15 (56 gates; 45 reused, each a pass of this same build whose every input is byte-identical; the run spanned three jobs under the two-hour limit). Source: commit `4c9d64b` (branch `flexpool`). Docs: `docs/design/sampling/flex-pool.md`.
 
 Everything in v0.54, plus:
 
@@ -813,7 +1372,7 @@ stays in the mix until its FLEX buffer holds a take, then mutes; CLEAR BUF gives
 
 `DN2mod_v0.54_NAME_OS1.11.syx`
 sha256 `8a3586d20255d6cb22d8f6a8ee841773871834d09280754d0d2ed2889dd12ba3`
-Gate: CLEARED TO FLASH, 2026-11-15 (54 gates; 39 reused, each a pass of this same build whose every input is byte-identical; the run spanned three jobs under the two-hour limit). Source: commit `8dba573` (branch `stockname`). Docs: `docs/name-screen.md`.
+Gate: CLEARED TO FLASH, 2026-11-15 (54 gates; 39 reused, each a pass of this same build whose every input is byte-identical; the run spanned three jobs under the two-hour limit). Source: commit `8dba573` (branch `stockname`). Docs: `docs/design/sampling/name-screen.md`.
 
 Everything in v0.53, plus:
 
@@ -922,7 +1481,7 @@ Everything in v0.52, plus (each with the commit that adds it, so it can be taken
 
 `DN2mod_v0.52_MUTE_OS1.11.syx`
 sha256 `08dd58e75bd5958f21a8fb5866110b847fa92ddfacaad47f867562377ab27a13`
-Gate: CLEARED TO FLASH, 2026-11-12 (52 gates; 41 reused, each a pass of this same build whose every input is byte-identical; the run spanned three jobs under the two-hour limit). Source: commit `34bf713` (branch `v052`). Docs: `docs/flex-design.md` (MUTE SRC).
+Gate: CLEARED TO FLASH, 2026-11-12 (52 gates; 41 reused, each a pass of this same build whose every input is byte-identical; the run spanned three jobs under the two-hour limit). Source: commit `34bf713` (branch `v052`). Docs: `docs/design/sampling/flex-design.md` (MUTE SRC).
 
 Everything in v0.51, plus (each with the commit that adds it, so it can be taken out alone):
 
@@ -968,13 +1527,13 @@ R.LEN lasted two passes of a 64-step pattern. Commit `afde0cd`.
 
 `DN2mod_v0.51_LIGHTER_OS1.11.syx`
 sha256 `c48ad00ff2fc5f873903789dad9aaa58eadcbc1782f0107525e4af726bd3c0ff`
-Gate: CLEARED TO FLASH, 2026-11-12 (51 gates; 47 reused; run step by step under the two-hour job limit, each reused pass one of this same build whose every input is byte-identical). Source: commit `55b4aee` (branch `v051`). Docs: `docs/mnm-trim.md`.
+Gate: CLEARED TO FLASH, 2026-11-12 (51 gates; 47 reused; run step by step under the two-hour job limit, each reused pass one of this same build whose every input is byte-identical). Source: commit `55b4aee` (branch `v051`). Docs: `docs/design/md-mnm/mnm-trim.md`.
 
 Everything in v0.50, plus (each with the commit that adds it, so it can be taken out alone):
 
 **Lighter machines** (owner, ROADMAP: "we can make them sound good without being exact replicas").
 They are no longer bit for bit the originals. Each is held to the original's level and octave-band
-shape in the tests, with a negative control. Each change is one constant (`docs/mnm-trim.md`), so it
+shape in the tests, with a negative control. Each change is one constant (`docs/design/md-mnm/mnm-trim.md`), so it
 can be reverted on its own.
 
 | machine | change | DSP |
@@ -1093,7 +1652,7 @@ Commit `fd552c8`.
 GAIN 0, and 6 dB down at GAIN -6, unclipped; the RECORDER's command, 7.4 dB lower, as the negative
 control); the coupled FLEX test turns C BUF, G GAIN and the SYN page's BUF on the real knobs and checks
 the buffer FLEX records into and plays. Gate speed: the long sample-link steps about 20x faster
-(`docs/gate-speed.md`), every report identical.
+(`docs/guides/gate/gate-speed.md`), every report identical.
 
 **Tests**
 1. FLEX, REC SETUP: SRC TRK n (a track playing), GAIN 0. Record. Close the panel, play the take: about
@@ -1124,11 +1683,11 @@ is calibrated from test 1); MAIN and IN takes are scaled as in v0.49.
 
 `DN2mod_v0.49_FLEX_OS1.11.syx`
 sha256 `31c68448759c2f2eea240cbfdb5d60e059caa2b18e3fa7ecede7b8ff65f3de9f`
-Gate: CLEARED TO FLASH, 2026-11-11 (51 gates; 45 reused; run step by step under the two-hour job limit, each reused pass one of this same build whose every input is byte-identical; every emulator step with the wild-read trap on). Source: commit `97cec1a` (branch `v049`). Docs: `docs/flex-design.md`, `docs/flex-mockups/`.
+Gate: CLEARED TO FLASH, 2026-11-11 (51 gates; 45 reused; run step by step under the two-hour job limit, each reused pass one of this same build whose every input is byte-identical; every emulator step with the wild-read trap on). Source: commit `97cec1a` (branch `v049`). Docs: `docs/design/sampling/flex-design.md`, `docs/design/sampling/flex-mockups/`.
 
 Everything in v0.48, plus (each with the commit that adds it, so it can be taken out alone):
 
-**FLEX, the live-buffer machine** (replaces BOUNCE; `docs/flex-design.md`). In MACHINE SEL after
+**FLEX, the live-buffer machine** (replaces BOUNCE; `docs/design/sampling/flex-design.md`). In MACHINE SEL after
 SLICE. Its SYN page is ONESHOT's with **BUF** (01..08, a detent each) in SAMP's place: TUNE, PLAY,
 BUF, STRT, LEN, LOOP, LEV, v0.48's fine STRT/LEN/LOOP against the take's length. A new FLEX track
 starts on BUF 01.
@@ -1199,7 +1758,7 @@ is modelled for the smoother, ROADMAP item 11); the guard's balance at the unit'
 
 `DN2mod_v0.48_FINE_OS1.11.syx`
 sha256 `8bf7ff0017fba6ea7733059f795a98316a65032425d8b511aa0559297fc53358`
-Gate: CLEARED TO FLASH, 2026-11-10 (50 gates; 45 reused; run step by step under the two-hour job limit, each reused pass one of this same build whose every input is byte-identical; every emulator step with the wild-read trap on). Source: commit `c326af5` (branch `v048`). Docs: `docs/coupled-emulator.md`, `docs/bounce-removal-plan.md`, `docs/flex-design.md` (v0.49).
+Gate: CLEARED TO FLASH, 2026-11-10 (50 gates; 45 reused; run step by step under the two-hour job limit, each reused pass one of this same build whose every input is byte-identical; every emulator step with the wild-read trap on). Source: commit `c326af5` (branch `v048`). Docs: `docs/guides/tools/coupled-emulator.md`, `docs/bounce-removal-plan.md`, `docs/design/sampling/flex-design.md` (v0.49).
 
 Everything in v0.47, plus (each with the commit that adds it, so it can be taken out alone):
 
@@ -1260,7 +1819,7 @@ path's counts); the DSP's real timing (the coupled emulator approximates it).
 
 `DN2mod_v0.47_TUNED_OS1.11.syx`
 sha256 `dda3d00824daf42e62eb1c1797835d363b3af9e02db96169a025653d9f47857b`
-Gate: CLEARED TO FLASH, 2026-11-09 (45 gates; 40 reused, each a pass of this same build whose every input is byte-identical, run step by step under the two-hour job limit; every emulator step with the wild-read trap on). Source: commit `8d13498` (branch `v047`). Docs: `docs/flex-design.md`, `docs/bounce-removal-plan.md` (v0.48).
+Gate: CLEARED TO FLASH, 2026-11-09 (45 gates; 40 reused, each a pass of this same build whose every input is byte-identical, run step by step under the two-hour job limit; every emulator step with the wild-read trap on). Source: commit `8d13498` (branch `v047`). Docs: `docs/design/sampling/flex-design.md`, `docs/bounce-removal-plan.md` (v0.48).
 
 Everything in v0.46, plus:
 
@@ -1278,7 +1837,7 @@ itself and its playback from its slot are unchanged.
 
 **BOUNCE out of MACHINE SEL.** On the unit it recorded and never played back. Its code stays in this
 build, so projects with BOUNCE tracks load and play as on v0.46; v0.48 removes it, and FLEX replaces it
-(`docs/flex-design.md`).
+(`docs/design/sampling/flex-design.md`).
 
 **Gate:** `gate_cache.py` refuses a reuse record whose inputs lie in another worktree of the same
 repository (a copied cache once reused another tree's unit tests); the SHARC runner's TRIM preview check
@@ -1301,7 +1860,7 @@ at the new level; `rectrig` checks TUNE's text and FUNC steps.
 
 `DN2mod_v0.46_KEEPER_OS1.11.syx`
 sha256 `2dc196d8977de107d7b96fb4d87a18cc5a90d5a053678276e0803d84b2fba7c8`
-Gate: CLEARED TO FLASH, 2026-11-09 (45 gates; 37 reused, each a pass of this same build whose every input is byte-identical, run step by step under the two-hour job limit; every emulator step with the wild-read trap on). Source: commit `0a4e421` (branch `v046`). Docs: `docs/after-v045.md`, `docs/sampler.md`.
+Gate: CLEARED TO FLASH, 2026-11-09 (45 gates; 37 reused, each a pass of this same build whose every input is byte-identical, run step by step under the two-hour job limit; every emulator step with the wild-read trap on). Source: commit `0a4e421` (branch `v046`). Docs: `docs/after-v045.md`, `docs/design/sampling/sampler.md`.
 
 Everything in v0.45, plus:
 
@@ -1350,7 +1909,7 @@ library left alone; a blank +Drive given one); `rectrig` 43 checks (BUF's text);
 
 `DN2mod_v0.45_ROOMIER_OS1.11.syx`
 sha256 `02e4a35ccc66a4f244a21d4676740af7822105482581d81762c26c63075b4542`
-Gate: CLEARED TO FLASH, 2026-11-08 (45 gates; 40 reused, each a pass of this same build whose every input is byte-identical, run step by step under the two-hour job limit). Source: commit `6555a93` (branch `v045`). Docs: `docs/after-v045.md`, `docs/rectrig.md`, `docs/sampler.md`.
+Gate: CLEARED TO FLASH, 2026-11-08 (45 gates; 40 reused, each a pass of this same build whose every input is byte-identical, run step by step under the two-hour job limit). Source: commit `6555a93` (branch `v045`). Docs: `docs/after-v045.md`, `docs/rectrig.md`, `docs/design/sampling/sampler.md`.
 
 Everything in v0.44, plus:
 
@@ -1410,7 +1969,7 @@ below 0x40000000 by our code: it fails v0.44); the same wild-read trap in every 
 
 `DN2mod_v0.44_BOUNCE_OS1.11.syx`
 sha256 `6b912546525ef2a4bf6fba3268a1fd553883ba6f6340e6f4e60fe3680b0f3166`
-Gate: CLEARED TO FLASH, 2026-11-07 (44 gates; 38 reused, each a pass of this same build whose every input is byte-identical, run step by step under the two-hour job limit). Source: commit `f4b03a2` (branch `rec-v2`; the first v0.44 builds, gated with the version still 0.43 compiled in, were never published). Docs: `docs/rectrig.md`, `docs/rec-v2-design.md`, `docs/sampler.md`.
+Gate: CLEARED TO FLASH, 2026-11-07 (44 gates; 38 reused, each a pass of this same build whose every input is byte-identical, run step by step under the two-hour job limit). Source: commit `f4b03a2` (branch `rec-v2`; the first v0.44 builds, gated with the version still 0.43 compiled in, were never published). Docs: `docs/rectrig.md`, `docs/rec-v2-design.md`, `docs/design/sampling/sampler.md`.
 
 Everything in v0.43, plus:
 
@@ -1462,7 +2021,7 @@ hardware: the take's start against the step, by ear.
 
 `DN2mod_v0.43_ROOM_OS1.11.syx`
 sha256 `4089df39f689ff6382a415a1b830b1681f256c638ef9b8e5abc09e3a955920e0`
-Gate: CLEARED TO FLASH, 2026-11-07 (44 gates; 37 reused, each a pass of this same build whose every input is byte-identical, run step by step under the two-hour job limit). Source: commit `b0e605a` (the gate's scripts `0253d54`). Docs: `docs/dsp-cost.md`, `docs/emu-speed.md`, `docs/drive-storage-research.md`.
+Gate: CLEARED TO FLASH, 2026-11-07 (44 gates; 37 reused, each a pass of this same build whose every input is byte-identical, run step by step under the two-hour job limit). Source: commit `b0e605a` (the gate's scripts `0253d54`). Docs: `docs/design/dsp-load/dsp-cost.md`, `docs/guides/gate/emu-speed.md`, `docs/research/storage/drive-storage-research.md`.
 
 Everything in v0.42, plus:
 
@@ -1477,11 +2036,11 @@ them with the rest. The import page (the patcher site) lists past 64.
 through its block (the decimator's input, SID's phases, the coefficients, DPRO's buffers) moved
 from L2 to L1, the DSP's fastest memory; the bookkeeping stays in L2. The same instructions,
 every output word the same (the SHARC runner: every block of every run bit-exact to the model,
-and the garbage fill covers the new area). Per voice, a block (`docs/dsp-cost.md`): SID 36 %
+and the garbage fill covers the new area). Per voice, a block (`docs/design/dsp-load/dsp-cost.md`): SID 36 %
 lighter, VO-6 32 %, DENS 30 %, WAVE 30 %, DDRW 25 %.
 
 **The gate, faster**: the boot steps run without the emulator's per-instruction counting hook
-(`docs/emu-speed.md`): the machine's whole memory and registers are identical with and without
+(`docs/guides/gate/emu-speed.md`): the machine's whole memory and registers are identical with and without
 it at 700M instructions, and the boot step takes 21 minutes instead of 33.
 
 Gate: `test_libtree` (the 128-folder model and lib.c as the model), link16 `nest` (folders to
@@ -1510,7 +2069,7 @@ silent, v0.42) is open: unverified on hardware.
 
 `DN2mod_v0.42_LEAN_OS1.11.syx`
 sha256 `8a8be7ac51e24c3f2b4394e1e1cabc10f3a8847f17c4223eb96836f114027410`
-Gate: CLEARED TO FLASH, 2026-11-06 (44 gates; 38 reused, each a pass of this same build whose every input is byte-identical, run step by step under the two-hour job limit). Source: commit `71c7222`. Docs: `docs/mnm-recode.md`, `docs/rectrig.md`.
+Gate: CLEARED TO FLASH, 2026-11-06 (44 gates; 38 reused, each a pass of this same build whose every input is byte-identical, run step by step under the two-hour job limit). Source: commit `71c7222`. Docs: `docs/design/md-mnm/mnm-recode.md`, `docs/rectrig.md`.
 
 **The owner's exception of v0.40 and v0.41 has ended.** This build changes the DSP, and test_mnm's
 366 Monomachine reference cases run again in the gate, in full: all pass.
@@ -1561,7 +2120,7 @@ machines yet.
 
 `DN2mod_v0.41_LOOP_OS1.11.syx`
 sha256 `c8a3421962bfe3c4eaa8dc1d61b25ac60c7746a16ec21242114d1a6d87df703f`
-Gate: CLEARED TO FLASH, 2026-11-06 (44 gates; 38 reused, each a pass of this same build whose every input is byte-identical, run step by step under the two-hour job limit; with the owner's exception, below). Source: commit `0079833`. Docs: `docs/rectrig.md`, `docs/slides.md`, `docs/overbridge.md`, `docs/user-reports.md`.
+Gate: CLEARED TO FLASH, 2026-11-06 (44 gates; 38 reused, each a pass of this same build whose every input is byte-identical, run step by step under the two-hour job limit; with the owner's exception, below). Source: commit `0079833`. Docs: `docs/rectrig.md`, `docs/design/modulation/slides.md`, `docs/design/system/overbridge.md`, `docs/history/user-reports.md`.
 
 **The gate's one exception (owner, 2026-11-05)** still applies: this build's DSP program is
 v0.40's, byte for byte (v0.41 changes only the ColdFire), so test_mnm's 366 Monomachine reference
@@ -1602,7 +2161,7 @@ area could run into the next recording's memory until a restart (now clamped to 
 
 **Overbridge**: a new gate step proves no byte the mod changes lies in an instruction
 Overbridge's audio path can run (1,907 instructions followed, none patched). Use Overbridge
-2.26.10 or later (the first for OS 1.11); the hardware checklist is in `docs/overbridge.md`.
+2.26.10 or later (the first for OS 1.11); the hardware checklist is in `docs/design/system/overbridge.md`.
 
 Gate: `rectrig` (22 checks), `slides` (own machines), `question` (YES on SAVING and its
 message), `recorder`/`recflow` (the NORMALIZING watchdog), `overbridge` (static, with a negative
@@ -1628,13 +2187,13 @@ control).
 - An LFO on SAMP or SLCE doesn't step through the loaded samples yet.
 - Preset pool trig locks don't work with the mod's machines.
 - Unverified on hardware: a take's start against its step, by ear; Overbridge with the mod
-  (`docs/overbridge.md`).
+  (`docs/design/system/overbridge.md`).
 
 ## v0.40 — NEST (folders inside folders, SLICE reads, normalised recordings, slides through copy/paste)
 
 `DN2mod_v0.40_NEST_OS1.11.syx`
 sha256 `a3e59afcdc7319093a58a3e653f839a021b87dd5d156c174212da726beeabf74`
-Gate: CLEARED TO FLASH, 2026-11-06 (42 gates; 37 reused, each a pass of this same build whose every input is byte-identical, run step by step under the two-hour job limit; on the rebuilt bench, which reproduces v0.39's gate record step for step; with the owner's one exception, below). Source: commit `f8af1091`. Docs: `docs/sampler.md`, `docs/user-reports.md`, `docs/erase-mod-data.md`.
+Gate: CLEARED TO FLASH, 2026-11-06 (42 gates; 37 reused, each a pass of this same build whose every input is byte-identical, run step by step under the two-hour job limit; on the rebuilt bench, which reproduces v0.39's gate record step for step; with the owner's one exception, below). Source: commit `f8af1091`. Docs: `docs/design/sampling/sampler.md`, `docs/history/user-reports.md`, `docs/design/system/erase-mod-data.md`.
 
 **The gate's one exception (owner, 2026-11-05).** The workspace that held the test bench was
 replaced on 2026-11-05 and the bench was rebuilt (github.com/De-Pattern/dn2mk2-bench, private):
@@ -1713,7 +2272,7 @@ every cue switches at the next step boundary, even fired fast. **SYN held**: lon
 
 `DN2mod_v0.39_SLIDE_OS1.11.syx`
 sha256 `cfb66854200e93e7e6a348be7e29980b3d36241c79673775b1aa1a1ae221fd10`
-Gate: CLEARED TO FLASH, 2026-11-03 (42 gates; 37 reused, each a pass of this same build whose every input is byte-identical, run step by step under the two-hour job limit). Source: commit `dbbe8042`. Docs: `docs/erase-mod-data.md`, `docs/sampler.md`, `docs/user-reports.md`.
+Gate: CLEARED TO FLASH, 2026-11-03 (42 gates; 37 reused, each a pass of this same build whose every input is byte-identical, run step by step under the two-hour job limit). Source: commit `dbbe8042`. Docs: `docs/design/system/erase-mod-data.md`, `docs/design/sampling/sampler.md`, `docs/history/user-reports.md`.
 
 Everything in v0.38, plus:
 
@@ -1779,7 +2338,7 @@ holds), replacing v0.37's redraw. **The mod's version**: "MOD 0.39" over the las
 
 `DN2mod_v0.38_JUMP_OS1.11.syx`
 sha256 `2ae262f766727f88ea0c2014c0e06a5a9115cbff9c876d961b05bab490ffef48`
-Gate: CLEARED TO FLASH, 2026-11-02 (39 gates; 33 reused, each a pass of this same build whose every input is byte-identical, run step by step under the two-hour job limit). Source: commit `7c480efd`. Docs: `docs/jump.md`, `docs/project-pools.md`, `docs/user-reports.md` (T1-T4, blskk B1/B2).
+Gate: CLEARED TO FLASH, 2026-11-02 (39 gates; 33 reused, each a pass of this same build whose every input is byte-identical, run step by step under the two-hour job limit). Source: commit `7c480efd`. Docs: `docs/design/ui/jump.md`, `docs/design/sampling/project-pools.md`, `docs/history/user-reports.md` (T1-T4, blskk B1/B2).
 
 Everything in v0.37, plus:
 
@@ -1882,7 +2441,7 @@ chords beside PERC and Monomachine tracks use up DSP time fastest.
 
 `DN2mod_v0.36_VOICES_OS1.11.syx`
 sha256 `8027709cc26236356acb50291726f510d6c8b59e9781aef2456a6c39169ce135`
-Gate: CLEARED TO FLASH, 2026-11-01 (34 gates; 10 reused, each a pass whose every input is byte-identical). Source: commit `1f294618`. Docs: `docs/user-reports.md` (DELTA-02 / M2).
+Gate: CLEARED TO FLASH, 2026-11-01 (34 gates; 10 reused, each a pass whose every input is byte-identical). Source: commit `1f294618`. Docs: `docs/history/user-reports.md` (DELTA-02 / M2).
 
 Everything in v0.35, plus:
 
@@ -1918,7 +2477,7 @@ power-on; the same values, read faster (DDRW from 1 voice to 2).
 
 `DN2mod_v0.35_SWEEP_OS1.11.syx`
 sha256 `2cf0fae42cf8aacb29e483236f55d9a636edc022f0f176b315367d8875a07a4e`
-Gate: CLEARED TO FLASH, 2026-11-01 (34 gates, nothing reused). Source: commit `4d5a499b`. Docs: `docs/user-reports.md` (DELTA-01..15, the scraper's list `docs/feedback/2026-10-31-discord.csv`).
+Gate: CLEARED TO FLASH, 2026-11-01 (34 gates, nothing reused). Source: commit `4d5a499b`. Docs: `docs/history/user-reports.md` (DELTA-01..15, the scraper's list `docs/history/feedback/2026-10-31-discord.csv`).
 
 Everything in v0.34, plus:
 
@@ -1980,7 +2539,7 @@ the tempo's place (`V<n>D` / `V<n>X`).
 
 `DN2mod_v0.34_TIMING_OS1.11.syx`
 sha256 `22e79856d6ba10a9869a8ec3e44703261371f9366a60c9a72a4bb216ac181cd6`
-Gate: CLEARED TO FLASH, 2026-10-31. Source: commit `4c65984d`. Docs: `docs/timing-model.md`, `docs/user-reports.md` (O13, M1-M5, P1, O14).
+Gate: CLEARED TO FLASH, 2026-10-31. Source: commit `4c65984d`. Docs: `docs/research/coldfire/timing-model.md`, `docs/history/user-reports.md` (O13, M1-M5, P1, O14).
 
 Everything in v0.33, plus:
 
@@ -2005,7 +2564,7 @@ writing there, or by our own voice.
 NaN input; Python's `min(1.0, nan)` is 1.0, so the model could clamp a NaN away that the
 DSP carried. Not any more.
 
-**The gate** (`docs/timing-model.md`):
+**The gate** (`docs/research/coldfire/timing-model.md`):
 - The UI fuzz runs with the audio interrupt firing on its own at its real cadence through
   the real vectors (digikit's SSI0/eDMA model), preempting our ColdFire code as on the unit;
   a CPU exception (the EXCEPTION screen on a unit), a lost interrupt or an audio frame
@@ -2043,11 +2602,11 @@ DSP carried. Not any more.
 
 `DN2mod_v0.33_STEADY_OS1.11.syx`
 sha256 `4161fa4cc0c5d755116a889357741e27c3599e6ee8e931382d42f4d28b9f4cef`
-Gate: CLEARED TO FLASH, 2026-10-30 (USB size 2,058,481 of 2,097,152; DSP image 1,017,908 of 1,048,575). Source: commit `70b7178d`. Docs: `docs/freeze-hunt.md`, `docs/dsp-cost.md`, `docs/user-reports.md`.
+Gate: CLEARED TO FLASH, 2026-10-30 (USB size 2,058,481 of 2,097,152; DSP image 1,017,908 of 1,048,575). Source: commit `70b7178d`. Docs: `docs/research/coldfire/freeze-hunt.md`, `docs/design/dsp-load/dsp-cost.md`, `docs/history/user-reports.md`.
 
 Everything in v0.32, plus:
 
-**Dead keys and menus** (the owner, Pablo, Discord; `docs/freeze-hunt.md`):
+**Dead keys and menus** (the owner, Pablo, Discord; `docs/research/coldfire/freeze-hunt.md`):
 - SLICE and GRID's YES menus went dead after MACHINE SEL: that screen takes SYN's release
   itself, SYN stayed "held", and a YES with any key held went to stock. Now only a held [TRIG]
   (TRIG + YES, stock's preview) does.
@@ -2094,7 +2653,7 @@ current; runner: bad sample entries (seven), every Machinedrum and Monomachine m
 on NaN or random voice state, each Monomachine machine beside stock tracks (bit-identical), the
 worst cases (16 P-I voices with every control moving, 16 VO-6/DENS likewise, a retrigger every
 block beside 15 voices: our voices done by 0.56 / 0.42 / 0.58 of the frame, voices left out,
-everything finite), the offset preview, each machine's measured cost (`docs/dsp-cost.md`);
+everything finite), the offset preview, each machine's measured cost (`docs/design/dsp-load/dsp-cost.md`);
 ColdFire: YES on SLICE after MACHINE SEL, the overlays letting go, FUNC + turn on LFO controls,
 the preview, MOVE, TRIM zoom, FUNC + NO, and a UI fuzz (random sample-page key sequences with
 the audio interrupt between them). An independent review of every change since v0.32; its
@@ -2120,7 +2679,7 @@ findings fixed.
   guarded against but its first cause (which voice runs away, on which settings) is not known.
   Tell us if any of them come back, with the steps.
 - The Monomachine tables still live in DDR: DPRO DDRW is the heaviest machine because of it
-  (`docs/dsp-cost.md`); moving them to fast memory is next.
+  (`docs/design/dsp-load/dsp-cost.md`); moving them to fast memory is next.
 - The emulators do not model the two chips' timing or the link between them; a timing model is
   planned.
 - **Not seen on hardware yet**: all of the above; checked in the emulators.
@@ -2129,7 +2688,7 @@ findings fixed.
 
 `DN2mod_v0.32_DSP_OS1.11.syx`
 sha256 `a992f5228d13a4a2199cda3252262aeb1f4465fed8bbbc7b51cdfac7495f9289`
-Gate: CLEARED TO FLASH, 2026-10-29 (USB size 2,056,057 of 2,097,152; DSP image 1,017,424 of 1,048,575). Source: commit `39260f25`. Docs: `docs/dsp-time.md`, `docs/others-dn2-research.md`, `docs/user-reports.md`.
+Gate: CLEARED TO FLASH, 2026-10-29 (USB size 2,056,057 of 2,097,152; DSP image 1,017,424 of 1,048,575). Source: commit `39260f25`. Docs: `docs/design/dsp-load/dsp-time.md`, `docs/research/others/others-dn2-research.md`, `docs/history/user-reports.md`.
 
 Everything in v0.31, plus:
 
@@ -2185,7 +2744,7 @@ heard); the guard's measured limit; the meter; FUNC + turn's eight cases.
 
 `DN2mod_v0.31_DRIVE_OS1.11.syx`
 sha256 `9445fa093b86ddaa224969c84f8c49d67fe2fe21f9690ae837705337984bff28`
-Gate: CLEARED TO FLASH, 2026-10-29 (USB size 2,055,451 of 2,097,152; DSP image 1,017,060 of 1,048,575). Source: commit `9a37fd8a` (the gate's own scripts at `a2ff05da`). Docs: `docs/sampler.md` (v0.31), `docs/drive-library-plan.md`, `docs/user-reports.md`, `docs/mute-research.md`.
+Gate: CLEARED TO FLASH, 2026-10-29 (USB size 2,055,451 of 2,097,152; DSP image 1,017,060 of 1,048,575). Source: commit `9a37fd8a` (the gate's own scripts at `a2ff05da`). Docs: `docs/design/sampling/sampler.md` (v0.31), `docs/design/sampling/drive-library-plan.md`, `docs/history/user-reports.md`, `docs/research/coldfire/mute-research.md`.
 
 Everything in v0.30.1, plus:
 
@@ -2237,7 +2796,7 @@ bit-exact). The sample link's dead-link scenario is now a step of its own.
 **Known issues / not done.**
 - Not in the library yet: RENAME, preview (FUNC + YES) in +DRIVE, MOVE, CREATE DIR, slices.
 - One project pool for all projects still (per-project pools: next after v0.32).
-- Pool banks: not yet (`docs/drive-library-plan.md` §10).
+- Pool banks: not yet (`docs/design/sampling/drive-library-plan.md` §10).
 - FUNC + turn on our machines' controls: fixed in v0.32 (coming next).
 - **Heavy DSP use** can still run out of time: v0.32 is the big fix (the voices' state in
   fast memory, a measured guard, a load meter).
@@ -2269,7 +2828,7 @@ move our machines' controls; heavy PERC use with dynamic voice allocation can st
 
 `DN2mod_v0.30_FIXES_OS1.11.syx`
 sha256 `55f56c0145eb64d188a076ded6855bbe5c9c0da29854f4decfe98d91773d16e2`
-Gate: CLEARED TO FLASH, 2026-10-28 (USB size 2,050,704 of 2,097,152; DSP image 1,015,692 of 1,048,575). Source: commit `50dddae5`. Docs: `docs/user-reports.md`, `docs/sampler.md`, `docs/drive-library-plan.md`.
+Gate: CLEARED TO FLASH, 2026-10-28 (USB size 2,050,704 of 2,097,152; DSP image 1,015,692 of 1,048,575). Source: commit `50dddae5`. Docs: `docs/history/user-reports.md`, `docs/design/sampling/sampler.md`, `docs/design/sampling/drive-library-plan.md`.
 
 Everything in v0.29, plus:
 
@@ -2340,7 +2899,7 @@ scaling, the preview's loop and the recorder floor are checked bit-exact in the 
 
 `DN2mod_v0.29_VOICES_OS1.11.syx`
 sha256 `a2a37dd753caffef09b288336384df7c21715e8470712ab3a262013dff6e35f0`
-Gate: CLEARED TO FLASH, 2026-10-28 (USB size 2,049,593 of 2,097,152; DSP image 1,015,508 of 1,048,575). Source: commit `9b747fb`. Docs: `docs/user-reports.md`, `docs/mnm.md`, `docs/sampler.md`.
+Gate: CLEARED TO FLASH, 2026-10-28 (USB size 2,049,593 of 2,097,152; DSP image 1,015,508 of 1,048,575). Source: commit `9b747fb`. Docs: `docs/history/user-reports.md`, `docs/design/md-mnm/mnm.md`, `docs/design/sampling/sampler.md`.
 
 Everything in v0.28, plus:
 
@@ -2401,7 +2960,7 @@ note.
 
 `DN2mod_v0.28_MNM_OS1.11.syx`
 sha256 `5c4f69fde4008f118b626f4f7f4fa7f4f51de6f538e0812d002aa81e5a057215`
-Gate: CLEARED TO FLASH, 2026-10-28 (USB size 2,046,260 of 2,097,152; DSP image 1,005,724 of 1,048,575). Source: commit `2395702`. Docs: `docs/mnm-pages-plan.md`, `docs/mnm.md`, `docs/sampler.md`.
+Gate: CLEARED TO FLASH, 2026-10-28 (USB size 2,046,260 of 2,097,152; DSP image 1,005,724 of 1,048,575). Source: commit `2395702`. Docs: `docs/design/md-mnm/mnm-pages-plan.md`, `docs/design/md-mnm/mnm.md`, `docs/design/sampling/sampler.md`.
 
 Everything in v0.27, plus:
 
@@ -2447,7 +3006,7 @@ one).
 
 **Known issues / not done.**
 - **The guard's limit** is still the v0.27 setting: your v0.27 test sets it.
-- **Not yet looked at:** the user reports in `docs/user-reports.md` (a freeze choosing a sample
+- **Not yet looked at:** the user reports in `docs/history/user-reports.md` (a freeze choosing a sample
   while playing, trig mute on our machines, SYN + YES on Machinedrum machines, an MD machine
   still heard after switching to a stock machine), multi-select in the sample list, the
   recorder's input only listening after SRC is switched away and back.
@@ -2457,7 +3016,7 @@ one).
 
 `DN2mod_v0.27_GUARD_OS1.11.syx`
 sha256 `6e5acd44434c7c603318cc02dbbdfd5a69e576cc9600ae3295de90cf8b30c2e5`
-Gate: CLEARED TO FLASH, 2026-10-27 (USB size 2,049,189 of 2,097,152; DSP image 1,014,276 of 1,048,575). Source: commit `4f25038`. Docs: `docs/sharc-load.md` (the guard), `docs/mnm.md`, `docs/sampler.md`.
+Gate: CLEARED TO FLASH, 2026-10-27 (USB size 2,049,189 of 2,097,152; DSP image 1,014,276 of 1,048,575). Source: commit `4f25038`. Docs: `docs/research/sharc/sharc-load.md` (the guard), `docs/design/md-mnm/mnm.md`, `docs/design/sampling/sampler.md`.
 
 **The lines are one again.** v0.27 is v0.26 merged into the Monomachine line (MNM-1): everything
 in v0.26, plus the five Monomachine machines (SID 6581, DPRO Wave, DPRO Ddrw, DPRO Dens, VO-6),
@@ -2526,7 +3085,7 @@ It now uses the one the rest of our code does. That build was never sent.)
 
 `DN2mod_v0.26_SLICES_OS1.11.syx`
 sha256 `4ad096d1aa153063241fef58c8720f2742c54d786fd236995ec03b5e2b745626`
-Gate: CLEARED TO FLASH, 2026-10-26 (USB size 2,020,101 of 2,097,152; DSP image 1,048,356 of 1,048,575). Source: commit `b752ec4`. Docs: `docs/sampler.md`.
+Gate: CLEARED TO FLASH, 2026-10-26 (USB size 2,020,101 of 2,097,152; DSP image 1,048,356 of 1,048,575). Source: commit `b752ec4`. Docs: `docs/design/sampling/sampler.md`.
 
 Everything in v0.25, plus:
 
@@ -2589,7 +3148,7 @@ Everything in v0.25, plus:
 
 `DN2mod_MNM-1_MONOMACHINE_OS1.11.syx` (in `builds/MNM-1-MONOMACHINE/`)
 sha256 `daa47def96b036fdd3aeeef66504daf17a0399349c46f765aa395e6d50e37273`
-Gate: CLEARED TO FLASH, 2026-10-26 (USB size 2,047,775 of 2,097,152; DSP image 1,013,668 of 1,048,575). Source: branch `monomachine`, commit `cd0dbbf`. Docs: `docs/mnm.md` on that branch.
+Gate: CLEARED TO FLASH, 2026-10-26 (USB size 2,047,775 of 2,097,152; DSP image 1,013,668 of 1,048,575). Source: branch `monomachine`, commit `cd0dbbf`. Docs: `docs/design/md-mnm/mnm.md` on that branch.
 
 **Not a numbered version.** It is everything in v0.25 except CZ PHASE and RESONATOR (removed),
 plus the Monomachine machines. The numbered line (v0.25 and on) stays without them until we
@@ -2639,7 +3198,7 @@ decide which line goes on. The patcher builds it too: it asks for a fourth file,
 
 `DN2mod_v0.25_BROWSER_OS1.11.syx`
 sha256 `bf838003ef8beb29f5903cd5a67f59cae4f6bfebead35ac11877b19cfc2a7f9a`
-Gate: CLEARED TO FLASH, 2026-10-26 (USB size 2,019,596 of 2,097,152; DSP image 1,048,356 of 1,048,575). Source: commit `ba3347c` (gate script `d7182bb`). Docs: `docs/sampler.md` ("v0.25: the playhead, the DT2's sample list and browser, modulated SAMP").
+Gate: CLEARED TO FLASH, 2026-10-26 (USB size 2,019,596 of 2,097,152; DSP image 1,048,356 of 1,048,575). Source: commit `ba3347c` (gate script `d7182bb`). Docs: `docs/design/sampling/sampler.md` ("v0.25: the playhead, the DT2's sample list and browser, modulated SAMP").
 
 Everything in v0.24, plus:
 
@@ -2698,7 +3257,7 @@ Everything in v0.24, plus:
   - It installs as an app from https://de-pattern.github.io/dn2mk2/.
 - **The DN2 Mod Patcher** (https://de-pattern.github.io/dn2mk2/patcher.html)
   builds this file in the browser from your own DN2 1.11, DT2 1.17 and MD UW 1.63 files,
-  and saves it only if its sha256 is this build's (`docs/patcher.md`). v0.24 is there too.
+  and saves it only if its sha256 is this build's (`docs/guides/tools/patcher.md`). v0.24 is there too.
 
 **Test** (after the regression check):
 1. **Send samples in folders** with the import tool: drop a folder of folders, then Send.
@@ -2765,7 +3324,7 @@ Everything in v0.24, plus:
 
 `DN2mod_v0.24_PI_OS1.11.syx`
 sha256 `f5853cdb5947204c5ada072f96ea02eb1890a015a2bc151a697b0fe67401d78c`
-Gate: CLEARED TO FLASH, 2026-10-25 (USB size 2,013,940 of 2,097,152; DSP image 1,047,296 of 1,048,575). Source: commit `7589d67`. Docs: `docs/md.md` ("v0.24: the tables' stream (`zpack`) and the P-I machines' room").
+Gate: CLEARED TO FLASH, 2026-10-25 (USB size 2,013,940 of 2,097,152; DSP image 1,047,296 of 1,048,575). Source: commit `7589d67`. Docs: `docs/design/md-mnm/md.md` ("v0.24: the tables' stream (`zpack`) and the P-I machines' room").
 
 Everything in v0.23, plus:
 
@@ -2808,7 +3367,7 @@ Everything in v0.23, plus:
 
 `DN2mod_v0.23_SLICE_OS1.11.syx`
 sha256 `d3468486559f4ad14c378a8b99d875b06ee2be31dde4c6cd69da37d97cc1c5ee`
-Gate: CLEARED TO FLASH, 2026-10-24 (USB size 1,999,901 of 2,097,152). Source: commit `2f63d3e`. Docs: `docs/sampler.md` ("v0.23: SLICE's own menus, its editor, and SLICES on the trig keys").
+Gate: CLEARED TO FLASH, 2026-10-24 (USB size 1,999,901 of 2,097,152). Source: commit `2f63d3e`. Docs: `docs/design/sampling/sampler.md` ("v0.23: SLICE's own menus, its editor, and SLICES on the trig keys").
 
 Everything in v0.22, plus:
 
@@ -2867,7 +3426,7 @@ Everything in v0.22, plus:
 
 `DN2mod_v0.22_RECORDER_OS1.11.syx`
 sha256 `accc18df58ef54348933a9830d9e9310e4bef521dcd33339fcb8ccf7ed718f94`
-Gate: CLEARED TO FLASH, 2026-10-24 (USB size 1,995,356 of 2,097,152). Source: commit `e6810ac`. Docs: `docs/sampler.md` ("v0.22: the RECORDER is a screen of its own"), `docs/md.md` ("v0.22: level").
+Gate: CLEARED TO FLASH, 2026-10-24 (USB size 1,995,356 of 2,097,152). Source: commit `e6810ac`. Docs: `docs/design/sampling/sampler.md` ("v0.22: the RECORDER is a screen of its own"), `docs/design/md-mnm/md.md` ("v0.22: level").
 
 Everything in v0.21, plus:
 
@@ -2904,7 +3463,7 @@ Everything in v0.21, plus:
 - **GRID and SLICE** show the number of slices you chose (the box, the icon and the page-2
   markers), not up to 4.
 - **LFO destinations:** a custom machine's unused parameters ("-") are gone from its list.
-- **A browser import tool** (`tools/web/index.html`, on `main`/`checks`, not on `builds`).
+- **A browser import tool** (`site/index.html`, on `main`/`checks`, not on `builds`).
   Open it in Chrome or Edge, from disk or a web host. Pick the Digitone II's MIDI ports,
   then drop or browse WAVs. It shows which slot each sample goes to, what is on the
   instrument now, the memory used, sent and left, and a transfer-time estimate. Then send.
@@ -2942,7 +3501,7 @@ Everything in v0.21, plus:
 9. **The list, GRID/SLICE, TRK + CLEAR and LFO**, as described above.
    ONESHOT: hold a looped note and sweep STRT and LEN to both ends and back. It keeps
    sounding, and LEN at 0 plays a very short loop.
-10. **The browser tool.** Open `tools/web/index.html` in Chrome, Connect, and check that
+10. **The browser tool.** Open `site/index.html` in Chrome, Connect, and check that
     section 4 lists what is on the instrument. Drop a few WAVs and send them.
 11. **Over 128 MB** (only if test 1 passed and you have that many samples): send more than
     128 MB with the new `dn2samples.py`. All slots load after power-on.
@@ -2964,7 +3523,7 @@ Everything in v0.21, plus:
 
 `DN2mod_v0.21_KNOBS_OS1.11.syx`
 sha256 `173948455e1a7668ab0797403e1eb7923dfb69f437ddf8d1c744f9201cfa4094`
-Gate: CLEARED TO FLASH, 2026-10-23 (USB size 1,991,417 of 2,097,152). Source: commit `8e3e5e7`. Docs: `docs/cz.md`.
+Gate: CLEARED TO FLASH, 2026-10-23 (USB size 1,991,417 of 2,097,152). Source: commit `8e3e5e7`. Docs: `docs/design/machines/cz.md`.
 
 Everything in v0.20, plus:
 
@@ -2989,7 +3548,7 @@ Everything in v0.20, plus:
 
 `DN2mod_v0.20_FIXES_OS1.11.syx`
 sha256 `e87c23626cc794547e65275176ae7f6cc914d73d86a086a09fa33d717641eb8f`
-Gate: CLEARED TO FLASH, 2026-10-23 (USB size 1,991,619 of 2,097,152). Source: commit `61be36e` (the gate's own test fixes after it: `15b21f5`, `c69a379`, no firmware change). Docs: `docs/sampler.md` (the link), `docs/md.md` (the PERC page).
+Gate: CLEARED TO FLASH, 2026-10-23 (USB size 1,991,619 of 2,097,152). Source: commit `61be36e` (the gate's own test fixes after it: `15b21f5`, `c69a379`, no firmware change). Docs: `docs/design/sampling/sampler.md` (the link), `docs/design/md-mnm/md.md` (the PERC page).
 
 **Fixes.**
 - **The buzz on WaveTone and FM after a sample or PERC track.** The cause was ours: the
@@ -3062,7 +3621,7 @@ Gate: CLEARED TO FLASH, 2026-10-23 (USB size 1,991,619 of 2,097,152). Source: co
 
 `DN2mod_v0.19_SLICE_OS1.11.syx`
 sha256 `5bf20c2e9b2d602dd0fd122be459fa43983bfc7904793834b817d401cfd1cf1e`
-Gate: CLEARED TO FLASH, 2026-10-23 (USB size 1,988,690 of 2,097,152). Source: commit `de12fa5`. Docs: `docs/sampler.md` (v0.19 section).
+Gate: CLEARED TO FLASH, 2026-10-23 (USB size 1,988,690 of 2,097,152). Source: commit `de12fa5`. Docs: `docs/design/sampling/sampler.md` (v0.19 section).
 
 **Adds.**
 - **SLICE**, the Digitakt II's sixth sample machine (DT2 OS 1.15 on), listed before GRID as on
@@ -3097,7 +3656,7 @@ Gate: CLEARED TO FLASH, 2026-10-23 (USB size 1,988,690 of 2,097,152). Source: co
 
 `DN2mod_v0.18_DT2-ENGINE_OS1.11.syx`
 sha256 `8ef50012e8dd0936c93ec5bb504583ca7c53830647ce45a0883d795abb8e6576`
-Gate: CLEARED TO FLASH, 2026-10-23 (USB size 1,987,983 of 2,097,152). Source: commit `cbf5a1a`. Docs: `docs/sampler.md` (v0.18 section).
+Gate: CLEARED TO FLASH, 2026-10-23 (USB size 1,987,983 of 2,097,152). Source: commit `cbf5a1a`. Docs: `docs/design/sampling/sampler.md` (v0.18 section).
 
 **Adds.**
 - **The DT2's own reader** for ONESHOT, REPITCH, GRID and WERP: its 6-tap, 256-phase
@@ -3147,7 +3706,7 @@ Gate: CLEARED TO FLASH, 2026-10-23 (USB size 1,987,983 of 2,097,152). Source: co
 
 `DN2mod_v0.17_MACHINEDRUM_OS1.11.syx`
 sha256 `9803119ed145485d8b5c9e1067eaec366b4bb24a8d08128f85634e5936cb878c`
-Gate: CLEARED TO FLASH, 2026-10-23 (USB size 1,982,125 of 2,097,152; DSP 1,037,552 of 1,048,575). Source: commit `f98caa6`. Docs: `docs/md.md`.
+Gate: CLEARED TO FLASH, 2026-10-23 (USB size 1,982,125 of 2,097,152; DSP 1,037,552 of 1,048,575). Source: commit `f98caa6`. Docs: `docs/design/md-mnm/md.md`.
 
 **Adds.**
 - **PERC's drum machines are the Machinedrum's own** (SPS-1 UW, OS 1.63): all 25 — TRX
@@ -3193,7 +3752,7 @@ Gate: CLEARED TO FLASH, 2026-10-23 (USB size 1,982,125 of 2,097,152; DSP 1,037,5
 
 `DN2mod_v0.16_DRIVE_OS1.11.syx`
 sha256 `98da318511036ff8acf8349f8f0d83c7052f35270a75774aa8570f0dd665af29`
-Gate: CLEARED TO FLASH, 2026-10-22 (USB size 1,961,622 of 2,097,152). Source: commit `b502e6d`. Docs: `docs/sampler.md` (v0.16 section), `docs/link-research.md`.
+Gate: CLEARED TO FLASH, 2026-10-22 (USB size 1,961,622 of 2,097,152). Source: commit `b502e6d`. Docs: `docs/design/sampling/sampler.md` (v0.16 section), `docs/research/sharc/link-research.md`.
 
 **Adds.**
 - **128 MB sample pool**: 96 MB for your samples (about 18 minutes of 16-bit mono at
@@ -3246,7 +3805,7 @@ Gate: CLEARED TO FLASH, 2026-10-22 (USB size 1,961,622 of 2,097,152). Source: co
 
 `DN2mod_v0.15_RECORDER_OS1.11.syx`
 sha256 `ac54c048b93474ed8f0bd12abd07966b8589400710de75150f9c59c535df2edf`
-Gate: CLEARED TO FLASH, 2026-10-22 (USB size 1,957,986 of 2,097,152). Source: commit `6032b50`. Docs: `docs/sampler.md` (v0.15 sections), `docs/link-research.md`.
+Gate: CLEARED TO FLASH, 2026-10-22 (USB size 1,957,986 of 2,097,152). Source: commit `6032b50`. Docs: `docs/design/sampling/sampler.md` (v0.15 sections), `docs/research/sharc/link-research.md`.
 
 **Adds.**
 - **Loops and reverse follow the knobs while they play**: on ONESHOT, STRETCH and REPITCH,
@@ -3292,7 +3851,7 @@ Gate: CLEARED TO FLASH, 2026-10-22 (USB size 1,957,986 of 2,097,152). Source: co
 - Recordings are still lost at power-off (keeping them on the +Drive is the next build),
   and the waveform is not drawn for SAMP 124..127.
 - The TRK sources and the input meter read DSP buffers whose meaning was read from the
-  code (`docs/link-research.md`), not yet heard on the instrument: if TRK records the
+  code (`docs/research/sharc/link-research.md`), not yet heard on the instrument: if TRK records the
   wrong track or the wrong level, say which.
 - R.STRT PLAY starts at the first note any track plays, not at the PLAY key itself.
 - The DN2's header is kept above the RECORDER (the DT2 shows a big "RECORDER" title).
@@ -3304,7 +3863,7 @@ Gate: CLEARED TO FLASH, 2026-10-22 (USB size 1,957,986 of 2,097,152). Source: co
 
 `DN2mod_v0.14_SAMPLING_OS1.11.syx`
 sha256 `fd3253d66e16cd72c9ec7dc47e9b149820464a99588333b9cb134fe2beb0ac25`
-Gate: CLEARED TO FLASH, 2026-10-22 (USB size 1,955,057 of 2,097,152). Source: commit `eb06398` (gated with the runner of `6a30218`). Docs: `docs/sampler.md` ("Page 2: sampling").
+Gate: CLEARED TO FLASH, 2026-10-22 (USB size 1,955,057 of 2,097,152). Source: commit `eb06398` (gated with the runner of `6a30218`). Docs: `docs/design/sampling/sampler.md` ("Page 2: sampling").
 
 **Adds.**
 - **Sampling**, as on the DT2: every sample machine (ONESHOT, WERP, STRETCH, REPITCH,
@@ -3354,7 +3913,7 @@ Gate: CLEARED TO FLASH, 2026-10-22 (USB size 1,955,057 of 2,097,152). Source: co
 
 `DN2mod_v0.13_SAMPLER_OS1.11.syx`
 sha256 `ae5637c4b5a04661179d7d36d1619901662958c0fa788f2328a7c0f659c61fdb`
-Gate: CLEARED TO FLASH, 2026-10-22 (USB size 1,953,542 of 2,097,152). Source: commit `602ee63`. Docs: `docs/sampler.md`.
+Gate: CLEARED TO FLASH, 2026-10-22 (USB size 1,953,542 of 2,097,152). Source: commit `602ee63`. Docs: `docs/design/sampling/sampler.md`.
 
 **Adds.**
 - **Five Digitakt II machines** in MACHINE SEL, a section of their own after PERC,
@@ -3414,7 +3973,7 @@ Gate: CLEARED TO FLASH, 2026-10-22 (USB size 1,953,542 of 2,097,152). Source: co
 
 `DN2mod_v0.12_PERC-FX_OS1.11.syx`
 sha256 `c441b07c26e42a31b77ac3c366724fba7a7c84b5f7fa11ffab410b14a26dbb79`
-Gate: CLEARED TO FLASH, 2026-10-21 (USB size 1,915,364 of 2,097,152, 181,788 to spare). Source: commit `0c682bf`. Docs: `docs/perc.md`.
+Gate: CLEARED TO FLASH, 2026-10-21 (USB size 1,915,364 of 2,097,152, 181,788 to spare). Source: commit `0c682bf`. Docs: `docs/design/machines/perc.md`.
 
 **Adds / fixes.**
 - **Labels follow TYPE.** v0.11's labels came from a copy of the sound that does not follow
@@ -3462,7 +4021,7 @@ Gate: CLEARED TO FLASH, 2026-10-21 (USB size 1,915,364 of 2,097,152, 181,788 to 
 
 `DN2mod_v0.11_PERC_OS1.11.syx`
 sha256 `9e44b90562348210be34a8edb549599b35306795a94507e5db6ddf340764f13d`
-Gate: CLEARED TO FLASH, 2026-10-20 (USB size 1,914,556 of 2,097,152, 182,596 to spare). Source: commit `5ff5e05`. Docs: `docs/perc.md`.
+Gate: CLEARED TO FLASH, 2026-10-20 (USB size 1,914,556 of 2,097,152, 182,596 to spare). Source: commit `5ff5e05`. Docs: `docs/design/machines/perc.md`.
 
 **Adds.**
 - **PERC**, in MACHINE SEL where Waverider was (after Swarmer): your Ravel PERC drum
@@ -3512,7 +4071,7 @@ Gate: CLEARED TO FLASH, 2026-10-20 (USB size 1,914,556 of 2,097,152, 182,596 to 
 `DN2mod_v0.10_GRAN_OS1.11.syx`
 sha256 `fb18ef71eda483bd0592b145fd6b567b340c0317cc8c092fcf52b88ce8400910`
 Gate: CLEARED TO FLASH, 2026-10-20 (USB size 2,080,802 of 2,097,152, 16,350 to spare).
-Source: commit `456d4b9`. Docs: `docs/gran.md`, `docs/w3-osc2.md`, `docs/cz.md`
+Source: commit `456d4b9`. Docs: `docs/design/effects/gran.md`, `docs/w3-osc2.md`, `docs/design/machines/cz.md`
 ("Voice stealing"), `docs/ping.md`.
 
 **Adds.**
@@ -3560,7 +4119,7 @@ Source: commit `456d4b9`. Docs: `docs/gran.md`, `docs/w3-osc2.md`, `docs/cz.md`
 `DN2mod_v0.9_CZ-release_OS1.11.syx`
 sha256 `850bd00abd6f9f84c112e7ac7d6681339bdcb9e2542286337357e9f7c4a51c2d`
 Gate: CLEARED TO FLASH, 2026-10-19 (USB size 2,076,863 of 2,097,152). Source: commit
-`b782505`. Docs: `docs/cz.md` ("The release").
+`b782505`. Docs: `docs/design/machines/cz.md` ("The release").
 
 **Adds.** CZ PHASE's DCW envelope now behaves like the CZ's at key-up: it holds on
 the SUS step while the note is held, and on note-off runs on from the step after SUS
@@ -3587,8 +4146,8 @@ on SUS as in v0.8.
 `DN2mod_v0.8_CZ_OS1.11.syx`
 sha256 `5301fb4169f9d5f97c35109a15216c847e69106b56e06dc571ca4f6562fdf897`
 Gate: CLEARED TO FLASH, 2026-10-18, including the new USB-size check (2,076,863 of
-2,097,152 bytes, 20,289 to spare). Source: commit `89b057b`. Docs: `docs/cz.md`,
-`docs/usb-upgrade-limit.md`.
+2,097,152 bytes, 20,289 to spare). Source: commit `89b057b`. Docs: `docs/design/machines/cz.md`,
+`docs/research/os-file/usb-upgrade-limit.md`.
 
 **What it is.** v0.7's contents (CZ PHASE, RESONATOR, SHIFT, PING, Waverider W2) in an
 image small enough for the OS's USB upgrade: Waverider's factory set is **9 tables**
@@ -3609,7 +4168,7 @@ under the USB limit; new features must pay for their size.
 
 `DN2mod_v0.7_CZ_OS1.11.syx`
 sha256 `0751bb0dfab83d4e9d227db7d1f9eb1ce2a1967b0e93d3db40e5901cf56c4527`
-Gate: CLEARED TO FLASH, 2026-10-18. Source: commit `37fd1f4`. Docs: `docs/cz.md`.
+Gate: CLEARED TO FLASH, 2026-10-18. Source: commit `37fd1f4`. Docs: `docs/design/machines/cz.md`.
 
 **Adds.** A new machine, **CZ PHASE**, in MACHINE SEL after RESONATOR: the CZ-101 /
 CZ-3000's phase distortion. Eight waves (saw, square, pulse, double, saw-pulse, and the
@@ -3666,7 +4225,7 @@ envelope still ends the note. One wave choice and one DCW envelope for both line
 
 `DN2mod_v0.6_RESONATOR_OS1.11.syx`
 sha256 `920ee105803cd1114770b38bdf94b8de325539c73b31371144795d495f5dd847`
-Gate: CLEARED TO FLASH, 2026-10-18. Source: commit `8e6854e`. Docs: `docs/rings.md`.
+Gate: CLEARED TO FLASH, 2026-10-18. Source: commit `8e6854e`. Docs: `docs/design/machines/rings.md`.
 
 **Adds.** A new machine, **RESONATOR**, in MACHINE SEL after WAVERIDER. Each note hits a
 bank of 24 resonant modes with a mallet or a noise burst: strings, marimba bars, bells,
@@ -3716,7 +4275,7 @@ A RESONATOR sound loads as FM Tone on stock firmware.
 
 `DN2mod_v0.5_SHIFT_OS1.11.syx`
 sha256 `1ff987df0d6dd8ef3ed718682bf9e899b1f9af2fe8b71995c29d66a63e315e98`
-Gate: CLEARED TO FLASH, 2026-10-18. Source: commit `be8d0ad`. Docs: `docs/shft.md`.
+Gate: CLEARED TO FLASH, 2026-10-18. Source: commit `be8d0ad`. Docs: `docs/design/effects/shft.md`.
 
 **Adds.** An 8th filter type, **SHIFT**, last in the FLTR tab (after PING), on every
 machine. A frequency shifter: every partial moves by the same number of Hz, so sounds

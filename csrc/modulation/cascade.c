@@ -1,5 +1,5 @@
 /* LFOs modulating the LFOs above them (owner, 2026-11-11: "Feedback is okay for lfo";
- * docs/modulation-more.md). The ColdFire half, OS 1.12.
+ * docs/design/modulation/modulation-more.md). The ColdFire half, OS 1.12.
  *
  * Which destinations a list offers (mod_lfo_mask, reached through hooks.S's mod_mask_hook in
  * place of page.c's wr_lfo_mask at the builder's lookup 0x40039570):
@@ -30,7 +30,7 @@
  * (11 - MULT) stays under 2^31 with MULT clamped to 0..23 (0x40137b34), and its fade, saturated to
  * 0..0x3fffffff (0x40137ca8). WAVE is clamped by the evaluator, to 0..6 (0..13 with lfowaves, whose waves a
  * cascade into WAVE reaches: scripts/emu_lfowaves.py). The evaluator has no division, and is
- * integer and fractional MAC only (docs/modulation-more.md).
+ * integer and fractional MAC only (docs/design/modulation/modulation-more.md).
  */
 typedef unsigned int u32;
 typedef unsigned short u16;
@@ -57,7 +57,7 @@ struct mc_state {
 };
 #define MC ((struct mc_state *)MOD_RAM)
 #define MC_MAGIC 0x4D433031u    /* 'MC01' */
-/* (2026-11-21) hooks.S lfo_fast's inline mod_wb_cell (DN2_LFO4 off) reaches these by number: keep them in step */
+/* (2026-11-21) hooks.S lfo_fast's inline mod_wb_cell reaches these by number: keep them in step */
 _Static_assert(MOD_RAM == MOD_RAM_A && MC_MAGIC == 0x4D433031u, "hooks.S: MOD_RAM_A, MC_MAGIC");
 _Static_assert(__builtin_offsetof(struct mc_state, row) == 12u && sizeof(struct mc_row) == 68u
                && __builtin_offsetof(struct mc_row, init) == 2u && __builtin_offsetof(struct mc_row, sh) == 4u
@@ -70,10 +70,13 @@ _Static_assert(sizeof(struct mc_state) <= MOD_CASCADE_BYTES, "the cascade's stat
 u32 mc_loaded __attribute__((section(".data"))) = 0;
 
 void mx_pass_all(void);                 /* csrc/matrix/matrix.c */
+void sp2_home(void);                    /* csrc/matrix/matrix.c (2026-12-02, round 2 B) */
 
 static void mc_zero(void)
 {
     mc_loaded = 1;
+    sp2_home();                         /* (2026-12-02, round 2 B) stock's LFO state into on-chip SRAM, mx_dmask and
+                                         * mx_sp_val laid out, before the LFO evaluator's first run (once a load) */
     mx_pass_all();                      /* (2026-11-19) the first frame after a load: every first route stock's until
                                          * mx_eval has written its words */
     u32 *w = (u32 *)MC;
@@ -81,6 +84,9 @@ static void mc_zero(void)
         w[k] = 0;
     MC->magic = MC_MAGIC;
 }
+
+/* (2026-11-30, cpu3) sm_fast's frame count (hooks.S): its parity picks the half of the voice rows the smoother steps */
+u32 sm_n __attribute__((section(".data"))) = 0;
 
 #if DN2_LFO_HALFRATE
 /* 2026-11-19 (the User: "half rate lfo yes, but half rate env, no, we need fast env"; behind DN2_LFO_HALFRATE, on by
@@ -135,178 +141,6 @@ void lh_args(u32 *a)
 }
 #endif
 
-#if DN2_LFO4
-typedef short s16;
-/* 2026-11-14 (docs/lfo-112-port.md 4.4, the User: "Include"): LFO1..3 into LFO4's controls. lfo4 keeps them per
- * track in its own rows (csrc/lfo4/bridge.c), not in the mirror: a DEST of 101..108 would land in the next voice
- * row. So the evaluator's write into one goes to a shadow cell of ours per voice row (mod_wb_cell), started from the
- * value this voice row read last; at the next frame's start what was added there becomes this row's carry
- * (mod_eval_pre), and lfo4 reads, through its cascade slot (lfo4_cascade), a row of this voice row's own: its
- * track's plus the carry (mod_lfo4_row). One frame late, as LFO1..3's own; the carry restarts every frame. */
-#define L4_SLOT0 101u                                   /* csrc/lfo4/slots.h: SPD .. DEP */
-#define L4_N 8u
-#define L4_DEST 3u                                      /* LFO4's DEST: never a destination */
-#define L4_CASCADE ((volatile u32 *)LFO4_LFO4_CASCADE)  /* lfo4's slot: magic, function */
-#define L4_MAGIC 0x4C433034u                            /* 'LC04' (bridge.c) */
-struct l4_row {
-    u16 used, init;                                     /* (carry long-aligned at +36: mod_lfo4_row reads it as longs) */
-    u16 sh[L4_N], base[L4_N];
-    s16 carry[L4_N];                                    /* this frame's, from last frame's writes */
-    u16 own[L4_N];                                      /* the row handed to lfo4 */
-    const u16 *last;                                    /* the track row this voice row read last */
-};
-static struct l4_row l4[NROWS] __attribute__((section(".data")));
-_Static_assert(L4_N == 8 && __builtin_offsetof(struct l4_row, carry) % 4 == 0 && __builtin_offsetof(struct l4_row, sh) % 4 == 0
-               && __builtin_offsetof(struct l4_row, base) % 4 == 0 && sizeof(struct l4_row) % 4 == 0,
-               "l4_frame / mod_lfo4_row: sh, base and carry read as longs");
-static u32 l4_rows __attribute__((section(".data"))) = 0;  /* rows written this frame (bit v) */
-/* 2026-11-16 (v0.56.2's gate: the cascade cost 2,329 a frame, bound 800): rows whose carry is not all zero (bit v).
- * l4_frame walks only l4_rows | these: a row outside both has used = init = 0 (only l4_wb sets them, with its bit in
- * l4_rows) and an all-zero carry, which the walk would leave as it is */
-static u32 l4_carry_rows __attribute__((section(".data"))) = 0;
-static u16 l4_sink[L4_N] __attribute__((section(".data")));   /* where a write we do not carry goes */
-u32 mod_l4_carried __attribute__((section(".data"))) = 0;  /* the checks read these */
-u32 mod_l4_rows_given __attribute__((section(".data"))) = 0;
-
-u32 mod_lfo4_row(u32 v, u32 row)
-{
-    if (v >= NROWS || !row)
-        return row;
-    struct l4_row *r = &l4[v];
-    r->last = (const u16 *)row;
-    /* (2026-11-17, the User: the constant cost, the same work faster) the eight carries tested as four longs, the
-     * eight clamps unrolled: the same values (carry is long-aligned in the row: offset 36, the struct holds a pointer) */
-    typedef u32 __attribute__((may_alias)) u32a;
-    const u32a *c4 = (const u32a *)(const void *)r->carry;
-    if (!(c4[0] | c4[1] | c4[2] | c4[3]))
-        return row;
-    const u16 *in = (const u16 *)row;
-    int x;
-#define L4_ONE(b) (x = (int)in[b] + r->carry[b], r->own[b] = (u16)(x < 0 ? 0 : x > TOP ? TOP : x))
-    L4_ONE(0); L4_ONE(1); L4_ONE(2); L4_ONE(3); L4_ONE(4); L4_ONE(5); L4_ONE(6); L4_ONE(7);
-#undef L4_ONE
-    mod_l4_rows_given++;
-    return (u32)r->own;
-}
-
-static u32 l4_wb(u32 row, u32 dest)
-{
-    struct l4_row *r = &l4[row];
-    u32 b = dest - L4_SLOT0;
-    u16 bit = (u16)(1u << b);
-    if (!(r->init & bit)) {
-        r->sh[b] = r->base[b] = r->last ? r->last[b] : 0x4000u;
-        r->init |= bit;
-    }
-    r->used |= bit;
-    l4_rows |= 1u << row;
-    return (u32)r->sh - 2u * L4_SLOT0;                  /* + 2 x DEST: sh[DEST - 101] */
-}
-
-static void l4_frame(void)
-{
-    L4_CASCADE[1] = (u32)mod_lfo4_row;                  /* (each frame: lfo4's BSS may be zeroed again) */
-    L4_CASCADE[0] = L4_MAGIC;
-    u32 rows = l4_rows;
-    l4_rows = 0;
-    l4_carry_rows = 0;
-    /* (2026-11-17, the User: the same work every frame, whatever is routed) all 16 rows, every frame: a row nobody wrote
-     * has used = init = 0 and an all-zero carry (only l4_wb sets them, with its bit in l4_rows), and walking it leaves
-     * it so, the state as af466dc5's walk of the written rows left it. Branch-free and unrolled: each carry is
-     * sh - base masked by its used bit and the row's written bit; the any-test four longs */
-    /* two cells a long (sh, base and carry are long-aligned: +4, +20, +36): sh - base in each 16-bit lane, the lanes'
-     * borrows kept apart, ((x | H) - (y & ~H)) ^ ((x ^ ~y) & H), the same as (s16)(sh - base) cell by cell; then
-     * masked by the pair's two used bits (bit b: cell b, the first cell the long's high half) */
-#if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
-    static const u32 PAIR[4] = {0u, 0xFFFF0000u, 0x0000FFFFu, 0xFFFFFFFFu};
-#else
-    static const u32 PAIR[4] = {0u, 0x0000FFFFu, 0xFFFF0000u, 0xFFFFFFFFu};
-#endif
-#ifdef __m68k__
-    /* (2026-11-18, the User: the same work, faster, bit-exact) the same walk by hand, one row a pass: the row's sh in
-     * four registers (one movem), the four carries stored with one movem; d = s ^ (c & H) ^ H, where s = (x | H) -
-     * (y & ~H) and c = x ^ y (the C below: (x ^ ~y) & H = (c & H) ^ H); the mask's bit for row v from the row word
-     * shifted out (lsr, subx); the row's any-bit from a table of 1 << v */
-    static const u32 BIT[NROWS] = {1u, 2u, 4u, 8u, 16u, 32u, 64u, 128u, 256u, 512u, 1024u, 2048u, 4096u, 8192u,
-                                   16384u, 32768u};
-    _Static_assert(__builtin_offsetof(struct l4_row, used) == 0 && __builtin_offsetof(struct l4_row, init) == 2
-                   && __builtin_offsetof(struct l4_row, sh) == 4 && __builtin_offsetof(struct l4_row, base) == 20
-                   && __builtin_offsetof(struct l4_row, carry) == 36 && sizeof(struct l4_row) == 72,
-                   "l4_frame's walk: the row's layout");
-    struct l4_row *r = l4, *const end = l4 + NROWS;
-    const u32 *bit = BIT, *pair = PAIR;
-    u32 carried = mod_l4_carried;
-#define L4_K(k, D) \
-        "move.l  " #k "*4+20(%[r]),%%d0\n\t"    /* y = base pair k */ \
-        "move.l  " D ",%%d5\n\t" \
-        "eor.l   %%d0,%%d5\n\t" \
-        "andi.l  #0x80008000,%%d5\n\t"          /* c & H */ \
-        "ori.l   #0x80008000," D "\n\t" \
-        "andi.l  #0x7FFF7FFF,%%d0\n\t" \
-        "sub.l   %%d0," D "\n\t"                 /* s */ \
-        "eor.l   %%d5," D "\n\t" \
-        "eori.l  #0x80008000," D "\n\t"         /* sh - base, lane by lane */ \
-        "moveq   #3,%%d0\n\t" \
-        "and.l   %%d6,%%d0\n\t" \
-        "lsr.l   #2,%%d6\n\t" \
-        "and.l   (%[pair],%%d0.l*4)," D "\n\t"   /* masked by the pair's two used bits */
-    __asm__ volatile (
-        "move.l  %[rows],%%d7\n"
-        "1:\tmovem.l 4(%[r]),%%d1-%%d4\n\t"     /* sh pairs 0..3 */
-        "mvz.w   (%[r]),%%d6\n\t"               /* used */
-        "beq.s   2f\n\t"
-        "addq.l  #1,%[car]\n"                   /* (a row with a used bit: mod_l4_carried) */
-        "2:\tlsr.l   #1,%%d7\n\t"
-        "subx.l  %%d0,%%d0\n\t"                 /* -(row v written) */
-        "and.l   %%d0,%%d6\n\t"                 /* m */
-        L4_K(0, "%%d1") L4_K(1, "%%d2") L4_K(2, "%%d3") L4_K(3, "%%d4")
-        "movem.l %%d1-%%d4,36(%[r])\n\t"        /* carry */
-        "move.l  (%[bit])+,%%d0\n\t"
-        "or.l    %%d2,%%d1\n\t"
-        "or.l    %%d3,%%d1\n\t"
-        "or.l    %%d4,%%d1\n\t"
-        "beq.s   3f\n\t"
-        "or.l    %%d0,%[crows]\n"               /* any: l4_carry_rows |= 1 << v */
-        "3:\tclr.l   (%[r])\n\t"                /* used = init = 0 */
-        "lea     72(%[r]),%[r]\n\t"
-        "cmpa.l  %[end],%[r]\n\t"
-        "bne.w   1b"
-        : [r] "+a"(r), [bit] "+a"(bit), [car] "+a"(carried), [crows] "+m"(l4_carry_rows)
-        : [rows] "r"(rows), [end] "r"(end), [pair] "a"(pair)
-        : "d0", "d1", "d2", "d3", "d4", "d5", "d6", "d7", "cc", "memory");
-#undef L4_K
-    mod_l4_carried = carried;
-#else
-    typedef u32 __attribute__((may_alias)) u32a;
-    const u32 H = 0x80008000u;
-    for (u32 v = 0; v < NROWS; v++, rows >>= 1) {
-        struct l4_row *r = &l4[v];
-        u32 m = r->used & (u32)-(int)(rows & 1u);
-        const u32a *sh = (const u32a *)(const void *)r->sh, *ba = (const u32a *)(const void *)r->base;
-        u32a *ca = (u32a *)(void *)r->carry;
-        u32 x, y, d, any = 0;
-#define L4_P(k) (x = sh[k], y = ba[k], d = ((x | H) - (y & ~H)) ^ ((x ^ ~y) & H), d &= PAIR[(m >> (2 * (k))) & 3u], \
-                 ca[k] = d, any |= d)
-        L4_P(0); L4_P(1); L4_P(2); L4_P(3);
-#undef L4_P
-        if (any)
-            l4_carry_rows |= 1u << v;
-        if (r->used)
-            mod_l4_carried++;
-        r->used = 0;
-        r->init = 0;
-    }
-#endif
-}
-
-/* (2026-11-20) what LFO1..3 add to LFO4's control B on voice row V this frame (the moving line on LFO4's page,
- * csrc/modulation/moving.c) */
-int mod_l4_carry(u32 v, u32 b)
-{
-    return v < NROWS && b < L4_N ? l4[v].carry[b] : 0;
-}
-#endif
-
 /* the frame's start, before the evaluator (hooks.S mod_eval, at 0x400272d4): last frame's lower
  * LFOs' writes into the higher LFOs' controls, added into the mirror */
 void mod_eval_pre(void)
@@ -314,9 +148,6 @@ void mod_eval_pre(void)
     if (MC->magic != MC_MAGIC || !mc_loaded)
         mc_zero();
     MC->frames++;
-#if DN2_LFO4
-    l4_frame();
-#endif
     u32 rows = MC->rows;                                /* bounded: 16 rows, 2 cells each at most */
     MC->rows = 0;
     for (u32 v = 0; rows; v++, rows >>= 1) {
@@ -348,12 +179,6 @@ void mod_eval_pre(void)
  * (never a DEST): our shadow cell; anything else: the mirror row, as stock. */
 u32 mod_wb_cell(u32 row, u32 lfo, u32 dest, u32 base)
 {
-#if DN2_LFO4
-    if (dest >= L4_SLOT0 && dest < L4_SLOT0 + L4_N)     /* LFO4's controls (hooks.S lets 101..108 through) */
-        return row < NROWS && lfo < 3u && dest - L4_SLOT0 != L4_DEST
-               ? l4_wb(row, dest)
-               : (u32)l4_sink - 2u * L4_SLOT0;          /* any other: a scratch cell, never the next voice row */
-#endif
     u32 k = (dest - 1u) >> 3, f = (dest - 1u) & 7u;
     if (row >= NROWS || dest < 9u || dest > 24u || k <= lfo || f == 3u || MC->magic != MC_MAGIC || !mc_loaded)
         return base;
@@ -402,22 +227,22 @@ static int ui_track_midi(void)
     return t > 15 || !kit || (signed char)kit[52u + 1163u * t + 0xDEu] == MIDI_TYPE;
 }
 
-#if DN2_LFO4
-#define REC_SLOT(id) (((const int *)(REC_BASE + 60u * (id)))[1])   /* a record's slot (+4) */
-#endif
-
 u32 mod_lfo_mask(u32 rec, u32 want)
 {
     u32 m = wr_lfo_mask(rec);
     u32 j = lfo_of_want(want), k = lfo_of(rec);
-#if DN2_LFO4
-    {   /* LFO4's controls (lfo4's records past stock's, slots 101..108 but its DEST): offered to LFO1..3 */
-        u32 sl = rec >= 321u && rec <= 330u ? (u32)REC_SLOT(rec) : 0u;   /* ids 321..330: rows 320..329 */
-        if (j && sl >= L4_SLOT0 && sl < L4_SLOT0 + L4_N && sl - L4_SLOT0 != L4_DEST && !ui_track_midi())
-            return want;
-    }
-#endif
     if (j && k && j != k && m && !ui_track_midi())      /* another LFO's control: offered */
         return want;
     return m;
 }
+
+/* tobj_cmp (hooks.S, 2026-11-30): the long at 0x146 read once a frame for the voice loop's null track objects, the
+ * frame it was read in, and how many frames read a value different from the frame before (from 0 at power-on) */
+u32 tobj_val __attribute__((section(".data"))) = 0;
+u32 tobj_frame __attribute__((section(".data"))) = 0xFFFFFFFFu;
+u32 tobj_chg __attribute__((section(".data"))) = 0;
+
+/* (2026-12-02, sram-r2a) hooks.S mod_eval: the frames whose order-4 stack (csrc/include/sram_pool.h K) found its guard
+ * damaged at the exit (0 from power-on: the stack never went past its 496 B; the gate's srampool step checks the
+ * depth in the emulator) */
+u32 sp_kbad __attribute__((section(".data"))) = 0;

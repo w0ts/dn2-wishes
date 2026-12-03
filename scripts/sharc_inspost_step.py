@@ -1,4 +1,4 @@
-"""The SHARC runner's inspost step (docs/inserts.md "After the pan"): real blocks of the build, PERC voices
+"""The SHARC runner's inspost step (docs/design/effects/inserts.md "After the pan"): real blocks of the build, PERC voices
 on five voice slots, the engine's call of the FX sends (sw 0x1c3054) landing in wr_inpost
 (dnfw.waverider.dsp.POST_SW), which JUMPs on to the sends (0x1c1738). Each voice slot's stereo block
 (design.STEREO) captured at both entries.

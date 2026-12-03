@@ -1,4 +1,4 @@
-"""The DEST popup (csrc/matrix/dest_pop.c, routes.c; docs/matrix.md "The DEST popup") on the ColdFire emulator, OS 1.12:
+"""The DEST popup (csrc/matrix/dest_pop.c, routes.c; docs/design/modulation/matrix.md "The DEST popup") on the ColdFire emulator, OS 1.12:
 an LFO's routes, the first route in stock's DEST and DEP, the others in the record (the User, 2026-11-18: our matrix the
 only live source of LFO routes, stock's DEST and DEP the compatibility copy of each LFO's first route).
 
@@ -10,15 +10,14 @@ open     track 1 WaveTone, [MOD]: LFO1's page; D's push opens the popup (not sto
          stock's order, each once. The open's instructions are counted (the UI's, from the push to the first frame).
 edit     the routes set directly (LFO1: DEST FREQ +8, the record's LFO1 -> RES -16 and a muted one), then through the
          keys: D turned sets the lit route's depth (the first route: DEP); YES on an unused row adds it at +32 (DEST in
-         use: a route of the record); NO mutes the first route (the record's mark, DEST and DEP kept) and YES unmutes it;
-         a long NO deletes the first route (its DEP p-lock freed) and the LFO's next route of the record moves into
-         DEST and DEP; FUNC + NO deletes every route of LFO1; D turned to 0 removes a route at once.
-ctrl     LFO2's first route into an LFO1 control (slot 1..8): drawn as a route; NO says CAN'T MUTE; a second route into an
+         use: a route of the record); YES mutes the first route (the record's mark, DEST and DEP kept) and YES again
+         unmutes it; FUNC + NO deletes the first route (its DEP p-lock freed) and the LFO's next route of the record
+         moves into DEST and DEP; FUNC + NO held deletes every route of LFO1; D turned to 0 removes a route at once; NO
+         closes the popup, everything kept (2026-12-01 keys).
+ctrl     LFO2's first route into an LFO1 control (slot 1..8): drawn as a route; YES says CAN'T MUTE; a second route into an
          LFO control is refused (LFO CTRL: 1 ROUTE), a route into a sound parameter goes to the record.
 pool     16 routes in use (three DESTs, the record's 13): an unused row refuses (FULL).
-lfo4     (lfo4 builds) LFO4's page: its DEST alone; with DEST free a turn sets it (lfo4's table), with DEST in use another
-         row is refused (LFO4: 1 ROUTE), NO says CAN'T MUTE.
-paths    every gesture that opened stock's DEST list on an LFO page (LFO1's, LFO4's): a turn, a fast turn, a push, a
+paths    every gesture that opened stock's DEST list on an LFO page (LFO1's): a turn, a fast turn, a push, a
          push-and-turn, FUNC + turn, a trig held + turn, a trig held + push: ours opens, never stock's list (its view
          0x4010660c), and nothing moves; FUNC + push, short or held 0.7 s (2026-11-19, the User: stock's again):
          stock's list, not ours, nothing moved (FUNC + long push never resets a DEST).
@@ -34,10 +33,11 @@ frame    the frame's parameter path called by hand (the smoother, MOD SETUP, the
          are not muted (mx_pre: each voice its own track's marks).
 hold     held keys as the unit sends them (Panel.tick_clock: stock's key task sends a held key's repeats, 24 panel ticks
          after the press, then every 8; the frame count follows the tick at the unit's rate): D held 0.25 s at the open,
-         let go: still up; NO tapped mutes, NO held 0.25 s mutes, NO held 0.7 s deletes the lit route at 0.6 s, still
-         up, nothing more on its release; FUNC + NO held deletes every route of LFO1 (LFO3's kept); D pushed and turned,
+         let go: still up; YES tapped mutes, again unmutes, YES held 0.25 s toggles once; FUNC + NO held 0.25 s deletes
+         the lit route at its release; FUNC + NO held 0.7 s deletes every route of LFO1 at 0.6 s (LFO3's kept), still
+         up, nothing more on its release; NO held 0.25 s closes it at its press, reopened by D; D pushed and turned,
          held past its first repeat, let go: still up; DOWN held steps with its repeats.
-nolfo4   (builds without lfo4, DN2_LFO4 off: the default since 2026-11-19) a sound saved by an lfo4 build: LFO1-3's DEST
+nolfo4   (LFO4 off by default since 2026-11-19, removed 2026-11-29) a sound saved by an lfo4 build: LFO1-3's DEST
          on LFO4's controls (101, 104, 108) and its record's LFO4 field (WT_LFO4, 0x0012): the LFO pages draw, the popup
          opens, turns and closes, stock's fault dump never runs; the frame path (the smoother, MOD SETUP, the
          evaluator) on 16 voices with every LFO's DEST past 100 writes every row exactly as DEST none (slot 0 aside:
@@ -162,20 +162,24 @@ def rig(a, sym, what, lfo=0):
         m.write(MO.FRAMES, struct.pack(">I", (m.long(MO.FRAMES) + n) & 0xFFFFFFFF))
         m.flush()
 
-    def long_no():
-        from emulib.panel import NO
-        panel.hold(NO, 2_000_000)
-        frames_on(1000)
-        panel.settle(15_000_000)
-        panel.let_go(NO, 5_000_000)
-    r.long_no = long_no
-
-    def func_no():
+    def del_one():
+        """FUNC + NO, NO let go at once (2026-12-01, the User): the lit route deleted"""
         from emulib.panel import NO
         panel.hold(FUNC, 2_000_000)
         panel.tap(NO)
         panel.let_go(FUNC, 5_000_000)
-    r.func_no = func_no
+    r.del_one = del_one
+
+    def del_all():
+        """FUNC + NO held 0.6 s (2026-12-01, the User): every route of this LFO deleted"""
+        from emulib.panel import NO
+        panel.tick_clock(MO.FRAMES)                     # (held in panel ticks, its repeats as on the unit: no UI pass,
+        panel.press_for(FUNC, 3)                        # no ldp_poll, runs while FUNC is held; measured 2026-12-01)
+        panel.press_for(NO, 110)
+        panel.release_for(NO, 3)
+        panel.release_for(FUNC, 20)
+        panel.tclock = None
+    r.del_all = del_all
 
     def quiet():
         frames_on(1600)
@@ -354,13 +358,12 @@ def open_path(r, path):
 
 def scenario_paths(a, report, sym):
     """every way stock opened its DEST list on an LFO page opens ours (the User, 2026-11-18: "the destination for mod
-    page is still the elektron one ... i just want ours"): LFO1's page and LFO4's, each gesture in PATHS on a machine
+    page is still the elektron one ... i just want ours"): LFO1's page, each gesture in PATHS on a machine
     fresh from the snapshot: our popup up, stock's DEST list view (0x4010660c) never made; the first turn that opens
     it moves no depth (as stock's lists: the twist only opens)"""
     from unicorn import UC_HOOK_CODE
     rep = {}
-    from dnfw.mods import shipped
-    for lfo in (0, 3) if "lfo4" in shipped() else (0,):  # (LFO4's page only with lfo4, DN2_LFO4: off by default)
+    for lfo in (0,):                                    # (LFO4's page too, until LFO4 was removed 2026-11-29)
         for path in PATHS:
             gc.collect()
             r = rig(a, sym, f"paths_l{lfo + 1}_{path}", lfo=lfo)
@@ -555,21 +558,20 @@ def scenario_edit(a, report, sym):
     check("edit: D turned on the first route sets DEP, DEST kept", lit == rid_of[freq] and got >= 2
           and r.first(0) == dep1 and r.param(DEST[0]) == freq << 8,
           f"lit {lit}, {got} turns, DEP {r.first(0):#06x}")
-    r.panel.tap(NO)
+    r.panel.tap(YES)                                    # (2026-12-01, the User: YES toggles on / off)
     rec = r.routes()
     mark = [x for x in rec if x[0] == (MUTED | FIRST | 0)]
     r.quiet()
     r.panel.screen("first_muted")
-    check("edit: NO mutes the first route: the record's mark, DEST and DEP kept", len(mark) == 1
+    check("edit: YES mutes the first route: the record's mark, DEST and DEP kept", len(mark) == 1
           and mark[0][1] == freq and r.param(DEST[0]) == freq << 8 and r.first(0) == dep1, f"{rec}")
     MO.guest(m, sym["mx_poll"])
     dm = [struct.unpack(">I", m.read(sym["mx_dmask"] + 64 * l, 4))[0] for l in range(3)]
     check("edit: the frame sees it (mx_dmask: track 1's LFO1 mask 0, LFO2's and LFO3's all ones)",
           dm == [0, 0xFFFFFFFF, 0xFFFFFFFF], str([hex(x) for x in dm]))
     r.panel.tap(YES)
-    check("edit: YES unmutes it (the mark gone)", not [x for x in r.routes() if x[0] & FIRST], f"{r.routes()}")
-    r.panel.tap(NO)
-    r.panel.tap(YES)
+    r.quiet()
+    check("edit: YES again unmutes it (the mark gone)", not [x for x in r.routes() if x[0] & FIRST], f"{r.routes()}")
     # an unused row: YES adds a route at +32; DEST in use, so a route of the record
     r.to_row(rid_of[drive])
     n0 = len(r.routes())
@@ -583,20 +585,21 @@ def scenario_edit(a, report, sym):
     got = r.turn(-1, 1)
     check("edit: D turned on it: its depth", (0, drive, 0x6000 + 0x100 * got) in
           [(x[0], x[1], x[2] << 8 | x[3]) for x in r.routes()] and got < 0, f"{got}, {r.routes()}")
-    r.panel.tap(NO)
-    check("edit: NO mutes a route of the record (its MUTED bit, in place)", (MUTED | 0, drive) in
+    r.quiet()
+    r.panel.tap(YES)
+    check("edit: YES mutes a route of the record (its MUTED bit, in place)", (MUTED | 0, drive) in
           [(x[0], x[1]) for x in r.routes()], f"{r.routes()}")
     r.quiet()
     r.panel.screen("routes")
-    # a long NO on the first route: DEST and its depth take LFO1's next route of the record (RES -16); DEP's lock kept
+    # FUNC + NO on the first route: DEST and its depth take LFO1's next route of the record (RES -16); DEP's lock kept
     # (2026-11-19, the User: DEP is the attenuverter, its p-locks the LFO's)
     r.to_row(rid_of[freq])
-    r.panel.tap(NO)                                     # muted first: the mark goes with it
+    r.panel.tap(YES)                                    # muted first: the mark goes with it
     e0 = r.count("ldp_erased")
-    r.long_no()
+    r.del_one()
     freed = bytes(m.read(tbl + 258 * deplock, 258)) if deplock is not None else b""
     rec = r.routes()
-    check("edit: a long NO deletes the first route; LFO1's next route of the record moves into DEST and DEP",
+    check("edit: FUNC + NO deletes the first route; LFO1's next route of the record moves into DEST and DEP",
           r.count("ldp_erased") == e0 + 1 and r.param(DEST[0]) == res << 8 and r.first(0) == 0x3000
           and (0, res) not in [(x[0], x[1]) for x in rec] and not [x for x in rec if x[0] & FIRST]
           and (deplock is None or freed[:2] == bytes([8, 0])), f"DEST {r.param(DEST[0]):#06x} DEP {r.first(0):#06x}, {rec}, "
@@ -613,9 +616,9 @@ def scenario_edit(a, report, sym):
     check("edit: turned to 0, the first route goes at once; the muted route of the record takes DEST, muted",
           r.param(DEST[0]) >> 8 == drive and (MUTED | FIRST | 0, drive) in [(x[0], x[1]) for x in rec]
           and not [x for x in rec if x[0] == MUTED | 0], f"DEST {r.param(DEST[0]):#06x}, {rec}")
-    r.func_no()
+    r.del_all()
     rec = r.routes()
-    check("edit: FUNC + NO deletes every route of LFO1 (DEST 0, the record's, the mark); LFO3's kept",
+    check("edit: FUNC + NO held deletes every route of LFO1 (DEST 0, the record's, the mark); LFO3's kept",
           r.param(DEST[0]) == 0 and [x for x in rec if (x[0] & 3) == 0 and x[0] & 0x3C == 0 or x[0] & FIRST] == []
           and (2, 72) in [(x[0], x[1]) for x in rec], f"DEST {r.param(DEST[0]):#06x}, {rec}")
     r.quiet()
@@ -625,7 +628,10 @@ def scenario_edit(a, report, sym):
     r.panel.tap(YES)
     check("edit: with DEST free, YES makes the first route: DEST and DEP (+32)",
           r.param(DEST[0]) == freq << 8 and r.first(0) == 0x6000, f"{r.param(DEST[0]):#06x} {r.first(0):#06x}")
-    r.close()
+    rec0 = r.record()
+    r.panel.tap(NO)                                     # (2026-12-01, the User: "NO exits", the standard everywhere)
+    check("edit: NO closes the popup, everything kept", r.state().up == 0 and r.record() == rec0
+          and r.param(DEST[0]) == freq << 8, f"up {r.state().up}")
     report["edit"] = {"record": r.record().hex(), "dest": r.param(DEST[0]), "dep": r.first(0)}
 
 
@@ -660,43 +666,62 @@ def scenario_hold(a, report, sym):
     if r.state().up != 1:
         return
     e0 = erased()
-    panel.press_for(NO, 3)
-    panel.release_for(NO, 20)
-    check("hold: NO tapped mutes the lit route", muted() and erased() == e0, f"{r.routes()}")
+    panel.press_for(YES, 3)                             # (2026-12-01, the User: YES toggles, NO exits, FUNC + NO deletes
+    panel.release_for(YES, 20)                          # one, FUNC + NO held deletes all)
+    check("hold: YES tapped mutes the lit route", muted() and erased() == e0, f"{r.routes()}")
+    word_gone()
     panel.press_for(YES, 3)
     panel.release_for(YES, 20)
     word_gone()
-    check("hold: YES unmutes it", not muted(), f"{r.routes()}")
+    check("hold: YES tapped again unmutes it", not muted(), f"{r.routes()}")
     n0 = len(items)
-    panel.press_for(NO, 30)
-    panel.release_for(NO, 20)
-    reps = MX.repeats_of(items, K_NO, n0)
-    check("hold: NO held 0.25 s (its repeats came, short of 0.6 s) mutes, deletes nothing", reps and muted()
-          and erased() == e0 and r.state().up == 1, f"repeats {len(reps)}, erased {erased() - e0}, {r.routes()}")
+    panel.press_for(YES, 30)
+    panel.release_for(YES, 20)
+    reps = MX.repeats_of(items, 10, n0)
+    check("hold: YES held 0.25 s (its repeats came) toggles once: muted", reps and muted() and r.state().up == 1,
+          f"repeats {len(reps)}, {r.routes()}")
+    word_gone()
     panel.press_for(YES, 3)
     panel.release_for(YES, 20)
+    word_gone()
+    n0 = len(items)
+    panel.press_for(FUNC, 3)
+    panel.press_for(NO, 30)
+    panel.release_for(NO, 3)
+    panel.release_for(FUNC, 20)
+    reps = MX.repeats_of(items, K_NO, n0)
+    check("hold: FUNC + NO held 0.25 s (its repeats came, short of 0.6 s): the lit route alone deleted at the release "
+          "(LFO1's next route takes DEST), still up", reps and erased() == e0 + 1 and r.param(DEST[0]) >> 8 == res
+          and r.state().up == 1, f"repeats {len(reps)}, erased {erased() - e0}, DEST {r.param(DEST[0]):#06x}")
     word_gone()
     n0 = len(items)
     pressed = panel.ticks()
-    panel.press_for(NO, 85)
-    held = (erased(), r.state().up)
-    panel.release_for(NO, 20)
-    reps = MX.repeats_of(items, K_NO, n0)
-    check("hold: NO held 0.7 s, its repeats coming every 8 ticks: the lit route deleted at 0.6 s, still up",
-          len(reps) >= 5 and held == (e0 + 1, 1), f"repeats at {[t - pressed for t in reps]}, "
-          f"erased {held[0] - e0} while held")
-    check("hold: ... let go: nothing more (no mute, still up)", erased() == e0 + 1 and not muted()
-          and r.state().up == 1, f"erased {erased() - e0}, {r.routes()}")
-    report["hold"] = {"repeat_first": first, "repeat_every": every, "no_repeats": [t - pressed for t in reps]}
-    word_gone()
     panel.press_for(FUNC, 3)
     panel.press_for(NO, 85)
+    held = r.state().up
+    rec = r.routes()
+    gone = r.param(DEST[0]) == 0 and not [x for x in rec if (x[0] & 0x3F) == 0] and (2, 72) in [(x[0], x[1]) for x in rec]
     panel.release_for(NO, 3)
     panel.release_for(FUNC, 20)
-    rec = r.routes()
-    check("hold: FUNC + NO held: every route of LFO1 deleted (DEST 0, the record's), LFO3's kept, still up",
-          r.param(DEST[0]) == 0 and not [x for x in rec if (x[0] & 0x3F) == 0] and (2, 72) in [(x[0], x[1]) for x in rec]
-          and r.state().up == 1, f"DEST {r.param(DEST[0]):#06x}, {rec}")
+    reps = MX.repeats_of(items, K_NO, n0)
+    check("hold: FUNC + NO held 0.7 s, its repeats coming: every route of LFO1 deleted at 0.6 s (DEST 0, the "
+          "record's), LFO3's kept, still up", len(reps) >= 5 and gone and held == 1,
+          f"repeats at {[t - pressed for t in reps]}, DEST {r.param(DEST[0]):#06x}, {rec}")
+    check("hold: ... let go: nothing more, still up", r.state().up == 1 and r.routes() == rec, f"{r.routes()}")
+    report["hold"] = {"repeat_first": first, "repeat_every": every, "no_repeats": [t - pressed for t in reps]}
+    word_gone()
+    n0 = len(items)
+    o0 = r.count("ldp_opens")
+    panel.press_for(NO, 30)                             # NO held 0.25 s: closed at its press, its repeats and release ours
+    shut = r.state().up
+    panel.release_for(NO, 20)
+    reps = MX.repeats_of(items, K_NO, n0)
+    check("hold: NO (held 0.25 s, its repeats came) closes the popup at its press, nothing deleted",
+          reps and shut == 0 and r.state().up == 0 and r.routes() == rec and r.count("ldp_opens") == o0,
+          f"repeats {len(reps)}, up {shut} then {r.state().up}")
+    panel.press_for(ENCODER_PUSH[KNOB_D], 3)            # reopened by D, for the rest
+    panel.release_for(ENCODER_PUSH[KNOB_D], 20)
+    check("hold: ... D opens it again", r.state().up == 1, f"up {r.state().up}")
     word_gone()
     n0 = len(items)
     panel.press_for(DOWN, 60)
@@ -724,8 +749,8 @@ def scenario_ctrl(a, report, sym):
     rid_of = {r.slot(e): e for e in r.rows()}
     rows = r.rows()
     check("ctrl: LFO2 -> LFO1 SPD is its route row", r.state().nroutes == 1 and rows[0] == rid_of[1], f"{rows[:3]}")
-    r.panel.tap(NO)
-    check("ctrl: NO on a route into an LFO's control: CAN'T MUTE (nothing changes)",
+    r.panel.tap(YES)
+    check("ctrl: YES on a route into an LFO's control: CAN'T MUTE (nothing changes)",
           r.routes() == [] and r.param(DEST[1]) == 1 << 8, f"{r.routes()}")
     r.quiet()
     other = rid_of[2]                                   # LFO1 MULT: another LFO control
@@ -757,42 +782,6 @@ def scenario_pool(a, report, sym):
     r.turn(+1)
     check("pool: a 17th route is refused (FULL), by YES and by a turn", r.record() == n0, f"{len(r.record()) // 4}")
     r.panel.screen("full")
-    r.close()
-
-
-def scenario_lfo4(a, report, sym):
-    from emulib.panel import NO, YES
-    r = rig(a, sym, "lfo4", lfo=3)
-    if not r.open():
-        check("lfo4: LFO4's page opens the popup", False, f"refusals {r.count('ldp_refusals')}")
-        return
-    s = r.state()
-    rows = r.rows()
-    check("lfo4: the popup is LFO4's; its rows hold no LFO4 control", s.lfo == 3
-          and all(not 101 <= r.slot(e) <= 108 for e in rows), f"lfo {s.lfo}, rows {rows[:8]}")
-    had = s.nroutes
-    r.to_row(rows[had] if had < len(rows) else rows[0])
-    r.panel.tap(YES)
-    r.close()
-    r.open()
-    s = r.state()
-    check("lfo4: YES on an unused row sets LFO4's DEST when it was free: one route", s.nroutes == 1,
-          f"routes {had} -> {s.nroutes}")
-    rows = r.rows()
-    first = rows[0]
-    r.to_row(rows[1])
-    r.panel.tap(YES)
-    r.quiet()
-    r.panel.screen("lfo4_refused")
-    r.close()
-    r.open()
-    check("lfo4: a second route is refused (LFO4: 1 ROUTE)", r.state().nroutes == 1 and r.rows()[0] == first,
-          f"{r.state().nroutes}")
-    r.panel.tap(NO)
-    check("lfo4: NO on its route: CAN'T MUTE (no record written)", not [x for x in r.routes() if x[0] & FIRST],
-          f"{r.routes()}")
-    r.quiet()
-    r.panel.screen("lfo4_cant_mute")
     r.close()
 
 
@@ -1007,10 +996,6 @@ def scenario_frame(a, report, sym):
 def scenario_nolfo4(a, report, sym):
     from unicorn import UC_HOOK_CODE
     from emulib.panel import MOD
-    from dnfw.mods import shipped
-    if "lfo4" in shipped():
-        check("nolfo4: a build without lfo4 (DN2_LFO4 off)", False, "this tree ships lfo4")
-        return
     r = rig(a, sym, "nolfo4")
     m = r.m
     halts = {"n": 0}
@@ -1116,8 +1101,9 @@ def scenario_env2(a, report, sym):
     rs = r.routes()
     check("env2: YES on an empty row adds an ENV2 route of the record at +32", len(rs) == n0 + 1
           and any(x[0] == 4 and x[2] << 8 | x[3] == 0x6000 for x in rs), f"{rs}")
-    panel.tap(NO)
-    check("env2: NO mutes it (MUTED in its source byte)", any(x[0] == 0x84 for x in r.routes()), f"{r.routes()}")
+    r.quiet()
+    panel.tap(YES)
+    check("env2: YES again mutes it (MUTED in its source byte)", any(x[0] == 0x84 for x in r.routes()), f"{r.routes()}")
     for k in range(3):                                  # three more: the fourth fills ENV2's own four
         r.to_row(rows[k + 1])
         panel.tap(YES)
@@ -1126,8 +1112,8 @@ def scenario_env2(a, report, sym):
     panel.tap(YES)
     check("env2: ENV2's four at most (FULL)", n4 == 4 and len([x for x in r.routes() if x[0] & 0x7F == 4]) == 4,
           f"{n4}, {r.routes()}")
-    r.func_no()
-    check("env2: FUNC + NO deletes ENV2's routes", not [x for x in r.routes() if x[0] & 0x7F == 4], f"{r.routes()}")
+    r.del_all()
+    check("env2: FUNC + NO held deletes ENV2's routes", not [x for x in r.routes() if x[0] & 0x7F == 4], f"{r.routes()}")
     report["env2"] = {"h": [h0, h1], "routes": len(rs)}
 
 
@@ -1136,17 +1122,16 @@ def main() -> int:
     p.add_argument("--build", required=True)
     p.add_argument("--snapshot", required=True)
     p.add_argument("--frames", type=int, default=240)
-    p.add_argument("--scenario", default="", help="default: valid,paths,open,edit,jump,hold,ctrl,pool,frame,edges, then "
-                   "lfo4 (DN2_LFO4 on) or nolfo4 (off, 2026-11-19: off by default)")
+    p.add_argument("--scenario", default="", help="default: valid,paths,open,edit,jump,hold,ctrl,pool,frame,edges,env2,"
+                   "nolfo4")
     p.add_argument("--json", default=None)
     a = p.parse_args()
     if not a.scenario:
-        from dnfw.mods import shipped
-        a.scenario = "valid,paths,open,edit,jump,hold,ctrl,pool,frame,edges,env2," + ("lfo4" if "lfo4" in shipped() else "nolfo4")
+        a.scenario = "valid,paths,open,edit,jump,hold,ctrl,pool,frame,edges,env2,nolfo4"
     sym = json.loads((HERE.parent / "src/dnfw/mods/waverider_code.json").read_text())["layout"]
     report: dict = {}
     run = {"open": scenario_open, "edit": scenario_edit, "hold": scenario_hold, "ctrl": scenario_ctrl,
-           "pool": scenario_pool, "lfo4": scenario_lfo4, "frame": scenario_frame, "probe": scenario_probe, "valid": scenario_valid,
+           "pool": scenario_pool, "frame": scenario_frame, "probe": scenario_probe, "valid": scenario_valid,
            "edges": scenario_edges, "paths": scenario_paths, "jump": scenario_jump, "nolfo4": scenario_nolfo4, "env2": scenario_env2}
     for name in a.scenario.split(","):
         print(f"== {name}", flush=True)

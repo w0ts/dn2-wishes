@@ -1,4 +1,4 @@
-"""P-I SD: the Machinedrum's physical-model snare (docs/md.md), from DSP2's P-ISD and its
+"""P-I SD: the Machinedrum's physical-model snare (docs/design/md-mnm/md.md), from DSP2's P-ISD and its
 host scale function. P-IRS (pi_rs.py) is the same model with its own strike, so both are
 written here, a flag apart.
 

@@ -35,8 +35,8 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 # the engines PARA plays (para.ENGINES), each with its per-note step (the last before the shared stage) and its shared
 # stage's steps (taken out on a member in the reference): ANALOG 2 drive | filter, out; JUNO DCO | ladder, post
 ENGINE = {"ANALOG2": (A2, "_drive", ("_filter", "_out")), "JUNO": (J, "_osc", ("_ladder", "_post"))}
-ENGINES = tuple(ENGINE)
-assert ENGINES == PARA.ENGINES
+ENGINES = tuple(e for e in ENGINE if e in MM.NAMES)   # (2026-11-29: JUNO dropped from the build)
+assert ENGINES == tuple(e for e in PARA.ENGINES if e in MM.NAMES)
 
 
 def _type(engine):
@@ -287,17 +287,20 @@ def test_a_new_note_on_the_slot_waits_for_a_new_chord(engine):
 
 @pytest.mark.parametrize("engine", ENGINES)
 def test_more_places_than_the_pool_are_left_out(engine):
-    slots = [1, 2, 3]
+    """(2026-11-25: 32 blocks in two banks, 16 until then; the ColdFire steals before this happens, csrc/para/one.c
+    pool_room: here the DSP's own rule when it does, a place without a block is left out, nothing breaks)"""
+    slots = [1, 2, 3, 4, 5]
     h = setup(slots, para=3, engine=engine)
     ready(h)
     full = {k: (k, True, 1) for k in range(PARA.PLACES)}
     for s in slots:
         write_row(h, s, full)
     for b in range(6):
-        o, r = block(h, slots, {s: 50.0 + s for s in slots}, on=0b1110 if b == 0 else 0)
+        o, r = block(h, slots, {s: 50.0 + s for s in slots}, on=0b111110 if b == 0 else 0)
     assert h.mem.get(PARA.FREE) == 0 and h.mem.get(PARA.LOST) > 0
-    # the slots in order: slot 1 takes 9 blocks, slot 2 the other 7, slot 3 none (it plays its own note alone)
-    assert [role_of(r[s]) for s in slots] == [PARA.LEADER, PARA.LEADER, 0]
+    # the slots in order: slots 1..3 take 9 blocks each, slot 4 the other 5 (some in each bank), slot 5 none (it
+    # plays its own note alone)
+    assert PARA.POOL_N == 32 and [role_of(r[s]) for s in slots] == [PARA.LEADER] * 4 + [0]
     assert all(abs(flt(w)) < 8.0 for s in slots for w in o[s])
 
 

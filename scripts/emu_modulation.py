@@ -1,4 +1,4 @@
-"""Modulation on the ColdFire emulator, OS 1.12 (docs/modulation-more.md): the destination lists,
+"""Modulation on the ColdFire emulator, OS 1.12 (docs/design/modulation/modulation-more.md): the destination lists,
 the LFO cascade, the moving controls' line.
 
     emu_modulation.py --build BUILD.syx [--before OLD.syx] [--scenario lists,cascade,cost,line] [--json OUT]
@@ -8,9 +8,8 @@ lists    the builder 0x4003951e called with the live ParameterSet of track 1, fo
          and PERC; stock 1.12 beside the build (and --before, the line it replaces). What must hold:
          nothing stock lists is lost; the 13 closed records are added to every list (8 of them FM
          TONE's own); each LFO's list adds the other LFOs' SPD MULT FADE WAVE SPH MODE DEP that
-         stock leaves out, never its own controls, never a DEST. A build carrying lfo4: LFO1..3's lists
-         also offer LFO4's seven controls (ids 321 322 323 325 327 328 329), exactly those, never
-         its DEST (324); MOD SETUP's none.
+         stock leaves out, never its own controls, never a DEST. (A build carrying lfo4 also had LFO4's
+         seven controls offered: LFO4 was removed 2026-11-29.)
 
 cascade  the frame's LFO path called by hand (the emulator runs no audio interrupt): stock's
          smoother 0x400db28e, then the frame's call of the evaluator (the build's mod_eval, or
@@ -22,8 +21,7 @@ cascade  the frame's LFO path called by hand (the emulator runs no audio interru
 
 cost     the evaluator call's instructions, build minus stock, all 16 rows at full depth: typical
          (no LFO aimed at an LFO above it) and worst (every row's LFO1 and LFO2 aimed at LFO3's
-         controls); each must stay under its bound. A build carrying lfo4: build minus stock with
-         lfo4 alone applied (lfo4's fourth LFO in stock's evaluator is lfo4's share, printed).
+         controls); each must stay under its bound.
 
 line     the FLTR page on track 1 (WaveTone): test values written into the heard array of the
          voice the track last played; the cell of FREQ (slot 67) must show a 1 px line in its row
@@ -81,11 +79,6 @@ OPENED = (34, 35, 61, 73, 74, 221, 222, 224, 225, 226, 235, 236, 237)
 FM_ONLY = (221, 222, 224, 225, 226, 235, 236, 237)
 LFO_CTL = {1: (75, 76, 77, 79, 81, 82, 83), 2: (85, 86, 87, 89, 91, 92, 93), 3: (95, 96, 97, 99, 101, 102, 103)}
 DESTS = (78, 88, 98)
-# lfo4 (DN2_LFO4, docs/lfo-112-port.md; ship_gate 6m4): its records are ids 321..330 in LFO3's order (SPD MULT FADE
-# DEST WAVE SLEW SPH MODE DEP MULT2, dnfw.patch.lfo4records). LFO1..3's lists offer its seven controls by design, as
-# they offer each other's (cascade.c lfo_of): never its DEST (324), nor SLEW (326, its slot is SPH's) nor the second MULT (330)
-LFO4_CTL = (321, 322, 323, 325, 327, 328, 329)
-LFO4_DEST = 324
 TOP = 0x7F00
 MV_DY_DEFAULT = 5                   # csrc/modulation/moving.c MV_DY
 FAILS: list[str] = []
@@ -113,7 +106,7 @@ def idx(v, s):
 # --- the machine ------------------------------------------------------------------------
 def machine(build, snapshot, sec3_in=None):
     """the snapshot with stock 1.12's MAIN OS, then BUILD's (if any) as the loader leaves it
-    (SEC3_IN: a MAIN OS in place of BUILD's, e.g. stock with lfo4 alone: the cost's reference)"""
+    (SEC3_IN: a MAIN OS in place of BUILD's)"""
     from emulib.image import differences
     from emulib.machine import Machine
     m = Machine(snapshot)
@@ -260,8 +253,6 @@ def lists_of(build, snapshot):
 
 
 def scenario_lists(a, report):
-    lfo4 = lfo4_in(a.build)
-    print(f"    lfo4 in the build: {'yes (LFO1..3 offer its seven controls)' if lfo4 else 'no'}", flush=True)
     runs = {"stock": lists_of(None, a.snapshot), "build": lists_of(a.build, a.snapshot)}
     if a.before:
         runs["before"] = lists_of(a.before, a.snapshot)
@@ -294,14 +285,9 @@ def scenario_lists(a, report):
                 others = set(sum((LFO_CTL[j] for j in LFO_CTL if j != k), ()))
                 check(f"{name} {lfo}: every other LFO's controls listed", others <= bl, f"missing {sorted(others - bl)}")
                 check(f"{name} {lfo}: none of its own controls", not (set(LFO_CTL[k]) & bl), f"{sorted(set(LFO_CTL[k]) & bl)}")
-                if lfo4:
-                    check(f"{name} {lfo}: LFO4's seven controls listed (lfo4)", set(LFO4_CTL) <= bl,
-                          f"missing {sorted(set(LFO4_CTL) - bl)}")
             check(f"{name} {lfo}: no DEST listed", not (set(DESTS) & bl))
-            check(f"{name} {lfo}: no LFO4 DEST listed", LFO4_DEST not in bl)
             if rl is not None:
-                # lfo4's controls are expected only where lfo4 offers them: LFO1..3's lists, on a build carrying lfo4
-                allowed = set(OPENED) | set(sum(LFO_CTL.values(), ())) | (set(LFO4_CTL) if lfo4 and k else set())
+                allowed = set(OPENED) | set(sum(LFO_CTL.values(), ()))
                 extra = sorted(bl - rl - allowed)
                 check(f"{name} {lfo}: nothing else added", not extra, f"{extra}")
 
@@ -471,30 +457,11 @@ def lfo_fast_spd(m, sym):
     return sym["lfo_fast"] + at + 4
 
 
-def lfo4_in(build):
-    """True when BUILD carries lfo4: its CODE chunk at 0x46800000 (as emu_lfo4.py finds it). Its in-image edits are
-    not compared byte for byte here: where lfowaves' hook covers one (0x400372e3), the platform writes it into the
-    displaced copy instead (dnfw.mods.platform.write)"""
-    from dnfw.cli.files import read_image
-    from dnfw.firmware.load import load
-    from dnfw.mods import platform
-    sec3 = load(read_image(pathlib.Path(build))).container.find(3).unpack()
-    _, chunks = platform.split(sec3)
-    return any(c == platform.area.CODE and platform.area.CodeChunk.unpack(d).load == 0x46800000 for c, d in chunks)
-
-
-def stock_with_lfo4():
-    """stock 1.12's MAIN OS with lfo4 alone applied (dnfw.mods.lfo4.compose, what gen_lfo4_code.py checks byte for
-    byte): the evaluator with lfo4's fourth LFO on every voice and nothing of ours"""
-    from dnfw.mods import lfo4 as L4
-    return L4.compose(open(pathlib.Path(os.environ["DT2_SECTIONS"]) / "section_3_MAIN_OS.bin", "rb").read())
-
-
 def eval_cost(build, snapshot, sym, dests, frames=8, without=(), sec3_in=None):
     """instructions of the frame's evaluator call (the build's mod_eval, or stock's 0x40137a06), all
     16 voice rows at full depth with LFO1/2/3 aimed at DESTS; -> the most over FRAMES frames.
     WITHOUT: in-image edits put back to stock first (lfowaves', whose share is not the cascade's).
-    SEC3_IN (with BUILD None): that MAIN OS, its evaluator called as stock's (stock with lfo4 alone)"""
+    SEC3_IN (with BUILD None): that MAIN OS, its evaluator called as stock's"""
     m = machine(build, snapshot, sec3_in)
     for e in without:
         m.write(e["va"], bytes.fromhex(e["stock"]))
@@ -536,26 +503,16 @@ def scenario_cost(a, report, sym):
     # 18 instructions an LFO at a stock wave), 816 instructions a frame that are not the cascade's. The cascade is
     # measured on the build with lfowaves' edits put back to stock; lfowaves' share is checked on its own.
     lw = lfowaves_edits(a.build)
-    # 2026-11-16 (v0.56.2, lfo4 on): lfo4 edits stock's evaluator itself to run a fourth LFO on every voice (its loop
-    # 3 -> 4, its state moved to 0x46700000): that share is lfo4's, not the cascade's. On a build carrying lfo4 the
-    # cascade is measured against stock with lfo4 alone applied (the same evaluator, nothing of ours); lfo4's share
-    # (that reference minus stock) is printed beside it.
-    l4 = stock_with_lfo4() if lfo4_in(a.build) else None
     # 2026-11-17: a build whose evaluator is lfo_fast (the same work, fewer instructions; checked against stock's
     # instruction for instruction by lfotest) is measured here with its jmp put back: the cascade's and lfowaves'
     # shares as before, on stock's evaluator; lfo_fast's own saving beside them
     lf = lfo_fast_edits(a.build)
     rep = {}
     for label, dests in (("typical", typical), ("worst", worst)):
-        st = eval_cost(None, a.snapshot, sym, dests, sec3_in=l4)
-        if l4 is not None:
-            s0 = eval_cost(None, a.snapshot, sym, dests)
-            rep.setdefault("lfo4", {})[label] = {"stock": s0, "stock_with_lfo4": st, "share": st - s0}
-            print(f"    evaluator frame, {label}: stock {s0}, stock with lfo4 alone {st}: lfo4's share {st - s0} "
-                  f"instructions a frame (the reference below)", flush=True)
+        st = eval_cost(None, a.snapshot, sym, dests)
         bd = eval_cost(a.build, a.snapshot, sym, dests, without=lw + lf)
         rep[label] = {"stock": st, "build": bd, "ours": bd - st, "per_second_at_1500": (bd - st) * 1500}
-        print(f"    evaluator frame, {label}: {'stock with lfo4' if l4 is not None else 'stock'} {st}, "
+        print(f"    evaluator frame, {label}: stock {st}, "
               f"build {bd}{' without lfowaves' if lw else ''}: "
               f"ours {bd - st} instructions a frame, {(bd - st) * 1500:,} a second", flush=True)
         # 2026-11-17 (the User: the same work every frame, no skip by use): lfo4's cascade walks all 16 rows x 8 cells

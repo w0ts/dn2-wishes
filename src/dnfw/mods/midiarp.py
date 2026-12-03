@@ -6,7 +6,7 @@ meet it. This mod opens the menu, sends an arp-enabled MIDI track's notes
 through the ISR's arpeggiator, and turns each note it plays into a MIDI record
 on the batch the ISR already hands the MIDI task. **Passed on the instrument on
 2026-09-17** as `arp-midi-play4`: offsets, velocity, SPD, RNG and N.LEN (1/32 to
-1/4 within a millisecond), no stuck notes. `docs/ideas-backlog.md` §10 carries the
+1/4 within a millisecond), no stuck notes. `docs/plans/ideas-backlog.md` §10 carries the
 whole history, and `scripts/build_arp_midi_play.py` the assembly and evidence.
 
 ## How it applies

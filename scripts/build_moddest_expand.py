@@ -16,7 +16,7 @@ appears but does not move, that is a per-parameter exception worth knowing
 about.
 
 **Group B -- Chorus (8).** The decisive test of mask-versus-enumeration.
-`docs/modulation-mask.md` argues FX settings are excluded by the `ParameterSet`
+`docs/research/parameters/modulation-mask.md` argues FX settings are excluded by the `ParameterSet`
 enumeration, not the mask -- the evidence being that Delay and Reverb already
 carry a full mask and still cannot be reached. If Chorus now appears in the
 destination list, that argument is wrong and the mask was the gate after all.
@@ -26,7 +26,7 @@ destination list, that argument is wrong and the mask was the gate after all.
 the master compressor and pattern volume.
 
 Between them, B and C settle whether the FX-modulation idea
-(`docs/ideas-backlog.md` §4) is a mask problem or an enumeration problem.
+(`docs/plans/ideas-backlog.md` §4) is a mask problem or an enumeration problem.
 
 **Safety.** 32 four-byte writes into a lookup table. Every one of these
 parameters except two already has a MIDI CC and NRPN assignment, so each is
@@ -101,7 +101,7 @@ def main() -> int:
     if accessor_base is None:
         raise SystemExit(
             f"MAIN OS is {len(content):,} bytes -- no parameter-table anchor "
-            f"recorded for this build (docs/version-anchors.md)."
+            f"recorded for this build (docs/research/os-file/version-anchors.md)."
         )
 
     def record(param_id: int) -> int:
@@ -148,7 +148,7 @@ def main() -> int:
 
 
 def _check_geometry(name, field) -> None:
-    """Same guard as the other build scripts -- docs/lfo4-feasibility.md."""
+    """Same guard as the other build scripts -- docs/design/modulation/lfo4-feasibility.md."""
     for param_id, off, expected in [
         (6, F_LONG, "Machine Type"),
         (10, F_LONG, "Track Level"),

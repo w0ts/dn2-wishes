@@ -1,4 +1,4 @@
-"""PARA on the VOICE menu's knob B (csrc/para/vmenu.c, docs/paraphonic.md) in the ColdFire emulator: the gate's check.
+"""PARA on the VOICE menu's knob B (csrc/para/vmenu.c, docs/design/dsp-load/paraphonic.md) in the ColdFire emulator: the gate's check.
 
     emu_para_vmenu.py --build BUILD.syx --snapshot <ui800M snapshot of this build> [--json OUT] [--png-dir DIR]
 

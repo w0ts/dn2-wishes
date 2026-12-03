@@ -5,7 +5,7 @@
         --stock STOCK_section_3_MAIN_OS.bin --save-at 1200000000 --out ui1200M-build.snap
 
 Some views are built once, early: MACHINE SEL builds its rows about 67 M
-instructions after `boot400M` (`docs/machine-list.md`). A UI snapshot booted on
+instructions after `boot400M` (`docs/design/machines/machine-list.md`). A UI snapshot booted on
 stock therefore shows stock rows whatever is installed over it later. Upstream made
 its Waverider snapshots with a private `guirun --patch-ranges`; this does the same
 with digikit's public `tools/guirun.py`: it wraps `emu.longrun.build` so that, right

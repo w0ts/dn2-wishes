@@ -5,7 +5,7 @@ as the DT2's reader does") and test_sampler compare the DSP's ONESHOT against th
 they imported a model that lives outside the repository (`../dt2s117/research/tools/
 models_reader.py`), which only upstream's host has, so the check failed everywhere else.
 
-What the DT2's reader does (docs/sampler.md, "v0.18: the DT2's own reader"):
+What the DT2's reader does (docs/design/sampling/sampler.md, "v0.18: the DT2's own reader"):
 
 - **The interpolator**, one sample at 96 kHz: six frames from the read position (forward
   s[p..p+5], backward s[p-5..p]) against row floor(256 frac) of its 256 x 6 table. The

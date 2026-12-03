@@ -1,4 +1,4 @@
-/* The wishes record beyond sounds: kits and patterns (docs/wishes-record.md, "Every item type"; the User,
+/* The wishes record beyond sounds: kits and patterns (docs/design/system/wishes-record.md, "Every item type"; the User,
  * 2026-11-12: "we need link+blob for every type of item").
  *
  * A sound's record is keyed by the live sound's address (table.c). Every other item is keyed the same way, by
@@ -59,6 +59,7 @@ _Static_assert(SONG_LANE + WI_LINK <= SONG_STORED, "the song's link lies in its 
 _Static_assert(PS_LANE >= 542u && PS_LANE + WI_LINK <= PS_STORED, "the settings' link lies in their zeroed tail");
 
 u32 wish_item_loads D_ = 0, wish_item_saves D_ = 0, wish_item_nolane D_ = 0;
+void mt_prog_item(u32 saved);            /* 2026-12-02: Multitone's bar on a guest boot (csrc/multitone/guestbar.c) */
 u32 wish_item_dropped D_ = 0xFFFFFFFFu;         /* the last lock record dropped: steps << 16 | track << 8 | id */
 
 /* the live object of TYPE number INDEX -> its address, 0 when there is none */
@@ -111,6 +112,7 @@ static void item_load(u32 type, u32 live, const u8 *link)
     u32 k;
 
     wish_item_loads++;
+    mt_prog_item(0);
     for (k = 0; k < sizeof lane; k++)
         lane[k] = 0;
     if (link)
@@ -126,6 +128,7 @@ static void item_save(u32 type, u8 *link, u32 live)
     u32 k;
 
     wish_item_saves++;
+    mt_prog_item(1);
     for (k = 0; k < sizeof lane; k++)
         lane[k] = 0;
     mark(live, type);
@@ -164,6 +167,7 @@ void wish_settings_load(u32 live, const u8 *stored)
 
 void wish_settings_save(u8 *stored, u32 live)
 {
+    wish_stamp_settings(live);                  /* (2026-11-25) Multitone's project stamp first (stampw.c) */
     item_save(WI_PROJECT, stored + PS_LANE, live);
 }
 

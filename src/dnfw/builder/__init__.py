@@ -1,5 +1,5 @@
 """The modular firmware builder (docs/builder.md): pick the parts, build the .syx from the
-User's own Elektron files, in the browser (Pyodide, tools/web/builder.html) or on the command
+User's own Elektron files, in the browser (Pyodide, site/builder.html) or on the command
 line (scripts/dn2build.py), by the same code.
 
 - parts: the catalogue (what can be left out, how it is grouped, what it costs).

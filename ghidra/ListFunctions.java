@@ -12,7 +12,7 @@
  *
  * Ghidra with real flow analysis has real boundaries -- but only since the
  * ColdfireEMAC language, because stock Ghidra stopped at every `movclr` and
- * never reached most of this region. See docs/mainos-image.md.
+ * never reached most of this region. See docs/research/os-file/mainos-image.md.
  *
  * Callees are listed from the reference manager, so indirect calls Ghidra has
  * resolved appear too; ones it has not are still invisible, and this script

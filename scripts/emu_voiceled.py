@@ -1,4 +1,4 @@
-"""PARA on the VOICE key's LED (csrc/para/led.c, docs/leds.md) in the ColdFire emulator: the gate's check.
+"""PARA on the VOICE key's LED (csrc/para/led.c, docs/research/coldfire/leds.md) in the ColdFire emulator: the gate's check.
 
     emu_voiceled.py --build BUILD.syx --snapshot <ui800M snapshot of this build> [--json OUT]
 

@@ -1,4 +1,4 @@
-/* 2026-11-22 (v0.69.2): our +Drive data out of upstream's places, once (csrc/include/dmove.h, docs/memory-map.md).
+/* 2026-11-22 (v0.69.2): our +Drive data out of upstream's places, once (csrc/include/dmove.h, docs/research/coldfire/memory-map.md).
  *
  * The User: "our +Drive data lives where upstream names nothing" (the rule), "go for double safe" (every move copies,
  * even the two that would be rebuilt or ignored), and upstream's own features (its tunings, its bank lists) back at

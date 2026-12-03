@@ -9,13 +9,13 @@ What can always be undone is MAIN OS (section 3) and the DSP program
 Start-up Menu, and recovery re-flashes stock over DIN MIDI. That works because
 recovery is run by the **bootstrap**, section 2, which is the one part of the
 image that must never change: a damaged bootstrap takes the recovery route
-with it (`docs/bootstrap.md`, `docs/flashing.md`). The updater (4), the build
+with it (`docs/research/os-file/bootstrap.md`, `docs/guides/process/flashing.md`). The updater (4), the build
 metadata (5) and the Outbox 8 firmware (8) have no reason to change either.
 
 So, as rules:
 
 1. The input is stock Digitone II OS 1.12 or 1.11, by the hash of every section
-   of that version (1.11 only until the port, docs/os112-port.md). Each mod then
+   of that version (1.11 only until the port, docs/design/system/os112-port.md). Each mod then
    refuses a version it was not made for by its own stock-bytes guards.
 2. The build has exactly stock's sections, in stock's order, with stock's
    product, version and build string (a different version string could make
@@ -85,7 +85,7 @@ SHARC_MAX_UNPACKED = SHARC_BUFFER - 1
 # 0x4038aec0, + 20), indexed by packet number, with NO bound: the next global is at
 # 0x4058aee0, so the buffer is 0x200000 bytes. A larger image overruns RAM near the
 # end of the transfer, which then stalls (owner, 2026-10-18: v0.7 hung twice at the
-# same spot; stock went through). docs/usb-upgrade-limit.md. The firmware slot the
+# same spot; stock went through). docs/research/os-file/usb-upgrade-limit.md. The firmware slot the
 # image is then written to is erased from flash 0x80000 in 256 KB blocks; 0x80000 +
 # 2 MiB is that slot's natural end, so the same bound keeps the image inside it.
 USB_UPGRADE_BUFFER = 0x200000

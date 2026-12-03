@@ -2,10 +2,10 @@
 order the DSP code (dnfw.inserts.bus) does it, so the two agree bit for bit.
 
     r = BusRef()
-    r.block(par_bytes, left, right)   # par_bytes: the 32 records (dnfw.inserts.ref); left / right: the
+    r.block(par_bytes, left, right)   # par_bytes: the 64 records (dnfw.inserts.ref); left / right: the
                                       # 16 tracks' bus blocks, 32 floats each, changed in place
 
-For each record i = 2 t + j in order (track t's slot 1, then slot 2) whose type is FDN8 or XDLY with an
+For each track t's INSERT 1 record i = 4 t (2026-11-28; 2 t + j, both slots, until then) whose type is FDN8 or XDLY with an
 instance in range (field 0 >> 4): the instance's engine (dnfw.fdn8.ref, dnfw.xdly.ref: the send FX's
 reference, TYPE 0) on the track's block x G_IN, its parameters from K1..K6 (bus.FDN8_PAR, XDLY_PAR), then
 x' = x + (wet x G_OUT - x) MIX. An instance whose record or type differs from the last that ran it, or that
@@ -21,7 +21,6 @@ from ..fdn8.ref import F
 from ..xdly import ref as XR
 from . import bus as B
 from . import design as D
-from . import ref as R
 
 
 class BusRef:
@@ -31,30 +30,14 @@ class BusRef:
         self.owner = [0] * (D.FDN8_INSTANCES + D.XDLY_INSTANCES)
         self.last = [0] * (D.FDN8_INSTANCES + D.XDLY_INSTANCES)   # the pass that last claimed it (bus.LAST)
         self.n = 0                                                # this pass (bus.PASSN)
-        self.mv = R.Ref()                        # the moved slot 2s: state / ring 2 t (L), 2 t + 1 (R)
-
-    def moved(self, t: int, v: bytes, left, right, tempo: int, clk: int) -> None:
-        """2026-11-11 (design.MOVERS): track T's slot 2 V, a BUILT type, on its block x G_IN, L then R
-        (dnfw.inserts.ref.Ref.one, as program.one), then x G_OUT back"""
-        self.mv.tempo, self.mv.clk = tempo & 0xFFFF, clk & 0xFFFFFFFF
-        for side, buf in ((0, left), (1, right)):
-            x = [F(s) * F(B.G_IN) for s in buf]
-            self.mv.one(2 * t + side, t, v, x)
-            for k in range(D.BLOCK):
-                buf[k] = F(x[k]) * F(B.G_OUT)
 
     def block(self, par: bytes, left, right, tempo: int = 0, clk: int = 0) -> None:
-        """TEMPO, CLK: as dnfw.inserts.ref.Ref.block's (a moved GATER's)"""
+        """TEMPO, CLK: unused since the moved slot 2s went (2026-11-28); kept for the callers"""
         self.n = (self.n - 1) & 0xFFFFFFFF          # (bus.PASSN counts down)
-        for i in range(D.RECORDS):
-            t = i >> 1
+        for t in range(D.TRACKS):                    # (2026-11-28) INSERT 1's records 4 t alone
+            i = D.rec(t, 0)
             v = par[8 * i:8 * i + 8]
             sel, inst = v[0] & ((1 << D.TYPE_BITS) - 1), v[0] >> D.TYPE_BITS
-            if i & 1 and D.moved(par, t):
-                self.moved(t, v, left[t], right[t], tempo, clk)
-                continue
-            if i & 1:                                # (2026-11-14) not moved: its engines forget (from silence)
-                self.mv.last[2 * t] = self.mv.last[2 * t + 1] = (0, 0)
             if sel == D.FDN8 and inst < D.FDN8_INSTANCES:
                 eng, slot, scales = self.fd[inst], inst, B.FDN8_PAR
             elif sel == D.XDLY and inst < D.XDLY_INSTANCES:

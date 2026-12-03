@@ -2,7 +2,7 @@
 
     python scripts/build_fxblock16.py
 
-`docs/fx-master-modulation.md` §6 names this as the cheapest experiment the
+`docs/research/parameters/fx-master-modulation.md` §6 names this as the cheapest experiment the
 whole FX-modulation question turns on. That document reads, from ColdFire code
 alone, that the per-track parameter mirror is **seventeen** 202-byte blocks and
 that **block 16 holds the global FX and Master values** at the slot numbers the
@@ -47,7 +47,7 @@ start-up wait), the per-ISR time delta at `0x402a0dec` is **14,400**, and the
 LFO phase accumulator wraps at `0x40137530` = **21,600,000** = 14,400 x 1,500.
 
 A full up-and-down sweep therefore takes 2,048 ISR calls = **1.37 s**, which is
-one and a half sweeps per bar at 120 BPM. `docs/fx-master-modulation.md` and
+one and a half sweeps per bar at 120 BPM. `docs/research/parameters/fx-master-modulation.md` and
 `build_lfo4_tick7.py` both record why that matters: `tick7`'s first demo took
 about fourteen bars to hear and was nearly reported as broken. A demo whose
 effect cannot be told apart from a failure has not measured anything.
@@ -65,9 +65,9 @@ control side, not the mirror. Only the sound can answer.
 
 **Safety.** One 6-byte hook whose displaced stock is two straight-line
 instructions (`dnfw cave probe`), one cave in the region with the only
-hardware-confirmed cave success (`0x4028ea02`, `docs/code-caves.md`), and four
+hardware-confirmed cave success (`0x4028ea02`, `docs/design/system/code-caves.md`), and four
 bytes of RAM above BSS. Nothing is written to the +Drive; reflashing stock 1.11
-reverts it (`docs/flashing.md`).
+reverts it (`docs/guides/process/flashing.md`).
 
 No firmware bytes live in this repository: everything is read from the user's
 own local image at build time. Output is a .syx under `00_Resources/02_Builds/`
@@ -95,7 +95,7 @@ from dnfw.patch.cave import Cave, CaveHook, apply
 MAIN_OS = 3
 BASE = 0x40000400
 
-# The mirror, as docs/fx-master-modulation.md §4c derives it. Every number here
+# The mirror, as docs/research/parameters/fx-master-modulation.md §4c derives it. Every number here
 # is re-checked against the image below rather than trusted from the document.
 MIRROR_BASE = 0x800068E4          # `lea 0x800068e4,%a2` at 0x400db14a
 HEADER = 34                       # bytes before block 0
@@ -108,7 +108,7 @@ STEP_FRAMES = 8                   # ISR calls per step of the ramp
 STEPS = 256                       # 128 up, 128 down
 ISR_HZ = 1500                     # derived below, and asserted from the image
 
-# Four bytes of RAM above BSS (`docs/memory-map.md`: BSS ends 0x466b74d0, the
+# Four bytes of RAM above BSS (`docs/research/coldfire/memory-map.md`: BSS ends 0x466b74d0, the
 # stack descends from 0x48000000). Inside the same 64 KB page as 0x46700000,
 # which `lfo4-tick6a` has already used on hardware, and clear of that mod's
 # 12 KB and of `bootscreen-bang`'s block at 0x46710000.
@@ -175,7 +175,7 @@ def main() -> int:
     if not available():
         raise SystemExit(
             "no m68k assembler found -- patch/assemble.py needs m68k-linux-gnu-as "
-            "(WSL). See docs/code-caves.md."
+            "(WSL). See docs/design/system/code-caves.md."
         )
     if OUT.exists():
         raise SystemExit(
@@ -191,7 +191,7 @@ def main() -> int:
     if anchor is None:
         raise SystemExit(
             f"MAIN OS is {len(content):,} bytes -- no hook anchored for this build "
-            f"(docs/version-anchors.md)."
+            f"(docs/research/os-file/version-anchors.md)."
         )
 
     _check_controls(content, anchor["controls"])
@@ -240,7 +240,7 @@ def main() -> int:
 def _check_controls(content: bytes, controls) -> None:
     """Assert every address this build reasons from, before writing anything.
 
-    `docs/PRINCIPLES.md` §19: a result is only as good as the instrument that
+    `docs/guides/process/PRINCIPLES.md` §19: a result is only as good as the instrument that
     produced it, and an address taken on trust from a document is not an
     instrument. Each of these is one `dnfw disasm` away by hand.
     """

@@ -123,6 +123,12 @@ def diff(a, b) -> int:
     return sum(1 for y in range(64) for x in range(128) if a[y][x] != b[y][x])
 
 
+def no_dots(a):
+    """the screen without the page dots' column (x 123..127 under the title bar): ours adds the overview's star there
+    on SYN's, FLTR's, AMP's, FX's and MOD's pages (2026-12-01, csrc/waverider/dots.c), stock has none"""
+    return None if a is None else a[:10] + [row[:123] + [0] * (len(row) - 123) for row in a[10:]]
+
+
 def body(a):
     """the screen below the title bar (rows 10..63), padded back to 64 rows"""
     return None if a is None else [[0] * 128 for _ in range(10)] + a[10:]
@@ -296,8 +302,9 @@ def stock(a, work: pathlib.Path, ours_out: dict) -> None:
     r = Rig(None, snap, work / "stock")
     sh = short_steps(r, "stock")
     o = ours_out["shorts"]
-    fact("stock 1.12: the same tap and 0.5 s hold, every screen pixel for pixel ours", all(
-        diff(sh[k], o[k]) == 0 for k in sh), str({k: diff(sh[k], o[k]) for k in sh}))
+    fact("stock 1.12: the same tap and 0.5 s hold, every screen pixel for pixel ours (but the dots' column: the star)",
+         all(diff(no_dots(sh[k]), no_dots(o[k])) == 0 for k in sh),
+         str({k: diff(no_dots(sh[k]), no_dots(o[k])) for k in sh}))
     pre = r.shot("stock_pre")
     r.press(VOICE, HOLD)
     held = r.shot("stock_held_13s")

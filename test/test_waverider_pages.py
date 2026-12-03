@@ -140,7 +140,7 @@ def test_no_wave_display_chunk_since_perc():
     assert "spans_chunk" not in SPEC
 
 
-# -- the sample machines (v0.13, docs/sampler.md) -----------------------------------------
+# -- the sample machines (v0.13, docs/design/sampling/sampler.md) -----------------------------------------
 
 def test_each_sample_machine_has_its_descriptor_and_names():
     from dnfw.sampler import machines as SM

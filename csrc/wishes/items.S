@@ -1,5 +1,5 @@
 | The wishes record's hooks at the kit's and the pattern's loader and saver (csrc/wishes/item.c;
-| docs/wishes-record.md, "Every item type"), OS 1.12. As hooks.S's at the sound's: each site is a jmp
+| docs/design/system/wishes-record.md, "Every item type"), OS 1.12. As hooks.S's at the sound's: each site is a jmp
 | here, past stock's own work, where both the live object and the stored one are in registers; the
 | scratch registers are kept, the displaced instructions replayed, and stock goes on.
 |

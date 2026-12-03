@@ -1,4 +1,4 @@
-/* The wishes record: a record of ours beside every stock sound (docs/wishes-record.md; the User's option D,
+/* The wishes record: a record of ours beside every stock sound (docs/design/system/wishes-record.md; the User's option D,
  * 2026-11-11: "link + blob").
  *
  * A stored sound is 359 bytes and every stock path that moves one is compiled code we cannot widen, so a sound's
@@ -18,6 +18,8 @@
 #ifndef WISH_H
 #define WISH_H
 
+#include "../mtdata/mtdata.h"           /* Multitone's shared record: the link, the envelope, the stamp */
+
 typedef unsigned int u32;
 typedef unsigned short u16;
 typedef unsigned char u8;
@@ -36,7 +38,7 @@ typedef int s32;
 #define WISH_PEND 512u                  /* cells waiting for the +Drive (a ring: one writer, one reader) */
 
 /* The RAM above BSS that holds it all (dnfw.waverider.pages.WISH_RAM, declared in dnfw.mods.waverider.ram(),
- * docs/memory-map.md): nothing zeroes it at
+ * docs/research/coldfire/memory-map.md): nothing zeroes it at
  * power-on, so table.c's wish_init sets up what it reads before the first entry is made. */
 #ifdef WISH_HOST                                                        /* test/test_wishes.py */
 extern u8 wish_host_area[];
@@ -77,6 +79,9 @@ struct wish {
 #define W_LOCKED  0x10                  /* a must-understand field this build does not know: no edits */
 #define W_ATT     0x20                  /* (2026-11-19, csrc/matrix/atten.c) RAM only: this live sound's DEPs are the LFOs'
                                          * attenuverters (converted); the loader leaves a sound stored (DEP = C) */
+#define W_V2      0x40                  /* (2026-11-25, Multitone's shared record) the record is spelt as an envelope
+                                         * (link version 2: one section per firmware, ours is section 3); clear: our
+                                         * fields alone (link version 1). csrc/mtdata/record.c re-spells it at every edit */
 
 /* The link, in the stored sound: lane id k is stored bytes 28 + 2k, big-endian, at any alignment. */
 #define WL_MAGIC 0x57u                  /* 'W' */
@@ -90,11 +95,13 @@ struct wish {
 /* Tags (tlv.c). Bit 15 must understand, bit 14 tied to the stock part; the rest the field's number, never reused. */
 #define WT_MUST 0x8000u
 #define WT_MACHINE 0x4000u
-#define WT_MX_ROUTES 0x0010u           /* the matrix's routes (csrc/matrix/matrix.c, docs/matrix.md) */
+#define WT_MX_ROUTES 0x0010u           /* the matrix's routes (csrc/matrix/matrix.c, docs/design/modulation/matrix.md) */
 #define WT_MX_ENV 0x0011u              /* ENV2: ATK HOLD DEC SUS REL MODE RSET, a byte kept 0 (csrc/matrix/env2_page.c) */
-#define WT_LFO4 0x0012u                /* LFO4: SPD MULT FADE DEST WAVE SPH MODE DEP, 8 x u16 (csrc/wishes/lfo4.c) */
+#define WT_LFO4 0x0012u                /* LFO4: SPD MULT FADE DEST WAVE SPH MODE DEP, 8 x u16 (LFO4 removed 2026-11-29: the tag stays reserved) */
 #define WT_MX_LFO 0x0013u              /* LFO1-3 {u16 DEP as saved, u16 the first route's depth} (csrc/matrix/atten.c) */
 #define WT_AMP_SW 0x0014u              /* AMP ON/OFF on the drum machines: 1 byte, 1 = ON; no field = OFF (csrc/msel/ampsw.c) */
+#define WT_FX1 0x0016u                 /* FX 1/3's swaps: 3 bytes, BR OVER SRR, 0 stock or the insert type picked (csrc/fxswap/fxs.c); no field = all stock */
+#define WT_FLT2 0x0015u                /* FILTER 2: 20 bytes since 2026-11-26 (csrc/filter2/f2.h V_*: TYPE G DRIV KEY.T ENV MIX PAR RES FREQ(u16, x 256) ATK DEC SUS REL DEL RSET BASE WDTH BW.RT VERSION; 10 and 16 converted once); no field = OFF */
 
 /* table.c */
 extern u8 wish_busy;
@@ -117,30 +124,27 @@ u32 wish_slot_of(const struct wish *w);
 void wish_cache_put(const struct wish *w);
 struct wish *wish_cache_get(u32 h0, u32 h1);
 void wish_load(u32 live, const u8 *stored);
-#if DN2_LFO4                                   /* lfo4.c */
-void wish_lfo4_save(u32 live);
-void wish_lfo4_load(u32 live, int linked);
-void wish_lfo4_poll(void);
-#endif
 void wish_save(u8 *stored, u32 live);
 void mxa_save(struct wish *w, u8 *stored, u32 live);                  /* csrc/matrix/atten.c */
-int wish_link_read(const u8 *stored, u32 *h0, u32 *h1, u32 *len);
-void wish_link_write(u8 *stored, u32 h0, u32 h1, u32 len);
+int wish_link_read(const u8 *stored, u32 *h0, u32 *h1, u32 *len);    /* -> the link's version (1, 2), 0: none */
+void wish_link_write(u8 *stored, u32 h0, u32 h1, u32 len, u32 version);
 
-/* tlv.c */
+/* tlv.c (the bytes themselves: csrc/mtdata/record.c, Multitone's shared record) */
 u32 wish_xxh32(const u8 *p, u32 n, u32 seed);
 void wish_hash(const u8 *rec, u32 len, u32 *h0, u32 *h1);
 int wish_hash_ok(const u8 *rec, u32 len, u32 h0, u32 h1);
 int wish_tlv_valid(const u8 *rec, u32 len);
 int wish_tlv_find(const u8 *rec, u32 len, u32 tag, u32 *at, u32 *vlen);
 int wish_tlv_put(u8 *rec, u32 len, u32 tag, const u8 *v, u32 vlen);   /* -> the new length, or -1 */
-int wish_tlv_locked(const u8 *rec, u32 len);
+int wish_tlv_locked(const u8 *rec, u32 len, u32 version);
+int wish_rec_find(const struct wish *w, u32 tag, u32 *at, u32 *vlen); /* our field (section 3) in W's record */
+int wish_rec_put(struct wish *w, u32 number, u32 tag, const u8 *v, u32 vlen);   /* -> the new length, or -1 */
 u32 wish_tlv_drop_machine(u8 *rec, u32 len);
 int wish_get(u32 sound, u32 tag, u8 *out, u32 max);                   /* -> the value's bytes, or -1 */
 int wish_put(u32 sound, u32 tag, const u8 *v, u32 vlen);              /* vlen 0 removes; -> 0, or < 0 */
 int wish_known(u32 tag);
 
-/* item.c: kits and patterns, keyed by their live object's address as sounds are (docs/wishes-record.md, "Every
+/* item.c: kits and patterns, keyed by their live object's address as sounds are (docs/design/system/wishes-record.md, "Every
  * item type"). An entry's `pad` is its item type (0: a sound, as phase 1 makes it); the cell's kind byte too. */
 #define WI_SOUND 1u
 #define WI_KIT 2u
@@ -162,6 +166,13 @@ void wish_song_load(u32 live, const u8 *stored);
 void wish_song_save(u8 *stored, u32 live);
 void wish_settings_load(u32 live, const u8 *stored);
 void wish_settings_save(u8 *stored, u32 live);
+
+/* stampw.c: Multitone's project stamp and checks on Wishes' side (csrc/mtdata/stamp.c, the shared part) */
+extern const u8 wish_mt_desc[];
+extern u32 wish_stamps, wish_stamp_skips;
+int wish_self(struct mt_self *s);
+void wish_project_uses(struct mt_uses *u);             /* (stampw.c; the +Drive stamps, bootw.c) */
+void wish_stamp_settings(u32 live);
 
 /* store.c */
 extern u32 wish_cells_written, wish_cells_found, wish_cells_read, wish_resolved, wish_missing;

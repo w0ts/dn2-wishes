@@ -1,5 +1,5 @@
 """TRX, first half: the Machinedrum's analog-modelled kick, snare, toms, clave and rim shot
-(docs/md.md), from DSP2's TRX-BD, TRX-B2, TRX-SD, TRX-XT, TRX-XC, TRX-CL, TRX-RS and their
+(docs/design/md-mnm/md.md), from DSP2's TRX-BD, TRX-B2, TRX-SD, TRX-XT, TRX-XC, TRX-CL, TRX-RS and their
 host scale functions.
 
 Each machine is four steps on the slot's words (core.py), as in gnd.py. The firmware works
@@ -63,10 +63,19 @@ def imul(p: Prog, d: int, x: int, k: int | None = None, y: int | None = None) ->
     p.iop(d, 14, "+", 13)
 
 
+# 2026-11-25 (float-engines, stage 1): the 56300's floor of a signal or an envelope to the Q23 grid (grid, sgrid,
+# env_mul) kept (True: the Machinedrum's words) or left out (False: float32, as v0.72's EFM xround and VO-6
+# accumulators; an envelope then decays to below the 24-bit floor instead of stepping to 0). The crusher's ffloor
+# and the integer paths (pitch ramps, indices) stay exact either way.
+GRID_EXACT = False
+
+
 def grid(p: Prog, x: int, t: int = 13) -> None:
     """Fx = Fx truncated to the Q23 grid (the 56300 storing a product), Fx >= 0. Where an
     envelope is multiplied by its coefficient every sample this sets its tail. Clobbers
-    R12, Rt."""
+    R12, Rt. (GRID_EXACT False: nothing.)"""
+    if not GRID_EXACT:
+        return
     p.fconst(12, 2.0 ** 23)
     p.fop(x, x, "*", 12)
     p.trunc(t, x)
@@ -95,8 +104,11 @@ def env_mul(p: Prog, x: int, dd: int, t: int, u: int, v: int) -> None:
     coefficient: as Fx - ceil(Fx Fdd), whose small product a float holds (all but)
     exactly where Fx (1 - Fdd) itself would round before the floor -- an envelope that
     holds (1 - 2^-20 a sample) loses 0.25 LSB a sample to that. Clobbers R12, Rt, Ru,
-    Rv."""
+    Rv. (GRID_EXACT False: Fx - Fx Fdd in float32.)"""
     p.fop(v, x, "*", dd)
+    if not GRID_EXACT:
+        p.fop(x, x, "-", v)
+        return
     K.mul_k(p, v, v, -(2.0 ** 23))
     ffloor(p, v, t, u)
     K.mul_k(p, v, v, Q)
@@ -126,7 +138,9 @@ def smpy(p: Prog, d: int, a: int, b: int, sg: int) -> None:
 
 
 def sgrid(p: Prog, x: int, t: int = 13, u: int = 14) -> None:
-    """Fx = Fx floored to the Q23 grid (either sign). Clobbers R12, Rt, Ru."""
+    """Fx = Fx floored to the Q23 grid (either sign). Clobbers R12, Rt, Ru. (GRID_EXACT False: nothing.)"""
+    if not GRID_EXACT:
+        return
     K.mul_k(p, x, x, 2.0 ** 23)
     ffloor(p, x, t, u)
     K.mul_k(p, x, x, Q)

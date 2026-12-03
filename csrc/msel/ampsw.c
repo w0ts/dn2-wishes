@@ -1,4 +1,4 @@
-/* AMP ON/OFF for the drum machines (2026-11-20, the User; dnfw.waverider.ampsw, docs/live-select.md "AMP ON/OFF").
+/* AMP ON/OFF for the drum machines (2026-11-20, the User; dnfw.waverider.ampsw, docs/design/ui/live-select.md "AMP ON/OFF").
  *
  * On stock's AMP page (AMP 1/2), VOL's place (H, record 72) is AMP ON/OFF while the track's machine is a drum
  * (AS_TYPES: MACHINEDRUM, SOPHIE, DRUM; PLAITS on a drum model, BD SD HH, by its MODL word). OFF (the default) bypasses

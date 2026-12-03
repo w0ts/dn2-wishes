@@ -73,7 +73,7 @@ def _train(p: Prog) -> None:
             p.fop(9, 4, "*", 8)
             addk(p, 9, 9, 1.0)
             p.fop(10, 6, "*", 9)
-            p.fconst(11, 0.05)
+            M.kc(p, 11, 0.05)
             p.fop(10, 10, "MAX", 11)
             addk(p, 11, 7, 0.5)
             p.trunc(11, 11)
@@ -97,7 +97,7 @@ def _start_train(p: Prog, base: int, s_rng: int, sp_x: float, hum_min: float | N
     in S_TNA / S_TNG and its pointer. Clobbers R0-R15, I1, I12."""
     ld(p, 9, S_ET)
     if hum_min is not None:
-        p.fconst(12, hum_min)
+        M.kc(p, 12, hum_min)
         p.fop(9, 9, "MAX", 12)
     mulk(p, 3, 9, 0.35)
     mulk(p, 4, 9, 0.25)
@@ -115,8 +115,8 @@ def _start_train(p: Prog, base: int, s_rng: int, sp_x: float, hum_min: float | N
         addk(p, 6, 6, 1.0)
 
     def flat():
-        p.fconst(5, 0.0)
-        p.fconst(6, 1.0)
+        M.kc(p, 5, 0.0)
+        M.kc(p, 6, 1.0)
     p.iconst(12, 1)
     p.if_(1, "GT", 12, ramp, flat, kind="i")
     t0()
@@ -156,7 +156,7 @@ def hit(p: Prog, L) -> None:
     # the tail's trim above Q's centre (ref.CLAP_TQ_*): 2^min(0, -0.71 (Q - 0.5)), kept in D_TL until TAIL's balance
     addk(p, 2, 2, -R.CLAP_TQ_U0)
     mulk(p, 2, 2, -R.CLAP_TQ_K)
-    p.fconst(12, 0.0)
+    M.kc(p, 12, 0.0)
     p.fop(2, 2, "MIN", 12)
     M.exp2(p, 3, 2)
     sv(p, D_TL, 3)
@@ -173,10 +173,10 @@ def hit(p: Prog, L) -> None:
     # the bands' levels held: nb = sqrt(1000 / (q fc)); TONE: hi = max(2 TONE - 1, 0) 0.2, lo = max(1 - 2 TONE, 0) 1.6;
     # each band's weights (lo nb, nb, hi nb), the tail's nb x sqrt(1 / 0.6), GRP's x sqrt(1 / (0.8 x 1.26)) x GRP
     ld(p, 2, T_Q)
-    p.fconst(12, R.CLAP_NB_QMIN)                 # q at least 1.25 for the level held (2026-11-21)
+    M.kc(p, 12, R.CLAP_NB_QMIN)                 # q at least 1.25 for the level held (2026-11-21)
     p.fop(2, 2, "MAX", 12)
     ld(p, 3, T_FC)
-    p.fconst(12, R.CLAP_NB_FMIN)                 # fc at least 250 Hz for the level held (2026-11-21)
+    M.kc(p, 12, R.CLAP_NB_FMIN)                 # fc at least 250 Hz for the level held (2026-11-21)
     p.fop(3, 3, "MAX", 12)
     p.fop(2, 2, "*", 3)
     PM.recip(p, 8, 2)
@@ -187,12 +187,12 @@ def hit(p: Prog, L) -> None:
     KI._u(p, 2, TONE)
     p.fop(2, 2, "+", 2)
     addk(p, 3, 2, -1.0)
-    p.fconst(12, 0.0)
+    M.kc(p, 12, 0.0)
     p.fop(3, 3, "MAX", 12)
     mulk(p, 3, 3, R.CLAP_HI)                     # hi
-    p.fconst(12, 1.0)
+    M.kc(p, 12, 1.0)
     p.fop(5, 12, "-", 2)
-    p.fconst(12, 0.0)
+    M.kc(p, 12, 0.0)
     p.fop(5, 5, "MAX", 12)
     mulk(p, 5, 5, 2.0 * R.CLAP_LO)               # lo
     KI._q(p, L, 7, GRP)
@@ -225,7 +225,7 @@ def hit(p: Prog, L) -> None:
     # SNAP: a burst's time constant 15 .. 0.8 ms; DCAY: the tail's T60 50 ms .. 4 s, the floor's x 8.6 (under 6 s);
     # TATK: the tail's rise 0.3 .. 80 ms (TAIL: above)
     KI._q(p, L, 2, SNAP)
-    p.fconst(12, 1.0)
+    M.kc(p, 12, 1.0)
     p.fop(2, 12, "-", 2)
     KI._expo(p, 3, 2, R.CLAP_SNAP[0] * FS, R.CLAP_SNAP[1] * FS)
     KI._coef(p, D_BD, 3, -1.0)
@@ -235,14 +235,14 @@ def hit(p: Prog, L) -> None:
     KI._coef(p, D_TD, 3, -R.LN_THOUSAND)
     ld(p, 3, T_FC)
     mulk(p, 3, 3, R.CLAP_FLOOR_X)
-    p.fconst(12, R.CLAP_FLOOR_MAX * FS)
+    M.kc(p, 12, R.CLAP_FLOOR_MAX * FS)
     p.fop(3, 3, "MIN", 12)
     KI._coef(p, D_FD, 3, -R.LN_THOUSAND)
     KI._q(p, L, 2, TATK)
     KI._expo(p, 3, 2, R.CLAP_TATK[0] * FS, R.CLAP_TATK[1] * FS)
     KI._coef(p, D_TR, 3, -1.0)
     ld(p, 2, D_TR)
-    p.fconst(12, 1.0)
+    M.kc(p, 12, 1.0)
     p.fop(2, 12, "-", 2)
     sv(p, D_TR, 2)
     # DRIV: g = 1 + 20 DRIV^2, its level held (KICK's) x the type's level; the clip at g x vm
@@ -269,7 +269,7 @@ def hit(p: Prog, L) -> None:
         addk(p, 2, 2, -0.5)
         mulk(p, 2, 2, 1.2)
         sv(p, S_EG, 2)                               # (RAMP)
-        _start_train(p, TA, S_RNG, 1.0, None, lambda: p.fconst(7, 0.0))
+        _start_train(p, TA, S_RNG, 1.0, None, lambda: M.kc(p, 7, 0.0))
 
         def g_t0():
             ld(p, 0, P_RNG2)
@@ -286,7 +286,7 @@ def hit(p: Prog, L) -> None:
             sv(p, s_p, 0)
             ld(p, 0, base)
             sv(p, s_t, 0)
-        p.fconst(0, 0.0)
+        M.kc(p, 0, 0.0)
         for k in (S_EB, S_EG, S_ET, S_EF, S_DC2):
             sv(p, k, 0)
         p.iconst(0, 0)
@@ -312,7 +312,7 @@ def _fire(p: Prog, s_t: int, s_p: int, s_e: int, tail: bool) -> None:
         def opens():
             p.iconst(5, 1)
             sv(p, S_RISE, 5)
-            p.fconst(5, R.CLAP_FLOOR)
+            M.kc(p, 5, R.CLAP_FLOOR)
             sv(p, S_EF, 5)
         p.iconst(4, END)
         p.if_(3, "EQ", 4, opens, kind="i")
@@ -358,12 +358,12 @@ def sample(p: Prog, L) -> None:
     ld(p, 1, S_ET)
 
     def rise():
-        p.fconst(12, 1.0)
+        M.kc(p, 12, 1.0)
         p.fop(2, 12, "-", 1)
         ld(p, 3, D_TR)
         p.fop(2, 2, "*", 3)
         p.fop(1, 1, "+", 2)
-        p.fconst(12, 0.98)
+        M.kc(p, 12, 0.98)
         p.if_(1, "GT", 12, lambda: (p.iconst(0, 0), sv(p, S_RISE, 0)))
 
     def fall():
@@ -403,7 +403,7 @@ def sample(p: Prog, L) -> None:
     p.fop(4, 15, "*", 4)
     ld(p, 6, S_DK)
     p.fop(4, 4, "+", 6)
-    p.fconst(12, DK_D)
+    M.kc(p, 12, DK_D)
     p.fop(6, 6, "*", 12)
     sv(p, S_DK, 6)
     K.clamp(p, 4, -R.CLAP_TOP, R.CLAP_TOP)

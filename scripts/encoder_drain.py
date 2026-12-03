@@ -9,7 +9,7 @@ overlay, and **the number never moves**. Located precisely: the per-encoder
 accumulator at `0x445a0dc4` is touched by exactly two pcs, both the driver's
 own, and climbs `1,2,3...` never cleared.
 
-`docs/display-path.md` proposed why: its drainer `0x4011f9ac` is reached through
+`docs/research/coldfire/display-path.md` proposed why: its drainer `0x4011f9ac` is reached through
 a dispatch on the **wire tag**, where tag 3 accumulates and tag 2 drains. Real
 hardware streams button messages continuously, so on a device the flush arrives
 constantly and for free; a test that sends only encoder messages never sends
@@ -47,7 +47,7 @@ import argparse
 import pathlib
 import sys
 
-ACCUM = 0x445A0DC4        # docs/display-path.md, per-encoder accumulator
+ACCUM = 0x445A0DC4        # docs/research/coldfire/display-path.md, per-encoder accumulator
 PENDING = 0x445A0DEC      # pending mask, beside it
 
 

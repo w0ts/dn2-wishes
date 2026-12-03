@@ -1,6 +1,6 @@
 """What a page record holds, read by comparing the three that differ least.
 
-    # in WSL, with digikit's venv (docs/emulator.md):
+    # in WSL, with digikit's venv (docs/guides/tools/emulator.md):
     DT2_SECTIONS=/root/dn2-sections-111 DT2_SYX=<the 1.11 .syx> \
         /root/dn2-emu-venv/bin/python -u scripts/emu_page_records.py
 

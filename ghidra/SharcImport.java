@@ -6,7 +6,7 @@
  * A raw binary has no entry point, so Ghidra's auto-analysis has nothing to
  * follow and falls back on guessing. On this image guessing is actively
  * harmful: an all-zero 48-bit word satisfies Type21a's mask, so padding
- * disassembles as confident code (docs/sharc-disassembly.md), and a linear
+ * disassembles as confident code (docs/research/sharc/sharc-disassembly.md), and a linear
  * sweep desynchronises almost immediately -- measured at 6.9% of bytes covered
  * and 3.9% of known boundaries hit, by scripts/sharc_decode.py.
  *

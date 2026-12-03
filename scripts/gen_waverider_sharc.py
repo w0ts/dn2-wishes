@@ -80,6 +80,11 @@ def one_jump(line: str, at_sw: int, work: pathlib.Path) -> dict:
     return {"source": line, "toolchain": TOOLCHAIN, "at_sw": hex(at_sw), "object_parcels_be": be.hex()}
 
 
+def _f2_built() -> bool:
+    """FILTER 2 (dnfw.filter2) is in this build: its two objects, f2cap and f2"""
+    return _a2f_built() and importlib.import_module("dnfw.filter2.design").BUILT
+
+
 def _a2f_built() -> bool:
     """the A2 filter machines' pass is in this build (dnfw.engines.analog2.filters.design, the builder's choice)"""
     return bool(importlib.import_module("dnfw.engines.analog2.filters.design").BUILT_MODELS)
@@ -109,6 +114,7 @@ def main(argv=None) -> int:
             insbus = assemble("insbus", dsp.INSBUS_SW, work)
             jsend = assemble("jsend", dsp.JSEND_SW, work)
             a2f = assemble("a2f", dsp.A2F_SW, work) if _a2f_built() else None
+            f2s = {n: assemble(n, sw, work) for n, sw in dsp.f2_objects().items()} if _f2_built() else {}
             pjump = one_jump(PVMIX_LINE, dsp.PVMIX_SITE_SW, work)
             ejump = one_jump(EMARK_LINE, dsp.CALL_SITE_SW, work)
             lptr = one_jump(LOOKUP_LINE, dsp.LOOKUP_SITE_SW, work)
@@ -116,6 +122,7 @@ def main(argv=None) -> int:
             ijump = one_jump(IDLE_LINE, dsp.IDLE_SITE_SW, work)
             bjump = one_jump(INSBUS_LINE, dsp.ROUTE_SITE_SW, work)
             ampsw = assemble("ampsw", dsp.AMPSW_SW, work)
+            mbx = assemble("mbx", dsp.MBX_SW, work)         # 2026-11-28: the debug monitor's DSP mailbox (scripts/gen_mbx.py writes its source)
             ajump = one_jump(ampsw_a_line(ampsw), dsp.AMPSW_A_SW, work)
             bjump2 = one_jump(AMPSW_B_LINE, dsp.AMPSW_B_SW, work)
         else:
@@ -135,6 +142,7 @@ def main(argv=None) -> int:
             insbus = committed("insbus")
             jsend = committed("jsend")
             a2f = committed("a2f") if _a2f_built() else None
+            f2s = {n: committed(n) for n in dsp.f2_objects()} if _f2_built() else {}
             pjump = old["pvmix_jump"]
             ejump = old["emark_jump"]
             lptr = old["lookup_ptr"]
@@ -145,6 +153,7 @@ def main(argv=None) -> int:
                 raise SystemExit("no bus pass JUMP committed yet: run with --assemble")
             bjump = old["insbus_jump"]
             ampsw = committed("ampsw")
+            mbx = committed("mbx")
             if "ampsw_a_jump" not in old:
                 raise SystemExit("no AMP ON/OFF JUMPs committed yet: run with --assemble")
             ajump, bjump2 = old["ampsw_a_jump"], old["ampsw_b_jump"]
@@ -171,9 +180,12 @@ def main(argv=None) -> int:
             "insbus_jump": bjump,
             "jsend": {k: v for k, v in jsend.items() if k != "instruction_offsets"},
             "ampsw": {k: v for k, v in ampsw.items() if k != "instruction_offsets"},
+            "mbx": {k: v for k, v in mbx.items() if k != "instruction_offsets"},
             "ampsw_a_jump": ajump, "ampsw_b_jump": bjump2}
     if a2f is not None:                                  # 2026-11-09: the A2 filter machines' pass (dnfw.engines.analog2.filters)
         spec["a2f"] = {k: v for k, v in a2f.items() if k != "instruction_offsets"}
+    for n, sp in f2s.items():                            # 2026-11-22: FILTER 2 (dnfw.filter2)
+        spec[n] = {k: v for k, v in sp.items() if k != "instruction_offsets"}
     dsp.CODE.write_text(json.dumps(spec, indent=2) + "\n", encoding="utf-8", newline="\n")
     print(f"wrote {dsp.CODE.relative_to(ROOT)}: perc {len(perc['object_parcels_be']) // 2} B, "
           + "".join(f"{n} {len(sp['object_parcels_be']) // 2} B, " for n, sp in spans.items()) + f"ping {len(ping['object_parcels_be']) // 2} B, entry {len(jump['object_parcels_be']) // 2} B")

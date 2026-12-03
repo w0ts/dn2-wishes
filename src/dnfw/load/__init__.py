@@ -5,7 +5,7 @@
 inserts, the bus inserts, the send FX) and the runner's (the stock machines: STOCK below). Never edited by hand.
 `c_header()` turns it into the ColdFire's tables (dnfw.waverider.coldfire.compose).
 
-The cost of a voice is what one voice-block of it takes on docs/dsp-cost.md's scale (instructions + 4 L2 + 10 DDR):
+The cost of a voice is what one voice-block of it takes on docs/design/dsp-load/dsp-cost.md's scale (instructions + 4 L2 + 10 DDR):
 the dearer of its steady and its note block, plus PER_VOICE (its guard and quiet test, outside the voice), times
 1 + MARGIN (knobs other than the defaults, the model's estimate against the unit). The check (csrc) adds, for the
 kit: each track's voices x (engine + filter + its inserts), the send FX and the bus inserts, against AVAIL.
@@ -19,7 +19,7 @@ import pathlib
 TABLE = pathlib.Path(__file__).with_name("table.json")
 
 MARGIN = 0.15
-PER_VOICE = 530                   # the slot loop's guard ~330 + mnm_ages' quiet test ~200 a voice (runner, docs/dsp-cost.md)
+PER_VOICE = 530                   # the slot loop's guard ~330 + mnm_ages' quiet test ~200 a voice (runner, docs/design/dsp-load/dsp-cost.md)
 OURS = 310_000                    # what our voices, inserts and FX get of the 666,667-cycle frame (the brief; guard LIMIT less the stock's tail)
 FIXED = 2_317 + 953 + 8_115       # PERC's entry, the slot loop and smp's loop with no voice (runner, host cut, 2026-11-12)
 AVAIL = OURS - FIXED
@@ -48,6 +48,12 @@ def _guard_floor() -> int:
     """the DSP's frame guard expects a voice at max(1.5 x its last cost, FLOOR) at its turn (dnfw.perc.guard.around)"""
     from ..perc import guard
     return guard.FLOOR
+
+
+def _guard_frame() -> int:
+    """the frame the guard's LIMIT_DEFAULT is 0.6 of (1 GHz, 1,500 frames a second)"""
+    from ..perc import guard
+    return guard.FRAME_CYCLES
 
 
 def c_header(t: dict | None = None) -> str:
@@ -80,6 +86,8 @@ def c_header(t: dict | None = None) -> str:
     # 2026-11-21: the table held 15 places while the firmware had 55 (the places renumbered, DRUM's types added and
     # the table not regenerated), so load_mnm was read past its end for JUNO, DRONE, TB303, DRUM and MONOMACHINE's
     # engines 2-5 (and the DRUM types would have been priced 0). A stale table now stops the build here, and the C read is bounded (LOAD_MNM_N, load.c mnm_cost)
+    if len(t.get("f2", ())) != 12 or "f2_on" not in t:
+        raise ValueError("dnfw.load: table.json's FILTER 2 rows are not by TYPE (12, and f2_on): run scripts/gen_load_table.py")
     if t["mnm_names"] != names:
         raise ValueError(f"dnfw.load: table.json's places ({len(t['mnm_names'])}) are not the firmware's "
                          f"({len(names)}): run scripts/gen_load_table.py")
@@ -89,6 +97,9 @@ def c_header(t: dict | None = None) -> str:
              f"#define LOAD_TAIL {TAIL}u                 /* a released voice still sounding: the DSP's slot cost / 16 over this */",
              # 2026-11-13: the DSP guard's least expected cost of a voice (dnfw.perc.guard.FLOOR): the budget keeps it free
              f"#define LOAD_GUARD_FLOOR {_guard_floor()}u",
+             # 2026-11-25: the frame (cycles) and the guard's first LIMIT (guard.tail_limit: 0.6016 P), so the budget
+             # finds the voices' own deadline from the idle packet's TAIL
+             f"#define LOAD_FRAME_P {_guard_frame()}u",
              f"#define LOAD_MD_N {len(t['md'])}",
              f"#define LOAD_MNM_N {len(t['mnm'])}            /* one a place (MNM_N): checked below */",
              # an unknown place costs the dearest place's (never read while the table covers MNM_N)
@@ -110,6 +121,8 @@ def c_header(t: dict | None = None) -> str:
              arr("load_mono", t["mono"]),
              arr("load_type", by_type(t["type"])),
              arr("load_filter", by_type(t["filter"], 16)),
+             arr("load_f2", t["f2"]),                       # 2026-11-22: FILTER 2 a voice, by its TYPE (0 OFF; 12)
+             f"#define LOAD_F2_ON {t['f2_on']}u            /* 2026-11-26: FILTER 2 ON on a track: its fixed part, once */",
              arr("load_ins", by_type(t["ins"], 16)),
              arr("load_bus", by_type(t["bus"], 16)),
              f"#define LOAD_SEND_FDN8 {t['send']['FDN8']}u",

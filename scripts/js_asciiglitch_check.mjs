@@ -5,11 +5,11 @@
  *   node scripts/js_asciiglitch_check.mjs --ref OUT_DIR
  */
 import { readFileSync } from "node:fs";
-import { frames } from "../site/js/asciiglitch.js";
+import { frames } from "../upstream-site/js/asciiglitch.js";
 import { CASES, markFromPgm } from "./asciiglitch_cases.mjs";
 
 const arg = (n) => { const i = process.argv.indexOf(`--${n}`); return i >= 0 ? process.argv[i + 1] : null; };
-const lit = markFromPgm(new Uint8Array(readFileSync("site/art/chimera.pgm")));
+const lit = markFromPgm(new Uint8Array(readFileSync("upstream-site/art/chimera.pgm")));
 let ok = true;
 CASES.forEach((opts, k) => {
   const js = frames(lit, opts);

@@ -1,6 +1,6 @@
 """Why does a direct call stop working once the panel has been driven?
 
-    # in WSL, with digikit's venv (docs/emulator.md):
+    # in WSL, with digikit's venv (docs/guides/tools/emulator.md):
     DT2_SECTIONS=/root/dn2-sections-111 DT2_BUILD=out/lfo4-meterkeep \
         /root/dn2-emu-venv/bin/python -u scripts/emu_call_after_panel.py
 

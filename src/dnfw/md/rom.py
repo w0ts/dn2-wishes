@@ -3,7 +3,7 @@ copy of it (OS 1.63, `MD_OS_BIN`, default ../md163/md_uw_os1.63.bin beside the r
 of it is in this repository: the firmware is Elektron's (CLAUDE.md), so the build reads
 the tables from the file at build time, as it reads the DN2's own firmware.
 
-The file is the flash image (docs/md.md): a chain of UCL NRV2B blocks from 0x4000 -- the
+The file is the flash image (docs/design/md-mnm/md.md): a chain of UCL NRV2B blocks from 0x4000 -- the
 OS (68k, loaded at 0x200000), then DSP2's program (records of 24-bit words, little
 endian). P, X and Y share one external memory above 0x100000 on DSP2, so a table is read
 by its address alone.

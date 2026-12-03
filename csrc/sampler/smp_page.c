@@ -1,4 +1,4 @@
-/* The sample machines' SRC page, after the Digitakt II's own (v0.15, docs/sampler.md).
+/* The sample machines' SRC page, after the Digitakt II's own (v0.15, docs/design/sampling/sampler.md).
  *
  *   ONESHOT, GRID: the top row's four widgets (TUNE, PLAY, the dotted box, SAMP), the
  *   sample's waveform across the middle with its markers, and the bottom row's labels.
@@ -37,6 +37,7 @@ typedef unsigned short u16;
 #define RECORD(id) ((const int *)(REC_BASE + 60u * (id)))
 extern int smp_values_held(void);                /* v0.35: SYN held long: the pages show their values (rec.c) */
 #define NAME_SHORT(id) (*(const char **)(REC_BASE + 60u * (id) + 0x30u))
+#define NAME_LONG(id)  (*(const char **)(REC_BASE + 60u * (id) + 0x28u))   /* upstream v0.80 */
 
 #define CELL_X(k) (21 + 26 * (k))         /* v0.20: the DT2's centres, 33 + 26 k (its own screen, measured) */
 #define TOP_Y 34
@@ -737,36 +738,8 @@ static void playhead(void *c, int x0, int w, int cy)
     }
 }
 
-/* the machine box at the left, as the DT2 labels it: SMP over the page number (the stock
- * page draws SYN there; its letters are overwritten in the same 3 x 6 hand) */
-/* (noipa: not inlined nor cloned for its constant x, where GCC folds x x words x 4 into a scaled index of 8, a 68020 mode
- * the ColdFire refuses -- cbuild's check caught it on 2026-11-12) */
-__attribute__((noipa)) static int pixel(void *c, int x, int y)   /* the canvas's pixel (invert()'s layout) */
-{
-    const int *cv = (const int *)c;
-    const u32 *bits = (const u32 *)cv[4];
-    if (x < 0 || y < 0 || x >= cv[1] || y >= cv[2])
-        return 0;
-    return (bits[x * cv[3] + (y >> 5)] >> (31 - (y & 31))) & 1;
-}
-
-static void smp_box(void *c)
-{
-    static const char *g[3][6] = {
-        {".##", "#..", "##.", ".##", "..#", "##."},             /* S */
-        {"#.#", "###", "###", "#.#", "#.#", "#.#"},             /* M */
-        {"##.", "#.#", "#.#", "##.", "#..", "#.."},             /* P */
-    };
-    /* v0.50 (impbox: "holding TRK inverts the track area, but a sample track's text is not
-     * inverted"): with TRK held stock draws the box filled and SYN cut out of it. Stock's S is
-     * ours, so its first pixel (a gap in S's top row) is the box's ground: lit, the box is
-     * filled and SMP is cut out of it as SYN was */
-    int filled = pixel(c, 2, 48);
-    for (int k = 0; k < 3; k++)
-        for (int r = 0; r < 6; r++)
-            for (int b = 0; b < 3; b++)
-                SET_PIXEL(c, 2 + 4 * k + b, 48 - r, (g[k][r][b] == '#') != filled);
-}
+/* v0.79 (owner, 2026-11-29: "drop SMP"): the machine box keeps stock's SYN. The SMP tag drawn
+ * over it read as a scribble on the unit (inverted, and over the track-pitch pop-up) */
 
 /* a small icon for WERP's waveform page, as the DT2 draws its bottom row there */
 static void mini_seg(void *c, int x, int y)
@@ -1153,7 +1126,7 @@ int smp_fb_mcur __attribute__((section(".data"))) = 0;
  * ACTION menu marks the folder's; DELETE takes the marked ones if any, else the sample (or,
  * on a folder, the folder's samples). Marks last until the browser closes. */
 static u32 fb_marks[SMP_ALL / 32] __attribute__((section(".data"))) = {0};   /* v0.65: global slots */
-/* v0.31: the browser's two stores, as the DT2's SAMPLES menu (docs/drive-library-plan.md):
+/* v0.31: the browser's two stores, as the DT2's SAMPLES menu (docs/design/sampling/drive-library-plan.md):
  * -1 the top (+DRIVE, PROJECT RAM), 0 PROJECT RAM (the pool, as before), 1 +DRIVE (the
  * library, lib.c). In +DRIVE an item's "slot" is a library entry. */
 int smp_fb_store __attribute__((section(".data"))) = -1;
@@ -1696,6 +1669,7 @@ static int lib_actions(int on_folder, signed char *out)
         out[n++] = 5;                           /* MOVE SELECTED */
     out[n++] = 2;                               /* DELETE */
     out[n++] = 7;                               /* CREATE FOLDER */
+    out[n++] = 9;                               /* v0.80: AUTO-PREVIEW, last as the DT2's */
     return n;
 }
 
@@ -1704,24 +1678,25 @@ int smp_fb_nactions(int on_folder)
     signed char a[8];
     if (smp_fb_store == 1)
         return lib_actions(on_folder, a);
-    return on_folder ? 3 : smp_fb_browse ? 4 : 5;   /* v0.45: SELECT UNUSED; browse only: no LOAD TRK */
+    return on_folder ? 4 : smp_fb_browse ? 5 : 6;   /* v0.45: SELECT UNUSED; browse only: no LOAD TRK; v0.80: AUTO-PREVIEW */
 }
 
 /* the action at place A of the SAMPLE ACTION menu: 0 LOAD TO TRK, 1 RENAME, 2 DELETE (in
  * PROJECT RAM: UNLOAD), 3 SELECT ALL, 4 LOAD TO PROJECT (v0.31: +DRIVE), 5 MOVE SELECTED,
- * 6 MOVE HERE, 7 CREATE FOLDER (v0.33: +DRIVE), 8 SELECT UNUSED (v0.45: PROJECT RAM) */
+ * 6 MOVE HERE, 7 CREATE FOLDER (v0.33: +DRIVE), 8 SELECT UNUSED (v0.45: PROJECT RAM),
+ * 9 AUTO-PREVIEW (v0.80: both) */
 int smp_fb_action(int on_folder, int a)
 {
-    static const signed char ram_s[5] = {0, 1, 2, 3, 8}, ram_f[3] = {3, 2, 8};   /* v0.45: 8 SELECT UNUSED, last: DELETE keeps its place */
-    static const signed char ram_b[4] = {1, 2, 3, 8};   /* 2026-11-21: browse only (no LOAD TRK) */
+    static const signed char ram_s[6] = {0, 1, 2, 3, 8, 9}, ram_f[4] = {3, 2, 8, 9};   /* v0.45: 8 SELECT UNUSED, last: DELETE keeps its place; v0.80: 9 AUTO-PREVIEW, last */
+    static const signed char ram_b[5] = {1, 2, 3, 8, 9};   /* 2026-11-21: browse only (no LOAD TRK) */
     if (smp_fb_store == 1) {
         signed char l[8];
         int n = lib_actions(on_folder, l);
         return l[a < 0 ? 0 : a > n - 1 ? n - 1 : a];
     }
     if (on_folder)
-        return ram_f[a < 0 ? 0 : a > 2 ? 2 : a];
-    return smp_fb_browse ? ram_b[a < 0 ? 0 : a > 3 ? 3 : a] : ram_s[a < 0 ? 0 : a > 4 ? 4 : a];
+        return ram_f[a < 0 ? 0 : a > 3 ? 3 : a];
+    return smp_fb_browse ? ram_b[a < 0 ? 0 : a > 4 ? 4 : a] : ram_s[a < 0 ? 0 : a > 5 ? 5 : a];
 }
 
 /* v0.39: ERASE MOD DATA's screens (erase.c; the keys in rec.c): the two questions, the
@@ -1735,12 +1710,16 @@ static void hex6(char *o, u32 v)
 
 static int er_draw(void *c)
 {
-    extern int smp_er_shown(void), smp_er_err, smp_er_can_resume(void);
-    extern u32 smp_er_percent(void), smp_er_sector;
+    extern int smp_er_shown(void), smp_er_err, smp_er_can_resume(void), smp_er_mode, smp_er_pick;
+    extern u32 smp_er_percent(void), smp_er_sector, smp_er_fw, smp_er_slot;
+    extern const char *smp_er_fw_name(void);
+    static const char *const title[3] = {"ERASE MOD DATA", "ERASE ALL MOD DATA", "REMOVE FIRMWARE"};
     int es = smp_er_shown();
     if (smp_fb_menu < 4 && !es)
         return 0;
-    LABEL(c, 64, 57, "%s", "ERASE MOD DATA");
+    int mode = es ? smp_er_mode : smp_er_pick;  /* 2026-11-26: the three erases (eraseall.c) */
+    mode = mode < 0 ? 0 : mode > 2 ? 2 : mode;
+    LABEL(c, 64, 57, "%s", title[mode]);
     hline(c, 0, 127, 55, 0);
     if (es == 1 || es == 2) {
         int pc = (int)smp_er_percent();
@@ -1749,6 +1728,10 @@ static int er_draw(void *c)
         if (pc > 0)
             fill(c, 15, 26, 15 + (97 * (pc > 100 ? 100 : pc)) / 100, 32);
         LABEL(c, 64, 12, "%s", "DO NOT POWER OFF");
+    } else if (es == 3 && mode == 2) {
+        TEXT(c, FONT, 64, 38, CENTRED, "%s", "REMOVED");
+        LABEL(c, 64, 24, "SLOT %d", (int)smp_er_slot);
+        LABEL(c, 64, 12, "%s", "YES / NO: CLOSE");
     } else if (es == 3) {
         TEXT(c, FONT, 64, 38, CENTRED, "%s", "ERASED");
         LABEL(c, 64, 24, "%s", "RESTART THE DIGITONE");
@@ -1756,15 +1739,24 @@ static int er_draw(void *c)
     } else if (es == 4) {
         /* v0.40: what failed, where, and what to do: a failure a new try may get past carries
          * on when asked again (the samples are already gone: their headers went first) */
-        static const char *const why[7] = {"", "REFUSED", "CARD ERASE FAILED", "CARD READ FAILED", "NOT ERASED",
-                                           "+DRIVE NOT READY", "CARD STAYED BUSY"};
+        static const char *const why[11] = {"", "REFUSED", "CARD ERASE FAILED", "CARD READ FAILED", "NOT ERASED",
+                                            "+DRIVE NOT READY", "CARD STAYED BUSY", "NO MULTITONE HERE",
+                                            "NOT A FIRMWARE SLOT", "IT IS RUNNING NOW", "FORGET FAILED"};
         char h[7];
         hex6(h, smp_er_sector);
         int go_on = smp_er_can_resume();
         TEXT(c, FONT, 64, 42, CENTRED, "%s", go_on ? "ERASE PAUSED" : "ERASE FAILED");
-        LABEL(c, 64, 31, "%s", why[smp_er_err >= 1 && smp_er_err <= 6 ? smp_er_err : 0]);
+        LABEL(c, 64, 31, "%s", why[smp_er_err >= 1 && smp_er_err <= 10 ? smp_er_err : 0]);
         LABEL(c, 64, 22, "AT SECTOR %s", h);
         LABEL(c, 64, 10, "%s", go_on ? "ASK AGAIN TO CONTINUE" : "RESTART, THEN AGAIN");
+    } else if (smp_fb_menu == 4 && mode == 1) {
+        TEXT(c, FONT, 64, 40, CENTRED, "%s", "ERASE EVERY FIRMWARE'S");
+        TEXT(c, FONT, 64, 30, CENTRED, "%s", "SAMPLES AND DATA?");
+        LABEL(c, 64, 14, "%s", "YES / NO");
+    } else if (smp_fb_menu == 4 && mode == 2) {
+        TEXT(c, FONT, 64, 40, CENTRED, "REMOVE SLOT %d", (int)smp_er_fw);
+        TEXT(c, FONT, 64, 30, CENTRED, "%s?", smp_er_fw_name());
+        LABEL(c, 64, 14, "%s", "YES / NO");
     } else if (smp_fb_menu == 4) {
         TEXT(c, FONT, 64, 40, CENTRED, "%s", "ERASE ALL SAMPLES");
         TEXT(c, FONT, 64, 30, CENTRED, "%s", "AND MOD DATA?");
@@ -1959,9 +1951,21 @@ void smp_fb_draw(void *c, int sw)              /* v0.65: SW, the track's SAMP wo
             for (int x = 65; x <= 124; x++)
                 SET_PIXEL(c, x, y, 0);
         vline(c, 65, 0, 54, 1);
-        TEXT(c, FONT, 68, 46, 0, "%s", "ERASE MOD");
-        TEXT(c, FONT, 68, 37, 0, "%s", "DATA");
-        box(c, 66, 35, 124, 54, 0);
+        /* 2026-11-26 (eraseall.c): three rows, the chosen one boxed; REMOVE FW's slot and name under it */
+        extern int smp_er_pick;
+        extern u32 smp_er_fw;
+        extern const char *smp_er_fw_name(void);
+        static const char *const rows[3] = {"ERASE MOD", "ERASE ALL", "REMOVE FW"};
+        for (int r = 0; r < 3; r++)
+            TEXT(c, FONT, 68, 46 - 10 * r, 0, "%s", rows[r]);
+        if (smp_er_pick == 2) {
+            if (smp_er_fw)
+                TEXT(c, FONT, 68, 14, 0, "%d %.7s", (int)smp_er_fw, smp_er_fw_name());
+            else
+                TEXT(c, FONT, 68, 14, 0, "%s", "NONE");
+        }
+        int pk = smp_er_pick < 0 ? 0 : smp_er_pick > 2 ? 2 : smp_er_pick;
+        box(c, 66, 44 - 10 * pk, 124, 54 - 10 * pk, 0);
         return;
     }
     if (smp_fb_menu) {                          /* SAMPLE ACTION, as the DT2's: a list at the right */
@@ -1981,8 +1985,10 @@ void smp_fb_draw(void *c, int sw)              /* v0.65: SW, the track's SAMP wo
             return;
         }
         int all = on_folder ? smp_fb_folder_full(f) : smp_fb_here_full();   /* v0.40: a list: its own */
-        for (int a = 0; a < smp_fb_nactions(on_folder); a++) {
-            int y = 46 - 9 * a;
+        /* v0.80: six rows show; the cursor past them scrolls the list (+DRIVE's sample menu has seven) */
+        int na = smp_fb_nactions(on_folder), top = smp_fb_mcur > 5 ? smp_fb_mcur - 5 : 0;
+        for (int a = top; a < na && a < top + 6; a++) {
+            int y = 46 - 9 * (a - top);
             int act = smp_fb_action(on_folder, a);
             const char *w = smp_fb_store == 1 ? "DELETE" : "UNLOAD";
             if (act == 4)
@@ -1999,6 +2005,10 @@ void smp_fb_draw(void *c, int sw)              /* v0.65: SW, the track's SAMP wo
                 TEXT(c, FONT, 68, y, 0, "%s", "NEW FOLDER");
             else if (act == 8)
                 TEXT(c, FONT, 68, y, 0, "%s", "SEL UNUSED");
+            else if (act == 9) {                /* v0.80: the DT2's "AUTO-PREVIEW", its tick box stock's glyph */
+                extern int smp_fb_auto;                 /* (rec.c: ours, the one setting) */
+                TEXT(c, FONT, 68, y, 0, "AUTO-PREVIEW %c", smp_fb_auto ? 0x16 : 0x15);
+            }
             else if (act == 2) {
                 if (del > 1)
                     TEXT(c, FONT, 68, y, 0, "%s %d", w, del);
@@ -2048,6 +2058,41 @@ static void pop_offer(void *view, int kind, const u32 *ids, int places)
         }
 }
 
+/* upstream v0.80 (owner: SLCE and LEN as the Digitakt II shows them): turning SLCE or LEN on a SLICE or
+ * GRID track shows "Slice Select=7" / "Slice Length=1" in the title bar. It is stock's own
+ * pop-up (popup_show, the call and "%s=%s" format stock's ParameterPageView uses at 0x4006782a in OS 1.11,
+ * and the DT2 OS's), so it looks, slides and times out exactly as every stock read-out; page.c
+ * draws it over our page. The names are the records' long names (the DT2's: dnfw.sampler
+ * machines); the value is the record's own text, as under the knob. Once a knob event: the
+ * page is drawn after the UI item is handled, so the value is the one the turn wrote (or, a
+ * trig held, its lock). */
+#define POPUP_SHOW ((void (*)(u32, const char *, ...))0x400562E6u)
+#define POPUP_HOLDER (*(volatile u32 *)0x446488C8u)
+u32 sl_readouts __attribute__((section(".data"))) = 0;      /* (for the gate) */
+static void slice_readout(void *view, int kind, const u32 *ids)
+{
+    extern int smp_knob_code, rec_overlay;
+    extern u32 smp_knob_at, smp_knob_n;
+    static u32 shown_n __attribute__((section(".data"))) = 0;
+    if (kind != SMP_SLICE_KIND && kind != SMP_GRID_KIND)
+        return;
+    int i = smp_knob_code - 1;
+    if (i < 0 || i > 7 || smp_knob_n == shown_n || rec_overlay || smp_fb_open
+        || *(volatile u32 *)0x4058F8D4u - smp_knob_at >= VALUE_SHOW)   /* as the value under the knob */
+        return;
+    u32 id = ids[i];
+    if (id != SMP_SLICE_ID && id != SMP_SLEN_ID)
+        return;
+    shown_n = smp_knob_n;
+    u32 p = POPUP_HOLDER;
+    if (!p)
+        return;
+    char vb[32];
+    val_text(view, id, vb);
+    POPUP_SHOW(p, "%s=%s", NAME_LONG(id), vb);
+    sl_readouts++;
+}
+
 void smp_page_draw(void *view, void *c, int kind, int wave)
 {
     u32 ids[8];
@@ -2057,8 +2102,8 @@ void smp_page_draw(void *view, void *c, int kind, int wave)
     slc_seen_draw = wr_draws;                   /* v0.42: drawn in this screen (slice.c's page_up) */
     for (int i = 0; i < 8; i++)
         ids[i] = smp_ids[SMP_IDX(kind)][i];
-    smp_box(c);
     pop_offer(view, kind, ids, wave ? 4 : 8);
+    slice_readout(view, kind, ids);             /* upstream v0.80: "Slice Select=7" in the title bar */
     if (!wave) {                                /* page 1: the widgets and their labels */
         for (int i = 0; i < 8; i++) {
             cell_i = i;
@@ -2292,7 +2337,7 @@ static void name_grid_draw(void *c)
  * the page's sixteen steps (a filled cell a recorder trig, an open one a one-shot, a struck
  * one a spent one-shot; the [TRIG] keys toggle them, PAGE turns the page), and the bottom
  * row E Q.REC, F Q.PLAY, G R.LEN, H the one-shots (YES YES arms them again) */
-/* v0.49 FLEX REC (docs/flex-design.md; the owner's mockup sheets, docs/flex-mockups/): two pages,
+/* v0.49 FLEX REC (docs/design/sampling/flex-design.md; the owner's mockup sheets, docs/design/sampling/flex-mockups/): two pages,
  * LEFT and RIGHT between them. REC TRIGS: the title with the track and the page of steps, the
  * buffer's state (EMPTY, READY and its length, REC with its steps so far and a progress bar),
  * what just happened or what to do, the page's 16 steps as two rows of eight numbered cells

@@ -1,6 +1,6 @@
 """After the move, is the parameter table read where it used to be?
 
-    # in WSL, with digikit's venv (docs/emulator.md):
+    # in WSL, with digikit's venv (docs/guides/tools/emulator.md):
     DT2_SECTIONS=/root/dn2-sections-111 /root/dn2-emu-venv/bin/python -u \
         scripts/emu_table_watch.py [--build out/lfo4-table]
 

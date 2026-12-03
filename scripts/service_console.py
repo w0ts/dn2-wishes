@@ -4,7 +4,7 @@
     python scripts/service_console.py                 # the default read-only set
     python scripts/service_console.py "#STATUS"
 
-`docs/service-commands.md` reads the whole path in the firmware and
+`docs/research/coldfire/service-commands.md` reads the whole path in the firmware and
 `scripts/emu_service_commands.py` exercises the dispatcher under the emulator.
 This is the same conversation with a real instrument.
 
@@ -43,7 +43,7 @@ import time
 VID, PID = 0x1935, 0xFFFF
 DATA_INTERFACE, EP_OUT, EP_IN = 1, 0x02, 0x82
 
-# Read-only, and each one read in the firmware (docs/service-commands.md).
+# Read-only, and each one read in the firmware (docs/research/coldfire/service-commands.md).
 ALLOWED = [
     "#HELLO",                    # HOW DO YOU DO?
     "#STATUS",                   # sections: START, OS, PLATFORM, PRODUCT, FLASH

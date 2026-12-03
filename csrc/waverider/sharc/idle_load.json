@@ -1,6 +1,6 @@
 {
   "source": "csrc/waverider/sharc/idle_load.asm",
-  "source_sha256": "b8ddb4c788a5c5a14e7d1e1b3eda888fd37bbe3d31e99aff51ad3b8868f83693",
+  "source_sha256": "18402e17f39cb611f58cd880ba32fde4050458a23129f2952d74975c49836690",
   "toolchain": "selache selas -proc ADSP-21569 (js216/selache 2b26d3b, GPL-3.0, WSL)",
   "section": "seg_pmco",
   "load_sw": "0x16f500",

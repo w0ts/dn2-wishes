@@ -1,7 +1,7 @@
-"""This machine's own settings for the farm tooling (scripts/runq_hosts.py, docs/runq.md): the farm's
+"""This machine's own settings for the farm tooling (scripts/runq_hosts.py, docs/guides/gate/runq.md): the farm's
 ssh host, its bench directory, its paths and the CPU limits. They are kept out of the repository, in
 a TOML file: $DN2_HOSTS_FILE, else ~/.config/dn2-wishes/hosts.toml (an example:
-docs/hosts.example.toml). Without the file the neutral defaults below apply."""
+docs/guides/process/hosts.example.toml). Without the file the neutral defaults below apply."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ DEFAULTS = {
     "farm": {
         "host": "farm",              # the ssh host (an alias in ~/.ssh/config)
         "bench": "~/bench",   # the bench directory on the farm (bench_ns112.sh, runq/)
+        "ledger": "~/farm-ledger",   # scripts/farmrun's ledger folder on the farm (ledger.tsv, peaks.tsv)
         "load_max": 12.0,            # a job starts only while the farm's load1 + its CPUs stay under this
         "cpus": 8.0,                 # our CPUs on the farm at most, all our processes counted
         "paths": {},                 # {NAME} placeholders in a farm command -> the farm's paths
@@ -64,7 +65,7 @@ def load(path: pathlib.Path | None = None) -> dict:
             raise ConfigError(f"{p}: {e}") from e
     cfg = _merge(copy.deepcopy(DEFAULTS), raw)          # never shares a table with DEFAULTS
     farm = cfg["farm"]
-    for k in ("host", "bench"):
+    for k in ("host", "bench", "ledger"):
         if not isinstance(farm[k], str) or not farm[k]:
             raise ConfigError(f"{p}: farm.{k}: a non-empty string")
     for k in ("load_max", "cpus"):

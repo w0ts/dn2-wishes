@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """ANALOG 2's and JUNO's paraphonic mode, PARA, as ONE voice (2026-11-16, the User: "i would rather take one bigger
-voice"; docs/paraphonic-onevoice.md; the pilot before it, slot chords: docs/paraphonic.md).
+voice"; docs/design/dsp-load/paraphonic-onevoice.md; the pilot before it, slot chords: docs/design/dsp-load/paraphonic.md).
 
 A PARA chord plays on ONE voice slot, its LEADER: the slot stock's allocator gave the chord's first note. The
 chord's later notes take no slot (csrc/para/one.c): the ColdFire lists them in the leader's ROW (PV_ROWS, the pool's
@@ -59,10 +59,17 @@ ON_VALUE = 3                                     # what the VOICE menu stores fo
 ENGINES = ("ANALOG2", "JUNO")
 NOTE_ON, NOTE_OFF = 34, 36                       # the frame's note-on and note-off masks (one bit a slot)
 assert (PM.FRAME + NOTE_OFF) % 4 == 0 and (PM.FRAME + NOTE_ON) % 4 == 2       # 36 a word's low half, 34 a high
-# the pool (2026-11-16, the User's Q5: L2; the place is the arbiter's, docs/memory-map.md)
+# the pool (2026-11-16, the User's Q5: L2; the place is the arbiter's, docs/research/coldfire/memory-map.md). 2026-11-25 (the User, PARA with
+# UNISON: "para has a cost, unison multiplies the voices. we run what fits on cpu. and that's it"): 32 blocks in two
+# banks, the first 16 at POOL, the next 16 at POOL2 (the rest of the User's L2 reserve after the bus FDN8 diffusers,
+# 0x200F5000..0x200F9000); 32: FREE stays one word. Block b at POOL + (b + BANK_GAP (b >> 4)) KB
 POOL = 0x200EA000
-POOL_N = 16
+POOL_BANK = 16                                   # blocks a bank
+POOL2 = 0x200F5000
+POOL_N = 2 * POOL_BANK
 BLOCK = MDK.MD_STRIDE                            # 1 KB: a slot's words
+BANK_GAP = (POOL2 - POOL) // BLOCK - POOL_BANK   # 28 blocks between the banks (the bus FDN8 diffusers)
+assert BANK_GAP == 28 and POOL_N == 32 and (POOL2 - POOL) % BLOCK == 0
 META = MDK.MD_WORDS - 1                          # word 255: no machine's (dnfw.mnm.core VW ends at 254)
 M_USE, M_NEW = 1 << 31, 1 << 15
 M_SLOT, M_PLACE, M_PSEQ, M_FADE, M_OFF, M_CSEQ = 0, 4, 8, 12, 16, 24
@@ -180,9 +187,22 @@ def _times(p: Prog, d: int, s: int, k: int) -> None:
             p.iop(d, 12, "+", d)
 
 
+def block_at(b: int) -> int:
+    """pool block B's address (two banks, 2026-11-25)"""
+    assert 0 <= b < POOL_N
+    return POOL + BLOCK * (b + BANK_GAP * (b // POOL_BANK))
+
+
 def _block(p: Prog, d: int, b: int) -> None:
-    """Rd = pool block Rb's address. Clobbers R12."""
-    p.lsh(d, b, 10)
+    """Rd = pool block Rb's address (block_at: b + 28 (b >> 4) KB from POOL, no branch). Clobbers R12."""
+    assert BLOCK == 1 << 10 and POOL_BANK == 16 and BANK_GAP == 32 - 4
+    p.lsh(d, b, -4)                              # the bank (0, 1)
+    p.lsh(12, d, 5)
+    p.lsh(d, d, 2)
+    p.iop(d, 12, "-", d)                         # 28 x the bank
+    p.ipass(12, b)                               # (an integer add's first operand in R8..R15)
+    p.iop(d, 12, "+", d)
+    p.lsh(d, d, 10)
     p.iconst(12, POOL)
     p.iop(d, 12, "+", d)
 
@@ -198,14 +218,24 @@ def _field(p: Prog, d: int, m: int, shift: int, bits: int) -> None:
 
 def _first(p: Prog) -> None:
     """the first block after a DSP load: the rows zeroed (DDR keeps an earlier boot's), the pool free, its META words
-    zero. Clobbers R0, R12, R13, I1."""
+    zero. Clobbers R0, R10..R13, I1."""
+    def meta():                                  # (2026-11-25: a loop over both banks, not 32 stores: the upload's room)
+        p.sti(0, 1, 0)
+        p.geti(12, 1)
+        p.iop(12, 12, "+", 10)
+        p.iconst(13, block_at(POOL_BANK - 1) + BLOCK + 4 * META)
+        p.if_(12, "EQ", 13, lambda: p.iconst(12, block_at(POOL_BANK) + 4 * META), kind="i")
+        p.seti(1, 12)
+
     def go():
         p.iconst(12, rows())
         p.seti(1, 12)
         p.iconst(0, 0)
         p.loop_r(13, 16 * row_words(), lambda: p.stpost(1, 0))
-        for b in range(POOL_N):
-            p.st(POOL + BLOCK * b + 4 * META, 0)
+        p.iconst(12, block_at(0) + 4 * META)
+        p.seti(1, 12)
+        p.iconst(10, BLOCK)
+        p.loop_r(11, POOL_N, meta)
         p.iconst(0, (1 << POOL_N) - 1)
         p.st(FREE, 0)
         p.iconst(0, 1)
@@ -916,6 +946,8 @@ def add_places(p: Prog, L, bv_word: int) -> None:
         p.ifz(11, "LT", used)
         p.iconst(12, BLOCK)
         p.iop(9, 12, "+", 9)
+        p.iconst(12, POOL + POOL_BANK * BLOCK)   # (2026-11-25: past the first bank, the second)
+        p.if_(9, "EQ", 12, lambda: p.iconst(9, POOL2), kind="i")
     p.loop_r(4, POOL_N, one)
 
 

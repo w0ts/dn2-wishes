@@ -1,7 +1,7 @@
-"""The optimal-parse packer (v0.65, docs/packer.md): apopt.c chooses the tokens, aplibpack's
+"""The optimal-parse packer (v0.65, docs/design/system/packer.md): apopt.c chooses the tokens, aplibpack's
 own `_Writer` writes them.
 
-v0.64's image was 291 bytes under the 2 MiB USB limit (`docs/usb-upgrade-limit.md`), packed by
+v0.64's image was 291 bytes under the 2 MiB USB limit (`docs/research/os-file/usb-upgrade-limit.md`), packed by
 `aplibpack.pack` (greedy, one step of lookahead). The same sections parsed optimally come out
 about 87 KB smaller (MAIN OS -72 KB, the DSP program -15 KB), inside the same limits, and the
 instrument's own depacker (the bootstrap's 0x80000432, run in the emulator by the gate's

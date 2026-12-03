@@ -469,31 +469,25 @@ static void put16(u8 *s, u32 id, u32 v)
     s[WL_STORED(id) + 1u] = (u8)v;
 }
 
-static u32 check16(u32 head, u32 h0, u32 h1, u32 len)
-{
-    u32 x = wish_xxh32((const u8 *)0, 0, head ^ h0 ^ (h1 << 7 | h1 >> 25) ^ len << 16);
-    return (x ^ x >> 16) & 0xFFFFu;
-}
-
-/* -> 1 and the link, 0 when the lane holds none this build reads (stock's zeros, another firmware's bytes, a
- * link version from a later build) */
+/* -> the link's version (1: our fields alone; 2: Multitone's shared envelope) and the link, 0 when the lane holds
+ * none this build reads (stock's zeros, another firmware's bytes, a link version from a later build) */
 int wish_link_read(const u8 *stored, u32 *h0, u32 *h1, u32 *len)
 {
     u32 head = get16(stored, WL_ID_HEAD);
 
-    if (head != (WL_MAGIC << 8 | WL_VERSION))
+    if (head != (WL_MAGIC << 8 | WL_VERSION) && head != (WL_MAGIC << 8 | 2u))
         return 0;
     *h0 = get16(stored, WL_ID_HASH) << 16 | get16(stored, WL_ID_HASH + 4u);
     *h1 = get16(stored, WL_ID_HASH + 8u) << 16 | get16(stored, WL_ID_HASH + 12u);
     *len = get16(stored, WL_ID_LEN);
-    if (!*len || *len > WISH_MAX || get16(stored, WL_ID_CHECK) != check16(head, *h0, *h1, *len))
+    if (!*len || *len > WISH_MAX || get16(stored, WL_ID_CHECK) != mt_link_check(head, *h0, *h1, *len))
         return 0;
-    return 1;
+    return (int)(head & 0xFFu);
 }
 
-void wish_link_write(u8 *stored, u32 h0, u32 h1, u32 len)
+void wish_link_write(u8 *stored, u32 h0, u32 h1, u32 len, u32 version)
 {
-    u32 head = WL_MAGIC << 8 | WL_VERSION;
+    u32 head = WL_MAGIC << 8 | version;
 
     put16(stored, WL_ID_HEAD, head);
     put16(stored, WL_ID_HASH, h0 >> 16);
@@ -501,30 +495,25 @@ void wish_link_write(u8 *stored, u32 h0, u32 h1, u32 len)
     put16(stored, WL_ID_HASH + 8u, h1 >> 16);
     put16(stored, WL_ID_HASH + 12u, h1);
     put16(stored, WL_ID_LEN, len);
-    put16(stored, WL_ID_CHECK, check16(head, h0, h1, len));
+    put16(stored, WL_ID_CHECK, mt_link_check(head, h0, h1, len));
 }
 
 /* hooks.S, at the end of stock's stored -> live (0x400dd34e): the loaded sound has the stored sound's record */
 void wish_load(u32 live, const u8 *stored)
 {
     u32 h0, h1, len;
+    int version;
     struct wish *w;
     const struct wish *have;
 
     wish_loads++;
     wish_edits++;                               /* (2026-11-19) a sound loaded: the matrix lays its track out again (its
                                                  * DEP, the attenuverter, converted: csrc/matrix/atten.c) */
-    if (!wish_link_read(stored, &h0, &h1, &len)) {
+    if ((version = wish_link_read(stored, &h0, &h1, &len)) == 0) {
         wish_drop(live);
-#if DN2_LFO4
-        wish_lfo4_load(live, 0);                /* lfo4.c: LFO4 at its defaults */
-#endif
         return;
     }
     wish_links_in++;
-#if DN2_LFO4
-    wish_lfo4_load(live, 1);                    /* lfo4.c: LFO4's values once the record is in RAM */
-#endif
     if (!take())
         return;
     w = add(live);
@@ -537,7 +526,7 @@ void wish_load(u32 live, const u8 *stored)
             w->h0 = h0;
             w->h1 = h1;
             w->len = (u16)len;
-            w->flags = W_WANT | W_DISK;         /* store.c reads the cell */
+            w->flags = (u8)(W_WANT | W_DISK | (version == 2 ? W_V2 : 0));   /* store.c reads the cell */
             wish_wants++;
         }
         w->flags &= (u8)~W_ATT;                 /* (2026-11-19) a loaded sound is stored: its DEP is C until it is
@@ -553,9 +542,6 @@ void wish_save(u8 *stored, u32 live)
     struct wish *w;
 
     wish_saves++;
-#if DN2_LFO4
-    wish_lfo4_save(live);                       /* lfo4.c: LFO4's values into the record, before it is hashed */
-#endif
     if (!wish_n || !take())
         return;
     w = find(live);
@@ -573,7 +559,7 @@ void wish_save(u8 *stored, u32 live)
         }
     }
     if (w) {
-        wish_link_write(stored, w->h0, w->h1, w->len);
+        wish_link_write(stored, w->h0, w->h1, w->len, (w->flags & W_V2) ? 2u : 1u);
         wish_links_out++;
         if (!(w->flags & (W_DISK | W_WANT)) && wish_enqueue(w) == 0)
             w->flags |= W_DISK;

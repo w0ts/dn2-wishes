@@ -1,5 +1,5 @@
 """Is selas encoding what ADI's tools would? (2026-11-12, after selas wrote MODIFY(I4,M4) in a layout the SHARC+
-reads as `if gt i7=modify (i0,m1)`: docs/selas-encoding.md)
+reads as `if gt i7=modify (i0,m1)`: docs/guides/tools/selas-encoding.md)
 
     python scripts/selas_form_check.py STOCK.syx [--selas PATH] [--json OUT]
 

@@ -99,7 +99,7 @@ def test_rows_are_3_db_each_the_top_full_scale(lib):
 
 
 def test_channel_to_clip_bit_follows_overbridges_map(lib):
-    """docs/link-research.md: 0, 1 main; 2..33 tracks 1..16 L / R; 34..39 the 3 returns; 40, 41 the input"""
+    """docs/research/sharc/link-research.md: 0, 1 main; 2..33 tracks 1..16 L / R; 34..39 the 3 returns; 40, 41 the input"""
     want = {0: 19, 1: 19, 40: 21, 41: 21}
     want.update({2 + 2 * t + s: t for t in range(16) for s in (0, 1)})
     want.update({34 + 2 * r + s: 16 + r for r in range(3) for s in (0, 1)})

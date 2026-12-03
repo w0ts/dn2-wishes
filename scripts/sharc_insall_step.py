@@ -1,4 +1,4 @@
-"""The SHARC runner's insall step (docs/inserts.md): every mono insert type this build runs
+"""The SHARC runner's insall step (docs/design/effects/inserts.md): every mono insert type this build runs
 (dnfw.inserts.design.BUILT: FUZZ TAPE FOLD HARM and the ported SUB DIST GATER RING) alone on the
 sounding track 0, at its power-on knobs (ins.c DEFAULT, MIX 127) for 12 blocks and then at an
 extreme (every knob 127, MIX 127) for 12 more. Per type: every buffer after the pass is
@@ -64,6 +64,8 @@ def run(M5, snap, m2mach, m5img, sound, machines) -> dict:
                 words[1] = GATER_CLK
             for k, w in enumerate(words):
                 m2.poke(r.state, D.GEN + 4 * k, w)
+            for k, w in enumerate(D.pack2(D.records(par), 1 + len(caps))):   # (2026-11-28: tracks 8..15's area)
+                m2.poke(r.state, D.GEN2 + 4 * k, w)
 
         def at_ins(r):
             cur.clear()

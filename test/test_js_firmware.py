@@ -11,7 +11,7 @@ Two checks here are stronger than anything in the codec file:
 replaced; the output must be byte-identical to the input. One comparison
 exercises SysEx framing, 8-in-7, per-packet checksums, marker counters, the
 container layout, the content checksum and the HMAC trailer at once, and any
-one of them being wrong shows up as a differing byte. It is `docs/ROADMAP.md`'s
+one of them being wrong shows up as a differing byte. It is `docs/plans/ROADMAP.md`'s
 Gate A, in JavaScript.
 
 **The agreement.** Build a repacked image in JS, build the same image in

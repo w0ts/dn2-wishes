@@ -44,26 +44,33 @@ def _body(line: str) -> str:
     return line.split("//", 1)[0].strip()
 
 
-def _use(body: str) -> str | None:
-    """'r' if BODY reads R12 / F12 (or writes it only on a condition), 'w' if it writes it without reading it,
-    None if it does not name it"""
-    if not _REG.search(body):
-        return None
-    write = False
-    for part in (x.strip() for x in body.rstrip(";").split(",") if x.strip()):
-        lhs, eq, rhs = part.partition(" = ")
-        if not eq:
-            if _REG.search(part):
+def use_of_reg(reg: re.Pattern, whole: re.Pattern):
+    """a use() for the register REG names (WHOLE: a full match of the register alone): 'r' if a body reads it (or
+    writes it only on a condition, or names it in an address), 'w' if it writes it without reading it, None if it
+    does not name it"""
+    def use(body: str) -> str | None:
+        if not reg.search(body):
+            return None
+        write = False
+        for part in (x.strip() for x in body.rstrip(";").split(",") if x.strip()):
+            lhs, eq, rhs = part.partition(" = ")
+            if not eq:
+                if reg.search(part):
+                    return "r"
+                continue
+            dest = lhs.strip()
+            if reg.search(rhs):
                 return "r"
-            continue
-        dest = lhs.strip()
-        if _REG.search(rhs):
-            return "r"
-        if re.fullmatch(r"[RF]12", dest):
-            write = True
-        elif _REG.search(dest):
-            return "r"                          # a conditional write (IF .. R12 = ..), or R12 in an address
-    return "w" if write else "r"
+            if whole.fullmatch(dest):
+                write = True
+            elif reg.search(dest):
+                return "r"                      # a conditional write (IF .. R12 = ..), or the register in an address
+        return "w" if write else "r"
+    return use
+
+
+_use = use_of_reg(_REG, re.compile(r"[RF]12"))
+_use_i12 = use_of_reg(re.compile(r"\bI12\b"), re.compile(r"I12"))
 
 
 class _Flow:
@@ -112,8 +119,10 @@ class _Flow:
             out.append(self.loop_top[i])
         return out
 
-    def dead(self, start: int) -> bool:
-        """every path from instruction START writes R12 before it reads it"""
+    def dead(self, start: int, use_of=None) -> bool:
+        """every path from instruction START writes R12 before it reads it (USE_OF: another register's use(), as
+        _use is R12's: dnfw.perc.outline asks it for I12)"""
+        use_of = use_of or _use
         seen: set[int] = set()
         todo = [start]
         while todo:
@@ -123,7 +132,7 @@ class _Flow:
             seen.add(i)
             if i >= len(self.ins):
                 return False
-            use = _use(_body(self.lines[self.ins[i]]))
+            use = use_of(_body(self.lines[self.ins[i]]))
             if use == "r":
                 return False
             if use == "w" and "JUMP" not in self.lines[self.ins[i]]:

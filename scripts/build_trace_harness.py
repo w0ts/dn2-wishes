@@ -10,7 +10,7 @@ parameters, which is only knowable from the device.
 
 Static analysis had already been asked and had given its answer. The missing
 instrument was a way to ask the **running firmware** which functions it reaches,
-and `docs/flashing.md` 2026-09-13 supplied it: a cave executed and wrote
+and `docs/guides/process/flashing.md` 2026-09-13 supplied it: a cave executed and wrote
 `CAVE RAN!!!` where a human could read it.
 
 So instead of one more guess costing one more flash, this spends a single flash
@@ -24,7 +24,7 @@ data edit in the image, so it appears whether or not any code runs: **a blank
 row is a result, not an ambiguity.**
 
 **What each probe is asked.** The eleven are the functions the LFO4 slot design
-rests on (`docs/lfo4-slot-plan.md`): the generic value-array sites, the mirror
+rests on (`docs/design/modulation/lfo4-slot-plan.md`): the generic value-array sites, the mirror
 path, the reverse copy, and the two addresses this project has already been
 wrong about. Reading the row after ordinary use -- load a sound, turn an
 encoder, save -- says which of them the firmware actually runs, and when.
@@ -74,10 +74,10 @@ BASE = 0x40000400
 BOARD_TEXT = b"PERSONALIZE\x00"
 
 # One free run, 1,047 bytes, from `dnfw cave scan` -- inside the constants-region
-# padding that docs/memory-map.md blesses and that the boot proof executed from.
+# padding that docs/research/coldfire/memory-map.md blesses and that the boot proof executed from.
 CAVE_RUN = 0x40287EF6
 
-# The eleven, in the order docs/lfo4-slot-plan.md raises them. Sites are function
+# The eleven, in the order docs/design/modulation/lfo4-slot-plan.md raises them. Sites are function
 # entries rather than the value-array instructions themselves: an entry is
 # straight-line, is already a call target, and answers "was this function
 # reached", which is the question. Entries were derived from the direct-call
@@ -113,7 +113,7 @@ OUT = pathlib.Path("00_Resources/02_Builds/trace-harness_DN2_1.11.syx")
 
 def main() -> int:
     if not available():
-        raise SystemExit("no m68k assembler -- see docs/code-caves.md")
+        raise SystemExit("no m68k assembler -- see docs/design/system/code-caves.md")
 
     firmware = load(read_image(STOCK))
     section = firmware.container.find(MAIN_OS)

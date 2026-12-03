@@ -1,4 +1,4 @@
-"""The project the User prepares on the unit (docs/device-tests.md): which machine, filter, insert and
+"""The project the User prepares on the unit (docs/guides/tools/device-tests.md): which machine, filter, insert and
 HOLD each track carries, and the MIDI channel each track listens on. The harness cannot set any of
 these (no parameter CC is sent); it only needs to know them to choose what to play and what to expect."""
 

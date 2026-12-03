@@ -1,4 +1,4 @@
-"""How hot each machine runs against each output's clip point (2026-11-21, docs/levels-clip.md; the User: "are our
+"""How hot each machine runs against each output's clip point (2026-11-21, docs/design/machines/levels-clip.md; the User: "are our
 engines designed too hot?").  Measurement only: the SHARC runner on the tree's own DSP; no engine or trim changed.
 
 Track 0, one machine, its default sound; a note (or a 4-note chord: four voice slots, all routed to track 0 as the

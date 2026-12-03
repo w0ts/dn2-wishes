@@ -7,7 +7,7 @@ register except the R/F data registers, the loop stack, the PC-stack depth and t
 status stack. Prints what differs.
 
 The DN2's DSP stops on silicon on the first call of our reader but not in the
-runner (docs/for-digikit-waverider-dsp-stop.md). A mode bit, a circular-buffer
+runner (docs/research/others/for-digikit-waverider-dsp-stop.md). A mode bit, a circular-buffer
 length, a live hardware loop or a stack depth that differs at entry is state the
 silicon may act on where the runner does not."""
 import os, sys, pathlib, tempfile

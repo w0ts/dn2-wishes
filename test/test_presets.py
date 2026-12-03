@@ -25,8 +25,8 @@ import presets_sync as S  # noqa: E402
 import presets_zip as Z  # noqa: E402
 
 PRESETS = ROOT / "presets"
-WEB = ROOT / "tools/web"
-GOOD = PRESETS / "MD" / "MD INIT.dn2pst"
+WEB = ROOT / "site"
+GOOD = PRESETS / "MD" / "MD 00 INIT.dn2pst"
 TRAILER = bytes.fromhex("aaa1daaa")
 
 
@@ -128,12 +128,12 @@ def _dest(tmp: pathlib.Path) -> pathlib.Path:
 def test_sync_copies_into_the_sets_and_writes_the_table(tmp_path):
     src, dest = tmp_path / "src", _dest(tmp_path)
     src.mkdir()
-    for f in (GOOD, PRESETS / "INIT" / "FMT 00 FMT INIT.dn2pst"):
+    for f in (GOOD, PRESETS / "INIT" / "FMT 00 INIT.dn2pst"):
         shutil.copyfile(f, src / f.name)
     (src / ".DS_Store").write_bytes(b"\0")
     assert S.sync(src, dest, prune=False) == 0
     assert (dest / "MD" / GOOD.name).read_bytes() == GOOD.read_bytes()
-    assert (dest / "INIT" / "FMT 00 FMT INIT.dn2pst").is_file()
+    assert (dest / "INIT" / "FMT 00 INIT.dn2pst").is_file()
     readme = (dest / "README.md").read_text(encoding="utf-8")
     assert "| [`MD/`](MD/) | 1 |" in readme and "| [`INIT/`](INIT/) | 1 |" in readme and "`AN2/`" not in readme
     assert S.check(dest) == 0
@@ -214,5 +214,4 @@ def test_the_site_links_the_presets_page():
     """The README is for developers and points to the site (the User, 2026-11-23); the site's pages link the presets."""
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "https://w0ts.github.io/dn2-wishes/" in readme
-    assert "presets.html" in (WEB / "builder.html").read_text(encoding="utf-8")
-    assert 'href="presets.html"' in (ROOT / "scripts" / "make_about.py").read_text(encoding="utf-8")
+    assert '"href": "presets.html"' in (ROOT / "site.json").read_text(encoding="utf-8")   # the tabs of every page (the w0ts header)

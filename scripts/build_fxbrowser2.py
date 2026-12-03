@@ -6,7 +6,7 @@
 are in the list — `emu_destlist.py` measured +24 and -0 for all three `want`
 masks — but stepping onto the first of them sends the cursor back to the top of
 the list, and the 22 stock entries that used to follow `OVR Routing` became
-unreachable with them. `docs/fx-master-modulation.md` §16, §17.
+unreachable with them. `docs/research/parameters/fx-master-modulation.md` §16, §17.
 
 ## The root cause, and it is a counting error in §10
 

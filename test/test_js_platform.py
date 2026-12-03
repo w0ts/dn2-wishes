@@ -1,6 +1,6 @@
 """The browser platform against the Python one, in the test suite.
 
-`js_platform_check.mjs` chains lfowaves, bootscreen and lfo4 the way the site
+`js_platform_check.mjs` chains lfowaves and bootscreen the way the site
 does (each page's download loaded into the next) and compares every MAIN OS
 with the Python's; the refusals must be worded the same on both sides.
 """
@@ -14,7 +14,7 @@ import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 HARNESS = ROOT / "scripts" / "js_platform_check.mjs"
-# OS 1.12: lfowaves, bootscreen and lfo4 are 1.12 mods since their port (2026-11-14/16, docs/lfo-112-port.md)
+# OS 1.12: lfowaves and bootscreen are 1.12 mods since their port (lfo4 too until its removal, 2026-11-29) (2026-11-14/16, docs/design/modulation/lfo-112-port.md)
 STOCK_112 = ROOT / "00_Resources/00_Firmware/Digitone_II_OS1.12_dist.zip"
 
 
@@ -38,15 +38,14 @@ def run(tmp_path_factory):
     from dnfw.cli.files import read_image
     from dnfw.cli.mods import _staged
     from dnfw.firmware.load import load
-    from dnfw.mods import bootscreen, lfo4, lfowaves
+    from dnfw.mods import bootscreen, lfowaves
 
     tmp = tmp_path_factory.mktemp("js_platform")
     syx = tmp / "image.syx"
     syx.write_bytes(read_image(STOCK_112))
     firmware = load(syx.read_bytes())
     mark = [bootscreen.image_from_pixels({(x, x >> 1) for x in range(128)})]
-    run = {"lfowaves": lfowaves.apply, "bootscreen": lambda f: bootscreen.apply(f, mark),
-           "lfo4": lfo4.apply}
+    run = {"lfowaves": lfowaves.apply, "bootscreen": lambda f: bootscreen.apply(f, mark)}
 
     def chain(order):
         payloads = {}
@@ -55,15 +54,12 @@ def run(tmp_path_factory):
         return payloads[3]
 
     cases = {"lfowaves.bin": ["lfowaves"], "bootscreen.bin": ["bootscreen"],
-             "waves_boot.bin": ["lfowaves", "bootscreen"],
-             "trio.bin": ["lfowaves", "bootscreen", "lfo4"]}
+             "waves_boot.bin": ["lfowaves", "bootscreen"]}
     for name, order in cases.items():
         (tmp / name).write_bytes(chain(order))
 
-    with_lfo4 = _staged(firmware, {3: chain(["lfo4"])})
     with_boot = _staged(firmware, {3: chain(["bootscreen"])})
-    python = {"lfowaves_after_lfo4": _refusal(lambda: lfowaves.apply(with_lfo4)),
-              "bootscreen_twice": _refusal(lambda: bootscreen.apply(with_boot, mark))}
+    python = {"bootscreen_twice": _refusal(lambda: bootscreen.apply(with_boot, mark))}
 
     refusals = tmp / "refusals.json"
     done = subprocess.run([node, str(HARNESS), "--syx", str(syx), "--py-dir", str(tmp),

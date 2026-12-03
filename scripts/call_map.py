@@ -2,7 +2,7 @@
 
 ## The question this exists to answer
 
-`docs/trace-harness.md` put eleven functions on the instrument at once, each
+`docs/guides/tools/trace-harness.md` put eleven functions on the instrument at once, each
 stamping its own column of a string when it ran. Two columns marked, nine
 stayed blank, and the result is **ambiguous between two readings that point
 opposite ways**:
@@ -40,7 +40,7 @@ for the experiment to discriminate — the control has to discriminate too.*
 
 ## What a zero here still does not mean
 
-**digikit models no input** (`docs/emulator.md`): the front-panel receive side
+**digikit models no input** (`docs/guides/tools/emulator.md`): the front-panel receive side
 is not implemented, so no button is pressed, no encoder turns, and the UI can
 never be driven off whatever page it boots to. A function reached only by
 opening the `[MOD]` page cannot fire in this run. So a zero means **"not
@@ -79,7 +79,7 @@ So the rule is not "use 400M" — that is this build's number and it will move
 again. The rule is **call `usable_rung`**, and if you must choose by hand,
 render each rung and look. An example in a docstring is not a specification.
 
-Needs digikit (`docs/emulator.md`) and its patched Unicorn, so run it under WSL
+Needs digikit (`docs/guides/tools/emulator.md`) and its patched Unicorn, so run it under WSL
 with digikit's interpreter. No firmware bytes are read from or written to this
 repository.
 
@@ -93,12 +93,12 @@ import pathlib
 import sys
 import time
 
-# The eleven sites from `docs/trace-harness.md`, in its column order, so a row
+# The eleven sites from `docs/guides/tools/trace-harness.md`, in its column order, so a row
 # of counts can be read straight against the row of stamps the device showed.
 # Addresses are **Digitone II 1.11**; nothing here transfers to 1.10E.
 #
 # Every one re-checked with `dnfw fn <1.11> callers --at` before this ran, which
-# is the rule `docs/trace-harness.md` paid four flashes for. All eleven are
+# is the rule `docs/guides/tools/trace-harness.md` paid four flashes for. All eleven are
 # genuine direct-call targets -- 34, 2, 0, 1, 1, 2, 1, 1, 3, 3, 2 callers in
 # column order -- and the single zero is `M`, the vtable-only lambda, exactly as
 # recorded. So a silent probe here is not a probe aimed at nothing.
@@ -214,7 +214,7 @@ def run(args) -> dict:
     # exception frame and sets the pc to the handler, so resuming at the
     # pre-injection pc leaves a stray frame on the stack and the firmware
     # asserts. That mistake was first reported upstream as a digikit bug
-    # (docs/display-path.md, "The retraction").
+    # (docs/research/coldfire/display-path.md, "The retraction").
     def drive(slice_no):
         if not args.drive:
             return None
@@ -354,7 +354,7 @@ def print_report(report) -> None:
             print("READING B. %d of the nine blank columns ran here: %s."
                   % (len(live), " ".join(live)))
             print("So the instrument's blank columns did NOT mean those functions")
-            print("never run, and docs/trace-harness.md's reading A is dead.")
+            print("never run, and docs/guides/tools/trace-harness.md's reading A is dead.")
         else:
             print("READING A survives: none of the nine ran in this window either.")
         print("\nBounded by: no input is modelled, so nothing reached only by")

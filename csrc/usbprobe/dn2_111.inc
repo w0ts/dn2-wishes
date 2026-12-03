@@ -5,7 +5,7 @@
 | the Digitakt mk1 1.53); every value below was found again on DN2 1.11, by
 | the signature of the mk1 routine it replaces, and is guarded against the
 | stock image by scripts/gen_usbprobe_code.py before anything is written.
-| docs/usbprobe.md carries the evidence for each one.
+| docs/guides/tools/usbprobe.md carries the evidence for each one.
 
         | ---- the SysEx router, and its reply path ---------------------------
         .equ ROUTER,      0x4012166e    | (msg, len, source): F0 7E aside, then F0 00 20 3C

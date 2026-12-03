@@ -1,4 +1,4 @@
-/* v0.31: the +Drive's sample LIBRARY (docs/drive-library-plan.md, section 9): every sample
+/* v0.31: the +Drive's sample LIBRARY (docs/design/sampling/drive-library-plan.md, section 9): every sample
  * you keep, in folders, beside the pool (the samples a project holds, link.c). The pool is
  * what the DSP plays; the library is where samples wait until LOAD TO PROJECT copies one
  * into a pool slot.
@@ -120,8 +120,24 @@ static u32 adler(const u8 *p, u32 n, u32 s)
     return b << 16 | a;
 }
 
-/* the region, or nothing */
-static int lib_in(u32 sector, u32 bytes)
+/* 2026-11-25, Multitone's library ceiling (the Multitone repository's spec/data-rule.md 2; the User: "we own"):
+ * the library places new samples only below CEIL = the device's sectors less 1 GiB, rounded down to 1 MiB, so the
+ * device's top is free for the ranges Multitone's registry gives, from the end down. Computed from the device,
+ * never a constant. Samples placed above it before stay there and stay readable; nothing new is written there. */
+#define LIB_TOP_RESERVE 0x200000u                                   /* 1 GiB of sectors */
+#define LIB_CEIL_ALIGN 0x800u                                       /* 1 MiB */
+
+/* the first sector the library never takes for a new sample (LIB_DATA: nothing new placed, the device not up or too
+ * small for a reserve) */
+u32 smp_lib_ceil(void)
+{
+    if (!BLK_READY || BLK_SECTORS <= LIB_DATA + LIB_TOP_RESERVE + LIB_CEIL_ALIGN)
+        return LIB_DATA;
+    return (BLK_SECTORS - LIB_TOP_RESERVE) & ~(LIB_CEIL_ALIGN - 1u);
+}
+
+/* the region up to END (the device's end to read, the ceiling to write), or nothing */
+static int lib_in_to(u32 sector, u32 bytes, u32 end)
 {
     u32 n = bytes / 512u;
     if (BLK_READY && !(bytes & 511u) && bytes && BLK_SECTORS > LIB_DATA && sector >= LIB_HI_AT
@@ -131,7 +147,12 @@ static int lib_in(u32 sector, u32 bytes)
         && sector + n <= LIB_X_IDX + LIB_X_SECTORS)
         return 1;                               /* v0.45: entries 2,048..16,383 */
     return BLK_READY && !(bytes & 511u) && bytes && sector >= LIB_SECTOR
-           && BLK_SECTORS > LIB_DATA && sector < BLK_SECTORS && n <= BLK_SECTORS - sector;
+           && BLK_SECTORS > LIB_DATA && end <= BLK_SECTORS && sector < end && n <= end - sector;
+}
+
+static int lib_in(u32 sector, u32 bytes)
+{
+    return lib_in_to(sector, bytes, BLK_SECTORS);
 }
 
 static int lib_rd(u32 sector, u32 bytes, void *buf)
@@ -142,8 +163,8 @@ static int lib_rd(u32 sector, u32 bytes, void *buf)
 extern int smp_er_lock;                         /* v0.39: ERASE MOD DATA (erase.c) */
 static int lib_wr(u32 sector, u32 bytes, const void *buf)
 {
-    if (smp_er_lock || !lib_in(sector, bytes))
-        return -1;
+    if (smp_er_lock || !lib_in_to(sector, bytes, smp_lib_ceil()))
+        return -1;                              /* (2026-11-25: never at or above the ceiling) */
     smp_lib_writes += bytes / 512u;
     return BLK_WRITE(sector, bytes, buf);
 }
@@ -464,7 +485,8 @@ static u32 lib_room(u32 sectors)
         if (EXT[2 * i + 1] > cand)
             cand = EXT[2 * i + 1];
     }
-    return cand < BLK_SECTORS && sectors <= BLK_SECTORS - cand ? cand : 0;
+    u32 top = smp_lib_ceil();                   /* 2026-11-25: new samples below the ceiling only */
+    return cand < top && sectors <= top - cand ? cand : 0;
 }
 
 /* -- a send from the computer: BEGIN, WRITE in order, END ------------------------------- */
@@ -667,7 +689,7 @@ u32 smp_lib_rx(u32 cmd, const u8 *rq, u32 n, u8 *rp, u32 r, u8 *st)
         put32(rp + r, (u32)smp_lib_state); r += 4;
         put32(rp + r, LIB_CAP); r += 4;
         put32(rp + r, smp_lib_state == 2 ? (u32)smp_lib_count() : 0); r += 4;
-        put32(rp + r, BLK_READY ? BLK_SECTORS : 0); r += 4;
+        put32(rp + r, smp_lib_ceil()); r += 4;  /* 2026-11-25: the library's end, the ceiling (was the device's end) */
         put32(rp + r, LIB_DATA); r += 4;
         put32(rp + r, LIB_FOLDERS); r += 4;     /* v0.43: the folders it holds (64 before) */
         return r;
@@ -778,11 +800,37 @@ u32 smp_lib_rx(u32 cmd, const u8 *rq, u32 n, u8 *rp, u32 r, u8 *st)
             *st = 1;
         return r;
     }
+    if (cmd == 77) {                            /* upstream v0.79 (its link 8, cmd 32; ours link 9, cmd 77): MOVE K (u16) into folder F */
+        u32 k = n >= 5 ? (u32)(rq[3] | rq[4] << 8) : 0xFFFFu, f = n >= 6 ? rq[5] : 0xFFu;
+        extern int smp_lib_move(int k, int f);
+        if (smp_lib_state != 2 || k >= LIB_CAP || f >= LIB_FOLDERS || smp_lib_move((int)k, (int)f) != 0)
+            *st = 1;
+        return r;
+    }
+    if (cmd == 78) {                            /* upstream v0.79 (its link 8, cmd 33; ours link 9, cmd 78): MOVE FOLDER F into P (0xFF: the top) */
+        u32 f = n >= 4 ? rq[3] : 0xFFu;
+        int parent = n >= 5 && rq[4] != 0xFFu ? rq[4] : -1;
+        extern int smp_lib_folder_move(int f, int parent);
+        if (f >= LIB_FOLDERS || smp_lib_folder_move((int)f, parent) != 0)
+            *st = 1;
+        return r;
+    }
     if (cmd == 23) {                            /* FOLDERS from F: four names */
         u32 f = n >= 4 ? rq[3] : 0;
         for (int j = 0; j < 4; j++, f++)
             for (u32 c = 0; c < 24; c++)
                 rp[r++] = f < LIB_FOLDERS && smp_lib_state == 2 ? FOLD[LIB_FOLDER_BYTES * f + c] : 0;
+        return r;
+    }
+    if (cmd == 15) {                            /* link 8: ENTRY K -> K, then its 64-byte index entry as */
+        u32 k = n >= 5 ? (u32)(rq[3] | rq[4] << 8) : 0xFFFFu;   /* the +Drive holds it (start sector, */
+        rp[r++] = (u8)k; rp[r++] = (u8)(k >> 8);                 /* frames, rate, format, ..., sectors, */
+        if (k >= LIB_CAP || !smp_lib_used((int)k)) {             /* name): what READ needs for its frames */
+            *st = 1;
+            return r;
+        }
+        for (u32 b = 0; b < LIB_ENTRY; b++)
+            rp[r++] = E(k)[b];
         return r;
     }
     *st = 2;
@@ -811,6 +859,55 @@ int smp_lib_move(int k, int f)
     lput(e + 60, entry_check(e));
     used_all();
     return index_sector_write(k);
+}
+
+/* v0.79 (link 8; the owner, 2026-11-30: "move folders from one to another, even sub-folders"):
+ * folder F, with everything inside it, into PARENT (-1: the top). Refused (-1): INCOMING or
+ * RECORDED, PARENT inside F (or F itself), past LIB_DEPTH with F's deepest folder, a folder of
+ * the same name already in PARENT, or a 31-letter name going inside a folder (30 there: rename
+ * it first). One record's sector is written: a power cut leaves F where it was or moved. */
+int smp_lib_folder_move(int f, int parent)
+{
+    if (smp_lib_state != 2 || f < 2 || f >= LIB_FOLDERS || !FNAMED(f) || parent >= LIB_FOLDERS
+        || parent == f || (parent >= 0 && !FNAMED(parent)))
+        return -1;
+    if (smp_lib_fpar[f] == parent)
+        return 0;
+    for (int g = parent, d = 0; g >= 0 && d <= LIB_DEPTH; g = smp_lib_fpar[g], d++)
+        if (g == f)                             /* into itself or a folder inside it */
+            return -1;
+    int high = 1;                               /* F's levels: F alone 1 */
+    for (int g = 0; g < LIB_FOLDERS; g++) {
+        if (!FNAMED(g))
+            continue;
+        int d = 1;
+        for (int h = g; h >= 0 && d <= LIB_DEPTH; h = smp_lib_fpar[h], d++)
+            if (h == f) {
+                if (d > high)
+                    high = d;
+                break;
+            }
+    }
+    if ((parent >= 0 ? fold_dep[parent] : 0) + high > LIB_DEPTH)
+        return -1;
+    char name[LIB_FOLDER_BYTES];
+    const u8 *d = FOLD + LIB_FOLDER_BYTES * (u32)f;
+    u32 len = 0;
+    while (len < LIB_FOLDER_BYTES - 1u && d[len])
+        len++;
+    if (parent >= 0 && len > LIB_FOLDER_BYTES - 2u)
+        return -1;
+    for (u32 k = 0; k < LIB_FOLDER_BYTES; k++)
+        name[k] = k < len ? (char)d[k] : 0;
+    if (folder_find_in(parent, (const u8 *)name, 0) >= 0)
+        return -1;
+    folder_set_in(f, name, parent);
+    int r = folder_write(f);
+    folder_tree();
+    if (r != 0)
+        return -1;
+    smp_lib_rev++;
+    return 0;
 }
 
 /* v0.33: CREATE FOLDER: NAME's folder (made if new) -> its index, -1 none (full, or the

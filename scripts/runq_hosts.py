@@ -1,4 +1,4 @@
-"""The run queue's hosts (scripts/runq.py, docs/runq.md): the limits, the tree's snapshot, and
+"""The run queue's hosts (scripts/runq.py, docs/guides/gate/runq.md): the limits, the tree's snapshot, and
 starting, watching, stopping and collecting a job on the Mac or on the farm. The farm's host, paths
 and CPU limits are this machine's own settings (scripts/hostcfg.py), never in the repository."""
 

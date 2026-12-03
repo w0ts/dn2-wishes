@@ -6,7 +6,7 @@
                                                (a preset sent by Transfer before or after) find them by their hash
 
 Transfer sends a preset's sound (and its link); this sends the record beside it, over our SysEx channel (USB, a
-build of ours; stock firmware does not answer). docs/wishes-record.md "Travel".
+build of ours; stock firmware does not answer). docs/design/system/wishes-record.md "Travel".
 """
 
 from __future__ import annotations

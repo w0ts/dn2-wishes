@@ -1,7 +1,6 @@
-"""The platform: one loader and one appended area, shared by lfo4, lfowaves and bootscreen."""
+"""The platform: one loader and one appended area, shared by lfowaves and bootscreen (and lfo4, removed 2026-11-29)."""
 
 import itertools
-import json
 import pathlib
 
 import pytest
@@ -11,7 +10,7 @@ from dnfw.patch import area
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 BASE = platform.BASE
-STOCK_SYX = ROOT / "00_Resources/00_Firmware/Digitone_II_OS1.12_dist.zip"  # the shipping build targets 1.12 (docs/os112-port.md)
+STOCK_SYX = ROOT / "00_Resources/00_Firmware/Digitone_II_OS1.12_dist.zip"  # the shipping build targets 1.12 (docs/design/system/os112-port.md)
 STOCK_111 = ROOT / "00_Resources/00_Firmware/Digitone_II_OS1.11_dist.zip"  # (PR #2: 1.11 kept working beside 1.12)
 STOCK_112 = STOCK_SYX
 
@@ -32,53 +31,14 @@ def stock(firmware):
 
 def _apply(firmware, order):
     from dnfw.cli.mods import _staged
-    from dnfw.mods import bootscreen, lfo4, lfowaves
+    from dnfw.mods import bootscreen, lfowaves
     mark = [bootscreen.image_from_pixels({(x, x // 2) for x in range(128)})]
-    run = {"lfo4": lfo4.apply, "lfowaves": lfowaves.apply,
+    run = {"lfowaves": lfowaves.apply,
            "bootscreen": lambda f: bootscreen.apply(f, mark)}
     payloads = {}
     for mid in order:
         payloads.update(run[mid](_staged(firmware, payloads)).payloads)
     return payloads[3]
-
-
-def test_installs_the_loader_lfo4_passed_with(stock):
-    """The platform's loader and call are lfo4's, which passed on the instrument."""
-    spec = json.loads((pathlib.Path(platform.__file__).with_name("lfo4_code.json")).read_text())
-    image = bytearray(stock)
-    for e in spec["edits"]:
-        at = e["va"] - BASE
-        image[at:at + len(e["new"]) // 2] = bytes.fromhex(e["new"])
-    out = platform.join(stock, [])
-    for x in platform.extents():
-        assert out[x.start:x.end] == image[x.start:x.end], x
-
-
-def test_lfo4_alone_is_the_gated_build(stock):
-    """lfo4 on the platform: its edits, then its own two CODE chunks, as before (2026-11-14: but its two stored-sound
-    hooks, the wishes record's sites on our series: dnfw.mods.lfo4.STORE_SITES; 2026-11-16: and its memcpy / memset
-    entry hooks, dnfw.mods.lfo4.MEMORY_SITES, Overbridge's audio path)."""
-    from dnfw.mods import lfo4
-    spec = lfo4.SPEC
-    image = bytearray(stock)
-    for e in (e for e in spec["edits"] if not lfo4.series_hook(e)):
-        at = e["va"] - BASE
-        image[at:at + len(e["new"]) // 2] = bytes.fromhex(e["new"])
-    blob = bytearray.fromhex(spec["blob"])
-    records = lfo4._table(stock)
-    blob[spec["table_offset"]:spec["table_offset"] + len(records)] = records
-    assert lfo4.compose(stock) == bytes(image) + bytes(blob)
-
-
-def test_lfo4_leaves_memcpy_and_memset_stock(stock):
-    """2026-11-16 (ship_gate `overbridge`): memcpy is on Overbridge's audio path, so lfo4's entry hooks are left out on
-    our series; its carry is reached through the wishes record's stubs (csrc/wishes/hooks.S, DN2_LFO4)."""
-    from dnfw.mods import lfo4
-    out = lfo4.compose(stock)
-    for va, n in lfo4.MEMORY_SITES:
-        at = va - BASE
-        assert out[at:at + n] == stock[at:at + n], hex(va)
-    assert {"lfo4_memcpy_stub", "lfo4_memset_stub"} <= set(lfo4.SPEC["symbols"])
 
 
 def test_split_join_round_trip(stock):
@@ -127,41 +87,24 @@ def test_an_edit_in_a_displaced_site_lands_on_the_copy(stock):
         platform.write(content, chunks, site + 8, b"\x01\x41\x55", b"\x01\x4b\x55")
 
 
-def test_the_three_combine_in_every_order_lfo4_last(firmware):
+def test_the_two_combine_in_either_order(firmware):
     results = set()
-    for first in itertools.permutations(["lfowaves", "bootscreen"]):
-        out = _apply(firmware, list(first) + ["lfo4"])
-        base, chunks = platform.split(out)
+    for order in itertools.permutations(["lfowaves", "bootscreen"]):
+        base, chunks = platform.split(_apply(firmware, list(order)))
         results.add((base, frozenset(chunks)))
     assert len(results) == 1
 
 
-def test_lfo4_before_lfowaves_is_refused_with_the_order(firmware):
-    with pytest.raises(ModError, match="apply lfowaves first"):
-        _apply(firmware, ["lfo4", "lfowaves"])
-
-
-def test_lfo4s_bound_reaches_lfowaves_replay(firmware):
-    """getShortName's compare, displaced by lfowaves, carries lfo4's 331."""
-    from dnfw.mods import lfowaves
-    _, chunks = platform.split(_apply(firmware, ["lfowaves", "lfo4"]))
-    (_, _, copy), = platform.displaced(chunks)
-    code = next(area.CodeChunk.unpack(d) for c, d in chunks
-                if c == area.CODE and area.CodeChunk.unpack(d).load == lfowaves.RUNTIME_VA)
-    at = copy - code.load
-    assert code.image[at:at + 10] == bytes.fromhex("202f00080c800000014b")
-
-
-def test_no_two_of_the_three_overlap(firmware):
-    from dnfw.mods import bootscreen, lfo4, lfowaves
-    named = [(m.ID, list(m.extents(firmware)) + m.ram()) for m in (lfo4, lfowaves, bootscreen)]
+def test_the_two_do_not_overlap(firmware):
+    from dnfw.mods import bootscreen, lfowaves
+    named = [(m.ID, list(m.extents(firmware)) + m.ram()) for m in (lfowaves, bootscreen)]
     assert check_compatible(named) == []
 
 
-@pytest.mark.parametrize("order", [["lfowaves"], ["bootscreen"], ["lfowaves", "bootscreen", "lfo4"]])
+@pytest.mark.parametrize("order", [["lfowaves"], ["bootscreen"], ["lfowaves", "bootscreen"]])
 def test_changes_nothing_outside_the_declared_extents(firmware, stock, order):
-    from dnfw.mods import bootscreen, lfo4, lfowaves
-    mods = {"lfo4": lfo4, "lfowaves": lfowaves, "bootscreen": bootscreen}
+    from dnfw.mods import bootscreen, lfowaves
+    mods = {"lfowaves": lfowaves, "bootscreen": bootscreen}
     out = _apply(firmware, order)
     allowed = [x for m in order for x in mods[m].extents(firmware)]
     for i, (a, b) in enumerate(zip(stock, out)):
@@ -171,7 +114,7 @@ def test_changes_nothing_outside_the_declared_extents(firmware, stock, order):
 
 @pytest.mark.skipif(not STOCK_111.exists(), reason="no stock 1.11 image")
 def test_each_stock_gets_its_own_platform(stock):
-    """1.11 keeps upstream's platform (lfo4, lfowaves, bootscreen); 1.12 gets the
+    """1.11 keeps upstream's platform (lfowaves, bootscreen; lfo4 until 2026-11-29); 1.12 gets the
     port's. Stock, grown with the loader, and grown with an unknown tail.
     (Integration: the `stock` fixture is 1.12 here, so 1.11 is loaded on its own.)"""
     from dnfw.cli.files import read_image

@@ -98,7 +98,7 @@ def test_stretch_keeps_the_pitch_repitch_does_not():
 
 def test_the_dsp_program_never_reads_the_frames_routing_words():
     # v0.20: the frame's words 2650..2681 are the DSP's per-track routing (stock's own,
-    # docs/link-research.md); v0.14..v0.19 read packets from them there, and the ColdFire
+    # docs/research/sharc/link-research.md); v0.14..v0.19 read packets from them there, and the ColdFire
     # wrote them. Nothing of ours names them now.
     text = P.program(SL.layout(), 0x1000)
     assert "mb0" not in text and not hasattr(P, "mailbox") and not hasattr(SM, "LINK_OFFSET")
@@ -592,7 +592,7 @@ def test_verify_sums_a_word_range_and_reports_it():
 
 
 def test_v034_scan_counts_the_non_finite_words_of_any_range():
-    """SCAN (docs/timing-model.md): a range of DSP memory by address -- a P-I voice's delay
+    """SCAN (docs/research/coldfire/timing-model.md): a range of DSP memory by address -- a P-I voice's delay
     lines in DDR here -- walked a chunk a block; the status reports how many words are NaN
     or infinite and the first one's index, then the command's sequence when it is done."""
     from dnfw.waverider import dsp
@@ -915,7 +915,7 @@ def test_v023_slices_made_on_the_instrument_come_from_the_slice_area():
         nz = play(2 * (k + 1))
         assert abs(min(nz) - a / n) < 0.05 and abs(max(nz) - b / n) < 0.05, k
     assert SM.SLICE_AREA + SM.POOL_SLOTS * SM.SLICE_TABLE_BYTES <= SM.REC_END
-    assert SM.REC_OFFSET + SM.REC_BYTES == SM.BANK_AREA       # v0.65: then banks B..D's pages (docs/banks.md)
+    assert SM.REC_OFFSET + SM.REC_BYTES == SM.BANK_AREA       # v0.65: then banks B..D's pages (docs/design/system/banks.md)
     assert SM.BANK_AREA + (SM.BANK_N - 1) * SM.BANK_PAGE == SM.TABLE_AREA   # v0.26: then the tables the ColdFire sends
     assert SM.TABLE_AREA + SM.TABLE_ROOM == SM.SLICE_AREA and SM.TABLE_AREA <= SM.TABLE_READY < SM.SLICE_AREA
 

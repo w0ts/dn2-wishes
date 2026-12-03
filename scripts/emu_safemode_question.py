@@ -17,7 +17,13 @@ Checks:
      its class (0x4020671c) last on MainScreenView's screen, the screen redrawn (a PNG);
   2. YES (the panel's own UART bytes): sm_asked 2, the window gone, no reset;
   3. asked again (the harness clears sm_asked, its one poke), NO: the NORMAL-ONCE mark of this build (kind 2, why 3,
-     its CRC) written through the uncached alias, then the reset control register's SOFTRST (the run stops there).
+     its CRC) written through the uncached alias, then the reset control register's SOFTRST (the run stops there),
+     after mt1_panel_quiet ended with the panel link quiet (msg.c's mt1_quiet: end 1, not the time-out) and nothing
+     left on UART8's wire.
+
+UART8's transmitter is modelled (emulib/uart8tx.py, 2026-11-28): digikit hands stock's TX-done interrupt over only in
+stock's own free-space wait, so mt1_panel_quiet's wait before the reset never saw the ring go idle and ran to its
+2,000,000-poll bound (DMA timer 0 does not move on this snapshot), past this harness's budget.
 """
 
 from __future__ import annotations
@@ -39,6 +45,7 @@ from dnfw.firmware.load import load                            # noqa: E402
 from dnfw.mods import platform, safemode as M                  # noqa: E402
 from emulib.machine import SNAP, Machine                       # noqa: E402
 from emulib.panel import NO, YES, Panel                        # noqa: E402
+from emulib import uart8tx                                     # noqa: E402
 
 O2_SITE, ISDIRTY = 0x4002E464, 0x4011D5D4
 QUESTION_CTOR, QUESTION_CLASS = 0x40112D0E, 0x4020671C
@@ -114,6 +121,10 @@ def main() -> int:
 
     def at_rcr(uc, access, addr, size, value, user):
         if value & 0x80:
+            if not st["reset"]:                          # the link as the first reset found it (the write repeats:
+                st["quiet"] = dict(zip(("calls", "polls", "end"),   # the run goes on to its budget)
+                                       struct.unpack(">3I", bytes(uc.mem_read(sym["mt1_quiet"], 12)))))
+                st["wire"] = tx.summary()
             st["reset"] = True
             uc.emu_stop()
 
@@ -122,6 +133,7 @@ def main() -> int:
     machine.uc.hook_add(UC_HOOK_MEM_WRITE, at_rcr, begin=RCR, end=RCR)
 
     panel = Panel(machine, png_dir=str(a.png_dir))
+    tx = uart8tx.install(panel)
     asked = sym["sm_asked"]
     before = panel.screen("before") if panel.capture.frames else "(none)"
     panel.settle(40_000_000)
@@ -151,6 +163,10 @@ def main() -> int:
           v3[-1:] == [QUESTION_CLASS] and st["reset"] and bytes(st["mark"]) == want,
           f"asked again {[hex(v) for v in v3]}, reset {st['reset']}, mark {bytes(st['mark']).hex()}, "
           f"sm_asked {machine.long(asked)}")
+    q, wire = st.get("quiet", {}), st.get("wire", {})
+    check("NO: before the reset the panel link quiet (mt1_panel_quiet ended quiet, not timed out; UART8's wire empty)",
+          st["reset"] and q.get("end") == 1 and wire.get("left") == 0 and wire.get("pending") == 0,
+          f"mt1_quiet {q}, UART8 {wire}")
 
     print(f"{'PASS' if not failures else 'FAIL'}: {len(failures)} failure(s)")
     if a.json:

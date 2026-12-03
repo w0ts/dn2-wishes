@@ -197,7 +197,7 @@ TABLES = (
 )
 # Built but not in the default set. SPEC never fit the DSP upload budget beside the
 # others (docs/w5-tables.md, "Budget"); BITS and PHAS left it in v0.8, to keep the
-# whole image under the 2 MiB the OS's USB upgrade receives into (docs/usb-upgrade-limit.md).
+# whole image under the 2 MiB the OS's USB upgrade receives into (docs/research/os-file/usb-upgrade-limit.md).
 # A user set can include them.
 EXTRA = (("BITS", lambda: frames_of(bits)), ("PHAS", lambda: frames_of(phase)),
          ("SPEC", lambda: frames_of(spectra)))

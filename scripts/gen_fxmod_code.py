@@ -21,7 +21,7 @@ project wrote (the cave, the hooks, the repointed addresses) or a mask constant
 and a pointer that already exist in the user's own image, and the `stock` fields
 are guards the mod compares against the file the user supplies.
 
-Outputs `src/dnfw/mods/fxmod_code.json` and `site/js/mods/fxmod-code.js`.
+Outputs `src/dnfw/mods/fxmod_code.json` and `upstream-site/js/mods/fxmod-code.js`.
 """
 
 from __future__ import annotations
@@ -42,7 +42,7 @@ import build_fxbrowser2 as two                                 # noqa: E402
 import build_fxbrowser3 as three                               # noqa: E402
 
 OUT_JSON = ROOT / "src/dnfw/mods/fxmod_code.json"
-OUT_JS = ROOT / "site/js/mods/fxmod-code.js"
+OUT_JS = ROOT / "upstream-site/js/mods/fxmod-code.js"
 
 # What the destination list gains, for the page to show. Entry numbers are this
 # image's; the mod never uses them, it uses the records' own group and id.

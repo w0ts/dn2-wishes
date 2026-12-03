@@ -1,6 +1,6 @@
 """PLAITS' VA: Plaits' VIRTUAL ANALOG engine's OUT (engine/virtual_analog_engine.cc, VA_VARIANT 2,
 the shipped one; oscillator/variable_shape_oscillator.h, variable_saw_oscillator.h; MIT,
-THIRD-PARTY.md). docs/plaits.md.
+THIRD-PARTY.md). docs/design/machines/plaits.md.
 
 OUT = a variable saw (MORPH: its notch / pulse width and its triangle; detuned from the note by
 HARMONICS' interval) + a square hard-synced to the note (TIMBRE: its pulse width, the sync's

@@ -1,5 +1,5 @@
 /* Virtual notches on bipolar values, and our popups' slow turns (the User, 2026-11-19: "make the knobs less reactive
- * when I turn them slower ... it is very hard to reach zero ... I would prefer virtual notch"; docs/knob-notch.md).
+ * when I turn them slower ... it is very hard to reach zero ... I would prefer virtual notch"; docs/design/ui/knob-notch.md).
  * OS 1.12. The constants are in knob.h.
  *
  * - rec.c smp_ui_pop calls kn_item for every UI item: a knob item (A..H) becomes the knob being handled until the
@@ -139,6 +139,80 @@ int kn_units(int d)
     int u = k->rem / KN_POP_DIV;                        /* (toward zero: the leftover keeps its sign) */
     k->rem -= u * KN_POP_DIV;
     return u;
+}
+
+/* stock's list rate (knob.h): the knob step 0x4011364e(state, encoder, counts, table, pushed) with the table 0x44508dec,
+ * unpushed, as the SETTINGS list and MACHINE SEL turn on LEVEL/DATA (measured in the stock 1.12 emulator: the menu's
+ * item handler 0x4011c304 -> 0x401137b6 -> 0x4011364e); the state as stock's views keep it, ten encoders of 20 bytes
+ * from +32 (+0 timeout, +8 acceleration, +12 the counts added up, +16 the rest), ours encoder 0; stock's knob tick
+ * 0x40113594(state, 0) run once a KN_LIST_TICK gone (it refills the rest by 1 up to KN_LIST_REST) */
+static u32 kl_at D_ = 0;
+#ifdef __m68k__
+#define KL_STEP  ((int (*)(void *, int, int, const void *, int))0x4011364Eu)
+#define KL_TICK  ((void (*)(void *, void *))0x40113594u)
+#define KL_TABLE ((const void *)0x44508DECu)
+static u32 kl_state[58] D_;                             /* 232 bytes */
+#define KL_REST  kl_state[12]                           /* encoder 0's +16 */
+
+static void kl_ticks(u32 n)
+{
+    while (n--)
+        KL_TICK(kl_state, 0);
+}
+
+static int kl_step(int d)
+{
+    return KL_STEP(kl_state, 0, d, KL_TABLE, 0);
+}
+#else
+/* the host's model of the same (test/test_knob_c.py; scripts/emu_lists.py holds the instrument's to it) */
+s32 kl_rem, kl_rest;
+#define KL_REST  kl_rest
+
+static void kl_ticks(u32 n)
+{
+    if (kl_rest < KN_LIST_REST)
+        kl_rest = n >= (u32)(KN_LIST_REST - kl_rest) ? KN_LIST_REST : kl_rest + (s32)n;
+}
+
+static int kl_step(int d)
+{
+    if ((kl_rem > 0 && d < 0) || (kl_rem < 0 && d > 0))
+        kl_rem = 0;                                     /* a turn back: from nothing */
+    if (kl_rest > KN_LIST_GUARD) {                      /* the knob's rest: eaten */
+        kl_rest -= KN_LIST_COST * (d < 0 ? -d : d);
+        if (kl_rest < 0)
+            kl_rest = 0;
+        return 0;
+    }
+    kl_rem += d;
+    int rows = kl_rem / KN_LIST_DIV;                    /* (toward zero) */
+    if (rows) {
+        kl_rem = 0;                                     /* the leftover dropped, the rest held again */
+        kl_rest += KN_LIST_REST;
+    }
+    return rows;
+}
+#endif
+
+void kn_list_open(void)
+{
+#ifdef __m68k__
+    for (u32 i = 0; i < sizeof kl_state / sizeof kl_state[0]; i++)
+        kl_state[i] = 0;
+#else
+    kl_rem = 0;
+#endif
+    KL_REST = KN_LIST_REST;
+    kl_at = FRAMES;
+}
+
+int kn_list_rows(int d)
+{
+    u32 n = (FRAMES - kl_at) / KN_LIST_TICK;
+    kl_at += n * KN_LIST_TICK;
+    kl_ticks(n > KN_LIST_REST ? KN_LIST_REST : n);      /* (past that the rest is full) */
+    return d ? kl_step(d) : 0;
 }
 
 s32 kn_whole(s32 dep, int units, s32 top)

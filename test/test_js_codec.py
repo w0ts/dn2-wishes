@@ -1,12 +1,12 @@
 """The browser codec, checked against the Python one over real firmware.
 
-`site/js/aplib.js` exists so the page can rebuild firmware with nothing
+`upstream-site/js/aplib.js` exists so the page can rebuild firmware with nothing
 uploaded anywhere. It is a **second implementation of a format whose output
 people flash**, which is the kind of code that earns no benefit of the doubt:
 a depacker that is subtly wrong produces a plausible image, and the place that
 finds out is the instrument.
 
-So it is held to the three checks `docs/mods.md` wrote down before any of it
+So it is held to the three checks `docs/guides/tools/mods.md` wrote down before any of it
 existed, and every one runs against bytes Elektron actually shipped:
 
 1. **depack agreement** -- the JS depacker reproduces, byte for byte, what the
@@ -226,7 +226,7 @@ def test_both_packers_stay_inside_elektrons_limits(node, dn2, tmp_path):
     This is not a size question. A stream can checksum perfectly and still
     reach further back or copy longer than any stream the device has ever been
     given, and images of ours that did exactly that **stalled in the Early
-    Start-up Menu's recovery flash** (`codec.limits`, `docs/flashing.md`). It
+    Start-up Menu's recovery flash** (`codec.limits`, `docs/guides/process/flashing.md`). It
     is the failure this project has actually hit, so it is checked rather than
     reasoned about.
 

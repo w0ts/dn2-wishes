@@ -26,7 +26,7 @@ def main():
                                     UC_M68K_REG_D3, UC_M68K_REG_D4, UC_M68K_REG_D5, UC_M68K_REG_D6, UC_M68K_REG_D7)
     from dnfw.waverider import lfofast
     sym = json.loads((TREE / "src/dnfw/mods/waverider_code.json").read_text())["layout"]
-    old = lfofast.values(None, json.loads((TREE / "src/dnfw/mods/lfowaves_code.json").read_text()))["NOISE"]
+    old = lfofast.values(json.loads((TREE / "src/dnfw/mods/lfowaves_code.json").read_text()))["NOISE"]
     new = json.loads((TREE / "src/dnfw/mods/waverider_code.json").read_text())["c_text_symbols"]["noise_fast"]
     m = MO.machine(a.build, a.snapshot)
     keep = (UC_M68K_REG_D2, UC_M68K_REG_D3, UC_M68K_REG_D4, UC_M68K_REG_D5, UC_M68K_REG_D6, UC_M68K_REG_D7,

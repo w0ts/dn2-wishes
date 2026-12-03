@@ -11,17 +11,16 @@ import dataclasses
 class Set:
     folder: str                # presets/<folder>/, and the zip's name
     title: str
-    types: tuple[int, ...]     # the machine types its sounds may use (docs/machine-types.md)
+    types: tuple[int, ...]     # the machine types its sounds may use (docs/design/machines/machine-types.md)
     prefixes: tuple[str, ...]  # the file names' first word
     what: str
     init_only: bool = False    # machines that are not ours: INIT sounds only
 
 
 SETS = (
-    Set("AN2", "ANALOG 2", (51,), ("AN2",), "ANALOG 2 (type 51): an INIT and sounds after Optimist's factory presets"),
+    Set("AN2", "ANALOG 2", (51,), ("AN2",), "ANALOG 2 (type 51): an INIT and sounds after Optimist's factory presets; AN2 25..32: Optimist's eight JUNO "
+        "presets remade on ANALOG 2 (JUNO, type 50, was retired on 2026-11-30)"),
     Set("DRN", "DRONE", (52,), ("DRN",), "DRONE (type 52): an INIT and sounds after Optimist's factory presets"),
-    Set("JUN", "JUNO", (50,), ("JUN",),
-        "JUNO (type 50): the Juno-106 voice, an INIT and sounds after Optimist's JUNO presets"),
     Set("SPH", "SOPHIE", (53,), ("SPH",),
         "SOPHIE (type 53): an INIT and drum sounds after Schwung Sophie's factory kit"),
     Set("303", "TB-303", (54,), ("303",), "TB-303 (type 54): an INIT and acid sounds after Optimist's ACID presets"),

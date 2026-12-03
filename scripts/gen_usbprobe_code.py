@@ -14,7 +14,7 @@ The pattern is `gen_arpplocks_code.py`'s: the bytes a mod applies are exactly
 the bytes this assembled and the emulator tested. What is new is only the
 sites, and each one is a signature match of irpina's Digitakt mk1 1.53 site
 (irpina's probing notes (shared privately), sections 5 and 9) found again on DN2 1.11;
-`docs/usbprobe.md` carries the evidence.
+`docs/guides/tools/usbprobe.md` carries the evidence.
 
 `--routines` also writes the code symbols, which `scripts/emu_boot_check.py`
 reads beside a built section to report which routines ran.

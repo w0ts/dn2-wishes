@@ -1,4 +1,4 @@
-| The sample link's hooks in stock code (csrc/sampler/link.c, docs/sampler.md): each
+| The sample link's hooks in stock code (csrc/sampler/link.c, docs/design/sampling/sampler.md): each
 | replaces a few bytes with a `jsr` here, calls the C, and replays what it replaced.
 | (v0.20: the frame builder's hook is gone: the frame is stock's again.)
 
@@ -8,7 +8,7 @@
 | The SysEx router 0x4012194e at 0x4012197a (was: lea 0x40207f9e,%a3), once per F0
 | message other than F0 7E, in the MIDI input task: a0 = a1 = the message, d1 its
 | length, d2 its source; those must survive, and d0, d3, a2 are free (the USB probe's
-| hook site, docs/usbprobe.md). smp_rx(msg, len, source) only reads the message.
+| hook site, docs/guides/tools/usbprobe.md). smp_rx(msg, len, source) only reads the message.
 smp_rx_hook:
         lea     -20(%sp), %sp
         movem.l %d0-%d2/%a0-%a1, (%sp)
@@ -67,7 +67,7 @@ fx_type_hook:
 
 | The SSI audio ISR 0x40025e36 at 0x40026098 (was: move.l %fp,%d2 ; addi.l #-72,%d2, 8
 | bytes; now jsr here and a nop), v0.16: every mode's transmit fill has ended there
-| (docs/link-research.md 6c), so smp_tdm(h) writes our packet into slots 8..15 of the
+| (docs/research/sharc/link-research.md 6c), so smp_tdm(h) writes our packet into slots 8..15 of the
 | transmit half h = %fp@(-56) and reads the DSP's from slots 14..15 of the receive half.
 | Every register lives on in the ISR, so every one C may touch is kept; d2 leaves as the
 | two replayed instructions leave it (the ISR pushes it next).
@@ -103,7 +103,7 @@ smp_tdm_hook:
         addi.l  #-72, %d2
         rts
 
-| v0.38, per-project pools (csrc/sampler/pools.c, docs/project-pools.md): four detours in the
+| v0.38, per-project pools (csrc/sampler/pools.c, docs/design/sampling/project-pools.md): four detours in the
 | OS's project code, each entered by a `jmp` (so the stack is as the stock code left it),
 | each replaying what it replaced and going on where it left off. They only count and note
 | the slot, in the OS's own task; pools.c's poll does the work in the UI task. Each bumps
@@ -191,7 +191,7 @@ kb_rec_hook:
         moveq   #0, %d0                         | stock's answer: off
 1:      rts
 
-| v0.65 PROJECT RAM banks (docs/banks.md): the per-frame driver's jsr 0x40137a06 at 0x400272d4 (the
+| v0.65 PROJECT RAM banks (docs/design/system/banks.md): the per-frame driver's jsr 0x40137a06 at 0x400272d4 (the
 | LFOs, once a frame for every track, seven arguments on the stack). Here: the caller's return
 | put aside, so the arguments lie where the evaluator expects them; the evaluator; then
 | smp_lfo_fix (link.c) puts each sample voice's bank back from its target (an LFO's raw offset

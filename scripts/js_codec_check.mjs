@@ -1,14 +1,14 @@
 /**
  * Run the browser codec over a real firmware section, from the command line.
  *
- * `site/js/aplib.js` is a second implementation of a format whose output people
+ * `upstream-site/js/aplib.js` is a second implementation of a format whose output people
  * flash, so it does not get trusted because it looks like the Python. This
  * harness drives it over bytes Elektron actually shipped and reports what it
  * found; `test/test_js_codec.py` calls it and then adds the check this script
  * cannot make -- depacking the JS packer's output with the *Python* depacker,
  * which is the only part with no shared lineage.
  *
- * Two of the three checks in `docs/mods.md` live here:
+ * Two of the three checks in `docs/guides/tools/mods.md` live here:
  *
  *   1. depack agreement  -- JS depack of the stored stream == Python's unpacked
  *   2. pack self-check   -- JS depack of JS packStore(unpacked) == unpacked
@@ -23,8 +23,8 @@
  */
 
 import { readFileSync, writeFileSync } from "node:fs";
-import { depack } from "../site/js/aplib.js";
-import { pack, packStore } from "../site/js/aplibpack.js";
+import { depack } from "../upstream-site/js/aplib.js";
+import { pack, packStore } from "../upstream-site/js/aplibpack.js";
 
 const SECTION_HEADER = 8;  // [u32 stream length BE][u32 stream byte-sum BE]
 

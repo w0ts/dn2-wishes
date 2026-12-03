@@ -31,11 +31,11 @@ Scenarios:
             exactly the last full draw's pixels (stock's, as on the rest of the screen); once the labels are up every
             blink goes alone (no page draw), a label come or gone takes the full redraw. The UI's instructions (the
             idle loop left out) and the bytes sent, a blink alone against a blink by a full redraw
-  bigmeter  the system meter (csrc/meter/meter.c; 2026-11-21 on [TEMPO] held a second): FUNC held alone, a slow double
-            tap and FUNC's old tap + hold show nothing; [TEMPO] held a second shows it over the page body, its rows
+  bigmeter  the system meter (csrc/meter/meter.c; 2026-11-28 toggled by [TEMPO] tapped twice): FUNC held alone, a slow
+            double tap and FUNC's old tap + hold show nothing; [TEMPO] tapped twice shows it over the page body, its rows
             named DSP, CPU, RAM (title bar untouched); its quarter-second updates go alone (only changed groups, none when nothing changed); lines
-            moving under it change nothing; let go: the page body exactly as before; FUNC + SRC with it up: gone at
-            once, MACHINE SEL exactly as a plain FUNC + SRC; an encoder turn with it up: gone at once
+            moving under it change nothing; tapped twice again: the page body exactly as before; FUNC + SRC with it on:
+            still up, and once off MACHINE SEL exactly as a plain FUNC + SRC; an encoder turn with it on: still up
   costs     the UI's instructions (wr_poll a pass, the full draw with panel_diff) with the meter down, and with it up
             (its update alone, a full draw): runs on any build, for the comparison with main's
   restart   a restart that keeps the RAM: the clock near 0, the code's data loaded again, MV->next and the meter's
@@ -70,7 +70,7 @@ GROUP_CONT = 0x40131F0C                 # stock's group sender past its first tw
 PANEL_DIFF = 0x40131FD2
 SYN, FLTR, AMP, FX = (0, 1), (0, 2), (0, 3), (0, 4)
 FUNC, NO, PUSH_A = (2, 0), (1, 3), (5, 0)
-TEMPO = (1, 0)                          # [TEMPO], code 9: held a second, the system meter (2026-11-21)
+TEMPO = (1, 0)                          # [TEMPO], code 9: tapped twice, the system meter on / off (2026-11-28)
 TICK = 1_100_000                        # instructions a panel tick (121 a second)
 PAGES = (("MONOMACHINE", 6, (SYN, SYN, SYN)), ("MACHINEDRUM", 5, (SYN,)), ("ONESHOT", 8, (SYN, SYN)),
          ("WAVETONE", 1, (SYN, FLTR)))
@@ -374,16 +374,16 @@ def scenario_overlays(r, rep):
     r.page(FLTR)
     r.move(0.6)
     r.identity("overlays: before")
-    # the system meter (csrc/meter/meter.c; 2026-11-21 on [TEMPO] held a second, ovw.c). Past the page's title message
+    # the system meter (csrc/meter/meter.c; 2026-11-28 [TEMPO] tapped twice, ovw.c). Past the page's title message
     # first (as scenario_bigmeter): the hold now lasts a second, and stock's title slid back to the pattern's name, on
     # its own timer with no redraw asked, right under the meter's going ("meter gone": columns 17.., page 7)
     r.settle(400_000_000)
     meter_up(r)
     r.move(0.25)
-    r.identity("meter up (tap + hold)")
+    r.identity("meter up (tapped twice)")
     r.move(0.85)
     r.identity("meter up, moved again")
-    r.panel.let_go(TEMPO, 20_000_000)
+    meter_down(r)
     r.move(0.4)
     r.identity("meter gone")
     # the routes popup: a plain push A let go at once (2026-11-19, the User: opened on the release), A again closes it
@@ -436,10 +436,23 @@ def old_gesture(r, gap=200, first_down=0):
     r.panel.hold(FUNC, 30_000_000)
 
 
+def tempo_twice(r):
+    """[TEMPO] tapped twice, the second press inside stock's own double-press window (about 30 ticks from the first)"""
+    r.panel.hold(TEMPO, 6 * TICK)
+    r.panel.let_go(TEMPO, 6 * TICK)
+    r.panel.hold(TEMPO, 6 * TICK)
+    r.panel.let_go(TEMPO, 60 * TICK)
+
+
 def meter_up(r):
-    """[TEMPO] held past a second (2026-11-21, the User: "a long press of the METRONOME button"): the meter, held"""
+    """[TEMPO] tapped twice (2026-11-28, the User: "[TEMPO] double tap toggles the CPU meter"): the meter on"""
     r.frames(1500)
-    r.panel.hold(TEMPO, 200 * TICK)               # (past ovw.c's 121 ticks with room: the UI is busier on some pages)
+    tempo_twice(r)
+
+
+def meter_down(r):
+    """[TEMPO] tapped twice again: the meter off"""
+    tempo_twice(r)
 
 
 def body_rows(buf):
@@ -455,7 +468,33 @@ def title_rows(buf):
 # the meter's row words (csrc/meter/meter.c GLYPH, WIDE_M: rows top to bottom, the left column the high bit)
 WORD_GLYPHS = {"D": (6, 5, 5, 5, 6), "S": (7, 4, 7, 1, 7), "P": (6, 5, 6, 4, 4), "C": (7, 4, 4, 4, 7),
                "U": (5, 5, 5, 5, 7), "R": (6, 5, 6, 5, 5), "A": (2, 5, 7, 5, 5), "M": (17, 27, 21, 17, 17)}
-ROW_WORDS = ("DSP", "CPU", "RAM")       # the rows top to bottom: pages 4-5, 2-3, 0-1
+ROW_WORDS = ("DSP", "CPU", "RAM")       # the rows top to bottom: glass rows 38..53, 22..37, 6..21 (2026-11-22)
+ROW_Y0 = (38, 22, 6)                    # each row's lowest glass row (meter.c BAND_Y0); the bottom line 0..5
+# the bottom line's letters and digits (meter.c GLYPH: N T E F X added 2026-11-22; O is the digit 0)
+LINE_GLYPHS = {"N": (6, 5, 5, 5, 5), "O": (7, 5, 5, 5, 7), "T": (7, 2, 2, 2, 2), "E": (7, 4, 6, 4, 7),
+               "C": (7, 4, 4, 4, 7), "U": (5, 5, 5, 5, 7), "F": (7, 4, 6, 4, 4), "X": (5, 5, 2, 5, 5),
+               "0": (7, 5, 5, 5, 7), "1": (2, 6, 2, 2, 7), "2": (7, 1, 7, 4, 7), "3": (7, 1, 3, 1, 7),
+               "4": (5, 5, 7, 1, 1), "5": (7, 4, 7, 1, 7), "6": (7, 4, 7, 5, 7), "7": (7, 1, 1, 2, 2),
+               "8": (7, 5, 7, 5, 7), "9": (7, 5, 7, 1, 7), " ": (0, 0, 0, 0, 0)}
+LINE_X = (1, 44, 84)                    # NOTE, CUT, FX (meter.c LINE_X)
+
+
+def line_want(figs):
+    """the bottom line's lit pixels (x, glass row) for FIGS (NOTE, CUT, FX): 3 x 5 glyphs, their top on row 4"""
+    want = set()
+    for x0, word, v in zip(LINE_X, ("NOTE", "CUT", "FX"), figs):
+        for i, ch in enumerate(f"{word} {min(v, 99999)}"):
+            g = LINE_GLYPHS[ch]
+            for row in range(5):
+                for c in range(3):
+                    if g[row] >> (2 - c) & 1:
+                        want.add((x0 + 4 * i + c, 4 - row))
+    return want
+
+
+def line_have(buf):
+    """the lit pixels of glass rows 0..5 (page 0's six lowest rows)"""
+    return {(x, y) for x in range(128) for y in range(6) if buf[8 * x] & (0x80 >> y)}
 WORD_COLS = 29                          # columns 0..28: the word alone (the figure starts at 29)
 
 
@@ -464,7 +503,6 @@ def word_rows(buf):
     wide), from x 1, 3 rows below the row's top, a column between letters"""
     out = []
     for r, word in enumerate(ROW_WORDS):
-        p0 = 4 - 2 * r
         want = set()
         x = 1
         for ch in word:
@@ -479,7 +517,7 @@ def word_rows(buf):
         have = set()
         for xx in range(WORD_COLS):
             for t in range(16):
-                y = 8 * p0 + 15 - t
+                y = ROW_Y0[r] + 15 - t
                 if buf[8 * xx + (y >> 3)] & (0x80 >> (y & 7)):
                     have.add((xx, t))
         out.append(have == want)
@@ -496,9 +534,9 @@ def scenario_bigmeter(r, rep):
         as before; the glass is BACK and a full redraw draws exactly it;
       - while up, C and D moved: each quarter second's update drawn alone (no page draw), only changed groups sent; lines
         moving under it change nothing on the glass;
-      - let go: one full redraw, the page body as before the meter, the glass as a full redraw draws it;
-      - FUNC + SRC with the meter up: the meter gone at once and MACHINE SEL exactly as a plain FUNC + SRC opens it; an
-        encoder turn with it up: gone at once.
+      - tapped twice again: one full redraw, the page body as before the meter, the glass as a full redraw draws it;
+      - FUNC + SRC with the meter on: it stays up, and once off MACHINE SEL exactly as a plain FUNC + SRC opens it; an
+        encoder turn with it on: still up (2026-11-28: it stays up through every key and knob).
     The UI's instructions: an update alone against a full draw with the meter up"""
     m = r.m
     big = r.sym.get("mtr_big")
@@ -535,20 +573,40 @@ def scenario_bigmeter(r, rep):
         r.panel.let_go(FUNC, 20_000_000)
         r.check(f"bigmeter: {name}: the glass as before after the release", r.back() == before
                 and bytes(r.glass) == before)
+    # 2026-11-22: the bottom line's totals (csrc/meter/skips.c; the emulator's DSP never reports: poked)
+    skc = all(k in r.sym for k in ("skc_notes", "skc_cuts", "skc_type", "skc_a2"))
+    r.check("bigmeter: the build has the bottom line's totals (skc_*)", skc)
+
+    def totals(notes, cuts, ins, a2):
+        if skc:
+            m.write(r.sym["skc_notes"], struct.pack(">I", notes))
+            m.write(r.sym["skc_cuts"], struct.pack(">I", cuts))
+            m.write(r.sym["skc_type"] + 4, struct.pack(">I", ins))     # type 1 (FUZZ)
+            m.write(r.sym["skc_a2"], struct.pack(">I", a2))
+            m.flush()
+
+    def stolen():
+        return sum(m.long(r.sym[k]) for k in ("load_over", "load_keyups", "load_stock_steals") if k in r.sym)
+    totals(3, 12, 40, 3)
     # the meter: tap + hold
     d0 = draws["n"]
     meter_up(r)
     shown = r.back()
     r.png("bigmeter-up", shown)
-    r.check("bigmeter: [TEMPO] held a second: the meter", up() and body_rows(shown) != body_rows(before))
+    r.check("bigmeter: [TEMPO] tapped twice: the meter", up() and body_rows(shown) != body_rows(before))
     r.check("bigmeter: the meter leaves the title bar as it was", title_rows(shown) == title_rows(before))
     r.check("bigmeter: the meter came with one full draw", draws["n"] - d0 >= 1, f"{draws['n'] - d0}")
     r.check("bigmeter: its rows are named DSP, CPU, RAM", word_rows(shown) == [True] * 3, f"{word_rows(shown)}")
+    want = line_want((3, 12 + stolen(), 43))
+    r.check("bigmeter: the bottom line reads NOTE 3, CUT 12, FX 43 (40 drops and 3 A2 runs)",
+            line_have(shown) == want, f"{len(line_have(shown) ^ want)} pixels differ")
     r.identity("bigmeter up")
     # its quarter-second updates, alone
     steps = []
     for k, cpu in enumerate((500, 731, 731, 120)):
         m.write(MTR_RAM + 4 * MTR_CPU_W, struct.pack(">I", cpu))
+        if k == 1:
+            totals(4, 12, 40, 3)                             # a note more: the line's update
         if k == 3 and "smp_load_peak" in r.sym:                  # D: 628 permille, the clock and the packet's time set
             m.write(r.sym["smp_load_peak"], struct.pack(">I", 628))
             m.write(r.sym["smp_periods"], struct.pack(">I", 0x1000))
@@ -576,15 +634,15 @@ def scenario_bigmeter(r, rep):
             body_rows(g))
     r.identity("bigmeter: lines moved under it")
     r.rest()
-    # the release: the page back (its release dropped: no TEMPO screen)
-    r.panel.let_go(TEMPO, 20_000_000)
+    # tapped twice again: the page back (the TEMPO screen each pair's first tap opened, closed by its second)
+    meter_down(r)
     r.settle()
     after = r.back()
     r.png("bigmeter-after", after)
-    r.check("bigmeter: let go: the meter gone", not up())
-    r.check("bigmeter: let go: the page body exactly as before the meter", body_rows(after) == body_rows(before),
+    r.check("bigmeter: tapped twice again: the meter gone", not up())
+    r.check("bigmeter: tapped twice again: the page body exactly as before the meter", body_rows(after) == body_rows(before),
             f"{sum(a != b for a, b in zip(body_rows(after), body_rows(before)))} bytes differ")
-    r.identity("bigmeter let go")
+    r.identity("bigmeter off")
     # FUNC + SRC: plain, then with the meter up
     r.panel.hold(FUNC, 3_000_000)
     r.panel.tap((0, 1), 3_000_000)
@@ -596,16 +654,18 @@ def scenario_bigmeter(r, rep):
     redraw(r)
     meter_up(r)
     was = up()
-    r.panel.hold(FUNC, 3_000_000)                                # (FUNC's press takes it down: another key)
-    gone = not up()
+    r.panel.hold(FUNC, 3_000_000)                                # (2026-11-28: the meter stays up through every key)
     r.panel.tap((0, 1), 3_000_000)
     r.panel.let_go(FUNC, 10_000_000)
-    r.panel.let_go(TEMPO, 10_000_000)
+    r.settle(60_000_000)
+    still = up()
+    m.write(r.sym["mtr_on"], struct.pack(">I", 0))               # (off by its word: a [TEMPO] pair would reach MACHINE SEL)
+    m.flush()
     r.settle(60_000_000)
     withm = r.back()
     r.png("bigmeter-funcsrc-meter", withm)
-    r.check("bigmeter: FUNC pressed with the meter up: the meter gone at once", was and gone, f"up {was}, gone {gone}")
-    r.check("bigmeter: FUNC + SRC with the meter up, then [TEMPO] let go: MACHINE SEL exactly as a plain FUNC + SRC",
+    r.check("bigmeter: FUNC + SRC with the meter on: the meter stays up", was and still, f"up {was}, then {still}")
+    r.check("bigmeter: ... then the meter off: MACHINE SEL exactly as a plain FUNC + SRC",
             withm == plain and plain != before, f"{sum(a != b for a, b in zip(withm, plain))} bytes differ")
     r.identity("bigmeter: MACHINE SEL")
     r.panel.tap(NO, 60_000_000)
@@ -615,8 +675,8 @@ def scenario_bigmeter(r, rep):
     was = up()
     r.m.pc = r.panel.panelin.encoder(r.m.m, r.panel.profile, 2, 1)
     r.settle(10_000_000)                                         # (the knob's item taken: as emu_waverider_menu's spin)
-    r.check("bigmeter: an encoder turn with the meter up: gone at once", was and not up(), f"up before {was}, after {up()}")
-    r.panel.let_go(TEMPO, 20_000_000)
+    r.check("bigmeter: an encoder turn with the meter on: still up", was and up(), f"up before {was}, after {up()}")
+    meter_down(r)
     r.settle()
     r.identity("bigmeter: after the turn")
     out["updates"] = steps
@@ -684,7 +744,7 @@ def scenario_costs(r, rep):
             r.settle(20_000_000)
             if scr.runs:
                 fulls_up.append(scr.runs[-1] + (dif.runs[-1] if dif.runs else 0))
-        r.panel.let_go(TEMPO, 20_000_000)
+        meter_down(r)
         r.settle()
         out["up_update_alone"] = ups
         out["up_idle"] = idle_up
@@ -775,7 +835,6 @@ AMP_SLOT_OF = {62: 81, 63: 82, 64: 83, 65: 84, 66: 85, 73: 91, 74: 92}   # ENV2'
 PAN_VOL = {71: 89, 72: 90}                                                  # drawn on ENV2's page too: the sound's
 ENV_TAG = 0x0011                                                            # WT_MX_ENV
 WISH_MAP = (0x47280000, 0x500000)
-MX_RAM = 0x476F0000                                                         # the matrix's state (dnfw.waverider.pages)
 
 
 def live_cells(r):
@@ -911,34 +970,48 @@ def scenario_env2(r, rep):
         r.identity(f"env2 {name}: ENV1's knobs moved under ENV2's page")
         d_amp = delta(c0, r.counters())
         r.check(f"env2 {name}: ENV1's moves ask nothing on ENV2's page", d_amp["asks"] == 0, f"{d_amp}")
-        from emulib import mxlayout                     # noqa: PLC0415  (MX_MAGIC: 'MX' and the state's size)
-        e2row = MX_RAM + mxlayout.of_magic(r.m.long(MX_RAM)).e2row      # ENV2's knob rows (matrix.c e2row[101 v + k];
-                                                            # iroute[16] after them); read back through mx_e2_knob below
-        e2dec = e2row + 2 * 2                               # ... its DEC
+        # (2026-12-02, sram-p0) the knob rows are the frame's scratch in on-chip SRAM (csrc/include/sram_pool.h SP_B,
+        # rewritten by stock's build after the matrix's frame): mx_e2_knob no longer reads them. It names the voice the
+        # UI watches (mx_hv), and the frame copies that voice's ENV2 cells out (mx_heard, mx_heard_v = mx_hv) for it
+        # to read. The rig runs no frame, so the harness leaves mx_heard as a frame would: heard = what it writes.
+        from emulib import mxlayout                     # noqa: PLC0415
+        heard_at, heard_v, hv_at = r.sym["mx_heard"], r.sym["mx_heard_v"], r.sym["mx_hv"]
+        e2dec = heard_at + 2 * 2                            # ENV2's DEC (matrix.c K_ order: ATK HOLD DEC ...)
+
+        def frame_copy():
+            """what mx_eval's copy leaves: mx_heard is the watched voice's (mx_hv's) cells"""
+            r.m.write(heard_v, struct.pack(">I", r.m.long(hv_at)))
+
         hs, ss = r.m.alloc(4), r.m.alloc(4)
         for kk in range(8):                                 # the row as a frame with no route into ENV2 leaves it (the
             EM.guest(r.m, r.sym["mx_e2_knob"], 0, kk, hs, ss)   # rig runs no frame): heard = set, past the linger
-            EM.w16(r.m, e2row + 2 * kk, r.m.long(ss))
+            EM.w16(r.m, heard_at + 2 * kk, r.m.long(ss))
+        r.check(f"env2 {name}: mx_e2_knob names voice 1 as the one the UI watches (mx_hv)", r.m.long(hv_at) == 0,
+                f"mx_hv {r.m.long(hv_at)}")
+        frame_copy()
         for _ in range(2):
             r.frames(700)
             r.settle()
         EM.guest(r.m, r.sym["mx_e2_knob"], 0, 2, hs, ss)
         dec_set = r.m.long(ss)
-        # control (2026-11-21): the row taken as before iroute (32 bytes on): DEC written there is not heard
-        old_dec = e2dec + 2 * 16
-        keep = r.m.read(old_dec, 2)
-        EM.w16(r.m, old_dec, min(EM.TOP, dec_set + 0x2000))
+        # control (2026-12-02, sram-p0): DEC written into voice 1's knob row in SRAM F (the frame's scratch, outside a
+        # frame) is not heard: the UI reads only the frame's copy
+        krow_dec = mxlayout.KROW_SRAM + 2 * 2
+        keep = r.m.read(krow_dec, 2)
+        EM.w16(r.m, krow_dec, min(EM.TOP, dec_set + 0x2000))
         EM.guest(r.m, r.sym["mx_e2_knob"], 0, 2, hs, ss)
-        r.check(f"env2 {name}: (control) DEC written in the row as taken before iroute is not heard",
+        r.check(f"env2 {name}: (control) DEC written in the knob row (SRAM F, the frame's scratch) is not heard",
                 r.m.long(hs) != min(EM.TOP, dec_set + 0x2000), f"heard {r.m.long(hs):#x}")
-        r.m.write(old_dec, bytes(keep))
+        r.m.write(krow_dec, bytes(keep))
+        # control: with another voice watched by the frame's copy, mx_e2_knob answers no line for voice 1
+        r.m.write(heard_v, struct.pack(">I", 1))
+        r.check(f"env2 {name}: (control) no heard value while the frame's copy is another voice's",
+                EM.guest(r.m, r.sym["mx_e2_knob"], 0, 2, hs, ss) == 0, "")
+        frame_copy()
         c0 = r.counters()
-        EM.w16(r.m, e2dec, min(EM.TOP, dec_set + 0x2000))   # a route into ENV2's DEC, as the frame leaves its row
-        # (2026-11-21: the row is matrix.c's: DEC as mx_e2_knob hears it is the word written. Until now the row was
-        # taken as the state's last, which iroute (e1ba31d5) no longer is: the route landed in another cell, ENV2's DEC
-        # never moved, and the check failed on v0.66.1 for the harness's sake)
+        EM.w16(r.m, e2dec, min(EM.TOP, dec_set + 0x2000))   # a route into ENV2's DEC, as the frame's copy leaves it
         EM.guest(r.m, r.sym["mx_e2_knob"], 0, 2, hs, ss)
-        r.check(f"env2 {name}: the harness's ENV2 row is matrix.c's (DEC heard as written)",
+        r.check(f"env2 {name}: the harness's ENV2 cells are matrix.c's (DEC heard as written)",
                 r.m.long(hs) == min(EM.TOP, dec_set + 0x2000), f"heard {r.m.long(hs):#x}, written "
                 f"{min(EM.TOP, dec_set + 0x2000):#x}")
         r.frames(100)

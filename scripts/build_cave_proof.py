@@ -4,7 +4,7 @@
 Gate E proved a same-length **data** edit reaches the screen. Every cave since
 has been verified offline — bytes diffed, disassembly read, 21/21 integrity
 checks — and **none of that tests execution**. Four builds were flashed on the
-assumption that it does, and `docs/lfo4-slot-plan.md` records how that ended: the
+assumption that it does, and `docs/design/modulation/lfo4-slot-plan.md` records how that ended: the
 hooked function turned out to be a vtable slot with **no direct callers**, so it
 never ran, and four silent results were read as four different problems.
 
@@ -18,7 +18,7 @@ ask whether the address is actually reached:
 
 `parameter_value_getter` is called whenever the UI needs a parameter's value, it
 has two direct call sites, and this project already anchored it
-(`docs/version-anchors.md`).
+(`docs/research/os-file/version-anchors.md`).
 
 **The hook.** Its single exit:
 
@@ -44,7 +44,7 @@ Not subtle, not a judgement call, and nothing else on the instrument would do it
 displaced instruction is a register restore — straight-line, no PC-relative
 branch. Every parameter *displays* wrong while this is flashed; nothing is
 written to the +Drive by it, and reflashing stock 1.11 reverts it
-(`docs/flashing.md`).
+(`docs/guides/process/flashing.md`).
 
 No firmware bytes live in this repository: everything is read from the user's own
 local image at build time. Output is a .syx under 00_Resources/02_Builds/
@@ -88,7 +88,7 @@ def main() -> int:
     if not available():
         raise SystemExit(
             "no m68k assembler found -- patch/assemble.py needs m68k-linux-gnu-as "
-            "(WSL). See docs/code-caves.md."
+            "(WSL). See docs/design/system/code-caves.md."
         )
 
     firmware = load(read_image(STOCK))
@@ -99,7 +99,7 @@ def main() -> int:
     if anchor is None:
         raise SystemExit(
             f"MAIN OS is {len(content):,} bytes -- no hook anchored for this build "
-            f"(docs/version-anchors.md)."
+            f"(docs/research/os-file/version-anchors.md)."
         )
 
     site = anchor["hook"]
@@ -136,7 +136,7 @@ def _check_callers(content: bytes, site_fn: int, expected: int) -> None:
     """Refuse to build for a function nothing calls directly.
 
     The check this project did not make before hooking a vtable slot that never
-    ran (`docs/lfo4-slot-plan.md`). An indirect-only function *may* still run,
+    ran (`docs/design/modulation/lfo4-slot-plan.md`). An indirect-only function *may* still run,
     but it must not be assumed to.
     """
     direct = 0

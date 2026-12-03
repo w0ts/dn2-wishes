@@ -1,4 +1,4 @@
-"""The Machinedrum machines' common ground on the DN2's DSP (docs/md.md).
+"""The Machinedrum machines' common ground on the DN2's DSP (docs/design/md-mnm/md.md).
 
 Numbers. The Machinedrum's DSP2 (a DSP56300) works in 24-bit fractions (Q23) with 56-bit
 accumulators. Here a Q23 word w is the float w / 2^23, so full scale is +-1, and:

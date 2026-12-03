@@ -3,7 +3,7 @@
 Defaults to objdump, the only decoder trusted for this CPU. The Capstone engine
 is selectable so it can be looked at, and prints a warning when it is, because
 it cannot read ColdFire instructions and does not say so itself -- see
-`dnfw validate-disasm` and `docs/mainos-image.md`.
+`dnfw validate-disasm` and `docs/research/os-file/mainos-image.md`.
 """
 
 import pathlib

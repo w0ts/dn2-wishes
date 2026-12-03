@@ -1,6 +1,6 @@
 """RESONATOR as the DSP computes it: the contract `rings.asm` is held to, bit for bit.
 
-`rings/model.py` is the sound (`docs/rings.md`), chosen by ear. This is its MODAL model
+`rings/model.py` is the sound (`docs/design/machines/rings.md`), chosen by ear. This is its MODAL model
 in float32, in the operations and the order the SHARC code performs them (the rules of
 `dnfw.ping.live`: add, subtract, multiply, min/max, compare, FLOAT/TRUNC, shifts, AND,
 XOR, table reads; no division, no exp, no sin). Machine type 6, every voice slot whose
@@ -8,7 +8,7 @@ record says so, after Waverider's loop and before PING / SHFT (so a RESONATOR tr
 go through either).
 
 **Controls**, each from the frame copy (`0x25c48c + 218 + 2 (p - 25) + 146 t`), on
-WaveTone records whose range and default fit (the page is our own, `docs/rings.md`):
+WaveTone records whose range and default fit (the page is our own, `docs/design/machines/rings.md`):
 
 | control | record | slot p | range, default | here |
 |---|---|---|---|---|

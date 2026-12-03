@@ -1,4 +1,4 @@
-/* Parameter slides (A4 mk2 / Overtone style), the ColdFire half. docs/slides.md.
+/* Parameter slides (A4 mk2 / Overtone style), the ColdFire half. docs/design/modulation/slides.md.
  *
  * A trig with SLIDE on: every continuous parameter its p-locks change glides from the value
  * the track had (the smoothed value of the track's last voice) to the locked one over SLEN,
@@ -66,6 +66,9 @@ struct ext {                                    /* in a lock list at SL_EXT */
     u16 ins[SL_INSN];                           /* 2026-11-20: the inserts' K1..K6, MIX: INSERT 1's value in the low byte,
                                                  * INSERT 2's in the high byte (0xff none for that slot), 0xffff none */
     u16 pad2;
+    u16 f2[SL_F2N + 1];                         /* 2026-11-22: FILTER 2's MODL MODE DRIV KEY.T FREQ RES ENV MIX (2026-11-25:
+                                                 * and ATK DEC SUS REL DEL; 2026-11-26: MODL is TYPE, retired, MODE is
+                                                 * G, revived: csrc/filter2/f2.h), 0xffff none; a pad */
 };
 _Static_assert(SL_EXT + sizeof(struct ext) <= 20 + 202 * 8, "our values fit in the lock list's spare tail");
 
@@ -73,16 +76,20 @@ _Static_assert(SL_EXT + sizeof(struct ext) <= 20 + 202 * 8, "our values fit in t
  * knobs (csrc/matrix), heads SL_RAM_E2.., stored ids SL_ID_E2..; 2026-11-20: SL_K_INS.. the inserts' K1..K6, MIX
  * (csrc/inserts), heads SL_RAM_INS.. (right after ENV2's), stored ids SL_ID_INS.. (right after ENV2's) */
 #define SL_K_INS (3u + SL_E2N)
-#define SL_KINDS (SL_K_INS + SL_INSN)
-_Static_assert(SL_RAM_INS == SL_RAM_E2 + SL_E2N && SL_ID_INS == SL_ID_E2 + SL_E2N,
-               "the inserts' heads and ids follow ENV2's: one run from SL_RAM_E2, one from SL_ID_E2");
+#define SL_K_F2 (SL_K_INS + SL_INSN)                    /* 2026-11-22: FILTER 2's knobs (csrc/filter2), heads SL_RAM_F2.. */
+#define SL_KINDS (SL_K_F2 + SL_F2N)
+#define SL_RUN (SL_E2N + SL_INSN + SL_F2N)              /* the heads and ids in one run from SL_RAM_E2, SL_ID_E2 */
+_Static_assert(SL_RAM_INS == SL_RAM_E2 + SL_E2N && SL_ID_INS == SL_ID_E2 + SL_E2N
+               && SL_RAM_F2 == SL_RAM_INS + SL_INSN && SL_ID_F2 == SL_ID_INS + SL_INSN,
+               "the inserts' and FILTER 2's heads and ids follow ENV2's: one run from SL_RAM_E2, one from SL_ID_E2");
+_Static_assert(SL_RAM_E2 + SL_RUN - 1 < 0xFF && SL_ID_E2 + SL_RUN - 1 < 0xFF, "a head or id is never 0xFF, the free mark");
 static u8 head_of(u32 k)
 {
     return k == 0 ? SL_RAM_SLD : k == 1 ? SL_RAM_SLEN : k == 2 ? SL_RAM_REC : (u8)(SL_RAM_E2 + k - 3u);
 }
 static int our_head(u8 h)
 {
-    return h == SL_RAM_SLD || h == SL_RAM_SLEN || h == SL_RAM_REC || (h >= SL_RAM_E2 && h < SL_RAM_E2 + SL_E2N + SL_INSN);
+    return h == SL_RAM_SLD || h == SL_RAM_SLEN || h == SL_RAM_REC || (h >= SL_RAM_E2 && h < SL_RAM_E2 + SL_RUN);
 }
 static u32 k_of(u8 h)
 {
@@ -95,7 +102,7 @@ static u8 id_of_k(u32 k)                        /* the stored id */
 static int k_of_id(u8 id)                       /* -> k, or -1 not ours */
 {
     return id == SL_ID_SLD ? 0 : id == SL_ID_SLEN ? 1 : id == SL_ID_REC ? 2
-           : id >= SL_ID_E2 && id < SL_ID_E2 + SL_E2N + SL_INSN ? 3 + (int)(id - SL_ID_E2) : -1;
+           : id >= SL_ID_E2 && id < SL_ID_E2 + SL_RUN ? 3 + (int)(id - SL_ID_E2) : -1;
 }
 
 struct slide {
@@ -108,6 +115,13 @@ struct slide {
 };
 
 struct slide sl_v[NV] D;
+/* (2026-12-02, sram-r2a: docs/design/system/sram-pool-round2.md 4.1) each voice's slide on or not, packed: sl_smooth
+ * reads it every frame for the 16 voices, one cache line instead of one 518-byte slide each (15 lines for 30 bytes).
+ * 1 whenever sl_v[v].n is not 0: set BEFORE n is set (trigger), cleared AFTER n is cleared (sl_pre, sl_apply, and
+ * sl_smooth when its pass ends the slide), so a reader between the two finds the flag set and looks at n itself, as
+ * before; never 0 while n is not */
+volatile u8 sl_on[NV] __attribute__((section(".data"), aligned(16)));
+#define SL_ORDER() __asm__ volatile ("" ::: "memory")   /* (the compiler keeps the flag's and n's stores in order) */
 u16 sl_cap[NV][NS] D;                           /* per track: the values before the trig */
 u32 sl_cap_frame[NV] D = {0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu,
                           0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu,
@@ -154,6 +168,8 @@ void sl_pre(u32 v, u32 t)
         return;
     sl_vel[v] = VELOCITY[v];                    /* the voice's own cell (not the track's) */
     sl_v[v].n = 0;
+    SL_ORDER();
+    sl_on[v] = 0;                               /* (after n) */
     u32 f = FRAMES;
     if (sl_cap_frame[t] != f) {
         sl_cap_frame[t] = f;
@@ -287,6 +303,8 @@ static void trigger(u32 v, u32 t, u8 *list)
     }
     sl->prog = 0;
     sl->mul = (6u << 8) / ticks_a_step(t);
+    sl_on[v] = 1;                               /* (before n) */
+    SL_ORDER();
     sl->n = (u16)n;
     sl_started++;
 }
@@ -311,15 +329,30 @@ void sl_apply(u32 v, u8 *list, void *mirror)
         sl_lastv[t] = (s8)v;
     }
     sl_v[v].n = 0;
+    SL_ORDER();
+    sl_on[v] = 0;                               /* (after n) */
     sl_apply_stock(v, list, mirror);
     trigger(v, t, list);
-    {   /* 2026-11-12: the step's ENV2 locks to the voice's ENV2 (csrc/matrix), none when the list is not this track's */
+    {   /* 2026-11-12: the step's ENV2 locks to the voice's ENV2 (csrc/matrix), none when the list is not this track's.
+         * 2026-11-23: nor when the tail is an older build's. Stock builds a step's list only when the step has locks
+         * (ahead of its note) and hands a lockless step's note a list with no entries, in a reused buffer whose tail
+         * still holds the last build made there: measured in the coupled sequencer (scripts/emu_f2_seq.py), a step 3
+         * with no lock played step 1's FILTER 2 FREQ lock. So the tail counts when the list has entries (as slides'
+         * own trigger()), or when it is fresh: built and not applied yet (frame 0), or applied this frame (a trigless
+         * lock on each voice of its track) */
         extern void mx_env2_locks(u32 v, const u16 *e2);
-        const struct ext *e = (const struct ext *)(list + SL_EXT);
-        mx_env2_locks(v, (e->magic >> 16) == 0x534Cu && ((e->magic >> 8) & 0xFF) == t ? e->e2 : 0);
+        struct ext *e = (struct ext *)(list + SL_EXT);
+        int ours = (e->magic >> 16) == 0x534Cu && ((e->magic >> 8) & 0xFF) == t
+                   && (*(int *)(list + 8) > 0 || e->frame == 0 || e->frame == f + 1);
+        if (ours)
+            e->frame = f + 1;
+        mx_env2_locks(v, ours ? e->e2 : 0);
         /* 2026-11-20: the step's insert locks to the track's inserts (csrc/inserts ins_trig), none likewise */
         extern void ins_trig(u32 t, const u16 *lk);
-        ins_trig(t, (e->magic >> 16) == 0x534Cu && ((e->magic >> 8) & 0xFF) == t ? e->ins : 0);
+        ins_trig(t, ours ? e->ins : 0);
+        /* 2026-11-22: the step's FILTER 2 locks to the voice (csrc/filter2 f2_trig), none likewise */
+        extern void f2_trig(u32 v, const u16 *lk);
+        f2_trig(v, ours ? e->f2 : 0);
     }
     /* (v0.41..v0.43 fired a REC trig from here, so a step with no note never recorded; v0.44:
      * rectrig.c's rt_frame fires from the sequencer's own step, whatever the step holds) */
@@ -344,8 +377,10 @@ u32 sl_smooth(void *src)
     extern void pv_out(volatile u16 *out);      /* 2026-11-17: PARA's rows in its voices' own frame words (para/one.c) */
     pv_out(OUT);
     for (u32 v = 0; v < NV; v++) {
+        if (!sl_on[v])                          /* (2026-12-02) the packed flag: no slide, its line unread */
+            continue;
         struct slide *sl = &sl_v[v];
-        if (!sl->n)
+        if (!sl->n)                             /* (a writer between n and the flag: n decides, as before) */
             continue;
         sl->prog += (inc * sl->mul) >> 8;
         u32 frac = sl->prog / (2u * sl->units); /* 0..32768 */
@@ -369,6 +404,10 @@ u32 sl_smooth(void *src)
         }
         if (done)
             sl->n = 0;
+        if (!sl->n) {                           /* this pass ended it (it had slots at the start) */
+            SL_ORDER();
+            sl_on[v] = 0;
+        }
     }
     return base;
 }
@@ -392,6 +431,34 @@ u32 sl_lock_get(const u8 *table, u32 t, u32 step, u32 k)
             return *(const u16 *)(r + 2 + 2 * step);
     }
     return 0xFFFF;
+}
+
+/* upstream v0.79 (oksami, De-Pattern/dn2mk2-firmware#6), on our SL_KINDS: the builder needs every
+ * lock of the step (SLD, SLEN, REC, ENV2, the inserts, FILTER 2): one pass over the records instead of
+ * one per kind (31 passes of 80 records). Like sl_lock_get, the FIRST matching record of a kind wins,
+ * even when its value is 0xffff. */
+_Static_assert(SL_KINDS <= 32, "a kind's bit fits the seen mask");
+static void locks_get(const u8 *table, u32 t, u32 step, u16 *val)
+{
+    for (u32 k = 0; k < SL_KINDS; k++)
+        val[k] = 0xFFFF;
+    if (!table)
+        return;
+    const u32 all = SL_KINDS == 32 ? 0xFFFFFFFFu : (1u << SL_KINDS) - 1u;
+    u8 tag = (u8)(SL_TAG | t);
+    u32 seen = 0;
+    for (u32 i = 0; i < RECS; i++) {
+        const u8 *r = table + REC * i;
+        if (r[1] != tag || !our_head(r[0]))
+            continue;
+        u32 k = k_of(r[0]), bit = 1u << k;
+        if (seen & bit)
+            continue;
+        val[k] = *(const u16 *)(r + 2 + 2 * step);
+        seen |= bit;
+        if (seen == all)
+            break;
+    }
 }
 
 /* set (VALUE <= 0x7fff) or clear (0xffff) a lock; -> 0 when no record is free. A new record is
@@ -451,15 +518,19 @@ void sl_build(int track, u8 *list, u8 *table, void *sound, int step, int a6, int
     if (!list || track < 0 || track >= NV || step < 0 || step > 127)
         return;
     struct ext *e = (struct ext *)(list + SL_EXT);
-    e->sld = (u16)sl_lock_get(table, (u32)track, (u32)step, 0);
-    e->slen = (u16)sl_lock_get(table, (u32)track, (u32)step, 1);
-    e->rec = (u16)sl_lock_get(table, (u32)track, (u32)step, 2);
+    u16 val[SL_KINDS];
+    locks_get(table, (u32)track, (u32)step, val);
+    e->sld = val[0];
+    e->slen = val[1];
+    e->rec = val[2];
     e->pad = 0;
     for (u32 j = 0; j < SL_E2N; j++)
-        e->e2[j] = (u16)sl_lock_get(table, (u32)track, (u32)step, 3u + j);
+        e->e2[j] = val[3u + j];
     for (u32 j = 0; j < SL_INSN; j++)
-        e->ins[j] = (u16)sl_lock_get(table, (u32)track, (u32)step, SL_K_INS + j);
+        e->ins[j] = val[SL_K_INS + j];
     e->pad2 = 0;
+    for (u32 j = 0; j < SL_F2N; j++)
+        e->f2[j] = val[SL_K_F2 + j];
     e->frame = 0;
     e->magic = 0x534C0000u | ((u32)track << 8) | (u32)step;
 }
@@ -477,8 +548,30 @@ int sl_clear(void *model, int track, int step)
     /* the model's lock table (vtable +40). Declared as returning an integer: stock returns it
      * in d0, and GCC would take a returned pointer from a0 */
     u8 *table = (u8 *)((u32 (*)(void *))((*(void ***)model)[10]))(model);
-    for (u32 k = 0; k < SL_KINDS; k++)
-        sl_lock_set(table, (u32)track, (u32)step, k, 0xFFFF);
+    /* upstream v0.74 (oksami, live recording with 6+ keys: the sequencer drags), on our SL_KINDS:
+     * one pass over the RECS records, the track's tag byte first. Before: one lock_set per kind,
+     * SL_KINDS (31) passes over every record, and live recording calls this for each key it
+     * records. The same result: each of our records on the track loses the step's lock, and one
+     * left with none is freed (lock_set's rule) */
+    if (!table)
+        return r;
+    const u8 tag = (u8)(SL_TAG | (u32)track);
+    for (u32 i = 0; i < RECS; i++) {
+        u8 *rec = table + REC * i;
+        if (rec[1] != tag || !our_head(rec[0]))
+            continue;
+        u16 *at = (u16 *)(rec + 2 + 2 * (u32)step);
+        if (*at == 0xFFFF)
+            continue;
+        *at = 0xFFFF;
+        u32 s = 0;
+        while (s < 128 && *(u16 *)(rec + 2 + 2 * s) == 0xFFFF)
+            s++;
+        if (s == 128) {
+            rec[0] = 0xFF;
+            rec[1] = 0xFF;
+        }
+    }
     return r;
 }
 
@@ -988,6 +1081,9 @@ void sl_tpaste(u32 off, void *ctx, u32 step, const u8 *vec)
     u32 reserve = tstock_needs(vec, e, table, t);
     for (u32 k = 0; k < SL_KINDS; k++) {
         u32 v = k < 2 ? (c >> (16 * k)) & 0xFFFF : k == 2 ? (cr == 0xFFu ? 0xFFFFu : cr)
+                : k >= 3u + SL_E2N ? 0xFFFFu    /* (2026-11-22) the clip holds ENV2's alone: the kinds after them (the
+                                                 * inserts', FILTER 2's) were read past its row, another entry's or past
+                                                 * the array; none now */
                 : sl_tclip_e2[e][k - 3u] == 0xFFu ? 0xFFFFu : sl_tclip_e2[e][k - 3u];
         if (v == 0xFFFF)
             continue;
@@ -1091,4 +1187,45 @@ u8 *sl_ui_pool(void)
         return 0;
     void *model = *(void **)(ctx + 44);
     return model ? (u8 *)((u32 (*)(void *))((*(void ***)model)[10]))(model) : 0;
+}
+
+/* 2026-11-22 (csrc/filter2): FILTER 2's locks, kinds SL_K_F2.. (f2.h: TYPE G DRIV KEY.T FREQ RES ENV MIX ATK DEC SUS REL
+ * DEL; TYPE never set). A trig held: knob
+ * J's lock on the first held step (0..127), 0xffff none; 0x10000 when no trig is held */
+u32 sl_f2_held(u32 j)
+{
+    struct held h;
+    if (j >= SL_F2N || !held(&h))
+        return 0x10000u;
+    return sl_lock_get(h.table, h.track, h.first, SL_K_F2 + j);
+}
+
+/* a trig held: knob J's lock set to VALUE (0xffff: cleared) on every held step -> 1; no trig held -> 0 (a full lock
+ * pool refuses it, as stock's own) */
+int sl_f2_set(u32 j, u32 value)
+{
+    struct held h;
+    if (j >= SL_F2N || !held(&h))
+        return 0;
+    u8 *obj = HELD_OBJ;
+    for (u32 s = 0; s < h.len; s++)
+        if (BIT_TEST(obj + 600, s) & 0xFF)
+            sl_lock_set(h.table, h.track, s, SL_K_F2 + j, value);
+    sl_ui_table = h.table;
+    ((void (*)(void *, void *))((*(void ***)h.model)[4]))(h.model, 0);   /* the pattern changed (vtable +16) */
+    return 1;
+}
+
+/* FILTER 2's kind K record of track T in TABLE (the routes popup's LOCKS), 0 none */
+const u8 *sl_f2_record(const u8 *table, u32 t, u32 k)
+{
+    if (!table || t >= NV || k >= SL_F2N)
+        return 0;
+    u8 head = head_of(SL_K_F2 + k);
+    for (u32 i = 0; i < RECS; i++) {
+        const u8 *r = table + REC * i;
+        if (r[0] == head && r[1] == (SL_TAG | t))
+            return r;
+    }
+    return 0;
 }

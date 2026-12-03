@@ -166,8 +166,26 @@ def block(p: Prog, juno_sw: int | None = None) -> None:
         p.sti(k, 4, 8)
 
 
+def _restore_regs(p: Prog) -> None:
+    """every register post.save saved but I12 (the leaf call's return address)"""
+    p.e(f"ASTAT = DM({P.C['sva']:#x});")
+    for i in P.SAVE_I:
+        if i != 12:
+            p.e(f"I{i} = DM({P.C[f'svi{i}']:#x});")
+    for k in range(16):
+        p.ld(k, P.C[f"sv{k}"])
+
+
+def restore(p: Prog, i12: bool = True) -> None:
+    """post.restore. 2026-11-26 (the DSP upload's room): one copy for both exits, a leaf call (R12 is loaded in it, I12
+    is its return address), then I12 here (I12 False: the caller sets I12 itself); the same words, the same registers"""
+    p.call("restore", lambda: _restore_regs(p))
+    if i12:
+        p.e(f"I12 = DM({P.C['svi12']:#x});")
+
+
 def ret(p: Prog) -> None:
-    P.restore(p)
+    restore(p, i12=False)                        # (I12: the frame's return address, below)
     if p.run:
         p.went = "ours"
         return
@@ -186,7 +204,7 @@ def entry(p: Prog, juno_sw: int | None = None) -> None:
         _state_at(p)
         p.iconst(9, 0)
         p.sti(6, 4, 9)                           # the next JUNO starts fresh
-        P.restore(p)
+        restore(p)
         if p.run:
             p.went = "stock"
             return
@@ -203,7 +221,7 @@ def program(prefix: str = "js", juno_sw: int | None = None) -> str:
     """JUNO_SW: the resolved address of inspost.asm's one JUNO copy (scripts/gen_inserts_asm.py resolves inspost
     first); None: JUNO inline (the text before 2026-11-21)"""
     p = Prog("emit", prefix=prefix)
-    p.raw("// jsend.asm -- JUNO in the stock chorus's slot on the FX bus (docs/inserts.md \"The chorus send\"). GENERATED")
+    p.raw("// jsend.asm -- JUNO in the stock chorus's slot on the FX bus (docs/design/effects/inserts.md \"The chorus send\"). GENERATED")
     p.raw("// by scripts/gen_inserts_asm.py from dnfw.inserts.jsend; do not edit by hand.")
     p.raw("")
     p.raw(".SECTION/PM seg_pmco;")

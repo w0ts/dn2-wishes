@@ -2,7 +2,7 @@
 
 ## What this is, and why it is not a disassembly
 
-`docs/sharc-code-map.md` established which bytes are code and what the processor
+`docs/research/sharc/sharc-code-map.md` established which bytes are code and what the processor
 calls them, using one instruction form: the absolute `cjump`, which is how ADI's
 compiler emits a call. That gave 1,616 call sites and 1,616 resolved targets,
 and then stopped -- a list of edges with no vertices.
@@ -13,7 +13,7 @@ without disassembling a single instruction, and the call sites then say which
 function calls which. The result is a call graph over ~240 KB of otherwise
 anonymous code.
 
-The SHARC image carries **no symbols** -- `docs/sharc-reading.md` records that
+The SHARC image carries **no symbols** -- `docs/research/sharc/sharc-reading.md` records that
 its only strings are seven FreeRTOS source paths and `Audio Task`. So names have
 to come from somewhere else, and they come from those eight strings: a function
 that references the `freertos-sharc/tasks.c` path is in `tasks.c`, because that
@@ -45,7 +45,7 @@ not count assert macros correctly.
 ## What it does not claim
 
 Nothing here says what any function *computes*. A call graph is a shape; reading
-an instruction is `docs/sharc-disassembly.md`'s job. Functions are also only as
+an instruction is `docs/research/sharc/sharc-disassembly.md`'s job. Functions are also only as
 real as their callers -- code reached solely by a computed jump, a jump table or
 an interrupt vector has no cjump pointing at it and will be merged into whatever
 function precedes it. That undercount is why `--gaps` exists.
@@ -68,7 +68,7 @@ from dnfw.image import bootstream              # noqa: E402
 
 BLOB = 7
 
-# docs/sharc-code-map.md, both spaces solved 2026-09-14.
+# docs/research/sharc/sharc-code-map.md, both spaces solved 2026-09-14.
 L1_BASE = 0x20000000
 L2_BASE = 0x28000000
 
@@ -100,7 +100,7 @@ LANDMARKS = {
 # about returned None and was counted "unresolved", so the call graph was
 # missing edges it had no way to report as missing.
 #
-# The linear forms come from an independent SHARC+ write-up (docs/references.md)
+# The linear forms come from an independent SHARC+ write-up (docs/research/references.md)
 # and agree with our own rules everywhere the old ones applied -- the entry
 # point 0x001C12E2 -> 0x283825C4 among them.
 SPACES = (
@@ -307,7 +307,7 @@ def report(g, top: int) -> None:
           f"interrupt vector has no cjump\npointing at it, so it is merged "
           f"into whatever function precedes it rather\nthan appearing here -- "
           f"the audio task body is one such, reached only\nthrough the "
-          f"scheduler (docs/sharc-reading.md).")
+          f"scheduler (docs/research/sharc/sharc-reading.md).")
 
 
 def main(argv=None) -> int:

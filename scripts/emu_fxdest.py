@@ -1,6 +1,6 @@
 """Does a `DEST` of 101..127 land in mirror block 16, and does 1..100 still land where it did?
 
-    # in WSL, with digikit's venv (docs/emulator.md):
+    # in WSL, with digikit's venv (docs/guides/tools/emulator.md):
     DT2_SECTIONS=/root/dn2-sections-111 /root/dn2-emu-venv/bin/python -u \
         scripts/emu_fxdest.py
 
@@ -9,7 +9,7 @@
 for a build carrying a compiled chunk. `fxdest` is one byte and one cave and
 has no chunk, and pointing that script at it fails on a missing file before it
 boots anything. Writing "n/a" against a gate is how this project has produced
-its expensive negatives (`docs/PRINCIPLES.md` §19), so the same question is
+its expensive negatives (`docs/guides/process/PRINCIPLES.md` §19), so the same question is
 asked here in the form this build can answer.
 
 **What it does.** Boots the patched image from reset, then calls **evaluator
@@ -34,7 +34,7 @@ whole of what route A changes; the depth is the instrument's question.
 
 And the control is checked on a **known positive first**: stock must write the
 sink for a plain sound destination. If it does not, every "wrote nothing" is a
-property of the harness and the run concludes nothing (`docs/PRINCIPLES.md`
+property of the harness and the run concludes nothing (`docs/guides/process/PRINCIPLES.md`
 §19).
 
 **The stock section is run as a control, case for case.** Without it, "code 111
@@ -43,7 +43,7 @@ Stock must write nothing at all for a code above 100, and must agree with the
 patched build everywhere below it.
 
 **What it cannot settle.** It does not model the DSP, so it cannot say the
-sound changes — `docs/fx-master-modulation.md` §9 is where that was answered,
+sound changes — `docs/research/parameters/fx-master-modulation.md` §9 is where that was answered,
 on the instrument. And the audio ISR does not run in this emulator, so the tick
 never fires during a boot; that is why the evaluator is called directly.
 """
@@ -277,7 +277,7 @@ def main() -> int:
     fails = []
 
     # The instrument is validated on a known positive before any negative in it
-    # is believed (docs/PRINCIPLES.md section 19). Stock MUST write the sink for
+    # is believed (docs/guides/process/PRINCIPLES.md section 19). Stock MUST write the sink for
     # a plain sound destination; if it does not, nothing else here means
     # anything and the harness is what is broken.
     probe = stock["a sound destination, slot 5"]

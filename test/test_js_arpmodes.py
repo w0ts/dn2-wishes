@@ -10,8 +10,8 @@ Properties:
 
 - stock -> arpmodes in the browser is the CLI's `--mod arpmodes`, MAIN OS and
   the whole `.syx`;
-- midiarp -> download -> arpmodes, and lfo4 -> download -> arpmodes, in the
-  browser are the CLI's pairs, which is how a user chains two pages;
+- midiarp -> download -> arpmodes in the browser is the CLI's pair, which is
+  how a user chains two pages (lfo4 -> arpmodes too, until LFO4 was removed);
 - the refusals (applied twice, a shorter image, an edited guard) are worded
   the same on both sides.
 """
@@ -77,8 +77,7 @@ def run(tmp_path_factory):
     syx = tmp / "image.syx"
     syx.write_bytes(read_image(STOCK_111))
     outputs = {}
-    for name, mods in [("arpmodes", ["arpmodes"]), ("midiarp-arpmodes", ["midiarp", "arpmodes"]),
-                       ("lfo4-arpmodes", ["lfo4", "arpmodes"])]:
+    for name, mods in [("arpmodes", ["arpmodes"]), ("midiarp-arpmodes", ["midiarp", "arpmodes"])]:
         out = tmp / f"{name}.syx"
         args = ["mods", "apply", str(syx), "-o", str(out)]
         for m in mods:
@@ -117,7 +116,6 @@ def test_every_check_passes(run):
 @pytest.mark.parametrize("prefix", [
     "arpmodes on stock: MAIN OS == CLI", "arpmodes on stock: .syx == CLI",
     "midiarp then arpmodes: MAIN OS == CLI", "midiarp then arpmodes: .syx == CLI",
-    "lfo4 then arpmodes: MAIN OS == CLI", "lfo4 then arpmodes: .syx == CLI",
 ])
 def test_the_browser_produces_the_cli_bytes(run, prefix):
     """Named on their own so a failure says which property broke."""

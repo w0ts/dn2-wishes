@@ -1,10 +1,10 @@
 """Our machines and filters (the mod is still called `waverider`, its first machine).
 
-**Since v0.11 machine type 5 is PERC** (docs/perc.md): the owner's 24 drum machines
+**Since v0.11 machine type 5 is PERC** (docs/design/machines/perc.md): the owner's 24 drum machines
 (TRX, EFM, GND, from his Ravel firmware), one a track, chosen with TYPE; Waverider, the
 wavetable machine that held type 5 until v0.10, is gone. Also: RESONATOR (type 6,
-docs/rings.md), CZ (type 7, docs/cz.md), and the filters PING, SHFT and GRAN (types 6-8,
-docs/ping.md, docs/shft.md, docs/gran.md), all since removed (PING last, in v0.45).
+docs/design/machines/rings.md), CZ (type 7, docs/design/machines/cz.md), and the filters PING, SHFT and GRAN (types 6-8,
+docs/ping.md, docs/design/effects/shft.md, docs/design/effects/gran.md), all since removed (PING last, in v0.45).
 
 ## How it applies
 
@@ -67,6 +67,8 @@ def extents(firmware=None, area_length: int = 0) -> list[Extent]:
     out.append(Extent(MAIN_OS, B.SPEC["intro_va"] - BASE, 8, "v0.37: the intro hook (the start-up animation)"))
     from . import midiarp as MA                 # v0.67: the arp on MIDI tracks
     out += [Extent(MAIN_OS, x.start, x.length, "v0.67 midiarp: " + x.what) for x in MA.extents()]
+    from . import inkey as IK                   # v0.70: arpscale, degreetranspose (w-winter's, upstream)
+    out += IK.extents()
     out += platform.extents(area_length)
     size = None
     if firmware is not None:
@@ -144,9 +146,19 @@ def ram() -> list[Extent]:
                       "the matrix: each track's routes laid out for the audio frame (csrc/matrix)")]
             + [Extent(RAM, PG.MOD_RAM, PG.MOD_BYTES,
                       "modulation's state: the LFO cascade's shadow cells, the moving controls (csrc/modulation)")]
+            + [Extent(RAM, PG.FR_RAM, PG.FR_BYTES,
+                      "the frame record ring: the last frames with a trigger mask the ColdFire pushed (csrc/stocklink skl_fill)")]
             + [Extent(RAM, PG.PROF_RAM, PG.PROF_BYTES,
                       "the CPU profiler's state and samples (csrc/devtest/prof.c), while PROFILE runs")]
+            + _inkey_ram()
             + _shared_ram())
+
+
+def _inkey_ram() -> list[Extent]:
+    """v0.70: upstream's arpscale and degreetranspose CODE chunks (src/dnfw/mods/inkey.py), which this mod writes
+    (0x467a8000, 0x467b8000): stock's patched sites name them, so they are RAM this mod declares"""
+    from . import inkey as IK
+    return [Extent(RAM, load, len(code), "v0.70 inkey (upstream): a CODE chunk") for load, code in IK.chunks()]
 
 
 # Bytes that only look like RAM above BSS (`dnfw.mods.ramcheck`), as arpplocks and lfowaves list theirs: at 0x400285c4,
@@ -169,15 +181,10 @@ def word_spans() -> list[tuple[int, int, str]]:
 
 def _shared_ram() -> list[Extent]:
     """RAM other mods place and our code names (2026-11-17, test_mods_ramcheck): lfowaves' runtime (our pages read
-    its names and tables: lea 0x467804b4 ..), and with DN2_LFO4 lfo4's LFO state arrays and chunks (our modulation,
-    matrix and wishes code read and write them). Declared here too, so what this build names is what it declares"""
-    from ..waverider import pages as PG
-    from . import lfo4, lfowaves
-    # each keeps its mod as owner: the same range declared twice by design, never a conflict between the two
-    out = [Extent(RAM, e.start, e.length, f"lfowaves': {e.what}", owner=e.owner) for e in lfowaves.ram()[:1]]
-    if PG.lfo4_on():
-        out += [Extent(RAM, e.start, e.length, f"lfo4's: {e.what}", owner=e.owner) for e in lfo4.ram()]
-    return out
+    its names and tables: lea 0x467804b4 ..). Declared here too, so what this build names is what it declares"""
+    from . import lfowaves
+    # it keeps its mod as owner: the same range declared twice by design, never a conflict between the two
+    return [Extent(RAM, e.start, e.length, f"lfowaves': {e.what}", owner=e.owner) for e in lfowaves.ram()[:1]]
 
 
 def _main_os(original: bytes) -> bytes:
@@ -229,11 +236,17 @@ def apply(firmware) -> Result:
     from . import midiarp as MA
     MA.check(bytes(base_os))
     MA.write(base_os, main_os)
+    # v0.70 (owner, 2026-11-21: "arp scale lock and in key transpose"): w-winter's arpscale and
+    # degreetranspose from upstream (AGPL-3.0; src/dnfw/mods/inkey.py), their sites checked stock here first
+    from . import inkey as IK
+    IK.check(bytes(base_os))
+    IK.write(base_os)
+    codes += [(platform.area.CODE, platform.area.CodeChunk(va, blob).pack()) for va, blob in IK.chunks()]
     codes += [(platform.area.CODE, platform.area.CodeChunk(bspec["load"], bytes.fromhex(bspec["code"])).pack()),
               (bspec["aniz_chunk"].encode(), aniz), _label()]
     content = platform.join(bytes(base_os), others + codes)
     area_length = len(content) - platform.STOCK_LENGTH
-    # 2026-11-11 (docs/lzma7.md): section 7 stored as LZMA, decoded by the uploader's dn_depack7
+    # 2026-11-11 (docs/design/system/lzma7.md): section 7 stored as LZMA, decoded by the uploader's dn_depack7
     return Result(payloads={MAIN_OS: content, DSP_STREAM: section7}, codecs={DSP_STREAM: "lzma7"},
                   extents=extents(firmware, area_length),
                   notes=[f"MACHINE SEL offers {SPEC['names'][0].upper()} after SWARMER "

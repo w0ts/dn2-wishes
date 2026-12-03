@@ -1,4 +1,4 @@
-"""The scenarios (docs/device-tests.md). Each plays notes on the tracks the project file names, polls the
+"""The scenarios (docs/guides/tools/device-tests.md). Each plays notes on the tracks the project file names, polls the
 telemetry and asserts; a scenario whose track is not in the project is skipped, not failed."""
 
 from __future__ import annotations
@@ -208,7 +208,7 @@ def glide(ctx: Ctx) -> None:
             ctx.wait(1.5)
         e = ctx.sample()
         ctx.check(f"{tr.label}: voices end", e.voices <= b.voices, f"{e.voices} slots")
-    ctx.note("pitch glide itself is audio: see 'What cannot be tested' in docs/device-tests.md")
+    ctx.note("pitch glide itself is audio: see 'What cannot be tested' in docs/guides/tools/device-tests.md")
     labels_explained(ctx)
 
 

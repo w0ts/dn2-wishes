@@ -12,7 +12,7 @@ It is the one variable common to all four results, and it was never controlled.
 
 1. **The known-good control.** `PERSONALIZE` at `0x402193f4` -> `DNFW ALIVE!`,
    eleven bytes for eleven. This is the Gate E patch, whose 1.10E form is
-   **confirmed working on this device** (`docs/flashing.md`, 2026-09-11). It
+   **confirmed working on this device** (`docs/guides/process/flashing.md`, 2026-09-11). It
    proves the image on the instrument is ours.
 2. **The experiment.** The same inline edit as `build_inline_proof.py`:
    `parameter_value_getter`'s return-value load becomes `moveq #127,%d0 ; nop`,
@@ -26,7 +26,7 @@ It is the one variable common to all four results, and it was never controlled.
 
     SETTINGS shows DNFW ALIVE!  and AMP VOL reads 110
         -> flashing works, and parameter_value_getter is NOT the display path.
-           The anchor in docs/version-anchors.md is wrong about that function.
+           The anchor in docs/research/os-file/version-anchors.md is wrong about that function.
 
     SETTINGS still shows PERSONALIZE
         -> **the flash is not landing.** Every result today is explained at a

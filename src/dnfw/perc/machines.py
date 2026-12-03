@@ -3,7 +3,7 @@
 The machines are the owner's own, from his Ravel firmware (github.com/De-Pattern/Ravel_FM1,
 firmware/app/rv_perc.c, GPL-3.0): designs after the Elektron Machinedrum's TRX, EFM and GND
 machines, built from its manual. This is that C, machine by machine, re-expressed for the
-DN2's DSP (docs/perc.md):
+DN2's DSP (docs/design/machines/perc.md):
 
 - 48 kHz instead of 44.1 kHz: every per-sample constant is re-derived for the new rate;
 - exp2, tan and sin come from tables (EXP2, TAN here; SHFT's sine) instead of libm;
@@ -27,7 +27,7 @@ DT = 1.0 / RATE
 R44 = 44100.0 / RATE            # a per-sample constant c at 44.1 kHz is c ** R44 here
 LOG2E = 1.0 / math.log(2.0)
 
-# -- the machines, in TYPE order: the Machinedrum's own since v0.17 (dnfw.md, docs/md.md) --
+# -- the machines, in TYPE order: the Machinedrum's own since v0.17 (dnfw.md, docs/design/md-mnm/md.md) --
 from ..md import machines as _MD                                  # noqa: E402
 
 NAMES = _MD.NAMES
@@ -173,7 +173,7 @@ class Layout:
         _, at = tables_bytes()
         self.T = {name: tables + off for name, off in at.items()}
         self.shipped = md_shipped is not None             # 2026-11-10 (shrink): SHIPPED_TABLES at md.T['_end']
-        # the Machinedrum voices (v0.17, docs/md.md): their words, their tables, and their
+        # the Machinedrum voices (v0.17, docs/design/md-mnm/md.md): their words, their tables, and their
         # scratch in the words the Ravel machines' controls had (c0..c23)
         from ..md import core as MDK
         assert len(MDK.SC_WORDS) <= 24
@@ -197,7 +197,7 @@ class Layout:
             self.T["tan"] = l1_tan
         if sin_at is not None:
             self.sin = sin_at
-        # v0.26: the Monomachine machines' buffers and tables (dnfw.mnm, docs/mnm.md)
+        # v0.26: the Monomachine machines' buffers and tables (dnfw.mnm, docs/design/md-mnm/mnm.md)
         from ..mnm import core as MNC
         self.md.mnm = MNC.Layout(self, mnm_scratch, mnm_tables, dt_at=mnm_dt,   # v0.36: DPRO tables in L2
                                  render=mnm_render, interp_at=mnm_interp)                     # v0.43: render scratch in L1
@@ -207,7 +207,7 @@ class Layout:
         # (perf scratch rowfirst.py / pifirst.py)
         self.md.pi_scr = self.md.mnm.XB if mnm_render is not None else None
         # 2026-11-14 (opt-md; main as the memory arbiter): PI-RS's strike and the modes' curve in L2 gaps
-        # (MDK.tables_in_l2; docs/memory-map.md), in the DSP's own layout (the one with the render scratch in L1)
+        # (MDK.tables_in_l2; docs/research/coldfire/memory-map.md), in the DSP's own layout (the one with the render scratch in L1)
         if mnm_render is not None:
             from ..waverider import dsp
             assert (4 * MDK.TABLE_LAYOUT["PIRS_TAB"][1], 4 * MDK.TABLE_LAYOUT["PI_CURVE_142949"][1]) == \

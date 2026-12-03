@@ -1,6 +1,6 @@
 """A wavetable LFO waveform, from the shape bench's own export.
 
-`docs/ideas-backlog.md` §14 delivered the bench and left its firmware half
+`docs/plans/ideas-backlog.md` §14 delivered the bench and left its firmware half
 unbuilt. This is that half: it takes the JSON the bench exports and turns it into
 a real waveform slot, so a shape that cannot be written as four ColdFire
 instructions still reaches the instrument.
@@ -18,7 +18,7 @@ is 512 bytes, and the generator that indexes it is twelve instructions.
 ## Where the 512 bytes go, and why not eight bands
 
 The bench exports eight tables, one per `SPH` band, which is 4,096 bytes. **The
-largest verified-free run in the image is 896 bytes** (`docs/code-caves.md`), and
+largest verified-free run in the image is 896 bytes** (`docs/design/system/code-caves.md`), and
 the 25.3 MB above BSS is runtime-only — it holds nothing that ships. So eight
 bands do not fit anywhere today, and §1/§6's "get shipped bytes into the image"
 is the blocker.

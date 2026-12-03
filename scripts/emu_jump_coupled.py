@@ -63,7 +63,7 @@ def main() -> int:
     p.add_argument("--build", required=True, help="the build (.syx)")
     p.add_argument("--stock-image", required=True, help="stock (.syx)")
     p.add_argument("--snapshot", required=True)
-    p.add_argument("--scenario", required=True, choices=("off", "on", "ref", "pc", "persist", "rapid"))
+    p.add_argument("--scenario", required=True, choices=("off", "on", "ref", "pc", "persist", "rapid", "move"))
     p.add_argument("--variant", default="pp", choices=("pp", "pt", "odd"))
     p.add_argument("--stock", action="store_true", help="install nothing: the control")
     p.add_argument("--json")
@@ -77,7 +77,7 @@ def main() -> int:
     syms = {}
     if not a.stock:
         lay = json.loads((HERE.parent / "src/dnfw/mods/waverider_code.json").read_text())["layout"]
-        syms = {k: v for k, v in lay.items() if k.startswith("jmp_")}
+        syms = {k: v for k, v in lay.items() if k.startswith(("jmp_", "set_"))}
 
     # the +Drive, served as emu_jump.py serves it
     disk: dict[int, bytes] = {}

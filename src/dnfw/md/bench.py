@@ -1,27 +1,31 @@
 """Running a Machinedrum machine's DSL in run mode against the Machinedrum's own output
 (test/test_md.py, scripts/md_compare.py).
 
-The reference is the golden vectors: DSP2's own code for each machine run in a DSP56300
-emulator on the owner's firmware (`MD_GOLDEN`, default ../md163/research/emu56k/golden
-beside the repo; Elektron's output, so never in this repository). A case is a list of
-events (block, eight 14-bit inputs, trigger), the host's words the OS sent at each, and
-the 44.1 kHz output, 24-bit, every block.
+The reference is the golden vectors (`MD_GOLDEN`, default test/data/md_golden): since
+2026-12-02 upstream's validated port in run mode with its bit-for-bit switches on
+(scripts/make_md_golden.py; the first ones, DSP2's own code in a DSP56300 emulator, are lost).
+They hold our port to upstream's, not to the Machinedrum itself (docs/design/md-mnm/md.md).
+A case is a list of events (block, eight 14-bit inputs, trigger) and the 44.1 kHz output in
+2^-23 units, every block; a file is NAME.json, or NAME.json.gz with each case's output as
+`outz` (base64 of zlib of the int32 words).
 """
 
 from __future__ import annotations
 
 import base64
+import gzip
 import json
 import os
 import pathlib
 import struct
+import zlib
 
 from . import core as K
 from . import rom
 from ..perc.dsl import Mem, Prog, bits
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
-GOLDEN = pathlib.Path(os.environ.get("MD_GOLDEN", str(ROOT.parent / "md163" / "research" / "emu56k" / "golden")))
+GOLDEN = pathlib.Path(os.environ.get("MD_GOLDEN", str(ROOT / "test" / "data" / "md_golden")))
 STATE = 0x82100000                     # the bench's own slot 0 (the build's, until v0.31; v0.32 puts it in L2)
 SCRATCH = 0x2DF000
 TABLES = 0x82000000                    # dnfw.waverider.dsp.MD_TABLES_DDR
@@ -36,7 +40,20 @@ def golden_available() -> bool:
 
 
 def golden(name: str) -> dict:
-    return json.loads((GOLDEN / f"{name.replace('-', '')}.json").read_text())
+    """machine NAME's golden file; a case's `outz` comes back as `out` (base64 of the int32 words)"""
+    stem = GOLDEN / name.replace('-', '')
+    plain = stem.with_name(stem.name + ".json")
+    if plain.is_file():
+        return json.loads(plain.read_text())
+    doc = json.loads(gzip.decompress(stem.with_name(stem.name + ".json.gz").read_bytes()))
+    return {**doc, "cases": [_with_out(c) for c in doc["cases"]]}
+
+
+def _with_out(case: dict) -> dict:
+    if "outz" not in case:
+        return case
+    raw = zlib.decompress(base64.b64decode(case["outz"]))
+    return {**{k: v for k, v in case.items() if k != "outz"}, "out": base64.b64encode(raw).decode("ascii")}
 
 
 def unpack(s: str) -> list[float]:
@@ -140,10 +157,29 @@ def compare(ours: list[float], theirs: list[float]) -> dict:
 LIKE_LEVEL_DB, LIKE_BAND_DB = 1.0, 3.0
 
 
+# v0.72: EFM's operators with feedback (CB, HH, CY) in float (efm.EXACT): the feedback loop turns
+# a one-LSB difference into a different phase within a few hundred samples, so, like the float TRX
+# hats, they are held by level and octave-band shape; EFM's other machines still by 60 dB SNR
+EFM_FEEDBACK = ("EFM-CB", "EFM-HH", "EFM-CY")
+# v0.72: P-I's metal (RC, CC, HH: pi_rc.py), whose resonators run on trx2.wmul, float since v0.72
+PI_METAL = ("PI-RC", "PI-CC", "PI-HH")
+# 2026-11-25 (float-engines; the User's decision: "Yes, likeness test"): P-I MA in float (pi_ma.EXACT False), a
+# noise-driven maraca whose grain envelope decorrelates (4 of its 45 cases at 55-60 dB SNR, level and bands within
+# 0.01 dB), held by level and octave-band shape; every other machine keeps the 60 dB rule
+PI_MAR = ("PI-MA",)
+
+
 def float_filters(name: str) -> bool:
-    """a TRX machine whose filters run in float"""
-    from . import trx2
-    return not trx2.EXACT and name.startswith("TRX-") and name != "TRX-CP"
+    """a machine whose arithmetic runs in float and decorrelates sample for sample: a TRX machine
+    with float filters (v0.51), an EFM machine with operator feedback, P-I's metal (v0.72) or P-I MA (2026-11-25)"""
+    from . import efm, pi_ma, trx2
+    if name in PI_MAR:
+        return not pi_ma.EXACT
+    if name in EFM_FEEDBACK:
+        return not efm.EXACT
+    if name in PI_METAL:
+        return not trx2.WMUL_EXACT
+    return (not trx2.EXACT or not trx2.WMUL_EXACT) and name.startswith("TRX-") and name != "TRX-CP"
 
 
 def likeness(ours, theirs, rate: float = 44100.0) -> dict:

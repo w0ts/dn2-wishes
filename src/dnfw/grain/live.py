@@ -1,5 +1,5 @@
 """GRAN, a granular effect in the filter slot (filter type 8): the contract the SHARC
-code is held to, bit for bit (docs/gran.md).
+code is held to, bit for bit (docs/design/effects/gran.md).
 
 The same rules as `dnfw.ping.live` and `dnfw.shft.live`: float32 after every operation,
 in the DSP's order; add, subtract, multiply, min/max, compare, FLOAT/TRUNC, table reads,

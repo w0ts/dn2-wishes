@@ -1,4 +1,4 @@
-"""P-I RS: the Machinedrum's physical-model rim shot (docs/md.md), from DSP2's P-IRS and its
+"""P-I RS: the Machinedrum's physical-model rim shot (docs/design/md-mnm/md.md), from DSP2's P-IRS and its
 host scale function: P-ISD's model (pi_sd.py) with its own strike (a fixed pitch, plain
 linear interpolation, x 16 HARD), the integrator's output as the modes' input, a lighter
 leak (0.1), and its own mode gains."""

@@ -1,5 +1,5 @@
 """Stock 1.12's AMP envelope HOLD (AHD) in Elektron's own DSP code (the SHARC runner, section 7): how many samples
-each HOLD knob holds full scale before the fall (docs/matrix.md, csrc/matrix/amp_env.json "hold_blocks").
+each HOLD knob holds full scale before the fall (docs/design/modulation/matrix.md, csrc/matrix/amp_env.json "hold_blocks").
 
     DT2_SECTIONS=../sec112 python scripts/measure_amp_hold.py --image STOCK.syx probe [--hold 64] [--blocks 8]
     DT2_SECTIONS=../sec112 python scripts/measure_amp_hold.py --image STOCK.syx fall --hold 3 [--blocks 400]

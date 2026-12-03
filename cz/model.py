@@ -1,4 +1,4 @@
-"""CZ: the reference model of a Casio CZ-style phase-distortion voice (docs/cz.md).
+"""CZ: the reference model of a Casio CZ-style phase-distortion voice (docs/design/machines/cz.md).
 
 Phase distortion: a cosine read through a bent phase. DCW (0..1) sets how far it is bent:
 at 0 every non-resonant wave is a sine, at 1 the full shape; on the resonant waves it

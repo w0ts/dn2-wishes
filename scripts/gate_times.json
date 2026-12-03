@@ -1,6 +1,6 @@
 {
  "note": "each step alone (ship_gate.py --only) on the farm; expect_s the measured seconds, mem_gb the measured peak of the step's processes (GB); limit_s, if not given, max(limit_min_s, limit_factor x expect_s): past it gate_parallel.py kills the step (a failed step). Read by ship_gate.py --list and gate_parallel.py only (no step's verdict).; sharc:ghost-z/-d/-h estimated from the 2026-11-20 audit runs (4.6 s a block on the farm, 1.9 GB seen)",
- "source": "modulation and lfowaves mem_gb measured 2026-11-18 on the farm (each step alone in its own systemd scope, the scope's MemoryPeak, page cache included, build 20f0f0f9 of claude/cpu-cuts): 13.2 and 15.6 GB; four steps sharing one 30 GB scope had both killed by the OOM killer; v0.54.2 rr gate on the farm (32 jobs at once); mnm parts and the split insert steps estimated (2026-11-16); flexplay taken as long as flex (not measured on v0.54.2); coupled steps 6.5 GB (seen 3-6 GB on the farm); v0.56.3 candidate: rammap, paravoice and flexpool estimated (not measured on the farm: rammap 600 s, the ColdFire emulator steps paravoice and flexpool 1800 s, 4.5 GB as the other emulator steps), mnm-para-a2/juno kept at the slot-chord estimate (PARA as one voice runs fewer blocks); sharc:sendfx estimated 2026-11-21 (272 runner blocks at about 4.6 s a block, not measured on the farm)",
+ "source": "modulation and lfowaves mem_gb measured 2026-11-18 on the farm (each step alone in its own systemd scope, the scope's MemoryPeak, page cache included, build 20f0f0f9 of claude/cpu-cuts): 13.2 and 15.6 GB; four steps sharing one 30 GB scope had both killed by the OOM killer; v0.54.2 rr gate on the farm (32 jobs at once); mnm parts and the split insert steps estimated (2026-11-16); flexplay taken as long as flex (not measured on v0.54.2); coupled steps 6.5 GB (seen 3-6 GB on the farm); v0.56.3 candidate: rammap, paravoice and flexpool estimated (not measured on the farm: rammap 600 s, the ColdFire emulator steps paravoice and flexpool 1800 s, 4.5 GB as the other emulator steps), mnm-para-a2/juno kept at the slot-chord estimate (PARA as one voice runs fewer blocks); sharc:sendfx estimated 2026-11-21 (272 runner blocks at about 4.6 s a block, not measured on the farm); jump measured 2026-11-26 on the sandbox (ship_gate --only jump alone in a docker --memory 8g container, its memory.peak; claude/mt-main 1cade895): 2.11 GB, 2,105 s (its 11 runs one after another; one alone 1.95 GB); 46 GB was recorded before, source not found; erase measured the same way 2026-11-26 (ui1200M, the alias mapped, machines collected; build fae57a98): 3.44 GB, 1,143 s; the stage-1 wsguard parts (wsguard:c .. wsguard:d, gate_stage1.py) measured 2026-11-26 on sandbox in the stage-1 gate of claude/mt-name a19e069d (--jobs 4, four steps at once): each step's seconds and its process's peak resident memory (wait4's ru_maxrss)",
  "limit_min_s": 1800,
  "limit_factor": 2.5,
  "default": {
@@ -8,10 +8,6 @@
   "mem_gb": 4.0
  },
  "steps": {
-  "lfo4": {
-   "expect_s": 12,
-   "mem_gb": 4.5
-  },
   "modulation": {
    "expect_s": 191,
    "mem_gb": 13.2
@@ -33,7 +29,11 @@
    "mem_gb": 15.6
   },
   "erase": {
-   "expect_s": 263,
+   "expect_s": 1143,
+   "mem_gb": 3.44
+  },
+  "slotchk": {
+   "expect_s": 120,
    "mem_gb": 4.5
   },
   "link16": {
@@ -57,14 +57,18 @@
    "mem_gb": 4.5
   },
   "matrix": {
-   "expect_s": 145,
-   "mem_gb": 4.5
+   "expect_s": 553,
+   "mem_gb": 17.1
   },
   "sharc:wipe": {
    "expect_s": 183,
    "mem_gb": 4.5
   },
   "pools": {
+   "expect_s": 180,
+   "mem_gb": 4.5
+  },
+  "linkread": {
    "expect_s": 180,
    "mem_gb": 4.5
   },
@@ -152,6 +156,18 @@
    "expect_s": 600,
    "mem_gb": 4.5
   },
+  "fx1swap": {
+   "expect_s": 600,
+   "mem_gb": 4.5
+  },
+  "lists": {
+   "expect_s": 120,
+   "mem_gb": 4.5
+  },
+  "pagedots": {
+   "expect_s": 120,
+   "mem_gb": 4.5
+  },
   "code-fresh": {
    "expect_s": 23,
    "mem_gb": 4.5
@@ -230,7 +246,7 @@
   },
   "sharc:stock": {
    "expect_s": 631,
-   "mem_gb": 4.5
+   "mem_gb": 11.6
   },
   "sharc:jsend": {
    "expect_s": 644,
@@ -286,7 +302,7 @@
   },
   "sharc:decode+map+voice+guard": {
    "expect_s": 1846,
-   "mem_gb": 4.5
+   "mem_gb": 8.0
   },
   "envclone": {
    "expect_s": 2054,
@@ -295,6 +311,34 @@
   "ampdsp": {
    "expect_s": 1500,
    "mem_gb": 6.5
+  },
+  "ownfilter": {
+   "expect_s": 900,
+   "mem_gb": 6.5
+  },
+  "mbxdsp": {
+   "expect_s": 300,
+   "mem_gb": 6.5
+  },
+  "f2page": {
+   "expect_s": 400,
+   "mem_gb": 4.5
+  },
+  "f2seq": {
+   "expect_s": 180,
+   "mem_gb": 2.0
+  },
+  "f2dsp": {
+   "expect_s": 2000,
+   "mem_gb": 6.5
+  },
+  "f2env": {
+   "expect_s": 1800,
+   "mem_gb": 6.5
+  },
+  "f2stock": {
+   "expect_s": 120,
+   "mem_gb": 2.5
   },
   "sharc:link+rec+mainrec+pvmix+tdm": {
    "expect_s": 2106,
@@ -330,7 +374,11 @@
   },
   "parachord": {
    "expect_s": 3200,
-   "mem_gb": 6.5
+   "mem_gb": 8.3
+  },
+  "paraunison": {
+   "expect_s": 3200,
+   "mem_gb": 8.3
   },
   "mute": {
    "expect_s": 3545,
@@ -341,8 +389,8 @@
    "mem_gb": 6.5
   },
   "jump": {
-   "expect_s": 1597,
-   "mem_gb": 46.0
+   "expect_s": 2105,
+   "mem_gb": 2.11
   },
   "sharc:mnm-ma+frame": {
    "expect_s": 600,
@@ -449,8 +497,143 @@
    "mem_gb": 1.0
   },
   "safeboot": {
-   "expect_s": 5900,
+   "expect_s": 6220,
+   "mem_gb": 5.3
+  },
+  "wsguard": {
+   "expect_s": 600,
+   "mem_gb": 4.5
+  },
+  "wsguard:c": {
+   "expect_s": 669,
+   "mem_gb": 1.95
+  },
+  "wsguard:o": {
+   "expect_s": 677,
+   "mem_gb": 1.94
+  },
+  "wsguard:i": {
+   "expect_s": 896,
+   "mem_gb": 1.94
+  },
+  "wsguard:h-crc": {
+   "expect_s": 669,
+   "mem_gb": 1.94
+  },
+  "wsguard:h-tie": {
+   "expect_s": 675,
+   "mem_gb": 1.94
+  },
+  "wsguard:h-erased": {
+   "expect_s": 676,
+   "mem_gb": 1.94
+  },
+  "wsguard:h-length": {
+   "expect_s": 667,
+   "mem_gb": 1.94
+  },
+  "wsguard:h-stampread": {
+   "expect_s": 676,
+   "mem_gb": 1.94
+  },
+  "wsguard:h-bankread": {
+   "expect_s": 534,
+   "mem_gb": 1.94
+  },
+  "wsguard:u": {
+   "expect_s": 14,
+   "mem_gb": 1.94
+  },
+  "wsguard:s": {
+   "expect_s": 10,
+   "mem_gb": 1.94
+  },
+  "wsguard:d": {
+   "expect_s": 18,
+   "mem_gb": 1.94
+  },
+  "wsguard:q": {
+   "expect_s": 25,
+   "mem_gb": 1.95
+  },
+  "livectl": {
+   "expect_s": 1000,
    "mem_gb": 4.0
+  },
+  "presettrack": {
+   "expect_s": 25,
+   "mem_gb": 2.1
+  },
+  "macros": {
+   "expect_s": 60,
+   "mem_gb": 2.5
+  }
+ },
+ "parts": {
+  "note": "2026-11-25: safeboot's parts (ship_gate.py SAFEBOOT_PARTS, run_parts --jobs/--mem-gb), each alone in its own container on the Linux server (scripts/sandbox_bench.sh), as ship_gate.run() runs it (the RAM guard, the tracer), on v0.72.1-vb2 (7af7c25d); expect_s the harness's seconds there (13 parts at once; emu_safeboot.py's ten parts in one process there took 5,876 s, on the Mac 2,741 s the same night), mem_gb the container's memory.peak (GB, page cache included). Order and memory bound only: no verdict reads it",
+  "safeboot-a": {
+   "expect_s": 48,
+   "mem_gb": 0.28
+  },
+  "safeboot-b": {
+   "expect_s": 1056,
+   "mem_gb": 0.42
+  },
+  "safeboot-e": {
+   "expect_s": 236,
+   "mem_gb": 0.82
+  },
+  "safeboot-n": {
+   "expect_s": 55,
+   "mem_gb": 0.42
+  },
+  "safeboot-t": {
+   "expect_s": 61,
+   "mem_gb": 0.57
+  },
+  "safeboot-m": {
+   "expect_s": 9,
+   "mem_gb": 0.27
+  },
+  "safeboot-s": {
+   "expect_s": 818,
+   "mem_gb": 0.42
+  },
+  "safeboot-s2a": {
+   "expect_s": 1248,
+   "mem_gb": 0.28
+  },
+  "safeboot-s2b": {
+   "expect_s": 1140,
+   "mem_gb": 0.28
+  },
+  "safeboot-s2c": {
+   "expect_s": 1248,
+   "mem_gb": 0.28
+  },
+  "safeboot-s3": {
+   "expect_s": 1056,
+   "mem_gb": 0.43
+  },
+  "safeboot-s4": {
+   "expect_s": 97,
+   "mem_gb": 0.44
+  },
+  "safeboot-g": {
+   "expect_s": 120,
+   "mem_gb": 0.45
+  },
+  "safeboot-question": {
+   "expect_s": 115,
+   "mem_gb": 2.04
+  },
+  "safeboot-stop": {
+   "expect_s": 50,
+   "mem_gb": 5.73
+  },
+  "safeboot-rpc": {
+   "expect_s": 198,
+   "mem_gb": 2.03
   }
  }
 }

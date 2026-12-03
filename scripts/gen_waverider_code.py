@@ -57,6 +57,15 @@ def main() -> int:
     if os.environ.get("DNFW_SMP_STORE_TEST"):
         raise SystemExit("DNFW_SMP_STORE_TEST is for emulator builds only; unset it to write the spec")
     stock = load(read_image(STOCK)).container.find(3).unpack()
+    # 2026-11-26: the source date compiled with the version (dnfw.modversion.mod_date); --check takes the recorded one
+    from dnfw import modversion
+    if "--check" in sys.argv[1:]:
+        try:
+            os.environ[modversion.DATE_ENV] = json.loads(OUT_JSON.read_text())["mod_date"]
+        except (OSError, ValueError, KeyError):
+            print(f"{OUT_JSON.relative_to(ROOT)} records no source date: STALE (run scripts/gen_waverider_code.py)")
+            return 1
+    mod_date = modversion.mod_date()
     if not cpage.available():
         raise SystemExit("no m68k GCC found (m68k-linux-gnu-gcc; WSL is fine)")
     built = CF.compose(stock, assemble, cpage.compile_page)
@@ -69,6 +78,7 @@ def main() -> int:
         "new_type": CF.NEW_TYPE,
         "clone": CF.CLONE,
         "names": [CF.LONG_NAME, CF.SHORT_NAME],
+        "mod_date": mod_date,                    # 2026-11-26: the source date in the C chunk (dnfw.modversion)
         "edits": edits,
         "guards": [{"va": va, "bytes": want, "what": why}
                    for va, want, why in CF.GUARDS + CF.JUMP_GUARDS + CF.SLIDE_DRAW_GUARDS + CF.METER_GUARDS],

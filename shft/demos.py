@@ -1,4 +1,4 @@
-"""Render the SHFT audition WAVs (docs/shft.md): python shft/demos.py -> shft/demos/*.wav
+"""Render the SHFT audition WAVs (docs/design/effects/shft.md): python shft/demos.py -> shft/demos/*.wav
 Each demo plays its phrase dry first, then through SHFT."""
 
 import pathlib

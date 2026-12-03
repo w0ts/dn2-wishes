@@ -3,7 +3,7 @@
 The SHARC half (`spec`) moves code. The ColdFire half of a machine port moves
 almost none: the Digitakt II and the Digitone II share one UI framework (884 of
 their C++ classes have identical names, bases and vtable sizes;
-`docs/dt2-machine-port.md`, "The ColdFire half"), so the pieces a machine's page
+`docs/design/sampling/dt2-machine-port.md`, "The ColdFire half"), so the pieces a machine's page
 is built from are either **data** (parameter records, name strings, the page's
 knob list) or **code the recipient already has** (a DT2 machine page's value
 formatters have twins in DN2 1.11). This module describes those pieces by address,
@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-# The 60-byte parameter record, both images (`docs/modulation-mask.md` has the
+# The 60-byte parameter record, both images (`docs/research/parameters/modulation-mask.md` has the
 # fields; the record starts 8 bytes after where `dnfw.params` counts it from,
 # which is why `dnfw params` shows each record's formatter one row early).
 RECORD = 60

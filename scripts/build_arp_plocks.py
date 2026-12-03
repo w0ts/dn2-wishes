@@ -3,7 +3,7 @@
     python scripts/build_arp_plocks.py          # MODE, SPEED, RANGE, N.LEN
     python scripts/build_arp_plocks.py --all    # + LEN, the step offsets, the mutes
 
-Writes `00_Resources/02_Builds/arp-plocks_DN2_1.11.syx`. `docs/ideas-backlog.md`
+Writes `00_Resources/02_Builds/arp-plocks_DN2_1.11.syx`. `docs/plans/ideas-backlog.md`
 section 18 has the history; the design, as of 2026-09-19:
 
 ## Where a lock lives

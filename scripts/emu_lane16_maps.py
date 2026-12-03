@@ -1,6 +1,6 @@
 """Is `track = 16` a rejected value, or a lane the firmware already has?
 
-    # in WSL, with digikit's venv (docs/emulator.md):
+    # in WSL, with digikit's venv (docs/guides/tools/emulator.md):
     DT2_SECTIONS=/root/dn2-sections-111 DT2_SYX=<the 1.11 .syx> \
         /root/dn2-emu-venv/bin/python -u scripts/emu_lane16_maps.py
 

@@ -1,4 +1,4 @@
-"""XDLY's design constants (docs/xdly.md): optimist's cross-modulated dual delay
+"""XDLY's design constants (docs/design/effects/xdly.md): optimist's cross-modulated dual delay
 (firmware/src/fx/insfx/xdly.c, GPL-3.0-only, the owner's; after the SOMA LYRA-8's idea) at the
 DN2's 48 kHz, in float32, with lines in DDR long enough for seconds.
 
@@ -50,7 +50,7 @@ LINE_B = LINE_A + 4 * LINE
 assert 2 * LINE == STOCK_WORDS
 CHUNK = 4096                         # words cleared a block when the stock delay comes back
 
-# -- the Delay page's second page (docs/fxpage.md, csrc/fxpage): the ColdFire turns the page's knobs (0..127) into
+# -- the Delay page's second page (docs/design/effects/fxpage.md, csrc/fxpage): the ColdFire turns the page's knobs (0..127) into
 # the engine's values, with the formulas below (csrc/fxpage/fxp_derive.h, held to derive() by test/test_fxpage.py),
 # and sends them in the directory page at EX: the change word (0: nothing received yet: the constants), then five
 # float32 words kf kn wl wr sn. Each knob's DEFAULT is the knob whose values are exactly the constants above (so a

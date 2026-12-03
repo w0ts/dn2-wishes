@@ -2,7 +2,7 @@
 
     python scripts/port_os112.py STOCK_1.11(.zip|.syx) STOCK_1.12(.zip|.syx) [--write] [--json OUT]
 
-Without --write it changes nothing and prints what it would do (docs/os112-port.md).
+Without --write it changes nothing and prints what it would do (docs/design/system/os112-port.md).
 
 How it decides, all measured from the two stock images, nothing remembered:
 

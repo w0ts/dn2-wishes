@@ -25,8 +25,9 @@ from typing import Callable
 from . import protocol as P
 from .keys import FUNC, FUNC_OK, SETTINGS
 from .screen import H, W, from_rows
+from .sim_monitor import MonitorSim
 
-SWITCHES = [("HOLD", 0, 1, 1), ("LABELS", 0, 1, 1), ("ARMTIME", 30, 1800, 300)]
+SWITCHES = [("HOLD", 0, 1, 1), ("LABELS", 0, 1, 1), ("ARMTIME", 30, 1800, 300), ("OBCACHE", 0, 1, 0)]
 PAGES = {1: "TRIG", 2: "SRC", 3: "FLTR", 4: "AMP", 5: "FX", 6: "MOD"}
 LIST_PAGE = 100
 # remoteui-6, the build's identity (devtest.c id_step): the code the simulator 'runs', at the C chunk's address
@@ -70,6 +71,8 @@ class ChannelSim:
                                                 "samples": [], "starts": 0})
     profile_mix: tuple = PROFILE_MIX
     id_asked_at: float | None = None                           # the first BUILDINFO; the CRC is ready 0.2 s later
+    arm_gen: int = 0                                           # every transition to armed (a POKE region belongs to one)
+    mon: MonitorSim = field(default_factory=MonitorSim)         # command 80, the debug monitor (sim_monitor.py)
 
     # --- time ---------------------------------------------------------------------------------
     def tick(self) -> int:
@@ -79,8 +82,9 @@ class ChannelSim:
         self.trace.append((self.tick(), kind << 24 | (a & 0xFF) << 16 | (b & 0xFFFF)))
 
     def poll(self) -> None:
-        """dt_poll: due events, releases, the auto-disarm"""
+        """dt_poll: due events, releases, the auto-disarm, a queued CALL (the monitor)"""
         now = self.clock()
+        self.mon.poll(self)
         if self.armed and now - self.last_cmd >= self.sw[2]:
             self._disarm(1)
         if not self.remote:
@@ -201,12 +205,14 @@ class ChannelSim:
         if not self.remote and not P.off_ok(cmd, sub):
             self.counters[1] += 1
             return P.OFF, b""
+        if cmd == P.MONITOR:
+            return (P.ARGS, b"") if "no_mon" in self.faults else self.mon.handle(self, a)
         if cmd == P.BUILDINFO:
             if self.id_asked_at is None:
                 self.id_asked_at = self.clock()
             ready = self.clock() - self.id_asked_at >= 0.2
             crc = zlib.crc32(SIM_CODE) if ready else 0
-            return P.OK, (b"DTB1" + struct.pack(">HBBIBBBB", 1, 0x01, 0x12, 0x1FFF, len(SWITCHES), 128, 64, 8)
+            return P.OK, (b"DTB1" + struct.pack(">HBBIBBBB", 1, 0x01, 0x12, 0x1FFF | (0 if "no_mon" in self.faults else 0x2000), len(SWITCHES), 128, 64, 8)
                           + b"sim".ljust(16, b"\0") + struct.pack(">IB", 1000, self.remote) + SIM_VERSION.ljust(8, b"\0")
                           + struct.pack(">IIIBII", SIM_CODE_LO, len(SIM_CODE), crc, ready, 26_400, 3_300))
         if cmd == P.SWITCH:
@@ -235,6 +241,8 @@ class ChannelSim:
             if not (0x40000000 <= addr and addr + a[4] <= 0x48000000 or 0x80000000 <= addr and addr + a[4] <= 0x80010000
                     or 0x4E6E7100 <= addr and addr + a[4] <= 0x4E6E8100):
                 return P.RANGE, b""
+            if addr == 0x4058F8D4 and a[4] == 4:                     # the audio frame counter moves with the clock
+                return P.OK, a[:4] + struct.pack(">I", int(self.clock() * 1500) & 0xFFFFFFFF)
             return P.OK, a[:4] + bytes((addr + k) & 0xFF for k in range(a[4]))
         if cmd == P.COUNTERS:
             if sub > 1:
@@ -294,6 +302,7 @@ class ChannelSim:
                     self.last_cmd = now
                     if not self.armed:
                         self.armed = True
+                        self.arm_gen += 1
                         self.counters[5] += 1
                         self._trace(1, int(self.destructive))
             elif sub == 2:

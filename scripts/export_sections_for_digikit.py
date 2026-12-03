@@ -1,7 +1,7 @@
 """Hand our own extraction to the emulator, for a firmware it cannot open itself.
 
 `m-dwyer/digikit` decompresses a firmware by **running the updater's own aPLib
-depacker under emulation** rather than reimplementing it (`docs/emulator.md`).
+depacker under emulation** rather than reimplementing it (`docs/guides/tools/emulator.md`).
 That is why its output is worth cross-checking against: the agreement is with
 the device's code, not with another author's reading of it.
 

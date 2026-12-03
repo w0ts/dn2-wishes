@@ -1,4 +1,4 @@
-"""Render the RESONATOR audition WAVs (docs/rings.md): python rings/demos.py"""
+"""Render the RESONATOR audition WAVs (docs/design/machines/rings.md): python rings/demos.py"""
 
 import importlib.util
 import pathlib

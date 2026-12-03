@@ -83,7 +83,7 @@ def film(name: str, patch: pathlib.Path | None) -> list[pathlib.Path]:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("mode", choices=["ascii", "spin", "tunnel"])
-    ap.add_argument("--pgm", type=pathlib.Path, default=ROOT / "site/art/chimera.pgm")
+    ap.add_argument("--pgm", type=pathlib.Path, default=ROOT / "upstream-site/art/chimera.pgm")
     ap.add_argument("--img-dir", type=pathlib.Path, default=ROOT / "docs/img",
                     help="where the strip and the GIFs go (default docs/img)")
     ap.add_argument("--resolve", type=int, default=96)

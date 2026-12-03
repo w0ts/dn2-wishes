@@ -1,4 +1,4 @@
-/* The preset browser's ENGINE filter (2026-11-12; dnfw.waverider.engfilt, docs/engine-filter.md).
+/* The preset browser's ENGINE filter (2026-11-12; dnfw.waverider.engfilt, docs/design/ui/engine-filter.md).
  *
  * The User: "the engine filter in preset should be like tags. no, add a separate engine filter please." So stock's
  * SORTING menu (PRESET > LOAD / SAVE / MANAGE > [LEFT]) gets a row of its own after FILTER, ENGINE (with FILTER's

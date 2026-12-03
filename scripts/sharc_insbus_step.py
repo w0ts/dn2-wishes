@@ -1,4 +1,4 @@
-"""The SHARC runner's insbus step (docs/inserts.md "On the track's bus"): real blocks of the build, PERC
+"""The SHARC runner's insbus step (docs/design/effects/inserts.md "On the track's bus"): real blocks of the build, PERC
 voices sounding, the routing's JUMP after its per-track loop (sw 0x1c1fef, 2026-11-11) landing in wr_inbus
 (dnfw.waverider.dsp.INSBUS_SW), which does the instruction it replaced and JUMPs back to sw 0x1c1ff2
 (dnfw.inserts.bus.RESUME_SW). Each track's bus block (design.BUS_BLOCKS + 0x100 t) captured at both.
@@ -18,8 +18,8 @@ and the unpacked records (design.TABLE) the pre pass would have left.
    track 1's XDLY and track 2's FDN8 play, then every insert OFF (the pass does not walk), then DIST and an
    XDLY elsewhere (it walks, no claim), then both back on the same instances with silent input: every block
    as busref's, and the two tracks' blocks exact zeros after the return (no old tail).
-2c. (2026-11-14, "start fresh") a moved slot 2 that did not run: track 1's TAPE in slot 2 under slot 1's CHOR
-   (moved to the bus), slot 1 OFF (not moved) and back, nothing at all (no walk) and back; silent input from each
+2c. (2026-11-14, "start fresh"; 2026-11-28: nothing moves to the bus, so the bus pass must leave the track alone) track 1's
+   TAPE in slot 2 under slot 1's CHOR, slot 1 OFF and back, nothing at all (no walk) and back; silent input from each
    return: busref's bit for bit, exact zeros on track 1.
 3. The pass alone: OFF, one FDN8 (a clearing block, then steady), one XDLY, eight FDN8 + four XDLY.
 """
@@ -71,7 +71,7 @@ def rows_at(b: int) -> bytes:
 def table(rows: dict) -> bytes:
     out = bytearray(8 * D.RECORDS)
     for (t, j), v in rows.items():
-        out[8 * (2 * t + j):8 * (2 * t + j) + 8] = bytes(v)
+        out[8 * (4 * t + j):8 * (4 * t + j) + 8] = bytes(v)
     return bytes(out)
 
 
@@ -238,7 +238,9 @@ def run(M5, snap, m2mach, m5img, sound, machines) -> dict:
             quiet &= not any(c["out"][0][0] + c["out"][1][0])
     checks["moved slot 2 did not run, back: every track's block as dnfw.inserts.busref's (50 blocks: slot 1 "
            "OFF and back, no walk and back)"] = exact
-    checks["moved slot 2 did not run, back: the moved TAPE changed track 1's block before"] = played
+    # (2026-11-28, fx1-swap) nothing moves to the bus any more: TAPE in a swap's slot under INSERT 1's CHOR runs per voice
+    # in the pre pass, so the bus pass leaves track 1's block as it came (the negative of the check until then)
+    checks["slot 2 under CHOR: the bus pass leaves track 1's block untouched (nothing moves to the bus)"] = not played
     checks["moved slot 2 did not run, back: exact zeros on track 1 after each return, silent input"] = quiet
     numbers["moved slot 2 did not run, back: first mismatch (block)"] = first_bad
     numbers["moved slot 2 did not run, back: run info"] = info
@@ -256,7 +258,7 @@ def run(M5, snap, m2mach, m5img, sound, machines) -> dict:
                                 **{(8 + t, 1): rec(D.XDLY, t, 127, 60, 70, 60, 0, 98) for t in range(4)}}, 34)):
         par = bytearray(8 * D.RECORDS)
         for (t, j), v in rows.items():
-            par[8 * (2 * t + j):8 * (2 * t + j) + 8] = bytes(v)
+            par[8 * (4 * t + j):8 * (4 * t + j) + 8] = bytes(v)
         r, res = None, None
         for k_call in range(calls):
             r = (out["state"] if r is None else r).fresh_call(dsp.INSBUS_SW, regs={})

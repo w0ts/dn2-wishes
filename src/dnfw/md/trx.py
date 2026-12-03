@@ -1,4 +1,4 @@
-"""TRX: the Machinedrum's analog-modelled machines (docs/md.md), in two halves."""
+"""TRX: the Machinedrum's analog-modelled machines (docs/design/md-mnm/md.md), in two halves."""
 
 from __future__ import annotations
 

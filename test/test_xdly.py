@@ -1,4 +1,4 @@
-"""XDLY (docs/xdly.md): the DSL program's model against the reference, bit for bit, the lines
+"""XDLY (docs/design/effects/xdly.md): the DSL program's model against the reference, bit for bit, the lines
 word for word, and the design's numbers. The SHARC runner's xdly step holds the assembled code
 to the same reference."""
 

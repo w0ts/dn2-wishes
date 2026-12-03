@@ -1,4 +1,4 @@
-"""v0.61: the factory tunings against their definitions (docs/microtuning.md)."""
+"""v0.61: the factory tunings against their definitions (docs/design/ui/microtuning.md)."""
 from dnfw.waverider import tunings as T
 
 

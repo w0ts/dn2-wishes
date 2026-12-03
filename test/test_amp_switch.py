@@ -1,4 +1,4 @@
-"""AMP ON/OFF for the drum machines (csrc/msel/ampsw.c, dnfw.waverider.ampsw, docs/live-select.md "AMP ON/OFF"): the
+"""AMP ON/OFF for the drum machines (csrc/msel/ampsw.c, dnfw.waverider.ampsw, docs/design/ui/live-select.md "AMP ON/OFF"): the
 drum table, the record field, the ColdFire -> DSP word, the DSP's two hooks as placed, the C's entries and the gate steps
 that drive them (scripts/emu_amp_switch.py, scripts/sharc_ampsw_step.py)."""
 
@@ -25,7 +25,7 @@ def test_the_drum_machines_by_name():
     ty, slot, lo, dmin, dmax = pl
     assert AS.is_drum(ty, (lo + dmin) << 8) and AS.is_drum(ty, (lo + dmax) << 8 | 0xFF)
     assert not AS.is_drum(ty, (lo + dmin - 1) << 8)
-    assert not any(AS.is_drum(t, 0) for t in (0, 1, 2, 3, 4, 6, built["TB303"], built["ANALOG2"], built["JUNO"]))
+    assert not any(AS.is_drum(t, 0) for t in (0, 1, 2, 3, 4, 6, built["TB303"], built["ANALOG2"]))
 
 
 def test_the_field():
@@ -82,8 +82,14 @@ def test_the_dsp_hooks():
     body = [ln for ln in lines if ln and not ln.startswith(".") and not ln.endswith(":")]
     assert lines.index("wr_asw_b.:") < lines.index("wr_asw_a.:")       # B the object's start (ENTRY_B_SW)
     assert AS.ENTRY_B_SW == AS.CODE_SW and obj_b_target(code) == AS.CODE_SW
-    assert f"JUMP {AS.SITE_A_RESUME:#x};" in body and f"JUMP {AS.SITE_B_RESUME:#x};" in body
-    assert all(x in body for x in AS.SITE_A_DISPLACED) and AS.SITE_B_DISPLACED in body
+    assert f"JUMP {AS.SITE_B_RESUME:#x};" in body and AS.SITE_B_DISPLACED in body
+    from dnfw.filter2 import design as F2
+    if "f2" in code:                    # 2026-11-22: hook A goes on through FILTER 2's wr_f2, which replays them
+        f2 = [ln.split("//")[0].strip() for ln in (ROOT / "csrc/waverider/sharc/f2.asm").read_text().splitlines()]
+        assert f"JUMP {F2.F2_SW:#x};" in body and f"JUMP {AS.SITE_A_RESUME:#x};" not in body
+        assert f"JUMP {AS.SITE_A_RESUME:#x};" in f2 and all(x in f2 for x in AS.SITE_A_DISPLACED)
+    else:
+        assert f"JUMP {AS.SITE_A_RESUME:#x};" in body and all(x in body for x in AS.SITE_A_DISPLACED)
     obj = dsp.objects()
     assert len(obj["ampsw_a_jump"]) == 6 and len(obj["ampsw_b_jump"]) == 6
     assert len(obj["ampsw"]) + dsp.L2_TAIL <= AS.CODE_SPAN

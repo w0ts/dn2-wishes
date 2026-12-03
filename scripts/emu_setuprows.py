@@ -1,4 +1,4 @@
-"""The routes popup's MOD SETUP rows made editable (csrc/matrix/setup.c, routes_pop.c; docs/matrix.md "MOD SETUP's rows",
+"""The routes popup's MOD SETUP rows made editable (csrc/matrix/setup.c, routes_pop.c; docs/design/modulation/matrix.md "MOD SETUP's rows",
 the User 2026-11-21: "like other rows!") on the ColdFire emulator, OS 1.12.
 
     emu_setuprows.py --build BUILD.syx --snapshot <ui800M snapshot of this build> [--scenario ...] [--json OUT]
@@ -7,9 +7,10 @@ the User 2026-11-21: "like other rows!") on the ColdFire emulator, OS 1.12.
 edit    the popup on track 1's FREQ (FLTR), through the keys: a turn on VEL's row writes stock's depth word through
         stock's own object (its setEntry / setDepth run: the sound and every voice of the track hold it), the entry in
         the source's first free place; YES on MW's row adds one at +32 there; FULL at 4 (PB's four places in use: YES
-        and a turn add nothing); a long NO deletes VEL's (its place freed); NO mutes MW's (the sound unchanged, the
-        voices' copies at depth 0, the record's mark), YES unmutes it; two AT entries into FREQ merged by a turn (one
-        entry, the depths summed and turned); FUNC + NO deletes ours and MOD SETUP's into FREQ.
+        and a turn add nothing); FUNC + NO deletes VEL's (its place freed); YES mutes MW's (the sound unchanged, the
+        voices' copies at depth 0, the record's mark), YES again unmutes it; two AT entries into FREQ merged by a turn
+        (one entry, the depths summed and turned); FUNC + NO held deletes ours and MOD SETUP's into FREQ (2026-12-01
+        keys: YES toggles, FUNC + NO deletes one, held all, NO closes).
 offers  NOT IN SETUP: for every slot, the popup's answer (mxs_offers) is stock's MOD SETUP list's (the builder called by
         hand, want 0x200); on ENV2's page (its ATK, slot 0xE0) a turn and YES on VEL's row add nothing.
 frame   the frame's parameter path (the smoother, MOD SETUP, the evaluator call) on 16 voices of track 1: stock's copy
@@ -161,12 +162,12 @@ def scenario_edit(a, report, sym):
     check("edit: YES on MW's empty row adds its entry at +32 (0x2000) in its first place", mw[0] == (0x2000, FREQ)
           and mw[1:] == [(0, 0)] * 3, f"{mw}")
     r.quiet()
-    # mute: NO, the sound unchanged, the voices' copies at depth 0, a mark; YES unmutes
-    r.panel.tap(NO)
+    # mute: YES (2026-12-01: a toggle), the sound unchanged, the voices' copies at depth 0, a mark; YES again unmutes
+    r.panel.tap(YES)
     r.quiet()
     mw_m, vm, vo = entries(m, snd, MW), voice_entries(m, 0, MW), voice_entries(m, 5, MW)
     rep["mute"] = {"sound": mw_m, "voice1": vm, "voice6": vo, "marks": r.marks().hex()}
-    check("edit: NO mutes MW's entry: the sound unchanged (stock firmware plays it)", mw_m == mw, f"{mw_m}")
+    check("edit: YES mutes MW's entry: the sound unchanged (stock firmware plays it)", mw_m == mw, f"{mw_m}")
     check("edit: ... the record holds its mark", r.marks() == bytes([LIST[MW] << 2 | 0, FREQ, 0x20, 0x00]),
           r.marks().hex())
     check("edit: ... the track's voices copy it at depth 0 (heard as 0)", vm[0] == (0, FREQ), f"{vm}")
@@ -174,7 +175,7 @@ def scenario_edit(a, report, sym):
     r.panel.tap(YES)
     r.quiet()
     vm2 = voice_entries(m, 0, MW)
-    check("edit: YES unmutes it: the mark gone, the voices hear it again", vm2[0] == (0x2000, FREQ) and r.marks() == b"",
+    check("edit: YES again unmutes it: the mark gone, the voices hear it again", vm2[0] == (0x2000, FREQ) and r.marks() == b"",
           f"{vm2} {r.marks().hex()}")
     # FULL: PB's four places in use
     check("edit: PB's row lit", r.to_row(ROW0 + PB))
@@ -187,12 +188,12 @@ def scenario_edit(a, report, sym):
     check("edit: PB full (4/4): YES and a turn add nothing, nothing written", entries(m, snd, PB) == pb0
           and r.calls.take() == {"entry": 0, "depth": 0}, f"{entries(m, snd, PB)}")
     r.panel.screen("edit_pb_full")
-    # a long NO deletes VEL's entry: its place freed
+    # FUNC + NO deletes VEL's entry: its place freed
     check("edit: VEL's row lit again", r.to_row(ROW0 + VEL))
-    r.long_no()
+    r.del_one()
     r.quiet()
     vel3 = entries(m, snd, VEL)
-    check("edit: a long NO deletes VEL's entry, its place freed (the other entry kept)",
+    check("edit: FUNC + NO deletes VEL's entry, its place freed (the other entry kept)",
           vel3 == [(0x0100, 40), (0, 0), (0, 0), (0, 0)], f"{vel3}")
     # duplicates: AT's two entries into FREQ merged by a turn
     check("edit: AT's row lit", r.to_row(ROW0 + AT))
@@ -201,13 +202,13 @@ def scenario_edit(a, report, sym):
     rep["merge"] = at
     check("edit: AT's two entries into FREQ merged into the first, the depths summed and turned (0x0A00 + the turn)",
           at[0] == (0x0A00 + 0x100 * took, FREQ) and at[1] == (0x0100, 41) and at[2] == (0, 0), f"{at} (took {took})")
-    # FUNC + NO: ours and MOD SETUP's into FREQ
+    # FUNC + NO held: ours and MOD SETUP's into FREQ
     MX.put_routes(m, sym, 0, [(3, FREQ, 0x5000)], call=lambda *x: MO.guest(m, *x))   # ENV1 -> FREQ
     put_entries(m, snd, KEY, [(0x0300, FREQ), (0, 0), (0, 0), (0, 0)])
-    r.func_no()
+    r.del_all()
     r.quiet()
     left = [(j, e) for j in range(6) for e in entries(m, snd, j) if e[1] == FREQ]
-    check("edit: FUNC + NO deletes ours and every MOD SETUP entry into FREQ (the others kept)",
+    check("edit: FUNC + NO held deletes ours and every MOD SETUP entry into FREQ (the others kept)",
           not left and not r.routes() and entries(m, snd, AT)[1] == (0x0100, 41) and entries(m, snd, PB) == pb0,
           f"left {left}, routes {r.routes()}")
     check("edit: the popup still up", r.visible() == 1)
@@ -385,7 +386,7 @@ def scenario_exact(a, report, sym):
 
 def scenario_look(a, report, sym):
     """the screens for scratch/setup-rows.png"""
-    from emulib.panel import DOWN, NO
+    from emulib.panel import DOWN, YES
     r = pop_rig(a, sym, "look")
     if r is None:
         return
@@ -405,7 +406,7 @@ def scenario_look(a, report, sym):
     r.open(100)
     check("look: the popup is up", r.visible() == 1)
     r.to_row(ROW0 + MW)
-    r.panel.tap(NO)
+    r.panel.tap(YES)                                    # (muted: YES toggles, 2026-12-01)
     r.quiet()
     shots = []
     for name, row in (("top", 0), ("setup", ROW0 + MW), ("bottom", ROW0 + KEY)):

@@ -1,4 +1,4 @@
-"""v0.27: the frame-time guard (docs/sharc-load.md, "The frame-time guard").
+"""v0.27: the frame-time guard (docs/research/sharc/sharc-load.md, "The frame-time guard").
 
 The owner's v0.26 report: two PERC tracks p-locked with a sample track and an FM track
 gave a loud click and then no audio at all until a reboot. Each of our voices runs inside
@@ -13,7 +13,7 @@ and counted. The time a frame has is measured: entry_mark.asm stores EMUCLK as t
 handler calls the per-block routine (MARK0), once a frame, so the difference between
 two frames' MARK0 is the frame's length in cycles; the limit is about 0.6 of it (the
 stock work after our voices, the effects and the mix, took about 0.29 of a frame on the
-instrument, docs/sharc-load.md). Each voice's own cost is measured too, around its
+instrument, docs/research/sharc/sharc-load.md). Each voice's own cost is measured too, around its
 render, and the next block expects one and a half times it (at least FLOOR).
 
 Emit only: the DSP code, not the model. The runner's EMUCLK does not move, so there the
@@ -46,7 +46,7 @@ MARK = 0x2DE124                  # block_count.asm: EMUCLK at our entry
 IDLE_TOTAL = 0x2DE110            # idle_load.asm: the idle task's cycles, cumulative
 COST_PERC = GUARD + 0x40         # 16 words: each PERC slot's last cost, cycles
 COST_SMP = GUARD + 0x80          # 16 words: each sample slot's
-# v0.34: the output guard's record (docs/timing-model.md): which voice went non-finite and
+# v0.34: the output guard's record (docs/research/coldfire/timing-model.md): which voice went non-finite and
 # where its memory first held a non-finite word, so the unit can say what poisons a voice
 BLOWN_COUNT = GUARD + 0xC0       # voices wiped, cumulative
 BLOWN_INFO = GUARD + 0xC4        # the last: slot | machine type << 8
@@ -97,6 +97,20 @@ assert INS_LO_END <= GUARD
 # sent beside CLIPMASK in the clip packet, then cleared. In the two free words after PERC's scratch (0x2ddfe8)
 CLIPTRK = INS_LO - 0x08
 CLIPTRK_RET = 16                 # bit 16 + r: send return r (0 the delay)
+# 2026-11-22 (the system meter's CUT, csrc/meter/skips.c): the voices the guard ended for time, cumulative: a voice
+# stolen (it rests until its next note) or a sample voice stopped (left out twice in a note). The second of the two
+# free words after PERC's scratch (CLIPTRK the first); whatever RAM held at power-on: the ColdFire counts its
+# differences only. Sent as the idle packet's unit 42 (dnfw.sampler.program; it carried INS_TSKIP[0], type OFF,
+# which nothing counts)
+STEALS = INS_LO - 0x04
+
+
+def count_steal(p) -> None:
+    """STEALS + 1. Emit only. Clobbers R9, R10."""
+    p.ld(9, STEALS)
+    p.iconst(10, 1)
+    p.iop(9, 9, "+", 10)
+    p.st(STEALS, 9)
 INS_HOLD = 64                    # 2026-11-12 (ins_gate): blocks an instance, once refused, must fit in a row to come back
 
 
@@ -146,6 +160,7 @@ def fresh(p, r: int = 12) -> None:
 WHERE_NONE = 0xFFFF              # the voice's delay lines held nothing non-finite (its state, input or effects did)
 WHERE_DELAY = 0x8000             # | the first non-finite delay-line word's index (0..2047)
 LIMIT_DEFAULT = 400_000          # until a frame has been measured: 0.6 of 666,667 (1 GHz, 1,500 frames a second)
+FRAME_CYCLES = 666_667           # (the same frame, for the ColdFire's VOICE BUDGET: dnfw.load, csrc/load/load.c)
 FLOOR = 60_000                   # what a voice is expected to cost at least
 PERIOD_MIN, PERIOD_MAX = 300_000, 3_000_000
 
@@ -502,6 +517,7 @@ def around(p, t_word: int, cost: int, buffers: int, voice, rests: int | None = N
             p.seti(4, 9)
             p.iconst(9, rest_blocks)
             p.sti(0, 4, 9)
+            count_steal(p)                   # 2026-11-22: the meter's CUT
         if strikes is None:
             p.comment("v0.36: stolen: it rests until its next note")
             steal()
@@ -543,7 +559,8 @@ def around(p, t_word: int, cost: int, buffers: int, voice, rests: int | None = N
             p.setR(10, 1 << (p.r[9] & 31))
         p.ld(8, struck)
         p.iop(11, 8, "AND", 10)
-        p.ifz(11, "NE", stop, lambda: (p.iop(8, 8, "OR", 10), p.st(struck, 8)))
+        p.ifz(11, "NE", lambda: (stop(), count_steal(p)),   # (2026-11-22: the meter's CUT)
+              lambda: (p.iop(8, 8, "OR", 10), p.st(struck, 8)))
         p.ld(9, t_word)                        # I5 again: the slot's cost word
         p.lsh(9, 9, 2)
         p.iconst(10, cost)

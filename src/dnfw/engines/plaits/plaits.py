@@ -1,4 +1,4 @@
-"""PLAITS: Mutable Instruments Plaits' engines as a Monomachine-style machine (docs/plaits.md):
+"""PLAITS: Mutable Instruments Plaits' engines as a Monomachine-style machine (docs/design/machines/plaits.md):
 WAVESHAPING (WS) here, the others in their own modules (dnfw.mnm.plaits_*). A port of Emilie
 Gillet's C++ (github.com/pichenettes/eurorack, plaits/dsp/engine/waveshaping_engine.cc,
 dsp/oscillator/oscillator.h; MIT, THIRD-PARTY.md). GRANULAR FORMANT (GRAIN) was here until

@@ -1,6 +1,6 @@
 """CZ as the DSP computes it: the contract `cz.asm` is held to, bit for bit.
 
-`cz/model.py` is the sound (`docs/cz.md`). This is a CZ voice in float32, in the
+`cz/model.py` is the sound (`docs/design/machines/cz.md`). This is a CZ voice in float32, in the
 operations and the order the SHARC code performs them (the rules of `dnfw.ping.live`).
 Machine type 7; every voice slot whose record says so.
 

@@ -48,7 +48,12 @@ def converted_snapshot(entry=12, lfo_w=30, depths=((0x432B, 0x4021, 0x4240), (0x
     (MX_PASS); voice v plays track v"""
     tab_b = 23 * entry + 36
     nx1 = 23 * entry + 24
-    size = 720 + 33 * tab_b + 4 * 16 * lfo_w + 2 * 2 * 16 * 101 + 32
+    env_out = 720 + 33 * tab_b
+    if lfo_w == 8:                      # (2026-12-02) env_out's rows 8 words, aligned 16; the size a multiple of 16
+        env_out = (env_out + 15) & ~15
+    size = env_out + 4 * 16 * lfo_w + 2 * 2 * 16 * 101 + 32
+    if lfo_w == 8:
+        size = (size + 15) & ~15
     m = Mem()
     m.write(MX_RAM, struct.pack(">I", 0x4D580000 | size))
     m.write(attkit.KIT_PTR, struct.pack(">I", KIT))
@@ -73,7 +78,7 @@ def convert_old(m, t):
     return [dep_of(m, t, lfo) for lfo in range(3)]
 
 
-@pytest.mark.parametrize("entry,lfo_w", [(12, 30), (12, 40), (8, 30), (8, 40)])
+@pytest.mark.parametrize("entry,lfo_w", [(12, 8), (8, 8), (12, 30), (12, 40), (8, 30), (8, 40)])
 def test_the_kit_is_stored_back_and_converts_once(entry, lfo_w):
     depths = ((0x432B, 0x4021, 0x4240), (0x6000, 0x3000, 0x4000))
     m = converted_snapshot(entry, lfo_w, depths)

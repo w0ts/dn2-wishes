@@ -577,7 +577,7 @@ class Snare:
 # (no anti-aliasing) on the 808's six at its 47.98 % duty, their phases 32-bit integers (they wrap by themselves and
 # a square is one signed compare: the edges are the DSP's to the sample, so the reference counts them the same way),
 # the stmlib SVF, one level per type, the choke (an OPEN voice's envelope falls in 3 ms when a CLOSED hit lands on
-# its track: docs/drum.md)
+# its track: docs/design/machines/drum.md)
 EXP2_POLY = (0.00021877562525891297, 0.0012387871006721122, 0.009684565724072036, 0.05548044028510092,
              0.2402304964795069, 0.6931469295754649, 1.000000002548704)   # PERC's exp2 (plk.exp2p; a copy)
 HAT_F808 = (205.3, 304.4, 369.6, 522.7, 540.0, 800.0)                     # Werner, Abel, Smith, ICMC-SMC 2014

@@ -28,7 +28,8 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import emu_insframe_ab as IA            # noqa: E402
 from emulib import mxlayout             # noqa: E402
 
-SLOTS = 23
+SLOTS = mxlayout.SLOTS                  # (2026-11-30: 16 route slots, was 23)
+BK0 = 0x400                             # (sram-p0) sram_pool.h SP_BK0: a knob-row cell is its byte offset - BK0 (< 0)
 ROW0 = 0x800068E4 + 34                  # matrix.c OUT_B + 34: a route's cell is an offset from the voice row's slot 0
 
 
@@ -37,14 +38,19 @@ class Run(IA.Run):
         super().__init__(build, snap, sym, seed)
         from dnfw.waverider import pages
         self.L = mxlayout.of_size(self.size)
-        lfo0 = pages.lfo4_moved()["LFO_LIVE"] + 4                       # matrix.c LFO_OUT(0)
+        lfo0 = pages.stock_bases()["LFO_LIVE"] + 4                       # matrix.c LFO_OUT(0)
         self.eoff = (self.mx + self.L.env_out - lfo0) & 0xFFFFFFFF      # the 12-byte table's source base
+        if self.L.lfo_w in (0, 8):                                      # (2026-12-02, 3a) row-relative already (sram-p0:
+            self.eoff = 0                                               # env_out in SRAM, still row-relative)
 
     def where(self, cell: int) -> int:
         """a cell outside the voice row (the scratch row, the ENV2 knob rows: in MX_RAM, whose layout moves them) as
         its area and its offset in it; a row cell 0"""
         if 0 <= cell < 202:
             return 0
+        if self.sram:                                                   # (2026-12-02, sram-p0) the voice's knob row
+            off = cell + BK0                                            # in SRAM (SP_B): offset - SP_BK0, < 0
+            return 0xE0000000 | off if cell < 0 and 0 <= off < 2 * mxlayout.KROW_CELLS else 0xBAD00000 | (cell & 0xFFFFF)
         a = (cell + ROW0) & 0xFFFFFFFF
         rel = a - self.mx
         if self.L.e2row <= rel < self.L.iroute:
@@ -77,8 +83,8 @@ class Run(IA.Run):
         mx, L = parts[k], self.L
         parts[k] = mx[4:L.tab]                                          # the header, not the magic
         parts.insert(k + 1, self.tables(mx))
-        parts.insert(k + 2, mx[L.env_out:])
-        return parts
+        parts.insert(k + 2, mx[L.iroute:] if self.sram else mx[L.env_out:])   # (sram-p0: env_out, the rows in SRAM,
+        return parts                                                    # compared by emu_insframe_ab.state)
 
 
 def main():
@@ -93,14 +99,19 @@ def main():
     sym = json.loads((TREE / "src/dnfw/mods/waverider_code.json").read_text())["layout"]
     syma = json.loads(pathlib.Path(a.syma).read_text())["layout"]
     bad = 0
-    names = ([f"area {at:#x}" for at, _ in IA.AREAS] + ["mx_state header", "mx_state tables (values)",
-             "mx_state env_out .. iroute", "insert cells read"] + [s for s, _ in IA.INS_SYMS])
     for seed in [int(x) for x in a.seeds.split(",")]:
         ra, rb = Run(a.a, a.snapshot, syma, seed), Run(a.b, a.snapshot, sym, seed)
         print(f"seed {seed}: A entry {ra.L.entry} B, table {ra.L.tab_b} B; B entry {rb.L.entry} B, table {rb.L.tab_b} B",
               flush=True)
         if ra.L.lfo_w != rb.L.lfo_w:
             raise SystemExit("A and B differ in DN2_LFO4: not an A/B of DN2_ROUTE8")
+        if (ra.sram or rb.sram) and ra.L.entry != rb.L.entry:
+            raise SystemExit("(2026-12-02, sram-p0) the SRAM pool's live tables are 12-byte routes (sram_pool.h SP_TAB_B):"
+                             " DN2_ROUTE8 does not build with it")
+        nb = IA.names(rb.sram)
+        k0 = len(IA.AREAS)
+        names = nb[:k0] + ["mx_state header", "mx_state tables (values)",
+                           "mx_state iroute" if rb.sram else "mx_state env_out .. iroute"] + nb[k0 + 1:]
         first = None
         for f in range(a.frames):
             x, y = ra.frame(f), rb.frame(f)

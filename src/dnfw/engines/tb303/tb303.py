@@ -1,7 +1,7 @@
 """TB303: an acid bass voice, a port of the Open303 engine (Robin Schmidt, MIT) as Schwung 303
 configures it (github.com/charlesvestal/schwung-303, GPL-3.0-only: src/dsp/open303/,
 plugin.cpp with its Devilfish modifications off, no drive stage; THIRD-PARTY.md), as a
-Monomachine-style machine (docs/tb303.md).
+Monomachine-style machine (docs/design/machines/tb303.md).
 
 One voice per track at 44.1 kHz (PERC's stream), Open303's own rate. Per sample: the pitch's slew
 (12 ms), the filter envelope (a decay, two RC smoothers, the accent's), the cutoff, the amp

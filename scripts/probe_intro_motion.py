@@ -2,7 +2,7 @@
 
 Backlog §9, a custom start-up animation. The intro is a copy loop that samples a
 static source bitmap at `table[i] + scroll` for each panel pixel
-(`docs/display-path.md`). A new animation is therefore new data -- but which data
+(`docs/research/coldfire/display-path.md`). A new animation is therefore new data -- but which data
 depends on the answers here:
 
 - if the **table** is built once and only the **scroll** changes, the animation

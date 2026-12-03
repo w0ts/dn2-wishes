@@ -1,6 +1,6 @@
 """One parameter record: the fixed-width struct that describes a single knob.
 
-Layout and evidence are in `docs/lfo-parameters.md`. The short version: a
+Layout and evidence are in `docs/research/parameters/lfo-parameters.md`. The short version: a
 record is a run of big-endian words whose **last three** are pointers to
 `[long name][page label][short name]`, and whose first is a handler function
 pointer. The Digitone II uses 15 words, the Digitone 1 uses 13.
@@ -130,7 +130,7 @@ class Record:
         """Whether (group, id) names this record.
 
         The first records of the DN2 table carry UNSET in both, so something
-        reaches them by array index instead. See `docs/lfo-parameters.md`.
+        reaches them by array index instead. See `docs/research/parameters/lfo-parameters.md`.
         """
         return self.group is not None and self.parameter_id is not None
 

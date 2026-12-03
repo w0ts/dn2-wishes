@@ -1,4 +1,4 @@
-"""The SHARC runner's fdn8 step (docs/fdn8.md): the FX bus's reverb call, sw 0x1c1d11 to its
+"""The SHARC runner's fdn8 step (docs/design/effects/fdn8.md): the FX bus's reverb call, sw 0x1c1d11 to its
 return at 0x1c1d18, run on the stock section 7 and on the build, block after block.
 
 1. TYPE = stock (k 48 not 0): the build runs the stock reverb, and every block's output,

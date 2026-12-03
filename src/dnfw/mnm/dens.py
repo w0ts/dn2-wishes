@@ -1,4 +1,4 @@
-"""DPRO-DENS (docs/mnm.md; the Monomachine's P:0x147D01/1C/1D): four oscillators reading one
+"""DPRO-DENS (docs/design/md-mnm/mnm.md; the Monomachine's P:0x147D01/1C/1D): four oscillators reading one
 Digibank wave (WAVE: knob >> 1, here n & 31 of the stand-in) at 2x, three of them at PCH2..4's
 ratios (x:0x101AFB: semitones -12..+12 and just intervals; the middle, 1.0, is OFF), each
 band-limited by mip level with a crossfade over each octave's top 1/16 toward the low-byte

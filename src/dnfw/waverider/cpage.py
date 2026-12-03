@@ -27,24 +27,32 @@ LINK_SOURCES = [SOURCE.parents[1] / "sampler" / "link.c", SOURCE.parents[1] / "s
                 SOURCE.parents[1] / "sampler" / "slice.c",
                 SOURCE.parents[1] / "sampler" / "lib.c",
                 SOURCE.parents[1] / "sampler" / "pools.c",          # v0.38: per-project pools
+                SOURCE.parents[1] / "sampler" / "linkread.c",       # link 8: reading back (backup), a list put back
                 SOURCE.parents[1] / "sampler" / "erase.c",          # v0.39: ERASE MOD DATA
                 SOURCE.parents[1] / "sampler" / "rectrig.c",        # v0.41: REC trigs, buffers, QREC/QPLAY
                 SOURCE.parents[1] / "sampler" / "tune.c",           # v0.61: microtuning
                 SOURCE.parents[1] / "sampler" / "perf.c",           # v0.69: PERFORM (upstream)
                 SOURCE.parents[1] / "sampler" / "dmove.c",          # v0.69.2: our +Drive data out of upstream's places (once)
-                SOURCE.parent / "lzma7.c",                          # 2026-11-11: section 7 as LZMA (docs/lzma7.md)
+                SOURCE.parents[1] / "sampler" / "pause.c",          # 2026-11-28: the transfer pause (prototype)
+                SOURCE.parent / "lzma7.c",                          # 2026-11-11: section 7 as LZMA (docs/design/system/lzma7.md)
                 SOURCE.parent / "lzma7cache.c", SOURCE.parent / "lzma7late.S",   # ... decoded once, kept on the +Drive
-                SOURCE.parents[1] / "safemode" / "normal.c",           # 2026-11-21: SAFE MODE's normal-boot half (docs/safe-mode.md)
+                SOURCE.parents[1] / "safemode" / "normal.c",           # 2026-11-21: SAFE MODE's normal-boot half (docs/design/system/safe-mode.md)
+                SOURCE.parents[1] / "safemode" / "stock7rx.c",         # 2026-11-22: stock's DSP program for SAFE MODE, its way in (7D 02)
+                SOURCE.parents[1] / "multitone" / "guestrx.c",         # 2026-11-25: Multitone's guest receiver (7D 03), healthy report
+                SOURCE.parents[1] / "multitone" / "msg.c",             # 2026-11-25: Multitone's progress bar, the guest's half
+                SOURCE.parents[1] / "multitone" / "guestbar.c",        # 2026-11-26: ... its steps, no logo on a guest boot, the build's name
+                SOURCE.parents[1] / "multitone" / "guestbar.S",        # 2026-12-02: ... and through stock's boot after the upload
                 SOURCE.parents[1] / "jump" / "jump.c", SOURCE.parents[1] / "jump" / "hooks.S",   # DIRECT JUMP
                 SOURCE.parents[1] / "slides" / "slide.c", SOURCE.parents[1] / "slides" / "hooks.S", SOURCE.parents[1] / "modulation" / "snap.S",   # parameter slides
                 SOURCE.parents[1] / "meter" / "meter.c", SOURCE.parents[1] / "meter" / "hooks.S",   # the system meter
                 SOURCE.parents[1] / "meter" / "quiet.c",              # ... the CPU label quiet while stock loads or upgrades
                 SOURCE.parents[1] / "meter" / "mixer.c",              # ... the MIXER pages' meters and the CLIP label (2026-11-20)
                 SOURCE.parents[1] / "meter" / "startup.c",            # ... DSP and CLIP quiet while the DN2 starts (2026-11-20)
-                SOURCE.parents[1] / "fdn8" / "ui.c",                 # FDN8's TYPE knob and names (docs/fdn8.md)
-                SOURCE.parents[1] / "xdly" / "ui.c",                 # XDLY's TYPE knob and names (docs/xdly.md)
-                SOURCE.parents[1] / "fxpage" / "fxp.c",               # the send pages' second page (docs/fxpage.md)
-                SOURCE.parents[1] / "inserts" / "ins.c",              # the per-track inserts' page (docs/inserts.md)
+                SOURCE.parents[1] / "meter" / "skips.c",              # ... what the guard left out, since power-on (2026-11-22)
+                SOURCE.parents[1] / "fdn8" / "ui.c",                 # FDN8's TYPE knob and names (docs/design/effects/fdn8.md)
+                SOURCE.parents[1] / "xdly" / "ui.c",                 # XDLY's TYPE knob and names (docs/design/effects/xdly.md)
+                SOURCE.parents[1] / "fxpage" / "fxp.c",               # the send pages' second page (docs/design/effects/fxpage.md)
+                SOURCE.parents[1] / "inserts" / "ins.c",              # the per-track inserts' page (docs/design/effects/inserts.md)
                 SOURCE.parents[1] / "inserts" / "store.c",            # ... saved with the project (2026-11-10)
                 SOURCE.parents[1] / "inserts" / "ovw.c",              # ... FX on release, the overview held (2026-11-17)
                 SOURCE.parents[1] / "inserts" / "ovw_draw.c",         # ... the page keys' overviews drawn (2026-11-17)
@@ -60,19 +68,57 @@ LINK_SOURCES = [SOURCE.parents[1] / "sampler" / "link.c", SOURCE.parents[1] / "s
                 SOURCE.parents[1] / "msel" / "msel.c",               # MACHINE SEL in two columns (2026-11-11)
                 SOURCE.parents[1] / "msel" / "live.c",               # ... LIVE SELECT, its PERSONALIZE row (2026-11-12)
                 SOURCE.parents[1] / "msel" / "ampsw.c",              # AMP ON/OFF for the drum machines (2026-11-20)
+                SOURCE.parents[1] / "fxswap" / "fxs.c",              # FX 1/3's BR / OVER / SRR swaps (2026-11-28)
+                SOURCE.parents[1] / "cue" / "cue.c",                 # CUE to USB: FUNC tapped / held + [TRIG] (2026-11-30)
+                SOURCE.parents[1] / "modeled" / "led.c",             # the play mode dim on PTN / SONG (2026-12-02)
+                SOURCE.parents[1] / "macros" / "mac.c",              # MACROS: FUNC + [FLTR] twice (2026-12-01)
+                SOURCE.parents[1] / "filter2" / "f2.c",              # FILTER 2's values and words (2026-11-22)
+                SOURCE.parents[1] / "filter2" / "f2_page.c",         # ... its pages FLTR 3/4, 4/4 (2026-11-26)
                 SOURCE.parents[1] / "load" / "load.c",               # the DSP load budget at note-on (2026-11-12)
                 SOURCE.parents[1] / "load" / "hooks.S",
                 SOURCE.parents[1] / "msel" / "live.S",
                 SOURCE.parent / "popup_stock.c",                      # ... on stock parameters' lists
-                SOURCE.parents[1] / "devtest" / "devtest.c",          # the test channel (docs/remote-ui.md, 2026-11-11)
+                SOURCE.parent / "dots.c",                             # the overview's star in the page dots (2026-12-01)
+                SOURCE.parents[1] / "devtest" / "devtest.c",          # the test channel (docs/guides/tools/remote-ui.md, 2026-11-11)
                 SOURCE.parents[1] / "devtest" / "whitelist.c",        # ... its one whitelist
-                SOURCE.parents[1] / "wishes" / "table.c",             # the wishes record (docs/wishes-record.md)
+                SOURCE.parents[1] / "livectl" / "live.c",             # live control: a USB host follows the sequencer (docs/design/live-control/live-control.md, 2026-11-23)
+                SOURCE.parents[1] / "livectl" / "rt.c",               # ... the notes and the playhead on stock's MIDI-out schedule (2026-12-03)
+                SOURCE.parents[1] / "livectl" / "hooks.S",
+                SOURCE.parents[1] / "livectl" / "edit.c",             # stage 2: ERASE, STEP, TRACK (2026-11-24)
+                SOURCE.parents[1] / "livectl" / "info.c",             # stage 4: SCALE, PATTERNS, SONG, read-only (2026-11-24)
+                SOURCE.parents[1] / "livectl" / "play.c",             # stage 5: PLAY, notes as the keyboard plays them (2026-11-24)
+                SOURCE.parents[1] / "livectl" / "msg.c",              # ... MESSAGE, a text over the page
+                SOURCE.parents[1] / "livectl" / "set.c",              # stage 6: SCALE / MIXER / MUTE SET (2026-11-24)
+                SOURCE.parents[1] / "livectl" / "rec.c",              # stage 7: RECORD, stock's live recording (2026-11-24)
+                SOURCE.parents[1] / "livectl" / "seq.c",              # stage 8: CHAIN / PATTERN / TRANSPORT (2026-11-25)
+                SOURCE.parents[1] / "livectl" / "jank.c",             # stage 9: JANK MENU, its SETTINGS row and page (2026-11-25)
+                SOURCE.parents[1] / "livectl" / "jank.S",
+                SOURCE.parents[1] / "livectl" / "linkmode.c",         # ... LINK MODE, [PLAY] / [STOP] asked of the host
+                SOURCE.parents[1] / "livectl" / "chg.c",              # stage 12: change signals, LIVE STATUS protocol 11 (2026-11-30)
+                SOURCE.parents[1] / "livectl" / "preset.c",           # stage 13: PRESET (72), Load in current track (2026-11-30)
+                SOURCE.parents[1] / "livectl" / "usbbox.c",           # the USB black box (docs/research/coldfire/usb-stall.md, 2026-11-26)
+                SOURCE.parents[1] / "livectl" / "usbrx.c",            # ... stock's USB MIDI receive parser: three faults closed
+                SOURCE.parents[1] / "livectl" / "usbrx.S",
+                SOURCE.parents[1] / "wishes" / "table.c",             # the wishes record (docs/design/system/wishes-record.md)
                 SOURCE.parents[1] / "wishes" / "tlv.c",
                 SOURCE.parents[1] / "wishes" / "store.c",
                 SOURCE.parents[1] / "wishes" / "hooks.S",
                 SOURCE.parents[1] / "wishes" / "item.c",              # ... on kits and patterns (2026-11-12)
                 SOURCE.parents[1] / "wishes" / "items.S",
-                SOURCE.parents[1] / "matrix" / "matrix.c",          # the matrix's routes (docs/matrix.md)
+                SOURCE.parents[1] / "mtdata" / "record.c",            # Multitone's shared record (2026-11-25)
+                SOURCE.parents[1] / "mtdata" / "stamp.c",             # ... the project stamp and its check
+                SOURCE.parents[1] / "wishes" / "stampw.c",            # ... Wishes' side: its descriptor, the stamp at SAVE
+                SOURCE.parents[1] / "mtdata" / "boot.c",              # ... the boot check, the +Drive stamps (2026-11-26)
+                SOURCE.parents[1] / "mtdata" / "boot112.c",           # ... on stock 1.12: the hold, LOAD / NEW, the stamps
+                SOURCE.parents[1] / "mtdata" / "boot112.S",
+                SOURCE.parent / "wquest.c",                           # ... its question on a quiet main page (2026-11-29)
+                SOURCE.parents[1] / "wishes" / "bootw.c",             # ... Wishes' identity and uses for them
+                SOURCE.parents[1] / "mtdata" / "slotchk.c",           # ... a slot project checked before it loads (2026-11-26)
+                SOURCE.parents[1] / "mtdata" / "slotchk112.c",        # ... stock 1.12's glue: the question, read-only slots
+                SOURCE.parents[1] / "mtdata" / "slotchk112.S",
+                SOURCE.parents[1] / "mtdata" / "slotchk_wishes.c",    # ... Wishes' identity for it
+                SOURCE.parents[1] / "sampler" / "eraseall.c",         # ERASE ALL MOD DATA, REMOVE FIRMWARE (2026-11-26)
+                SOURCE.parents[1] / "matrix" / "matrix.c",          # the matrix's routes (docs/design/modulation/matrix.md)
                 SOURCE.parents[1] / "matrix" / "env2_page.c",       # ... AMP's ENV2 page
                 SOURCE.parents[1] / "matrix" / "routes_pop.c",      # ... the routes popup (FUNC + push)
                 SOURCE.parents[1] / "matrix" / "dest_pop.c",        # ... the DEST popup (an LFO's routes)
@@ -80,11 +126,16 @@ LINK_SOURCES = [SOURCE.parents[1] / "sampler" / "link.c", SOURCE.parents[1] / "s
                 SOURCE.parents[1] / "matrix" / "atten.c",           # ... DEP, the LFO's attenuverter (2026-11-19)
                 SOURCE.parents[1] / "matrix" / "setup.c",           # ... MOD SETUP's entries from the popup (2026-11-21)
                 SOURCE.parents[1] / "matrix" / "setup.S",
+                SOURCE.parents[1] / "matrix" / "spread.S",          # ... SPREAD's answer to stock's unison loop (2026-11-25)
                 SOURCE.parents[1] / "knobs" / "notch.c",            # knob notches, our popups' slow turns (2026-11-19)
                 SOURCE.parents[1] / "modulation" / "cascade.c",       # LFOs on the LFOs above them (2026-11-11)
                 SOURCE.parents[1] / "modulation" / "hooks.S",
                 SOURCE.parents[1] / "modulation" / "moving.c",        # controls that move (2026-11-11)
                 SOURCE.parents[1] / "devtest" / "prof.c",             # ... the CPU profiler (PROFILE, remoteui-5)
+                SOURCE.parents[1] / "devtest" / "monitor.c",          # ... the debug monitor (command 80, 2026-11-28)
+                SOURCE.parents[1] / "devtest" / "dumps.c",            # ... its DUMP layer
+                SOURCE.parents[1] / "devtest" / "fault.c",            # ... the fault record (2026-11-28)
+                SOURCE.parents[1] / "devtest" / "fault.S",
                 SOURCE.parents[1] / "devtest" / "prof.S",
                 SOURCE.parents[1] / "devtest" / "glass.S",            # ... the glass inverted while armed
                 SOURCE.parents[1] / "presets" / "engfilt.c",          # the preset browser's ENGINE filter (2026-11-12)
@@ -92,12 +143,37 @@ LINK_SOURCES = [SOURCE.parents[1] / "sampler" / "link.c", SOURCE.parents[1] / "s
                 SOURCE.parents[1] / "devtest" / "usbcfg.c",           # ... REMOTE CONTROL in USB CONFIG (2026-11-12)
                 SOURCE.parents[1] / "devtest" / "usbcfg.S",
                 SOURCE.parents[1] / "stocklink" / "hooks.S",        # stock link/USB passes, less work
-                SOURCE.parents[1] / "obfast" / "hooks.S"]           # Overbridge path, less work (DN2_OB_FAST)
-LINK_ENTRIES = ["pf_ui", "pf_sel", "pf_col", "pf_mute", "pf_opens", "pf_frames", "pf_writes", "pf_reads", "pf_bad", "pf_owner", "pf", "pf_set", "pf_tab", "pf_tsel", "pf_dbg", "pf_poll", "pf_publish", "pf_apply", "pf_mark", "smp_rx_hook", "smp_lfo_hook", "smp_lfo_fix", "smp_bank_live", "smp_bank_count", "smp_bank_blocked", "smp_lp_bank", "smp_row_step", "smp_word_row", "smp_row_word", "smp_name", "smp_discard", "smp_set_samp_word", "smp_samp_word", "kb_rec_hook", "smp_hi", "smp_walk", "smp_booted", "smp_key", "smp_cmds", "smp_quant_hook", "fx_type_hook", "smp_tdm_hook", "smp_tdm_sent", "smp_tdm_heard", "smp_retries", "smp_saved", "smp_boot", "smp_save_recording", "smp_save_mark", "smp_load", "smp_lstate", "smp_ui_pop", "wr_screen", "rec_combo", "wr_lfo_mask", "rec_overlay", "rec_src", "rec_dest", "smp_ram", "rec_phase", "trim_slot", "trim_n", "trim_s", "trim_e", "nm_cur", "nm_text", "slc_state", "slc_page_seen", "smp_analyse", "smp_analysis", "smp_onsets", "smp_slices_set", "smp_slices_get", "slc_keynotes", "slc_nfr", "slc_sl", "slc_ns", "slc_cur", "slc_grid_n", "smp_pos", "smp_pos_at", "smp_periods", "smp_mod_apply", "smp_dir_ok", "smp_meta_ok", "smp_lst_open", "smp_fb_open", "smp_fb_folder", "smp_fb_cur", "rec_pv_on", "smp_func_held", "smp_question_up", "sn_opens", "sn_results", "sn_up", "smp_machine_commit", "smp_fb_store", "smp_lib_refresh", "smp_lib_pending", "smp_lp_queued", "smp_lib_load", "smp_lib_slot_of", "smp_lib_preview", "smp_lib_preview_stop", "smp_fb_rowtext", "smp_mq_off", "smp_fb_mcur", "smp_lp_done", "smp_lp_full", "smp_fb_auto", "smp_fb_auto_starts", "smp_lp_skipped", "smp_lib_state", "smp_lib_writes", "smp_held_lo", "smp_held_hi", "smp_knob_d", "smp_knob_at", "smp_dsp_load", "smp_load_peak", "smp_load_seen", "smp_load_at", "rec_state", "rec_heard", "slc_kb_c", "slc_alloc_n", "smp_tables", "smp_pv_state", "trim_zoom", "trim_head_x", "sl_ui_table_now", "smp_push_slot", "sl_rec_knob", "sl_rec_held", "sl_rec_table", "rec_view", "rec_rlen", "rec_link", "rec_room", "as_done", "rec_saved_slot", "rec_rstrt", "rec_thres", "rec_src", "rec_chan", "sl_rec_page", "smp_rec_place", "smp_slot_empty", "smp_pl_dirp", "rec_combo", "rec_overlay", "rt_on", "rt_play", "rt_rplace", "rt_rbytes", "rt_pend", "rt_cur", "rt_manual", "rt_qrec", "rt_qplay", "rt_pos", "rt_steps", "rt_nx_place", "rt_nx_room", "rt_nx_need", "rt_w", "rt_gen", "q_gen", "q_fire", "q_cancel", "rt_fired", "rt_refused", "rt_swaps", "rt_qfired", "rt_why", "rt_trig", "rt_cur_end", "rt_bounce_samp", "rt_is_bounce", "rt_buf_of", "rt_trig_get", "rt_trig_toggle", "rt_rearm", "rt_count", "rt_take_handover", "rt_regions", "rt_rsteps", "rt_last_step", "rt_used", "rt_fired_at", "rt_fired_trk", "rt_why_trk", "rt_last_key", "bn_page", "bn_yes_at", "bn_active", "bn_led_walk", "bn_led_poll", "bn_led_claims", "bn_open", "bn_save", "bn_pages", "bn_said_at", "bn_said_n", "bn_nothing_at", "rt_frame", "rt_poll", "rt_cut", "smp_rt_sent", "rec_rt_take", "rt_q_set", "rt_q_waiting", "rt_knob", "rt_state", "rt_arm", "rt_req", "bn_sub", "rt_flex_req", "rt_req_waiting", "rt_buf_value", "rt_buf_code", "rt_samp_buf", "smp_samp_direct", "rec_gain", "sl_knob_push", "rt_clear", "bn_clear_ask", "bn_cleared", "bn_cleared_at", "fx_get", "fx_set", "fx_valid", "ms_frame", "ms_mask", "ms_frames", "ms_playing_mask", "ms_play_force", "rt_mute_knob", "bn_mute", "rec_peak", "rec_mon", "rec_sent_chan", "slc_view0", "slc_fv_n", "slc_fv_lo", "slc_fv_hi", "slc_fine_views", "slc_live_sends", "slc_grid_jumps", "smp_save_keep", "smp_save_head", "kh_on", "kh_close", "kh_set", "slc_follows", "slc_snaps", "smp_fine_reads", "smp_frames_read", "tn_retune", "tn_poll", "tn_pop", "tn_draw", "tn_kb_draw", "tn_kb_up", "tn_visible", "tn_set", "tn_offset", "tn_publish", "tn_cur", "tn_root", "tn_mask", "tn_ui", "tn_user", "tn_snap", "tn_sel", "tn_frames", "tn_writes", "tn_reads", "tn_bad", "tn_owner", "tn_opens", "tn_note", "tn_from",
-                # DIRECT JUMP (csrc/jump, docs/jump.md)
+                SOURCE.parents[1] / "obfast" / "hooks.S",           # Overbridge path, less work (DN2_OB_FAST)
+                SOURCE.parents[1] / "usbfs" / "usbfs.c",            # full-speed USB AUDIO/MIDI: stage 1, enumeration (docs/design/system/usb-fs-audio.md)
+                SOURCE.parents[1] / "usbfs" / "usbfs.S",
+                SOURCE.parents[1] / "usbfs" / "usbnote.c"]          # what the USB link switched to, in live control's MESSAGE box (2026-12-02)
+# 2026-12-02 (hotalign): the audio frame's hot code and data first in their sections, in this order (hottest first,
+# by the DN2's profile of 16 tracks of held notes, worktrees/up079-scratch), so an unrelated change cannot move them
+# into other cache sets (cbuild.HotLayout: up079 moved mx_eval 720 B and cost 1.5 % of the CPU with the same bytes).
+# Each name is one routine (.text.NAME) or one whole assembly file (*_DIR_STEM.o); keep it to routines the frame
+# runs, a new hot routine goes in at its weight.
+HOT = cbuild.HotLayout(
+    text=("*(.text.mx_eval)", "*_modulation_hooks.o(.text)", "*(.text.smp_tdm)", "*_stocklink_hooks.o(.text)",
+          "*(.text.pv_final)", "*_wishes_hooks.o(.text)", "*(.text.pack_group)", "*(.text.f2_prep)",
+          "*(.text.f2_frame)", "*(.text.ms_frame)", "*(.text.places_out)", "*(.text.smp_mod_apply)",
+          "*(.text.sl_smooth)", "*(.text.pv_out)", "*_sampler_hooks.o(.text)", "*(.text.skc_packet)",
+          "*(.text.rt_frame)", "*(.text.ins_period)", "*(.text.lh_args)", "*(.text.lh_lists)",
+          "*(.text.smp_pos_in)", "*(.text.smp_lfo_fix)", "*(.text.mx_m_of)", "*(.text.swap_type)",
+          "*_matrix_spread.o(.text)", "*(.text.pf_apply)", "*(.text.hold_final)", "*(.text.mod_eval_pre)",
+          "*(.text.mx_env_off)", "*(.text.mix_clip_in)", "*_obfast_hooks.o(.text)",
+          "*(.text.skl_reply)"),   # 2026-12-02 (reply2x): csrc/stocklink 10., last: nothing before it moved
+    rodata=("*_matrix_matrix.o(.rodata .rodata.*)", "*_modulation_hooks.o(.rodata .rodata.*)",
+            "*_modulation_cascade.o(.rodata .rodata.*)"),
+    data=("*_matrix_matrix.o(.data .data.*)", "*_modulation_hooks.o(.data .data.*)",
+          "*_modulation_cascade.o(.data .data.*)", "*_inserts_ins.o(.data .data.*)", "*_fxswap_fxs.o(.data .data.*)",
+          "*_filter2_f2.o(.data .data.*)", "*_slides_slide.o(.data .data.*)", "*_para_one.o(.data .data.*)"))
+
+LINK_ENTRIES = ["pf_ui", "pf_sel", "pf_col", "pf_mute", "pf_opens", "pf_frames", "pf_writes", "pf_reads", "pf_bad", "pf_owner", "pf", "pf_set", "pf_tab", "pf_tsel", "pf_dbg", "pf_poll", "pf_publish", "pf_apply", "pf_mark", "vc_track_voices", "vc_cfg_seen", "vc_one_voice", "smp_rx_hook", "smp_lfo_hook", "smp_lfo_fix", "smp_bank_live", "smp_bank_count", "smp_bank_blocked", "smp_lp_bank", "smp_row_step", "smp_word_row", "smp_row_word", "smp_name", "smp_discard", "smp_set_samp_word", "smp_samp_word", "kb_rec_hook", "smp_hi", "smp_walk", "smp_booted", "smp_key", "smp_cmds", "smp_quant_hook", "fx_type_hook", "smp_tdm_hook", "smp_tdm_sent", "smp_tdm_heard", "smp_retries", "smp_saved", "smp_boot", "smp_save_recording", "smp_save_mark", "smp_load", "smp_lstate", "smp_ui_pop", "wr_screen", "rec_combo", "wr_lfo_mask", "rec_overlay", "rec_src", "rec_dest", "smp_ram", "rec_phase", "trim_slot", "trim_n", "trim_s", "trim_e", "nm_cur", "nm_text", "slc_state", "slc_page_seen", "smp_analyse", "smp_analysis", "smp_onsets", "smp_slices_set", "smp_slices_get", "slc_keynotes", "slc_nfr", "slc_sl", "slc_ns", "slc_cur", "slc_grid_n", "smp_pos", "smp_pos_at", "smp_periods", "smp_mod_apply", "smp_dir_ok", "smp_meta_ok", "smp_lst_open", "smp_fb_open", "smp_fb_folder", "smp_fb_cur", "rec_pv_on", "smp_func_held", "smp_question_up", "sl_readouts", "sn_opens", "sn_results", "sn_up", "smp_machine_commit", "smp_fb_store", "smp_lib_refresh", "smp_lib_pending", "smp_lp_queued", "smp_lib_load", "smp_lib_slot_of", "smp_lib_preview", "smp_lib_preview_stop", "smp_fb_rowtext", "smp_mq_off", "smp_fb_mcur", "smp_lp_done", "smp_lp_full", "smp_fb_auto", "smp_fb_auto_starts", "smp_lp_skipped", "smp_lib_state", "smp_lib_writes", "smp_held_lo", "smp_held_hi", "smp_knob_d", "smp_knob_at", "smp_dsp_load", "smp_load_peak", "smp_load_seen", "smp_load_at", "rec_state", "rec_heard", "slc_kb_c", "slc_alloc_n", "smp_tables", "smp_pv_state", "trim_zoom", "trim_head_x", "sl_ui_table_now", "smp_push_slot", "sl_rec_knob", "sl_rec_held", "sl_rec_table", "rec_view", "rec_rlen", "rec_link", "rec_room", "as_done", "rec_saved_slot", "rec_rstrt", "rec_thres", "rec_src", "rec_chan", "sl_rec_page", "smp_rec_place", "smp_slot_empty", "smp_pl_dirp", "rec_combo", "rec_overlay", "rt_on", "rt_play", "rt_rplace", "rt_rbytes", "rt_pend", "rt_cur", "rt_manual", "rt_qrec", "rt_qplay", "rt_pos", "rt_steps", "rt_nx_place", "rt_nx_room", "rt_nx_need", "rt_w", "rt_gen", "q_gen", "q_fire", "q_cancel", "rt_fired", "rt_refused", "rt_swaps", "rt_qfired", "rt_why", "rt_trig", "rt_cur_end", "rt_bounce_samp", "rt_is_bounce", "rt_buf_of", "rt_trig_get", "rt_trig_toggle", "rt_rearm", "rt_count", "rt_take_handover", "rt_regions", "rt_rsteps", "rt_last_step", "rt_used", "rt_fired_at", "rt_fired_trk", "rt_why_trk", "rt_last_key", "rt_late", "bn_page", "bn_yes_at", "bn_active", "bn_led_walk", "bn_led_poll", "bn_led_claims", "bn_open", "bn_save", "bn_pages", "bn_said_at", "bn_said_n", "bn_nothing_at", "rt_frame", "rt_poll", "rt_cut", "smp_rt_sent", "rec_rt_take", "rt_q_set", "rt_q_waiting", "rt_knob", "rt_state", "rt_arm", "rt_req", "bn_sub", "rt_flex_req", "rt_req_waiting", "rt_buf_value", "rt_buf_code", "rt_samp_buf", "smp_samp_direct", "rec_gain", "sl_knob_push", "rt_clear", "bn_clear_ask", "bn_cleared", "bn_cleared_at", "fx_get", "fx_set", "fx_valid", "ms_frame", "ms_mask", "ms_frames", "ms_playing_mask", "ms_play_force", "rt_mute_knob", "bn_mute", "rec_peak", "rec_mon", "rec_sent_chan", "slc_view0", "slc_fv_n", "slc_fv_lo", "slc_fv_hi", "slc_fine_views", "slc_live_sends", "slc_grid_jumps", "smp_save_keep", "smp_save_head", "kh_on", "kh_close", "kh_set", "slc_follows", "slc_snaps", "smp_fine_reads", "smp_frames_read", "tn_retune", "tn_poll", "tn_pop", "tn_draw", "tn_kb_draw", "tn_kb_up", "tn_visible", "tn_set", "tn_offset", "tn_publish", "tn_cur", "tn_root", "tn_mask", "tn_ui", "tn_user", "tn_snap", "tn_sel", "tn_frames", "tn_writes", "tn_reads", "tn_bad", "tn_owner", "tn_opens", "tn_note", "tn_from",
+                # DIRECT JUMP (csrc/jump, docs/design/ui/jump.md)
                 "jmp_cue", "jmp_tick", "jmp_arm", "jmp_switch", "jmp_tracks", "jmp_key", "jmp_poll",
                 "jmp_on", "jmp_armed", "jmp_pending", "jmp_count", "jmp_last", "jmp_loaded", "jmp_dirty",
                 "jmp_reads", "jmp_writes", "jmp_to", "jmp_from",
+                "set_move", "set_moves",   # 2026-11-25: the WSET move (jump.c; gate: jump)
                 # v0.38: per-project pools (pools.c, hooks.S)
                 "smp_pj_begin_hook", "smp_pj_loaded_hook", "smp_pj_end_hook", "smp_pj_new_hook", "smp_pj_begins", "smp_pj_ends", "smp_pj_loads", "smp_pj_news", "smp_pj_slot", "smp_pj_newslot", "smp_pj_last", "smp_blank_req", "smp_blank_sent", "smp_pl_on", "smp_pl_owner", "smp_pl_state", "smp_pl_writes", "smp_pl_switches", "smp_pl_lists_written", "smp_pl_events", "smp_pl_src", "smp_pl_boot_case", "smp_pl_gen", "smp_pl_skipped", "smp_pl_mismatch", "smp_discard", "smp_rename",
                  # v0.38: the count to the DSP after a live add (link.c K_HEAD)
@@ -107,6 +183,7 @@ LINK_ENTRIES = ["pf_ui", "pf_sel", "pf_col", "pf_mute", "pf_opens", "pf_frames",
                  "smp_er_done", "smp_er_total", "smp_er_trims", "smp_er_reads", "smp_er_checks", "smp_er_nchecks",
                  "smp_er_job", "smp_er_start", "smp_er_poll", "smp_fb_menu",
                  "smp_er_retries", "smp_er_waits", "smp_er_resume",   # v0.41
+                 "smp_er_kept_cells",   # 2026-11-25: the cells kept for another firmware (gate: erase)
                  # v0.40: the slice menus' wait, LINKED points, the playhead's redraw (gate: slice, samplist)
                  "slc_pop", "slc_poll", "slc_stock_asked", "slc_fails", "slc_linked", "smp_norm_state",
                  "smp_pl_quiesce", "smp_analysis_slot", "smp_slot_frames", "wr_draws", "smp_pos_in", "smp_playhead",
@@ -114,21 +191,23 @@ LINK_ENTRIES = ["pf_ui", "pf_sel", "pf_col", "pf_mute", "pf_opens", "pf_frames",
                  "smp_lib_fpar", "smp_fb_titletext", "smp_fb_delete",
                  # the RECORDER as the DT2's screens (rec_dt2.c): the DSP's status the checks set
                  "rec_room", "rec_frames", "rec_peak", "rec_wave", "rec_thres", "rec_link",
-                 # AMP page 2's oscilloscope (csrc/scope, docs/scope.md): the state the checks read
+                 # AMP page 2's oscilloscope (csrc/scope, docs/design/ui/scope.md): the state the checks read
                  "scope_up", "scope_taps", "scope_ring", "scope_pos", "smp_rx_sh", "scope_draw", "scope_poll", "scope_end", "scope_frames", "scope_alone", "scope_dropped", "scope_gain", "scope_auto", "scope_zoom", "scope_set_taken"]
 # parameter slides (csrc/slides, dnfw.slides): the hooks and the state the checks read
 SLIDE_ENTRIES = ["sl_ui_table", "sl_cell", "sl_knob", "sl_screen", "sl_page_up", "sl_page_seen", "sl_pre_hook", "sl_pre", "sl_apply", "sl_smooth", "sl_build", "sl_clear", "sl_load", "sl_save",
-                 "sl_lock_get", "sl_lock_set", "sl_v", "sl_cap", "sl_started", "sl_nxt_last", "sl_ticks"]
-# the system meter (csrc/meter, docs/meter.md): its three hooks and the figures the checks read
+                 "sl_lock_get", "sl_lock_set", "sl_v", "sl_on", "sl_cap", "sl_started", "sl_nxt_last", "sl_ticks"]
+# the system meter (csrc/meter, docs/design/ui/meter.md): its three hooks and the figures the checks read
 METER_ENTRIES = ["mtr_isr_out", "mtr_switch", "mtr_poll", "mtr_draw"]
-# FDN8 (csrc/fdn8, docs/fdn8.md): its poll and the state the checks read
+# FDN8 (csrc/fdn8, docs/design/effects/fdn8.md): its poll and the state the checks read
 FDN8_ENTRIES = ["rvt_poll", "rvt_cell", "rvt_state", "rvt_placed", "rvt_seen"]
-# XDLY (csrc/xdly, docs/xdly.md): the Delay page's TYPE, the same way
+# XDLY (csrc/xdly, docs/design/effects/xdly.md): the Delay page's TYPE, the same way
 XDLY_ENTRIES = ["dlt_poll", "dlt_cell", "dlt_state", "dlt_placed", "dlt_seen"]
+CUE_ENTRIES = ["cue_key", "cue_frame", "cue_led", "cue_poll", "cue_rx", "cue_status", "cue_set", "cue_state", "cue_sets",
+               "cue_frames", "cue_led_claims", "cue_usb", "cue_on", "cue_vol", "cue_bal", "cue_refused", "cue_drops"]   # CUE to USB (csrc/cue, 2026-11-30): the state the cue check reads
 FXP_ENTRIES = ["fxp_pop", "fxp_draw", "fxp_begin", "fxp_seen", "fxp_words", "fxp_active", "fxp_gen", "fxp_up", "fxp_v", "fxp_record", "fxp_set_record", "fxp_defaults"]
-# the per-track inserts (csrc/inserts, docs/inserts.md): the page's hooks and the values the checks read
+# the per-track inserts (csrc/inserts, docs/design/effects/inserts.md): the page's hooks and the values the checks read
 INS_ENTRIES = ["ins_period", "ins_take", "ins_trig", "ins_ui_poll", "ins_knob_now", "ins_route_dest", "ins_pkt", "ins_chg",
-               "ins_pkts", "ins_urgents", "ins_trigs", "ins_lk", "ins_cell", "ins_moff", "ins_keep", "ins_rr", "ins_due",
+               "ins_pkts", "ins_urgents", "ins_trigs", "ins_lk", "ins_moff", "ins_keep", "ins_rr", "ins_due",
                "ins_hdirty", "ins_tpg_gen", "ins_tpg_w", "sl_ins_held", "sl_ins_set", "sl_ins_record", "mx_ins_routes",   # 2026-11-20: live inserts
                "ttl_off", "ttl_draws", "ins_title_icon", "isel_open", "isel_at", "isel_slot", "isel_opens", "isel_picks", 
                "ins_pop", "ins_draw", "ins_visible", "ins_words", "ins_gen", "ins_up", "ins_sel", "ins_selv", "ins_mod", "ins_kv", "ins_fza", "ins_hdr_tail",
@@ -137,18 +216,22 @@ INS_ENTRIES = ["ins_period", "ins_take", "ins_trig", "ins_ui_poll", "ins_knob_no
 HOLD_ENTRIES = ["hold_note_hook", "hold_final_hook", "hold_final", "hold_len", "hold_keys", "hold_poll", "hold_seq", "hold_key", "hold_count", "hold_drops", "hold_rel",
                 "para_live", "para_kept", "para_count",
                 "hold_locked", "hold_lock", "hold_nosl", "hold_latch", "hold_sus_seen"]   # DRONE's HOLD (csrc/hold); ANALOG 2's PARA legato (2026-11-15); the latches kept from other notes (2026-11-19)
+# 2026-12-01: MACROS (csrc/macros/mac.c): its hooks and the state the emulator check reads
+MAC_ENTRIES = ["mac_pop", "mac_poll", "mac_draw", "mac_src", "mac_up", "mac_pend", "mac_opens", "mac_doubles",
+               "mac_moves", "mac_draws"]
 PARA_ENTRIES = ["vm_seen_hook", "vm_begin", "vm_draw", "vm_pop", "vm_seen", "vm_sets",
-                "pv_rel_hook", "pv_pre", "pv_post", "pv_rel", "pv_final", "pv_row", "pv_leaders", "pv_ch", "pv_cur",
+                "pv_rel_hook", "pv_pre", "pv_post", "pv_rel", "pv_final", "pv_row", "pv_leaders", "pv_ch", "pv_live", "pv_cur",
                 "pv_kept", "pv_ends", "pv_now", "pv_joins", "pv_starts", "pv_rels", "pv_lens", "pv_nets", "pv_drops",
-                "pv_lost", "pv_hidden", "pv_taken",
+                "pv_lost", "pv_hidden", "pv_taken", "pv_grp", "pv_copies", "pv_cjoins", "pv_pool_steals", "pv_pool_drops", "pv_pool_used",   # (2026-11-25: UNISON copies, the pool)
                 "pu_voice_led", "pu_led_poll", "pu_led_sets", "pu_led_marks", "pu_led_state"]   # PARA as one voice (csrc/para/one.c, 2026-11-16)   # PARA on the VOICE menu (csrc/para)
-DEVTEST_ENTRIES = ["dt_rx", "dt_poll", "dt_sw", "smp_bulk_at", "prof_isr", "prof_audio",
+DEVTEST_ENTRIES = ["dt_rx", "dt_poll", "dt_sw", "smp_bulk_at", "prof_isr", "prof_audio", "dt_fault_hook",
                    "dt_glass", "dt_present", "dt_inv",   # the test channel (csrc/devtest)
-                   "dt_usb_rebuild", "dt_usb_items", "dt_usb_changes", "set_remote", "set_reset_seen"]
-LZMA7_ENTRIES = ["dn_depack7", "dn7_status", "dn7_length", "dn7_late", "dn7c_state", "dn7c_why"]    # 2026-11-11 (docs/lzma7.md)
-MOD_ENTRIES = ["mod_mask_hook", "mod_lfo_mask", "mod_eval", "mod_eval_pre", "mod_wb", "mod_wb_cell", "sm_fast", "sm_snap", "lfo_fast", "mods_fast",   # csrc/modulation
+                   "dt_usb_rebuild", "dt_usb_items", "dt_usb_changes", "set_remote", "set_reset_seen",
+                   "dt_usb_audio_label"]       # 2026-12-02: USB AUDIO/MIDI's label says the automatic switch
+LZMA7_ENTRIES = ["dn_depack7", "dn7_status", "dn7_length", "dn7_late", "dn7c_state", "dn7c_why"]    # 2026-11-11 (docs/design/system/lzma7.md)
+MOD_ENTRIES = ["mod_mask_hook", "mod_lfo_mask", "mod_eval", "mod_eval_pre", "mod_wb", "mod_wb_cell", "sm_fast", "sm_snap", "lfo_fast", "mods_fast", "sp_kbad",   # csrc/modulation
                "mv_begin", "mv_cell", "mv_cell_span", "mv_knob", "mv_poll", "mv_end"]
-# the wishes record (csrc/wishes, docs/wishes-record.md): its four stubs and the state the checks read
+# the wishes record (csrc/wishes, docs/design/system/wishes-record.md): its four stubs and the state the checks read
 WISH_ENTRIES = ["wish_memcpy_stub", "wish_voice_copy", "wish_post_copy", "wish_memset_stub", "wish_load_stub", "wish_save_stub", "wish_poll",
                 "wish_n", "wish_ready", "wish_busy", "wish_reentered", "wish_full", "wish_wants",
                 "wish_loads", "wish_links_in", "wish_saves", "wish_links_out", "wish_copies", "wish_carries",
@@ -158,9 +241,10 @@ WISH_ENTRIES = ["wish_memcpy_stub", "wish_voice_copy", "wish_post_copy", "wish_m
                 "wish_item", "wish_kit_load_stub", "wish_kit_save_stub", "wish_pat_load_stub", "wish_pat_save_stub",
                 "wish_song_load_stub", "wish_song_save_stub", "wish_ps_load_stub", "wish_ps_save_stub",
                 "wish_item_loads", "wish_item_saves", "wish_item_nolane", "wish_item_dropped",
-                "mx_poll", "mx_eval", "mx_lay", "mx_compiles", "mx_env_on", "mx_env_off", "mx_dmask",
+                "mx_poll", "mx_eval", "mx_lay", "mx_compiles", "mx_env_on", "mx_env_off",
+                "mk_arm", "mk_home", "mk_arms", "mk_aborts", "mk_drops", "mk_bad", "mk_bad_at", "sp2_homed",   # 2026-12-02: round 2 B (matrix.c)
                 "mxp_pop", "mxp_poll", "mxp_draw", "mxp_visible", "mxp_placed",
-                "mxp_pushes", "mxp_opens", "mxp_refusals", "mxp_why", "mxp_rid", "mxp_turns", "mxp_keys", "mxp_detents",
+                "mxp_pushes", "mxp_opens", "mxp_refusals", "mxp_why", "mxp_rid", "mxp_turns", "mxp_keys", "mxp_detents", "mxp_page_key", "mxp_page_keys",
                 "env2_visible", "mx_env2_locks", "sl_e2_held", "sl_e2_set",     # the matrix (csrc/matrix)
                 "env2_amp_draw", "wr_turn_held", "wr_drawn_at",                 # 2026-11-18: ENV2's draw, turns drawn together
                 "mxp_setup_dep", "mxp_setup_rows", "mxp_erased", "ins_title_now",
@@ -169,14 +253,21 @@ WISH_ENTRIES = ["wish_memcpy_stub", "wish_voice_copy", "wish_post_copy", "wish_m
                 "mxs_copy", "mxs_mark", "mxs_copies", "mxs_refresh",   # 2026-11-21: MOD SETUP's
                 "mxs_set", "mxs_mute", "mxs_delete", "mxs_offers", "mxp_dims", "mxp_ticks",   # rows edited from the popup (csrc/matrix/setup.c)
                 "mxp_note", "mxp_per_note",                     # 2026-11-20: PER NOTE in its header (the checks read it)
+                "sp_get", "sp_hits", "vm_visible", "vm_route_dest",   # 2026-11-25: SPREAD as a destination
                 "ldp_pop", "ldp_poll", "ldp_draw", "ldp_visible", "ldp_p", "ldp_rows", "ldp_opens", "ldp_refusals",
                 "ldp_turns", "ldp_keys", "ldp_erased", "ldp_full", "ldp_alone", "ldp_dropped", "ldp_built",
                 "ldp_routes_drawn", "ldp_valid", "ldp_checks", "ldp_detents",                  # the DEST popup (csrc/matrix/dest_pop.c)
                 "wish_rx", "wish_put_wait", "wish_puts",                         # travel (store.c: PUT, GET)
-                "mx_kof", "mx_m_of", "mx_atab", "mx_lay_first", "mxa_convert", "mxa_compat", "mxa_converted", "mxa_changed",
+                "mx_eow", "mx_m_of", "mx_atab", "mx_lay_first", "mxa_convert", "mxa_compat", "mxa_converted", "mxa_changed",
                 "mxa_saved", "mx_loaded", "mx_route_level", "wish_drop", "mxa_stored", "wish_att_head", "wish_att_lost",
                 "kn_cur", "kn_tcb", "kn_d", "kn_items", "kn_seen", "kn_catches", "kn_held", "kn_passes", "kn_releases", "kn_locks",
-                "kn_item", "kn_value", "kn_units", "kn_lock_snd", "kn_lock_kit"]   # knob notches (csrc/knobs)                      # DEP the attenuverter (csrc/matrix/atten.c)
+                "kn_item", "kn_value", "kn_units", "kn_lock_snd", "kn_lock_kit",
+                # 2026-11-26, Multitone's slot check and read-only slots (csrc/mtdata/slotchk*), ERASE ALL MOD DATA and
+                # REMOVE FIRMWARE (csrc/sampler/eraseall.c)
+                "mt_slotchk_load_hook", "mt_ro_wp_hook", "mt_slotchk_poll", "mt_ro_bits", "mt_sc_state", "mt_sc_slot",
+                "mt_sc_why", "mt_sc_checks", "mt_sc_asks", "mt_sc_yes", "mt_sc_no", "mt_sc_loads", "mt_sc_skips",
+                "mt_ro_refusals", "mt_sc_line", "smp_er_mode", "smp_er_slot", "smp_er_start_mode", "smp_er_all_n", "smp_er_forget", "smp_er_booted",
+                "smp_er_req_slot", "smp_er_pick", "smp_er_fw"]   # knob notches (csrc/knobs)                      # DEP the attenuverter (csrc/matrix/atten.c)
 # the preset browser's ENGINE filter (csrc/presets, dnfw.waverider.engfilt): its hooks and the state the checks read
 ENG_ENTRIES = ["eng_test_hook", "eng_sort_hook", "eng_ctor_hook", "eng_label", "eng_title", "eng_list", "eng_sort_row",
                "eng_clear", "eng_toggle", "eng_tick", "eng_match", "eng_mask", "eng_tests", "eng_lists", "eng_n"]
@@ -185,20 +276,70 @@ LIVE_ENTRIES = ["live_menu_hook", "live_label", "live_box", "live_yes", "live_de
                 "msel_poll", "ls_commits", "ls_reverts", "set_bits",
                 # 2026-11-20: AMP ON/OFF for the drum machines (csrc/msel/ampsw.c): the state the drumamp check reads
                 "as_mask", "as_gen", "as_turns", "as_draws", "as_drum", "as_on", "as_set", "as_poll", "as_pop", "as_draw",
-                "as_sent"]
+                "as_sent",
+                # 2026-11-28: FX 1/3's swaps (csrc/fxswap/fxs.c): the state the fx1swap check reads
+                "fxs_poll", "fxs_pop", "fxs_frame", "fxs_set", "fxs_get", "fxs_pick", "fxs_and", "fxs_vcell", "fxs_open",
+                "fxs_at", "fxs_opens", "fxs_picks", "fxs_frames", "fxs_cell", "ins_swamt", "ins_pkt2", "ins_migrated", "ins_dropped", "fxs_migrate", "fxs_knobs", "fxs_kseen", "fxs_draw", "fxs_draws", "fxs_any", "fxs_fxcloses", "fxs_fx_key", "msel_swap_list", "fxs_pends", "fxs_cancels", "fxs_pknobs", "fxs_pkseen", "mxp_cancel_plain",
+                # 2026-11-22: FILTER 2 (csrc/filter2/f2.c): the state the checks read
+                "f2_up", "f2_gen", "f2_pkt", "f2_vlk", "f2_par", "f2_on", "f2_type", "f2_turns",
+                "f2_opens", "f2_packs", "f2_toggles", "f2_pop", "f2_draw", "f2_dots", "f2_poll", "f2_frame", "f2_prep",
+                "f2_trig", "f2_get", "f2_sent", "sl_f2_held", "sl_f2_set",
+                # 2026-11-25: FILTER 2 like filter 1 (f2.c, msel.c FILTER 2 SEL)
+                "f2_rset", "f2_converts", "f2_picks", "f2_sel_row", "f2_sel_pick", "f2sel_open", "f2sel_at",
+                "f2sel_opens", "f2sel_picks",
+                # 2026-11-26: the same as filter 1 (f2.c, f2_page.c)
+                "f2_bwrt", "f2_tbw", "f2_draws", "f2_field_drawn", "f2_put"]
 # 2026-11-12: the DSP load budget (csrc/load): its hook and the state the emulator check reads
 LOAD_ENTRIES = ["load_alloc_hook", "load_poll", "load_voice", "load_stock", "load_fx", "load_off", "load_checks",
                 "load_over", "load_keyups", "load_sp_min", "load_last_sum", "load_last_need", "load_rows",
                 # 2026-11-13: the budget by the DSP's room, the release tails (the checks set and read them)
                 "load_meas", "load_busins", "load_pend", "load_pend_at", "load_tails", "load_by_room", "load_last_free",
-                "smp_tlm_cost", "smp_room_now", "smp_room_at", "smp_periods"]
+                "load_last_vfree", "smp_ins_tail",  # 2026-11-25: the voices' own room (voicefix)
+                "smp_tlm_cost", "smp_room_now", "smp_room_at", "smp_periods",
+                "smp_lk", "smp_lk_at", "smp_lk_n"]         # 2026-11-26 (link-wd): the DSP's link packet
 STOCKLINK_ENTRIES = ["skl_fill", "skl_rcopy", "skl_mode5", "skl_modex", "skl_tx_after", "skl_isr_install",
-                     "skl_usbout", "skl_rxclr"]                      # (only with DN2_STOCK_LINK_FAST: compile_page)
-OBFAST_ENTRIES = ["obf_build_pair", "obf_in32", "obf_clr"]   # (only with DN2_OB_FAST: compile_page)
-LINK_ENTRIES = LINK_ENTRIES + STOCKLINK_ENTRIES + OBFAST_ENTRIES + WISH_ENTRIES + LOAD_ENTRIES + LIVE_ENTRIES + ENG_ENTRIES + DEVTEST_ENTRIES + LZMA7_ENTRIES + MOD_ENTRIES + SLIDE_ENTRIES + METER_ENTRIES + FDN8_ENTRIES + XDLY_ENTRIES + FXP_ENTRIES + INS_ENTRIES + HOLD_ENTRIES + PARA_ENTRIES
+                     "skl_usbout", "skl_rxclr", "skl_wd"]                      # (only with DN2_STOCK_LINK_FAST: compile_page)
+REPLY2X_ENTRIES = ["skl_daddr", "skl_rlea", "skl_rlea16", "skl_rpea", "skl_rw11", "skl_rpub", "skl_rdst"]   # (DN2_REPLY2X)
+OBFAST_ENTRIES = ["obf_build_pair", "obf_in_loop", "obf_clr"]   # (only with DN2_OB_FAST: compile_page)
+# full-speed USB AUDIO/MIDI, stage 1 (csrc/usbfs; only with DN2_USB_FS: compile_page): hook P, our entry 5, the setup copy,
+# the record the monitor's PEEK reads
+USBFS_ENTRIES = ["usbfs_speed_hook", "usbfs_speed", "usbfs_setup", "usbfs_entry", "usbfs_rec", "usbfs_on",
+                 "usbfs_in_reset", "usbfs_in_slot", "usbfs_in_rate", "usbfs_in_start", "usbfs_in_prime", "usbfs_cb_mask",
+                 "usbfs_out_tok", "usbfs_out_slot", "usbfs_out_len", "usbfs_fb_value", "usbfs_fb_tok", "usbfs_fb_len", "usbfs_out_rd", "usbfs_note"]      # stage 2: the audio path
+# live control (csrc/livectl, docs/design/live-control/live-control.md): the sequencer's two hooks, the requests, the state the checks read
+LC_ENTRIES = ["lc_tick", "lc_start", "lc_note", "lc_poll", "lc_ins", "lc_isr", "lc_mout", "lc_built", "lc_due",
+              "lc_rt_isr", "lc_rt_mout", "lc_rt_rdy", "lc_rt_seen", "lc_rt_posts", "lc_rt_late", "lc_rt_age_max",
+              "lc_rt_steps", "lc_rt_smsgs", "lc_rt_over", "lc_rt_passes", "lc_ring", "lc_rx", "lc_on", "lc_at", "lc_head", "lc_tail",
+              "lc_made", "lc_sent", "lc_lost", "lc_msgs", "lc_waits", "lc_dropped",
+              "lc_pre", "lc_erase", "lc_erm", "lc_erased", "lc_cleared", "lc_eskip", "lc_ops", "lc_orefused",
+              "lc_play_poll", "lc_held", "lc_plays", "lc_pdrop", "lc_msg_up", "lc_msgs_shown", "lc_msg_local",
+              "lc_set_poll", "lc_sets", "lc_srefused", "lc_rec_poll", "lc_recs", "lc_rrefused",
+              "lc_seq_poll", "lc_qdone", "lc_qrefused", "lc_ptnv",
+              "jk_menu_hook", "jk_row", "jk_yes", "jk_pop", "jk_poll", "jk_draw", "jk_visible", "jk_yield", "jk_push",
+              "jk_off", "jk_open", "jk_reason", "jk_have", "jk_drawn", "jk_pages", "jk_keys", "jk_klost", "jk_rows",
+              "jk_opens", "lk_pop", "lk_poll", "lk_push", "lk_led", "lk_on", "lk_pend", "lk_id", "lk_acked", "lk_reqs",
+              "lk_pushes", "lk_claims", "lk_says", "lk_ms", "lc_push",
+              # the USB black box (csrc/livectl/usbbox.c, docs/research/coldfire/usb-stall.md)
+              "ubx_rx", "ubx_sample", "ubx_send_ok", "ubx_req", "ubx_view", "ubx_draw", "ubx_draws", "ubx_rx_n",
+              "ubx_replies", "ubx_reply_skips", "ubx_push_skips", "ubx_send_at", "ubx_lone_f7", "ubx_abandoned",
+              "ubx_freed", "ubx_full_drops", "mtr_big_at", "smp_rx", "ubx_status_hook", "ubx_take_hook"]
+# 2026-11-26 Multitone on stock 1.12 (csrc/mtdata/boot112.c): its hooks, and what the wsguard step reads
+MT112_ENTRIES = ["mt112_boot", "mt112_poll", "mt112_slot_written", "mt112_mram_store", "mt112_next", "mt112_slot_tail",
+                 "mt112_armed", "mt112_state", "mt112_asked", "mt112_mram_d0", "mt112_verdict", "mt112_bank", "mt112_unsaved",
+                 "mt112_mram_held", "mt112_next_held", "mt112_loads", "mt112_ws_writes", "mt112_slot_writes",
+                 "mt112_fails", "mt112_ws_last",
+                 "mt_prog_step", "mt_prog_dsp", "mt_prog_uploaded",
+                 "mt_bar_t", "mt_bar_base", "mt_bar_steps", "mt_build_name",   # 2026-11-26: csrc/multitone/guestbar.c
+                 "mt_guest_lines",                    # 2026-11-28: the guest's own boot lines (guestbar.c)
+                 "mt_prog_at", "mt_prog_item", "mt_prog_decode", "mt_bar_dec", "mt_bar_items",   # 2026-12-02: the bar
+                 "mt_bar_s1", "mt_bar_s2", "mt_bar_s3", "mt_bar_s4", "mt_bar_s5",     # ... through stock's boot (guestbar.S)
+                 "sm_state", "mt1_quiet"]   # 2026-11-27 (guest-hang): SAFE MODE stood down in a guest; the last quiet
+# the USB link's pop-ups (csrc/usbfs/usbnote.c, from page.c wr_poll; always built: it reads usbfs.c's state, which is too)
+UN_ENTRIES = ["un_poll", "un_count", "un_last"]
+LINK_ENTRIES = LINK_ENTRIES + UN_ENTRIES + USBFS_ENTRIES + MT112_ENTRIES + LC_ENTRIES + STOCKLINK_ENTRIES + REPLY2X_ENTRIES + OBFAST_ENTRIES + WISH_ENTRIES + LOAD_ENTRIES + LIVE_ENTRIES + ENG_ENTRIES + DEVTEST_ENTRIES + LZMA7_ENTRIES + MOD_ENTRIES + SLIDE_ENTRIES + METER_ENTRIES + FDN8_ENTRIES + XDLY_ENTRIES + FXP_ENTRIES + CUE_ENTRIES + INS_ENTRIES + HOLD_ENTRIES + PARA_ENTRIES + MAC_ENTRIES
 
 
-# the list popup (csrc/waverider/popup.c, docs/popups.md): on our machines' and FX's list parameters,
+# the list popup (csrc/waverider/popup.c, docs/design/ui/popups.md): on our machines' and FX's list parameters,
 # and on stock parameters' lists (popup_stock.c); each part ships alone
 POPUP_OURS = True
 POPUP_STOCK = True
@@ -226,12 +367,19 @@ def compile_page(header: str, *, base: int) -> tuple[bytes, dict[str, int], int]
         defines["MX_RAM"] = hex(PG.MX_RAM) + "u"      # the matrix's tables (csrc/matrix/matrix.c)
         defines["MX_BYTES"] = PG.MX_BYTES
         defines["WR_LOAD_BOUND"] = PG.TYPES_LAST + 2   # the stored-sound LOAD's machine bound (csrc/wishes/hooks.S replays it)
+        from ..multitone import mtfw as _mtfw         # 2026-11-25: what this build is, for Multitone (csrc/wishes/stampw.c)
+        from .. import modversion as _mv              # 2026-11-28: layout 2, the build date (the slot's MTID shows it)
+        defines["MT_FW_DESC"] = _mtfw.c_initializer(_mtfw.descriptor(date=_mv.mod_date()))
+        defines["MT_ERASE_ALL"] = _mtfw.erase_all_initializer()   # 2026-11-26: ERASE ALL MOD DATA's spans (eraseall.c)
         defines["MOD_RAM"] = hex(PG.MOD_RAM) + "u"    # csrc/modulation's state (2026-11-11)
         defines["MOD_RAM_A"] = hex(PG.MOD_RAM)        # the same for the assembler (2026-11-21: hooks.S's mod_wb_cell, inline)
         defines["MOD_CASCADE_BYTES"] = PG.MOD_CASCADE_BYTES
         defines["MOD_MOVING_RAM"] = hex(PG.MOD_RAM + PG.MOD_CASCADE_BYTES) + "u"
         defines["MOD_MOVING_BYTES"] = PG.MOD_BYTES - PG.MOD_CASCADE_BYTES
         defines["PROF_RAM"] = hex(PG.PROF_RAM)        # the CPU profiler's state and ring (csrc/devtest/prof.c)
+        defines["FR_RAM"] = hex(PG.FR_RAM)            # the frame record ring (csrc/stocklink skl_fill)
+        defines["FR_N"] = PG.FR_N
+        defines["FR_ENTRY"] = PG.FR_ENTRY
         defines["PROF_BYTES"] = hex(PG.PROF_BYTES)
         defines["WPOP_OURS"] = int(POPUP_OURS)        # the list popup's two parts (csrc/waverider/popup.c)
         defines["WPOP_STOCK"] = int(POPUP_STOCK)
@@ -239,12 +387,22 @@ def compile_page(header: str, *, base: int) -> tuple[bytes, dict[str, int], int]
         for name in ("POOL_BYTES", "REC_OFFSET", "REC_END", "RAM_PROVEN", "SLICE_AREA", "TABLE_AREA", "TABLE_ROOM", "TABLE_READY", "TABLE_MAGIC", "TABLE_SUM_AT", "TABLE_LOAD", "PV_TABLE", "CMD_OFFSET", "STATUS_MAGIC", "TDM_TAG",
                      "RX_MAGIC", "TX_MAGIC", "POS_MAGIC", "POS_NONE", "POS_ONE", "META_PTR", "META_PTR_MAGIC", "META_MAGIC", "META_FOLDERS",
                      "META_FOLDER_BYTES", "META_SLOT_BYTES", "META_NAME_BYTES", "META_BYTES", "LIBID_OFFSET",
-                     "LV_MAGIC", "CLIP_MAGIC", "LV_ONE", "LV_WANT_OFF", "LV_WANT", "LV_REPLY_AT", "LV_REPLY_MAGIC",
+                     "LV_MAGIC", "CLIP_MAGIC", "LK_MAGIC", "MBX_MAGIC", "LK_UNITS", "LK_VERSION", "LV_ONE", "LV_WANT_OFF", "LV_WANT", "LV_REPLY_AT", "LV_REPLY_MAGIC",
                      "BANK_AREA", "BANK_PAGE", "BANK_MAGIC", "BANK_META", "BANK_SLICES", "BANK_RAM"):   # v0.16; v0.25 POS; 2026-11-20 the mixer meters
             defines[name] = hex(getattr(SM, name)) + "u"
         from . import ampsw as _as                  # 2026-11-20: AMP ON/OFF's word for the DSP (csrc/sampler/link.c)
         defines["AS_POOL_OFF"] = hex(_as.pool_off()) + "u"
         defines["AS_MAGIC"] = hex(_as.MAGIC) + "u"
+        from . import mbx as _mbx                    # 2026-11-28: the debug monitor's DSP mailbox request words (csrc/sampler/link.c)
+        defines["MBX_POOL_OFF"] = hex(_mbx.pool_off()) + "u"
+        from ..filter2 import design as _f2          # 2026-11-22: FILTER 2's words for the DSP (csrc/sampler/link.c)
+        defines["F2_POOL_OFF"] = hex(_f2.pool_off()) + "u"
+        # 2026-11-26: the header (PKT_WORDS at pool_off) and the slots' words (4 a slot at slots_off), sent slots first
+        defines["F2_HDR_WORDS"] = _f2.PKT_WORDS
+        defines["F2_SLOTS_OFF"] = hex(_f2.slots_off()) + "u"
+        defines["F2_SLOT_WORDS"] = _f2.SLOT_WORDS_ALL
+        defines["F2_WORDS"] = _f2.PKT_WORDS + _f2.SLOT_WORDS_ALL
+        defines["F2_MAGIC"] = hex(_f2.MAGIC) + "u"
         for name in ("LV_CH", "LV_BIT_MAIN_OB", "LV_BIT_DAC", "LV_BIT_IN", "LV_BIT_REC"):
             defines[name] = int(getattr(SM, name))
         for name in ("REC_FIRST", "REC_SLOTS", "REC_SLOT_SHIFT", "CMD_SEND", "CMD_VERIFY", "CMD_PROBE", "CMD_PREVIEW", "CMD_SCAN",
@@ -256,37 +414,27 @@ def compile_page(header: str, *, base: int) -> tuple[bytes, dict[str, int], int]
             defines["DN2_STOCK_UNITS"] = 1            # the stock records' units (md_page.c, page.c): a build option
         if PG.ob_fast_on():
             defines["DN2_OB_FAST"] = 1                # csrc/obfast: stock's Overbridge path, less work (an option)
+        if PG.ob_ring12_on():
+            defines["DN2_OB_RING12"] = 1              # stock's Overbridge ring of 12: home A in mode 6 (matrix.c mk_poll)
         if PG.stock_link_fast_on():
             defines["DN2_STOCK_LINK_FAST"] = 1        # csrc/stocklink: stock's link and USB passes, less work (an option)
-        if PG.lfo4_on():
-            defines["DN2_LFO4"] = 1                   # lfo4's side in our code (page.c; docs/lfo-112-port.md): an option
+        if PG.reply2x_on():
+            defines["DN2_REPLY2X"] = 1                # csrc/stocklink 10.: the reply double buffer, no copy (an option)
         if PG.lfo_halfrate_on():
             defines["DN2_LFO_HALFRATE"] = 1           # half the voices' LFOs a frame (cascade.c lh_args): an option
         if PG.route8_on():
             defines["DN2_ROUTE8"] = 1                 # the route tables in 8 bytes a route (matrix.c): an option
         if PG.route_probe_on():
             defines["DN2_ROUTE_PROBE"] = 1            # mx_probe before mx_eval (matrix.c, hooks.S): a test build's
-        # 2026-11-14 (docs/lfo-112-port.md 4.2, 4.3): where stock reads the parameter records and the LFOs' live
-        # state. lfo4 moves both (its table copy at 0x46900000, four LFOs a voice from 0x46700000); every one of
-        # our C sources reads them through these, stock's values when DN2_LFO4 is off (the code is then today's)
-        defines.update({k: f"{v:#x}u" for k, v in PG.lfo4_moved().items()})
+        # where stock reads the parameter records and the LFOs' live state: every one of our C sources reads them
+        # through these (2026-11-29: LFO4, which moved both behind DN2_LFO4, was removed)
+        defines.update({k: f"{v:#x}u" for k, v in PG.stock_bases().items()})
         extra = []
-        if PG.lfo4_on():                          # LFO4's values in the wishes record: lfo4's table, by address
-            from ..mods import lfo4 as _l4
-            defines.update({f"LFO4_{k.upper()}": f"{v:#x}u" for k, v in _l4.SPEC["symbols"].items()})
-            # 2026-11-16: the wishes stubs go on into lfo4's memcpy / memset stubs (csrc/wishes/hooks.S; lfo4's entry
-            # hooks are left out, dnfw.mods.lfo4 MEMORY_SITES): plain numbers, which the assembler reads
-            defines.update({"LFO4_MEMCPY_STUB_VA": f"{_l4.SPEC['symbols']['lfo4_memcpy_stub']:#x}",
-                            "LFO4_MEMSET_STUB_VA": f"{_l4.SPEC['symbols']['lfo4_memset_stub']:#x}"})
-            # 2026-11-17: the memcpy stub's own test and call of lfo4's carry (csrc/wishes/hooks.S)
-            defines.update({"LFO4_EXT_LIVE_VA": f"{_l4.SPEC['symbols']['ext_live']:#x}",
-                            "LFO4_ON_MEMCPY_VA": f"{_l4.SPEC['symbols']['lfo4_on_memcpy']:#x}"})
-            extra.append(SOURCE.parents[1] / "wishes" / "lfo4.c")
-        # 2026-11-17: lfo_fast (csrc/modulation/hooks.S), stock's LFO evaluator as the build runs it: lfo4's and
-        # lfowaves' addresses in it, read out of their edits (dnfw.waverider.lfofast checks them word for word); 2026-11-19
-        # with DN2_LFO4 off too (stock's evaluator with lfowaves' edits)
+        # 2026-11-17: lfo_fast (csrc/modulation/hooks.S), stock's LFO evaluator as the build runs it: lfowaves'
+        # addresses in it, read out of its edits (dnfw.waverider.lfofast checks them word for word); hooks.S defines
+        # LF_LIVE / LF_BACKUP itself (stock's)
         from . import lfofast as _lf
-        defines.update({k: v for k, v in _lf.defines(*_lf.specs()).items() if PG.lfo4_on() or k not in ("LF_LIVE", "LF_BACKUP")})
+        defines.update({k: v for k, v in _lf.defines(_lf.specs()).items() if k not in ("LF_LIVE", "LF_BACKUP")})
         if os.environ.get("DNFW_SMP_STORE_TEST"):
             # an emulator-only build: the +Drive region inside the emulator's 15 MB device
             # (never shipped: scripts/gen_waverider_code.py refuses to write it)
@@ -295,8 +443,10 @@ def compile_page(header: str, *, base: int) -> tuple[bytes, dict[str, int], int]
         linked = cbuild.build([SOURCE, *LINK_SOURCES, *extra], base=base,
                               entries=[ENTRY, POLL, OVERLAY, *(e for e in LINK_ENTRIES
                                                                if (PG.stock_link_fast_on() or e not in STOCKLINK_ENTRIES)
-                                                               and (PG.ob_fast_on() or e not in OBFAST_ENTRIES))],
-                              include=[pathlib.Path(tmp)], defines=defines)
+                                                               and (PG.reply2x_on() or e not in REPLY2X_ENTRIES)
+                                                               and (PG.ob_fast_on() or e not in OBFAST_ENTRIES)
+                                                               and (PG.usb_fs_on() or e not in USBFS_ENTRIES))],
+                              include=[pathlib.Path(tmp)], defines=defines, hot=HOT)
     # libgcc's 64-bit helpers use instructions the ColdFire lacks (an illegal-instruction
     # exception on the instrument, found in the emulator in v0.16): none may be linked
     wide = sorted(n for n in linked.symbols if n.endswith("di3") or n.endswith("di4"))

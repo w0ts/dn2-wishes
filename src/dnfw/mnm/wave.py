@@ -1,4 +1,4 @@
-"""DPRO-WAVE (docs/mnm.md): one of 32 single-cycle waves of 512 12-bit samples, read with
+"""DPRO-WAVE (docs/design/md-mnm/mnm.md): one of 32 single-cycle waves of 512 12-bit samples, read with
 linear interpolation at four times the rate through a window of 512..1023 samples (WP, and
 its sweep WPM, slide the window into the next wave: the morph), hard sync to an oscillator
 of its own or to the previous track's pitch, then the decimator.

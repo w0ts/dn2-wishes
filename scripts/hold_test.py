@@ -84,7 +84,7 @@ recur:
   A write trace shows what was written, not what survived, so the persistent
   store had to be found by diffing snapshots instead.
 
-Needs digikit and its patched Unicorn (`docs/emulator.md`), so run under WSL
+Needs digikit and its patched Unicorn (`docs/guides/tools/emulator.md`), so run under WSL
 with digikit's interpreter. No firmware bytes are read from or written to this
 repository.
 
@@ -205,7 +205,7 @@ def find_state(args) -> int:
     byte is *stored*, and whatever holds it is the state this question is about.
     This finds it by watching writes in the driver's data window while a button
     message is fed, rather than by naming an address -- the same discipline
-    `docs/display-path.md` used for the framebuffer, and for the same reason.
+    `docs/research/coldfire/display-path.md` used for the framebuffer, and for the same reason.
     """
     root = pathlib.Path(args.digikit).resolve()
     sys.path.insert(0, str(root))

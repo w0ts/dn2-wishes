@@ -1,6 +1,6 @@
 """A different start-up animation: re-scale the intro's tunnel.
 
-`docs/ideas-backlog.md` §9. The Digitone's intro is not a canned animation, it is
+`docs/plans/ideas-backlog.md` §9. The Digitone's intro is not a canned animation, it is
 a **polar tunnel** computed at boot (read 2026-09-17 in Ghidra, `FUN_400d3606`):
 for each panel pixel, centred and normalised to about -1..1, with a random jitter
 of `rand() % 12` on the centre,

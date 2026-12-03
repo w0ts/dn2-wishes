@@ -1,4 +1,4 @@
-| MOD SETUP's copies into the voices (csrc/matrix/setup.c, docs/matrix.md "MOD SETUP's rows", 2026-11-21).
+| MOD SETUP's copies into the voices (csrc/matrix/setup.c, docs/design/modulation/matrix.md "MOD SETUP's rows", 2026-11-21).
 |
 | Stock's two copies of a sound's 153 MOD SETUP bytes into a voice's (0x4002549c: a note; 0x4002591e: an edit, every
 | voice of the track) call memcpy through %a3, loaded once by `lea 0x40134770,%a3` (0x400254f0, 0x4002594c), which the

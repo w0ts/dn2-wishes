@@ -1,4 +1,4 @@
-"""The coupled emulator (v0.48, for FLEX; docs/flex-design.md): the ColdFire and the DSP run
+"""The coupled emulator (v0.48, for FLEX; docs/design/sampling/flex-design.md): the ColdFire and the DSP run
 together, block by block, as the unit runs them.
 
 Each audio period:
@@ -8,7 +8,7 @@ Each audio period:
   2. the DSP runs one block of its per-block routine (sw 0x1c2712, sharc_waverider_m5's
      runner) on that frame; at its dispatch the ColdFire's packet is put in the DSP's receive
      page (the page TDM_PAGE names, word for word: the two pages share their layout,
-     docs/link-research.md); after the sample machines its transmit page (slots 14..15) is read;
+     docs/research/sharc/link-research.md); after the sample machines its transmit page (slots 14..15) is read;
   3. the DSP's reply (its status tail, SM.REPLY_PAGES[0] + REPLY_TAIL) goes to the ColdFire's
      SPI reply tail (0x80005e40), and its transmit slots to both halves of the ColdFire's TDM
      receive page, as the ISR finds them next period.
@@ -61,20 +61,20 @@ STACK_TOP, SENTINEL = 0x46A20000, 0x46A20400
 SEQ_ISR, SEQ_VECTOR = 0x400D99DE, 121   # the sequencer's timer ISR (emu_jump.py, emu_waverider_menu.py)
 SEQ_ENTRIES_A_STEP = 24                 # 4 entries a tick, 6 ticks a sixteenth (measured, emu_jump.py)
 UI_SLICE = 1_000_000                    # ColdFire instructions a period between ISRs (the UI loop's pass needs about this here)
-# v0.48, the timing-faithful mode (docs/coupled-emulator.md): on the unit the audio ISR takes
-# 56 % of the ColdFire's time with the sequencer stopped (docs/coldfire-tasks.md, the USB
+# v0.48, the timing-faithful mode (docs/guides/tools/coupled-emulator.md): on the unit the audio ISR takes
+# 56 % of the ColdFire's time with the sequencer stopped (docs/research/coldfire/coldfire-tasks.md, the USB
 # probe's protocol 3), so a frame is the ISR's own cost / 0.56, measured here in the same units
 # the UI's slice and the timers count (the fast stepper's blocks x per_block)
 ISR_SHARE_STOPPED = 0.56
 AUDIO_HZ = 1500
 TICK = 0x466768B0                       # the panel task's 60 Hz tick (the timer wheel's, every PIT2)
-IDLE_SPIN = 0x400CF246                  # the idle task's bra.s * (docs/coldfire-tasks.md)
+IDLE_SPIN = 0x400CF246                  # the idle task's bra.s * (docs/research/coldfire/coldfire-tasks.md)
 # (2026-11-20) the playing kit and the parameter smoother (1.12; emu_coupled_stocknote.py): Coupled._store_kit
 KIT_PTR, SOUND_STRIDE, VSOUND = 0x800052A0, 1163, 0x800052A8
 SM_STATE, SM_SRC, SM_OUT = 0x8000DE60, 0x80003AF0, 0x800068E4
 # struct mx_state (csrc/matrix/matrix.c, OS 1.12's m68k layout): kit +8, sound[16] +28, live[16] +92; the tables'
 # offsets and env_out's from its magic (emulib/mxlayout.py: DN2_ROUTE8 and DN2_LFO4 change them; env_out checked against
-# mx_kof before use)
+# mx_eow before use)
 MX_KIT, MX_SOUND, MX_LIVE = 8, 28, 92
 
 
@@ -189,7 +189,7 @@ class Coupled:
         for va, blob in platform.runtime(self.sec3):
             m.write(va, blob)
         if own:
-            self.kit_stored = self._store_kit(m)
+            self.kit_stored = self._store_kit(m, snapshot)
         for page in range(SM.MIRROR, SM.MIRROR + SM.MIRROR_BYTES, 0x100000):
             try:
                 self.uc.mem_map(page, 0x100000, UC_PROT_ALL)
@@ -201,7 +201,7 @@ class Coupled:
         self.panel = Panel(m, png_dir=png_dir or "out/coupled")
         self.faults0 = len(getattr(m.m, "faults", []))
 
-    def _store_kit(self, m) -> dict | None:
+    def _store_kit(self, m, snapshot: str = "") -> dict | None:
         """(2026-11-20) the build's own snapshot was made by this build: its UI pass converted the playing kit (the DEP
         attenuverter, csrc/matrix/atten.c: an old sound's DEP moved into its LFOs' first routes' depths D, DEP set to
         100 %). The runtime written over the snapshot starts our code as at boot (.data, BSS: no wishes, nothing converted; the
@@ -211,7 +211,7 @@ class Coupled:
         as the saver stores it (atten.c mxa_save: DEP = mxa_compat(D, A)), in the sound, the rows of the voices
         playing it and the parameter smoother (settled): what a boot has. D is read where the snapshot keeps it, the
         matrix's tables (MX_RAM, struct mx_state: each track's table's first-route words nx1 = -2 x (D - 0x4000)).
-        Called after the runtime is written (mx_kof read from it; MX_RAM, the kit and the smoother are not in it).
+        Called after the runtime is written (mx_eow read from it; MX_RAM, the kit and the smoother are not in it).
         -> {"sounds": n, "deps": [[t, l, A, D, C], ...]}, {"skipped": why}, or None (no attenuverter in this build)"""
         try:
             import json                                         # noqa: PLC0415
@@ -219,16 +219,17 @@ class Coupled:
             from dnfw.waverider import pages as PG              # noqa: PLC0415
         except (OSError, ValueError, KeyError, ImportError) as e:
             return {"skipped": f"no layout ({e})"}
-        if "mx_kof" not in lay:
+        if "mx_eow" not in lay:
             return None
-        lfo_live = PG.lfo4_moved()["LFO_LIVE"]
-        env_out = (m.long(lay["mx_kof"]) + lfo_live + 4 - 92) & 0xFFFFFFFF   # matrix.c mx_kof
+        env_out = (m.long(lay["mx_eow"]) - 8) & 0xFFFFFFFF          # matrix.c mx_eow: env_out + 4 W_OUT(0)
         from emulib import mxlayout                             # noqa: PLC0415
         try:
             L = mxlayout.of_magic(m.long(PG.MX_RAM))
         except ValueError as e:
+            if m.long(PG.MX_RAM) == 0 and snapshot:
+                return self._store_kit_from_stock(m, snapshot)
             return {"skipped": f"struct mx_state not as this harness reads it ({e})"}
-        if env_out != PG.MX_RAM + L.env_out:
+        if env_out != mxlayout.env_out_at(L, PG.MX_RAM):
             return {"skipped": f"struct mx_state not as this harness reads it (env_out {env_out:#x}, magic "
                                f"{m.long(PG.MX_RAM):#x})"}
         kit = m.long(KIT_PTR)
@@ -258,6 +259,61 @@ class Coupled:
                     m.write(SM_STATE + 4 * i, struct.pack(">i", c << 16))
                     m.write(SM_OUT + 2 * i, struct.pack(">H", c))
                 out["deps"].append([t, lfo + 1, a, d, c])
+                stored = 1
+            out["sounds"] += stored
+        return out
+
+    @staticmethod
+    def _store_dep(m, snd: int, slot: int, c: int) -> None:
+        """DEP C into the sound's cell SLOT, the rows of the voices playing it and the smoother (settled)"""
+        m.write(snd + 20 + 2 * slot, struct.pack(">H", c))
+        for v in range(16):
+            if m.long(VSOUND + 4 * v) != snd:
+                continue
+            i = 17 + 101 * v + slot                     # the voice row's cell, as the smoother indexes it
+            m.write(SM_SRC + 2 * i, struct.pack(">H", c))
+            m.write(SM_STATE + 4 * i, struct.pack(">i", c << 16))
+            m.write(SM_OUT + 2 * i, struct.pack(">H", c))
+
+    def _store_kit_from_stock(self, m, snapshot: str) -> dict:
+        """(2026-11-23, the v0.70 merge) the build's own snapshot made by emu_install_snapshot (the build written into a
+        running stock boot, no project load of ours): its UI pass converted the playing kit (every old sound's LFO DEP at
+        the attenuverter's 100 %, 0x7FFE) but the matrix's tables are empty (MX_RAM zero, mx_loaded 0), so D cannot be
+        read back and the resume converts a second time (D = 100 %: parachord's PARA OFF leader smeared, note 65 at
+        2.3 x its leak, v0.69.2-all and v0.70.1 alike). The stored form is the kit stock holds: the stock snapshot of the
+        same boot (ui1200M.snap beside it, the factory project's kit) gives each sound's DEP C; a converted cell
+        (0x7FFE) of a sound of the same machine at the same kit address gets stock's C back, as a boot has it."""
+        stock = pathlib.Path(snapshot).with_name("ui1200M.snap")
+        if not stock.exists():
+            return {"skipped": f"no matrix state (magic 0) and no stock snapshot {stock.name} beside the snapshot"}
+        probe = ("import json, struct, sys; sys.path.insert(0, 'scripts'); from emulib.machine import Machine; "
+                 f"m = Machine({str(stock)!r}); k = m.long({KIT_PTR:#x}); "
+                 f"print(json.dumps({{'kit': k, 'sounds': [[m.read(k + 52 + {SOUND_STRIDE} * t + 249, 1)[0]] + "
+                 f"[struct.unpack('>H', bytes(m.read(k + 52 + {SOUND_STRIDE} * t + 20 + 2 * s, 2)))[0] "
+                 "for s in (8, 16, 24)] for t in range(16)]}))")
+        import json                                             # noqa: PLC0415
+        import subprocess                                       # noqa: PLC0415
+        r = subprocess.run([sys.executable, "-c", probe], cwd=str(ROOT), capture_output=True, text=True)
+        try:
+            ref = json.loads(r.stdout.strip().splitlines()[-1])
+        except (IndexError, ValueError):
+            return {"skipped": f"no matrix state (magic 0); the stock snapshot's kit unreadable: {r.stderr[-300:]}"}
+        kit = m.long(KIT_PTR)
+        if ref["kit"] != kit:
+            return {"skipped": f"no matrix state (magic 0); the stock kit at {ref['kit']:#x}, ours at {kit:#x}"}
+        out = {"sounds": 0, "deps": [], "from": stock.name}
+        for t, (typ, *cs) in enumerate(ref["sounds"]):
+            snd = kit + 52 + SOUND_STRIDE * t
+            if m.read(snd + 249, 1)[0] != typ:
+                continue
+            stored = 0
+            for lfo, c in enumerate(cs):
+                slot = 8 + 8 * lfo                              # LFO1-3 DEP (atten.c mxr_dep_rec)
+                a = struct.unpack(">H", bytes(m.read(snd + 20 + 2 * slot, 2)))[0]
+                if a != 0x7FFE or c == a:                       # not converted (or stored at 100 % already)
+                    continue
+                self._store_dep(m, snd, slot, c)
+                out["deps"].append([t, lfo + 1, a, 0, c])         # D not known here: 0
                 stored = 1
             out["sounds"] += stored
         return out
@@ -318,7 +374,7 @@ class Coupled:
         """2026-11-13: give the DSP a clock, as the SHARC runner's insdl step does (scripts/sharc_insdl_step.py), so the
         guard's deadline, its voice skips, the inserts' refusals and the rooms the DSP reports are exercised. Every
         `R8 = EMUCLK;` in our code reads the block's start plus the cost so far (instructions + SCALE x (4 L2 + 10 DDR)
-        accesses, docs/dsp-cost.md's scale), MARK0 the block's start, MARK our entry, frames P apart; after each block
+        accesses, docs/design/dsp-load/dsp-cost.md's scale), MARK0 the block's start, MARK our entry, frames P apart; after each block
         idle_load's AFTER moves by the block's busy stretch from MARK plus EXTRA, the stock work the runner does not
         model (the unit's heavier stock: calibrate EXTRA so an idle frame reads the unit's D). Without it (the default)
         the DSP's clock stands still: no deadline is known, every voice and insert runs, the rooms read none.

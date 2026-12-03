@@ -1,4 +1,4 @@
-"""The Monomachine machines (docs/mnm.md) against the Monomachine's own output.
+"""The Monomachine machines (docs/design/md-mnm/mnm.md) against the Monomachine's own output.
 
 The golden runs are the Monomachine's DSP code run in an emulator, outside the repository
 (`MNM_GOLDEN`; the firmware is Elektron's): every case of every machine, in run mode, with
@@ -60,7 +60,7 @@ def _trimmed(M) -> bool:
     if M in (ddrw, dens):
         return dpro.OS != 2
     if M is vo6:
-        return not vo6.SER_EXACT
+        return not vo6.SER_EXACT or not vo6.FLOOR_EXACT
     return False
 
 
@@ -161,7 +161,7 @@ def test_digibank_room():
 
 
 # v0.56 (owner: "time in ddrw is not working ... BR1 and BR2 controls are 99% inaudible";
-# docs/ddrw-fix.md): the DN2's host maps DDRW's BR and TIME; the Monomachine's model and its
+# docs/design/md-mnm/ddrw-fix.md): the DN2's host maps DDRW's BR and TIME; the Monomachine's model and its
 # references (above) are untouched (gl 0 there: g = 1.0)
 def _ddrw_host(inputs):
     import struct

@@ -1,4 +1,4 @@
-/* v0.61: microtuning (owner, 2026-11-17/18; docs/microtuning.md).
+/* v0.61: microtuning (owner, 2026-11-17/18; docs/design/ui/microtuning.md).
  *
  * One tuning per project: 12 offsets in tenths of a cent, one per semitone above the tuning's
  * ROOT, repeating every octave (the factory ones: dnfw.waverider.tunings; USER 1..8 the owner's
@@ -421,11 +421,33 @@ static int h_value(void)
     return tn_mask >> t & 1u ? tn_cur : -1;
 }
 
+/* 2026-12-01 (the User: the engines' two-column list "everywhere there is a list of items"): the tunings are a list
+ * popup (csrc/waverider/popup.c, MACHINE SEL's grid, stock's SETTINGS rate) on the knob that picks one: TUNING's A
+ * (TUNE) and KB SETUP's H (TUNE, OFF first); the first turn only opens it, the turns after it, LEVEL/DATA's and the
+ * arrows move it through the same steps as the knob (pop_tune, pop_h) */
+typedef const char *(*wpop_name_fn)(int i, int arg);
+typedef void (*wpop_move_fn)(int d, int arg);
+extern void wpop_offer_mv(int slot, const char *label, int n, int cur, wpop_name_fn name, wpop_name_fn tag, int arg,
+                          wpop_move_fn move);
+static void pop_tune(int d, int arg);
+static void pop_h(int d, int arg);
+static const char *pop_name(int i, int arg)     /* ARG 1: KB SETUP's H, where 12-TET's place is OFF */
+{
+    return arg && i == 0 ? "OFF" : long_of(i);
+}
+
+static int h_pos(void)                          /* H's place: 0 OFF, 1.. the tunings past 12-TET */
+{
+    int v = h_value();
+    return v <= 0 ? 0 : v;
+}
+
 /* KB SETUP's H slot (wr_screen, after stock drew the page) */
 void tn_kb_draw(void *c)
 {
     if (!tn_kb_up() || tn_ui)
         return;
+    wpop_offer_mv(7, "TUNE", TN_ALL, h_pos(), pop_name, 0, 1, pop_h);
     clear(c, TN_HX0, TN_HY0, TN_HX1, TN_HY1);
     int v = h_value();
     LABEL(c, (TN_HX0 + TN_HX1) / 2, TN_HLABEL_Y, "%s", "TUNE");
@@ -450,6 +472,7 @@ void tn_draw(void *c)
 {
     clear(c, 0, 0, 127, 63);
     if (tn_ui == 1) {
+        wpop_offer_mv(0, "TUNE", TN_ALL, tn_cur, pop_name, 0, 0, pop_tune);
         LABEL(c, 64, TN_TITLE_Y, "%s", "TUNING");
         TEXT(c, FONT, 64, TN_NAME_Y, CENTRED, "%s  ROOT %s", long_of(tn_cur), notes[tn_root]);
         for (int t = 0; t < 16; t++) {         /* the tracks: filled tuned, the active one marked */
@@ -546,18 +569,26 @@ static void h_turn(int d)
         return;
     int step = h_acc > 0 ? 1 : -1;
     h_acc = 0;
-    int t = UI_TRACK & 15;
-    int v = h_value();                          /* -1 off, else 1..TN_ALL-1 (0 reads as off) */
-    if (v == 0)
-        v = -1;
-    int pos = v < 0 ? 0 : v;                    /* 0 OFF, 1.. the tunings past 12-TET */
-    pos = clamp(pos + step, 0, TN_ALL - 1);
+    pop_h(step, 1);
+}
+
+static void pop_h(int d, int arg)               /* H's place D on: this track OFF, or tuned with that tuning */
+{
+    int t = UI_TRACK & 15, pos = clamp(h_pos() + d, 0, TN_ALL - 1);
+    (void)arg;
     if (pos == 0)
         tn_mask &= ~(1u << t);
     else {
         tn_cur = pos;
         tn_mask |= 1u << t;
     }
+    changed();
+}
+
+static void pop_tune(int d, int arg)            /* TUNING's A: the tuning D on */
+{
+    (void)arg;
+    set_tune(tn_cur + d);
     changed();
 }
 

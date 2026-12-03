@@ -1,6 +1,6 @@
 """On OS 1.12 every chunk the build places in RAM lies above stock's uncached buffers, and apart.
 
-1.12 moved stock's uncached (0x4e...) buffers +0x8000 (docs/os112-port.md): the +Drive bounce
+1.12 moved stock's uncached (0x4e...) buffers +0x8000 (docs/design/system/os112-port.md): the +Drive bounce
 buffer is 64 KiB from 0x4e6f9300, the alias of 0x466f9300, so it reaches 0x46709300. Stock's read
 goes through it whenever its destination is unaligned, so whatever lies under it is overwritten by
 the SD reads at power-on. The boot-screen stamp sat at 0x46708000 and crashed a unit there

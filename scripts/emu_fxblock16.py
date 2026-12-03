@@ -1,6 +1,6 @@
 """Does `fxblock16`'s cave run, and does it move the halfword it claims to?
 
-    # in WSL, with digikit's venv (docs/emulator.md):
+    # in WSL, with digikit's venv (docs/guides/tools/emulator.md):
     DT2_SECTIONS=/root/dn2-sections-111 /root/dn2-emu-venv/bin/python -u \
         scripts/emu_fxblock16.py
 
@@ -10,7 +10,7 @@ loads `out/<build>/symbols.json` and counts `lfo4_refresh`, so it can only run
 against a build that carries a compiled chunk. `fxblock16` carries a 62-byte
 cave and no chunk at all, and pointing that script at it fails on a missing
 file rather than reporting anything. Recording "not applicable" and moving on
-is how this project has produced its expensive negatives (`docs/PRINCIPLES.md`
+is how this project has produced its expensive negatives (`docs/guides/process/PRINCIPLES.md`
 section 19), so the same question is asked here in the form this build can
 answer.
 
@@ -36,7 +36,7 @@ running here. That is the same trade `emu_boot_engine.py` makes when it calls
 evaluator A by hand.
 
 **A watch must be able to produce a different answer for each outcome**
-(`docs/code-caves.md`). A triangle is exactly that: a cell that only ever reads
+(`docs/design/system/code-caves.md`). A triangle is exactly that: a cell that only ever reads
 zero is a failure here, not an ambiguity.
 """
 

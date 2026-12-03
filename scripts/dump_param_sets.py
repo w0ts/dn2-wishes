@@ -7,7 +7,7 @@ the table by the record's **page id** (`record+0x00`) and the slot by its
 **index within the page** (`record+0x04`).
 
 That is why the tables could not be found in the image: they do not exist until
-the firmware constructs them. `docs/parameter-set-tables.md` is the full
+the firmware constructs them. `docs/research/parameters/parameter-set-tables.md` is the full
 reading, including the disassembly this reimplements.
 
 This script re-runs that construction offline, so the claim is reproducible
@@ -173,7 +173,7 @@ def main() -> int:
     if accessor_base is None:
         raise SystemExit(
             f"MAIN OS is {len(content):,} bytes -- no parameter-table anchor is "
-            f"recorded for this build (docs/version-anchors.md)."
+            f"recorded for this build (docs/research/os-file/version-anchors.md)."
         )
 
     r = Records(content, accessor_base)
@@ -204,7 +204,7 @@ def _check_geometry(r: Records) -> None:
 
     Same guard as the build scripts, and for the same reason: a wrong anchor
     into a dense table still yields plausible strings. See
-    docs/lfo4-feasibility.md, "The Stage 1 corrections".
+    docs/design/modulation/lfo4-feasibility.md, "The Stage 1 corrections".
     """
     for param_id, off, expected in [
         (6, F_LONG, "Machine Type"),

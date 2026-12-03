@@ -19,9 +19,11 @@ builder reads their firmware from the user's own files.
 - `csrc/`: the ColdFire C and assembly of the mods.
 - `scripts/`: the build, the gate and its steps (`ship_gate.py`), emulator runs, the site (`make_site.sh`).
 - `test/`: the unit tests (pytest).
-- `tools/web/`: the website's pages (builder, sample import, help, presets; `about.md` is the About page's source).
+- `site/`: the website's pages (builder, sample import, help, presets, the Ableton Link + Launchpad X pages in
+  `controller/`; `about.md` is the About page's source).
+- `third_party/multitone/`: the Multitone manager and installer the site uses (a git submodule).
 - `presets/`: the presets the site offers.
-- `docs/`: notes and findings; start with `docs/SAFETY.md`.
+- `docs/`: notes and findings; start with `docs/guides/process/SAFETY.md`.
 
 ## Build and test
 
@@ -30,6 +32,7 @@ repository: the Digitone II OS 1.12 `.syx`, the Digitakt II's DSP section (`DT2_
 Machinedrum UW OS 1.63 (`MD_OS_BIN`) and the Monomachine OS 1.32B (`MNM_OS`); without the variables they are looked
 for in folders beside the checkout (`src/dnfw/*/rom.py` say where).
 
+    git submodule update --init --recursive        # third_party/multitone, for the site
     python3 -m pip install -e '.[dev]'
     python3 -m pytest -m 'not slow'                    # the unit tests
     dnfw --help                                        # the firmware tool
@@ -44,7 +47,7 @@ A build is flashed only after `scripts/ship_gate.py` has printed `CLEARED TO FLA
 It checks that the parts that bring a unit back (bootstrap, updater) are stock byte for byte, then boots and plays
 the build in emulators of both processors (the ColdFire and the SHARC DSP), compares stock's audio bit for bit,
 watches every RAM write, and refuses instructions the real chips refuse. A failing check means no flash.
-`docs/SAFETY.md` lists each risk and what stops it. Elektron's own DSP code changes only where the output stays
+`docs/guides/process/SAFETY.md` lists each risk and what stops it. Elektron's own DSP code changes only where the output stays
 bit-identical to stock (the `stockout` step).
 
 ## Contributing
@@ -52,14 +55,14 @@ bit-identical to stock (the `stockout` step).
 - Report problems with a Wishes build to this repository ([github.com/w0ts/dn2-wishes](https://github.com/w0ts/dn2-wishes)),
   not to upstream or Elektron.
 - Changes: a branch and a pull request. A change that adds a risk adds its gate step in the same commit.
-- Nothing private in tracked files or commits: `scripts/privacy_check.py` (`docs/privacy.md`).
+- Nothing private in tracked files or commits: `scripts/privacy_check.py` (`docs/guides/process/privacy.md`).
 
 ## Changes
 
 - Ours: [CHANGELOG.md](CHANGELOG.md).
-- Upstream's: [docs/upstream-history.md](docs/upstream-history.md) and the
+- Upstream's: [docs/history/upstream-history.md](docs/history/upstream-history.md) and the
   [dn2mk2 releases](https://github.com/De-Pattern/dn2mk2-firmware/releases).
-- What is being built, queued and still open: [TODO.md](TODO.md).
+- What is being built, queued and still open: [docs/plans/TODO.md](docs/plans/TODO.md).
 
 ## Licence
 

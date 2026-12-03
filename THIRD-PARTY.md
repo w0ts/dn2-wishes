@@ -5,7 +5,7 @@ it are derived from the projects below. Most are MIT-licensed, which permits the
 incorporation into an AGPL work provided their copyright and permission notices
 travel with it; digihealth is GPL-2.0-or-later, used under GPL-3.0. Those notices are reproduced here.
 
-What was taken from each is set out in `docs/references.md`, and every module
+What was taken from each is set out in `docs/research/references.md`, and every module
 that ports from one names its source — and, more usefully, names where it
 diverges and why.
 
@@ -38,7 +38,7 @@ into `src/dnfw/patch/`.
 <https://github.com/sambanks/octabam> — Sam Banks.
 
 The ColdFire V4e disassembly findings that `src/dnfw/cli/disasm.py` and
-`docs/mainos-image.md` rest on, including the measurement that radare2's m68k
+`docs/research/os-file/mainos-image.md` rest on, including the measurement that radare2's m68k
 backend misreads this CPU silently. Its code-cave model is the intended
 mechanism for Phase 2. No code has been ported yet; the debt here is to its
 measurements and its method.
@@ -76,7 +76,7 @@ test against the DN2, never as fact about it.
 
 The SOPHIE machine's synthesis (`src/dsp/sophie.c`'s voice: carrier, modulators, envelopes,
 feedback, noise, the models and the crusher), ported to the DSL in `src/dnfw/engines/sophie/sophie.py`
-(`docs/sophie.md` says what was left out).
+(`docs/design/machines/sophie.md` says what was left out).
 
 > Copyright (c) 2026 Matt Estela
 > Copyright (c) 2026 digisophie contributors
@@ -89,7 +89,7 @@ Open303 by Robin Schmidt (`src/dsp/open303/`, MIT), with jc303's Devilfish exten
 The TB303 machine's voice: Open303's getSample (the oscillator's two shapes, the TB-303 ladder,
 the envelopes, the filters, the 4x oversampling and the elliptic decimation filter) and its note
 handling, as Schwung 303's plugin.cpp configures it with the Devilfish modifications off and no
-drive, ported to the DSL in `src/dnfw/engines/tb303/tb303.py` (`docs/tb303.md` says what changed).
+drive, ported to the DSL in `src/dnfw/engines/tb303/tb303.py` (`docs/design/machines/tb303.md` says what changed).
 Schwung 303 is GPL-3.0-only; dn2mk2 is AGPL-3.0, which GPL-3.0 section 13 allows combining.
 
 > schwung-303 -- TB-303 emulator for Schwung. Copyright (C) 2026 Charles Vestal and contributors.
@@ -115,7 +115,7 @@ Schwung 303 is GPL-3.0-only; dn2mk2 is AGPL-3.0, which GPL-3.0 section 13 allows
 The PLAITS machine's two engines, WAVESHAPING and GRANULAR FORMANT
 (`plaits/dsp/engine/waveshaping_engine.cc`, `grain_engine.cc`, `dsp/oscillator/oscillator.h`,
 `grainlet_oscillator.h`; stmlib's poly-BLEP, parameter interpolator, one-pole filter), ported to
-the DSL in `src/dnfw/engines/plaits/plaits.py` (`docs/plaits.md` says what was left out); its tables are
+the DSL in `src/dnfw/engines/plaits/plaits.py` (`docs/design/machines/plaits.md` says what was left out); its tables are
 rebuilt from `plaits/resources/lookup_tables.py`'s formulas.
 
 2026-11-09: eleven more of its engines, each in `src/dnfw/engines/plaits/plaits_<name>.py` (`plk.py` their
@@ -173,7 +173,7 @@ port. Adapted for the Digitone II 1.11 in `csrc/usbprobe/`,
 `src/dnfw/mods/usbprobe.py`, `scripts/{build,gen,emu}_usbprobe*.py`,
 `tools/dn2probe.py`, `tools/winmidi.py` and the live view (`tools/dn2live*`,
 `tools/dn2poll.py`, `tools/dn2port.py`, `tools/dn2stats.py`, `tools/dn2log.py`).
-Every DN2 address was found again on DN2 1.11 (`docs/usbprobe.md`); none is
+Every DN2 address was found again on DN2 1.11 (`docs/guides/tools/usbprobe.md`); none is
 digihealth's. Each derived file names this origin in its header.
 
 digihealth is licensed GPL-2.0-or-later (irpina/digihealth `72f0183`). It is used
@@ -229,3 +229,13 @@ shares no code with it. It is referenced, not incorporated.
 so none of its code is used. It was read only for architecture — the idea of
 assembling real `.S` with the GNU toolchain into linker-placed caves — and that
 general technique, not its expression, informs `src/dnfw/patch/assemble.py`.
+
+---
+
+## arpscale and degreetranspose (w-winter, via dn2_firmware_explore)
+
+<https://github.com/angellinares/dn2_firmware_explore> (AGPL-3.0, the project this one was forked
+from), pull requests #212, #214 and #278 by [w-winter](https://github.com/w-winter). v0.70 applies
+their 1.11 specs (`src/dnfw/mods/arpscale_code.json`, `src/dnfw/mods/degreetranspose_code.json`,
+byte for byte, upstream commit 5923e1b) through `src/dnfw/mods/inkey.py`; the scripts that
+assembled them are in `scripts/upstream_inkey/`, unchanged. Same licence as this project.

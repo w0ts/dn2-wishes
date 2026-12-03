@@ -5,10 +5,11 @@
 
 #define MXR_MUTED 0x80u                 /* matrix.c MX_MUTED */
 #define MXR_FIRST 0x40u                 /* matrix.c MX_FIRST: with MXR_MUTED, LFO (byte & 3)'s first route muted */
-#define MXR_ROUTES 23                   /* matrix.c MX_SLOTS: the routes laid out */
-#define MXR_LFO 15                      /* matrix.c MX_LFO */
-#define MXR_POOL 16                     /* the LFOs' shared pool: their DESTs and the record's LFO routes */
-#define MXR_BUF (4u * (MXR_ROUTES + 3u))   /* the routes and three marks */
+#define MXR_ROUTES 16                   /* matrix.c MX_SLOTS: the routes laid out (2026-11-30, the User: 16, was 23) */
+#define MXR_LFO 8                       /* matrix.c MX_LFO (was 15) */
+#define MXR_POOL (MXR_LFO + 3)          /* the LFOs' shared pool: their DESTs and the record's LFO routes (was 16) */
+#define MXR_REC 23                      /* matrix.c MX_REC: the routes an older record may hold, read and kept whole */
+#define MXR_BUF (4u * (MXR_REC + 3u))   /* the routes and three marks */
 #define MXR_NONE 0x4000u                /* a depth that adds nothing */
 
 extern const u8 mxr_dest_rec[3], mxr_dep_rec[3];

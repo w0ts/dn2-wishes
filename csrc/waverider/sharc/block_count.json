@@ -1,6 +1,6 @@
 {
   "source": "csrc/waverider/sharc/block_count.asm",
-  "source_sha256": "5c0388204af536a5cf6d523d0ad2c04e0392e1fe9afe81e961fb578824712f62",
+  "source_sha256": "326dad8462632ae8a97a3ba52449f1a2a66865f53a146aec9297dde5266ab755",
   "toolchain": "selache selas -proc ADSP-21569 (js216/selache 2b26d3b, GPL-3.0, WSL)",
   "section": "seg_pmco",
   "load_sw": "0x16f600",

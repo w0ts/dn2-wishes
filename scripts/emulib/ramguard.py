@@ -59,10 +59,9 @@ def build_rows(content: bytes | None = None) -> list[dict]:
     rodata, the stamp to its BSS (zst); the others whole (code, descriptors, names, fonts, tables).
 
     CONTENT (the build's MAIN OS, 2026-11-17): also every other CODE chunk of its area, with the image's own
-    bytes (lfowaves' runtime, lfo4's C and its relocated table, filled from the image at apply time), no
-    constant span (only DMA and alias writes fail: their writable parts are not known here); and, when it
-    carries lfo4, its three LFO state arrays as `no_dma` rows: any DMA or uncached-alias write into them
-    fails, whatever it writes (they sat under stock 1.12's +Drive bounce buffer until 2026-11-17)."""
+    bytes (lfowaves' runtime, filled from the image at apply time), no constant span (only DMA and alias
+    writes fail: their writable parts are not known here). (Until 2026-11-29, lfo4's three LFO state arrays
+    were added as `no_dma` rows when the build carried it; LFO4 was removed.)"""
     from dnfw.mods import bootscreen, waverider          # noqa: PLC0415
     lay = waverider.SPEC.get("layout", {})
     rows = []
@@ -81,23 +80,19 @@ def build_rows(content: bytes | None = None) -> list[dict]:
 
 
 def _image_rows(content: bytes, have: set[int]) -> list[dict]:
-    """the area's other CODE chunks, and lfo4's state arrays when the image carries lfo4's C"""
-    from dnfw.mods import lfo4, platform                 # noqa: PLC0415
+    """the area's other CODE chunks (2026-11-29: and lfo4's state arrays when the image carried lfo4, removed)"""
+    from dnfw.mods import platform                       # noqa: PLC0415
     from dnfw.patch import area                          # noqa: PLC0415
-    rows, loads = [], set()
+    rows = []
     for cid, data in platform.split(content)[1] if len(content) > platform.spec_for(content)["stock_length"] else []:
         if cid != area.CODE:
             continue
         c = area.CodeChunk.unpack(data)
-        loads.add(c.load)
         if c.load not in have:
             from dnfw.mods import safemode                # noqa: PLC0415  (2026-11-21: its head, code, constants)
             const = safemode.SPEC["const_end"] if c.load == safemode.SPEC["load"] else c.load
             rows.append({"name": f"the image's code chunk at {c.load:#010x}", "load": c.load,
                          "code": c.image.hex(), "const_end": const})
-    if any(e.start in loads for e in lfo4.ram()[len(lfo4.STATE_RAM):]):   # lfo4's chunks: the build carries lfo4
-        rows += [{"name": what, "load": va, "code": bytes(n).hex(), "const_end": va, "no_dma": True}
-                 for va, n, what in lfo4.STATE_RAM]
     return rows
 
 

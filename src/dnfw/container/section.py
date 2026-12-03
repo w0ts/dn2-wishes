@@ -15,9 +15,9 @@ padding sits after the stream and is counted only in the section table's
 length. Every compressed section of Digitone II OS 1.10D, 1.10E and 1.11 --
 eleven of them -- follows this, with 0 to 3 bytes of padding each. Images
 built without it boot through the normal update path and stall in recovery,
-so it is written here rather than left to chance. See `docs/flashing.md`.
+so it is written here rather than left to chance. See `docs/guides/process/flashing.md`.
 
-**Section 7 may instead hold our LZMA stream** (2026-11-11, `docs/lzma7.md`): the same 8-byte
+**Section 7 may instead hold our LZMA stream** (2026-11-11, `docs/design/system/lzma7.md`): the same 8-byte
 header, then `codec.lzma7`'s 16-byte header (magic `DN7Z`) and a raw LZMA1 stream. Only MAIN OS's
 SHARC uploader reads section 7, and in our builds it decodes this (`csrc/waverider/lzma7.c`).
 `unpack` reads it too, so every tool sees the content whichever way it is stored.
@@ -87,7 +87,7 @@ class Section:
         layout is confirmed by execution — it runs the updater's own aPLib
         depacker at `0x80000432` from that base and reproduces every compressed
         section byte-for-byte — so the eight bytes are a header and ours were
-        payload by mistake. See `docs/emulator.md`.
+        payload by mistake. See `docs/guides/tools/emulator.md`.
         """
         if len(self.stored) > HEADER and self.declared_sum == 0:
             return self.stored[HEADER:]
@@ -117,7 +117,7 @@ class Section:
 def compress(section_id: int, dest: int, content: bytes) -> Section:
     """Build a compressed section from raw content: header, stream, padding.
 
-    v0.65: the optimal parse (codec.aplibopt, docs/packer.md), about 87 KB smaller than
+    v0.65: the optimal parse (codec.aplibopt, docs/design/system/packer.md), about 87 KB smaller than
     aplibpack.pack's on the mod's image; the stream is depacked here and must give `content`
     back before it is used."""
     stream = aplibopt.pack(content)

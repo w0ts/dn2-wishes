@@ -1,4 +1,4 @@
-"""Section 7 (the DSP program) as LZMA: the stream our SHARC uploader decodes (docs/lzma7.md).
+"""Section 7 (the DSP program) as LZMA: the stream our SHARC uploader decodes (docs/design/system/lzma7.md).
 
     'DN7Z' | u32 unpacked length | u8 LZMA props ((pb * 5 + lp) * 9 + lc) | 3 zero bytes |
     u32 CRC-32 (IEEE) of the unpacked bytes | raw LZMA1 stream          (all big-endian)

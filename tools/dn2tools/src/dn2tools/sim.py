@@ -1,7 +1,7 @@
 """A fake Digitone II for the dry run: the telemetry frame the real unit would send, for the notes it is played.
 
 It is a MODEL, not the unit: the numbers (costs, loads) are rounded from the runner's budget table
-(docs/dsp-cost.md) and the User's reports, so that every scenario's assertion can pass AND fail here.
+(docs/design/dsp-load/dsp-cost.md) and the User's reports, so that every scenario's assertion can pass AND fail here.
 Faults (`faults=`) switch a known failure on, to prove an assertion catches it:
 
     a2_dies        the A2 filters stop filtering one second after a note starts (the 2026-11 report)
@@ -230,7 +230,9 @@ class UnitSim:
             status, body = 0, struct.pack(">HII", 7, 0, 0)
         elif cmd == CMD_TLM:
             status, body = 0, encode(self.snapshot())
-        elif 33 <= cmd <= 43 and cmd != 39:
+        elif cmd == 39:
+            status, body = sim_usbbox(args)
+        elif 33 <= cmd <= 43 or cmd == P.MONITOR:
             status, body = self.channel.handle(cmd, args)
         else:
             status, body = 2, b""
@@ -239,6 +241,24 @@ class UnitSim:
     def poll(self) -> None:
         """the firmware's UI pass (dt_poll): due key events, releases"""
         self.channel.poll()
+
+
+def sim_usbbox(args: bytes) -> tuple[int, bytes]:
+    """a healthy black box (usb-stall.md: S1, RX2, DTD 26-30, SX 128, MIDI idle, no waits): 156 bytes; sub 1: no messages"""
+    if args[:1] == b"\x01":
+        return 0, struct.pack(">I", 0) + struct.pack(">II", 0xFFFFFFFF, 0) * 16
+    d = bytearray(156)
+    d[0:4] = b"UBX1"
+    d[8], d[9], d[10], d[11] = 1, 2, 28, 26
+    struct.pack_into(">H", d, 22, 128)
+    struct.pack_into(">H", d, 24, 126)
+    d[27] = 1
+    for k in range(6):
+        struct.pack_into(">II", d, 80 + 8 * k, 0, 0xFFFFFFFF)
+    struct.pack_into(">I", d, 128, 0xFFFFFFFF)
+    struct.pack_into(">I", d, 136, 0xFFFFFFFF)
+    struct.pack_into(">I", d, 144, 0xFFFFFFFF)
+    return 0, bytes(d)
 
 
 class DirectUnit(Unit):
@@ -262,6 +282,11 @@ class DirectUnit(Unit):
         self.seq += 1
         raw = self.sim.handle_sysex(P.encode(self.seq, cmd, payload))
         return None if raw is None else P.decode(raw)
+
+    def _mt_exchange(self, cmd: int, args: bytes) -> tuple[int, bytes] | None:
+        """a Multitone INFO: protocol 4, 63 slots, nothing pending, mt_healthy 'nothing pending' (4)"""
+        words = (4, 0, 0, 0, 0, 0, 0, 0, 63, 4, 1, 0)
+        return 0, struct.pack(">12I", *words)
 
     def wait(self, seconds: float) -> None:
         """virtual time, in UI passes of 5 ms (the key events fall due on the way)"""

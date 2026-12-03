@@ -1,16 +1,16 @@
-"""Overbridge's code untouched (docs/ROADMAP.md 1b; v0.41): no byte the build changes in MAIN OS
+"""Overbridge's code untouched (docs/plans/ROADMAP.md 1b; v0.41): no byte the build changes in MAIN OS
 lies in an instruction Overbridge's audio path can execute.
 
     python scripts/gate_overbridge.py STOCK_SECTION_3 BUILD_SECTION_3 [--json OUT]
 
-Overbridge's audio is moved by stock code we never patch (docs/link-research.md):
+Overbridge's audio is moved by stock code we never patch (docs/research/sharc/link-research.md):
 - 0x40003118 builds the 140-byte USB packets in mode 6 (SHARC RX slots 0..13 and the reply
   records: main, tracks, FX returns, input);
 - 0x40003376 puts the DAW's audio into TX slots 0..7;
 - 0x40004734 is the USB writer; 0x40006c4a the getter of the USB mode (5 class audio, 6 Overbridge);
 - the audio interrupt 0x40025e36, up to the mod's link hook at 0x40026098, picks the mode and
   runs those fills (the hook sits where every transmit-fill mode has ended, and is the one
-  patch the interrupt carries: docs/sampler.md "The fast link").
+  patch the interrupt carries: docs/design/sampling/sampler.md "The fast link").
 
 From those roots (and every instruction of the interrupt from 0x40025e36 up to the hook) the
 stock code is followed by recursive descent: branches, both ways of a conditional one, and the
@@ -18,7 +18,7 @@ targets of bsr/jsr with an absolute or pc-relative address, until rts/rte/an ind
 Every byte of every instruction reached must be stock's in the build. An indirect call (jsr
 (a0)) is not followed; they are counted and listed, as what the check cannot see.
 The mod's own link (TDM slots 8..15 in, 14..15 out) is clear of Overbridge's slots 0..13 by
-design (docs/link-research.md); that is the hardware checklist's to confirm (docs/overbridge.md).
+design (docs/research/sharc/link-research.md); that is the hardware checklist's to confirm (docs/design/system/overbridge.md).
 
 2026-11-18 (the User: "allow if bit identical yes and add a flag to switch back if needed"; the same
 for csrc/obfast's Overbridge sites, DN2_OB_FAST): the declared sites (dnfw.waverider.coldfire
@@ -53,8 +53,16 @@ ISR, HOOK, HOOK_BYTES = 0x40025E36, 0x40026098, 8
 # would hide from the walk is still checked)
 STOCKLINK_ROOTS = {"skl_fill": (0x400CFA62, 0x400CFAB4), "skl_rcopy": (0x40134770,),
                    "skl_mode5": (0x40003EDE, 0x4013419C), "skl_modex": (0x4013419C,), "skl_isr_install": (),
-                   "skl_usbout": (0x400253D0,), "skl_rxclr": (0x4013419C,), "obf_clr": (0x4013419C,),
-                   "obf_build_pair": (0x40134770, 0x400032AE), "obf_in32": (0x40134770,)}   # csrc/obfast: stock's memcpy (and the builder after its sample loop)
+                   "skl_usbout": (0x400253D0,), "skl_rxclr": (0x4013419C,),
+                   "skl_wd": (0x400CF96E, 0x400CFB04), "obf_clr": (0x4013419C,),
+                   # 2026-12-02 (reply2x): each replaces one instruction and returns past it (skl_rw11: the getter's rts)
+                   "skl_daddr": (), "skl_rlea": (), "skl_rlea16": (), "skl_rpea": (), "skl_rw11": (),
+                   "usbfs_speed_hook": (),         # 2026-11-29: the USB bottom half's SETUP branch (not walked from the roots)
+                   "usbfs_unplug_hook": (),        # 2026-11-30: the bottom half's suspend/disconnect branch (not walked from the roots)
+                   "usbfs_in_reset": (), "usbfs_in_slot": (), "usbfs_in_rate": (), "usbfs_cb_mask": (), "usbfs_out_tok": (),
+                   "usbfs_out_slot": (), "usbfs_out_len": (), "usbfs_fb_value": (), "usbfs_fb_tok": (), "usbfs_fb_len": (), "usbfs_out_rd": (), "usbfs_in_start": (0x40003B32,),
+                     # 2026-11-29 stage 2: the audio path (usbfs.S)
+                   "obf_build_pair": (0x40134770, 0x400032AE), "obf_in_loop": (0x40134770, 0x400034A4)}   # csrc/obfast: stock's memcpy (and the builder after its sample loop)
 
 LINE = re.compile(r"^\s*([0-9a-f]+):\s+((?:[0-9a-f]{4} )+)\s*(\S+)\s*(.*)$")
 ABS = re.compile(r"^(?:0x)?([0-9a-f]+)(?:\s|$|<)")
@@ -122,9 +130,13 @@ def reach(code: dict, roots: list[int], stop_at: set[int]) -> tuple[set[int], li
 def stocklink_sites():
     """the declared sites (dnfw.waverider.coldfire.declared_sites: csrc/stocklink's and csrc/obfast's):
     (va, stock bytes hex, symbol, call, what, the bytes after the jump or None for nops)"""
+    return _coldfire().declared_sites()
+
+
+def _coldfire():
     sys.path.insert(0, str(HERE.parent / "src"))
-    from dnfw.waverider.coldfire import declared_sites     # noqa: PLC0415
-    return declared_sites()
+    from dnfw.waverider import coldfire     # noqa: PLC0415
+    return coldfire
 
 
 def main() -> int:
@@ -158,6 +170,13 @@ def main() -> int:
             allowed.update(range(va, va + n))
             linkfast.append(f"{va:#x} {sym}")
             extra_roots += list(STOCKLINK_ROOTS[sym])
+    # 2026-12-02 (round 2 B, the User's yes): stock's packet ring cut to 12 buffers (coldfire.OBRING_SITES): each
+    # site allowed only as exactly its declared bound (moveq #11), proved by linkfast's check "obring"
+    for va, stock_hex, new_hex, _what, _after in _coldfire().OBRING_SITES:
+        n = len(stock_hex) // 2
+        if build[va - BASE:va - BASE + n] == bytes.fromhex(new_hex):
+            allowed.update(range(va, va + n))
+            linkfast.append(f"{va:#x} obring")
     isr_part = [va for va in code if ISR <= va < HOOK]
     if a.control:                       # the negative control: the detector must see a patched site
         cs, _ = reach(code, [int(a.control, 0)], stop_at=set())

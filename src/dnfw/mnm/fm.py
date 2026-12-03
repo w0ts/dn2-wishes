@@ -1,4 +1,4 @@
-"""FM+ STAT, FM+ PAR and FM+ DYN (v0.59, docs/mnm.md): the Monomachine's three FM machines, a
+"""FM+ STAT, FM+ PAR and FM+ DYN (v0.59, docs/design/md-mnm/mnm.md): the Monomachine's three FM machines, a
 carrier phase-modulated by two or three sine operators, all at twice the output rate (32
 samples a block), then a 2:1 decimator of two allpass pairs.
 
@@ -102,6 +102,14 @@ def floor23(p: Prog, x: int, t: int = 13, u: int = 14) -> None:
     p.if_(u, "GT", x, down)
     p.iconst(12, -23)
     p.float_(x, t, 12)
+
+
+def fext(p: Prog, d: int, a: int, pos: int, n: int) -> None:
+    """Rd = Ra's N bits from bit POS (the shifter's FEXT, one instruction; as inserts.program's): 2026-11-29 (fm-fast),
+    the phase's fraction in one instruction where two shifts made it (the same bits)"""
+    p.e(f"R{d} = FEXT R{a} BY {pos}:{n};")
+    if p.run:
+        p.setR(d, (p.r[a] >> pos) & ((1 << n) - 1))
 
 
 def knobf(p: Prog, d: int, k: int) -> None:
@@ -227,74 +235,74 @@ def _ramped(p: Prog, L: C.Layout) -> None:
     """2026-11-21 (eng-simd): the same operations on the same floats as before (scripts/fm_identity.py), the loop
     re-coded: its constants in registers (the sine's base, the index scale, the limiter's two bounds), two samples a
     turn of a hardware loop, so the sine's word and the lowpass's state swap registers instead of being copied (no
-    PASS), and the output through I0 (a move on a compute). 36 -> 22 instructions a sample."""
+    PASS), and the output through I0 (a move on a compute). 36 -> 22 instructions a sample.
+    2026-11-29 (fm-fast): the registers re-assigned so that the feedback's product (the last input x 16 fb) rides
+    with the interpolation's subtraction as one multifunction instruction: 22 -> 21."""
     PH, RMP, DP, LP, FBP = range(5)
     _ld(p, 11, RMP)                              # a, from the last increment
     _st(p, RMP, 1)
     p.iop(2, 1, "-", 11)
     p.ash(10, 2, -5)                             # its step a sample
-    _ld(p, 3, PH)
-    _ld(p, 4, DP)                                # F4 / F9: the last input (DP) and the new sine, swapped a sample
-    _ld(p, 5, LP)                                # F5 / F6: the lowpass and its last state, swapped a sample
-    _ld(p, 6, FBP)
-    p.ld(7, L.W["c"])
-    p.ld(8, L.W["fb"])
-    p.iconst(0, L.FM["sine"])                    # R0 the sine's base, R12 the index's scale,
-    p.iconst(12, -SH)                            # F1 / F2 the limiter's bounds (K.sat's)
-    p.fconst(1, TOP)
-    p.fconst(2, -1.0)
-    p.geti(13, 5)
-    p.seti(0, 13)                                # I0 the output (I0 is free here: carrier sets its own)
+    _ld(p, 9, PH)                                # R9 the phase
+    _ld(p, 12, DP)                               # F12 / F13: the last input (DP) and the new sine, swapped a sample
+    _ld(p, 0, LP)                                # F0 / F1: the lowpass and its last state, swapped a sample
+    _ld(p, 1, FBP)
+    p.ld(5, L.W["c"])                            # F5 the lowpass's coefficient, F4 the feedback's gain
+    p.ld(4, L.W["fb"])
+    p.iconst(2, L.FM["sine"])                    # R2 the sine's base, R3 the index's scale,
+    p.iconst(3, -SH)                             # F6 / F7 the limiter's bounds (K.sat's)
+    p.fconst(6, TOP)
+    p.fconst(7, -1.0)
+    p.geti(14, 5)
+    p.seti(0, 14)                                # I0 the output (I0 is free here: carrier sets its own)
 
     def one(x: int, dp: int, lp: int, la: int, pad: bool) -> None:
         def padst():                             # a harmless move: the loop's last 11 instructions must be 48-bit
             if pad:                              # (hwrules); LP is stored again after the loop
-                p.sti(LP, 2, 7)
+                p.sti(LP, 2, 5)
         p.iop(11, 10, "+", 11)
-        p.lsh(13, 3, -SH)                        # sine_at's index, as before
-        p.lsh(13, 13, 2)
-        p.iop(13, 13, "+", 0)
-        p.seti(1, 13)
-        p.lsh(15, 3, 32 - SH)                    # the fraction: the phase's low SH bits (as AND FRAC)
-        p.lsh(15, 15, SH - 32)
-        p.float_(15, 15, 12)
+        p.lsh(14, 9, -SH)                        # sine_at's index, as before
+        p.lsh(14, 14, 2)
+        p.iop(14, 14, "+", 2)
+        p.seti(1, 14)
+        fext(p, 15, 9, 0, SH)                    # the fraction: the phase's low SH bits (as AND FRAC)
+        p.float_(15, 15, 3)
         p.ldi(x, 0, 1)                           # (the moves ride on the computes before them)
-        p.iop(3, 11, "+", 3)
-        p.ldi(14, 1, 1)
-        p.fop(14, 14, "-", x)
-        p.fop(14, 14, "*", 15)
-        p.fop(x, x, "+", 14)
+        p.iop(9, 11, "+", 9)
+        p.ldi(8, 1, 1)
+        p.par(("*", 14, la, 4), ("-", 8, 8, x))  # 16 fb x the last input | the interpolation's x1 - x0
+        p.fop(8, 8, "*", 15)
         padst()
-        p.fop(14, x, "-", dp)                    # differentiated
+        p.fop(x, x, "+", 8)
         padst()
-        p.fop(14, 14, "MIN", 1)                  # K.sat
+        p.fop(8, x, "-", dp)                     # differentiated
         padst()
-        p.fop(14, 14, "MAX", 2)
+        p.fop(8, 8, "MIN", 6)                    # K.sat
         padst()
-        p.fop(14, 14, "-", lp)                   # the lowpass's step
+        p.fop(8, 8, "MAX", 7)
         padst()
-        p.fop(15, la, "*", 8)                    # 16 fb x the last input
+        p.fop(8, 8, "-", lp)                     # the lowpass's step
         padst()
-        p.fop(14, 14, "*", 7)
+        p.fop(8, 8, "*", 5)
         padst()
-        p.fop(15, 15, "+", lp)                   # + the lowpass's last state
+        p.fop(14, 14, "+", lp)                   # + the lowpass's last state
         padst()
-        p.fop(15, 15, "MIN", 1)
+        p.fop(14, 14, "MIN", 6)
         padst()
-        p.fop(15, 15, "MAX", 2)
+        p.fop(14, 14, "MAX", 7)
         padst()
-        p.fop(la, lp, "+", 14)                   # the new state, where the last was
-        p.stpost(0, 15)
+        p.fop(la, lp, "+", 8)                    # the new state, where the last was
+        p.stpost(0, 14)
 
     def two() -> None:
-        one(9, 4, 5, 6, False)
-        one(4, 9, 6, 5, True)
-    p.loop_hw(16, two, cnt=13)
-    _st(p, PH, 3)
-    _st(p, DP, 4)
-    floor23(p, 5)
-    _st(p, LP, 5)
-    _st(p, FBP, 6)
+        one(13, 12, 0, 1, False)
+        one(12, 13, 1, 0, True)
+    p.loop_hw(16, two, cnt=14)
+    _st(p, PH, 9)
+    _st(p, DP, 12)
+    floor23(p, 0)
+    _st(p, LP, 0)
+    _st(p, FBP, 1)
 
 
 def feedback(p: Prog, L: C.Layout, s: int, out: int, fbk: int) -> None:
@@ -396,61 +404,79 @@ def _carrier(p: Prog, L: C.Layout, n_ops: int) -> None:
     second sample's index is made before the first's interpolation (I1's latency); the moves on the last 11
     instructions of each loop keep them 48-bit (hwrules). 45 / 37 -> ~31 / 27 instructions a sample (3 / 2 ops)."""
     PH, RMP, LP = range(3)
+    # 2026-11-29 (fm-fast): the mix re-coded, the same operations on the same floats (scripts/fm_identity.py): the
+    # levels in F5 / F6 / F4 and the coefficient in F7 (the multiplier's second operands), the inputs in F0..F2, the
+    # sums in F8 / F9, the lowpass swapping F12 / F13, the bounds in F10 / F11; the second sample's products ride
+    # with the first's additions (multifunction), the next turn's inputs are loaded during this one (I0 the first
+    # operator's, the second's 31 words on; I1 the outputs, the third's 32 words back). 3 ops 9.5, 2 ops 6.5
+    # instructions a sample (14.5 / 11 before). The carrier's increment and phase are read after it.
+    if n_ops == 3:
+        p.fpass(4, 8)
+    _ld(p, 12, LP)
+    p.ld(7, L.W["c"])
+    p.iconst(13, L.IN)
+    p.seti(0, 13)
+    p.iconst(13, L.IN + 4 * 96)
+    p.seti(1, 13)
+    p.fconst(10, TOP)
+    p.fconst(11, -1.0)
+    p.ldpost(0, 0)                               # the first sample's inputs
+    p.ldi(1, 31, 0)
+    if n_ops == 3:
+        p.ldi(2, -32, 1)
+
+    def padm() -> tuple:                         # a harmless move: LP is stored again after the loop (PH is read
+        return ("stk", LP, 2, 7)                 # after it)
+
+    def mixes3() -> None:
+        p.par(("op", 8, 0, "*", 5), ("ld", 0, 0))                      # A: a g1; B's a
+        p.par(("op", 14, 1, "*", 6), ("ldk", 1, 31, 0))                # A: b g2; B's b
+        p.par(("*", 15, 2, 4), ("+", 8, 8, 14), ("ldk", 2, -31, 1))    # A: c g3 | m1 + m2; B's c
+        p.par(("op", 8, 8, "MIN", 10), ("st", 1, 12))                  # A: sat; A's output (its last state)
+        p.par(("op", 8, 8, "MAX", 11))
+        p.par(("*", 9, 0, 5), ("+", 8, 8, 15))                         # B: a g1 | A: + m3
+        p.par(("op", 8, 8, "MIN", 10), ("ld", 0, 0))                   # A: sat; the next turn's a
+        p.par(("op", 8, 8, "MAX", 11))
+        p.par(("*", 14, 1, 6), ("-", 3, 8, 12), padm())                 # B: b g2 | A: - its last state
+        p.par(("*", 8, 3, 7), ("+", 9, 9, 14), ("ldk", 1, 31, 0))      # A: x c | B: m1 + m2; the next b
+        p.par(("*", 15, 2, 4), ("+", 13, 8, 12), ("ldk", 2, -31, 1))   # B: c g3 | A: the new state; the next c
+        p.par(("op", 9, 9, "MIN", 10), ("st", 1, 13))                  # B: sat; B's output
+        p.par(("op", 9, 9, "MAX", 11), padm())
+        p.par(("op", 9, 9, "+", 15), padm())                            # B: + m3
+        p.par(("op", 9, 9, "MIN", 10), padm())
+        p.par(("op", 9, 9, "MAX", 11), padm())
+        p.par(("op", 3, 9, "-", 13), padm())                            # B: - its last state
+        p.par(("op", 8, 3, "*", 7), padm())
+        p.par(("op", 12, 13, "+", 8), padm())                           # B: the new state
+
+    def mixes2() -> None:
+        p.par(("op", 8, 0, "*", 5), ("ld", 0, 0))                      # A: a g1; B's a
+        p.par(("op", 14, 1, "*", 6), ("ldk", 1, 31, 0))                # A: b g2; B's b
+        p.par(("*", 9, 0, 5), ("+", 8, 8, 14), ("st", 1, 12))          # B: a g1 | A: m1 + m2; A's output
+        p.par(("op", 8, 8, "MIN", 10), padm())                          # A: sat
+        p.par(("op", 8, 8, "MAX", 11), padm())
+        p.par(("*", 14, 1, 6), ("-", 3, 8, 12), ("ld", 0, 0))          # B: b g2 | A: - its last state; next a
+        p.par(("*", 8, 3, 7), ("+", 9, 9, 14), padm())                  # A: x c | B: m1 + m2
+        p.par(("op", 13, 12, "+", 8), ("ldk", 1, 31, 0))               # A: the new state; the next b
+        p.par(("op", 9, 9, "MIN", 10), ("st", 1, 13))                  # B: sat; B's output
+        p.par(("op", 9, 9, "MAX", 11), padm())
+        p.par(("op", 3, 9, "-", 13), padm())                            # B: - its last state
+        p.par(("op", 8, 3, "*", 7), padm())
+        p.par(("op", 12, 13, "+", 8), padm())                           # B: the new state
+    p.loop_hw(16, mixes3 if n_ops == 3 else mixes2, cnt=13)
+    p.fpass(4, 12)
+    floor23(p, 4)
+    _st(p, LP, 4)
     C.vw(p, 1, "i1")
     _ld(p, 11, RMP)
     _st(p, RMP, 1)
     p.iop(2, 1, "-", 11)
     p.ash(10, 2, -5)
     _ld(p, 3, PH)
-    _ld(p, 4, LP)
-    p.ld(7, L.W["c"])
-    p.iconst(12, L.IN)
-    p.seti(0, 12)
-    p.iconst(12, L.IN + 4 * 96)
-    p.seti(1, 12)
-    p.fconst(0, TOP)
-    p.fconst(15, -1.0)
 
     def pad(on: bool) -> None:                   # a harmless move: PH is stored again after the loops
         if on:
             p.sti(PH, 2, 7)
-
-    def mix(lp: int, ln: int, last: bool) -> None:
-        p.ldpost(1, 0)
-        p.ldi(2, 31, 0)
-        p.fop(1, 1, "*", 5)
-        pad(last)
-        p.fop(2, 2, "*", 6)
-        pad(last)
-        p.fop(1, 1, "+", 2)
-        pad(last)
-        p.fop(1, 1, "MIN", 0)                    # K.sat
-        pad(last)
-        p.fop(1, 1, "MAX", 15)
-        pad(last)
-        if n_ops == 3:
-            p.ldi(2, 63, 0)
-            p.fop(2, 2, "*", 8)
-            pad(last)
-            p.fop(1, 1, "+", 2)
-            pad(last)
-            p.fop(1, 1, "MIN", 0)
-            pad(last)
-            p.fop(1, 1, "MAX", 15)
-            pad(last)
-        p.fop(1, 1, "-", lp)                     # the mix's lowpass
-        pad(last)
-        p.fop(1, 1, "*", 7)
-        pad(last)
-        p.fop(ln, lp, "+", 1)
-        p.stpost(1, lp)                          # its last state, for the carrier's phase
-
-    def mixes() -> None:
-        mix(4, 14, False)
-        mix(14, 4, True)
-    p.loop_hw(16, mixes, cnt=13)
-    floor23(p, 4)
-    _st(p, LP, 4)
     p.iconst(1, L.FM["sine"])
     p.iconst(12, -SH)
     p.fconst(6, 2.0 ** 30)
@@ -461,56 +487,42 @@ def _carrier(p: Prog, L: C.Layout, n_ops: int) -> None:
     def index() -> None:
         p.lsh(13, 3, -SH)                        # sine_at's index and fraction, as before
         p.lsh(13, 13, 2)
-        p.lsh(15, 3, 32 - SH)
-        p.lsh(15, 15, SH - 32)
+        fext(p, 15, 3, 0, SH)
         p.iop(13, 13, "+", 1)
         p.seti(1, 13)
 
-    def head(k: int, last: bool) -> None:      # the phase on: + the last lowpass state's 2^30
-        p.fop(2, 2, "*", 6)
-        p.float_(4, 15, 12)
-        p.ldi(9, 0, 1)
-        p.trunc(13, 2)
-        p.ldi(14, 1, 1)
-        if k is not None:
-            p.iop(3, 11, "+", 3)
-            p.ldi(2, k, 0)                       # the next sample's last state
-        else:
-            p.iop(3, 11, "+", 3)
-            pad(last)
-        p.iop(3, 13, "+", 3)
-        pad(last)
-
-    def interp(last: bool) -> None:
-        p.fop(14, 14, "-", 9)
-        pad(last)
-        p.fop(14, 14, "*", 4)
-        pad(last)
-        p.fop(9, 9, "+", 14)
-        pad(last)
-        p.fop(9, 9, "*", 7)
-        pad(last)
-
-    def carriers() -> None:
-        p.iop(11, 10, "+", 11)
-        p.ldi(2, 0, 0)
-        index()
-        head(1, False)
-        p.iop(11, 10, "+", 11)
-        index()
-        interp(True)
-        p.fop(2, 2, "*", 6)                      # (head's first, with the first sample's output on it)
-        p.stpost(0, 9)
+    def head(k: int, last: bool) -> None:      # the phase on: + the last lowpass state's 2^30 (F2, scaled already)
         p.float_(4, 15, 12)
         p.ldi(9, 0, 1)
         p.trunc(13, 2)
         p.ldi(14, 1, 1)
         p.iop(3, 11, "+", 3)
-        pad(True)
+        p.ldi(2, k, 0)                           # the next sample's last state
         p.iop(3, 13, "+", 3)
+        pad(last)
+
+    def interp() -> None:                        # 2026-11-29 (fm-fast): the next sample's x 2^30 rides on the add
+        p.fop(14, 14, "-", 9)
         pad(True)
-        interp(True)
+        p.fop(14, 14, "*", 4)
+        pad(True)
+        p.par(("*", 2, 2, 6), ("+", 9, 9, 14), ("stk", PH, 2, 7))
+        p.fop(9, 9, "*", 7)
+        pad(True)
+
+    def carriers() -> None:
+        p.iop(11, 10, "+", 11)
+        index()
+        head(1, False)
+        p.iop(11, 10, "+", 11)
+        index()
+        interp()
         p.stpost(0, 9)
+        head(1, True)
+        interp()
+        p.stpost(0, 9)
+    p.ldi(2, 0, 0)                               # the first sample's last state, x 2^30
+    p.fop(2, 2, "*", 6)
     p.loop_hw(16, carriers, cnt=13)
     _st(p, PH, 3)
 
@@ -518,49 +530,69 @@ def _carrier(p: Prog, L: C.Layout, n_ops: int) -> None:
 def decimate(p: Prog, L: C.Layout, s: int) -> None:
     """IN + 96's 32 samples -> 16 at I4: the even and the odd samples each through two
     first-order allpasses (y = x[-1] + c (x - y[-1]), saturated), the output (C + D) / 4; state
-    words s.. (the last even and odd inputs, A, B, C, D). Clobbers R0-R15, I2, I5, I12."""
+    words s.. (the last even and odd inputs, A, B, C, D; Q_WORD its 0.25). Clobbers R0-R15, I0-I2, I12."""
     state_ptr(p, L, s)
     p.call("fm_decimate", lambda: _decimate(p, L))
 
 
-def _decimate(p: Prog, L: C.Layout) -> None:
-    for k in range(6):
-        _ld(p, 1 + k, k)                         # F1 e, F2 o, F3 A, F4 B, F5 C, F6 D
-    for k, cc in enumerate(DEC):
-        p.fconst(7 + k, cc * C.Q23)              # F7..F10
-    p.iconst(12, L.IN + 4 * 96)
-    p.seti(5, 12)
+Q_WORD = 6                                  # the decimator's 0.25, a word after its six (inside the machine's 96)
 
-    def one():
-        p.ldpost(11, 5)
-        p.fop(13, 11, "-", 3)
-        p.fop(13, 13, "*", 7)
-        p.fop(13, 13, "+", 1)
-        K.sat(p, 13)
-        p.fpass(1, 11)
-        p.ldpost(11, 5)
-        p.fop(14, 11, "-", 4)
-        p.fop(14, 14, "*", 8)
-        p.fop(14, 14, "+", 2)
-        K.sat(p, 14)
-        p.fpass(2, 11)
-        p.fop(15, 13, "-", 5)
-        p.fop(15, 15, "*", 9)
-        p.fop(5, 15, "+", 3)
-        K.sat(p, 5)
-        p.fpass(3, 13)
-        p.fop(15, 14, "-", 6)
-        p.fop(15, 15, "*", 10)
-        p.fop(6, 15, "+", 4)
-        K.sat(p, 6)
-        p.fpass(4, 14)
-        p.fop(11, 5, "+", 6)
-        p.fconst(12, 0.25)
-        p.fop(11, 11, "*", 12)
-        p.stpost(4, 11)
-    p.loop_r(0, 16, one)
-    for k in range(6):
-        _st(p, k, 1 + k)
+
+def _decimate(p: Prog, L: C.Layout) -> None:
+    """2026-11-29 (fm-fast): the same operations on the same floats as before (scripts/fm_identity.py: each allpass
+    y = sat(x[-1] + c (x - y[-1])), the output (C + D) x 0.25), in a hardware loop of 19 instructions an output
+    (38 before): the coefficients in F4..F7 and the limiter's bounds in F2 / F3 for the whole loop; the states A..D
+    and the 0.25 read and written in their state words by moves riding on the computes (I2); the last even and odd
+    inputs read again from the input (the state's two first written just before it, at IN + 94, 95: the third
+    operator's output, read by the carrier already); four multiply + add / subtract pairs. The next sample's even
+    input, A and B are loaded before the turn ends (the last turn's reads land in the render scratch past IN)."""
+    E, O, A, B, CC, D = range(6)
+    IN = L.IN + 4 * 96
+    for k, cc in enumerate(DEC):
+        p.fconst(4 + k, cc * C.Q23)              # F4..F7 the coefficients (the multiplier's second operands)
+    p.fconst(2, TOP)
+    p.fconst(3, -1.0)
+    p.fconst(9, 0.25)
+    _st(p, Q_WORD, 9)
+    _ld(p, 10, E)
+    p.st(IN - 8, 10)
+    _ld(p, 11, O)
+    p.st(IN - 4, 11)
+    p.iconst(13, IN)
+    p.seti(0, 13)                                # I0 the input
+    p.geti(13, 4)
+    p.seti(1, 13)                                # I1 the output (I4, given back after the loop)
+    p.ldpost(8, 0)                               # the first even input, A, B
+    _ld(p, 12, A)
+    _ld(p, 13, B)
+
+    def one() -> None:
+        p.par(("op", 0, 8, "-", 12), ("ld", 9, 0))                      # xe - A; the odd input
+        p.par(("*", 14, 0, 4), ("-", 1, 9, 13), ("ldk", 10, -4, 0))     # x c0 | xo - B; the last even input
+        p.par(("*", 15, 1, 5), ("+", 10, 10, 14), ("ldk", 11, -3, 0))   # x c1 | + e; the last odd input
+        p.par(("op", 10, 10, "MIN", 2), ("ldk", 8, CC, 2))              # sat; C
+        p.par(("op", 11, 11, "+", 15), ("ldk", 9, Q_WORD, 2))           # + o; 0.25
+        p.par(("op", 10, 10, "MAX", 3), ("ldk", 15, D, 2))              # a; D
+        p.par(("op", 11, 11, "MIN", 2), ("stk", A, 2, 10))              # sat; A = a
+        p.par(("op", 0, 10, "-", 8))                                    # a - C
+        p.par(("op", 11, 11, "MAX", 3), ("stk", CC, 2, 8))              # b; (C again: a 48-bit move, hwrules)
+        p.par(("*", 8, 0, 6), ("-", 1, 11, 15), ("stk", B, 2, 11))      # x c2 | b - D; B = b
+        p.par(("*", 15, 1, 7), ("+", 8, 8, 12), ("stk", B, 2, 11))      # x c3 | + A (the old); (B again)
+        p.par(("op", 8, 8, "MIN", 2), ("ldk", 12, A, 2))                # sat; A for the next sample
+        p.par(("op", 15, 15, "+", 13), ("stk", A, 2, 12))               # + B (the old); (A again)
+        p.par(("op", 8, 8, "MAX", 3), ("ldk", 13, B, 2))                # C'; B for the next sample
+        p.par(("op", 15, 15, "MIN", 2), ("stk", CC, 2, 8))              # sat; C = C'
+        p.par(("op", 15, 15, "MAX", 3), ("stk", CC, 2, 8))              # D'; (C again)
+        p.par(("op", 14, 8, "+", 15), ("stk", D, 2, 15))                # C' + D'; D = D'
+        p.par(("op", 14, 14, "*", 9), ("ld", 8, 0))                     # x 0.25; the next even input
+        p.stpost(1, 14)
+    p.loop_hw(16, one, cnt=14)
+    p.ld(10, IN + 4 * 30)
+    _st(p, E, 10)
+    p.ld(11, IN + 4 * 31)
+    _st(p, O, 11)
+    p.geti(13, 1)
+    p.seti(4, 13)
 
 
 # -- the three machines --------------------------------------------------------------------

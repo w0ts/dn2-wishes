@@ -1,6 +1,6 @@
 """Turn "does this function run?" into something you can read off the screen.
 
-`docs/flashing.md`, 2026-09-13: a cave hooked into the boot path wrote
+`docs/guides/process/flashing.md`, 2026-09-13: a cave hooked into the boot path wrote
 `CAVE RAN!!!` over the SETTINGS menu string in RAM, and the device showed it.
 That makes `patch/cave.py` an **instrument** rather than only a patcher -- any
 function, when it executes, can be made to leave a mark a human can see.
@@ -206,7 +206,7 @@ def lay_out(start: int, count: int, *, slot: int = SLOT) -> tuple[Cave, ...]:
     """Carve `count` equal caves out of one free run beginning at `start`.
 
     Kept separate from the probes so the caller chooses the run -- which run is
-    safe is `docs/memory-map.md`'s call, not this module's.
+    safe is `docs/research/coldfire/memory-map.md`'s call, not this module's.
     """
     if start % 2:
         raise TraceError(f"cave run 0x{start:08x} is odd; m68k code is 2-byte aligned")

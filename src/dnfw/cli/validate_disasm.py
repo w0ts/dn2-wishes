@@ -110,5 +110,5 @@ def run(args) -> int:
     else:
         print("FAIL on strict equality, but no real instruction was misread: every")
         print("disagreement is about bytes objdump itself declined to decode.")
-        print("Usable with that caveat recorded - see docs/mainos-image.md.")
+        print("Usable with that caveat recorded - see docs/research/os-file/mainos-image.md.")
     return 1

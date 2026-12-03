@@ -82,7 +82,7 @@ OUT = pathlib.Path("00_Resources/02_Builds/cave-boot-proof_DN2_1.11.syx")
 
 def main() -> int:
     if not available():
-        raise SystemExit("no m68k assembler -- see docs/code-caves.md")
+        raise SystemExit("no m68k assembler -- see docs/design/system/code-caves.md")
 
     firmware = load(read_image(STOCK))
     section = firmware.container.find(MAIN_OS)

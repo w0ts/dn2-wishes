@@ -51,12 +51,15 @@ def test_the_lines_go_through_stocks_own_sender_into_back_only():
 
 def test_every_full_draw_ends_by_judging_the_cells():
     screen = PAGE[PAGE.index("void wr_screen("):PAGE.index("int wr_poll(")]
-    assert screen.count("mv_end(canvas, drew);") == 2                       # the NAME screen's early return, the end
+    # the early return under a stock dialog (009228ef, 2026-11-22: every dialog, the NAME screen one of them: nothing
+    # moves alone over it), the end (d0fce558, 2026-11-24: nothing alone over live control's MESSAGE, nor the JANK,
+    # preset and pattern pages: lcm)
+    assert screen.count("mv_end(canvas,") == 2
     assert screen.index("int drew = (IS_DIRTY(screen) & 0xFF) != 0;") < screen.index("SCREEN_DRAW(screen, canvas);")
     tail = screen[screen.rindex("mtr_draw(canvas);"):]
-    assert tail.index("ovw_draw(canvas)") < tail.index("mv_end(canvas, drew);")   # after everything of ours
-    early = screen[screen.index("if (sn_up()) {"):]
-    assert early.index("mv_end(canvas, drew);") < early.index("return;")
+    assert tail.index("ovw_draw(canvas)") < tail.index("mv_end(canvas, drew && !lcm);")   # after everything of ours
+    early = screen[screen.index("if (wr_dialog_up()) {"):]
+    assert early.index("mv_end(canvas, 0);") < early.index("return;")
 
 
 def test_the_gate_runs_it():

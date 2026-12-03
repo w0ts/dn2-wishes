@@ -7,7 +7,7 @@ loader address `SW_ALIAS + 2 * sw`, and its value is `p0 << 32 | p1 << 16 | p2`.
 
 Only the fields a relocation needs are modelled here, and each one was read
 off digikit's decoder (`tools/sharc_disasm.py`, run as a tool) for the very
-instructions the transplant moves (`docs/dt2-machine-port.md`, "The
+instructions the transplant moves (`docs/design/sampling/dt2-machine-port.md`, "The
 experiment, run"):
 
 | field    | forms                        | bits of the 48-bit value            |

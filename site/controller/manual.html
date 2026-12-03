@@ -1,0 +1,82 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Manual: a page of the Controller pages (scripts/make_controller.py wraps it as controller-manual.html; each "@lp NAME" marker line is a drawing from scripts/controller_lp.py). -->
+<section>
+  <h2>The buttons</h2>
+  <p>The drawings show the Launchpad X as jank lights it, with the colours it uses. The round buttons on top are the arrows, Session, Note, Custom and Capture; the round buttons on the right are the scene buttons, scene 1 at the top. A button that does something is always lit: dim when its mode is off, bright when it is on. Short messages (OCTAVE 4, TRACK 3, SCALE DORIAN ...) show on jank's screen, or on the Digitone's when jank has none. While no Digitone is connected the Launchpad stays dark.</p>
+  <table class="map">
+    <tr><th>Button</th><th>Does</th></tr>
+    <tr><td>Up / Down</td><td>Octave (Note and melodic step mode); tracks 1-8 / 9-16 (mixer); banks A-D / E-H (session page)</td></tr>
+    <tr><td>Left / Right</td><td>Previous / next track. Both together: FOLLOW on / off</td></tr>
+    <tr><td>Session</td><td>Short press: the session page. Held 1 s: a chart of the Launchpad's colours</td></tr>
+    <tr><td>Note</td><td>Tap: Note mode. Hold: the scale page</td></tr>
+    <tr><td>Custom</td><td>The step modes; again: melodic / drum</td></tr>
+    <tr><td>Capture</td><td>The mixer</td></tr>
+    <tr><td>Scene 5</td><td>Start / stop (not in the mixer)</td></tr>
+    <tr><td>Scene 6, held</td><td>Delete</td></tr>
+    <tr><td>Scene 8</td><td>Record</td></tr>
+  </table>
+</section>
+<section>
+  <h2>Note mode</h2>
+  <p>Where the Launchpad starts. The pads play the Digitone's current track in the scale (here C major, the diatonic layout: a pad to the right is the next note of the scale, a row up three notes higher). The root is purple, the scale's 3rd and 5th light blue, the other notes a dimmer light blue; a note that sounds lights green on every pad with that pitch.</p>
+<!--@lp note-->
+  <ul>
+    <li><b>Up / Down</b>: octave. <b>Left / Right</b>: the previous / next track (dim at track 1 or 16); for a second the bottom pads show which track is chosen.</li>
+    <li><b>FOLLOW</b>: press Left and Right together. The Launchpad's track then also follows the track chosen on the Digitone; the arrows turn amber. The pair again turns it off.</li>
+    <li>Without live control the pads play nothing and say why: REMOTE CONTROL OFF, NO LIVE CONTROL, DN2 HAS NO PLAY, DN2 NOT READY.</li>
+  </ul>
+  <p>The chromatic layout (picked on the scale page) has every semitone, a row up a fourth; the notes outside the scale are dark blue.</p>
+<!--@lp note-chromatic-->
+</section>
+<section>
+  <h2>The scale page (hold Note)</h2>
+  <p>While Note is held the pads edit the scale. From the top: absolute root, horizontal and the three layouts, and on pad 8 the track pads switch; the black keys with the relative scale and the circle of fifths back; the white keys with the circle of fifths forward; three page pads for the scales; two rows of scales (the Digitone's own 36, sixteen a page); and the 16 tracks, a press selecting one. The scale and key are kept in step with the Digitone both ways. Let go of Note and the pads play again.</p>
+<!--@lp scale-->
+</section>
+<section>
+  <h2>Track pads</h2>
+  <p>Hold Note and press pad 8 of the top row: the two bottom rows become the 16 tracks (1-8 above 9-16, as the Digitone's trig keys) and the notes move up to the six rows above. Each press cycles OFF, <b>TRIGGER</b>, <b>SELECT</b>. In TRIGGER a pad plays its track's own note, like a drum pad: yellow, the current track green, a track that sounds red.</p>
+<!--@lp note-trigger-->
+  <p>In SELECT a pad selects its track and nothing sounds: white, the current track amber.</p>
+<!--@lp note-select-->
+</section>
+<section>
+  <h2>Step modes (Custom)</h2>
+  <p>Custom opens the step sequencer; Custom again switches <b>melodic</b> (Custom green) and <b>drum</b> (Custom amber). A tap on Note goes back to Note mode. The top four rows are 32 steps as the Digitone shows them (1-8 on the top row, 9-16 below, then 17-32); a press sets or clears a trig. While the sequencer runs a playhead moves over them: blue on an empty step, red on a step that plays.</p>
+  <p><b>Loop selector</b>: the lower right quarter is one pad for each block of 8 steps (blocks 1-4 on its top row, 5-8 below, and so on: 16 blocks, up to 128 steps). Hold one pad and press another to loop the steps from the first block to the last; pressing the same pad twice quickly loops that one block of 8 steps. Looped blocks are bright green, the other blocks of the clip dim green, and blocks past the end of the clip dark. A pad past the end of the clip makes the clip longer: its new steps are empty. The Digitone plays only the looped steps. Its own TRIG display shows the pages the loop touches. A loop works best when its length divides the clip's length (8, 16 or 32 steps of a 64-step clip); other lengths play the loop again before the clip's end.</p>
+  <p><b>Melodic</b>: the lower left quarter is a keyboard of 16 different notes in the scale. Pick a note (white), then a step press places that note; the same note again clears it. With no note picked a step press sets the trig with the track's own note.</p>
+<!--@lp step-melodic-->
+  <p><b>Drum</b>: the lower left quarter is the 16 tracks, as a drum rack: yellow, the track the steps show green, a track that plays red. A press picks the track to edit. The lower left pads also play while the sequencer is stopped; while it runs they only select.</p>
+<!--@lp step-drum-->
+</section>
+<section>
+  <h2>Mixer (Capture)</h2>
+  <p>Capture opens the mixer on its overview. Each column is one track; Up shows tracks 1-8, Down 9-16. Rows from the top: volume, pan, delay, reverb and chorus send (a press opens that fader), mute (yellow, dim when muted) and solo (blue, bright when soloed). The scene buttons are the views, all yellow: bright for the one shown, dim for the others. A tap on Note or Custom leaves the mixer.</p>
+<!--@lp mixer-->
+  <p><b>Scene 1-5</b>: the faders for volume, pan, delay, reverb and chorus. Each column is an 8-pad fader lit up to its value; a press sets that step. <b>Slow faders</b>: hold a fader pad longer to move slower. While held the pad steps through ten colours (red, amber, yellow, green, mint, light blue, blue, pink, purple, white); let go and the fader travels to that pad. A tap jumps at once; a 2-second hold takes 40 s from one end to the other. Turning the knob on the Digitone stops the slide. The faders also follow the Digitone's own knobs and automation.</p>
+<!--@lp mixer-volume-->
+  <p><b>Scene 6 or 7</b>: mute and solo for all 16 tracks on one screen, on the lower four rows. Scene 5 is the chorus fader here, so there is no start / stop in the mixer.</p>
+<!--@lp mixer-mutesolo-->
+</section>
+<section>
+  <h2>Session page (Session)</h2>
+  <p>A short press on Session shows the Digitone's 128 patterns: banks A-D on one page (each bank two rows of 8), E-H on the other (Up / Down). A short press again goes back. The playing pattern is green and pulses, a pattern with trigs is dim red, an empty one dark.</p>
+<!--@lp session-->
+  <ul>
+    <li><b>Cue</b> (waits for the Digitone's stage 8): a press cues that pattern; it flashes green and plays when the current one ends.</li>
+    <li><b>Chains</b> (waits for stage 8): hold a pad and press others in order; let go of the held pad and the chain is sent (up to 64), shown dim green. Hold the playing pattern's pad alone for a second to clear it.</li>
+    <li>Without stage 8 the page shows the patterns, and a press says PATTERN: DN2 TOO OLD. Start / stop, Delete and Record are on the same scene buttons as in Note mode.</li>
+  </ul>
+</section>
+<section>
+  <h2>Start / stop, Delete, Record</h2>
+  <ul>
+    <li><b>Start / stop: scene 5</b> (bright green while running, dim when stopped). With stage 8 on the Digitone: when no Link peers are around, the Digitone leads and scene 5 is its own play / stop; with Link peers, jank's Link session leads, the Digitone follows its MIDI clock, and the Digitone's PLAY / STOP keys start and stop the session too. Before stage 8: scene 5 starts and stops jank's session and its clock to the Digitone.</li>
+    <li><b>Delete: hold scene 6</b> (pink). The Digitone erases the current track's steps as its playhead passes them, until you let go. In the step modes a step pressed while Delete is held is cleared.</li>
+    <li><b>Record: scene 8</b>. Arms the Digitone's own live recording, as [RECORD] + [PLAY] does on the Digitone, without starting the sequencer. Bright red when armed or recording, dim red otherwise. The notes you play on the pads are recorded on their track.</li>
+  </ul>
+</section>
+<section>
+  <h2>What jank remembers</h2>
+  <p>Kept across a restart: the note layout and its switches, the octave, the track pads, which step mode Custom opens, and FOLLOW. The scale and key come from the Digitone.</p>
+</section>

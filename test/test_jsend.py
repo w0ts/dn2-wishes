@@ -1,4 +1,4 @@
-"""The chorus SEND's TYPE JUNO (dnfw.inserts.jsend, docs/inserts.md "The chorus send"): the DSL program's model
+"""The chorus SEND's TYPE JUNO (dnfw.inserts.jsend, docs/design/effects/inserts.md "The chorus send"): the DSL program's model
 against dnfw.inserts.postref.JsendRef, bit for bit, through TYPE switches, knob moves and the frame's half words;
 TYPE STOCK leaves the send to the stock chorus (out untouched, the state forgotten); every register back as it came.
 The SHARC runner's jsend step holds the assembled code to the same reference."""

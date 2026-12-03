@@ -1,4 +1,4 @@
-| The per-track inserts' ColdFire hook (csrc/inserts/ins.c; docs/inserts.md), OS 1.12.
+| The per-track inserts' ColdFire hook (csrc/inserts/ins.c; docs/design/effects/inserts.md), OS 1.12.
 |
 | Stock's mode header 0x40063f56(mode), a0 the std::string it returns, ends at 0x40063fcc:
 |     move.l %a3,%d0 ; movea.l (%sp)+,%a2 ; movea.l (%sp)+,%a3 ; addq.l #4,%sp ; rts

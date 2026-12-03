@@ -1,5 +1,5 @@
 /* MOD SETUP's entries edited from the routes popup (the User, 2026-11-21: "like other rows!"; scratch/setup-rows-design.md,
- * docs/matrix.md "MOD SETUP's rows"). OS 1.12.
+ * docs/design/modulation/matrix.md "MOD SETUP's rows"). OS 1.12.
  *
  * Stock's own entries, edited through stock's own objects. A sound holds six lists of four {s16 depth, s16 slot} from
  * byte 230, in the order VEL PB MW BC AT KEY (measured 2026-11-21 on stock's six MOD SETUP pages: the page titled MOD

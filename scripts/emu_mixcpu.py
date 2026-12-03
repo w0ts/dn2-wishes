@@ -5,7 +5,7 @@
 digikit's emulator skips the idle task's spin exactly (emu.longrun IdleSpin) and counts what it skipped as run, at
 about 1.1 M instructions a panel tick (121 a second: the unit's ~132 M a second). So on each page the instructions
 that really executed, over all that ran, are the ColdFire's load there without the audio interrupt (the emulator runs
-none, and no DSP): "% of the CPU" below is that share, the audio interrupt's own (~39 % on the unit, docs/meter.md)
+none, and no DSP): "% of the CPU" below is that share, the audio interrupt's own (~39 % on the unit, docs/design/ui/meter.md)
 not in it. Measured per page, over SECONDS of panel ticks, with the panel UART at the unit's rate (emu_scope's model):
   pct          executed / run, in % of the CPU
   instr_s      instructions executed a second

@@ -1,4 +1,4 @@
-"""Write XDLY's SHARC source, csrc/waverider/sharc/xdly.asm (docs/xdly.md).
+"""Write XDLY's SHARC source, csrc/waverider/sharc/xdly.asm (docs/design/effects/xdly.md).
 
     python scripts/gen_xdly_asm.py [--no-resolve]
 

@@ -3,14 +3,16 @@
 # Runs on every push to main, like the other w0ts sites (2026-11-24), and by hand from the Actions tab. Nothing here builds firmware or
 # reads Elektron's files: the page builds in the user's browser from their own. What it publishes is
 # wishes/ on the branch it runs on (scripts/web_bundle.py --wishes writes it locally: wishes.json, one
-# code zip per cleared preset, the published gate records), plus the page's own files, and the sample
-# import page beside it (tools/web/index.html published as samples.html, with its manifest and icons), the help, the
-# presets and the About page (scripts/make_site.sh lays the whole site out; it is also what a local preview uses).
+# build per release with its code zip and its published gate record), plus the page's own files, and the sample
+# import page beside it (site/index.html published as samples.html, with its manifest and icons), the help, the
+# presets page (site/presets.html) with the zips of presets/ (scripts/presets_zip.py), the Multitone manager
+# (third_party/multitone), the controller pages and the About page (site.json, laid out by the shared w0ts site
+# builder, builder/w0ts_site.py of w0ts/w0ts.github.io; scripts/make_site.sh calls it for a local preview).
 #
-# It refuses to publish unless every LISTED file has a gate record that clears it and every zip is the
+# It refuses to publish unless every LISTED build has a gate record that clears it and every zip is the
 # one listed (scripts/web_bundle.py --check-site); an empty list is allowed (the builder then says "No release
 # published yet"). An --uncleared-test bundle ("gate": null) never passes.
-# A repository has one Pages site: upstream's pages.yml (site/) stays manual and is not run here.
+# A repository has one Pages site: upstream's pages.yml (upstream-site/) stays manual and is not run here.
 name: wishes-pages
 
 on:
@@ -36,13 +38,23 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          submodules: recursive   # third_party/multitone (the manager and the flasher; its own third_party/DNX)
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: only cleared files
-        run: python scripts/web_bundle.py --check-site wishes
+      - uses: actions/checkout@v5
+        with:
+          repository: w0ts/w0ts.github.io   # the shared w0ts site builder, from its main
+          ref: main
+          path: .w0ts-site
       - name: the site
-        run: bash scripts/make_site.sh _site
+        # site.json: first its check (only cleared files: web_bundle.py --check-site wishes), then the layout a local
+        # preview uses too (scripts/make_site.sh OUTDIR --preview), with the w0ts header filled in
+        run: python3 .w0ts-site/builder/w0ts_site.py build . _site
       - uses: actions/configure-pages@v6
         with:
           enablement: true

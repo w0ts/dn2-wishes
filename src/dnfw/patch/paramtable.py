@@ -101,7 +101,7 @@ NOT_THE_BOUND = (0x40031FEE, 0x40032422, 0x400325E2)
 # where the RTOS's task blocks begin. Left at 321 it clamps to entry 0, the
 # fallback, exactly as an out-of-range entry always did.
 NOT_THIS_TIME = {0x400DC954: "param_set_tables_build files by value slot into "
-                             "101-entry tables; see docs/lfo4-build-plan.md",
+                             "101-entry tables; see docs/design/modulation/lfo4-build-plan.md",
                  0x400C2580: "the 68-byte companion table has no base to move; "
                              "past its end are the RTOS task blocks"}
 EXPECTED_BOUNDS = 53
@@ -138,7 +138,7 @@ def _os(content: bytes, base: int) -> tuple[int, int]:
 def _stock(content: bytes, base: int) -> bytes:
     """`content` cut to the firmware's own image, without the appended area.
 
-    2026-11-14: this module's addresses are OS 1.12's (scripts/port_os112.py, docs/lfo-112-port.md); base_sites
+    2026-11-14: this module's addresses are OS 1.12's (scripts/port_os112.py, docs/design/modulation/lfo-112-port.md); base_sites
     alone also reads a 1.11 image, at 1.11's table (_os)."""
     end, _ = _os(content, base)
     return content[:end - base]
@@ -212,7 +212,7 @@ def bound_sites(content: bytes, base: int) -> list[Site]:
     A bound belongs to the table when the same function multiplies by 60 --
     `lsl.l #6` and `lsl.l #2` with a subtraction between them -- or walks it
     with `lea 60(aN),aN`. The six that do neither were each disassembled and
-    named in `docs/lfo4-build-plan.md`; three are this bound reached through a
+    named in `docs/design/modulation/lfo4-build-plan.md`; three are this bound reached through a
     call, three are loops over the table with the stride in an address
     register, and the three in `NOT_THE_BOUND` are not this bound at all.
 

@@ -11,7 +11,7 @@ complete fix is to put LFO4 where LFO3's already are: in bytes the firmware
 carries on its own. That needs sixteen bytes (eight 16-bit values) that the
 stock converters round-trip **verbatim** and that nothing else interprets.
 
-**Why measure instead of read.** `docs/lfo4-build-plan.md` §8 recorded that "a
+**Why measure instead of read.** `docs/design/modulation/lfo4-build-plan.md` §8 recorded that "a
 live sound has no free slots". That was a reading. This asks the converters.
 
 **How.** Stock converters only: it boots the **unmodified** 1.11 MAIN OS by

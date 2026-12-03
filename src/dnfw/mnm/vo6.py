@@ -1,4 +1,4 @@
-"""VO-6 (docs/mnm.md): the Monomachine's vowel/consonant voice, at the Monomachine's own rate
+"""VO-6 (docs/design/md-mnm/mnm.md): the Monomachine's vowel/consonant voice, at the Monomachine's own rate
 (16 samples a block, no decimator).
 
 Per block: a band-limited pulse train (32-tap pulses from the kernel's table, at w Hz, w the
@@ -39,7 +39,7 @@ import math
 
 from . import core as C
 from ..md import core as K
-from ..perc.dsl import Prog
+from ..perc.dsl import Prog, s32
 
 NAME, ID = "VO-6", 11
 PNAMES = ("VOC1", "VOC2", "V-SW", "VOIC", "CONS", "CLEN", "CVOL", "TUNE")
@@ -86,7 +86,7 @@ _WORDS = ("F0", "F1", "F2", "F3", "O0", "O1", "O2", "O3", "O4", "O5", "O6", "O7"
           "x37", "c1", "step1", "step2", "src", "dst", "kk", "x1t", "stt", "skip", "go",
           "m0", "m1", "m2", "m3", "r0", "r1", "r2", "r3", "n4", "R0i", "R1i", "R2i", "R3i",
           "dt", "step", "row", "opp", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "xk",
-          "kind", "rsp")
+          "kind", "rsp", "ktop", "kneg", "ks20", "ks5", "ks23", "n5")
 
 
 def _a(L: C.Layout, name: str) -> int:
@@ -563,10 +563,120 @@ def _tap_fixed(p: Prog, L: C.Layout) -> None:
     p.iop(4, 12, "+", 4)
 
 
+TAP_HW = True                               # engines-fast (2026-11-29): the taps in a hardware loop (_blit_hw)
+
+
+def _tap_seg(p: Prog) -> None:
+    """engines-fast (2026-11-29): R0 taps (not 0) of one arm, a hardware loop, no call, every loop-invariant held:
+    the same words as _tap_fixed's. I1 the arm's pointer P (R4, its bytes; R11 the step), its two words w0 = DM(0,
+    I1) and w1 = DM(1, I1) times u (R9, R1 = u << 11) and v (R5, R2 = v << 11): x1 T + y0 T' in an order the
+    caller chooses (exact integers: the sum's order is free). A table word read as W = 4 w = FIX(T x 2^25) (R15
+    25; exact: the table holds Q23 words, so FIX's rounding is TRUNC's); hi = u w's floor(/ 2^18) = SSF(u << 11,
+    W) (0 <= u < 2^20: x1, y0 <= 0xCCCCD), lo' = 4 (u w mod 2^18) = SSI(u, W) AND 0xFFFFC (R6), so floor(S /
+    2^23) = floor((H + floor(L' / 2^20)) / 2^5): _tap_fixed's integer. I2 the ring, no wrap within the R0 words
+    (the caller splits the arm there); I0 the words TOP, -1.0, -20, -5, -23 (each read by a move riding on a
+    compute). The ring's word: lim(r + floor(..)) as a float, r + float(floor(..) / 2^23) limited to [-1, TOP]:
+    |floor(..)| < 2^24 and r a word's value, so the sum is the integer sum's value exactly wherever the limiter
+    lets it through (else the same bound), never -0. Clobbers R0, R3, R7, R8, R10, R12-R14, I1, I2 (on past the
+    words); R4 moved on."""
+    def tap():
+        p.ldi(7, 0, 1)
+        p.fix_by(7, 7, 15)                     # W0
+        p.mul_ssf(13, 1, 7)
+        p.mul_ssi(14, 9, 7)
+        p.iop(14, 14, "AND", 6)
+        p.ldi(10, 1, 1)                        # (rides on the AND)
+        p.fix_by(10, 10, 15)                   # W1
+        p.mul_ssf(8, 2, 10)
+        p.iop(13, 13, "+", 8)
+        p.ldi(3, 0, 2)                         # the ring's float
+        p.mul_ssi(8, 5, 10)
+        p.iop(8, 8, "AND", 6)
+        p.ldi(0, 4, 0)                         # -23
+        p.iop(14, 14, "+", 8)
+        p.ldi(12, 2, 0)                        # -20
+        p.e("R14 = ASHIFT R14 BY R12;")
+        if p.run:
+            p.setR(14, s32(p.r[14]) >> 20)
+        p.iop(14, 13, "+", 14)
+        p.ldi(12, 3, 0)                        # -5
+        p.e("R14 = ASHIFT R14 BY R12;")
+        if p.run:
+            p.setR(14, s32(p.r[14]) >> 5)      # floor((u w0 + v w1) / 2^23)
+        p.float_(14, 14, 0)
+        p.ldi(0, 0, 0)                         # TOP
+        p.fop(14, 14, "+", 3)
+        p.ldi(12, 1, 0)                        # -1.0
+        p.fop(14, 14, "MIN", 0)
+        p.fop(14, 14, "MAX", 12)
+        p.stpost(2, 14)
+        p.iop(4, 11, "+", 4)                   # (the store rides on it)
+        p.seti(1, 4)
+    p.loop_hw(None, tap, cnt=0)
+
+
+def _blit_hw(p: Prog, L: C.Layout) -> None:
+    """_blit's words (engines-fast, 2026-11-29): each arm's 16 taps as one or two runs of _tap_seg, split where
+    the ring wraps. Arm 0 reads P = T' (T at P + 1), arm 1 P = T (T' at P + 1)."""
+    base = L.VO["blit"] - 4 * 0x131
+    for name, v in (("ktop", C.TOP), ("kneg", -1.0)):
+        p.fconst(1, v)
+        p.st(_a(L, name), 1)
+    for name, v in (("ks20", -20), ("ks5", -5), ("ks23", -23)):
+        p.iconst(1, v)
+        p.st(_a(L, name), 1)
+    for arm in (0, 1):
+        p.ld(3, _a(L, "q0"))
+        addk(p, 3, 3, 17 if arm == 0 else 1)
+        p.iconst(12, 63)
+        p.iop(3, 3, "AND", 12)                 # the ring's start s
+        p.lsh(8, 3, 2)
+        p.ld(12, _a(L, "rb"))
+        p.iop(8, 12, "+", 8)
+        p.seti(2, 8)
+        p.iconst(12, 64)
+        p.iop(0, 12, "-", 3)
+        p.iconst(12, 16)
+        p.iop(0, 0, "MIN", 12)                 # the taps before the wrap (1..16)
+        p.iop(3, 12, "-", 0)
+        p.st(_a(L, "n5"), 3)                   # the taps after it
+        p.ld(4, _a(L, "f"))
+        if arm == 0:
+            addk(p, 4, 4, 0x311)
+        else:
+            p.iconst(12, 0x152)
+            p.iop(4, 12, "-", 4)
+        p.lsh(4, 4, 2)
+        addk(p, 4, 4, base)
+        p.seti(1, 4)
+        u, v = ("y0", "x1") if arm == 0 else ("x1", "y0")
+        for r, r11, name in ((9, 1, u), (5, 2, v)):
+            p.ld(r, _a(L, name))
+            if p.run:
+                assert 0 <= s32(p.r[r]) < (1 << 20), "VO-6's x1 / y0 outside 0..2^20 (u << 11 would overflow)"
+            p.lsh(r11, r, 11)
+        p.iconst(11, -128 if arm == 0 else 128)
+        p.iconst(6, 0xFFFFC)
+        p.iconst(15, 25)
+        p.iconst(12, _a(L, "ktop"))
+        p.seti(0, 12)
+        p.call("vo6_seg", lambda: _tap_seg(p))
+        p.ld(0, _a(L, "n5"))
+
+        def wrapped():
+            p.ld(12, _a(L, "rb"))
+            p.seti(2, 12)
+            p.call("vo6_seg", lambda: _tap_seg(p))
+        p.ifz(0, "NE", wrapped)
+
+
 def _blit(p: Prog, L: C.Layout) -> None:
     """ring[q0 + 17 + k] += x1 T[0x312 + f - 32k] + y0 T[0x311 + f - 32k], then
     ring[q0 + 1 + k] += x1 T[0x152 - f + 32k] + y0 T[0x153 - f + 32k] (k = 0..15): the
     kernel's P:0x3AA, its two arms (T: y:$131..$333, VO 'blit'), exactly"""
+    if TAP_HW:
+        _blit_hw(p, L)
+        return
     base = L.VO["blit"] - 4 * 0x131
     for arm in (0, 1):
         p.ld(3, _a(L, "q0"))
@@ -770,14 +880,30 @@ def _qconsts(p: Prog) -> None:
     p.fconst(14, -1.0)
 
 
-def _floor(p: Prog, x: int, t: int, u: int, sat: bool = False, dst: int | None = None) -> None:
+# v0.72 (upstream's engine rewrite): the accumulators keep float32's precision instead of the
+# 56300's truncation to a 24-bit word: finer than the Monomachine, never coarser; the limiter
+# (SAT) still applies. FLOOR_EXACT = True is the Monomachine's truncation, word for word.
+FLOOR_EXACT = False
+
+
+def _floor(p: Prog, x: int, t: int, u: int, sat: bool = False, dst: int | None = None, exact: bool = False) -> None:
     """Fx = floor(Fx 2^23) / 2^23 (the 56300's a1: a word's value, the limiter's truncation), no
     branch: trunc, then one LSB down where that went up (Fx - trunc < 0); SAT: then limited
     (C.sat, on the constants held). Clobbers Ft, Fu.
 
     v0.52 (speed): the LSB down as `IF LT` on Fx - trunc's sign (v0.42: (Fx - trunc) x 2^100
     clamped to [-2^-23, 0] and added, the same word wherever |Fx - trunc| >= 2^-123, which every
-    value here is: multiples of 2^-46 or 0); the limiter's constants held in F11, F14."""
+    value here is: multiples of 2^-46 or 0); the limiter's constants held in F11, F14.
+    v0.72: FLOOR_EXACT False leaves the value as it is (float32), only limited (SAT) or moved (DST);
+    EXACT (v0.72.1) keeps a site's truncation whatever FLOOR_EXACT says."""
+    if not (FLOOR_EXACT or exact):
+        d = x if dst is None else dst
+        if sat:
+            p.fop(d, x, "MIN", 11)
+            p.fop(d, d, "MAX", 14)
+        elif d != x:
+            p.fpass(d, x)
+        return
     p.fop(t, x, "*", 8)
     p.trunc(t, t)
     p.float_(t, t, 9)
@@ -819,14 +945,18 @@ def _bq_body(p: Prog, L: C.Layout) -> None:
         p.fop(7, 10, "*", 5)
         p.fop(6, 6, "-", 7)
         p.fop(6, 6, "+", 6)
-        _floor(p, 6, 7, 15, sat=True)
+        # v0.72.1 (2026-11-25): the biquad's fed-back y stays truncated to its 24-bit word even with FLOOR_EXACT
+        # False. Float here, a retrig on a sounding voice (CONS 72's fade and wait) never brought the vowel back
+        # (silent 600+ blocks; exact: back on block 149; test_perc_live's retrig test). Measured by making each
+        # _floor site exact alone: this one alone restores it. Why the float y never recovers: not yet known.
+        _floor(p, 6, 7, 15, sat=True, exact=True)
         p.stpost(2, 6)
         p.fpass(3, 2)
         p.fpass(2, 1)
         p.fpass(5, 4)
         p.fpass(4, 6)
         p.ldi(10, 0, 1)
-    p.loop_r(0, 16, one)                  # v0.42: the count in R0 (docs/mnm-recode.md)
+    p.loop_r(0, 16, one)                  # v0.42: the count in R0 (docs/design/md-mnm/mnm-recode.md)
     p.iconst(12, 0)
     p.st(_a(L, "n4"), 12)
     p.sti(0, 0, 2)
@@ -1010,7 +1140,7 @@ def _crossfade(p, L):
         limi(p, 14)
         i2f(p, 7, 14)
         p.stpost(2, 7)
-    p.loop_r(0, 16, one)                  # v0.42: the count in R0 (docs/mnm-recode.md)
+    p.loop_r(0, 16, one)                  # v0.42: the count in R0 (docs/design/md-mnm/mnm-recode.md)
     p.iconst(12, 0)
     p.st(_a(L, "n3"), 12)
 
@@ -1298,7 +1428,7 @@ def _zmix(p: Prog, L: C.Layout) -> None:
         p.fop(1, 1, "+", 2)
         C.sat(p, 1)
         p.stpost(5, 1)
-    p.loop_r(0, 16, one)                  # v0.42: the count in R0 (docs/mnm-recode.md)
+    p.loop_r(0, 16, one)                  # v0.42: the count in R0 (docs/design/md-mnm/mnm-recode.md)
     p.iconst(12, 0)
     p.st(_a(L, "n3"), 12)
 
@@ -1320,7 +1450,7 @@ def _rrscale(p: Prog, L: C.Layout) -> None:
         p.fop(2, 2, "*", 1)
         _floor(p, 2, 0, 15, sat=True)
         p.stpost(5, 2)
-    p.loop_r(3, 16, one)                  # v0.42: the count in R3 (docs/mnm-recode.md)
+    p.loop_r(3, 16, one)                  # v0.42: the count in R3 (docs/design/md-mnm/mnm-recode.md)
     p.iconst(12, 0)
     p.st(_a(L, "n3"), 12)
 
@@ -1341,10 +1471,89 @@ def _consonants(p: Prog, L: C.Layout) -> None:
 
 
 # -- the resonators ------------------------------------------------------------------------
+RES_HW = True                               # engines-fast (2026-11-29): the resonators pipelined (_res_hw)
+
+
+def _ash_r(p: Prog, d: int, a: int, s: int) -> None:
+    """Rd = ASHIFT Ra BY Rs (the count held in a register; p.ash loads it into R12 each time)"""
+    p.e(f"R{d} = ASHIFT R{a} BY R{s};")
+    if p.run:
+        n = s32(p.r[s])
+        p.setR(d, s32(p.r[a]) >> -n if n < 0 else s32(p.r[a]) << n)
+
+
+def _res_hw(p: Prog, L: C.Layout, parallel: bool) -> None:
+    """_res_body's words (engines-fast, 2026-11-29): the same operations on the same operands, each sample's
+    c2 y1 (M1), c1 x (M2, a sample ahead), R y2 (M3), A1 = M2 - M1, A2 = A1 - M1, A3 = A2 - M3, y = lim(A3)
+    (parallel: S = w + A3, lim(S), w the word at I2), packed as multifunction instructions with a move each
+    (M3 beside A1, the next sample's M2 beside A2, the parallel's S beside the next M1), sample 0 and 15 out of
+    the loop (no store of the state's y1 before it, no read past the last sample after it), samples 1..14 a
+    hardware loop of two (y in F4 / F5 by turns). Series 6 instructions a sample (was 11), parallel 8 (13).
+    F0 R, F1 c2, F2 c1, F6 x, F3 TOP, F7 -1.0, F8 M2, F9 A1/A2, F11 A3, F12 M1, F13 M3; parallel F10 S, F14 w,
+    F15 lim(A3) before its MAX. Clobbers I0 (left on the state), I1, I2."""
+    p.ld(0, _a(L, "R"))
+    p.ldi(4, 0, 0)                              # y1
+    p.ldi(5, 1, 0)                              # y2
+    p.geti(12, 0)
+    p.st(_a(L, "rsp"), 12)
+    p.geti(12, 5)
+    p.seti(0, 12)
+    p.iconst(12, _a(L, "RAMP"))
+    p.seti(1, 12)
+    p.fconst(3, C.TOP)
+    p.fconst(7, -1.0)
+    p.ldpost(2, 1)                              # c1, c2, x of sample 0
+    p.ldpost(1, 1)
+    p.ldpost(6, 0)
+    p.fop(8, 2, "*", 6)                         # M2
+
+    def sample(a, b, first=False, last=False):
+        """sample n: y(n-1) in Fa, y(n-2) in Fb; y(n) to Fb"""
+        p.par(("*", 12, 1, a), *(() if first or not parallel else (("+", 10, 11, 14),)),
+              *(() if last else (("ld", 2, 1),)))
+        p.par(("*", 13, 0, b), ("-", 9, 8, 12), *(() if last else (("ld", 6, 0),)))
+        if last:
+            p.par(("op", 9, 9, "-", 12))
+        else:
+            p.par(("*", 8, 2, 6), ("-", 9, 9, 12), ("ld", 1, 1))
+        if not parallel:
+            p.par(("op", 11, 9, "-", 13), *(() if first else (("st", 2, a),)))
+            p.par(("op", 10, 11, "MIN", 3))
+            p.par(("op", b, 10, "MAX", 7))
+            return
+        if first:
+            p.par(("op", 11, 9, "-", 13), ("ldk", 14, 0, 2))
+        else:
+            p.par(("op", 10, 10, "MIN", 3), ("ldk", 14, 1, 2))
+            p.par(("op", 10, 10, "MAX", 7))
+            p.par(("op", 11, 9, "-", 13), ("st", 2, 10))
+        p.par(("op", 15, 11, "MIN", 3))
+        p.par(("op", b, 15, "MAX", 7))
+    sample(4, 5, first=True)
+    p.loop_hw(7, lambda: (sample(5, 4), sample(4, 5)), cnt=12)
+    sample(5, 4, last=True)
+    if parallel:                                # S15, limited, stored
+        p.fop(10, 14, "+", 11)
+        p.fop(10, 10, "MIN", 3)
+        p.fop(10, 10, "MAX", 7)
+        p.stpost(2, 10)
+    else:
+        p.stpost(2, 4)                          # y15
+    p.iconst(12, 0)
+    p.st(_a(L, "n4"), 12)                       # (the old loop's count word, 0 as it left it)
+    p.ld(12, _a(L, "rsp"))
+    p.seti(0, 12)
+    p.sti(0, 0, 4)
+    p.sti(1, 0, 5)
+
+
 def _res_body(p: Prog, L: C.Layout, parallel: bool) -> None:
     """y = c1 x - c2 y1 - c2 y1 - R y2 (y1, y2 the limited outputs), c1/c2 ramped (RAMP); series:
     the limited y to I2; parallel: I2's word + y, limited. I5 the input, I0 the state (y1, y2), R.
     Clobbers I0 (left on the state), I1, I2."""
+    if RES_HW:
+        _res_hw(p, L, parallel)
+        return
     _qconsts(p)
     p.ld(10, _a(L, "R"))
     p.ldi(2, 0, 0)
@@ -1589,24 +1798,37 @@ def _formant_loop(p: Prog, L: C.Layout) -> None:
             p.iconst(5, 0x7FFFFF)
             p.iconst(8, -0x800000)
             p.iconst(9, -23)
+            if RES_HW:                          # engines-fast: the shift's count held (R7), a hardware loop
+                p.iconst(7, -4)
 
             def ramp():
                 for acc_r, d in ((1, 10), (2, 11)):
-                    p.ash(3, acc_r, -4)
+                    if RES_HW:
+                        _ash_r(p, 3, acc_r, 7)
+                    else:
+                        p.ash(3, acc_r, -4)
                     p.iop(3, 3, "MIN", 5)
                     p.iop(3, 3, "MAX", 8)
                     if not SER_EXACT:           # (the float resonators' input: the word's value, i2f)
                         p.float_(3, 3, 9)
                     p.stpost(2, 3)              # (SER_EXACT: the word, the exact series' input as it is)
                     p.iop(acc_r, d, "+", acc_r)
-            p.loop_r(0, 16, ramp, one=0)
+            if RES_HW:
+                p.loop_hw(16, ramp, cnt=0)
+                p.iconst(0, 0)                  # (n3 below: 0, as loop_r left it)
+            else:
+                p.loop_r(0, 16, ramp, one=0)
 
         def held():
             if not SER_EXACT:                   # (the words' values, once)
                 p.iconst(9, -23)
                 p.float_(1, 1, 9)
                 p.float_(2, 2, 9)
-            p.loop_r(0, 4, lambda: [p.stpost(2, r) for _ in range(4) for r in (1, 2)], one=0)
+            if RES_HW:
+                p.loop_hw(4, lambda: [p.stpost(2, r) for _ in range(4) for r in (1, 2)], cnt=0)
+                p.iconst(0, 0)
+            else:
+                p.loop_r(0, 4, lambda: [p.stpost(2, r) for _ in range(4) for r in (1, 2)], one=0)
         p.iop(3, 10, "OR", 11)
         p.ifz(3, "EQ", held, ramps)
         p.st(_a(L, "n3"), 0)
@@ -1793,7 +2015,7 @@ def _follower(p: Prog, L: C.Layout) -> None:
         p.fop(3, 3, "+", 5)
         p.fop(5, 6, "*", 10)
         p.fop(3, 3, "-", 5)
-    p.loop_r(0, 16, one)                  # v0.42: the count in R0 (docs/mnm-recode.md)
+    p.loop_r(0, 16, one)                  # v0.42: the count in R0 (docs/design/md-mnm/mnm-recode.md)
     p.iconst(12, 0)
     p.st(_a(L, "n1"), 12)
     ss(p, "pb", 2)

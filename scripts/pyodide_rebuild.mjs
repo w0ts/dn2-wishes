@@ -1,4 +1,4 @@
-// v0.65 (docs/packer.md): the patcher's build under Pyodide in node, from this tree, as the
+// v0.65 (docs/design/system/packer.md): the patcher's build under Pyodide in node, from this tree, as the
 // browser runs it (the WebAssembly planner). Needs `npm install pyodide@0.27.7` beside it:
 //   node scripts/pyodide_rebuild.mjs SRC DN2PATCH DN2 DT2 MD MNM VERSION   -> prints SHA=...
 import { loadPyodide } from "pyodide";

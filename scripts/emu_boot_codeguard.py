@@ -1,6 +1,6 @@
 """Does anything overwrite our code chunk during a boot from reset?
 
-    # in WSL, with digikit's venv (docs/emulator.md):
+    # in WSL, with digikit's venv (docs/guides/tools/emulator.md):
     DT2_SECTIONS=/root/dn2-sections-111 /root/dn2-emu-venv/bin/python -u \
         scripts/emu_boot_codeguard.py --build out/lfo4-bridge
 
@@ -106,7 +106,7 @@ def main() -> int:
     first = foreign[0]
     print(f"\n  the first foreign write is at instruction {first[0]:,}, from {first[1]:#010x}.\n"
           f"  That is the thing to read: our chunk is at {CODE_VA:#010x} because\n"
-          f"  docs/memory-map.md called it clear, and this says it is not.")
+          f"  docs/research/coldfire/memory-map.md called it clear, and this says it is not.")
     return 1
 
 

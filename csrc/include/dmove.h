@@ -1,4 +1,4 @@
-/* 2026-11-22 (v0.69.2, the User: "our +Drive data lives where upstream names nothing"; docs/memory-map.md):
+/* 2026-11-22 (v0.69.2, the User: "our +Drive data lives where upstream names nothing"; docs/research/coldfire/memory-map.md):
  * the +Drive places of what moved, and the move record that says what has moved (csrc/sampler/dmove.c).
  *
  *   what                      until v0.69.1             from v0.69.2

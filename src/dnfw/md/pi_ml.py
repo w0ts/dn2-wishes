@@ -1,4 +1,4 @@
-"""P-IML: the Machinedrum's mallet (a physical model; docs/md.md), from DSP2's P-IML and
+"""P-IML: the Machinedrum's mallet (a physical model; docs/design/md-mnm/md.md), from DSP2's P-IML and
 its host scale function.
 
 A block: the mallet's excitation (a ROM recording, read at a pitch-dependent rate with
@@ -36,6 +36,15 @@ EXC_END = 0x1449C9 - TBASE        # where the stored pointer stops
 Y8_LP = 0x7FFFAC                  # the lowpass coefficient (init): 1 - 84 / 2^23
 Y9 = 0x7FDF3B                     # the decay index's scale (init)
 MAXW, MINW = 0x7FFFFF, -0x800000
+# 2026-11-25 (float-engines, stage 1): the modes' words and the output floored to the Q23 grid each sample as the
+# 56300 stores them (True, floor23r), or left as float32 (False: a mode's word is its accumulator, limited; the
+# output the product, as v0.72's VO-6 accumulators). The modes' coefficients stay the exact integer words either way.
+MODE_EXACT = False
+# ... and the excitation (its interpolation, HARD's gain and the near-1 lowpass) in the 56300's integer words (True,
+# xmul twice a sample and the lowpass's 48-bit accumulator), or in float32 (False: the lowpass's state and H0 are
+# then floats). The pointer (48 bits) stays the exact integer either way: the pitch is the Machinedrum's.
+EXC_EXACT = False
+EPS = 21 * 2.0 ** -21                 # the lowpass: S = H + EPS (S - H) a sample (1 - 2 Y8_LP, Y8_LP's 84 / 2^23)
 
 
 # -- exact integer helpers (shared with pi_ma) ------------------------------------------------
@@ -257,7 +266,7 @@ class PIML:
         p.iop(0, 12, "+", 0)
         p.seti(5, 0)
 
-        def sample():
+        def pointer():                                  # the 48-bit pointer on; I1 at T0 (R9 the fraction)
             s(p, 9, M.PF)
             s(p, 10, M.XF)
             p.iop(9, 9, "+", 10)
@@ -274,6 +283,32 @@ class PIML:
             p.iconst(12, T)
             p.iop(11, 12, "+", 11)
             p.seti(1, 11)
+
+        def sample_f():                                 # (EXC_EXACT False) F15 2 HARD, F14 EPS
+            pointer()
+            p.ldi(6, 0, 1)                              # T0
+            p.ldi(7, 1, 1)                              # T1
+            p.fop(4, 7, "-", 6)                         # D
+            p.iconst(12, -23)
+            p.float_(5, 9, 12)                          # f (0..2)
+            p.fop(4, 4, "*", 5)
+            p.fop(4, 4, "+", 6)
+            p.fop(4, 4, "+", 6)                         # V = 2 T0 + D f
+            K.sat(p, 4)
+            p.fop(2, 4, "*", 15)                        # H = sat(2 V HARD)
+            K.sat(p, 2)
+            p.ld(0, C["n2"])
+            p.iconst(12, 32)
+            p.if_(0, "EQ", 12, lambda: ss(p, M.H0, 2), kind="i")
+            s(p, 13, M.LP)
+            p.stpost(5, 13)                             # the output: S before the sample
+            p.fop(8, 13, "-", 2)
+            p.fop(8, 8, "*", 14)
+            p.fop(13, 2, "+", 8)                        # S = H + EPS (S - H)
+            ss(p, M.LP, 13)
+
+        def sample():
+            pointer()
             p.ldi(6, 0, 1)
             p.ldi(7, 1, 1)
             to_word(p, 6, 6)                            # T0
@@ -317,7 +352,14 @@ class PIML:
             p.lsh(11, 11, 3)
             p.iop(11, 11, "OR", 14)
             ss(p, M.LPF, 11)
-        p.loop(C["n2"], 32, sample)
+        if EXC_EXACT:
+            p.loop(C["n2"], 32, sample)
+        else:
+            w(p, 15, 3)                                 # 2 HARD (a float)
+            p.iconst(12, -22)
+            p.float_(15, 15, 12)
+            p.fconst(14, EPS)
+            p.loop(C["n2"], 32, sample_f)
         s(p, 0, M.PI)                                   # the stored pointer stops at $1449C9
         p.iconst(12, EXC_END)
 
@@ -407,8 +449,9 @@ class PIML:
         p.iop(0, 12, "+", 0)
         p.seti(5, 0)
         s(p, 1, M.H0)
-        p.iconst(12, -23)
-        p.float_(1, 1, 12)
+        if EXC_EXACT:                                   # (else a float already)
+            p.iconst(12, -23)
+            p.float_(1, 1, 12)
         p.stpost(5, 1)
         p.fconst(1, 0.0)
         p.loop0(31, lambda: p.stpost(5, 1))
@@ -466,7 +509,25 @@ class PIML:
                 p.fop(2, 2, "MIN", 15)                  # x1 takes it through the limiter
                 p.fop(2, 2, "MAX", 0)
                 pad()
-            p.loop_hw(32, mode, cnt=12)
+            def mode_f():                               # (MODE_EXACT False: xw = a, limited; no floor)
+                p.par(("*", 12, 1, 4), ("ld", 3, 0))    # p1 = x1 k2; x
+                p.par(("*", 13, 2, 5), ("+", 8, 8, 12))  # p2 = xw k1; a + p1
+                p.par(("*", 14, 3, 6), ("+", 8, 8, 13))  # p3 = x g; + p2
+                p.fpass(1, 2)                           # x1 = xw (limited)
+                pad()
+                p.fop(8, 8, "+", 14)                    # + p3: a
+                p.ldi(14, 0, 2)
+                p.fop(14, 14, "+", 8)
+                pad()
+                p.fop(14, 14, "MIN", 15)
+                pad()
+                p.fop(14, 14, "MAX", 0)
+                pad()
+                p.stpost(2, 14)                         # (on the next instruction)
+                p.fop(2, 8, "MIN", 15)                  # xw: a through the limiter
+                p.fop(2, 2, "MAX", 0)
+                pad()
+            p.loop_hw(32, mode if MODE_EXACT else mode_f, cnt=12)
             p.fpass(9, 1)                               # (x1 where the code below keeps it)
             # stored as the firmware stores it: A1 through the limiter, A0 as it is
             floor23(p, 11, 8, 13, 14)
@@ -495,7 +556,8 @@ class PIML:
         def out():
             p.ldi(6, 0, 2)
             p.fop(6, 6, "*", 5)
-            floor23r(p, 6, 6, 13, 14)
+            if MODE_EXACT:
+                floor23r(p, 6, 6, 13, 14)
             p.stpost(2, 6)
         p.loop0(32, out)
 

@@ -3,7 +3,7 @@
 
 ## Why a write hook and not a memory watch
 
-`docs/code-caves.md` closes with the limit of static analysis: a region reached
+`docs/design/system/code-caves.md` closes with the limit of static analysis: a region reached
 only through a computed pointer, with no constant anywhere and no sibling to
 give it a stride, passes both checks in silence. The only thing that settles it
 is watching the firmware run.
@@ -14,7 +14,7 @@ array that crashed the device on 2026-09-13 is cleared by a loop of `clrl` — i
 is *written with zeros*. A watch that reads a value back at the end of the run
 cannot tell "cleared to zero" from "never touched": both outcomes print
 `0x00000000`. That was the third instrument this project built whose two
-branches produce identical output (`docs/trace-harness.md`, `docs/emulator.md`),
+branches produce identical output (`docs/guides/tools/trace-harness.md`, `docs/guides/tools/emulator.md`),
 and the rule it cost us is:
 
 > A watch must be able to produce a different answer for each outcome.
@@ -43,7 +43,7 @@ produced a number, and until `scripts/paint_map.py` there was no way to tell
 "the hooks do not fire" from "the run never reached the writer". Watching the
 framebuffer -- a region a composed frame *must* have painted -- returned
 1,637,709 writes from 29 pcs, so `install_mmio_trace` fires. The zeros here were
-run length. See `docs/display-path.md`.
+run length. See `docs/research/coldfire/display-path.md`.
 
 **Non-interference: the digest.** digikit warns that global `UC_HOOK_CODE` and
 `UC_HOOK_BLOCK` hooks change outcomes rather than merely timing. These hooks are
@@ -59,7 +59,7 @@ region is written only when a voice is allocated, this run cannot see it — whi
 is precisely the state the device was in when it faulted. **Zero writes here
 means "not written during cold boot", never "free".**
 
-Needs digikit (`docs/emulator.md`) and its patched Unicorn, so run it under WSL
+Needs digikit (`docs/guides/tools/emulator.md`) and its patched Unicorn, so run it under WSL
 with digikit's interpreter. No firmware bytes are read from or written to this
 repository.
 
@@ -77,7 +77,7 @@ import pathlib
 import sys
 import time
 
-# The clearing loop at 0x4002a4d2 walks this array at boot (docs/code-caves.md).
+# The clearing loop at 0x4002a4d2 walks this array at boot (docs/design/system/code-caves.md).
 # It is the positive control: hooks that see nothing here saw nothing anywhere.
 CONTROL_NOTE = "known-live: cleared at boot by the loop at 0x4002a4d2"
 

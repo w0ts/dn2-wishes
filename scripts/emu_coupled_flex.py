@@ -1,5 +1,5 @@
 """v0.49 FLEX through both processors (emu_coupled.py): a one-shot recorder trig on step 1, the
-DSP's take into the FLEX buffer, and a note on the FLEX track playing it (docs/flex-design.md).
+DSP's take into the FLEX buffer, and a note on the FLEX track playing it (docs/design/sampling/flex-design.md).
 
 Category 1: the modified ColdFire and SHARC code together. Setup marked direct is written by the
 harness; everything else is the panel's keys and the firmware's own paths (the sequencer's timer
@@ -23,7 +23,7 @@ that rate from a lag of 0..32 frames, passing at correlation > 0.95 with a lag o
 
 The stock smoother (0x400db28e) is modelled (install_smoother_model; --raw-smoother runs it as
 emulated): digikit's EMAC halves every fractional product, so emulated it leaves the DSP about 3%
-of each parameter (docs/ROADMAP.md item 11). Run raw, link 7 fails (measured 2026-11-11).
+of each parameter (docs/plans/ROADMAP.md item 11). Run raw, link 7 fails (measured 2026-11-11).
 
 Negative controls (--break), each measured 2026-11-11: notrig (no [TRIG 1]: fails at 1b),
 nosamp (track 1's voices' SAMP zeroed in the frame: fails at 6, silence), wrongbuf (the SAMP word

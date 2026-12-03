@@ -12,7 +12,7 @@
 //
 // 2026-11-10 (shrink, the twin tables): stock's stream loads the same 67,652 B of int16
 // tables twice, at L2 0x2001e888 (A) and 0x200779f8 (B); both are read (WaveTone's
-// oscillator), neither is ever written (dn2mk2 docs/dsp-room.md). The build ships A only
+// oscillator), neither is ever written (dn2mk2 docs/design/dsp-load/dsp-room.md). The build ships A only
 // and zero-fills B; the first time through here (TWIN still 0, as the state block
 // loads), this copies A over B, 16,913 words, before the per-block routine's first call:
 // engine init, which runs before, never touches either (measured in the runner). TWIN is
@@ -70,5 +70,5 @@ wr_emark_done.:
       DM(0x2de13c) = R9;                // MARK0
       R9 = DM(0x2de138);
       R4 = 0x268438;                    // the displaced load
-      JUMP 0x1c9fbc;                    // back to the call
+      JUMP 0x170100;                    // the debug monitor's DSP peek (mbx.asm), which jumps back to the call
 .wr_emark..end:

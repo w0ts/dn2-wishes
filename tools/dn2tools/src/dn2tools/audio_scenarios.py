@@ -1,4 +1,4 @@
-"""The audio scenarios (docs/device-tests.md, "Audio"): the unit's main output captured over USB audio while the
+"""The audio scenarios (docs/guides/tools/device-tests.md, "Audio"): the unit's main output captured over USB audio while the
 scenario plays, analysed with audio_analysis. Thresholds are in a JSON file (data/audio_thresholds.json). Every
 scenario starts at a low velocity, announces itself on the console first, and saves its capture as a WAV."""
 

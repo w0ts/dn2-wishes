@@ -1,6 +1,6 @@
 """SOPHIE: percussive metal, pipes and kicks, a port of Matt Estela's Schwung Sophie
 (github.com/mestela/schwung-sophie, src/dsp/sophie.c, MIT; THIRD-PARTY.md) to a Monomachine-style
-machine slot (docs/sophie.md).
+machine slot (docs/design/machines/sophie.md).
 
 One voice per track, at 44.1 kHz as Sophie runs (no oversampling, no decimator): a carrier,
 three modulators, a pitch envelope, a metal envelope, an amplitude envelope (its own DCAY,
@@ -117,14 +117,106 @@ def _unit(p: Prog, d: int, k: int) -> None:
     _mulk(p, d, d, 128.0 / 127.0)
 
 
+SIN_FAST = True                                  # engines-fast (2026-11-29): _sinw_body, its constants from the row
+
+
+class _KTab64:
+    """engines-fast (2026-11-29): plk.KTab's row with I2 at its word 32 (offsets -32..31: 64 words, plk's 32 a pool
+    are too few for the sine's three more). The same words, the same loads."""
+
+    def __init__(self, base: int, ic: int, values) -> None:
+        from ...perc.dsl import bits, f32
+        self.base, self.ic = base, ic
+        self.words = []
+        for v in values:
+            w = (v[1] & 0xFFFFFFFF) if isinstance(v, tuple) else bits(f32(v))
+            if w not in self.words:
+                self.words.append(w)
+        assert len(self.words) <= 64, "a pool's offsets stay in -32..31"
+
+    def write(self, p: Prog) -> None:
+        p.iconst(0, self.base + 4 * 32)
+        p.seti(self.ic, 0)
+        for k, w in enumerate(self.words):
+            p.iconst(12, w)
+            p.sti(k - 32, self.ic, 12)
+
+    def ld(self, p: Prog, d: int, v) -> None:
+        from ...perc.dsl import bits, f32
+        w = (v[1] & 0xFFFFFFFF) if isinstance(v, tuple) else bits(f32(v))
+        p.ldi(d, self.words.index(w) - 32, self.ic)
+
+
+def _sinw_body(p: Prog, kt, base: int) -> None:
+    """F15 = sin(2 pi F15), any F15: PERC's sin_(wrap=True) (frac, then interp on the 256-a-turn table), the same
+    operations on the same operands: frac's `x < float(trunc x)` test as the sign of x - float(trunc x) (exact, so
+    the same test) and the - 1 as a conditional compute (no jump); interp's constants (256, 0, 256 - 0.001, the
+    table) from the row KT through I2, each a move on the compute before it. Clobbers R0-R3, R12, R13, I1."""
+    p.trunc(0, 15)
+    p.float0(1, 0)
+    kt.ld(p, 12, 1.0)                            # (rides on the FLOAT)
+    p.fop(13, 15, "-", 1)
+    p.fop_if("LT", 1, 1, "-", 12)                # floor
+    p.fop(15, 15, "-", 1)                        # frac
+    kt.ld(p, 12, 256.0)
+    p.fop(15, 15, "*", 12)
+    kt.ld(p, 12, 0.0)
+    p.fop(15, 15, "MAX", 12)
+    kt.ld(p, 12, 256.0 - 0.001)
+    p.fop(15, 15, "MIN", 12)
+    p.trunc(0, 15)
+    kt.ld(p, 12, ("i", base))
+    p.float0(1, 0)
+    p.lsh(0, 0, 2)
+    p.iop(0, 12, "+", 0)
+    p.seti(1, 0)
+    p.ldi(2, 0, 1)
+    p.fop(1, 15, "-", 1)
+    p.ldi(3, 1, 1)
+    p.fop(3, 3, "-", 2)
+    p.fop(3, 1, "*", 3)
+    p.fop(15, 2, "+", 3)
+
+
+def _recip_body(p: Prog, kt) -> None:
+    """F15 = 1 / F15: PERC's recip (the seed 0x7ef311c7 - bits, three Newton steps), the same operations, the seed
+    and the 2.0s read from the row KT (moves on the computes before them). Clobbers R12-R14."""
+    kt.ld(p, 12, ("i", 0x7EF311C7))
+    p.iop(14, 12, "-", 15)
+    for _ in range(3):
+        p.fop(13, 15, "*", 14)
+        kt.ld(p, 12, 2.0)
+        p.fop(13, 12, "-", 13)
+        p.fop(14, 14, "*", 13)
+    p.fpass(15, 14)
+
+
 def sinw(p: Prog, L: C.Layout, d: int, x: int) -> None:
     """Fd = sin(2 pi Fx), any Fx. Clobbers R0-R3, R12, R15, I1, I12."""
-    _pm().sin_(p, L.perc, d, x, wrap=True)
+    kt = _KT[0]
+    if not (SIN_FAST and kt is not None):
+        _pm().sin_(p, L.perc, d, x, wrap=True)
+        return
+    if x != 15:
+        p.fpass(15, x)
+    base = L.perc.sin
+    p.call("so_sinw", lambda: _sinw_body(p, kt, base))
+    if d != 15:
+        p.fpass(d, 15)
 
 
 def frac(p: Prog, x: int) -> None:
-    """Fx = x - floor(x). Clobbers R0, R1, R12."""
-    _pm().frac(p, x)
+    """Fx = x - floor(x). Clobbers R0, R1, R12 (R13 in the sample loop)."""
+    kt = _KT[0]
+    if not (SIN_FAST and kt is not None):
+        _pm().frac(p, x)
+        return
+    p.trunc(0, x)                                # (engines-fast: PERC's frac, the test as _sinw_body's, no jump)
+    p.float0(1, 0)
+    kt.ld(p, 12, 1.0)
+    p.fop(13, x, "-", 1)
+    p.fop_if("LT", 1, 1, "-", 12)
+    p.fop(x, x, "-", 1)
 
 
 def softclip(p: Prog, d: int, x: int) -> None:
@@ -134,7 +226,11 @@ def softclip(p: Prog, d: int, x: int) -> None:
     p.fop(4, 4, "MAX", x)                        # |x|
     _addk(p, 15, 4, 1.0)                         # (perf, 2026-11-12: in and out through F15, no copies)
     p.fpass(5, x)
-    _pm().recip(p, 15, 15)
+    kt = _KT[0]
+    if SIN_FAST and kt is not None:              # (engines-fast: PERC's recip body, its constants from the row)
+        p.call("so_recip", lambda: _recip_body(p, kt))
+    else:
+        _pm().recip(p, 15, 15)
     p.fop(d, 5, "*", 15)
 
 
@@ -674,7 +770,10 @@ def half(p: Prog, L: C.Layout) -> None:
 
     def run():
         from ..plaits.plk import KTab
-        _KT[0] = KTab(L.XB, 2, KT_VALUES)       # (the render scratch's XB row: anyone's between halves)
+        if SIN_FAST:                            # (engines-fast: 64 words, the sine's three more)
+            _KT[0] = _KTab64(L.XB, 2, KT_VALUES + (256.0, 256.0 - 0.001, ("i", L.perc.sin), ("i", 0x7EF311C7), 2.0))
+        else:
+            _KT[0] = KTab(L.XB, 2, KT_VALUES)   # (the render scratch's XB row: anyone's between halves)
         _KT[0].write(p)
         try:
             p.loop(L.W["n4"], 16, lambda: _sample(p, L))

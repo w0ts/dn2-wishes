@@ -1,0 +1,16 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Hardware: a page of the Controller pages (scripts/make_controller.py wraps it as controller-hardware.html). -->
+<section>
+  <h2>What to get</h2>
+  <p>jank runs on a Seeed XIAO ESP32-S3 plugged into the upstream side of a USB-C hub or dock. No soldering.</p>
+  <ul>
+    <li><b>Seeed Studio XIAO ESP32S3</b> (<a href="https://www.aliexpress.com/item/1005006987905528.html">AliExpress</a>): the board jank runs on. Its antenna comes in its box.<br><img class="board" src="https://files.seeedstudio.com/wiki/SeeedStudio-XIAO-ESP32S3/img/xiaoesp32s3.jpg" alt="A Seeed XIAO ESP32-S3 (picture: Seeed Studio)" width="1400" height="1050" loading="lazy"></li>
+    <li><b>A USB-C hub or dock</b> with its own USB-C plug for jank, a PD power input, and USB-A ports for the Launchpad X and the Digitone. Finding a hub that works with jank is a bit hit and miss: a USB-C hub or dock made for laptops seems to work, so start there. A cheap 4-in-1 USB-C hub we tried did not work at all.</li>
+    <li><b>A USB-C charger</b> into the hub's PD input: the hub passes its power up its plug to jank, and to the gear on its ports.</li>
+    <li><b>Novation Launchpad X</b>: the X; other Launchpad models are not supported.</li>
+    <li><b>Cables</b>: the Launchpad's and the Digitone's own USB cables; a USB-C data cable to a computer for the install.</li>
+    <li>A computer with Chrome or Edge, for installing jank (and Wishes).</li>
+    <li>And a Digitone II with Wishes, of course.</li>
+  </ul>
+  <p>jank's USB controller has just enough channels for the hub, the Launchpad and the Digitone. Other ways may also work, with the same hit and miss: a <b>plain powered USB hub</b> with USB ports only, or a <b>small USB-C laptop dock</b> with a PD input (the XIAO on the dock's own plug, through a USB-C coupler). A dock's extra parts (a card reader, a network or video adapter) also ask for channels: jank is built to learn to leave such parts alone (it restarts once when it meets one); that learning is not tried on hardware yet. A bare XIAO needs its 5 V from the hub or dock's upstream side, or on its 5V pin. With a LiPo on the XIAO's battery pads and no Launchpad, jank can also plug into the Digitone directly.</p>
+</section>

@@ -1,12 +1,12 @@
 """A SHARC+ object file from selache's `selas` -> the bytes the DSP loads.
 
-`selas` (GPL-3.0, run as a tool in WSL, never linked in: `docs/sharc-selache.md`)
+`selas` (GPL-3.0, run as a tool in WSL, never linked in: `docs/research/sharc/sharc-selache.md`)
 writes an ELF32 relocatable object. This reads it with the standard library
 alone, so nothing here depends on selache.
 
 **Byte order.** A PM section in the object holds each 16-bit VISA parcel
 big-endian; the boot stream and the DSP's memory hold it little-endian, parcel
-by parcel ("LE, MSB word first", `docs/sharc-selache.md`). `load_bytes` swaps
+by parcel ("LE, MSB word first", `docs/research/sharc/sharc-selache.md`). `load_bytes` swaps
 each parcel. The round trip in `scripts/sharc_selache_roundtrip.py` is the
 measurement behind it: 9,599 of 11,440 firmware encodings reassembled
 byte-identical under exactly this swap.

@@ -1,5 +1,5 @@
 """The matrix's ENV1/ENV2 clone against stock's own AMP envelope, in Elektron's DSP code (the SHARC runner, stock 1.12
-section 7): docs/matrix.md, the gate's `envclone` step.
+section 7): docs/design/modulation/matrix.md, the gate's `envclone` step.
 
     DT2_SECTIONS=../sec112 python scripts/sharc_matrix_env.py --image STOCK.syx [--json OUT]
 

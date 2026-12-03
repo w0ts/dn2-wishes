@@ -1,4 +1,4 @@
-"""2026-11-16 (PARA as one voice, the User: "one bigger voice"; docs/paraphonic-onevoice.md): the SHARC runner's PARA
+"""2026-11-16 (PARA as one voice, the User: "one bigger voice"; docs/design/dsp-load/paraphonic-onevoice.md): the SHARC runner's PARA
 checks, part of step para (and step mnm). The chord plays on ONE slot (slot 0, track 0: the slot the runner's frames
 latch notes on); its joined notes are the ColdFire's row (csrc/para/one.c), in slot 0's own frame words (frame slots
 para.ROW_SLOT.., as pv_out writes them since 2026-11-17; until then the TDM link wrote it to the rows' DDR). The model runs on the DSP's memory at PERC's
@@ -83,7 +83,7 @@ def _hooks(m5, schedule: dict, seen: list):
         import os
         if os.environ.get("PV_ONLY") and st["b"] in schedule and st["b"] > 1 and m5.LAST_MODEL_MEM is not None:
             mm = m5.LAST_MODEL_MEM                # (a diagnosis: where the DSP's words and the model's first part)
-            spans = [("slot 0", m5.PERC_L.md.state, 256)] + [(f"pool {k}", PA.POOL + PA.BLOCK * k, 256)
+            spans = [("slot 0", m5.PERC_L.md.state, 256)] + [(f"pool {k}", PA.block_at(k), 256)
                                                             for k in range(PA.POOL_N)] + [("para", PA.AREA, PA.WORDS)]
             for name, base, n in spans:
                 d = [(k, hex(wd(base + 4 * k)), hex(mm.get(base + 4 * k) & 0xFFFFFFFF)) for k in range(n)
@@ -92,7 +92,7 @@ def _hooks(m5, schedule: dict, seen: list):
                     print(f"    block {st['b']}: {name} differs at (word, dsp, model): {d[:6]} ({len(d)} words)",
                           flush=True)
         seen.append({"role": wd(PA.ROLE), "free": wd(PA.FREE), "lost": wd(PA.LOST),
-                     "metas": [wd(PA.POOL + PA.BLOCK * k + 4 * PA.META) for k in range(PA.POOL_N)]})
+                     "metas": [wd(PA.block_at(k) + 4 * PA.META) for k in range(PA.POOL_N)]})
         # (until 2026-11-17 the next block's row was poked into the rows' DDR here; it now rides in the frames, _frames)
     return {dsp.PERC_SW: at_perc, dsp.SMP_SW: at_smp}
 

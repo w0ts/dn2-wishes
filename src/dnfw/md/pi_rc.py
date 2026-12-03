@@ -1,4 +1,4 @@
-"""P-IRC, P-ICC, P-IHH: the Machinedrum's physical-model cymbals and hihat (docs/md.md),
+"""P-IRC, P-ICC, P-IHH: the Machinedrum's physical-model cymbals and hihat (docs/design/md-mnm/md.md),
 from DSP2's P-IRC, P-ICC and P-IHH and their host scale functions. The three are one
 program with a few constants and stages changed; the shared code is here, and pi_cc.py,
 pi_hh.py take their machine from it.
@@ -92,9 +92,42 @@ def _xb(p: Prog, L: K.Layout, d: int, k: int = 0) -> None:
     p.iop(d, 12, "+", d)
 
 
-def _qf(p: Prog, x: int, cr: tuple[int, int, int] | None = None) -> None:
+# 2026-11-25 (float-engines, stage 1): the store's floor to the Q23 grid kept (True, the Machinedrum's words bit for
+# bit), or left out (False: the float value only limited, as v0.72's VO-6 accumulators), where it rounds a signal
+# (the biquads' outputs, the lines' mix and their one-poles' states): within one 24-bit LSB a store
+QF_EXACT = False
+
+
+def qf_consts(p: Prog, cr: tuple[int, int, int]) -> None:
+    """_qf's constants into CR's registers: 2^23, 0x7FFFFF, -0x800000 (QF_EXACT) or -, TOP, -1.0"""
+    k23, top, bot = cr
+    if QF_EXACT:
+        p.fconst(k23, 2.0 ** 23)
+        p.iconst(top, 0x7FFFFF)
+        p.iconst(bot, -0x800000)
+    else:
+        p.fconst(top, TOP)
+        p.fconst(bot, -1.0)
+
+
+def _qf(p: Prog, x: int, cr: tuple[int, int, int] | None = None, src: int | None = None) -> None:
     """Fx floored to the Q23 grid, clamped (the 56300's store). CR (opt-md, 2026-11-12): registers the caller
-    holds 2^23 (a float), 0x7FFFFF and -0x800000 in. Clobbers R12-R14."""
+    holds 2^23 (a float), 0x7FFFFF and -0x800000 in (qf_consts). SRC: Fx = Fsrc first. Clobbers R12-R14.
+    (QF_EXACT False: Fx limited to [-1, TOP] only.)"""
+    if not QF_EXACT:
+        if src is None:
+            src = x
+        if cr is None:
+            p.fconst(12, TOP)
+            p.fop(x, src, "MIN", 12)
+            p.fconst(12, -1.0)
+            p.fop(x, x, "MAX", 12)
+        else:
+            p.fop(x, src, "MIN", cr[1])
+            p.fop(x, x, "MAX", cr[2])
+        return
+    if src is not None:
+        p.fpass(x, src)
     if cr is None:
         p.fconst(12, 2.0 ** 23)
         k23, top, bot = 12, None, None
@@ -603,9 +636,7 @@ class _Cym:
         p.seti(2, 0)
         s(p, 5, sa)
         cr = (10, 11, 15)                       # (opt-md) _qf's constants, held through the loop
-        p.fconst(10, 2.0 ** 23)
-        p.iconst(11, 0x7FFFFF)
-        p.iconst(15, -0x800000)
+        qf_consts(p, cr)
 
         def one():
             p.fop(8, 1, "*", 6)
@@ -621,8 +652,7 @@ class _Cym:
             p.ldi(8, 1, 2)
             p.fop(8, 4, "*", 8)
             p.fop(5, 5, "+", 8)
-            p.fpass(9, 5)
-            _qf(p, 9, cr)
+            _qf(p, 9, cr, src=5)
             p.stpost(2, 9)
             p.fpass(6, 7)
             p.fpass(7, 9)
@@ -948,9 +978,12 @@ class _Cym:
             p.ld(7, C["f"])                     # (opt-md) kc in F7 through the samples (_qf below takes R12-R14)
             p.loop(C["n2"], 8, sample, one=12)
             for j in range(4):                  # the states are stored as words
-                p.fpass(5, 1 + j)
-                _qf(p, 5)
-                p.fpass(1 + j, 5)
+                if QF_EXACT:
+                    p.fpass(5, 1 + j)
+                    _qf(p, 5)
+                    p.fpass(1 + j, 5)
+                else:
+                    _qf(p, 1 + j)
         p.loop(C["n1"], 4, chunk)
         for j in range(4):
             ss(p, OP[j], 1 + j)

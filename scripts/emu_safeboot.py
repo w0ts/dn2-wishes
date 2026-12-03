@@ -1,4 +1,4 @@
-"""SAFE MODE from reset in the ColdFire emulator (docs/safe-mode.md; the gate's `safeboot` step).
+"""SAFE MODE from reset in the ColdFire emulator (docs/design/system/safe-mode.md; the gate's `safeboot` step).
 
     bench_ns112.sh TREE python scripts/emu_safeboot.py STOCK.syx BUILD.syx [--parts a,b,...] [--limit N] [--json OUT]
 
@@ -26,6 +26,22 @@ Parts:
   e  hostile: a mark with a bad CRC, a mark of another build, an erased (0xFF) record, a record of another build,
      a cut record: each a normal boot, no reset.
   t  the mark lost across the reset, twice: the third boot is normal (safe_tries spent) and no reset.
+  2026-11-22, the dual boot (docs/design/system/safe-mode-stock-dsp.md; csrc/safemode/stock7*.c): stock 1.12's section 7 on the
+  played +Drive at 0x5EE800 (stock7.h), as the builder page writes it:
+  s  the record pending, stock_tries 0, the copy there: the late point leaves a SAFE mark with `stock` 1 and writes
+     stock_tries 1; the SAFE boot writes O5/O6 and O1 -> sm_stock7; the upload runs after the eMMC's set-up; the
+     SHARC receives 0x03 + stock 1.12's boot stream byte for byte (s7_state 1); MAIN OS after the loader = stock +
+     the never-restored runs + O1, O2, O4, O5, O6 + flag bit 0; the only +Drive calls are reads inside the copy;
+     no write; no fault; the UI composed.
+  s2 a SAFE mark with `stock` 1 and: no copy (s7_state 4), one byte of the section wrong (6), a failed read of the
+     section (5): nothing pushed, no +Drive write, no fault, the UI composed (today's SAFE MODE).
+     s2a, s2b, s2c: each of the three alone (2026-11-25: each a SAFE boot of its own; the gate runs them side by side)
+  s3 the second try in a row (stock_tries 1): the mark's `stock` 0; O5/O6 stock after the loader, O1 sm_refuse7,
+     no +Drive read at all in the SAFE boot, nothing pushed.
+  s4 the normal boot never reads the copy (the SHARC gets ours), and NO (part n's NORMAL-ONCE) sets stock_tries 0.
+  2026-11-27 (guest-hang): g, the build as a Multitone guest (the kernel's head and state put in place): the record
+     pending and then also a SAFE mark of this build: no reset, no record write, sm_state 10, the mark ignored
+     (sm_why 6), the SHARC programmed, the UI composed.
 """
 
 from __future__ import annotations
@@ -76,11 +92,14 @@ def moved(disk):
     """a +Drive whose SAFE MODE record has moved already (the move record's SAFE bit)"""
     return {**disk, DM: dm_rec(1)}
 FLAGS = 0x40287A60
-BSS_START = 0x402FD000                      # stock 1.12's BSS (docs/os112-port.md)
+BSS_START = 0x402FD000                      # stock 1.12's BSS (docs/design/system/os112-port.md)
 MARK, MAGIC_MARK, MAGIC_REC = 0x476F8000, 0x534D4D4B, 0x444E3242
 PROJECT_READ_WORKING = 0x400F21E4                            # flags & 3 == 0: the working project read from the +Drive
 EMPTY_PROJECT = 0x400BB44C                                   # stock's empty project (flag bit 0, or a failed load)
 MRAM_FLAG, MRAM_JOB = 0x405CE858, 0x4002D03A                 # set by 0x400bb4a0 (O4); the "Write project MRAM" job
+S7_HDR, S7_END = 0x5EE800, 0x5EF001                          # 2026-11-22: stock's section 7 for SAFE MODE (stock7.h)
+UPLOADER, EMMC_SETUP = 0x400CF4B0, 0x4012BE52                # the DSP uploader; the eMMC driver's set-up (lzma7cache.c)
+O5, O6 = 0x400CF086, 0x400CF0F2
 
 failures: list[str] = []
 
@@ -99,13 +118,13 @@ def crc(b):
     return zlib.crc32(b) & 0xFFFFFFFF
 
 
-def mark_bytes(kind, build, why=0, bad_crc=False):
-    body = struct.pack(">7I", MAGIC_MARK, kind, build, why, 0, 0, 0)
+def mark_bytes(kind, build, why=0, bad_crc=False, stock=0):
+    body = struct.pack(">7I", MAGIC_MARK, kind, build, why, stock, 0, 0)
     return body + struct.pack(">I", crc(body) ^ (1 if bad_crc else 0))
 
 
-def rec_bytes(build, pending, tries, entered=0):
-    body = struct.pack(">7I", MAGIC_REC, 1, build, pending, tries, entered, 0)
+def rec_bytes(build, pending, tries, entered=0, stock_tries=0):
+    body = struct.pack(">7I", MAGIC_REC, 1, build, pending, tries, entered, stock_tries)
     return (body + struct.pack(">I", crc(body))).ljust(512, b"\0")
 
 
@@ -114,13 +133,28 @@ def rec_of(sector):
         return None
     w = struct.unpack(">8I", sector[:32])
     return {"magic": w[0], "build": w[2], "pending": w[3], "safe_tries": w[4], "entered": w[5],
-            "crc_ok": crc(sector[:28]) == w[7]}
+            "stock_tries": w[6], "crc_ok": crc(sector[:28]) == w[7]}
+
+
+def stock7_disk(stored: bytes) -> dict:
+    """the copy as stock7rx.c's END leaves it: the header (stock7.h), then the stored section in whole sectors"""
+    from dnfw.codec import aplib
+    stream = aplib.depack(stored[8:8 + struct.unpack(">I", stored[:4])[0]])
+    hdr = struct.pack(">6I", 0x444E3753, 1, len(stored), crc(stored), len(stream), crc(stream))
+    disk = {S7_HDR: (hdr + struct.pack(">I", crc(hdr))).ljust(512, b"\0")}
+    padded = stored + bytes(-len(stored) % 512)
+    for k in range(len(padded) // 512):
+        disk[S7_HDR + 1 + k] = padded[512 * k:512 * k + 512]
+    return disk
 
 
 class Build:
     def __init__(self, stock_syx, build_syx):
         self.path = build_syx
-        self.stock3 = load(read_image(stock_syx)).container.find(3).unpack()
+        stock = load(read_image(stock_syx)).container
+        self.stock3 = stock.find(3).unpack()
+        self.stock7 = stock.find(7).stored                 # 2026-11-22: section 7 as Elektron stores it
+        self.stream7 = stock.find(7).unpack()              # ... and the boot stream it gives
         self.sec3 = load(read_image(build_syx)).container.find(3).unpack()
         self.base, self.chunks = platform.split(self.sec3)
         codes = [platform.area.CodeChunk.unpack(d) for c, d in self.chunks if c == platform.area.CODE]
@@ -132,9 +166,12 @@ class Build:
         self.profile = symbols.resolve(self.stock3)        # (the build jumps at panel_diff's entry: resolve on stock)
 
 
-def boot(b: Build, disk: dict, *, limit: int, mark: bytes | None = None, stop_after_loader: bool = False) -> dict:
+def boot(b: Build, disk: dict, *, limit: int, mark: bytes | None = None, stop_after_loader: bool = False,
+         fail_read=lambda sector: False, ram: dict | None = None, peek: dict | None = None) -> dict:
+    """RAM: bytes put in place before the start (address -> bytes; part g: the Multitone kernel's head); PEEK: words
+    read at the end (name -> address)"""
     holder = {}
-    r = {"fault": None, "pushed": 0, "io": [], "reset": False, "frames": 0, "inits_run": 0, "after_loader": None,
+    r = {"fault": None, "pushed": 0, "bytes": bytearray(), "events": [], "io": [], "reset": False, "frames": 0, "inits_run": 0, "after_loader": None,
          "read_working": 0, "empty_project": 0, "mram_job": 0, "mram_set": [], "blk_writes": 0}
     played = {"on": False, "saved": {}}
 
@@ -143,10 +180,14 @@ def boot(b: Build, disk: dict, *, limit: int, mark: bytes | None = None, stop_af
         if mark is not None:
             m.ensure(MARK)
             uc.mem_write(MARK, mark)
+        for va, data in (ram or {}).items():
+            m.ensure(va)
+            uc.mem_write(va, data)
 
         def on_push(uc, access, addr, size, value, user):
             if (value >> 16) & 0xFFFF == 0x9001:
                 r["pushed"] += 1
+                r["bytes"].append(value & 0xFF)
 
         def on_rcr(uc, access, addr, size, value, user):
             if addr == RCR and value & 0x80:
@@ -182,6 +223,10 @@ def boot(b: Build, disk: dict, *, limit: int, mark: bytes | None = None, stop_af
                     data = bytes(uc.mem_read(buf, nbytes)) + bytes(-nbytes % 512)
                     for k in range(len(data) // 512):
                         disk[sector + k] = data[512 * k:512 * k + 512]
+                elif fail_read(sector):
+                    r["io"].append(("R!", sector, nbytes))
+                    uc.mem_write(RESULT, struct.pack(">i", -1))
+                    return
                 else:
                     data = b"".join(disk.get(sector + k, bytes(512)) for k in range((nbytes + 511) // 512))
                     uc.mem_write(buf, data[:nbytes])
@@ -216,6 +261,7 @@ def boot(b: Build, disk: dict, *, limit: int, mark: bytes | None = None, stop_af
                 r["applied"] = be32(uc, M.SPEC["symbols"]["sm_live"] + 4)
                 r["mark_after_init"] = bytes(uc.mem_read(MARK, 32))
                 r["reason"] = be32(uc, M.SPEC["symbols"]["sm_live"] + 8)
+                r["stock"] = be32(uc, M.SPEC["symbols"]["sm_live"] + 12)
                 if stop_after_loader:
                     uc.emu_stop()
 
@@ -224,6 +270,15 @@ def boot(b: Build, disk: dict, *, limit: int, mark: bytes | None = None, stop_af
         uc.hook_add(UC_HOOK_MEM_WRITE, on_rcr, begin=RCR, end=RCR)
         dn7 = _dn7_late(b)
         uc.hook_add(UC_HOOK_CODE, at_late, begin=dn7, end=dn7)
+        late7 = M.SPEC["symbols"]["sm_late7"]                  # 2026-11-22: O6's target in a SAFE boot with stock's DSP
+        uc.hook_add(UC_HOOK_CODE, at_late, begin=late7, end=late7)
+
+        def event(name):
+            def h(uc, address, size, user):
+                r["events"].append(name)
+            return h
+        uc.hook_add(UC_HOOK_CODE, event("emmc"), begin=EMMC_SETUP, end=EMMC_SETUP)
+        uc.hook_add(UC_HOOK_CODE, event("upload"), begin=UPLOADER, end=UPLOADER)
         uc.hook_add(UC_HOOK_CODE, at_after_late, begin=AFTER_LATE, end=AFTER_LATE)
         uc.hook_add(UC_HOOK_CODE, driver(False), begin=BLK_READ, end=BLK_READ)
         uc.hook_add(UC_HOOK_CODE, driver(True), begin=BLK_WRITE, end=BLK_WRITE)
@@ -241,6 +296,12 @@ def boot(b: Build, disk: dict, *, limit: int, mark: bytes | None = None, stop_af
 
     m, st, stop = quickboot.run(str(b.path), b.sec3, limit=limit, machine_out=holder, pre_start=pre_start)
     r["stop"] = repr(stop)
+    try:
+        r["s7_state"] = be32(m.uc, M.SPEC["symbols"]["s7_state"])
+    except Exception as exc:                             # (a run that never mapped the kernel's RAM)
+        r["s7_state"] = f"unread: {exc}"
+    r["bytes"] = bytes(r["bytes"])
+    r["peek"] = {k: be32(m.uc, va) for k, va in (peek or {}).items()}
     return r
 
 
@@ -377,6 +438,161 @@ def part_m(b, limit):
           and mk[:8] == struct.pack(">II", MAGIC_MARK, 1), f"reset {r['reset']}, {rec}, mark {mk[:12].hex()}")
 
 
+def _after_loader_diff(b, r):
+    """MAIN OS right after the loader against stock: the offsets outside the never-restored runs, the overrides
+    and the boot flags"""
+    ram = r["after_loader"] or b""
+    allowed = {va - T.BASE + k for va, _, _ in T.OVERRIDES for k in range(6)}
+    allowed |= {FLAGS - T.BASE + k for k in range(4)}
+    upto = BSS_START - T.BASE
+    return bool(ram), [i for i in range(min(len(ram), upto)) if ram[i] != b.stock3[i] and not T._never(i, 1)
+                       and i not in allowed]
+
+
+def _site(r, va):
+    ram = r["after_loader"] or b""
+    return ram[va - T.BASE:va - T.BASE + 6].hex()
+
+
+def _in_copy(io):
+    return all(S7_HDR <= s and s + (n + 511) // 512 <= S7_END for _, s, n in io)
+
+
+def part_s(b, limit):
+    disk = {**moved({SECTOR: rec_bytes(b.build, 1, 0)}), **stock7_disk(b.stock7)}
+    r1 = boot(b, disk, limit=limit)
+    rec = rec_of(disk.get(SECTOR))
+    mk = r1.get("mark_after_reset", b"")
+    check("s: pending, stock_tries 0 -> a SAFE mark with stock 1, stock_tries 1 written, a reset",
+          r1["reset"] and rec and rec["stock_tries"] == 1 and rec["safe_tries"] == 1
+          and mk[:20] == struct.pack(">5I", MAGIC_MARK, 1, b.build, 1, 1),
+          f"reset {r1['reset']}, {rec}, mark {mk[:20].hex()}")
+    if not r1["reset"]:
+        return
+    before = dict(disk)
+    r = boot(b, disk, limit=limit, mark=mk)
+    want = b"\x03" + b.stream7
+    check("s: SAFE MODE applied with stock's DSP program (sm_live.stock 1)",
+          r.get("applied") == 1 and r.get("stock") == 1, f"applied {r.get('applied')}, stock {r.get('stock')}")
+    have, odd = _after_loader_diff(b, r)
+    check("s: after the loader, MAIN OS = stock 1.12 + the never-restored runs + O1, O2, O4, O5, O6 + flag bit 0",
+          have and not odd and _site(r, O5) == "4e714e714e71"
+          and _site(r, O6)[:4] == "4eb9" and int(_site(r, O6)[4:], 16) == M.SPEC["symbols"]["sm_late7"]
+          and int(_site(r, 0x400CF73A)[4:], 16) == M.SPEC["symbols"]["sm_stock7"],
+          f"{len(odd)} B outside, O5 {_site(r, O5)}, O6 {_site(r, O6)}, O1 {_site(r, 0x400CF73A)}")
+    check("s: the SHARC received 0x03 + stock 1.12's boot stream byte for byte (s7_state 1)",
+          r["bytes"] == want and r["s7_state"] == 1,
+          f"{len(r['bytes']):,} of {len(want):,} B, equal {r['bytes'] == want}, s7_state {r['s7_state']}")
+    ev = r["events"]
+    check("s: the upload after the eMMC's set-up, once",
+          ev.count("upload") == 1 and "emmc" in ev and ev.index("emmc") < ev.index("upload"), str(ev[:6]))
+    reads = [x for x in r["io"] if x[0] == "R"]
+    check("s: the +Drive only read, inside the copy (header, then the section), nothing written",
+          disk == before and not [x for x in r["io"] if x[0] != "R"] and reads and _in_copy(reads)
+          and reads[0] == ("R", S7_HDR, 512), f"{len(reads)} reads, first {reads[:2]}")
+    check("s: no fault, no reset, the UI composed", r["fault"] is None and not r["reset"] and r["frames"] > 0,
+          f"fault {r['fault']}, frames {r['frames']}, stop {r['stop']}")
+
+
+def part_s2(b, limit, only=None):
+    """ONLY: one case's index (parts s2a, s2b, s2c: each case a SAFE boot of its own, 2026-11-25 gate speed); None:
+    all three, in order (part s2)"""
+    good = stock7_disk(b.stock7)
+    bad = dict(good)
+    k = S7_HDR + 1 + 600
+    bad[k] = bytes([bad[k][0] ^ 0x10]) + bad[k][1:]
+    cases = [("no copy", {}, lambda s: False, 4),
+             ("one byte of the section wrong", bad, lambda s: False, 6),
+             ("a failed read of the section", good, lambda s: S7_HDR < s < S7_END, 5)]
+    for name, copy, fail, state in (cases if only is None else [cases[only]]):
+        disk = {**moved({SECTOR: rec_bytes(b.build, 1, 1, stock_tries=1)}), **copy}
+        before = dict(disk)
+        r = boot(b, disk, limit=limit, mark=mark_bytes(1, b.build, why=1, stock=1), fail_read=fail)
+        check(f"s2: {name}: stock tried and refused (s7_state {state}); nothing pushed, nothing written, the UI",
+              r.get("stock") == 1 and r["s7_state"] == state and r["pushed"] == 0 and disk == before
+              and not [x for x in r["io"] if x[0] == "W"] and r["fault"] is None and not r["reset"]
+              and r["frames"] > 0,
+              f"stock {r.get('stock')}, s7_state {r['s7_state']}, pushed {r['pushed']}, fault {r['fault']}, "
+              f"frames {r['frames']}")
+
+
+def part_s3(b, limit):
+    disk = {**moved({SECTOR: rec_bytes(b.build, 1, 1, stock_tries=1)}), **stock7_disk(b.stock7)}
+    r1 = boot(b, disk, limit=limit)
+    rec = rec_of(disk.get(SECTOR))
+    mk = r1.get("mark_after_reset", b"")
+    check("s3: the second try in a row: a SAFE mark with stock 0 (stock_tries 2 written)",
+          r1["reset"] and rec and rec["stock_tries"] == 2 and rec["safe_tries"] == 2
+          and mk[:20] == struct.pack(">5I", MAGIC_MARK, 1, b.build, 1, 0), f"{rec}, mark {mk[:20].hex()}")
+    if not r1["reset"]:
+        return
+    before = dict(disk)
+    r = boot(b, disk, limit=limit, mark=mk)
+    have, odd = _after_loader_diff(b, r)
+    check("s3: today's SAFE MODE: O5/O6 stock, O1 sm_refuse7, no +Drive call at all, nothing pushed, the UI",
+          r.get("applied") == 1 and r.get("stock") == 0 and have and not odd
+          and _site(r, O5) == "4eb9400cf4b0" and _site(r, O6) == "23c04243989c"
+          and int(_site(r, 0x400CF73A)[4:], 16) == M.SPEC["symbols"]["sm_refuse7"]
+          and not r["io"] and r["pushed"] == 0 and disk == before and r["fault"] is None and r["frames"] > 0,
+          f"stock {r.get('stock')}, O5 {_site(r, O5)}, O6 {_site(r, O6)}, io {r['io'][:3]}, pushed {r['pushed']}")
+
+
+def part_s4(b, limit):
+    disk = {**moved({SECTOR: rec_bytes(b.build, 0, 0)}), **stock7_disk(b.stock7)}
+    r = boot(b, disk, limit=limit)
+    check("s4: the normal boot never reads the copy; the SHARC gets ours",
+          not [x for x in r["io"] if S7_HDR <= x[1] < S7_END] and r["pushed"] > 500_000 and not r["reset"]
+          and r["fault"] is None and r["bytes"][1:] != b.stream7,
+          f"io {len(r['io'])}, pushed {r['pushed']:,}")
+    disk = moved({SECTOR: rec_bytes(b.build, 1, 1, stock_tries=1)})
+    boot(b, disk, limit=limit, mark=mark_bytes(2, b.build, why=3))
+    rec = rec_of(disk.get(SECTOR))
+    check("s4: NO (a NORMAL-ONCE mark) sets stock_tries 0", rec and rec["stock_tries"] == 0, f"{rec}")
+
+
+# 2026-11-27 (guest-hang, cause B): a Multitone guest (the kernel booted this firmware: its head at MT_LOAD, its state
+# "booted", csrc/multitone/guest.h mt_guest_booted) never runs SAFE MODE; stage 1's root counts its boots
+MT_LOAD, MT_STATE, MT_MAGIC_HEAD, SM_STATE_GUEST = 0x47F00000, 0x47F00100, 0x4D544B54, 10
+
+
+def guest_ram() -> dict:
+    """the kernel's head and state as its init leaves them when it boots a guest (mt.h: magic, build, state; why 1
+    BOOTED, base 0x0112, slot 1)"""
+    return {MT_LOAD: struct.pack(">4I", MT_MAGIC_HEAD, 0, MT_STATE, 0), MT_STATE: struct.pack(">3I", 1, 0x0112, 1)}
+
+
+def sm_state_va() -> int:
+    lay = json.loads((HERE.parent / "src/dnfw/mods/waverider_code.json").read_text())["layout"]
+    return lay["sm_state"]
+
+
+def part_g(b, limit):
+    """g: the build booted as a Multitone guest. g1: SAFE MODE's record pending (an older guest's): no reset, the
+    record neither read into a SAFE reset nor written, sm_state 10, the SHARC programmed, the UI composed. g2: the same
+    with a SAFE mark of this build in RAM (an older guest build left it): the kernel ignores it (sm_why 6), wipes it,
+    and the boot is g1's. The control is part b (the same record, no guest: the SAFE reset)."""
+    peek = {"sm_state": sm_state_va()}
+    for tag, mark in (("g1", None), ("g2", mark_bytes(1, b.build, why=1))):
+        disk = moved({SECTOR: rec_bytes(b.build, 1, 0)})
+        before = dict(disk)
+        r = boot(b, disk, limit=limit, mark=mark, ram=guest_ram(), peek=peek)
+        writes = [x for x in r["io"] if x[0] == "W"]
+        check(f"{tag}: a guest boot: no reset, no fault", not r["reset"] and r["fault"] is None,
+              f"reset {r['reset']}, fault {r['fault']}, stop {r['stop']}")
+        check(f"{tag}: SAFE MODE stood down (sm_state 10), not applied", r["peek"].get("sm_state") == SM_STATE_GUEST
+              and r.get("applied") == 0, f"sm_state {r['peek'].get('sm_state')}, applied {r.get('applied')}")
+        check(f"{tag}: SAFE MODE's record untouched (no write at its place, new or old)",
+              disk.get(SECTOR) == before[SECTOR] and not [w for w in writes if w[1] in (SECTOR, OLD_SECTOR)],
+              f"{len(writes)} writes")
+        check(f"{tag}: the SHARC got its program, the UI composed", r["pushed"] > 500_000 and r["frames"] > 0,
+              f"{r['pushed']:,} B pushed, {r['frames']} frame(s)")
+        if mark is None:
+            check("g1: no SAFE MODE mark (sm_why 0)", r.get("why") == 0, f"why {r.get('why')}")
+        else:
+            check("g2: the older build's SAFE mark ignored on a guest boot (sm_why 6) and wiped",
+                  r.get("why") == 6 and r.get("mark_after_init") == bytes(32), f"why {r.get('why')}")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("stock", type=pathlib.Path)
@@ -388,7 +604,10 @@ def main() -> int:
     b = Build(a.stock, a.build)
     print(f"build id 0x{b.build:08x}, table {len(b.table):,} B, later inits {len(b.later_inits)}", flush=True)
     for p in a.parts.split(","):
-        {"a": part_a, "b": part_b, "e": part_e, "n": part_n, "t": part_t, "m": part_m}[p](b, a.limit)
+        {"a": part_a, "b": part_b, "e": part_e, "n": part_n, "t": part_t, "m": part_m, "s": part_s, "s2": part_s2,
+         "s2a": lambda b, limit: part_s2(b, limit, 0), "s2b": lambda b, limit: part_s2(b, limit, 1),
+         "s2c": lambda b, limit: part_s2(b, limit, 2),
+         "s3": part_s3, "s4": part_s4, "g": part_g}[p](b, a.limit)
     print(f"{'PASS' if not failures else 'FAIL'}: {len(failures)} failure(s)")
     if a.json:
         a.json.write_text(json.dumps({"failures": failures}, indent=1))

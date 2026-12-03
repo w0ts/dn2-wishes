@@ -200,7 +200,7 @@ def test_ddr_spans_are_clear_of_the_stock_image_and_the_engine():
     assert [a for _, a, _ in ddr] == [dsp.MD_TABLES_DDR,
                                       dsp.MD_DELAY_DDR,                         # v0.32: P-I's lines, zeroed
                                       dsp.FDN8_RING_DDR,                        # FDN8's ring, zeroed
-                                      0x82500000,                               # the inserts' TAPE rings, zeroed
+                                      0x82560000,                               # the inserts' TAPE rings, zeroed (2026-11-28: 64)
                                       0x82510000,                               # the post inserts' rings, zeroed
                                       0x82550000,                               # the chorus send's JUNO: words, ring
                                       dsp.SMP_POOL_DDR, dsp.SMP_POOL_DDR + 8]   # v0.17: the MD's
@@ -211,7 +211,7 @@ def test_ddr_spans_are_clear_of_the_stock_image_and_the_engine():
     assert not any(ddr[2][2]) and len(ddr[2][2]) == dsp.FDN8_RING_BYTES       # FDN8: zeros at power-on
     assert dsp.MD_DELAY_DDR + len(ddr[1][2]) <= dsp.FDN8_RING_DDR
     assert dsp.FDN8_RING_DDR + 0x80000 <= 0x82500000                         # (FDN8 LONG's 512 KB too)
-    assert not any(ddr[3][2]) and 0x82500000 + len(ddr[3][2]) <= 0x82510000
+    assert not any(ddr[3][2]) and 0x82560000 + len(ddr[3][2]) <= 0x82600000     # (64 x 2 KB, to PLAITS' big buffers)
     from dnfw.engines.plaits import plk                                              # PLAITS' per-voice DDR
     assert not any(ddr[4][2]) and 0x82510000 + len(ddr[4][2]) <= plk.BIG_DDR <= dsp.SMP_POOL_DDR
     assert not any(ddr[0][2]) and not any(ddr[1][2])      # the MD's tables (the DSP fills them), P-I's lines
@@ -348,9 +348,9 @@ def test_the_region_is_written_end_to_end_and_code_is_nop_padded():
     assert all(e == a for e, a in zip(ends, at[1:]))           # no unwritten gap
     obj = dsp.objects()
     code_spans = [x for x in sp if "asm" in x[0]]
-    assert len(code_spans) == 5       # (2026-11-10: + trackbuf.asm)  # (the type lookup is data, not code; v0.26: RESONATOR, CZ gone; v0.27: GRAN)
+    assert len(code_spans) == 6       # (2026-11-10: + trackbuf.asm; 2026-11-28: + mbx.asm)  # (the type lookup is data, not code; v0.26: RESONATOR, CZ gone; v0.27: GRAN)
     # v0.11: Waverider's reader, loop and osc 2 are gone (their room is zeros); PERC is in L2
-    for (what, _, payload), code in zip(code_spans, (obj["idle_load"], obj["block_count"], obj["entry_mark"],
+    for (what, _, payload), code in zip(code_spans, (obj["idle_load"], obj["block_count"], obj["entry_mark"], obj["mbx"],
                                                      obj["ping"], obj["trackbuf"])):
         assert payload[:len(code)] == code
         assert len(payload) - len(code) >= 64 and not any(payload[len(code):]), what
@@ -425,7 +425,13 @@ def test_the_entry_mark_does_the_displaced_load_and_returns_to_the_call():
     assert int(spec["load_sw"], 16) == dsp.EMARK_SW == 0x16F680
     be = bytes.fromhex(spec["object_parcels_be"])
     offs = spec["instruction_offsets"]
-    assert be[offs[-1]:].hex() == "063e001c9fbc"                    # JUMP 0x1c9fbc, the cjump
+    assert be[offs[-1]:].hex() == "063e00" + f"{dsp.MBX_SW:06x}"  # JUMP to the debug monitor's DSP mailbox (mbx.asm), which jumps on to the cjump
+    mb = json.loads((SHARC / "mbx.json").read_text(encoding="utf-8"))
+    mbe = bytes.fromhex(mb["object_parcels_be"])
+    assert int(mb["load_sw"], 16) == dsp.MBX_SW
+    from dnfw.waverider import mbx as _mbx
+    ret = mbe[mb["instruction_offsets"][_mbx.labels()["wr_mbx_pkt"] - 1]:mb["instruction_offsets"][_mbx.labels()["wr_mbx_pkt"]]]
+    assert ret.hex() == "063e001c9fbc"                              # wr_mbx ends with JUMP 0x1c9fbc, the cjump
     assert sharc_object.load_bytes(be[offs[-2]:offs[-1]]) == dsp.CALL_SITE_STOCK  # r4 = 0x268438, as stock
     src = [ln.split("//", 1)[0].strip() for ln in (SHARC / "entry_mark.asm").read_text().splitlines()]
     # 2026-11-10 (shrink): and, the first time through, the twin tables' copy (A over B, dsp.TWIN_*): its flag
@@ -493,10 +499,19 @@ def test_inserts_hand_on_to_ping_and_write_only_saved_registers():
     assert {"I0", "I1", "I2", "I3", "I4", "I12"} <= restored and not any(r[0] in "LB" for r in restored)
     chain = ["inserts"]
     # 2026-11-10 (the A2 filters): the inserts hand on to A2F (wr_a2f), which hands on to PING's shared tail
-    assert f"JUMP {dsp.A2F_SW:#x};" in _code_lines("inserts") and f"JUMP {dsp.PING_SW:#x};" in _code_lines("a2f")
+    assert f"JUMP {dsp.A2F_SW:#x};" in _code_lines("inserts")
     chain.append("a2f")
+    if "f2cap" in dsp.objects():        # 2026-11-22: A2F hands on to FILTER 2's wr_f2cap, which hands on to PING
+        from dnfw.filter2 import design as F2
+        assert f"JUMP {F2.CAP_SW:#x};" in _code_lines("a2f") and f"JUMP {dsp.PING_SW:#x};" in _code_lines("f2cap")
+        chain.append("f2cap")
+    else:
+        assert f"JUMP {dsp.PING_SW:#x};" in _code_lines("a2f")
+    # 2026-11-29 (a2f-fast 0f3b5976): A2F's DIOD samples and its quiet test's buffer in hardware loops, the firmware's
+    # own form (as PERC's, held by scripts/gate_hwrules.py, whose spans include a2f.asm): those loops only
+    hw = re.compile(r"LCNTR = R\d+, DO wr_a2f_hwend_\d+\. UNTIL LCE;")
     for name in chain:
-        lines = _code_lines(name)
+        lines = [ln for ln in _code_lines(name) if not (name == "a2f" and hw.fullmatch(ln))]
         for ln in lines:
             m = re.match(r"(I|M|L|B)(\d+) =", ln)
             if m:
@@ -504,6 +519,53 @@ def test_inserts_hand_on_to_ping_and_write_only_saved_registers():
             assert not re.search(r"\b(R1[6-9]|R[2-9]\d|F1[6-9]|USTAT|MODE1|MODE2|LCNTR)\b", ln), (name, ln)
             assert not re.search(r"DM\(I5, M", ln), (name, ln)
         assert not any(re.search(r"\bCALL\b|\bDO\b|\bRTS\b", ln) for ln in lines), name
+
+
+def test_f2_saves_what_it_uses_and_hands_back_to_the_chain():
+    """2026-11-22: wr_f2 runs inside Elektron's per-slot chain (ampsw's hook A): its first instructions save ASTAT,
+    R0-R14 and every I register it writes (2026-11-23: R15 is not kept: the displaced `R15 = DM(-33, I6)` after the
+    restore sets it, as stock's own instruction did), its last put them back, replay the two displaced loads and JUMP back to
+    sw 0x1c99b8; every other way out is a JUMP into a2f.asm's one copy of the models (wr_a2f_half), which returns
+    through I12; no L, B, mode register written.
+    2026-11-26 (fd31a951, 318c9235: the DSP upload's room): wr_f2 first sets I5 = BASE and reaches its own words within
+    BASE +- 64 words as DM(k, I5) (dnfw.filter2.program._base_text: DM(BASE + 4k)); I5 needs no save, the displaced
+    `I5 = DM(-24, I6)` sets the chain's back at the exit. I13 and M4 saved and put back too (the stock filters' calls
+    clobber them). Its loops are hardware loops in the firmware's own form (wr_f2_hwend_*, held by gate_hwrules.py)"""
+    import re
+    if "f2" not in dsp.objects():
+        return
+    from dnfw.engines.analog2.filters import program as AP
+    from dnfw.filter2 import design as F2
+
+    def absolute(ln):                                       # DM(k, I5) -> DM(BASE + 4k), as _base_text wrote it
+        return re.sub(r"DM\((-?\d+), I5\)", lambda m: f"DM({F2.BASE + 4 * int(m.group(1)):#x})", ln)
+    hw = re.compile(r"LCNTR = R\d+, DO wr_f2_hwend_\d+\. UNTIL LCE;")
+    raw = _code_lines("f2")
+    assert sum(1 for ln in raw if hw.fullmatch(ln)) == 2
+    lines = [absolute(ln) for ln in raw if not hw.fullmatch(ln)]
+    set_i5 = f"I5 = {F2.BASE:#x};"
+    saved = {f"R{k}" for k in range(16)} | {f"I{i}" for i in F2.SAVED_I} | {"M4"}
+    head = [set_i5, f"DM({F2.SAVE_ASTAT:#x}) = ASTAT;", f"DM({F2.SAVE_M4:#x}) = M4;"] \
+        + [f"DM({F2.SAVE_R + 4 * k:#x}) = R{k};" for k in range(15)] \
+        + [f"DM({F2.SAVE_I + 4 * j:#x}) = I{i};" for j, i in enumerate(F2.SAVED_I)]
+    assert lines[:len(head)] == head
+    assert lines.count(set_i5) == 1                         # I5 = BASE at the entry only
+    assert f"JUMP {F2.RESUME_SW:#x};" in lines and all(x in lines for x in F2.DISPLACED)
+    k = lines.index(f"JUMP {F2.RESUME_SW:#x};")
+    assert lines[k - 2:k] == list(F2.DISPLACED) and lines[k - 3] == f"ASTAT = DM({F2.SAVE_ASTAT:#x});"
+    assert F2.DISPLACED[0].startswith("R15 = ") and F2.DISPLACED[1].startswith("I5 = ")   # (R15, I5 set last)
+    n_i = len(F2.SAVED_I)
+    restore = lines[k - 4 - 15 - n_i:k - 3]
+    assert restore == [f"I{i} = DM({F2.SAVE_I + 4 * j:#x});" for j, i in enumerate(F2.SAVED_I)] \
+        + [f"R{r} = DM({F2.SAVE_R + 4 * r:#x});" for r in range(15)] + [f"M4 = DM({F2.SAVE_M4:#x});"]
+    for ln in lines:
+        m = re.match(r"(I|M|L|B)(\d+) =", ln)
+        if m and ln not in F2.DISPLACED and ln != set_i5:
+            assert f"{m.group(1)}{m.group(2)}" in saved, ln
+        assert not re.search(r"\b(R1[6-9]|R[2-9]\d|F1[6-9]|USTAT|MODE1|MODE2|LCNTR)\b", ln), ln
+    assert not any(re.search(r"\bCALL\b|\bDO\b|\bRTS\b", ln) for ln in lines)
+    a2f = [ln for ln in _code_lines("a2f")]
+    assert "JUMP (M14, I12);" in a2f and f"I12 = DM({AP.HALF_RET:#x});" in a2f
 
 
 def test_inspost_saves_what_it_uses_and_hands_on_to_the_sends():
@@ -552,12 +614,14 @@ def test_perc_saves_what_ping_restores_and_hands_on_to_resonator():
             # (v0.24: and I0, the P-I machines', saved with the rest)
             assert f"{m.group(1)}{m.group(2)}" in ("I0", "I1", "I2", "I3", "I4", "I5", "I12"), ln
     # 2026-11-12 (day2, opt-md: PI-BD and PI-ML): eleven hardware loops, the firmware's own form (12a_ureg,
-    # docs/dsp-perf.md), which scripts/gate_hwrules.py holds to the PRM's loop rules; on the unit 2026-11-14
+    # docs/design/dsp-load/dsp-perf.md), which scripts/gate_hwrules.py holds to the PRM's loop rules; on the unit 2026-11-14
     # (r5, 16 MACHINEDRUM notes: every note sounds, guard 0). 2026-11-21 (eng-simd aaba2848, FM+'s operator,
     # feedback and carrier loops re-coded): six more in the same form, held by gate_hwrules.py as the others.
-    # Those 17 only: any other DO, CALL or RTS still fails
+    # 2026-11-29 (fm-fast): FM+'s decimator in one more (its software loop before).
+    # 2026-11-29 (engines-fast 300bba70): VO-6's pulse taps and resonators in five more, the same form.
+    # Those 23 only: any other DO, CALL or RTS still fails
     loops = [ln for ln in lines if re.search(r"\bDO\b", ln)]
-    assert len(loops) == 17 and all(re.fullmatch(r"LCNTR = R\d+, DO wr_pk_hwend_\d+\. UNTIL LCE;", ln) for ln in loops), loops
+    assert len(loops) == 23 and all(re.fullmatch(r"LCNTR = R\d+, DO wr_pk_hwend_\d+\. UNTIL LCE;", ln) for ln in loops), loops
     assert not any(re.search(r"\bCALL\b|\bRTS\b", ln) for ln in lines)
 
 
@@ -656,3 +720,30 @@ def test_v037_the_recorders_main_tap_is_one_place():
     from dnfw.waverider import dsp
     assert SM.MAIN_TAP == dsp.MAIN_TAP_L2 == dsp.MNM_DT_L2 + dsp.MNM_DT_BYTES
     assert 0x20088400 <= dsp.MAIN_TAP_L2 and dsp.MAIN_TAP_L2 + dsp.MAIN_TAP_BYTES <= 0x200B0000
+
+
+def test_the_debug_monitors_dsp_peek_is_where_the_hooks_go_and_stores_only_to_its_own_words():
+    """dnfw.waverider.mbx: the code is in L2's gap after jsend.asm, entry_mark's last JUMP enters wr_mbx, smp.asm's idle / link choice
+    starts with a JUMP to wr_mbx_pkt (in place of its load of LK_DUE: smp.asm keeps its size), wr_mbx ends with the JUMP entry_mark used to
+    make, and the code stores only to its saves, the answer's buffer and the two flags"""
+    import hashlib
+    from dnfw.perc import fresh as FRESH
+    from dnfw.sampler import machines as SM
+    from dnfw.waverider import mbx
+    spec = json.loads((SHARC / "mbx.json").read_text(encoding="utf-8"))
+    src = (SHARC / "mbx.asm").read_text(encoding="utf-8")
+    assert spec["source_sha256"] == hashlib.sha256((SHARC / "mbx.asm").read_bytes()).hexdigest()
+    assert src == mbx.asm_text(dsp.MBX_SW, spec["instruction_offsets"])
+    assert dsp.MBX_DM + len(dsp.objects()["mbx"]) + 64 <= 0x2E0500
+    smp = (SHARC / "smp.asm").read_text(encoding="utf-8")
+    hook = f"JUMP {mbx.hook_sw():#x};"
+    assert hook in smp and smp.count("wr_smp_lk_back.:") == 1 and smp.count("wr_smp_tx_done.:") == 1
+    assert f"R0 = DM({FRESH.LK_DUE:#x});" in src                      # the displaced load, replayed
+    assert f"R0 = DM({FRESH.LK_DUE:#x});" not in smp.split("wr_smp_lk_back.:")[0].splitlines()[-3]
+    stores = {ln.split("=")[0].strip() for ln in (l.split("//")[0].strip() for l in src.splitlines()) if ln.startswith("DM(")}
+    own = {f"DM({a:#x})" for a in (mbx.SAVE_R9, mbx.SAVE_R10, mbx.SAVE_R11, mbx.SAVE_I0, mbx.SAVE_I1, mbx.LAST, SM.MBX_DUE, SM.LINK_BUF)}
+    own |= {f"DM({SM.LINK_BUF + 0x390 + 4 * k:#x})" for k in range(mbx.RAW_WORDS)}
+    assert stores == own | {"DM(I1, M6)", "DM(I4, M6)"}               # I1 points at the answer's units, I4 at the packet buffer
+    assert SM.MBX_UNITS + 4 * 15 <= SM.MBX_DUE < SM.LINK_BUF + 0x390 and SM.LINK_BUF + 0x390 + 4 * mbx.RAW_WORDS <= SM.LINK_BUF + 0x400
+    assert SM.LINK_BUF + 0x340 >= SM.LINK_BUF + 0x300 + 4 * 16        # above the status's staged halves
+    assert mbx.pool_ddr() == dsp.SMP_POOL_DDR + mbx.pool_off()

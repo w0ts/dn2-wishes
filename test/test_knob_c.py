@@ -1,4 +1,4 @@
-"""Knob notches and our popups' slow turns (csrc/knobs/notch.c, docs/knob-notch.md), compiled for the host and driven
+"""Knob notches and our popups' slow turns (csrc/knobs/notch.c, docs/design/ui/knob-notch.md), compiled for the host and driven
 through ctypes: a knob item (rec.c smp_ui_pop -> kn_item), then the writes it drives (kn_value), against the rules
 of knob.h. The stock paths (the setters' writes, LOCK_SET) are the emulator's check (scripts/emu_knobnotch.py)."""
 
@@ -136,3 +136,74 @@ def test_whole_units_and_the_top(L):
 def test_stock_centres(L):
     assert L.kn_centre(71) == N and L.kn_centre(83) == N and L.kn_centre(204) == 0x3F00
     assert L.kn_centre(37) == -1                        # RESO: unipolar
+
+
+# (2026-11-30) stock's list rate, as measured on stock 1.12's SETTINGS list (docs/design/ui/popups.md "The list rate")
+LK = {m.group(1): int(m.group(2)) for m in re.finditer(r"#define (KN_LIST_\w+)\s+(\d+)u?\b", H)}
+
+
+class Lst:
+    """one list's turns: records of D counts, GAP frames apart (the host's model of stock's step: notch.c kl_step)"""
+
+    def __init__(self, L):
+        self.L = L
+        self.clock = ctypes.c_uint32.in_dll(L, "kn_host_frames")
+        self.clock.value += 100_000
+        L.kn_list_open()
+
+    @property
+    def rest(self):
+        return ctypes.c_int32.in_dll(self.L, "kl_rest").value
+
+    @rest.setter
+    def rest(self, v):
+        ctypes.c_int32.in_dll(self.L, "kl_rest").value = v
+
+    @property
+    def rem(self):
+        return ctypes.c_int32.in_dll(self.L, "kl_rem").value
+
+    def rows(self, d, gap=0):
+        self.clock.value += gap
+        return self.L.kn_list_rows(d)
+
+
+def test_list_constants_are_stocks():
+    assert (LK["KN_LIST_DIV"], LK["KN_LIST_GUARD"], LK["KN_LIST_COST"], LK["KN_LIST_REST"]) == (6, 24, 3, 48)
+
+
+def test_list_one_count_records_from_rest(L):
+    s = Lst(L)
+    got = [s.rows(1) for _ in range(40)]
+    # 8 records eat the rest down to 24 (3 a count), 6 more make the first row; then the rest is 72: 16 eaten, 6 more
+    assert [i for i, r in enumerate(got) if r] == [13, 35]
+    assert sum(got) == 2
+
+
+def test_list_big_records(L):
+    s = Lst(L)
+    assert [s.rows(8) for _ in range(5)] == [0, 1, 0, 0, 1]       # stock's +8 run: 48->24, a row, 72->48->24, a row
+    s = Lst(L)
+    assert [s.rows(30) for _ in range(4)] == [0, 5, 0, 5]          # stock's +30 run: eaten, then 30 / 6, no acceleration
+    s = Lst(L)
+    assert [s.rows(-12) for _ in range(3)] == [0, -2, 0]           # either way
+
+
+def test_list_turn_back_and_leftover(L):
+    s = Lst(L)
+    s.rows(8)                                                      # rest 24
+    assert s.rows(5) == 0 and s.rows(-5) == 0                      # a turn back starts from nothing
+    assert s.rows(-1) == -1                                        # -5 - 1: one row back
+    s = Lst(L)
+    s.rows(8)
+    assert s.rows(11) == 1 and s.rem == 0                         # the leftover (5) dropped with the move
+
+
+def test_list_rest_refills_at_the_knob_tick(L):
+    s = Lst(L)
+    s.rows(30)                                                     # rest 0
+    tick = LK["KN_LIST_TICK"]
+    assert s.rows(0, gap=10 * tick) == 0 and s.rest == 10        # 1 a tick
+    assert s.rows(0, gap=100 * tick) == 0 and s.rest == LK["KN_LIST_REST"]   # up to the rest of a knob left alone
+    s.rest = 60
+    assert s.rows(0, gap=100 * tick) == 0 and s.rest == 60       # above it: as it is (stock's tick adds only below)

@@ -2,7 +2,7 @@
 
 The intro is not drawn through `setPixel`: one routine displaces a source bitmap
 through an animated offset table and copies the result to the panel
-(`docs/display-path.md`). To see the undisplaced image -- what a mod stamp would
+(`docs/research/coldfire/display-path.md`). To see the undisplaced image -- what a mod stamp would
 be added to -- read the source `Bitmap` directly.
 
     DIGIKIT=/mnt/d/01_Code/Z_Personal/digikit DT2_SECTIONS=/root/dt2-sections-115c \\

@@ -1,5 +1,5 @@
 """PI-ML's branch-free floor (pi_ml.floor23r, opt-md 2026-11-12) against the floor it replaced (floor23), in run
-mode, bit for bit, over the whole range a valid state reaches: the 56300 accumulator, |a| < 256 (docs/md.md).
+mode, bit for bit, over the whole range a valid state reaches: the 56300 accumulator, |a| < 256 (docs/design/md-mnm/md.md).
 
 Declared difference outside it: for a <= -256 the old form's TRUNC saturates at -2^31 and its - 1 wraps to
 +2^31 - 1 (+256); floor23r gives -256. Only garbage state gets there."""

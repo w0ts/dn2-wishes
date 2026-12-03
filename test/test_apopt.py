@@ -1,4 +1,4 @@
-"""v0.65: the optimal-parse packer (codec.aplibopt, docs/packer.md).
+"""v0.65: the optimal-parse packer (codec.aplibopt, docs/design/system/packer.md).
 
 What has to hold for it to replace aplibpack.pack in the build:
 - every stream depacks to its input (our depacker here; the gate's `depack` step runs the

@@ -45,9 +45,9 @@ def test_header_carries_the_insert_rows():
 
 
 def test_one_drawing_for_the_three_lists():
-    """MACHINE SEL, FILTER SEL and INSERT SEL go through the same sel_draw and cell; the overview and the M.SEL box read
-    the icons through msel_fx_icon (no second table)"""
-    assert MSEL.count("sel_draw(c, msel_") == 3
+    """MACHINE SEL, FILTER SEL and INSERT SEL (2026-11-25: and FILTER 2 SEL) go through the same sel_draw and cell; the
+    overview and the M.SEL box read the icons through msel_fx_icon (no second table)"""
+    assert MSEL.count("sel_draw(c, msel_") == 4
     assert "static void cell(" in MSEL and MSEL.count("static void cell(") == 1
     assert "msel_fx_icon(" in INS and "msel_fx_icon(" in DRAW
     assert not re.search(r"\{\s*\d+\s*,\s*\d+\s*,\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\}", DRAW)   # no icon bytes there
@@ -65,3 +65,19 @@ def test_overview_cells_show_icons():
     for r, line in enumerate(M.FX_ICONS[13]):                      # MIX 0: the icon lit
         for k, ch in enumerate(line):
             assert pic[r1 + 2 + r][x + 4 + k] == (1 if ch == "#" else 0)
+
+
+def test_filter2_sel_rows():
+    """2026-11-26 (the User: FILTER 2 = filter 1's types + OFF): FILTER 2 SEL's 12 rows, OFF then filter 1's 11 filter
+    types with filter 1's names and icons, in filter 1's list order (msel_frows); a row's type is FILTER 2's TYPE (f2.c
+    f2_sel_row; dnfw.filter2.design.cf_type), every name within the list's 12 characters, every icon 7 x 5"""
+    from dnfw.filter2 import design as F2D
+    from dnfw.waverider import msel
+    rows = msel.f2_rows()
+    assert len(rows) == 12 and rows[0][:2] == (0, "OFF")
+    assert [t for t, _, _ in rows[1:]] == [msel.f2_type(f) for f in msel.filter_rows()]
+    assert sorted(t for t, _, _ in rows) == list(range(12))
+    for t, name, icon in rows[1:]:
+        f = F2D.cf_type(t)
+        assert name == msel.FILTER_NAMES[f] and icon == msel.FILTER_ICONS[f]
+    assert all(len(n) <= msel.NAME_MAX and len(ic) == 5 and all(len(r) == 7 for r in ic) for _, n, ic in rows)

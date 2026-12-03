@@ -1,4 +1,4 @@
-"""The stereo inserts after the pan (docs/inserts.md "After the pan"): the DSL program's model
+"""The stereo inserts after the pan (docs/design/effects/inserts.md "After the pan"): the DSL program's model
 against dnfw.inserts.postref, bit for bit, with voices moving between tracks; slots whose track asks
 for no post insert untouched; every register back as it came. The SHARC runner's inspost step holds
 the assembled code to the same reference."""
@@ -25,7 +25,7 @@ def expand(par: bytes, par2: bytes | None = None) -> bytes:
     out = bytearray(8 * D.RECORDS)
     for j, src in enumerate((par, par2 or bytes(128))):
         for t in range(D.TRACKS):
-            out[8 * (2 * t + j):8 * (2 * t + j) + 8] = src[8 * t:8 * t + 8]
+            out[8 * (4 * t + j):8 * (4 * t + j) + 8] = src[8 * t:8 * t + 8]
     return bytes(out)
 
 

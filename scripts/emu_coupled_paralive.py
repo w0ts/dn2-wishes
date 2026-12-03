@@ -1,6 +1,6 @@
 """paralive: PARA chords played live on the KEYBOARD, through the ColdFire's own UI, ISR and allocator, OS 1.12
 (2026-11-18; the unit, v0.59.1: stale chords, members ending a frame after they joined, key-ups that never released a
-member; docs/paraphonic-onevoice.md section 10).
+member; docs/design/dsp-load/paraphonic-onevoice.md section 10).
 
 Track 3 plays ANALOG 2 (MACHINE SEL's commit) with PARA ON, KEYBOARD on; the trig keys 9..16 (one panel group) are
 the notes. The ColdFire runs alone (the coupled harness with dsp=False: the UI, the sequencer and the audio ISR are
@@ -55,7 +55,7 @@ OWNER = 0x80005308
 STOCK_HELD = 0x4059DD1C                      # stock's held slots (a key-held note's slot until its key-up)
 VSOUND = 0x800052A8
 PERIOD_MS = 2 / 3
-CHORD, ENTRY, PLACES = 168, 16, 10           # one.h pv_chord
+CHORD, HEAD, PLACES = 168, 4, 10            # one.h pv_chord (2026-11-30: each place's note flags seq pitch at 8 + 4 k)
 HELD, SOUND, USED = 2, 4, 1
 KEY_CODES = list(range(SN.NOTE_KEY, SN.NOTE_KEY + 8))   # trig keys 9..16: one panel group (codes 33..40)
 OK: list[bool] = []
@@ -87,7 +87,7 @@ class Live:
         raw = self.c.read(self.lay["pv_ch"] + CHORD * s, CHORD)
         places = []
         for k in range(PLACES):
-            note, fl = raw[8 + ENTRY * k], raw[9 + ENTRY * k]
+            note, fl = raw[8 + HEAD * k], raw[9 + HEAD * k]
             if fl & USED:
                 places.append((note, fl))
         return {"live": raw[0], "track": raw[1], "places": places}
@@ -310,9 +310,11 @@ def held_table(L: Live, chords: int, notes: int) -> tuple[bytes, list[tuple[int,
         c[0], c[1], c[2] = 1, s, 1
         struct.pack_into(">I", c, 4, notes)
         for k in range(notes):
-            e = 8 + ENTRY * k
+            e = 8 + HEAD * k
             c[e], c[e + 1], c[e + 2] = 48 + 3 * k, USED | HELD | SOUND, 1
-            struct.pack_into(">iII", c, e + 4, 0, k + 1, 0)
+            struct.pack_into(">i", c, 48 + 4 * k, 0)            # len, age, born (arrays of 10)
+            struct.pack_into(">I", c, 88 + 4 * k, k + 1)
+            struct.pack_into(">I", c, 128 + 4 * k, 0)
         out[CHORD * s:CHORD * (s + 1)] = c
     return bytes(out), [(s, s) for s in range(chords)]
 
@@ -338,6 +340,8 @@ def measure(L: Live, rep: dict) -> None:
 
         def each(cc, table=table):
             cc.poke(L.lay["pv_ch"], table)
+            if "pv_live" in L.lay:                      # (2026-12-02) the packed live flags (one.c pv_live)
+                cc.poke(L.lay["pv_live"], bytes(table[CHORD * s] != 0 for s in range(16)))
             cc.poke(L.lay["pv_cur"], bytes(range(1, chords + 1)) + bytes(16 - chords))
         each(c)
         m = Count(L, syms)

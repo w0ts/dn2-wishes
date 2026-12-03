@@ -7,7 +7,7 @@ rem
 rem Unlike run-gate-f.bat this DOES auto-analyse (no -noanalysis): decompiling
 rem needs functions and references, which analysis creates. Gate F must have
 rem cleared the disassembler on this image's ISA before anything here is
-rem trusted -- see docs/mainos-image.md.
+rem trusted -- see docs/research/os-file/mainos-image.md.
 rem
 rem Reuses an existing project with -process if <name> is already imported, so
 rem a second script does not re-analyse three megabytes.

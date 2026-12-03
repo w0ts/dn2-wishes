@@ -4,7 +4,7 @@
 transport. This covers the part a user actually asks for: the bank is found,
 read, written back, and one slot changes without disturbing the other 33.
 
-The check `docs/mods.md` calls the factory round-trip is the strongest one
+The check `docs/guides/tools/mods.md` calls the factory round-trip is the strongest one
 available offline. The Python tool writes the bank back and gets a
 **byte-identical section 7**; the browser cannot match that, because store-only
 packing encodes differently, so the standard here is that the *unpacked*

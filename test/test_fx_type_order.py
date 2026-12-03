@@ -34,9 +34,9 @@ int main(void)
 
 def _rec_base() -> str:
     """-D for where our C reads stock's parameter records: the build's own value (dnfw.waverider.cpage passes
-    dnfw.waverider.pages.lfo4_moved(); lfo4 moves the table, 2026-11-16 lfo4112)"""
+    dnfw.waverider.pages.stock_bases(): stock's)"""
     from dnfw.waverider import pages
-    return f"-DREC_BASE={pages.lfo4_moved()['REC_BASE']:#x}u"
+    return f"-DREC_BASE={pages.stock_bases()['REC_BASE']:#x}u"
 
 
 @pytest.fixture(scope="module")

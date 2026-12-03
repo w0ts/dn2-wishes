@@ -12,7 +12,7 @@ Overbridge. The build replaces the routing's first instruction after its per-tra
 uses, runs the bus inserts of each track in place on its block (slot 1 before slot 2), restores everything,
 does the instruction it replaced and JUMPs back to sw 0x1c1ff2. So a bus insert is on the main mix (and
 through the master chain, as the track is) and on Overbridge's track outputs; the FX sends took their taps
-before (docs/inserts.md "On the track's bus"). Unlike the voice inserts it runs once a track, whatever the
+before (docs/design/effects/inserts.md "On the track's bus"). Unlike the voice inserts it runs once a track, whatever the
 voices: a tail outlives its notes.
 
 **2026-11-11, the User: "xdelay and fdn8 still dont work as insert".** Until then the pass ran at the output
@@ -27,10 +27,8 @@ own DDR (design.FDN8_RING_DDR, XDLY_LINES_DDR); the ColdFire gives a slot an ins
 bits) and keeps it while the slot keeps the type; an instance whose slot or type changed (OWNER) starts
 fresh. Input: the track's block x G_IN; MIX blends the wet x G_OUT in: x' = x + (wet - x) MIX.
 
-**A moved slot 2** (2026-11-11, design.MOVERS: slot 1 CHOR, WIDE, FDN8 or XDLY, slot 2 a voice insert): the
-pre pass left it out; here, right after slot 1, the pre pass's own insert code (program.one, called at
-design.INS_ONE_SW) runs it on the track's block x G_IN, L and R each with its own state (MV_STATE), then
-x G_OUT back (moved). The bus pass's flag is set for such a pair too (program.set_flags).
+A moved slot 2 (2026-11-11..11-28, design.MOVERS: a voice insert under a CHOR, WIDE, FDN8 or XDLY, run here) is
+gone with INSERT 2 (fx1-swap): the walk reads the tracks' INSERT 1 records (4 t) alone.
 """
 
 from __future__ import annotations
@@ -104,20 +102,10 @@ FD_STORE = FD_L1
 assert FD_L1 >= 0x2E4044 and FD_L1 + D.FDN8_INSTANCES * FD_L1_BYTES <= FP.BUF_L1 <= 0x2E5400   # (FDN8's block
 assert FD_L1 == 0x2E4050                                                       # buffers after the stores, 2026-11-22)
 assert END <= D.BUS_STATE_END, f"the bus pass's state runs past its room: {END:#x}"
-# 2026-11-11 (design.MOVERS): a moved slot 2's state, 8 words for each of the track's L (2 t) and R (2 t + 1),
-# as the pre pass's (program.one: the last type and track in its last two words, zeros at power-on)
-MV_STATE = END
-MV_END = MV_STATE + 4 * D.STATE_WORDS * D.MV_INSTANCES
-assert MV_END <= D.BUS_STATE_END, f"the moved inserts' state runs past the bus pass's room: {MV_END:#x}"
-assert MV_END <= D.AUTO_L2, "AUTO's words (design.AUTO_L2) after the moved inserts' state"
-assert MV_STATE >= 0x20000000 > PR.STATE and D.MV_INSTANCES == D.RECORDS   # program.auto_addr's test and its mod 32
-# (MV_INSTANCES == RECORDS: PR.forget_all walks 32)
-# the guard's bound for a moved insert: the dearest BUILT type, twice (L and R; the unit's cost unmeasured)
-MV_COST = 2 * max(D.COST[t] for t in D.BUILT)
 SITE_SW = 0x1C1FEF                                # the routing, after its per-track loop: JUMP wr_inbus here
 DISPLACED = "R2 = DM(0x257980);"                  # .. in place of this (stock's, 48 bits), done on the way back
 RESUME_SW = 0x1C1FF2                              # the routing's next instruction: the main bus is summed after
-G_IN = 1 / 14.125                                 # the routing's gain on a voice (docs/link-research.md §7)
+G_IN = 1 / 14.125                                 # the routing's gain on a voice (docs/research/sharc/link-research.md §7)
 G_OUT = 14.125
 assert G_IN == __import__("dnfw.fdn8.lite", fromlist=["G_IN"]).G_IN
 
@@ -174,7 +162,8 @@ def copy(p: Prog, dst: int | str, src: int | str, n: int) -> None:
             one()
     if n >= 8:                                   # (2026-11-14, code room: the 8-word loop once, a leaf subroutine;
         p.iconst(11, n // 8)                     # it was inline at each of the 13 copies)
-        p.call("copy8", lambda: p.loop_r(11, None, eight))
+        p.call("copy8", lambda: p.loop_r(11, None, eight))   # (2026-11-22, fdn8-hw: not a hardware loop: its body in
+        # 48-bit words would pass insbus.asm's L2 span, 4,316 + 62 B of 4,480 - L2_TAIL 128)
     for _ in range(n % 8):
         one()
 
@@ -452,7 +441,7 @@ def unit_xdly(p: Prog) -> None:
 
 
 def slot(p: Prog) -> None:
-    """record i (= 2 t + j): its type and instance; FDN8 or XDLY with an instance in range: its unit"""
+    """record i (= 4 t, INSERT 1's): its type and instance; FDN8 or XDLY with an instance in range: its unit"""
     p.ld(0, C["i"])
     p.lsh(1, 0, 5)
     p.iconst(12, PR.TABLE)
@@ -509,86 +498,14 @@ def slot(p: Prog) -> None:
         G.ins_gate(p, C["bnd"], C["aa"], C["ist"], run, grace=True, typ_at=C["sel"])
     p.ld(0, C["unit"])
     p.ifz(0, "NE", gated)
-    p.ld(0, C["i"])
-    p.iconst(12, 1)
-    p.iop(0, 0, "AND", 12)
-    p.ifz(0, "NE", lambda: moved(p))
-
-
-def moved(p: Prog) -> None:
-    """2026-11-11 (the User: "always run in slot order"): record C['rec'], a slot 2 of a BUILT type under a
-    slot 1 of design.MOVERS (the pre pass left it out, program.skip_moved): the pre pass's one insert
-    (program.one, called at design.INS_ONE_SW) on the track's block x G_IN, L then R, each with its own state
-    (MV_STATE) and TAPE ring (design.MV_RING_DDR), then x G_OUT back. MIX is the insert's own (its p0)"""
-    def run():
-        block_ptrs(p)
-        take_input(p)
-        for side, buf in ((0, XL), (1, XR)):
-            p.ld(0, C["t"])
-            p.lsh(0, 0, 1)
-            if side:
-                p.iconst(12, 1)
-                p.iop(0, 12, "+", 0)             # k = 2 t + side
-            p.lsh(1, 0, 5)
-            p.iconst(12, MV_STATE)
-            p.iop(1, 12, "+", 1)
-            p.st(PR.C["sa"], 1)
-            if D.TAPE in D.BUILT:
-                p.lsh(1, 0, 11)
-                p.iconst(12, D.MV_RING_DDR)
-                p.iop(1, 12, "+", 1)
-                p.st(PR.C["rb"], 1)
-            p.iconst(1, buf)
-            p.st(PR.C["buf"], 1)
-            for name in ("t", "sel", "rec"):
-                p.ld(1, C[name])
-                p.st(PR.C["tr" if name == "t" else name], 1)
-            PR.call_one(p, lambda: p.jump_abs("", D.INS_ONE_SW, "the pre pass's one insert (program.one)"))
-        for src, x in (("lp", XL), ("rp", XR)):
-            p.iconst(0, x)
-            p.seti(0, 0)
-            p.ld(0, C[src])
-            p.seti(1, 0)
-            p.fconst(2, G_OUT)
-
-            def one():
-                p.ldpost(0, 0)
-                p.fop(0, 0, "*", 2)
-                p.stpost(1, 0)
-            p.loop_r(11, D.BLOCK, one)
-
-    def forget():                                # (2026-11-14) not moved here: the track's two engines forget
-        p.ld(0, C["t"])                          # their last M.SEL, so a later move starts from silence
-        p.lsh(1, 0, 6)
-        p.iconst(12, MV_STATE + 4 * (D.STATE_WORDS - 1))
-        p.iop(2, 12, "+", 1)
-        p.seti(4, 2)
-        p.iconst(0, 0)
-        p.sti(0, 4, 0)
-        p.sti(D.STATE_WORDS, 4, 0)
-
-    def built():
-        p.ld(2, C["rec"])
-        p.iconst(12, 4 * D.FIELDS)
-        p.iop(2, 2, "-", 12)                     # slot 1's record
-        p.seti(4, 2)
-        p.ldi(3, 0, 4)
-        p.iconst(12, (1 << D.TYPE_BITS) - 1)
-        p.iop(3, 3, "AND", 12)
-        PR.in_types(p, 4, 3, 8, D.MOVERS)
-        p.ifz(4, "NE", lambda: G.ins_admit(p, MV_COST, run, typ_at=C["sel"]), forget)   # (the moved slot's type)
-    p.ld(3, C["sel"])
-    PR.in_types(p, 4, 3, 8, D.BUILT)
-    p.ifz(4, "NE", built, forget)
 
 
 def body(p: Prog) -> None:
     p.ld(0, PASSN)                               # (2026-11-14) this pass's number (claim), counting down
     p.dec(0, 0)
     p.st(PASSN, 0)
-    p.ld(0, D.FLAGS + 8)                         # (perf, 2026-11-10) no BUS record: nothing to walk (2026-11-14:
-    p.ifz(0, "NE", lambda: _walk(p),            # every moved engine forgets its last M.SEL)
-          lambda: PR.forget_all(p, MV_STATE + 4 * (D.STATE_WORDS - 1)))
+    p.ld(0, D.FLAGS + 8)                         # (perf, 2026-11-10) no BUS record: nothing to walk
+    p.ifz(0, "NE", lambda: _walk(p))
 
 
 def _walk(p: Prog) -> None:
@@ -598,16 +515,16 @@ def _walk(p: Prog) -> None:
     p.st(C["xds"], 0)
     p.st(C["i"], 0)
 
-    def each():
+    def each():                                  # (2026-11-28) i = 4 t: track t's INSERT 1 record
         p.ld(0, C["i"])
-        p.lsh(1, 0, -1)
+        p.lsh(1, 0, -2)
         p.st(C["t"], 1)
         slot(p)
         p.ld(0, C["i"])
-        p.iconst(12, 1)
+        p.iconst(12, D.SLOTS)
         p.iop(0, 12, "+", 0)
         p.st(C["i"], 0)
-    PR._tracks(p, each, D.RECORDS)
+    PR._tracks(p, each, D.TRACKS)
     p.ld(0, C["fds"])
 
     def back_fd():
@@ -620,7 +537,7 @@ def _walk(p: Prog) -> None:
 
 def program(prefix: str = "ib") -> str:
     p = Prog("emit", prefix=prefix)
-    p.raw("// insbus.asm -- the bus inserts FDN8 and XDLY per track (docs/inserts.md). GENERATED")
+    p.raw("// insbus.asm -- the bus inserts FDN8 and XDLY per track (docs/design/effects/inserts.md). GENERATED")
     p.raw("// by scripts/gen_inserts_asm.py from dnfw.inserts.bus; do not edit by hand.")
     p.raw("")
     p.raw(".SECTION/PM seg_pmco;")

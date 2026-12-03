@@ -1,4 +1,4 @@
-/* The sample machines' controls as the DT2 handles them (v0.15, docs/sampler.md):
+/* The sample machines' controls as the DT2 handles them (v0.15, docs/design/sampling/sampler.md):
  *
  *   smp_quant   one detent a choice. A control with a few choices (PLAY, MODE, BARS,
  *               SEG, GRID, SLCE, the recorder's SRC) sits on a record of 0..127 or so;
@@ -369,7 +369,7 @@ static int quant_core(u8 *s, int slot, int value, u32 id)
     if (slot == SMP_SAMP_SLOT && type < SMP_N0 && smp_knob_d
         && *(volatile u32 *)0x4058F8D4u - smp_knob_at <= KNOB_FRESH) {
         /* v0.55: past SAMP 127 the list goes on to the eight FLEX buffers, turned by the knob's
-         * own steps. v0.65 (docs/banks.md): one run of rows, OFF, A001..A127, B001.., C.., D..,
+         * own steps. v0.65 (docs/design/system/banks.md): one run of rows, OFF, A001..A127, B001.., C.., D..,
          * then the FLEX buffers (smp_page.c smp_row_step: banks not in use skipped); the word
          * written carries the row's bank in its low byte */
         extern int smp_word_row(unsigned int w), smp_row_step(int r, int d);

@@ -97,10 +97,10 @@ def _limits(section) -> Check:
     if section.unpack() is None:
         return Check(label, True, "stored raw, nothing to decompress")
     if lzma7.is_lzma7(section.stream):
-        # docs/lzma7.md: section 7 as our LZMA stream. Only MAIN OS's uploader reads it, through
+        # docs/design/system/lzma7.md: section 7 as our LZMA stream. Only MAIN OS's uploader reads it, through
         # dn_depack7; unpack() above already decoded it under that decoder's rules (length, CRC)
         return Check(label, section.id == 7,
-                     "our LZMA stream (docs/lzma7.md): decodes, length and CRC-32 checked"
+                     "our LZMA stream (docs/design/system/lzma7.md): decodes, length and CRC-32 checked"
                      + ("" if section.id == 7 else "; only section 7 may hold it"))
     p = profile(section.stream)
     detail = (

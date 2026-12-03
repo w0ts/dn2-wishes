@@ -11,7 +11,7 @@
 // ColdFire never reads), and goes on to the type-5 loop (PERC, sw 0xbdf100 in L2: 0xbe0000 v0.11..2026-11-12), unchanged.
 //
 // Why: on the Waverider build the SHARC's load falls about 23 points after a Waverider
-// note (docs/sharc-load.md), about 154,000 cycles a frame, which is close to the
+// note (docs/research/sharc/sharc-load.md), about 154,000 cycles a frame, which is close to the
 // per-block routine's own cost in the emulator (about 153,000 instructions). The count
 // per second says whether that routine runs less often in the low state.
 //

@@ -1,5 +1,5 @@
 /* PARA on stock's VOICE menu, knob B (2026-11-15, the User: "i would put the voice page, for the synth that
- * support it. on B knob"; docs/paraphonic.md). Stock 1.12's VOICE SETUP (VoiceMenuView, the VOICE key) has eight
+ * support it. on B knob"; docs/design/dsp-load/paraphonic.md). Stock 1.12's VOICE SETUP (VoiceMenuView, the VOICE key) has eight
  * places: top VOICE STEAL, ---, ---, REUSE (knobs A..D); bottom VOICES, UNISON STATE, V.AMNT, SPREAD (E..H). Its B
  * is an empty place: stock draws "---" there and a turn of B changes nothing (measured in the emulator, 2026-11-15).
  *
@@ -92,6 +92,32 @@ int vm_pop(u8 *it)
     }
     smp_overlay_dirty = 1;
     return 1;
+}
+
+/* (2026-11-25, the User) SPREAD (knob H) as the matrix's destination: the routes popup opens on a push of H in the VOICE
+ * menu (csrc/matrix/routes_pop.c why_not), only on a track where SPREAD is heard: UNISON on (a note's copies spread;
+ * with UNISON off one copy sits at the centre and SPREAD does nothing, so the push stays stock's alone). The voice setup
+ * is the kit's last 81 bytes: kit + 23,840 VOICE STEAL, then 5 bytes a track; its + 2 has bit 7 set when UNISON is off
+ * (stock's getter 0x40029126; scratch research spread.md) */
+#define KIT_POINTER (*(u8 *volatile *)0x800052A0u)
+#define VS_UNI(t)   (23842u + 5u * (u32)(t))            /* bit 7: UNISON off; bits 0..6 V.AMNT */
+#define KNOB_H      7u                                  /* routes_pop's knob index: 0 A .. 7 H */
+#define SP_DEST     0xDCu                               /* csrc/matrix/matrix.c MX_SP_DEST */
+
+int vm_visible(void)                                    /* the last screen drawn was the VOICE menu */
+{
+    return vm_seen != 0;
+}
+
+/* knob K's destination in the VOICE menu: SPREAD on H with the UI track's UNISON on, its label in *NAME; 0 none (every
+ * other knob, UNISON off, no kit) */
+u32 vm_route_dest(u32 k, const char **name)
+{
+    const u8 *kit = KIT_POINTER;
+    if (k != KNOB_H || !kit || (kit[VS_UNI(UI_TRACK & 15u)] & 0x80u))
+        return 0;
+    *name = "SPREAD";
+    return SP_DEST;
 }
 
 #define SET_PIXEL ((void (*)(void *, int, int, int))0x40113E70u)

@@ -1,6 +1,6 @@
 """MONOMACHINE (2026-11-11, the User: "i think one mono machine makes sense. and we should have uniformity about where
 we put the sub engine knob. so that it is logical and aligned with machinedrum"): the Monomachine's five ports as one
-machine on type 6, its engine on page 1 H (docs/mnm.md)."""
+machine on type 6, its engine on page 1 H (docs/design/md-mnm/mnm.md)."""
 
 from __future__ import annotations
 

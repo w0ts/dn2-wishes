@@ -6,7 +6,7 @@ This project has named the display path twice by reading code, and been wrong
 twice. `Sound::updateMirror` was a lambda in a vtable slot that nothing calls;
 `parameter_value_getter` was anchored on a real instruction but forcing its
 return changed nothing on screen. The rule that came out of it
-(`docs/version-anchors.md`) is that **an address confirmed by an instruction
+(`docs/research/os-file/version-anchors.md`) is that **an address confirmed by an instruction
 pattern is not a confirmed role, and only the role justifies a hook.**
 
 So do not look for a function that seems to draw. Watch the bytes that *are*
@@ -47,7 +47,7 @@ a separate tool. Feed the pcs back through the analyser that already exists:
     dnfw fn <image> entry   --at 0x40126xxx     # which function is this in
     dnfw fn <image> callers --at <that entry>   # and who calls it
 
-Needs digikit (`docs/emulator.md`) and its patched Unicorn, so run it under WSL
+Needs digikit (`docs/guides/tools/emulator.md`) and its patched Unicorn, so run it under WSL
 with digikit's interpreter. No firmware bytes are read from or written to this
 repository.
 

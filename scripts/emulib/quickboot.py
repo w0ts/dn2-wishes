@@ -9,7 +9,7 @@ Unicorn counts natively. So the hook costs the gate time and checks nothing.
 
 This runs the same boot with that one hook left out. Nothing else changes: the same machine,
 MMIO models, scheduler tick (driven by the idle-spin addresses, not by instruction count),
-flash HLE and count. Measured on this firmware (docs/emu-speed.md): the machine's whole memory
+flash HLE and count. Measured on this firmware (docs/guides/gate/emu-speed.md): the machine's whole memory
 and its registers are byte-identical with and without it at 30M and at 700M instructions, and
 the boot runs 1.7x faster.
 
@@ -25,6 +25,9 @@ import unicorn
 
 from emu import dspboot
 
+from . import honest
+
+honest.install()          # nobs2 B0: the DN2's pin and eSDHC rules in digikit's models' place (emulib/honest.py)
 
 DDR, DDR_BYTES = 0x40000000, 0x08000000          # the ColdFire's DDR, 128 MiB
 _KEEP: list = []

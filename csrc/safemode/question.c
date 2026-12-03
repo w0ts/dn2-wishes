@@ -1,4 +1,4 @@
-/* SAFE MODE's question (docs/safe-mode.md, C4), asked once the stock UI runs, on stock 1.12's own ConfirmWindow
+/* SAFE MODE's question (docs/design/system/safe-mode.md, C4), asked once the stock UI runs, on stock 1.12's own ConfirmWindow
  * (constructor 0x40112d0e, class 0x4020671c), built as stock builds "SAVE ALL ...?" (0x4005f75c..0x4005f852) and
  * "UPGRADE OS NOW?" (0x40109990..), and opened over MainScreenView as csrc/sampler/rec.c's sn_open opens the
  * NAME screen:
@@ -20,6 +20,7 @@
  * else not as expected leaves it unasked (SAFE MODE still runs, as YES). */
 
 #include "sm.h"
+#include "../multitone/guest.h"
 
 typedef uint32_t u32;
 
@@ -42,8 +43,9 @@ static int ram_ok(u32 a)
     return a >= 0x40000000u && a < 0x48000000u && !(a & 3u);
 }
 
-/* NO: the NORMAL-ONCE mark, then stock's soft reset (0x40005608's: interrupts masked, the bootstrap's reboot
- * marker word cleared, RCR SOFTRST), as normal.c's sm_reset_safe */
+/* NO: the NORMAL-ONCE mark, then stock's soft reset (0x40005608's: the panel link quiet, interrupts masked, the
+ * bootstrap's reboot marker word cleared, RCR SOFTRST), as normal.c's sm_reset_safe. mt1_panel_quiet is
+ * csrc/multitone/msg.c's, linked into this chunk too (gen_safemode_code.py) */
 static void __attribute__((noreturn)) normal_once(void)
 {
     struct sm_mark m;
@@ -56,6 +58,7 @@ static void __attribute__((noreturn)) normal_once(void)
     m.why = 3u;
     m.crc = sm_crc32(&m, sizeof m - 4u);
     volatile u32 *dst = (volatile u32 *)SM_MARK_UC;
+    mt1_panel_quiet();
     __asm__ volatile("move.w #0x2700,%%sr" ::: "memory");
     for (u32 i = 0; i < sizeof m / 4u; i++)
         dst[i] = w[i];

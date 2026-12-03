@@ -1,6 +1,6 @@
 """SIMD voice pairs (2026-11-12; the User: "the most useful use case is clearly the voices of one track"): when a
 voice of a pairable machine renders, a later voice of the same machine whose block needs nothing new (its partner) is
-rendered with it, so the two can run as one SIMD pair (PEx the first, PEy the partner: docs/dsp-simd.md); at its own
+rendered with it, so the two can run as one SIMD pair (PEx the first, PEy the partner: docs/design/dsp-load/dsp-simd.md); at its own
 turn the partner skips its stream move and its render (done) and the rest of its block runs as always.
 
 Build option DN2_PAIRS (machine names, comma separated, e.g. "TB303"): without it nothing here is emitted and the

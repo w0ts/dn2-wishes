@@ -1,4 +1,4 @@
-/* REMOTE CONTROL in SETTINGS > SYSTEM > USB CONFIG (2026-11-12, the User's ruling in docs/remote-ui.md): the
+/* REMOTE CONTROL in SETTINGS > SYSTEM > USB CONFIG (2026-11-12, the User's ruling in docs/guides/tools/remote-ui.md): the
  * test channel's screen, keys, switches and memory reads answer only while this entry is ON. Default ON (for
  * now); remembered in the mod's settings sector (jump.c, DN2S flags bit 1 set = OFF); a FACTORY RESET from the
  * startup menu turns it OFF (jump.c jmp_poll).

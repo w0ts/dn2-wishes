@@ -1,4 +1,4 @@
-"""SID 6581 (docs/mnm.md): the Monomachine's model of the C64's sound chip voice, at twelve
+"""SID 6581 (docs/design/md-mnm/mnm.md): the Monomachine's model of the C64's sound chip voice, at twelve
 times the rate (192 samples a block), then the decimator.
 
 Two 24-bit phase accumulators: the oscillator (the note) and a second one (MFRQ, or the

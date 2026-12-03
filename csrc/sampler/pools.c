@@ -1,5 +1,5 @@
-/* v0.38: per-project sample pools (docs/project-pools.md; the research and the owner's four
- * decisions: docs/project-pools-research.md).
+/* v0.38: per-project sample pools (docs/design/sampling/project-pools.md; the research and the owner's four
+ * decisions: docs/research/storage/project-pools-research.md).
  *
  * The pool image (link.c, sectors 0x600000..) stays what it was: the DSP's pool byte for
  * byte, a shared heap of frames. What is new is a LIST per project: which samples sit in
@@ -46,7 +46,7 @@ typedef unsigned char u8;
 #define BLK_WRITE ((int (*)(u32, u32, const void *))0x4012CA60u)
 #define BLK_READY (*(volatile u32 *)0x4461C68Cu)
 #define BLK_SECTORS (*(volatile u32 *)0x4461C6B0u)
-/* the active project's slot: 0..127, -1 unsaved (docs/project-pools-research.md section 1) */
+/* the active project's slot: 0..127, -1 unsaved (docs/research/storage/project-pools-research.md section 1) */
 #define ACTIVE_PROJECT (*(volatile signed char *)0x405CE899u)
 
 #define POOL_STORE_END (0x600000u + 1u + POOL_BYTES / 512u)   /* link.c's image ends below */
@@ -61,7 +61,7 @@ _Static_assert(PL_SB >= POOL_STORE_END, "the lists lie above the pool image");
 _Static_assert(PL_END <= LIB_SECTOR, "the lists lie below the library");
 #define JUMP_SETTINGS 0x6FF000u                                /* Direct Jump's settings sector ('DN2S') */
 _Static_assert(PL_END <= JUMP_SETTINGS, "the lists lie clear of Direct Jump's settings sector");
-/* v0.65 (docs/banks.md): each project's banks B..D, a second list beside its bank A list: two
+/* v0.65 (docs/design/system/banks.md): each project's banks B..D, a second list beside its bank A list: two
  * copies of BL_SPAN sectors (header last, as the lists), in the free range above them. Per bank
  * its directory page, its meta block and its sums; then the slice tables made on the instrument,
  * packed (slot, count, the slices), BL_SPAN's rest at most. The legacy list has none (banks came
@@ -177,7 +177,7 @@ u32 smp_pl_switches D_ = 0;             /* switches applied */
 u32 smp_pl_lists_written D_ = 0;
 u32 smp_pl_events D_ = 0;               /* LOAD / NEW events taken */
 int smp_pl_src D_ = -2;                 /* the last switch's source: a list, -1 empty */
-int smp_pl_boot_case D_ = 0;            /* what the power-on found (docs/project-pools.md) */
+int smp_pl_boot_case D_ = 0;            /* what the power-on found (docs/design/sampling/project-pools.md) */
 u32 smp_pl_gen D_ = 0;
 
 static u32 sb_seq D_ = 0, sb_dirsum D_ = 0, sb_tdirsum D_ = 0;
@@ -1063,10 +1063,13 @@ static void quiesce(void)
     smp_pl_quiesce();                           /* the recorder stopped, the loader's work dropped, K_BLANK */
 }
 
+static void rr_poll(void);                      /* link 8's REREAD and PUT (below) */
+
 void smp_pl_poll(void)
 {
     if (!smp_pl_on)
         return;
+    rr_poll();
     u32 L = smp_pj_loads, N = smp_pj_news, B = smp_pj_begins, E = smp_pj_ends;
     if (L != seen_loads || N != seen_news) {
         seen_loads = L;
@@ -1192,4 +1195,228 @@ void smp_pl_after_send(void)                    /* END, FORGET: the new pool is 
         list_write(PL_LEGACY, fl);
     sb_dirsum = smp_dir_ok && smp_hi ? csum(smp_pl_dirp(), DIR_BYTES) : 0;
     sb_store();
+}
+
+/* -- link 8 (linkread.c, docs/design/sampling/sampler.md "Reading back (backup)"): a list described, read
+ * again, and put back ---------------------------------------------------------------------
+ *
+ * POOL LIST answers from what this file already keeps (LINFO, the bank lists' copies): it
+ * reads nothing. REREAD asks the UI pass to read a list again from the +Drive (list_read: the
+ * staging W_* belongs to the UI task, never to the MIDI task the link runs in). PUT takes a
+ * list exactly as READ gives it (its header sector, then sectors 1.. of the copy), streams
+ * the parts into the list's OLDER copy as they arrive (one sector at a time, through pl_wr),
+ * checks every part against the header it came with, and writes that header last, with this
+ * +Drive's generation, the next sequence and the project put into: the power-cut rule of
+ * list_write. A cut before the header leaves the newer copy in force (the older's parts no
+ * longer match its old header). The UI pass then reads the list again (REREAD's way).
+ * Refused: the lists off, the legacy list (the UI pass writes it itself), the project whose
+ * pool the image's directory is (the owner: its list is written from the image), a switch
+ * running. Checked again at END: the owner, the switch, the generation and the list's
+ * sequence (nothing else wrote it meanwhile). */
+#define PUT_RAM (PLR + 0xB0000u)                               /* past the staging (to + 0xAE200) */
+#define PUT_H ((u32 *)PUT_RAM)                                 /* the header as it came */
+#define PUT_S ((u8 *)(PUT_RAM + 0x200u))                       /* the sector being filled */
+/* (linkread.c's READ buffer: PLR + 0xB0400, 512 bytes) */
+_Static_assert(0xAE200u <= 0xB0000u && 0xB0000u + 0x600u <= 0xD2000u, "PUT's buffers lie between the staging and EXPECT");
+#define PUT_IDLE 15000u                                        /* 10 s without a piece: dropped */
+
+static int put_p D_ = -1, put_c D_ = 0, put_bad D_ = 0;
+static u32 put_seq D_ = 0, put_gen D_ = 0, put_bytes D_ = 0, put_at D_ = 0, put_crc D_ = 0, put_want D_ = 0;
+static u32 put_last D_ = 0, put_magic D_ = 0;
+static u32 put_a[4] D_, put_b[4] D_;                           /* each part's running csum: sums, dir, meta, area */
+static u8 put_e[16] D_;                                        /* the directory entry coming in */
+static volatile u8 rr_req[PL_N] D_;                            /* REREAD asked (the MIDI task sets, the UI pass clears) */
+u32 smp_pl_puts D_ = 0;                                        /* lists put, for the gate */
+
+static u32 crc32_step(u32 c, u8 x)
+{
+    c ^= x;
+    for (int k = 0; k < 8; k++)
+        c = c & 1u ? (c >> 1) ^ 0xEDB88320u : c >> 1;
+    return c;
+}
+
+static u32 put_span(u32 fl) { return fl & F_AREA ? L_AREA + SLAREA_BYTES / 512u : fl & F_META ? L_AREA : L_META; }
+
+int smp_pl_put_active(void)
+{
+    if (put_p >= 0 && smp_periods - put_last > PUT_IDLE)
+        put_p = -1;                             /* the host went away: nothing names what was written */
+    return put_p >= 0;
+}
+
+void smp_pl_reread(int p)
+{
+    if (p >= 0 && p < PL_N)
+        rr_req[p] = 1;
+}
+
+static void rr_poll(void)                       /* from smp_pl_poll, the UI task */
+{
+    for (int p = 0; p < PL_N; p++)
+        if (rr_req[p]) {
+            rr_req[p] = 0;                      /* cleared first: a request made during the read stays */
+            list_read(p);
+        }
+}
+
+static void info_list(u8 *o, int p)             /* +2 flags, +3 copy, +4 sector, +8 sectors, +12 seq */
+{
+    const struct linfo *li = &LINFO[p];
+    o[2] = li->flags;
+    o[3] = li->copy;
+    put_le32(o + 4, list_sector(p, li->copy));
+    put_le32(o + 8, put_span(li->flags));
+    put_le32(o + 12, li->seq);
+}
+
+/* POOL LIST P (0..127, 128 the legacy list, 255 the pool loaded now) into O (48 bytes) -> 0, 1 refused */
+int smp_pl_info(int p, u8 *o)
+{
+    zero(o, 48);
+    if (!(p >= 0 && p < PL_N) && p != 255)
+        return 1;
+    o[0] = (u8)p;
+    u32 fl = smp_pl_on ? 1u : 0u;
+    if (p == 255) {
+        o[3] = 0xFF;
+        put_le32(o + 4, 0x600001u);             /* the image's directory page */
+        put_le32(o + 8, DIR_BYTES / 512u);
+        fl |= 8u | (dirty ? 16u : 0u);
+    } else if (smp_pl_on) {
+        int own = LINFO[p].valid != 0;
+        if (own)
+            fl |= 2u;
+        if (p == smp_pl_owner)
+            fl |= 8u | (dirty ? 16u : 0u);
+        if (own)
+            info_list(o, p);
+        else if (p < PL_LEGACY && LINFO[PL_LEGACY].valid) {
+            fl |= 4u;                           /* it loads the legacy list */
+            info_list(o, PL_LEGACY);
+        }
+        if (p < 128 && bl_valid[p]) {
+            fl |= 32u;
+            put_le32(o + 24, bl_sector(p, bl_copy[p]));
+            put_le32(o + 28, BL_SPAN);
+        }
+    }
+    if (put_p >= 0)
+        fl |= 64u;
+    o[1] = (u8)fl;
+    put_le32(o + 16, smp_pl_gen);
+    put_le32(o + 20, (u32)smp_pl_owner);
+    put_le32(o + 32, 0x600000u);                /* the pool image: its header sector, the sectors in use */
+    put_le32(o + 36, smp_hi ? 1u + (smp_hi + 511u) / 512u : 0u);
+    put_le32(o + 40, SMP_POOL_DDR);
+    put_le32(o + 44, DATA_OFFSET);
+    return 0;
+}
+
+/* PUT BEGIN: project P, BYTES of the list (its header sector first), their CRC-32 -> 0, 1 refused, 4 busy */
+int smp_pl_put_begin(int p, u32 bytes, u32 crc)
+{
+    if (!smp_pl_on || p < 0 || p >= PL_LEGACY || (bytes != 512u * L_META && bytes != 512u * L_AREA
+        && bytes != 512u * (L_AREA + SLAREA_BYTES / 512u)))
+        return 1;
+    if (smp_pl_state != 0 || p == smp_pl_owner || smp_er_lock)
+        return 4;
+    put_p = p;
+    put_c = LINFO[p].valid ? 1 - LINFO[p].copy : 0;
+    put_seq = LINFO[p].seq + 1u;
+    put_gen = smp_pl_gen;
+    put_bytes = bytes;
+    put_at = 0;
+    put_crc = 0xFFFFFFFFu;
+    put_want = crc;
+    put_bad = 0;
+    put_magic = 0;
+    put_last = smp_periods;
+    for (int k = 0; k < 4; k++) {
+        put_a[k] = 1;
+        put_b[k] = 0;
+    }
+    return 0;
+}
+
+static void put_entry_check(void)               /* a directory entry: inside the pool, or empty */
+{
+    u32 addr = le32(put_e), fr = le32(put_e + 4), w = put_e[12] ? 2u : 4u;
+    if (!addr || !fr)
+        return;
+    if (addr < SMP_POOL_DDR + DATA_OFFSET || addr - SMP_POOL_DDR >= POOL_BYTES || fr > POOL_BYTES / w
+        || fr * w > POOL_BYTES - (addr - SMP_POOL_DDR))
+        put_bad = 1;
+}
+
+/* PUT WRITE: N bytes at AT (in order) -> 0, 1 not in order / too much, 3 the +Drive refused, 4 busy */
+int smp_pl_put_write(u32 at, const u8 *d, u32 n, u32 *next)
+{
+    *next = put_at;
+    if (!smp_pl_put_active() || at != put_at || n > put_bytes - put_at)
+        return 1;
+    if (smp_pl_state != 0 || put_p == smp_pl_owner || smp_er_lock)
+        return 4;
+    u32 s = list_sector(put_p, put_c);
+    for (u32 j = 0; j < n; j++) {
+        u32 o = put_at + j;
+        u8 x = d[j];
+        put_crc = crc32_step(put_crc, x);
+        if (o < 512u) {
+            ((u8 *)PUT_H)[o] = x;
+            continue;
+        }
+        int part = o < 1024u ? 0 : o < 512u * L_META ? 1 : o < 512u * L_AREA ? 2 : 3;
+        put_a[part] += x;
+        put_b[part] += put_a[part];
+        if (o >= 1024u && o < 1028u)
+            put_magic |= (u32)x << (8u * (o - 1024u));
+        if (o >= 1032u && o < 1032u + 16u * POOL_SLOTS) {
+            put_e[(o - 1032u) & 15u] = x;
+            if (((o - 1032u) & 15u) == 15u)
+                put_entry_check();
+        }
+        PUT_S[o & 511u] = x;
+        if ((o & 511u) == 511u && pl_wr(s + o / 512u, 512u, PUT_S) != 0) {
+            put_p = -1;
+            return 3;
+        }
+    }
+    put_at += n;
+    put_last = smp_periods;
+    *next = put_at;
+    return 0;
+}
+
+static u32 put_sum(int k) { return put_b[k] << 16 ^ put_a[k]; }
+
+/* PUT END -> 0 (the header written: the list is in force), 1 refused (incomplete, CRC, a part
+ * that does not check, an entry outside the pool), 3 the +Drive refused, 4 busy or changed */
+int smp_pl_put_end(u32 *seq, u32 *copy)
+{
+    if (!smp_pl_put_active())
+        return 1;
+    int p = put_p;
+    put_p = -1;
+    u32 *h = PUT_H, fl = h[5];
+    if (put_at != put_bytes || ~put_crc != put_want || put_bad || put_magic != POOL_MAGIC
+        || h[0] != L_MAGIC || h[1] != PL_VERSION || h[11] != h_check(h) || (fl & ~3u) || h[10] != META_ROOM
+        || put_bytes != 512u * put_span(fl) || put_sum(0) != h[6] || put_sum(1) != h[7]
+        || ((fl & F_META) && put_sum(2) != h[8]) || ((fl & F_AREA) && put_sum(3) != h[9]))
+        return 1;
+    if (smp_pl_state != 0 || p == smp_pl_owner || smp_er_lock || smp_pl_gen != put_gen
+        || LINFO[p].seq + 1u != put_seq)
+        return 4;
+    h[2] = (u32)p;
+    h[3] = put_seq;
+    h[4] = put_gen;
+    h[11] = h_check(h);
+    LINFO[p].seq = put_seq;                     /* the next write goes past it, whatever comes of this one */
+    if (pl_wr(list_sector(p, put_c), 512u, h) != 0)
+        return 3;
+    *seq = put_seq;
+    *copy = (u32)put_c;
+    smp_pl_puts++;
+    rr_req[p] = 1;                              /* the UI pass takes it (LDIR, the reserved extents) */
+    return 0;
 }

@@ -1,4 +1,4 @@
-"""VOICE BUDGET (csrc/load, docs/load-budget.md): the note-on hook, the generated cost table, the setting.
+"""VOICE BUDGET (csrc/load, docs/design/dsp-load/load-budget.md): the note-on hook, the generated cost table, the setting.
 
 The behaviour is held by the emulator check (scripts/emu_load_budget.py, stock's own allocator); these hold the
 pieces it relies on."""
@@ -35,6 +35,9 @@ def test_the_note_on_hook_replaces_only_the_allocators_call():
 
 def test_the_stub_calls_stocks_allocator_and_keeps_its_two_masks():
     b = _body("load_alloc_hook")
+    # 2026-11-23 (ad183ad6, PARA's pitch): the note's pitch, %d2 at the allocator call, kept for pv_pre first
+    assert b[0] == "move.l %d2, pv_pitch"
+    b = b[1:]
     # 2026-11-16 (PARA as one voice, csrc/para/one.c): pv_pre first; a joining note returns with no slot (d0 = d1 = 0)
     assert b[:5] == ["move.l %fp, -(%sp)", "move.l %a2, -(%sp)", "pea 12(%sp)", "jsr pv_pre", "lea 12(%sp), %sp"]
     j = b.index("1:      pea 4(%sp)") if "1:      pea 4(%sp)" in b else b.index("1: pea 4(%sp)")
@@ -77,7 +80,11 @@ def test_the_setting_is_a_personalize_row_default_on():
 def test_the_table_is_generated_and_fits_the_coldfires_words():
     t = LD.load()
     h = LD.c_header(t)
-    assert f"#define LOAD_AVAIL {LD.OURS - LD.FIXED}u" in h
+    # (2026-11-25: FILTER 2's pass with no slot ON is fixed work, out of what is left; 2026-11-26: FILTER 2 by TYPE, its
+    # ON part once: scripts/gen_load_table.py)
+    assert f"#define LOAD_AVAIL {LD.OURS - (t['fixed'] - LD.FIXED) - LD.FIXED}u" in h and t["fixed"] > LD.FIXED
+    assert len(t["f2"]) == 12 and t["f2"][0] == 0 and all(0 < v < 65536 for v in t["f2"][1:])
+    assert f"#define LOAD_F2_ON {t['f2_on']}u" in h and 0 < t["f2_on"] < 65536
     for k in ("md", "mnm", "plaits", "sophie", "a2flt", "mono"):
         assert t[k] and all(0 < v < 65536 for v in t[k] if v), k
     assert len(t["md"]) == 34 and len(t["plaits"]) == 13 and len(t["sophie"]) == 7 and len(t["a2flt"]) == 25
@@ -130,7 +137,7 @@ def test_the_table_covers_every_place_the_firmware_has():
     assert len(t["mnm"]) == len(names)
     for name, cost in zip(names, t["mnm"]):
         assert (cost == 0) == (name == "REMOVED"), name          # a place with no cost would be a free voice
-    for name in ("JUNO", "DRONE", "TB303", *MM.MONO_ENGINES):
+    for name in ("DRONE", "TB303", *MM.MONO_ENGINES):          # (2026-11-29: JUNO dropped)
         assert t["mnm"][names.index(name)] == t["engines"][name], name
     for M in MM.CF_ALL:                                          # DRUM's types: the dearer of start and worst
         if getattr(M, "HOST", "") == "DRUM":

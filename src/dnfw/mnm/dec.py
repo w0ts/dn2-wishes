@@ -1,4 +1,4 @@
-"""The Monomachine's polyphase IIR decimator (docs/mnm.md): 64 (DPRO) or 192 (SID) samples
+"""The Monomachine's polyphase IIR decimator (docs/design/md-mnm/mnm.md): 64 (DPRO) or 192 (SID) samples
 in, 16 out, with five words of state. One copy, a leaf subroutine, for every machine.
 
 The 56300's registers as floats: a F8, b F9, the state x:$f0..$f4 in F7, F0..F3. In: I5 the

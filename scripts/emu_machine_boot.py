@@ -139,7 +139,7 @@ def main() -> int:
         uc.hook_add(UC_HOOK_CODE, frame, begin=profile.panel_diff, end=profile.panel_diff)
         print(f"install: {len(runs)} run(s), {len(copies)} run-time copies; types {types}", flush=True)
         # guirun's terminal-loop detector is Digitakt II's address (0x4012d5da), ordinary code on
-        # DN2 1.11, where it ends a healthy boot at ~63M (docs/emulator.md, "Port 3"): registered
+        # DN2 1.11, where it ends a healthy boot at ~63M (docs/guides/tools/emulator.md, "Port 3"): registered
         # only where the instruction there is the spin itself (bra.s to itself, 60 fe)
         hook_at = out[5]
 

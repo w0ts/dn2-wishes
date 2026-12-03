@@ -1,4 +1,4 @@
-"""Modulation (docs/modulation-more.md, owner 2026-11-11: "Open 13 closed controls, Moving controls,
+"""Modulation (docs/design/modulation/modulation-more.md, owner 2026-11-11: "Open 13 closed controls, Moving controls,
 Feedback is okay for lfo"): what can be read without the emulator. scripts/emu_modulation.py is
 the behavioural evidence (the lists the builder makes, the cascade heard, the line drawn)."""
 
@@ -85,25 +85,6 @@ def test_the_frames_evaluator_call_goes_through_the_pre_pass_into_stocks_then_th
     assert _chunk(lay["mod_eval"], len(want)) == want
 
 
-# hooks.S mod_wb with DN2_LFO4 (2026-11-14, docs/lfo-112-port.md 4.4): DEST 101..108 (LFO4's controls) go to
-# mod_wb_cell, past 108 to stock's write, 100 or under on as before. 14 bytes after the first instruction:
-LFO4_WB = bytes.fromhex("7264"        # moveq #100,%d1
-                        "b287"        # cmp.l %d7,%d1
-                        "6408"        # bcc.s 2f: 100 or under, as without lfo4 (+8 = offset 18, the 9..24 test)
-                        "726c"        # moveq #108,%d1
-                        "b287"        # cmp.l %d7,%d1
-                        "6538"        # bcs.s 1f: past 108, stock's write (+0x38 = offset 72, the replayed pair)
-                        "6018")       # bra.s 3f: 101..108, mod_wb_cell (+0x18 = offset 42, its argument pushes)
-
-
-def _lfo4_in_spec() -> bool:
-    """the generated waverider spec carries DN2_LFO4's side: the evaluator's DEST bound raised to 108"""
-    from dnfw.waverider import coldfire as CF
-    hit = [e for e in _spec()["edits"] if e["va"] == CF.EVAL_DEST_BOUND]
-    assert len(hit) <= 1
-    return bool(hit) and bytes.fromhex(hit[0]["new"]) == bytes.fromhex("726c")
-
-
 def test_the_evaluators_write_keeps_its_two_instructions():
     from dnfw.waverider import coldfire as CF
     e = _edit(CF.MOD_WB_SITE)
@@ -121,13 +102,14 @@ def test_the_evaluators_write_keeps_its_two_instructions():
 
 
 def test_the_dest_kinds_are_the_old_tests():
-    """the table gives every DEST 0..127 the path the five compares gave it: 9..24 an LFO's control (-1), 101..108
-    LFO4's (1, DN2_LFO4), every other one stock's write (0)"""
+    """the table gives every DEST 0..127 the path the five compares gave it: 9..24 an LFO's control (-1), every other
+    one stock's write (0) (101..108 were LFO4's, 1, until LFO4 was removed 2026-11-29)"""
+    from dnfw.waverider import coldfire as CF
+    assert not [e for e in _spec()["edits"] if e["va"] == CF.EVAL_DEST_BOUND]   # the evaluator's DEST bound stays stock's
     lay = _spec()["layout"]
     stub = _chunk(lay["mod_wb"], 16)
     table = _chunk(struct.unpack(">I", stub[10:14])[0], 128)
-    lfo4 = _lfo4_in_spec()
-    want = [(-1 if 9 <= d <= 24 else 1 if lfo4 and 101 <= d <= 108 else 0) & 0xFF for d in range(128)]
+    want = [(-1 if 9 <= d <= 24 else 0) & 0xFF for d in range(128)]
     assert list(table) == want
 
 

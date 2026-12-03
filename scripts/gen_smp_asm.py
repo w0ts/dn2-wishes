@@ -1,4 +1,4 @@
-"""Write the sample machines' SHARC source, csrc/waverider/sharc/smp.asm (docs/sampler.md).
+"""Write the sample machines' SHARC source, csrc/waverider/sharc/smp.asm (docs/design/sampling/sampler.md).
 
     python scripts/gen_smp_asm.py [--no-resolve]
 

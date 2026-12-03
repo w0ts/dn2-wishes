@@ -11,7 +11,7 @@ pointer, memory region, timestamp -- while the emulator that could have watched
 it move and the SHARC toolchain that could have checked the other side of the
 link both sat unused. Two of the three labels were wrong.
 
-The same table, with the reasoning, is `docs/instruments.md`.
+The same table, with the reasoning, is `docs/guides/tools/instruments.md`.
 
 No dependencies beyond Python: the machine has no `jq`.
 """
@@ -57,15 +57,15 @@ the conclusion unverified.
 | topic | reach for |
 |---|---|
 | ColdFire firmware, static | `dnfw disasm / fn callers / fn entry / symbols / symbolmap / params / cave`, `scripts/sram_field_map.py` (field widths + read/write per address), `scripts/find_constant.py`, `scripts/call_map.py`, `ghidra/` |
-| what the firmware actually DOES at run time | digikit's emulator: `scripts/emu_*.py`, `scripts/lfo4_harness.py` (snapshot + direct call), `UC_HOOK_MEM_WRITE` to watch a field move, cold-boot parity against a stock control. `docs/emulator.md` |
+| what the firmware actually DOES at run time | digikit's emulator: `scripts/emu_*.py`, `scripts/lfo4_harness.py` (snapshot + direct call), `UC_HOOK_MEM_WRITE` to watch a field move, cold-boot parity against a stock control. `docs/guides/tools/emulator.md` |
 | **driving the panel** | **hold the encoder push and turn** -- a plain turn does nothing in a menu. Push codes 41..48 (A..H) = channel 5, bits 0..7; `code_for` is `channel * 8 + bit + 1`. `--panel-dwell 2` makes a tap a tap (the default pacing turns every tap into a hold). What does NOT run: the sequencer and the pattern load -- call those routines directly. Always run a control beside a positive result |
-| SHARC / DSP side | selache in WSL: `/root/selmap-target/release/selmap`, `/root/selache-target/release/{selas,seld,seldump,selsyms}`; regions in `out/sharc/*.bin`; `scripts/sharc_*.py`; `docs/sharc-*.md` |
+| SHARC / DSP side | selache in WSL: `/root/selmap-target/release/selmap`, `/root/selache-target/release/{selas,seld,seldump,selsyms}`; regions in `out/sharc/*.bin`; `scripts/sharc_*.py`; `docs/research/sharc/` |
 | project / preset / pattern data on a device | ask the DNX session -- never hand-roll SysEx capture here |
-| live hardware state | `scripts/service_console.py` (maintenance mode, read-only allow list); `docs/service-commands.md` |
+| live hardware state | `scripts/service_console.py` (maintenance mode, read-only allow list); `docs/research/coldfire/service-commands.md` |
 | **a build that will be flashed** | `scripts/emu_boot_check.py <build>/section_3_MAIN_OS.bin` -- boots it **from reset** against a cached stock control. A snapshot harness is not a boot test: `ui1200M` has already booted, so it never runs the loader, the init, or the first call into new code |
-| has someone already read this? | `digikit-up/docs/FINDINGS.md`, or `docs/findings/01..09` once it is split -- `04-coldfire-dsp-link.md` is the one usually wanted (`docs/instruments.md` has the map); `docs/for-digikit-*.md`, `docs/STATUS.md`, the lalzart notes (cite in our own words), Synthdawg (consult, never quote) |
+| has someone already read this? | `digikit-up/docs/FINDINGS.md`, or `docs/findings/01..09` once it is split -- `04-coldfire-dsp-link.md` is the one usually wanted (`docs/guides/tools/instruments.md` has the map); `docs/research/others/` (the for-digikit notes), the lalzart notes (cite in our own words), Synthdawg (consult, never quote) |
 
-The same table with its reasoning: `docs/instruments.md`.
+The same table with its reasoning: `docs/guides/tools/instruments.md`.
 
 A null from the emulator is only evidence once the input is known to arrive:
 `scripts/drive.py` exists to tell "input never reached the firmware" from

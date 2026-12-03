@@ -1,4 +1,4 @@
-/* PERC's pages drawn as the Machinedrum's main screen (docs/md.md, "The page", v0.20).
+/* PERC's pages drawn as the Machinedrum's main screen (docs/design/md-mnm/md.md, "The page", v0.20).
  *
  * Under the DN2's header (its title, and the value of a knob as it turns): v0.20..v0.43 drew
  * the Machinedrum's main screen here (the MD's knobs, the tempo, the machine line); v0.44
@@ -13,7 +13,7 @@
  * Canvas: 128 x 64, y counting up from the bottom (the MD's own convention too).
  */
 #include "wr_gen.h"
-#include "widgets.h"                   /* 2026-11-09: stock's own widgets (docs/widgets.md) */
+#include "widgets.h"                   /* 2026-11-09: stock's own widgets (docs/design/ui/widgets.md) */
 
 typedef unsigned int u32;
 typedef unsigned short u16;
@@ -86,7 +86,7 @@ static int text(void *c, int font, int x, int y, const char *s, int n, int lit)
 /* v0.34: FUNC held, within two seconds of the DSP's output guard wiping a voice: "V" + the
  * voice (1..16, as VOICE SETUP counts; 'A'..'G' for 10..16 in three characters) + where its
  * memory first went non-finite: D its delay lines, S its stream, X neither (the input or the
- * effects) -> 1; else 0. docs/timing-model.md: the unit says what poisons a voice */
+ * effects) -> 1; else 0. docs/research/coldfire/timing-model.md: the unit says what poisons a voice */
 static int blown_text(char *b)
 {
     extern int smp_blown_recent(void);
@@ -172,7 +172,7 @@ static void invert(void *c, int x0, int y0, int x1, int y1)
 /* 2026-11-09: the cells' geometry, knob, name and lit cell are stock's own (widgets.h; until
  * then drawn here: CELL_X 32, CELL_W 24, a radius-8 knob) */
 
-/* the left column as stock draws it (2026-11-09, docs/widgets.md): the track box (stock's frame
+/* the left column as stock draws it (2026-11-09, docs/design/ui/widgets.md): the track box (stock's frame
  * for the track, NAME3 where stock writes SYN; the guard's V<n><where> while FUNC is held just
  * after it wiped a voice) and LEV (stock's fader; until 2026-11-10 "CPU" as its label while the DSP
  * left voices out for time, v0.30: now the title bar's DSP label, on every page, csrc/meter) */
@@ -236,7 +236,7 @@ int md_page_draw(void *view, void *c, int page, int type)
 }
 
 /* -- v0.27: the Monomachine machines' page, drawn as the Monomachine draws it ---------------
- * (owner's screenshots of its manual, docs/mnm-pages-plan.md). The same screen as PERC's
+ * (owner's screenshots of its manual, docs/design/md-mnm/mnm-pages-plan.md). The same screen as PERC's
  * (the Monomachine's and the Machinedrum's main screens are one design): the tempo, LEV, the
  * kit box (here the track and the machine's family), the machine line DPRO>WAVE; on the
  * right two rows of four cells, each its control over its name. A knob is the MD's knob. A
@@ -718,7 +718,7 @@ int mnm_page_draw(void *view, void *c, int mi, int page)
             }
         }
         wg_label(c, s, name);
-        /* 2026-11-09, stock's widgets (docs/widgets.md): a choice its text in stock's choice box
+        /* 2026-11-09, stock's widgets (docs/design/ui/widgets.md): a choice its text in stock's choice box
          * (MODL: SWRM, TUNE: +7, FINE: +28c), else the knob */
         if (w != MW_KNOB && n) {
             int cnt = mnm_choice_count(n), ch = mnm_choice_of(n, k);

@@ -79,7 +79,7 @@ ONE_BITS, SIGN_BIT = 0x3F800000, 0x80000000    # +1.0; +1.0 less the sign bit's 
 def _inc(p: Prog, lg: float) -> None:
     """F4 = a square's increment as a float: min(2^(warp LG) x f1 / FS x tr, 0.45) x 2^32, warp in T_X, tr in T_TR
     (ref.Hat.trig; its word is its trunc). Clobbers R0-R5, R12, I12."""
-    p.fconst(2, lg)
+    M.kc(p, 2, lg)
     inc_f2(p)
 
 
@@ -93,7 +93,7 @@ def inc_f2(p: Prog) -> None:
         mulk(p, 4, 4, R.HAT_BASE)
         ld(p, 5, T_TR)
         p.fop(4, 4, "*", 5)
-        p.fconst(12, R.HAT_INC_TOP)
+        M.kc(p, 12, R.HAT_INC_TOP)
         p.fop(4, 4, "MIN", 12)
         mulk(p, 4, 4, 2.0 ** 32)
     p.call("dr_hinc", body)
@@ -105,7 +105,7 @@ def colr(p: Prog) -> None:
     def body():
         KI._u(p, 2, COLR)
         mulk(p, 3, 2, 1.0 / 0.7)
-        p.fconst(12, 1.0)
+        M.kc(p, 12, 1.0)
         p.fop(3, 3, "MIN", 12)
         addk(p, 3, 3, -0.5)
         mulk(p, 3, 3, 0.8)
@@ -113,7 +113,7 @@ def colr(p: Prog) -> None:
         sv(p, T_X, 3)
         addk(p, 2, 2, -0.7)
         mulk(p, 2, 2, 1.0 / 0.3)
-        p.fconst(12, 0.0)
+        M.kc(p, 12, 0.0)
         p.fop(2, 2, "MAX", 12)
         sv(p, D_RING, 2)
     p.call("dr_colr", body)
@@ -152,9 +152,9 @@ def hit_rest(p: Prog, L) -> None:
 
     def span(t: int):
         lo, hi = R.HAT_T60[t]
-        p.fconst(10, math.log2(hi / lo))
-        p.fconst(11, lo * FS)
-        p.fconst(14, R.HAT_GAIN[t])
+        M.kc(p, 10, math.log2(hi / lo))
+        M.kc(p, 11, lo * FS)
+        M.kc(p, 14, R.HAT_GAIN[t])
     p.if_(0, "EQ", 1, lambda: span(1), lambda: span(0), kind="i")
     sv(p, T_GAIN, 14)
     sv(p, T_FC, 10)
@@ -213,7 +213,7 @@ def hit_rest(p: Prog, L) -> None:
     sv(p, T_Q, 9)
     p.sti(1, 4, 9)                               # (svf_sets' inputs at I4: 2026-11-21, live knobs)
     ld(p, 4, T_FC)
-    p.fconst(12, R.SVF_TOP_HZ)
+    M.kc(p, 12, R.SVF_TOP_HZ)
     p.fop(4, 4, "MIN", 12)
     p.sti(0, 4, 4)
     KI._q(p, L, 2, HPF)
@@ -224,9 +224,9 @@ def hit_rest(p: Prog, L) -> None:
     ld(p, 4, T_TONE)
     mulk(p, 4, 4, R.HAT_LOWB_HZ)
     p.sti(4, 4, 4)
-    p.fconst(4, R.HAT_HP_Q)
+    M.kc(p, 4, R.HAT_HP_Q)
     p.sti(3, 4, 4)
-    p.fconst(4, R.HAT_LOWB_Q)
+    M.kc(p, 4, R.HAT_LOWB_Q)
     p.sti(5, 4, 4)
     assert (H_SVF, L_SVF) == (B_SVF + 5, B_SVF + 10)
     SN.svf_sets(p, L, B_SVF, 3, R.SVF_TOP_HZ)
@@ -241,7 +241,7 @@ def hit_rest(p: Prog, L) -> None:
     def held():                                  # the clip's level held at g x max(Q / Q0, 1)
         ld(p, 3, T_Q)
         mulk(p, 3, 3, 1.0 / R.HAT_Q0)
-        p.fconst(12, 1.0)
+        M.kc(p, 12, 1.0)
         p.fop(3, 3, "MAX", 12)
         p.fop(2, 2, "*", 3)
     KI.drive_level(p, DRIV, 20.0, D_G2, D_COMP, scale=held)
@@ -264,7 +264,7 @@ def hit_rest(p: Prog, L) -> None:
         addk(p, 3, 3, 0.5)
         p.fop(2, 2, "*", 3)
         sv(p, S_SNAP, 2)
-        p.fconst(0, 0.0)
+        M.kc(p, 0, 0.0)
         sv(p, S_X1, 0)
         _choke_word(p, L)
         from ...perc import program as PP          # (lazy: program imports the machines)
@@ -282,19 +282,19 @@ def vca(p: Prog, L) -> None:
     step, no tail. Clobbers R0-R5, R12-R15, I12."""
     p.iconst(0, 0)
     sv(p, S_HN, 0)
-    p.fconst(0, 0.0)
+    M.kc(p, 0, 0.0)
     sv(p, S_EX, 0)
     ld(p, 0, S_TYPE)
     p.iconst(1, OPHH)
 
     def open_():
-        p.fconst(2, 0.0)
+        M.kc(p, 2, 0.0)
         sv(p, S_E, 2)
         ld(p, 3, T_X)
         mulk(p, 2, 3, R.OP_HOLD * R.OP_LEN)
         p.trunc(2, 2)
         sv(p, D_HOLDN, 2)
-        p.fconst(2, 1.0)
+        M.kc(p, 2, 1.0)
         sv(p, D_M, 2)
         mulk(p, 2, 3, (1.0 - R.OP_HOLD) * R.OP_LEN)
         from ...perc import machines as PM
@@ -319,10 +319,10 @@ def vca(p: Prog, L) -> None:
         ld(p, 3, T_X)
         mulk(p, 3, 3, R.CL_TAU)
         KI._coef(p, D_M, 3, -1.0)
-        p.fconst(2, 0.0)
+        M.kc(p, 2, 0.0)
         sv(p, D_S1, 2)
         sv(p, D_XT, 2)
-        p.fconst(2, 1.0)
+        M.kc(p, 2, 1.0)
         sv(p, D_MX, 2)
     p.if_(0, "EQ", 1, open_, closed, kind="i")
 
@@ -335,7 +335,7 @@ def top_drft(p: Prog, L) -> None:
     sv(p, D_HPG, 2)
     mulk(p, 3, 2, R.TOP_EMPH)
     sv(p, D_TOPA, 3)
-    p.fconst(12, 1.0)
+    M.kc(p, 12, 1.0)
     p.fop(3, 12, "-", 2)
     sv(p, D_BPG, 3)
 
@@ -354,7 +354,7 @@ def drft_hit(p: Prog, L) -> None:
     def one():
         p.ldi(8, D_INC0[0] - D_JIT[0], 1)
         mulk(p, 8, 8, 16.0 / 2.0 ** 32)
-        p.fconst(12, 16.0 / FS)
+        M.kc(p, 12, 16.0 / FS)
         p.fop(8, 8, "MAX", 12)
         M.log2(p)                                # F9
         mulk(p, 13, 9, -0.5)
@@ -379,10 +379,10 @@ def half(p: Prog, L) -> None:
         def choke():
             p.iconst(0, 0)
             sv(p, D_HOLDN, 0)
-            p.fconst(0, CHOKE_D)
+            M.kc(p, 0, CHOKE_D)
             sv(p, D_M, 0)
             sv(p, D_MX, 0)
-            p.fconst(0, 0.0)
+            M.kc(p, 0, 0.0)
             sv(p, D_S1, 0)
 
         def same_block():                      # the word unmoved: a CLOSED hit in the hit's block, before it?
@@ -447,9 +447,9 @@ def knee(p: Prog, d: int, e: int) -> None:
     """Fd = the diode's knee at Fe x 1 / knee(E0_TOP) (ref.knee, IK0): o = max(e - V, 0), k = min(o, W),
     k^2 / 2W + (o - k). Clobbers R12-R14."""
     addk(p, 13, e, -R.KNEE_V)
-    p.fconst(12, 0.0)
+    M.kc(p, 12, 0.0)
     p.fop(13, 13, "MAX", 12)                     # o
-    p.fconst(12, R.KNEE_W)
+    M.kc(p, 12, R.KNEE_W)
     p.fop(14, 13, "MIN", 12)                     # k
     p.fop(13, 13, "-", 14)
     p.fop(14, 14, "*", 14)
@@ -543,7 +543,7 @@ def _after_metal(p: Prog, L) -> None:
         p.fop(5, 5, "*", 6)
         ld(p, 6, D_S1)
         p.fop(5, 5, "-", 6)
-        p.fconst(12, 0.0)
+        M.kc(p, 12, 0.0)
         p.fop(5, 5, "MAX", 12)
     p.if_(0, "LT", 1, rise, fall, kind="i")
     sv(p, S_E, 5)
@@ -565,7 +565,7 @@ def _after_metal(p: Prog, L) -> None:
     p.fop(6, 6, "+", 7)                          # gate
     ld(p, 7, S_SNAP)
     p.fop(6, 6, "+", 7)                          # v = gate + snap
-    p.fconst(12, SNAP_D)
+    M.kc(p, 12, SNAP_D)
     p.fop(7, 7, "*", 12)
     sv(p, S_SNAP, 7)
     p.iconst(12, 1)
@@ -590,12 +590,12 @@ def _after_metal(p: Prog, L) -> None:
     # the declick; the output held under 0.99 (a noise burst's rare peak: ref.HAT_TOP)
     ld(p, 6, S_DK)
     p.fop(4, 4, "+", 6)
-    p.fconst(12, DK_D)
+    M.kc(p, 12, DK_D)
     p.fop(6, 6, "*", 12)
     sv(p, S_DK, 6)
     from ...perc import program as PP            # 2026-11-20 (clip-inner): a word past the hold: the voice's clip
     K.fabs(p, 12, 4)
-    p.fconst(6, R.HAT_TOP)
+    M.kc(p, 6, R.HAT_TOP)
     PP.clip_flag(p, 12, "GT", 6, 6)
     K.clamp(p, 4, -R.HAT_TOP, R.HAT_TOP)
     sv(p, S_LAST, 4)

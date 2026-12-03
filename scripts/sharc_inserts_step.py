@@ -1,4 +1,4 @@
-"""The SHARC runner's inserts step (docs/inserts.md): real blocks of the build (sw 0x1c2712 and the
+"""The SHARC runner's inserts step (docs/design/effects/inserts.md): real blocks of the build (sw 0x1c2712 and the
 chain), track 0 a PERC voice retriggered, tracks 1 and 2 PERC voices too; the 16 track buffers
 captured at the inserts' entry (dnfw.waverider.dsp.INS_SW) and at PING's (where the pass hands on).
 
@@ -11,6 +11,8 @@ captured at the inserts' entry (dnfw.waverider.dsp.INS_SW) and at PING's (where 
 2b. (2026-11-14, the User: "Fix all, start fresh") a pre insert that did not run starts from silence: track 0's
    TAPE on voice slot 0, the slot handed to track 3 (no insert) and back, track 0's M.SEL OFF and back, nothing
    BUILT (no walk) and back; the buffers silenced from each return: the reference's bit for bit, exact zeros.
+2d. (2026-11-30, tapeclick) TAPE + AUTO at a note from silence, INSERT 1 and an FX 1/3 swap: the reference's bit for
+   bit, the onset's peak at most 2 x the dry's (steps: reported); the old AUTO measure on the same inputs (control) over 10 x.
 """
 
 from __future__ import annotations
@@ -60,8 +62,10 @@ def run(M5, snap, m2mach, m5img, sound, machines) -> dict:
 
         def put_par(r):                          # (2026-11-10: packed, a new change word each block, as the
             par = par_of(len(caps))              # link sends them: the pass's own unpack runs every block)
-            for k, w in enumerate(D.pack(D.records(par), 1 if fixed_gen else 1 + len(caps))):
-                m2.poke(r.state, D.GEN + 4 * k, w)
+            recs = D.records(par) if len(par) == 128 else par    # (2026-11-30: 512 bytes, all four slots)
+            for at_, ws_ in D.areas(recs, 1 if fixed_gen else 1 + len(caps)):    # (2026-11-28: both record areas)
+                for k, w in enumerate(ws_):
+                    m2.poke(r.state, at_ + 4 * k, w)
             for k, w in enumerate(tpg or []):        # (2026-11-13: TAPE's PGAIN bytes, as link.c sends them)
                 m2.poke(r.state, D.TP_PG_DDR + 4 * k, w)
 
@@ -179,6 +183,58 @@ def run(M5, snap, m2mach, m5img, sound, machines) -> dict:
     checks["did not run, back: exact zeros on slot 0 after each return, silent input (no old ring)"] = quiet
     numbers["did not run, back: first mismatch (block)"] = first_bad
     numbers["did not run, back: run info"] = info if "halt" in info else {"blocks": len(caps)}
+
+    # 2d. (2026-11-30, tapeclick; the User: "tape FX clicks like hell on start of note") TAPE with AUTO at a note from
+    # silence: track 0's INSERT 1 (DRIV 127) and track 1's FX 1/3 swap A (ins.c swap_fields at amount 127); every
+    # voice buffer silenced until the trigger at block 25. Every buffer the reference's; over the note's first 16
+    # blocks the output's peak at most 2 x the dry's (AUTO holds the level: +0.1 dB; the steps only reported: DRIV 127
+    # squares a PERC voice's edges, 6 / 49 x the dry's against 2,166 / 47,352 x with the old measure); the control, the
+    # old AUTO measure on the delayed output (ref.Ref.tape_auto_late) on the same inputs, must fail it (88 / 208 x)
+    def click_par(b):
+        recs = bytearray(8 * D.RECORDS)
+        recs[8 * D.rec(0, 0):8 * D.rec(0, 0) + 8] = bytes([D.TAPE | D.FZ_AUTO_BIT, 127, 127, 30, 20, 25, 50, 10])
+        recs[8 * D.rec(1, 1):8 * D.rec(1, 1) + 8] = bytes([D.TAPE | D.FZ_AUTO_BIT, 127, 127, 30, 20, 25, 50, 10])
+        return bytes(recs)
+    def click_route(b):                          # slot 0 plays track 0, slot 1 track 1 (its voice), no other slot
+        rt = [0xFFFF] * 16
+        rt[0], rt[1] = 0, 1
+        return rt
+    caps, info = blocks(click_par, 42, click_route, silent=lambda b: b < 25)
+    fixed, old = R.Ref(), R.Ref()
+    old.tape_auto_late = True
+    exact, first_bad = len(caps) == 42, None
+    seen = {k: {tr: {"in": [], "out": []} for tr in (0, 1)} for k in ("dsp", "old")}
+    for b, c in enumerate(caps):
+        bufs = [[bf(w) for w in c["in"][t]] for t in range(16)]
+        olds = [list(x) for x in bufs]
+        fixed.block(c["par"], bufs, c["route"])
+        old.block(c["par"], olds, c["route"])
+        if c.get("out") != [[fb(x) for x in bufs[t]] for t in range(16)]:
+            exact = False
+            first_bad = first_bad if first_bad is not None else b
+        if 25 <= b < 41:
+            for tr in (0, 1):
+                for s_ in (s_ for s_ in range(16) if c["route"][s_] == tr):     # (the slots it plays this block)
+                    for k, out in (("dsp", [bf(w) for w in c["out"][s_]]), ("old", olds[s_])):
+                        seen[k][tr]["in"] += [bf(w) for w in c["in"][s_]]
+                        seen[k][tr]["out"] += out
+
+    def ratio(d):
+        x, y = np.array(d["in"], np.float64), np.array(d["out"], np.float64)
+        if len(x) < 2 or not np.abs(x).max():
+            return (float("inf"), float("inf"))
+        return (float(np.abs(y).max() / np.abs(x).max()), float(np.abs(np.diff(y)).max() / np.abs(np.diff(x)).max()))
+    got = {k: {tr: ratio(seen[k][tr]) for tr in (0, 1)} for k in seen}
+    print(f"    click: out / dry peak and step over the note's first 16 blocks {got}", flush=True)
+    checks["TAPE + AUTO at a note from silence (INSERT 1 and a swap): every buffer as dnfw.inserts.ref's (42 "
+           "blocks)"] = exact
+    checks["TAPE + AUTO at a note from silence: output peak at most 2 x the dry's (no click)"] = all(
+        got["dsp"][tr][0] <= 2.0 for tr in (0, 1))
+    checks["TAPE + AUTO at a note from silence: the control (AUTO on the delayed output, the old measure) clicks "
+           "(over 10 x the dry's)"] = all(got["old"][tr][0] > 10.0 for tr in (0, 1))
+    numbers["click: first mismatch (block); out / dry (peak, step) by track, the build and the old measure"] = (
+        first_bad, got)
+    numbers["click: run info"] = info if "halt" in info else {"blocks": len(caps)}
 
     # 2c. 2026-11-12 (opt-host's measure on A09: T9 owns slots 2..15, so its DIST ran 14 times a block, sounding or
     # not): slots 2..15 on track 10's DIST, one of them sounding; the silent ones skip it once at rest (program.quiet,

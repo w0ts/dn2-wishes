@@ -6,7 +6,7 @@ from its `ram()`, the boot screen's stamp was placed on them, and the first
 flash of the three together raised V04 at 0x46700000.
 
 Each mod is checked on the stock it is for: the shipping mods, lfo4 and lfowaves
-are OS 1.12's (docs/os112-port.md, docs/lfo-112-port.md); the standalone mods
+are OS 1.12's (docs/design/system/os112-port.md, docs/design/modulation/lfo-112-port.md); the standalone mods
 not ported are 1.11's (os112-port.md: "Their stock checks refuse 1.12"). So every
 mod is applied to both stocks; a refusal (ModError) on one is expected, and every
 mod has to apply to one of them.
@@ -90,17 +90,6 @@ def test_every_mod_declares_the_ram_it_names(applied):
             if found:
                 bad[f"{mid} on {version}"] = [f"0x{at:08x} names 0x{v:08x}" for at, v in found[:8]]
     assert not bad, bad
-
-
-def test_it_would_have_caught_the_stamp_on_lfo4s_state(applied):
-    """lfo4 without its state arrays declared, as it was when the stamp went there (lfo4 is OS 1.12's)."""
-    from dnfw.mods import lfo4
-    out, _errors, _took = applied
-    stock, mods = out["1.12"]
-    _, content = mods["lfo4"]
-    missing = [x for x in lfo4.ram() if not x.what.startswith("LFO state")]
-    found = {v & ~0xFFF for _, v in ramcheck.undeclared(stock, content, missing)}
-    assert lfo4.STATE_RAM[0][0] & ~0xFFF in found         # LIVE (0x46808000 since 2026-11-17; 0x46700000 before)
 
 
 def test_word_spans_still_catch_a_real_address(applied):

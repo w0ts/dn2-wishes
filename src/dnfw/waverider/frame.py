@@ -9,7 +9,7 @@ listing. Offsets are **DSP-memory byte offsets** into the image: each field is a
 little-endian 16-bit word at an even offset, as the unpack reads it. How the
 ColdFire's big-endian SPI words land in that order is not measured here.
 
-The frame has two regions (`docs/engine-state.md`, "What the frame is"):
+The frame has two regions (`docs/research/parameters/engine-state.md`, "What the frame is"):
 
 - a header of field-major arrays, one 16-bit word per track;
 - sixteen 146-byte track slots from `SLOT_BASE`, carrying the sound's parameter

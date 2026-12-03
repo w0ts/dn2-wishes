@@ -7,6 +7,6 @@ license = "AGPL-3.0-or-later"
 publish = false
 
 # selache is GPL-3.0 and is never vendored here: point this at your own checkout
-# (default: a sibling of this repository). See docs/sharc-selache.md.
+# (default: a sibling of this repository). See docs/research/sharc/sharc-selache.md.
 [dependencies]
 selinstr = { path = "../../../selache/selinstr" }

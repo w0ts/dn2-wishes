@@ -42,7 +42,7 @@ import math
 
 from ....fdn8 import program as FP
 from ....perc import guard as G
-from ....perc.dsl import Mem, Prog
+from ....perc.dsl import Mem, Prog, imm
 from . import design as DS
 from . import models as M
 
@@ -90,10 +90,20 @@ C = {n: SCRATCH + 4 * k for k, n in enumerate(_NAMES)}
 MSCRATCH = SCRATCH + 4 * len(_NAMES)
 TABLES = MSCRATCH + 4 * M.SCRATCH_WORDS
 STATE_SPAN = 0x800
+# 2026-11-22 (FILTER 2, dnfw.filter2): the models' code is one copy (models.half_copy) at HALF, entered by this pass's
+# two filters and by FILTER 2's wr_f2 (at its sw address, half_sw()); its return address kept in the span's last word
+HALF = "wr_a2f_half"
+HALF_RET = STATE + STATE_SPAN - 4
+# 2026-11-26 (FILTER 2 TYPE 7..11 = filter 1's ANALOG machine, the User): a slot's work (the controls from a record, the
+# envelope, both filters) is one copy too (slot_copy), entered by this pass for each A2 slot and by FILTER 2's wr_f2 (at
+# its sw address) with its own record, state and block in the words below (slot_work's inputs); its return address kept
+# in the word before HALF_RET
+SLOT = "wr_a2f_slot"
+SLOT_RET = HALF_RET - 4
 
 
 def ctx(models=None) -> M.Ctx:
-    return M.Ctx(MSCRATCH, TABLES, DS.BUILT_MODELS if models is None else models)
+    return M.Ctx(MSCRATCH, TABLES, DS.BUILT_MODELS if models is None else models, hw=True)
 
 
 def state_bytes(models=None) -> bytes:
@@ -102,7 +112,7 @@ def state_bytes(models=None) -> bytes:
     X = ctx(models)
     words, _ = M.table_layout(X.models)
     out = bytes(TABLES - STATE) + struct.pack(f"<{len(words)}f", *words)
-    assert len(out) <= STATE_SPAN
+    assert len(out) <= SLOT_RET - STATE, "the tables reach the models' return words"
     return out
 
 
@@ -173,11 +183,17 @@ def _fresh(p: Prog, model_plus1: int) -> None:
     p.sti(TRK, 2, 8)
 
 
-def _controls(p: Prog, X: M.Ctx) -> None:
-    """the slot's record -> the two filters' words, kmod, dmod, the envelope's step and coef (2026-11-12: the
-    records and the note cells are per voice slot, as PERC reads them; they were read at the slot's track)"""
+def _record(p: Prog) -> None:
+    """C["rec"] = the slot's record, RECORDS + 0x234 s"""
     p.ld(0, C["s"])
-    p.lsh(1, 0, 9)                               # record: RECORDS + 0x234 s
+    if SLIM:                                     # (a2f-fast) one integer multiply for the four shifts and adds
+        p.iconst(12, RECORD_STRIDE)
+        p.mul_ssi(8, 0, 12)
+        p.iconst(12, RECORDS)
+        p.iop(8, 12, "+", 8)
+        p.st(C["rec"], 8)
+        return
+    p.lsh(1, 0, 9)
     p.lsh(2, 0, 5)
     p.iconst(8, 0)
     p.iop(8, 8, "+", 1)
@@ -188,6 +204,13 @@ def _controls(p: Prog, X: M.Ctx) -> None:
     p.iop(8, 8, "+", 2)
     p.iconst(12, RECORDS)
     p.iop(8, 12, "+", 8)
+    p.st(C["rec"], 8)
+
+
+def _controls(p: Prog, X: M.Ctx) -> None:
+    """the slot's record (C["rec"]) -> the two filters' words, kmod, dmod, the envelope's step and coef (2026-11-12:
+    the records and the note cells are per voice slot, as PERC reads them; they were read at the slot's track)"""
+    p.ld(8, C["rec"])                            # the record (slot_work's input)
     p.seti(4, 8)
     _units(p, 5, R_FREQ, 128.0)
     p.st(C["f1b"], 5)
@@ -298,10 +321,28 @@ def _quiet(p: Prog, X: M.Ctx) -> None:
     """C["quiet"] = the OR of the filter's four state words and the slot buffer's 32 (zero bits): 0 when the
     buffer is all +0.0 and the states are zeros, so the filter's output is the same zeros and its states stay
     zeros (every model's offsets are products and sums of the input and the states). Clobbers R0, R8, R9, R11,
-    R12, I3."""
+    R12, I3.
+    (perf, 2026-11-29, a2f-fast) QHW: the same ORs of the same words in the same order, each word's load riding on the
+    OR before it (one instruction a word), the buffer's in a hardware loop; no word past the buffer's 32 is read."""
     p.ld(8, X.C["zp"])
     p.seti(3, 8)
     p.iconst(9, 0)
+    if QHW:
+        def orld():
+            p.iop(9, 9, "OR", 0)
+            p.ldpost(0, 3)                       # (the next word: joins the OR, which read R0 first)
+        p.ldpost(0, 3)
+        for _ in range(3):
+            orld()
+        p.iop(9, 9, "OR", 0)                     # the states' four
+        p.ld(8, C["bufb"])
+        p.seti(3, 8)
+        p.ldpost(0, 3)
+        p.loop_hw(M.N - 1, lambda: (orld(), orld()))  # words 0..29 ORed, 30 loaded
+        orld()
+        p.iop(9, 9, "OR", 0)                     # 30, 31
+        p.st(C["quiet"], 9)
+        return
 
     def word():
         p.ldpost(0, 3)
@@ -311,6 +352,11 @@ def _quiet(p: Prog, X: M.Ctx) -> None:
     p.seti(3, 8)
     p.loop_r(11, 2 * M.N, word)
     p.st(C["quiet"], 9)
+
+
+SLIM = True                       # (perf, 2026-11-29, a2f-fast) a slot's model, bound and record with fewer instructions
+QHW = True                        # (perf, 2026-11-29, a2f-fast) _quiet's ORs pipelined, the buffer's in a hardware loop
+GMAX = True                       # (perf, 2026-11-29, a2f-fast) the states' guard as one compare of their largest |word|
 
 
 def _filter(p: Prog, X: M.Ctx) -> None:
@@ -345,19 +391,31 @@ def _filter(p: Prog, X: M.Ctx) -> None:
     p.ld(8, X.C["zp"])
     p.seti(3, 8)
 
-    def look():
-        p.ldpost(0, 3)
-        p.iconst(12, 0x7FFFFFFF)
-        p.iop(0, 0, "AND", 12)
-        p.iconst(12, 0x461C4000)
-        p.if_(0, "GE", 12, lambda: p.iconst(9, 1), kind="i")
-    p.loop_r(11, 4, look)
-
     def clear():
         p.iconst(0, 0)
         for k in range(4):
             p.sti(k, 2, 0)
-    p.ifz(9, "NE", clear)
+    if GMAX:                                     # (a2f-fast) some |word| (bits, signed: all >= 0) >= 1e4's: their largest
+        p.iconst(12, 0x7FFFFFFF)
+        p.ldpost(0, 3)
+        for k in range(4):
+            p.iop(0, 0, "AND", 12)
+            if k < 3:
+                p.iop(9, 9, "MAX", 0)
+                p.ldpost(0, 3)                   # (joins the MAX, which read R0 first)
+            else:
+                p.iop(9, 9, "MAX", 0)
+        p.iconst(12, 0x461C4000)
+        p.if_(9, "GE", 12, clear, kind="i")
+    else:
+        def look():
+            p.ldpost(0, 3)
+            p.iconst(12, 0x7FFFFFFF)
+            p.iop(0, 0, "AND", 12)
+            p.iconst(12, 0x461C4000)
+            p.if_(0, "GE", 12, lambda: p.iconst(9, 1), kind="i")
+        p.loop_r(11, 4, look)
+        p.ifz(9, "NE", clear)
     if "SVF" in X.models:                        # the SVF ramps from the last block's cutoff
         p.ld(0, X.C["model"])
         p.iconst(1, M.SVF)
@@ -383,7 +441,7 @@ def _filter(p: Prog, X: M.Ctx) -> None:
         p.ld(0, C["gA"])
         p.st(X.C["ge"], 0)
         p.ld(0, C["quiet"])
-        p.ifz(0, "NE", lambda: M.half(p, X))     # (perf, 2026-11-11) a silent input and a state of zeros stay zero: nothing to run
+        p.ifz(0, "NE", lambda: M.half_call(p, X, HALF))     # (perf, 2026-11-11) a silent input and a state of zeros stay zero: nothing to run
         p.ld(0, C["gA"])
         p.st(C["g0"], 0)
         p.ld(0, C["gB"])
@@ -397,6 +455,77 @@ def _filter(p: Prog, X: M.Ctx) -> None:
     p.iconst(9, 16)
     p.iop(8, 8, "+", 9)
     p.st(C["fp"], 8)
+
+
+def slot_work(p: Prog, X: M.Ctx) -> None:
+    """one slot's work, filter 1's ANALOG machine: its controls from the record at C["rec"], its envelope (the trig bit
+    of slot C["s"], the state at C["sp"]: 16 words, a slot's layout), then filter 1 and filter 2 in series over the 32
+    floats at C["bufb"], the model X.C["model"]. Its inputs are those words: this pass's own slots and FILTER 2's
+    (dnfw.filter2.program) set them and run it through its one copy (slot_call)"""
+    p.iconst(0, 0)                               # the filters' state offsets (constant words)
+    p.st(C["f1z"], 0)
+    p.iconst(0, 4 * Z2)
+    p.st(C["f2z"], 0)
+    _controls(p, X)
+    p.ld(0, C["sp"])
+    p.seti(2, 0)
+    _envelope(p)
+    p.iconst(0, C["f1b"])
+    p.st(C["fp"], 0)
+    p.iconst(0, 2)
+    p.st(C["fcnt"], 0)
+    M.mloop(p, C["fcnt"], lambda: _filter(p, X))
+
+
+def _bias_out(p: Prog, body) -> dict:
+    """the I-register biases BODY leaves, emitted from no bias (a trial emission, its lines dropped; as
+    models._half_bias_out)"""
+    mark, outer, n = len(p.lines), p.ibias, p.n_label
+    p.ibias = {}
+    body()
+    out = dict(p.ibias)
+    del p.lines[mark:]
+    p.ibias, p.n_label = outer, n
+    p._mg = p._mv = None
+    p.known.clear()
+    return out
+
+
+def slot_call(p: Prog, X: M.Ctx, target, note: str = "") -> None:
+    """slot_work through its one copy (slot_copy): run mode runs it here; emit mode jumps to TARGET (the copy's label
+    in this program, or its sw address in another's) with the return address - 1 in I12 (as models.half_call)"""
+    if p.run:
+        slot_work(p, X)
+        return
+    out = _bias_out(p, lambda: slot_work(p, X))
+    ret = p.label("sret")
+    p._mg = p._mv = None
+    p.known.clear()
+    p.ret_addr(12, ret)
+    p.e("I12 = R12;")
+    if isinstance(target, int):
+        p.jump_abs("", target, note or "a2f.asm's one copy of a slot's work (wr_a2f_slot)")
+    else:
+        p.jump("", target)
+    p.place(ret)
+    p.ibias = out
+
+
+def slot_copy(p: Prog, X: M.Ctx) -> None:
+    """emit mode: slot_work's one copy at SLOT, entered by slot_call (I12 = the return address - 1), left by a jump
+    back through I12, which SLOT_RET keeps while it runs (its own calls clobber I12)"""
+    assert not p.run
+    outer = p.ibias
+    p.ibias = {}
+    p.place(SLOT)
+    p.e(f"DM({imm(SLOT_RET)}) = I12;")
+    slot_work(p, X)
+    p.e(f"I12 = DM({imm(SLOT_RET)});")
+    p.e("NOP;")                                   # (a DAG register loaded, then a jump through it: an instruction apart)
+    p.e("JUMP (M14, I12);")
+    p.ibias = outer
+    p._mg = p._mv = None
+    p.known.clear()
 
 
 def _admit(p: Prog, run) -> None:
@@ -518,6 +647,15 @@ def _slot(p: Prog, X: M.Ctx) -> None:
         _half16(p, 4, FTYPE, "s")                # 2026-11-12: the slot's own (the frame is per voice slot)
         p.iconst(12, TYPE0)
         p.iop(4, 4, "-", 12)                     # the model
+        if SLIM and X.models == M.MODELS:        # (a2f-fast) all five built: 0..4 -> the model + 1, two compares
+            p.iconst(6, 0)
+
+            def low():
+                p.iconst(6, len(M.MODELS) - 1)
+                p.iconst(12, 1)
+                p.if_(4, "LE", 6, lambda: p.iop(5, 12, "+", 4), kind="i")
+            p.if_(4, "GE", 6, low, kind="i")
+            return
         for m in X.models:
             i = M.MODELS.index(m)
             p.iconst(6, i)
@@ -545,10 +683,7 @@ def _slot(p: Prog, X: M.Ctx) -> None:
             p.iconst(12, -1)
             p.iop(8, 8, "+", 12)
             p.st(X.C["model"], 8)
-            _controls(p, X)
-            p.ld(0, C["sp"])
-            p.seti(2, 0)
-            _envelope(p)
+            _record(p)
             p.ld(0, C["s"])
             p.lsh(1, 0, 2)
             p.iconst(12, BUFFERS)
@@ -556,11 +691,7 @@ def _slot(p: Prog, X: M.Ctx) -> None:
             p.seti(1, 1)
             p.ldi(0, 0, 1)
             p.st(C["bufb"], 0)
-            p.iconst(0, C["f1b"])
-            p.st(C["fp"], 0)
-            p.iconst(0, 2)
-            p.st(C["fcnt"], 0)
-            M.mloop(p, C["fcnt"], lambda: _filter(p, X))
+            slot_call(p, X, SLOT)
             p.ld(8, C["nfil"])                   # voices filtered, cumulative (the diagnostic page)
             p.iconst(9, 1)
             p.iop(8, 8, "+", 9)
@@ -574,6 +705,16 @@ def _slot(p: Prog, X: M.Ctx) -> None:
 
         def admitted():
             p.ld(8, C["ok"])
+            if SLIM:                             # (a2f-fast) the bound 0 but for the admitted models: one compare each
+                p.iconst(10, 0)
+                for m in X.models:
+                    if ADMIT[m]:
+                        p.iconst(9, M.MODELS.index(m) + 1)
+                        p.iconst(12, COST_BY_MODEL[m])
+                        p.comp_iop_if(8, 9, "EQ", 10, 12, "+", 10)
+                p.st(C["cost"], 10)
+                _admit(p, work)
+                return
             for m in X.models:
                 i = M.MODELS.index(m)
                 p.iconst(9, i + 1)
@@ -591,12 +732,12 @@ def _slot(p: Prog, X: M.Ctx) -> None:
 
 
 def body(p: Prog, X: M.Ctx) -> None:
+    # 2026-11-29 (the User): TB-303 / JUNO / ANALOG 2 voices skip stock's filter 1 from the next block (the frame
+    # copy's FILTER header -> 6; dnfw.waverider.ownfilter), first, whatever the models
+    from ....waverider import ownfilter as OF
+    OF.emit(p, C["s"], C["cnt"])
     if not X.models:                             # dnfw.builder: no model, no pass
         return
-    p.iconst(0, 0)                               # the filters' state offsets (constant words)
-    p.st(C["f1z"], 0)
-    p.iconst(0, 4 * Z2)
-    p.st(C["f2z"], 0)
     p.iconst(0, 0)
     p.st(C["s"], 0)
     p.iconst(0, 16)
@@ -634,7 +775,10 @@ def program(next_sw: int, models=None, prefix: str = "a2f") -> str:
     body(p, X)
     if X.models:
         G.ins_end(p)
-    p.jump_abs("", next_sw, "ping.asm's wr_ping (it returns to the stock chain)")
+    p.jump_abs("", next_sw, "ping.asm's wr_ping, or FILTER 2's wr_f2cap, which JUMPs on to it")
+    if X.models:
+        M.half_copy(p, X, HALF, HALF_RET)
+        slot_copy(p, X)
     p.emit_subs()
     p.raw(".wr_a2f..end:")
     p.raw("      .type wr_a2f.,STT_FUNC;")

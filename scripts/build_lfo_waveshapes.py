@@ -70,7 +70,7 @@ the step count would also shift where a trigged LFO starts.
 
 The first build, `lfo-wave8`, added `STP` fixed at eight levels. This replaces
 it: the same waveform at `SPH = 48`, plus seven other step counts and two more
-waveforms. `docs/ideas-backlog.md` section 8 carries both.
+waveforms. `docs/plans/ideas-backlog.md` section 8 carries both.
 """
 
 from __future__ import annotations

@@ -1,0 +1,261 @@
+# CUE to USB: design (stage 1, 2026-11-30)
+
+The User's feature, verbatim: "implement the real thing on DN2: funct: tap and tap+hold and track buttons go purple dim/full
+to say which tracks go to usb out only (muting the sends at the same time)".
+
+Decided: (1) USB AUDIO/MIDI (mode 5) carries a **stereo CUE MIX = the sum of the picked tracks, dry (no send FX)**; the
+picked tracks leave the main out, the DN2's headphones and the sends; (2) FUNC + [TRIG n] tap toggles a cue (dim purple),
+FUNC + [TRIG n] held latches it (full purple); (3) live control **CUE SET {u16 mask}** (as MUTE SET 57), the mask readable in
+LIVE STATUS, for jank's Launchpad cue pads (`claude/lpcue`).
+
+Design only: no source edit, no build, no DN2. Tags: **[D]** read in code (stock 1.12 SHARC from `scratch/bench/dsp112/dn2.sqlite`,
+ColdFire from `scratch/filter-pages/locks/main112.dis`, our `csrc/`), **[M]** measured earlier (cited), **[I]** inferred, **[O]** open.
+Earlier studies: `docs/design/sampling/cue-study.md`, `cue-usb-jank.md`, `cue-timing.md`; `docs/design/system/usb-fs-audio.md`
+(branch `claude/usbfs`).
+
+## 0. The design in one paragraph
+
+**No SHARC code changes.** Stock's DSP already has a per-track "leave the main bus" mask and per-slot send levels, both fed
+from the SPI frame the ColdFire builds every 0.67 ms. The ColdFire ORs the cue mask into the frame's TO-MAIN word and writes 0
+into the cued tracks' send words **in the frame only** (never in the kit or the settings, so nothing is saved and un-cue
+restores at once). The track's own stereo block, which Overbridge and USB AUDIO already carry, still holds the track
+(the mask only gates the main-bus sum). The ColdFire's mode-5 USB fill (stock's loop, already ours as `skl_usbout`) sums
+the cued tracks' channels into the USB pair instead of the USB OUT choice. Result: DSP image unchanged, `stockout`
+untouched by construction, DSP upload room untouched (0 of the ~3.7 KB).
+
+## 1. DSP: where stock sums each track, and the change
+
+### 1.1 The stock block, in order [D unless marked]
+
+The engine sw `0x1c2712` per 32-frame block (`docs/research/sharc/link-research.md` §5, `src/dnfw/inserts/bus.py`):
+
+| step | sw | what |
+|---|---|---|
+| voices | `0x1c8ef1` | each voice slot's stereo block `0x257ee8 + 0x100 s` (post level/pan [I]) |
+| sends | `0x1c1738` | taps **from the slot blocks** into the 3 send buses `0x25af68 / 0x25b268 / 0x25b568`, each slot's send amounts from tables `0x25798c / 0x2579d8 / 0x257a24` (+4 s), loaded from the frame by the engine's per-track loop (`0x1c2937`, `I4 = 0x257a24` at `0x1c28db`). **No per-track TO FX mask is read in the sends** (the routine's only mask reads are the trig flags `0x2578c8/9`): stock's TO FX off is therefore made on the ColdFire side, as a 0 send level in the frame [I, to confirm in stage 2] |
+| track blocks | `0x1c1f1e` | slot blocks x 14.125 summed into the track blocks A `0x258f68 + 0x100 t` (loop ends `0x1c1fec`); our bus inserts run here (`wr_inbus`, JUMP at `0x1c1fef`) |
+| **main bus** | `0x1c2038` | for t = 0..15: **if bit t of `DM(0x257aa8)` is set: skip** (`0x1c203b btst R4,R2`, jump `0x1c206a`); else if bit t of `DM(0x257984)` is clear: add A[t] into the main bus `0x25bb68` (L) / `0x25bbe8` (R) (`0x1c23be..0x1c23e1`), else into bus `0x25b968` (a bus beside main, likely the compressor-bypass sum [I]). Then the FX returns (bits 16, 17 of `0x257aa8`, bits 0..2 of `0x257988`), then the master chain (`CALL 0xb8541d` at `0x1c215c`; its sidechain source from `DM(0x257980)`: main, a track block or a return, `0x1c23e7..0x1c244b` [I for "sidechain"]) |
+| outputs | `0x1c244d` | TX slots 0..13 (main L/R, tracks 1-6 L/R) and the 28 record channels (tracks 7-16, returns, input), A or B per frame `+0xa7a`; the DAC (MAIN OUT **and** headphones, one codec, cue-study) gets the master mix `0x268438` |
+
+**Where `0x257aa8` comes from** [D, the whole chain]: ColdFire settings struct `+264` -> long `0x80005374` (`0x40025ae4`, the routing-settings
+copy that also sets `0x80005361..6b`, the USB OUT pair `0x80005364/65` and the A/B flag `0x8000536a`) -> frame halfwords `+0x2c/+0x2e`
+(`0x4002748a`, `0x400274c6`, every frame) -> DSP `R12 = DM(0x25c4b8)` (frame `+0x2c`, `0x1c2d99`) -> `R1 = lo16 | hi16 << 16` (`0x1c2e47`) ->
+`DM(0x257aa8)` (`0x1c3024`). Bits 0..15 tracks, 16..17 returns. **That is stock's AUDIO ROUTING TO MAIN, inverted (bit set = off)** [I strong:
+it is tested before anything else and takes the track out of the main bus, the compressor-bypass bus and the sidechain alike; the
+manual's TO MAIN is per track + per return]. Stage 2 confirms it with one emulator read (TO MAIN off on track 1 in stock's menu ->
+bit 0 of `0x80005374`).
+
+So, with a track's bit set: main bus, master chain, DAC (main out + headphones), TX slots 0/1 (USB/Overbridge main) lose it; **its
+A block (TX slots 2..13, the records) still carries it**: the main-bus loop only reads A [D]. Stock's own TO MAIN off is exactly
+"the track leaves main but Overbridge still has it" (user report W3, cue-study).
+
+### 1.2 What stock sends on mode 5's two USB channels [D]
+
+`0x400276b2..0x40027778` (ours: `skl_usbout`, `csrc/stocklink/hooks.S`, declared site `0x400276B2`, bit-identical to stock,
+`linkfast`): per SSI period, 32 stereo frames = `MAC(chA) , MAC(chB)` into `0x4664c074` (L +0, R +4, stride 8), channels from
+`0x80005364/65` (USB OUT: MAIN = 0/1, track n = 2n, 2n+1, input 40/41), gains d3/d4 (1.0/0, or 0.5/0.5 mono fold), then
+`0x40003d00` packs the USB IN packets. Channel source (getter `0x400253d0`): ch 0..13 = the TDM RX slots (`0x4e6e7100 + h<<11`, uncached),
+ch 14..41 = the SPI reply records `0x800053c0 + 84 n` (24-bit pairs; our scope already reads them, `csrc/scope/scope.c RECORDS`).
+**Every track reaches the ColdFire in mode 5** (cue-timing.md, [D]).
+
+### 1.3 The smallest change
+
+| need | how | where | DSP bytes |
+|---|---|---|---|
+| out of main, phones, USB/OB main | frame `+0x2c/+0x2e` = `0x80005374 OR cue` (the return bits untouched) | ColdFire, at frame build | 0 |
+| out of the sends | the cued tracks' 3 send words in the frame = 0, for every voice slot playing a cued track (slot -> track `0x80005308`) | ColdFire, at frame build (as `fxs_frame` already zeroes cells per track, `csrc/fxswap`) | 0 |
+| dry stereo sum on the USB pair | `skl_usbout`: mask != 0 -> per frame `L = sum ch(2+2t)`, `R = sum ch(3+2t)` over cued t, same EMAC and store format | ColdFire, the mode-5 fill | 0 |
+
+- **Dry**: A = the slot blocks after the voice chain and our track inserts, before and outside the send buses [D]; it holds no
+  return. "Dry" = no send FX; the track's own chain (overdrive, inserts) stays, as on its Overbridge channel.
+- **Level / pan**: A is post level and pan [I]; B (frame `+0xa7a` = 0, stock's PRE FADER for USB [I]) is the raw track, dual mono.
+  The cue follows that stock setting with no extra code (question Q4).
+- **Tails**: the send FX keep ringing out what they already hold (a 0 send stops feeding them, it does not cut the return). Stock's
+  sends ramp their gains per block (`0x1c1800` loop, `F2 = fadd(F4,F2)` steps) [I]: likely no click on the send side.
+- **Click on the main side**: the main-bus loop adds or skips a whole block: a step if the track sounds (as stock's TO MAIN menu
+  does today) [D for the loop, O for audibility]. A ramp would need DSP code (section 1.5).
+- **The frame hook**: the cheapest place is our existing frame pass (the one `fxs_frame` / `f2_frame` run in) after stock's frame
+  fill, or inside `skl_fill` (the staging copy, `DN2_STOCK_LINK_FAST`); no new stock site [I, stage 2 picks].
+- **Overbridge (mode 6)**: the same frame override works; the DAW hears the track on its own channel (cue = W2 of cue-study). No sum.
+
+### 1.4 Cost and `stockout`
+
+- **DSP**: 0 cycles, 0 upload bytes. The DSP image is byte-identical to main's, so `stockout` (and every SHARC runner step) is
+  untouched; the frames carry only values stock's ColdFire sends itself (TO MAIN bits, send levels 0). Nothing to declare under the
+  stock-code rule. Proof of "mask 0 = today": `linkfast` (the frames and the mode-5 USB words bit-identical with the mask 0) and a
+  new emulator step (section 4).
+- **The mask to the DSP**: not needed (the existing frame words carry it). A free frame word would only be needed by the DSP
+  fallback below.
+
+### 1.5 DSP fallback (only if stage 2 finds the frame route closed, e.g. TO MAIN is not that word)
+
+- A cue word in a free frame halfword (claimed against `dnfw.waverider.frame`), read in `wr_inbus` (already at `0x1c1fef`, right
+  before the main-bus loop loads `0x257aa8`): `DM(0x257aa8) |= cue` (~4 instructions, ~24 B, ~6 cycles a block); the sends: the
+  slot's three send gains x 0 when its track is cued (~15 instructions, ~90 B, ~50 cycles). **~120 B of the ~3.7 KB, < 0.1 % of a
+  block**; OR with 0 = stock's words, so `stockout` stays bit-identical with the mask 0, and with the mask set it declares: main mix,
+  master chain, DAC, TX 0/1 and the send buses/returns differ while a cue bit is set (the User's yes needed).
+- An optional de-click ramp on the main side (fade the cued track out over one block): ~30 instructions, ~180 B, ~200 cycles a
+  block per changing track; same declaration. Only if the User hears a click (Q6).
+- A DSP-side cue sum into TDM slots 14/15 is **not** proposed: our link uses them (63 of 63 idle-packet units, `scratch/mixer-overview.md`).
+
+## 2. ColdFire
+
+### 2.1 Stock's FUNC + [TRIG n] (the conflict)
+
+- **Stock 1.12: FUNC + [TRIG n] = the track's mute toggle (quick mute)** [M, `docs/design/live-control/live-control.md` 57 MUTE SET:
+  `0x4004989a(app+48, track, 1)` -> `0x40049746`, settings mask `+36` `0x42432a85`, ISR copy `0x80005218`]. In grid recording FUNC +
+  trig places a trigless lock trig [I, backlog l.3391]. (FUNC + the [TRIG] *page* key is QUANTIZE: another key, no conflict.)
+- So the gesture **takes over quick mute**. Whether stock acts on the press or the release, and what the trig LEDs show while FUNC
+  is held (the mute colours), are [O]: stage 2 measures both in the 1.12 emulator (`ui1200M`).
+- **The hook**: our panel-queue pop `smp_ui_pop` (`csrc/sampler/rec.c`, the chain `as_pop`, `ldp_pop`, `fxs_pop`, `mxp_pop`, `flt_pop`)
+  gets one more member `cue_pop(it, code, down, smp_func_held)`: with the cue armed (Q1) and FUNC held, a [TRIG n] press is eaten
+  (`IT_DROP`, its release and repeats too); release before 0.4 s = tap, still down at 0.4 s = hold (the hold acts at 0.4 s,
+  without waiting for the release). Not in grid recording (stock's lock trigs stay), not while any of our popups owns the keys.
+  FUNC alone, FUNC + any other key: stock's.
+
+### 2.2 The two states and the LEDs
+
+- State per track: 0 none, 1 tap-cued (dim), 2 latched (full). The **cue mask** = tracks in state 1 or 2 (Q2 asks whether dim and
+  full differ in routing). Tap: 0 -> 1, 1 -> 0, 2 -> 0. Hold: 0/1 -> 2, 2 -> 2.
+- LEDs: trig keys are logical ids 26..41; palette has no purple, **magenta 82..97** (R = B) is the nearest [D, `docs/research/coldfire/leds.md`];
+  proposed **dim = 86, full = 97**, mode 2 steady (PARA's VOICE uses 91 on another key). Claimed in the compose walk we already own
+  (`bn_led_walk` at `LED_SITE 0x4002c880`, first write wins): while FUNC is held, a cued track's key is claimed in its magenta,
+  the others left to stock (Q5: also when FUNC is not held?). A poll (`rt_poll`) marks the LEDs dirty when the mask or FUNC changes.
+
+### 2.3 Live control: CUE SET and LIVE STATUS
+
+- **70 CUE SET** (next free id after 67..69): `u16 mask` (bit t = track t+1) -> data `u16 the mask now`. Status 2: fewer than 2 bytes;
+  4 before LIVE ON. Bits set by CUE SET get state 2 (latched), cleared bits state 0; a read form (no data) returns the mask.
+  Applied at once in the MIDI task (it is our own u16, no stock setter, one aligned store), so it reaches the next frame (<= 0.7 ms);
+  no queue needed (unlike MUTE SET's stock setter).
+- **LIVE STATUS protocol 12, 128 bytes**: bytes 0..123 unchanged; **124..125 u16 cue mask**, **126..127 u16 latched mask**. A cue change
+  also bumps byte 121 (the mute/solo counter), so jank's existing change detection fetches it without a new rule (Q-free choice;
+  stated in the doc).
+- jank (`claude/lpcue`): pads send 70; it reads 124..127 when the answer is 128 bytes. A jank session's work, not this one's.
+
+### 2.4 ColdFire cost per frame (264 MHz core, a frame 0.664 ms = ~175,000 cycles; Wishes is ~85 % busy with 16 notes, `cpu-look-2026-11-28.md`)
+
+| part | mask 0 | 1 cued track | 16 cued |
+|---|---|---|---|
+| frame override (OR + send words of the cued tracks' slots) | 1 test | ~60 instr | ~600 instr |
+| USB sum (`skl_usbout`): tracks 1-6 from uncached TDM RX (~20 cycles a read), 7-16 from SRAM records (24-bit unpack ~8 cycles), one MAC each, replacing stock's own pair | 0 (stock's path) | ~1,300 cycles (~0.7 % of the CPU) | ~15,000 cycles (**~8.5 % of the CPU**, minus the ~2,000 of the pair it replaces) |
+| key + LED poll (UI pass, not per frame) | ~20 instr | ~40 | ~200 |
+
+All [I] estimates; stage 3 measures them (instruction counts in the emulator, then PROFILE on the DN2). 16 cued tracks at ~85 % + 7 %
+is the risk: if measured too high, read tracks 1-6 from the records too (if the DSP fills their records in mode 5 [O]) or sum only
+in pairs of frames.
+
+## 3. Open questions for the User (each with a recommendation)
+
+1. **FUNC + [TRIG] is stock's quick mute.** (a) **Recommended:** the cue owns FUNC + [TRIG] only while USB audio streams in mode 5
+   (or a CUE ON switch on our USB page); otherwise stock's quick mute as today. (b) The cue always owns it; mutes only from the
+   Launchpad / MUTE SET. (c) Another combo (e.g. FUNC + [TRIG] held = cue, tap = stock's mute).
+2. **Dim (tap) vs full (hold): what differs?** (a) **Recommended:** both route the same (out of main and sends, on USB); dim = cued,
+   full = latched against a "clear all cues" (FUNC + NO, say) and against project changes. (b) Dim = pre-listen: on USB **and still on
+   main**; full = cue only (out of main and sends). (c) Dim = momentary (released when FUNC is let go), full = latched.
+3. **With no cue (mask 0), what does the USB pair carry?** **Recommended:** stock's USB OUT choice (MAIN etc.), unchanged; with a cue,
+   the cue sum replaces it whatever USB OUT says (OFF included).
+4. **Cue level/pan:** **Recommended:** follow stock's USB PRE/POST setting (POST = track level and pan, stereo; PRE = raw, dual mono).
+   Alternative: always POST.
+5. **LEDs:** **Recommended:** magenta 86 / 97 on the cued tracks' keys while FUNC is held only (the keys show steps otherwise).
+   Alternative: also always, over the step lights.
+6. **Click when a sounding track is cued:** **Recommended:** ship without a ramp, the User listens (stock's TO MAIN menu clicks the
+   same way today, a test on stock needs no build); add the DSP ramp (1.5, ~180 B, declared) only if it is heard.
+7. **Persistence:** **Recommended:** run-time only, never saved; kept across pattern and project changes; cleared at power-on.
+8. **Safety when nothing listens:** **Recommended:** the cue applies only while the USB IN stream runs (host streaming in mode 5, or
+   mode 6); otherwise the tracks are back on main and the cued keys blink (no silent tracks with no way to hear them). Which stock flag
+   says "host streaming" is [O] for stage 2.
+9. **Overbridge (mode 6):** **Recommended:** the same gesture takes the tracks out of main and sends; the DAW monitors their own
+   Overbridge channels. Alternative: cue off in mode 6.
+10. **Muted + cued track:** stock mute drops its trigs, so it is silent on the cue too. **Recommended:** keep (mute wins).
+
+## 4. Build plan (stages, checks, wall clock)
+
+Relevant steps only; no full gate per stage; ONE brick-risk run for the test build at the end (with whatever else is batched).
+
+| stage | work | checks | wall clock |
+|---|---|---|---|
+| 2. measure (emulator, no build) | TO MAIN off in stock's menu -> `0x80005374` bit; runner: frame `+0x2c` bit t -> main bus without track t, A[t] unchanged; send words' frame offsets (turn a send, diff the frame, as live control stage 4); stock FUNC + [TRIG] press/release timing and FUNC-held LEDs; "host streaming" flag; records in mode 5 for tracks 1-6 | the measurements written into this doc; **stop for the User's answers to Q1-Q10** | ~2.5 h |
+| 3. ColdFire build (`csrc/cue/`, branch `claude/cue`) | mask + states, `cue_pop`, LED claim + poll, frame override, `skl_usbout` sum (asm), CUE SET 70, LIVE STATUS 12 | new `scripts/emu_cue.py` (gesture tap/hold, eaten keys, LEDs, frame words with mask 0 bit-identical to main's and with mask set the bits + zero sends only, the USB words = the sum of the cued channels), `linkfast`, `overbridge` (declared sites), `unit`, `emu_live_ctl13` + a CUE SET scenario, `--only preflight,code-fresh,rebuild,symbols,coldfire`; DSP steps reused (image unchanged) | ~5 h |
+| 4. test build | merge to main (relevant tests passed), brick-risk steps on the build (batched with other features going to the DN2), or as a Multitone guest the quick checks (~5 min) | `ship_gate.py` brick-risk profile / guest quick checks | ~1.5 h (guest: ~0.3 h) |
+| 5. on the DN2 | Claude installs it; the User listens with a Mac at high speed (USB AUDIO/MIDI): cue 1, 2, 16 tracks; main/phones lose them; sends silent; tails; click; PROFILE with 16 cued | the numbered tests in FIRMWARE.md / CHANGELOG | ~1 h |
+| **total (DN2 side)** | | | **~10 h** (~8.8 h as a guest) |
+
+Not in this plan: jank's pads and reading (`claude/lpcue`, the jank session), the full-speed USB patch (`claude/usbfs`, needed only for
+an ESP32-S3 host; the S31/P4 or a Mac hear mode 5 at high speed).
+
+## 5. Stage 2 measured, stage 3 built (2026-11-30, after the User's answers)
+
+The User: FUNC tapped then [TRIG] = DIM (USB + main + sends), FUNC held + [TRIG] = BRIGHT (USB only, sends off), one
+track at a time, stays cued when the USB host goes away.
+
+Measured on stock 1.12 (stage2.py, the coupled emulator, ui1200M) [M]:
+- TO MAIN: settings long +264 (0x42432b69) -> 0x80005374 by 0x40025a58 (called only on a settings change: 0 calls in
+  300 idle periods) -> frame +0x2c (bits 0..15) / +0x2e (bits 16..: returns). Confirmed.
+- Sends: stock's setter ids 68 DEL / 69 REV / 67 CHR write the sound's cells 86 / 87 / 88; the per-voice target and
+  modulated rows follow (every voice slot on that sound).
+- FUNC + [TRIG 3]: the mute toggles on the TRIG press (within 3 periods); while FUNC is held every trig LED is (2, 26),
+  a muted track's (2, 1). FUNC tapped alone changes nothing (mute, LEDs). [TRIG] alone moves the active track's LED.
+- The voice slots point at track 1's sound while stopped: the send cut is per voice slot (VOICE_SOUND), as fxs_frame.
+
+Built (branch claude/cue, a783a466 + a3daac39 test + 394adb04 livectl checks bumped to protocol 12): csrc/cue/cue.c.
+The USB pair needs no sum (one track): stock's own "L:Tn R:Tn" bytes 0x80005362..65 set every frame, stock's decoder
+0x40025982 called again at the end. No DSP change, no new stock site. emu_cue.py: 36/36 PASS; cue_frame 25
+instructions a frame with no cue (no write), ~176 with BRIGHT; cue_key <= 66 an item.
+
+## 6. Gesture corrected (the User on the DN2, 2026-11-30)
+
+"you did not understand the press fct, release and press again. it is mixed up with the mute function". Now:
+FUNC held + [TRIG] = stock's quick mute, untouched; FUNC tapped then [TRIG] (within a second) = DIM; FUNC tapped, then
+pressed and held again (within a second) + [TRIG] = BRIGHT. The system meter does not read FUNC any more (since
+2026-11-28 it is [TEMPO] tapped twice; `mtr_key` only clears `mtr_func_ended` on FUNC items), so the tap-and-hold
+belongs to the cue alone. A second hold let go with no [TRIG] does nothing; a knob turn or another key during it makes
+FUNC a modifier for that key (stock's).
+
+## 7. Cue mode (the User, 2026-11-30, replaces sections 5-6's gesture)
+
+- FUNC clicked (pressed and let go within 0.5 s), then pressed again within a second and HELD: cue mode while FUNC is
+  down. Plain FUNC held + [TRIG] stays stock's quick mute.
+- In cue mode: [TRIG n] tapped = DIM (cue and main), held 0.4 s = BRIGHT (cue only, sends 0); the same again = off; one
+  track at a time (the User: "one single/solo cued track (to be cpu aware)"). The 16 [TRIG] LEDs (2026-12-01, the User: "all the keys purple, very
+  dimmed, and only the active/cued one very bright purple"): all magenta, the cued one (DIM or BRIGHT) 97, the other 15
+  (all 16 with no cue) 83 (4/0/4 of 63 in every LED INTENSITY set; 82 is 1/0/1); outside cue mode the [TRIG] LEDs are stock's (2026-12-01, the User on the DN2: the
+  purple only while cue mode is held; the cue stays set and heard). Knob A = cue volume 0..127 (default 100), reported only (jank's analog DAC); knob B =
+  balance 0..127 (default 64). Both run-time only.
+- The USB pair while a track is cued = the headphone mix, made in stock's mode-5 fill (`skl_usbout`, its two EMAC
+  products a sample, as stock's mono fold): L = main L x (127 - B) / 127 + track L x B / 127, R the same; d3 = -1.0
+  exactly at B 0 (main as stock sends it), d4 = -1.0 at B 127 (the track as stock's L:Tn R:Tn). Measured in the
+  emulator (mode 5, a pattern in the receive halves): B 0 main bit for bit, B 127 the track bit for bit, B 64 the blend.
+  Cost: two more channel reads a sample than stock's stereo path, the same two products: ~0.5 % of the CPU [I], only
+  while a track is cued. No DSP change; `stockout` untouched.
+- LIVE STATUS protocol 14, 131 bytes (CUE SET renumbered 76, 2026-12-01: 72..75 went to PRESET and the Launchpad's commands): 125 cue mode (1 while FUNC is held in it), 126 mode (0, 1 DIM, 2 BRIGHT),
+  127..128 mask, 129 A, 130 B. CUE SET 76: `u8 mode, u16 mask [, u8 A, u8 B]` -> those six bytes; no data reads.
+
+## 8. Only with jank as the DAC (the User, 2026-12-01)
+
+"can the cue mode only enable when jank is connected and in audio/dac mode?", then: "audio/dac mode" = jank used as the
+audio DAC, NO Launchpad. The click and a half enters cue mode only while all four hold (`cue.c jank_dac`):
+
+| condition | the DN2's word |
+|---|---|
+| USB AUDIO/MIDI on the full-speed configuration (the host is full speed only: jank's ESP32-S3) | `usbfs_on` (csrc/usbfs) |
+| the audio IN stream runs | `usbfs_rec.in_pkts` (+0x64, one a ms) moved within the last second |
+| live control's host | REMOTE CONTROL ON (`set_remote`) and a live request within the 10 s lease (`lc_at`) |
+| no Launchpad | `lc_on` 0: jank's LIVE ON asks for the note push only with a Launchpad (jank `firmware/main/usb_lp.c` `live_pump`: `jdl_want_push(&s_jdl, s_lpx_up)`; alone it sends LIVE ON 0) |
+
+Otherwise FUNC and every key are stock's (FUNC held + [TRIG] = quick mute). When the condition stops holding (jank
+unplugged, a Launchpad plugged, the stream stopped, the lease over), at the next UI pass cue mode is left as if FUNC
+were let go ([TRIG] LEDs stock's; FUNC's release no tap; a [TRIG] still down keeps its release dropped, decides
+nothing), and **a cue made by the keys is cleared** (a BRIGHT track back on main and its sends): without jank nothing
+could undo it. A cue set by CUE SET (76: the host's, e.g. jank's Launchpad cue pads) is the host's and stays.
+
+**The role is declared (2026-12-02, protocol 15).** LIVE ON `44 {1, u8 what}`: bit 0 the note push (jank with a
+Launchpad), **bit 1 (`LC_DAC`) "jank is the audio DAC, no Launchpad"**; other bits status 2. Live control is on while
+`lc_on != 0`: every request, the lease, the JANK page ("connected"), the key and link pushes; the note push only with bit
+0. LIVE STATUS byte 1 is `lc_on` (2 or 3 now possible). `cue.c jank_dac` takes the declared role (bit 1 without bit 0);
+an older jank alone sends LIVE ON 0 (live control off, every request but 44 status 4) and is still taken as jank alone,
+as before. jank's side (not made here; spec for the jank session): `core/jank_dn2live.c send_on`, the byte
+`on[1] = d->no_push ? 2 : 1` once the Digitone's LIVE STATUS said protocol >= 15 (`d->st.proto`), `0 : 1` before that
+(an older DN2 answers bit 1 with status 2, which jank reads as "no live control"); `d->st.push` (byte 1) is then a role
+mask, not 0/1. Checked: `emu_cue` (LIVE ON 2 enters cue mode, 3 refused) and `emu_usb_notice` (LIVE ON 2: on, MIXER
+answered, no note push; 4 refused; 0 off).

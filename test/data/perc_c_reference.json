@@ -1,5 +1,5 @@
 {
- "note": "the owner's Ravel C (firmware/app/rv_perc.c, perc_machine at RV_DT = 1/48000, x 0.7 x trim), each machine at its rv_params.c defaults, note 60, one hit at t=0: peak, 10 ms RMS envelope over 0.1 s, zero-crossing rate (Hz) over the first 30 ms. Made 2026-10-20 by the scratch harness described in docs/perc.md.",
+ "note": "the owner's Ravel C (firmware/app/rv_perc.c, perc_machine at RV_DT = 1/48000, x 0.7 x trim), each machine at its rv_params.c defaults, note 60, one hit at t=0: peak, 10 ms RMS envelope over 0.1 s, zero-crossing rate (Hz) over the first 30 ms. Made 2026-10-20 by the scratch harness described in docs/design/machines/perc.md.",
  "machines": {
   "TRX-BD": {
    "peak": 0.7017,

@@ -26,7 +26,18 @@ def test_upstreams_machines_show_the_owners_icons():
     for t, n in msicons.TYPE_ICON.items():
         if t in msel.OWNER_KEEP:
             continue
-        assert icons[t] == msel.OWNER_ICONS[n], (t, n)
+        assert icons[t] == msel.DT2_ICONS.get(t, msel.OWNER_ICONS[n]), (t, n)
+
+
+def test_each_dt2_machine_has_its_own_icon():
+    """the User, 2026-11-22: ONESHOT, WERP, STRETCH, REPITCH, GRID, SLICE each a variation of the DT2 sign"""
+    dt2 = [t for t, n in msicons.TYPE_ICON.items() if n == "DT2"]
+    assert sorted(dt2) == sorted(msel.DT2_ICONS) == [8, 9, 10, 11, 12, 13]
+    icons = msel.machine_icons()
+    for t in dt2:
+        rows = icons[t]
+        assert rows == msel.DT2_ICONS[t] and rows != msel.OWNER_ICONS["DT2"], t
+        assert len(rows) == 5 and all(len(r) == 7 and set(r) <= {"#", "."} for r in rows), t
 
 
 def test_monomachine_ours_and_stock_keep_theirs():
@@ -40,7 +51,13 @@ def test_monomachine_ours_and_stock_keep_theirs():
 
 
 def test_the_owners_icons_are_told_apart():
-    shown = [tuple(r) for n, r in msel.OWNER_ICONS.items()]
+    shown = [tuple(r) for n, r in msel.OWNER_ICONS.items()] + [tuple(r) for r in msel.DT2_ICONS.values()]
+    assert len(set(shown)) == len(shown)
+
+
+def test_every_machine_cell_is_told_apart():
+    icons = msel.machine_icons()
+    shown = [tuple(icons[t]) for t in msel.machine_rows() if t >= 0]
     assert len(set(shown)) == len(shown)
 
 

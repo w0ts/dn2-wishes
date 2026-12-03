@@ -1,6 +1,6 @@
 """The parameter table: that it is found, and that it says what it said.
 
-These pin the measurements `docs/lfo-parameters.md` rests on. The numbers are
+These pin the measurements `docs/research/parameters/lfo-parameters.md` rests on. The numbers are
 written down rather than derived, so a change in the finder that quietly moves
 the table's edges or renumbers a group fails here instead of in a document
 nobody re-checks.

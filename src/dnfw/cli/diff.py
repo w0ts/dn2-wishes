@@ -3,7 +3,7 @@
 Section by section on decoded content, with differing bytes clustered into
 blocks, and optionally the human-readable strings that appeared or vanished.
 Written to answer "what did 1.10D -> 1.10E change?" -- see
-`docs/os-versions.md` -- and kept because every future OS release asks the same
+`docs/research/os-file/os-versions.md` -- and kept because every future OS release asks the same
 question before a patch can be ported to it.
 """
 

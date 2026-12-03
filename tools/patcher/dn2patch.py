@@ -6,7 +6,8 @@ is shipped with it: the DN2 OS 1.12 file is patched, the DT2's DSP image (sectio
 OS 1.17), the Machinedrum's OS 1.63 and (v0.26 on) the Monomachine's OS 1.32B are read for
 their tables.
 
-    build(dn2, dt2, md, out, mnm=None, noboot=False) -> the sha256 of OUT
+    build(dn2, dt2, md, out, mnm=None, noboot=False, mods=None) -> the sha256 of OUT
+    build(dn2, None, None, out, mods=["multitone"])      -> Multitone stage 1 (that mod alone)
 
 On OS 1.12 the build also reads the DN2's own DSP image (section 7, `DT2_SECTIONS`: stock's L1
 sine, dnfw.waverider.dsp.stock_sine). It is taken here from the DN2 file being patched, so the
@@ -105,12 +106,20 @@ def dn2_sections(data: bytes, into: pathlib.Path) -> pathlib.Path:
     return into
 
 
-def build(dn2: str, dt2: str, md: str, out: str, mnm: str | None = None, noboot: bool = False) -> str:
+def build(dn2: str, dt2: str | None, md: str | None, out: str, mnm: str | None = None, noboot: bool = False,
+          mods: list[str] | None = None) -> str:
+    """mods=None: the Wishes build (dnfw.mods.SHIPPED, from the four files). mods=[...]: those mods ALONE on the DN2
+    file, as `dnfw mods apply DN2 --mod ...` (Multitone's stage 1: mods=["multitone"], scripts/gate_stage1.py's
+    rebuild); dt2, md and mnm are not read then."""
     WORK.mkdir(parents=True, exist_ok=True)
     d = WORK / "dn2.syx"
     d.write_bytes(unzip(pathlib.Path(dn2).read_bytes(), (".syx",)))
     dn2 = str(d)
     os.environ["DT2_SECTIONS"] = str(dn2_sections(d.read_bytes(), WORK / "dn2_sections"))
+    if mods is not None:
+        return _apply(dn2, out, list(mods))
+    if dt2 is None or md is None:
+        raise PatchError("the Wishes build needs the Digitakt II and Machinedrum files")
     s7 = WORK / "dt2_section7.bin"
     s7.write_bytes(dt2_section7(unzip(pathlib.Path(dt2).read_bytes(), (".syx",))))
     mdb = WORK / "md_os163.bin"
@@ -136,9 +145,16 @@ def build(dn2: str, dt2: str, md: str, out: str, mnm: str | None = None, noboot:
     if noboot:                                   # every 1.12 build (after the tables above: it imports the mods)
         import noboot as nb
         nb.install()
-    from dnfw.cli.main import main
     from dnfw.mods import SHIPPED                # waverider, then lfowaves (2026-11-14)
-    rc = main(["mods", "apply", dn2, *[x for mid in SHIPPED for x in ("--mod", mid)], "-o", out])
+    return _apply(dn2, out, list(SHIPPED))
+
+
+def _apply(dn2: str, out: str, mods: list[str]) -> str:
+    """`dnfw mods apply DN2 --mod M ... -o OUT` -> the sha256 of OUT"""
+    if not mods:
+        raise PatchError("no mod to apply")
+    from dnfw.cli.main import main
+    rc = main(["mods", "apply", dn2, *[x for mid in mods for x in ("--mod", mid)], "-o", out])
     if rc not in (0, None) or not pathlib.Path(out).is_file():
         raise PatchError("the build stopped (see the log); is that DN2 OS 1.12?")
     return hashlib.sha256(pathlib.Path(out).read_bytes()).hexdigest()

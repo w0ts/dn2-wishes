@@ -1,4 +1,4 @@
-"""The matrix's routes on the ColdFire emulator, OS 1.12 (csrc/matrix/matrix.c, docs/matrix.md): the gate's check that a
+"""The matrix's routes on the ColdFire emulator, OS 1.12 (csrc/matrix/matrix.c, docs/design/modulation/matrix.md): the gate's check that a
 route of ours is heard exactly as stock's own route 1 at the same depth, and what it costs.
 
     emu_matrix.py --build BUILD.syx --snapshot <ui800M snapshot of this build> [--frames 240] [--json OUT]
@@ -20,7 +20,8 @@ env      ENV1 (the clone of stock's AMP envelope, from the voice row's AMP cells
          stock's own envelope is scripts/sharc_matrix_env.py's (the gate's envclone step).
 hold     keys held as the unit sends them (Panel.tick_clock: the frame count follows stock's panel tick at the unit's
          rate, a held key's repeats from stock's key task, 24 ticks after the press, then every 8): in the routes popup
-         NO tapped or held 0.25 s mutes, NO held 0.7 s deletes at 0.6 s (still up), FUNC + NO held clears every route,
+         (2026-12-01) YES toggles mute (held: once), FUNC + NO deletes the lit route at its release, FUNC + NO held 0.7 s
+         clears every route at 0.6 s (still up), NO closes it at its press,
          DOWN held steps with its repeats, a push-and-turn held past the first repeat keeps it up; closed, FUNC + a
          0.7 s push resets the parameter (no popup).
 pernote   (2026-11-20, scripts/emu_pernote.py) PER NOTE in the routes popup's header on a control read only at the
@@ -47,7 +48,7 @@ popglass the routes popup's redraws (2026-11-18, the User: "mod matrix popup => 
          exactly that frame; the moving bars took the alone path (mxp_parts). Then the cost: the UI's draw, panel_diff
          and the popup's and moving lines' polls, instructions a second, the popup up with MW moving every frame,
          against the same with the popup closed (popcost; this part also runs on a build before the change).
-cost     the evaluator call with no route anywhere and with every track's 23 routes set: the same instructions (the
+cost     the evaluator call with no route anywhere and with every track's 16 routes set (23 until 2026-11-30): the same instructions (the
          User's constant cost) within the clamp's branches, and the matrix's own share (mx_eval) under its bound.
 
 Last line PASS or FAIL.
@@ -83,9 +84,9 @@ WOBBLE = int(_WM.group(1)) if _WM else 4               # (a build before 2026-11
 ATT_FULL = 0x7FFE                       # (2026-11-19) DEP, the LFO's attenuverter, at 100 % (+63 and above)
 VSOUND = 0x800052A8                     # the sound each voice plays
 WISH_MAP = (0x47280000, 0x500000)       # the wishes record's RAM and the matrix's tables (dnfw.waverider.pages)
-LFO, SLOTS, TOP, NONE = 15, 23, 0x7F00, 0x4000
+LFO, SLOTS, TOP, NONE = 8, 16, 0x7F00, 0x4000     # (2026-11-30) 16 route slots: 8 LFO, 4 + 4 ENV
 FULL, REST = 0x7FFFFFFF, 0x100
-COST_BOUND = 10000                      # the matrix's instructions a frame (16 rows: 2 envelopes, 23 routes; 9,466 measured)
+COST_BOUND = 10000                      # the matrix's instructions a frame (16 rows: 2 envelopes, 16 routes; 9,466 measured with 23)
 FAILS: list[str] = []
 
 
@@ -130,17 +131,34 @@ def set_lfo(m, v, lfo, wave, mult, dest, dep):
 
 def lfo_word(m, sym, v, l):
     """(2026-11-19) voice V's LFO L's source as the record's routes read it: its output x DEP, negated, written by
-    lfo_fast at stock's DEP read into our word beside its state (matrix.c mx_kof: LFO_OUT(v) + 40 l - 84 + mx_kof)"""
+    lfo_fast at stock's DEP read into our word in the voice's env_out row (2026-12-02, cpusafe 3a: matrix.c mx_eow,
+    + 32 v + 8 l)"""
+    return (m.long(sym["mx_eow"]) + 32 * v + 8 * l) & 0xFFFFFFFF
+
+
+def lfo_live(sym=None) -> int:
+    """stock's live LFO state as the build runs it: (2026-12-02, round 2 B) in on-chip SRAM (the layout's lfo_live,
+    csrc/include/sram_pool.h SP_LFO), else stock's own block"""
     from dnfw.waverider import pages
-    lv = pages.lfo4_moved()
-    return (lv["LFO_LIVE"] + 4 + lv["LFO_STRIDE"] * v + 40 * l - 84 + m.long(sym["mx_kof"])) & 0xFFFFFFFF
+    return (sym or {}).get("lfo_live") or LFO_SYM.get("lfo_live") or pages.stock_bases()["LFO_LIVE"]
+
+
+LFO_SYM: dict = {}                      # (round 2 B) the layout main() read: lfo_live's address for lfo_out
+
+
+def lfo_out(v, l):
+    """voice V's LFO L's output in stock's state (matrix.c LFO_OUT(v) + 40 l)"""
+    from dnfw.waverider import pages
+    return lfo_live() + 4 + pages.stock_bases()["LFO_STRIDE"] * v + 40 * l
 
 
 def set_out(m, sym, v, l, out):
-    """voice V's LFO L's output OUT as mx_eval alone reads it (no lfo_fast): its state and, DEP at 100 %, our word"""
+    """voice V's LFO L's output OUT as mx_eval alone reads it (no lfo_fast): its state and, DEP at 100 %, our word.
+    (round 2 B) Written at stock's block too: the load copies that one into SRAM (matrix.c sp2_home) if it comes later"""
     from dnfw.waverider import pages
-    lv = pages.lfo4_moved()
-    m.write(lv["LFO_LIVE"] + 4 + lv["LFO_STRIDE"] * v + 40 * l, struct.pack(">i", out))
+    lv = pages.stock_bases()
+    for base in {lfo_live(sym), lv["LFO_LIVE"]}:
+        m.write(base + 4 + lv["LFO_STRIDE"] * v + 40 * l, struct.pack(">i", out))
     m.write(lfo_word(m, sym, v, l), struct.pack(">i", -out if out != -(1 << 31) else (1 << 31) - 1))
 
 
@@ -259,7 +277,7 @@ def scenario_cost(a, report, sym):
             if label == "full":
                 r = put_routes(m, sym, v, [(k % 3, 25 + 3 * k, 0x5000 + 0x100 * k) for k in range(LFO)]
                                + [(3 + k // 4, 70 + k, 0x3000 + 0x200 * k) for k in range(8)])
-                check(f"full: track {v}'s 23 routes put", r == 0, f"{r:#x}")
+                check(f"full: track {v}'s {SLOTS} routes put", r == 0, f"{r:#x}")
         m.flush()
         m.call(sym["mx_poll"])
         rate = m.long(MO.RATE)
@@ -345,7 +363,7 @@ def scenario_env1lfo(a, report, sym):
     sys.path.insert(0, str(HERE.parent / "test"))
     import test_matrix_c as T
     from dnfw.waverider import pages
-    lv = pages.lfo4_moved()
+    lv = pages.stock_bases()
     knobs, events, frames = T.CASES["ADSR, held then released"]
     frames = min(frames, 200)
     rep = {}
@@ -357,7 +375,7 @@ def scenario_env1lfo(a, report, sym):
         put_routes(m, sym, v1, routes + [(3, slot, TOP)])
         m.flush()
         m.call(sym["mx_poll"])
-        lfo1 = lv["LFO_LIVE"] + 4 + lv["LFO_STRIDE"] * v1                # LFO1's output after its fade (state + 84)
+        lfo1 = lfo_live(sym) + 4 + lv["LFO_STRIDE"] * v1                 # LFO1's output after its fade (state + 84)
         w40 = m.alloc(4)
         got, dec = [], []
         for f in range(frames):
@@ -402,8 +420,8 @@ def scenario_para(a, report, sym):
     owner = 0x80005308
     stop_all, period_at = 0x4058E550, 0x402A132C           # (csrc/para/one.c STOP_ALL, PERIOD)
     held_, used, sound_, timed = 0x02, 0x01, 0x04, 0x08    # one.h PV_HELD, PV_USED, PV_SOUND, PV_TIMED
-    entry, places = 16, 10
-    chord_size = 8 + places * entry
+    places = 10
+    chord_size = 8 + places * 16                       # one.h pv_chord: heads at 8 + 4 k; len, age, born at 48, 88, 128 + 4 k
 
     def track(t, typ, para):
         snd = kit + 52 + 1163 * t
@@ -419,6 +437,8 @@ def scenario_para(a, report, sym):
     track(15, 0, 0)
     m.write(stop_all, struct.pack(">I", 0))
     m.write(sym["pv_ch"], bytes(16 * chord_size))
+    if "pv_live" in sym:                                # (2026-12-02: the packed live flags, one.c pv_live)
+        m.write(sym["pv_live"], bytes(16))
     m.write(sym["pv_cur"], bytes(16))
     m.write(sym["pv_kept"], struct.pack(">I", 0))
     neg = os.environ.get("DNFW_MATRIX_NEG", "") == "pvhold"
@@ -433,9 +453,15 @@ def scenario_para(a, report, sym):
         JOINED_LEN (born long ago: counted from the next frame)"""
         c = bytearray(chord_size)
         c[0], c[1] = 1, t
-        struct.pack_into(">BBBBiII", c, 8, 60, used | held_ | sound_, 0, 0, 0, 0, 0)
-        struct.pack_into(">BBBBiII", c, 8 + entry, 64, used | held_ | sound_ | timed, 0, 0, joined_len, 1, 0xFFFF0000)
+        for k, (note, fl, ln, age, born) in enumerate(((60, used | held_ | sound_, 0, 0, 0),
+                                                       (64, used | held_ | sound_ | timed, joined_len, 1, 0xFFFF0000))):
+            struct.pack_into(">BBBB", c, 8 + 4 * k, note, fl, 0, 0)
+            struct.pack_into(">i", c, 48 + 4 * k, ln)
+            struct.pack_into(">I", c, 88 + 4 * k, age)
+            struct.pack_into(">I", c, 128 + 4 * k, born)
         m.write(sym["pv_ch"] + chord_size * s, bytes(c))
+        if "pv_live" in sym:                            # (2026-12-02) its packed live flag, as one.c start() sets it
+            m.write(sym["pv_live"] + s, b"\x01")
         m.write(sym["pv_cur"] + t, bytes([s + 1]))
         m.flush()
 
@@ -549,7 +575,7 @@ def popup_rig(a, sym, what):
         d0 = r.detents()
         for _ in range(8 * times):                      # until the popup has taken TIMES detents (the panel task
             if abs(r.detents() - d0) >= times:          # takes a turn's first counts from rest, as stock's knob step
-                break                                   # does; docs/display-path.md)
+                break                                   # does; docs/research/coldfire/display-path.md)
             m.pc = panel.panelin.encoder(m.m, panel.profile, k, MID * delta)
             panel.settle(4_000_000)
         panel.settle(10_000_000)
@@ -569,19 +595,22 @@ def popup_rig(a, sym, what):
         n = MO.guest(m, sym["wish_get"], snd, TAG, buf, 128) & 0xFFFFFFFF
         return bytes(m.read(buf, n)) if n < 128 else b""
 
-    def long_no(frames=1000):
-        """NO held FRAMES frames (0.6 s = 900: the lit row's route deleted), let go"""
-        panel.hold(NO, 2_000_000)
-        m.write(MO.FRAMES, struct.pack(">I", (m.long(MO.FRAMES) + frames) & 0xFFFFFFFF))
-        m.flush()
-        panel.settle(15_000_000)                        # the UI pass (wr_poll) sees NO held that long
-        panel.let_go(NO, 5_000_000)
-
-    def func_no():
-        """FUNC + NO: every route of ours into the parameter deleted"""
+    def del_one():
+        """FUNC + NO, NO let go at once (2026-12-01, the User): the lit row's route deleted"""
         panel.hold(FUNC, 2_000_000)
         panel.tap(NO)
         panel.let_go(FUNC, 5_000_000)
+
+    def del_all(frames=1000):
+        """FUNC + NO held FRAMES frames (0.6 s = 900; 2026-12-01, the User): every route into the parameter deleted. Held
+        in panel ticks with the frame count following them (Panel.tick_clock), so NO's repeats come as on the unit: no
+        UI pass (no mxp_poll) runs while FUNC is held (measured 2026-12-01), the repeats time the hold"""
+        panel.tick_clock(MO.FRAMES)
+        panel.press_for(FUNC, 3)
+        panel.press_for(NO, frames * 121 // 1500 + 10)
+        panel.release_for(NO, 3)
+        panel.release_for(FUNC, 20)
+        panel.tclock = None                             # (the frame count the scenario's own again)
 
     def quiet():
         """the word a key left on screen (1 s) gone: the frame count moved past it, the 6 s idle close far off"""
@@ -591,7 +620,7 @@ def popup_rig(a, sym, what):
 
     r.quiet = quiet
     r.close = lambda: panel.tap(ENCODER_PUSH[k])        # the popup's own knob pushed, no turn: closed, kept
-    r.func_push, r.turn, r.to_zero, r.record, r.long_no, r.func_no = func_push, turn, to_zero, record, long_no, func_no
+    r.func_push, r.turn, r.to_zero, r.record, r.del_one, r.del_all = func_push, turn, to_zero, record, del_one, del_all
     r.open = plain_push
     r.routes = lambda: [record()[i:i + 4] for i in range(0, len(record()), 4)]
     return r
@@ -738,15 +767,16 @@ def scenario_env2pop(a, report, sym):
     check("env2pop: the ENV2 row refuses (ENV2 into its own knobs)", routes() == before, f"{before} -> {routes()}")
     panel.tap(ENCODER_PUSH[k])                          # closed, kept
     panel.settle(10_000_000)
-    lv = __import__("dnfw.waverider.pages", fromlist=["x"]).lfo4_moved()
+    lv = __import__("dnfw.waverider.pages", fromlist=["x"]).stock_bases()
     m.call(sym["mx_poll"])
     for v in range(16):
         m.write(VSOUND + 4 * v, struct.pack(">I", sound(m, 0) if v == 0 else sound(m, v)))
     MO.w16(m, MO.OUT + 2 * MO.idx(0, 83), 40 << 8)
     set_out(m, sym, 0, 0, 0x7FFFFFFF)                                               # voice 1's LFO1 at full scale
     m.flush()
-    m.call(sym["mx_eval"], MO.OUT, limit=4_000_000)
     hs, ss = m.alloc(4), m.alloc(4)
+    m.call(sym["mx_e2_knob"], 0, 2, hs, ss)             # (2026-12-02, sram-p0) the UI's ask: voice 1 watched, so the
+    m.call(sym["mx_eval"], MO.OUT, limit=4_000_000)     # frame copies its ENV2 cells out of the knob row (SRAM scratch)
     m.call(sym["mx_e2_knob"], 0, 2, hs, ss)
     heard, setv = struct.unpack(">i", m.read(hs, 4))[0], struct.unpack(">i", m.read(ss, 4))[0]
     amp = MO.u16(m, MO.OUT + 2 * MO.idx(0, 83))
@@ -894,9 +924,10 @@ def scenario_popup(a, report, sym):
     check("popup: closed and reopened, LFO1's route is freed (not in the pool, not sorted as used)",
           depth_of(0, 4, 8)[0] is None and order[:3] == [1, 3, 0] and depth_of(1, 12, 16)[1] == d2,
           f"order {order}, LFO1 {depth_of(0, 4, 8)}")
-    # mute (the User, 2026-11-17: NO mutes, YES unmutes): LFO2 lit (its stock route 1), then ENV1 (the record's)
+    # mute (the User, 2026-12-01: YES toggles a route on / off; until then NO muted, YES unmuted): LFO2 lit (its stock
+    # route 1), then ENV1 (the record's)
     where2 = depth_of(1, 12, 16)[0]
-    panel.tap(NO)
+    panel.tap(YES)
     mark = [r for r in routes() if r[0] == 0xC1]
     mrec = [r for r in routes() if r[1] == 67 and r[0] == 0x81]
     panel.settle(20_000_000)
@@ -906,17 +937,17 @@ def scenario_popup(a, report, sym):
     # of the record (the snapshot's LFO2 DEST in use elsewhere) gets its mute bit in place
     muted = (param(12) >> 8 == 67 and first(1) == d2 and len(mark) == 1) if where2 == "stock" else \
         (len(mrec) == 1 and (mrec[0][2] << 8 | mrec[0][3]) == d2 and not mark)
-    check("popup: NO mutes the lit route (LFO2's: the first route's mark, DEST and DEP kept; or the record's mute bit), "
+    check("popup: YES mutes the lit route (LFO2's: the first route's mark, DEST and DEP kept; or the record's mute bit), "
           "still drawn", muted and visible() == 1 and m.long(sym["mxp_rows_drawn"]) & 2,
           f"{where2} -> {record().hex()}, LFO2 DEST {param(12):#06x}")
     panel.tap(YES)
-    check("popup: YES unmutes it (the mark gone, DEST and DEP as they were)",
+    check("popup: YES again unmutes it (the mark gone, DEST and DEP as they were)",
           depth_of(1, 12, 16) == (where2, d2) and not any(r[0] & 0x80 for r in routes()) and visible() == 1,
           f"{depth_of(1, 12, 16)}, {record().hex()}")
     panel.tap(DOWN)                                     # ENV1
     e1 = [r for r in routes() if r[0] == 3 and r[1] == 67]
-    panel.tap(NO)
-    check("popup: NO on ENV1 sets its mute bit in place, the depth kept",
+    panel.tap(YES)
+    check("popup: YES on ENV1 sets its mute bit in place, the depth kept",
           bytes([0x83]) + e1[0][1:] in routes() if e1 else False, record().hex())
     rig.close()
     rig.open(300)                                      # a muted route sorts as unused: LFO2, then LFO1 LFO3 ENV1 ...
@@ -927,7 +958,7 @@ def scenario_popup(a, report, sym):
     panel.tap(YES)
     check("popup: YES on ENV1 unmutes it", e1 and e1[0] in routes(), record().hex())
     rig.close()
-    # deleting (the User, 2026-11-17): a long NO the lit row's, FUNC + NO every route into FREQ. The state set
+    # deleting (the User, 2026-12-01): FUNC + NO the lit row's, FUNC + NO held every route into FREQ. The state set
     # directly: LFO1's stock route 1 into FREQ (DEST 67, DEP 0x4800) with a DEP p-lock on step 2, LFO2's and ENV1's
     # routes in the record
     m.write(snd + 20 + 2 * 4, struct.pack(">H", 67 << 8))
@@ -948,9 +979,9 @@ def scenario_popup(a, report, sym):
         m.flush()
     e0 = m.long(sym["mxp_erased"])
     rig.open(300)                                      # LFO1 lit (sorted: LFO1 LFO2 ENV1 LFO3 ...)
-    rig.long_no()
+    rig.del_one()
     freed = bytes(m.read(tbl + 258 * deplock, 258)) if deplock is not None else b""
-    check("popup: a long NO deletes the lit row's route (LFO1's first route: DEST off; its DEP lock kept: DEP is the "
+    check("popup: FUNC + NO deletes the lit row's route (LFO1's first route: DEST off; its DEP lock kept: DEP is the "
           "attenuverter, 2026-11-19), still up",
           visible() == 1 and m.long(sym["mxp_erased"]) == e0 + 1 and param(4) >> 8 != 67
           and depth_of(1, 12, 16)[0] == "record" and freed[:2] == bytes([8, 0]),
@@ -958,17 +989,17 @@ def scenario_popup(a, report, sym):
     panel.screen("popup_deleted")
     for _ in range(3):                                  # DOWN three times: LFO3, no route here
         panel.tap(DOWN)
-    rig.long_no()
-    check("popup: a long NO on an empty row does nothing", m.long(sym["mxp_erased"]) == e0 + 1
+    rig.del_one()
+    check("popup: FUNC + NO on an empty row does nothing", m.long(sym["mxp_erased"]) == e0 + 1
           and depth_of(1, 12, 16)[0] == "record" and visible() == 1, f"erased {m.long(sym['mxp_erased']) - e0}")
-    rig.func_no()
+    rig.del_all()
     panel.screen("popup_all_cleared")
-    check("popup: FUNC + NO deletes every route into FREQ (LFO2's, ENV1's), still up",
+    check("popup: FUNC + NO held 0.6 s deletes every route into FREQ (LFO2's, ENV1's), still up",
           m.long(sym["mxp_erased"]) == e0 + 3 and depth_of(1, 12, 16)[0] is None and visible() == 1
           and not any(r[1] == 67 for r in routes()), f"erased {m.long(sym['mxp_erased']) - e0}, {record().hex()}")
     # YES on an empty row (2026-11-18, the User: as the LFO DEST popup): a route at +32, LFO3's route 1 (made free
-    # first: route 1 first, as a turn from 0 places it); YES again on it changes nothing; the knob then sets it; a long
-    # NO takes it away again
+    # first: route 1 first, as a turn from 0 places it); YES again on it mutes it, a third time unmutes it (2026-12-01:
+    # a toggle); the knob then sets it; FUNC + NO takes it away again
     d3, p3 = MO.record(m, 98)[1], MO.record(m, 103)[1]
     m.write(snd + 20 + 2 * d3, struct.pack(">H", 0))                  # LFO3 DEST off: its route 1 free
     m.flush()
@@ -978,10 +1009,15 @@ def scenario_popup(a, report, sym):
     panel.screen("popup_added")
     back = bytes(m.read(m.long(0x402A10CC), 1024))                    # the frame YES left (a word would be up a second)
     box = sum(back[8 * x + (y >> 3)] >> (7 - (y & 7)) & 1 for x in range(28, 100) for y in range(24, 39))
+    rig.quiet()
+    panel.tap(YES)
+    muted3 = any(r[0] & 0x80 and r[1] == 67 for r in routes())
+    rig.quiet()
     panel.tap(YES)
     again = depth_of(2, d3, p3)
-    check("popup: YES on an empty row (LFO3) adds its route at +32 (its free route 1), YES again nothing more",
-          added == ("stock", 0x4000 + 32 * 0x100) and again == added and visible() == 1, f"{added}, then {again}")
+    check("popup: YES on an empty row (LFO3) adds its route at +32 (its free route 1); YES again mutes it, a third "
+          "time unmutes it", added == ("stock", 0x4000 + 32 * 0x100) and muted3 and again == added
+          and not any(r[0] & 0x80 for r in routes()) and visible() == 1, f"{added}, muted {muted3}, then {again}")
     check("popup: ... its row drawn with the route, no word box over the rows (the User: no ADDED box)",
           m.long(sym["mxp_rows_drawn"]) >> 2 & 1 == 1 and box < 72 * 15 // 2, f"rows drawn {m.long(sym['mxp_rows_drawn']):#x}, "
           f"{box} of {72 * 15} box pixels lit")
@@ -990,8 +1026,8 @@ def scenario_popup(a, report, sym):
     check(f"popup: ... the knob then sets it ({got} detents: +{32 + got})", got > 0
           and depth_of(2, d3, p3) == ("stock", 0x4000 + (32 + got) * 0x100),
           str(depth_of(2, d3, p3)))
-    rig.long_no()
-    check("popup: ... and a long NO deletes it", depth_of(2, d3, p3)[0] is None, str(depth_of(2, d3, p3)))
+    rig.del_one()
+    check("popup: ... and FUNC + NO deletes it", depth_of(2, d3, p3)[0] is None, str(depth_of(2, d3, p3)))
     # FUNC + push begun while up: ignored (no close, no reset; the unit's bounced push, 2026-11-17)
     m.write(snd + 20 + 2 * 67, struct.pack(">H", 0x1234))
     m.flush()
@@ -999,7 +1035,10 @@ def scenario_popup(a, report, sym):
     func_push(300)
     check("popup: FUNC + push (long or short) while up does nothing: still up, FREQ not reset",
           visible() == 1 and param(67) == 0x1234, f"visible {visible()}, FREQ {param(67):#06x}")
-    rig.close()
+    rec0 = record()
+    panel.tap(NO)                                       # (2026-12-01, the User: "NO exits", the standard everywhere)
+    check("popup: NO closes it, everything kept (the routes as they were, FREQ unchanged)",
+          visible() == 0 and record() == rec0 and param(67) == 0x1234, f"visible {visible()}, {record().hex()}")
     held = func_push(1000)
     want = MO.record(m, rid)[4]
     check("popup: FUNC + a long push (popup closed) resets FREQ to its default", param(67) == want and visible() == 0,
@@ -1318,6 +1357,74 @@ def scenario_plainpush(a, report, sym):
     report["plainpush"] = rep
 
 
+def scenario_pagekey(a, report, sym):
+    """the page's own key over the routes popup or the DEST popup (2026-12-01, the User: "on FX 1/3, push A (the routes popup), then [FX]
+    lands on FX 2; must stay on FX 1, just close the popup"; csrc/matrix/routes_pop.c mxp_page_key). On SYN, FLTR, AMP,
+    FX and MOD in turn: the page's glass taken, A pushed alone (the popup opens at its release), the page's own key
+    tapped: the popup closed, the key taken (mxp_page_keys), the glass the page's as before (no page step). The
+    control (stock's step, no popup: stock has no popup): the same key tapped with nothing up steps to another page.
+    Then another page key over the popup still closes it and goes on (not taken). The glass compared on its middle
+    page dots (x 121..127, byte rows 2..5: the title bar's slides left out, and the knobs' labels, where a push leaves
+    its value a while). MOD: D pushed on LFO1's page opens the DEST popup (dest_pop.c), the same rule"""
+    from emulib.panel import ENCODER_PUSH
+    rig = popup_rig(a, sym, "pagekey")
+    if rig is None:
+        return
+    m, panel = rig.m, rig.panel
+    ldp = lambda: MO.guest(m, sym["ldp_visible"]) & 0xFFFFFFFF                       # noqa: E731
+    visible = lambda: rig.visible() | ldp()                                            # noqa: E731
+    keys = {"SYN": (0, 1), "FLTR": (0, 2), "AMP": (0, 3), "FX": (0, 4), "MOD": (0, 5)}
+    taken = lambda: m.long(sym["mxp_page_keys"])                                       # noqa: E731
+
+    shots = {}
+
+    def body(tag):
+        rig.quiet()
+        g = MO.glass(m)
+        shots[tag] = g
+        return bytes(g[8 * c + p_] for c in range(121, 128) for p_ in range(2, 6))
+
+    def png(tag):
+        from emu import panel as P
+        d = pathlib.Path(a.json or "out/matrix/x").parent
+        d.mkdir(parents=True, exist_ok=True)
+        P.write_png(shots[tag], str(d / f"pagekey_{tag}.png"))
+
+    def push_a(knob=0):
+        panel.hold(ENCODER_PUSH[knob], 2_000_000)
+        m.write(MO.FRAMES, struct.pack(">I", (m.long(MO.FRAMES) + 100) & 0xFFFFFFFF))
+        m.flush()
+        panel.settle(3_000_000)
+        panel.let_go(ENCODER_PUSH[knob], 5_000_000)
+        return visible()
+
+    res = {}
+    for name, key in keys.items():
+        panel.tap(key)
+        g0 = body(f"{name}_before")
+        up = push_a(3 if name == "MOD" else 0)
+        n0 = taken()
+        panel.tap(key)
+        g1, shut, n1 = body(f"{name}_after"), visible(), taken()
+        panel.tap(key)                                  # the control: no popup, the key steps
+        g2 = body(f"{name}_control")
+        if g1 != g0 or g2 == g0:
+            for t_ in ("before", "after", "control"):
+                png(f"{name}_{t_}")
+        res[name] = {"opened": up, "closed": shut == 0, "taken": n1 - n0, "stayed": g1 == g0, "control_stepped": g2 != g0}
+        what = "D pushed opens the DEST popup" if name == "MOD" else "A pushed opens the routes popup"
+        check(f"pagekey {name}: {what}; [{name}] then closes it, taken, the page stays (no step)",
+              up == 1 and shut == 0 and n1 == n0 + 1 and g1 == g0, json.dumps(res[name]))
+        check(f"pagekey {name}: the control: [{name}] with no popup steps the page", g2 != g0, json.dumps(res[name]))
+    panel.tap(keys["FX"])
+    up, n0 = push_a(), taken()
+    panel.tap(keys["FLTR"])
+    res["other"] = {"opened": up, "visible": visible(), "taken": taken() - n0}
+    check("pagekey: over FX's popup another page key ([FLTR]) closes it and goes on (not taken)",
+          up == 1 and visible() == 0 and taken() == n0, json.dumps(res["other"]))
+    report["pagekey"] = res
+
+
 def repeats_of(items, code, since):
     """-> the ticks of CODE's repeat items (bit 3 with bit 0) seen from item SINCE on"""
     from emulib.panel import F_REPEAT
@@ -1328,9 +1435,10 @@ def scenario_hold(a, report, sym):
     """held keys as the unit sends them (2026-11-18, the User: "holding NO also only mutes"). Stock's key task sends a
     held key's repeats (the first 24 panel ticks after the press, then one every 8: bit 3 beside the press's bit 0);
     the frame count follows the panel tick at the unit's rate (Panel.tick_clock), every key held a number of ticks.
-    In the routes popup, LFO1's route into FREQ lit (stock's DEST and DEP) with LFO2's and ENV1's of the record:
-    NO tapped mutes; NO held 0.25 s (past the first repeat, short of 0.6 s) mutes; NO held 0.7 s deletes the lit route
-    at 0.6 s, still up, nothing more on its release; FUNC + NO held clears every route into FREQ, still up; the knob
+    In the routes popup, LFO1's route into FREQ lit (stock's DEST and DEP) with LFO2's and ENV1's of the record
+    (2026-12-01, the User's keys): YES tapped mutes, again unmutes; YES held 0.25 s toggles once; FUNC + NO held 0.25 s
+    (past the first repeat, short of 0.6 s) deletes the lit route at its release; FUNC + NO held 0.7 s deletes every
+    route into FREQ at 0.6 s, still up, nothing more on its release; NO held 0.25 s closes it at its press; the knob
     pushed and turned (the lit row moved), held past the first repeat, let go: still up. The popup closed: FUNC + the
     knob pushed 0.7 s resets FREQ to its default, no popup (2026-11-19: opened by a plain push; FUNC + push is stock's). An arrow held steps the lit row with its repeats (stock's
     lists' way). v1 took every repeat for a new press: NO's hold, the push's turn and FUNC + push's hold began again
@@ -1375,45 +1483,65 @@ def scenario_hold(a, report, sym):
     if visible() != 1:
         return
     e0 = erased()
-    panel.press_for(NO, 3)
-    panel.release_for(NO, 20)
-    check("hold: NO tapped mutes the lit route", muted() and erased() == e0 and visible() == 1,
+    panel.press_for(YES, 3)                             # (2026-12-01, the User: YES toggles, NO exits, FUNC + NO deletes
+    panel.release_for(YES, 20)                          # one, FUNC + NO held deletes all)
+    check("hold: YES tapped mutes the lit route", muted() and erased() == e0 and visible() == 1,
           f"{rig.record().hex()}, erased {erased() - e0}")
+    word_gone()
     panel.press_for(YES, 3)
     panel.release_for(YES, 20)
     word_gone()
-    check("hold: YES unmutes it", not muted(), rig.record().hex())
+    check("hold: YES tapped again unmutes it", not muted(), rig.record().hex())
     n0 = len(items)
-    panel.press_for(NO, 30)
-    panel.release_for(NO, 20)
-    reps = repeats_of(items, K_NO, n0)
-    check("hold: NO held 0.25 s (its repeats came, short of 0.6 s) mutes, deletes nothing", reps and muted()
-          and erased() == e0 and visible() == 1, f"repeats {len(reps)}, erased {erased() - e0}, {rig.record().hex()}")
+    panel.press_for(YES, 30)
+    panel.release_for(YES, 20)
+    reps = repeats_of(items, 10, n0)
+    check("hold: YES held 0.25 s (its repeats came) toggles once: muted", reps and muted() and visible() == 1,
+          f"repeats {len(reps)}, {rig.record().hex()}")
+    word_gone()
     panel.press_for(YES, 3)
     panel.release_for(YES, 20)
+    word_gone()
+    n0 = len(items)
+    panel.press_for(FUNC, 3)
+    panel.press_for(NO, 30)
+    panel.release_for(NO, 3)
+    panel.release_for(FUNC, 20)
+    reps = repeats_of(items, K_NO, n0)
+    check("hold: FUNC + NO held 0.25 s (its repeats came, short of 0.6 s): the lit route alone deleted, at the "
+          "release, still up", reps and erased() == e0 + 1 and param(4) >> 8 != 67 and into_freq() and not muted()
+          and visible() == 1, f"repeats {len(reps)}, erased {erased() - e0}, {rig.record().hex()}, "
+          f"LFO1 DEST {param(4):#06x}")
     word_gone()
     n0 = len(items)
     pressed = panel.ticks()
+    panel.press_for(FUNC, 3)
     panel.press_for(NO, 85)
     held = (erased(), visible())
-    panel.release_for(NO, 20)
+    panel.release_for(NO, 3)
+    panel.release_for(FUNC, 20)
     reps = repeats_of(items, K_NO, n0)
     steps = [b - a_ for a_, b in zip(reps, reps[1:])]
-    check("hold: NO held 0.7 s, its repeats coming every 8 ticks: the lit route deleted at 0.6 s, still up",
-          len(reps) >= 5 and held == (e0 + 1, 1) and param(4) >> 8 != 67, f"repeats at {[t - pressed for t in reps]}, "
-          f"erased {held[0] - e0} while held, LFO1 DEST {param(4):#06x}")
-    check("hold: ... let go: nothing more (no mute, still up)", erased() == e0 + 1 and not muted() and visible() == 1,
+    check("hold: FUNC + NO held 0.7 s, its repeats coming every 8 ticks: every route into FREQ deleted at 0.6 s "
+          "(LFO2's, ENV1's), still up", len(reps) >= 5 and held == (e0 + 3, 1) and not into_freq(),
+          f"repeats at {[t - pressed for t in reps]}, erased {held[0] - e0} while held, {rig.record().hex()}")
+    check("hold: ... let go: nothing more (still up)", erased() == e0 + 3 and visible() == 1,
           f"erased {erased() - e0}, {rig.record().hex()}")
     report["hold"] = {"repeat_first": first, "repeat_every": every,
                       "no_repeats": [t - pressed for t in reps], "repeat_steps": steps}
     word_gone()
-    panel.press_for(FUNC, 3)
-    panel.press_for(NO, 85)
-    panel.release_for(NO, 3)
-    panel.release_for(FUNC, 20)
-    check("hold: FUNC + NO held: every route into FREQ deleted (LFO2's, ENV1's), still up",
-          erased() == e0 + 3 and not into_freq() and visible() == 1,
-          f"erased {erased() - e0}, {rig.record().hex()}, LFO1 DEST {param(4):#06x}")
+    n0 = len(items)
+    o0 = m.long(sym["mxp_opens"])
+    panel.press_for(NO, 30)                             # NO held 0.25 s: closed at its press; its repeats and release
+    shut = visible()                                    # ours (nothing reopens, nothing else happens)
+    panel.release_for(NO, 20)
+    reps = repeats_of(items, K_NO, n0)
+    check("hold: NO (held 0.25 s, its repeats came) closes the popup at its press, nothing deleted",
+          reps and shut == 0 and visible() == 0 and erased() == e0 + 3 and m.long(sym["mxp_opens"]) == o0,
+          f"repeats {len(reps)}, visible {shut} then {visible()}")
+    panel.press_for(ENCODER_PUSH[k], 10)                # reopened by a plain short push, for the rest
+    panel.release_for(ENCODER_PUSH[k], 20)
+    check("hold: ... a plain push opens it again", visible() == 1, f"visible {visible()}")
     word_gone()
     n0 = len(items)
     panel.press_for(DOWN, 60)                            # DOWN held 0.5 s: the lit row steps with the repeats
@@ -1444,7 +1572,7 @@ def scenario_popsort(a, report, sym):
     same way)", MOD SETUP's rows too): routes into FREQ on LFO3 (its stock route 1), ENV1 (the record's) and MW (MOD
     SETUP's list at +262: 2026-11-21, measured on stock's MOD WHEEL page; until then read as PB) -> the rows LFO3 ENV1
     MW, then LFO1 LFO2 ENV2 VEL PB AT BC KEY. Turning the lit row changes that row's source only; (2026-11-21) MW's row
-    edits stock's entry (a turn, NO mutes, YES unmutes, the row kept); a depth turned to 0 or a route deleted moves no
+    edits stock's entry (a turn, YES mutes, YES again unmutes, the row kept); a depth turned to 0 or a route deleted moves no
     row while the popup is up (ENV1 turned to 0 goes at once, its row empty); the next open sorts anew"""
     from emulib.panel import DOWN, NO, UP, YES
     rig = popup_rig(a, sym, "popsort")
@@ -1521,11 +1649,11 @@ def scenario_popsort(a, report, sym):
     before = (first3(), env1(), others()[:3])
     turned = rig.turn(+1, 1)
     mw = struct.unpack(">hh", m.read(mod + 32, 4))
-    panel.tap(NO)                                       # NO mutes, YES unmutes: the entry kept, the row too
+    panel.tap(YES)                                      # YES mutes, YES again unmutes (2026-12-01): the entry and row kept
     rig.quiet()
     panel.tap(YES)
     rig.quiet()
-    check("popsort: the third row is MW's: its turn edits stock's entry only, NO / YES mute and unmute it, the row kept",
+    check("popsort: the third row is MW's: its turn edits stock's entry only, YES / YES mute and unmute it, the row kept",
           hint == (7, 0x0F00) and turned > 0 and mw == (0x0F00 + 0x100 * turned, 67)
           and struct.unpack(">hh", m.read(mod + 32, 4)) == mw and (first3(), env1(), others()[:3]) == before
           and m.long(sym["mxp_erased"]) == e0 and rig.visible() == 1 and order() == want,
@@ -1540,7 +1668,7 @@ def scenario_popsort(a, report, sym):
           order() == want and env1() is None and not drawn & 8 and drawn & 4, f"{order()}, ENV1 {env1()}, "
           f"rows drawn {drawn:#x}")
     panel.tap(UP)                                       # place 0: LFO3, deleted
-    rig.long_no()
+    rig.del_one()
     panel.screen("popsort_deleted")
     check("popsort: a long NO on the first row deletes LFO3's route 1, the rows kept",
           m.long(sym["mxp_erased"]) == e0 + 1 and param(dest3) >> 8 != 67 and env1() is None
@@ -1626,7 +1754,7 @@ def scenario_popjump(a, report, sym):
     stays. On FREQ, with the routes into it: none (the usual order), LFO2 + ENV1 + PB, LFO3 alone, VEL alone, ENV2 + KEY
     (each sorted at its open: used rows first). Each jump from every place against the model where the sorting splits a
     kind; plain UP / DOWN still one row; every UP / DOWN item (press, repeats, release) taken by the popup while up
-    (none reaches stock), FUNC's own items on to stock as before; FUNC + NO still deletes every route, FUNC + push while
+    (none reaches stock), FUNC's own items on to stock as before; FUNC + NO held still deletes every route, FUNC + push while
     up still ignored; FUNC + DOWN held: its repeats jump on (stock's lists' way), the last run kept"""
     from emulib.panel import DOWN, NO, UP
     rig = popup_rig(a, sym, "popjump")
@@ -1749,8 +1877,8 @@ def scenario_popjump(a, report, sym):
     e0 = m.long(sym["mxp_erased"])
     rig.func_push(300)
     still = rig.visible()
-    func_key(m, panel, NO)
-    check("popjump LFO2+ENV1+PB: after the jumps, FUNC + push while up still ignored (up), FUNC + NO still deletes "
+    rig.del_all()                                       # (2026-12-01: FUNC + NO held 0.6 s deletes all)
+    check("popjump LFO2+ENV1+PB: after the jumps, FUNC + push while up still ignored (up), FUNC + NO held still deletes "
           "every route into FREQ (LFO2's, ENV1's; 2026-11-21: PB's MOD SETUP entry too), still up",
           still == 1 and m.long(sym["mxp_erased"]) == e0 + 3
           and param(dests[1]) >> 8 != 67 and not [r_ for r_ in rig.routes() if r_[1] == 67] and rig.visible() == 1,
@@ -1954,7 +2082,7 @@ def identity(rig, tag, shots):
 
 
 def scenario_popglass(a, report, sym):
-    from emulib.panel import DOWN, NO, UP
+    from emulib.panel import DOWN, UP, YES
     if "mxp_parts" not in sym:
         check("popglass: the build draws the popup's moving layer alone (mxp_parts)", False, "a build before it")
         return
@@ -1987,13 +2115,13 @@ def scenario_popglass(a, report, sym):
     identity(rig, "scroll_bars", shots)
     for _ in range(2):                                                    # back to the top: LFO1's row lit
         panel.tap(UP)
-    panel.tap(NO)                                                         # mute (the word on screen: drawn whole)
+    panel.tap(YES)                                                        # mute (the word on screen: drawn whole)
     identity(rig, "mute_word", shots)
     rig.quiet()
     identity(rig, "muted", shots)
     move(rig, 9)
     identity(rig, "muted_bars", shots)
-    rig.long_no()                                                         # delete
+    rig.del_one()                                                         # delete
     rig.quiet()
     identity(rig, "deleted", shots)
     move(rig, 10)
@@ -2309,6 +2437,139 @@ def scenario_relay(a, report, sym):
     report["relay"] = {"frames": a.frames, "differ": len(diff), "rows_moved": len(moved), "stale_differ": stale}
 
 
+MODE_WORD, USB_CLEAR = 0x4058F2A8, 0x4013419C   # stock's USB mode word; its clear (every USB setup: 0x80008000, 0x5b40 B)
+MK_HOMES = {6: 0x8000BB70, 5: 0x8000CB40, 2: 0x8000CB40}   # (round 2 B) csrc/include/sram_pool.h SP_MK_A / SP_MK_B
+MK_A_END, MK_TAB_B = 0x8000CB40, 228                        # SP_MK_A_END; a table (SP_TAB_B)
+
+
+def mk_tok(mode):
+    return 0x4D4B5200 ^ ((mode << 4) & 0xFFFFFFFF)
+
+
+def mk_armed(m, sym):
+    """-> the home the frame reads the live tables from now (matrix.c mk_tabs), or 0 (the DDR masters)"""
+    arm, home, mode = m.long(sym["mk_arm"]), m.long(sym["mk_home"]), m.long(MODE_WORD)
+    return home if arm == mk_tok(mode) and home and m.long(home) == arm else 0
+
+
+def mk_same_as_masters(m, sym, home):
+    from dnfw.waverider import pages as PG
+    from emulib import mxlayout
+    L = mxlayout.of_magic(m.long(PG.MX_RAM))
+    want = b"".join(bytes(m.read(PG.MX_RAM + L.tab + L.tab_b * (2 * t + (m.long(PG.MX_RAM + 92 + 4 * t) & 1)), L.tab_b))
+                    for t in range(16))
+    return bytes(m.read(home + 16, 16 * L.tab_b)) == want
+
+
+def scenario_mkswap(a, report, sym):
+    """(2026-12-02, round 2 B: csrc/include/sram_pool.h MK, matrix.c mk_poll) the live route tables' mode-keyed homes
+    across USB setups. Two machines from the snapshot with the same routes (two a row) and the same frames (mod_eval,
+    the LFOs moving): the reference with the mode word at 0 throughout (no home: every frame reads the DDR masters),
+    the other through the events of a USB life: the snapshot's mode (its home armed by mx_poll), stock's USB setup
+    clear (0x4013419c over 0x80008000..0x8000db40: the home's token zeroed, the frame falls back at once, mx_poll copies
+    it in again), a switch to each other mode (the token's mode differs: the frame falls back; mx_poll drops it and arms
+    the new mode's home), a mode with no home (DDR), and back. mx_poll runs at the same frames in both. Every frame of
+    every row must be heard the same, the frame must use a home in the frames it can and none right after a clear or a
+    switch, and an armed home must hold the masters' bytes.
+
+    A frame inside a USB setup's clear (2026-12-02; sram-pool-round2.md 11): the clear runs in the USB bottom half at
+    level 4 and the frame at level 5 [D], so a frame may land anywhere inside the clear, never the clear inside a frame.
+    Stock's clear 0x4013419c goes upwards a long at a time, so such a frame finds the clear stopped at some address:
+    here stock's own clear run up to just below a home's token (the home must still be used, whole), just past it (no
+    home used), into the middle of the tables, and into the other home. Negative control ("neg", a third machine): the
+    same up to home A armed, then a clear modelled the wrong way round, from the home's top down, stopped above the
+    token (tables 8..15 zero, the token kept): the frame still uses the home and must be heard differently, or the
+    comparison could not see a half-cleared home"""
+    plan = plan_one()
+    slots = [(v, p[3]) for v, p in enumerate(plan)] + [(v, p[3] + 1) for v, p in enumerate(plan)]
+    rate_frames = max(a.frames, 190)
+    start = {}
+
+    def routed(name):
+        m = setup(a.build, a.snapshot)
+        start.setdefault("mode", m.long(MODE_WORD))
+        for v, (lfo, wave, mult, slot, dep, base) in enumerate(plan):
+            m.write(VSOUND + 4 * v, struct.pack(">I", sound(m, v)))
+            set_cell(m, v, slot, base)
+            for k in (1, 2, 3):
+                set_lfo(m, v, k, wave, mult, 0, ATT_FULL)
+            r = put_routes(m, sym, v, [(lfo - 1, slot, dep), (2 - (lfo - 1) % 3, slot + 1, 0x6000)])
+            check(f"mkswap ({name}): row {v}'s routes put in its sound's record", r == 0, f"{r:#x}")
+        return m
+
+    first, others = 6, [5, 2]                  # (B serves 5 and 2: the switch 5 -> 2 keeps the home, not the token)
+    plan_ev = {0: ("mode", first), 1: ("poll",), 12: ("clear",), 20: ("poll",), 30: ("mode", others[0]), 36: ("poll",),
+               50: ("mode", others[-1]), 56: ("poll",), 70: ("mode", 3), 76: ("poll",), 90: ("mode", first),
+               96: ("poll",), 104: ("clear",), 105: ("mode", others[0]), 110: ("poll",)}
+    ha, hb = MK_HOMES[6], MK_HOMES[5]
+    mid = 16 + MK_TAB_B * 8                    # (the token, 12 zero bytes, tables 0..7)
+    plan_ev.update({118: ("cut", hb), 126: ("cut", hb + 4), 132: ("poll",), 140: ("cut", hb + mid), 146: ("poll",),
+                    154: ("mode", 6), 160: ("poll",), 168: ("cut", ha + 16 + MK_TAB_B * 3), 174: ("poll",),
+                    180: ("cut", ha)})
+    neg_at, neg_end = 168, 173
+    heard, armed_at = {}, {}
+    for label in ("ddr", "homes", "neg"):
+        m = routed(label)
+        rate = m.long(MO.RATE)
+        o1, o2 = m.alloc(256), m.alloc(256)
+        out, arm = [], []
+        for f in range(neg_end if label == "neg" else rate_frames):
+            ev = plan_ev.get(f)
+            if label == "neg" and f == neg_at:     # the wrong-way clear: from the home's top down, stopped above the token
+                m.write(ha + mid, bytes(MK_A_END - ha - mid))
+                m.flush()
+                ev = None
+            if ev and ev[0] == "mode":
+                m.write(MODE_WORD, struct.pack(">I", 0 if label == "ddr" else ev[1]))
+            elif ev and ev[0] in ("clear", "cut") and label != "ddr":
+                m.flush()
+                m.call(USB_CLEAR, 0x80008000, 0x5B40 if ev[0] == "clear" else ev[1] - 0x80008000)
+            if ev and ev[0] == "poll":
+                m.flush()
+                m.call(sym["mx_poll"])
+            m.flush()
+            m.call(MO.SMOOTHER, MO.SRC)
+            m.call(sym["mod_eval"], MO.OUT, rate, 1, 1, o1, o2, 0, limit=4_000_000)
+            out.append([MO.u16(m, MO.OUT + 2 * MO.idx(v, s)) for v, s in slots])
+            h = mk_armed(m, sym)
+            arm.append(h)
+            if h and ev and ev[0] == "poll":
+                check(f"mkswap: frame {f}, the home {h:#x} armed holds the masters' tables", mk_same_as_masters(m, sym, h))
+        heard[label], armed_at[label] = out, arm
+        report.setdefault("mkswap", {})[label] = {"arms": m.long(sym["mk_arms"]), "drops": m.long(sym["mk_drops"]),
+                                                  "aborts": m.long(sym["mk_aborts"]), "bad": m.long(sym["mk_bad"])}
+    diff = [(f, k) for f in range(rate_frames) for k in range(len(slots)) if heard["ddr"][f][k] != heard["homes"][f][k]]
+    neg = [(f, k) for f in range(neg_at, neg_end) for k in range(len(slots)) if heard["ddr"][f][k] != heard["neg"][f][k]]
+    check("mkswap: negative control, a home cleared from its top with its token kept is still used",
+          all(armed_at["neg"][f] == ha for f in range(neg_at, neg_end)),
+          str([hex(x) for x in armed_at["neg"][neg_at:neg_end]]))
+    check("mkswap: negative control, that half-cleared home is heard differently (the comparison sees it)", bool(neg),
+          f"{len(neg)} cells differ in frames {neg_at}..{neg_end - 1}")
+    check("mkswap: the negative control matched the homes run until its wrong-way clear",
+          heard["neg"][:neg_at] == heard["homes"][:neg_at])
+    moved = [v for v in range(16) if len({heard["ddr"][f][v] for f in range(rate_frames)}) > 1]
+    arm = armed_at["homes"]
+    check("mkswap: every frame of every row heard the same with the homes as from the DDR tables", not diff,
+          f"{len(diff)} differ, first {diff[:3]}" if diff else f"{rate_frames} frames x {len(slots)} cells")
+    check("mkswap: the routes moved the slots (the comparison means something)", len(moved) >= 12, f"{len(moved)} rows")
+    check("mkswap: the reference never used a home", not any(armed_at["ddr"]))
+    want = {1: MK_HOMES[first], 20: MK_HOMES[first], 36: MK_HOMES[others[0]], 56: MK_HOMES[others[-1]],
+            96: MK_HOMES[first], 110: MK_HOMES[others[0]],
+            118: hb, 125: hb, 132: hb, 146: hb, 160: ha, 174: ha, 180: ha, 189: ha}   # (118, 180: the clear stopped
+    #                                                                                     below the token: home whole)
+    check("mkswap: the frame used each mode's own home after mx_poll armed it",
+          all(arm[f] == h for f, h in want.items()), str({f: hex(arm[f]) for f in want}))
+    gone = [12, 13, 19, 30, 35, 50, 55, 70, 76, 89, 104, 109, 126, 131, 140, 145, 154, 159, 168, 173]
+    check("mkswap: no home used after a clear, a switch, or in a mode with none, until mx_poll armed one",
+          not any(arm[f] for f in gone), str({f: hex(arm[f]) for f in gone if arm[f]}))
+    r = report["mkswap"]["homes"]
+    check("mkswap: drops counted (the clears and the switches), no table found differing", r["drops"] >= 3 and r["bad"] == 0,
+          str(r))
+    report["mkswap"].update({"frames": rate_frames, "differ": len(diff), "neg_differ": len(neg),
+                             "start_mode": start.get("mode"),
+                             "armed_frames": sum(1 for x in arm if x)})
+
+
 # --- (2026-11-19, the User) DEP, the LFO's global attenuverter (csrc/matrix/atten.c, hooks.S lfo_fast) ------------------
 SAVER, LOADER = 0x400DD80A, 0x400DD34E  # stock's live -> stored (stored, live) and stored -> live (live, stored)
 
@@ -2402,7 +2663,7 @@ def scenario_att(a, report, sym):
         for v in range(16):
             dep = deps[v % len(deps)]
             neg = struct.unpack(">i", m.read(lfo_word(m, sym, v, 0), 4))[0]
-            out = struct.unpack(">i", m.read(lfo_word(m, sym, v, 0) - m.long(sym["mx_kof"]) + 84, 4))[0]
+            out = struct.unpack(">i", m.read(lfo_out(v, 0), 4))[0]
             want_src = ((out * atab[dep >> 7]) >> 31)
             w40 = max(0, min(TOP, 0x3000 + ((-2 * (0x7000 - NONE) * neg) >> 31)))
             w41 = max(0, min(TOP, 0x3000 + ((-2 * (0x6800 - NONE) * neg) >> 31)))
@@ -3011,15 +3272,73 @@ def scenario_inslock(a, report, sym):
     report["inslock"] = {"lock": lock, "tail": list(tail), "delay_periods": delay}
 
 
+F2_TAG, F2_DEST = 0x0015, 0xCE         # WT_FLT2; FILTER 2's destinations: 0xCE + kind (csrc/filter2/f2.h)
+F2_ATK, F2_DEL, F2_TYPE, F2_G = 8, 12, 0, 1
+
+
+def f2_words(m, sym, v):
+    """voice V's four words (2026-11-26: the header's 2, then 4 a slot)"""
+    return struct.unpack(">4I", m.read(sym["f2_pkt"] + 4 * (2 + 4 * v), 16))
+
+
+def scenario_f2route(a, report, sym):
+    """(2026-11-25, the User: "FILTER 2 like filter 1"; 2026-11-26: "the same as filter 1, plus OFF") FILTER 2's
+    destinations in the frame (mx_eval, f2_prep / f2_frame): track 1 on ANALOG SVF (its WT_FLT2 field, 20 bytes: TYPE 7,
+    G 38, ATK 20, SUS 30, DEL 10). No route: voice 1's four words are the track's values every frame. LFO1 routed into
+    ATK (0xD6), DEL (0xDA), G (0xCF, MODE's destination revived) and the retired TYPE (0xCE, MODL's): ATK, DEL and G
+    follow the LFO (each packed value one of the frame's routes worked out, within a frame of packing), TYPE stays the
+    track's every frame (unheard)"""
+    rep = {}
+    field = bytes([7, 38, 0, 0, 64, 127, 0, 0, 100, 0, 20, 64, 30, 64, 10, 0, 0, 127, 0, 2])     # f2.h's 20 bytes
+    for label in ("none", "route"):
+        m = setup(a.build, a.snapshot)
+        for v in range(16):
+            m.write(VSOUND + 4 * v, struct.pack(">I", sound(m, v)))
+            for k in (1, 2, 3):
+                set_lfo(m, v, k, k, 4, 0, ATT_FULL)
+        r = put_field(m, sym, 0, F2_TAG, field)
+        check(f"f2route ({label}): track 1's FILTER 2 field put", r == 0, f"{r:#x}")
+        if label == "route":
+            r = put_routes(m, sym, 0, [(0, F2_DEST + F2_ATK, TOP), (0, F2_DEST + F2_DEL, TOP),
+                                       (0, F2_DEST + F2_TYPE, TOP), (0, F2_DEST + F2_G, TOP)])
+            check("f2route: LFO1's routes into ATK, DEL, TYPE and G put", r == 0, f"{r:#x}")
+        m.flush()
+        m.call(sym["mx_poll"])
+        m.call(sym["f2_poll"])
+        got, want = [], []
+        for f in range(64):
+            out = int(0x7FFFFFFF * math.sin(2 * math.pi * f / 24.0))
+            set_out(m, sym, 0, 0, out)
+            m.call(sym["mx_eval"], MO.OUT)
+            w0, w1, w2, w3 = f2_words(m, sym, 0)
+            got.append((w2 & 0x7F, w3 & 0x7F, w0 >> 22 & 0x7F, w1 >> 28 & 0xF, w0 & 0x7FFF))
+            d = (2 * (TOP - NONE) * out) >> 31 if label == "route" else 0
+            want.append(tuple(max(0, min(TOP, (b << 8) + d)) >> 8 for b in (20, 10, 38)))
+        steady = [g for g in got[2:]]
+        if label == "none":
+            check("f2route (no route): voice 1's words are the track's every frame (ATK 20, DEL 10, G 38, SVF, FREQ "
+                  "100)", all(g == (20, 10, 38, 7, 100 << 8) for g in steady), str(sorted(set(steady))[:4]))
+        else:
+            off = [f for f in range(2, 64) if got[f][:3] not in (want[f], want[f - 1])]
+            moved = all(len({g[i] for g in steady}) > 2 for i in range(3))
+            check("f2route: ATK, DEL and G (0xCF) follow LFO1 (each packed value the frame's or the frame before's)",
+                  not off and moved, f"off {off[:4]}, {len({g[2] for g in steady})} G values")
+            check("f2route: the route into the retired TYPE is unheard (SVF every frame)",
+                  all(g[3] == 7 for g in steady), str(sorted({g[3] for g in steady})))
+        rep[label] = got[:16]
+    report["f2route"] = rep
+
+
 def main() -> int:
     p = argparse.ArgumentParser()
     p.add_argument("--build", required=True)
     p.add_argument("--snapshot", default=MO.SNAP)
-    p.add_argument("--scenario", default="exact,env,env1lfo,env2pop,env2more,popup,plainpush,hold,popsort,popjump,env2jump,popglass,env2lock,titles,env2page,cost,para,relay,attexact,attslide,att,attsave,attpool,attcopy,attsnap,env2att,pernote,inslive,inslock")
+    p.add_argument("--scenario", default="exact,env,env1lfo,env2pop,env2more,popup,pagekey,plainpush,hold,popsort,popjump,env2jump,popglass,env2lock,titles,env2page,cost,para,relay,attexact,attslide,att,attsave,attpool,attcopy,attsnap,env2att,pernote,inslive,inslock,f2route")
     p.add_argument("--frames", type=int, default=240)
     p.add_argument("--json", default=None)
     a = p.parse_args()
     sym = json.loads((HERE.parent / "src/dnfw/mods/waverider_code.json").read_text())["layout"]
+    LFO_SYM.update(sym)
     report = {}
     for sc in a.scenario.split(","):
         print(f"  --- {sc} ---", flush=True)
@@ -3028,6 +3347,8 @@ def main() -> int:
          "env2pop": lambda: scenario_env2pop(a, report, sym),
          "env2more": lambda: scenario_env2more(a, report, sym),
          "popup": lambda: scenario_popup(a, report, sym),
+         "mkswap": lambda: scenario_mkswap(a, report, sym),
+         "pagekey": lambda: scenario_pagekey(a, report, sym),
          "plainpush": lambda: scenario_plainpush(a, report, sym),
          "hold": lambda: scenario_hold(a, report, sym),
          "popsort": lambda: scenario_popsort(a, report, sym),
@@ -3047,7 +3368,8 @@ def main() -> int:
          "attslide": lambda: scenario_attslide(a, report, sym), "attcopy": lambda: scenario_attcopy(a, report, sym),
          "attsnap": lambda: scenario_attsnap(a, report, sym),
          "pernote": lambda: __import__("emu_pernote").scenario_pernote(sys.modules[__name__], a, report, sym),
-         "inslive": lambda: scenario_inslive(a, report, sym), "inslock": lambda: scenario_inslock(a, report, sym)}[sc]()
+         "inslive": lambda: scenario_inslive(a, report, sym), "inslock": lambda: scenario_inslock(a, report, sym),
+         "f2route": lambda: scenario_f2route(a, report, sym)}[sc]()
     report["ok"] = not FAILS
     if a.json:
         pathlib.Path(a.json).write_text(json.dumps(report, indent=1))

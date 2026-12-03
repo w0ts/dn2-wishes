@@ -6,7 +6,7 @@
 
 The decoders are digikit's `tools/sharc_disasm.py` and, through
 `tools/selmap`, the one in `js216/selache` (GPL-3.0; built out of tree,
-never vendored -- `docs/sharc-selache.md`).
+never vendored -- `docs/research/sharc/sharc-selache.md`).
 
 ## The oracle, and why it can say "wrong"
 

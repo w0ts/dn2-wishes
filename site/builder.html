@@ -1,0 +1,418 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>w0ts / Wishes · Builder</title>
+
+<link rel="icon" type="image/png" href="data:image/png;base64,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">
+<link rel="apple-touch-icon" href="icons/wishes-180.png">
+<link rel="stylesheet" href="https://w0ts.github.io/site-style/common.css">
+<link rel="stylesheet" href="wishes.css">
+<style>
+/* the builder's own layout: common.css does the rest */
+/* each .file row has its own Choose… button (and takes a drop): the browser's own file input stays hidden */
+input[type=file] { display: none; }
+.verdict { font-weight: 600; }
+#result:empty, #iState:empty { display: none; }
+ol.phases li[hidden] { display: none; }
+#iLog:empty, #mtInstall:empty, #mtInstallFlash:empty { display: none; }
+#iConn { display: inline-flex; }
+#result .hashes { display: grid; grid-template-columns: max-content 1fr; gap: 2px var(--sp-3); font-size: 14px; margin: var(--sp-1) 0 0; }
+#result .hashes span { overflow-wrap: anywhere; }
+.card .body { padding-top: var(--sp-1); }
+/* one line a stock file: its name, the file chosen (cut short when long), Choose… (the User, 2026-11-27) */
+.file { grid-template-columns: max-content minmax(0, 1fr) auto; }
+.file > span { grid-column: 1; grid-row: 1; }
+.file small { grid-column: 2; grid-row: 1; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.file > button { grid-column: 3; grid-row: 1; }
+</style>
+<script src="wishes-verdict.js"></script>
+<script src="mt/multitone-midi.js"></script>
+<script src="mt/multitone-fw.js"></script>
+<script src="mt/multitone-flash.js"></script>
+<script src="mt/multitone-install.js"></script>
+<!--w0ts:switcher-->
+</head>
+<body>
+<div id="testBanner" class="banner err" hidden>TEST BUILD: local test switch on. This file passed the brick-risk steps only, NOT the release clearing.</div>
+<main>
+  <!--w0ts:header-->
+  <section>
+    <p class="lead"><span id="src" class="mono"></span></p>
+  </section>
+
+  <section>
+    <h2>1 · Stock files (.syx or .zip)</h2>
+    <div class="files">
+      <label class="file" data-k="dn2"><span><b>Digitone II OS 1.12</b></span><button type="button" class="quiet">Choose…</button><small>not chosen</small><input type="file" accept=".syx,.zip"></label>
+      <label class="file" data-k="dt2"><span><b>Digitakt II OS 1.17</b> (or 1.16)</span><button type="button" class="quiet">Choose…</button><small>not chosen</small><input type="file" accept=".syx,.zip"></label>
+      <label class="file" data-k="md"><span><b>Machinedrum UW OS 1.63</b></span><button type="button" class="quiet">Choose…</button><small>not chosen</small><input type="file" accept=".syx,.bin,.zip"></label>
+      <label class="file" data-k="mnm"><span><b>Monomachine SFX-6/60 OS 1.32B</b></span><button type="button" class="quiet">Choose…</button><small>not chosen</small><input type="file" accept=".syx,.zip"></label>
+    </div>
+    <p class="note"><a href="#" id="forget">Forget my files</a></p>
+  </section>
+
+  <section>
+    <h2>2 · Build</h2>
+    <div class="row" id="verRow" hidden><label for="ver"><b>Release</b></label><select id="ver"></select></div>
+    <div id="release"></div>
+    <div class="row"><button id="go" disabled>Build</button><span id="state" class="tag">waiting for the files</span></div>
+    <div id="log" class="log"></div>
+    <div id="result"></div>
+    <div class="row"><button id="save" class="quiet" disabled>Save the .syx</button></div>
+  </section>
+
+  <section id="installSec">
+    <h2>3 · Install</h2>
+    <div class="row"><span id="iConn"></span></div>
+    <ol class="phases" id="iSteps">
+      <li data-k="conn">Connect</li>
+      <li data-k="mt">Multitone</li>
+      <li data-k="mtinst" hidden>Install Multitone</li>
+      <li data-k="back" hidden>Restart</li>
+      <li data-k="slot">Wishes to a slot</li>
+      <li data-k="pick">PICK</li>
+    </ol>
+    <div class="row"><span id="iState" class="tag"></span></div>
+    <div id="mtInstall"></div>
+    <div id="mtInstallFlash"></div>
+    <div class="row"><button id="iGo" type="button" disabled>Install Wishes</button></div>
+    <pre id="iLog" class="log"></pre>
+  </section>
+
+
+</main>
+<script>
+"use strict";
+const $ = (s, el = document) => el.querySelector(s);
+const DATA = "wishes/";
+const KEYS = ["dn2", "dt2", "md", "mnm"];
+const files = {};
+let releases = [], release = null, record = null, worker = null, built = null;
+// the local test switch (wishes-verdict.js localTestAllowed): off unless localhost + a --preview site + the row's local_test
+const env = { hostname: location.hostname, preview: false, query: location.search };
+const verdictOf = (r, rec, got) => (r && r.test ? WishesVerdict.verdictTest(r, rec, got) : WishesVerdict.verdictLocal(r, rec, got, env));
+const testOn = () => WishesVerdict.localTestAllowed(env, release) || !!(release && release.test);
+const TEST_WARN = "TEST build: checked for brick risks only, not a release; for testing.";
+
+function fmt(n) { return Number(n).toLocaleString("en-US"); }
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+async function hex(buf) {
+  const h = await crypto.subtle.digest("SHA-256", buf);
+  return [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+async function getJson(url) {
+  const r = await fetch(url, { cache: "no-cache" });
+  if (!r.ok) { const e = new Error(url + ": " + r.status); e.status = r.status; throw e; }
+  return r.json();
+}
+
+// -- remembered files (IndexedDB; a convenience: the page works without it) --
+function idb() {
+  return new Promise((ok, no) => {
+    try {
+      const r = indexedDB.open("wishes-builder", 1);
+      r.onupgradeneeded = () => r.result.createObjectStore("files");
+      r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+    } catch (e) { no(e); }
+  });
+}
+async function remember(k, f) {
+  try { const db = await idb(); db.transaction("files", "readwrite").objectStore("files").put(f, k); } catch (e) { /* not kept */ }
+}
+async function recall() {
+  try {
+    const db = await idb();
+    for (const k of KEYS) {
+      const f = await new Promise(ok => { const r = db.transaction("files").objectStore("files").get(k); r.onsuccess = () => ok(r.result); r.onerror = () => ok(null); });
+      if (f) setFile(k, f, false);
+    }
+  } catch (e) { /* nothing remembered */ }
+}
+$("#forget").onclick = async (ev) => {
+  ev.preventDefault();
+  try { const db = await idb(); db.transaction("files", "readwrite").objectStore("files").clear(); } catch (e) { /* */ }
+  for (const k of Object.keys(files)) delete files[k];
+  document.querySelectorAll(".file small").forEach(s => s.textContent = "not chosen");
+  refresh();
+};
+function setFile(k, f, keep = true) {
+  files[k] = f;
+  $(`.file[data-k=${k}] small`).textContent = `${f.name} · ${fmt(f.size)} bytes`;
+  if (keep) remember(k, f);
+  refresh();
+}
+document.querySelectorAll(".file").forEach(el => {
+  const k = el.dataset.k, inp = $("input", el);
+  $("button", el).onclick = () => inp.click();
+  inp.onchange = () => inp.files[0] && setFile(k, inp.files[0]);
+  el.ondragover = (e) => { e.preventDefault(); el.classList.add("over"); };
+  el.ondragleave = () => el.classList.remove("over");
+  el.ondrop = (e) => { e.preventDefault(); el.classList.remove("over"); if (e.dataTransfer.files[0]) setFile(k, e.dataTransfer.files[0]); };
+});
+
+// -- the release: its one build, its gate record and its own measured figures --
+function bar(label, b) {
+  const pct = Math.min(100, 100 * b.used / b.limit);
+  return `<div class="bar"><b>${label}</b><div class="track"><div class="fill ${pct > 98.5 ? "warn" : ""}" style="width:${pct.toFixed(2)}%"></div></div>
+    <span class="fig">${fmt(b.used)} of ${fmt(b.limit)} B · ${fmt(b.limit - b.used)} free</span></div>`;
+}
+function isCleared() { return !!(release && !release.test && release.gate && record && !record.scope && WishesVerdict.cleared(record, release.sha256)); }
+function testCleared() { return !!(release && release.test && WishesVerdict.verdictTest(release, record, release.sha256).save); }
+function drawRelease() {
+  const r = release, ok = isCleared();
+  const gate = ok ? `<span class="tag accent">CLEARED</span>` : (testOn() ? `<span class="tag err">TEST BUILD (brick-risk steps only)</span>` : `<span class="tag err">NOT CLEARED</span>`);
+  $("#release").innerHTML = `<div class="card accent"><div class="card-head"><h3>Wishes v${esc(r.release)}</h3>${gate}</div><div class="body">
+    <dl class="kv"><dt>file</dt><dd class="mono">${esc(r.file)}</dd>
+      <dt>sha256</dt><dd class="mono">${esc(r.sha256)}</dd>
+      <dt>gate</dt><dd>${ok ? `cleared ${esc(record.date || "")}: ${Object.keys(record.gates).length} gates passed`
+        : testCleared() ? `<span class="tag err">${TEST_WARN}</span> ${esc(record.date || "")}: ${Object.keys(record.gates).length} steps passed`
+        : WishesVerdict.localTestAllowed(env, r) ? "local build from source (this computer only): no gate cleared it; Save and Install are offered for this exact sha256"
+        : "no gate record clears this file: the page will build it but offers no Save"}</dd>
+      <dt>for</dt><dd>Digitone II OS ${esc(r.os)}</dd></dl>
+    <div class="bars">${r.budgets ? bar("DSP upload", r.budgets.dsp_upload) + bar("USB image", r.budgets.usb) : ""}</div>
+  </div></div>`;
+}
+function noRelease(html) {
+  release = null; record = null; built = null;
+  $("#release").innerHTML = html;
+  $("#src").textContent = "";
+  $("#state").className = "tag"; $("#state").textContent = "nothing to build";
+  refresh();
+}
+
+function refresh() {
+  const need = release ? release.inputs : KEYS;
+  for (const el of document.querySelectorAll(".file")) el.hidden = !need.includes(el.dataset.k);
+  const ready = !!release && need.every(k => files[k]);
+  const busy = $("#go").dataset.busy === "1";
+  $("#go").disabled = !ready || busy;
+  if (release && !busy && !built) { $("#state").className = "tag"; $("#state").textContent = ready ? "ready" : "waiting for the files"; }
+}
+
+// -- build --
+$("#go").onclick = async () => {
+  if (!release) return;
+  built = null; iDraw();
+  $("#save").disabled = true;
+  $("#result").innerHTML = "";
+  $("#log").textContent = "";
+  $("#go").dataset.busy = "1"; $("#go").disabled = true;
+  $("#state").innerHTML = '<span class="spin"></span> building';
+  const t0 = Date.now();
+  const r = release, rec = record;
+  const payload = { zip: DATA + r.zip, zipSha: r.zip_sha256, modVersion: r.mod_version, dn2Sha: r.dn2_sha256,
+    inputs: r.inputs, files: {} };
+  for (const k of r.inputs) payload.files[k] = { name: files[k].name, bytes: new Uint8Array(await files[k].arrayBuffer()) };
+  if (!worker) worker = new Worker("builder-worker.js");
+  worker.onmessage = async (e) => {
+    const d = e.data;
+    if ("log" in d) { const l = $("#log"); l.textContent += d.log + "\n"; l.scrollTop = l.scrollHeight; return; }
+    $("#go").dataset.busy = "0";
+    if (d.error) { $("#state").className = "tag err"; $("#state").textContent = "stopped"; $("#result").innerHTML = `<p class="msg err">${esc(d.error)}</p>`; refresh(); return; }
+    await done(d.done, r, rec, (Date.now() - t0) / 1000, d.stock);
+    refresh();
+  };
+  worker.onerror = (e) => {
+    $("#go").dataset.busy = "0";
+    $("#state").className = "tag err"; $("#state").textContent = "stopped";
+    $("#result").innerHTML = `<p class="note bad">The build's worker stopped: ${esc(e.message || "no message (out of memory?)")}. Reload the page and try again.</p>`;
+    worker = null; refresh();
+  };
+  worker.postMessage(payload);
+};
+
+async function done(syx, r, rec, secs, stock) {
+  const got = await hex(syx);
+  const v = verdictOf(r, rec, got);
+  // the stock file the build was made from, kept only when it is Elektron's own 1.12
+  const stockOk = !!(stock && r.dn2_sha256 && (await hex(stock)) === r.dn2_sha256);
+  built = v.save ? { syx, got, r, rec, stock: stockOk ? stock : null } : null;
+  iDraw();
+  $("#state").className = "tag " + (v.save ? "accent" : "err");
+  $("#state").textContent = v.save ? (v.test ? "TEST BUILD" : "CLEARED") : "do not flash";
+  $("#result").innerHTML = `<p class="msg ${v.save ? "ok" : "err"}"><span class="verdict">${esc(v.text)}</span> Built in ${secs.toFixed(0)} s.</p>
+    <div class="hashes"><b>your build</b><span class="mono">${esc(got)}</span>
+    <b>cleared file</b><span class="mono">${r.gate && WishesVerdict.cleared(rec, r.sha256) ? esc(v.want) : "none: no gate record clears this release (its build: " + esc(v.want || "?") + ")"}</span></div>`;
+  $("#save").disabled = !v.save;
+}
+
+$("#save").onclick = async () => {
+  if (!built) return;
+  // once more, on the bytes about to leave the page
+  const v = verdictOf(built.r, built.rec, await hex(built.syx));
+  if (!v.save) { $("#save").disabled = true; return; }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([built.syx], { type: "application/octet-stream" }));
+  a.download = built.r.file; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+};
+
+// -- install Wishes as a Multitone guest, into a +Drive slot, then PICK it; Multitone first where it is missing. Wishes
+//    is never flashed (the User, 2026-11-25: "wishes does not recommend to flash multitone. we force it"; "we dont
+//    offer to flash wishes, only to drive+"; "Remove it now"). Multitone's components: the connection (multitone-midi.js), its receiver (multitone-fw.js), its
+//    installer with its own flasher (multitone-install.js, multitone-flash.js), handed the step 1 stock file --
+const I = { conn: null, mt: null, present: null, installer: null, busy: false, done: false, cleared: null };
+function iStep(k, st, text) {
+  const li = document.querySelector(`#iSteps li[data-k=${k}]`);
+  li.hidden = false;
+  if (st) li.dataset.st = st; else delete li.dataset.st;
+  if (text !== undefined) li.title = text;
+}
+function iLog(t) { const l = $("#iLog"); l.textContent += new Date().toISOString().slice(11, 23) + " " + t + "\n"; l.scrollTop = l.scrollHeight; }
+function iSay(cls, text) { $("#iState").className = "tag " + cls; $("#iState").textContent = text; }
+function iDraw() {
+  $("#iGo").disabled = !built || I.busy || I.present !== true || !I.conn || !I.conn.connected;
+}
+async function iProbe() {
+  const p = I.conn && I.conn.ports;
+  if (!p) return;
+  if (I.mt) { try { I.mt.abort(); } catch (_) { /* the last port's */ } }
+  const mt = MultitoneFw.createManager({ send: (b) => p.output.send(b), log: iLog, INFO_TIMEOUT_MS: 1500 });
+  I.mt = mt;
+  p.input.addEventListener("midimessage", (e) => { const b = e.data; if (I.mt === mt && b && b.length > 6 && b[4] === 0x7D && b[5] === 0x03) mt.receive(b); });
+  let info = null;
+  try { info = await mt.info(2); } catch (_) { info = null; }
+  if (I.mt !== mt) return;
+  const was = I.present;
+  I.present = !!info;
+  if (info) {
+    iStep("mt", "done", info.bootedAsGuest ? "a guest runs" : "");
+    if (was === false) iStep("back", "done");
+    iSay("accent", "Multitone");
+  } else {
+    iStep("mt", "fail", "no Multitone");
+    iStep("mtinst", "on");
+    iSay("", "no Multitone");
+    iInstaller();
+  }
+  iDraw();
+}
+async function iInstaller() {
+  if (I.installer) return;
+  if (I.cleared === null) { try { I.cleared = await getJson("mt/multitone.json"); } catch (_) { I.cleared = []; } }
+  const f = files.dn2;
+  I.installer = MultitoneInstall.mount($("#mtInstall"), {
+    flasherEl: $("#mtInstallFlash"), cleared: Array.isArray(I.cleared) ? I.cleared : [], connection: I.conn,
+    worker: "mt/install-worker.js",
+    stock: f ? { bytes: new Uint8Array(await f.arrayBuffer()), name: f.name } : null,
+    onState: (s) => {
+      iStep("mtinst", s.ok ? (s.step === "result" ? "done" : "on") : "fail", s.text);
+      if (s.step === "blocked") iSay("err", s.text);
+      if (s.step === "result" && s.ok) iStep("back", "on", "waiting for the DN2");
+    },
+  });
+}
+async function iGo() {
+  if (!built || I.busy || I.present !== true) return;
+  const fw = MultitoneFw.checkFirmware(built.syx);
+  if (!fw.ok) { iSay("err", "not sendable"); iLog(fw.errors.join("; ")); return; }
+  const name = `Wishes v${built.r.release}`;
+  if (built.r.test && !confirm(`${TEST_WARN}\n\nThis is the hidden TEST entry, not a published release. Continue?`)) return;
+  I.busy = true; iDraw(); $("#iLog").textContent = "";
+  try {
+    iStep("slot", "on"); iSay("", "slots");
+    // the slot Wishes is in: by the slot's identity (Multitone protocol 6: the MTID record, registry id WISH; the User,
+    // 2026-11-28: "no slot name, id in the protocol"); a DN2 without identity records still has the name this page wrote
+    const WISH = (MultitoneFw.REGISTRY.firmwares.find((f) => f.id === "WISH") || {}).number;
+    const all = await I.mt.identities();
+    const isWishes = (x) => (x.identity ? x.identity.number === WISH : /^Wishes\b/.test(x.name || ""));
+    const mine = all.find((x) => x.used && isWishes(x)) || all.find((x) => !x.used && x.empty !== false);
+    if (!mine) throw new Error("no free slot");
+    if (!confirm(`${name} → slot ${mine.slot}${mine.used ? ` (replaces ${MultitoneFw.slotText(mine)})` : ""}, then PICK.`)) { iStep("slot", ""); iSay("", ""); return; }
+    iSay("", `slot ${mine.slot}`);
+    await I.mt.install(fw, mine.slot, name);
+    iStep("slot", "done", `slot ${mine.slot}`);
+    iStep("pick", "on");
+    await I.mt.pick(mine.slot);
+    iStep("pick", "done", `slot ${mine.slot}`);
+    iSay("accent", `${name}: slot ${mine.slot}, picked`);
+    I.done = true;
+  } catch (e) {
+    iSay("err", "stopped");
+    iLog(e && e.message || String(e));
+    for (const k of ["slot", "pick"]) { const li = document.querySelector(`#iSteps li[data-k=${k}]`); if (li.dataset.st === "on") li.dataset.st = "fail"; }
+  } finally {
+    I.busy = false; iDraw();
+  }
+}
+$("#iGo").onclick = iGo;
+function iStart() {
+  I.conn = MultitoneMidi.mount($("#iConn"), { storageKey: "wishes.midi.auto" });
+  I.conn.on((st) => {
+    if (st.connected) { iStep("conn", "done"); iProbe(); }
+    else { iStep("conn", "on", "waiting"); if (I.present === false) iStep("back", "on", "waiting for the DN2"); I.mt = null; }
+    iDraw();
+  });
+  iStep("conn", "on");
+}
+iStart();
+
+// -- start: wishes/wishes.json (releases, newest first; one build each) --
+async function loadRelease(r) {
+  release = r; record = null; built = null;
+  $("#result").innerHTML = ""; $("#save").disabled = true;
+  if (r.gate) {
+    try { record = await getJson(DATA + r.gate); } catch (e) { record = null; }
+  }
+  $("#src").textContent = `· v${r.release} · OS ${r.os}`;
+  $("#testBanner").hidden = !testOn();
+  if (r.test) $("#testBanner").textContent = TEST_WARN;
+  drawRelease(); refresh();
+}
+(async () => {
+  let rows;
+  if (["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)) {   // the marker exists only in a --preview site
+    try { env.preview = (await getJson("localtest-preview.json")).preview === true; } catch (e) { env.preview = false; }
+  }
+  try {
+    rows = await getJson(DATA + "wishes.json");
+  } catch (e) {
+    if (e.status === 404) rows = [];       // nothing published yet: not an error
+    else { noRelease(`<p class="msg err">Could not load the builder's data: ${esc(e.message || e)}</p>`); recall(); return; }
+  }
+  if (!Array.isArray(rows)) { noRelease(`<p class="msg err">Could not load the builder's data: wishes.json is not a list of releases</p>`); recall(); return; }
+  releases = rows.filter(r => r && r.os === "1.12" && r.sha256 && r.zip);
+  if (!releases.length) {
+    noRelease(rows.length ? `<p class="msg err">Could not load the builder's data: no release in wishes.json is one this page can build</p>`
+                          : `<p class="note">No release published yet.</p>`);
+    recall(); return;
+  }
+  const sel = $("#ver");
+  for (const r of releases) {
+    const o = document.createElement("option");
+    o.value = r.release; o.textContent = `v${r.release} (OS ${r.os})`;
+    sel.appendChild(o);
+  }
+  $("#verRow").hidden = releases.length < 2;
+  await loadRelease(releases[0]);
+  recall();
+})();
+$("#ver").onchange = () => loadRelease(releases.find(r => r.release === $("#ver").value));
+// -- hidden TEST entry (the User, 2026-11-22): Shift+click in the Build section (the Build button, the release card or
+// the heading) loads wishes/wishes-test.json and offers its TEST build under a red warning. Nothing changes otherwise.
+// One mode (2026-11-25) holds for it too: a TEST build goes into a Multitone slot like a release, never flashed.
+let testShown = false;
+$("#go").closest("section").addEventListener("click", async (e) => {
+  if (!e.shiftKey || testShown || $("#go").dataset.busy === "1") return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  let rows;
+  try { rows = await getJson(DATA + "wishes-test.json"); } catch (_) { return; }
+  const tests = (Array.isArray(rows) ? rows : []).filter(r => r && r.test === true && r.os === "1.12" && r.sha256 && r.zip);
+  if (!tests.length) return;
+  testShown = true;
+  const sel = $("#ver");
+  for (const r of tests) {
+    const o = document.createElement("option");
+    o.value = r.release; o.textContent = `v${r.release} TEST (brick-risk steps only)`;
+    sel.appendChild(o);
+  }
+  releases = releases.concat(tests);
+  $("#verRow").hidden = false;
+  sel.value = tests[0].release;
+  await loadRelease(tests[0]);
+}, true);
+</script>
+</body>
+</html>

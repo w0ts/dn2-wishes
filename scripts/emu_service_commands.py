@@ -1,6 +1,6 @@
 """Ask the service dispatcher a command under the emulator, and read its reply.
 
-    # in WSL, with digikit's venv (docs/emulator.md):
+    # in WSL, with digikit's venv (docs/guides/tools/emulator.md):
     DT2_SECTIONS=/root/dn2-sections-111 /root/dn2-emu-venv/bin/python \\
         scripts/emu_service_commands.py ["#HELLO" "#STATUS" ...]
 
@@ -19,7 +19,7 @@ captured at `0x400054b4` (text) and `0x400cd204` (binary).
 
 What this does **not** exercise: the USB endpoint, the byte receiver's framing,
 and whatever maintenance mode's own startup would have configured. Those are
-read in the code (`docs/service-commands.md`) and, for the startup, confirmed
+read in the code (`docs/research/coldfire/service-commands.md`) and, for the startup, confirmed
 by `emu_service_mode.py`.
 
 **Read-only commands only.** Anything that writes or reboots is refused.

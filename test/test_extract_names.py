@@ -45,7 +45,7 @@ def test_every_known_section_name_survives():
 # where `dnfw extract` wrote 32,776, with `ours[8:] == theirs` exactly. digikit's
 # layout is confirmed by execution -- it runs the updater's own aPLib depacker at
 # 0x80000432 from that base -- so those eight bytes are a header we were writing
-# as payload. See docs/emulator.md and Section.raw_payload.
+# as payload. See docs/guides/tools/emulator.md and Section.raw_payload.
 
 from dnfw.container.section import HEADER, Section
 

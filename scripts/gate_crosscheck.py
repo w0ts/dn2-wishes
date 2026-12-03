@@ -1,4 +1,4 @@
-"""The PyPy cross-check (2026-11-12, owner: "Yes, with a cross-check"; docs/gate-speed.md).
+"""The PyPy cross-check (2026-11-12, owner: "Yes, with a cross-check"; docs/guides/gate/gate-speed.md).
 
 The gate runs the SHARC emulator's steps (the SHARC runner's parts, the coupled THRES and FLEX)
 under PyPy. This reruns each of them under CPython, on the same build, and compares what each

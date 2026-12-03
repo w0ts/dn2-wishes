@@ -3,7 +3,7 @@
     python scripts/sram_field_map.py <image.syx|zip> 0x80005340 0x800053e0
     python scripts/sram_field_map.py <image> 0x80005340 0x800053e0 --min 3
 
-A block like the DSP's control area (`docs/dsp-control-block.md`) is a struct
+A block like the DSP's control area (`docs/research/sharc/dsp-control-block.md`) is a struct
 with no declaration: fixed addresses, each touched from a handful of sites. This
 walks the section for absolute-addressing instructions that name an address in
 the range and reports, per address, the **width**, the **direction** and the

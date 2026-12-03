@@ -68,7 +68,7 @@ def test_the_dispatch_and_the_audio_gate_are_wired():
 
 
 def test_the_timer_is_one_stock_leaves_alone():
-    """the addresses prof.c writes, as measured in the 1.12 image (docs/remote-ui.md)"""
+    """the addresses prof.c writes, as measured in the 1.12 image (docs/guides/tools/remote-ui.md)"""
     for reg in ("0xFC070000u", "0xFC070004u", "0xFC048060u", "0xFC04801Cu", "0xFC04801Du", "0x40000180u"):
         assert reg in PROF_C
     assert "#define LEVEL 6u" in PROF_C and "#define STOCK_DEFAULT 0x40001252u" in PROF_C
@@ -185,3 +185,15 @@ def test_compare_and_the_cli(tmp_path, capsys):
     assert (tmp_path / "again" / "A.md").exists()
     assert dn2test.main(["profile", "--sim", "--status"]) == 0
     assert "state" in capsys.readouterr().out
+
+
+def test_sparse_stock_names_do_not_swallow_the_code_after_them():
+    """2026-12-01: without an objdump, every stock PC above panel_diff was reported as panel_diff (4.97 %, really
+    0.01 %). With only STOCK_NAMES a stock PC gets a name only at its exact start, else stock@block."""
+    stock = {k: v[0] for k, v in S.STOCK_NAMES.items()}
+    top = max(stock)
+    sparse = S.Symbols.build(stock, stock_sparse=True)
+    assert sparse.lookup(top) == (stock[top], "stock")
+    assert sparse.lookup(top + 0x30) == (f"stock@{(top + 0x30) & ~0xFF:08x}", "stock")
+    full = S.Symbols.build(stock)
+    assert full.lookup(top + 0x30) == (stock[top], "stock")

@@ -14,11 +14,12 @@ import pytest
 
 from dnfw.cli.files import read_image
 from dnfw.firmware.load import load
-from dnfw.patch import lfo4records, paramtable
+from dnfw.patch import paramtable
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 STOCK_112 = ROOT / "00_Resources/00_Firmware/Digitone_II_OS1.12_dist.zip"   # (2026-11-14: the table is 1.12's)
 MAIN_OS, BASE = 3, 0x40000400
+UNIQUE = 40                                  # a record's field +40: a key (unique per record)
 
 
 @pytest.fixture(scope="module")
@@ -80,45 +81,12 @@ def test_the_three_excluded_sites_are_not_this_bound(stock):
         assert b"\x06\x82\x00\x00\x00\x14" in stock[at - 20:at]       # addil #20,%d2
 
 
-def test_lfo4s_records_copy_lfo3s_except_where_they_must_not(stock):
-    records = lfo4records.build(stock, BASE, page_name_va=0x46904D58)
-    assert len(records) == lfo4records.RECORD * lfo4records.GROUP_SIZE
-    written = {lfo4records.SLOT, lfo4records.NRPN, lfo4records.UNIQUE,
-               lfo4records.FLAGS, lfo4records.PAGE_NAME}
-    for k in range(lfo4records.GROUP_SIZE):
-        at = paramtable.TABLE - BASE + paramtable.RECORD * (lfo4records.LFO3_FIRST + k)
-        was = stock[at:at + paramtable.RECORD]
-        now = records[paramtable.RECORD * k:paramtable.RECORD * (k + 1)]
-        for off in range(0, paramtable.RECORD, 4):
-            if off not in written:
-                assert was[off:off + 4] == now[off:off + 4], f"record {k}, +{off}"
-
-
-def test_the_ten_value_slots_are_101_to_108_with_the_two_alternates(stock):
-    records = lfo4records.build(stock, BASE, page_name_va=0)
-    slots = [struct.unpack_from(">I", records, paramtable.RECORD * k + lfo4records.SLOT)[0]
-             for k in range(lfo4records.GROUP_SIZE)]
-    assert slots == [101, 102, 103, 104, 105, 106, 106, 107, 108, 102]
-
-
 def test_the_unidentified_id_stays_unique(stock):
     """Field +40 is a key: 320 distinct values, no duplicates, no -1."""
     used = {struct.unpack_from(">I", stock, paramtable.TABLE - BASE
-                               + paramtable.RECORD * i + lfo4records.UNIQUE)[0]
+                               + paramtable.RECORD * i + UNIQUE)[0]
             for i in range(paramtable.COUNT)}
     assert len(used) == paramtable.COUNT
-    fresh = lfo4records.free_unique_ids(stock, BASE)
-    assert len(set(fresh)) == lfo4records.GROUP_SIZE
-    assert not (used & set(fresh))
-    assert min(used) < min(fresh) and max(fresh) < max(used)
-
-
-def test_only_lfo4s_dest_record_claims_a_capability_bit(stock):
-    records = lfo4records.build(stock, BASE, page_name_va=0)
-    flags = [struct.unpack_from(">I", records, paramtable.RECORD * k + lfo4records.FLAGS)[0]
-             for k in range(lfo4records.GROUP_SIZE)]
-    assert flags[lfo4records.DEST_POSITION] == lfo4records.DEST_FLAGS
-    assert all(f == 0 for k, f in enumerate(flags) if k != lfo4records.DEST_POSITION)
 
 
 def test_the_slot_filing_loop_keeps_its_bound(stock):

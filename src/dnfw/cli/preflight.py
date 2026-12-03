@@ -1,7 +1,7 @@
 """`dnfw preflight STOCK BUILD`: the safety gate on a finished build file.
 
 `dnfw mods apply` runs this itself before it writes. Run it again on the exact
-file you are about to send to the instrument (docs/SAFETY.md).
+file you are about to send to the instrument (docs/guides/process/SAFETY.md).
 """
 
 import pathlib
@@ -23,6 +23,6 @@ def run(args) -> int:
     stock = load(read_image(args.stock))
     ok, text = safety.report(safety.preflight(stock, read_image(args.build)))
     print(text)
-    print("\nPASS: safe to flash as far as bytes can say. Follow docs/SAFETY.md for the rest."
+    print("\nPASS: safe to flash as far as bytes can say. Follow docs/guides/process/SAFETY.md for the rest."
           if ok else "\nFAIL: do not flash this file.")
     return 0 if ok else 1

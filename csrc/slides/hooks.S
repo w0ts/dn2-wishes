@@ -1,4 +1,4 @@
-| Parameter slides' hooks in stock code (csrc/slides/slide.c, docs/slides.md). Each site
+| Parameter slides' hooks in stock code (csrc/slides/slide.c, docs/design/modulation/slides.md). Each site
 | (dnfw.slides) is a jmp or jsr here; the *_stock entries replay the bytes a hook replaced
 | (as .word, byte for byte) and go on into the stock routine.
 
@@ -55,7 +55,7 @@ sl_save_stock:
         .word   0x4fef, 0xffe4, 0x48d7, 0x3c1c
         jmp     0x400de884
 
-| ---- v0.40: copy and paste carry SLD/SLEN (docs/slides.md) --------------------------------
+| ---- v0.40: copy and paste carry SLD/SLEN (docs/design/modulation/slides.md) --------------------------------
 | The shapes are the arp p-locks' (scripts/build_arp_plocks.py, each path driven under the
 | emulator there): the same stock sites, our records in place of theirs.
 

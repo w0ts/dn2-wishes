@@ -11,7 +11,7 @@
  * it. A lookup walks the same cells and stops at the first empty one: no index is read at power-on, and a record
  * costs one sector read to find (a few in a crowded stretch).
  *
- * **Crash safety (docs/wishes-record.md "Order of writes"):** a cell is written whole, once, and never again while
+ * **Crash safety (docs/design/system/wishes-record.md "Order of writes"):** a cell is written whole, once, and never again while
  * a link may name it; a cell torn by a power cut fails its check and reads as empty, and it can only be the last of
  * its stretch (the cell being added), so no lookup of another record stops early on it. The link that names a
  * record is written by stock's own saver into stock's own records; the cell follows within SETTLE of the last edit
@@ -24,7 +24,7 @@
  * Every write here waits for the +Drive, for ERASE MOD DATA (smp_er_lock), and runs from the UI loop (wr_poll),
  * as inserts' and the pools' writes (csrc/inserts/store.c, csrc/sampler/pools.c).
  *
- * **Travel** (phase 5, docs/wishes-record.md "Travel"): a record sent over our SysEx channel (link.c, PUT 12) is
+ * **Travel** (phase 5, docs/design/system/wishes-record.md "Travel"): a record sent over our SysEx channel (link.c, PUT 12) is
  * filed as a save files one, and every sound waiting for it gets it; a record asked for by its hash (GET 13) is
  * answered from RAM, or read from its cell by the UI loop and answered when asked again. The MIDI task only fills a
  * mailbox and reads under the table's lock; the UI loop does the rest. */
@@ -123,6 +123,8 @@ static void cell_make(u8 *p, const struct wish *w)
     p[7] = (u8)w->len;
     put32(p + 8, w->h0);
     put32(p + 12, w->h1);
+    p[19] = (w->flags & W_V2) ? 2u : 0u;        /* 2026-11-25: the spelling (2: Multitone's envelope), for a reader
+                                                 * that has no link (ERASE MOD DATA's look, erase.c) */
     for (k = 0; k < w->len; k++)
         p[HEAD + k] = w->rec[k];
     put32(p + AT_CHECK, check(p));
@@ -214,7 +216,8 @@ static int fill(u32 h0, u32 h1, int found)
         }
         for (b = 0; b < n; b++)
             w->rec[b] = IO[HEAD + b];
-        w->flags = W_DISK | (wish_tlv_locked(w->rec, w->len) ? W_LOCKED : 0);
+        b = w->flags & W_V2;                    /* the spelling its link named (2026-11-25: version 2, an envelope) */
+        w->flags = (u8)(W_DISK | b | (wish_tlv_locked(w->rec, w->len, b ? 2u : 1u) ? W_LOCKED : 0));
         wish_cache_put(w);
         wish_edits++;
     }

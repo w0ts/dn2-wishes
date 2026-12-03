@@ -32,7 +32,7 @@ def replacement(firmware: Firmware, section_id: int, content: bytes, codec: str 
     if original is None:
         raise BuildError(f"no section id={section_id} in this image")
     if codec == "lzma7":
-        # docs/lzma7.md: only section 7, and only over a compressed original (the uploader's input)
+        # docs/design/system/lzma7.md: only section 7, and only over a compressed original (the uploader's input)
         if section_id != 7 or original.unpack() is None:
             raise BuildError(f"lzma7 is for a compressed section 7, not id={section_id}")
         return compress_lzma7(section_id, original.dest, content)

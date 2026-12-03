@@ -37,7 +37,7 @@ it removes every variable except whether this code runs.
                               they are built.
     values unchanged       -> the hook site is NOT reached. Cause B: this function
                               is not the display path, and the anchor named in
-                              docs/version-anchors.md is wrong about what it does.
+                              docs/research/os-file/version-anchors.md is wrong about what it does.
 
 Either answer is worth more than another LFO4 build, because one of them says the
 cave mechanism is fine and the other says the anchor is wrong.
@@ -86,7 +86,7 @@ def main() -> int:
     if anchor is None:
         raise SystemExit(
             f"MAIN OS is {len(content):,} bytes -- no site anchored for this build "
-            f"(docs/version-anchors.md)."
+            f"(docs/research/os-file/version-anchors.md)."
         )
 
     off = anchor["site"] - BASE

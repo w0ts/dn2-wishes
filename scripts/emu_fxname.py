@@ -1,12 +1,12 @@
 """What short name does the firmware give each modulation group?
 
-    # in WSL, with digikit's venv (docs/emulator.md):
+    # in WSL, with digikit's venv (docs/guides/tools/emulator.md):
     DT2_SECTIONS=/root/dn2-sections-111 DT2_BUILD=out/fxbrowser3 \
         /root/dn2-emu-venv/bin/python -u scripts/emu_fxname.py
 
 `fxbrowser2` works — the FX destinations are selectable and they modulate — but
 the **Chorus section draws `ERR`** while Delay and Reverb draw `DEL` and `REV`.
-`docs/fx-master-modulation.md` §22 lists six dead explanations, all of them on
+`docs/research/parameters/fx-master-modulation.md` §22 lists six dead explanations, all of them on
 the *construction* side of the destination modal. `emu_modalname.py` then
 measured that construction resolves **no** names at all, on either image, which
 is why every one of them failed: the text is resolved when a row is **drawn**.

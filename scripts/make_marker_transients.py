@@ -3,7 +3,7 @@
 ## Why markers rather than 34 new samples
 
 Flashing is slow and carries real risk, so a test should be designed to return
-the most per attempt. Two things are open (`docs/mods.md`):
+the most per attempt. Two things are open (`docs/guides/tools/mods.md`):
 
 1. **Are these bytes the FM drum transients?** They are PCM in the audio DSP's
    image, transient-shaped and transient-length, and they sound like a bank of

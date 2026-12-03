@@ -1,7 +1,7 @@
 """PARA's cost as one voice (2026-11-21), by scripts/dsp_cost.py's method (cost = instructions + 4 L2 + 10 DDR, the
 model's own count), on test/test_a2_para.py's harness (imported: the farm's python runs it without pytest).
 
-Since 2026-11-16 a PARA chord plays on ONE slot (docs/paraphonic-onevoice.md): the leader's own note and the joined
+Since 2026-11-16 a PARA chord plays on ONE slot (docs/design/dsp-load/paraphonic-onevoice.md): the leader's own note and the joined
 ones from its row (csrc/para/one.c pv_out writes it into the voice's frame words 50..61), each joined note a shadow
 rendered inside the leader's voice. So this measures that one slot with 1, 2, ... 8 notes in its row, and the PARA
 pass (para_prepass) a block, against the same slot with PARA OFF. Until 2026-11-21 it measured the two-voice design

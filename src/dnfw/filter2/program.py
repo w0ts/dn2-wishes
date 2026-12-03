@@ -1,0 +1,659 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""FILTER 2's DSP passes in the DSL (dnfw.perc.dsl), design in dnfw.filter2.design.
+
+wr_f2 (the filter, at sw 0x1c99b4 through ampsw's hook A): every slot's envelope, then for each voice slot whose ON bit
+is set in the ColdFire's words, its TYPE (2026-11-26, the User: "the same as filter 1, plus OFF"): 1..6 one of
+Elektron's six, stock's own functions on FILTER 2's own state (dnfw.filter2.stock); 7..11 filter 1's ANALOG machine,
+a2f.asm's slot work (dnfw.engines.analog2.filters.program.slot_work) on FILTER 2's record floats, state and block; over
+the slot's block (SER) or the render copied at our chain's exit (PAR), then the crossfade into the block. wr_f2cap (at
+our chain's exit, before PING): the PAR slots' blocks copied to F2_IN. Their run mode is the exact model
+(dnfw.filter2.live) for the envelopes and the ANALOG types; the stock types are emit mode only (the f2stock step holds
+them to filter 1 on the DSP).
+
+Registers: the passes use R0-R15, I0-I4, I12, I13, M4 and the flags; wr_f2 is inside Elektron's chain, so it saves
+and restores every one of them around it (M6 = M14 = 1, the CCES ABI's constants, as the chain keeps them).
+"""
+
+from __future__ import annotations
+
+from ..engines.analog2.filters import models as M
+from ..engines.analog2.filters import program as AP
+from ..perc.dsl import Mem, Prog
+from . import design as D
+
+C = D.C
+# (no instruction: the f2stock step's hooks, X holding the slot's filtered block before the crossfade)
+PREMIX_STOCK, PREMIX_A2 = "wr_f2_premix_stock", "wr_f2_premix_a2"
+
+
+def ctx(models=None) -> M.Ctx:
+    """a2f's own: wr_f2 runs a2f.asm's one copy of a slot's work (slot_copy, which runs the models' one copy), with its
+    words and tables"""
+    return AP.ctx(models)
+
+
+def _field(p: Prog, d: int, w: int, shift: int, mask: int) -> None:
+    """Rd = (Rw >> shift) & mask"""
+    p.lsh(d, w, -shift)
+    p.iconst(12, mask)
+    p.iop(d, d, "AND", 12)
+
+
+def _words(p: Prog, pkt: int) -> None:
+    """C[mask] = the ON / PAR word, 0 without MAGIC"""
+    p.ld(0, pkt)
+    p.lsh(0, 0, -16)
+    p.iconst(12, D.MAGIC >> 16)
+    p.ld(1, pkt + 4)
+
+    def none():
+        p.iconst(1, 0)
+    p.if_(0, "NE", 12, none, kind="i")
+    p.st(C["mask"], 1)
+
+
+def _bit(p: Prog, d: int, base: int) -> None:
+    """Rd = bit (base + s) of the mask"""
+    p.ld(0, C["mask"])
+    p.ld(1, C["s"])
+    if base:
+        p.iconst(12, base)
+        p.iop(1, 12, "+", 1)
+    p.iconst(12, 0)
+    p.iop(1, 12, "-", 1)
+    AP.lshr(p, d, 0, 1)
+    p.iconst(12, 1)
+    p.iop(d, d, "AND", 12)
+
+
+def _ptr(p: Prog, d: int, base: int, stride_log2: int) -> None:
+    """Rd = base + (s << stride_log2)"""
+    p.ld(0, C["s"])
+    p.lsh(1, 0, stride_log2)
+    p.iconst(12, base)
+    p.iop(d, 12, "+", 1)
+
+
+def _ptr3(p: Prog, d: int, base: int, unit_log2: int) -> None:
+    """Rd = base + (3 s << unit_log2): a slot's 3 words (unit_log2 2) or 12 state words (4). Uses R0 R1 R9 R12"""
+    p.ld(0, C["s"])
+    p.lsh(1, 0, unit_log2 + 1)
+    p.lsh(9, 0, unit_log2)
+    p.iop(9, 9, "+", 1)
+    p.iconst(12, base)
+    p.iop(d, 12, "+", 9)
+
+
+# -- wr_f2cap: PAR's input --------------------------------------------------------------------------------------------
+def cap_body(p: Prog, pkt: int) -> None:
+    _words(p, pkt)
+    p.lsh(0, 1, -16)                            # (R1: the mask, _words)
+    p.ifz(0, "NE", lambda: _cap_slots(p))     # (no PAR bit: nothing)
+
+
+def _cap_slots(p: Prog) -> None:
+    p.iconst(0, 0)
+    p.st(C["s"], 0)
+    p.iconst(0, 16)
+    p.st(C["cnt"], 0)
+
+    def each():
+        _bit(p, 2, 16)                          # (PAR alone: wr_f2 reads F2_IN only for a slot ON too; 2026-11-23, the
+                                                # DSP upload's room)
+
+        def copy():
+            _ptr(p, 8, D.BUFFERS, 2)
+            p.seti(0, 8)
+            p.ldi(8, 0, 0)                      # the slot's block
+            p.seti(1, 8)
+            _ptr(p, 8, D.F2_IN, 7)
+            p.seti(2, 8)
+
+            def word():
+                p.ldpost(4, 1)
+                p.stpost(2, 4)
+            p.loop_r(11, 2 * M.N, word)
+        p.ifz(2, "NE", copy)
+        p.ld(8, C["s"])
+        p.iconst(9, 1)
+        p.iop(8, 8, "+", 9)
+        p.st(C["s"], 8)
+    M.mloop(p, C["cnt"], each)
+
+
+# -- wr_f2: the filter ------------------------------------------------------------------------------------------------
+def _input(p: Prog, par_reg: int) -> None:
+    """X = (PAR ? F2_IN[s] : IN_GAIN x the block) x (1 + DRIV x (DRIVE_MAX - 1) / 127). R<par_reg>: PAR; R1: w1
+    (_cutoff keeps it)"""
+    _field(p, 2, 1, 14, 0x7F)
+    p.float0(4, 2)
+    p.fconst(12, (D.DRIVE_MAX - 1.0) / 127.0)
+    p.fop(4, 4, "*", 12)
+    p.fconst(12, 1.0)
+    p.fop(4, 4, "+", 12)
+
+    def ser():
+        p.ld(12, C["gis"])
+        p.fop(4, 4, "*", 12)
+        p.ld(8, C["bufb"])
+        p.seti(1, 8)
+
+    def par():
+        p.ld(12, C["gip"])
+        p.fop(4, 4, "*", 12)
+        _ptr(p, 8, D.F2_IN, 7)
+        p.seti(1, 8)
+    p.ifz(par_reg, "NE", par, ser)
+    p.iconst(8, D.X)
+    p.seti(2, 8)
+
+    def word():
+        p.ldpost(0, 1)
+        p.fop(0, 0, "*", 4)
+        p.stpost(2, 0)
+    p.loop_r(11, 2 * M.N, word)
+
+
+def _mix(p: Prog) -> None:
+    """block = block + m (OUT_GAIN X - block), m = MIX / 127"""
+    p.ld(1, C["w1"])
+    _field(p, 2, 1, 21, 0x7F)
+    p.float0(4, 2)
+    p.fconst(12, 1.0 / 127.0)
+    p.fop(4, 4, "*", 12)
+    p.ld(5, C["gout"])
+    p.ld(8, C["bufb"])
+    p.seti(1, 8)
+    p.iconst(8, D.X)
+    p.seti(2, 8)
+
+    def word():
+        p.ldi(0, 0, 1)
+        p.ldpost(6, 2)
+        p.fop(6, 6, "*", 5)
+        p.fop(6, 6, "-", 0)
+        p.fop(6, 6, "*", 4)
+        p.fop(0, 0, "+", 6)
+        p.stpost(1, 0)
+    p.loop_r(11, 2 * M.N, word)
+
+
+def body(p: Prog, X: M.Ctx, pkt: int, slots: int, slot_sw: int | None = None) -> None:
+    """SLOT_SW: the sw address of a2f.asm's wr_a2f_slot (emit mode). With MAGIC: every slot's envelope, then each ON
+    slot's filter; without: nothing. PKT: the header's words, SLOTS: the slots' (design.slots_off)"""
+    _words(p, pkt)
+    p.ld(0, pkt)
+    p.lsh(0, 0, -16)
+    p.iconst(12, D.MAGIC >> 16)
+    p.if_(0, "EQ", 12, lambda: _envs(p, slots), kind="i")
+    p.ld(1, C["mask"])
+    p.ifz(1, "NE", lambda: _slots(p, X, slots, slot_sw))     # (no ON or PAR bit: nothing more)
+
+
+# -- the envelope: stock's filter envelope's law (design.py; section 7's 0xb80896 and its stage handlers) -------------
+def _ek(p: Prog) -> None:
+    """(leaf subroutine f2ek) R6 = DM(R8 + 4 idx): stock's own table at R8, idx the index of the 7-bit knob in R3 as
+    stock makes it from the knob's record float: trunc(float(k << 8) x REC_SCALE x 127.0). Uses R0 R3 R8 R12, I3"""
+    p.lsh(3, 3, 8)
+    p.float0(0, 3)
+    p.iconst(12, D.REC_SCALE_BITS)
+    p.fop(0, 0, "*", 12)
+    p.fconst(12, 127.0)
+    p.fop(3, 0, "*", 12)
+    p.trunc(3, 3)
+    p.lsh(3, 3, 2)
+    p.iop(8, 8, "+", 3)
+    p.seti(3, 8)
+    p.ldi(6, 0, 3)
+
+
+def _lookup(p: Prog, w: int, shift: int, table: int) -> None:
+    """R6 = TABLE[index of the knob at bit SHIFT of Rw] (f2ek)"""
+    _field(p, 3, w, shift, 0x7F)
+    p.iconst(8, table)
+    p.call("f2ek", lambda: _ek(p))
+
+
+def _envs(p: Prog, slots: int) -> None:
+    """every slot's envelope, one step (stock's 0xb80896 for each slot): its trigger (the frame's +38, bit 16 + s) or
+    else its gate off (+40, bit s), then its stage's step. State: ELVL, ESTG, ECNT in the slot's words (I2); knobs: the
+    slot's w0 (DEL), w1 (RSET), w2 (ATK DEC SUS REL)"""
+    # the frame's masks, slot 0 in bit 0 (shifted on a slot): the last block's (measured in the runner: stock's
+    # envelope takes a frame's trigger and gate off a block after the frame reaches the DSP), this block's kept for next
+    for raw, word, shift, last in (("tm", D.TRIG_WORD, D.TRIG_SHIFT, "pt"), ("om", D.OFF_WORD, D.OFF_SHIFT, "po"),
+                                   ("tn", D.NOTE_WORD, D.NOTE_SHIFT, "pn")):
+        p.ld(0, C[last])
+        p.st(C[raw], 0)
+        p.ld(0, word)
+        if shift:
+            p.lsh(0, 0, -shift)
+        p.st(C[last], 0)
+    p.iconst(0, 0)
+    p.st(C["s"], 0)
+    p.iconst(0, 16)
+    p.st(C["cnt"], 0)
+
+    def each():
+        _ptr3(p, 8, D.STATE, 4)
+        p.seti(2, 8)
+        _ptr(p, 8, slots, 4)
+        p.seti(1, 8)
+        p.ldi(4, 3, 1)                           # R4: w3 (DEL in its bits 0..6)
+        p.ldi(2, 2, 1)
+        p.st(C["w2"], 2)
+        p.ldi(2, 0, 1)
+        p.st(C["w0"], 2)
+        p.ldi(5, D.ESTG, 2)                      # R5: the stage
+        p.iconst(12, 1)
+        for w in ("om", "tm"):                   # this slot's gate off (R10), then its trigger (R11): bit 0, shifted on
+            p.ld(0, C[w])
+            p.iop(10 if w == "om" else 11, 0, "AND", 12)
+            p.lsh(0, 0, -1)
+            p.st(C[w], 0)
+
+        def trig():
+            _field(p, 3, 4, 0, 0x7F)             # DEL: stage 3 (delay) if not 0, else 2 (attack)
+            p.iconst(5, 2)
+            p.ifz(3, "NE", lambda: p.iconst(5, 3))
+            p.iconst(0, 0)
+            p.sti(D.ECNT, 2, 0)
+            p.ld(1, C["w0"])
+            p.lsh(1, 1, 2)
+            p.ifz(1, "LT", lambda: p.sti(D.ELVL, 2, 0))     # RSET (w0 bit 29): from 0
+
+        def off():
+            p.ifz(10, "NE", lambda: p.iconst(5, 0))
+        p.ifz(11, "NE", trig, off)
+        p.sti(D.ESTG, 2, 5)
+        _step(p)
+        p.ld(8, C["s"])
+        p.iconst(9, 1)
+        p.iop(8, 8, "+", 9)
+        p.st(C["s"], 8)
+    M.mloop(p, C["cnt"], each)
+
+
+def _neg(p: Prog, r: int) -> None:
+    """Fr = -Fr, the sign bit flipped (stock's FNEG: -0.0 from 0.0, which a multiply by -1.0 need not give)"""
+    p.iconst(12, 0x80000000)
+    p.iop(r, r, "XOR", 12)
+
+
+def _step(p: Prog) -> None:
+    """the slot's stage step (I2: its words, R5: its stage, R4: w0, R11: a trigger this block): 3 delay, 2 attack, 1
+    decay, 0 release; 4 or more
+    (stock's: none of ours reaches it) the level 0"""
+    p.ldi(7, D.ELVL, 2)                          # R7: the level (negated)
+
+    def idle():
+        p.iconst(7, 0)
+        p.sti(D.ELVL, 2, 7)
+
+    def delay():                                 # 0xb80969: the count on a block; its table reached: the attack
+        _lookup(p, 4, 0, D.T_DEL)
+        p.ldi(9, D.ECNT, 2)
+        p.iconst(12, D.BLOCK)
+        p.iop(9, 9, "+", 12)
+        p.sti(D.ECNT, 2, 9)
+        p.if_(6, "LE", 9, lambda: (p.iconst(0, 2), p.sti(D.ESTG, 2, 0)), kind="i")
+
+    def attack():                                # 0xb80935: the level + the step; at -1.0 the decay
+        p.ld(1, C["w2"])
+        # (a trigger's own block: stock's ATK word then holds the slot's number, read as a float ~0: index 0, the
+        # whole step at once; measured in the runner, scripts/sharc_f2env_step.py)
+        p.ifz(11, "NE", lambda: p.iconst(1, 0))
+        _lookup(p, 1, 0, D.T_ATK)
+        p.fop(6, 7, "+", 6)
+        p.fconst(12, -1.0)
+
+        def on():
+            p.sti(D.ELVL, 2, 6)
+
+        def top():
+            p.fconst(6, -1.0)
+            p.sti(D.ELVL, 2, 6)
+            p.iconst(0, 1)
+            p.sti(D.ESTG, 2, 0)
+        p.if_(6, "GT", 12, on, top)
+
+    def decay():                                 # 0xb80908: level x (-t) - (t + 1) SUS
+        p.ld(1, C["w2"])
+        _lookup(p, 1, 7, D.T_CO)
+        _field(p, 10, 1, 14, 0x7F)               # SUS: its record float
+        p.lsh(10, 10, 8)
+        p.float0(10, 10)
+        p.iconst(12, D.REC_SCALE_BITS)
+        p.fop(10, 10, "*", 12)
+        p.fconst(12, 1.0)
+        p.fop(0, 6, "+", 12)
+        _neg(p, 6)
+        p.fop(0, 0, "*", 10)
+        p.fop(6, 7, "*", 6)
+        p.fop(6, 6, "-", 0)
+        p.sti(D.ELVL, 2, 6)
+
+    def release():                               # 0xb808ec: level x (-t)
+        p.ld(1, C["w2"])
+        _lookup(p, 1, 21, D.T_CO)
+        _neg(p, 6)
+        p.fop(6, 7, "*", 6)
+        p.sti(D.ELVL, 2, 6)
+
+    p.iconst(12, 3)
+    p.if_(5, "GT", 12, idle, lambda: p.if_(5, "EQ", 12, delay, lambda: _step_low(p, attack, decay, release),
+                                            kind="i"), kind="i")
+
+
+def _step_low(p: Prog, attack, decay, release) -> None:
+    p.iconst(12, 2)
+    p.if_(5, "EQ", 12, attack, lambda: p.ifz(5, "NE", decay, release), kind="i")
+
+
+def _gains(p: Prog, gis: float, gip: float, gout: float) -> None:
+    """the input's gain, SER and PAR, and the output's, for _input and _mix"""
+    for n, x in (("gis", gis), ("gip", gip), ("gout", gout)):
+        p.fconst(0, x)
+        p.st(C[n], 0)
+
+
+def _slots(p: Prog, X: M.Ctx, slots: int, slot_sw) -> None:
+    """each ON slot: its TYPE (w1 bits 28..31): 1..6 one of Elektron's six (dnfw.filter2.stock: emit mode only, the
+    run-mode model leaves the slot as it is), 7..11 filter 1's ANALOG machine (a2f.asm's slot work, _analog); 0 and
+    12..15 nothing. The record floats first (stock.floats), then the type's input, filter and crossfade"""
+    from . import stock as ST
+    p.iconst(0, 0)
+    p.st(C["s"], 0)
+    p.iconst(0, 16)
+    p.st(C["cnt"], 0)
+
+    def each():
+        _bit(p, 2, 0)
+
+        def on():
+            _ptr(p, 8, slots, 4)                 # the slot's words
+            p.seti(1, 8)
+            p.ldi(2, 3, 1)
+            p.st(C["w3"], 2)
+            p.ldi(2, 2, 1)
+            p.st(C["w2"], 2)
+            p.ldi(2, 0, 1)
+            p.st(C["w0"], 2)
+            p.ldi(2, 1, 1)
+            p.st(C["w1"], 2)
+            _field(p, 5, 2, 28, 0xF)             # TYPE (w1)
+            p.st(C["typ"], 5)
+            _ptr3(p, 8, D.STATE, 4)
+            p.st(C["sp"], 8)
+            _ptr(p, 8, D.BUFFERS, 2)
+            p.seti(0, 8)
+            p.ldi(8, 0, 0)
+            p.st(C["bufb"], 8)
+
+            def typed():
+                ST.floats(p)
+                _typed(p, X, slot_sw)
+            p.iconst(12, D.N_TYPES - 1)
+            p.if_(5, "LE", 12, lambda: p.ifz(5, "NE", typed), kind="i")
+        p.ifz(2, "NE", on)
+        p.ld(8, C["s"])
+        p.iconst(9, 1)
+        p.iop(8, 8, "+", 9)
+        p.st(C["s"], 8)
+    M.mloop(p, C["cnt"], each)
+
+
+def _typed(p: Prog, X: M.Ctx, slot_sw) -> None:
+    """an ON slot of TYPE 1..11 (its record floats made): its base-width band's setup (_band_setup), X = the input
+    (SER: the block x (1 + DRIV) x the type's input gain; PAR: F2_IN x the type's PAR gain x (1 + DRIV)), the band on X
+    when BW.RT is PRE, the type's filter on X (1..6 stock's, dnfw.filter2.stock, emit mode only; 7..11 filter 1's ANALOG
+    machine, _analog), the band when BW.RT is POST, then the crossfade (none while a comb ring is cleared: the slot dry).
+    2026-11-26 (the DSP upload's room): the input and the crossfade one copy for every type"""
+    from . import stock as ST
+    _band_setup(p)
+    p.ld(5, C["typ"])
+    p.iconst(12, 7)
+    p.if_(5, "GE", 12, lambda: _gains(p, D.IN_GAIN, 1.0, D.OUT_GAIN), lambda: _gains(p, 1.0, D.CHAIN_GAIN, 1.0),
+          kind="i")
+    _bit(p, 11, 16)                              # PAR
+    p.ld(1, C["w1"])
+    _input(p, 11)
+    _band_render(p, post=False)
+    dry = p.label("f2dry")
+    p.ld(5, C["typ"])
+    p.iconst(12, 7)
+    p.if_(5, "GE", 12, lambda: _analog(p, X, slot_sw), lambda: ST.run(p, dry), kind="i")
+    if p.run and p.mem.get(C["typ"]) < 7:
+        return                                   # (run mode: stock's filters are not modelled; the slot as it is)
+    if not p.run:
+        p.place(PREMIX_STOCK)
+        p.place(PREMIX_A2)
+    _band_render(p, post=True)
+    _mix(p)
+    if not p.run:
+        p.place(dry)
+
+
+# 2026-11-26 (the User: BASE / WDTH / BW.RT on FILTER 2, the same as filter 1's): stock's base-width band, its own
+# functions on FILTER 2's own 8 words a slot (design.BW_DDR), as the chain runs filter 1's (measured in the SHARC runner,
+# scratch probe_band.py: setup 0xb813e8 every block for every slot from 0x1c929b, (state, BASE, WDTH) as the record's
+# floats; the render 0xb81368 (state, R8 in, R12 out: the chain's both the block, 32) before the type filter from 0x1c959f when BW.RT is PRE, after it
+# from 0x1c9b7a when POST; reset 0xb8135a, words 6 and 7 zeroed, a block after a note (the boot's init 0xb81439 is that
+# reset and a setup). FILTER 2 resets its band on a new TYPE too (its words are its own from then on)
+BW_SETUP, BW_RENDER, BW_RESET = 0xB813E8, 0xB81368, 0xB8135A
+BW_RET = {False: "wr_f2_bwret_pre", True: "wr_f2_bwret_post"}     # right after the band's render (X its output)
+
+
+def _band_setup(p: Prog) -> None:
+    """C[bw] = the slot's band words; reset on a new TYPE (TTAG not TYPE yet) or a note a block ago (C[tn] bit s), then
+    the setup with BASE, WDTH (w3 bits 7..13, 14..20) as the unpack makes them (x 256 x 1/32512). Emit mode only"""
+    from . import stock as ST
+    if p.run:
+        return
+    p.ld(0, C["s"])
+    p.lsh(8, 0, 5)
+    p.iconst(12, D.BW_DDR)
+    p.iop(8, 12, "+", 8)
+    p.st(C["bw"], 8)
+    p.ld(0, C["tn"])
+    p.ld(1, C["s"])
+    p.iconst(12, 0)
+    p.iop(1, 12, "-", 1)
+    from ..engines.analog2.filters import program as AP
+    AP.lshr(p, 2, 0, 1)
+    p.iconst(12, 1)
+    p.iop(2, 2, "AND", 12)
+    p.ld(8, C["sp"])
+    p.seti(2, 8)
+    p.ldi(9, D.TTAG, 2)
+    p.ld(12, C["typ"])
+    p.if_(9, "NE", 12, lambda: p.iconst(2, 1), kind="i")
+
+    def reset():
+        p.ld(4, C["bw"])
+        ST._ccall(p, BW_RESET)
+    p.ifz(2, "NE", reset)
+    ST._rec(p, 1, "w3", 14, 0x7F, ST.REC_SCALE)  # WDTH
+    ST._rec(p, 8, "w3", 7, 0x7F, ST.REC_SCALE)   # BASE
+    p.fpass(12, 1)
+    p.ld(4, C["bw"])
+    ST._ccall(p, BW_SETUP)
+
+
+def _band_render(p: Prog, post: bool) -> None:
+    """the band on X when BW.RT (w0 bit 30) is POST (POST) or PRE (not POST): stock's render (the band's words, X, 32).
+    Run mode: p.band_io[(slot, POST)] = (X in, X out), the DSP's (the f2dsp step): X checked against its input, then
+    set to its output (p.band_bad counts a differing input); without it nothing"""
+    from . import stock as ST
+    p.ld(0, C["w0"])
+    p.lsh(0, 0, -30)
+    p.iconst(12, 1)
+    p.iop(0, 0, "AND", 12)
+
+    def render():
+        if p.run:
+            io = getattr(p, "band_io", None)
+            key = (p.mem.get(C["s"]), post)
+            if io is not None and key in io:
+                win, wout = io[key]
+                if [p.mem.get(D.X + 4 * i) for i in range(2 * M.N)] != list(win):
+                    p.band_bad = getattr(p, "band_bad", 0) + 1
+                for i, w in enumerate(wout):
+                    p.mem.put(D.X + 4 * i, w)
+            return
+        p.ld(4, C["bw"])
+        p.iconst(8, D.X)                         # (its input: R8; its output: R12, the chain's the same block)
+        p.iconst(12, D.X)
+        p.iconst(0, 2 * M.N)
+        ST._ccall(p, BW_RENDER, pushes=(0,), reserve=True)
+        p.place(BW_RET[post])                    # (the f2stock and f2dsp steps read X here)
+    p.ifz(0, "NE" if post else "EQ", render)
+
+
+def _analog(p: Prog, X: M.Ctx, slot_sw) -> None:
+    """TYPE 7..11 (2026-11-26, the User): filter 1's ANALOG machine (SVF LADR OTA DIOD MS20), a2f.asm's slot work on
+    FILTER 2's own record floats (design.REC_SH: G = MODE, FREQ, RESO, ATK DEC FRQ2 RES2 in w2, MOD2 in w3, ENV,
+    KEY.T), its own state (design.A2_STATE + 64 s, a2f's layout: afresh on a new TYPE) and X (_typed: SER, the block x
+    IN_GAIN x (1 + DRIV), out x OUT_GAIN; PAR, F2_IN x (1 + DRIV))"""
+    from ..engines.analog2.filters import program as AP
+    from . import stock as ST
+    ST.analog_floats(p)
+    p.ld(8, C["sp"])
+    p.seti(2, 8)
+    p.ldi(9, D.TTAG, 2)
+    p.ld(12, C["typ"])
+
+    def fresh():                                 # (as a2f's _fresh: zeros, both last cutoffs NONE)
+        p.sti(D.TTAG, 2, 12)
+        _ptr(p, 8, D.A2_STATE, 6)
+        p.seti(3, 8)
+        p.iconst(0, 0)
+        p.loop_r(11, AP.SLOT_WORDS, lambda: p.stpost(3, 0))
+        p.seti(3, 8)
+        p.fconst(0, AP.NONE)
+        p.sti(AP.C01, 3, 0)
+        p.sti(AP.C02, 3, 0)
+    p.if_(9, "NE", 12, fresh, kind="i")
+    p.ld(0, C["s"])                              # a2f's slot work's inputs
+    p.st(AP.C["s"], 0)
+    _ptr(p, 8, D.A2_STATE, 6)
+    p.st(AP.C["sp"], 8)
+    p.iconst(0, D.REC_SH - D.REC_LO)
+    p.st(AP.C["rec"], 0)
+    p.iconst(0, D.X)
+    p.st(AP.C["bufb"], 0)
+    p.ld(0, C["typ"])
+    p.iconst(12, -7)
+    p.iop(0, 12, "+", 0)
+    p.st(X.C["model"], 0)
+    AP.slot_call(p, X, slot_sw, "a2f.asm's one copy of a slot's work (wr_a2f_slot)")
+
+
+def _save(p: Prog) -> list[str]:
+    o = [f"      DM({D.SAVE_ASTAT:#x}) = ASTAT;", f"      DM({D.SAVE_M4:#x}) = M4;"]
+    o += [f"      DM({D.SAVE_R + 4 * k:#x}) = R{k};" for k in range(15)]     # (R15: the displaced load sets it)
+    o += [f"      DM({D.SAVE_I + 4 * j:#x}) = I{i};" for j, i in enumerate(D.SAVED_I)]
+    return o
+
+
+def _restore() -> list[str]:
+    o = [f"      I{i} = DM({D.SAVE_I + 4 * j:#x});" for j, i in enumerate(D.SAVED_I)]
+    o += [f"      R{k} = DM({D.SAVE_R + 4 * k:#x});" for k in range(15)]
+    o += [f"      M4 = DM({D.SAVE_M4:#x});", f"      ASTAT = DM({D.SAVE_ASTAT:#x});"]
+    return o
+
+
+def _called_subs_only(p: Prog) -> None:
+    """2026-11-24 (the User: FILTER 2's DSP code at least 492 B smaller, bit for bit): only the leaf subroutines a line
+    of wr_f2 jumps to. M.half_call's trial emission of `half` (_half_bias_out: its lines dropped, for the biases it
+    leaves) registers every subroutine `half` calls (a2rc, a2th, a2lad), and emit_subs emitted them, never reached:
+    wr_f2 runs `half` through a2f.asm's copy. A subroutine that one of these tail-jumps to is still emitted (emit_subs)"""
+    import re
+    called = {m.group(1) for ln in p.lines for m in re.finditer(rf"wr_{p.prefix}_sub_(\w+)", ln)}
+    for name in [n for n in p.subs if n not in called]:
+        del p.subs[name]
+        p.sub_bias.pop(name, None)
+
+
+def program(slot_sw: int, pkt: int | None = None, slots: int | None = None) -> str:
+    """f2.asm: wr_f2, entered from ampsw's hook A (sw 0x1c99b4, inside Elektron's per-slot chain): every register the
+    pass uses saved, the pass, put back, the two displaced instructions replayed, then back to the chain"""
+    from ..perc import flow as _FLOW
+    pkt = D.pkt_ddr() if pkt is None else pkt
+    slots = D.slots_ddr() if slots is None else slots
+    p = Prog("emit", prefix="f2")
+    p.raw("// f2.asm -- FILTER 2 (dnfw.filter2), after stock's filters. GENERATED by scripts/gen_inserts_asm.py from")
+    p.raw("// dnfw.filter2.program; do not edit by hand.")
+    p.raw("")
+    p.raw(".SECTION/PM seg_pmco;")
+    p.raw("")
+    p.raw(".GLOBAL wr_f2.;")
+    p.raw("wr_f2.:")
+    p.raw(f"      I5 = {D.BASE:#x};".ljust(40) + "// FILTER 2's words as DM(k, I5) (_base_text)")
+    for ln in _save(p):
+        p.raw(ln)
+    body(p, ctx(), pkt, slots, slot_sw)
+    p.place("wr_f2_out")
+    from ..perc import fresh as _FRESH                 # 2026-11-26 (link-wd): our released voices faded, every block,
+    _FRESH.fade(p)                                     # after FILTER 2 (both its SER and PAR outputs), before stock's AMP
+    for ln in _restore():
+        p.raw(ln)
+    p.raw(f"      {D.DISPLACED[0]}               // the two instructions ampsw's JUMP took the place of")
+    p.raw(f"      {D.DISPLACED[1]}")
+    p.jump_abs("", D.RESUME_SW, "back to the chain, before its AMP loop")
+    _called_subs_only(p)
+    p.emit_subs()
+    p.raw(".wr_f2..end:")
+    p.raw("      .type wr_f2.,STT_FUNC;")
+    return _base_text(_FLOW.fold_text(p.text()))
+
+
+def _base_text(text: str) -> str:
+    """2026-11-26 (the DSP upload's room): every DM(addr) of FILTER 2's own words inside design.BASE_LO..BASE_HI as
+    DM((addr - BASE) / 4, I5) (I5 = BASE from wr_f2's entry; the displaced `I5 = DM(-24, I6)` sets the chain's back at
+    its exit): the same word, the same access, 4 bytes instead of 6. Run mode reads the same words"""
+    import re
+
+    def sub(m: re.Match) -> str:
+        a = int(m.group(1), 16)
+        return f"DM({(a - D.BASE) // 4}, I5)" if D.BASE_LO <= a <= D.BASE_HI and a % 4 == 0 else m.group(0)
+    dag1 = re.compile(r"^\s*[IM][0-7]\s*=|=\s*[IM][0-7]\s*;")   # (a DAG1 register itself moved: through I5, a DAG1
+    out = []                                                    # address, the hardware rules forbid it, DAG-SAME)
+    for ln in text.splitlines():
+        code, sep, note = ln.partition("//")
+        out.append((code if dag1.search(code) else re.sub(r"DM\((0x[0-9a-f]+)\)", sub, code)) + sep + note)
+    return "\n".join(out) + ("\n" if text.endswith("\n") else "")
+
+
+def cap_program(next_sw: int, pkt: int | None = None) -> str:
+    """f2cap.asm: wr_f2cap, between a2f and PING (our chain: no register to keep), then JUMP NEXT_SW"""
+    pkt = D.pkt_ddr() if pkt is None else pkt
+    p = Prog("emit", prefix="f2c")
+    p.raw("// f2cap.asm -- FILTER 2's PAR input (dnfw.filter2). GENERATED by scripts/gen_inserts_asm.py from")
+    p.raw("// dnfw.filter2.program; do not edit by hand.")
+    p.raw("")
+    p.raw(".SECTION/PM seg_pmco;")
+    p.raw("")
+    p.raw(".GLOBAL wr_f2cap.;")
+    p.raw("wr_f2cap.:")
+    cap_body(p, pkt)
+    p.jump_abs("", next_sw, "ping.asm's wr_ping (it returns to the stock chain)")
+    p.emit_subs()
+    p.raw(".wr_f2cap..end:")
+    p.raw("      .type wr_f2cap.,STT_FUNC;")
+    from ..perc import flow as _FLOW
+    return _FLOW.fold_text(p.text())
+
+
+def run(mem: Mem, pkt: int, slots: int, models=None, band_io: dict | None = None) -> Prog:
+    """the model on MEM; BAND_IO: the base-width band's (X in, X out) per (slot, POST) as the DSP ran it (_band_render)"""
+    p = Prog("run", mem=mem)
+    if band_io is not None:
+        p.band_io = band_io
+    body(p, ctx(models), pkt, slots)
+    return p
+
+
+def run_cap(mem: Mem, pkt: int) -> Prog:
+    p = Prog("run", mem=mem)
+    cap_body(p, pkt)
+    return p

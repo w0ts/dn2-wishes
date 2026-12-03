@@ -1,4 +1,4 @@
-"""A guest call's run, bounded without a per-instruction hook (2026-11-11, docs/gate-speed.md).
+"""A guest call's run, bounded without a per-instruction hook (2026-11-11, docs/guides/gate/gate-speed.md).
 
 `uc.emu_start(begin, until, count=N)` is how the harnesses stopped a call that never returns. Unicorn
 implements `count=` as a hidden code hook on every address, and while any code hook covers every

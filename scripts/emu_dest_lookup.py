@@ -1,6 +1,6 @@
 """Do all three LFO pages share one slot-lookup, or one each?
 
-    # in WSL, with digikit's venv (docs/emulator.md):
+    # in WSL, with digikit's venv (docs/guides/tools/emulator.md):
     DT2_SECTIONS=/root/dn2-sections-111 DT2_SYX=<the 1.11 .syx> \
         /root/dn2-emu-venv/bin/python -u scripts/emu_dest_lookup.py
 

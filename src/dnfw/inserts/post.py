@@ -24,7 +24,7 @@ from . import program as PR
 
 STATE = 0x2E3A40                 # L1 (perf, 2026-11-11; was L2 0x200B1000): dnfw.waverider.dsp.POST_STATE_DM
 STATE_WORDS = 8                  # per slot: words 0..5 the insert's, 6 the last track, 7 the last M.SEL
-STATE_BYTES = D.RECORDS * 4 * STATE_WORDS   # 2026-11-10: per voice slot and insert slot (i = 2 s + j)
+STATE_BYTES = D.POST_SLOTS * 4 * STATE_WORDS   # per voice slot i = s (2026-11-28: INSERT 1's alone; i = 2 s + j until then)
 WL = STATE + STATE_BYTES         # CHOR's wet, 32 + 32 words
 WR = WL + 4 * D.BLOCK
 SCRATCH = WR + 4 * D.BLOCK
@@ -1185,7 +1185,7 @@ def body(p: Prog) -> None:
             p.seti(4, 1)
             p.sti(0, 4, 0)
             p.iop(1, 13, "+", 1)
-        p.loop_r(11, D.RECORDS, one)
+        p.loop_r(11, D.POST_SLOTS, one)
     p.ld(0, D.FLAGS + 4)                         # (perf, 2026-11-10) no POST record: nothing to walk
     p.ifz(0, "NE", lambda: _walk(p), forget_all)
 
@@ -1193,21 +1193,18 @@ def body(p: Prog) -> None:
 def _walk(p: Prog) -> None:
     p.iconst(0, 0)
     p.st(C["i"], 0)
-    p.iconst(0, D.RECORDS)
+    p.iconst(0, D.POST_SLOTS)
     p.st(C["cnt"], 0)
     top = p.label("slot")
     p.place(top)
 
     def each():
-        p.ld(0, C["i"])
-        p.lsh(1, 0, -1)
-        p.st(C["t"], 1)
-        p.iconst(12, 1)
-        p.iop(1, 0, "AND", 12)
+        p.ld(0, C["i"])                          # (2026-11-28) i = the voice slot, j 0: INSERT 1's record 4 t
+        p.st(C["t"], 0)
+        p.iconst(1, 0)
         p.st(C["j"], 1)
-        if _beat_built():                        # 2026-11-10: DRONE's BEAT, once a slot, before its inserts
-            p.ld(1, C["j"])
-            p.ifz(1, "EQ", lambda: beat(p))
+        if _beat_built():                        # 2026-11-10: DRONE's BEAT, once a slot, before its insert
+            beat(p)
         slot(p)
         p.ld(0, C["i"])
         p.iconst(12, 1)
@@ -1229,7 +1226,7 @@ def _walk(p: Prog) -> None:
 
 def program(prefix: str = "ip") -> str:
     p = Prog("emit", prefix=prefix)
-    p.raw("// inspost.asm -- the stereo inserts after the pan, CHOR and WIDE (docs/inserts.md). GENERATED")
+    p.raw("// inspost.asm -- the stereo inserts after the pan, CHOR and WIDE (docs/design/effects/inserts.md). GENERATED")
     p.raw("// by scripts/gen_inserts_asm.py from dnfw.inserts.post; do not edit by hand.")
     p.raw("")
     p.raw(".SECTION/PM seg_pmco;")

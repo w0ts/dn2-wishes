@@ -1,4 +1,4 @@
-"""PING: the reference model of Waverider's planned filter section (`docs/ROADMAP.md`).
+"""PING: the reference model of Waverider's planned filter section (`docs/plans/ROADMAP.md`).
 
 One filter slot per voice, four cores on one zero-delay-feedback (TPT) engine, its own
 envelope, and a built-in strike. This file is the sound, chosen by ear before any

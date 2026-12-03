@@ -74,7 +74,7 @@ class Panel:
         self.ran = 0                # instructions run since the snapshot resumed (every settle)
         self.clock = None           # frame_clock(): (FRAMES's address, its value at the resume, frames a second)
         self.tclock = None          # tick_clock(): [FRAMES's address, its value at tick 0, last tick read, ticks run]
-        # v0.34 (docs/timing-model.md): the audio interrupt at its real cadence, when the
+        # v0.34 (docs/research/coldfire/timing-model.md): the audio interrupt at its real cadence, when the
         # machine was built with digikit's SSI0/eDMA event source (Machine(ssi0_request_hz=..))
         ssi = machine.ev.get("ssi0_dma") if hasattr(machine, "ev") else None
         self.events = (ssi,) if ssi is not None else ()

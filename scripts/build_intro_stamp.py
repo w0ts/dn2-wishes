@@ -1,12 +1,12 @@
 """A mod stamp on the start-up screen: `MOD` and a version, beside the logo.
 
-`docs/ideas-backlog.md` §13, asked for by the owner on 2026-09-16: an instrument
+`docs/plans/ideas-backlog.md` §13, asked for by the owner on 2026-09-16: an instrument
 running a modified image currently looks exactly like one running stock, and the
 person who has to know the difference is whoever flashed it.
 
 ## How the intro works, which is what makes this small
 
-Traced 2026-09-17 (`docs/display-path.md`, "The intro is a displacement map over
+Traced 2026-09-17 (`docs/research/coldfire/display-path.md`, "The intro is a displacement map over
 a static logo"). The start-up animation is one copy loop: every panel pixel
 samples a **static source bitmap** at a coordinate from an animated offset table.
 The logo lives in that source; the motion is data.

@@ -13,7 +13,7 @@ what it changed as data, the same pattern as `gen_lfo_waves_code.py`:
   (`trig_lengths_va`, `arp_lengths_va`), so nothing derived from Elektron's
   tables ships.
 
-Outputs `src/dnfw/mods/midiarp_code.json` and `site/js/mods/midiarp-code.js`.
+Outputs `src/dnfw/mods/midiarp_code.json` and `upstream-site/js/mods/midiarp-code.js`.
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ from dnfw.firmware.load import load
 import build_arp_midi_play as arp
 
 OUT_JSON = ROOT / "src/dnfw/mods/midiarp_code.json"
-OUT_JS = ROOT / "site/js/mods/midiarp-code.js"
+OUT_JS = ROOT / "upstream-site/js/mods/midiarp-code.js"
 
 
 def main() -> int:

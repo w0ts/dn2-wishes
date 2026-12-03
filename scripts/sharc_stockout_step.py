@@ -1,7 +1,7 @@
 """The SHARC runner's stockout step (2026-11-12, the User's rule for changing Elektron's own DSP code): with only
 stock machines (types 0-4) and stock filters, the build's OUTPUT is the stock image's, word for word, every block.
 
-Step 4 (`stock`) compares the 16 mono track buffers. This compares what leaves the engine (docs/link-research.md
+Step 4 (`stock`) compares the 16 mono track buffers. This compares what leaves the engine (docs/research/sharc/link-research.md
 section 5, the output stage `0x1c244d`'s channel table), after each call of the per-block routine sw 0x1c2712:
 
 - **main**: the main mix L / R (`0x268438`, 64 floats), after the master chain;
@@ -26,7 +26,7 @@ sampler.program.levels, only reads). Not checked here: that nothing reads MIX_BU
 master mix writes it again (the runner's engine does not write MIX_BUF: its caller's R8 is not the unit's); upstream's
 preview and MON have written MIX_BUF in place at the same call since v0.25 / v0.59 without a sign of it [I].
 
-**Declared (2026-11-20, the User's option 1 under the stock-code rule; dnfw.waverider.ampsw, docs/live-select.md "AMP
+**Declared (2026-11-20, the User's option 1 under the stock-code rule; dnfw.waverider.ampsw, docs/design/ui/live-select.md "AMP
 ON/OFF"):** a voice slot playing a track whose bit the ColdFire sets in its AMP ON/OFF word (the pool's READY page,
 `ampsw.pool_off`: MAGIC | a bit per track whose sound is a drum machine, MACHINEDRUM, SOPHIE, DRUM, PLAITS on BD/SD/HH,
 with AMP OFF; csrc/msel/ampsw.c sets no bit for any other track) skips stock's AMP stage and VOL: its buffer, and every
@@ -37,13 +37,27 @@ word), or a word without MAGIC, every output is stock's. Proof: the `ampdsp` ste
 OFF slot leaves VOL's loop bit for bit as it reached the AMP stage; ON, every other slot, and a word without MAGIC
 bit-identical to the run with no word.
 
+**Declared (2026-11-22, FILTER 2; dnfw.filter2, docs/design/effects/filter2.md; awaiting the User's approval under the stock-code
+rule):** a voice slot whose bit is set in FILTER 2's words (the pool's READY page, `dnfw.filter2.design.pool_off`:
+MAGIC, then a bit per voice slot whose voice's sound has FILTER 2 ON, and its PAR bit; csrc/filter2 sets no bit for a
+sound with FILTER 2 OFF) has its buffer after stock's filter stages (sw 0x1c99b4, before the AMP stage) passed through
+filter 2 (SER: the block as filter 1 left it; PAR: the render as it entered stock's chain, crossfaded with filter 1's
+output by MIX). That buffer, and every output word it feeds (its track blocks, the main mix, the sends, TDM, the
+records), may differ from stock's in every block while that bit is set, and only then. Stock's AMP, VOL and filter
+state are stock's (filter 2 writes only the slot's buffer and its own memory). With no words (0, as here) or words
+without MAGIC, every output is stock's. Proof: the `f2dsp` step (scripts/sharc_f2dsp_step.py): no words and a word
+without MAGIC leave every slot as it reached wr_f2; ON, slot 0 equals the model bit for bit and every other slot is
+untouched; wr_f2 gives back every register it uses.
+
 Words are compared as bit patterns (NaN included). The frames: every track on a stock machine, random parameter
 words on every carried index (machine pages, filter, amp, FX sends, overdrive, ...), random notes and filter types,
 trigs spread over the blocks, a few words changed every block (as p-locks and LFOs arrive), a stretch of silence
 with the sends up and then a wake, and the frame's FX and master words (after the slots) random. Only what stock's
 ColdFire can send: parameter words 0..0x7f00, filter types 0-5, and the two routing knobs on values that select the
 stock reverb and delay (0 and 0x200 select ours). Header words other than the notes, levels, machines and filters
-stay 0, as in the runner's other frames. Also reported, not required: how many words of stock's L1 state
+stay 0, as in the runner's other frames, but the frame counter at +42 (2026-11-26, link-wd: one more each block, as
+the build's ColdFire sends it; scenario `counter` holds that stock's DSP code never reads it: the stock image with it
+against the stock image with 0 there, every output bit-identical). Also reported, not required: how many words of stock's L1 state
 (`0x240000..0x2c0000`) differ, for the changes that also claim state identity (their own proofs check that). A
 control flips one bit of the main mix in the build's run and must be seen.
 """
@@ -62,7 +76,7 @@ MAIN = (0x268438, 64)
 TRACKS_A = (0x258F68, 16 * 64)
 TRACKS_B = (0x259F68, 16 * 64)
 FX_RETURNS = (0x25B068, 0x800 // 4)
-TX_BASE, TX_PAGE_WORD = 0x2C08E8, 0x268A38      # docs/link-research.md: TX page = base + (DM(0x268a38) << 11)
+TX_BASE, TX_PAGE_WORD = 0x2C08E8, 0x268A38      # docs/research/sharc/link-research.md: TX page = base + (DM(0x268a38) << 11)
 TX_SLOTS = 14
 RECORDS = (0x1C, 0xAA0)
 STATE_L1 = (0x240000, 0x2C0000)
@@ -79,8 +93,13 @@ FX_TYPE_OFFSETS = (0x25CEB4 - FRAME_COPY, 0x25CEA4 - FRAME_COPY)
 TX_MARK = 0x7FC0DEAD                            # the TX page before the output stage: what it writes is what differs
 
 
-def scenario(sound, machines, seed: int, blocks: int, *, globals_random: bool, silence: tuple | None):
-    """frame(b) for one scenario: the same bytes for the stock image and the build"""
+COUNTER_OFF = 42                                # 2026-11-26 (link-wd): the ColdFire's frame counter (csrc/stocklink)
+
+
+def scenario(sound, machines, seed: int, blocks: int, *, globals_random: bool, silence: tuple | None,
+             counter: bool = True):
+    """frame(b) for one scenario: the same bytes for the stock image and the build. COUNTER (2026-11-26, link-wd): the
+    frame counter at +42 as the build's ColdFire sends it (one more each push, from a random start); off: 0, stock's"""
     rnd = random.Random(seed)
     types = [STOCK_TYPES[(t + seed) % 5] for t in range(16)]
     pages = {t: {i: rnd.randrange(0, 0x7F01) for i in INDICES} for t in range(16)}
@@ -92,6 +111,7 @@ def scenario(sound, machines, seed: int, blocks: int, *, globals_random: bool, s
         glob[o] = rnd.randrange(4, 0x80) << 8
     moves = [[(rnd.randrange(16), rnd.choice(INDICES), rnd.randrange(0, 0x7F01)) for _ in range(6)]
              for _ in range(blocks)]
+    c0 = rnd.randrange(1, 0xFFFF - blocks)
 
     def build(b):
         f = FR.Frame()
@@ -111,6 +131,8 @@ def scenario(sound, machines, seed: int, blocks: int, *, globals_random: bool, s
         if silence is not None and b == silence[1]:
             for t in range(16):
                 f.trigger(t)
+        if counter:
+            f.put(COUNTER_OFF, c0 + b)
         return f.to_bytes()
     # made once, in order (the parameter moves change PAGES as they go): every run reads the same bytes
     frames = [build(b) for b in range(blocks)]
@@ -158,15 +180,22 @@ def run(M5, snap, m2mach, m5img, stockimg, sound, machines, blocks: int = 16) ->
             ("rotate B, globals random", 16, True, None),
             ("rotate C, globals random", 13, True, None),
             ("silence then wake, sends up", 14, False, (blocks // 4, blocks - 3)),
-            ("control: one bit of the main mix flipped in the build at block 3", 11, False, None)]
+            ("control: one bit of the main mix flipped in the build at block 3", 11, False, None),
+            # 2026-11-26 (link-wd): stock's DSP code never reads the frame's bytes 42..43 (the frame counter): the
+            # stock image with the counter against the stock image with stock's 0 there, every output bit-identical
+            ("counter: the stock image, the frame counter against none", 16, True, None)]
     only = os.environ.get("STOCKOUT_ONLY")          # a name's start: run that scenario alone (while a step is built)
     if only:
         plan = [x for x in plan if x[0].startswith(only)]
     checks, numbers = {}, {}
     for name, seed, gl, sil in plan:
         fb = scenario(sound, machines, seed, blocks, globals_random=gl, silence=sil)
+        pair = (("stock", stockimg, fb), ("build", m5img, fb))
+        if name.startswith("counter"):                # (the stock image both times: with the counter, then without)
+            f0 = scenario(sound, machines, seed, blocks, globals_random=gl, silence=sil, counter=False)
+            pair = (("stock", stockimg, fb), ("build", stockimg, f0))
         runs = {}
-        for which, img in (("stock", stockimg), ("build", m5img)):
+        for which, img, fb in pair:
             state = M5.init_on(snap, m2mach, fresh(img))
             caps, halt = [], None
             for b in range(blocks):

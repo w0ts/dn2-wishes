@@ -1,8 +1,8 @@
-/* PROFILE (test channel command 43, docs/remote-ui-protocol.md): a PC-sampling profiler of the ColdFire,
+/* PROFILE (test channel command 43, docs/guides/tools/remote-ui-protocol.md): a PC-sampling profiler of the ColdFire,
  * disarmed by default. It records, for each sample, the interrupted PC, the interrupted SR (its IPL says
  * task code, 0, or inside an interrupt, 1..5), the running task's TCB, and how late the sample was taken.
  * The host maps the PCs to functions (tools/dn2tools profile.py) and reports what the CPU spends its
- * time on, the idle task's spin included (docs/remote-ui.md, "The CPU profiler").
+ * time on, the idle task's spin included (docs/guides/tools/remote-ui.md, "The CPU profiler").
  *
  * Two sources, chosen at START:
  *

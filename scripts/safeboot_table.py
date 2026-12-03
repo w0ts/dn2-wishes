@@ -1,4 +1,4 @@
-"""The gate's static SAFE MODE step (docs/safe-mode.md): what SAFE MODE would run on this build is stock 1.12.
+"""The gate's static SAFE MODE step (docs/design/system/safe-mode.md): what SAFE MODE would run on this build is stock 1.12.
 
     python scripts/safeboot_table.py STOCK.syx BUILD.syx [--json OUT]
 

@@ -26,7 +26,7 @@ imports its `tools/` from a checkout you name (`--digikit`, or the
 this repository. The runner lives on digikit's unmerged branch
 `work/sharc-emulator`; this gate was measured at `6f812e9`.
 
-**selache is a tool too** (GPL-3.0, built in WSL, `docs/sharc-selache.md`).
+**selache is a tool too** (GPL-3.0, built in WSL, `docs/research/sharc/sharc-selache.md`).
 Without `--assemble` the committed `reader.json` -- selas's output for the
 committed source, checked by the source's sha256 -- is used, so the gate runs
 without WSL. With it, the source is reassembled and must reproduce those bytes.
@@ -62,7 +62,7 @@ OUT = ROOT / "out" / "waverider"
 
 DN2_111_SECTION7 = "336e340aa0cdcd34e314cfa44849f709a3134f6bd4cd57dfc7e15702c83115e2"
 DIGIKIT_MEASURED_AT = "6f812e9"
-SELAS = os.environ.get("DNFW_SELAS", "/root/selache-target/release/selas")   # (2026-11-12: a patched build, docs/selas-encoding.md)
+SELAS = os.environ.get("DNFW_SELAS", "/root/selache-target/release/selas")   # (2026-11-12: a patched build, docs/guides/tools/selas-encoding.md)
 SELMAP = os.environ.get("DNFW_SELMAP", "/root/selmap-target/release/selmap")   # (a candidate build: tools/selache)
 
 # Where our blocks go. Every byte must be one the DN2 1.11 stream never loads

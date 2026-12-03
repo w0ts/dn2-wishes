@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Refuse to publish private infrastructure or personal data (docs/privacy.md).
+"""Refuse to publish private infrastructure or personal data (docs/guides/process/privacy.md).
 
 Checks commits (their messages, author and committer, and every line their diffs add) or a whole
 tree against two lists of patterns, matched without regard to case:

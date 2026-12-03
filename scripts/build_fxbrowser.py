@@ -2,7 +2,7 @@
 
     python scripts/build_fxbrowser.py
 
-`docs/fx-master-modulation.md` §14: `fxdest` was flashed and an LFO modulated
+`docs/research/parameters/fx-master-modulation.md` §14: `fxdest` was flashed and an LFO modulated
 Delay Feedback Gain, responding to `DEP` and `SPD`. The engine accepts `DEST`
 codes 101..127; **nothing could choose one.** This build is the other half, and
 it carries `fxdest`'s two edits as well, because the browser is useless without
@@ -286,7 +286,7 @@ def compose(stock_bytes: bytes, dest: int, log=print) -> dict:
     if anchor is None:
         raise SystemExit(
             f"MAIN OS is {len(content):,} bytes -- no hook anchored for this build "
-            f"(docs/version-anchors.md)."
+            f"(docs/research/os-file/version-anchors.md)."
         )
 
     _check_controls(content, anchor["controls"], log)
@@ -328,7 +328,7 @@ def compose(stock_bytes: bytes, dest: int, log=print) -> dict:
         if used + body > cave_capacity:
             raise SystemExit(
                 f"the cave holds {cave_capacity} bytes; this build needs "
-                f"{used + body}. Chain a second run (docs/code-caves.md)."
+                f"{used + body}. Chain a second run (docs/design/system/code-caves.md)."
             )
         hook = CaveHook(id=key, site=site, stock=bytes.fromhex(stock_hex),
                         payload=payload, cave=Cave(here, cave_capacity - used))
@@ -365,7 +365,7 @@ def main() -> int:
     if not available():
         raise SystemExit(
             "no m68k assembler found -- patch/assemble.py needs m68k-linux-gnu-as "
-            "(WSL). See docs/code-caves.md."
+            "(WSL). See docs/design/system/code-caves.md."
         )
     if OUT.exists():
         raise SystemExit(
@@ -457,7 +457,7 @@ def _check_geometry(content, log=print) -> None:
     """A wrong anchor into a dense table still yields plausible records.
 
     So the records this build reasons about are checked by name, group and
-    slot together -- `docs/FEATURE-PLAYBOOK.md` §3.
+    slot together -- `docs/guides/process/FEATURE-PLAYBOOK.md` §3.
     """
     expect = {
         78: ("Destination", 26, 4), 88: ("Destination", 27, 12),

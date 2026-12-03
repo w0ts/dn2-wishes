@@ -1,4 +1,4 @@
-"""2026-11-20 (DRUM, machine type 56; docs/drum.md): the SHARC runner's DRUM step. DRUM on track 0 at settings across
+"""2026-11-20 (DRUM, machine type 56; docs/design/machines/drum.md): the SHARC runner's DRUM step. DRUM on track 0 at settings across
 its range (KICK: its start, a tick, an 808, a chirp-click techno kick, a driven held body, the worst-cost corner, two
 random corners; SNARE (stage 2b): its start, an 808, a loose acoustic, a trap clap-snare, a rim, the worst corner, two
 random corners; the hats (stage 2c): CLOSED at its start, a tick, a 909, an acoustic one (ring, low band), the worst, a
@@ -12,7 +12,10 @@ the exponential tail), TOM (its start, RNGE HI, the 808 LO, the 909 MID, the con
 hit, a KICK cut by a TOM), each run bit-exact to the model (dnfw.perc.program run on the DSP's memory at PERC's entry, every block,
 sharc_waverider_m5.run_blocks). Checks: every run bit-exact, audible, finite and under 4.0; the retrigs and the soft
 hits differ from the plain hit where they should. Numbers: each run's instructions a block (the runner's count: the
-whole program's, DRUM's voice in it)."""
+whole program's, DRUM's voice in it). 2026-11-26 (t9): a frozen frame (the ColdFire's SPI frame stopped, its note-on
+in every block's copy) on a KICK and a SNARE hits once: the same series as one trig (dnfw.perc.fresh). 2026-11-26
+(link-wd): the frame counter: the same counter hits once whatever the header (same-cnt); no new frame for T_BLOCKS blocks releases the voice: faded out over FADE_BLOCKS at the AMP stage's
+input, then silent (release-stuck against release-ref, 72 blocks)."""
 
 from __future__ import annotations
 
@@ -189,9 +192,11 @@ def rec2(j: int) -> tuple:
     return PM.FX_PARAMS[j] if j < 7 else PM.TYPE_REC + (0, 127)
 
 
-def _frames(m5, sound, machines, t: int, p1: dict, p2: dict, trig=(1,), vel: int | None = None, then=None):
+def _frames(m5, sound, machines, t: int, p1: dict, p2: dict, trig=(1,), vel: int | None = None, then=None,
+            cnt=None, words=None):
     """THEN = (block, type, page 1, page 2): from that block on the frames carry that type's knobs (a retrig across
-    types when the block is a trig)"""
+    types when the block is a trig). 2026-11-26 (link-wd): CNT(b) the frame counter at +42 (csrc/stocklink; None: 0,
+    no counter), WORDS(b) {byte offset: word} more header words"""
     from dnfw.mnm import machines as MM
     from dnfw.perc import live as PL
     from dnfw.perc import machines as PM
@@ -208,8 +213,17 @@ def _frames(m5, sound, machines, t: int, p1: dict, p2: dict, trig=(1,), vel: int
             f.param(0, slot, PL.knob_word(x, top, lo))
         if vel is not None:
             f.param(0, PM.VEL_SLOT, vel << 8)
+        for o, v in (words(b) if words else {}).items():
+            f.put(o, v)
+        if cnt is not None:
+            f.put(COUNTER_OFF, cnt(b))
         return f.to_bytes()
     return fb
+
+
+COUNTER_OFF = 42                               # 2026-11-26 (link-wd): the ColdFire's frame counter in the frame
+LONG_BLOCKS = 72                               # the release runs: past T_BLOCKS + FADE_BLOCKS (dnfw.perc.fresh)
+NOTE5 = 2 + 2 * 5                              # slot 5's note in the header (a stock slot: MIDI)
 
 
 ROUTE_FRAME = 0xA5A                           # the frame's slot map: 16 x s16, the track each voice slot plays
@@ -257,8 +271,8 @@ def runs(m5, init, sound, machines) -> dict:
     from dnfw.engines.drum import drum as DR
     out = {}
 
-    def run(fb):
-        return m5._slim(m5.run_blocks(init, fb, RUN_BLOCKS))
+    def run(fb, n=RUN_BLOCKS):
+        return m5._slim(m5.run_blocks(init, fb, n))
     for name, (t, p1, p2) in _knobs().items():
         out[name] = run(_frames(m5, sound, machines, t, p1, p2))
     out["retrig"] = run(_frames(m5, sound, machines, DR.KICK, {}, {}, trig=(1, RETRIG_AT)))
@@ -286,6 +300,23 @@ def runs(m5, init, sound, machines) -> dict:
                                    then=(RETRIG_AT, DR.RIDE, {}, {})))
     out["ride>clhh"] = run(_frames(m5, sound, machines, DR.RIDE, {}, {}, trig=(1, RETRIG_AT),
                                    then=(RETRIG_AT, DR.CLHH, {}, {})))
+    # 2026-11-26 (t9, the User's DN2: a KICK buzzing at 1,500 Hz): the ColdFire's SPI frame stopped, the DSP copies the
+    # same frame (its note-on bit set) every block: the frame guard (dnfw.perc.fresh) lets it hit once, as one trig
+    out["frozen"] = run(_frames(m5, sound, machines, DR.KICK, {}, {}, trig=tuple(range(1, RUN_BLOCKS))))
+    out["frozen-snare"] = run(_frames(m5, sound, machines, DR.SNARE, {}, {}, trig=tuple(range(1, RUN_BLOCKS))))
+    # 2026-11-26 (link-wd): the frame counter. The same counter from block 1 on (the same push), the note-on in every
+    # block AND a header word changing every block (slot 5's note: a stock slot): hits once (the header compare alone
+    # would let each block's copy through). (Two identical frames from two pushes in a row are not run here: DRUM takes
+    # no note-on in the block right after a hit, guard or not; measured 2026-11-26, trig at blocks 1 and 2 = one hit's
+    # series with and without the counter, 1 and 3 a retrig: test_frame_fresh holds the guard's side of it.)
+    stuck = (lambda b: 0x4321 if b >= 1 else 0x4320)
+    out["same-cnt"] = run(_frames(m5, sound, machines, DR.KICK, {}, {}, trig=tuple(range(1, RUN_BLOCKS)), cnt=stuck,
+                                  words=lambda b: {NOTE5: 0x3000 + b}))
+    # the release: a long OPEN hat (DCAY 100) hit at block 1, then the same push for good (release-stuck) or new pushes
+    # of the same frame (release-ref): T_BLOCKS blocks on, the stuck one fades out over FADE_BLOCKS, then silence
+    out["release-ref"] = run(_frames(m5, sound, machines, DR.OPHH, dict(DCAY=100), {}, cnt=lambda b: 0x200 + b),
+                             LONG_BLOCKS)
+    out["release-stuck"] = run(_frames(m5, sound, machines, DR.OPHH, dict(DCAY=100), {}, cnt=stuck), LONG_BLOCKS)
     out["choke"] = run(_two_slots(m5, sound, machines))
     out["nochoke"] = run(_two_slots(m5, sound, machines, tracks=(0, 1)))
     # 2026-11-20 (the User): a CLOSED and an OPEN hit on one track in ONE block: the OPEN always choked, whatever the
@@ -322,6 +353,32 @@ def step(m5, init, sound, machines) -> dict:
             a, b = series["start"], series[r]
             c[what + ": the same as one hit until it, a new hit after it"] = (
                 a[:RETRIG_AT * B] == b[:RETRIG_AT * B] and a[cut:] != b[cut:])
+    for fz, one in (("frozen", "start"), ("frozen-snare", "snare-start")):
+        if fz in series and one in series:
+            # (the same frame from block 1 on, its note-on bit in every block: exactly the one hit, every sample)
+            c[f"a frozen frame ({fz}: the note-on bit in blocks 1..{RUN_BLOCKS - 1}) hits once: the same as one trig, "
+              "every sample"] = series[fz] == series[one]
+    if "same-cnt" in series and "start" in series:
+        c["the same frame counter from block 1 on, the note-on in every block and a header word changing (same-cnt): "
+          "hits once, the same as one trig, every sample"] = series["same-cnt"] == series["start"]
+    if all(k in rr and rr[k]["ok"] for k in ("release-ref", "release-stuck")):
+        from dnfw.perc import fresh as FRESH
+        ref, stk = rr["release-ref"]["amp_in"], rr["release-stuck"]["amp_in"]
+        at = (1 + FRESH.T_BLOCKS) * B                  # block 1 new, blocks 2.. the same push: T_BLOCKS of them
+        end = at + FRESH.FADE_BLOCKS * B
+        ramp = [s_ / r_ for s_, r_ in zip(stk[at:end], ref[at:end]) if abs(r_) > 1e-4]
+        jump = max((abs(stk[i + 1] - stk[i]) for i in range(at - 1, end)), default=0.0)
+        jump_ref = max((abs(ref[i + 1] - ref[i]) for i in range(at - 1, end)), default=0.0)
+        n["release"] = {"ref_peak_at_release": round(max(abs(x) for x in ref[at:at + B]), 6),
+                        "largest_step_in_the_fade": round(jump, 6), "ref_largest_step": round(jump_ref, 6),
+                        "gain_first_last": [round(ramp[0], 4), round(ramp[-1], 4)] if ramp else None}
+        c[f"the release (release-stuck: no new frame for {FRESH.T_BLOCKS} blocks): the AMP stage's input the same "
+          f"as release-ref's until then, faded over {FRESH.FADE_BLOCKS} blocks (the ratio falling from 1 to 0, no "
+          f"sample step larger than the sound's own), then silent (exactly 0) to the run's end"] = (
+            stk[:at] == ref[:at] and max(abs(x) for x in ref[at:at + B]) > 1e-3
+            and all(x == 0.0 for x in stk[end + B:])
+            and bool(ramp) and all(-1e-3 <= g <= 1.0 + 1e-3 for g in ramp)
+            and all(b_ <= a_ + 2e-3 for a_, b_ in zip(ramp, ramp[1:])) and jump <= jump_ref + 1e-3)
     r = ("ophh>clhh", "a CLOSED trig on a sounding OPEN hit (one voice)")
     if r[0] in series and "clhh>ophh" in series:
         a, b = series["clhh>ophh"], series[r[0]]

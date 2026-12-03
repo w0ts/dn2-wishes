@@ -1,10 +1,11 @@
-"""lfo_fast (csrc/modulation/hooks.S): stock's LFO evaluator 0x40137a06 as the shipped build runs it (lfo4's and
-lfowaves' edits in it), the same work in fewer ColdFire instructions (2026-11-17, the User: the constant cost, the same work
-faster). The copy inlines the stubs it calls or jumps through (lfowaves' a_call and no_phase, lfo4's a4_bottom and
-outer, mod_wb, stock's rate routine with its exp2 and 0x40137508), so it must know them word for word: every edit lfo4
-and lfowaves make inside the evaluator, and the bytes of every stub the copy inlines, are checked here against what
-lfo_fast replays. The addresses it needs (lfo4's state arrays and a4_top, lfowaves' four relocated tables) are read
-out of the same edits. Anything different stops the build: lfo_fast would no longer be that evaluator.
+"""lfo_fast (csrc/modulation/hooks.S): stock's LFO evaluator 0x40137a06 as the shipped build runs it (lfowaves' edits
+in it), the same work in fewer ColdFire instructions (2026-11-17, the User: the constant cost, the same work faster).
+The copy inlines the stubs it calls or jumps through (lfowaves' a_call and no_phase, stock's bottom and outer, mod_wb,
+stock's rate routine with its exp2 and 0x40137508), so it must know them word for word: every edit lfowaves makes
+inside the evaluator, stock's own words around them, and the bytes of every stub the copy inlines, are checked here
+against what lfo_fast replays. The addresses it needs (lfowaves' four relocated tables) are read out of the same
+edits. Anything different stops the build: lfo_fast would no longer be that evaluator. (2026-11-29: LFO4, which also
+edited the evaluator behind DN2_LFO4, was removed.)
 """
 from __future__ import annotations
 
@@ -13,23 +14,6 @@ import re
 EVAL_VA, EVAL_END = 0x40137A06, 0x40137E0A      # stock's evaluator A, its rts at 0x40137e08
 EVAL_ENTRY = bytes.fromhex("4fefffb4122f006b")   # lea -76(%sp),%sp ; move.b 107(%sp),%d1 (untouched by every mod)
 
-# lfo4's edits inside the evaluator: va -> the new bytes, {NAME} an address read out of them
-LFO4_EDITS = {
-    0x40137A1E: "0a00",
-    0x40137A22: "{LIVE}",
-    0x40137A28: "{BACKUP}",
-    0x40137A40: "{LIVE40}",
-    0x40137A65: "03",
-    0x40137A78: "4eb9{A4TOP}4e71",
-    0x40137AC8: "eb",
-    0x40137AD0: "d0",
-    0x40137AD4: "{LIVE}",
-    0x40137AE0: "eb",
-    0x40137AE8: "d0",
-    0x40137AEE: "{BACKUP}",
-    0x40137DD0: "4eb9{A4BOT}4e71",
-    0x40137DDC: "4eb9{OUTER}6014" + "4e71" * 10,
-}
 # lfowaves': the WAVE bound 6 -> 13, the three value tables relocated, no_phase and a_call jumped to
 LFW_EDITS = {
     0x40137B61: "0d",
@@ -41,7 +25,7 @@ LFW_EDITS = {
     0x40137CDA: "4e",
     0x40137CDC: "{ACALL}",
 }
-# stock's own words where lfo4 edits (DN2_LFO4 off: lfo_fast replays these; hooks.S LF_LIVE / LF_BACKUP)
+# stock's own words around the state copies (lfo_fast replays these; hooks.S LF_LIVE / LF_BACKUP)
 STOCK_LIVE, STOCK_BACKUP = 0x44640C18, 0x4463FD18
 STOCK_EDITS = {
     0x40137A1C: "487807804879{LIVE}4879{BACKUP}",            # pea 0x780 ; pea LIVE ; pea BACKUP
@@ -54,8 +38,6 @@ STOCK_EDITS = {
     0x40137DDC: "223c000000ca7e78243c00000099528dd3af0034d5af003cdfaf00387010b08d6600fc52",  # the outer
 }
 # the stubs lfo_fast inlines, byte for byte ({FN} lfowaves' function table)
-A4_BOTTOM = "222f00340c8100000002660a286f003849ecffde600449ecfff0b0af00344e75"
-OUTER = "223c000000cad3af0038223c00000099d3af0040223c000000a0d3af003c528d4e75"
 A_CALL = "41f9{FN}43ec004e61000038732c004e02810000007f82804ef940137ce0"
 KEY = "2009e2880280000003ffe1884e75"                 # a_call's bsr 80f (at +10): +12 + 0x38
 NO_PHASE = "752c004c5f826b0442826004756c004e9e804ef940137b74"
@@ -71,7 +53,7 @@ NOISE_HASH = "2602e18be98bd0835280263c9e3779b14c0308002600e08bee8bb780263c85ebca
 
 
 class LfoFastError(ValueError):
-    """lfo4's or lfowaves' code is not what lfo_fast replays."""
+    """lfowaves' code (or stock's) is not what lfo_fast replays."""
 
 
 def _match(template: str, have: str, found: dict, what: str) -> None:
@@ -89,37 +71,22 @@ def _edits_in(spec: dict, lo: int, hi: int) -> dict[int, str]:
     return {e["va"]: e["new"] for e in spec["edits"] if lo <= e["va"] < hi}
 
 
-def values(lfo4_spec: dict | None, lfw_spec: dict, stock=None) -> dict[str, int]:
-    """-> the addresses lfo_fast needs, read out of lfo4's and lfowaves' edits; every edit they make in the evaluator,
-    and every stub lfo_fast inlines, checked against what it replays. STOCK(va, n): stock's bytes (under lfo4's cave
-    pieces); None leaves those two stubs unchecked (the C compile, which has no stock: compose checks them).
-    LFO4_SPEC None (2026-11-19, DN2_LFO4 off): stock's evaluator with lfowaves' edits; its LFO state and backup are
-    stock's (STOCK_EDITS, checked against stock's bytes when STOCK is given)"""
+def values(lfw_spec: dict, stock=None) -> dict[str, int]:
+    """-> the addresses lfo_fast needs, read out of lfowaves' edits; every edit it makes in the evaluator, and every
+    stub lfo_fast inlines, checked against what it replays. STOCK(va, n): stock's bytes; None leaves stock's own words
+    unchecked (the C compile, which has no stock: compose checks them). The LFO state and its backup are stock's
+    (STOCK_EDITS, checked against stock's bytes when STOCK is given)"""
     found: dict[str, int] = {}
-    mods = (("lfo4", lfo4_spec, LFO4_EDITS),) if lfo4_spec is not None else ()
-    for name, spec, want in (*mods, ("lfowaves", lfw_spec, LFW_EDITS)):
-        have = _edits_in(spec, EVAL_VA, EVAL_END)
-        if set(have) != set(want):
-            raise LfoFastError(f"{name}'s edits in the evaluator moved: {sorted(map(hex, set(have) ^ set(want)))}")
-        for va, template in want.items():
-            _match(template, have[va], found, f"{name} {va:#010x}")
-    if lfo4_spec is None:
-        found.update(LIVE=STOCK_LIVE, BACKUP=STOCK_BACKUP)
-        if stock:
-            for va, template in STOCK_EDITS.items():
-                _match(template, stock(va, len(template.replace("{LIVE}", "0" * 8).replace("{BACKUP}", "0" * 8)) // 2).hex(),
-                       found, f"stock {va:#010x}")
-    else:
-        if found["LIVE40"] != found["LIVE"] + 40:
-            raise LfoFastError("lfo4: %a1 is not its live state + 40")
-        cave = {}                                 # lfo4's cave, as its edits write it (pieces over stock's bytes)
-        for e in lfo4_spec["edits"]:
-            for i, b in enumerate(bytes.fromhex(e["new"])):
-                cave[e["va"] + i] = b
-        for va, template, what in ((found["A4BOT"], A4_BOTTOM, "a4_bottom"), (found["OUTER"], OUTER, "outer"))[:2 if stock else 0]:
-            n = len(template) // 2
-            under = stock(va, n)
-            _match(template, bytes(cave.get(va + i, under[i]) for i in range(n)).hex(), found, f"lfo4's {what}")
+    have = _edits_in(lfw_spec, EVAL_VA, EVAL_END)
+    if set(have) != set(LFW_EDITS):
+        raise LfoFastError(f"lfowaves's edits in the evaluator moved: {sorted(map(hex, set(have) ^ set(LFW_EDITS)))}")
+    for va, template in LFW_EDITS.items():
+        _match(template, have[va], found, f"lfowaves {va:#010x}")
+    found.update(LIVE=STOCK_LIVE, BACKUP=STOCK_BACKUP)
+    if stock:
+        for va, template in STOCK_EDITS.items():
+            _match(template, stock(va, len(template.replace("{LIVE}", "0" * 8).replace("{BACKUP}", "0" * 8)) // 2).hex(),
+                   found, f"stock {va:#010x}")
     blob, base = bytes.fromhex(lfw_spec["blob"]), lfw_spec["runtime_va"]
     for va, template, what in ((found["ACALL"], A_CALL, "a_call"), (found["ACALL"] + 12 + 0x38, KEY, "a_call's key"),
                                (found["NOPHASE"], NO_PHASE, "no_phase")):
@@ -132,19 +99,15 @@ def values(lfo4_spec: dict | None, lfw_spec: dict, stock=None) -> dict[str, int]
         if blob[o:o + len(template) // 2].hex() != template:
             raise LfoFastError(f"lfowaves' {what} at {at:#010x} is not what noise_fast replays")
     found["NOISE"] = noise
-    return {k: v for k, v in found.items() if k not in ("LIVE40", "A4BOT", "OUTER", "ACALL", "NOPHASE")}
+    return {k: v for k, v in found.items() if k not in ("ACALL", "NOPHASE")}
 
 
-def defines(lfo4_spec: dict, lfw_spec: dict, stock=None) -> dict[str, str]:
+def defines(lfw_spec: dict, stock=None) -> dict[str, str]:
     """-> hooks.S's LF_* defines (plain numbers, which the assembler reads)"""
-    return {f"LF_{k}": f"{v:#x}" for k, v in values(lfo4_spec, lfw_spec, stock).items()}
+    return {f"LF_{k}": f"{v:#x}" for k, v in values(lfw_spec, stock).items()}
 
 
-def specs() -> tuple[dict | None, dict]:
-    """-> lfo4's (None with DN2_LFO4 off) and lfowaves' code specs (the JSONs the shipped build applies after waverider)"""
+def specs() -> dict:
+    """-> lfowaves' code spec (the JSON the shipped build applies after waverider)"""
     from ..mods import lfowaves
-    from . import pages
-    if not pages.lfo4_on():
-        return None, lfowaves.SPEC
-    from ..mods import lfo4
-    return lfo4.SPEC, lfowaves.SPEC
+    return lfowaves.SPEC

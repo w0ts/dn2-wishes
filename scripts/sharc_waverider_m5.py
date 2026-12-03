@@ -18,7 +18,7 @@ dispatch, per-track chain), as Milestone 4 does. Steps, each PASS/FAIL
 2. **map** -- frame words land where the machines read them, the trig note in the note
    cell; a type-5 frame reaches record +0x1b4 as 5 (control: without the lookup patch it
    is squashed to 0); every span we add (L1 and L2) reads back as the image put it.
-3. **PERC** (docs/perc.md) -- at PERC's entry every block, `dnfw.perc.program` is run on
+3. **PERC** (docs/design/machines/perc.md) -- at PERC's entry every block, `dnfw.perc.program` is run on
    the DSP's own memory; every type-5 track's buffer and voice state when PERC hands on
    must be bit-exact to it. All 24 machines (eight tracks at a time), pitch, retrigger,
    TYPE turned mid-note, every parameter at its top and bottom, silence without a note.
@@ -34,7 +34,7 @@ dispatch, per-track chain), as Milestone 4 does. Steps, each PASS/FAIL
    inside full blocks (the voices' stereo copied to where the sends read it, as the unit has it): with stock FX the
    build is the stock image's, every block; with ours (FDN8, XDLY, JUNO) a reference build's; each wet sounds, finite.
 4t. **tableready** (2026-11-12, `sharc_table_ready.py`) -- the tables' READY with this build's checksum: another build's
-   ready word waits, the same build's decodes at once, a cold DDR waits; JUNO plays after each (docs/mnm.md).
+   ready word waits, the same build's decodes at once, a cold DDR waits; JUNO plays after each (docs/design/md-mnm/mnm.md).
 5. **frame** (with --frame/--frame-be/--frames) -- a caller's frame(s), used verbatim
    every block; every type-5 track bit-exact to the model.
 6-7. **PING, SHFT, GRAN** -- removed (SHFT, GRAN v0.27; PING v0.45); their step functions are kept only where shared.
@@ -241,6 +241,7 @@ def run_blocks(init, frames, blocks: int, extra_hooks=None):
             LAST_MODEL_MEM = filled
             fp = _Prog("run", mem=filled)
             fp.spill = PERC_L.md.C["ash"]
+            PP.frame_guard(fp)                         # 2026-11-26 (t9): first, the frame guard (dnfw.perc.fresh)
             MDK.table_fill(fp, PERC_L.md)
             from dnfw.mnm import dpro as MNP           # v0.26: and the Digibank stand-in's build
             MNP.build(fp, PERC_L.md.mnm)
@@ -473,6 +474,15 @@ def _ins_tail_ok() -> bool:
     a2f = SHARC / "a2f.asm"
     if not AD.BUILT_MODELS:
         return re.findall(r"JUMP (0x[0-9a-f]+);\s*// ping.asm's wr_ping", ins) == [f"{dsp.PING_SW:#x}"]
+    # 2026-11-25: FILTER 2 (2026-11-22, scripts/gen_inserts_asm.py's own choice) puts its wr_f2cap between the A2
+    # filter pass and PING: a2f -> wr_f2cap -> PING
+    from dnfw.filter2 import design as F2                                     # noqa: PLC0415
+    if F2.BUILT:
+        return (re.findall(r"JUMP (0x[0-9a-f]+);\s*// ping.asm's wr_ping", ins) == [f"{dsp.A2F_SW:#x}"]
+                and re.findall(r"JUMP (0x[0-9a-f]+);\s*// ping.asm's wr_ping, or FILTER 2's wr_f2cap",
+                               a2f.read_text(encoding="utf-8")) == [f"{F2.CAP_SW:#x}"]
+                and re.findall(r"JUMP (0x[0-9a-f]+);\s*// ping.asm's wr_ping",
+                               (SHARC / "f2cap.asm").read_text(encoding="utf-8")) == [f"{dsp.PING_SW:#x}"])
     return (re.findall(r"JUMP (0x[0-9a-f]+);\s*// ping.asm's wr_ping", ins) == [f"{dsp.A2F_SW:#x}"]
             and f"JUMP {dsp.PING_SW:#x};" in a2f.read_text(encoding="utf-8"))
 
@@ -1075,7 +1085,7 @@ def step_map(dk, snap, m2mach, m5: Image, stock: bytes, init, sound, machines) -
                         "clamp_parcel_at_0x1c294a": clamp_imm}}
 
 
-# -- step 3: PERC (docs/perc.md) -------------------------------------------------------------------
+# -- step 3: PERC (docs/design/machines/perc.md) -------------------------------------------------------------------
 
 PERC_TYPE_SLOT = PM.TYPE_REC[1]         # DRIF: TYPE
 RETRIG = 4                              # the retrigger run's second note
@@ -1446,8 +1456,8 @@ def step_stress(init, sound, machines) -> dict:
     efm = PM.NAMES.index("EFM-SD")
     td = PM.NAMES.index("TRX-BD")
     res = {}
-    # v0.34 (docs/timing-model.md): the clock charged by where each access lands, as the
-    # unit does (cost is memory, not instructions: docs/others-dn2-research.md), instead of
+    # v0.34 (docs/research/coldfire/timing-model.md): the clock charged by where each access lands, as the
+    # unit does (cost is memory, not instructions: docs/research/others/others-dn2-research.md), instead of
     # K an instruction: cycles = instructions + MEM_SCALE x (4 x L2 + 10 x DDR), the weights
     # complex-ping's, MEM_SCALE from the silent frame (step 3c's calibration: the unit's
     # 416,000 cycles against the runner's counts). Scenario F runs C's worst case on it.
@@ -1648,7 +1658,12 @@ def step_stress(init, sound, machines) -> dict:
                     f.trigger(t)
             return f.to_bytes()
         return fr
-    rh, sh, eh, _ = scenario("H", 16, vo_frame(6), memory_clock=True)
+    # v0.72.1: three VO-6 tracks, as before. Upstream's v0.72 takes the count from its guardrail's weight (4 with
+    # 41,000); the guardrail is not in our build, and in ours four VO-6 tracks (float VO-6) leave a voice out on 4 of
+    # 16 blocks (2026-11-25, build f7ce4746: skips 4, our end at 0.468 of the frame): the frame guard doing its job
+    # on a kit no limit of ours promises
+    n_vo = 3
+    rh, sh, eh, _ = scenario("H", 16, vo_frame(2 * n_vo), memory_clock=True)
 
     def h2_frame(b):
         f = base_frame(sound, machines, overrides=perc_words(pi[0]), trigger=False,
@@ -1673,7 +1688,7 @@ def step_stress(init, sound, machines) -> dict:
     rh2, sh2, eh2, _ = scenario("H2", 16, h2_frame, memory_clock=True)
     rh3, sh3, eh3, _ = scenario("H3", 16, h3_frame, memory_clock=True)
     ri, si, ei, _ = scenario("I", 16, vo_frame(16), memory_clock=True)
-    gr_h = 3 * GR.weight(MMx.TYPES[vo6])
+    gr_h = n_vo * GR.weight(MMx.TYPES[vo6])
     gr_h2 = 7 * GR.weight(5)
     gr_h3 = 11 * GR.weight(one)
     undo_counts()
@@ -1732,8 +1747,9 @@ def step_stress(init, sound, machines) -> dict:
         "returns, voices are left out (PERC's), and the ONESHOT's output is, block for block, its output alone "
         "(G0): never left out": rg["ok"] and rg0["ok"] and bool(sg) and g_same and g_heard >= 10,
         "v0.69 (upstream's guardrail kits, kept here as checks of the frame guard: the guardrail itself is not in "
-        "our build): H (three VO-6 tracks, two voices each), H2 (seven P-I tracks) and H3 (eleven ONESHOTs) play "
-        "every block with no voice left out; I (sixteen VO-6 voices) does leave voices out":
+        "our build): H (three VO-6 tracks, two voices each), H2 (seven P-I tracks) "
+        "and H3 (eleven ONESHOTs) play every block with no voice left out; I (sixteen VO-6 voices) does leave "
+        "voices out":
             rh["ok"] and rh2["ok"] and rh3["ok"] and ri["ok"] and max(gr_h, gr_h2, gr_h3) <= GR.LIMIT
             and sh == 0 and sh2 == 0 and sh3 == 0 and bool(si),
         "with time short, voices are left out and counted (A)": bool(sa),
@@ -2335,7 +2351,7 @@ def step_cost(init, sound, machines) -> dict:
     """v0.33: what each machine costs the DSP, one voice sounding: instructions of our code a
     block, and its memory accesses by region (on the unit an L2 access costs several times an
     instruction, a DDR one about ten: complex-ping's measurements). Six blocks after the note,
-    less a run with nothing sounding. Written to the report; docs/dsp-cost.md reads it."""
+    less a run with nothing sounding. Written to the report; docs/design/dsp-load/dsp-cost.md reads it."""
     from dnfw.mnm import machines as MMx
     counts, undo = _count_memory()
     rows = {}
@@ -2358,9 +2374,9 @@ def step_cost(init, sound, machines) -> dict:
         rows[name] = {"ok": rr["ok"], "instructions": ins.get("sum", 0) // n,
                       **{k: counts[k] // n for k in ("L1", "L2", "DDR")}}
 
-    # v0.34 (docs/timing-model.md): the whole block too, nothing sounding -- the stock's
+    # v0.34 (docs/research/coldfire/timing-model.md): the whole block too, nothing sounding -- the stock's
     # unpack, its machines' standing work, the mix -- to calibrate the cost clock against
-    # the unit: its silent frame takes about 416,000 cycles (reply word 0, docs/sharc-load.md),
+    # the unit: its silent frame takes about 416,000 cycles (reply word 0, docs/research/sharc/sharc-load.md),
     # 62 % of the 666,667. cycles = instructions + S x (4 L2 + 10 DDR) solved for S
     whole = {}
 
@@ -2546,7 +2562,7 @@ def step_wipe(init, sound, machines) -> dict:
     return {"ok": not bad, "checks": checks, "numbers": {"failing": bad, "runs": res}}
 
 
-# -- step 3b: the sample machines (v0.13, docs/sampler.md) ----------------------------------------
+# -- step 3b: the sample machines (v0.13, docs/design/sampling/sampler.md) ----------------------------------------
 
 def smp_words(values: dict | None = None) -> dict:
     """frame slot -> word for a sample machine: SL.Harness.defaults() plus VALUES
@@ -2804,7 +2820,7 @@ def step_smp(init, sound, machines, blocks) -> dict:
     return {"ok": all(checks.values()), "checks": checks, "numbers": n, "runs": runs}
 
 
-# -- step 3c: the sample link and the stock voices (v0.20, docs/sampler.md) ---------------------
+# -- step 3c: the sample link and the stock voices (v0.20, docs/design/sampling/sampler.md) ---------------------
 
 def step_link(snap, m2mach, m5, stock, sound, machines, blocks) -> dict:
     """v0.20: the sample link's traffic leaves the stock voices alone. v0.14..v0.19 put
@@ -2878,7 +2894,7 @@ def step_link(snap, m2mach, m5, stock, sound, machines, blocks) -> dict:
                         "halts": {k: r.get("halt") for k, r in runs.items() if not r["ok"]}}}
 
 
-# -- step 3d: the recorder (docs/sampler.md) ------------------------------------------------------
+# -- step 3d: the recorder (docs/design/sampling/sampler.md) ------------------------------------------------------
 
 def step_rec(init, sound, machines, blocks) -> dict:
     """The recorder (v0.15), driven as the ColdFire drives it: commands written into the
@@ -3266,15 +3282,23 @@ def step_flexlevel(init, sound, machines) -> dict:
 
     hot = {90: 0x7F00, 84: 0x7F00}                  # v0.54.3's hot source: VOL 127, AMP SUS 127 (and LEV, LEVEL 127)
 
-    def run(gidx, loud=False, saved=False, play=ONE):
-        state = {"b": 0}
+    TRK_ROUTED, TRK_RAW = 0x258F68, 0x259F68           # track 0's stereo block after the routing; its raw bucket (TRK1)
+
+    def run(gidx, loud=False, saved=False, play=ONE, level=None):
+        """level: track 0's LEVEL (0..127) in the source's frames (FR.LEVEL) and, as rectrig.c's rt_lvl_bits sends
+        it (upstream v0.75), in the command's source word (bits 8..14, bit 15 set); None: the frame's own, no bits"""
+        src_word = 2 if level is None else 2 | 0x8000 | level << 8
+        state = {"b": 0, "routed": [], "raw": []}
         snd = {**amp, **(hot if loud else {})}
         lp = {**loop, **({SM.LEV_REC: 127} if loud else {})}
 
         def at_dispatch(r):
             b = state["b"]
+            if n - w < b <= n:                          # the source's window: its last block's track buffers
+                state["routed"] += m2.floats(r.state, TRK_ROUTED, 64) or []
+                state["raw"] += m2.floats(r.state, TRK_RAW, 64) or []
             if b == 0:
-                command(r, 1, SM.CMD_NOW, src=2, chan=gidx << 24, dest=0)
+                command(r, 1, SM.CMD_NOW, src=src_word, chan=gidx << 24, dest=0)
             if b == n:
                 command(r, 2, SM.CMD_STOP)
             if saved and b == n + gap - 1:          # the entry as a save writes it: int16, no mark
@@ -3289,8 +3313,10 @@ def step_flexlevel(init, sound, machines) -> dict:
                 f = base_frame(sound, machines, t0=play, trigger=b == n + gap, overrides={**snd, **smp_words(take)})
             if loud:
                 f.header(FR.LEVEL, 0, 0x7F00)
+            if level is not None and b < n + gap:
+                f.header(FR.LEVEL, 0, level << 8)
             for t in range(16):                         # each track to its own slot of 0x1c244d's buffer
-                f.put(0xA5A + 2 * t, t)                 # (docs/link-research.md; all zero sums every
+                f.put(0xA5A + 2 * t, t)                 # (docs/research/sharc/link-research.md; all zero sums every
             return f.to_bytes()                         # track, unset buffers too, into TRK1: NaN)
         r = run_blocks(init, fb, n + gap + n + 2, extra_hooks={m3.DISPATCH: at_dispatch})
         if not r["ok"]:
@@ -3314,13 +3340,31 @@ def step_flexlevel(init, sound, machines) -> dict:
                 "source_out_rms": rms(flat[src]), "take_out_rms": rms(flat[back]),
                 "take_rms": rms(take[per * (n - w): per * n]), "take_frames": ent[1],
                 "take_peak": max((abs(v) for v in take), default=0.0),
-                "take_clipped": sum(1 for v in take if abs(v) >= 0.9999)}
+                "routed_rms": rms(state["routed"]), "raw_rms": rms(state["raw"]),
+                "take_clipped": sum(1 for v in take if abs(v) >= 0.9999), "take": take}
     unity, recorder, minus6 = run(SM.GAIN_ZERO), run(0), run(SM.GAIN_ZERO - 6)
     loud, saved = run(SM.GAIN_ZERO, loud=True), run(SM.GAIN_ZERO, saved=True)
     quiet = run(SM.GAIN_ZERO - 18, loud=True)
     # v0.56.1 (FLEXPOOL: every sample machine plays the FLEX buffers): the same take played on a STRETCH track
     STR = SM.TYPE_OF["STRETCH"]
     st_unity, st_saved = run(SM.GAIN_ZERO, play=STR), run(SM.GAIN_ZERO, saved=True, play=STR)
+    # v0.75.1 (upstream v0.75, NiKo: "FLEX is recording pre-level of the track"; measured here 2026-11-26 before
+    # the port: LEVEL 20, 64, 100 and 127 gave the same take, 0.42175 RMS, while the track's routed block went
+    # x 0.040 / 0.410 / 1 / 1.613, stock's (LEVEL / 100)^2): the source track's LEVEL, as the ColdFire sends it
+    l100, l20, l127 = (run(SM.GAIN_ZERO, level=lv) for lv in (100, 20, 127))
+    rec20 = run(0, level=20)                        # the RECORDER's command (no GAIN) with LEVEL 20's bits
+
+    def ratio_ok(a, b, k):
+        """b's unclipped frames are a's x k within 1 %, and two int16 steps (a's and b's own rounding to 1 / 32768),
+        over a's frames at 0.01 or more (at least 200). (Upstream asks b's at 0.01 too; our takes are stored lower,
+        LEVEL 20's peak at 0.0075, and that left no frame to compare: 2026-11-26)"""
+        if a is None or b is None:
+            return False
+        pairs = [(x, y) for x, y in zip(a["take"], b["take"]) if abs(y) < 0.99 and abs(x) >= 0.01]
+        return len(pairs) >= 200 and all(abs(y - k * x) <= 0.01 * k * abs(x) + 2.0 / 32768 for x, y in pairs)
+
+    def routed_k(a, b):                             # the track's own routed block's power ratio, stock's LEVEL law
+        return (b["routed_rms"] / a["routed_rms"]) if a and b and a["routed_rms"] else 0.0
     head_db = 20 * _m.log10(8.0)                    # v0.54.3's requirement: stored x 1/8, played x 8 (SM.TAKE_HEAD)
     checks = {
         # v0.65.1 (the User: upstream's level, SM.TRK_HW_DB; v0.68.1: 24 dB): the init sound's take sits
@@ -3359,10 +3403,26 @@ def step_flexlevel(init, sound, machines) -> dict:
         f".. and on STRETCH the saved take (no mark) plays {head_db:.2f} dB under the marked one (within 0.1 dB)":
             st_unity is not None and st_saved is not None
             and abs(st_saved["out_db"] - st_unity["out_db"] + head_db) <= 0.1,
+        "v0.75.1 (upstream v0.75): the source track at LEVEL 100 records the take as before, frame for frame "
+        "(within 1 %)":
+            ratio_ok(unity, l100, 1.0),
+        "v0.75.1: at LEVEL 20, x (20/100)^2 = 0.04 frame for frame; at 127, x (127/100)^2 = 1.613 (within 1 %)":
+            ratio_ok(l100, l20, 0.04) and ratio_ok(l100, l127, (127 / 100) ** 2),
+        "v0.75.1: .. as much as the track's own routed block moves with its LEVEL (stock's law, within 1 %)":
+            None not in (l100, l20, l127) and abs(routed_k(l100, l20) / 0.04 - 1) <= 0.01
+            and abs(routed_k(l100, l127) / (127 / 100) ** 2 - 1) <= 0.01,
+        "v0.75.1: the RECORDER's command (no GAIN) ignores the LEVEL bits: the same take as without them":
+            rec20 is not None and recorder is not None and rec20["take"] == recorder["take"],
+        "v0.75.1 negative control: LEVEL 20's take is not LEVEL 100's":
+            not ratio_ok(l100, l20, 1.0),
     }
+    for r in (unity, recorder, minus6, loud, quiet, saved, st_unity, st_saved, l100, l20, l127, rec20):
+        if r:
+            r.pop("take", None)
     return {"ok": all(checks.values()), "checks": checks,
             "numbers": {"unity": unity, "recorder": recorder, "minus6": minus6, "loud": loud, "quiet": quiet,
-                        "saved": saved, "stretch": st_unity, "stretch_saved": st_saved}}
+                        "saved": saved, "stretch": st_unity, "stretch_saved": st_saved,
+                        "level100": l100, "level20": l20, "level127": l127, "rec_level20": rec20}}
 
 
 def show_flexlevel(step) -> None:
@@ -3375,7 +3435,7 @@ def show_flexlevel(step) -> None:
         print(f"  {name:8s} chain: source RMS {r['source_render_rms']:.5f}, take {r['take_render_rms']:.5f}"
               f" ({r['render_db']:+.2f} dB) | amp out: source {r['source_out_rms']:.5f},"
               f" take {r['take_out_rms']:.5f} ({r['out_db']:+.2f} dB) | take frames RMS {r['take_rms']:.5f},"
-              f" peak {r['take_peak']:.4f}")
+              f" peak {r['take_peak']:.4f} | track 0 routed {r.get('routed_rms', 0):.5f}, raw {r.get('raw_rms', 0):.5f}")
 
 
 def step_mainmark(init, sound, machines) -> dict:
@@ -3515,7 +3575,7 @@ def step_mainmark(init, sound, machines) -> dict:
     return {"ok": all(checks.values()), "checks": checks, "numbers": nums}
 
 
-# -- step 3e: the fast link (v0.16, docs/sampler.md) -------------------------------------------------
+# -- step 3e: the fast link (v0.16, docs/design/sampling/sampler.md) -------------------------------------------------
 
 def step_pvmix(snap, m2mach, m5: Image, stock: Image) -> dict:
     """v0.25: the driver's call of 0x1c9d3f, run from its site (sw 0x1c9fd2) until it is
@@ -4063,7 +4123,7 @@ def step_tdm(init, sound, machines, blocks) -> dict:
     The transmit page is read right after the sample machines' program (at PING_SW, v0.26): the
     runner puts each block's frame where the codec's DAC page is (m4.unpack_call), which
     reaches over the transmit page's first 24 frames, before the next block's dispatch. On
-    the instrument the frame arrives in its own SPI page (docs/link-research.md)."""
+    the instrument the frame arrives in its own SPI page (docs/research/sharc/link-research.md)."""
     import random
     rnd = random.Random(16)
     n = max(blocks, 12)
@@ -4193,7 +4253,7 @@ def _twin_copy(state, image) -> None:
 
 
 def step_twin(snap, m2mach, m5: Image, stock: Image) -> dict:
-    """The twin table (docs/dsp-room.md): from the post-init state on the build's image (B zero,
+    """The twin table (docs/design/dsp-load/dsp-room.md): from the post-init state on the build's image (B zero,
     as the stream fills it), the handler's call site through entry_mark.asm to the call: B ends as
     stock's B word for word, TWIN set, R4 the displaced load, R9 R10 I0 I1 as they were; a second
     pass copies nothing (B unchanged, a few instructions)."""
@@ -4309,7 +4369,7 @@ def ping_settings(kind: int, *, freq=0x4800, res=0x6000, drive=0x4000, atk=0x030
 # at PING_SW; ping_settings, f32_of, bits_of and PING_FIELDS stay for the steps below.
 
 
-# -- step 7: SHFT (docs/shft.md) -----------------------------------------------------------------
+# -- step 7: SHFT (docs/design/effects/shft.md) -----------------------------------------------------------------
 
 def shft_settings(mode: int, *, freq=0x5400, fdbk=0x0000, drive=0x3000, atk=0x0300, dec=0x5000,
                   mix=0x7f00, depth=0x4000, keyt=0) -> dict:
@@ -4410,7 +4470,7 @@ def step_shft(init, sound, machines, blocks) -> dict:
             "numbers": {k: {kk: vv for kk, vv in v.items() if kk != "want"} for k, v in results.items()}}
 
 
-# -- step 7b: GRAN (docs/gran.md) -----------------------------------------------------------------
+# -- step 7b: GRAN (docs/design/effects/gran.md) -----------------------------------------------------------------
 
 GRAN_BLOCKS = 24                # 768 samples: grains start, overlap, end and read back the feedback
 
@@ -4483,7 +4543,7 @@ def step_gran(init, sound, machines) -> dict:
             "numbers": {k: {kk: vv for kk, vv in v.items() if kk != "want"} for k, v in results.items()}}
 
 
-# -- step 8: the Monomachine machines (v0.26, docs/mnm.md) ---------------------------------------
+# -- step 8: the Monomachine machines (v0.26, docs/design/md-mnm/mnm.md) ---------------------------------------
 
 A2_NOTE2, A2_BLOCKS = 12, 40                    # ANALOG 2's glide runs: the second note's block, the length
 A2_PARA_SLOT, A2_PARA_BLOCKS = 37, 24           # 2026-11-15: PARA's record (MOD), the PARA runs' length

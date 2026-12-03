@@ -1,5 +1,5 @@
 """The fast link's packet window (dnfw.sampler.program.tdm_rx), run in the DSL's run mode on a packet in the TDM
-receive page (2026-11-20, the ghost audit, docs/memory-map.md "The DSP's write windows"): a packet whose word
+receive page (2026-11-20, the ghost audit, docs/research/coldfire/memory-map.md "The DSP's write windows"): a packet whose word
 offset is negative (its high half >= 0x8000) wrote its words below the pool, where stock's and our delay lines
 lie. Now it writes nothing; the offsets the ColdFire sends still write where they did."""
 

@@ -1,6 +1,6 @@
 """Workarounds that let digikit's SHARC runner (work/sharc-emulator, 6f812e9)
 run the DN2 1.11 voice path. Each one is a gap in the runner, measured on the
-DN2 image, and documented in `docs/for-digikit-sharc-runner-dn2.md` (sections
+DN2 image, and documented in `docs/research/others/for-digikit-sharc-runner-dn2.md` (sections
 6 onward) -- that is where a fix belongs; this file only steps around them.
 
 digikit is a tool here (GPL-2.0+): `bind(tools_dir)` imports its modules from

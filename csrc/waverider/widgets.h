@@ -1,4 +1,4 @@
-/* Stock DN2 OS 1.12's own page widgets, called with our values (docs/widgets.md).
+/* Stock DN2 OS 1.12's own page widgets, called with our values (docs/design/ui/widgets.md).
  *
  * Every stock widget is a per-record draw function whose value comes in as an argument
  * (measured in the 1.12 emulator, 2026-11-09: they draw into the canvas only, read nothing

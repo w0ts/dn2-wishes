@@ -1,4 +1,4 @@
-"""Write csrc/waverider/sharc/ampsw.asm, AMP ON/OFF's two DSP hooks (dnfw.waverider.ampsw, docs/live-select.md).
+"""Write csrc/waverider/sharc/ampsw.asm, AMP ON/OFF's two DSP hooks (dnfw.waverider.ampsw, docs/design/ui/live-select.md).
 
     python scripts/gen_ampsw_asm.py [--no-resolve]
 

@@ -1,7 +1,7 @@
 """PARA as one voice: what a chord's slot costs a block (scripts/dsp_cost.py's method: instructions + 4 L2 + 10 DDR),
 N notes on one slot (its row: the leader's own note and N - 1 joined, their shadows in the L2 pool), ANALOG 2 and
 JUNO at their defaults, against PARA OFF's N slots; and the PARA pass a block. Steady blocks and the note blocks
-(docs/paraphonic-onevoice.md).
+(docs/design/dsp-load/paraphonic-onevoice.md).
 
     python3 scripts/para_onevoice_cost.py [--json OUT]
 """

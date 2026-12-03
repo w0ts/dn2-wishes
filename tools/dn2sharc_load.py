@@ -14,7 +14,7 @@ Needs a usbprobe build (it reads with PEEK, read-only).
 The SHARC's per-frame handler (sw `0x1c9d6b`) ends by storing its own EMUCLK
 cycle count in word 0 of the reply ring, halves swapped so a big-endian reader
 of 16-bit halves gets it in order (`docs/waverider-dsp-compare.md`,
-`docs/for-digikit-coldfire-sharc-link.md` section 7). The ColdFire receives that
+`docs/research/others/for-digikit-coldfire-sharc-link.md` section 7). The ColdFire receives that
 reply at `0x800053a4` every frame, so a big-endian u32 there is the cycles the
 DSP's frame took. Read on the instrument 2026-09-30: about 416,000 silent.
 
@@ -25,7 +25,7 @@ difference from the CSV's latest `silent` row: the cost of what LABEL added.
 A benchmark wants the same track, the same note and no overdrive or FX, so
 only the synth differs.
 
-**Word 0 misleads** around a Waverider track (docs/sharc-load.md, the benchmark):
+**Word 0 misleads** around a Waverider track (docs/research/sharc/sharc-load.md, the benchmark):
 it is one handler's span, not the frame. **`--idle`** reads the whole load instead.
 A build with `idle_load.asm` keeps the idle task's own cycles, cumulative, in reply
 word 1 (0x800053a8 on the ColdFire). Two readings SECONDS apart, each with the
@@ -58,7 +58,7 @@ REPLY = 0x800053A4
 IDLE_WORD = REPLY + 4                 # reply word 1: idle_load.asm's cumulative idle cycles
 BLOCKS_WORD = REPLY + 8               # reply word 2: block_count.asm's cumulative per-block passes
 # reply words 3, 4: idle_load.asm's busy time split at the dispatch's MARK (before / after it)
-FRAME_CYCLES = 1_000_000_000 / 1500   # the core's 1 GHz (docs/sharc-load.md, the clock) per frame
+FRAME_CYCLES = 1_000_000_000 / 1500   # the core's 1 GHz (docs/research/sharc/sharc-load.md, the clock) per frame
 COLUMNS = ("when", "label", "n", "median", "p5", "p95", "min", "max", "over_silent")
 
 

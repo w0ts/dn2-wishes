@@ -1,6 +1,6 @@
 """The Monomachine machines as PERC's voice runs them (dnfw.md.voice): the four steps every
 machine there has (host, init, trig, render), around each machine module's own
-(docs/mnm.md).
+(docs/design/md-mnm/mnm.md).
 
 - host: the eight 14-bit inputs (knob << 7) -> W[1..8], each knob / 128 (the Monomachine's
   parameter word, knob << 16, as a Q23 fraction);
@@ -59,7 +59,7 @@ def _host(p: Prog, L: K.Layout) -> None:
 
 
 # v0.56 (owner, 2026-11-15: "time in ddrw is not working ... BR1 and BR2 controls are 99%
-# inaudible"; docs/ddrw-fix.md). The Monomachine's DDRW model (ddrw.py) and its references are
+# inaudible"; docs/design/md-mnm/ddrw-fix.md). The Monomachine's DDRW model (ddrw.py) and its references are
 # untouched: the DN2's host maps its knobs on the way in.
 DDRW_BR = (4, 6)                    # BR1, BR2
 DDRW_FADE = 6000.0 / (127 * 127)    # TIME 127: the fade over about 6,000 half-renders (2 s)
@@ -246,7 +246,7 @@ MONO_ENGINE_K = 7                        # its place: page 1 H (PERC's eighth re
 MONO_TUNE_J = 15                         # the engine's eighth (TUNE): page 2 H (PERC's TYPE record, 0..127)
 ALL_TYPE_SLOTS = tuple(t for _M, t, _p in _ALL)          # ours (dnfw.engines.machines), 6: MONOMACHINE's five
 # the four engines' former types (2026-11-11): a project's track on one stays there, silent, its page empty
-RETIRED = {7: "DPRO-WAVE", 14: "DPRO-DDRW", 15: "DPRO-DENS", 16: "VO-6"}
+RETIRED = {7: "DPRO-WAVE", 14: "DPRO-DDRW", 15: "DPRO-DENS", 16: "VO-6", 50: "JUNO"}   # (50: 2026-11-29, dropped)
 TYPE_SLOTS = tuple(t for M, t in zip(ALL_MODULES, ALL_TYPE_SLOTS) if M in MODULES)   # each voice's type
 TYPES = TYPE_SLOTS[:len(MACHINES)]       # per voice (NAMES' order): MONOMACHINE's engines all MONO_TYPE
 MACHINE_TYPES = tuple(dict.fromkeys(TYPES))   # each machine type once

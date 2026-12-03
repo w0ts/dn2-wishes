@@ -11,10 +11,30 @@ record), KEYBOARD on, then trig keys pressed one after another (a few periods ap
 - the leader's row holds every pressed note, sounding (since 2026-11-17 the row rides in the voice's own frame words,
   csrc/para/one.c pv_out; read here from the DSP's working copy, which the PARA pass fills from the frame);
 - every note of the row is heard in the leader's render: its fundamental (Hann-windowed Goertzel over the held
-  periods) at least a tenth of the leader's own, and at least 4 x the same band in a PARA OFF run's render of the
-  leader's slot (the leader's note alone there: its own harmonics do not count as the others).
+  periods) at least a tenth of the leader's own, and at least 4 x the same band in a PARA OFF run with the leader's
+  key alone (its one voice: the leader's note alone, its own harmonics do not count as the others; 2026-11-25: until
+  then the PARA OFF run pressed the three keys and took the leader's slot, which did not always hold its one note).
+
+--unison U (2026-11-25, the User: each unison voice carries a copy of the whole PARA chord, with its own detune and
+SPREAD, as stock's UNISON does for one note): the track's UNISON set ON with U voices a note and its SPREAD by stock's own
+VOICE SETUP setters (0x4002916c, 0x40029252, 0x400293cc: the kit's voice setup, which the allocator's per-note count
+0x4059da00 and stock's per-voice detune and pan follow), then the same 3 keys PARA ON, and one key PARA OFF (stock's
+UNISON of one note) for the reference. Checks:
+- U voice slots, each with its own row holding the 3 notes (a copy of the chord a unison voice);
+- every note heard in every copy (its fundamental at least a tenth of the copy's own note, and at least 4 x the same band
+  in the PARA OFF copy's render, which plays the leader's note alone);
+- each copy detuned as stock detunes it, read exactly in the DSP: each copy's slot's note cell (stock's pitch for the
+  slot, 0x254b14 + 4 v, the copy's detune in it) the same as the PARA OFF copy's of the same rank within 0.5 cent, the
+  copies more than 5 cents apart; every joined note of a copy has its shadow, at that slot's pitch plus its offset
+  (its block's pitch word, within 0.1 cent: the shadows ride the copy's own detuned pitch). (A first version measured
+  the audio's peaks: a 75 ms window cannot place a partial within a few cents beside the chord's other notes; those
+  peaks are kept as information.)
+- each copy panned as stock pans it (SPREAD): the track's stereo block (0x259f68 + 0x100 t, L, R; stock's output stage
+  0x1c244d sums each voice's mono buffer into it, panned) fitted as gains x each copy's mono buffer: each copy's (L, R)
+  gains the PARA OFF copy's of the same rank within 2 % (whether stock's own copies sit apart is reported).
 Usage (bench):
-  python -u scripts/emu_coupled_para.py --build X.syx --stock 1.12.syx --snapshot S [--engine 23] [--json OUT]"""
+  python -u scripts/emu_coupled_para.py --build X.syx --stock 1.12.syx --snapshot S [--engine 23] [--unison U]
+      [--json OUT]"""
 
 from __future__ import annotations
 
@@ -37,6 +57,15 @@ MOD_AT = 20 + 2 * 37                         # the sound's MOD (PARA) value (emu
 KEYS = (SN.NOTE_KEY, SN.NOTE_KEY + 2, SN.NOTE_KEY + 4)       # three trig keys of the KEYBOARD
 APART, HOLD, SKIP = 4, 112, 24               # periods between key presses, held periods, periods left out first
 RATE = 48000
+# stock 1.12's VOICE SETUP (emu_voice_overview.py; 0x40029252 clamps the amount to 1..15, the allocator's count is
+# amount + 1 when UNISON is on, 0x4002a600..0x4002a612)
+UI_OWNER, VS_HOLDER, VS_OBJ = 0x4018AC5A, 0x4003E41A, 0x40030AF8
+VS_SET_UNISON, VS_SET_AMOUNT, VS_SET_SPREAD = 0x4002916C, 0x40029252, 0x400293CC
+PER_NOTE = 0x4059DA00
+SPREAD = 100
+TRACK_STEREO = 0x259F68                      # + 0x100 bucket: L 32 floats, R at + 0x80 (docs/research/sharc/link-research.md)
+NOTE_CELLS = 0x254B14                        # stock's per-slot note cell, float semitones (dnfw.perc.program NOTE_CELLS)
+VW_PITCH = 249                               # a slot's (or a shadow's) "pitch" word (dnfw.mnm.core VW)
 
 
 def level(x: list[float], f: float) -> float:
@@ -54,9 +83,46 @@ def hz(note: float) -> float:
     return 440.0 * 2 ** ((note - 69) / 12)
 
 
-def play(a, para: int) -> dict:
+def cents(x: list[float], note: float) -> float:
+    """the pitch of X's partial nearest NOTE, in cents from NOTE: the peak of a Goertzel scan, +-100 cents in 1 cent
+    steps, then a parabola through the peak and its neighbours"""
+    grid = [(c, level(x, hz(note + c / 100.0))) for c in range(-100, 101)]
+    k = max(range(len(grid)), key=lambda i: grid[i][1])
+    if 0 < k < len(grid) - 1:
+        a, b, c = grid[k - 1][1], grid[k][1], grid[k + 1][1]
+        den = a - 2 * b + c
+        return grid[k][0] + (0.5 * (a - c) / den if den else 0.0)
+    return float(grid[k][0])
+
+
+def gains(stereo: list[tuple[list[float], list[float]]], bufs: dict[int, list[float]]) -> dict[int, tuple[float, float]]:
+    """each slot's (L, R) gain: the track's stereo block fitted (least squares) as gains x each slot's mono buffer"""
+    import numpy as np
+    vs = sorted(bufs)
+    L = [x for blk in stereo for x in blk[0]]
+    R = [x for blk in stereo for x in blk[1]]
+    m = min([len(L)] + [len(bufs[v]) for v in vs])
+    A = np.array([bufs[v][:m] for v in vs]).T
+    L, R = np.array(L[:m]), np.array(R[:m])
+    gl = np.linalg.lstsq(A, L, rcond=None)[0]
+    gr = np.linalg.lstsq(A, R, rcond=None)[0]
+    return {v: (float(gl[i]), float(gr[i])) for i, v in enumerate(vs)}
+
+
+def set_unison(c, unison: int) -> dict:
+    """track 3's UNISON ON, UNISON voices a note, SPREAD, through stock's VOICE SETUP setters -> what the allocator reads"""
+    vs = c.call(VS_OBJ, c.call(VS_HOLDER, c.call(UI_OWNER)[0])[0])[0]
+    c.call(VS_SET_UNISON, vs, TRACK, 1)
+    c.call(VS_SET_AMOUNT, vs, TRACK, unison - 1)
+    c.call(VS_SET_SPREAD, vs, TRACK, SPREAD)
+    c.periods(6)
+    return {"per_note": c.read(PER_NOTE + TRACK, 1)[0], "spread": c.read(0x4059DAD8 + TRACK, 1)[0]}
+
+
+def play(a, para: int, keys=KEYS, unison: int = 0) -> dict:
     """one run: ENGINE on track 3, PARA PARA, KEYS pressed APART periods apart and held HOLD periods -> the track's
-    voices, each voice's render over the held periods, the leader's row"""
+    voices, each voice's render over the held periods, the leader's row; with UNISON, the track's UNISON set first and
+    its stereo block kept a period"""
     c = SN.Coupled(a.build, a.snapshot, a.stock, verbose=False)
     c.watchdog()
     SN.install_smoother_model(c)
@@ -84,6 +150,7 @@ def play(a, para: int) -> dict:
     snd = kit + 52 + SN.STRIDE * TRACK
     c.poke(snd + MOD_AT, struct.pack(">H", para << 8))
     c.periods(4)
+    uni = set_unison(c, unison) if unison else {}
     held(SN.TRK, True)
     held(SN.TRIG1 + TRACK, True)
     held(SN.TRIG1 + TRACK, False)
@@ -93,8 +160,9 @@ def play(a, para: int) -> dict:
         held(SN.KEYBOARD, True)
         held(SN.KEYBOARD, False)
     renders: dict[int, list[float]] = {}
+    stereo: list[tuple[list[float], list[float]]] = []
     down: dict[int, int] = {}                # each key pressed and left held: the group's held keys passed along
-    for code in KEYS:                        # (panelin.press sets the whole group of eight: the others held too)
+    for code in keys:                        # (panelin.press sets the whole group of eight: the others held too)
         ch, bit = key(code)
         c.machine.pc = P.press(c.machine.m, c.panel.profile, ch, bit, down.get(ch, 0))
         down[ch] = down.get(ch, 0) | 1 << bit
@@ -110,6 +178,9 @@ def play(a, para: int) -> dict:
             for v in range(16):
                 if vt[v] == TRACK:
                     renders.setdefault(v, []).extend(c.last_bufs[v])
+            if unison:
+                blk = TRACK_STEREO + 0x100 * TRACK
+                stereo.append((c.dsp_floats(blk, 32), c.dsp_floats(blk + 0x80, 32)))
     SM = importlib.import_module("dnfw.sampler.machines")
     pool = importlib.import_module("dnfw.sampler.live").layout().pool
     rows = {}
@@ -122,14 +193,106 @@ def play(a, para: int) -> dict:
     print(f"    link: smp_tables {struct.unpack('>i', c.read(lay['smp_tables'], 4))[0]}, pv_ends "
           f"{c.long(lay['pv_ends'])}; the rows' first words {[hex(c.dsp_word(pool + SM.PV_TABLE + 4 * j)) for j in range(12)]}",
           flush=True)
-    for code in reversed(KEYS):
+    pitch = shadows = None
+    if unison:                               # each slot's pitch (stock's note cell, the copy's detune in it) and every
+        PA = importlib.import_module("dnfw.engines.analog2.para")   # shadow's (its block's "pitch" word, its owner, place)
+        pitch = {v: c.dsp_floats(NOTE_CELLS + 4 * v, 1)[0] for v in range(16)}
+        shadows = []
+        for b in range(PA.POOL_N):
+            meta = c.dsp_word(PA.block_at(b) + 4 * PA.META)
+            if meta & PA.M_USE:
+                off = (meta >> PA.M_OFF) & 0xFF
+                shadows.append({"slot": meta & 15, "off": off - 256 if off & 0x80 else off,
+                                "pitch": c.dsp_floats(PA.block_at(b) + 4 * VW_PITCH, 1)[0]})
+    for code in reversed(keys):
         ch, bit = key(code)
         down[ch] &= ~(1 << bit)
         c.machine.pc = P.release(c.machine.m, c.panel.profile, ch, bit, down[ch])
         c.periods(2)
     c.periods(8)
     voices = sorted(v for v, x in renders.items() if max((abs(y) for y in x), default=0.0) > SN.FLOOR)
-    return {"voices": voices, "renders": renders, "rows": rows, "halt": c.halt}
+    return {"voices": voices, "renders": renders, "rows": rows, "halt": c.halt, "stereo": stereo, "unison": uni,
+            "pitch": pitch, "shadows": shadows}
+
+
+def say(good: bool, text: str) -> bool:
+    print(("  ok    " if good else "  FAIL  ") + text, flush=True)
+    return good
+
+
+def unison_main(a) -> int:
+    """--unison U: U copies of a 3-note PARA chord, each heard whole, detuned and panned as stock's UNISON of one note"""
+    U = a.unison
+    on = play(a, 3, unison=U)
+    print(f"  PARA ON, UNISON {U}: voices {on['voices']}, rows {on['rows']}, {on['unison']}, halt {on['halt']}",
+          flush=True)
+    rep: dict = {"engine": a.engine, "unison": U, "on": {k: on[k] for k in ("voices", "rows", "halt", "unison")}}
+    ok = say(not on["halt"] and on["unison"].get("per_note") == U and on["unison"].get("spread") == SPREAD,
+             f"stock's per-note count and SPREAD {on['unison']} (want {U}, {SPREAD})")
+    copies = on["voices"]
+    ok &= say(len(copies) == U and all(v in on["rows"] and len(on["rows"][v]["places"]) == len(KEYS) for v in copies),
+              f"{len(copies)} voice slots (want {U}), each a row of the {len(KEYS)} notes: "
+              f"{ {v: on['rows'].get(v) for v in copies} }")
+    if not ok:
+        print("FAIL", flush=True)
+        return 1
+    off = play(a, 0, keys=KEYS[:1], unison=U)
+    print(f"  PARA OFF, UNISON {U}, one key: voices {off['voices']}, halt {off['halt']}", flush=True)
+    ok &= say(not off["halt"] and len(off["voices"]) == U, f"PARA OFF: {len(off['voices'])} copies of the one note")
+    if not ok:
+        print("FAIL", flush=True)
+        return 1
+    base = on["rows"][copies[0]]["lead"]
+    n = min(min(len(on["renders"][v]) for v in copies), min(len(off["renders"][v]) for v in off["voices"]))
+    # every note in every copy
+    for rank, (v, w) in enumerate(zip(copies, off["voices"])):
+        x, y = on["renders"][v][:n], off["renders"][w][:n]
+        own = level(x, hz(base))
+        for o in on["rows"][v]["places"]:
+            lv, lw = level(x, hz(base + o)), level(y, hz(base + o))
+            good = o == 0 or (lv >= 0.1 * own and lv >= 4 * lw)
+            rep.setdefault("levels", {}).setdefault(str(v), {})[o] = [round(lv, 6), round(lw, 6)]
+            ok &= say(own > 0 and good, f"copy {rank} (slot {v}): note {base + o} (+{o}) {lv:.5f}, PARA OFF's copy "
+                                        f"(the leader's note alone) {lw:.5f}, the copy's own {own:.5f}")
+    # the detune: exact, from the DSP (each slot's note cell; each shadow's pitch word), the audio cents as information
+    # (each copy's detune and pan follow its copy index, 0x40026ad2 / 0x4002736c, not its slot: the copies are paired
+    # with PARA OFF's by their pitch order)
+    p_on = {v: on["pitch"][v] for v in copies}
+    p_off = {w: off["pitch"][w] for w in off["voices"]}
+    copies = sorted(copies, key=lambda v: p_on[v])
+    offs = sorted(off["voices"], key=lambda w: p_off[w])
+    d_on = [round(100 * (p_on[v] - base), 2) for v in copies]
+    d_off = [round(100 * (p_off[w] - base), 2) for w in offs]
+    rep["detune_cents"] = {"on": d_on, "off": d_off}
+    rep["audio_cents"] = {"on": [round(cents(on["renders"][v][:n], base), 1) for v in copies],
+                          "off": [round(cents(off["renders"][w][:n], base), 1) for w in offs]}
+    ok &= say(all(abs(x - y) <= 0.5 for x, y in zip(d_on, d_off)) and max(d_off) - min(d_off) > 5.0,
+              f"each copy's own note at the detune of stock's UNISON copy of the same rank (its note cell): PARA ON "
+              f"{d_on}, PARA OFF {d_off} cents (the audio's peaks, information: {rep['audio_cents']})")
+    sh = on["shadows"] or []
+    rep["shadows"] = sh
+    for v in copies:
+        mine = {x["off"]: round(100 * (x["pitch"] - p_on[v] - x["off"]), 3) for x in sh if x["slot"] == v}
+        want = {o for o in on["rows"][v]["places"] if o}
+        ok &= say(set(mine) == want and all(abs(e) <= 0.1 for e in mine.values()),
+                  f"copy at slot {v}: a shadow for each joined note {sorted(want)}, each at the copy's own pitch + its "
+                  f"offset (error in cents {mine})")
+    # the SPREAD (pan)
+    g_on, g_off = gains(on["stereo"], {v: on["renders"][v] for v in copies}), \
+        gains(off["stereo"], {w: off["renders"][w] for w in offs})
+    rep["gains"] = {"on": {str(v): g_on[v] for v in copies}, "off": {str(w): g_off[w] for w in offs}}
+    near = lambda p, q: all(abs(x - y) <= 0.02 * max(abs(y), 1e-6) + 1e-4 for x, y in zip(p, q))   # noqa: E731
+    lr = [g_off[w][0] / (g_off[w][1] or 1e-9) for w in offs]
+    rep["pan_spread_seen"] = max(lr) - min(lr) > 0.05          # (information: stock's own copies apart or not)
+    ok &= say(all(near(g_on[v], g_off[w]) for v, w in zip(copies, offs)),
+              f"each copy panned as stock's UNISON copy of the same rank (L, R gains; stock's copies apart: "
+              f"{rep['pan_spread_seen']}): PARA ON "
+              f"{[tuple(round(z, 4) for z in g_on[v]) for v in copies]}, PARA OFF "
+              f"{[tuple(round(z, 4) for z in g_off[w]) for w in offs]}")
+    if a.json:
+        pathlib.Path(a.json).write_text(json.dumps(rep, indent=1, default=str))
+    print("PASS" if ok else "FAIL", flush=True)
+    return 0 if ok else 1
 
 
 def main() -> int:
@@ -140,7 +303,10 @@ def main() -> int:
     p.add_argument("--engine", type=int, default=50, help="the machine type: 50 JUNO, 51 ANALOG 2")
     p.add_argument("--layout", default=str(REPO / "src/dnfw/mods/waverider_code.json"))
     p.add_argument("--json", default=None)
+    p.add_argument("--unison", type=int, default=0, help="UNISON voices a note (2..16); 0: UNISON off")
     a = p.parse_args()
+    if a.unison:
+        return unison_main(a)
     on = play(a, 3)
     print(f"  PARA ON: voices {on['voices']}, rows {on['rows']}, halt {on['halt']}", flush=True)
     rep: dict = {"engine": a.engine, "on": {k: on[k] for k in ("voices", "rows", "halt")}}
@@ -151,10 +317,14 @@ def main() -> int:
     print(("  ok    " if ok else "  FAIL  ") + f"one voice slot, its row holds the {len(KEYS)} notes "
           f"(slot {lead_slot}, row {row})", flush=True)
     if ok:
-        off = play(a, 0)
-        print(f"  PARA OFF: voices {off['voices']}, halt {off['halt']}", flush=True)
+        # (2026-11-25) the reference is the leader's note ALONE: PARA OFF with its key only. With the three keys PARA OFF
+        # the leader's slot did not hold its one note for the whole window (JUNO: 0.00057 in note 65's band on lp6, vf2
+        # and pu1, 0.00022 on other runs, where its own note alone has ~0.0001), and the check failed or passed by run
+        off = play(a, 0, keys=KEYS[:1])
+        print(f"  PARA OFF, the leader's key alone: voices {off['voices']}, halt {off['halt']}", flush=True)
         x = on["renders"][lead_slot]
-        y = off["renders"].get(lead_slot) or (off["renders"][off["voices"][0]] if off["voices"] else [])
+        y = off["renders"][off["voices"][0]] if len(off["voices"]) == 1 else []
+        ok &= say(len(off["voices"]) == 1, f"PARA OFF, one key: one voice ({off['voices']})")
         base = row["lead"]
         lv = {o: (level(x, hz(base + o)), level(y[:len(x)], hz(base + o)) if y else 0.0) for o in row["places"]}
         lead = lv.get(0, (0.0, 0.0))[0]

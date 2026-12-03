@@ -2,7 +2,7 @@
 
     python scripts/scan_dest_values.py [--window 64]
 
-`docs/fx-master-modulation.md` §10 asked this and answered **two**, by looking
+`docs/research/parameters/fx-master-modulation.md` §10 asked this and answered **two**, by looking
 for `jsr 0x400dbcc4` with an **adjacent** `lsl.l #8`. `fxbrowser` was built on
 that count and half-worked on the instrument, because the real answer is
 **six**: four of the sites put a call to `0x401880cc` between the conversion and
@@ -16,7 +16,7 @@ differently, and the rule it encodes is the one to reason with:
 > record). A site that does not shift is using `record+12` as an **index** —
 > into a page, a table, a slot space — and must keep the raw number.**
 
-That is decidable by reading, which is the point. `docs/PRINCIPLES.md` §19 is
+That is decidable by reading, which is the point. `docs/guides/process/PRINCIPLES.md` §19 is
 about negatives produced by instruments that could not have found the thing;
 this is the positive-side twin — a count produced by a scan whose window was
 too narrow, reported as if it were the number of sites rather than the number

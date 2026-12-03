@@ -1,9 +1,9 @@
 """Curated names in the Digitone II 1.10E bootstrap (section 2).
 
 The recovery receiver, read with a Gate-F-cleared disassembler at its run base
-0x800003fc -- see `docs/bootstrap.md` for the full account and the evidence.
+0x800003fc -- see `docs/research/os-file/bootstrap.md` for the full account and the evidence.
 Addresses are 1.10E, build 40050; they do not carry to 1.11, which moved the
-bootstrap (`docs/os-versions.md`).
+bootstrap (`docs/research/os-file/os-versions.md`).
 """
 
 from dnfw.symbolmap.record import BOOTSTRAP_BASE, Symbol
@@ -18,7 +18,7 @@ SYMBOLS = [
         guard="9cfb6077a227d94a125a033b56997cea7ce04cd8b19a4d0075bdaaea7d657932",
         note="Top-level recovery UI: shows READY TO RECEIVE, then RECEIVING... with "
         "a bar = received_packets*128/total_packets, then calls the flasher. "
-        "docs/bootstrap.md.",
+        "docs/research/os-file/bootstrap.md.",
         **_COMMON,
     ),
     Symbol(
@@ -29,7 +29,7 @@ SYMBOLS = [
         note="One call per SysEx message. Checks packet sequence against a running "
         "counter and the per-packet checksum; a mismatch on either sets the receive "
         "state to 0 and freezes reception -- no retransmit. The reason a bad DIN link "
-        "stalls silently. docs/bootstrap.md.",
+        "stalls silently. docs/research/os-file/bootstrap.md.",
         **_COMMON,
     ),
     Symbol(
@@ -40,7 +40,7 @@ SYMBOLS = [
         note="Post-receive: checksums the whole container in RAM at 0x40000000 (our "
         "[size][checksum][container] preamble), erases flash in 256 KB blocks, and "
         "copies the container to flash 0x80000 in 512-byte chunks -- verbatim, no "
-        "decompression. Then resets. docs/bootstrap.md.",
+        "decompression. Then resets. docs/research/os-file/bootstrap.md.",
         **_COMMON,
     ),
 ]

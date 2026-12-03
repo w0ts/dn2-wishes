@@ -1,4 +1,4 @@
-"""The send pages' second page (csrc/fxpage, docs/fxpage.md): the ColdFire's words for the DSP are
+"""The send pages' second page (csrc/fxpage, docs/design/effects/fxpage.md): the ColdFire's words for the DSP are
 dnfw.xdly.design.derive's, bit for bit, for every knob of every parameter; the generated header is fresh; a
 project that never touched the page sends exactly the engine's constants."""
 
@@ -73,9 +73,9 @@ def fbits(x) -> int:
 
 def _rec_base() -> str:
     """-D for where our C reads stock's parameter records: the build's own value (dnfw.waverider.cpage passes
-    dnfw.waverider.pages.lfo4_moved(); lfo4 moves the table, 2026-11-16 lfo4112)"""
+    dnfw.waverider.pages.stock_bases(): stock's)"""
     from dnfw.waverider import pages
-    return f"-DREC_BASE={pages.lfo4_moved()['REC_BASE']:#x}u"
+    return f"-DREC_BASE={pages.stock_bases()['REC_BASE']:#x}u"
 
 
 @pytest.fixture(scope="module")

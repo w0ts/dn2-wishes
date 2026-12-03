@@ -22,8 +22,18 @@ EXIT = 98
 SPEC = pathlib.Path(__file__).resolve().parents[2] / "src/dnfw/mods/waverider_code.json"
 
 
+MT_SPEC = SPEC.with_name("multitone_code.json")
+MT_HEAD = 16                                     # csrc/multitone/mt.h struct mt_head: the build fills its id
+
+
 def guarded() -> tuple[int, bytes]:
-    """-> (start, the bytes that must stay) from the committed layout"""
+    """-> (start, the bytes that must stay) from the committed layout. DNFW_CODEGUARD_SPEC=multitone (2026-11-25,
+    ship_gate.py --profile stage1): a Multitone stage-1 build carries no Wishes C chunk; its kernel's code and
+    constants after the head are guarded instead"""
+    if os.environ.get("DNFW_CODEGUARD_SPEC") == "multitone":
+        mt = json.loads(MT_SPEC.read_text())
+        lo, hi = mt["load"] + MT_HEAD, mt["const_end"]
+        return lo, bytes.fromhex(mt["code"])[MT_HEAD:hi - mt["load"]]
     spec = json.loads(SPEC.read_text())
     lay = spec["layout"]
     lo, hi = lay["c_load"], lay["c_rodata_end"]

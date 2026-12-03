@@ -1,6 +1,6 @@
 """What each mod costs on the stock path, in instructions, against stock.
 
-    # in WSL, with digikit's venv (docs/emulator.md):
+    # in WSL, with digikit's venv (docs/guides/tools/emulator.md):
     DT2_SECTIONS=/root/dn2-sections-111 /root/dn2-emu-venv/bin/python -u \\
         scripts/emu_mod_cost.py --label lfo4 --build out/modcost/lfo4
     # the stock control: no --build
@@ -18,7 +18,7 @@ with the same inputs, so the only difference between two runs is the build.
 
 **What it can and cannot reach.** The sequencer does not play under the
 emulator and the audio-frame chain needs the DSP side that is not modelled
-(`docs/emulator.md`), so nothing here runs *the* frame. What it runs is each
+(`docs/guides/tools/emulator.md`), so nothing here runs *the* frame. What it runs is each
 routine on that path that a mod changed, entered directly with the arguments
 the firmware's own call sites pass:
 

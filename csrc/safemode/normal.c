@@ -1,4 +1,4 @@
-/* SAFE MODE, the normal boot's half (docs/safe-mode.md), linked into the page renderer's chunk.
+/* SAFE MODE, the normal boot's half (docs/design/system/safe-mode.md), linked into the page renderer's chunk.
  *
  *   sm_late   from dn7_late (lzma7late.S) at 0x400cf0f2, the eMMC-ready point, before the DSP upload and before
  *             any UI, MIDI or +Drive task exists: reads the record (SM_SECTOR). The last boot never became healthy
@@ -10,9 +10,18 @@
  *
  * Everything fails open: no kernel chunk (its head's magic), the +Drive not up, a failed read or a bad record ->
  * a normal boot. Nothing here runs in SAFE MODE: the kernel puts stock's bytes back at dn7_late's and wr_poll's
- * call sites. */
+ * call sites.
+ *
+ * 2026-11-27 (the User's decision; docs/research/coldfire/guest-hang-2026-11-27.md, cause B): a Multitone guest (the
+ * kernel booted this firmware, guest.h mt_guest_booted) counts nothing here: no record read or written, no SAFE
+ * reset, no STOP entry (sm_state 10). Stage 1's root is the guest's one failed-boot counter (two tries, then stock
+ * 1.12), STOP at power-on its recovery; the healthy report still reaches it (mt_healthy). A Wishes flashed as the OS
+ * keeps SAFE MODE as before. */
 
 #include "sm.h"
+#include "mtprobe.h"
+#include "../multitone/progress.h"
+#include "../multitone/guest.h"
 #include "../include/dmove.h"
 
 typedef uint32_t u32;
@@ -42,7 +51,9 @@ typedef uint32_t u32;
 #define sm_buf ((uint8_t *)(BANK_RAM + 0x80000u + 0x3F000u))
 u32 sm_state __attribute__((section(".data"))) = 0;     /* 0 not run, 1 pending written, 2 healthy written,
                                                          * 3 went SAFE, 4 tries spent, 5 no drive, 6 a read failed,
-                                                         * 7 a write failed, 8 no kernel, 9 NORMAL-ONCE */
+                                                         * 7 a write failed, 8 no kernel, 9 NORMAL-ONCE,
+                                                         * 10 a Multitone guest: SAFE MODE stands down */
+#define SM_STATE_GUEST 10u
 static u32 sm_mono __attribute__((section(".data"))) = 0, sm_last __attribute__((section(".data"))) = 0;
 static u32 sm_polls __attribute__((section(".data"))) = 0, sm_done __attribute__((section(".data"))) = 0;
 static u32 sm_stop_on __attribute__((section(".data"))) = 0, sm_stop_at __attribute__((section(".data"))) = 0;
@@ -132,9 +143,22 @@ static int rec_write(struct sm_rec *r)
     return at ? SM_WRITE(at, 512u, sm_buf) : -1;
 }
 
+/* 2026-11-22 (dual boot, docs/design/system/safe-mode-stock-dsp.md): a SAFE mark tries stock's DSP program only when no SAFE mark
+ * since the last healthy boot, NO answer or new build did (so a SAFE boot that hangs reading the +Drive costs one
+ * power cycle: the next one is today's silent SAFE MODE). Counted in the record written just before the reset;
+ * SAFE MODE itself writes nothing. -> the mark's `stock` */
+static u32 stock_try(struct sm_rec *r)
+{
+    u32 first = r->stock_tries == 0;
+    if (r->stock_tries < SM_STOCK_TRIES_MAX)
+        r->stock_tries++;
+    return first;
+}
+
 /* the SAFE mark, through the uncached alias (the data cache is copyback), then the soft reset: stock's own
- * (0x40005608: interrupts masked, the bootstrap's reboot marker word cleared, RCR SOFTRST), without its wait */
-static void __attribute__((noreturn)) sm_reset_safe(u32 build, u32 why)
+ * (0x40005608: the panel link quiet, interrupts masked, the bootstrap's reboot marker word cleared, RCR SOFTRST); the
+ * wait is mt1_panel_quiet (guest.h, csrc/multitone/msg.c: bounded, returns with interrupts masked) */
+static void __attribute__((noreturn)) sm_reset_safe(u32 build, u32 why, u32 stock)
 {
     struct sm_mark m;
     u32 *w = (u32 *)&m;
@@ -144,9 +168,11 @@ static void __attribute__((noreturn)) sm_reset_safe(u32 build, u32 why)
     m.kind = SM_KIND_SAFE;
     m.build = build;
     m.why = why;
+    m.stock = stock;
     m.crc = sm_crc32(&m, sizeof m - 4u);
     volatile u32 *dst = (volatile u32 *)SM_MARK_UC;
     const u32 *src = (const u32 *)&m;
+    mt1_panel_quiet();
     __asm__ volatile("move.w #0x2700,%%sr" ::: "memory");
     for (u32 i = 0; i < sizeof m / 4u; i++)
         dst[i] = src[i];
@@ -158,6 +184,12 @@ static void __attribute__((noreturn)) sm_reset_safe(u32 build, u32 why)
 
 void sm_late(void)
 {
+    mtp_stamp(0);                                       /* the Multitone boot probe: the decision point */
+    mt_prog_guest(0);                                   /* booted by Multitone: its bar goes on (progress.h) */
+    if (mt_guest_booted(MT_PROG_UC)) {                  /* a guest: stage 1's root counts its boots, not we */
+        sm_state = SM_STATE_GUEST;
+        return;
+    }
     const struct sm_head *h = head();
     struct sm_rec r;
     if (!h) {
@@ -175,18 +207,20 @@ void sm_late(void)
     if (h->live->kind == SM_KIND_NORMAL) {            /* NO in SAFE MODE: this boot counts afresh */
         r.pending = 1;
         r.safe_tries = 0;
+        r.stock_tries = 0;
         sm_state = rec_write(&r) ? 7 : 9;
         return;
     }
     if (r.pending && r.safe_tries < SM_TRIES_MAX) {
         r.safe_tries++;
         r.entered++;
+        u32 stock = stock_try(&r);
         if (rec_write(&r)) {                    /* no record, no SAFE MODE: it could not count its tries */
             sm_state = 7;
             return;
         }
         sm_state = 3;
-        sm_reset_safe(h->build, 1u);
+        sm_reset_safe(h->build, 1u, stock);
     }
     sm_state = r.pending ? 4 : 1;               /* tries spent: a normal boot, still pending */
     r.pending = 1;
@@ -196,11 +230,16 @@ void sm_late(void)
 
 static void healthy(const struct sm_head *h)
 {
+    extern void mt_healthy(void);               /* 2026-11-25: Multitone (csrc/multitone/guestrx.c), on its own */
+    mt_healthy();
+    if (sm_state == SM_STATE_GUEST)             /* a guest: no record of ours (sm_late) */
+        return;
     struct sm_rec r;
     if (!drive_ok() || rec_read(&r, h->build))
         return;
     r.pending = 0;
     r.safe_tries = 0;
+    r.stock_tries = 0;
     if (!rec_write(&r))
         sm_state = 2;
 }
@@ -213,10 +252,11 @@ static void stop_entry(const struct sm_head *h)
     r.pending = 0;                              /* a power cycle after it starts normally */
     r.safe_tries = 0;
     r.entered++;
+    u32 stock = stock_try(&r);
     if (rec_write(&r))
         return;
     sm_state = 3;
-    sm_reset_safe(h->build, 2u);
+    sm_reset_safe(h->build, 2u, stock);
 }
 
 static int stop_alone(void)                     /* STOP down, and no other button */
@@ -227,8 +267,15 @@ static int stop_alone(void)                     /* STOP down, and no other butto
     return 1;
 }
 
+static u32 mtp_ui __attribute__((section(".data"))) = 0;
+
 void sm_poll(void)
 {
+    if (!mtp_ui) {                                      /* the Multitone boot probe: the first UI pass */
+        mtp_ui = 1;
+        mtp_stamp(1);
+        mt_prog_guest(1);                               /* ... to 100 % */
+    }
     if (sm_done)
         return;
     const struct sm_head *h = head();
@@ -243,7 +290,7 @@ void sm_poll(void)
     /* 2026-11-21 (main, the User's design: STOP HELD at start-up): STOP alone held without a break for SM_STOP_HOLD
      * ticks, all inside the first SM_STOP_TICKS; a tap (let go sooner, or another key with it) starts nothing and
      * goes to stock as any key does (a STOP pressed once just after power-on to stop a playing pattern) */
-    if (sm_mono < SM_STOP_TICKS && stop_alone()
+    if (sm_mono < SM_STOP_TICKS && stop_alone() && sm_state != SM_STATE_GUEST   /* (a guest: stage 1's STOP) */
         && !(SM_FLAGS & SM_FLAG_MAINT) && h->live->kind != SM_KIND_NORMAL) {
         if (!sm_stop_on) {
             sm_stop_on = 1;

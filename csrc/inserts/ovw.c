@@ -1,4 +1,4 @@
-/* The FX and AMP keys on release, and the inserts overview while FX is held (2026-11-17, the User; docs/inserts.md
+/* The FX and AMP keys on release, and the inserts overview while FX is held (2026-11-17, the User; docs/design/effects/inserts.md
  * "The FX key on its release"). AMP (the User: "also the AMP pages are broken the same way FX pages are"): the same rule,
  * no overview. They are the two page keys whose pages ours steps on the press; stock's own TRIG, SYN, FLTR and MOD
  * already step on a tap's release and show their values while held (measured in the emulator, stock and ours).
@@ -56,14 +56,37 @@
  * tap (as FX). Stock's value view of a FUNC + [MOD] hold on the MIXER is given up.
  *
  * 2026-11-21 (the User: "it would make more sense to put the CPU/RAM overview on a long press of the METRONOME button
- * and not FUNC click-and-hold"; the DN2's metronome is METRO on the [TEMPO] screen): [TEMPO] held a second shows the
- * big system meter (csrc/meter/meter.c mtr_big) while it stays held; FUNC alone is stock's again. And (the User:
+ * and not FUNC click-and-hold"; the DN2's metronome is METRO on the [TEMPO] screen): [TEMPO] held a second showed the
+ * big system meter while it stayed held (until 2026-11-28: now a double tap, below); FUNC alone is stock's again. And (the User:
  * "SAMPLE BROWSER on a long press of PRESET"): [PRESET] held a second opens the sample browser for the active track
  * (rec.c smp_fb_from_preset; browse only, no LOAD TO TRK, on a track with no sample machine); it stays up after the
  * release. Stock 1.12 (measured in the emulator, scratch probe_tempo.py, probe_preset.py): [TEMPO] and [PRESET]
  * act on the RELEASE only (the TEMPO screen, the PRESET / KIT menu; the same after a 1.4 s hold), their press and
  * hold change nothing; FUNC + [TEMPO] is tap tempo, FUNC + [PRESET] PERFORM KIT, both untouched. So they are watched
  * as VOICE is: every item goes on to stock but the release of a hold that showed the meter or opened the browser.
+ *
+ * 2026-11-28 (the User: "[TEMPO] double tap toggles the CPU meter"): [TEMPO] tapped twice, the second press marked a
+ * double press by stock's own key task (flag F_DOUBLE: measured in the emulator, the second press within about 30
+ * panel ticks, 250 ms, of the first PRESS; docs/design/ui/meter.md), turns the system meter on (it stays up on every
+ * page) or off (meter.c mtr_on). Both taps are stock's, at once: the first release opens stock's TEMPO screen, the second closes it
+ * (stock 1.12, measured: a [TEMPO] tap on its TEMPO screen closes it), so the screen is the one before the double tap
+ * (and when the TEMPO screen was already up, the first closes it and the second opens it again). A tap is a press let go
+ * within a second with no other key or knob between, FUNC not held (FUNC + [TEMPO], tap tempo, stays stock's whatever
+ * its rate). 2026-11-28..30 the 1 s hold showed nothing (its release stock's: the TEMPO screen); since 2026-12-01 (the
+ * User: "a long press on [TEMPO] showed the detailed stats and now does nothing: restore it") [TEMPO] held a second shows
+ * the meter again while it stays held (meter.c mtr_hold), its release dropped (no TEMPO screen); held BOX_TICKS (6 s)
+ * it shows the USB black box (csrc/livectl/usbbox.c, meter.c mtr_box) until it is let go, its release
+ * dropped.
+ *
+ * 2026-12-01 (the User: "double press on tempo button does not work"; "double press on tempo should bring the cpu meter
+ * page and leave it on. WHILE on that page, long press on tempo should bring the page we had before with all the
+ * numbers"): the double tap no longer waits for stock's F_DOUBLE flag (within 30 ticks, 250 ms, of the first PRESS:
+ * measured in the emulator 2026-12-01, a 12-tick press and a 25-tick gap, 305 ms press to press, toggled nothing; a
+ * person's double press is often that slow): the second press counts when it comes within DTAP_TICKS (0.4 s) of the
+ * first tap's release. With the meter on, [TEMPO] held a second switches to its numbers page (meter.c mtr_nums: the
+ * USB black box's lines, the page [TEMPO] held showed after the meter 11-26..27) and held again back to the meter;
+ * the page stays after the release (dropped: no TEMPO screen); NO, a page key or a double tap turn both off. With the
+ * meter off the 1 s and 6 s holds are as above.
  *
  * rec.c smp_ui_pop calls ovw_key before its own "key we took" bookkeeping (FX's release must reach us); page.c wr_poll
  * calls ovw_poll, wr_screen ovw_draw over everything of ours (the system meter's corner, FUNC held, comes after). */
@@ -94,11 +117,15 @@ typedef unsigned char u8;
 #define FUNC_CH       2u                                          /* FUNC: the panel's channel 2, bit 0 */
 #define MIX_PLAY_TICKS 3u                                         /* a played FUNC + MOD: its release this many ticks on */
 #define K_PRESET      7u                                          /* the sample browser, held */
-#define K_TEMPO       9u                                          /* the big system meter, held */
-#define K_VOICE       50u                                         /* the VOICE key (docs/ui-map.md; the panel's channel 6, bit 0) */
+#define K_TEMPO       9u                                          /* the system meter, tapped twice; the black box, held 6 s */
+#define K_VOICE       50u                                         /* the VOICE key (docs/research/coldfire/ui-map.md; the panel's channel 6, bit 0) */
 #define PAGE_CH       0u                                          /* codes 1..8: channel (code - 1) >> 3 = 0, */
 #define BIT_OF(code)  ((code) - 1u)                               /* bit (code - 1) & 7 */
 #define LONG_TICKS    121u                                        /* one second (the User: "hold longer") */
+#define BOX_TICKS     726u                                        /* [TEMPO] held 6 s: the USB black box */
+#define DTAP_TICKS    48u                                         /* [TEMPO]'s second press within 0.4 s of the first tap's
+                                                                   * release: a double tap (stock's own 0x04 window, 30 ticks
+                                                                   * from the first PRESS, missed a person's double press) */
 #define REDRAW_TICKS  30u                                         /* the overview drawn again: FUL, the loads (4 a s) */
 #define MIX_REDRAW_TICKS 12u                                      /* the MIXER overview: 10 a second (its levels' rate) */
 #define REPLAY_TICKS  60u                                         /* a played tap not seen in half a second: given up */
@@ -132,7 +159,8 @@ static u32 rk D = 0;                     /* ... of this key */
 static u32 replay_at D = 0;
 static u32 redraw_at D = 0;
 static u8 *ovw_back D = 0;               /* the last full draw's buffer, the overview on top of it */
-static int voice_drop D = 0;             /* the VOICE overview came this hold: its release is dropped */
+static int voice_drop D = 0;
+static int fltr_fx D = 0;                /* (2026-11-22) this [FLTR] press is FILTER 2's (fx_item), not watched */             /* the VOICE overview came this hold: its release is dropped */
 u32 ovw_alone D = 0, ovw_fulls D = 0;    /* redraws alone, full redraws asked (the checks) */
 u32 ovw_pass D = 0;                      /* ins_pop (K_FX), scope_pop (K_AMP): this press is stock's alone (no step) */
 u32 ovw_opens D = 0, ovw_taps D = 0;     /* overviews opened, taps played (the checks) */
@@ -141,7 +169,13 @@ static int mix_play D = 0;               /* a FUNC + MOD tap to play: 1 the pres
 static int mix_func D = 0;               /* ... FUNC pressed by us for it (the User had let it go) */
 static u32 mix_play_at D = 0;
 u32 ovw_mix_taps D = 0;
-static int tempo_big D = 0;              /* the big meter is up from this [TEMPO] hold */
+static int tempo_box D = 0;              /* the USB black box is up from this [TEMPO] hold */
+static int tempo_hold D = 0;             /* the meter is up from this [TEMPO] hold (held past a second) */
+u32 ovw_tempo_holds D = 0;               /* (the checks) [TEMPO] held a second: the meter while held */
+static int tempo_tapped D = 0;           /* the last [TEMPO] item was a plain tap's release */
+static int tempo_second D = 0;           /* this [TEMPO] press came within DTAP_TICKS of a tap: a second tap if let go */
+static u32 tempo_rel_at D = 0;           /* the last plain tap's release, in ticks */
+u32 ovw_tempo_pages D = 0;               /* (the checks) [TEMPO] held with the meter on: meter <-> numbers page */
 u32 ovw_tempo_opens D = 0, ovw_preset_opens D = 0;   /* (the checks) long [TEMPO], long [PRESET] */                  /* (the checks) FUNC + MOD taps played */
 
 static u32 ticks_since(u32 at)
@@ -163,6 +197,13 @@ static void close_overview(void)
     }
 }
 
+/* page.c, a stock dialog up (wr_dialog_up): the overview closes; nothing drawn alone over the dialog */
+void ovw_yield(void)
+{
+    close_overview();
+    ovw_back = 0;
+}
+
 int ovw_visible(void)
 {
     return ovw_up;
@@ -178,7 +219,7 @@ static int stock_page(u32 code)          /* the key's own stock page is up: its 
     extern int ins_fx_page(void);
     extern int ins_up;
     extern int amp_stock_page(void);     /* csrc/scope/scope.c */
-    return code == K_FX ? !ins_up && ins_fx_page() : amp_stock_page();
+    return code == K_FX ? !ins_up && ins_fx_page() : code == K_FLTR ? 0 : amp_stock_page();
 }
 
 static int page_key(u32 code)             /* TRIG (the scope), SYN, FLTR, AMP, FX, MOD */
@@ -211,13 +252,44 @@ static int watch_item(u32 code, u32 flags, int down)
     return 0;
 }
 
-static void tempo_down(void)             /* the big meter of a [TEMPO] hold taken down */
+static void tempo_down(void)             /* the meter and the black box of a [TEMPO] hold taken down */
 {
-    extern int mtr_big;
-    if (tempo_big) {
-        tempo_big = 0;
-        mtr_big = 0;
+    extern int mtr_box, mtr_hold;
+    if (tempo_box) {
+        tempo_box = 0;
+        mtr_box = 0;
     }
+    if (tempo_hold) {
+        tempo_hold = 0;
+        mtr_hold = 0;                    /* (its going: mtr_poll's full redraw, as the toggled meter's) */
+    }
+}
+
+static int mtr_shown(void)               /* the meter turned on and on the glass (not under a stock dialog, the pause) */
+{
+    extern int mtr_on, ps_on;
+    return mtr_on && !ps_on;
+}
+
+/* [TEMPO]'s release (voice_item): a plain tap's noted; a second plain tap (pressed within DTAP_TICKS) toggles the meter. Both
+ * go on to stock (DROP: a 6 s hold's, which does not) */
+static void tempo_release(int drop)
+{
+    int plain = fx_own == OWN_WATCH && hk == K_TEMPO && !fx_mod && !drop && ticks_since(fx_at) < LONG_TICKS;
+    if (plain && tempo_second) {
+        extern int mtr_on, mtr_nums, mtr_box;
+        extern u32 mtr_toggles, mtr_big_shows;
+        mtr_on = !mtr_on;
+        mtr_toggles++;
+        if (mtr_on)
+            mtr_big_shows++;
+        if (mtr_nums)
+            mtr_nums = mtr_box = 0;      /* (on: the meter page first; off: its numbers page goes with it) */
+        plain = 0;                       /* (a third tap starts a new pair) */
+    }
+    tempo_tapped = plain;
+    tempo_rel_at = TICK;
+    tempo_second = 0;
 }
 
 /* VOICE, PRESET, TEMPO (stock's: every item goes on but the release of a hold that showed the overview, the big
@@ -227,6 +299,10 @@ static int voice_item(u32 code, u32 flags, int down)
     extern int smp_question_up(void);
     if (down && !(flags & F_REPEAT)) {
         fx_own = KEY_HELD(K_FUNC) || smp_question_up() ? OWN_STOCK : OWN_WATCH;
+        if (code == K_TEMPO) {
+            tempo_second = fx_own == OWN_WATCH && tempo_tapped && ticks_since(tempo_rel_at) <= DTAP_TICKS;
+            tempo_tapped = 0;
+        }
         hk = code;
         fx_at = TICK;
         fx_long = ovw_shown = fx_mod = voice_drop = 0;
@@ -235,11 +311,13 @@ static int voice_item(u32 code, u32 flags, int down)
     if (down)                            /* its repeats: stock's; once a long [TEMPO] or [PRESET] acted, ours (a
                                           * repeat reads as a press: the browser's page-key test closed it at once) */
         return voice_drop && code != K_VOICE;
+    int drop = voice_drop;
+    if (code == K_TEMPO) {
+        tempo_release(drop);
+        tempo_down();
+    }
     fx_own = OWN_NONE;
     close_overview();
-    if (code == K_TEMPO)
-        tempo_down();
-    int drop = voice_drop;
     voice_drop = 0;
     return drop;
 }
@@ -255,7 +333,7 @@ static int other_page(u32 code)
     extern int ins_fx_page(void);
     extern int ins_up;
     extern int amp_stock_page(void);     /* (the scope up, AMP_SCOPE, is over TRIG's page: another page) */
-    return code == K_FX ? !ins_up && !ins_fx_page() : amp_sub != AMP_ENV2 && !amp_stock_page();
+    return code == K_FX ? !ins_up && !ins_fx_page() : code == K_FLTR ? 0 : amp_sub != AMP_ENV2 && !amp_stock_page();
 }
 
 /* the FX or AMP key's item (press, repeat, release); -> 1 when it is dropped */
@@ -330,6 +408,11 @@ static int mix_item(u32 flags, int down)
 int ovw_key(const u8 *it, u32 code, u32 flags)
 {
     int down = (flags & F_PRESS) && !(flags & F_RELEASE);
+    if (it[0] == IT_KEY && code == K_FX) {      /* 2026-11-29 (the User): FX 1/3's swap list up: [FX] closes it, no more */
+        extern int fxs_fx_key(u32 flags);
+        if (fxs_fx_key(flags))
+            return 1;
+    }
     /* 2026-11-21: a watched key whose release never came (a stock screen takes some keys' releases itself: MACHINE
      * SEL takes SRC's, measured in the emulator, scripts/emu_line_redraw.py bigmeter) left fx_own set, and every other
      * watched key (VOICE, PRESET, TEMPO) was ignored until that key was pressed again. Another key's press while the
@@ -337,6 +420,8 @@ int ovw_key(const u8 *it, u32 code, u32 flags)
     if (it[0] == IT_KEY && down && !(flags & F_REPEAT) && code != hk && (fx_own == OWN_STOCK || fx_own == OWN_WATCH)
         && !ovw_up && !KEY_HELD(hk))
         fx_own = OWN_NONE;
+    if (it[0] == IT_KNOB || (it[0] == IT_KEY && down && !(flags & F_REPEAT) && code != K_TEMPO))
+        tempo_tapped = 0;                /* another key or a knob between two [TEMPO] taps: not a double tap */
     if (it[0] == IT_KEY && code == K_MOD) {
         extern int smp_question_up(void);
         if (replay && code == rk) {       /* a FUNC + MOD tap we play: stock's (its MIXER) */
@@ -351,8 +436,15 @@ int ovw_key(const u8 *it, u32 code, u32 flags)
     }
     if (it[0] == IT_KEY && (code == K_VOICE || code == K_PRESET || code == K_TEMPO) && (fx_own == OWN_NONE || code == hk))
         return voice_item(code, flags, down);
-    if (it[0] == IT_KEY && page_key(code) && ((replay && code == rk) || fx_own == OWN_NONE || code == hk))
-        return code == K_FX || code == K_AMP ? fx_item(code, flags, down) : watch_item(code, flags, down);
+    if (it[0] == IT_KEY && page_key(code) && ((replay && code == rk) || fx_own == OWN_NONE || code == hk)) {
+        /* 2026-11-22 (FILTER 2, csrc/filter2/f2.c): [FLTR] on stock's FLTR 2/2 or on FLTR 3/3 is held back and its tap
+         * played as FX's (the played press opens or leaves FLTR 3/3); anywhere else stock's, watched */
+        extern int f2_fltr_ours(void);
+        if (code == K_FLTR && down && !(flags & F_REPEAT) && !(replay && code == rk))
+            fltr_fx = f2_fltr_ours();
+        return code == K_FX || code == K_AMP || (code == K_FLTR && (fltr_fx || (replay && code == rk)))
+               ? fx_item(code, flags, down) : watch_item(code, flags, down);
+    }
     if (it[0] == IT_KNOB || (it[0] == IT_KEY && down && !(flags & F_REPEAT))) {
         if (fx_own == OWN_OURS || fx_own == OWN_WATCH)
             fx_long = fx_mod = 1;        /* FX was a modifier: no tap, no overview */
@@ -437,25 +529,41 @@ void ovw_poll(void *screen)
             ovw_taps++;
         }
     }
+    extern int wr_dialog_up(void);
     if ((fx_own == OWN_OURS || fx_own == OWN_WATCH) && !ovw_up && !fx_mod && !ovw_shown
-        && ticks_since(fx_at) >= LONG_TICKS) {
+        && ticks_since(fx_at) >= LONG_TICKS && !wr_dialog_up()) {   /* (2026-11-22: never over a stock dialog) */
         if (KEY_HELD(hk) && hk == K_TRIG) {
             extern int scope_long(void);  /* the scope (csrc/scope/scope.c), up after the release too */
             fx_own = OWN_NONE;
             scope_long();
-        } else if (KEY_HELD(hk) && (hk == K_TEMPO || hk == K_PRESET)) {
-            fx_long = ovw_shown = voice_drop = 1;   /* (its release: dropped) */
-            if (hk == K_TEMPO) {
-                extern int mtr_big;
-                extern u32 mtr_big_shows;
-                mtr_big = tempo_big = 1;  /* the big meter while [TEMPO] stays held (meter.c draws it) */
-                mtr_big_shows++;
-                ovw_tempo_opens++;
-            } else {
-                extern void smp_fb_from_preset(void);
-                smp_fb_from_preset();     /* the browser (rec.c), up after the release too */
-                ovw_preset_opens++;
+        } else if (KEY_HELD(hk) && hk == K_TEMPO && mtr_shown()) {
+            extern int mtr_nums, mtr_box;   /* (2026-12-01, the User: "WHILE on that page, long press on tempo should
+                                          * bring the page we had before with all the numbers") the meter on: held a
+                                          * second, its numbers page (the USB black box's lines) in its place, or the
+                                          * meter again; it stays after the release (dropped: no TEMPO screen) */
+            mtr_nums = !mtr_nums;
+            mtr_box = mtr_nums;
+            fx_long = ovw_shown = voice_drop = 1;   /* (once a hold: no 6 s box over it) */
+            ovw_tempo_pages++;
+        } else if (KEY_HELD(hk) && hk == K_TEMPO) {
+            extern int mtr_hold;
+            if (!tempo_hold) {           /* (2026-12-01, the User: "a long press on [TEMPO] showed the detailed stats
+                                          * and now does nothing: restore it") held a second: the meter while held */
+                tempo_hold = mtr_hold = 1;
+                fx_long = voice_drop = 1;   /* (its release: dropped, no TEMPO screen) */
+                ovw_tempo_holds++;
             }
+            if (ticks_since(fx_at) >= BOX_TICKS) {   /* (6 s: the black box over it) */
+                extern int mtr_box;
+                ovw_shown = 1;
+                mtr_box = tempo_box = 1;  /* the USB black box while [TEMPO] stays held (meter.c, usbbox.c draw it) */
+                ovw_tempo_opens++;
+            }
+        } else if (KEY_HELD(hk) && hk == K_PRESET) {
+            extern void smp_fb_from_preset(void);
+            fx_long = ovw_shown = voice_drop = 1;   /* (its release: dropped) */
+            smp_fb_from_preset();         /* the browser (rec.c), up after the release too */
+            ovw_preset_opens++;
         } else if (KEY_HELD(hk)) {
             fx_long = 1;                 /* a long hold: no tap on its release */
             ovw_shown = 1;               /* (once a hold) */
@@ -469,13 +577,15 @@ void ovw_poll(void *screen)
             fx_own = OWN_NONE;           /* its release went elsewhere: nothing held */
         }
     }
-    if (tempo_big) {
-        extern int mtr_big;
-        if (!mtr_big)
-            tempo_big = 0;               /* another key took it down (meter.c mtr_key) */
+    if (tempo_box) {
+        extern int mtr_box;
+        if (!mtr_box)
+            tempo_box = 0;               /* another key took it down (meter.c mtr_key), or a stock dialog (mtr_yield) */
         else if (!KEY_HELD(K_TEMPO))
             tempo_down();                /* let go (its release item may come later) */
     }
+    if (tempo_hold && !KEY_HELD(K_TEMPO))
+        tempo_down();                    /* let go: the meter of the hold goes (the toggled one stays) */
     if (ovw_up && !KEY_HELD(hk)) {
         fx_own = OWN_NONE;
         close_overview();

@@ -1,6 +1,6 @@
 """Which value-array sites actually index a sound object, and with what slot.
 
-`docs/lfo4-slot-plan.md` records this as the question step 4 of the build order
+`docs/design/modulation/lfo4-slot-plan.md` records this as the question step 4 of the build order
 is sized against, and as the one three static readings have each answered
 differently (144 regex hits, 29 sites, 33 sites). The reason is written up
 there: `%aN@(0x14,%dM:l:2)` identifies an **offset**, not the value array. Any
@@ -31,7 +31,7 @@ Not a new emulator: this drives digikit's `emu` as a library, the same
 `addrtrace` itself is not enough here because it records registers at **first
 hit** only, and the whole question is about the range of values across a run.
 
-Usage (from a WSL shell with the patched Unicorn venv, see docs/emulator.md):
+Usage (from a WSL shell with the patched Unicorn venv, see docs/guides/tools/emulator.md):
 
     DIGIKIT=/mnt/d/01_Code/Z_Personal/digikit \\
     DT2_SECTIONS=/root/dn2-sections-111 \\
@@ -41,7 +41,7 @@ Usage (from a WSL shell with the patched Unicorn venv, see docs/emulator.md):
 
 **The sections directory must match the snapshot's firmware.** `emu/config.py`
 resolves MAIN OS by globbing `sections/*MAIN_OS*.bin` and `--syx` does not
-repoint it; `docs/emulator.md` records a whole session lost to a stale 1.10E
+repoint it; `docs/guides/tools/emulator.md` records a whole session lost to a stale 1.10E
 extraction running against 1.11 snapshots.
 """
 
@@ -155,7 +155,7 @@ def main():
 
     digikit = os.environ.get("DIGIKIT")
     if not digikit:
-        raise SystemExit("set DIGIKIT to the digikit checkout (see docs/emulator.md)")
+        raise SystemExit("set DIGIKIT to the digikit checkout (see docs/guides/tools/emulator.md)")
     sys.path.insert(0, digikit)
 
     from unicorn.m68k_const import (

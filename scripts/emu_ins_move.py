@@ -47,7 +47,7 @@ def record(p, seq, slots):
     w = [MAGIC, 1, p, seq] + [0] * 124
     body = bytearray(256)
     for (t, j), f in slots.items():
-        body[8 * (2 * t + j):8 * (2 * t + j) + 8] = bytes(f)
+        body[8 * (4 * t + j):8 * (4 * t + j) + 8] = bytes(f)
     w[W_REC:W_REC + 64] = list(struct.unpack(">64I", bytes(body)))
     w[W_CHECK] = check(w)
     return struct.pack(">128I", *w)
@@ -77,9 +77,9 @@ def run(cx):
         out = {}
         for t in range(16):
             for j in range(2):
-                y = sel[2 * t + j]
+                y = sel[4 * t + j]
                 at = ((t * 2 + j) * 14 + y) * 6
-                out[(t, j)] = (y, mod[2 * t + j]) + tuple(kv[at:at + 6])
+                out[(t, j)] = (y, mod[4 * t + j]) + tuple(kv[at:at + 6])
         return out
 
     def want(slots):

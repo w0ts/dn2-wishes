@@ -13,7 +13,7 @@ assembler's free choice. Then compares each section's bytes with the original.
 
 The answer decides what selache's disassembly is good for: a byte-identical
 round trip would make its text a patch format; anything less makes it a reading
-aid, and patches have to be written as source (`docs/sharc-selache.md`).
+aid, and patches have to be written as source (`docs/research/sharc/sharc-selache.md`).
 
 selas stops at the first line it rejects and occasionally panics without a line
 number, so batches that fail are split until each failure is one instruction.

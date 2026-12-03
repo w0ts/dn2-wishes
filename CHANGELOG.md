@@ -1,5 +1,903 @@
 # DN2 WISHES — CHANGELOG — Digitone II (all builds are based on OS 1.12)
 
+## Our notices in the message box (3 Dec 2026, TEST build, main 3feb6253)
+
+- **File:** DN2wishes_v0.80.1_12-03_linknote_3feb6253_TEST.syx (SHA-256
+  d8f1155b4d12481dfcbd3c5dde1fe0b564adcd8c64d0a7869840222d68c229f0), firmware of main 3feb6253. Not gated; installed
+  in Multitone slot 1 on the DN2. Guest quick checks, PASS: preflight, code-fresh, rebuild (byte for byte), coldfire,
+  boot from reset. Not run yet: stage 9's link part and the keyboard-hold step (with the batch's full gate). On the
+  DN2: all three notices show in the box.
+- **LINK: START AT BAR, KB HOLD ON / OFF and DIRECT JUMP ON / OFF** now show for 2 s in the centred message box that
+  live control's MESSAGE and the USB notes use, instead of stock's small title-bar line, which menus and our overlays
+  hid. The User asked for one popup layout everywhere (2 Dec); the USB notes were moved then, these three now.
+
+## Launchpad notes and playhead with MIDI out, SRAM round 2, DSP reply double buffer (3 Dec 2026, TEST build, main 373ebd28)
+
+- **File:** DN2wishes_v0.80.1_12-03_lppush_2c15f536_TEST.syx (SHA-256
+  74db6585b123694ac9453285fb90a4ddf4e0b0acbb47fbabed5f35e1a0ec0ab3), firmware of main 373ebd28 (the last commit
+  changes a test only). Not gated; installed in Multitone slot 1 on the DN2. Relevant steps only, PASS: the preflight
+  group, boot, bootpoison, usbnote, usbstall (rx, tx, box, lease; its panel part fails on 3226d999 too), the livectl
+  stages up to pages (the rest not run). On the DN2: the Launchpad's NOTE mode follows the sound "much better".
+- **Live control notes and playhead leave with MIDI out:** the note push (47) is sent in the same MIDI-out pass as
+  stock's own MIDI notes, when the note sounds (before: once a screen pass, about one step early). New: the playhead,
+  cmd 79 STEP PUSH, at every step change (empty steps too), on the same schedule, while LIVE ON's bit 2 asks for it.
+  LIVE STATUS protocol 16. jank must be updated to use the playhead.
+- **SRAM round 2 B** (main 070e8834): the Overbridge ring of 12, the LFO state and matrix rows in on-chip SRAM, the
+  live tables in mode-keyed homes. On the DN2: −3.2 % of the CPU with no notes, −4.2 to −4.6 % playing.
+- **The DSP reply double buffer** (main b19d36a2): the DSP's reply swaps between two buffers instead of a 2,748-byte
+  copy a frame. Not measured on the DN2 yet.
+
+## Upstream v0.80 PREVIEW merged as v0.80.1 (2 Dec 2026, TEST build, branch claude/up080)
+
+- **File:** DN2wishes_v0.80.1_12-02_up080_08400706_TEST.syx (SHA-256
+  3c1bc9f39f8de06c2d290f74b7ab97c2f9e1d2b26b33619bde9be070c5fb8f3b), from claude/up080 08400706. Not gated, not
+  sent, not on the DN2. Relevant steps only, on the sandbox server (its own ui800M-v014 snapshot), PASS: the
+  preflight group, rammap, boot, bootpoison, machines, engine, fuzz, jump, popup, readout, autopv, drive, drivenav,
+  drivemove, keepsamp, recdialog, question, dialogs, slice's editor (slicefine), samplist, alloc, multisel,
+  recorder, link16; unit tests of the settings (usbcfg, live select, load budget, waverider mod) 50 passed. Failing
+  on up079's build too (not this merge's): slice's "YES after FUNC + LEFT" fact; two static text checks of jump.c
+  in test_devtest_usbcfg / test_live_select (stale since the WSET move of 25 Nov).
+- **AUTO-PREVIEW** (upstream's, merged into ours): the browser's action menu has a last row, AUTO-PREVIEW, with a
+  tick box (the Digitakt II's), in +DRIVE and PROJECT RAM; it turns the same setting FUNC + YES turns in +DRIVE. The
+  setting stays over power-off. Ours kept: a sample plays once the cursor rests on it (no burst of starts or +Drive
+  reads while scrolling); from upstream, a held arrow plays nothing until it is let go.
+- **SLCE and LEN read-outs** on SLICE and GRID tracks: "Slice Select=7", "Slice Length=1" in the title bar, stock's
+  own pop-up.
+- **Stock's title-bar pop-ups over our pages**: KB Octave and every "Name=value" read-out (and the page names) show
+  over the RECORDER, SLICE and the other pages of ours, as over stock's; not over the browser or the sample list.
+- The browser's action menu scrolls past six rows.
+
+## Upstream v0.77 LIGHTER, v0.78 ONEVOICE, v0.79 MOVES merged as v0.79.1 (2 Dec 2026, TEST build, branch claude/up079)
+
+- **File:** DN2wishes_v0.79.1_12-01_up079_841c6ee4_TEST.syx (SHA-256
+  8d4418796d4081c3df3df72e4c53524819450cf90f6dd3193c094819d85a012c), from claude/up079 841c6ee4. Not gated, not
+  sent, not on the DN2. Relevant steps only, on the Mac bench (4 CPUs, 12 GiB, its own ui800M-v014 snapshot), all
+  PASS: the preflight group, rammap, boot, bootpoison, machines, engine, fuzz, paravoice, dronehold, voices1,
+  slides, keepsamp, recdialog, dialogs, question, linkfast, recorder, link16 (with the six MOVE checks), flexlag,
+  flexlag0, mute; test_libtree.
+- **ONEVOICE:** a track switched to PERC, SLICE or a Monomachine machine starts on VOICES 1 (VOICE SETUP's own
+  setter); between those machines, and on a pattern load, VOICES stay.
+- **MOVE and MOVE FOLDER** on the +Drive library (link 9 here: commands 77 and 78; upstream's 32 and 33 are our TLM and
+  test channel). The manager has no move yet.
+- **Lighter frames, the worst case only:** the sample voices found in one scan a frame; MUTE SRC's kit read once; the
+  step builder reads every lock kind of ours (SLD, SLEN, REC, ENV2, the inserts, FILTER 2) in one pass over the lock
+  records instead of 31. Upstream's idle skips are not taken (the smoother's, MUTE SRC's, the sampler pass's,
+  PERFORM's, microtuning's).
+- The SMP tag is gone from the sample machines' box (stock's SYN shows).
+- Our dialog rule kept (already a superset of upstream's); upstream's check runs as gate step `recdialog`.
+
+## Multitone stage 1 of claude/fmlist cae1dc21: the FIRMWARE list, layout D (2 Dec 2026, TEST flash)
+
+- **DN2multitone_s1_cae1dc21_TEST.syx** (SHA-256 d210882f12fb9a256c02ec439cfb96d684c244a39224b72b8c8b5374a337109c),
+  merged to main as c938fc18. Flashed 2 Dec by Claude (flash_cli, YES through the remote UI) on the User's "flash
+  now", on its relevant checks before the full gate (the User's decision): preflight, code-fresh, rebuild, coldfire,
+  rammap, boot, early:menu, s1:play/play0/play1/play3/play62/playbad, s1:fm_move/fm_pick/fm_stock/fm_no/fm_timeout/
+  fm_held/fm_deep/fm_bounce, s1:panelquiet:fm_pick: all PASS (sandbox). Pick 0 + restart, flash, pick 1 + restart:
+  the Wishes guest in slot 1 booted, healthy state 5.
+- The full stage-1 gate after (`ship_gate.py --profile stage1`, sandbox, main 431fa5ee: layout D + the guest's boot
+  bar): **CLEARED TO FLASH**, 114 checks, 7548 s, no known issues; its stage 1 is byte for byte the flashed file (same
+  SHA-256). A first run on c938fc18 had stopped at 29 min with no verdict (an SSH drop broke its output pipe).
+- The Wishes guest's boot bar (main 431fa5ee, a guest change): it no longer stops at ~67 % after the DSP upload; it
+  moves through stock's project load to the UI (emulator: 97-98 % before the UI, 100 at it; guest quick checks PASS).
+  Not yet seen on the DN2.
+- The FIRMWARE list (PLAY held at power-on), layout D, chosen by the User from four drawn layouts:
+  `1.12 + MULTITONE` is slot 0, the first row ("1.12 + multitone should be slot zero"); each row shows the number,
+  name, version and the full build date with the year ("date in full ! with the year too please"); the selected
+  slot's note is on the bottom line, drawn once the cursor rests 0.3 s, so arrow presses redraw no more than before.
+  A two-line selected row was tried first and dropped: it slowed the early menu enough to lose quick taps.
+
+## Multitone stage 1 of main e63d8b32: the slot-header recorder (30 Nov 2026, TEST flash)
+
+- **DN2multitone_s1_e63d8b32_TEST.syx** (SHA-256 bb393c2c18a40256a420d31c7a8872183c12ec6e04de2b290d3242b46a0118e8):
+  the full stage-1 gate (`ship_gate.py --profile stage1`, on the sandbox) printed CLEARED TO FLASH (7418 s, every step
+  passed, no known issues; the guest's quick checks passed too). Flashed 30 Nov ~16:50 by Claude (flash_cli, YES
+  through the remote UI), on the User's "flash": pick 0 + restart (a guest refuses OS upgrades), flash, pick 1 +
+  restart (the Wishes guest booted again, healthy state 5; slots 1 and 3 unchanged).
+- Adds the slot-header recorder (MTHL, sector 0x4D80E0, `docs/design/multitone/hdrlog.md`): before any receiver
+  (stage 1, or Wishes as a guest or as the OS) clears or writes a slot header (BEGIN, BEGIN2, FORGET, REMOVE FIRMWARE,
+  END), it stores an entry: the command, the slot, who answered, the stage 1 build, the time since power-on, a boot
+  tag, whether the header was valid before. The last 16 are kept. Read with `mt_cli.py hdrlog` (7D 03 command 15 LOG,
+  capabilities bit 4). Stage 1's copy lives in its debug chunk (the kernel had 112 bytes free; 16 now).
+- Host side: an unanswered END no longer hangs an install. mt_cli and the web manager ask INFO, resend END while the
+  receiver still waits, or read the slot's header when it has closed (`test/test_mt_cli_end.py`, `web_mt_check.mjs`).
+- On the DN2: stage 1 answers capabilities 31 and LOG reads the recorder (7 entries already, from the Wishes guest).
+  The 28 Nov header loss is not reproduced; the recorder is there to name its cause the next time.
+
+## Multitone stage 1 of main ef25210b, gated (30 Nov 2026, TEST flash)
+
+- **DN2multitone_s1_ef25210b_TEST.syx** (SHA-256 5d4c0d1bb0e7c67562c7c14625eb73712923e9175eae597710f4705f3d555551):
+  the full stage-1 gate (`ship_gate.py --profile stage1`, on the sandbox) printed CLEARED TO FLASH (7432 s, every
+  step passed; the guest's quick checks passed too). Flashed 30 Nov ~10:05 by Claude (flash_cli, YES through the
+  remote UI), the User's "flash". The DN2 was on guest slot 3, which refuses OS upgrades by design: Claude set pick 0,
+  restarted into the flash, flashed, then set pick 3 back and restarted (it booted the guest again).
+- Firmware change from 7a1d1113: only the debug channel's PEEK list. Also on main: the emulator's early:menu check
+  follows the keys fix (`60 01` every 20 ms, the level read; 96/96 PASS), test code only.
+- Open, not Multitone's stage 1: the CPU load of the Wishes guest (modulation ~34 % of the CPU, measured 29 Nov;
+  with the wishes session), the install END hang, the 28 Nov slot header loss, the track-9 buzz.
+
+## Multitone stage 1: the firmware list fixed, slot notes, debug channel (29 Nov 2026, three TEST flashes)
+
+- **DN2multitone_s1_3fd10aa9_TEST.syx** (SHA-256 e7684636ce0ce11f56e6efff9ad43f4e39e3d35169a455f5fba4a5026095ed33),
+  flashed ~15:00. Full stage-1 gate: **CLEARED TO FLASH** (104 steps). Adds: the "MADE WITH … / NEW PROJECT?" question
+  shown cleanly in 1.12 + MULTITONE (was redrawn every pass without being drawn: a garbled screen, keys looked dead),
+  the debug channel in 1.12 + MULTITONE (Wishes' test channel: screen, keys, PEEK), the jump route allowed under it.
+  On the DN2: the question clean, page keys work after the answer.
+- **DN2multitone_s1_bb55d4af_TEST.syx** (SHA-256 212d640c75a4f8bf8db84f5f889a2d918335c9907769f9ab4c6569c88496345c),
+  flashed ~17:00 on its quick checks by the User's decision (gate after). Adds: slot notes (protocol 7: NOTE 14, a note at
+  install, one small-font line per slot in the firmware list), a first PLAY-list keys fix. On the DN2: notes shown; the
+  list's keys still dead.
+- **DN2multitone_s1_7a1d1113_TEST.syx** (SHA-256 3d1b6b7f3f388e1fea69877a6d0336651f35115e3416a3617a7c3719acd5c47a),
+  flashed ~18:20 on its quick checks and six list/start emulator steps, by the User's decision. Cause measured on the DN2
+  (debug channel): with the panel's change reports (`60 00`) PLAY's release never arrived, so the list stayed in "PLAY
+  held" and ignored every key. Fix: the list asks the panel's full key state (`60 01`) every 20 ms and debounces the
+  level, as the old list did. Title "MULTITONE FIRMWARES". **On the DN2 (the User): arrows, YES/NO and the title work.**
+  Merged into main ea9dff55; main's stage 1 differs only in the debug channel's PEEK list (58bac5bc).
+- **Slots now:** 1 = Wishes guest of main 85bdc6fd (SHA-256 4a125db0f5b175ba24c3944a47219fcc9396c624dabc269f499f25a62af250b6,
+  quick checks PASS, note "main 85bdc6f", picked); 2 = wishes culte's USB audio test (on hold).
+- **Known issues:** the full stage-1 gate on main is running (two earlier runs were cut: a broken gate folder, then the
+  sandbox server's reboot); an install from 1.12 + MULTITONE once got no END answer (not reproduced); the 28 Nov loss
+  of slot headers is not explained; a track-9 buzz is open.
+
+## Wishes guest v0.76.1 with live control PAGES (29 Nov 2026, TEST build, guest only)
+
+- **File:** DN2wishes_v0.76.1_11-29_lploops_7647746d_TEST.syx (SHA-256
+  82e20267dc3f120ded1e030ee57f8643fa93f7afbfa11bd56e710669f85c263d). For a Multitone +Drive slot only (stage 1
+  ba801720 in the flash); not for the flash as the OS.
+- **Source:** main 7647746d (claude/lp-loops merged: live control PAGES, command 67, the Launchpad's loop selector:
+  the played-page set, STEPS' mapped played step and mask byte, LIVE STATUS protocol 9).
+- **Checks (emulator, relevant steps only):** emu_live_ctl10, the build and the stock control, twice (before and after
+  merging main's wquestion): PASS both times. Guest quick checks on this file: preflight group, ColdFire,
+  Overbridge, boot from reset: PASS.
+- **Not run:** the full `ship_gate.py` (no CLEARED TO FLASH), the brick-risk set for an OS flash, the stock-fault
+  step set. The one full gate runs after the batch of merges.
+- **On the DN2:** not tested yet.
+
+## Multitone stage 1 (early decision, nobs2 B2) + Wishes guest, on the DN2 (29 Nov 2026, TEST builds)
+
+- **Files:** DN2multitone_s1_ba801720_TEST.syx (SHA-256
+  35458dcbb4dc8cefb04b242da1bc83bb3bd10068152f91dc0b6382cc4e935519, in the flash) and
+  DN2wishes_v0.76.1_11-28_le_ba801720_TEST.syx (SHA-256 b43248f8ccb973e16621a51bca5efc9248986aeb21160b0a0b44df913c03b30d,
+  Multitone slot 2).
+- **Source:** main ba801720. Stage 1: the early decision before stock starts (nobs2 B2, read-only polled drivers,
+  hardware put back on every exit), LOCK, the ERASE 12/13 executor, MTID slot identity (name from record byte 32),
+  SLOT EMPTY, the boot screens, the format guard, the refusal of a stage-1 image for a slot (IDENT reason 8). Guest:
+  everything on main, among them the meter closing on any page key and FX page 1's custom effects.
+- **Checks:** stage 1: the full `ship_gate.py --profile stage1 --guest`: **CLEARED TO FLASH** on 2026-11-29 (97
+  steps, 0 FAIL, sandbox 125 min). Guest: its quick checks PASS (preflight group, ColdFire, Overbridge, boot from
+  reset).
+- **On the DN2 (29 Nov):** stage 1 flashed from the OS in the flash (transfer 14 s, the install confirmed by the
+  updater's own commit 0x52 01, the call YES makes); stage 1 answers protocol 6. The guest installed over slot 2 (read
+  back, identity "w0ts Wishes 0.76.1 2026-11-28"), picked, booted, healthy (pending 0, tries 0). [TEMPO] tapped twice
+  opens the meter (DSP 72, CPU 78, RAM 8); FLTR closes it and opens Filter (1/4). Slot 2 survived a power-off and the
+  flash. Not checked yet: the boot screens (no camera), LOCK, ERASE at power-on, SLOT EMPTY on the DN2.
+- **Known issues:** the 28 Nov evening loss of slot headers 1 and 3 (payloads intact) is not explained; a cold start
+  alone did not reproduce it (slot 2 survived 29 Nov's power-off); the open lead is the traffic sent into a running
+  guest during a refused OS upgrade.
+
+## Multitone stage 1 + Wishes guest: format guard, boot screen, LOCK, scheduled ERASE, slot identity (28 Nov 2026, TEST builds, gate pending)
+
+- **Files:** not built yet. ONE stage 1 and ONE Wishes guest will be built from `main` once claude/tempo-pause is
+  merged, then ONE full `ship_gate.py --profile stage1 --guest` runs on them. Their names, SHA-256s and the gate's
+  verdict will be added here.
+- **Source:** main 2f12a278 (claude/lock-erase), plus the format guard (415e9e8d), the boot screen (8521cd15) and
+  the honest board models (12993980), all already on main.
+- **Checks so far (emulator, relevant steps only, on branch builds):**
+  - emu_lock: 54 checks.
+  - emu_multitone_rx: LOCK end to end, ERASE scheduling, SLOT part 1.
+  - rx-checks: the slot identity, and IDENT (12) for a descriptor offset that is wrong.
+  - emu_mt_erase: slot, samples, data3 with the cells, resume, changed, refused, inuse, stop, gone.
+  - Wishes `--only` erase and slotchk.
+- **On the DN2:** not tested yet.
+
+**Changes**
+
+  - **The format guard:** stage 1 asks before stock formats the +Drive or installs its factory content (YES lets
+    stock do it; NO or 60 s keeps the +Drive). Every 1.12 guest gets the same guard through the kernel. Its
+    FORMAT and factory-call anchors are stored encoded, so no stock call pattern appears in data.
+  - **The boot screen:** MULTITONE and its version over the bar, BOOTING SLOT n and the firmware's name under it. A
+    Wishes guest carries the bar on from where stage 1 left it. STOP shows RECOVERY MODE.
+  - **LOCK** (7D 03 command 11, protocol 5): the web manager locks and unlocks sounds, kits and projects through
+    stock 1.12's own protection setters, run in the UI task. Only stock's bitmap sector (0x800) is written.
+  - **Scheduled ERASE** (commands 12 and 13, protocol 6). Any receiver schedules or cancels one request; stage 1
+    runs it at the next power-on, before anything boots, with a bar.
+    - The ops: SAMPLES (the library, its index and folders, and the extents above the ceiling), a firmware's DATA
+      (its formats less those another identified slot uses, and the cells holding it alone), a SLOT, EVERYTHING.
+    - The plan's id must equal the manager's. Checkpoints let a power cut resume. Three failing power-ons give up.
+    - STOP held at power-on leaves the request waiting.
+  - **SLOT EMPTY:** after a FORGET of the picked slot, the next power-on shows SLOT EMPTY / PICK WHAT TO BOOT, then
+    the firmware list.
+  - **The slot identity:** no more free-text slot names. The receiver takes the firmware's own MTFW descriptor at
+    install (brand, name, version, build date, registry number), checks it (reason IDENT) and keeps it as the
+    slot's MTID record. The boot screens and the list show it; a slot without one shows SLOT n.
+  - INFO answers 16 words (capabilities, registry number, the device's sectors, the request pending).
+  - **Wishes' ERASE MOD DATA** no longer erases the sample library (it is shared). Only Multitone's SAMPLES erase
+    does.
+  - **Tests:** honest board models in the emulator (the pin loop, eSDHC card states and polled data, UART8's
+    receive), used by the format guard's cases.
+
+## Wishes guest B1 probe: Multitone's early drivers, read only (28 Nov 2026, TEST build, guest only)
+
+- **File:** DN2wishes_v0.76.1_11-27_b1_e3443256_TEST.syx, SHA-256
+  6f896a83efa6057a6c62cb3fd556f10c2a7585eee382bdf90a36a95aff5c0906 (a Multitone slot, never flashed as the OS).
+- **Source:** claude/nobs2 e3443256 (main 1b6ab4fc + stage B1), not merged to main.
+- **Checks:** the guest quick checks PASS on this file (the Mac bench), with the new check that the early +Drive driver
+  never writes the card (`scripts/check_early_readonly.py`).
+- **What it is:** the guest from 27 Nov plus a read-only probe at its loader-time init. It runs stage 1's three
+  early drivers (panel out, keys in, +Drive reads), reads 71 sectors, shows EARLY OK or EARLY ERR for about
+  0.5 s, then boots as before. It writes nothing to the +Drive.
+- **Known issues:** about 0.5 s longer boot; the emulator cannot run the probe's reads, so the first data comes from
+  the DN2.
+
+## Multitone stage 1 + Wishes guest: the guest freeze fixed (27 Nov 2026, TEST builds)
+
+- **Files:** DN2multitone_s1_f2c324b1_TEST.syx (SHA-256 c402bee412d7f5749c869ee9cb82465a6484ebc2ef662943cebe68ff72329adb,
+  in the flash) and DN2wishes_v0.76.1-pq_477f9bd9_TEST.syx (SHA-256
+  477f9bd9c6cc77081213fb8153e0c296154b6f074c7706e7d6c0fd7b2e04cadc, Multitone slot 1).
+- **Source:** main f2c324b1 (the fix, from claude/panel-quiet; notes docs/research/coldfire/guest-hang-2026-11-27.md).
+- **Checks:** both files' quick checks PASS (stage 1: preflight, code-fresh, reset-quiet, rebuild, ColdFire, rammap, boot
+  from reset; the guest: the guest quick checks). Stage 1 was flashed before its full gate, by the User's decision
+  (2026-11-27); the full `ship_gate.py --profile stage1 --guest DN2wishes_v0.76.1-pq_477f9bd9_TEST.syx` ran after it:
+  **CLEARED TO FLASH** on 2026-11-28 (57 steps, sandbox 109 min; one earlier run stopped on a test-harness clock
+  artefact in s1:panelquiet:fm_pick, fixed in the test, 3d0253c7, with its control fm_cut).
+- **On the DN2 (2026-11-27):** 13 restarts from the Mac (RESTART), each back in 9-12 s, healthy, the root's count 0;
+  the real display photographed after 10 of them: clean every time; a fallback to 1.12 after two unhealthy boots: clean
+  display; all 2,048 preset slots identical (the web manager's list) before and after. Overnight: 50 more restarts, 50
+  OK (healthy, count 0); PICK 0 then 1 as designed; presets again all identical.
+
+**Changes**
+
+  - The panel link quiet before every soft reset (stage 1's chain, Wishes' SAFE reset, RESTART, the SAFE question):
+    the screen controller was left mid-command (mixed pages, dead keys until a power cycle).
+  - SAFE MODE stands down in a firmware Multitone booted: stage 1's root is the only failed-boot counter (a guest had
+    restarted itself into SAFE MODE and used both tries in one power-on).
+  - The stage-1 gate: a Wishes guest is required (--guest), new steps s1:guest2x and s1:panelquiet, the reset-quiet check.
+
+## Multitone stage 1: the no-reset route withdrawn, RESTART (27 Nov 2026, TEST build)
+
+- **File:** DN2multitone_s1_a1d1937d.syx, SHA-256 452de302363ea3784f98630200abee58cd89fb8fd078f731d6b85156389f3f92
+  (stage 1 = stock 1.12 + the Multitone kernel, written to the flash).
+- **Source:** main e11c7ccc (the fix) and a1d1937d (the stage-1 gate's ColdFire check scans the code only).
+- **Checks on this file:** the full `ship_gate.py --profile stage1`, 47 steps, CLEARED TO FLASH (sandbox, 76 min).
+  On the DN2: not yet flashed.
+
+**Changes**
+
+  - **Fixes the +Drive wipe:** stage 1 always resets the DN2 before a guest; the route without the reset is no longer
+    built, and ROUTE 1 is refused (Wishes and stage 1). Proven on the DN2 before the fix: one guest boot on that route
+    and the next stock boot reformatted the +Drive (`docs/research/storage/drive-wipe-2026-11-27.md`).
+  - RESTART (7D 03 command 10, `mt_cli restart`): the DN2 restarts as at power-on, only with Wishes' REMOTE CONTROL
+    ON; for debugging from the Mac, offered by no page.
+
+## v0.76.1-f2 (27 Nov 2026, TEST build): upstream v0.76 FLOW + FILTER 2
+
+- **File:** DN2wishes_v0.76.1-f2_5a02b95e_TEST.syx, SHA-256 5a02b95e32d26214d6365e859e317704580c31fa2bdce09d7b3ae7c57af826af
+- **Source:** claude/up76 (upstream v0.76 merged into main 0e1ce3a7), merged into main as a43ffa1d.
+- **Checks on this file:** the crash tests (preflight group, boot from reset, safeboot, engine, rammap, linkfast,
+  machines, fuzz, paravoice, drumamp, dronehold) PASS; flexlag, flexcore, perform, performrec, thres PASS (upstream's
+  flexlag and PERFORM-record checks ported to OS 1.12). Not a release clearing. On the DN2: not yet tried.
+
+**Changes**
+
+  - Upstream v0.76 FLOW: FLEX takes start on their step (were a sixth of a step late); PERFORM macros glide.
+  - Everything of v0.75.1-f2 (FILTER 2 = filter 1 + OFF).
+  - **Known, DATA LOSS:** never boot a guest with Multitone's no-reset route (`mt_cli route nobs`): measured on the DN2
+    (2026-11-27, claude/drive-wipe e92a7709), the guest fails its +Drive start-up and the next STOP-held stock boot
+    installs factory content (the +Drive wiped). Keep the reset route. Booted on the DN2 from Multitone slot 1.
+
+## Multitone stage 1 and Wishes guests (26 Nov 2026)
+
+- **Status:** TEST builds, installed on the User's DN2 on 26 Nov 2026. Not released.
+- **Based on:** main 060f60f3 (Multitone into main), 9bf22998 (the rename), 1b62302d (the guest's bar, names).
+
+**Stage 1 (written to the flash; each passed the full `ship_gate.py --profile stage1`)**
+
+  - `DN2multitone_s1_fastmenu` (sha256 4de4a0f2…): the fast PLAY menu and the progress bar. On the DN2: the menu
+    worked.
+  - `DN2multitone_s1rx_d85c9ac7` (1be06c49…): stage 1's own USB receiver. On the DN2: it answered and installed a guest.
+  - `DN2multitone_s1shared_b26e9980` (54227a2e…, 49/49): the above plus the no-reset route and shared data (stamps,
+    the power-on check with UNSAVED, OPEN READ-ONLY slots, 1.12 + Multitone as a member). On the DN2: Wishes 0.72.1
+    booted from a slot and reported healthy.
+  - `DN2multitone_s1name_a19e069d` (f9ba76a3…, 54/54): the same, the flash firmware named "1.12 + MULTITONE".
+    On the DN2: guests booted from slots 3, 5 and 6; the no-reset route taken (the guest starts about 488 ms after
+    the decision point, no restart, no logo).
+
+**Wishes guests (installed into +Drive slots; the guest quick checks passed on each file)**
+
+  - `DN2wishes_v0.72.1-mt_5dff8d49` (slot 3): booted, healthy. Under the older fast-menu stage 1 it restarted to
+    stock (an untested pairing; fine under 54227a2e).
+  - `DN2wishes_v0.75.1-mtN_9bf22998` (00f42e9c…, slot 4).
+  - `DN2wishes_v0.75.1-lwd3_31892ded` (slot 5, the link-wd branch): booted, healthy; its USB receiver stayed busy
+    (status 4) for over a minute after boot (open).
+  - `DN2wishes_v0.75.1_11-26_mtlogo_9d48aa48` (b02430c9…, slot 6): the bar advances through the guest's boot; the
+    build names itself "WISHES 0.75.1 11-26".
+
+**Known on hardware:** an OS upgrade is refused while a guest runs (by design: power on with STOP held, then send;
+`flash_cli.py` now says so). Not yet tried on the DN2: the power-on and slot questions, ERASE ALL, REMOVE FIRMWARE.
+
+## v0.75.1 (26 Nov 2026)
+
+- **Status:** TEST build. Not released: the checks that guard against bricking the unit passed on this file; the full release check was not run.
+- **Based on:** main c5f65b65 with upstream v0.75 merged (and v0.74, v0.73-t1): branch claude/v075-merge
+- **File:** DN2wishes_v0.75.1_888b3d7a_TEST.syx (source 883d0083)
+- **SHA-256:** 888b3d7a257df4d3df296a301ee9d9ae6b699f11c79c70691d3732856a87b495
+- **Hardware:** Not installed yet.
+
+**Changes (from upstream)**
+
+  - Live recording (upstream v0.74, LIVEREC): recording a key clears the step's locks in one pass over the lock
+    records instead of one pass per lock kind. Ours has 31 kinds (slides, ENV2, the inserts, FILTER 2), so this was
+    31 passes per recorded key; the sequencer should no longer drag when several keys are played into a pattern.
+  - FLEX takes follow the source track's LEVEL (upstream v0.75): before, a take of a track was recorded before its
+    LEVEL (measured on our runner: the same take at LEVEL 20, 64, 100 and 127). Now it is scaled by (LEVEL / 100)^2,
+    as stock scales the track itself. At LEVEL 100 a take is as loud as before.
+  - Not taken: upstream's P-I drum speed-up (ours already had it, further) and upstream's OS 1.12 port tools.
+
+**Checks on this file**
+
+  - The brick-risk steps on the sandbox server (sandbox_crash.sh, the file's own snapshot, wall 1693 s): preflight
+    group (21 checks), linkfast, RAM map, boot, machines, engine, UI fuzz, SAFE MODE, PARA as one voice, DRONE HOLD,
+    AMP ON/OFF: all pass.
+  - The lock clear: slides, f2seq (FILTER 2 p-locks under the sequencer) and erase pass on the same snapshot.
+  - FLEX LEVEL (SHARC runner, step flexlevel, 15/15): before the port, a take was the same at LEVEL 20, 64, 100
+    and 127; now LEVEL 100's take is frame for frame as before, LEVEL 20's x 0.04 and 127's x 1.613 frame for frame,
+    as much as the track's own routed block moves; the RECORDER ignores the LEVEL bits.
+  - Not checked on the DN2 yet.
+
+## v0.75.1-f2 (26 Nov 2026, TEST build): FILTER 2 = filter 1 + OFF
+
+- **File:** DN2wishes_v0.75.1-f2_50e393dc_TEST.syx, SHA-256 50e393dc7164a5104316f6fe4dbbfc19672f1cebfa0d891a7996351f35ff50be
+- **Source:** claude/f2open f1724242 (main 76d28b86 + FILTER 2), merged into main as 4937e6a4.
+- **Checks on this file:** the crash tests (preflight group, boot from reset, safeboot, engine, rammap, linkfast,
+  machines, fuzz, wsguard, paravoice, dronehold) PASS; the relevant steps (f2stock incl. the base-width band against
+  filter 1, f2dsp, f2env, f2page incl. the title icon, msel, sharc: mnm-ma+frame, decode+map+voice+guard, a2f,
+  stockout, fdn8, xdly, jsend) PASS. Not a release clearing. On the DN2: not yet tried.
+
+**Changes** (`docs/design/effects/filter2.md`)
+
+  - FILTER 2's TYPE is OFF or any of filter 1's 11 filter types (FILTER 2 SEL and the FLT2 list: OFF then filter 1's
+    types, names, icons and order). Each runs Elektron's own filter code (or our ANALOG machine's) a second time per
+    voice with FILTER 2's own settings and state: bit for bit filter 1's in the SHARC runner.
+  - FLTR 3/4 and 4/4 are filter 1's FLTR 1/2 and 2/2 for FILTER 2's type, knob for knob (envelope drawing, the type's
+    curve, BASE / WDTH / BW.RT / RSET); FILTER 2's own: MIX on 4/4 B (push: SER / PAR), DRIV on 4/4 C. The title icon
+    shows FILTER 2's type. The base-width band runs before or after FILTER 2's filter by its own BW.RT.
+  - G (the type's third knob) is lockable and routable (old MODE locks and routes now move G). BASE, WDTH, BW.RT: no
+    locks, no routes.
+  - **Old projects:** a FILTER 2 saved by an earlier build is converted once: its ANALOG model becomes filter 1's
+    ANALOG machine of that model (**the sound changes**), KEY.T above 1x is **clamped** to 1x, ENV rescaled.
+  - DSP upload: 784 B freed bit-exact (fdn8 / xdly / jsend register restores, FILTER 2's shared input and mix); 201 B
+    free.
+  - Known: on the one block a voice changes FILTER 2 type its output may differ from filter 1's.
+
+## v0.72.1-t9g, -lwd, v0.75.1-lwd2 (26 Nov 2026, TEST builds, entries added late on 28 Nov)
+
+- **`DN2wishes_v0.72.1-t9g_df20049f`** (SHA-256 df20049fad675773963b89612c6a817cec17dff045d446bc6b35963d8820054a,
+  claude/drum-t9c ae1163d7, merged into main as 012990a0): the track 9 guard. The bug (lp7, 25 Nov): track 9's DRUM KICK
+  buzzed until a power cycle; stock 1.12 skips the ColdFire's SPI frame push while DSPI SR bit 28 (EOQF) stays clear, with
+  no timeout, so the SHARC copied the same frame every block and our voices started a hit every block. The DSP guard
+  (dnfw.perc.fresh) gives our slots no note-on from a frame copy equal to the last block's: a frozen frame hits once, then
+  decays (~300 DSP instructions a block). The ColdFire records the push counters (`scripts/link_capture.py` reads them).
+  Brick-risk steps run on the file; why the transfer stops is still unknown.
+- **`DN2wishes_v0.72.1-lwd_79bbff88`** (SHA-256 79bbff88916ac97b49b311abe741ce949c283bdd6e5e6a91251a22e429a10926) and
+  **`DN2wishes_v0.75.1-lwd2_6db685f1`** (claude/link-wd, not merged): the link watchdog (16 skipped pushes re-arm the link,
+  the rest of a half-sent frame is finished), a frame counter in the frame's bytes 42..43 (a repeated counter = a frame
+  already played; 32 ms without a new one fades our voices out), and the DSP's guard counters sent back on the TDM link.
+  Both were superseded by `v0.75.1-lwd3_31892ded` (see the Multitone entry of 26 Nov).
+
+## v0.72.1-usb1 (26 Nov 2026)
+
+- **Status:** TEST build. Not released: the checks that guard against bricking the unit passed on this file; the full release check was not run.
+- **Based on:** main d47ce04e (v0.72.1-lp9b's code), with the USB stall work (branch claude/usb-stall, not merged)
+- **File:** DN2wishes_v0.72.1-usb1_075af89e_TEST.syx (source b1c811b2, branch claude/usb-stall)
+- **SHA-256:** 075af89ebde33e269d462d10be96a6b02bb548443fbe1eeea8a2b585ef8ef3de
+- **Hardware:** Not installed yet.
+
+**Changes** (`docs/research/coldfire/usb-stall.md`)
+
+  - The USB black box: hold [TEMPO] (the big meter), keep holding 5 s more: seven lines that say where the USB MIDI
+    path stands (state, transfer descriptors, SysEx blocks and message count, what waits and for how long, the last
+    message in, our replies). Over USB: 39 USBBOX, read by `scripts/usb_snapshot.py`. Read only.
+  - Live control's pushes and the test channel's replies are no longer sent when stock's USB sender would spin or
+    wait (a host that has stopped reading); counted instead.
+  - **A change to stock's behaviour (its own commit, the User decides):** stock's USB MIDI receive path no longer
+    keeps a cut SysEx's memory, no longer sends the previous message again on a lone F7, and no longer waits inside
+    the USB interrupt when 128 messages are already waiting (measured in the emulator: with every block leaked, that
+    wait never ends: USB receive dead, the port still listed).
+
+**Checks on this file:** the brick-risk steps (sandbox, its own snapshot): preflight (21), rammap, linkfast, boot,
+safeboot, machines, engine, fuzz 3/3, paravoice, dronehold, drumamp: PASS. usbstall (new), livectl (stages 1-9),
+dialogs, saver, meter, wishes, link16, link16-dead, linkread: PASS (the Mac). unit: the same ColdFire-side failures as
+main d47ce04e in this bench (pre-existing). Not installed: nothing verified on the DN2 yet.
+
+## v0.72.1-lp9b (26 Nov 2026)
+
+- **Status:** TEST build. Not released: the checks that guard against bricking the unit passed on this file; the full release check was not run.
+- **Based on:** main 7dfde5af (v0.72.1-lp9's code, live control stages 1-9), with stage 9b (branch claude/live-ctl9b,
+  not merged)
+- **File:** DN2wishes_v0.72.1-lp9b_570b6287_TEST.syx (source 23a82ddf, branch claude/live-ctl9b)
+- **SHA-256:** 570b6287c9f4970e98e20cc9af684cd003d6e73fa0c404b9f33af3c8ae0beb48
+- **Hardware:** Not installed yet.
+
+**Changes**
+
+  - JANK page (`docs/design/live-control/live-control.md`, 62 JANK PAGE): each line can be drawn centred, or split "as jank's own screen"
+    (the User): the part before its first double space at the left, the part after it at the right edge. A line too
+    long for both loses the left part's last characters, never the value at the right. Set by bits 6 and 7 of the
+    line's length byte (no new bytes; bit 5, or bits 6 and 7 together, are refused).
+  - The cursor (jank's TEXT editor): on the selected line only the cursor's character cell is inverted, the line is
+    not (with no cursor the selected line is inverted as before). On a split line the cell follows the character where
+    it is drawn.
+
+**Checks on this file**
+
+  - The brick-risk steps on the sandbox server (sandbox_crash.sh, the file's own snapshot, wall 1378 s): preflight
+    group (21 checks), linkfast, RAM map, boot, machines, engine, UI fuzz, SAFE MODE (in parallel parts), PARA as one
+    voice, DRONE HOLD, AMP ON/OFF: all pass.
+  - On the Mac: livectl PASS (1859 s, stages 1-9; stage 9b: centred and split lines where the font's widths put them,
+    the right parts ending at x 126, the long line's left part cut, the refusals, every cursor case pixel for pixel),
+    dialogs PASS (1972 s), saver PASS (58 s).
+  - Not checked on the DN2 yet. A cursor past the end of a split line, or on a character not drawn, shows no cell.
+
+## v0.72.1-lp9 (25 Nov 2026)
+
+- **Status:** TEST build. Not released: the checks that guard against bricking the unit passed on this file (safeboot in its new split form, see below); the full release check was not run.
+- **Based on:** main 5c45329d (v0.72.1-vb2's code: FILTER 2, SPREAD, PARA + UNISON, live control stages 1-8), with live
+  control stage 9 (source claude/live-ctl9, not merged)
+- **File:** DN2wishes_v0.72.1-lp9_e1d0cff1_TEST.syx (source 324263f6, branch claude/live-ctl9)
+- **SHA-256:** e1d0cff10ac71a0cf834e64f22231d6227e11777e730121ce8d4b58a0852db13
+- **Hardware:** Not installed yet.
+
+**Changes**
+
+  - Live control, stage 9 (`docs/design/live-control/live-control.md`), JANK MENU: a JANK row in SETTINGS, below SYSTEM. YES on it opens a
+    page that jank draws (7 lines, a title, the selected line inverted, a cursor) and drives with the DN2's keys: the
+    arrows, YES, NO, FUNC, the encoder pushes and turns go to jank; the [TRIG] keys, KEYBOARD and the transport keys stay
+    the DN2's; a page key (or TEMPO, TRK, PTN, ...) closes it and does its own job. Without jank: "JANK NOT CONNECTED",
+    NO goes back. A DN2 dialog or the screen saver closes it.
+  - LINK MODE: while jank turns it on, [PLAY] and [STOP] ask jank (Ableton Link) instead of starting / stopping: PLAY
+    when stopped or paused asks a start on the bar (the PLAY LED blinks green, "LINK: START AT BAR"), RECORD + PLAY asks
+    a recording start, PLAY or STOP while playing asks a stop. Live recording's punch-out, FUNC and RECORD combinations,
+    STOP when stopped stay the DN2's own. Off when jank goes away.
+  - LIVE STATUS protocol 8 (116 bytes): the JANK page's and LINK MODE's state.
+
+**Checks on this file**
+
+  - The brick-risk steps on the sandbox server (sandbox_crash.sh, the file's own snapshot, 30 min wall): preflight
+    group (21 checks), RAM map, boot, SAFE MODE (in parallel parts), machines, engine, UI fuzz, PARA as one voice,
+    DRONE HOLD, AMP ON/OFF: all pass. On the Mac, the same file, one step at a time: preflight group, RAM map, boot,
+    machines, engine, UI fuzz, PARA as one voice, DRONE HOLD, AMP ON/OFF pass (SAFE MODE not run there to the end).
+  - livectl PASS (1790 s, stages 1-9; stage 9: the SETTINGS walk as the DN2's own with JANK last, the page drawn,
+    every key and push in order, the closings, the 14 LINK MODE rows against link mode off), dialogs PASS (1878 s),
+    saver PASS (56 s).
+  - Not checked on the DN2 yet. The DN2's [RECORD] press itself turns GRID RECORDING on: with link mode, RECORD + PLAY
+    leaves it on until jank's RECORD 58 turns it off. The PLAY LED's blink is ours (the DN2 does not blink an LED by its
+    mode).
+
+## v0.72.1-vb2 (25 Nov 2026)
+
+- **Status:** TEST build. Not released: the checks that guard against bricking the unit passed on this file; the full release check was not run.
+- **Based on:** main b86d4da4 (upstream v0.72.1 + ours; it also carries live control stage 8, v0.72.1-lp8 below: one build from main for both)
+- **File:** DN2wishes_v0.72.1-vb2_7af7c25d_TEST.syx
+- **SHA-256:** 7af7c25d66ceab7dfeddc0d23261898754aaa929ea510b6f43ae010bd5b3e7d6
+- **Hardware:** Installed 25 Nov 2026, 22:29 (BUILDINFO 0.72.1, code CRC 1a2f3b51, booted to the normal UI); not tested on the DN2 yet.
+
+**Changes**
+
+  - FILTER 2 like filter 1: FILTER 2 SEL in MACHINE SEL (FUNC + SYN, right twice), FLTR 3/4 and 4/4 pages, its own
+    envelope (the DN2's own, bit for bit); filter 2's type knob removed.
+  - SPREAD as a modulation destination: with UNISON on, a push of H in the VOICE menu opens the "VOICE SPREAD" routes
+    popup; with UNISON off the push opens nothing. With no route the sound is the DN2's own, bit for bit.
+  - PARA + UNISON: every unison copy plays the whole PARA chord (each with its own DSP shadows, a 32-block pool in two
+    banks; when it is full, VOICE BUDGET's steal rule); VOICE BUDGET prices UNISON × the chord.
+
+**Checks on this file**
+
+  - The brick-risk steps, one container on the Mac, the file's own snapshot: preflight group, RAM map, boot, SAFE
+    MODE, machines, engine, UI fuzz (3/3), PARA as one voice (30/30), DRONE HOLD (22/22), AMP ON/OFF: all pass.
+  - Before each merge, on the feature's own file: PARA + UNISON (paravoice, load budget 26/26, paravmenu, voiceled,
+    paralive, kbhold, parachord, paraunison, ournote, the SHARC PARA parts); SPREAD (spreadmod, destpop, setuprows,
+    modulation, matrix); FILTER 2 (msel, livesel, f2page, f2seq, f2env, f2dsp, matrix).
+  - Not checked on the DN2 yet. SPREAD's stereo width must be heard (the emulator does not pan the DN2's own unison
+    copies apart either).
+
+## v0.72.1-lp8 (25 Nov 2026)
+
+- **Status:** TEST build. Not released: the full release check was not run. Live control stage 8 ships in the shared test file from main, v0.72.1-vb2 above (with PARA + UNISON); its brick-risk steps passed there.
+- **Based on:** main b86d4da4 (live control stage 8 merged as 4d8d7533, then PARA + UNISON)
+- **File:** DN2wishes_v0.72.1-vb2_7af7c25d_TEST.syx (the shared test file from main; see its own entry for PARA + UNISON)
+- **SHA-256:** 7af7c25d66ceab7dfeddc0d23261898754aaa929ea510b6f43ae010bd5b3e7d6
+- **Hardware:** Not installed yet.
+
+**Changes**
+
+  - Live control, stage 8 (`docs/design/live-control/live-control.md`): a USB host (jank) can make chains (CHAIN, 59: set, clear, read),
+    change the pattern at the end of the playing one or at the next step (PATTERN, 60: cue, jump, read) and run the
+    transport (TRANSPORT, 61: stop, play, pause, read), each through the DN2's own code: a chain as PTN + TRIGs makes
+    it ("Playing Chain!" included), CLEAR as PTN + TRIG on the playing pattern, PATTERN as a program change in (without
+    PROG CH RECEIVE), the jump as DIRECT JUMP's whatever its setting, STOP as [STOP], PLAY as [PLAY] when stopped or
+    paused, PAUSE as [PLAY] while playing.
+  - LIVE STATUS protocol 7 (89 bytes): transport state, playing and next pattern, mode, chain count and position, the
+    writes applied and refused.
+
+**Checks on this file**
+
+  - The brick-risk steps: passed on this file (v0.72.1-vb2 above).
+  - dialogs PASS (2017 s): nothing of ours over the DN2's own dialogs.
+  - livectl PASS (1568 s, stages 1-8; stages 1, 2, 4..7 as before; stage 8 against the DN2's own PTN gestures, [PLAY], [STOP] and program
+    change making the same moves: the chain queue, mode, patterns, transport, record state, notice, LEDs and every
+    pattern switch the same in all 28 states; PATTERN's jump against DIRECT JUMP's PTN + TRIG the same switch).
+  - Not checked on the DN2 yet. PAUSE while live recording ends live recording (the sequencer keeps playing), as [PLAY]
+    does; a second PAUSE pauses. TRANSPORT STOP never makes the DN2's double [STOP].
+
+## v0.71.1-lp7 (25 Nov 2026)
+
+- **Status:** TEST build. Not released: the checks that guard against bricking the unit passed on this file; the full release check was not run.
+- **Based on:** main (live control stages 2, 4, 5 and 6), with live control stage 7 (source claude/live-ctl7)
+- **File:** DN2wishes_v0.71.1-lp7_048f53c9_TEST.syx
+- **SHA-256:** 048f53c923279c55a42ec591a083d510db8869c492e3fab0eb39fd4422a53e3b
+- **Hardware:** Not installed yet.
+
+**Changes**
+
+  - Live control, stage 7 (`docs/design/live-control/live-control.md`): a USB host (jank with a Launchpad) can turn the DN2's own live
+    recording on and off (RECORD, 58), and LIVE STATUS reports it (protocol 6, one more byte: armed, recording,
+    quantised, GRID RECORDING, STEP RECORDING).
+  - RECORD on does what the DN2's [RECORD] + [PLAY] does (GRID and STEP RECORDING off, live recording on, the KEYBOARD
+    given back when GRID RECORDING took it), also from GRID or STEP RECORDING, but never starts the sequencer: while
+    stopped it only arms, and the host's MIDI START starts the recording. RECORD off does what [PLAY] does while live
+    recording (the sequencer keeps playing).
+  - The notes the host plays (PLAY, 53) while live recording are recorded by the DN2 itself, on the track they are sent
+    to.
+
+**Checks on this file (all passed)**
+
+  - The brick-risk steps (preflight, RAM map, boot, SAFE MODE, machines, engine, UI fuzz, PARA as one voice, DRONE
+    HOLD, AMP ON/OFF), run one by one on the Mac; dialogs (nothing of ours over the DN2's own dialogs).
+  - Live control (stages 1, 2, 4, 5 and 6 as before; stage 7 against the DN2's own keys making the same moves: the record
+    state, the LEDs, the KEYBOARD and the pattern recorded the same after every step, from GRID and STEP RECORDING too;
+    the host's notes recorded after RECORD from GRID RECORDING; live recording left on when live control ends).
+  - Not checked on the DN2 yet. A MIDI STOP leaves the DN2 armed (the DN2's [STOP] key disarms); the DN2's "Live Rec"
+    notice is not shown for RECORD.
+
+## v0.71.1-vb1 (25 Nov 2026)
+
+- **Status:** TEST build. Not released: the checks that guard against bricking the unit passed on this file; the full release check was not run.
+- **Based on:** main (live control stage 6, v0.71.1-lp6), with the VOICE BUDGET room fix (source main bb9405fb)
+- **File:** DN2wishes_v0.71.1-vb1_8fe4a21a_TEST.syx
+- **SHA-256:** 8fe4a21a6d74bc8f33530a1fed4182975dff5d733d15ccd68f37fe380ea684fe
+- **Hardware:** Installed 25 Nov (Claude, flash_cli + YES through the remote UI; it booted to the project screen). Chords, UNISON and PARA not yet tried on the DN2.
+
+**Changes**
+
+  - Chords, UNISON and PARA on JUNO and ANALOG play all their voices again (`docs/design/dsp-load/load-budget.md`). With nothing else
+    playing, VOICE BUDGET let only the first note of our engines through and made the others steal it, on some tracks
+    (only our engines are budgeted). It compared the DSP guard's minimum for a voice with the wrong part of the frame
+    (the bus effects' room instead of the voices' own); since v0.69.1.
+
+**Checks on this file (all passed)**
+
+  - The brick-risk steps (preflight, RAM map, boot, SAFE MODE, machines, engine, UI fuzz, PARA as one voice, DRONE
+    HOLD, AMP ON/OFF), run one by one on the Mac; parachord, paralive, ournote and kbhold.
+  - The budget's own check (24 of 24, two new: a 3-note chord at the DN2's idle rooms gets 3 voices; without the
+    voices' room, as before) and runs of both processors at the DN2's idle 67 %: a JUNO chord 3 voices (lp6: 1),
+    UNISON 3 nine voices (lp6: 3), no voice dropped by the DSP.
+  - Not checked on the DN2 yet. "PARA plays one note" did not happen in the emulator on lp6 either.
+
+## v0.71.1-lp6 (24 Nov 2026)
+
+- **Status:** TEST build. Not released: the checks that guard against bricking the unit passed on this file; the full release check was not run.
+- **Based on:** main (live control stages 2, 4 and 5), with live control stage 6 (source claude/live-ctl6 47b90ca7)
+- **File:** DN2wishes_v0.71.1-lp6_7da737c7_TEST.syx
+- **SHA-256:** 7da737c78a1519d0e0dd827352b3755b05a0afb508c5a011554d5953f2f06d81
+- **Hardware:** Installed 24 Nov (code CRC f7be88f3); LIVE STATUS answered protocol 5 (read by jank). STEPS' "playing",
+  SCALE SET, MIXER SET and MUTE SET not tried on the DN2 yet.
+
+**Changes**
+
+  - Live control, stage 6 (`docs/design/live-control/live-control.md`): a USB host (jank with a Launchpad) can set the scale, the mixer and
+    the mutes, through the DN2's own setters (the screen, the sound and the LEDs follow, as when the knobs and keys are
+    used).
+  - SCALE SET: a track's scale and root, where the DN2 keeps them (the track's, or the pattern's, as KEYBOARD SETUP
+    says). The root's octave is kept.
+  - MIXER SET: VOL, PAN, the three sends and LEVEL of a track. It never records a parameter lock and sends nothing to
+    MIDI out.
+  - MUTE SET: the mute or solo of all 16 tracks at once.
+  - SCALE now also answers the root (0..11) and the key mode (none, Folded, Ch.Root, Ch.Center, Ch.Spread, Chord
+    Memory); the names start two bytes later.
+  - STEPS' "playing" uses the DN2's own test of whether the sequencer plays.
+
+**Checks on this file (all passed)**
+
+  - The brick-risk steps (preflight, RAM map, boot, SAFE MODE, machines, engine, UI fuzz, PARA as one voice, DRONE
+    HOLD, AMP ON/OFF), run one by one on the Mac; dialogs (nothing of ours over the DN2's own dialogs).
+  - Live control (stages 1, 2, 4 and 5 as before; stage 6 against the DN2's own pages doing the same edits (KEYBOARD
+    SETUP, AMP, FX, LEVEL, FUNC + TRIG): the pattern, the kit, the sound parameters handed to the DSP and the mute
+    masks the same after every one of 19 steps; STEPS' "playing" the same as the DN2's own test).
+  - Not checked on the DN2 yet; STEPS' "playing" read 0 on the DN2 while it played (lp4) and is not reproduced in the emulator, so
+    the fix needs a check on the DN2.
+
+## v0.71.1-lp5 (24 Nov 2026)
+
+- **Status:** TEST build. Not released: the checks that guard against bricking the unit passed on this file; the full release check was not run.
+- **Based on:** main (live control stages 2 and 4), with live control stage 5 (source claude/live-ctl5 d0fce558)
+- **File:** DN2wishes_v0.71.1-lp5_1a1bf1e2_TEST.syx
+- **SHA-256:** 1a1bf1e2b98a4c616590094945622a5619d8f9b935c47f71d950f12aae7190fd
+- **Hardware:** Installed 24 Nov; LIVE STATUS answered protocol 4, TRACK with no argument answered the active track.
+
+**Changes**
+
+  - Live control, stage 5 (`docs/design/live-control/live-control.md`): a USB host (jank with a Launchpad) can play the DN2.
+  - PLAY: notes on a track, played the way the DN2's own keyboard plays them (note on, note off, the track's own
+    note, all off). Every note it holds ends when live control ends (LIVE OFF, the host gone for 10 s, REMOTE CONTROL
+    OFF, USB unplugged).
+  - MESSAGE: a short text (up to 20 characters) shown over the screen for a moment; it changes nothing.
+  - TRACK with no argument answers which track is active.
+
+**Checks on this file (all passed)**
+
+  - The brick-risk steps (preflight, RAM map, boot, SAFE MODE, machines, engine, UI fuzz, PARA as one voice, DRONE
+    HOLD, AMP ON/OFF), run one by one on the Mac; live control (stages 1, 2 and 4 as before; stage 5: PLAY's notes
+    the same as the DN2's keyboard playing them, every held note ended, MESSAGE drawn and the page back after);
+    dialogs (nothing of ours over the DN2's own dialogs).
+
+## v0.71.1-lp4 (24 Nov 2026)
+
+- **Status:** TEST build. Not released: the checks that guard against bricking the unit passed on this file; the full release check was not run.
+- **Based on:** main (live control stage 2), with live control stage 4 (source claude/live-ctl4 17a5a55b)
+- **File:** DN2wishes_v0.71.1-lp4_9fbcec61_TEST.syx
+- **SHA-256:** 9fbcec61f46e638d9f150deb6c3a807f264530fe7d6cfd71158b53322b82e0ad
+- **Hardware:** Installed 24 Nov; LIVE STATUS answered protocol 3; with 4 trigs on the playing pattern, 11 of 11 notes
+  pushed to the host (an empty pattern pushes none, as it should). STEPS' "playing" read 0 while playing (fixed in lp6).
+
+**Changes**
+
+  - Live control, stage 4 (`docs/design/live-control/live-control.md`): more for a USB host (jank with a Launchpad) to read, only when
+    it asks.
+  - MIXER now reports each track's LEVEL.
+  - SCALE: the scale a track plays and the DN2's own list of scale names.
+  - PATTERNS: which patterns hold trigs.
+  - SONG: a song's rows (pattern, repeats, label, tempo, mutes, length) and where song mode is in it.
+
+**Checks on this file (all passed)**
+
+  - The brick-risk steps (preflight, RAM map, boot, SAFE MODE, machines, engine, UI fuzz, PARA as one voice, DRONE
+    HOLD, AMP ON/OFF), run one by one on the Mac; live control (stages 1 and 2 as before; stage 4: each reply equal to
+    the DN2's own state, a song played in song mode row by row).
+
+## v0.71.1-lp2 (24 Nov 2026)
+
+- **Status:** TEST build. Not released: the checks that guard against bricking the unit passed on this file; the full release check was not run.
+- **Based on:** v0.71.1-all, with live control stage 2 (source claude/live-ctl2 54fd4a62)
+- **File:** DN2wishes_v0.71.1-lp2_b6ce3f3e_TEST.syx
+- **SHA-256:** b6ce3f3e494dfb3fd9c2b136f3c8c510d0800d9644dd1caa3e7554575374b3a7
+- **Hardware:** Installed 24 Nov; LIVE STATUS answered protocol 2.
+
+**Changes**
+
+  - Live control, stage 2 (`docs/design/live-control/live-control.md`): a USB host (jank with a Launchpad) can now edit the sequencer
+    while live control is on.
+  - ERASE per track: a step is deleted just before it plays, so it never sounds; stock's own trig removal then frees
+    it, as when the trig is removed by hand.
+  - STEP: set or clear a trig, and set its note, velocity and length, through stock's own trig toggle.
+  - TRACK: select the active track, as [TRK] + [TRIG] does.
+
+**Checks on this file (all passed)**
+
+  - The brick-risk steps (preflight, RAM map, boot, SAFE MODE, machines, engine, UI fuzz, PARA as one voice, DRONE
+    HOLD, AMP ON/OFF), run one by one on the Mac; live control (stage 1 notes exactly as planned and the sequencer's
+    work as stock's; stage 2 STEP / TRACK / ERASE leave the pattern exactly as stock's own edits).
+
+**Known issues**
+
+  - Not checked on the DN2 yet (stage 1 nor stage 2).
+  - ERASE does not delete the first step after PLAY (it is played from the record made at STOP); the next pass does.
+  - Live control: MIDI tracks' notes read from the code only; track LEVEL reported as unknown (255).
+
+## v0.71.1-all (24 Nov 2026)
+
+- **Status:** TEST build. Not released: the checks that guard against bricking the unit passed on this file; the full release check was not run.
+- **Based on:** v0.71.1, with FILTER 2 (v0.70.1-f2b) and live control stage 1 (v0.70.1-lp1) (source claude/combined-71 4266382b)
+- **File:** DN2wishes_v0.71.1-all_51230f39_TEST.syx
+- **SHA-256:** 51230f39f0a1b51af044b01d8d3dacbd478b557415a39d947eaf02aff1d553f8
+- **Hardware:** Not installed.
+
+**Changes**
+
+  - Everything in v0.71.1, v0.70.1-f2b (FILTER 2) and v0.70.1-lp1 (live control, stage 1) in one file.
+  - PARA on a track transposed by degrees (in-key transpose): each note of a PARA chord now moves by degrees of the
+    track's scale, as the first note does. C4 E4 G4 at +2 degrees plays E4 G4 B4 (it played E4 G#4 B4); at 0 degrees
+    still C4 E4 G4.
+  - The DSP program's copy on the +Drive (it saves decoding it at each power-on) is kept again: with FILTER 2 the
+    program had grown past the size the copy took, so every power-on decoded it and the copy never moved to its new
+    place. Any program up to the upload limit now fits.
+  - FILTER 2's DSP code is 914 bytes smaller (code that never ran removed); it sounds bit for bit the same.
+  - Our FLEX take levels stay at +24 (upstream v0.71's lower numbers not taken).
+
+**Checks on this file (all passed)**
+
+  - The brick-risk steps (preflight, RAM map, boot, SAFE MODE, machines, engine, UI fuzz, PARA as one voice, DRONE
+    HOLD, AMP ON/OFF), in-key transpose with PARA, FILTER 2 (page, sequencer, DSP, stock output bit for bit, A2
+    filters, AMP), live control.
+
+**Known issues**
+
+  - Not checked on the DN2 yet.
+  - FILTER 2: not in an LFO's DEST list yet; trig copy / paste does not carry its locks; holding [FLTR] on FLTR 2/3
+    does not show stock's values while held.
+  - Live control: MIDI tracks' notes read from the code only; track LEVEL reported as unknown (255).
+
+## v0.71.1 (23 Nov 2026)
+
+- **Status:** TEST build. Not released: the checks that guard against bricking the unit passed on this file; the full release check was not run.
+- **Based on:** v0.70.1, with upstream v0.71 (LEVELS) merged (source claude/main-next-70 06e2989e)
+- **File:** DN2wishes_v0.71.1_697cbd0b_TEST.syx
+- **SHA-256:** 697cbd0be3cb06a6d9b1bb14e1592626d4ba4b0bd65ecaa1ee1cf1a4371e0355
+- **Hardware:** Not installed.
+
+**Changes**
+
+  - Everything in v0.70.1.
+  - Upstream v0.71 lowers FLEX take levels (a track's take +6 dB, MAIN/IN +4 dB). Not taken here: our takes stay
+    at +24 dB until the User decides, so FLEX sounds as in v0.70.1.
+
+**Checks on this file (all passed)**
+
+  - The brick-risk steps (preflight, RAM map, boot, SAFE MODE, machines, engine, UI fuzz and the rest), and the
+    FLEX steps (flexcore, the SHARC runner's flexlevel and trkbuf).
+
+**Known issues**
+
+  - Everything listed for v0.70.1.
+  - FLEX levels: upstream's new numbers wait for the User's decision.
+
+## v0.70.1-lp1 (23 Nov 2026)
+
+- **Status:** TEST build. Not released: the checks that guard against bricking the unit passed on this file; the full release check was not run.
+- **Based on:** v0.70.1 (claude/main-next-70 1c4416b3), live control stage 1 (branch claude/live-ctl)
+- **File:** DN2wishes_v0.70.1-lp1_47b491cf_TEST.syx
+- **SHA-256:** 47b491cfaaac39a08a8073cdc2762397ba308a5ae3983f3102f0f8ce7ee84446
+- **Hardware:** Not installed.
+
+**Changes**
+
+  - Live control, stage 1 (docs/design/live-control/live-control.md): a USB host (the User's jank, for a Launchpad X) can follow the
+    sequencer. Once the host asks (LIVE ON, kept on by a request at least every 10 s), the DN2 sends it the notes the
+    sequencer plays (track, step, note, velocity, length), at most one message a screen pass. The host can also ask
+    for the mixer (mute, solo, VOL, PAN, sends) and a track's 16-step page (trigs, notes, the playing step).
+  - Read only: nothing in the pattern, the kit or the settings changes. With no host asking, nothing is sent.
+  - Needs REMOTE CONTROL ON (SETTINGS > SYSTEM > USB CONFIG), as the test channel.
+
+**Checks on this file**
+
+  - The brick-risk steps and the new livectl step (see the build's .txt); livectl: every note the sequencer played
+    in the emulator pushed exactly once, in order, with PLAY's first step; nothing sent when not asked; the
+    sequencer's work identical to stock's.
+
+**Known issues**
+
+  - Not checked on the DN2 yet. MIDI tracks' notes are read from the code only. Track LEVEL is reported as unknown (255).
+
+## v0.70.1-f2b (23 Nov 2026)
+
+- **Status:** TEST build. Not released: the checks that guard against bricking the unit passed on this file; the full release check was not run.
+- **Based on:** v0.70.1-f2 (never flashed), with FILTER 2's DSP code moved (the User, 2026-11-23)
+- **File:** DN2wishes_v0.70.1-f2b_93d88603_TEST.syx
+- **SHA-256:** 93d88603c6b8f9e035bbc07446c91e01d684530884cf5367e08a545681d56288
+- **Hardware:** Not installed.
+
+**Changes**
+
+  - Everything in v0.70.1-f2 (FILTER 2 on v0.70.1, voice rotation and p-lock fixes; the User accepted the rotation
+    fix).
+  - FILTER 2's DSP code moved out of the DSP's L1 block 2 (the block that holds its PM data cache) into L2. This is
+    the fix tried for the DSP stop seen with v0.69.2-f2 soon after FILTER 2 was first turned ON. Its data stays in
+    block 2. The sound is the same: the code differs only in its addresses.
+
+**Checks on this file (all passed)**
+
+  - The brick-risk steps (preflight, RAM map, boot, machines, engine, UI fuzz and the rest), PARA one voice, DRONE
+    HOLD, AMP ON/OFF; FILTER 2's page, FILTER 2 under the sequencer, the SHARC runner's f2dsp, stockout, a2f and
+    ampdsp; slides, the matrix. The SHARC runner's output before and after the move: bit-identical. Unit tests: 1506
+    passed, 2 failed (the same 2 fail on v0.70.1's own tree: line redraw, apopt).
+
+**Known issues**
+
+  - The DSP stop is not reproduced in any emulator, so whether the move fixes it is known only from the DN2 (check b
+    in the build's notes).
+  - Not checked on the DN2: p-locks and voice rotation with FILTER 2 ON (checked in the emulator only).
+  - FILTER 2's knobs are not in an LFO's DEST list yet; trig copy / paste does not carry FILTER 2's locks.
+
+## v0.70.1-f2 (23 Nov 2026)
+
+- **Status:** TEST build, replaced by v0.70.1-f2b before any flash (the User, 2026-11-23). Not released: the checks that guard against bricking the unit passed on this file; the full release check was not run.
+- **Based on:** v0.70.1 (claude/main-next-70 1c4416b3: upstream v0.70 merged into our main), with FILTER 2
+- **File:** DN2wishes_v0.70.1-f2_4945da6c_TEST.syx
+- **SHA-256:** 4945da6c185e3bd62da69f7c1652919b970b305af90868a10bcce3b450b8691b
+- **Hardware:** Not installed.
+
+**Changes**
+
+  - FILTER 2 (as v0.69.2-f2), on v0.70.1.
+  - Fixed: with FILTER 2 ON on a stock machine, every trig played on the same voice slot. A stock machine's notes
+    take stock's voice rotation again, FILTER 2 ON or not (VOICE BUDGET no longer checks them; FILTER 2's cost is
+    still counted for every other note).
+  - Fixed: a FILTER 2 p-lock did not play. A trig's locks now reach its voice. A step with no locks no longer plays
+    an earlier step's locks: this also fixes the same leak for ENV2's and the inserts' p-locks.
+  - FILTER 2's DSP code is 240 bytes smaller (the same sound, bit for bit), so the build fits the DSP's upload.
+
+**Checks on this file (all passed)**
+
+  - The brick-risk steps (preflight, RAM map, boot, machines, engine, UI fuzz and the rest), PARA one voice, DRONE
+    HOLD, AMP ON/OFF; FILTER 2's page, FILTER 2 under the sequencer (new: p-locks per voice, stock's rotation), the
+    SHARC runner's f2dsp and stockout; slides, the matrix. Unit tests: 1506 passed, 2 failed (the same 2 fail on
+    v0.70.1's own tree: line redraw, apopt).
+
+**Known issues**
+
+  - **The DSP stop seen on the DN2 with v0.69.2-f2 is not fixed** (D frozen, no sound, soon after FILTER 2 was first
+    turned ON). It does not happen in the emulators. The leading suspect is where FILTER 2's DSP code sits (L1 block 2,
+    the block holding the DSP's PM cache; nothing else of ours runs code there); moving it waits for the User's
+    decision on where. Do not turn FILTER 2 ON on the DN2 with this build unless that is the test.
+  - Not checked on the DN2: p-locks and voice rotation with FILTER 2 ON (checked in the emulator only).
+  - FILTER 2's knobs are not in an LFO's DEST list yet; trig copy / paste does not carry FILTER 2's locks.
+
+## v0.70.1 (23 Nov 2026)
+
+- **Status:** TEST build. Not released: the checks that guard against bricking the unit passed on this file; the full release check was not run.
+- **Based on:** v0.69.2-all, with upstream v0.70 (INKEY) merged (source claude/main-next-70 1c4416b3)
+- **File:** DN2wishes_v0.70.1_a9c41156_TEST.syx
+- **SHA-256:** a9c41156aaf6568df17b226e3aaf3b04bcfd54a64dda2de97ba13389314232b1
+- **Hardware:** Not installed.
+
+**Changes**
+
+  - Everything in v0.69.2-all.
+  - ARP OFS IN SCALE (SETTINGS > PERSONALIZE, off by default): each arp step's offset counts degrees of the
+    track's KB SETUP scale. [UP] on an active step in the ARPEGGIATOR menu keeps that step in semitones.
+  - In-key transpose: [KEYBOARD] + [FUNC] + [+]/[-] moves the active track by degrees of its scale (-7..+7),
+    kept per track in each pattern, MIDI tracks too.
+  - PERFORM: a macro moves every voice playing its track.
+  - Both in-key features are w-winter's mods from upstream, moved to OS 1.12 here.
+
+**Checks on this file**
+
+  - Passed: the brick-risk steps (preflight, RAM map, boot, SAFE MODE, machines, engine, UI fuzz and the rest),
+    the in-key arp and degree checks, PERFORM's two steps, the MIDI arp, KEYBOARD HOLD, microtuning, the PARA chord
+    through both processors (after a fix to its test).
+  - Failed: a PARA chord on a track moved +2 degrees plays C E G as E G# B, not E G B (see Known issues).
+  - Unit tests: 1509 passed, 25 skipped, 5 failed; the same 5 fail on the main build.
+
+**Known issues**
+
+  - PARA and in-key transpose: a chord's joined notes move in parallel with its first note, not in key.
+  - Not checked on the DN2 yet.
+
+## v0.69.2-f2 (22 Nov 2026)
+
+- **Status:** TEST build. Not released: the checks that guard against bricking the unit passed on this file; the full release check was not run.
+- **Based on:** v0.69.2
+- **File:** DN2wishes_v0.69.2-f2_76d1fcee_TEST.syx
+- **SHA-256:** 76d1fcee5bbc2bd0c670120d150661040a4d83f3e285168b3dc1fe48629f7025
+- **Hardware:** Not installed.
+
+**Changes**
+
+  - FILTER 2: a second filter on every machine, after stock's filters. [FLTR] now has three pages: FLTR 1/3 and 2/3
+    are stock's, FLTR 3/3 is FILTER 2 (MODL MODE DRIV KEY.T / FREQ RES ENV MIX).
+      - MODL: OFF (the default, every old sound), SVF, LADR, OTA, DIOD, MS20 (ANALOG 2's filters). MODE: LP12, LP24,
+        BP, HP, NTCH.
+      - ENV moves the cutoff by stock's own FILTER envelope (FLTR 1/3's ATK DEC SUS REL); 64 is none.
+      - H turned is MIX; H pushed switches SER (after filter 1) and PAR (beside filter 1).
+      - Every knob but H opens its routes popup on a push; a trig held + a knob turned is a p-lock.
+      - Saved with the sound. Stock firmware and older builds play the sound with filter 1 only.
+  - VOICE BUDGET counts FILTER 2 in a voice's cost, and checks a stock machine's note when its track has FILTER 2 ON.
+
+**Known issues**
+
+  - Checked in the emulator and the DSP runner only, not yet on the unit.
+  - FILTER 2's knobs are not in an LFO's DEST list yet (routes from FLTR 3/3's popup only); no moving lines under them.
+  - Trig copy / paste does not carry FILTER 2's locks.
+  - Holding [FLTR] on FLTR 2/3 no longer shows stock's values while held (the FLTR overview still comes after a second).
+
 ## v0.69.2-all (22 Nov 2026)
 
 - **Status:** TEST build. Not released: the checks that guard against bricking the unit passed on this file; the full release check was not run.

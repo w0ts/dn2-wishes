@@ -1,7 +1,7 @@
 """Compile C (and GNU assembly) for the DN2's ColdFire, linked at a fixed address.
 
 The new logic of a large mod -- LFO4's extension table, its save / load mapping,
-its page -- is written in C (`docs/lfo4-build-plan.md` §8) and only the patch-site
+its page -- is written in C (`docs/design/modulation/lfo4-build-plan.md` §8) and only the patch-site
 stubs stay assembly. This module turns those sources into the bytes that will
 sit at one address at run time, plus the symbol addresses the in-image hooks
 need. One subject: sources in, linked bytes and symbols out.
@@ -55,17 +55,52 @@ SECTIONS
 {{
   . = 0x{base:08x};
   __image_start = .;
-  .text : {{ KEEP(*(.text.entry)) *(.text .text.*) }}
+  .text : {{ KEEP(*(.text.entry)){hot_text} *(.text .text.*) }}
   __text_end = .;
-  .rodata : ALIGN(4) {{ *(.rodata .rodata.*) }}
+  .rodata : ALIGN({align}) {{ {hot_rodata}*(.rodata .rodata.*) }}
   __rodata_end = .;
-  .data : ALIGN(4) {{ __data_start = .; *(.data .data.*) }}
+  .data : ALIGN({align}) {{ __data_start = .; {hot_data}*(.data .data.*) }}
   . = ALIGN(4);
   __image_end = .;
   .bss (NOLOAD) : ALIGN(4) {{ __bss_start = .; *(.bss .bss.*) . = ALIGN(4); __bss_end = .; }}
   /DISCARD/ : {{ *(.comment) *(.note*) *(.eh_frame*) *(.gnu*) }}
 }}
 """
+
+
+
+
+@dataclass(frozen=True)
+class HotLayout:
+    """(2026-12-02, hotalign) the audio frame's hot code and data at addresses no unrelated change can move.
+
+    The ColdFire's caches (MCF5441x: 8 KB instruction, 8 KB data, 4-way, 16-byte lines: a way is 2 KiB, so an
+    address's set is bits 4..10) are much smaller than the frame's hot code, so WHICH sets the hot routines and their
+    data fall in decides how much of the frame is line fills. A merge that only grew an unrelated file used to move
+    them all (up079, 2026-12-02: mx_eval byte for byte the same, 720 B further, +1.5 % of the CPU on the DN2).
+
+    - `text`: input-section patterns placed first in .text, right after the entry, in this order: their
+      addresses then depend only on themselves (`.text.NAME` for a C function, `*_DIR_STEM.o(.text)` for a whole
+      assembly file; objects are named `INDEX_DIR_STEM.o`).
+    - `rodata`, `data`: patterns placed first in .rodata and .data, and both sections start on a 2 KiB boundary
+      (`align`): the absolute address may still move by whole ways, the cache sets of the hot data do not.
+    A pattern that matches nothing places nothing (a build option that leaves a routine out)."""
+
+    text: tuple[str, ...] = ()
+    rodata: tuple[str, ...] = ()
+    data: tuple[str, ...] = ()
+    align: int = 2048
+
+
+def _linker_script(base: int, hot: HotLayout | None) -> str:
+    if hot is None:
+        return LINKER_SCRIPT.format(base=base, hot_text="", hot_rodata="", hot_data="", align=4)
+    if hot.align < 4 or hot.align & (hot.align - 1):
+        raise ValueError(f"hot alignment {hot.align} is not a power of two >= 4")
+    text = "".join(f" {p}" for p in hot.text)
+    return LINKER_SCRIPT.format(base=base, hot_text=f" . = ALIGN(16); __hot_start = .;{text} . = ALIGN(16); __hot_end = .;",
+                                hot_rodata="".join(f"{p} " for p in hot.rodata),
+                                hot_data="".join(f"{p} " for p in hot.data), align=hot.align)
 
 
 class CompilerMissing(AssemblerMissing):
@@ -208,7 +243,7 @@ def available() -> bool:
 
 def build(sources: list[Path], *, base: int, entries: list[str] = (),
           include: list[Path] = (), defines: dict[str, int | str] | None = None,
-          toolchain: CToolchain | None = None) -> Linked:
+          toolchain: CToolchain | None = None, hot: HotLayout | None = None) -> Linked:
     """Compile and link `sources` (.c and .S) to run at `base`.
 
     `entries` are the symbols something outside the code reaches -- hooks, an
@@ -225,14 +260,14 @@ def build(sources: list[Path], *, base: int, entries: list[str] = (),
         d = Path(tmp)
         objects = []
         for i, src in enumerate(sources):
-            obj = d / f"{i}_{Path(src).stem}.o"
+            obj = d / f"{i}_{Path(src).parent.name}_{Path(src).stem}.o"   # HotLayout's *_DIR_STEM.o patterns
             r = tool.run(tool.gcc, [*flags, "-c", tool.path_for(Path(src)), "-o", tool.path_for(obj)])
             if r.returncode:
                 raise AssemblyError(f"{Path(src).name}: {_clean(r.stderr) or 'compile failed'}")
             objects.append(tool.path_for(obj))
 
         script = d / "link.ld"
-        script.write_text(LINKER_SCRIPT.format(base=base), newline="\n")
+        script.write_text(_linker_script(base, hot), newline="\n")
         elf = d / "out.elf"
         r = tool.run(tool.gcc, [f"-mcpu={CPU}", "-nostdlib", "-static", "-Wl,--no-warn-rwx-segments", "-Wl,-q",
                                 "-Wl,--gc-sections", *(f"-Wl,--undefined={e}" for e in entries),

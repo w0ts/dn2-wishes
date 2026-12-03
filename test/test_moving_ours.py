@@ -1,4 +1,4 @@
-"""Controls that move on OUR pages (2026-11-12, docs/modulation-more.md): PERC's Machinedrum page, the
+"""Controls that move on OUR pages (2026-11-12, docs/design/modulation/modulation-more.md): PERC's Machinedrum page, the
 Monomachine machines' pages (SOPHIE, PLAITS, TB-303, DRONE, ANALOG 2, MONOMACHINE) and the sample
 machines' pages draw their own knobs, and each one asks csrc/modulation/moving.c for the same line
 stock's cells get. What can be read without the emulator; scripts/emu_modulation.py's `ours` scenario

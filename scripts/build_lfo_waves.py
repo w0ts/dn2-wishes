@@ -9,9 +9,9 @@ and this is that design.
 ## Why the pieces moved out of the caves
 
 `lfo-waveshapes11` and `lfo-wavetables` each fill the two clean 896-byte caves
-(`docs/memory-map.md`), so together they cannot fit there. A new ELE3 section is
+(`docs/research/coldfire/memory-map.md`), so together they cannot fit there. A new ELE3 section is
 no help by itself: the bootloader does not place a section at its `dest`
-(`docs/ideas-backlog.md` §6), so something must copy it anyway.
+(`docs/plans/ideas-backlog.md` §6), so something must copy it anyway.
 
 What works, and is proven on the instrument by `intro-bang`: **append the bytes
 past the end of MAIN OS, and have the startup code copy them above BSS before the

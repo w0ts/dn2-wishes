@@ -1,4 +1,4 @@
-"""The sample machines' DSP program (docs/sampler.md), in PERC's two-backend DSL
+"""The sample machines' DSP program (docs/design/sampling/sampler.md), in PERC's two-backend DSL
 (dnfw.perc.dsl): the same calls are the SHARC assembly and its exact model.
 
 Entered from PERC's tail; loops the 16 slots and renders every track whose machine type
@@ -51,7 +51,7 @@ SC_WORDS = ("t", "count", "tr", "trig", "sbase", "type", "rate", "kill",
             "rgain", "rgfac",                   # v0.50: the recorder's GAIN index and factor (machines.REC_GAIN; v0.52 merge)
             "rmon")                             # v0.59 MON (machines.REC_MON = REC_GAIN + 8): the 64th word, the span's last
 GRAIN = 2048                              # STRETCH's grain, output samples (43 ms); two, half apart
-TEMPO_OFFSET = 216                        # the frame's tempo word: BPM x 120 (docs/modulation-display.md)
+TEMPO_OFFSET = 216                        # the frame's tempo word: BPM x 120 (docs/design/modulation/modulation-display.md)
 
 
 class Layout:
@@ -66,7 +66,7 @@ class Layout:
         self.T = {"exp2": exp2, "poly": tables, "decim": dtab, "gain": dtab + 16}
 
 
-# -- v0.18: the DT2's sample reader (docs/sampler.md) -------------------------------------
+# -- v0.18: the DT2's sample reader (docs/design/sampling/sampler.md) -------------------------------------
 # its 6-tap, 256-phase interpolator at 96 kHz and its 2:1 all-pass decimator, with the
 # coefficients read from the owner's DT2 image at build time (dnfw.dt2.rom)
 POLY_ROWS, POLY_TAPS = 256, 6
@@ -513,7 +513,7 @@ def head_mark(p: Prog, C: dict, d: int) -> None:
 
 
 def bank_page(p: Prog, L: Layout) -> None:
-    """v0.65 PROJECT RAM banks (docs/banks.md): C['tmp'] = the offset into the pool of the
+    """v0.65 PROJECT RAM banks (docs/design/system/banks.md): C['tmp'] = the offset into the pool of the
     directory page of SAMP's bank: 0 for bank A, SM.BANK_AREA + (b - 1) x SM.BANK_PAGE for
     B..D. The bank is the word's low byte, (low + 0x20) >> 6 at most 3 (SM.bank_of). R10 the
     track's frame base, as start() set it. Clobbers R0, R1, R4, R12, I1."""
@@ -1633,7 +1633,7 @@ def faded(p: Prog, L: Layout, x: int) -> None:
 
 
 def render_stretch(p: Prog, L: Layout) -> None:
-    """STRETCH as the DT2's (its reader at 0x1c5576, docs/sampler.md): one read head moves
+    """STRETCH as the DT2's (its reader at 0x1c5576, docs/design/sampling/sampler.md): one read head moves
     at the note's pitch (C['rate'] frames a sample); every 2048 samples it jumps by
     (T - rate) 2048 frames, T the time rate that makes the region last BARS (C['sr'],
     clamped to 1/8 .. 4), so that on average it moves at T; for 128 samples after a jump
@@ -1929,7 +1929,7 @@ def werp_next(p: Prog, L: Layout) -> None:
 # floor was not enough on his unit). The DT2 starts "when the incoming audio exceeds the
 # threshold" and asks for THR "just above the background noise" (its manual, Sampling);
 # at 0 it would start on any noise. Ours at 0 waits for sound above the source's own noise
-# instead (docs/sampler.md, "THRES 0"):
+# instead (docs/design/sampling/sampler.md, "THRES 0"):
 REC_AUTO_BELOW = 64                       # a threshold word under this is THRES 0 (the ColdFire's floor, 33)
 REC_AUTO_FLOOR = 33.0 / 32767.0           # never under -60 dB (v0.30's floor)
 REC_AUTO_MARGIN = 4.0                     # 12 dB over the quietest recent block's peak
@@ -1952,7 +1952,7 @@ assert REC_SETTING_CMDS == tuple(range(REC_SETTING_CMDS[0], REC_SETTING_CMDS[-1]
 
 
 def recorder(p: Prog, L: Layout) -> None:
-    """The recorder (docs/sampler.md, v0.15). The ColdFire drives it with commands it writes,
+    """The recorder (docs/design/sampling/sampler.md, v0.15). The ColdFire drives it with commands it writes,
     through the sample link, into the pool's command block (SM.CMD_OFFSET): sequence,
     command, source, channel, threshold, and dest << 24 | frames. A new sequence acts:
     ARM empties the slot and waits for the block's peak to exceed the threshold (v0.38: THRES 0,
@@ -1974,6 +1974,8 @@ def recorder(p: Prog, L: Layout) -> None:
 
     def settings():
         p.ld(4, cmd + 8)                      # source: 0 IN, 1 MAIN, 2 + t a track
+        p.iconst(12, 0xFF)                    # (upstream v0.75: bits 8..15 the source track's LEVEL)
+        p.iop(4, 4, "AND", 12)
         p.iconst(12, 0)
         p.iop(4, 4, "MAX", 12)
         p.iconst(12, 17)
@@ -2002,6 +2004,26 @@ def recorder(p: Prog, L: Layout) -> None:
             p.iop(6, 4, "AND", 12)
             p.ifz(6, "NE", lambda bit=bit: (p.fconst(12, 10.0 ** ((1 << bit) / 20.0)), p.fop(5, 5, "*", 12)))
         p.st(SM.REC_GAIN + 4, 5)
+        # upstream v0.75 (NiKo, 2026-11-25: "FLEX is recording pre-level of the track"; our runner,
+        # 2026-11-26: LEVEL 20, 64, 100, 127 leave TRK_BUF and the take the same and scale the
+        # track's routed stereo buffer by (LEVEL / 100)^2): a FLEX take of a track is scaled by
+        # (LEVEL / TRK_LEVEL_UNITY)^2, LEVEL the source track's as the ColdFire's frame had it
+        # before MUTE SRC (src word bits 8..14, bit 15 set). At 100, GAIN 0 is as before; without
+        # bit 15 (the RECORDER, IN, MAIN) x 1
+        p.ld(4, cmd + 8)
+        p.lsh(6, 4, -8)
+        p.iconst(12, 0x80)
+        p.iop(7, 6, "AND", 12)
+        p.iconst(12, 0x7F)
+        p.iop(6, 6, "AND", 12)
+
+        def level():
+            tofloat(p, 9, 6, 1.0 / SM.TRK_LEVEL_UNITY)
+            p.fop(9, 9, "*", 9)
+            p.ld(5, SM.REC_GAIN + 4)
+            p.fop(5, 5, "*", 9)
+            p.st(SM.REC_GAIN + 4, 5)
+        p.ifz(7, "NE", level)
         # v0.59 MON: bit MON_BIT of the channel word (the RECORDER's C; FLEX REC sends 0)
         p.ld(4, cmd + 12)
         p.lsh(4, 4, -SM.MON_BIT)
@@ -2686,7 +2708,7 @@ def tdm_rx(p: Prog, L: Layout) -> None:
                         p.iconst(12, lo)
                         p.e("COMP(R9, R12);")
                         p._branch(lambda: s32(p.r[9]) <= s32(p.r[12]), "LE", write, above)
-                    # 2026-11-20 (the ghost audit, docs/memory-map.md): a negative offset (high half >= 0x8000) writes nothing. It passed
+                    # 2026-11-20 (the ghost audit, docs/research/coldfire/memory-map.md): a negative offset (high half >= 0x8000) writes nothing. It passed
                     # "wholly before the command block" and wrote below the pool: stock's and our delay lines lie there
                     p.ifz(8, "GE", placed)
                 p._branch(lambda: s32(p.r[7]) <= s32(p.r[12]), "LE", counted, None)
@@ -2966,7 +2988,7 @@ def tdm_tx(p: Prog, L: Layout) -> None:
     p.st(K["pg"], 0)
     p.ld(0, K["sbusy"])
 
-    def idle():                               # v0.25: the play positions
+    def idle(done=True):                               # v0.25: the play positions
         p.iconst(6, SM.POS_MAGIC)
         p.st(SM.LINK_BUF, 6)
         # 2026-11-12 (opt-samples): this block's loops through running pointers and a register count;
@@ -3009,7 +3031,7 @@ def tdm_tx(p: Prog, L: Layout) -> None:
         p.iconst(6, 0)
         p.st(G.SKIPMASK, 6)
         G.meter(p, SM.LINK_BUF + 4 * 18)       # v0.32: unit 18, the DSP's load (permille)
-        # v0.34: units 19..22, the output guard's record (docs/timing-model.md): the slots
+        # v0.34: units 19..22, the output guard's record (docs/research/coldfire/timing-model.md): the slots
         # wiped since the last packet (then cleared), the last one's slot | type << 8,
         # where its memory first held a non-finite word, and the count
         p.ld(6, G.BLOWN_MASK)
@@ -3031,7 +3053,7 @@ def tdm_tx(p: Prog, L: Layout) -> None:
         p.ld(6, G.INS_SKIPS)                   # 2026-11-10: unit 23, the insert blocks passed through
         p.iop(6, 6, "AND", 12)                 # for time, the count (the title bar's DSP label, csrc/meter)
         p.st(SM.LINK_BUF + 4 * 23, 6)
-        # 2026-11-11 (autotest, docs/device-tests.md): units 24..39, each slot's last cost (PERC or sample, the larger) / 16
+        # 2026-11-11 (autotest, docs/guides/tools/device-tests.md): units 24..39, each slot's last cost (PERC or sample, the larger) / 16
         # (a voice's pass in cycles; the guard runs every slot's voice code every block, so an idle slot reads
         # ~1,500, never 0: the unit, 2026-11-11), units 40, 41, the A2 filter pass's
         # counts of voices filtered and left dry (cumulative, low 16 bits). Read only: the telemetry
@@ -3075,6 +3097,11 @@ def tdm_tx(p: Prog, L: Layout) -> None:
             p.iop(6, 6, "AND", 9)
             p.stpost(4, 6)
         p.loop_r(11, G.INS_TSKIP_WORDS, tskip)
+        # 2026-11-22: unit 42 the guard's voice steals instead of INS_TSKIP[0] (type OFF, never counted): G.STEALS's
+        # low 16 bits (the system meter's CUT, csrc/meter/skips.c); I4 left where the loop left it
+        p.ld(6, G.STEALS)
+        p.iop(6, 6, "AND", 9)
+        p.st(SM.LINK_BUF + 4 * 42, 6)
         # units 58..61, each insert pass's least room since the last packet (guard.INS_ROOM: the A2 filters, pre, post,
         # bus), (room + 2^19) / 16 held to 0..0xFFFF (0xFFFF: none seen), then reset; unit 62, TAIL / 16
         p.iconst(8, -(1 << 19))
@@ -3094,7 +3121,8 @@ def tdm_tx(p: Prog, L: Layout) -> None:
         p.lsh(6, 6, -4)
         p.iop(6, 6, "AND", 9)
         p.stpost(4, 6)
-        _loop_done(p, K, SM.TX_UNITS - 1)
+        if done:                              # (2026-11-26: the link's choice does it once after either packet)
+            _loop_done(p, K, SM.TX_UNITS - 1)
         # (2026-11-20: then _tx_out, after the choice between this and the levels packet: one copy of it)
 
     def busy():
@@ -3216,9 +3244,41 @@ def tdm_tx(p: Prog, L: Layout) -> None:
             p.ifz(4, "NE", lambda: (p.iconst(2, 2), p.iconst(4, 1), p.st(K["lsc"], 4)))
         p.ifz(3, "EQ", check)
 
-    def other():                              # (R2: 2 the clip packet, else the idle one)
+    def link_packet():                        # 2026-11-26 (link-wd): the frame guard's words (dnfw.perc.fresh), as
+        from ..perc import fresh as FRESH     # they lie (DROPS .. IN_MASK), each held at 0xFFFF; the units after them
+        p.iconst(6, SM.LK_MAGIC)              # are the last packet's (the ColdFire reads 1 .. LK_UNITS; the check
+        p.st(SM.LINK_BUF, 6)                  # covers them all). FRESH.LK_DUE: set by the guard every LK_EVERY
+        # blocks, cleared here (a block whose packet is the levels' or a clip one leaves it for the next idle one)
+        assert FRESH.IN_MASK - FRESH.DROPS == 4 * (SM.LK_UNITS - 1)
+        _seti_imm(p, 1, FRESH.DROPS)
+        _seti_imm(p, 4, SM.LINK_BUF + 4)
+        p.iconst(12, 0xFFFF)
+
+        def unit():
+            p.ldpost(6, 1)
+            p.iop(6, 6, "MIN", 12)            # (counts and masks: never negative)
+            p.stpost(4, 6)
+        p.loop_r(11, SM.LK_UNITS, unit, one=5)     # (R12 the bound, kept: ONE elsewhere)
+        p.st(FRESH.LK_DUE, 11)                # (R11: 0 at the loop's end) taken
+
+    def idle_or_link():                       # 2026-11-26 (link-wd): the link's packet when the guard says it is due
+        from ..perc import fresh as FRESH
+        from ..waverider import mbx as MBX
+        # 2026-11-28 (the debug monitor's DSP peek): the load of LK_DUE is replaced by a JUMP to mbx.asm's wr_mbx_pkt, which builds
+        # the monitor's answer packet when MBX_DUE (and jumps to wr_smp_tx_done), else does this load and comes back to
+        # wr_smp_lk_back: the same size here, the same behaviour with no request
+        if MBX.hook_sw() and not p.run:
+            p.jump_abs("", MBX.hook_sw(), "the debug monitor's answer, or the load of LK_DUE (mbx.asm wr_mbx_pkt)")
+            p.place("wr_smp_lk_back")
+        else:
+            p.ld(0, FRESH.LK_DUE)
+        p.ifz(0, "NE", link_packet, lambda: idle(False))
+        p.place("wr_smp_tx_done")
+        _loop_done(p, K, SM.TX_UNITS - 1)
+
+    def other():                              # (R2: 2 the clip packet, else the idle one, or the link's)
         p.iconst(12, 2)
-        p.if_(2, "EQ", 12, clip_packet, idle, kind="i")
+        p.if_(2, "EQ", 12, clip_packet, idle_or_link, kind="i")
 
     def quiet():
         # while the ColdFire asks (LV_WANT in the pool's READY page), a levels packet in place of every LV_EVERY-th idle
@@ -3291,6 +3351,14 @@ def _tx_out(p: Prog, K) -> None:
         p.iop(9, 9, "+", 13)
     p.loop_r(11, SM.TX_UNITS // 2, out)
     _loop_done(p, K, SM.TX_UNITS)
+
+
+def _seti_imm(p: Prog, i: int, v: int) -> None:
+    """Ii = V, one instruction (2026-11-26, link-wd: the L2 span's room)"""
+    p.e(f"I{i} = {v:#x};")
+    p.ibias.pop(i, None)
+    if p.run:
+        p.i[i] = v
 
 
 def _loop_done(p: Prog, K, u: int) -> None:
@@ -3388,7 +3456,7 @@ def verify_step(p: Prog, L: Layout) -> None:
 
 def status(p: Prog, L: Layout) -> None:
     """The recorder's and the fast link's state to the ColdFire: 16 halves in the SPI
-    reply's tail, a 32-bit store putting its low half first (docs/sampler.md):
+    reply's tail, a 32-bit store putting its low half first (docs/design/sampling/sampler.md):
     STATUS_MAGIC | state, the last command's sequence, frames / 32, the peak x 32767,
     the link's packet count; v0.16: TDM packets in (good), the last one's sequence, TDM
     packets out, a SEND running, TDM packets refused; five zeros; a check (0x1D0F + the
@@ -3470,7 +3538,7 @@ def run_recorder(L: Layout, mem):
 def program(L: Layout, next_sw: int, prefix: str = "sm") -> str:
     """smp.asm: entered by PERC's tail; on to NEXT_SW (RESONATOR) when done."""
     p = Prog("emit", prefix=prefix)
-    p.raw("// smp.asm -- the Digitakt II's sample machines on the DN2 (docs/sampler.md).")
+    p.raw("// smp.asm -- the Digitakt II's sample machines on the DN2 (docs/design/sampling/sampler.md).")
     p.raw("// GENERATED by scripts/gen_smp_asm.py from dnfw.sampler (one program for this")
     p.raw("// text and its model); do not edit by hand.")
     p.raw("")
@@ -3781,7 +3849,7 @@ def ob_peaks(p: Prog, L: Layout) -> None:
 
 # The preview over Overbridge / USB audio (the user on 1.12: heard on the outputs, not over
 # Overbridge). Overbridge's main L / R are TDM TX slots 0 / 1, which stock fills in the engine
-# (sw 0x1c244d, loop A: fix(MIX_BUF x 1.4286, 31), docs/link-research.md "Who writes which TX
+# (sw 0x1c244d, loop A: fix(MIX_BUF x 1.4286, 31), docs/research/sharc/link-research.md "Who writes which TX
 # slots") on the page TDM_TX + (DM(TDM_PAGE) << 11), before the driver's master-mix call where
 # pvmix adds the preview: so the TX page never had it. Here the same two frames the mix just
 # got are added to slots 0 and 1 of that page, at stock's gain for them (OB_GAIN), saturating
@@ -3915,7 +3983,7 @@ def pvmix_program(L: Layout, prefix: str = "pv") -> str:
     C = L.C
     p = Prog("emit", prefix=prefix)
     p.raw("// pvmix.asm -- the recorder's preview, added to the main mix after the engine")
-    p.raw("// (docs/sampler.md, v0.25). GENERATED by scripts/gen_smp_asm.py from")
+    p.raw("// (docs/design/sampling/sampler.md, v0.25). GENERATED by scripts/gen_smp_asm.py from")
     p.raw("// dnfw.sampler.program.pvmix; do not edit by hand.")
     p.raw("")
     p.raw(".SECTION/PM seg_pmco;")

@@ -65,7 +65,7 @@ def main(argv=None) -> int:
                    help="also fit slots >= N alone. The default of 16 is where "
                         "the probe tone clears the FM DRUM body's harmonics; "
                         "below it the readings are contaminated, not wrong. "
-                        "See docs/tran-mapping.md.")
+                        "See docs/research/sharc/tran-mapping.md.")
     args = p.parse_args(argv)
 
     rows = load(args.csv)

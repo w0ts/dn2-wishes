@@ -10,9 +10,9 @@
  * image verifies; and the default tables round-trip.
  */
 import { readFileSync } from "node:fs";
-import { build, load, replacement, verify } from "../site/js/firmware.js";
-import { loadTable, toBytes } from "../site/js/wavetable.js";
-import { apply, defaultTables } from "../site/js/mods/lfowaves.js";
+import { build, load, replacement, verify } from "../upstream-site/js/firmware.js";
+import { loadTable, toBytes } from "../upstream-site/js/wavetable.js";
+import { apply, defaultTables } from "../upstream-site/js/mods/lfowaves.js";
 
 const arg = (n) => { const i = process.argv.indexOf(`--${n}`); return i >= 0 ? process.argv[i + 1] : null; };
 const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);

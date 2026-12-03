@@ -1,4 +1,4 @@
-"""Automated tests on the Digitone II: notes in, the read-only telemetry frame back, assertions (docs/device-tests.md).
+"""Automated tests on the Digitone II: notes in, the read-only telemetry frame back, assertions (docs/guides/tools/device-tests.md).
 
     dn2test                                     the unit, all scenarios
     dn2test --only idle,hold,a2_svf             some of them
@@ -15,6 +15,7 @@
     dn2test info | switches | counters | trace | state | peek ADDR [LEN] | smoke | switch NAME VALUE
     dn2test profile --seconds 20 --label idle --out prof/ [--stock-dis F] [--ours J]   the CPU profiler (PROFILE)
     dn2test profile --compare prof/idle.json prof/busy.json                              per function, A vs B
+    dn2test why-cpu | snapshot [--diff A B | --watch N] | shell [-c "cmd; cmd"]           remote debugging (docs/guides/tools/snapshot.md)
 
 Sends notes, all-notes-off, and the test channel's requests. Nothing that could change the unit's storage.
 """
@@ -112,9 +113,18 @@ def main(argv=None) -> int:
     if args[:1] == ["profile"]:                      # remoteui-5: the CPU profiler (profile_cli.py)
         from . import profile_cli
         return profile_cli.main(args[1:])
+    if args[:1] == ["why-cpu"]:                      # remote-debug plan 1: the CPU one-shot report (whycpu_cli.py)
+        from . import whycpu_cli
+        return whycpu_cli.main(args[1:])
+    if args[:1] == ["snapshot"]:                     # remote-debug: everything about the unit's state, one JSON (snapshot_cli.py)
+        from . import snapshot_cli
+        return snapshot_cli.main(args[1:])
+    if args[:1] == ["shell"]:                        # remote-debug: peek / watch / dump REPL (shell_cli.py)
+        from . import shell_cli
+        return shell_cli.main(args[1:])
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--port", default="Elektron Digitone II", help="MIDI port name (a part of it); default matches both USB modes: AUDIO+MIDI and OVERBRIDGE")
-    ap.add_argument("--project", default=str(DATA / "project.json"), help="the project description (JSON, docs/device-tests.md)")
+    ap.add_argument("--project", default=str(DATA / "project.json"), help="the project description (JSON, docs/guides/tools/device-tests.md)")
     ap.add_argument("--only", default="", help="comma separated scenario names")
     ap.add_argument("--out", default="device-test-report")
     ap.add_argument("--file", default=None, metavar="X.syx", help="info: does the unit run this build? (a .syx / .zip, or its waverider_code.json)")

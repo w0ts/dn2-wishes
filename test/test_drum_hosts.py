@@ -123,7 +123,7 @@ GOLDEN = {
 
 def _arrays(txt: str) -> dict[str, list]:
     out = {}
-    for m in re.finditer(r"static const [\w\s\*]+?(\w+)((?:\[[^\]]*\])+) = \{", txt):
+    for m in re.finditer(r"(?:static|__attribute__\(\(weak\)\)) const [\w\s\*]+?(\w+)((?:\[[^\]]*\])+) = \{", txt):
         out[m.group(1)] = _parse(txt, m.end() - 1)[0]
     return out
 

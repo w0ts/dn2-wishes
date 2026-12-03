@@ -1,7 +1,7 @@
-/* When stock is busy on purpose, the CPU label stays unlit (docs/meter.md, "The CPU label while stock
+/* When stock is busy on purpose, the CPU label stays unlit (docs/design/ui/meter.md, "The CPU label while stock
  * loads or upgrades"). 2026-11-14, the User: "Disable during firmware upgrade and until loading
  * notification is gone". Two stock 1.12 states, read only (each traced in stock 1.12's code,
- * docs/meter.md; the 1.11 addresses noted below are where 1.11 has the same references, counted):
+ * docs/design/ui/meter.md; the 1.11 addresses noted below are where 1.11 has the same references, counted):
  *
  * - LOADING. Stock's view at *0x44648980 (a singleton, its weak_ptr's object; 0 until stock's UI is
  *   built) polls two worker objects' ready byte (+28) in the lambda 0x4005e28a: not ready, it counts
@@ -17,7 +17,7 @@
  *   guard 0x445fb6a8; 1.11: 0x445fa5cc); +4 is its OsUpgradeState, the only one stock makes. Its +4
  *   is the upgrade's state: 1 started (OsUpgradeStart, 0x4012989e), 2 receiving (the first
  *   OsUpgradeWrite, 0x40129f36), 3 the image received and checked, written to flash (0x4012a10a);
- *   0 none, 5 failed or cancelled. Upgrading: 1, 2 or 3. This is Transfer's route (docs/usb-upgrade-
+ *   0 none, 5 failed or cancelled. Upgrading: 1, 2 or 3. This is Transfer's route (docs/research/os-file/usb-upgrade-
  *   limit.md); the bootloader's OS UPGRADE runs without this OS, and no meter.
  *
  * Pure reads, no hooks: mtr_quiet_why() -> QUIET_LOADING | QUIET_UPGRADE. The host test
@@ -61,15 +61,20 @@ static int is_loading_text(u32 t)       /* "Loading...", stock's own text (0x402
     return 1;
 }
 
+/* an OS upgrade arriving or being written: OsUpgradeState's +4 is 1, 2 or 3 (also page.c wr_dialog_up: nothing of ours
+ * draws over stock's upgrade screens, 2026-11-22) */
+int mtr_upgrading(void)
+{
+    u32 st = QUIET_RD32(RPC_STATE);
+    if (!ram_ok(st))
+        return 0;
+    u32 s = QUIET_RD32(st + U_STATE);
+    return s >= 1u && s <= 3u;
+}
+
 u32 mtr_quiet_why(void)
 {
-    u32 why = 0;
-    u32 st = QUIET_RD32(RPC_STATE);
-    if (ram_ok(st)) {
-        u32 s = QUIET_RD32(st + U_STATE);
-        if (s >= 1u && s <= 3u)
-            why |= QUIET_UPGRADE;
-    }
+    u32 why = mtr_upgrading() ? QUIET_UPGRADE : 0u;
     u32 cb = QUIET_RD32(LOAD_CB);
     if (!ram_ok(cb)) {
         why |= QUIET_LOADING;                   /* the view never built: the boot */

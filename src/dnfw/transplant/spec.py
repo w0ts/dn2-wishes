@@ -4,7 +4,7 @@ A transplant moves code (and the tables it reads) from a **donor** firmware
 the user supplies into a **recipient** firmware the user supplies, at apply
 time. The repository holds only the description below -- addresses, sizes,
 SHA-256 digests, the value each relocation site must hold, and where each
-span lands -- never the donor's bytes (`docs/dt2-machine-port.md`, "Which
+span lands -- never the donor's bytes (`docs/design/sampling/dt2-machine-port.md`, "Which
 bytes are whose").
 """
 

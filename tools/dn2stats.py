@@ -27,7 +27,7 @@ the fields it has and says which are missing. Only a reply shorter than layout
 timers are in lfo4's BSS in a profiling build and are read by PEEK
 (`dn2probe.lfo4_layout`, `dn2poll`), not in STATS; and the ISR's own time
 cannot be split from time lost to nested interrupts with the probe's hooks
-(docs/usbprobe.md, "Why layout 2": the level-6/7 handlers are not hooked).
+(docs/guides/tools/usbprobe.md, "Why layout 2": the level-6/7 handlers are not hooked).
 
 **CPU and the fourth link hash, by layout.** Layout 2 does not fix CPU: it
 adds the idle-task counters that say *why* it reads 100 %, so CPU stays marked

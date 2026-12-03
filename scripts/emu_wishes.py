@@ -1,4 +1,4 @@
-"""The wishes record under digikit's ColdFire emulator (csrc/wishes, docs/wishes-record.md): the gate's check that
+"""The wishes record under digikit's ColdFire emulator (csrc/wishes, docs/design/system/wishes-record.md): the gate's check that
 stock's own routines carry a sound's record through the four hooks.
 
     DT2_SECTIONS=../sec112 DNFW_EMU_FLAGS='{"weakptr": false}' ../digikit/.venv/bin/python -u scripts/emu_wishes.py \\

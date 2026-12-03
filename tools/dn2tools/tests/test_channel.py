@@ -53,7 +53,7 @@ def test_reply_decode_golden():
 
 
 def test_the_storage_commands_are_never_encoded():
-    for cmd in (2, 3, 4, 5, 6, 7, 8, 9, 10, 16, 20, 25, 26, 27, 28, 29, 30, 31, 39, 44, 99):   # 43: PROFILE since remoteui-5
+    for cmd in (2, 3, 4, 5, 6, 7, 8, 9, 10, 16, 20, 25, 26, 27, 28, 29, 30, 31, 44, 99):   # 43: PROFILE since remoteui-5; 39: USBBOX (read only) since 2026-11-26
         with pytest.raises(Refused):
             request(1, cmd)
     for cmd in P.ALLOWED:
@@ -75,7 +75,7 @@ def test_switch_defaults_match_the_words():
     text = WHITELIST.read_text()
     defs = [int(d) for d in re.findall(r'= \{"\w+",\s*\d+,\s*\d+,\s*(\d+)\}', text)]
     init = [int(v) for v in re.search(r"dt_sw\[DT_SW_N\][^=]*= \{([^}]*)\}", text).group(1).split(",")]
-    assert defs == init and len(defs) == 3
+    assert defs == init and len(defs) == 4
     from dn2tools.sim_channel import SWITCHES
     assert [s[3] for s in SWITCHES] == defs
 
@@ -107,7 +107,7 @@ def test_info_switches_peek_counters_trace_state():
     i = ch.info()
     assert i.proto == 1 and i.has("SCREEN") and i.has("KEY") and (i.width, i.height, i.chunks) == (128, 64, 8)
     names = [s.name for s in ch.switches()]
-    assert names == ["HOLD", "LABELS", "ARMTIME"]
+    assert names == ["HOLD", "LABELS", "ARMTIME", "OBCACHE"]
     assert ch.set_switch("hold", 0) == 0
     assert ch.switch_values()[0] == 0
     with pytest.raises(ValueError):

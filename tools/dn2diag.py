@@ -1,4 +1,4 @@
-"""v0.34: ask the unit what poisons a voice (docs/timing-model.md), over USB MIDI, read-only.
+"""v0.34: ask the unit what poisons a voice (docs/research/coldfire/timing-model.md), over USB MIDI, read-only.
 
     python tools/dn2diag.py                      DIAG, then the four scans, in plain words
     python tools/dn2diag.py diag                 the guard's record, the DSP load, the counters

@@ -1,4 +1,4 @@
-"""DPRO-DENS and DPRO-DDRW's common ground (docs/mnm.md): three leaf subroutines and the tables.
+"""DPRO-DENS and DPRO-DDRW's common ground (docs/design/md-mnm/mnm.md): three leaf subroutines and the tables.
 
 Both read a Digibank wave (2048 24-bit words: nine mip levels, 1024 >> L samples at
 2048 - 2^(11-L)) at twice the rate (32 samples a block) and bring it to 16 with the kernel's

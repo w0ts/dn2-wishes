@@ -1,4 +1,4 @@
-"""tools/web/help.html (the hidden functions page) against this tree: every key a card lights is one the
+"""site/help.html (the hidden functions page) against this tree: every key a card lights is one the
 schematic draws, no card is tied to a part (one build, everything in it: the User, 2026-11-19), and the
 version shown is the published release's, never a number written into the page."""
 from __future__ import annotations
@@ -9,7 +9,7 @@ import re
 import subprocess
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-WEB = ROOT / "tools/web"
+WEB = ROOT / "site"
 PAGE = (WEB / "help.html").read_text(encoding="utf-8")
 SCRIPT = PAGE.split("<script>")[1].split("</script>")[0]
 
@@ -40,12 +40,14 @@ def test_the_page_uses_its_stylesheet_and_no_page_this_build_lacks(tmp_path: pat
 
 
 def test_every_page_has_the_tabs_and_they_lead_to_pages(tmp_path: pathlib.Path):
-    """About, Builder, Sample import, Presets and Help each carry the same tab bar under the title "w0ts / Wishes"
-    (no DN2: the User, 2026-11-23), and each tab opens the right page in the served layout (About is the front page)."""
+    """About, Builder, Manager, Presets, Ableton Link + Launchpad X (the controller pages) and Help each carry the same
+    tab bar under the title "w0ts / Wishes" (no DN2: the User, 2026-11-23), and each tab opens the right page in the
+    served layout (About is the front page)."""
     site = _site(tmp_path)
-    want = {"about.html": "Wishes · About", "builder.html": "Wishes · Builder", "samples.html": "Wishes · Sample import",
-            "presets.html": "Wishes · Presets", "help.html": "Wishes · Hidden functions"}
-    labels = ["About", "Builder", "Sample import", "Presets", "Help"]
+    want = {"about.html": "Wishes · About", "builder.html": "Wishes · Builder", "manager.html": "Wishes · Manager",
+            "presets.html": "Wishes · Presets", "controller.html": "Wishes · Ableton Link + Launchpad X",
+            "help.html": "Wishes · Hidden functions"}
+    labels = ["About", "Builder", "Manager", "Presets", "Ableton Link + Launchpad X", "Help"]
     for page in want:
         html = (site / page).read_text(encoding="utf-8")
         assert '<a href="https://w0ts.github.io/">w0ts</a> / Wishes</h1>' in html, page
@@ -67,9 +69,9 @@ def test_no_card_is_tied_to_a_part():
 
 
 def test_the_version_comes_from_the_published_release():
-    sub = re.search(r'<p class="sub">(.*?)</p>', PAGE, re.S).group(1)
-    assert not re.search(r"v\d+\.\d+", sub), sub                 # no stale number written in
-    assert 'DN2wishes<span id="ver"></span>' in sub
+    lead = re.search(r'<p class="lead">(.*?)</p>', PAGE, re.S).group(1)     # the shared style's lead line
+    assert not re.search(r"v\d+\.\d+", lead), lead               # no stale number written in
+    assert 'Wishes<span id="ver"></span>' in lead                  # the title is Wishes (no DN2: the User, 2026-11-23)
     assert 'fetch("wishes/wishes.json"' in SCRIPT
 
 

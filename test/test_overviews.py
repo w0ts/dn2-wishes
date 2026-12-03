@@ -98,7 +98,7 @@ def test_voice_rows_keep_to_their_cells():
 
 
 def test_voice_key_and_labels_are_the_models():
-    assert re.search(r"#define K_VOICE +50u", OVW)                 # docs/ui-map.md: VOICE is code 50
+    assert re.search(r"#define K_VOICE +50u", OVW)                 # docs/research/coldfire/ui-map.md: VOICE is code 50
     for label in ("PAR", "UNI", "MON", "PLY", "DYN", "VOICE SETUP"):
         assert f'"{label}' in DRAW, label
     body = re.search(r"static int voice_item\(.*?\n\}", OVW, re.S).group(0)

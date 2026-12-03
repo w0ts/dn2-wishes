@@ -3,26 +3,25 @@
  * a user chains it: one page's download loaded into the next.
  *
  *   node scripts/js_arpmodes_check.mjs --syx STOCK.syx --cli-arpmodes A.syx \
- *        --cli-midiarp-arpmodes MA.syx --cli-lfo4-arpmodes LA.syx \
- *        [--refusals-out REFUSALS.json]
+ *        --cli-midiarp-arpmodes MA.syx [--refusals-out REFUSALS.json]
  *
- * The three `--cli-*` files are the CLI's `dnfw mods apply` output for
- * `--mod arpmodes`, `--mod midiarp --mod arpmodes` and `--mod lfo4 --mod arpmodes`.
+ * The two `--cli-*` files are the CLI's `dnfw mods apply` output for
+ * `--mod arpmodes` and `--mod midiarp --mod arpmodes` (and `--mod lfo4 --mod arpmodes`
+ * until LFO4 was removed, 2026-11-29).
  *
  * Checks, for each: the browser's MAIN OS equals the CLI's, and the whole
  * rebuilt `.syx` does too (the file a user saves). The chained cases build the
  * first mod, reload its bytes, then apply arpmodes, as loading one page's
  * download into the next does. Also: arpmodes accepts a longer (appended) image,
- * and midiarp and lfo4 still apply after it. The refusals -- arpmodes applied
+ * and midiarp still applies after it. The refusals -- arpmodes applied
  * twice, on a shorter image, on an edited guard -- are written to
  * `--refusals-out` for the Python side to compare against its own wording.
  */
 import { readFileSync, writeFileSync } from "node:fs";
-import { build, load, replacement, verify } from "../site/js/firmware.js";
-import * as arpmodes from "../site/js/mods/arpmodes.js";
-import * as midiarp from "../site/js/mods/midiarp.js";
-import * as lfo4 from "../site/js/mods/lfo4.js";
-import { CODE } from "../site/js/mods/arpmodes-code.js";
+import { build, load, replacement, verify } from "../upstream-site/js/firmware.js";
+import * as arpmodes from "../upstream-site/js/mods/arpmodes.js";
+import * as midiarp from "../upstream-site/js/mods/midiarp.js";
+import { CODE } from "../upstream-site/js/mods/arpmodes-code.js";
 
 const BASE = 0x40000400;
 const arg = (n) => { const i = process.argv.indexOf(`--${n}`); return i >= 0 ? process.argv[i + 1] : null; };
@@ -62,17 +61,13 @@ const stockContent = stock.container.find(3).unpack();
 // 1. stock -> arpmodes
 const alone = await against("arpmodes on stock", stock, arg("cli-arpmodes"));
 
-// 2. stock -> midiarp -> .syx -> arpmodes, and the same with lfo4 (which appends)
+// 2. stock -> midiarp -> .syx -> arpmodes
 const ma = await chain(stock, midiarp.apply(stock).content);
 checks.push([`midiarp image verifies (${ma.passed}/${ma.total})`, ma.passed === ma.total]);
 await against("midiarp then arpmodes", ma.firmware, arg("cli-midiarp-arpmodes"));
-const la = await chain(stock, lfo4.apply(stock).content);
-checks.push([`lfo4 image verifies (${la.passed}/${la.total})`, la.passed === la.total]);
-await against("lfo4 then arpmodes", la.firmware, arg("cli-lfo4-arpmodes"));
 
 // 3. the other order applies too
 checks.push(["arpmodes then midiarp: applies", refusal(() => midiarp.apply(alone.firmware)) === null]);
-checks.push(["arpmodes then lfo4: applies", refusal(() => lfo4.apply(alone.firmware)) === null]);
 const longer = new Uint8Array(stockContent.length + 16);
 longer.set(stockContent);
 checks.push(["arpmodes on a longer image: applies", refusal(() => arpmodes.apply(staged(longer))) === null]);

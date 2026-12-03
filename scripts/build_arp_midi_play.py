@@ -63,7 +63,7 @@ is sent as 126, the longest finite one.
 
 Hardware, 2026-09-17 (DNX captures): `arp-midi-play4` passes -- offsets,
 velocity, SPD, N.LEN 1/32..1/4 within a millisecond, no stuck notes. The builds
-before it and what each taught are in `docs/ideas-backlog.md` section 10.
+before it and what each taught are in `docs/plans/ideas-backlog.md` section 10.
 
 | on a MIDI track, arp ON | means |
 |---|---|
@@ -94,7 +94,7 @@ from dnfw.patch.assemble import assemble, available
 MAIN_OS = 3
 BASE = 0x40000400
 
-# One of the three clean 896-byte runs (docs/code-caves.md). lfo-waves boots
+# One of the three clean 896-byte runs (docs/design/system/code-caves.md). lfo-waves boots
 # from 0x402cfa6c and lfo4-tick6a lives at 0x402dff5c; this one is left.
 CAVE = 0x402D0BA4
 CAVE_CAP = 896

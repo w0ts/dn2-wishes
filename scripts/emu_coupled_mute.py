@@ -10,7 +10,7 @@ Links: 1 H turns MUTE ON (the track's sound keeps it: fx_get FX_MUTE; the panel'
 2 the mask names track 3 (ms_mask); 3 muted, every voice playing track 3 has the frame's LEVEL and
 its three FX sends at 0, and the DSP's record +0x22c (the LEVEL it unpacked) 0; 4 the other voices'
 LEVEL as unmuted; 5 the track still plays: its voice's block after the chain (TRACK_BUFFERS, the
-TRK source FLEX records, docs/link-research.md B) as loud muted as unmuted (within 3 dB); 6 MUTE
+TRK source FLEX records, docs/research/sharc/link-research.md B) as loud muted as unmuted (within 3 dB); 6 MUTE
 OFF gives LEVEL and the sends back.
 
 Negative control (--break nomute): H is not turned, MUTE stays OFF: fails at 1 (and 3).

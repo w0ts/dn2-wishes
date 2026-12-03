@@ -1,7 +1,7 @@
 """Disassembly via GNU binutils objdump — the reference engine.
 
 This is the only decoder currently trusted for this CPU. Everything else gets
-checked against it; see `docs/mainos-image.md` and `image.instruction`.
+checked against it; see `docs/research/os-file/mainos-image.md` and `image.instruction`.
 
 binutils is not bundled and is not a Python dependency. It is looked for under
 the several names it ships as, because the package differs by platform: a
@@ -100,7 +100,7 @@ def require_tool() -> Tool:
             "no m68k objdump found, natively or in WSL (tried: " + ", ".join(NAMES) + "). "
             "It is the only decoder confirmed to read ColdFire V4e correctly. On Windows: "
             "`wsl -u root apt-get install -y binutils-m68k-linux-gnu`. "
-            "See docs/mainos-image.md for why another disassembler is not a substitute."
+            "See docs/research/os-file/mainos-image.md for why another disassembler is not a substitute."
         )
     return tool
 

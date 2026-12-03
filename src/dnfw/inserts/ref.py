@@ -3,13 +3,13 @@ code (dnfw.inserts.program) does it, so the two agree bit for bit (the SHARC run
 assembled code to this module).
 
     r = Ref()
-    r.block(par_bytes, buffers, route)   # par_bytes: the records, 32 x 8 bytes (track t's slot j at
-                                         # 8 (2 t + j): type | instance << 4, MIX, K1..K6),
+    r.block(par_bytes, buffers, route)   # par_bytes: the records, 64 x 8 bytes (track t's slot j at
+                                         # 8 (4 t + j): type | instance << 4, MIX, K1..K6),
                                          # buffers: the 16 voice slots' 32 floats, changed in place;
                                          # route: the track each slot plays (default slot s plays
                                          # track s; a value past 15 plays none)
 Each voice slot gets the inserts of the track it plays (a track on several voices gets them on each),
-slot 1 then slot 2; a (voice slot, insert slot)'s state starts from zeros whenever its track or that
+slot 1 (INSERT 1) then slots 2..4 (FX 1/3's swaps, 2026-11-28); a (voice slot, insert slot)'s state starts from zeros whenever its track or that
 insert slot's type changes.
 
 FUZZ (K1 DRIV, K2 TONE, K3 BIAS, K4 PRE, K5 GATE, K6 LEV), per sample x:
@@ -25,7 +25,7 @@ A track whose M.SEL changes starts its insert from zeros.
 SUB, DIST, GATER and RING (2026-11-09) are ported from Optimist (GPL-3.0-only, the User's own):
 firmware/src/fx/insfx/insfx.c (ifx_mod: RING, SUB), firmware/src/fx/fx.c (dist_gains, dist_run: DIST),
 firmware/src/fx/insfx/gater.c (GATER, its patterns IGT_PAT); rewritten here in float32, what changed in
-docs/inserts.md. DIST runs FUZZ's sample loop (fz_loop) with its own block values. 2026-11-10: types
+docs/design/effects/inserts.md. DIST runs FUZZ's sample loop (fz_loop) with its own block values. 2026-11-10: types
 9..12 on the two-slot design, in either slot, each (voice slot, insert slot) its own state; GATER's
 clock word at design.CLK (the values' word 1).
 """
@@ -44,18 +44,21 @@ class Ref:
         self.last = [(0, 0)] * D.RECORDS         # per (voice slot, insert slot): (type, track) it last ran
         self.ring = [np.zeros(D.TP_RING, F) for _ in range(D.RECORDS)]
         self.au = [[F(0), F(0)] for _ in range(D.RECORDS)]   # AUTO's powers (design.AUTO_L2): Pin, Pout
-        self.tpg = [0] * D.RECORDS               # TAPE's PGAIN bytes by record (design.TP_PG_DDR; the caller sets them)
+        self.tpg = [0] * D.TRACKS                # TAPE's PGAIN bytes by track (design.TP_PG_DDR; the caller sets them)
+        self.tape_auto_late = False              # (2026-11-30, tapeclick) True: AUTO measures TAPE's delayed output, as
+                                                 # until then (the click at a note's start; the runner's control only)
 
     def block(self, par: bytes, bufs, route=None, tempo: int = 0, clk: int = 0) -> None:
         """TEMPO: the frame's BPM x 120 (0: 120 BPM); CLK: the ColdFire's clock word (design.CLK)"""
         self.tempo, self.clk = tempo & 0xFFFF, clk & 0xFFFFFFFF
-        for i in range(D.RECORDS):                 # i = 2 t + j: voice slot t, insert slot j
-            t, j = i >> 1, i & 1
+        for i in range(D.RECORDS):                 # i = 4 t + j: voice slot t, insert slot j (2026-11-28)
+            t, j = i // D.SLOTS, i % D.SLOTS
             tr = t if route is None else route[t] & 0xFFFF
-            if tr > 15 or j == 1 and D.moved(par, tr):   # (2026-11-11: a moved slot 2: the bus pass runs it)
+            if tr > 15:
                 self.last[i] = (0, 0)            # (2026-11-14) not run: when it runs again, from silence
                 continue
-            self.one(i, tr, par[8 * (2 * tr + j):8 * (2 * tr + j) + 8], bufs[t], 2 * tr + j)
+            r = D.rec(tr, j)
+            self.one(i, tr, par[8 * r:8 * r + 8], bufs[t], r)
 
     def one(self, k: int, tr: int, v: bytes, buf, ri: int | None = None) -> None:
         """record V (played by track TR) over BUF in place, with state / ring K (program.one)"""
@@ -72,7 +75,7 @@ class Ref:
         p = [F(b) * F(1 / 127) for b in v[1:8]]
         self.k = k
         self.fz_auto = bool(v[0] & D.FZ_AUTO_BIT)
-        self.ri = 2 * tr + 1 if ri is None else ri    # the record (TAPE's PGAIN; a moved slot 2: the track's slot 2)
+        self.ri = D.rec(tr, 0) if ri is None else ri  # the record (TAPE's PGAIN: INSERT 1's alone, 2026-11-28)
         if sel == D.FUZZ:
             self.fuzz(self.st[k], p, buf)
         elif sel == D.TAPE:
@@ -118,6 +121,9 @@ class Ref:
         g = exp2(g)
         k = pre * F(D.FZ_PRE_MAX)
         thr = gate * F(D.FZ_GATE_MAX)
+        if thr == F(0.0):
+            s[2] = F(1.0)                        # (2026-11-29, fx-cost) no gate: gg 1, no fade-in from a fresh state
+                                                 # (as DIST's): it rested never on silence (gg creeping up from 0)
         v = dict(g=g, k=k, thr=thr, pa=F(D.FZ_PRE_A), rel=F(D.FZ_ENV_REL), a1=F(1.0), lv=lev, kl=F(0.0),
                  au=self.fz_auto, at=lev)
         self.fz_loop(s, v, tone, bias, mod, buf)
@@ -256,14 +262,14 @@ class Ref:
         lp, seed, wp = s[0], int(s[4]), int(s[5])
         ring = self.ring[t]
         d = d0
-        b = self.tpg[self.ri] & 0x7F                 # PGAIN (2026-11-13): 7-bit two's complement dB, 0 x 1.0
+        b = (self.tpg[self.ri // D.SLOTS] if self.ri % D.SLOTS == 0 else 0) & 0x7F                 # PGAIN (2026-11-13): 7-bit two's complement dB, 0 x 1.0
         pg = F(1.0)
         if b:
             pg = F(b - 128 if b >= 64 else b)
             pg = pg * F(D.TP_PG_DB)
             pg = exp2(pg)
-        ac = self.auto_gain(self.fz_auto, pg)
-        si = so = F(0.0)
+        ac = self.auto_gain(self.fz_auto, pg if self.tape_auto_late else F(1.0))
+        si = sy = sl = F(0.0)
         for j in range(D.BLOCK):
             x = F(buf[j])
             x = max(x, F(-D.IN_MAX))
@@ -277,6 +283,7 @@ class Ref:
             den = t2 * F(9.0)
             den = den + F(27.0)
             y = num * recip(den)
+            sy = sy + y * y
             wp = (wp + 1) & (D.TP_RING - 1)
             ring[wp] = y
             d = d + step
@@ -296,13 +303,15 @@ class Ref:
             o = lp + n
             o = o * pg
             si = si + x * x
-            so = so + o * o
+            sl = sl + o * o
             o = o * ac
             o = o - x
             o = o * mod
             buf[j] = x + o
         s[0], s[1], s[2], s[3], s[4], s[5] = lp, phw, phf, d1, seed, wp
-        self.auto_end(si, so)
+        # (2026-11-30, tapeclick) AUTO's out power: the saturation's before the delay (time-aligned with the dry's),
+        # without PGAIN, and its T 1.0: the gain is PGAIN x sqrt(Pin / Pout) as before, the powers no longer 2.7 ms apart
+        self.auto_end(si, sl if self.tape_auto_late else sy)
 
     @staticmethod
     def pole_c(p, w, l2) -> np.float32:
@@ -323,7 +332,7 @@ class Ref:
         mod, amnt, symm, shpe, tone, lev, auto = p
         g = amnt * F(D.FD_GAIN_OCT)
         g = exp2(g)
-        b = symm - F(0.5)
+        b = symm - F(D.FD_SYMM_ZERO)             # (2026-11-29, fx-cost) SYMM 64 = no bias (0.5 left +0.0079: a DC tail)
         b = b * F(2 * D.FD_BIAS_MAX)
         c = self.tone_c(tone)
         dx, dy, tl = s[0], s[1], s[2]

@@ -6,15 +6,14 @@
  *
  * DIR holds the Python side's MAIN OS for each case (`test/test_js_platform.py`
  * writes them): lfowaves.bin, bootscreen.bin (a static mark, the diagonal
- * y = x / 2), waves_boot.bin (lfowaves then bootscreen) and trio.bin (lfowaves,
- * bootscreen, lfo4). Every image is rebuilt, re-signed and reloaded before the
+ * y = x / 2) and waves_boot.bin (lfowaves then bootscreen; lfo4 joined them until
+ * its removal, 2026-11-29). Every image is rebuilt, re-signed and reloaded before the
  * next mod sees it, and each rebuilt image must verify.
  */
 import { readFileSync, writeFileSync } from "node:fs";
-import { build, load, replacement, verify } from "../site/js/firmware.js";
-import * as lfo4 from "../site/js/mods/lfo4.js";
-import * as lfowaves from "../site/js/mods/lfowaves.js";
-import * as bootscreen from "../site/js/mods/bootscreen.js";
+import { build, load, replacement, verify } from "../upstream-site/js/firmware.js";
+import * as lfowaves from "../upstream-site/js/mods/lfowaves.js";
+import * as bootscreen from "../upstream-site/js/mods/bootscreen.js";
 
 const arg = (n) => { const i = process.argv.indexOf(`--${n}`); return i >= 0 ? process.argv[i + 1] : null; };
 const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
@@ -36,13 +35,11 @@ const mark = [bootscreen.imageFromPixels((x, y) => y === x >> 1)];
 const run = {
   lfowaves: (f) => lfowaves.apply(f).content,
   bootscreen: (f) => bootscreen.apply(f, mark).content,
-  lfo4: (f) => lfo4.apply(f).content,
 };
 const stock = await load(new Uint8Array(readFileSync(arg("syx"))));
 
 const cases = [["lfowaves.bin", ["lfowaves"]], ["bootscreen.bin", ["bootscreen"]],
-               ["waves_boot.bin", ["lfowaves", "bootscreen"]],
-               ["trio.bin", ["lfowaves", "bootscreen", "lfo4"]]];
+               ["waves_boot.bin", ["lfowaves", "bootscreen"]]];
 for (const [file, order] of cases) {
   let firmware = stock, content = null;
   for (const mod of order) {
@@ -55,10 +52,8 @@ for (const [file, order] of cases) {
   checks.push([`${order.join(" then ")}: MAIN OS == Python`, same(content, py(file))]);
 }
 
-const withLfo4 = await chain(stock, run.lfo4(stock));
 const withBoot = await chain(stock, run.bootscreen(stock));
 const refusals = {
-  lfowaves_after_lfo4: refusal(() => lfowaves.apply(withLfo4.firmware)),
   bootscreen_twice: refusal(() => bootscreen.apply(withBoot.firmware, mark)),
 };
 for (const [name, why] of Object.entries(refusals)) checks.push([`refuses: ${name}`, why !== null]);

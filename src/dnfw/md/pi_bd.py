@@ -1,5 +1,5 @@
 """P-I BD (and, with its own words, P-I MT): the Machinedrum's physical-model drums
-(docs/md.md), from DSP2's P-IBD / P-IMT and their host scale functions.
+(docs/design/md-mnm/md.md), from DSP2's P-IBD / P-IMT and their host scale functions.
 
 The model, as DSP2 computes it each 32-sample block:
   - an excitation table read at a pitch-dependent rate (a 48-bit position: an integer

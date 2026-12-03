@@ -1,4 +1,4 @@
-"""GND: the Machinedrum's basic generators (docs/md.md), from DSP2's GND-SN, GND-NS and
+"""GND: the Machinedrum's basic generators (docs/design/md-mnm/md.md), from DSP2's GND-SN, GND-NS and
 GND-IM and their host scale functions.
 
 Each machine is four steps on the slot's words (core.py):

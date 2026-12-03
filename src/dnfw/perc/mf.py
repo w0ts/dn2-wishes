@@ -81,7 +81,7 @@ def parse(line: str) -> int | None:
     return field(fm, xm, ym, g[5], fa, int(g[4]), int(g[6]))
 
 
-# -- the refusing wrapper (2026-11-21, scripts/mf_corpus.py, docs/selas-encoding.md "Multifunction: the corpus") --
+# -- the refusing wrapper (2026-11-21, scripts/mf_corpus.py, docs/guides/tools/selas-encoding.md "Multifunction: the corpus") --
 
 # The categories a build may carry: each read alike by selmap, digikit and dnfw.perc.mfcodec on stock's words and on
 # synthetic ones, encoded by selas (patch 0003) as Analog Devices' tools do, AND run by digikit's emulator (so the

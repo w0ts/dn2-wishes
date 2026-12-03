@@ -17,9 +17,16 @@
     python tools/dn2samples.py lib-delete 12 13         delete library entries by number
     python tools/dn2samples.py lib-info                 how full it is
 
+  link 8 (reading back, docs/design/sampling/sampler.md "Reading back (backup)"):
+    python tools/dn2samples.py read-sector 0x600000     one +Drive sector of ours, as hex
+    python tools/dn2samples.py pool-list 7              project 7's list (128 the legacy one, 255 the pool loaded now)
+    python tools/dn2samples.py pool-get 7 -o folder/    its list (list.bin) and each sample it names as a WAV
+    python tools/dn2samples.py pool-put 7 list.bin      a list.bin back into project 7 (not the one loaded now)
+    python tools/dn2samples.py lib-get 12 -o kick.wav   library entry 12 as a WAV
+
     options: --port "Digitone II" (a substring of the port name), --chunk 256 (bytes a message)
 
-What happens (docs/sampler.md): this tool lays the samples out as the DSP's pool -- a
+What happens (docs/design/sampling/sampler.md): this tool lays the samples out as the DSP's pool -- a
 directory, the names, then each sample's frames as 16-bit (dnfw.sampler.live.pool_bytes).
 From v0.16 (sample link 3) it writes the pool, a piece a message, straight onto the
 instrument's +Drive; the instrument then loads it into the DSP, 64 KB at a time, each
@@ -54,12 +61,13 @@ sys.path.insert(0, str(HERE))
 
 from dnfw.sampler import machines as SM  # noqa: E402
 from dn2probe import pack7, unpack7          # noqa: E402  (Elektron's 7-bit packing)
+import dn2readback                           # noqa: E402  (link 8: reading back)
 
 HEADER = bytes([0xF0, 0x00, 0x20, 0x3C, 0x7D, 0x01])
 HELLO, WRITE, STATUS, CLEAR, SAVE, LOAD, FORGET, BEGIN, END, DIR = 1, 2, 3, 4, 5, 6, 7, 8, 9, 10
 # v0.31 (sample link 5): the +Drive's library (csrc/sampler/lib.c); replies little-endian
 L_INFO, L_FOLDER, L_BEGIN, L_WRITE, L_END, L_LIST, L_DELETE, L_FOLDERS = 16, 17, 18, 19, 20, 21, 22, 23
-STATUS_TEXT = {0: "ok", 1: "refused", 2: "unknown command", 3: "the +Drive refused the write"}
+STATUS_TEXT = {0: "ok", 1: "refused", 2: "unknown command", 3: "the +Drive refused", 4: "busy (try again)"}
 DSP_RATE = 48000
 # HELLO's last word (link 4, v0.22): the DSP's power-on RAM check; 3 since 2026-11-19 (before, "no answer" read 2)
 RAM_CHECK_TEXT = {0: "not run yet", 1: "passed (all 400 MB load)", 2: "FAILED: only the first 128 MB load",
@@ -311,7 +319,7 @@ def cmd_send3(link, pool, names, chunk):
             break
         if st["load_state"] == 0:
             raise SystemExit("\n  the load stopped: the DSP did not take the samples (see "
-                             "docs/sampler.md); they are on the +Drive, `load` tries again")
+                             "docs/design/sampling/sampler.md); they are on the +Drive, `load` tries again")
         time.sleep(1.0)
     print(f"\r  into the DSP: done in {time.time() - t1:.0f} s"
           f"{'' if st['fast_link'] else ' (over the slow link)'}")
@@ -417,11 +425,50 @@ def lib_list(link):
     return names
 
 
+READBACK = ("read-sector", "pool-list", "pool-get", "pool-put", "lib-get")
+
+
+def readback(link, a):
+    """link 8's commands (tools/dn2readback.py)"""
+    R = dn2readback
+    if not a.files:
+        raise SystemExit(f"{a.command}: which one? (a number)")
+    n = int(a.files[0], 0)
+    if a.command == "read-sector":
+        data = R.read_sector(link, n)
+        for o in range(0, 512, 32):
+            print(f"  {n:#010x}+{o:03x}  {data[o:o + 32].hex()}")
+    elif a.command == "pool-list":
+        i = R.pool_info(link, n)
+        print(f"project {n}: {R.flags_text(i['flags'])}; the pool loaded now is project {i['owner']}'s")
+        if i["sectors"]:
+            print(f"  list: sectors {i['sector']:#x}.. ({i['sectors']}), copy {i['copy']}, sequence {i['seq']}, "
+                  f"parts {i['list_flags']} (1 meta block, 2 slice area)")
+        if i["bank_sectors"]:
+            print(f"  banks B..D: sectors {i['bank_sector']:#x}.. ({i['bank_sectors']})")
+        print(f"  the pool image: sectors {i['image_sector']:#x}.. ({i['image_sectors']} in use), "
+              f"DSP address {i['pool_ddr']:#x} = its byte 0")
+    elif a.command == "pool-get":
+        m = R.pool_get(link, n, pathlib.Path(a.out or f"pool-{n}"))
+        for s_ in m["samples"]:
+            print(f"  SAMP {s_['slot'] + 1:3d}  {s_['file']}")
+        print(f"{len(m['samples'])} sample(s) -> {a.out or f'pool-{n}'}")
+    elif a.command == "pool-put":
+        if len(a.files) < 2:
+            raise SystemExit("pool-put N LIST.BIN")
+        seq, copy = R.pool_put(link, n, pathlib.Path(a.files[1]).read_bytes())
+        print(f"project {n}: the list is in force (sequence {seq}, copy {copy})")
+    else:
+        e = R.lib_get(link, n, pathlib.Path(a.out or f"lib-{n}.wav"))
+        print(f"  entry {n}: {e['name']} ({e['frames']} frames) -> {a.out or f'lib-{n}.wav'}")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0],
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("command", choices=("hello", "send", "status", "clear", "build", "save", "load", "forget", "dir",
-                                        "lib-info", "lib-send", "lib-list", "lib-delete"))
+                                        "lib-info", "lib-send", "lib-list", "lib-delete",
+                                        "read-sector", "pool-list", "pool-get", "pool-put", "lib-get"))
     ap.add_argument("--folder", default="INCOMING", help="lib-send: the library folder (made if new)")
     ap.add_argument("--keep", action="store_true", help="send: then save on the +Drive")
     ap.add_argument("files", nargs="*")
@@ -454,6 +501,10 @@ def main(argv=None):
             print(f"sample link {proto}: room for {room / 2 ** 20:.0f} MB of samples, the pool at DSP 0x{ddr:08x}")
             if ram is not None:
                 print("  the DSP's RAM check: " + RAM_CHECK_TEXT.get(ram, str(ram)))
+        elif a.command in READBACK:                         # link 8: reading back
+            if proto < dn2readback.PROTO_READBACK:
+                raise SystemExit(f"{a.command} needs sample link 8 on the instrument (it has {proto})")
+            readback(link, a)
         elif a.command.startswith("lib-"):                 # v0.31 (link 5): the +Drive's library
             if proto < 5:
                 raise SystemExit("the library needs v0.31 or later on the instrument")

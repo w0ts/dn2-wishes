@@ -265,7 +265,7 @@ FLT_UNITS = {36: ("hz", _CUT), 37: ("pct", None), 38: ("mode", None), 44: ("mode
              47: ("hz", _CUT), 48: ("pct", None), 49: ("spct", None)}
 
 
-# the send pages' second page (csrc/fxpage/fxp.c, docs/fxpage.md): page (0 Delay with XDLY, 1 Reverb with FDN8 /
+# the send pages' second page (csrc/fxpage/fxp.c, docs/design/effects/fxpage.md): page (0 Delay with XDLY, 1 Reverb with FDN8 /
 # LONG) and place 0..7 -> kind and curve, from the engines' own derivations (dnfw.xdly.design / fdn8.design derive):
 # 2026-11-13, the User: no bare 0..127; were all percent. Delay A (TIME) is stock's cell, its record's formatter
 def _fxp_units() -> dict[int, dict[int, tuple]]:
@@ -404,7 +404,7 @@ _STOCK_PCT = (10, 37, 40, 47, 55, 58, 65, 72, 80, 90, 100, 105, 108, 109, 110, 1
               295, 298, 299,                                        # SWARMER
               304, 319)
 STOCK_UNITS: dict[int, tuple] = {r: ("pct", None, False, STOCK_PLAIN) for r in _STOCK_PCT}
-# phase 2, a fitted law (docs/stock-units.md has the points): the Multimode filter's FREQ, its cutoff (the 2-pole
+# phase 2, a fitted law (docs/design/ui/stock-units.md has the points): the Multimode filter's FREQ, its cutoff (the 2-pole
 # low-pass's -90 degree point) = 2^(2.2692 + 0.09521 knob) Hz, measured in the SHARC runner at knobs 32..124 (within
 # +4.3 % at 32, +-1.2 % from 80 on); under 32 (a cutoff below ~40 Hz, under the track's DC blocker) extrapolated
 STOCK_UNITS[36] = ("hz", lambda k: 2.0 ** (2.2692 + 0.09521 * k), False, 0x400E305A)
@@ -413,7 +413,7 @@ _STOCK_FMT_OF = {44: STOCK_PLAIN, 45: STOCK_PLAIN, 46: 0x400E381A, 48: 0x400E381
                  61: STOCK_PLAIN, 62: STOCK_PLAIN, 63: 0x400E37DC, 64: 0x400E381A, 66: 0x400E381A}
 STOCK_MACHINE_IDS = range(200, 301)           # the machines' own records: their text only on a stock machine's track
 
-# phase 2: what was measured in Elektron's DSP (scripts/stock_units_measure.py, docs/stock-units.md), one entry a
+# phase 2: what was measured in Elektron's DSP (scripts/stock_units_measure.py, docs/design/ui/stock-units.md), one entry a
 # quantity: its records, its unit, how it was found, and its value at each knob 0..127 (null: no end, INF). Read
 # exactly a knob (the GLID kind's table), so no curve between measured points
 _MEASURED = pathlib.Path(__file__).with_name("stock_measured.json")

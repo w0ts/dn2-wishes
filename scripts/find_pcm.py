@@ -2,12 +2,12 @@
 
 ## Why this is askable now and was not before
 
-`docs/ideas-backlog.md` §3 parked the PCM hunt on one sentence: *"the first job
+`docs/plans/ideas-backlog.md` §3 parked the PCM hunt on one sentence: *"the first job
 is to map `blob`'s internal layout and find its index, not to look for a WAV-like
 header."* There is no header to look for — the DN2's `blob` is an ADI boot
 stream, and its contents are whatever the DSP was linked with.
 
-That layout now exists (`docs/sharc-code-map.md`, `docs/sharc-reading.md`): nine
+That layout now exists (`docs/research/sharc/sharc-code-map.md`, `docs/research/sharc/sharc-reading.md`): nine
 regions, two of them code, the rest data, each at a known address. So the
 question stops being "where in 837 KB" and becomes "which of these four data
 regions holds audio, and where inside them".
@@ -213,7 +213,7 @@ def main(argv=None) -> int:
     print("\nThe CODE rows are the control. They are instructions, established")
     print("independently by the cjump census, so whatever the detector reports")
     print("there is its false-positive rate -- read the data rows against it.")
-    print("\nMeasured on DN2 1.11 (docs/pcm-hunt.md): int16 fires on 99.9% of")
+    print("\nMeasured on DN2 1.11 (docs/research/sharc/pcm-hunt.md): int16 fires on 99.9% of")
     print("BOTH code regions, so every int16 row is noise -- compiled ColdFire")
     print("defeats this test entirely. float32 returned zero everywhere,")
     print("including on regions it could have flattered, which is why that")

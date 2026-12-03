@@ -76,9 +76,6 @@ PARTS: tuple[Part, ...] = (
          "Optimist's DRONE (after Caravel's, GPL-3.0-only): a coupled network of four generators, BEAT, glide; machine type 52."),
     Part("MNM_ANALOG2", "ANALOG 2", "machines",
          "Optimist's ANALOG 2 (GPL-3.0-only): two oscillators, sync, swarm, drive, its filter and models; machine type 51."),
-    Part("MNM_JUNO", "JUNO", "machines",
-         "Optimist's JUNO (fm-106 / KR-106, GPL-3.0-only): the Juno-106 DCO, VCF on ANALOG 2's OTA core, HPF, "
-         "its ADSR; machine type 50."),
     Part("MNM_DRUM", "DRUM", "machines",
          "DRUM: one synth drum machine, its type on page 1 H (KICK first; SNARE, CLOSED / OPEN HAT, TOM to come), "
          "machine type 56."),

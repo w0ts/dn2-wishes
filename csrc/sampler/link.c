@@ -1,4 +1,4 @@
-/* The sample link on the ColdFire (v0.16, docs/sampler.md): your samples on the +Drive,
+/* The sample link on the ColdFire (v0.16, docs/design/sampling/sampler.md): your samples on the +Drive,
  * loaded into the DSP's pool; the DSP's recordings saved back to the +Drive.
  *
  *   computer --USB SysEx--> smp_rx --> the +Drive's pool image (eMMC, 64 KB at a time)
@@ -9,7 +9,7 @@
  * The +Drive keeps an IMAGE of the pool as the DSP holds it, byte for byte: directory,
  * names, then each sound's frames (dnfw.sampler.live.pool_bytes), and since v0.16 the
  * recorder's slots too. Ours is a region of the eMMC the DN2 never uses: the stock
- * storage code reads and writes nothing above 2,224 MiB (docs/drive-storage-research.md);
+ * storage code reads and writes nothing above 2,224 MiB (docs/research/storage/drive-storage-research.md);
  * ours starts at sector 0x600000 (3 GiB): a header sector, then the image. Read and
  * written through the stock block driver (0x4012c87a / 0x4012ca60, under its own mutex),
  * and only inside that region and inside the device.
@@ -20,10 +20,10 @@
  * must be the ColdFire's own. A chunk that does not check out is sent again; seven times
  * wrong and loading stops (STATUS reports the link down). v0.20: nothing goes by the
  * frame's words any more: the words at 2650.. that v0.14..v0.19 used are the DSP's
- * per-track routing (docs/link-research.md, "Who sets the two tables"), and writing
+ * per-track routing (docs/research/sharc/link-research.md, "Who sets the two tables"), and writing
  * packets there is what made the stock voices buzz after a sample track was used.
  *
- * The TDM link (docs/link-research.md): ColdFire -> DSP in slots 8..15, which stock never
+ * The TDM link (docs/research/sharc/link-research.md): ColdFire -> DSP in slots 8..15, which stock never
  * fills with data and the DSP never reads; DSP -> ColdFire in slots 14..15, which neither
  * side's stock code touches. Each slot carries a 16-bit unit under the tag byte 0xA5
  * (dnfw.sampler.machines), so either justification of the 24 bits on the wire decodes.
@@ -46,13 +46,19 @@
  *                SCAN's: u32 non-finite words, u32 the first one's index (0xFFFFFFFF none),
  *                u32 done (its sequence, low 16, when the range is scanned), u32 its sequence
  *  25 SCAN    u32 DSP byte address, u32 words -> u16 seq: the DSP counts the non-finite
- *                words there, VERIFY_CHUNK a block (docs/timing-model.md)
+ *                words there, VERIFY_CHUNK a block (docs/research/coldfire/timing-model.md)
  *  26 DROP    u8 folder -> v0.35: an empty library folder (not INCOMING or RECORDED) removed;
  *                status 1 if it is not empty or not there (lib.c, with 16..23)
- *  32 TLM     -> 2026-11-11: the telemetry frame (docs/device-tests.md), 32 words, read only: the build
+ *  32 TLM     -> 2026-11-11: the telemetry frame (docs/guides/tools/device-tests.md), 32 words, read only: the build
  *                id, the DSP and ColdFire loads, the heap, the load labels, the insert skips, the
  *                HOLD counters, the A2 filter counts, each slot's cost
- *  33..43    2026-11-11: the test channel (csrc/devtest/devtest.c, docs/remote-ui-protocol.md): BUILDINFO,
+ *  44..46    2026-11-23: live control (csrc/livectl/live.c, docs/design/live-control/live-control.md): LIVE, MIXER, STEPS;
+ *                47 is the unit's own push (the notes the sequencer plays), never a request; 48 STEP, 49 TRACK
+ *                (stage 2, edit.c); 50 SCALE, 51 PATTERNS, 52 SONG (stage 4, info.c, read-only); 53 PLAY, 54 MESSAGE
+ *                (stage 5, play.c, msg.c); 55 SCALE SET, 56 MIXER SET, 57 MUTE SET (stage 6, set.c); 58 RECORD (stage 7,
+ *                rec.c); 59 CHAIN, 60 PATTERN, 61 TRANSPORT (stage 8, seq.c); 62 JANK PAGE, 64 JANK OPEN (jank.c), 65 LINK
+ *                MODE (linkmode.c) (stage 9; 63 JANK KEY and 66 LINK REQUEST are the unit's pushes, never requests)
+ *  33..43    2026-11-11: the test channel (csrc/devtest/devtest.c, docs/guides/tools/remote-ui-protocol.md): BUILDINFO,
  *                SWITCH, PEEK, COUNTERS, TRACE, STATE, SCREEN, ARM, KEY, PROFILE (prof.c); a test build only
  *  27 ENTRY   u8 slot -> v0.35: its 16-byte pool entry (base, frames, rate, format word, little
  *                endian), its 8-byte short name, u32 the pool's DSP address
@@ -86,7 +92,8 @@ typedef unsigned char u8;
 #define NAME(k) (page_of(G_BANK(k)) + NAMES_OFFSET + NAME_BYTES * G_SLOT(k))
 _Static_assert(SMP_MIRROR_BYTES >= 0x10000u + 3u * 0x10000u, "the stages fit in our RAM");
 
-#define REPLY_TAIL ((volatile u16 *)0x80005E40u)                    /* 0x800053a4 + 0xa9c: the DSP's status */
+#include "../include/reply.h"
+#define REPLY_TAIL_AT 0xA9Cu                                        /* 0x800053a4 + 0xa9c: the DSP's status */
 /* OS 1.12: stock's SSI buffers moved +0x8000 (not BSS's +0x1000): the TX base is the
  * operand of stock's addi.l at 0x4002608a, 0x4e6e0100 in 1.11 and 0x4e6e8100 in 1.12 (all 8
  * operand sites in the ISR, same addresses in both images); RX is TX - 0x1000 in both.
@@ -97,7 +104,7 @@ _Static_assert(SMP_MIRROR_BYTES >= 0x10000u + 3u * 0x10000u, "the stages fit in 
 #ifndef TLM_BUILD
 #define TLM_BUILD 0x00470001u                 /* the telemetry frame's build id: 0.47, frame format 1 */
 #endif
-#define PROTO 7                                 /* v0.40: FOLDER IN (30), TREE (31): folders in folders; v0.35: DROP (26); v0.31: the library (16..23); v0.22: 400 MB, the recordings' area a hole */
+#define PROTO 9                                 /* link 9 (2026-12-01, upstream v0.79's link 8 renumbered: 32 and 33 are our TLM and test channel): MOVE (77), MOVE FOLDER (78); link 8: READ (11), POOL (14), LIB ENTRY (15): reading back (docs/design/sampling/sampler.md); v0.40: FOLDER IN (30), TREE (31): folders in folders; v0.35: DROP (26); v0.31: the library (16..23); v0.22: 400 MB, the recordings' area a hole */
 #define BLK_READ  ((int (*)(u32, u32, void *))0x4012C87Au)          /* (sector, bytes, buf) -> 0 ok */
 #define BLK_WRITE ((int (*)(u32, u32, const void *))0x4012CA60u)
 #define BLK_READY (*(volatile u32 *)0x4461C68Cu)                    /* the device is up */
@@ -319,9 +326,13 @@ u32 smp_command(u32 cmd, u32 src, u32 chan, u32 thres, u32 dest_frames)
 /* the DSP's status from the SPI reply's tail, if it checks out: 16 halves */
 int smp_status(u16 *out)
 {
-    u32 sum = LINK_SEED;
-    for (int k = 0; k < 16; k++)
-        out[k] = REPLY_TAIL[k];
+    u32 sum = LINK_SEED, at;
+    do {                                        /* (2026-12-02, reply.h) a flip meanwhile (a task preempted by the
+                                                   audio interrupt): the newer reply, read again */
+        at = REPLY_AT(REPLY_TAIL_AT);
+        for (int k = 0; k < 16; k++)
+            out[k] = ((volatile u16 *)at)[k];
+    } while (at != REPLY_AT(REPLY_TAIL_AT));
     for (int k = 0; k < 15; k++)
         sum += out[k];
     return (out[0] & 0xFF00u) == STATUS_MAGIC && (u16)sum == out[15];
@@ -385,7 +396,7 @@ volatile u32 smp_load_peak __attribute__((section(".data"))) = 0;
 volatile u32 smp_load_at __attribute__((section(".data"))) = 0;
 volatile u32 smp_load_seen __attribute__((section(".data"))) = 0;
 
-/* v0.34: the DSP's output guard's record (dnfw.perc.guard BLOWN_*; docs/timing-model.md):
+/* v0.34: the DSP's output guard's record (dnfw.perc.guard BLOWN_*; docs/research/coldfire/timing-model.md):
  * from the idle packets' units 19..22. A voice that went non-finite was wiped; this says
  * which, its machine, and where its memory first held a non-finite word, so the unit itself
  * can say what poisons a voice (the owner's O13: P-I machines dead on the same voices) */
@@ -440,13 +451,21 @@ int smp_skipped_any(void)                       /* any voice, or an insert block
  * sounding" (word 23) counts the slots over TLM_SOUNDING, not the slots with a cost. */
 #define TLM_SOUNDING (8000u / 16u)
 volatile u16 smp_tlm_cost[16] __attribute__((section(".data"))) = {0};
+/* 2026-11-26 (link-wd): the DSP's frame guard record from its link packets (LK_MAGIC, every 64th idle packet, on the
+ * TDM link: it arrives with the SPI link dead): DROPS, DROP_MASK, SAME, SPI_PAGE, SPI_NEW, SPI_RUN, SPI_RUN_MAX, the
+ * last frame counter, blocks with no new frame now and the most, STALE, FADES, FADE_MASK, IN_MASK (dnfw.perc.fresh,
+ * each held at 0xFFFF);
+ * smp_lk_at the period of the last one (| 1), smp_lk_n how many came. Nothing in the firmware reads them. */
+volatile u16 smp_lk[LK_UNITS] __attribute__((section(".data"))) = {0};
+volatile u32 smp_lk_at __attribute__((section(".data"))) = 0;
+volatile u32 smp_lk_n __attribute__((section(".data"))) = 0;
 volatile u16 smp_tlm_nfil __attribute__((section(".data"))) = 0;
 volatile u16 smp_tlm_ndry __attribute__((section(".data"))) = 0;
 
 /* track T's playhead as a fraction x POS_ONE, or -1: none (nothing playing, or no news from
  * the DSP for a while) */
 /* v0.30: the DSP sends a position per VOICE (its slot's state), not per track; with the
- * DN2's voice allocation track t's notes play on any voice (docs/link-research.md: the
+ * DN2's voice allocation track t's notes play on any voice (docs/research/sharc/link-research.md: the
  * ColdFire's slot -> track table 0x80005308, which the frame builder sends as the DSP's
  * routing). v0.25..v0.29 drew voice t's position for track t: right only while voice t
  * played track t (the owner: the playing-slice marker lagged the sound). Now the voices
@@ -512,6 +531,8 @@ static int rt_take(volatile u32 *w, volatile u32 *gen, u32 *seen)
 }
 
 u32 smp_rx_sh __attribute__((section(".data"))) = 0;
+u32 f2_sent __attribute__((section(".data"))) = 0;      /* 2026-11-22: FILTER 2's packets sent (the checks; 2026-11-26:
+                                                         * two a change, the slots and the header) */
 u32 as_sent __attribute__((section(".data"))) = 0;     /* 2026-11-20: AMP ON/OFF's mask the DSP was last sent (the checks) */   /* the receive slots' justification (scope.c) */
 
 /* the second page's words: a directory page job (loads, the power-on page) wrote over them, send again after it;
@@ -545,9 +566,10 @@ void smp_tdm(u32 h)
      * INS_REPEAT times) */
     extern void ins_period(void);
     extern int ins_due;
-    extern const u32 *ins_take(void);
+    extern const u32 *ins_take(u32 *off);   /* (2026-11-28: area 1, then area 2 the next send) */
     ins_period();
     const u32 *ins_w = 0;
+    u32 ins_off = INS_OFFSET;
     int ins_left = !is_cmd && ins_due;          /* (the kinds below wait while it is due) */
     /* the send pages' second page (csrc/fxpage): after a change of its values, and after a directory page job that
      * covered its words (a load's page writes zeros there); only when something is not at its default, or the DSP
@@ -619,23 +641,56 @@ void smp_tdm(u32 h)
             asw_left = INS_REPEAT;
         }
     }
+    /* 2026-11-22 (FILTER 2, csrc/filter2/f2.c): its words for f2.asm (it reads them every block). After the READY page
+     * (smp_tables 2, which zeroes its header: every slot off), when they moved, at most every 2 periods, every 4 while a
+     * sample job runs (the User: the loads keep most packets); once (a lost packet: the next change, or the heal every
+     * 2 s while a voice is ON). 2026-11-26 (4 words a slot, dnfw.filter2.design): two packets, the slots' F2_SLOT_WORDS
+     * at F2_SLOTS_OFF (the pool's area after PARA's rows, not zeroed at boot) first, then the header's F2_HDR_WORDS
+     * (MAGIC | counter, ON | PAR) at F2_POOL_OFF (the READY page's words after AMP ON/OFF's): a header never reaches the
+     * DSP ahead of its slots */
+    extern int f2_take(u32 *w, u32 *seen);
+    static u32 f2_seen __attribute__((section(".data"))) = 0;
+    static u32 f2_left __attribute__((section(".data"))) = 0;
+    static u32 f2_at __attribute__((section(".data"))) = 0;
+    static u32 f2_heal __attribute__((section(".data"))) = 0;
+    static u32 f2_w[F2_WORDS] __attribute__((section(".data")));
+    if (!is_cmd && !ins_left && !fxp_left && !tpg_left && !lvw_left && !asw_left && !f2_left && smp_tables == 2
+        && periods - f2_at >= (job_running ? 4u : 2u)) {
+        if (f2_w[1] && periods - f2_heal >= 3000u)
+            f2_seen--;                          /* (the heal: the same words again) */
+        if (f2_take(f2_w, &f2_seen)) {
+            f2_at = f2_heal = periods;
+            f2_left = 2;                        /* the slots, then the header */
+        }
+    }
+    /* 2026-11-28 (the debug monitor's DSP mailbox, csrc/devtest/monitor.c, dnfw.waverider.mbx): its two request words
+     * for mbx.asm (it reads them every block) at MBX_POOL_OFF, the READY page's words after FILTER 2's. Sent when the
+     * monitor has a new request, INS_REPEAT times (a lost packet: the next ones), after every other kind */
+    extern int mbx_take(u32 *w);
+    static u32 mbx_left __attribute__((section(".data"))) = 0;
+    static u32 mbx_w[2] __attribute__((section(".data")));
+    if (!is_cmd && !ins_left && !fxp_left && !tpg_left && !lvw_left && !asw_left && !f2_left && !mbx_left && smp_tables == 2
+        && mbx_take(mbx_w))
+        mbx_left = INS_REPEAT;
     /* (2026-11-16..17 the TDM link sent PARA's chord rows here; since 2026-11-17 they ride in each voice's own frame
      * words, csrc/para/one.c pv_out: the link's row came a period or more after the voice's note-on) */
     int is_ins = ins_left;
     if (is_ins)
-        ins_w = ins_take();                     /* (its change word moved if its words differ from the last packet's) */
+        ins_w = ins_take(&ins_off);             /* (its change word moved if its words differ from the last packet's) */
     int is_fxp = !is_cmd && !is_ins && fxp_left;
     int is_tpg = !is_cmd && !is_ins && !is_fxp && tpg_left;
     int is_lvw = !is_cmd && !is_ins && !is_fxp && !is_tpg && lvw_left;
     int is_asw = !is_cmd && !is_ins && !is_fxp && !is_tpg && !is_lvw && asw_left;
-    int is_blank = !is_cmd && !is_ins && !is_fxp && !is_tpg && !is_lvw && !is_asw && blank_left;
+    int is_f2 = !is_cmd && !is_ins && !is_fxp && !is_tpg && !is_lvw && !is_asw && f2_left;
+    int is_mbx = !is_cmd && !is_ins && !is_fxp && !is_tpg && !is_lvw && !is_asw && !is_f2 && mbx_left;
+    int is_blank = !is_cmd && !is_ins && !is_fxp && !is_tpg && !is_lvw && !is_asw && !is_f2 && !is_mbx && blank_left;
     if (is_rt)
         for (int j = 0; j < CMD_WORDS; j++)
             cw[j] = rt_cw[j];
     else if (is_cmd)                            /* a command first: the command block's words */
         for (int j = 0; j < CMD_WORDS; j++)
             cw[j] = cmdq[cmd_tail % CMDQ][j];
-    if (is_cmd || is_ins || is_fxp || is_tpg || is_lvw || is_asw || is_blank || (job_data && job_fast_next < job_n)) {
+    if (is_cmd || is_ins || is_fxp || is_tpg || is_lvw || is_asw || is_f2 || is_mbx || is_blank || (job_data && job_fast_next < job_n)) {
         volatile u32 *t = TDM_TX(h);
         u32 k = job_fast_next, n = job_n - k, off = job_base + k;
         if (is_cmd) {
@@ -645,7 +700,7 @@ void smp_tdm(u32 h)
         } else if (is_ins) {
             k = 0;
             n = INS_WORDS;
-            off = INS_OFFSET / 4u;
+            off = ins_off / 4u;
         } else if (is_fxp) {
             k = 0;
             n = FXP_WORDS;
@@ -662,6 +717,14 @@ void smp_tdm(u32 h)
             k = 0;
             n = 1;
             off = AS_POOL_OFF / 4u;
+        } else if (is_f2) {
+            k = 0;
+            n = f2_left == 2u ? F2_SLOT_WORDS : F2_HDR_WORDS;
+            off = (f2_left == 2u ? F2_SLOTS_OFF : F2_POOL_OFF) / 4u;
+        } else if (is_mbx) {
+            k = 0;
+            n = 2;
+            off = MBX_POOL_OFF / 4u;
         } else if (is_blank) {
             u32 at = (BLANK_PACKETS - blank_left) * RX_WORDS;
             k = 0;
@@ -682,7 +745,7 @@ void smp_tdm(u32 h)
              * same stores in the same order, the same sum */
             extern u32 tdm_units(volatile u32 *q, const u32 *src, u32 nn, const u8 *job, u32 sum, u32 tag);
             const u32 *src = is_cmd ? cw : is_ins ? ins_w : is_fxp ? fxp_w : is_tpg ? tpg_w : is_lvw ? &lvw_w
-                             : is_asw ? &asw_w : 0;
+                             : is_asw ? &asw_w : is_f2 ? (f2_left == 2u ? f2_w + F2_HDR_WORDS : f2_w) : is_mbx ? mbx_w : 0;
             u32 nn = is_blank ? 0u : n < RX_WORDS ? n : RX_WORDS;
             sum = tdm_units(t + 8 + 4, src, nn, src || !nn ? (const u8 *)0 : job_data + 4u * k, sum,
                             (u32)TDM_TAG << 16);
@@ -703,6 +766,11 @@ void smp_tdm(u32 h)
             lvw_left--;
         } else if (is_asw) {
             asw_left--;
+        } else if (is_f2) {
+            f2_left--;
+            f2_sent++;
+        } else if (is_mbx) {
+            mbx_left--;
         } else if (is_blank) {
             blank_left--;
             smp_blank_sent++;
@@ -728,10 +796,11 @@ void smp_tdm(u32 h)
     /* the justification, from the magic: right (TAG << 16 | v, as stock's slots arrive)
      * or left (TAG << 24 | v << 8); then every unit is read the same way */
     if (((w0 >> 16) & 0xFF) == TDM_TAG && ((u16)w0 == TX_MAGIC || (u16)w0 == POS_MAGIC || (u16)w0 == LV_MAGIC
-                                           || (u16)w0 == CLIP_MAGIC))
+                                           || (u16)w0 == CLIP_MAGIC || (u16)w0 == LK_MAGIC || (u16)w0 == MBX_MAGIC))
         sh = 0;
     else if ((w0 >> 24) == TDM_TAG && ((u16)(w0 >> 8) == TX_MAGIC || (u16)(w0 >> 8) == POS_MAGIC
-                                       || (u16)(w0 >> 8) == LV_MAGIC || (u16)(w0 >> 8) == CLIP_MAGIC))
+                                       || (u16)(w0 >> 8) == LV_MAGIC || (u16)(w0 >> 8) == CLIP_MAGIC
+                                       || (u16)(w0 >> 8) == LK_MAGIC || (u16)(w0 >> 8) == MBX_MAGIC))
         sh = 8;
     else
         return;
@@ -741,12 +810,22 @@ void smp_tdm(u32 h)
     const volatile u32 *q = r + 14, *last = r + 14 + 16 * 31;
     u16 *pv = v;
     for (;;) {
-        u32 a = *q >> sh;
+        /* (2026-11-30, cpu3: the uncached reads were ~1 % of the CPU, two single reads a row, ~0.5 % each) the row's
+         * two slots in one movem: one bus burst; the same two words (a read of the second when the first fails is
+         * a read of the same TDM word, no side effect) */
+#ifdef __m68k__
+        register u32 ra __asm__("d0");
+        register u32 rb __asm__("d1");
+        __asm__ volatile ("movem.l (%2),%0-%1" : "=d"(ra), "=d"(rb) : "a"(q) : "memory");
+#else
+        u32 ra = q[0], rb = q[1];
+#endif
+        u32 a = ra >> sh;
         if (((a >> 16) & 0xFF) != TDM_TAG)
             return;
         *pv++ = (u16)a;
         sum += (u16)a;
-        u32 b = q[1] >> sh;
+        u32 b = rb >> sh;
         if (((b >> 16) & 0xFF) != TDM_TAG)
             return;
         *pv++ = (u16)b;
@@ -763,12 +842,27 @@ void smp_tdm(u32 h)
         mix_inner_in(v[1], v[2], v[3]);
         return;
     }
+    if (v[0] == MBX_MAGIC) {                    /* 2026-11-28: the answer to the debug monitor's DSP peek (csrc/devtest/monitor.c) */
+        extern void mbx_in(const u16 *u);
+        mbx_in(v + 1);
+        return;
+    }
+    if (v[0] == LK_MAGIC) {                     /* 2026-11-26 (link-wd): the DSP's frame guard record, kept as sent */
+        for (u32 k = 0; k < LK_UNITS; k++)      /* (dnfw.sampler.machines LK_*: read by the host, scripts/link_capture) */
+            smp_lk[k] = v[1 + k];
+        smp_lk_at = periods | 1u;
+        smp_lk_n++;
+        return;
+    }
     if (v[0] == LV_MAGIC) {                     /* 2026-11-20: the mixer meters' peaks (csrc/meter/mixer.c) */
         extern void mix_lvl_in(const u16 *u);
         mix_lvl_in(v + 1);
         return;
     }
     if (v[0] == POS_MAGIC) {                    /* v0.25: idle, the voices' play positions */
+        extern void skc_packet(const u16 *u, u32 now);
+        skc_packet(v, periods);                 /* 2026-11-22: what the guard left out, since power-on (csrc/meter/skips.c;
+                                                 * first: it reads the previous packet's stamps below) */
         smp_pos_in(v + 1);
         for (int t = 0; t < 16; t++)            /* v0.30: the slots the DSP's guard skipped */
             if (v[17] >> t & 1u)
@@ -3335,6 +3429,8 @@ static const u8 sx_hdr[6] = {0xF0, 0x00, 0x20, 0x3C, 0x7D, 0x01};
 volatile u32 smp_bulk_at __attribute__((section(".data"))) = 0;
 #define BULK_BYTES 128u
 
+int smp_link_sending(void) { return up_bytes != 0; }   /* link 8: a whole-image send between BEGIN and END */
+
 int smp_bulk_recent(void)
 {
     return smp_bulk_at && (int)(FRAMES - smp_bulk_at) < 3000;
@@ -3343,10 +3439,29 @@ int smp_bulk_recent(void)
 __attribute__((optimize("no-jump-tables")))
 void smp_rx(const u8 *msg, u32 len, u32 source)
 {
+    extern void ubx_rx(const u8 *msg, u32 len, u32 source);
+    ubx_rx(msg, len, source);                   /* 2026-11-26: the USB black box (csrc/livectl/usbbox.c), every SysEx */
     if (len >= BULK_BYTES && msg[1] == 0x00 && msg[2] == 0x20 && msg[3] == 0x3C && msg[4] != 0x7D)
         smp_bulk_at = FRAMES | 1u;
     if (source != 2 && source != 4)
         return;
+    {   /* 2026-11-28 the transfer pause (pause.c): a transfer message with the "pause engine" bit, ours (7D 01) or
+         * Multitone's (7D 03), before either is routed */
+        extern int xfer_wants_pause(const u8 *msg, u32 len);
+        extern void ps_stamp(void);
+        if (xfer_wants_pause(msg, len))
+            ps_stamp();
+    }
+    if (len > 6 && msg[4] == 0x7D && msg[5] == 0x02) {   /* 2026-11-22 (ours): stock's DSP program for SAFE MODE */
+        extern int s7_rx(const u8 *msg, u32 len, u32 source);   /* (csrc/safemode/stock7rx.c) */
+        s7_rx(msg, len, source);
+        return;
+    }
+    if (len > 6 && msg[4] == 0x7D && msg[5] == 0x03) {   /* 2026-11-25 (ours): Multitone's guest receiver */
+        extern int mt_rx(const u8 *msg, u32 len, u32 source);   /* (csrc/multitone/guestrx.c) */
+        mt_rx(msg, len, source);
+        return;
+    }
     if (len < 10 || len > 7 + (RQ_MAX * 8) / 7)
         return;
     for (int k = 0; k < 6; k++)
@@ -3481,6 +3596,9 @@ void smp_rx(const u8 *msg, u32 len, u32 source)
     } else if (cmd == 12 || cmd == 13) {        /* 2026-11-13: a wishes record, PUT and GET (csrc/wishes/store.c) */
         extern u32 wish_rx(u32 cmd, const u8 *rq, u32 n, u8 *rp, u32 r, u8 *st);
         r = wish_rx(cmd, rq, n, rp, r, &rp[3]);
+    } else if (cmd == 11 || cmd == 14) {        /* link 8: READ a sector's quarter, POOL (linkread.c) */
+        extern u32 smp_lr_rx(u32 cmd, const u8 *rq, u32 n, u8 *rp, u32 r, u8 *st);
+        r = smp_lr_rx(cmd, rq, n, rp, r, &rp[3]);
     } else if (cmd == 27) {                     /* v0.35: ENTRY K -> the slot's 16-byte entry as the DSP reads it, */
         u32 k = n >= 4 ? rq[3] : 0xFFu;          /*   its 8-byte name, u32 the pool's DSP address (for dn2diag's */
         for (u32 c = 0; c < 16; c++)            /*   own entry check: a slot that previews but will not play, M5) */
@@ -3488,7 +3606,7 @@ void smp_rx(const u8 *msg, u32 len, u32 source)
         for (u32 c = 0; c < 8; c++)
             rp[r++] = dir_ok && k < POOL_SLOTS ? NAME(k)[c] : 0;
         put32(rp + r, SMP_POOL_DDR); r += 4;
-    } else if ((cmd >= 16 && cmd <= 23) || cmd == 26 || cmd == 30 || cmd == 31) {   /* v0.31 (link 5): the +Drive's library (lib.c); v0.40 30, 31 */
+    } else if ((cmd >= 15 && cmd <= 23) || cmd == 26 || cmd == 30 || cmd == 31 || cmd == 77 || cmd == 78) {   /* link 8: 15 LIB ENTRY */   /* v0.31 (link 5): the +Drive's library (lib.c); v0.40 30, 31; link 9: 77 MOVE, 78 MOVE FOLDER (upstream v0.79's 32, 33) */
         extern u32 smp_lib_rx(u32 cmd, const u8 *rq, u32 n, u8 *rp, u32 r, u8 *st);
         r = smp_lib_rx(cmd, rq, n, rp, r, &rp[3]);
     } else if (cmd == 28) {                     /* v0.39: ERASE MOD DATA, "ERASE" -> started at the */
@@ -3501,6 +3619,22 @@ void smp_rx(const u8 *msg, u32 len, u32 source)
             rp[3] = 1;
         else
             smp_er_req = 1;
+    } else if ((cmd == 70 && n >= 11) || (cmd == 71 && n >= 10)) {
+        /* 2026-11-26 (eraseall.c): 70 ERASE ALL MOD DATA, "ERASEALL"; 71 REMOVE FIRMWARE, "REMOVE" + u8 the slot
+         * (1..63). Started at the next UI pass, as 28's; status 1 when refused here, any later refusal in 29's reply */
+        static const u8 w70[8] = {'E', 'R', 'A', 'S', 'E', 'A', 'L', 'L'}, w71[6] = {'R', 'E', 'M', 'O', 'V', 'E'};
+        const u8 *w = cmd == 70 ? w70 : w71;
+        int ok = 1, len = cmd == 70 ? 8 : 6;
+        for (int k = 0; ok && k < len; k++)
+            ok = rq[3 + k] == w[k];
+        extern int smp_er_req, smp_er_state;
+        extern u32 smp_er_req_slot;
+        if (!ok || smp_er_req || smp_er_state == 1 || smp_er_state == 2)
+            rp[3] = 1;
+        else {
+            smp_er_req_slot = cmd == 71 ? rq[9] : 0;
+            smp_er_req = cmd == 70 ? 2 : 3;     /* (erase.c's poll: 2 ERASE ALL, 3 REMOVE FIRMWARE) */
+        }
     } else if (cmd == 29) {                     /* v0.39: ERASE STATUS (erase.c's smp_er_status) */
         extern u32 smp_er_status(u8 *rp, u32 r);
         r = smp_er_status(rp, r);
@@ -3574,9 +3708,18 @@ void smp_rx(const u8 *msg, u32 len, u32 source)
             scan_seq = smp_command(CMD_SCAN, get32(rq + 3), get32(rq + 7), 0, 0);
             rp[r++] = scan_seq >> 8; rp[r++] = scan_seq;
         }
-    } else if (cmd >= 33 && cmd <= 43 && cmd != 39) {   /* 2026-11-11: the test channel (csrc/devtest, a test build); 43 PROFILE */
+    } else if (cmd == 39) {                     /* 2026-11-26: USBBOX, the USB black box (usbbox.c): read only, always */
+        extern u32 ubx_req(const u8 *rq, u32 n, u8 *rp, u32 r, u8 *st);
+        r = ubx_req(rq, n, rp, r, &rp[3]);
+    } else if ((cmd >= 33 && cmd <= 43 && cmd != 39) || cmd == 80) {   /* 2026-11-11: the test channel (csrc/devtest, a test build); 43 PROFILE; 80 the debug monitor (2026-11-28) */
         extern u32 dt_rx(u32 cmd, const u8 *rq, u32 n, u8 *rp, u32 r, u8 *st);
         r = dt_rx(cmd, rq, n, rp, r, &rp[3]);
+    } else if ((cmd >= 44 && cmd <= 65 && cmd != 47 && cmd != 63) || (cmd >= 67 && cmd <= 69) || cmd == 72) {   /* 2026-11-23: live control (csrc/livectl, docs/design/live-control/live-control.md): LIVE, MIXER, STEPS; 2026-11-24 STEP, TRACK; stage 4 SCALE, PATTERNS, SONG; stage 5 PLAY, MESSAGE; stage 6 SCALE / MIXER / MUTE SET; stage 7 RECORD; stage 8 CHAIN / PATTERN / TRANSPORT; stage 9 JANK PAGE / JANK OPEN / LINK MODE (63, 66: pushes only) */
+        extern u32 lc_rx(u32 cmd, const u8 *rq, u32 n, u8 *rp, u32 r, u8 *st);
+        r = lc_rx(cmd, rq, n, rp, r, &rp[3]);
+    } else if (cmd >= 73 && cmd <= 76) {        /* 76 CUE SET (csrc/cue; 2026-12-01: it was never routed, status 2 on the unit); 2026-11-30 stage 15 (the Launchpad's step commands): 73 GRID SPEED, 74 STEP NOTES, 75 STEP MUTE (70 / 71 are Multitone's, 72 PRESET) */
+        extern u32 lc_rx(u32 cmd, const u8 *rq, u32 n, u8 *rp, u32 r, u8 *st);
+        r = lc_rx(cmd, rq, n, rp, r, &rp[3]);
     } else {
         rp[3] = 2;
     }
@@ -3584,13 +3727,28 @@ void smp_rx(const u8 *msg, u32 len, u32 source)
         tx[k] = sx_hdr[k];
     u32 m = 6 + pack7(rp, r, tx + 6);
     tx[m++] = 0xF7;
+    /* 2026-11-26 (docs/research/coldfire/usb-stall.md): a host that has stopped reading leaves stock's IN ring or its transfer
+     * descriptors full, and stock's sender then spins (or waits) in this, the MIDI task, until its 50 ms watchdog
+     * gives up on the host: the reply is left out instead (the host is not reading it), and counted */
+    extern int ubx_send_ok(u32 len, u32 keep);
+    extern void ubx_sent(u32 cmd, u32 len);
+    extern volatile u32 ubx_reply_skips, ubx_send_at;
+    if (!ubx_send_ok(m, 0)) {
+        ubx_reply_skips++;
+        return;
+    }
+    ubx_send_at = FRAMES | 1u;
     SYSEX_SEND(tx, m, 0, PORT_USB);
+    ubx_send_at = 0;
+    ubx_sent(cmd, m);
+    extern void lc_rt_kick(void);
+    lc_rt_kick();                                           /* 2026-12-03: live control's notes / playhead this reply held (livectl/rt.c) */
 }
 
 /* -- v0.25: an LFO (or any modulation) on SAMP steps through the loaded samples ----------
  *
  * The ColdFire applies modulation each tick into the per-voice parameter mirror the frame
- * is built from (0x400db390(mirror); docs/engine-state.md): mirror block b's parameter s
+ * is built from (0x400db390(mirror); docs/research/parameters/engine-state.md): mirror block b's parameter s
  * at the mirror base (MIRROR_CELL) + 34 + 202 b + 2 s, the sound on voice b at 0x800052A8 + 4 b. SAMP
  * modulated over the 128 slots mostly landed on empty ones, so a note played nothing.
  * Here, after the stock apply, a sample machine's modulated SAMP is moved by the same
@@ -3601,7 +3759,7 @@ void smp_rx(const u8 *msg, u32 len, u32 source)
  * v0.40 (a user on v0.39: "the p-locked trig doesn't play the sample you lock it to ... it
  * changes when you move the default track SAMP value, so the p-lock seems relative"): what
  * the voice is set to is its TARGET cell (the smoother's source, 0x80003af0, the same
- * layout as the mirror; docs/slides.md), which holds the sound's value or the trig's p-lock
+ * layout as the mirror; docs/design/modulation/slides.md), which holds the sound's value or the trig's p-lock
  * (stock's lock applier 0x400db1f6 writes it, and jumps the smoother there). v0.25..v0.39
  * took the sound's own SAMP (and SLCE) instead, so a lock was a "modulation" of lock - SAMP,
  * scaled by mod_scale to n/128 of it over the n loaded samples and counted from the track's
@@ -3646,12 +3804,18 @@ static int mod_scale(int k, int n)              /* a stock offset (+-127) -> +-n
  * stock apply adds on top is the modulation alone. */
 #define SMOOTH_STATE(b, s) ((volatile u32 *)(0x8000DE60u + 4u * (101u * (u32)(b) + 17u + (u32)(s))))
 
-static void snap_slots(void)
+static u32 snap_slots(void)                     /* v0.77: returns the sample and FLEX voices */
 {
+    u32 vm = 0;
     for (u32 b = 0; b < 16; b++) {
         u8 *snd = VOICE_SOUND(b);
-        if (!snd || snd[SOUND_TYPE] < 8 || snd[SOUND_TYPE] > 13)
+        if (!snd)
             continue;
+        if (snd[SOUND_TYPE] == BOUNCE_TYPE)
+            vm |= 1u << b;
+        if (snd[SOUND_TYPE] < 8 || snd[SOUND_TYPE] > 13)
+            continue;
+        vm |= 1u << b;
         u16 s = *TARGET_CELL(b, SAMP_SLOT);
         *MIRROR_CELL(b, SAMP_SLOT) = s;
         *SMOOTH_STATE(b, SAMP_SLOT) = (u32)s << 16;
@@ -3661,6 +3825,7 @@ static void snap_slots(void)
             *SMOOTH_STATE(b, SLCE_SLOT) = (u32)c << 16;
         }
     }
+    return vm;
 }
 
 /* v0.65 (hooks.S smp_lfo_hook, after the LFOs): a sample voice's SAMP keeps its bank -- the LFOs
@@ -3681,16 +3846,24 @@ void smp_lfo_fix(void)
 
 void smp_mod_apply(void *mirror)
 {
-    snap_slots();
+    u32 vm = snap_slots();
     MOD_APPLY(mirror);
     extern void pf_apply(void);
     pf_apply();                                 /* v0.69: PERFORM's offsets on top (perf.c) */
     extern void rt_frame(void);
     rt_frame();                                 /* v0.41: QPLAY switches and QREC starts on their step */
+    extern void fxs_frame(void);
+    fxs_frame();                                /* 2026-11-28: FX 1/3's swaps: stock's BR / OVER / SRR held at 0 (csrc/fxswap) */
+    extern void cue_frame(void);
+    cue_frame();                                /* 2026-11-30: CUE to USB: TO MAIN, the sends, the USB pair (csrc/cue) */
     /* v0.49 FLEX: each FLEX voice hears its buffer (or OFF), with or without a pool directory.
      * v0.44..v0.48 did this after the return below, so with no pool image (a unit nothing was
      * sent to) a BOUNCE voice never got its buffer: SAMP 0, silence (emu_coupled_flex) */
     for (u32 b = 0; b < 16; b++) {
+        if (!(vm >> b & 1u))                    /* v0.77: only the voices snap_slots found (one scan
+                                                 * a frame, not two; the modulation, PERFORM and
+                                                 * rt_frame between allocate no voice) */
+            continue;
         u8 *snd = VOICE_SOUND(b);
         if (!snd)
             continue;

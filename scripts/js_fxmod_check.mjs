@@ -14,8 +14,8 @@
  * edit a byte comparison alone would not tell you the meaning of.
  */
 import { readFileSync } from "node:fs";
-import { build, load, replacement, verify } from "../site/js/firmware.js";
-import { COUNT, apply } from "../site/js/mods/fxmod.js";
+import { build, load, replacement, verify } from "../upstream-site/js/firmware.js";
+import { COUNT, apply } from "../upstream-site/js/mods/fxmod.js";
 
 const arg = (n) => { const i = process.argv.indexOf(`--${n}`); return i >= 0 ? process.argv[i + 1] : null; };
 const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);

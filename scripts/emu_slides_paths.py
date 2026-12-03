@@ -1,5 +1,5 @@
 """v0.40 review: the slide copy/paste paths `emu_slides.py` did not drive, and a paste on a
-nearly full lock table (docs/slides.md, "Copy and paste").
+nearly full lock table (docs/design/modulation/slides.md, "Copy and paste").
 
 `dnfw.slides.PASTE_SITES` patches five stock sites that the slides step's earlier checks never
 executed: page paste (0x40053246), its UNDO (0x40052634), track paste's UNDO (0x40052948), shift

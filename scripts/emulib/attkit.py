@@ -49,12 +49,18 @@ def table_layout(magic: int) -> tuple[int, int] | None:
     if magic >> 16 != 0x4D58:
         return None
     for entry in (12, 8):
-        for lfo_w in (30, 40):
+        for lfo_w in (0, 8, 30, 40):          # (2026-12-02, sram-p0) 0: env_out in SRAM, not in the struct
             tab_b = SLOTS * entry + 8 + 16 + 12
             none = MX_HEAD + 32 * tab_b
             env_out = none + tab_b
+            if lfo_w == 8:                      # (2026-12-02, cpusafe 3a) env_out's rows 8 words, aligned 16
+                env_out = (env_out + 15) & ~15
             scratch = env_out + 4 * 16 * lfo_w
             size = scratch + 2 * (2 * 16 * 101) + 32
+            if lfo_w == 0:                      # (sram-p0) the scratch row and the knob rows in SRAM too
+                size = env_out + 32
+            if lfo_w == 8:
+                size = (size + 15) & ~15
             if size == magic & 0xFFFF:
                 return tab_b, SLOTS * entry + 24
     return None

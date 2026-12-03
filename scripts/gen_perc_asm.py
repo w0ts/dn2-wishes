@@ -1,4 +1,4 @@
-"""Write PERC's SHARC source, csrc/waverider/sharc/perc.asm (docs/perc.md).
+"""Write PERC's SHARC source, csrc/waverider/sharc/perc.asm (docs/design/machines/perc.md).
 
     python scripts/gen_perc_asm.py [--no-resolve]
 

@@ -1,5 +1,5 @@
 /* Controls that move, Optimist style (owner, 2026-11-11: "Moving controls"; display.md option A,
- * docs/modulation-more.md). OS 1.12.
+ * docs/design/modulation/modulation-more.md). OS 1.12.
  *
  * Every stock parameter cell is drawn as stock draws it, its number the value you set. Under it,
  * in the cell's free bottom row, a 1 px line shows the value HEARD now: filled from the cell's
@@ -20,7 +20,7 @@
  *           value changed (a knob turned, a load, CC) set is the smoother's own state STATE
  *           0x8000de60 (16.16; OUT = its rounding before the sources are added, 0x400db2be), as it
  *           was before: stock's smoother glides a turned knob, and that glide draws nothing.
- *           LFO4's page (DN2_LFO4, slots 101..108): set = lfo4's table for the sound, heard = set
+ *           LFO4's page (slots 101..108; LFO4 removed 2026-11-29): set = lfo4's table for the sound, heard = set
  *           plus what LFO1..3 add to that control on the voice (csrc/modulation/cascade.c).
  * The voice is the one the track last played (slides' sl_lastv, set at every note), and only
  * while it still plays that track (OWNER). Before a track's first note, nothing.
@@ -39,7 +39,7 @@
  * most 25 times a second.
  *
  * Only the lines (2026-11-17, the User: "why do we redraw the whole screen? we could redraw only the
- * knob/line?"; docs/display-path.md, "Line-only updates"). Stock's loop draws FRONT whole and
+ * knob/line?"; docs/research/coldfire/display-path.md, "Line-only updates"). Stock's loop draws FRONT whole and
  * panel_diff (0x40131fd2) sends the 8-px groups where it differs from BACK, then swaps them: between
  * presents BACK is exactly the frame on the glass. So when only lines move, mv_poll rewrites each
  * moved line's row in BACK and sends the groups it changed through stock's own sender (0x40131f04,
@@ -99,18 +99,9 @@ typedef signed char s8;
                                  * "set" is still the smoother's STATE, which glides to it (2026-11-20) */
 #define SND_SLOT(snd, s) (*(const u16 *)((snd) + 20u + 2u * (u32)(s)))   /* the sound's cells: +20, a word a slot
                                                                           * (csrc/matrix/routes.c mxr_stock) */
-#if DN2_LFO4
-#define MV_ID_TOP   330u        /* lfo4's records 321..330 (LFO4's page: slots 101..108; docs/lfo-112-port.md) */
-#define MV_SLOT_TOP 108u
-#define MV_L4_SLOT0 101u
-#define MV_L4_DEST  104u        /* LFO4's DEST: not a value */
-#define EXT_FIND ((const u16 *(*)(u32))LFO4_EXT_FIND)   /* lfo4's table: a sound -> its eight values, 0 none */
-#define EXT_DEFAULT ((const u16 *)LFO4_EXT_DEFAULT)
-#else
 #define MV_ID_TOP   320u
 #define MV_SLOT_TOP 100u
 #define MV_L4_DEST  0u
-#endif
 
 extern s8 sl_lastv[16];         /* csrc/slides: the voice a track last played on */
 
@@ -254,12 +245,6 @@ static int own_value(u32 slot)
     if (t > 15 || !kit || slot < 1u || slot > MV_SLOT_TOP)     /* ENV2's cells (E2_LINE..): not the sound's */
         return -1;
     const unsigned char *snd = kit + 52u + 1163u * t;
-#if DN2_LFO4
-    if (slot >= MV_L4_SLOT0) {
-        const u16 *v = EXT_FIND((u32)snd);
-        return (v ? v : EXT_DEFAULT)[slot - MV_L4_SLOT0];
-    }
-#endif
     return slot <= 100u ? SND_SLOT(snd, slot) : -1;
 }
 
@@ -303,16 +288,6 @@ static int line_at(struct mv_cell *c, int v, u32 now)
         extern int mx_e2_knob(u32 v, u32 k, int *heard, int *set);
         if (!mx_e2_knob((u32)v, (u32)(c->slot - E2_LINE), &heard, &set))
             return -1;
-#if DN2_LFO4
-    } else if (c->slot >= MV_L4_SLOT0) {                /* LFO4's page: its stored value, plus what LFO1..3 add to that
-                                                         * control on this voice (csrc/modulation/cascade.c); no smoother */
-        extern int mod_l4_carry(u32 v, u32 b);
-        set = own_value(c->slot);
-        if (set < 0)
-            return -1;
-        heard = set + mod_l4_carry((u32)v, c->slot - MV_L4_SLOT0);
-        heard = heard < 0 ? 0 : heard > 0x7F00 ? 0x7F00 : heard;
-#endif
     } else {
         u32 i = IDX(v, c->slot);
         heard = OUT[i];

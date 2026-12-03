@@ -1,6 +1,6 @@
 """Load a stored project through the firmware's own deserialiser, per build.
 
-    # in WSL, with digikit's venv (docs/emulator.md):
+    # in WSL, with digikit's venv (docs/guides/tools/emulator.md):
     DT2_SECTIONS=/root/dn2-sections-111 /root/dn2-emu-venv/bin/python -u \
         scripts/emu_project_load.py --build out/projload/fxmod+lfo4 \
         --project 00_Resources/07_DataCapture/projects_4_12890159B.bin

@@ -1,5 +1,5 @@
 """The wishes record on kits and patterns under digikit's ColdFire emulator (csrc/wishes/item.c, items.S;
-docs/wishes-record.md "Every item type"): stock's own kit and pattern loader and saver, entered directly in the
+docs/design/system/wishes-record.md "Every item type"): stock's own kit and pattern loader and saver, entered directly in the
 paused machine, carry an item's record through the four new hooks.
 
     DT2_SECTIONS=../sec112 DNFW_EMU_FLAGS='{"weakptr": false}' ../digikit/.venv/bin/python -u \\

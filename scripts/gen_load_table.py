@@ -22,6 +22,7 @@ sys.path.insert(0, str(HERE))
 import dsp_cost as DC  # noqa: E402
 import dsp_cost_fx as FX  # noqa: E402
 from dnfw import load as LD  # noqa: E402
+from dnfw.mnm import machines as _MM  # noqa: E402
 
 
 def engines() -> dict[str, int]:
@@ -38,7 +39,7 @@ def engines() -> dict[str, int]:
 
 def fx() -> dict[str, dict]:
     out = {}
-    for part in (FX.a2f, FX.pre_inserts, FX.post_inserts, FX.bus_inserts, FX.sends):
+    for part in (FX.a2f, FX.f2, FX.pre_inserts, FX.post_inserts, FX.bus_inserts, FX.sends):
         out.update(part())
     return out
 
@@ -66,6 +67,8 @@ def place_cost(M, eng: dict, var: dict) -> int:
 def table(eng: dict, fxr: dict) -> dict:
     import para_cost as PC                    # (scripts/, on sys.path above)
     from dnfw.engines.analog2.filters import design as A2D
+    from dnfw.filter2 import design as F2D
+    from dnfw.waverider.msel import FILTER_NAMES
     from dnfw.inserts import design as ID
     from dnfw.md import voice as MDV
     from dnfw.mnm import machines as MM
@@ -88,12 +91,20 @@ def table(eng: dict, fxr: dict) -> dict:
     types.update({ty: eng[n] for n, ty in SM.TYPE_OF.items() if n in eng})
     return {
         "method": "dnfw.load: per voice (max(steady, trig) + PER_VOICE) x (1 + MARGIN); fx x (1 + MARGIN)",
-        "margin": LD.MARGIN, "per_voice": LD.PER_VOICE, "avail": LD.AVAIL, "fixed": LD.FIXED, "ours": LD.OURS,
+        # 2026-11-25 (FILTER 2 like filter 1): FILTER 2's pass with no slot ON (every slot's envelope, stepped every block
+        # whatever FILTER 2 is, and the pass's save and restore) is fixed work: in the fixed part, out of what is left
+        "margin": LD.MARGIN, "per_voice": LD.PER_VOICE, "avail": LD.AVAIL - m(fxr["(F2 pass, none ON)"]["idle"]),
+        "fixed": LD.FIXED + m(fxr["(F2 pass, none ON)"]["idle"]), "ours": LD.OURS,
         "md": [eng[M.NAME] for M in MDV.MM.MACHINES],
         "mnm": mnm, "mnm_names": [M.NAME for M in MM.CF_ALL],
         "plaits": plaits, "sophie": sophie, "a2flt": a2flt, "mono": mono,
         "type": {str(k): v for k, v in sorted(types.items())},
         "filter": {str(t): m(fxr[f"A2 {n}"]["per_voice"]) for t, n in A2D.TYPES.items()},
+        # 2026-11-22: FILTER 2 a voice, by its TYPE (2026-11-26: 0 OFF nothing, 1..6 filter 1's types 0..5, 7..11 filter
+        # 1's ANALOG machine's cost; csrc/load/load.c load_f2, csrc/filter2/f2.c), and FILTER 2 ON's fixed part once
+        "f2": [0] + [m(fxr[f"F2 {FILTER_NAMES[F2D.cf_type(t)]}"]["per_voice"]) for t in F2D.STOCK_TYPES]
+              + [m(fxr[f"A2 {A2D.TYPES[F2D.cf_type(t)]}"]["per_voice"]) for t in F2D.A2_TYPES],
+        "f2_on": m(fxr["(F2 ON fixed)"]["fixed"]),
         "ins": {str(t): m(fxr[f"INS {ID.NAMES[t]}"]["per_voice"]) for t in range(len(ID.NAMES))
                 if f"INS {ID.NAMES[t]}" in fxr},
         "bus": {str(t): m(fxr[f"BUS {ID.NAMES[t]}"]["per_instance"]) for t in range(len(ID.NAMES))
@@ -102,7 +113,8 @@ def table(eng: dict, fxr: dict) -> dict:
         "engines": eng,
         # 2026-11-21: PARA as one voice (scripts/para_cost.py): a chord's slot = the voice + base + add[its notes]
         "para": PC.table_costs("ANALOG2"),
-        "para_juno": PC.table_costs("JUNO"),
+        # 2026-11-29: JUNO dropped (no track plays PARA on it: its type is retired); ANALOG 2's in its place, never read
+        "para_juno": PC.table_costs("JUNO" if "JUNO" in _MM.NAMES else "ANALOG2"),
     }
 
 

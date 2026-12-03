@@ -1,4 +1,4 @@
-/* v0.69: PERFORM, the Analog Four MKII's performance macros (owner, 2026-11-21; docs/perform.md,
+/* v0.69: PERFORM, the Analog Four MKII's performance macros (owner, 2026-11-21; docs/design/ui/perform.md,
  * the A4 MKII manual 9.3).
  *
  * Eight macros, one on each encoder. Each moves up to five parameters, on any track, by its own
@@ -96,17 +96,32 @@ int pf_col D = 0;                               /* SETUP's target */
 int pf_owner D = -2;
 u32 pf_opens D = 0, pf_frames D = 0, pf_writes D = 0, pf_reads D = 0, pf_bad D = 0;
 
-/* what the interrupt applies: a list of (track, slot, offset), published as a pair of tables */
-struct pf_apply { u8 trk, slot; short off; };
+/* what the interrupt applies: a list of (track, slot, offset), published as a pair of tables.
+ * v0.76 (D4, 2026-11-25: a macro move jumped and zippered): the offset is in the cell's own
+ * units (1/256 of a step, the cell's fine byte), not whole steps, and the interrupt glides the
+ * applied offset to it (SLEW, below) instead of jumping: stock's smoother is before us, so a
+ * move needs a smoother of its own */
+struct pf_apply { u8 trk, slot; short pad; int off; int pad2; };   /* 12 bytes: an 8-byte stride is a
+                                                                   * scaled index of 8, which the V4e lacks */
 struct pf_pub { int n; struct pf_apply a[PF_N * PF_T]; };
 struct pf_pub pf_tab[2] D;
 volatile int pf_tsel D = 0;
 volatile u32 pf_gen D = 0;                      /* each publish: the interrupt re-reads on a change */
 /* the interrupt's own: what it last wrote into each cell, and what was there before it */
-static u16 wrote[PF_N * PF_T] D;
-static u16 base[PF_N * PF_T] D;
-static u8 held[PF_N * PF_T] D;                  /* 1: the cell holds our offset now */
+static u16 wrote[PF_N * PF_T][16] D;            /* v0.70: per voice (the mirror's blocks are voices) */
+static u16 base[PF_N * PF_T][16] D;
+static u16 held[PF_N * PF_T] D;                 /* bit v: voice v's cell holds our offset now */
 static struct pf_apply live[PF_N * PF_T] D;
+static int cur[PF_N * PF_T] D;                  /* v0.76: the offset applied now, gliding to live[i].off */
+static int ncur[PF_N * PF_T] D;
+/* the glide: each frame an eighth of the way left (at least what is left under 8: 1/32 of a
+ * step), so a jump of a whole range settles in about 50 frames (some 35 ms) with no steps in it */
+#define SLEW 8
+static int glide(int c, int target)
+{
+    int d = target - c, st = d / SLEW;
+    return c + (st ? st : d);
+}
 static int nlive D = 0;
 static u32 seen_gen D = 0xFFFFFFFFu;
 
@@ -147,17 +162,19 @@ void pf_publish(void)
             const struct pf_target *t = &pf[m].t[k];
             if (t->trk >= 16 || t->slot >= NSLOTS || !t->depth)
                 continue;
-            int off = pf_mute ? 0 : pf[m].bip ? t->depth * pf[m].val / 64 : t->depth * pf[m].val / 127;
+            int off = pf_mute ? 0 : pf[m].bip ? t->depth * pf[m].val * 256 / 64 : t->depth * pf[m].val * 256 / 127;
             int j = 0;                          /* one entry a cell: two macros on one add */
             while (j < n && !(p->a[j].trk == t->trk && p->a[j].slot == t->slot))
                 j++;
             if (j == n) {
                 p->a[n].trk = t->trk;
                 p->a[n].slot = t->slot;
+                p->a[n].pad = 0;
+                p->a[n].pad2 = 0;
                 p->a[n].off = 0;
                 n++;
             }
-            p->a[j].off = (short)(p->a[j].off + off);
+            p->a[j].off += off;
         }
     p->n = n;
     pf_tsel ^= 1;
@@ -179,17 +196,31 @@ static void changed(void)
 }
 
 /* the audio interrupt, after stock's modulation (link.c smp_mod_apply): each cell a macro moves
- * gets its offset on top of what stock put there. The mirror is per track (202 bytes a track,
- * docs/lfo4-build-plan.md; link.c MIRROR_CELL). A cell stock has not rewritten since (it still
- * holds what we wrote) gets the offset on top of what was there before us, so it never piles up. */
+ * gets its offset on top of what stock put there. The mirror's blocks are VOICES (202 bytes a
+ * voice; link.c MIRROR_CELL: the sound on voice b at 0x800052A8 + 4 b), and with the DN2's voice
+ * allocation a track's notes play on any of them: so a target on track t moves the cell of every
+ * voice the ColdFire's voice -> track table (0x80005308, link.c SLOT_TRACK) gives to t, and puts
+ * back the cell of a voice that has gone to another track. (v0.69 took block t for track t:
+ * right only while voice t played track t, so a macro moved the wrong track or nothing, and
+ * worked "on some trigs" -- Dubmaster, 2026-11-22. The emulator's tracks each sat on their own
+ * voice.) A cell stock has not rewritten since (it still holds what we wrote) gets the offset on
+ * top of what was there before us, so it never piles up. */
+#define VOICE_TRACK ((volatile u32 *)0x80005308u)
+
+static void put_back_voice(int i, int v)
+{
+    if (held[i] >> v & 1u) {
+        volatile u16 *cell = MIRROR_CELL(v, live[i].slot);
+        if (*cell == wrote[i][v])
+            *cell = base[i][v];
+        held[i] &= (u16)~(1u << v);
+    }
+}
+
 static void put_back(int i)
 {
-    if (held[i]) {
-        volatile u16 *cell = MIRROR_CELL(live[i].trk, live[i].slot);
-        if (*cell == wrote[i])
-            *cell = base[i];
-        held[i] = 0;
-    }
+    for (int v = 0; v < 16; v++)
+        put_back_voice(i, v);
 }
 
 void pf_apply(void)
@@ -201,37 +232,42 @@ void pf_apply(void)
         int same = p->n == nlive;
         for (int i = 0; same && i < nlive; i++)
             same = p->a[i].trk == live[i].trk && p->a[i].slot == live[i].slot;
+        for (int i = 0; i < p->n; i++) {         /* a cell still moved keeps its glide */
+            ncur[i] = 0;
+            for (int j = 0; j < nlive; j++)
+                if (live[j].trk == p->a[i].trk && live[j].slot == p->a[i].slot)
+                    ncur[i] = cur[j];
+        }
         if (!same) {
             for (int i = 0; i < nlive; i++)
                 put_back(i);
             nlive = p->n;
         }
-        for (int i = 0; i < p->n; i++)
-            live[i] = p->a[i];
+        for (int i = 0; i < p->n; i++) {
+            live[i].trk = p->a[i].trk;          /* (field by field: a 12-byte copy is a memcpy call) */
+            live[i].slot = p->a[i].slot;
+            live[i].off = p->a[i].off;
+            cur[i] = ncur[i];
+        }
         seen_gen = g;
     }
     for (int i = 0; i < nlive; i++) {
-        int t = live[i].trk, off = live[i].off;
-        if (t > 15 || !VOICE_SOUND(t)) {
-            put_back(i);
-            continue;
-        }
-        volatile u16 *cell = MIRROR_CELL(t, live[i].slot);
-        u16 now = *cell;
-        u16 was = held[i] && now == wrote[i] ? base[i] : now;
-        if (!off) {
-            if (held[i]) {
-                *cell = was;
-                held[i] = 0;
+        int t = live[i].trk, off = cur[i] = glide(cur[i], live[i].off);
+        for (int v = 0; v < 16; v++) {
+            if (t > 15 || !off || VOICE_TRACK[v] != (u32)t || !VOICE_SOUND(v)) {
+                put_back_voice(i, v);
+                continue;
             }
-            continue;
+            volatile u16 *cell = MIRROR_CELL(v, live[i].slot);
+            u16 now = *cell;
+            u16 was = (held[i] >> v & 1u) && now == wrote[i][v] ? base[i][v] : now;
+            int nv = clamp((int)was + off, 0, 0x7FFF);
+            *cell = (u16)nv;
+            base[i][v] = was;
+            wrote[i][v] = (u16)nv;
+            held[i] |= (u16)(1u << v);
+            pf_frames++;
         }
-        int v = clamp((int)was + off * 256, 0, 0x7FFF);
-        *cell = (u16)v;
-        base[i] = was;
-        wrote[i] = (u16)v;
-        held[i] = 1;
-        pf_frames++;
     }
 }
 

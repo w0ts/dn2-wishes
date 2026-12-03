@@ -45,15 +45,15 @@ This module is pure: it builds the source; `coldfire.compose` assembles and plac
 
 from __future__ import annotations
 
-LOAD = 0x4670C000                 # RAM above BSS, clear of every declared range (docs/mods-compatibility.md)
+LOAD = 0x4670C000                 # RAM above BSS, clear of every declared range (docs/guides/tools/mods-compatibility.md)
 # v0.13: the C page renderer is a CODE chunk of its own, well above the others (it outgrew
 # the room after this assembly, LOAD + 0x600 .. PING's chunk)
 C_LOAD = 0x46A40000                # clear of the emulator harnesses' stack and scratch (0x46a00000..0x46a40000)
 C_SPAN = 0xB0000                   # 2026-11-12: down from 0x46ac0000, 704 KB up to the MD graphics at 0x46af0000
-                                  # (the User's ruling; docs/memory-map.md). v0.41..v0.48: 0x30000 (v0.29..v0.40: 0x20000,
+                                  # (the User's ruling; docs/research/coldfire/memory-map.md). v0.41..v0.48: 0x30000 (v0.29..v0.40: 0x20000,
                                   # to them at 0x46ae0000, and v0.40's renderer was within 2.5 KB of it;
                                   # REC trigs took it past). 64 KB until v0.28; all unclaimed RAM above
-                                  # BSS (docs/memory-map.md); the pool's mirror starts at 0x46b00000
+                                  # BSS (docs/research/coldfire/memory-map.md); the pool's mirror starts at 0x46b00000
 C_END = 0x46710000                # the platform runtime starts here
 ACTIVE_TRACK = 0x42432A6C         # byte: the UI's active track, 0..15
 KIT_POINTER = 0x800052A0          # the live kit; sound t at + 52 + 1163 t
@@ -68,7 +68,7 @@ GET_SHORT_NAME = 0x400372DA
 EMPTY_PAGE = 0x42433BD4           # the readers' own empty-page fallback
 TAG = 10                          # the tag every stock SYN descriptor ends with
 
-# PERC (machine 5, docs/perc.md; Waverider's place until v0.11): two pages on WaveTone
+# PERC (machine 5, docs/design/machines/perc.md; Waverider's place until v0.11): two pages on WaveTone
 # records -- the eight parameters of dnfw.perc.machines.PARAMS; then TYPE (DRIF) and the
 # track effects (FX_PARAMS). What each
 # parameter is depends on TYPE, so its names are swapped per machine at run time
@@ -125,19 +125,19 @@ def type_of(word: int) -> int:
     return (min(127, max(0, word >> 8)) * _perc.N) >> 7
 
 
-# v0.26: the Monomachine's machines (types 6, 7: docs/mnm.md), one page each, on PERC's
+# v0.26: the Monomachine's machines (types 6, 7: docs/design/md-mnm/mnm.md), one page each, on PERC's
 # eight records (PARAM_IDS), named per machine while such a track is active
 from ..mnm import machines as _mnm
 from ..engines.plaits import plaits as _mnm_plaits
 from ..engines.drum import drum as _mnm_drum
 MNM_LONG = {"TUNE": "Tune", "---": "Unused",
             "ENGN": "Engine",                   # 2026-11-11: MONOMACHINE's (page 1 H)
-            # SOPHIE (docs/sophie.md)
+            # SOPHIE (docs/design/machines/sophie.md)
             "DCAY": "Decay", "COLR": "Color", "METL": "Metal", "FBK": "Feedback", "SWEP": "Sweep",
             "CRSH": "Crush", "MODL": "Model",
-            # PLAITS (docs/plaits.md)
+            # PLAITS (docs/design/machines/plaits.md)
             "HARM": "Harmonics", "TIMB": "Timbre", "MORP": "Morph", "FINE": "Fine Tune",
-            # TB303 (docs/tb303.md)
+            # TB303 (docs/design/machines/tb303.md)
             "CUT": "Cutoff", "RES": "Resonance", "ENV": "Env Mod", "DEC": "Decay", "ACC": "Accent",
             "SLID": "Slide", "WAVE": "Saw/Square",
             # DRONE (docs/drone.md)
@@ -148,10 +148,10 @@ MNM_LONG = {"TUNE": "Tune", "---": "Unused",
             "DTN": "Detune", "MIX": "Osc Mix", "NOIS": "Noise", "DRV": "Drive", "KTR": "Key Track",
             "SWRM": "Swarm", "SEMI": "Osc2 Semi", "SDTN": "Swarm Spread", "SYNC": "Hard Sync",
             "WAV2": "Osc2 Wave", "FLT2": "Filter 2 Type", "WDTH": "Stereo Width",
-            # JUNO (docs/mnm.md "JUNO"; PW, NOIS, CUT, RES, ENV, DEC: above)
+            # JUNO (docs/design/md-mnm/mnm.md "JUNO"; PW, NOIS, CUT, RES, ENV, DEC: above)
             "SUB": "Sub Osc", "KEY": "Key Track", "ATK": "Attack", "SUS": "Sustain", "REL": "Release", "PWM": "PW Mod",
             "RNGE": "Range",
-            # DRUM (docs/drum.md; TUNE, DCAY, SWEP, HOLD, NOIS: above)
+            # DRUM (docs/design/machines/drum.md; TUNE, DCAY, SWEP, HOLD, NOIS: above)
             "SWTM": "Sweep Time", "SNAP": "Click", "CLIK": "Body/Click", "CURV": "Sweep Curve", "CLKT": "Click Colour", "DRIV": "Drive", "SHAP": "Body Shape",
             "SIGH": "Pitch Sigh", "CLKL": "Click Length", "VEL": "Vel Timbre",
             # 2026-11-20: DRUM's SNARE, hats, TOM (dnfw.engines.drum.drum PLACES; by place: MNM_LONG_BY)
@@ -574,7 +574,7 @@ def mnm_c_header() -> str:
         # type's REMOVED), one per place: generated so a machine added or removed cannot leave a hole
         f"static const char *const mnm_name_upper[MNM_N] = {{{', '.join(q + lo.upper() + q for lo, _sh in _mnm.CF_ALL_LIST_NAMES)}}};",
         # 2026-11-09: the left panel's track box (stock's SYN place): MACHINE SEL's short name
-        f"static const char *const mnm_name_short[MNM_N] = {{{', '.join(q + sh.upper() + q for _lo, sh in _mnm.CF_ALL_LIST_NAMES)}}};",
+        f"__attribute__((weak)) const char *const mnm_name_short[MNM_N] = {{{', '.join(q + sh.upper() + q for _lo, sh in _mnm.CF_ALL_LIST_NAMES)}}};",
         "/* is_wr's kind -> the Monomachine machine's index, -1 for any other kind */",
         "static inline int mnm_index(int kind)",
         "{",
@@ -597,26 +597,29 @@ def mnm_c_header() -> str:
         # DYN's (truncated, as the manual's 1.33 at 74): x.x = 2 k / 128 (2.0 at 127: the DSP's 1.0 there), x.xx = 4 (k / 128)^2 (4.00 at 127)
         "static inline const char *mnm_cont_text(int n, int k, char *b) { int h = k >= 127 ? (n == MNM_LIN2 ? 200 : 400) : n == MNM_LIN2 ? 200 * k / 128 : 400 * k * k / 16384; int i = 0; b[i++] = (char)('0' + h / 100); b[i++] = '.'; b[i++] = (char)('0' + h / 10 % 10); if (n == MNM_SQR4) b[i++] = (char)('0' + h % 10); b[i] = 0; return b; }",
         "#define MNM_J 24                       /* a machine's controls: page 1's eight, page 2's, page 3's */",
-        f"static const unsigned char mnm_npages[MNM_N] = {{{', '.join(str(mnm_pages(M)) for M in _mnm.CF_ALL)}}};",
-        f"static const char mnm_labels[MNM_N][MNM_J][6] = {{{labels}}};",
+        f"__attribute__((weak)) const unsigned char mnm_npages[MNM_N] = {{{', '.join(str(mnm_pages(M)) for M in _mnm.CF_ALL)}}};",
+        # 2026-11-30 (lists2col: the lists' grid and rate did not fit the 2 MiB USB upgrade buffer, the build 214 bytes
+        # over): mnm_labels, mnm_choices, mnm_choice_at and mnm_choice_names weak, as v0.63's tables: one copy in the
+        # image instead of one a file that reads it (md_page.c, page.c, fmt.c: about 15 KB); their contents unchanged
+        f"__attribute__((weak)) const char mnm_labels[MNM_N][MNM_J][6] = {{{labels}}};",
         f"static const unsigned int mnm_per_note[MNM_N] = {{{', '.join(f'{x:#x}u' for x in mnm_per_note_masks())}}};",
-        f"static const unsigned char mnm_lo[MNM_J] = {{{', '.join(str(lo) for _r, _s, lo, _t in MNM_RECS)}}};",
-        f"static const unsigned char mnm_top[MNM_J] = {{{', '.join(str(t) for _r, _s, _lo, t in MNM_RECS)}}};",
-        f"static const unsigned char mnm_choices[MNM_N][MNM_J] = {{{arr(rows_n)}}};",
+        f"__attribute__((weak)) const unsigned char mnm_lo[MNM_J] = {{{', '.join(str(lo) for _r, _s, lo, _t in MNM_RECS)}}};",
+        f"__attribute__((weak)) const unsigned char mnm_top[MNM_J] = {{{', '.join(str(t) for _r, _s, _lo, t in MNM_RECS)}}};",
+        f"__attribute__((weak)) const unsigned char mnm_choices[MNM_N][MNM_J] = {{{arr(rows_n)}}};",
         # (v0.60 merge: 16 bits; FM+'s ratio names put the lists past a byte, 281, with our machines')
-        f"static const unsigned short mnm_choice_at[MNM_N][MNM_J] = {{{arr(rows_at)}}};",
-        f"static const char mnm_choice_names[{max(1, len(names))}][5] = {{{', '.join(q + n + q for n in names)}}};",
+        f"__attribute__((weak)) const unsigned short mnm_choice_at[MNM_N][MNM_J] = {{{arr(rows_at)}}};",
+        f"__attribute__((weak)) const char mnm_choice_names[{max(1, len(names))}][5] = {{{', '.join(q + n + q for n in names)}}};",
         # 2026-11-11: the list popup's tag beside each choice, as PERC's TYPE list's: only the lists that have them
         # (machine, control, first tag); "" none
         f"#define MNM_TAG_LISTS {max(1, len(tag_lists))}",
         f"static const unsigned char mnm_tag_list[MNM_TAG_LISTS][3] = {{{', '.join('{%d, %d, %d}' % t for t in tag_lists) or '{255, 255, 0}'}}};",
         f"static const char mnm_choice_tags[{max(1, len(tags))}][{TAG_MAX + 1}] = {{{', '.join(q + t + q for t in tags) or q + q}}};",
         # v0.27: the frame slot of each of the eight (smp_quant's 4 detents a choice), and each
-        # control's widget as the Monomachine draws it (docs/mnm-pages-plan.md)
-        f"static const unsigned char mnm_slot[MNM_J] = {{{', '.join(str(sl) for _r, sl, _lo, _t in MNM_RECS)}}};",
+        # control's widget as the Monomachine draws it (docs/design/md-mnm/mnm-pages-plan.md)
+        f"__attribute__((weak)) const unsigned char mnm_slot[MNM_J] = {{{', '.join(str(sl) for _r, sl, _lo, _t in MNM_RECS)}}};",
         # v0.33: each machine's own start (dnfw.mnm's DEFAULTS), set by MACHINE SEL (rec.c), as
         # the words the eight records take (perc.live.knob_word), and the records' ids
-        f"static const unsigned short mnm_rid[MNM_J] = {{{', '.join(str(r) for r, _s, _lo, _t in MNM_RECS)}}};",
+        f"__attribute__((weak)) const unsigned short mnm_rid[MNM_J] = {{{', '.join(str(r) for r, _s, _lo, _t in MNM_RECS)}}};",
         # 2026-11-11: the control drawn at each place (page 8 p + knob), as the descriptors' records
         f"static const unsigned char mnm_order[MNM_N][MNM_J] = {{{arr([list(mnm_order(M)) for M in _mnm.CF_ALL])}}};",   # every place, MONOMACHINE's engines too (2026-11-12)
         # page 2's and page 3's start: a machine with PNAMES2 / PNAMES3 its DEFAULTS2 / DEFAULTS3 (knob
@@ -747,11 +750,11 @@ def mnm_mono_lines() -> list[str]:
         f"#define MNM_SEL_J0 {k}                   /* a machine that is no host: the control mnm_live is handed (unread) */",
         f"static const signed char mnm_host_mi[MNM_HOSTS] = {{{c(mi, '-1')}}};      /* each host's place (its type's) */",
         f"static const unsigned char mnm_host_type[MNM_HOSTS] = {{{c(ty, '0')}}};",
-        f"static const unsigned char mnm_host_j[MNM_HOSTS] = {{{c(jj, '0')}}};      /* its SEL control (page 1 H) */",
-        f"static const unsigned char mnm_host_n[MNM_HOSTS] = {{{c(nn, '1')}}};      /* its places */",
-        f"static const unsigned char mnm_host_at[MNM_HOSTS] = {{{c(at, '0')}}};     /* its first in the two below */",
-        f"static const unsigned char mnm_host_place[MNM_HOST_PLACES] = {{{c(places, '0')}}};",
-        f"static const unsigned char mnm_host_th[MNM_HOST_PLACES] = {{{c(ths, '0')}}};",
+        f"__attribute__((weak)) const unsigned char mnm_host_j[MNM_HOSTS] = {{{c(jj, '0')}}};      /* its SEL control (page 1 H) */",
+        f"__attribute__((weak)) const unsigned char mnm_host_n[MNM_HOSTS] = {{{c(nn, '1')}}};      /* its places */",
+        f"__attribute__((weak)) const unsigned char mnm_host_at[MNM_HOSTS] = {{{c(at, '0')}}};     /* its first in the two below */",
+        f"__attribute__((weak)) const unsigned char mnm_host_place[MNM_HOST_PLACES] = {{{c(places, '0')}}};",
+        f"__attribute__((weak)) const unsigned char mnm_host_th[MNM_HOST_PLACES] = {{{c(ths, '0')}}};",
         "/* the host whose type's place is MI, -1 none */",
         "static inline int mnm_host(int mi)",
         "{",
@@ -784,6 +787,15 @@ def mnm_mono_lines() -> list[str]:
     ]
 
 
+def ob_ring12_on() -> bool:
+    """2026-12-02 (round 2 B, the User's yes; docs/design/system/sram-pool-round2.md section 11): stock's Overbridge
+    packet ring cut from 16 buffers of 1,012 B to 12 (coldfire.OBRING_SITES: the index wraps after 11 at both of its
+    sites), which frees 0x8000bb70..0x8000cb40 in mode 6 for the route tables' home A (csrc/include/sram_pool.h MK).
+    On by default; DN2_OB_RING12=0 (or empty) puts stock's 16 back, and matrix.c then keeps no home in mode 6."""
+    import os
+    return os.environ.get("DN2_OB_RING12", "1") not in ("", "0")
+
+
 def ob_fast_on() -> bool:
     """2026-11-18 (the User: the Overbridge path sped up by the stocklink rules: bit-identical, its own flag to roll it
     back alone): csrc/obfast is built only with DN2_OB_FAST set (to anything but 0 or empty) when the code is
@@ -791,6 +803,15 @@ def ob_fast_on() -> bool:
     gate's linkfast and overbridge steps)."""
     import os
     return os.environ.get("DN2_OB_FAST", "1") not in ("", "0")
+
+
+def usb_fs_on() -> bool:
+    """2026-11-29 (the User: full-speed USB AUDIO/MIDI, docs/design/system/usb-fs-audio.md): csrc/usbfs, hook P (the first
+    SETUP's port speed picks stock's entry 5 or our full-speed copy) and the record the monitor reads, is built only with
+    DN2_USB_FS set (to anything but 0 or empty) when the code is generated; on by default on claude/usbfs. Off, the code and
+    every stock site are main's."""
+    import os
+    return os.environ.get("DN2_USB_FS", "1") not in ("", "0")
 
 
 def stock_link_fast_on() -> bool:
@@ -802,14 +823,13 @@ def stock_link_fast_on() -> bool:
     return os.environ.get("DN2_STOCK_LINK_FAST", "1") not in ("", "0")
 
 
-def lfo4_on() -> bool:
-    """2026-11-14 (the User: "Port both", "we can always disable lfo4"): our code's side of lfo4 (the moved parameter
-    table and LFO state, the destination masks, the stored-sound hooks: docs/lfo-112-port.md section 4) is built only
-    with DN2_LFO4 set (to anything but 0 or empty) when the code is generated; off, the code is today's.
-    2026-11-16 (v0.56.2, the User: "now"): on by default; DN2_LFO4=0 (or empty) turns it off. 2026-11-19 (the User:
-    "lfo4 i think we can drop behind a build flag", its CPU): off by default; DN2_LFO4=1 turns it on"""
+def reply2x_on() -> bool:
+    """2026-12-02 (the User approved round 2's #3, docs/design/system/sram-pool-round2.md, reply-double-buffer.md): the
+    DSP reply as a flipped double buffer instead of the per-frame copy (csrc/stocklink section 10, csrc/include/reply.h),
+    built only with DN2_STOCK_LINK_FAST on and DN2_REPLY2X set (to anything but 0 or empty) when the code is generated;
+    on by default. Off, the copy and every stock site are main's."""
     import os
-    return os.environ.get("DN2_LFO4", "0") not in ("", "0")
+    return stock_link_fast_on() and os.environ.get("DN2_REPLY2X", "1") not in ("", "0")
 
 
 def route8_on() -> bool:
@@ -840,18 +860,12 @@ def lfo_halfrate_on() -> bool:
 
 REC_BASE_STOCK = 0x401F83A4               # stock 1.12's records, pre-biased as stock's readers take them (+60 id)
 LFO_LIVE_STOCK, LFO_STRIDE_STOCK = 0x44640C18, 120   # stock 1.12's live LFO state: 3 LFOs x 40 B a voice
-LFO4_LIVE, LFO4_STRIDE = 0x46808000, 160  # lfo4's (dnfw.mods.lfo4 STATE_RAM): 4 LFOs x 40 B a voice
 
 
-def lfo4_moved() -> dict[str, int]:
-    """-> REC_BASE, LFO_LIVE, LFO_STRIDE for our C: stock's, or with DN2_LFO4 where lfo4 moves them (its table
-    copy, measured in lfo4_code.json: 53 stock reads of 0x401f83a4 go to table_va - 0x34)"""
-    if not lfo4_on():
-        return {"REC_BASE": REC_BASE_STOCK, "LFO_LIVE": LFO_LIVE_STOCK, "LFO_STRIDE": LFO_STRIDE_STOCK}
-    from ..mods import lfo4 as _l4
-    from ..patch import paramtable as _pt
-    return {"REC_BASE": _l4.SPEC["table_va"] - (_pt.TABLE - REC_BASE_STOCK), "LFO_LIVE": LFO4_LIVE,
-            "LFO_STRIDE": LFO4_STRIDE}
+def stock_bases() -> dict[str, int]:
+    """-> REC_BASE, LFO_LIVE, LFO_STRIDE for our C: stock's (2026-11-29: LFO4, which moved them behind DN2_LFO4, was
+    removed)"""
+    return {"REC_BASE": REC_BASE_STOCK, "LFO_LIVE": LFO_LIVE_STOCK, "LFO_STRIDE": LFO_STRIDE_STOCK}
 
 
 def stock_units_on() -> bool:
@@ -861,7 +875,7 @@ def stock_units_on() -> bool:
     return os.environ.get("DN2_STOCK_UNITS", "") not in ("", "0")
 
 
-# the Digitakt II's sample machines (types 8..12, docs/sampler.md): one page each, on
+# the Digitakt II's sample machines (types 8..12, docs/design/sampling/sampler.md): one page each, on
 # WaveTone records (dnfw.sampler.machines.PAGES); named per machine by wr_names, as PERC's
 from ..sampler import machines as _smp
 SMP_FIRST = _smp.FIRST_TYPE
@@ -954,7 +968,7 @@ def c_header() -> str:
     def row(m, col):
         return "{" + ", ".join(q + m[r][col] + q if r in m else "0" for r in order) + "}"
     return (f"#define WR_PAGES {len(PAGES)}\n"
-            f"static const unsigned short wr_ids[WR_PAGES][8] = {{\n{ids}\n}};\n"
+            f"__attribute__((weak)) const unsigned short wr_ids[WR_PAGES][8] = {{\n{ids}\n}};\n"
             f"static const char wr_labels[WR_PAGES][8][6] = {{\n{names}\n}};\n"
             f"#define WR_NAMED {len(order)}\n"
             f"static const unsigned short wr_named_ids[WR_NAMED] = {{{', '.join(map(str, order))}}};\n"
@@ -1009,12 +1023,12 @@ def smp_c_header() -> str:
             # v0.52: MUTE SRC (owner, option B: the SRC track out of the mix while ON, still recorded)
             "#define FX_MUTE 6\n#define FX_N 7\n"
             f"static const char smp_rec_chan[3][4] = {{{', '.join(q + m + q for m in ('L+R', 'L', 'R'))}}};\n"
-            f"static const char smp_rec_src[{len(_smp.SRC_NAMES)}][8] = {{{', '.join(q + m + q for m in _smp.SRC_NAMES)}}};\n"
-            f"static const char smp_bars[8][4] = {{{', '.join(q + b + q for b in ('1', '2', '4', '8', '8', '8', '8', '8'))}}};\n"
-            f"static const unsigned char smp_bars_steps[7] = {{{', '.join(map(str, _smp.BARS_STEPS))}}};\n"
-            f"static const unsigned char smp_seg_steps[7] = {{{', '.join(map(str, _smp.SEG_STEPS))}}};\n"
+            f"__attribute__((weak)) const char smp_rec_src[{len(_smp.SRC_NAMES)}][8] = {{{', '.join(q + m + q for m in _smp.SRC_NAMES)}}};\n"
+            f"__attribute__((weak)) const char smp_bars[8][4] = {{{', '.join(q + b + q for b in ('1', '2', '4', '8', '8', '8', '8', '8'))}}};\n"
+            f"__attribute__((weak)) const unsigned char smp_bars_steps[7] = {{{', '.join(map(str, _smp.BARS_STEPS))}}};\n"
+            f"__attribute__((weak)) const unsigned char smp_seg_steps[7] = {{{', '.join(map(str, _smp.SEG_STEPS))}}};\n"
             f"static const char smp_play[4][5] = {{{', '.join(q + m + q for m in _smp.PLAY_MODES)}}};\n"
-            f"static const unsigned char smp_grids[{len(_smp.GRIDS)}] = {{{', '.join(map(str, _smp.GRIDS))}}};\n"
+            f"__attribute__((weak)) const unsigned char smp_grids[{len(_smp.GRIDS)}] = {{{', '.join(map(str, _smp.GRIDS))}}};\n"
             + smp_widgets_header() + smp_quant_header() +
             f"#define SMP_SOUNDS {len(smp_live.TEST_NAMES)}\n"
             f"static const char smp_sound[SMP_SOUNDS][6] = {{{snd}}};\n")
@@ -1124,27 +1138,37 @@ MOD_CASCADE_BYTES = 0x500                       # cells): RAM above BSS, like th
 assert MDUI_LOAD + 0x8000 <= MOD_RAM and MOD_RAM + MOD_BYTES <= METER_RAM, "MD graphics, modulation, meter"
 # 2026-11-11, remoteui-5: the CPU profiler's state and sample ring (csrc/devtest/prof.c), written only while
 # PROFILE runs. Above the DSP's tables (sampler.machines.TABLE_LOAD 0x47000000, up to 512 KB) and 14 MB under
-# the boot stack's top (0x48000000; the tasks run on their own stacks in BSS, docs/coldfire-tasks.md)
+# the boot stack's top (0x48000000; the tasks run on their own stacks in BSS, docs/research/coldfire/coldfire-tasks.md)
 # v0.65.1: moved from 0x47100000 (upstream v0.65's PROJECT RAM banks take 0x47070000..0x47280000,
 # sampler.machines.BANK_RAM) to the top, above the matrix
 PROF_RAM = 0x47700000
 PROF_BYTES = 0x100000
 assert PROF_RAM + PROF_BYTES <= 0x47800000, "profiler, stack"
-# the wishes record's RAM (csrc/wishes/wish.h WISH_O_END; docs/wishes-record.md): the sorted index, the free
+# the wishes record's RAM (csrc/wishes/wish.h WISH_O_END; docs/design/system/wishes-record.md): the sorted index, the free
 # stack, the hash cache, the queue of cells for the +Drive and 8,192 entries of 512 B. Above the DSP tables
 # (dnfw.mods.waverider._tables, 0x47000000..) and remoteui's profiler (0x47100000..0x47200000, 1 MB,
-# csrc/devtest/prof.c), far below the stack (from 0x48000000). docs/memory-map.md lists every claim up here
+# csrc/devtest/prof.c), far below the stack (from 0x48000000). docs/research/coldfire/memory-map.md lists every claim up here
 WISH_RAM = 0x47280000                           # just above the banks (v0.65.1; the profiler was below until then)
 WISH_BYTES = 0x464200                           # 4 x 8192 + 2 x 8192 x 2 + 2 x 16384 + 512 x 512 + 512 + 6 x 8192 + 512 x 8192
 assert _smp.BANK_RAM + _smp.BANK_RAM_BYTES <= WISH_RAM and WISH_RAM + WISH_BYTES <= 0x47800000, "banks, wishes, the stack"   # below it: the banks (sampler.machines.BANK_RAM, v0.65.1)
 MX_RAM = 0x476F0000                             # the matrix's tables (csrc/matrix/matrix.c struct mx_state): each
 MX_BYTES = 0x8000                               # track's routes laid out twice, the envelopes, the scratch row
 assert WISH_RAM + WISH_BYTES <= MX_RAM and MX_RAM + MX_BYTES <= PROF_RAM, "wishes, matrix, profiler"
-SM_RAM = 0x476F8000                             # 2026-11-21: SAFE MODE (csrc/safemode/sm.h, docs/safe-mode.md): the RAM mark
+SM_RAM = 0x476F8000                             # 2026-11-21: SAFE MODE (csrc/safemode/sm.h, docs/design/system/safe-mode.md): the RAM mark
 SM_MARK_BYTES = 0x100                           # (32 B used, 256 kept), then the kernel CODE chunk (dnfw.mods.safemode)
 SM_LOAD = SM_RAM + SM_MARK_BYTES
 SM_BYTES = 0x8000                               # the mark and the chunk (code + the unpatch table), to the profiler
 assert MX_RAM + MX_BYTES <= SM_RAM and SM_RAM + SM_BYTES <= PROF_RAM, "matrix, SAFE MODE, profiler"
+# 2026-11-28 (remote debugging step 3, docs/design/system/frame-ring.md): the frame record ring, ColdFire RAM only (csrc/stocklink
+# skl_fill): the audio interrupt's push, when its frame carries a trigger mask, copies the frame's header and slot map here. Read
+# with PEEK (dn2tools.framering). In the gap between the wishes record and the matrix (0x476E4200..0x476F0000, 48,640 B).
+FR_RAM = 0x476E5000
+FR_BYTES = 0xB000
+FR_HEAD = 64                                    # the ring's header: magic, entry size, entries, total, the frame's layout
+FR_ENTRY = 272                                  # an entry: 16 B (seq, frame clock, counter, pushes) + 220 B header + 36 B slot map
+FR_N = 160                                      # entries: 64 + 160 x 272 = 43,584 B of the 45,056
+assert FR_HEAD + FR_N * FR_ENTRY <= FR_BYTES and FR_ENTRY == 16 + 220 + 36, "the frame ring"
+assert WISH_RAM + WISH_BYTES <= FR_RAM and FR_RAM + FR_BYTES <= MX_RAM, "wishes, frame ring, matrix"
 MD_FX_NIBBLES = 0x31313311                      # AMD-AMF, EQF-EQG, FLTF-FLTW-FLTQ clipped, as the MD's
 TRACK_LEVEL_ID = 10                             # record 10, "Track Level" / LEV, 0..0x7f00 (read from the 1.11 record table)
 

@@ -1,4 +1,4 @@
-| The DSP load budget at note-on (csrc/load/load.c, docs/load-budget.md).
+| The DSP load budget at note-on (csrc/load/load.c, docs/design/dsp-load/load-budget.md).
 
         .text
 
@@ -11,11 +11,16 @@
 | 2026-11-16 (PARA as one voice, csrc/para/one.c): first pv_pre(args, a2 the event, fp): 1 when the note joined its
 | track's held chord: then no allocator at all, d0 = d1 = 0, the ISR's own "no slot" path (0x400269fa, as a muted
 | track's note); 2 likewise when every candidate slot is latched by DRONE HOLD for another track (2026-11-19, hold.c
-| hold_locked). Else pv_pre may hide the held chords' slots and the other tracks' DRONE HOLD latches and set a PARA
-| track's UNISON to one for this call, and pv_post(taken, args, a2, fp) puts them back and starts the chord, after load_post. a2 (the event) is the ISR's,
+| hold_locked). Else pv_pre may hide the held chords' slots and the other tracks' DRONE HOLD latches, and
+| pv_post(taken, args, a2, fp) puts them back and starts the chord (one copy a UNISON voice, 2026-11-25), after load_post. a2 (the event) is the ISR's,
 | kept by every C call.
+| 2026-11-23 (PARA on a degree-transposed track): %d2 here is the note's pitch as the ISR plays it, in its high word
+| (stock's transposes and the track's degrees added, 0x400269a4 checked it 0..127, 0x400269b8 swap + clr.w), %d0's note
+| the one recorded; pv_pre / pv_post keep it
+| per place (pv_pitch), so each joined note rides at its own pitch's distance from the leader's.
         .globl  load_alloc_hook
 load_alloc_hook:
+        move.l  %d2, pv_pitch
         move.l  %fp, -(%sp)
         move.l  %a2, -(%sp)
         pea     12(%sp)                         | the arguments, after [a2][fp][ret]

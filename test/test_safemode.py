@@ -1,4 +1,4 @@
-"""SAFE MODE (docs/safe-mode.md): the unpatch table, the kernel chunk's placement, and the constants every half shares."""
+"""SAFE MODE (docs/design/system/safe-mode.md): the unpatch table, the kernel chunk's placement, and the constants every half shares."""
 
 from __future__ import annotations
 

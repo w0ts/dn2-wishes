@@ -1,4 +1,4 @@
-"""Parameter slides (dnfw.slides, docs/slides.md): which slots a slide moves, the length
+"""Parameter slides (dnfw.slides, docs/design/modulation/slides.md): which slots a slide moves, the length
 table, and the hooks the shipped SPEC carries. `scripts/emu_slides.py` is the behavioural
 evidence (the ship gate's "parameter slides (ColdFire)" step)."""
 
@@ -10,7 +10,7 @@ from dnfw import slides as SL
 from dnfw.mods import waverider
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-STOCK_111 = ROOT / "00_Resources/00_Firmware/Digitone_II_OS1.12_dist.zip"  # the shipping build targets 1.12 (docs/os112-port.md)
+STOCK_111 = ROOT / "00_Resources/00_Firmware/Digitone_II_OS1.12_dist.zip"  # the shipping build targets 1.12 (docs/design/system/os112-port.md)
 
 
 @pytest.fixture(scope="module")
@@ -52,6 +52,17 @@ def test_ids_clear_of_stock_and_arp():
     assert SL.RAM_SLD <= 100 and SL.RAM_SLEN <= 100
     assert SL.ID_REC > 129 and SL.ID_REC not in (SL.ID_SLD, SL.ID_SLEN, 0xFF)          # v0.41
     assert SL.RAM_REC <= 100 and SL.RAM_REC not in (SL.RAM_SLD, SL.RAM_SLEN)
+
+
+def test_filter2_kinds_follow_the_inserts():
+    """2026-11-22: FILTER 2's kinds right after the inserts' (2026-11-25: 13, ids 218..230, heads 0x62..0x6E: past 100,
+    stage2.md 4f), never the free mark 0xFF, and the lock list's tail holds every value of ours (slide.c struct ext: 76
+    bytes, ending at the list's end)"""
+    assert (SL.ID_F2, SL.RAM_F2, SL.F2_KINDS) == (218, 0x62, 13)
+    assert SL.ID_F2 == SL.ID_INS + SL.INS_KINDS and SL.RAM_F2 == SL.RAM_INS + SL.INS_KINDS
+    assert SL.ID_F2 + SL.F2_KINDS - 1 < 0xFF and SL.RAM_F2 + SL.F2_KINDS - 1 < 0xFF
+    ext = 4 + 4 + 4 + 4 + 2 * SL.E2_KINDS + 2 * SL.INS_KINDS + 2 + 2 * (SL.F2_KINDS + 1)
+    assert ext % 4 == 0 and SL.EXT_OFFSET + ext == 20 + 202 * 8 and SL.EXT_OFFSET > 828
 
 
 def test_spec_hooks():

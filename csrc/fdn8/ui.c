@@ -1,4 +1,4 @@
-/* FDN8's page (docs/fdn8.md): the Reverb page's TYPE knob and its names, OS 1.12.
+/* FDN8's page (docs/design/effects/fdn8.md): the Reverb page's TYPE knob and its names, OS 1.12.
  *
  * TYPE is stock's record 131, "Reverb FX Routing": kit slot 48, range 0..1 (0x100; widened here
  * to 0..2 for LONG, its top value at record + 0x0c), default 1,

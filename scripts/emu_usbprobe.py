@@ -1,6 +1,6 @@
 """The USB probe in the emulator: every command, the refusals, and a stock control.
 
-    # in WSL, with digikit's venv (docs/emulator.md):
+    # in WSL, with digikit's venv (docs/guides/tools/emulator.md):
     DT2_SECTIONS=/root/dn2-sections-111 /root/dn2-emu-venv/bin/python -u \
         scripts/emu_usbprobe.py [--build out/usbprobe]
 

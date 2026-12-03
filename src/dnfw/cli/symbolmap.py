@@ -50,7 +50,7 @@ def run(args) -> int:
         print(f"  wrote {args.ghidra}")
         print(f"    {len(names.curated_ok)} curated names, {len(names.derived)} RTTI labels, "
               f"base 0x{names.base:08x}")
-        print(f"    apply with: ghidra/ApplyNames.java <this file>  (see docs/symbol-map.md)")
+        print(f"    apply with: ghidra/ApplyNames.java <this file>  (see docs/guides/tools/symbol-map.md)")
         if names.drift:
             print(f"    {len(names.drift)} curated names skipped: guard no longer matches")
         return 0

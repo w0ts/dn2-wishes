@@ -1,5 +1,5 @@
 """v0.61, microtuning's record per project in the ColdFire emulator (csrc/sampler/tune.c,
-docs/microtuning.md): the `tune` scenario of `emu_waverider_menu.py`'s link16 step, with the
+docs/design/ui/microtuning.md): the `tune` scenario of `emu_waverider_menu.py`'s link16 step, with the
 +Drive played by Python. The OS's own LOAD and NEW run as in emu_pools.py (the same stubs), so
 the build's hooks count them as on the unit; tn_poll is called as the UI loop calls it, and the
 UI's clock (0x4058F8D4) is moved on by hand.

@@ -24,7 +24,7 @@ from __future__ import annotations
 import math
 
 from . import plk as K
-from ...perc.dsl import Prog, f32
+from ...perc.dsl import Prog, bits, f32
 from ...perc import machines as PM
 
 MODEL = "STRG"
@@ -318,9 +318,10 @@ def _excite(p: Prog, L) -> None:
     (svf_lp's operations, in its order), the row by I5: about 18 instructions a sample, not 60."""
     _temp_start(p, L)
     p.iconst(0, L.XB + 4 * TEMP_ROW)
-    p.seti(5, 0)
-    p.ldi(4, EG, 1)                              # g
-    p.ldi(8, EH, 1)                              # h
+    p.seti(0 if SCHED else 5, 0)                 # (SCHED: by I0)
+    if not SCHED:
+        p.ldi(4, EG, 1)                          # g
+        p.ldi(8, EH, 1)                          # h
     p.ldi(2, ES1, 1)
     p.ldi(3, ES2, 1)
     p.ldi(0, REM, 1)
@@ -354,10 +355,16 @@ def _excite(p: Prog, L) -> None:
         p.sti(ES2, 1, 3)
         p.sti(REM, 1, 0)
 
+    if SCHED:                                    # 2026-11-29 (plaits-fast): the samples scheduled, the row by I0
+        def run():
+            from . import plaits_string_sched as SS
+            SS.excite(p, SS.ktab(_KT[0]))
+    xi = 0 if SCHED else 5
+
     def quiet():                                 # no noise left, both states +0: 16 exact zeros,
         p.iconst(9, 0)                           # the states stay +0 (every product and sum is +0)
         for _ in range(K.HALF):
-            p.stpost(5, 9)
+            p.stpost(xi, 9)
     # 2026-11-10 (poly16): REM 0 and both states' bits 0 -> quiet (the same words as the loop's)
     p.ipass(12, 0)
     p.iop(12, 12, "OR", 2)
@@ -381,7 +388,7 @@ def _string_params(p: Prog) -> None:
         p.fconst(6, 1.0)
         p.sti(SRC, 1, 6)
     p.if_(6, "GE", 12, unity)
-    K.sv(p, U_SRCR, 6)
+    p.sti(P_SRCR, 2, 6)
     # damping_cutoff, damping_f
     K.ld(p, 6, U_DA)
     p.fop(7, 6, "*", 6)
@@ -437,7 +444,7 @@ def _string_params(p: Prog) -> None:
     p.ldi(10, DLY, 1)
     p.fop(9, 9, "-", 10)
     K.mulk(p, 9, 9, 1.0 / K.HALF)
-    K.sv(p, U_INC, 9)
+    p.sti(P_INC, 2, 9)
     # stretch, noise, bridge, allpass gain (on |non_linearity|)
     K.ld(p, 4, U_NL)
     p.iconst(0, 0)
@@ -449,14 +456,14 @@ def _string_params(p: Prog) -> None:
     p.fop(6, 12, "-", 4)
     p.fop(6, 4, "*", 6)
     K.mulk(p, 6, 6, 0.225)
-    K.sv(p, U_SP, 6)
+    p.sti(P_SP, 2, 6)
     K.mulk(p, 6, 6, 0.308)
     p.fconst(12, 0.408)
     p.fop(6, 12, "-", 6)
-    K.sv(p, U_SPK, 6)
+    p.sti(P_SPK, 2, 6)
     K.mulk(p, 6, 5, K160)
     K.clamp(p, 6, 1.0, 2.1)
-    K.sv(p, U_SC, 6)
+    p.sti(P_SC, 2, 6)
     p.fconst(6, 0.0)
     p.fconst(12, 0.75)
 
@@ -466,20 +473,20 @@ def _string_params(p: Prog) -> None:
     p.if_(4, "GT", 12, nas)
     p.fop(6, 6, "*", 6)
     K.mulk(p, 6, 6, 0.1)
-    K.sv(p, U_NA, 6)
+    p.sti(P_NA, 2, 6)
     K.ld(p, 8, U_S)
     K.mulk(p, 6, 8, 0.94)
     p.fop(6, 6, "*", 8)
     K.addk(p, 6, 6, 0.06)
-    K.sv(p, U_NF, 6)
+    p.sti(P_NF, 2, 6)
     p.fop(6, 4, "*", 4)
     K.mulk(p, 6, 6, 0.01)
-    K.sv(p, U_BC, 6)
+    p.sti(P_BC, 2, 6)
     K.addk(p, 6, 4, 0.15)
     recip(p, 6, 6)
     K.mulk(p, 7, 4, -0.618)
     p.fop(6, 7, "*", 6)
-    K.sv(p, U_APG, 6)
+    p.sti(P_APG, 2, 6)
 
 
 # 2026-11-11 (plaits16): the string's samples, a loop for the worst case (the upsampler at unity with the
@@ -494,8 +501,15 @@ def _string_params(p: Prog) -> None:
 # The same values, the same operations: the output is bit for bit as before.
 KT_ROW, KT_I4 = 48, 31
 KT_VALUES = (("i", 1664525), ("i", 1013904223), ("i", LINE - 1), ("i", STRETCH - 1), ("i", 3), ("i", 0), ("i", 1),
-             -0.5, 1.0, 4.0, -20.0, 20.0, DC_POLE, 0.5, -0.025, -1.5)
+             -0.5, 1.0, 4.0, -20.0, 20.0, DC_POLE, 0.5, -0.025, -1.5, ("i", -31), -1.0)
 _KT: list = [None]                                # the pool (set by half: its base is the layout's)
+# 2026-11-29 (plaits-fast): the string's parameters for its samples in the pool row after the constants (I2 reaches
+# them, so a load rides on a compute: in the slot, at I3's offsets past 31, each was an instruction of its own), and
+# the random generator's word for the scheduled loops (plaits_string_sched)
+_POOL_N = len({(v[1] & 0xFFFFFFFF) if isinstance(v, tuple) else bits(f32(v)) for v in KT_VALUES})
+(P_INC, P_NF, P_NA, P_SP, P_SPK, P_SC, P_LB, P_SB, P_APG, P_BC, P_RNG, P_SRCR, P_T) = range(_POOL_N, _POOL_N + 13)
+assert P_T < KT_I4
+SCHED = True                                      # the string's samples scheduled (plaits_string_sched)
 
 
 def _k(p: Prog, d: int, v) -> None:
@@ -505,7 +519,7 @@ def _k(p: Prog, d: int, v) -> None:
 
 def _addr(p: Prog, d: int, idx: int, mask: int | None, base: int | None, src: int | None = None) -> None:
     """Id = the line word (Rsrc & MASK, MASK None: Rsrc already in range; SRC None: Ridx) from the slot word BASE
-    (U_LB / U_SB; None: R8 holds it already), Ridx its address. Clobbers R8, R12, Ridx."""
+    (the pool word P_LB / P_SB; None: R8 holds it already), Ridx its address. Clobbers R8, R12, Ridx."""
     src = idx if src is None else src
     if mask is not None:
         _k(p, 12, ("i", mask))
@@ -513,7 +527,7 @@ def _addr(p: Prog, d: int, idx: int, mask: int | None, base: int | None, src: in
         src = idx
     p.lsh(idx, src, 2)
     if base is not None:
-        K.ld(p, 8, base)
+        p.ldi(8, base, 2)                        # (a pool word, P_LB / P_SB)
     p.iop(idx, 8, "+", idx)
     p.seti(d, idx)
 
@@ -521,7 +535,7 @@ def _addr(p: Prog, d: int, idx: int, mask: int | None, base: int | None, src: in
 def _delay(p: Prog) -> None:
     """delay_modulation.Next(): F5 = the delay."""
     p.ldi(5, DLY, 1)
-    K.ld(p, 6, U_INC)
+    p.ldi(6, P_INC, 2)
     p.fop(5, 5, "+", 6)
     p.sti(DLY, 1, 5)
 
@@ -537,19 +551,19 @@ def _disp(p: Prog) -> None:
     _KT[0].addk(p, 6, 6, -0.5)
     p.ldi(7, DISP, 1)
     p.fop(6, 6, "-", 7)
-    K.ld(p, 8, U_NF)
+    p.ldi(8, P_NF, 2)
     p.fop(6, 8, "*", 6)
     p.fop(7, 7, "+", 6)
-    K.ld(p, 8, U_NA)                             # (before the store: it rides on the add)
+    p.ldi(8, P_NA, 2)                            # (before the store: it rides on the add)
     p.sti(DISP, 1, 7)
     p.fop(7, 7, "*", 8)
     _KT[0].addk(p, 7, 7, 1.0)
     p.fop(5, 5, "*", 7)
-    K.ld(p, 6, U_SP)
+    p.ldi(6, P_SP, 2)
     p.fop(6, 5, "*", 6)                          # ap_delay
-    K.ld(p, 7, U_SPK)
+    p.ldi(7, P_SPK, 2)
     p.fop(7, 6, "*", 7)
-    K.ld(p, 8, U_SC)
+    p.ldi(8, P_SC, 2)
     p.fop(7, 7, "*", 8)
     p.fop(7, 5, "-", 7)                          # main_delay
 
@@ -557,7 +571,7 @@ def _disp(p: Prog) -> None:
 def _bridge(p: Prog) -> None:
     """the curved bridge's shortening: F5 = the delay."""
     p.ldi(6, BRG, 1)
-    K.ld(p, 7, U_BC)
+    p.ldi(7, P_BC, 2)
     p.fop(6, 6, "*", 7)
     _k(p, 12, 1.0)
     p.fop(6, 12, "-", 6)
@@ -572,7 +586,7 @@ def _stretched(p: Prog) -> None:
     p.fop(5, 7, "-", 5)
     p.ldi(11, WP, 1)
     p.iop(0, 11, "+", 0)
-    _addr(p, 4, 0, LINE - 1, U_LB)
+    _addr(p, 4, 0, LINE - 1, P_LB)
     p.ldi(6, 0, 4)
     p.ldi(7, 1, 4)
     p.fop(7, 7, "-", 6)
@@ -580,12 +594,12 @@ def _stretched(p: Prog) -> None:
     p.fop(9, 6, "+", 7)                          # s
     p.ldi(10, WP2, 1)
     p.iop(0, 10, "+", 4)
-    _addr(p, 4, 0, STRETCH - 1, U_SB)
+    _addr(p, 4, 0, STRETCH - 1, P_SB)
     p.ldi(6, 0, 4)                               # read
-    K.ld(p, 11, U_APG)
+    p.ldi(11, P_APG, 2)
     p.fop(7, 11, "*", 6)
     p.fop(7, 9, "+", 7)                          # write
-    _addr(p, 4, 0, None, None, src=10)           # (WP2 is kept in 0..255; R8 still U_SB)
+    _addr(p, 4, 0, None, None, src=10)           # (WP2 is kept in 0..255; R8 still P_SB)
     p.sti(0, 4, 7)
     p.fop(7, 7, "*", 11)
     p.fop(9, 6, "-", 7)
@@ -603,7 +617,7 @@ def _hermite(p: Prog) -> None:
     p.ldi(11, WP, 1)
     p.iop(0, 11, "+", 0)
     p.dec(0, 0)
-    _addr(p, 4, 0, LINE - 1, U_LB)               # xm1 .. x2: the mirror covers the wrap
+    _addr(p, 4, 0, LINE - 1, P_LB)               # xm1 .. x2: the mirror covers the wrap
     p.ldi(6, 0, 4)                               # xm1
     p.ldi(7, 1, 4)                               # x0
     p.ldi(9, 2, 4)                               # x1
@@ -681,7 +695,7 @@ def _close(p: Prog) -> None:
     p.sti(DCY, 1, 7)
     svf_lp(p, 9, 7, DG)
     p.ldi(4, WP, 1)
-    _addr(p, 4, 0, None, U_LB, src=4)            # (WP is kept in 0..1023)
+    _addr(p, 4, 0, None, P_LB, src=4)            # (WP is kept in 0..1023)
     p.sti(0, 4, 9)
     _k(p, 1, ("i", 3))
     p.if_(4, "LT", 1, lambda: p.sti(LINE, 4, 9), kind="i")   # the mirror: the same word + 1024
@@ -736,7 +750,7 @@ def _string_loop(p: Prog, unity: bool, disp: bool | None) -> None:
             p.fop(6, 0, "+", 6)                  # NaN's all-ones too, is its own product by 1.0)
         else:
             p.ldi(4, SRC, 1)
-            K.ld(p, 5, U_SRCR)
+            p.ldi(5, P_SRCR, 2)
             p.fop(4, 4, "+", 5)
             _k(p, 12, 1.0)
 
@@ -759,15 +773,29 @@ def _string_loop(p: Prog, unity: bool, disp: bool | None) -> None:
 
 
 def _string(p: Prog, L) -> None:
-    """16 samples of the string, added to the accumulator (its row by I5, the excitation's by I0)."""
+    """16 samples of the string, added to the accumulator (its row by I5, the excitation's by I0; SCHED: the
+    accumulator 16 words after the excitation, by I0 too)."""
     _temp_start(p, L)
+    if SCHED:                                    # 2026-11-29 (plaits-fast): the scheduled loop, the dispersion's
+        from . import plaits_string_sched as SS  # or the bridge's (every ratio), the generator in its pool word
+        p.iconst(0, L.XB + 4 * TEMP_ROW)
+        p.seti(0, 0)
+        K.ld(p, 0, U_DISP)
+        bias = p.ibias.get(4)
+        p.geti(12, 4)                            # I4 (the half's output) kept while the lines use it
+        p.sti(KT_I4, 2, 12)
+        kt = SS.ktab(_KT[0])
+        p.ifz(0, "NE", lambda: SS.string_loop(p, kt, True), lambda: SS.string_loop(p, kt, False))
+        p.ldi(12, KT_I4, 2)
+        p.seti(4, 12, bias=bias)
+        return
     p.iconst(0, L.XB + 4 * ACC_ROW)
     p.seti(5, 0)
     p.iconst(0, L.XB + 4 * TEMP_ROW)
     p.seti(0, 0)
     K.ld(p, 13, K.S_RNG)
     p.iconst(14, -31)
-    K.ld(p, 4, U_SRCR)
+    p.ldi(4, P_SRCR, 2)
     p.fconst(5, 1.0)
     K.ld(p, 0, U_DISP)
 
@@ -790,10 +818,10 @@ def _voice(p: Prog, L) -> None:
     K.sv(p, U_STA, 4)
     K.ld(p, 0, U_STR)
     line_at(p, 4, 0)
-    K.sv(p, U_LB, 4)                             # the record (its line)
+    p.sti(P_LB, 2, 4)                            # the record (its line; the pool, I2)
     p.iconst(12, 4 * O_STR)
     p.iop(4, 12, "+", 4)
-    K.sv(p, U_SB, 4)                             # its stretch line
+    p.sti(P_SB, 2, 4)                            # its stretch line
     K.ld(p, 0, K.S_TRIG)
 
     def trig():
@@ -821,11 +849,17 @@ def half(p: Prog, L) -> None:
         p.stpost(1, 0)
     _KT[0] = K.KTab(L.XB + 4 * KT_ROW, 2, KT_VALUES)   # 2026-11-14: the samples' constants (I2, the whole half)
     _KT[0].write(p)
+    if SCHED:                                    # 2026-11-29: the generator in its pool word through the half
+        K.ld(p, 0, K.S_RNG)
+        p.sti(P_RNG, 2, 0)
 
     def each():
         _voice(p, L)
         inc_word(p, U_STR)
     p.loop(L.W["n5"], N_STR, each)
+    if SCHED:
+        p.ldi(0, P_RNG, 2)
+        K.sv(p, K.S_RNG, 0)
     _temp_start(p, L)
 
     def out():

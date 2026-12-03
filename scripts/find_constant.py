@@ -32,7 +32,7 @@ MAIN_OS = 3
 
 # (mask, value, name). Register-bearing forms are masked so every spelling
 # matches -- the lesson from the `0x23C0` vs `0x23C1` undercount recorded in
-# `docs/sharc-image.md`.
+# `docs/research/sharc/sharc-image.md`.
 FORMS = (
     (0xF1FF, 0x203C, "movel #imm,dN"),
     (0xF1FF, 0x207C, "moveal #imm,aN"),

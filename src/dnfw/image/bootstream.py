@@ -2,7 +2,7 @@
 
 Section 7 of a Digitone II update — the one `elektron-firmware-tool` calls
 `blob` — is the SHARC program in this format, which is why a scan for a raw
-48-bit instruction stream found nothing there for months (`docs/sharc-image.md`).
+48-bit instruction stream found nothing there for months (`docs/research/sharc/sharc-image.md`).
 
 A boot stream is a chain of 16-byte headers, each followed by its payload:
 
@@ -302,7 +302,7 @@ def spans(data: bytes, address: int, length: int) -> list[tuple[int | None, int]
     - a caller replacing every entry would have **overwritten two block
       headers**, leaving a boot stream the DSP cannot load.
 
-    See `docs/pcm-hunt.md`.
+    See `docs/research/sharc/pcm-hunt.md`.
 
     Raises SpanError if any byte is not covered by a block at all. That is the
     important half: a gap means the caller's model of the image is wrong, and

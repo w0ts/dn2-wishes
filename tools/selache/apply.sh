@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Our patches to selache (github.com/js216/selache, GPL-3.0; the bench's SHARC+ assembler), applied to a
-# checkout of it and selas rebuilt (docs/selas-encoding.md). Idempotent: a patch already in the checkout is
+# checkout of it and selas rebuilt (docs/guides/tools/selas-encoding.md). Idempotent: a patch already in the checkout is
 # skipped. On the farm: tools/selache/apply.sh $BENCH/Z/selache $BENCH/tools/selache-target \
 #   $BENCH/tools/selmap-target
 #   SELACHE  the selache checkout (base 2b26d3b, "cosmetic change")

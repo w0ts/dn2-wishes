@@ -1,10 +1,10 @@
-"""The Digitakt II's sample machines on the DN2 (docs/sampler.md): what they are and
+"""The Digitakt II's sample machines on the DN2 (docs/design/sampling/sampler.md): what they are and
 where their controls sit.
 
 The machines are the DT2's own -- ONESHOT, WERP, STRETCH, REPITCH, GRID, in the DT2's
 MACHINE SEL order (DT2 1.17 MAIN OS, the list at 0x4020f430) -- as machine types 8..12
 of the DN2. Their controls and ranges are read from the DT2's parameter descriptors
-(0x401ebb7c.., docs/dt2-port-map.md); the DSP code is our own (dnfw.sampler.program),
+(0x401ebb7c.., docs/design/sampling/dt2-port-map.md); the DSP code is our own (dnfw.sampler.program),
 since the DT2's is built around its own engine.
 
 Like every machine of ours, a sample machine's controls are WaveTone records: their
@@ -18,7 +18,7 @@ from __future__ import annotations
 FIRST_TYPE = 8
 # types 8..13 (v0.19: SLICE); v0.44: BOUNCE, type 17 (14..16 are the Monomachine's): to the DSP
 # it is STRETCH on its track's recorder buffer (BUF_*, below); the ColdFire's own machine
-# v0.49 FLEX (docs/flex-design.md) takes BOUNCE's type 17: every table already covers it (v0.44's
+# v0.49 FLEX (docs/design/sampling/flex-design.md) takes BOUNCE's type 17: every table already covers it (v0.44's
 # freeze was a new type a table missed), and an old project's BOUNCE track opens as a FLEX track
 # (the same records: BUF, SRC, R.LEN; recorder trigs in the lock store's record 202)
 NAMES = ("ONESHOT", "WERP", "STRETCH", "REPITCH", "GRID", "SLICE", "FLEX")
@@ -99,7 +99,7 @@ PLAY_MODES = ("REV", "REVL", "FWDL", "FWD")        # PLAY 0..127 in four, FWD at
 GRIDS = (4, 8, 16, 32, 64)                         # GRID 0..120 in five
 LEV_UNITY = 100                                    # LEV 100 plays the sample at its level
 
-# -- the sample pool, in the DSP's DDR (docs/sampler.md) -------------------------------------
+# -- the sample pool, in the DSP's DDR (docs/design/sampling/sampler.md) -------------------------------------
 POOL_MAGIC = 0x31504D53                    # 'SMP1'
 POOL_SLOTS = 128
 ENTRY_WORDS = 4                            # data address, frames, rate (float), format
@@ -109,9 +109,9 @@ NAMES_OFFSET = 8 + POOL_SLOTS * ENTRY_WORDS * 4      # 2056: the names, which on
 NAME_BYTES = 8                             # seven characters and a NUL
 DATA_OFFSET = 0x1000                       # the frames start here (the header is 3,080 bytes)
 
-# -- the sample link (docs/sampler.md) ---------------------------------------------------------
+# -- the sample link (docs/design/sampling/sampler.md) ---------------------------------------------------------
 # v0.14..v0.19 also sent packets in the frame's words 2650 + 2k: those are the DSP's
-# per-track routing (docs/link-research.md, "Who sets the two tables"), not spare, and
+# per-track routing (docs/research/sharc/link-research.md, "Who sets the two tables"), not spare, and
 # writing them made the stock voices buzz. v0.20 sends everything over the TDM link.
 LINK_SEED = 0x1D0F
 LINK_WORDS = 6                             # 24 bytes of pool a packet
@@ -122,7 +122,7 @@ POOL_WORDS = POOL_BYTES // 4
 MIRROR = 0x46B00000                        # the ColdFire's copy of the pool (RAM above BSS)
 MIRROR_BYTES = 0x00500000                  # 5 MB, to 0x47000000 (nothing of anyone's above it)
 
-# -- the recorder (docs/sampler.md) ---------------------------------------------------------
+# -- the recorder (docs/design/sampling/sampler.md) ---------------------------------------------------------
 # v0.15: the recorder is driven by the ColdFire (its RECORDER page, YES, ARM), through a
 # command block in the pool that the sample link writes; it is not a sound parameter,
 # so nothing about it is saved with a sound. Its settings are on the page's records:
@@ -162,7 +162,7 @@ def table_sum(data: bytes) -> int:
         a = (a + x) & 0xFFFFFFFF
         b = (b + a) & 0xFFFFFFFF
     return ((b << 16) ^ a) & 0xFFFFFFFF
-# 2026-11-16 (PARA as one voice, csrc/para/one.c, docs/paraphonic-onevoice.md): the chords the DSP renders on their
+# 2026-11-16 (PARA as one voice, csrc/para/one.c, docs/design/dsp-load/paraphonic-onevoice.md): the chords the DSP renders on their
 # leader slot, a row of PV_ROW_WORDS words a slot (one.h), sent by the TDM link, after the slice tables in the slice
 # area's unused 32 KB (no load, page job or recording writes there: pools.c, smp_rec_place stop at TABLE_AREA). DDR
 # keeps it across a DSP restart: the DSP zeroes it at its first block (dnfw.engines.analog2.para), before the link
@@ -170,7 +170,7 @@ def table_sum(data: bytes) -> int:
 PV_ROW_WORDS = 6
 PV_TABLE = SLICE_AREA + POOL_SLOTS * SLICE_TABLE_BYTES
 assert PV_TABLE + 4 * 16 * PV_ROW_WORDS <= REC_END and PV_TABLE % 4 == 0
-# v0.65 PROJECT RAM banks (docs/banks.md): banks B..D's directory pages, each one of bank A's own
+# v0.65 PROJECT RAM banks (docs/design/system/banks.md): banks B..D's directory pages, each one of bank A's own
 # format (magic BANK_MAGIC, count, POOL_SLOTS entries, names, library ids) with its meta block at
 # + BANK_META and its slice area at + BANK_SLICES, in the recordings' area below the tables. SAMP's
 # value carries its bank in the low byte: BANK_TAGS[b], read back as (low + 0x20) >> 6 (at most 3)
@@ -241,11 +241,17 @@ TRK_UNITY_UNIT_DB = 17.86                  # the unit's shortfall at 2.339 (unit
 # 2026-11-21 (v0.65.1, the User: take upstream's v0.65 level): GAIN 0 is upstream's TRK_HW_DB = 12 dB over the old
 # 2.339 (9.31), 5.86 dB under the unit's init-sound unity above. Upstream calibrated on a sound with every level at
 # 127 (NiKo, v0.63, through Ableton over USB): the runner puts such a take +0.88 dB over its source on the unit, the
-# init sound's 5.95 dB under (docs/flex-trk-level.md: the take's level depends on the sound, not measured why)
+# init sound's 5.95 dB under (docs/design/sampling/flex-trk-level.md: the take's level depends on the sound, not measured why)
 # 2026-11-22 (v0.68.1, the User: take upstream's v0.68 level): upstream's owner, on v0.67 itself (pattern volume 100,
 # compressor off), heard a track's take 12 dB short: TRK_HW_DB 24 (37.08), as upstream's v0.63. That puts the init
 # sound's take 6.14 dB over its source on the unit (TRK_INIT_UNIT_DB), and the every-level-127 sound's about 12.9 dB over
+# 2026-11-23 (the v0.71 merge): upstream v0.71 LEVELS lowers its TRK_HW_DB to 6 and MAIN_PLAY_DB to 4 (NiKo's
+# numbers on v0.67: a slate tone at -24 dBFS over USB; "the last flex gain adjustment we did was wrong"). NOT taken:
+# our take levels change only with the User's word; ours stay 24 and 24 (as v0.68) until then
 TRK_HW_DB = 24.0
+# upstream v0.75: a FLEX take of a track follows the source track's LEVEL, (LEVEL / TRK_LEVEL_UNITY)^2
+# (stock's own law after the track buffer, measured on our runner 2026-11-26): TRK_HW_DB holds at LEVEL 100
+TRK_LEVEL_UNITY = 100
 TRK_UNITY = 0.1696 / 0.0725 * 10.0 ** (TRK_HW_DB / 20.0)   # 37.08 (+31.4 dB): x the 1 / TRK_GAIN
 TRK_INIT_UNIT_DB = TRK_HW_DB - TRK_UNITY_UNIT_DB          # +6.14: the init sound's take against its source, on the unit
 # 2026-11-15 (v0.54.3, the owner: "Fix in v0.54.3"): with TRK_UNITY at the unit's level a hot track filled the int16
@@ -278,7 +284,7 @@ CMD_PROBE = 8
 # after the engine has made it (dnfw.sampler.program.pvmix, at the driver's call of
 # 0x1c9d3f); first >= end stops it. The status word's bit 4 says one is playing.
 CMD_PREVIEW = 9
-# SCAN (v0.34, docs/timing-model.md): src = a DM byte address (anywhere: L1, L2, DDR), chan =
+# SCAN (v0.34, docs/research/coldfire/timing-model.md): src = a DM byte address (anywhere: L1, L2, DDR), chan =
 # words. The DSP walks the range VERIFY_CHUNK words a block and counts the words whose
 # exponent is all ones (NaN, infinity: what poisons a voice), keeping the first one's index;
 # VERIFY's status halves carry the count (vsum) and that index (vsum2, 0xFFFFFFFF none), and
@@ -350,7 +356,7 @@ QUANT_STEP = (                                  # (machines, record, raw coarse 
 )
 
 
-# -- the fast link (v0.16, docs/link-research.md) ---------------------------------------------
+# -- the fast link (v0.16, docs/research/sharc/link-research.md) ---------------------------------------------
 # The SSI0 TDM link between the ColdFire and the DSP carries 16 slots a frame, 32 frames a
 # block; stock writes ColdFire -> DSP slots 0..7 at most and reads 0..7, and DSP -> ColdFire
 # slots 0..13. Ours: slots 8..15 ColdFire -> DSP (a 512-byte packet a block, 124 words of
@@ -421,7 +427,7 @@ VERIFY_CHUNK = 1024                          # words a block VERIFY adds up
 # gain OB_GAIN), the main mix as Overbridge gets it (the MAIN tap, x OB_GAIN), the analog outputs (the main mix as the
 # driver converts it, wr_pvmix's dac_guard), the input (the ADC's block) and the recorder's clamp. Clip bits (a channel
 # at or past its stage's full scale) go to the ColdFire every block in the SPI reply's word 6 (bytes 0x18..0x1b, which
-# neither stock nor ours writes: docs/link-research.md 3b): LV_REPLY_MAGIC | this block's bits | the last block's.
+# neither stock nor ours writes: docs/research/sharc/link-research.md 3b): LV_REPLY_MAGIC | this block's bits | the last block's.
 # The peaks go in a levels packet (LV_MAGIC, in place of every LV_EVERY-th idle packet) only while the ColdFire asks
 # for them: LV_WANT at pool + LV_WANT_OFF (the READY page after TAPE's PGAIN words; K_READY zeroes it at every boot).
 LV_MAGIC = 0x5A35
@@ -430,6 +436,24 @@ LV_MAGIC = 0x5A35
 # unit 1 the slots' mask, unit 2 the tracks', unit 3 the send returns' (perc.guard.CLIPTRK)) in place of an idle packet, never two in a row (the idle packets keep coming at least every
 # other block); the mask is then cleared. The ColdFire stamps each slot's track (csrc/meter/mixer.c mix_inner_in)
 CLIP_MAGIC = 0x5A36
+# 2026-11-26 (link-wd; docs/design/machines/drum.md "The DSP's link record"): the frame guard's words (dnfw.perc.fresh) in a link
+# packet (LK_MAGIC) in place of every LK_EVERY-th idle packet (about 23 a second): on the TDM link, so the ColdFire
+# reads them with the SPI link dead. Units 1..14 the words DROPS .. IN_MASK as they lie (DROPS, DROP_MASK, SAME,
+# SPI_PAGE, SPI_NEW, SPI_RUN, SPI_RUN_MAX, LAST_CNT, CNT_RUN, CNT_RUN_MAX, STALE, FADES, FADE_MASK, IN_MASK), each held
+# at 0xFFFF; the units after them are the last packet's. csrc/sampler/link.c keeps them (smp_lk[]).
+LK_MAGIC = 0x5A37
+LK_EVERY = 64                                 # (dnfw.perc.fresh counts the blocks: LK_DUE)
+LK_UNITS = 14
+LK_VERSION = 1                                # (not sent: the room; the units' meaning is this table's)
+# 2026-11-28 (the debug monitor's DSP peek, dnfw.waverider.mbx): the answer to the ColdFire's request goes in a packet (MBX_MAGIC) in
+# place of one idle packet when MBX_DUE (set by mbx.asm, once a block, with MBX_UNITS filled: the seq, then 7 words as low and high
+# halves) says so: smp.asm's first instruction of the idle / link choice is a JUMP to mbx.asm's wr_mbx_pkt, which builds the packet
+# (units 1..15) and clears MBX_DUE, or does the displaced load and comes back. In the link buffer's spare end, above the status's
+# staged halves (LINK_BUF + 0x300 .. 0x340). csrc/sampler/link.c hands the packet to the monitor (mbx_in).
+MBX_MAGIC = 0x5A38
+MBX_UNITS = LINK_BUF + 0x340                  # 15 words: the seq, then the 7 words as low / high halves
+MBX_DUE = LINK_BUF + 0x380                    # 1: the next idle packet is the answer
+MBX_WORDS = 7
 LV_CH = 25                                  # 0..15 tracks, 16..18 the returns (Overbridge scale), 19 / 20 the analog
                                             # outputs L / R, 21 the input, 22 / 23 Overbridge / USB main L / R (TX
                                             # slots 0, 1 as sent: 2026-11-20, the ColdFire no longer reads them), 24

@@ -1,4 +1,4 @@
-"""lfowaves on OS 1.12 in the ColdFire emulator: each new wave modulating and drawn (docs/lfo-112-port.md).
+"""lfowaves on OS 1.12 in the ColdFire emulator: each new wave modulating and drawn (docs/design/modulation/lfo-112-port.md).
 
     emu_lfowaves.py --build BUILD.syx [--before WITHOUT.syx] [--snapshot SNAP] [--frames N] [--json OUT]
 
@@ -145,7 +145,8 @@ def half_rate_model(m, sym, rate, o1, o2, frame):
         m.flush()
         m.call(M.EVAL_A, M.OUT, rate, 1, 1, o1, o2, 0, limit=2_000_000)
     else:
-        state = bytes(m.read(LFO_STATE, 120))
+        live = sym.get("lfo_live", LFO_STATE)         # (2026-12-02, round 2 B) the live state in on-chip SRAM
+        state = bytes(m.read(live, 120))
         spd = [M.OUT + 2 * M.idx(0, M.slot(k, "SPD")) for k in (1, 2, 3)]
         kept = [M.u16(m, a) for a in spd]
         for a in spd:
@@ -154,7 +155,7 @@ def half_rate_model(m, sym, rate, o1, o2, frame):
         m.call(M.EVAL_A, M.OUT, rate, 0, 0, ff, ff, 0, limit=2_000_000)
         for a, v in zip(spd, kept):
             M.w16(m, a, v)
-        m.write(LFO_STATE, state)
+        m.write(live, state)
         m.flush()
     m.call(sym["mx_eval"], M.OUT)
 

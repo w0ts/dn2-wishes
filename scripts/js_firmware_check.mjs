@@ -10,7 +10,7 @@
  *      input. That exercises SysEx framing, 8-in-7, per-packet checksums,
  *      marker counters, the container layout, the content checksum and the
  *      HMAC trailer *at once*, and any one of them being wrong shows up as a
- *      differing byte. This is `docs/ROADMAP.md`'s Gate A, in JavaScript.
+ *      differing byte. This is `docs/plans/ROADMAP.md`'s Gate A, in JavaScript.
  *
  *   2. **key derivation** -- the HMAC key is recovered from the image's own
  *      material and reported by its derivation string, so a silent fallback to
@@ -29,8 +29,8 @@
  */
 
 import { readFileSync, writeFileSync } from "node:fs";
-import { build, load, replacement, verify } from "../site/js/firmware.js";
-import { name } from "../site/js/container/ele3.js";
+import { build, load, replacement, verify } from "../upstream-site/js/firmware.js";
+import { name } from "../upstream-site/js/container/ele3.js";
 
 function arg(name, fallback = null) {
   const i = process.argv.indexOf(`--${name}`);

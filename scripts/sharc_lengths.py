@@ -17,7 +17,7 @@ the difference between 6.9% of the code readable and most of it.
 ## What this repository has that a transcription does not
 
 1,606 verified instruction boundaries in a real firmware. Every absolute cjump
-site is a point where an instruction provably starts (`docs/sharc-code-map.md`),
+site is a point where an instruction provably starts (`docs/research/sharc/sharc-code-map.md`),
 and function entries are boundaries by definition. Between two boundaries the
 instruction lengths must sum **exactly** to the distance -- so where a 4/6 choice
 would overshoot or undershoot, the code itself decides.

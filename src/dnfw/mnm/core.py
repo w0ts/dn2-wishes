@@ -1,4 +1,4 @@
-"""The Monomachine machines' common ground on the DN2's DSP (docs/mnm.md).
+"""The Monomachine machines' common ground on the DN2's DSP (docs/design/md-mnm/mnm.md).
 
 They run inside PERC's voice (dnfw.md.voice): a slot's words at I3 as the Machinedrum
 machines', the 44.1 kHz stream and its resampler shared. The Monomachine renders 16 frames a
@@ -104,7 +104,7 @@ class Layout:
         t = self.COMB + 4 * 4096
         # v0.36: the DPRO tables are where the fill writes them (DT_SRC, DDR, in the run of the
         # Monomachine tables); with DT_AT given (L2), build() copies them there once and every
-        # reader reads them there (DDRW's and DENS's busiest DDR reads, docs/dsp-cost.md)
+        # reader reads them there (DDRW's and DENS's busiest DDR reads, docs/design/dsp-load/dsp-cost.md)
         self.DT_SRC, self.DT = {}, {}
         self.DT_WORDS = sum(n for _, n in DP_TABLES)
         self.DT_FROM = t

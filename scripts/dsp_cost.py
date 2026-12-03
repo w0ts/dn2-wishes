@@ -1,9 +1,9 @@
 """2026-11-12: what one voice-block of every engine costs the DSP, and how much of it is the voice host's.
 
-ONE method for every engine (docs/dsp-cost.md, "2026-11-12"): the program's model (dnfw.perc.program.voice and
+ONE method for every engine (docs/design/dsp-load/dsp-cost.md, "2026-11-12"): the program's model (dnfw.perc.program.voice and
 dnfw.sampler.program.voice in run mode, the same DSL text the build assembles), one voice on track 0:
 
-  cost = instructions + 4 x L2 accesses + 10 x DDR accesses     (docs/dsp-cost.md's scale)
+  cost = instructions + 4 x L2 accesses + 10 x DDR accesses     (docs/design/dsp-load/dsp-cost.md's scale)
 
 Instructions are the model's steps (memory moves folded into a compute cost nothing, as on the core) plus what
 the model leaves out of its steps: every jump the code takes (an if's, the jump over an else, a loop's back jump)
@@ -93,11 +93,17 @@ class Counter:
             return self.force
         f = sys._getframe(3)
         inner = None
+        fns = []                               # (--steps fn) the innermost engine functions, outside the DSL
         while f is not None:
             mod = f.f_globals.get("__name__", "")
             name = f.f_code.co_name
             if name == "_each" and "step" in f.f_locals and (mod == "dnfw.md.voice" or f.f_locals.get("p") is not None):
+                if FN_DEPTH and fns:
+                    return ("engine", " < ".join(fns))
                 return ("engine", f.f_locals.get("step", "?"))
+            if FN_DEPTH and len(fns) < FN_DEPTH and mod.startswith("dnfw.") and mod != "dnfw.perc.dsl" \
+                    and not name.startswith("<"):
+                fns.append(f"{mod[5:]}.{name}")
             if inner is None and mod.startswith("dnfw."):
                 b = _BUCKET.get((mod[5:], name))
                 if b is not None:
@@ -133,6 +139,7 @@ class Counter:
 
 
 CNT = Counter()
+FN_DEPTH = 0                           # --steps fn: the engine side by its innermost functions (this many)
 
 
 class ZeroScale:
@@ -610,9 +617,23 @@ def main() -> int:
     ap.add_argument("--steps", default="cost", help="cost (the table), host (+ the host's buckets)")
     ap.add_argument("--only", default="", help="NAME,.. (engine names as the table prints them)")
     ap.add_argument("--json", default="out/dsp_cost/report.json")
+    ap.add_argument("--set", action="append", default=[],
+                    help="MODULE.NAME=0|1: a module switch for this run (e.g. dnfw.md.pi_rc.QF_EXACT=0)")
+    ap.add_argument("--fn-depth", default="2", help="--steps fn: how many engine functions name a bucket")
     ap.add_argument("--md", default="", help="write the markdown table here")
     a = ap.parse_args()
     steps = set(a.steps.split(","))
+    for kv in a.set:                           # (2026-11-25, float-engines) both settings of a switch, one method
+        import importlib
+        k, v = kv.split("=")
+        mod, attr = k.rsplit(".", 1)
+        m = importlib.import_module(mod)
+        assert hasattr(m, attr), kv
+        setattr(m, attr, v.strip() not in ("0", "False", "false"))
+    global FN_DEPTH
+    if "fn" in steps:
+        FN_DEPTH = int(a.fn_depth)
+        steps.add("host")
     only = {x.strip() for x in a.only.split(",") if x.strip()}
     _install()
     rows, bad = [], []

@@ -37,7 +37,7 @@ be indistinguishable from one.
 ## Reading it
 
 By ear: sweep `TRAN` and note where each pitch is loudest. By machine: set
-`TRAN` over NRPN and capture USB audio — see `docs/tran-mapping.md`.
+`TRAN` over NRPN and capture USB audio — see `docs/research/sharc/tran-mapping.md`.
 
     python scripts/make_probe_transients.py --out out/probe_transients
 """

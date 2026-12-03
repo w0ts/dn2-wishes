@@ -24,7 +24,7 @@ from ..image import sharc_object
 # without the move (no re-pointed instruction, no L2 span): stock's code and its DDR state as they were.
 ENABLED = False
 FX_DDR, FX_BYTES = 0x80459130, 0x159C            # the delay's control words, then the chorus's struct
-FX_L2 = 0x20098400                               # the arbiter's allotment 0x20098400..0x2009b400 (docs/memory-map.md)
+FX_L2 = 0x20098400                               # the arbiter's allotment 0x20098400..0x2009b400 (docs/research/coldfire/memory-map.md)
 FX_ALLOT = (0x20098400, 0x2009B400)
 CHORUS_DDR, CHORUS_BYTES = 0x80459388, 0x1344
 CHORUS_L2 = FX_L2 + (CHORUS_DDR - FX_DDR)

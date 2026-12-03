@@ -31,7 +31,7 @@ TRIG_WORD = 0x25C4AC
 BUFFERS = 0x254A60
 RECORDS, RECORD_STRIDE = 0x2554B8, 0x234
 MACHINE_TYPE = 5
-# v0.26: the Monomachine's synth machines (docs/mnm.md), each its own machine type, in PERC's
+# v0.26: the Monomachine's synth machines (docs/design/md-mnm/mnm.md), each its own machine type, in PERC's
 # voice: type -> index in dnfw.mnm.machines.MACHINES
 from ..mnm import machines as _mnm_types   # noqa: E402
 MNM_TYPES: dict[int, int] = {}            # 6, 7 (CZ's and RESONATOR's until v0.25), 14..
@@ -66,7 +66,7 @@ MNM_LEVELS: dict[str, float] = {"DRONE": 0.7,   # 2026-11-09: DRONE peaks 1.5..1
                                 "VO-6": 16.5}
 # 2026-11-12 (the User: "compare the engine levels, they should match approx, don't boost out of the blue"): each
 # engine at its defaults measured as v0.22 measured MD_LEVEL (the amp stage's input, note 60, 227 ms; the table and
-# method: test/test_engine_levels.py, docs/levels.md), then moved into its band only when outside it: a held synth's
+# method: test/test_engine_levels.py, docs/design/machines/levels.md), then moved into its band only when outside it: a held synth's
 # RMS within +-2 dB of stock WaveTone's (-26.4 dB), a hit's peak within +-2 dB of the stock synths' mean peak
 # (-17.3 dB). dB on top of the level the engine had (MNM_LEVELS, else MD_LEVEL); PLAITS by model (plaits_level)
 # 2026-11-12 (the User, on r11f: SOPHIE "very loud"; "bring it back how it was, apply the correction only to the melodic
@@ -80,7 +80,7 @@ LEVEL_DB: dict[str, float] = {"ANALOG2": -3.2, "TB303": +4.0,   # TB303, DENS: h
                               # 2026-11-14 (the User: "Juno level: good"): measured on the unit (r5, the same track,
                               # both machines at their defaults) JUNO is +4.1 dB over stock WaveTone on single notes,
                               # +3.9 dB on 4-note chords, and its chords clip alone (peak 1.000); the runner had it at
-                              # +1.1 (docs/levels.md). -4.0 dB brings it level with WaveTone on the unit
+                              # +1.1 (docs/design/machines/levels.md). -4.0 dB brings it level with WaveTone on the unit
                               "JUNO": -4.0,
                               # 2026-11-20: DRUM's KICK at its start, the model's voice (MD_LEVEL), first 300 ms: RMS
                               # -8.7 dB against TRX-BD's -12.7 and EFM-BD's -11.2; -3.0 between them (its worst corner's
@@ -115,7 +115,7 @@ for _n, _d in HEADROOM_DB.items():
 # the Machinedrum's, so each block they are rendered in track order while their cost (the
 # instructions a DN2 block takes, measured in the model at the most each can take,
 # test_perc_live) fits MNM_BUDGET; a track past it plays silence that block. About half of
-# what the SHARC has free beside the stock engines (docs/sharc-load.md: ~250,000 cycles).
+# what the SHARC has free beside the stock engines (docs/research/sharc/sharc-load.md: ~250,000 cycles).
 MNM_COST = {"SOPHIE": 34_000,   # SOPHIE: 29,979 measured (test_perc_live, the trig block)
             "PLAITS": 60_000,   # PLAITS: the whole voice in a DN2 block (test_perc_live's harness), the heaviest
                                 # engine's: STRG 58,409 (its entry block, its init clearing its DDR), PART
@@ -144,7 +144,7 @@ MNM_BUDGET = 1_000_000
 # v0.29: which Monomachine voices get the budget: the newest first (the owner, 2026-10-28:
 # with the DN2's dynamic voice allocation each note lands on a new voice; the older ones,
 # which never go quiet, kept the budget in slot order, so most new notes were silent --
-# CZ's v0.10 bug again, docs/cz.md). At PERC's entry every slot gets a key, its age in
+# CZ's v0.10 bug again, docs/design/machines/cz.md). At PERC's entry every slot gets a key, its age in
 # blocks (0 the block it is triggered) times 16 plus the slot, or NONE for a slot not on a
 # Monomachine machine; a voice plays if the costs of the voices with smaller keys, and its
 # own, fit the budget. In the Monomachine scratch's free tail (dnfw.mnm.core uses < 4 KB).
@@ -355,6 +355,13 @@ def _rest_clear(p: Prog, L: M.Layout) -> None:
             p.iconst(12, mach)
             p.if_(0, "EQ", 12, clear, kind="i")
     p.if_(0, "GE", 12, rested, kind="i")
+
+
+def frame_guard(p: Prog) -> None:
+    """2026-11-26 (t9): the frame guard (dnfw.perc.fresh): our slots' note-on bits cleared from a frame copy whose
+    header equals the last block's (the ColdFire's SPI frame not renewed), once a block, before any reader"""
+    from . import fresh as FRESH
+    FRESH.guard(p, OURS_MASK, OURS_RANGE)
 
 
 def para_prepass(p: Prog, L: M.Layout) -> None:
@@ -689,7 +696,7 @@ def voice(p: Prog, L: M.Layout, t: int | None = None) -> None:
             p.if_(5, "EQ", 12, lambda: p.iconst(6, 1), kind="i")
         p.ifz(6, "NE", lambda: [param(8 + 7 + k, slot, lo, top)
                                 for k, (_rid, slot, lo, top) in enumerate(M.P3_RECS[:M.P3_READ])])
-    # the Machinedrum machine (v0.17, docs/md.md): its slot's words at I3
+    # the Machinedrum machine (v0.17, docs/design/md-mnm/md.md): its slot's words at I3
     p.ld(9, C["t"])
     p.lsh(12, 9, 10)
     p.iconst(11, L.md.state)
@@ -948,7 +955,7 @@ def out_guard(p: Prog, L: M.Layout) -> None:
     p.if_(12, "EQ", 13, lambda: (p.iconst(13, 1), p.st(C["fxy"], 13)), kind="i")
 
     def blown():
-        # v0.34: the record first (docs/timing-model.md; the owner's O13: P-I machines silent
+        # v0.34: the record first (docs/research/coldfire/timing-model.md; the owner's O13: P-I machines silent
         # on the same voices every time). Which slot and machine, and the first non-finite
         # word in the voice's P-I delay lines; none: the poison was in the voice's own state
         # (the filters', zeroed here), its input, or the effects
@@ -1301,6 +1308,9 @@ def program_spans(L: M.Layout, rings_sw: int, prefix: str = "pk", pool: list | N
     folded, _n = FLOW.fold({name: text.splitlines() for name, text in texts.items()})
     # 2026-11-21 (DSP room): then the constant pool, over all three spans at once (dnfw.perc.cpool)
     folded, words, _moved = CP.apply(folded)
+    # 2026-11-28 (DSP room for the debug monitor): then the event code's repeated runs as leaf subroutines
+    from . import outline as OL
+    folded, _report = OL.apply(folded, prefix=prefix, exit_sw=rings_sw)
     if pool is not None:
         pool[:] = words
     texts = {name: "\n".join(lines) + "\n" for name, lines in folded.items()}
@@ -1316,7 +1326,7 @@ def _emit(L: M.Layout, rings_sw: int, prefix: str) -> Prog:
     from . import pairs as PAIRS
     p = Prog("emit", prefix=prefix)
     p.spill = L.md.C["ash"]
-    p.raw("// perc.asm -- PERC, machine type 5 (docs/perc.md): the owner's Ravel PERC machines")
+    p.raw("// perc.asm -- PERC, machine type 5 (docs/design/machines/perc.md): the owner's Ravel PERC machines")
     p.raw("// (TRX, EFM, GND) on the DN2's DSP. GENERATED by scripts/gen_perc_asm.py from")
     p.raw("// dnfw.perc (one program for this text and its model); do not edit by hand.")
     p.raw("")
@@ -1328,6 +1338,7 @@ def _emit(L: M.Layout, rings_sw: int, prefix: str) -> Prog:
         p.e(f"DM({SAVE + 4 * k:#x}) = {r};")
     from . import cpool as CP
     p.e(f"I6 = {CP.POOL_I6:#x};", "the constant pool's (dnfw.perc.cpool) until PERC leaves")
+    frame_guard(p)                             # 2026-11-26 (t9): no note from a frame already played (dnfw.perc.fresh)
     from ..md import core as MDK
     MDK.table_fill(p, L.md)                    # the Machinedrum's sine and tables, 1024 words a block until whole (v0.24: zpack)
     if {"DPRO-DDRW", "DPRO-DENS"} & set(_mnm_types.NAMES):

@@ -1,4 +1,4 @@
-"""v0.65 PROJECT RAM banks (docs/banks.md): the DSP's side, on its exact model.
+"""v0.65 PROJECT RAM banks (docs/design/system/banks.md): the DSP's side, on its exact model.
 
 SAMP's whole word carries the bank in its low byte (SM.BANK_TAGS); bank A is the pool's own
 directory page, banks B..D their pages at SM.BANK_AREA. SL.slot_plays (the ColdFire gates' DSP

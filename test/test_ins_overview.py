@@ -30,7 +30,7 @@ def test_names_are_the_models_and_cover_every_type():
 
 def test_every_state_fits_its_cell():
     st = [[(t + j) % 4 for j in range(2)] for t in range(16)]
-    ty = [[1 + (2 * t + j) % 13 for j in range(2)] for t in range(16)]
+    ty = [[1 + (4 * t + j) % 13 for j in range(2)] for t in range(16)]
     pic = O.render(st, ty, 5, 63)
     assert len(pic) == 64 and all(len(r) == 128 for r in pic)
     assert all(pic[r][x] for r in range(0, 9) for x in (0, 127))       # the title bar lit

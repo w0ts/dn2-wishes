@@ -14,7 +14,7 @@ instrument -- inspired by the classic ideas:
 
 ## Why 7 frames of 32 signed bytes
 
-The clean caves hold 896 bytes each (`docs/memory-map.md`). Three tables of
+The clean caves hold 896 bytes each (`docs/research/coldfire/memory-map.md`). Three tables of
 7 x 32 bytes are 672, which leaves room for the glyph sets and labels in the same
 cave. The generator **interpolates bilinearly** -- across the 32 samples along the
 phase, and between two frames along SPH -- so an LFO never hears a step between

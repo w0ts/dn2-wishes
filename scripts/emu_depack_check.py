@@ -1,4 +1,4 @@
-"""Gate step `depack` (v0.65, docs/packer.md): the instrument's own depacker on the build.
+"""Gate step `depack` (v0.65, docs/design/system/packer.md): the instrument's own depacker on the build.
 
     ../digikit/.venv/bin/python scripts/emu_depack_check.py STOCK.syx BUILD.syx
 
@@ -36,7 +36,7 @@ def main() -> int:
         return 1
     by_id = {s.id: s for s in stock.sections}
     from dnfw.codec import lzma7  # noqa: PLC0415
-    # (v0.65.1, ours: section 7 is our LZMA stream, docs/lzma7.md, decoded by our own ColdFire code, not by the
+    # (v0.65.1, ours: section 7 is our LZMA stream, docs/design/system/lzma7.md, decoded by our own ColdFire code, not by the
     # bootstrap's aPLib routine; it is checked by its own steps. The aPLib sections the build changed are here)
     lz = [s.id for s in build.sections if s.stored != by_id[s.id].stored and lzma7.is_lzma7(s.stored[8:])]
     if lz:

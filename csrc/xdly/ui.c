@@ -1,4 +1,4 @@
-/* XDLY's page (docs/xdly.md): the Delay page's TYPE knob and its names, OS 1.12.
+/* XDLY's page (docs/design/effects/xdly.md): the Delay page's TYPE knob and its names, OS 1.12.
  *
  * TYPE is stock's record 122, "Delay FX Routing": kit slot 40, range 0..1 (0x100), default 1,
  * stored with the kit and sent in the frame (word 0xa18; the DSP's frame image 0x25cea4), shown
@@ -14,7 +14,7 @@
  *  - while TYPE is XDLY, records 113 115 116 117 118 carry XDLY's long names (the header's, as a
  *    knob turns): Time 1, Time 2, Feedback, Modulation, Tone; stock's go back otherwise. The
  *    knobs' labels (TIME WID FDBK HPF LPF) stay: the FX pages copy their labels when their views
- *    are built at boot (measured for the Reverb page, docs/fdn8.md).
+ *    are built at boot (measured for the Reverb page, docs/design/effects/fdn8.md).
  * The frame word is the big-endian word at 0x80005e60 + 0xa18 (the frame builder's lea at
  * 0x400274ba); once the Delay page has drawn TYPE's cell (dlt_cell), the value it holds is used.
  *

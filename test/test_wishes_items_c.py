@@ -1,4 +1,4 @@
-"""The wishes record on kits and patterns (csrc/wishes/item.c, docs/wishes-record.md "Every item type"), compiled
+"""The wishes record on kits and patterns (csrc/wishes/item.c, docs/design/system/wishes-record.md "Every item type"), compiled
 for the host with the rest of csrc/wishes and driven through ctypes: where each item's link lives in its stored
 object, that nothing else in the stored bytes changes, that a load brings the record back, that a copy or a clear
 of the live object carries or drops it (the same stubs as sounds), and that the cell on the +Drive says what it
@@ -15,7 +15,26 @@ import pytest
 
 from .test_wishes_c import HARNESS, HOST_H, SRC, settle, xxh32
 
-SOURCES = [SRC / "table.c", SRC / "tlv.c", SRC / "store.c", SRC / "item.c"]
+# tlv.c hashes its records with the shared record's mt_hash (csrc/mtdata/record.c, as test_wishes_c links it); item.c's
+# settings SAVE calls Multitone's project stamp (stampw.c, with csrc/mtdata/stamp.c). Here the build has no descriptor
+# (NO_DESC: 0 bytes), so every settings save skips the stamp before it reads anything: the stamp is test_stampw_c's.
+MT = SRC.parent / "mtdata"
+SOURCES = [SRC / "table.c", SRC / "tlv.c", SRC / "store.c", SRC / "item.c", SRC / "stampw.c", MT / "record.c",
+           MT / "stamp.c"]
+NO_DESC = """
+u8 host_mt_desc[16];
+u32 host_mt_desc_bytes = 0;
+const unsigned char *host_nomem(unsigned long a)
+{
+    static unsigned char z[1200];
+    (void)a;
+    return z;
+}
+"""
+NO_DESC_H = """
+extern const unsigned char *host_nomem(unsigned long a);
+#define WISH_MEM(a) host_nomem((unsigned long)(a))
+"""
 WI_KIT, WI_PATTERN = 2, 3
 KIT0, KIT_BYTES, KIT_STORED, KIT_LANE = 0x4210D08C, 23921, 10752, 10416
 PAT0, PAT_BYTES, PAT_STORED, LOCKS, RECS, REC = 0x4121998C, 122478, 89088, 68148, 80, 258
@@ -30,8 +49,8 @@ def lib(tmp_path_factory):
     if cc is None:
         pytest.skip("no host C compiler")
     d = tmp_path_factory.mktemp("wishitems")
-    (d / "host.h").write_text(HOST_H)
-    (d / "harness.c").write_text(HARNESS)
+    (d / "host.h").write_text(HOST_H + NO_DESC_H)
+    (d / "harness.c").write_text(HARNESS + NO_DESC)
     out = d / "libwishitems.so"
     r = subprocess.run([cc, "-shared", "-fPIC", "-O1", "-std=gnu11", "-Wall", "-Wextra", "-Werror",
                         "-DWISH_HOST", "-include", str(d / "host.h"), f"-I{SRC}",

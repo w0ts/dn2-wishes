@@ -2,7 +2,7 @@
 
 Stock Digitone II 1.11 names eight arp modes, `OFF TRUE UP DOWN CYCL SHUF RAND
 CHRD`, offers five, and plays CYCL for anything above DOWN
-(`docs/arp-hidden-modes.md`). This mod gives SHUF and RAND real code and
+(`docs/research/coldfire/arp-hidden-modes.md`). This mod gives SHUF and RAND real code and
 widens the MODE menu to them; CHRD (7) stays out, and a 7 still plays CYCL.
 
 - **SHUF**: every note of the range (the held notes x RNG + 1 octaves) once per

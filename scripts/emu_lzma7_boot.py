@@ -1,4 +1,4 @@
-"""Boot a 1.12 build from reset in the ColdFire emulator and check the SHARC upload (docs/lzma7.md).
+"""Boot a 1.12 build from reset in the ColdFire emulator and check the SHARC upload (docs/design/system/lzma7.md).
 
     bench_ns112.sh TREE python scripts/emu_lzma7_boot.py BUILD.syx [LIMIT] [--json OUT]
 

@@ -4,7 +4,7 @@ Gates D and E booted through the normal update path and stalled in the Early
 Start-up Menu's recovery flash. Two differences from stock were found, and
 both are pinned here: our packer reached back further than Elektron's ever do,
 and our compressed sections were not padded to four bytes. Which of the two
-the bootloader objects to is not yet known -- `docs/flashing.md` -- so neither
+the bootloader objects to is not yet known -- `docs/guides/process/flashing.md` -- so neither
 is allowed back in.
 """
 

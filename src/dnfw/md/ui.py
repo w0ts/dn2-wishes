@@ -1,6 +1,6 @@
 """The Machinedrum's screen graphics, read from the owner's MD OS 1.63 when the build is made.
 
-The PERC page draws itself as the Machinedrum's main screen (docs/md.md, "The page"): its
+The PERC page draws itself as the Machinedrum's main screen (docs/design/md-mnm/md.md, "The page"): its
 knob, the knob's 128 pointer pictures, the "clip" that ties two parameters, its three
 fonts, and which of each machine's eight parameters exist and which are tied. Those are
 Elektron's, so they are never committed: `blob()` reads them from the OS image

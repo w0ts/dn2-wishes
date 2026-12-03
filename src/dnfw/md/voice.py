@@ -1,4 +1,4 @@
-"""A PERC voice playing a Machinedrum machine (docs/md.md): the machine at 44.1 kHz, block
+"""A PERC voice playing a Machinedrum machine (docs/design/md-mnm/md.md): the machine at 44.1 kHz, block
 by block, and the DN2's 48 kHz block read from that stream.
 
 `block(p, L, knobs, note, want)` is one DN2 block for the slot whose words I3 points at

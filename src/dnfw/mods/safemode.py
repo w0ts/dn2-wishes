@@ -1,4 +1,4 @@
-"""SAFE MODE (docs/safe-mode.md): the kernel CODE chunk with its unpatch table, applied LAST.
+"""SAFE MODE (docs/design/system/safe-mode.md): the kernel CODE chunk with its unpatch table, applied LAST.
 
 After every other shipped mod has written MAIN OS, this one diffs it against stock 1.12 (`dnfw.safemode`), appends
 the table to the kernel chunk (`safemode_code.json`, from `scripts/gen_safemode_code.py`: csrc/safemode/kernel.c
@@ -21,7 +21,7 @@ from .. import safemode as T
 
 ID = "safemode"
 NAME = "SAFE MODE"
-SUMMARY = "STOP held alone at power-on: stock 1.12 put back from the unpatch table, and an OS update over USB (docs/safe-mode.md)."
+SUMMARY = "STOP held alone at power-on: stock 1.12 put back from the unpatch table, and an OS update over USB (docs/design/system/safe-mode.md)."
 DEVICE = 0x15                      # Digitone II
 SECTION = 3
 APPLY_LAST = True                          # the table must see every other mod's bytes
@@ -38,6 +38,12 @@ def extents(firmware=None) -> list[Extent]:
 
 def ram() -> list[Extent]:
     return [Extent(RAM, SM_RAM, SM_BYTES, "SAFE MODE: the RAM mark (256 B), then the kernel chunk", ID)]
+
+
+def word_spans() -> list[tuple[int, int, str]]:
+    """For ramcheck (`not_addresses`, 2026-12-01): the kernel's compiled code (gcc's, after its head, up to its
+    constants), read by disassembly: a word there is an address only when its instruction names it as an operand"""
+    return [(SPEC["text_start"], SPEC["text_end"], "code")]
 
 
 def _stock(firmware) -> bytes:

@@ -4,7 +4,7 @@ Two things you need before writing a `CaveHook` (patch/cave.py), and both are
 tedious by hand:
 
   `dnfw cave scan <image>`     free zero-runs in the safe region, as candidate
-                               caves -- see docs/memory-map.md for which are
+                               caves -- see docs/research/coldfire/memory-map.md for which are
                                genuinely safe (this lists runs, not blessings).
   `dnfw cave probe <image> --at <addr>`
                                disassemble the hook site and print the exact
@@ -28,7 +28,7 @@ NAME = "cave"
 HELP = "find free space and size a hook for a code-cave detour"
 
 MAIN_OS = 3
-# The region docs/memory-map.md marks safe: unreferenced padding in the
+# The region docs/research/coldfire/memory-map.md marks safe: unreferenced padding in the
 # constants area. Below it is code/rodata; above 0x402e2000 is the .data/BSS
 # initializer, which is zero here but copied to SDRAM at boot -- not free.
 SAFE_START = 0x4026E000
@@ -84,7 +84,7 @@ def _scan(args) -> int:
     clean = [v for v in verdicts if v.passes]
 
     print(f"{len(runs)} free run(s), {total:,} bytes total "
-          "(candidates -- confirm against docs/memory-map.md):")
+          "(candidates -- confirm against docs/research/coldfire/memory-map.md):")
     for v in sorted(verdicts, key=lambda v: v.run.size, reverse=True):
         marks = []
         if v.strided:
@@ -117,7 +117,7 @@ def _scan(args) -> int:
         print("\n  0x40287ef6 was exactly this -- 16 records of 1,036 bytes, and its base")
         print("  0x40287f04 is loaded by a clearing loop at 0x4002a4d2 that steps 1,036")
         print("  per record. Caves put there were overwritten while the keyboard was")
-        print("  played, faulting the device (docs/flashing.md, 2026-09-13).")
+        print("  played, faulting the device (docs/guides/process/flashing.md, 2026-09-13).")
 
     print("\nThe two checks are complementary and neither is enough alone: that array's")
     print("BASE carries 9 code references while its other fifteen records carry none,")
@@ -125,7 +125,7 @@ def _scan(args) -> int:
     print("catches the members.")
     print("\nAnd passing both is still not a blessing. These bytes are zero in the image,")
     print("and a region reached only through a computed pointer would pass both checks.")
-    print("The only proof is watching the firmware run -- docs/emulator.md, and note that")
+    print("The only proof is watching the firmware run -- docs/guides/tools/emulator.md, and note that")
     print("a value watch cannot see a write of zero.")
     return 0
 

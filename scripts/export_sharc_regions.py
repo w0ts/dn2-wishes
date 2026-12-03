@@ -7,7 +7,7 @@ digikit's SLEIGH module resolves a call target itself:
     Dest24: reloc = ((w1 & 0xff) << 17) + (w2 << 1)
 
 so the addresses Ghidra works in are **not** the load addresses in
-`docs/sharc-code-map.md`. They are that formula's output, which for the two
+`docs/research/sharc/sharc-code-map.md`. They are that formula's output, which for the two
 execution spaces this image uses comes out as:
 
     exec 0x1cXXXX  ->  0x380000 + 2 x XXXX      (the L2 code region)

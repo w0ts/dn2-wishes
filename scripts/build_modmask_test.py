@@ -1,6 +1,6 @@
 """Build a test firmware that opens two closed parameters to LFO modulation.
 
-**The experiment.** `docs/modulation-mask.md` claims a parameter appears in an
+**The experiment.** `docs/research/parameters/modulation-mask.md` claims a parameter appears in an
 LFO's destination list iff the modulation mask at `record+0x24` contains every
 bit of that LFO's filter. Nothing has tested it on hardware. This build flips
 exactly two masks from `0x0` (closed to all modulation) to `0x1e00` (open to
@@ -16,7 +16,7 @@ mask as the only variable.
 
 **What to look for on the device.** Open LFO1 (or 2 or 3), select `DEST`, and
 scroll the destination list. If `PTIM` and the AMP `DEL` now appear there, the
-mask is confirmed as the gate and `docs/modulation-mask.md` stands -- including
+mask is confirmed as the gate and `docs/research/parameters/modulation-mask.md` stands -- including
 its prediction that `0x0200` is a fourth modulator's filter. If they do not
 appear, the mask is necessary but not sufficient and the model needs the
 `ParameterSet` enumeration read before anything else is attempted.
@@ -88,7 +88,7 @@ def main() -> int:
     if accessor_base is None:
         raise SystemExit(
             f"MAIN OS is {len(content):,} bytes -- no parameter-table anchor is "
-            f"recorded for this build (docs/version-anchors.md)."
+            f"recorded for this build (docs/research/os-file/version-anchors.md)."
         )
 
     def record(param_id: int) -> int:
@@ -134,7 +134,7 @@ def _check_geometry(name, field) -> None:
 
     Same guard as scripts/build_lfo4_test.py, and for the same reason: a wrong
     anchor into a dense table still yields plausible strings. See
-    docs/lfo4-feasibility.md, "The Stage 1 corrections".
+    docs/design/modulation/lfo4-feasibility.md, "The Stage 1 corrections".
     """
     for param_id, off, expected in [
         (6, F_LONG, "Machine Type"),

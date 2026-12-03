@@ -3,7 +3,7 @@
 Three views, because three different questions get asked of this table:
 `--find` locates them, the default dumps records, and `--ids` reports which
 groups claim which parameter ids. The last one is the one that matters for a
-fourth LFO -- see `docs/lfo-parameters.md`.
+fourth LFO -- see `docs/research/parameters/lfo-parameters.md`.
 """
 
 import collections
@@ -129,7 +129,7 @@ def _report_ids(table: tbl.Table) -> None:
     print()
     print(f"{len(shared)} of {len(claims)} parameter ids are claimed by more than one group.")
     if shared:
-        print("So the id alone identifies nothing -- see docs/lfo-parameters.md.")
+        print("So the id alone identifies nothing -- see docs/research/parameters/lfo-parameters.md.")
 
     used = set(g for g in groups if g is not None)
     free = [g for g in range(max(used) + 2) if g not in used] if used else []

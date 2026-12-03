@@ -83,11 +83,11 @@ def _set(p: Prog, L) -> None:
     def put(s: int):
         def body():
             for i in range(1, 6):
-                p.fconst(0, R.CYM_LOG2[s][i])
+                M.kc(p, 0, R.CYM_LOG2[s][i])
                 sv(p, T_LG + i, 0)
-            p.fconst(0, R.CYM_BELL_R[s])
+            M.kc(p, 0, R.CYM_BELL_R[s])
             sv(p, T_BR, 0)
-            p.fconst(6, R.CYM_R0[s])
+            M.kc(p, 6, R.CYM_R0[s])
         return body
 
     def rest():
@@ -95,7 +95,7 @@ def _set(p: Prog, L) -> None:
         p.if_(2, "EQ", 0, put(2), put(3), kind="i")
     p.iconst(0, 1)
     p.if_(2, "LT", 0, put(0), lambda: p.if_(2, "EQ", 0, put(1), rest, kind="i"), kind="i")
-    p.fconst(0, 0.0)
+    M.kc(p, 0, 0.0)
     sv(p, T_LG, 0)
     assert all(R.CYM_LOG2[s][0] == 0.0 for s in range(4))
 
@@ -149,14 +149,14 @@ def metal_hit(p: Prog, L) -> None:
         M.balance(p, 3, 2, 6)
         ld(p, 0, S_TYPE)
         p.iconst(1, DR.RIDE)
-        p.if_(0, "EQ", 1, lambda: p.fconst(12, R.CYM_BAL_K["RIDE"]), lambda: p.fconst(12, R.CYM_BAL_K["CRASH"]),
+        p.if_(0, "EQ", 1, lambda: M.kc(p, 12, R.CYM_BAL_K["RIDE"]), lambda: M.kc(p, 12, R.CYM_BAL_K["CRASH"]),
               kind="i")
         p.fop(3, 3, "*", 12)
         p.fop(2, 2, "*", 12)
     is_hat(hat_mix, cym_mix)
     sv(p, D_MIX, 2)
     sv(p, HA.D_OMM, 3)
-    p.fconst(12, 1.0)
+    M.kc(p, 12, 1.0)
     ld(p, 4, D_RING)
     p.fop(5, 12, "-", 4)
     p.fop(5, 5, "*", 3)
@@ -172,7 +172,7 @@ def metal_hit(p: Prog, L) -> None:
         for i in range(6):
             p.iconst(0, R.HAT_PH0[i] & 0xFFFFFFFF)
             sv(p, S_PH[i], 0)
-        p.fconst(0, 0.0)
+        M.kc(p, 0, 0.0)
         sv(p, S_DC2, 0)
         M.declick_on(p)
     M.on_hit(p, start)
@@ -191,7 +191,7 @@ def hit_rest(p: Prog, L) -> None:
     p.fop(3, 2, "+", 3)
     M.exp2(p, 4, 3)
     mulk(p, 4, 4, R.CYM_BODY_HZ)
-    p.fconst(12, R.SVF_TOP)
+    M.kc(p, 12, R.SVF_TOP)
     p.fop(4, 4, "MIN", 12)
     sv(p, D_FB, 4)
     ld(p, 2, T_TRB)
@@ -201,7 +201,7 @@ def hit_rest(p: Prog, L) -> None:
     for k, base in enumerate((A_SVF, B_SVF)):
         mulk(p, 3, 2, R.BELL_HZ[k])
         p.sti(2 * k, 4, 3)                       # (svf_sets' inputs at I4)
-        p.fconst(3, R.BELL_Q[k])
+        M.kc(p, 3, R.BELL_Q[k])
         p.sti(2 * k + 1, 4, 3)
     # SWEL (page 2 B): the body from SWEL x 2 octaves down, gliding up (swx falls by sw_d each half), its level from
     # 1 - SWEL rising in 0.12 SWEL s
@@ -214,7 +214,7 @@ def hit_rest(p: Prog, L) -> None:
         KI._coef(p, D_SWD, 3, -1.0)
         ld(p, 2, S_SWA)
         mulk(p, 3, 2, R.SWEL_AMP * FS)
-        p.fconst(12, 1e-4 * FS)
+        M.kc(p, 12, 1e-4 * FS)
         p.fop(3, 3, "MAX", 12)
         KI._coef(p, D_SWAD, 3, -1.0)
     M.on_hit(p, swel)
@@ -224,7 +224,7 @@ def hit_rest(p: Prog, L) -> None:
     ld(p, 3, D_FB)
     p.fop(4, 3, "*", 4)
     p.sti(4, 4, 4)
-    p.fconst(4, R.CYM_BODY_Q)
+    M.kc(p, 4, R.CYM_BODY_Q)
     p.sti(5, 4, 4)
     SN.svf_sets(p, L, A_SVF, 3, R.SVF_TOP)
     # BELL (page 1 D, stage 5): a balance bell / wash (ref.balance): the bell 4 g1^1.5 (g1 x sqrt(max(g1, 2^-20))), the
@@ -232,7 +232,7 @@ def hit_rest(p: Prog, L) -> None:
     KI._u(p, 4, BELL)
     M.balance(p, 2, 3, 4)
     sv(p, D_WG, 3)
-    p.fconst(12, R.BELL_FLOOR)
+    M.kc(p, 12, R.BELL_FLOOR)
     p.fop(8, 2, "MAX", 12)
     M.log2(p)
     mulk(p, 13, 9, 0.5)
@@ -274,14 +274,14 @@ def hit_rest(p: Prog, L) -> None:
     ld(p, 0, S_TYPE)
     from . import drum as DR                     # (lazy: drum imports this module)
     p.iconst(1, DR.RIDE)
-    p.if_(0, "EQ", 1, lambda: p.fconst(4, R.CYM_GAIN["RIDE"]), lambda: p.fconst(4, R.CYM_GAIN["CRASH"]), kind="i")
+    p.if_(0, "EQ", 1, lambda: M.kc(p, 4, R.CYM_GAIN["RIDE"]), lambda: M.kc(p, 4, R.CYM_GAIN["CRASH"]), kind="i")
     ld(p, 3, D_COMP)
     p.fop(4, 3, "*", 4)
     sv(p, D_COMP, 4)
     # the level held against the pitch above an octave up (ref.CYM_TH_*): R6 = 2^(0.3 max(x - 1, 0)), x TUNE + note
     KI.tune_oct(p, 48.0 / 127.0)
     addk(p, 3, 3, -R.CYM_TH_X0)
-    p.fconst(12, 0.0)
+    M.kc(p, 12, 0.0)
     p.fop(3, 3, "MAX", 12)
     mulk(p, 3, 3, R.CYM_TH_A)
     M.exp2(p, 6, 3)
@@ -324,21 +324,21 @@ def hit_rest(p: Prog, L) -> None:
             mulk(p, 13, 6, math.log2(1000.0))
             M.exp2(p, 7, 13)
             sv(p, D_ATKM, 7)
-            p.fconst(0, 1e-3)
+            M.kc(p, 0, 1e-3)
             sv(p, S_RA, 0)
 
         def none():
             p.iconst(0, 0)
             sv(p, D_ATKN, 0)
-            p.fconst(0, 1.0)
+            M.kc(p, 0, 1.0)
             sv(p, D_ATKM, 0)
             sv(p, S_RA, 0)
-        p.fconst(12, 0.0)
+        M.kc(p, 12, 0.0)
         p.if_(2, "GT", 12, swell, none)
-        p.fconst(0, 1.0)
+        M.kc(p, 0, 1.0)
         for k in (S_E1, S_E2, S_E3):
             sv(p, k, 0)
-        p.fconst(0, 0.0)
+        M.kc(p, 0, 0.0)
         for k in (S_TL1, S_TL2, S_RL):
             sv(p, k, 0)
         p.iconst(0, 0)
@@ -358,14 +358,14 @@ def half(p: Prog, L) -> None:
     M.exp2(p, 4, 2)
     ld(p, 3, D_FB)
     p.fop(4, 3, "*", 4)
-    p.fconst(12, R.SVF_TOP)
+    M.kc(p, 12, R.SVF_TOP)
     p.fop(4, 4, "MIN", 12)
     mulk(p, 5, 4, 0.5 / FS)                      # pi fc / FS = 2 pi x
-    K.sinp(p, 6, 5)
+    M.sinp(p, 6, 5)
     K.cosp(p, 7, 5)
     PM.recip(p, 8, 7)
     p.fop(8, 6, "*", 8)                          # g
-    p.fconst(9, R.CYM_BODY_Q)
+    M.kc(p, 9, R.CYM_BODY_Q)
     SN._ptr(p, C_SVF)
     PD.svfset(p)
 
@@ -402,8 +402,8 @@ def sample(p: Prog, L) -> None:
     sv(p, S_TL1, 6)
     # the rivets: c = the noise where |noise| > 0.94, else 0; rl += (c - rl) rva; c - rl
     K.fabs(p, 2, 5)
-    p.fconst(12, R.RIVT_TH)
-    p.if_(2, "GT", 12, lambda: p.fpass(3, 5), lambda: p.fconst(3, 0.0))
+    M.kc(p, 12, R.RIVT_TH)
+    p.if_(2, "GT", 12, lambda: p.fpass(3, 5), lambda: M.kc(p, 3, 0.0))
     ld(p, 0, S_RL)
     p.fop(2, 3, "-", 0)
     mulk(p, 2, 2, RV_A)
@@ -418,7 +418,7 @@ def sample(p: Prog, L) -> None:
         ld(p, 9, S_RA)
         ld(p, 12, D_ATKM)
         p.fop(9, 9, "*", 12)
-        p.fconst(12, 1.0)
+        M.kc(p, 12, 1.0)
         p.fop(9, 9, "MIN", 12)
         sv(p, S_RA, 9)
         p.fpass(10, 9)
@@ -439,14 +439,14 @@ def sample(p: Prog, L) -> None:
     addk(p, 8, 2, 1.0)
     ld(p, 12, D_WG)                              # the wash's gain (BELL's balance)
     p.fop(8, 8, "*", 12)
-    p.fconst(12, SNAP_D)
+    M.kc(p, 12, SNAP_D)
     p.fop(2, 2, "*", 12)
     sv(p, S_SNAP, 2)
     ld(p, 2, S_SWA)
     ld(p, 12, D_SWAD)
     p.fop(2, 2, "*", 12)
     sv(p, S_SWA, 2)
-    p.fconst(12, 1.0)
+    M.kc(p, 12, 1.0)
     p.fop(2, 12, "-", 2)
     # y = bell a1 + body a2 (1 - swa) k + top 0.7 a3 k + (c - rl) RIVT a1
     p.fop(7, 7, "*", 9)
@@ -470,7 +470,7 @@ def sample(p: Prog, L) -> None:
     p.fop(4, 15, "*", 4)
     ld(p, 6, S_DK)
     p.fop(4, 4, "+", 6)
-    p.fconst(12, DK_D)
+    M.kc(p, 12, DK_D)
     p.fop(6, 6, "*", 12)
     sv(p, S_DK, 6)
     K.clamp(p, 4, -R.CYM_TOP, R.CYM_TOP)

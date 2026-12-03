@@ -4,7 +4,7 @@
 
 The bank was located in the **SHARC image** (container section 7, an ADI boot
 stream) by a detector calibrated against Elektron's own `TRANSIENT 01-08.wav`
-from the Syntakt OS 1.41 Twinshot pack — `docs/pcm-hunt.md` §14. The numbers
+from the Syntakt OS 1.41 Twinshot pack — `docs/research/sharc/pcm-hunt.md` §14. The numbers
 below are measurements, not choices:
 
 | | | how |
@@ -18,7 +18,7 @@ below are measurements, not choices:
 **Confirmed on hardware, 2026-09-14.** An image with marker samples at five
 known slots was flashed to a Digitone II and every marker played back from
 `TRAN` — so these bytes are the FM drum transients, and the count is 34.
-`docs/pcm-hunt.md` §16.
+`docs/research/sharc/pcm-hunt.md` §16.
 
 **What stays conditional:** none of this is documented by Elektron, so another
 OS release could move the bank. `_bank_spans` resolves the address through

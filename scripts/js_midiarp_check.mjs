@@ -7,8 +7,8 @@
  * the same section 3, and the rebuilt image verifies.
  */
 import { readFileSync } from "node:fs";
-import { build, load, replacement, verify } from "../site/js/firmware.js";
-import { apply } from "../site/js/mods/midiarp.js";
+import { build, load, replacement, verify } from "../upstream-site/js/firmware.js";
+import { apply } from "../upstream-site/js/mods/midiarp.js";
 
 const arg = (n) => { const i = process.argv.indexOf(`--${n}`); return i >= 0 ? process.argv[i + 1] : null; };
 const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);

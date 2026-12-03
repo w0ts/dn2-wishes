@@ -1,5 +1,5 @@
 /* AMP's ENV2 page (amp_pages.h AMP_ENV2; the User, 2026-11-12: ENV2 is "just a clone of env1 (how it is today)",
- * routed only; docs/matrix.md). OS 1.12.
+ * routed only; docs/design/modulation/matrix.md). OS 1.12.
  *
  * Drawn by stock's own AMP page code, with ENV2's values (the User, 2026-11-13: "why is ENV2 not like ENV1 (no shape
  * preview, knobs)"): stock's AMP draw (0x4006dfb6) walks the 8 places, takes each place's record id from the table
@@ -166,7 +166,7 @@ void env2_amp_draw(u32 view, void *canvas)
 
 /* (2026-11-18) while env2_draw draws ENV2's own knobs: their records are stock's AMP ones (62..66, 73, 74), and every
  * stock cell passes page.c wr_cell, where the moving lines (csrc/modulation/moving.c mv_knob) read the voice row's
- * cell of that record: ENV1's (the amp's), not ENV2's. ENV2's knobs are no destination (docs/matrix.md), so they get
+ * cell of that record: ENV1's (the amp's), not ENV2's. ENV2's knobs are no destination (docs/design/modulation/matrix.md), so they get
  * no line; the sound's PAN and VOL, drawn in the same walk, keep theirs */
 static u32 env2_drawing __attribute__((section(".data"))) = 0;
 

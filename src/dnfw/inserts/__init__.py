@@ -1,1 +1,1 @@
-"""Per-track inserts (docs/inserts.md)."""
+"""Per-track inserts (docs/design/effects/inserts.md)."""

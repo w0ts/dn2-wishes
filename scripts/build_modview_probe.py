@@ -22,7 +22,7 @@ own spec in memory, hands it to the Waverider mod, and applies it with the usbpr
 mod through `dnfw mods apply`. It writes `<out>.modview.json` beside the build: the
 address of the probe block, for `tools/dn2modview.py`.
 
-docs/modulation-display.md has the plan and the reading.
+docs/design/modulation/modulation-display.md has the plan and the reading.
 """
 
 from __future__ import annotations

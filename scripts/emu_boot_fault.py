@@ -1,6 +1,6 @@
 """Boot a build from reset and catch the firmware's own exception screen.
 
-    # in WSL, with digikit's venv (docs/emulator.md):
+    # in WSL, with digikit's venv (docs/guides/tools/emulator.md):
     DT2_SECTIONS=/root/dn2-sections-111 /root/dn2-emu-venv/bin/python -u \
         scripts/emu_boot_fault.py --build out/lfo4-bridge [--limit 400000000]
 

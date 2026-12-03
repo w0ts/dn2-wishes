@@ -43,7 +43,7 @@ def bus_rows(extra=None, bus=True) -> list[int]:
     rows.update(extra or {})
     out = bytearray(8 * D.RECORDS)
     for (t, j), v in rows.items():
-        out[8 * (2 * t + j):8 * (2 * t + j) + 8] = bytes(v)
+        out[8 * (4 * t + j):8 * (4 * t + j) + 8] = bytes(v)
     return list(out)
 
 

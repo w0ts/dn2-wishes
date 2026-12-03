@@ -1,4 +1,4 @@
-"""Performance on the unit (docs/device-tests.md, "Benchmarks"): real cycles per frame, to replace the runner's
+"""Performance on the unit (docs/guides/tools/device-tests.md, "Benchmarks"): real cycles per frame, to replace the runner's
 estimates. The telemetry's D is the DSP's load in permille over a half second (0.1 % = 667 cycles of the
 666,667 a frame), so `D x 666.667` is the cycles the DSP used in a frame; it is the half second's PEAK, so a
 "mean" here is the mean of peaks (an upper bound of the mean) and "max" the peak. The slot costs (frame_cost) are the

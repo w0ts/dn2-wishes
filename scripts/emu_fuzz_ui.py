@@ -31,7 +31,7 @@ grew and freed).
 Exit 0 when every seed passes. Each seed's steps are printed, so a failure is replayed by
 running emu_waverider_menu.py with them.
 
-v0.34 (docs/timing-model.md): by default the audio interrupt fires on its own, every
+v0.34 (docs/research/coldfire/timing-model.md): by default the audio interrupt fires on its own, every
 --isr-frame instructions of the UI's, through the real path (digikit's SSI0/eDMA event
 source: the DMA's major loop, vector 170, the forced vector 191, the ISR's rte), so it
 preempts the mod's UI code at random points as on the unit, the firmware's clocks run, and
@@ -57,7 +57,7 @@ KIT = 0x4210D08C
 SOUND = 1163
 # v0.38 (blskk: "arpeggiator, note edit and sampler make the digitone crash"): the stock arp,
 # KEYBOARD and its chord memories (what NOTE EDIT stores) on the sample machines. The arp's
-# own settings in the sound (docs/arp-hidden-modes.md): MODE, RNG, LEN, the step mask
+# own settings in the sound (docs/research/coldfire/arp-hidden-modes.md): MODE, RNG, LEN, the step mask
 ARP_MODE, ARP_RNG, ARP_LEN, ARP_MASK = 351, 353, 355, 356
 SLCE_AT = 0x6C                          # SLCE's value (record 257, slot 44): 0 is NOTE
 # the snapshot's project settings (the getter at 0x401944f2, read in the emulator): +29 the
@@ -206,7 +206,7 @@ def judge(r: dict, lay, baseline_pages: set, real_isr: bool = False) -> tuple[bo
     probe_ok = "p1" in shots and "p2" in shots and shots["p1"] != shots["p2"]
     # v0.34: with the interrupt delivered as the hardware delivers it (an exception frame,
     # the ISR's own rte), the firmware's fault reporter is a real sign: a CPU exception on
-    # the unit draws EXCEPTION and halts (docs/timing-model.md). (Entered by `frame:` as a
+    # the unit draws EXCEPTION and halts (docs/research/coldfire/timing-model.md). (Entered by `frame:` as a
     # subroutine, the ISR's rte faulted every time, which is why v0.33 dropped the sign.)
     isr = r.get("isr") or {}
     exceptions = [(f.get("step"), f.get("vector"), f.get("fault_pc")) for f in r.get("fault_reports", [])]

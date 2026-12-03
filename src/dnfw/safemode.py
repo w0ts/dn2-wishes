@@ -1,4 +1,4 @@
-"""SAFE MODE's unpatch table and its checks (docs/safe-mode.md).
+"""SAFE MODE's unpatch table and its checks (docs/design/system/safe-mode.md).
 
 The table holds stock 1.12's bytes for every run of MAIN OS (inside stock's length) that a build changed, except
 the two runs the platform loader is running in when SAFE MODE's kernel applies the table (`NEVER`). Format:
@@ -24,7 +24,10 @@ NEVER = ((0x4000053E, 8, "the start-up call (jsr loader; nop): the loader return
 # the overrides SAFE MODE writes after the table, over these stock bytes (kernel.c `sites`, and boot flag bit 0)
 OVERRIDES = ((0x400CF73A, "4eb940136820", "O1: the DSP upload's depack -> sm_refuse7"),
              (0x4002E464, "4eb94011d5d4", "O2: the UI loop's isDirty -> sm_isdirty (the question)"),
-             (0x400BB4A0, "23c0405ce858", "O4: the empty project not written over the working state"))
+             (0x400BB4A0, "23c0405ce858", "O4: the empty project not written over the working state"),
+             # 2026-11-22 (dual boot): written only by a SAFE boot that tries stock's DSP program (the mark's `stock`)
+             (0x400CF086, "4eb9400cf4b0", "O5: the boot routine's DSP upload before the eMMC's set-up -> nops"),
+             (0x400CF0F2, "23c04243989c", "O6: where its paths meet after the set-up -> sm_late7 (the upload)"))
 FLAGS_VA = 0x40287A60
 END = b"\xff\xff\xff\xff\xff\xff"
 

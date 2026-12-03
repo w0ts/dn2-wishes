@@ -2,7 +2,7 @@
 
 ## How this was finally found, after three failed detectors
 
-`docs/pcm-hunt.md` records detectors that failed for three different reasons --
+`docs/research/sharc/pcm-hunt.md` records detectors that failed for three different reasons --
 a zero-crossing test that rejected the wavetables it should have found, and
 plane-asymmetry and autocorrelation tests that both reward pointer tables. All
 three were calibrated on *guesses* about what a transient looks like.

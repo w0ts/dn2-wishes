@@ -1,5 +1,5 @@
 """Measure what a stock parameter's knob does, in Elektron's own DSP code run in the SHARC runner
-(docs/stock-units.md, phase 2: "what value corresponds to what value with unit").
+(docs/design/ui/stock-units.md, phase 2: "what value corresponds to what value with unit").
 
     python scripts/stock_units_measure.py filter --image STOCK.syx --cf 0 --knob 64 [--reso 0] [--note 36]
     python scripts/stock_units_measure.py env --image STOCK.syx --param atk --knob 64 [--blocks 60]

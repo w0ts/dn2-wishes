@@ -1,4 +1,4 @@
-"""RESONATOR: the reference model of a Rings-style resonator machine (docs/rings.md).
+"""RESONATOR: the reference model of a Rings-style resonator machine (docs/design/machines/rings.md).
 
 A struck, plucked or bowed object is a few resonant modes, each ringing at its own
 frequency with its own decay. This machine makes that object and hits it: an internal

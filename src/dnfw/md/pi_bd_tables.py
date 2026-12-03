@@ -1,4 +1,4 @@
-"""P-I BD's DSP2 ROM words (rom.DSP_TABLES, docs/md.md): the excitation (to the first word
+"""P-I BD's DSP2 ROM words (rom.DSP_TABLES, docs/design/md-mnm/md.md): the excitation (to the first word
 of its zero tail and one more), the resonators' multipliers (frequency, radius, gain: 8
 each), and the radius curve and gain table P-I MT shares."""
 

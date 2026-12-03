@@ -18,6 +18,8 @@ Cases (each on a fresh machine; time in stock's panel ticks, 121 a second, as th
   short    STOP alone for 90 ticks (0.75 s, under SM_STOP_HOLD 121), let go, then 420 ticks: no entry.
   chord    FUNC held first, then STOP, both held 160 ticks: no entry (no record write, no reset).
   none     no key, 160 ticks: no entry.
+  stop also: before its SOFTRST mt1_panel_quiet ended with the panel link quiet (msg.c's mt1_quiet: end 1, not the
+  time-out) and nothing left on UART8's wire (the transmitter modelled, emulib/uart8tx.py, 2026-11-28).
   For tap, short and stop, stock's button state (0x445a2e30) is read while STOP is down: STOP alone, inside the
   window (the press really reached the firmware's input while sm_poll was looking).
 """
@@ -42,6 +44,7 @@ from dnfw.mods import platform                                 # noqa: E402
 from emulib.image import differences                           # noqa: E402
 from emulib.machine import SNAP, Machine                       # noqa: E402
 from emulib.panel import Panel                                 # noqa: E402
+from emulib import uart8tx                                     # noqa: E402
 
 BLK_READ, BLK_WRITE, BLK_READY, BLK_SECTORS = 0x4012C87A, 0x4012CA60, 0x4461C68C, 0x4461C6B0
 RESULT, DEVICE, SECTOR = 0x46A20C00, 48_340_992, 0x5FFB00   # v0.69.2: the record's place (dmove.h)
@@ -52,7 +55,8 @@ STOP, FUNC = (2, 4), (2, 0)                                     # codes 21 and 1
 KEYS, TICK = 0x445A2E30, 0x466768B0                            # stock's button state (8 channels); the panel tick
 WINDOW, HOLD = 360, 121                                         # normal.c SM_STOP_TICKS, SM_STOP_HOLD
 STOP_ALONE = bytes([0, 0, 0x10, 0, 0, 0, 0, 0])
-HELD_LO = json.loads((HERE.parent / "src/dnfw/mods/waverider_code.json").read_text())["layout"]["smp_held_lo"]
+_LAYOUT = json.loads((HERE.parent / "src/dnfw/mods/waverider_code.json").read_text())["layout"]
+HELD_LO, QUIET = _LAYOUT["smp_held_lo"], _LAYOUT["mt1_quiet"]   # (QUIET: msg.c's record of mt1_panel_quiet)
 
 failures: list[str] = []
 
@@ -107,6 +111,9 @@ def case(image: bytes, script: list[tuple]) -> dict:
 
     def at_rcr(uc, access, addr, size, value, user):
         if value & 0x80:
+            if not r["reset"]:                          # the link as the first reset found it (the write repeats)
+                r["quiet"] = dict(zip(("calls", "polls", "end"), struct.unpack(">3I", bytes(uc.mem_read(QUIET, 12)))))
+                r["wire"] = tx.summary()
             r["reset"] = True
             uc.emu_stop()
 
@@ -115,6 +122,7 @@ def case(image: bytes, script: list[tuple]) -> dict:
     machine.uc.hook_add(UC_HOOK_MEM_WRITE, at_mark, begin=MARK_UC, end=MARK_UC + 31)
     machine.uc.hook_add(UC_HOOK_MEM_WRITE, at_rcr, begin=RCR, end=RCR)
     panel = Panel(machine, png_dir=str(HERE.parent / "out" / "safemode-stop"))
+    tx = uart8tx.install(panel)
     held = 0
     r["ticks"] = 0
     for step in script:                                         # ("press", key), ("release", key), ("ticks", n)
@@ -158,7 +166,7 @@ def rec_of(sector: bytes | None) -> dict | None:
         return None
     w = struct.unpack(">8I", sector[:32])
     return {"magic": w[0], "build": w[2], "pending": w[3], "safe_tries": w[4], "entered": w[5],
-            "crc_ok": zlib.crc32(sector[:28]) & 0xFFFFFFFF == w[7]}
+            "stock_tries": w[6], "crc_ok": zlib.crc32(sector[:28]) & 0xFFFFFFFF == w[7]}
 
 
 def main() -> int:
@@ -177,16 +185,22 @@ def main() -> int:
                   "none": [("ticks", 160)]}[name]
         r = case(image, script)
         rec = rec_of(r["record"])
-        body = struct.pack(">7I", MAGIC_MARK, 1, r["build"], 2, 0, 0, 0)
+        body = struct.pack(">7I", MAGIC_MARK, 1, r["build"], 2, 1, 0, 0)   # 2026-11-22: stock 1 (first try in a row)
         want = body + struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF)
         writes = [x for x in r["io"] if x[0] == "W" and x[1] in (SECTOR, OLD_SECTOR)]   # the record's (v0.69.2: the
         # moves' marks, written by the UI's first passes on this empty +Drive, are not the record's)
         if name == "stop":
-            check("stop: STOP alone -> the record (pending 0, entered 1, this build), the SAFE mark (why 2), SOFTRST",
+            check("stop: STOP alone -> the record (pending 0, entered 1, stock_tries 1, this build), the SAFE mark (why 2, "
+                  "stock 1), SOFTRST",
                   r["reset"] and bytes(r["mark"]) == want and rec is not None and rec["magic"] == MAGIC_REC
                   and rec["pending"] == 0 and rec["safe_tries"] == 0 and rec["entered"] == 1
+                  and rec["stock_tries"] == 1
                   and rec["build"] == r["build"] and rec["crc_ok"] and writes == [("W", SECTOR, 512)],
                   f"reset {r['reset']}, mark {bytes(r['mark']).hex()}, {rec}, io {r['io']}")
+            q, wire = r.get("quiet", {}), r.get("wire", {})
+            check("stop: before the reset the panel link quiet (mt1_panel_quiet ended quiet, not timed out; UART8's "
+                  "wire empty)", r["reset"] and q.get("end") == 1 and wire.get("left") == 0
+                  and wire.get("pending") == 0, f"mt1_quiet {q}, UART8 {wire}")
         else:
             check(f"{name}: no entry (no record write, no reset)", not r["reset"] and not writes,
                   f"reset {r['reset']}, io {r['io']}, held {r.get('held_after_each')}, ticks {r['ticks']}")

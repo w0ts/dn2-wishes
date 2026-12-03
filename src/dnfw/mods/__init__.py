@@ -23,9 +23,9 @@ useful guarantee, and it is checkable, which is why it is the one enforced.
 **Change any section's length.** Every address after a resized section moves,
 and nothing in this repository fixes up the code that refers to them
 (`dnfw.patch.spec` says the same about patches). A mod that needs more room is
-a code-cave or new-section problem — `docs/ideas-backlog.md` §1a and §6.
+a code-cave or new-section problem — `docs/plans/ideas-backlog.md` §1a and §6.
 
-**Touch the "Multiplier" key material** (`docs/ele3-format.md` §5).
+**Touch the "Multiplier" key material** (`docs/research/os-file/ele3-format.md` §5).
 
 Integrity is not a mod's business: `dnfw build` recomputes the section byte-sum,
 the content checksum and the HMAC-SHA256 trailer, and re-verifies the result
@@ -37,18 +37,13 @@ from dataclasses import dataclass, field
 
 
 # The mods a shipped build applies, in order, to stock (the patcher's build, tools/patcher/dn2patch.py, and the
-# gate's rebuild, scripts/ship_gate.py). 2026-11-14 (the User: "Port both"): lfowaves joins on OS 1.12; lfo4
-# joins with DN2_LFO4 set at generation (docs/lfo-112-port.md), after lfowaves. 2026-11-16 (v0.56.2, the User: "now ..
-# we can add more feature"): DN2_LFO4 is ON unless set to 0 or empty. 2026-11-19 (the User: "lfo4 i think we can drop
-# behind a build flag", its CPU): OFF unless DN2_LFO4 is set (to anything but 0 or empty).
+# gate's rebuild, scripts/ship_gate.py). 2026-11-14 (the User: "Port both"): lfowaves joins on OS 1.12. (lfo4 joined
+# behind DN2_LFO4, on by default v0.56.2..v0.60.1, off from 2026-11-19; removed 2026-11-29, the User: "LFO4? We don't
+# have it anymore".)
 def shipped(env=None) -> tuple[str, ...]:
-    """-> the shipped build's mods for ENV (default: this process's): lfo4 last when DN2_LFO4 is set, not 0 or empty
-    (dnfw.waverider.pages.lfo4_on; on by default v0.56.2..v0.60.1, off since 2026-11-19)"""
-    import os
-    env = os.environ if env is None else env
+    """-> the shipped build's mods (ENV, once read for DN2_LFO4, is no longer read; kept for the callers)"""
     # 2026-11-21 (the User: SAFE MODE "IN THE COMBINED BUILD"): safemode last, after every mod that writes MAIN OS
-    return (("waverider", "lfowaves") + (("lfo4",) if env.get("DN2_LFO4", "0") not in ("", "0") else ())
-            + ("safemode",))
+    return ("waverider", "lfowaves", "safemode")
 
 
 SHIPPED = shipped()

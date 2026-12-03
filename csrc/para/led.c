@@ -1,6 +1,6 @@
 /* PARA on the VOICE key's LED (2026-11-19, the User: "if the current track is paraphonic ... we should colour the
  * button pink"; magenta 91, as bright as stock's UNISON teal; stock's white while the VOICE menu is open).
- * docs/leds.md has the study (the VOICE key) and the LED path.
+ * docs/research/coldfire/leds.md has the study (the VOICE key) and the LED path.
  *
  * Stock 1.12 (read from the disassembly, measured in the emulator):
  *   - the VOICE key is LED id 8 (phys 7; the firmware's LED name table 0x401f393c);
@@ -13,7 +13,7 @@
  * PARA ON track (para.h: ANALOG 2 or JUNO, MOD not 0) it lights VOICE magenta (2, 91) itself and answers "unison
  * off", so stock lights nothing more; on any other track it answers what stock's test answers. So it decides only
  * where stock decides: the VOICE menu's white and any view above that claimed VOICE stay stock's, and teal stays on
- * every track that is not PARA (UNISON is ignored on a PARA track).
+ * every track that is not PARA (on a PARA track UNISON copies the chord, 2026-11-25: PARA's magenta still wins).
  *
  * pu_led_poll (rt_poll, every UI pass, beside bn_led_poll): the LEDs are composed only when the screen asks
  * (its +33). When the active track's PARA state changes (PARA turned, a sound or kit loaded, undo, a machine

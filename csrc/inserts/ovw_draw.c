@@ -26,7 +26,7 @@ typedef signed char s8;
 #define UI_TRACK    (*(volatile u8 *)0x42432A6Cu)
 #define KIT_POINTER (*(u8 *volatile *)0x800052A0u)
 #define SOUND(t)    (KIT_POINTER + 52u + 1163u * (u32)(t))
-#define MUTE_MASK   (*(volatile u32 *)0x80005218u)               /* the global mutes, bit t (docs/mute-research.md) */
+#define MUTE_MASK   (*(volatile u32 *)0x80005218u)               /* the global mutes, bit t (docs/research/coldfire/mute-research.md) */
 #define SOLO_MASK   (*(volatile u32 *)0x8000521Cu)               /* the solos: any set, the others are silent */
 #define PTN_MUTE    (*(volatile u16 *)0x4058E888u)               /* the pattern's mutes */
 #define BLINK_TICKS 60u                                          /* FUL on / off, half a second each */
@@ -419,7 +419,7 @@ static void cell7(void *c, int x, int r, int kind, const char *s)
     }
 }
 
-/* track T's mode: PAR (ANALOG 2 or JUNO with PARA ON; UNISON is ignored there), UNI (UNISON on), MON (one fixed voice),
+/* track T's mode: PAR (ANALOG 2 or JUNO with PARA ON; with UNISON each unison voice a copy of the chord, 2026-11-25), UNI (UNISON on), MON (one fixed voice),
  * PLY; 0 on a MIDI track or with no machine */
 static const char *voice_mode(int t, u32 vs, int v)
 {

@@ -23,7 +23,7 @@ typedef unsigned char u8;
 #define DNFW_MAGIC     0x444E4657      /* 'DNFW' */
 #define DNFW_CODE      0x434F4445      /* 'CODE' */
 
-/* The stored <-> live sound converters (`docs/lfo4-build-plan.md` §4), and the
+/* The stored <-> live sound converters (`docs/design/modulation/lfo4-build-plan.md` §4), and the
  * two sites just past their value loops, where both pointers are still live.
  * Deserialize takes (live, stored); serialize takes (stored, live, flag). */
 #define DN2_SOUND_LOAD 0x400DD34E
@@ -35,7 +35,7 @@ typedef unsigned char u8;
  * 0x40037bd0 is `moveq #100,d0 ; cmp.l d2,d0 ; blt.s skip` -- six bytes, the
  * width of a `jmp <abs.l>` exactly -- guarding `values[d2] = d3` at
  * 0x40037be8. Above 100 stock firmware writes nothing at all, which is what
- * makes it a safe divert (`docs/lfo4-build-plan.md` §"Why that bound is the
+ * makes it a safe divert (`docs/design/modulation/lfo4-build-plan.md` §"Why that bound is the
  * opening"). */
 #define DN2_SET_BOUND  0x40037BD0      /* the six bytes replaced */
 #define DN2_SET_WRITE  0x40037BD6      /* on to the firmware's own write */
@@ -298,7 +298,7 @@ typedef unsigned char u8;
  * matched only track objects 0 and 1, and flipped between them whether or not
  * anything was playing: a two-state flag. 786 bursts, calibration constant
  * correct on every one, with a silent baseline beside a single held note
- * (`docs/lfo4-build-plan.md`). Kept here because the addresses are right and
+ * (`docs/design/modulation/lfo4-build-plan.md`). Kept here because the addresses are right and
  * the next reader should not have to find them again to rule them out. */
 /* **The sound on each voice, written at the moment its parameters arrive.**
  *

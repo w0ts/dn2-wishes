@@ -1,6 +1,6 @@
 """How far does DEST go on each LFO page, and what stops it?
 
-    # in WSL, with digikit's venv (docs/emulator.md):
+    # in WSL, with digikit's venv (docs/guides/tools/emulator.md):
     DT2_SECTIONS=/root/dn2-sections-111 DT2_SYX=<the 1.11 .syx> \
         /root/dn2-emu-venv/bin/python -u scripts/emu_dest_range.py
 
@@ -9,7 +9,7 @@ can modulate LFO1, LFO3 can modulate LFO1 and LFO2. That is an acyclic rule,
 LFO N may target LFO 1..N-1, and it is what makes a fourth LFO safe to add at
 the end.
 
-`docs/engine-index-map.md` already covers the *conversion* side: a DEST value
+`docs/research/parameters/engine-index-map.md` already covers the *conversion* side: a DEST value
 is itself a slot number, so it needs translating, and the converter hardcodes
 the three DEST slots {4, 12, 20} in two places. That is priced -- `~8` becomes
 `~24` and all four LFOs are covered, two bytes at two sites.

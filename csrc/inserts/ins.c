@@ -1,4 +1,4 @@
-/* The per-track inserts' pages and values (docs/inserts.md), OS 1.12.
+/* The per-track inserts' pages and values (docs/design/effects/inserts.md), OS 1.12.
  *
  * 2026-11-10 (the User): two insert slots a track, and the FX key's pages are three: FX 1/3, stock's
  * track FX page, FX 2/3 the active track's INSERT 1, FX 3/3 its INSERT 2. [FX] steps 1/3 -> 2/3 -> 3/3
@@ -81,7 +81,9 @@ typedef int s32;
 #define N_FDN8    8                             /* the DSP's instances (design.FDN8_INSTANCES, XDLY_INSTANCES) */
 #define N_XDLY    4
 #define NO_INST   0xFF
-#define PAGES     3                             /* FX 1/3 stock's, 2/3 INSERT 1, 3/3 INSERT 2 */
+#define PAGES     2                             /* FX 1/2 stock's, 2/2 INSERT 1 (2026-11-28: INSERT 2 gone, fx1-swap) */
+#define AREA2_OFFSET 0x7FF8300u                 /* the records' second area, tracks 8..15 (dnfw.inserts.design.AREA2_OFFSET) */
+#define AREA2_MAGIC  0x46583153u                /* 'FX1S': its word 1 (design.AREA2_MAGIC) */
 /* 2026-11-10 (the User): M.SEL lists the types A-Z, OFF first. Only the DISPLAY order is sorted: a type's
  * number (ins_sel, the saved record's first byte, the DSP's) never changes. ORDER[position] = type,
  * POS[type] = position; the knob's band, the popup and a loaded project's band all go through them. */
@@ -103,9 +105,9 @@ static const char *const LABEL[TYPES][6] = {
     {"DPTH", "RATE", "DLY", "VOIC", "WDTH", "FDBK"},
     {"WDTH", "TIME", "BASS", "TONE", "", ""},
     {"AMNT", "FREQ", "EVEN", "TONE", "PGAIN", AUTO_LABEL},
-    {"PRE", "SIZE", "DAMP", "MOD", "HPF", "LPF"},     /* FDN8 (docs/fdn8.md's knobs) */
-    {"TIM1", "TIM2", "FDBK", "MOD", "TONE", ""},      /* XDLY (docs/xdly.md's knobs) */
-    {"BAND", "TONE", "OCT", "", "", ""},              /* SUB (docs/inserts.md, ported from Optimist); stored LEV (K1) and DRY (K5) off the page 2026-11-11, so place k is stored field k + 1 (DOFF) */
+    {"PRE", "SIZE", "DAMP", "MOD", "HPF", "LPF"},     /* FDN8 (docs/design/effects/fdn8.md's knobs) */
+    {"TIM1", "TIM2", "FDBK", "MOD", "TONE", ""},      /* XDLY (docs/design/effects/xdly.md's knobs) */
+    {"BAND", "TONE", "OCT", "", "", ""},              /* SUB (docs/design/effects/inserts.md, ported from Optimist); stored LEV (K1) and DRY (K5) off the page 2026-11-11, so place k is stored field k + 1 (DOFF) */
     {"DRIV", "TONE", "BIAS", "LOW", "PGAIN", AUTO_LABEL},   /* DIST */
     {"DPTH", "PATN", "RATE", "SHPE", "SWNG", ""},     /* GATER */
     {"FREQ", "SHPE", "AM", "", "", ""},              /* RING (LEV, K4, off the page 2026-11-11) */
@@ -155,7 +157,7 @@ static const u8 ROUTE_OK[TYPES] = {0x00, 0x3F, 0x3F, 0x1F, 0x32, 0x0D, 0x1F, 0x3
 #define I_MIX    6
 #define NO_LOCK  0xFF
 #define INS_DEST 0xC0u                          /* the matrix's destination of knob i: INS_DEST + i (matrix.c MX_INS_DEST) */
-#define GROUPS   8                              /* 4 records (2 tracks) a group, one group a block */
+#define GROUPS   8                              /* 2 tracks a group (each the DSP's group of 4 records), one a block */
 #define URGENT_MAX 2                            /* (2026-11-21, the User: the worst frame) groups a trig changed, packed
                                                  * a block at most besides the round-robin's */
 #ifndef INS_FRAMES
@@ -164,6 +166,11 @@ static const u8 ROUTE_OK[TYPES] = {0x00, 0x3F, 0x3F, 0x1F, 0x32, 0x0D, 0x1F, 0x3
 
 u8 ins_sel[16][SLOTS] __attribute__((section(".data")));    /* the type (from ins_selv's band) */
 u8 ins_selv[16][SLOTS] __attribute__((section(".data")));   /* M.SEL as turned, 0..127: each type a band of it */
+/* (2026-11-28, fx1-swap) FX 1/3's swaps (csrc/fxswap/fxs.c fxs_pick): the DSP's records 4 t + 1 + k (k 0 BR, 1 OVER, 2 SRR),
+ * each its own slot after INSERT 1: the pick's type, MIX 127, K1 (the amount) the stock cell as the track's last voice
+ * heard it (ins_swamt, matrix.c mx_ins_group; 0: the record OFF), K2..K6 DEFAULT, AUTO off, TAPE's PGAIN 0 dB */
+extern u8 fxs_pick[16][3];
+u16 ins_swamt[16][4] __attribute__((section(".data"), aligned(4)));
 u8 ins_mod[16][SLOTS] __attribute__((section(".data")));
 u8 ins_fza[16][SLOTS] __attribute__((section(".data")));   /* FUZZ's or TAPE's AUTO (0 / 127; X_AUTO) */
 u8 ins_tpg[16][SLOTS] __attribute__((section(".data")));   /* TAPE's PGAIN (X_TPG): 64 + dB, 32 .. 95 */
@@ -181,8 +188,16 @@ static int title_due __attribute__((section(".data"))) = 0;  /* draws left to re
 static int touched __attribute__((section(".data"))) = -1;   /* the knob last turned on this INSERT page (0..5, 7 MIX): its value in its unit */
 /* 2026-11-20: the live values (the header's comment) */
 u8 ins_lk[16][INS_N] __attribute__((section(".data")));       /* the last trig's locks (0..127), NO_LOCK none */
-u16 ins_cell[17][INS_N] __attribute__((section(".data"), aligned(4)));   /* SET as a cell; row 16 (a voice on no track's
-                                                               * sound) zeros: mx_eval copies a voice's track's row */
+/* SET as a cell; row 16 (a voice on no track's sound) zeros: mx_eval copies a voice's track's row. (2026-12-02, round
+ * 2 B) in P0 (sram_pool.h SP_INSC): zeroed at the first ins_defaults (the load) as main's .data was; written and read
+ * by the frame */
+#ifdef INS_CELL_HOST                    /* the host tests (test/test_ins_live_c.py, test_ins_sub_compact.py) */
+u16 ins_cell[17][INS_N] __attribute__((aligned(4)));
+#else
+#include "../include/sram_pool.h"
+#define ins_cell ((u16 (*)[INS_N])SP_INSC)
+_Static_assert(17u * INS_N * 2u == 476u, "sram_pool.h SP_INSC: 17 rows of INS_N cells");
+#endif
 s16 ins_moff[16][INS_N] __attribute__((section(".data")));    /* the routes' offset on SET, held (mx_eval) */
 volatile u8 ins_dirty[16] __attribute__((section(".data"), aligned(4)));   /* the UI changed track t: its SET again */
 volatile u8 ins_urgent[GROUPS] __attribute__((section(".data"), aligned(4)));   /* a trig changed a group's SET */
@@ -194,15 +209,20 @@ volatile u8 ins_hdirty[16] __attribute__((section(".data"), aligned(4)));   /* (
                                                                * audio interrupt both mark) */
 volatile u32 ins_rr __attribute__((section(".data"))) = 0;     /* the next group packed (mx_eval works its offsets out) */
 int ins_due __attribute__((section(".data"))) = 0;            /* a packet to send (link.c) */
-u32 ins_pkt[2 + 7 * GROUPS] __attribute__((section(".data"))); /* the packet: the change word, 0, the 8 groups */
-static int pkt_changed __attribute__((section(".data"))) = 1;  /* words differ from the last packet sent */
-u32 ins_chg __attribute__((section(".data"))) = 0;            /* the change word last sent */
+u32 ins_pkt[2 + 7 * GROUPS] __attribute__((section(".data"))); /* area 1: its change word, 0, tracks 0..7's 4 records */
+u32 ins_pkt2[2 + 7 * GROUPS] __attribute__((section(".data"))); /* (2026-11-28) area 2: its change word, AREA2_MAGIC,
+                                                               * tracks 8..15's (the DSP sums both change words) */
+static int pkt_changed __attribute__((section(".data"))) = 3;  /* bit a: area a + 1's words differ from the last sent */
+static int area_next __attribute__((section(".data"))) = 0;    /* the area ins_take gives next (0, 1) */
+u32 ins_chg __attribute__((section(".data"))) = 0;            /* the change words last sent */
+u32 ins_chg2 __attribute__((section(".data"))) = 0;
 u32 ins_pkts __attribute__((section(".data"))) = 0, ins_urgents __attribute__((section(".data"))) = 0;   /* the checks */
 u32 ins_trigs __attribute__((section(".data"))) = 0;          /* trigs that changed a track's SET (the checks) */
 static u8 hdr_f0[32] __attribute__((section(".data")));         /* a record's field 0 as sent */
 static u8 hdr_zero[32] __attribute__((section(".data")));       /* mix_off: every field 0 */
 static u8 hdr_rmask[32] __attribute__((section(".data")));      /* the knobs routes move (bit i: knob i of the slot) */
-u32 ins_tpg_w[8] __attribute__((section(".data")));            /* TAPE's PGAIN words (ins_tpg_words), as last made */
+u32 ins_tpg_w[8] __attribute__((section(".data")));            /* TAPE's PGAIN words (ins_tpg_words), as last made: a
+                                                               * byte a track, words 0..3 (2026-11-28; 4..7 zeros) */
 u32 ins_tpg_gen __attribute__((section(".data"))) = 1;         /* moves when they differ (link.c sends them) */
 
 static void ins_changed_all(void);
@@ -210,6 +230,10 @@ static void ins_changed_all(void);
 /* every slot to its defaults: OFF, MIX 127, every insert's knobs as DEFAULT (power-on, a NEW project) */
 void ins_defaults(void)
 {
+    if (!ins_inited)                    /* (2026-12-02, round 2 B) ins_cell in P0: zero at the load, as main's .data */
+        for (int t = 0; t < 17; t++)
+            for (int i = 0; i < INS_N; i++)
+                ins_cell[t][i] = 0;
     for (int t = 0; t < 16; t++)
         for (int j = 0; j < SLOTS; j++) {
             ins_sel[t][j] = 0;
@@ -284,21 +308,15 @@ int ins_full_any(void)
     return 0;
 }
 
-/* the voice inserts the pre pass runs (dnfw.inserts.design BUILT: FUZZ TAPE FOLD HARM SUB DIST GATER RING), and slot 1's
- * types that move a voice insert in slot 2 to the track's bus (design.MOVERS: CHOR WIDE JUNO FDN8 XDLY) */
+/* the voice inserts the pre pass runs (dnfw.inserts.design BUILT: FUZZ TAPE FOLD HARM SUB DIST GATER RING): the swaps' */
 static int is_voice(int y)
 {
     return y == 1 || y == 2 || y == 3 || y == 6 || (y >= 9 && y <= 12);
 }
-static int is_mover(int y)
-{
-    return y == 4 || y == 5 || y == 13 || y == T_FDN8 || y == T_XDLY;
-}
 /* the type the DSP gets for slot (t, j): 0 (OFF) for a FULL slot, a type this build does not run, and (2026-11-16, the User:
  * "all insert FX when loaded, are in 'no actual effect position'") a slot at MIX 0. At MIX 0 the DSP's mix
  * x + (wet - x) x 0 gives the dry, measured bit for bit on every type's model, yet the type's code ran in full; sent OFF it
- * costs nothing, and when MIX leaves 0 it starts from silence (the 2026-11-14 rule: a slot that did not run forgets).
- * Kept: slot 1 a MOVER at MIX 0 while slot 2 sends a voice insert, so slot 2 stays on the bus after it (design.moved) */
+ * costs nothing, and when MIX leaves 0 it starts from silence (the 2026-11-14 rule: a slot that did not run forgets) */
 static int runs(int t, int j)                   /* a type the DSP would run: built, and not FULL */
 {
     int y = ins_sel[t][j];
@@ -307,9 +325,7 @@ static int runs(int t, int j)                   /* a type the DSP would run: bui
 static int mix_off(int t, int j)                /* at MIX 0: sent exactly as an OFF slot at MIX 0 (all eight fields 0); not
                                                  * while a MIX route or lock can move it (ins_keep, 2026-11-20) */
 {
-    if (!runs(t, j) || ins_mod[t][j] != 0 || ins_keep[t][j])
-        return 0;
-    return !(j == 0 && is_mover(ins_sel[t][j]) && is_voice(ins_sel[t][1]) && runs(t, 1) && !mix_off(t, 1));
+    return runs(t, j) && ins_mod[t][j] == 0 && !ins_keep[t][j];
 }
 static int sent_type(int t, int j)
 {
@@ -350,39 +366,103 @@ static void fields(int t, int j, u8 *f)
         f[2 + k] = ins_kv[t][j][y][k];
 }
 
-/* the 58 words the DSP reads from GEN_OFFSET (dnfw.inserts.design.pack, held to it by
- * test/test_inserts_c.py): the change word, a zero, then 8 groups of 7 words, each 4 records' 32
- * fields: word w fields 4w .. 4w+3 in its bits 0..27, fields 28..31 in the 7 words' top nibbles */
-void ins_words(u32 *w)
+/* (2026-11-28) knob K's swap on track T as a record's eight fields: OFF (all 0) when stock is picked, a type this build
+ * does not run; else type, MIX 127 (0 at amount 0), K1 the amount (the stock cell as heard, ins_swamt), K2..K6 below */
+static u32 swap_amount(int t, int k)
+{
+    u32 x = ins_swamt[t][k];
+    return x >= 0x7F00u ? 0x7Fu : x >> 8;
+}
+static int swap_type(int t, int k)
+{
+    int y = fxs_pick[t][k];
+    return y > 0 && y < TYPES && BUILT[y] && is_voice(y) ? y : 0;    /* (2026-11-29: at amount 0 too, MIX 0) */
+}
+/* (2026-11-29, fx-cost, the User) a swap holds the stock knob's level: AUTO on (FUZZ / TAPE field 0's bit, FOLD HARM
+ * DIST their K6), LEV at unity (127 = x 1.0: FUZZ K6, FOLD HARM K5, RING K4; DIST's 64, its DEFAULT), SUB keeps the dry (DRY K5 127, LEV the
+ * amount). Measured on a -12 dBFS saw before: FUZZ +10, FOLD +10, TAPE +14 dB at 127, SUB -44.5 dB at 1, -2 dB at 1 on
+ * FUZZ FOLD HARM RING. Knob I (1..5 = K2..K6) of a swap of type Y */
+#define SWAP_AUTO 0x10u                         /* field 0: FUZZ's / TAPE's AUTO (dnfw.inserts.design.FZ_AUTO_BIT) */
+static u32 swap_knob(int y, int i)
+{
+    switch (y) {
+    case T_FUZZ:
+        return i == 5 ? 127u : DEFAULT[y][i];
+    case 3:                                     /* FOLD */
+    case 6:                                     /* HARM */
+        return i >= 4 ? 127u : DEFAULT[y][i];
+    case 10:                                    /* DIST: AUTO; its LEV is x 2 (64 = unity: DEFAULT) */
+        return i == 5 ? 127u : DEFAULT[y][i];
+    case 9:                                     /* SUB: DRY */
+        return i == 4 ? 127u : DEFAULT[y][i];
+    case 12:                                    /* RING: LEV */
+        return i == 3 ? 127u : DEFAULT[y][i];
+    default:
+        return DEFAULT[y][i];
+    }
+}
+/* (2026-11-29, fx-cost, the User: "who told you to keep the stock FX running?") a picked swap's record is sent at every
+ * amount, so the DSP leaves stock's own BR / OVER / SRR stage out for its voices (dnfw.inserts.program.bypass); at
+ * amount 0 with MIX 0: the dry, bit for bit (the DSP's mix x + (wet - x) x 0) */
+static u32 swap_mix(int t, int k)
+{
+    return swap_amount(t, k) ? 127u : 0u;
+}
+static u32 swap_f0(int y)
+{
+    return (u32)y | (y == T_FUZZ || y == T_TAPE ? SWAP_AUTO : 0u);
+}
+static void swap_fields(int t, int k, u8 *f)
+{
+    int y = swap_type(t, k);
+    for (int i = 0; i < 8; i++)
+        f[i] = 0;
+    if (!y)
+        return;
+    f[0] = (u8)swap_f0(y);
+    f[1] = (u8)swap_mix(t, k);
+    f[2] = (u8)swap_amount(t, k);
+    for (int i = 1; i < 6; i++)
+        f[2 + i] = (u8)swap_knob(y, i);
+}
+
+/* the 58 words of area A (0: tracks 0..7 from GEN_OFFSET, 1: tracks 8..15 from AREA2_OFFSET; dnfw.inserts.design.pack,
+ * pack2, held to them by test/test_inserts_c.py): the change word, a zero (area 2: AREA2_MAGIC), then 8 groups of 7
+ * words, group g track 8 A + g's 4 records (INSERT 1, then the swaps of BR, OVER, SRR) as 32 fields: word w fields 4w ..
+ * 4w+3 in its bits 0..27, fields 28..31 in the 7 words' top nibbles */
+void ins_words_area(int a, u32 *w)
 {
     init();
     w[0] = ins_gen;
-    w[1] = 0;
+    w[1] = a ? AREA2_MAGIC : 0u;
     for (int g = 0; g < 8; g++) {
         u8 f[32];
-        for (int r = 0; r < 4; r++) {
-            int rec = 4 * g + r;
-            fields(rec >> 1, rec & 1, f + 8 * r);
-        }
+        int t = 8 * a + g;
+        fields(t, 0, f);
+        for (int k = 0; k < 3; k++)
+            swap_fields(t, k, f + 8 * (1 + k));
         u32 x = (u32)(f[28] & 0x7F) | (u32)(f[29] & 0x7F) << 7 | (u32)(f[30] & 0x7F) << 14 | (u32)(f[31] & 0x7F) << 21;
         for (int k = 0; k < 7; k++)
             w[2 + 7 * g + k] = (u32)(f[4 * k] & 0x7F) | (u32)(f[4 * k + 1] & 0x7F) << 7 | (u32)(f[4 * k + 2] & 0x7F) << 14
                 | (u32)(f[4 * k + 3] & 0x7F) << 21 | (x >> (4 * k) & 0xFu) << 28;
     }
 }
+void ins_words(u32 *w)
+{
+    ins_words_area(0, w);
+}
 
-/* 2026-11-13: TAPE's PGAIN for the DSP (dnfw.inserts.design.TP_PG_DDR; link.c sends them after READY): a byte a record,
- * record i byte i % 4 of word i // 4, 7-bit two's complement dB (0: unity); not TAPE, 0 */
+/* 2026-11-13: TAPE's PGAIN for the DSP (dnfw.inserts.design.TP_PG_DDR; link.c sends them after READY): (2026-11-28) a byte
+ * a track, INSERT 1's, track t byte t % 4 of word t // 4, 7-bit two's complement dB (0: unity); not TAPE, 0 (a swap's
+ * TAPE: 0 dB, the DSP's own) */
 void ins_tpg_words(u32 *w)
 {
     init();
     for (int k = 0; k < 8; k++)
         w[k] = 0;
-    for (int i = 0; i < 32; i++) {
-        int t = i >> 1, j = i & 1;
-        if (ins_sel[t][j] == T_TAPE && !mix_off(t, j))   /* (at MIX 0: 0, as an OFF slot's) */
-            w[i >> 2] |= (u32)((ins_tpg[t][j] - 64) & 0x7F) << (8 * (i & 3));
-    }
+    for (int t = 0; t < 16; t++)
+        if (ins_sel[t][0] == T_TAPE && !mix_off(t, 0))   /* (at MIX 0: 0, as an OFF slot's) */
+            w[t >> 2] |= (u32)((ins_tpg[t][0] - 64) & 0x7F) << (8 * (t & 3));
 }
 
 /* ---- the live values (2026-11-20) ------------------------------------------------------------------------------ */
@@ -432,34 +512,30 @@ static void hdr_track(int t)
         hdr_f0[r] = (u8)f0;
         hdr_zero[r] = (u8)z;
         hdr_rmask[r] = (u8)(s && y < TYPES ? ROUTE_OK[y] | 1u << I_MIX : 0);
+        if (j)
+            continue;                           /* (2026-11-28) TAPE's PGAIN: INSERT 1's, a byte a track */
         u32 b = y == T_TAPE && !z ? (u32)((ins_tpg[t][j] - 64) & 0x7F) : 0u;   /* (as ins_tpg_words) */
-        u32 sh = 8u * (u32)(r & 3), w = (ins_tpg_w[r >> 2] & ~(0xFFu << sh)) | b << sh;
-        if (w != ins_tpg_w[r >> 2]) {
-            ins_tpg_w[r >> 2] = w;
+        u32 sh = 8u * (u32)(t & 3), w = (ins_tpg_w[t >> 2] & ~(0xFFu << sh)) | b << sh;
+        if (w != ins_tpg_w[t >> 2]) {
+            ins_tpg_w[t >> 2] = w;
             ins_tpg_gen++;
         }
     }
 }
 
-/* records 4G..4G+3's eight fields as the DSP gets them now, two words each of 4 fields (7 bits each: field 0, MIX, K1, K2 |
- * K3..K6; dnfw.inserts.design.pack). A knob its type routes: SET plus the routes' offset, clamped to 0..127 (a cell
- * <= 0: 0, >= 0x7f00: 127, else >> 8); one it does not: SET >> 8; a record at MIX's OFF: both words 0. (2026-11-21, the
- * User's CPU) in assembly: csrc/inserts/hooks.S ins_live4 (the C's clamp was a call a routed knob) */
-extern void ins_live4(const u16 *c, const s16 *o, const u8 *zero, const u8 *f0, const u8 *rmask, u32 *v);
-
-#ifndef __m68k__
-/* (2026-11-21, combined-67) the host's build (the C tests: test/test_inserts_c.py) has no hooks.S: the C before
- * cff8c1f4, verbatim, as the reference ins_live4 replaced (the ColdFire build compiles none of it) */
+/* (2026-11-28, fx1-swap) a track's 4 records are a DSP group: INSERT 1's live words (below), then the swaps' (swap_words).
+ * Until then two tracks' INSERT 1 and 2 were a group, made by csrc/inserts/hooks.S ins_live4 (now unused): one live
+ * record a track is C's again, its clamp inline */
 /* knob I of record R's cell as the DSP gets it (0..127): SET, plus the routes' offset when its type routes it */
 #define LIVE(c, o, m, i) ((m) >> (i) & 1u ? clamp7((s32)(c)[i] + (o)[i]) : (u32)((c)[i] >> 8))
-static inline u32 clamp7(s32 x)
+static inline __attribute__((always_inline)) u32 clamp7(s32 x)
 {
     return x <= 0 ? 0u : x >= 0x7F00 ? 0x7Fu : (u32)x >> 8;
 }
 
-/* record R's eight fields as the DSP gets them now, as two words of 4 fields (7 bits each: field 0, MIX, K1, K2 | K3..K6;
- * dnfw.inserts.design.pack). 2026-11-21: straight into the words (no byte array), the unrouted knobs without a clamp
- * (a cell is 0..0x7F00 already) */
+/* user record R (2 t + j)'s eight fields as the DSP gets them now, as two words of 4 fields (7 bits each: field 0, MIX,
+ * K1, K2 | K3..K6; dnfw.inserts.design.pack). 2026-11-21: straight into the words (no byte array), the unrouted knobs
+ * without a clamp (a cell is 0..0x7F00 already) */
 static void live_words(int r, u32 *a, u32 *b)
 {
     if (hdr_zero[r]) {
@@ -472,27 +548,28 @@ static void live_words(int r, u32 *a, u32 *b)
     *a = hdr_f0[r] | LIVE(c, o, m, I_MIX) << 7 | LIVE(c, o, m, 0) << 14 | LIVE(c, o, m, 1) << 21;
     *b = LIVE(c, o, m, 2) | LIVE(c, o, m, 3) << 7 | LIVE(c, o, m, 4) << 14 | LIVE(c, o, m, 5) << 21;
 }
-#endif
 
-/* group G's 7 words into the packet (the layout of ins_words: words 0..6 fields 4w..4w+3, fields 28..31 the top
- * nibbles) -> 1 when a word changed. Its two tracks' headers first, when marked */
-static int pack_group(u32 g)
+/* knob K's swap on track T as its record's two words (swap_fields' eight fields) */
+static void swap_words(int t, int k, u32 *a, u32 *b)
 {
-    const volatile u8 *hd = ins_hdirty;
-    for (u32 t = 2u * g; t < 2u * g + 2u; t++)
-        if (hd[t]) {
-            ins_hdirty[t] = 0;                  /* (cleared first: a mark meanwhile makes it again next time) */
-            hdr_track((int)t);
-        }
+    int y = swap_type(t, k);
+    if (!y) {
+        *a = *b = 0;
+        return;
+    }
+    *a = swap_f0(y) | swap_mix(t, k) << 7 | swap_amount(t, k) << 14 | swap_knob(y, 1) << 21;
+    *b = swap_knob(y, 2) | swap_knob(y, 3) << 7 | swap_knob(y, 4) << 14 | swap_knob(y, 5) << 21;
+}
+
+/* track T's 7 words into its area's packet (the layout of ins_words_area) -> 1 when a word changed */
+static int pack_track(u32 t)
+{
     u32 v[8];
-#ifdef __m68k__
-    ins_live4(ins_cell[2u * g], ins_moff[2u * g], hdr_zero + 4u * g, hdr_f0 + 4u * g, hdr_rmask + 4u * g, v);
-#else
-    for (int r = 0; r < 4; r++)
-        live_words((int)(4u * g) + r, v + 2 * r, v + 2 * r + 1);
-#endif
+    live_words((int)(2u * t), v, v + 1);
+    for (int k = 0; k < 3; k++)
+        swap_words((int)t, k, v + 2 + 2 * k, v + 3 + 2 * k);
     u32 x = v[7], d = 0;                        /* fields 28..31: the 7 words' top nibbles */
-    u32 *w = ins_pkt + 2 + 7 * g;
+    u32 *w = (t < 8u ? ins_pkt : ins_pkt2) + 2 + 7 * (t & 7u);
     for (int k = 0; k < 7; k++, x >>= 4) {
         u32 nw = v[k] | (x & 0xFu) << 28;
         d |= nw ^ w[k];
@@ -501,8 +578,25 @@ static int pack_group(u32 g)
     return d != 0;
 }
 
+/* group G's two tracks into their area's packet -> bit a set when area a + 1's words changed. Their headers first, when
+ * marked */
+static int pack_group(u32 g)
+{
+    const volatile u8 *hd = ins_hdirty;
+    int ch = 0;
+    for (u32 t = 2u * g; t < 2u * g + 2u; t++) {
+        if (hd[t]) {
+            ins_hdirty[t] = 0;                  /* (cleared first: a mark meanwhile makes it again next time) */
+            hdr_track((int)t);
+        }
+        if (pack_track(t))
+            ch |= t < 8u ? 1 : 2;
+    }
+    return ch;
+}
+
 /* every DSP block (link.c smp_tdm, in the audio interrupt): the headers after a change, the tracks the UI changed, one
- * group (ins_rr) packed, the groups a trig changed; the packet due after the last group, or at once after a trig */
+ * group (ins_rr) packed, the groups a trig changed; the packets due after the last group, or at once after a trig */
 void ins_period(void)
 {
     init();
@@ -540,17 +634,24 @@ void ins_period(void)
     ins_rr = (g + 1) & (GROUPS - 1);
 }
 
-/* link.c, sending the packet: its change word moved when its words differ from the last packet's -> the 58 words */
-const u32 *ins_take(void)
+/* link.c, sending: area 1's packet, then (the next send) area 2's; each change word moved when its words differ from its
+ * last packet's -> the 58 words, *OFF their pool offset in bytes. ins_due stays until both went */
+const u32 *ins_take(u32 *off)
 {
-    if (pkt_changed) {
-        pkt_changed = 0;
-        ins_pkt[0] = ++ins_chg;
+    int a = area_next;
+    u32 *p = a ? ins_pkt2 : ins_pkt;
+    if (pkt_changed & (1 << a)) {
+        pkt_changed &= ~(1 << a);
+        p[0] = a ? ++ins_chg2 : ++ins_chg;
     }
-    ins_pkt[1] = 0;
-    ins_due = 0;
-    ins_pkts++;
-    return ins_pkt;
+    p[1] = a ? AREA2_MAGIC : 0u;
+    *off = a ? AREA2_OFFSET : 0xF18u;           /* (dnfw.inserts.design.GEN_OFFSET, link.c INS_OFFSET) */
+    area_next = !a;
+    if (a) {
+        ins_due = 0;
+        ins_pkts++;
+    }
+    return p;
 }
 
 /* csrc/slides sl_apply (the audio interrupt), a trig on track T: its insert locks (LK: K1..K6, MIX, a byte a slot as the
@@ -712,9 +813,33 @@ void ins_set_record(int t, int j, const u8 *f)
     ins_inst[t][j] = NO_INST;
 }
 
-/* after a whole set of records (a project loaded): instances given out anew, the DSP told */
+/* (2026-11-28, fx1-swap, the User) INSERT 2 is gone: a loaded slot 2 of a voice type (not at MIX 0) goes to the first of
+ * FX 1/3's A, B, C whose pick is stock and whose stock value is 0 (csrc/fxswap fxs_migrate: that pick, the stock value
+ * its K1); any other slot 2 (a post or bus type, MIX 0, no knob free) is dropped. Slot 2 is OFF after it */
+u32 ins_migrated __attribute__((section(".data"))) = 0, ins_dropped __attribute__((section(".data"))) = 0;   /* the checks */
+static void migrate2(void)
+{
+    extern int fxs_migrate(int t, int y, int k1);
+    for (int t = 0; t < 16; t++) {
+        int y = ins_sel[t][1];
+        if (!y)
+            continue;
+        if (y < TYPES && is_voice(y) && ins_mod[t][1] && fxs_migrate(t, y, ins_kv[t][1][y][0]))
+            ins_migrated++;
+        else
+            ins_dropped++;
+        ins_sel[t][1] = 0;
+        ins_selv[t][1] = 0;
+        ins_inst[t][1] = NO_INST;
+        ins_edits++;                            /* (the working copy saved without it: store.c) */
+    }
+}
+
+/* after a whole set of records (a project loaded): an old INSERT 2 moved (migrate2), instances given out anew, the DSP
+ * told */
 void ins_loaded(void)
 {
+    migrate2();
     reassign();
     for (int t = 0; t < 16; t++)
         for (int i = 0; i < INS_N; i++)
@@ -891,7 +1016,8 @@ void ins_isel_keep(void)
 int ins_isel_back(void)                         /* -> 1 when the slots were put back */
 {
     int t = kept_t;
-    if (t != (UI_TRACK & 15))                   /* nothing kept, or another track since: left as it is */
+    if (t < 0 || t > 15)                        /* nothing kept (2026-11-27: the kept track's, also after FUNC + TRIG
+                                                 * closed INSERT SEL on another: msel.c is_back) */
         return 0;
     for (int j = 0; j < SLOTS; j++) {
         if (instances(ins_sel[t][j]) && ins_inst[t][j] != NO_INST && ins_sel[t][j] != kept[j].sel)
@@ -1016,7 +1142,7 @@ const char *ins_title_now(void)                 /* the checks: the title bar's t
     return t && ram_ok((u32)t & ~3u) ? t : 0;
 }
 
-static const char *const PAGE_NAME[PAGES] = {"FX (1/3)", "FX (2/3)", "FX (3/3)"};
+static const char *const PAGE_NAME[PAGES] = {"FX (1/2)", "FX (2/2)"};
 
 /* hooks.S ins_hdr_tail, at the exit of stock's mode header 0x40063f56 (mode, a0 = the std::string
  * it returns): the mode's page name, with " (n/m)" only when the mode has two pages or more. The
@@ -1070,7 +1196,8 @@ void ins_header(void *s)
 #define KIT_POINTER (*(u8 *volatile *)0x800052A0u)
 u8 ttl_off __attribute__((section(".data"))) = 0;    /* the checks: 1, nothing drawn (the cost's control) */
 u32 ttl_draws __attribute__((section(".data"))) = 0;
-extern const u8 *msel_icon_of(int kind, int type);     /* csrc/msel/msel.c: 1 a machine, 2 a filter, 3 an insert */
+extern const u8 *msel_icon_of(int kind, int type);     /* csrc/msel/msel.c: 1 a machine, 2 a filter, 3 an insert,
+                                                        * 4 a FILTER 2 type */
 
 static u32 ttl_tv __attribute__((section(".data"))) = 0;     /* the title bar's view, last found */
 static int ttl_kind __attribute__((section(".data"))) = -1, ttl_type __attribute__((section(".data"))) = -1;
@@ -1149,6 +1276,15 @@ void ins_title_icon(void *c)
             return;
         snd += 52u + 1163u * (u32)t;
         type = kind == 1 ? (s8)snd[0xDE] : snd[0xDF];
+        if (kind == 2) {                        /* 2026-11-26 (the User): on FILTER 2's pages (FLTR 3/4, 4/4), FILTER 2's
+                                                 * type's icon, not filter 1's (csrc/filter2/f2_page.c) */
+            extern int f2_title_type(void);
+            int f2 = f2_title_type();
+            if (f2 >= 0) {
+                kind = 4;
+                type = f2;
+            }
+        }
     }
     if (kind != ttl_kind || type != ttl_type) { /* another item: its columns made once */
         const u8 *ic = msel_icon_of(kind, type);
@@ -1344,7 +1480,7 @@ int ins_visible(void)
     return ins_up;
 }
 
-#include "../waverider/widgets.h"       /* stock 1.12's own widgets (docs/widgets.md) */
+#include "../waverider/widgets.h"       /* stock 1.12's own widgets (docs/design/ui/widgets.md) */
 extern int smp_values_held(void);                         /* SYN held (csrc/sampler) */
 extern int ovw_fx_held(void);                             /* FX held, as stock's page key held: the values (ovw.c) */
 extern const char *mu_ins(int type, int knob, int k);     /* the value in its unit (csrc/waverider/md_page.c) */
@@ -1364,6 +1500,7 @@ typedef const char *(*wpop_name_fn)(int i, int arg);
 typedef void (*wpop_move_fn)(int d, int arg);
 extern void wpop_offer_mv(int slot, const char *label, int n, int cur, wpop_name_fn name, wpop_name_fn tag, int arg,
                           wpop_move_fn move);
+extern const u8 *(*wpop_icons)(int i, int arg);   /* popup.c: the next offer's icons */
 
 /* the arrows (popup.c wpop_arrow): M.SEL D types on in the list's order, to the middle of that type's band, as
  * the knob turned there would */
@@ -1379,6 +1516,14 @@ static const char *ins_name(int i, int arg)
 {
     (void)arg;
     return NAME[ORDER[i]];
+}
+
+extern const u8 *msel_fx_icon(int type);
+
+static const u8 *ins_icon(int i, int arg)      /* (2026-11-30) the list popup's icons: INSERT SEL's */
+{
+    (void)arg;
+    return msel_fx_icon(ORDER[i]);
 }
 
 /* M.SEL's box (2026-11-20, the User: the icon in it): stock's choice box (wg_choice), the type's icon (the one table,
@@ -1430,6 +1575,7 @@ void ins_draw(void *c)
     int t = UI_TRACK & 15, j = (ins_up - 1) & 1, y = ins_sel[t][j];
     fill(c, 22, 0, 127, 53, 0);                 /* the places; stock's title bar and left panel stay */
     choice_icon(c, y);
+    wpop_icons = ins_icon;                      /* (2026-11-30) INSERT SEL's icons in the popup's grid */
     wpop_offer_mv(0, "M.SEL", TYPES, POS[y], ins_name, 0, 0, ins_move);   /* the list popup (csrc/waverider/popup.c) */
     wg_label(c, 0, !BUILT[y] ? "SOON" : instances(y) && ins_inst[t][j] == NO_INST ? "FULL" : ins_pg ? "PG 2" : "M.SEL");
     if (!has_page2(y))

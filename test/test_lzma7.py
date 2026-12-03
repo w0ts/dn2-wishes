@@ -1,4 +1,4 @@
-"""Section 7 as LZMA (docs/lzma7.md): dnfw.codec.lzma7 and the ColdFire decoder csrc/waverider/lzma7.c,
+"""Section 7 as LZMA (docs/design/system/lzma7.md): dnfw.codec.lzma7 and the ColdFire decoder csrc/waverider/lzma7.c,
 compiled for the host, agree on every stream: what decodes, and what is refused into the uploader's error
 path; a stream without our magic goes to stock's aPLib routine untouched."""
 
@@ -31,6 +31,9 @@ unsigned long host_malloc(unsigned int n) { return (unsigned long)malloc(n); }  
 /* no +Drive copy here (test_lzma7cache.py has it) */
 int dn7c_load(const uint8_t *id, uint8_t *dst, uint32_t len, uint32_t crc) { return 0; }
 void dn7c_store(const uint8_t *id, uint8_t *dst, uint32_t len, uint32_t crc) { }
+long host_ticks;                     /* Multitone's bar (csrc/multitone/guestbar.c): counted only */
+void mt_prog_dsp(uint32_t done, uint32_t total) { (void)done; (void)total; host_ticks++; }
+void mt_prog_decode(void) { }
 int main(int argc, char **argv)
 {
     FILE *f = fopen(argv[1], "rb");

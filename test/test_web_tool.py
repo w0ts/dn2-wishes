@@ -1,4 +1,4 @@
-"""tools/web/index.html (v0.22): the browser import tool's core, run under node, builds
+"""site/index.html (v0.22): the browser import tool's core, run under node, builds
 the same image and the same SysEx as tools/dn2samples.py and dnfw.sampler.live."""
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 
 
 def _core() -> str:
-    html = (ROOT / "tools/web/index.html").read_text()
+    html = (ROOT / "site/index.html").read_text()
     return re.search(r'<script id="core">(.*?)</script>', html, re.S).group(1)
 
 

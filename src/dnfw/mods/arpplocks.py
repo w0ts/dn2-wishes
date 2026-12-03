@@ -5,7 +5,7 @@ With this mod, holding a trig in grid recording and turning a value in the
 ARPEGGIATOR menu locks it to that trig, like any parameter: the value shows
 inverted while the trig is held, the trig blinks, the lock is saved with the
 pattern, and trigless lock trigs change a running arp. **Passed on the
-instrument on 2026-09-19.** `docs/ideas-backlog.md` §18 carries the history,
+instrument on 2026-09-19.** `docs/plans/ideas-backlog.md` §18 carries the history,
 and `scripts/build_arp_plocks.py` the design, assembly and evidence.
 
 A MODE lock stops where the menu stops: its ceiling is read from setMode's own

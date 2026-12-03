@@ -1,4 +1,4 @@
-"""The on-device test harness against its simulator (dn2tools, docs/device-tests.md): every scenario passes on a
+"""The on-device test harness against its simulator (dn2tools, docs/guides/tools/device-tests.md): every scenario passes on a
 healthy simulated unit and fails on the fault meant for it; the frame codec round-trips; the harness refuses
 anything that is not a note or the read-only telemetry request."""
 

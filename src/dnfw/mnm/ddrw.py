@@ -1,4 +1,4 @@
-"""DPRO-DDRW (docs/mnm.md; the Monomachine's P:0x147B38/55/56): two Digibank waves (WAV1,
+"""DPRO-DDRW (docs/design/md-mnm/mnm.md; the Monomachine's P:0x147B38/55/56): two Digibank waves (WAV1,
 WAV2: knob >> 1, here n & 31 of the stand-in), each at its own pitch -- WID detunes them apart
 (x:0x101BFB / 0x101CFB, up to -/+ 53 cents), scaled by how mixed they are (1 - |2 MIX - 1|) --
 each crossfading from the previous wave when it changes (TIME: 0x7FFFFF/(TIME + 1), computed; the

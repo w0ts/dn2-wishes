@@ -130,6 +130,31 @@ def a2f() -> dict:
     return out
 
 
+# -- FILTER 2 (dnfw.filter2), per voice slot ------------------------------------------------------------------
+
+# 2026-11-26 (the User: FILTER 2 = filter 1's filter types + OFF): FILTER 2 runs stock's own filter code a second time
+# per voice slot (Elektron's six) or filter 1's ANALOG machine's slot work (7..11), so its cost is no longer a Python
+# model's: measured in the SHARC runner on the build's DSP (sharc_cost's method, slot 0 ON SER against no FILTER 2
+# words; worktrees/f2full-scratch cost_f2.py, STATE.md "Cost"). FIXED: what FILTER 2 ON adds once (the 16 envelopes,
+# the words' decode, the input and the mix); a type's row is what one voice slot of it adds on top. LEGACY LP/HP is not
+# measured yet: the dearest stock type's (COMB) until it is. The ANALOG types cost filter 1's ANALOG machine's
+# (gen_load_table takes the "A2 ..." rows).
+F2_RUNNER_FIXED = 3_543
+F2_RUNNER = {"MULTI-MODE": 2_570, "LOWPASS 4": 3_007, "EQUALIZER": 2_439, "COMB -": 3_965, "LEGACY LP/HP": 3_965,
+             "COMB +": 3_965}
+F2_NONE_ON = 1_709          # FILTER 2's pass with no slot ON: its 16 envelopes, in the fixed part (2026-11-29, the SHARC
+                            # runner on main b55f0c12: wr_f2's span 1,820 with MAGIC and no ON bit, 111 with no words;
+                            # 1,432 was the 2026-11-25 model's)
+
+
+def f2() -> dict:
+    """FILTER 2's rows: "(F2 pass, none ON)" (the fixed part's), "(F2 ON fixed)" and "F2 <stock type>" a voice slot"""
+    out = {"(F2 pass, none ON)": {"idle": F2_NONE_ON}, "(F2 ON fixed)": {"fixed": F2_RUNNER_FIXED}}
+    for name, c in F2_RUNNER.items():
+        out["F2 " + name] = {"per_voice": c}
+    return out
+
+
 # -- the inserts before the pan (pre) and after it (post), per voice slot -------------------------------
 
 def pre_inserts() -> dict:
@@ -226,7 +251,7 @@ def main() -> int:
     a = ap.parse_args()
     DC._install()
     res, bad = {}, []
-    for part in (a2f, pre_inserts, post_inserts, bus_inserts, sends):
+    for part in (a2f, f2, pre_inserts, post_inserts, bus_inserts, sends):
         try:
             got = part()
         except Exception as ex:                # one part's harness problem must not hide the others: reported, exit 1

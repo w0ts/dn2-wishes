@@ -2,9 +2,10 @@
 
     python scripts/web_bundle.py BUILD.syx VERSION NAME OUTDIR [--test]
     python scripts/web_bundle.py --wishes BUILD.syx RELEASE OUTDIR [--uncleared-test]
+    python scripts/web_bundle.py --multitone BUILD.syx VERSION OUTDIR [--local-test]
     python scripts/web_bundle.py --check-site OUTDIR
 
---wishes: the bundle of the Wishes builder page (tools/web/builder.html; scripts/wishes_bundle.py):
+--wishes: the bundle of the Wishes builder page (site/builder.html; scripts/wishes_bundle.py):
 one build per release (the whole mod: nothing to choose), OS 1.12, NOBOOT, the DN2's own section 7.
 --check-site: what the Pages workflow runs before it publishes OUTDIR: a release is listed, every zip
 is the one listed and every listed build has a record that clears it.
@@ -104,6 +105,9 @@ def main() -> int:
     if sys.argv[1:2] == ["--wishes"]:
         import wishes_bundle                     # the Wishes builder page's bundle (OS 1.12, NOBOOT)
         return wishes_bundle.main(sys.argv[2:])
+    if sys.argv[1:2] == ["--multitone"]:
+        import multitone_bundle                  # Multitone's installer bundle (stage 1 from the DN2 file alone)
+        return multitone_bundle.main(sys.argv[2:])
     if sys.argv[1:2] == ["--check-site"]:
         import wishes_bundle
         return wishes_bundle.check_site(pathlib.Path(sys.argv[2]))

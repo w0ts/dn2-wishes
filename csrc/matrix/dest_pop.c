@@ -3,12 +3,12 @@
  * the assigned ones, with their value, same shortcuts with y/n"). The source-side mirror of the routes popup
  * (routes_pop.c). OS 1.12.
  *
- * Opens on an LFO page (LFO1-3, and LFO4 with DN2_LFO4) on every gesture that made stock 1.12's DEST list (the User,
+ * Opens on an LFO page (LFO1-3; LFO4 was removed 2026-11-29) on every gesture that made stock 1.12's DEST list (the User,
  * 2026-11-18: "i just want ours"; emulator, emu_destpop.py paths): D turned (a fast turn, FUNC or a trig held too: the
  * twist only opens it, as stock's lists, no depth moves), D pushed (the press), a push-and-turn; with a trig held as
  * well (stock set a DEST p-lock there: ours edits the sound's routes). FUNC + push stays stock's: stock's DEST list
  * (2026-11-19: the knob-push survey measured it on stock 1.12; the routes popup took that push until then). On no other
- * gesture is stock's list (its view 0x4010660c) made. Why (emulator, docs/matrix.md "The DEST popup"):
+ * gesture is stock's list (its view 0x4010660c) made. Why (emulator, docs/design/modulation/matrix.md "The DEST popup"):
  * stock's list checks a value by building the whole destination list anew (0x40039904 -> the builder 0x4003951e: a
  * virtual lookup per slot, the mask, push_back, then std::sort with two std::map lookups a compare, about 215k
  * instructions), 16 times as it opens and 4 times a row moved: the CPU label lit. Here the list is built once, at the
@@ -21,7 +21,7 @@
  * copy): an LFO's first route is its DEST and DEP, its others are the record's; LFO4 has its DEST alone (lfo4
  * evaluates that one). The rows: this LFO's routes first (the first route, then the record's of this source, muted ones
  * too: each an assigned destination with its value), in the list's order, then the rest of the list in its order (no
- * "None": NO held deletes). A route row: the category, the short name, the depth (stock DEP's units / 256), the moving
+ * "None": FUNC + NO deletes). A route row: the category, the short name, the depth (stock DEP's units / 256), the moving
  * bar as the routes popup draws it (dotted when muted; LFO4's has no live part); the lit route says DEST (the first
  * route, saved in stock's DEST and DEP), REC or MUTE. Any other row: the category on the first row of its group, the
  * long name. The header: LFOn DEST and the routes in use (LFO1-3 share 16: their DESTs and the record's LFO routes;
@@ -31,8 +31,12 @@
  * The keys, the routes popup's: D turned sets the lit row's depth (0 removes the route at once; turned from 0 on a
  * row with no route, the route is made: the first route when DEST is free, else a route of the record, while the pool
  * has room); D's push-and-turn, UP, DOWN move the lit row; FUNC + DOWN / FUNC + UP jump it by sections (the LFO's
- * routes, then each of stock's categories; 2026-11-19, the User, as the routes popup's). YES unmutes the lit route, or adds the lit row at +32
- * (ADD_DEP); NO (a tap) mutes it, NO held 0.6 s deletes it, FUNC + NO deletes every route of this LFO. Muted: a route
+ * routes, then each of stock's categories; 2026-11-19, the User, as the routes popup's). Since 2026-12-01 (the User: "NO
+ * exits; FUNC + NO deletes one route; FUNC + NO held deletes all; YES toggles on/off"): YES mutes the lit route, or
+ * unmutes it when muted, or adds the lit row at +32 (ADD_DEP); NO closes the popup (kept; its release is ours too);
+ * FUNC + NO let go within 0.6 s deletes the lit route, FUNC + NO held 0.6 s deletes every route of this LFO on this
+ * track (its first route, DEST and DEP, and the record's routes from it, muted ones too). (Until 2026-11-30 YES
+ * unmuted, a NO tap muted, NO held deleted the row, FUNC + NO deleted all.) Muted: a route
  * of the record gets MUTED in its source byte, the first route the record's mark (DEST and DEP kept); a first route
  * into an LFO's controls, and LFO4's, say CAN'T MUTE. An LFO's control (slots 1..24, LFO4's 101..108) can only be a
  * first route: with DEST in use, LFO CTRL: 1 ROUTE. The first route deleted: its DEP p-locks on this track freed, DEST
@@ -49,10 +53,6 @@
 #include "../wishes/wish.h"
 #include "../knobs/knob.h"
 #include "routes.h"
-
-#ifndef DN2_LFO4
-#define DN2_LFO4 0
-#endif
 
 typedef signed char s8;
 typedef short s16;
@@ -134,7 +134,7 @@ struct ldp_state {                                      /* the checks read up ..
     int up, lfo;
     u32 track, lit, last, n, nroutes;
     u32 no_at;
-    int no_down, no_long, turned;
+    int no_down, no_long, turned;                       /* (no_down: FUNC + NO held; no_long: all deleted) */
     const char *say;
     u32 say_at;
     u32 next_draw, frame_at;                            /* the next frame due; the last one's */
@@ -142,6 +142,7 @@ struct ldp_state {                                      /* the checks read up ..
     int said;                                           /* a word drawn: a full frame when it goes */
     u8 *back;                                           /* the frame on the glass is ours (drawn whole by us) */
     u32 knob;                                           /* (2026-11-19) the knob it opened on: D (an LFO), G (ENV2) */
+    int no_eat;                                         /* (2026-12-01) NO closed the popup: its repeats and release ours */
 };
 struct ldp_state ldp_p D_;
 #define P ldp_p
@@ -172,7 +173,7 @@ static int lfo_of_cell(void)                            /* knob D shows an LFO's
 {
     if (cell_gen != draw_gen && cell_gen + 1u != draw_gen)
         return -1;
-    for (int l = 0; l < (DN2_LFO4 ? 4 : 3); l++)
+    for (int l = 0; l < 3; l++)
         if (cell_d == DEST_REC[l])
             return l;
     return -1;
@@ -190,35 +191,13 @@ static u32 slot_of(u32 e)
     return (u32)RECORD(e)[1];
 }
 
-#if DN2_LFO4
-#define EXT_FIND ((u16 *(*)(u32))LFO4_EXT_FIND)
-#define EXT_SET ((void (*)(u32, u32, u32))LFO4_EXT_SET)
-#define EXT_DEFAULT ((const u16 *)LFO4_EXT_DEFAULT)
-#endif
-
 static u32 param_get(u32 rid)                           /* the popup's track's value of a DEST or DEP record */
 {
-#if DN2_LFO4
-    if (rid >= 321u) {                                  /* lfo4's table: index slot - 101 */
-        u32 s = mxr_sound(P.track);
-        const u16 *v = s ? EXT_FIND(s) : 0;
-        u32 k = slot_of(rid) - 101u;
-        return v ? v[k] : EXT_DEFAULT[k];
-    }
-#endif
     return mxr_stock(P.track, rid);
 }
 
 static void param_set(u32 rid, u32 value)
 {
-#if DN2_LFO4
-    if (rid >= 321u) {
-        u32 s = mxr_sound(P.track);
-        if (s)
-            EXT_SET(s, slot_of(rid) - 101u, value);
-        return;
-    }
-#endif
     mxr_stock_set(P.track, rid, value);
 }
 
@@ -587,6 +566,11 @@ int ldp_visible(void)
     return P.up;
 }
 
+void ldp_close(void)                                    /* routes_pop.c mxp_page_key: the page's own key */
+{
+    close();
+}
+
 static void move_lit(int d)
 {
     int r = (int)P.lit + d;
@@ -658,9 +642,12 @@ static void yes_key(void)
     int where, at, muted, k;
     u32 e = ldp_rows[P.lit];
     route_of(e, &where, &at, &muted);
-    if (where) {
-        if (set_mute(e, 0) > 0)
-            say("UNMUTED");
+    if (where) {                                        /* (2026-12-01) a toggle: muted <-> on */
+        int r = set_mute(e, !muted);
+        if (r > 0)
+            say(muted ? "UNMUTED" : "MUTED");
+        else if (r < 0)
+            say("CAN'T MUTE");
         return;
     }
     k = add_kind(e);
@@ -673,19 +660,29 @@ static void yes_key(void)
     changed();                                          /* no word (the User, 2026-11-18): the row shows the route */
 }
 
-static void no_short(void)
+static void erase(void)                                 /* FUNC + NO let go within 0.6 s: the lit route deleted */
 {
-    int r = set_mute(ldp_rows[P.lit], 1);
-    if (r > 0)
-        say("MUTED");
-    else if (r < 0)
-        say("CAN'T MUTE");
+    if (P.n && del_route(ldp_rows[P.lit])) {
+        settle();
+        ldp_erased++;
+        say("DELETED");
+    }
 }
 
 static void clear_all(void)
 {
     ldp_erased += del_all();
     say("ALL CLEARED");
+}
+
+/* FUNC + NO held 0.6 s: every route of this LFO deleted, once (ldp_poll, and NO's repeats) */
+static void no_long_due(void)
+{
+    if (P.up && P.no_down && !P.no_long && FRAMES_NOW - P.no_at >= LONG) {
+        P.no_long = 1;
+        P.last = FRAMES_NOW;
+        clear_all();
+    }
 }
 
 /* rec.c smp_ui_pop, before the routes popup: -> 1 when the item is ours (dropped)
@@ -709,6 +706,13 @@ int ldp_pop(u8 *it)
 
     if (it[0] == IT_KEY && code == K_PUSH0 + kn && !press)
         d_ours = repeat && d_ours;                      /* (let go: no longer) */
+    if (it[0] == IT_KEY && code == K_NO && P.no_eat) {  /* the NO that closed the popup: its repeats, its release */
+        if (!press) {
+            P.no_eat = !release;
+            return 1;
+        }
+        P.no_eat = 0;
+    }
     if (!P.up) {                                        /* D on an LFO page: ours, never stock's list (the User,
                                                          * 2026-11-18: "the destination for mod page is still the
                                                          * elektron one ... i just want ours"; emu_destpop.py paths) */
@@ -748,6 +752,9 @@ int ldp_pop(u8 *it)
                                                          * sections), NO and YES nothing */
         if (code == K_ARROW_UP || code == K_ARROW_DN)
             arrow(code);
+        if (code == K_NO)
+            no_long_due();                              /* (FUNC + NO held: its repeats time it too; no UI pass, so no
+                                                         * ldp_poll, while FUNC is held: measured 2026-12-01) */
         return code == K_ARROW_UP || code == K_ARROW_DN || code == K_YES || code == K_NO;
     }
     if (it[0] == IT_KEY && press) {
@@ -756,14 +763,15 @@ int ldp_pop(u8 *it)
             arrow(code);
             return 1;
         }
-        if (code == K_NO && smp_func_held) {
-            clear_all();
-            return 1;
-        }
-        if (code == K_NO) {
+        if (code == K_NO && smp_func_held) {            /* FUNC + NO: the lit route at the release, all when held */
             P.no_at = FRAMES_NOW;
             P.no_down = 1;
             P.no_long = 0;
+            return 1;
+        }
+        if (code == K_NO) {                             /* NO: closed (kept), as everywhere */
+            close();
+            P.no_eat = 1;
             return 1;
         }
         if (code == K_YES) {
@@ -778,8 +786,8 @@ int ldp_pop(u8 *it)
     }
     if (it[0] == IT_KEY && release && code == K_NO && P.no_down) {
         P.no_down = 0;
-        if (!P.no_long && P.n)
-            no_short();
+        if (!P.no_long)
+            erase();
         return 1;
     }
     return code == K_ARROW_UP || code == K_ARROW_DN || code == K_YES || code == K_NO;
@@ -976,15 +984,7 @@ void ldp_poll(void *screen)
 {
     if (!P.up)
         return;
-    if (P.no_down && !P.no_long && FRAMES_NOW - P.no_at >= LONG) {
-        P.no_long = 1;
-        P.last = FRAMES_NOW;
-        if (P.n && del_route(ldp_rows[P.lit])) {
-            settle();
-            ldp_erased++;
-            say("DELETED");
-        }
-    }
+    no_long_due();
     if ((UI_TRACK & 15u) != P.track || smp_question_up() || FRAMES_NOW - P.last >= IDLE) {
         close();
         return;

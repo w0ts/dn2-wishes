@@ -14,7 +14,7 @@ noise -- a separation of about thirty times, where match rate gives 1.2.
 
 So every figure here is printed next to the same measurement on random bytes.
 A number without that control says nothing, which is the lesson this repository
-keeps relearning (`docs/pcm-hunt.md`).
+keeps relearning (`docs/research/sharc/pcm-hunt.md`).
 
 Displacements are taken from the `reladdr` fields recovered from the figures'
 bracket geometry (`prm_visa_tables.py`). Whether a displacement counts from the

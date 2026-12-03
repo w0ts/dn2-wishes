@@ -134,6 +134,15 @@ class Rig:
         if "scope_end" in sym:
             m.uc.hook_add(UC_HOOK_CODE, on_end, begin=sym["scope_end"], end=sym["scope_end"])
         m.uc.hook_add(UC_HOOK_CODE, on_diff, begin=PANEL_DIFF, end=PANEL_DIFF)
+        # 2026-11-25: the ring as scope_poll found it. The audio interrupt (scope_taps) fills the ring at any
+        # instruction: the frame's trace snapshots it somewhere between scope_poll's entry and panel_diff, so a frame
+        # drawn alone is checked against the model of the ring at either end (after a track change it moves between)
+        self.poll_ring = None
+
+        def on_poll(uc, ad, sz, us):
+            self.poll_ring = (bytes(m.read(sym["scope_ring"], 2 * RING)), m.long(sym["scope_pos"]))
+        if poll is not None:
+            m.uc.hook_add(UC_HOOK_CODE, on_poll, begin=poll, end=poll)
 
         def on_screen_arg(uc, ad, sz, us):
             self.screen = struct.unpack(">I", m.read(uc.reg_read(K.UC_M68K_REG_A7) + 4, 4))[0]
@@ -175,6 +184,17 @@ class Rig:
             return
         want = expected_frame(self.ref, model_strip(ring, pos, self.gain_k()))
         diff = [i for i in range(1024) if want[i] != front[i]]
+        if diff and self.poll_ring is not None:     # the ring as scope_poll found it, before an interrupt moved it
+            pring = list(struct.unpack(f">{RING}h", self.poll_ring[0]))
+            pwant = expected_frame(self.ref, model_strip(pring, self.poll_ring[1], self.gain_k()))
+            if pwant == front:
+                want, diff = pwant, []
+        if diff and not getattr(self, "alone_png", False):      # the first frame that differs, as pictures
+            self.alone_png = True
+            wd = pathlib.Path(self.a.work)
+            self.panel.panel.write_png(front, str(wd / f"alone_{len(self.alone_checks)}_drawn.png"))
+            self.panel.panel.write_png(want, str(wd / f"alone_{len(self.alone_checks)}_want.png"))
+            self.panel.panel.write_png(self.ref, str(wd / f"alone_{len(self.alone_checks)}_ref.png"))
         self.alone_checks.append([f"{len(diff)} bytes differ from the full draw's frame with the model's strip "
                                   f"(columns {sorted({i // 8 for i in diff})[:8]})"] if diff else [])
 
@@ -451,6 +471,21 @@ def message_out(r, limit_ticks=121 * 10):
     return None
 
 
+def draw_ring_hook(r):
+    """the ring, its position and the shift as each scope_draw (a full draw's) found them: a list, newest last"""
+    if getattr(r, "_draw_rings", None) is None:
+        from unicorn import UC_HOOK_CODE
+        r._draw_rings = []
+
+        def on_draw(uc, ad, sz, us):
+            ring = list(struct.unpack(f">{RING}h", bytes(r.m.read(r.sym["scope_ring"], 2 * RING))))
+            r._draw_rings.append((ring, r.m.long(r.sym["scope_pos"]), r.gain_k()))
+            del r._draw_rings[:-4]
+        r.m.uc.hook_add(UC_HOOK_CODE, on_draw, begin=r.sym["scope_draw"], end=r.sym["scope_draw"])
+        r.m.flush()                             # (a code hook sees only blocks translated after it)
+    return r._draw_rings
+
+
 def identity(r, fails, what, png=True):
     """a full redraw forced now (stock's dirty byte) must draw exactly the frame on the glass"""
     if not r.screen:
@@ -458,14 +493,20 @@ def identity(r, fails, what, png=True):
         return
     back = bytes(r.m.read(r.m.long(FB_BACK), 1024))
     n0, s0 = len(r.panel.capture.frames), r.stats["screens"]
+    drew = draw_ring_hook(r)
+    drew.clear()
     r.m.write(r.screen + 32, b"\x01")
-    r.panel.settle(30_000_000)                  # (the ring is not fed meanwhile: every frame draws the same)
+    r.panel.settle(30_000_000)
     drawn = bytes(r.panel.capture.frames[-1]) if len(r.panel.capture.frames) > n0 else None
     r.identities += 1
     if r.stats["screens"] == s0:
         fails.append(f"{what}: the full redraw asked for did not run")
-    if drawn != back:
-        diff = [i for i in range(1024) if drawn is None or drawn[i] != back[i]]
+    # 2026-11-25: the ring is not fed by the harness meanwhile, but the scope's own poll still takes what the DSP left
+    # (after a track change it fills while the redraw runs: the trace differed, nothing else). Every byte but the
+    # strip's is the glass's; the strip is the model's from the ring as the full draw's scope_draw found it
+    want = expected_frame(back, model_strip(*drew[-1])) if drew else back
+    if drawn != want:
+        diff = [i for i in range(1024) if drawn is None or drawn[i] != want[i]]
         fails.append(f"{what}: a full redraw differs from the glass in {len(diff)} bytes "
                      f"(columns {sorted({i // 8 for i in diff})[:6]})")
         if png:
@@ -494,6 +535,9 @@ def proof(r, rep):
             fails.append("the page title's message never ran out (or its line was not found)")
         else:
             fed_ticks(r, 40)                    # (two frames or more: the title must be back without being asked)
+            next_frames(r, 2)                   # 2026-11-25: stock's last slide frame reaches the glass up to ~10 ticks
+                                                # after the 40 (measured: t40 the half-drawn name, t48 the whole): the
+                                                # glass compared once the scope draws alone over it, as title_back does
             r.panel.panel.write_png(bytes(r.m.read(r.m.long(FB_BACK), 1024)), str(pathlib.Path(r.a.work) / "title_after.png"))
             identity(r, fails, "the title's message ran out")
     last_alone = r.m.long(r.sym["scope_alone"])
@@ -939,6 +983,7 @@ def trig_keys(r, rep):
 # -- the settings kept over a power-off (jump.c's settings sector, csrc/scope/scope.c) ---------------------------------
 BLK_READ, BLK_WRITE, BLK_READY, BLK_SECTORS = 0x4012C87A, 0x4012CA60, 0x4461C68C, 0x4461C6B0
 SET_SECTOR, SET_MAGIC, SET_VERSION = 0x6FF000, 0x444E3253, 1
+WSET_SECTOR, WSET_MAGIC = 0x5FFD00, 0x57534554  # 2026-11-25: Wishes' own bits (the scope's 4..10) live in WSET
 BOOT_FLAGS = 0x40287A60                         # bit 1: the startup menu's FACTORY RESET (jump.c)
 
 
@@ -1033,8 +1078,8 @@ def persist(a, lay, work, rep):
     r.run_fed(121 * 2)                          # a second after the last turn: written
     writes = len(r.io["writes"]) - w0
     out["writes_during_turns"], out["writes_after"] = early, writes
-    if early or writes != 1:
-        fails.append(f"settings writes: {early} during the turns, {writes} in all (one wanted, after them)")
+    if early or writes != 2:                    # WSET, then upstream's DN2S (jump.c: one sector, one owner)
+        fails.append(f"settings writes: {early} during the turns, {writes} in all (WSET and DN2S once, after them)")
     shot_set = bytes(r.m.read(r.m.long(FB_BACK), 1024))
     r.panel.panel.write_png(shot_set, str(pathlib.Path(work) / "persist_set.png"))
     r.tap(SYN)
@@ -1042,10 +1087,10 @@ def persist(a, lay, work, rep):
     r.open_scope()
     if state(r) != want:
         fails.append(f"page and track change: {state(r)}, not {want}")
-    good = disk.get(SET_SECTOR)
+    good = disk.get(WSET_SECTOR)
     out["sector"] = good[:16].hex() if good else None
-    if not good or good[:8] != struct.pack(">II", SET_MAGIC, SET_VERSION):
-        fails.append("the settings sector was not written")
+    if not good or good[:8] != struct.pack(">II", WSET_MAGIC, SET_VERSION):
+        fails.append("the settings sector (WSET) was not written")
     del r
     gc.collect()
     r, st = boot("power-on", dict(disk))

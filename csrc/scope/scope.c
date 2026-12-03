@@ -1,4 +1,4 @@
-/* The oscilloscope (docs/scope.md), OS 1.12: the selected track's waveform over stock's TRIG page.
+/* The oscilloscope (docs/design/ui/scope.md), OS 1.12: the selected track's waveform over stock's TRIG page.
  *
  * 2026-11-11 (the User): "an Oscilocope page for each track, i would put it as AMP page 2", "per track,
  * after the inserts", "A, follow overbridge. simple, logical." Until 2026-11-19 it was AMP's third page.
@@ -10,7 +10,7 @@
  * no longer an AMP page: [AMP] steps AMP 1/2 (stock's) -> 2/2 (ENV2) -> 1/2 (amp_pages.h). amp_sub says AMP_SCOPE
  * while the scope is up, so what refuses "a page of ours" (the routes and DEST popups) refuses it too.
  *
- * The audio is what Overbridge's track outputs carry (docs/link-research.md §2, §5): the DSP's output
+ * The audio is what Overbridge's track outputs carry (docs/research/sharc/link-research.md §2, §5): the DSP's output
  * stage 0x1c244d writes every block, for every track, either the routing's block after the inserts (A,
  * 0x258f68: post-chain) or the raw panned track (B) by Overbridge's own setting; tracks 1-6 L/R in the TDM
  * receive slots 2..13 (32 frames, 24 bits), tracks 7-16 L/R in the SPI reply's records (record n is sample
@@ -61,7 +61,7 @@ typedef int s32;
 #define SET_PIXEL  ((void (*)(void *, int, int, int))0x40113E70u)
 #define SET_DIRTY  ((void (*)(void *))0x4011D5DEu)
 #define IS_DIRTY   ((u8 (*)(void *))0x4011D5D4u)               /* move.b: only %d0's low byte (csrc/modulation) */
-#define FB_FRONT   (*(u8 *volatile *)0x402A10C8u)              /* the panel's two buffers (docs/display-path.md) */
+#define FB_FRONT   (*(u8 *volatile *)0x402A10C8u)              /* the panel's two buffers (docs/research/coldfire/display-path.md) */
 #define FB_BACK    (*(u8 *volatile *)0x402A10CCu)              /* BACK: the frame on the glass, between presents */
 #define LOOP_BUF   (*(u8 **)0x4059E1B0u)                       /* the UI loop's canvas buffer: panel_diff's return */
 #define CANVAS_NEW ((void (*)(void *, int, int, u8 *, void *))0x40113E2Au)   /* (canvas, w, h, buffer, its aid) */
@@ -96,7 +96,9 @@ typedef int s32;
  * [TRIG]; QUANTIZE, FUNC + [TRIG], is 0x401E3CB0 alone): the scope opens only over it */
 #define TRIG_PAGE_VTABLE 0x401E2180u
 #define TDM_RX(h)  ((volatile u32 *)(0x4E6E7100u + ((u32)(h) << 11)))   /* as link.c */
-#define RECORDS    0x800053C0u                  /* the SPI reply's copy (0x800053a4 + 0x1c) */
+#include "../include/reply.h"
+#define RECORDS    REPLY_AT(0x1Cu)              /* the SPI reply's copy (0x800053a4 + 0x1c; 2026-12-02: its published
+                                                   buffer, reply.h) */
 #define REDRAW     100u                         /* frames: 15 a second (the User, 2026-11-17; v1: 60, 25 a second) */
 #define RING       256
 #define SHOWN      100
@@ -197,7 +199,7 @@ int amp_stock_page(void)                        /* csrc/inserts/ovw.c: stock's A
     return amp_sub == AMP_STOCK && amp_page();
 }
 
-/* the pages' titles (the User, 2026-11-13): stock's AMP page is ENV1 (it is routable, docs/matrix.md), so "ENV1/AMP"
+/* the pages' titles (the User, 2026-11-13): stock's AMP page is ENV1 (it is routable, docs/design/modulation/matrix.md), so "ENV1/AMP"
  * (inserts' ins_header renames stock's own "AMP" with it); the page dots say which of AMP's two */
 const char *const amp_title1 = "ENV1/AMP";
 
@@ -226,8 +228,8 @@ static int trig_page(void)                      /* stock's TRIG page is the page
  * (QUANTIZE, a menu): -> 1 when it opened */
 int scope_long(void)
 {
-    extern int smp_question_up(void), mxp_visible(void), ldp_visible(void), wpop_shown(void);
-    if (scope_up || amp_sub != AMP_STOCK || !trig_page() || smp_question_up() || mxp_visible() || ldp_visible()
+    extern int wr_dialog_up(void), mxp_visible(void), ldp_visible(void), wpop_shown(void);
+    if (scope_up || amp_sub != AMP_STOCK || !trig_page() || wr_dialog_up() || mxp_visible() || ldp_visible()
         || wpop_shown())
         return 0;
     amp_sub = AMP_SCOPE;
@@ -428,7 +430,7 @@ void scope_end(void *canvas, int clean)
  * - Never queued behind the panel UART: a frame starts only when its ring is all but empty (UART_IDLE); else it is
  *   dropped and looked at again 10 ms later. UART8 carries 15,625 bytes a second, and a busy trace changes about 52
  *   of the 128 groups (520 B) a frame: 25 frames a second filled the ring, and the UI task waited in the writer's
- *   free-space loop (emulator, the UART at the unit's rate: 99 % of the UART, 4 KB queued, docs/scope.md).
+ *   free-space loop (emulator, the UART at the unit's rate: 99 % of the UART, 4 KB queued, docs/design/ui/scope.md).
  * - Drawn alone: the frame on the glass (BACK) copied to FRONT, the scope drawn over it (scope_trace_alone, the same
  *   pixels), and stock's panel_diff sends the groups that changed and swaps: stock's TRIG page is not drawn again
  *   under the scope. Only when the last full draw ended with the scope on top (scope_end), that frame is still on the
@@ -644,4 +646,12 @@ void scope_dots(void *c)
         extern void as_draw(void *c);           /* 2026-11-20: a drum machine's H is AMP ON/OFF (csrc/msel/ampsw.c) */
         as_draw(c);
     }
+}
+
+/* page.c, a stock dialog up (wr_dialog_up: a question, the NAME screen, an OS upgrade): the scope closes */
+void scope_yield(void)
+{
+    if (scope_up)
+        scope_close();
+    scope_back = 0;
 }

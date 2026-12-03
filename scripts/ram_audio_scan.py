@@ -2,7 +2,7 @@
 
 ## Why RAM and not the file
 
-`docs/pcm-hunt.md` searched every section of the OS update and found no sample
+`docs/research/sharc/pcm-hunt.md` searched every section of the OS update and found no sample
 bank. Then §11 identified the one arithmetically-perfect candidate as the
 **factory project, LZ-compressed**. That reframes every earlier negative: a
 compressed transient bank would look exactly like that block did -- high
@@ -16,7 +16,7 @@ the form the detectors were built for.
 ## The tests, which are the two that survived
 
 Zero-crossing rate was thrown away -- it rejected the band-limited wavetables
-this project had already found (`docs/pcm-hunt.md` §4b). What replaced it:
+this project had already found (`docs/research/sharc/pcm-hunt.md` §4b). What replaced it:
 
 - **Byte-plane asymmetry.** 16-bit PCM has a correlated MSB plane and a noisy
   LSB plane, so their entropies differ. MAIN OS code measures 1.183; the
@@ -45,7 +45,7 @@ import pathlib
 import struct
 import sys
 
-# docs/memory-map.md, 1.11.
+# docs/research/coldfire/memory-map.md, 1.11.
 REGIONS = [
     ("MAIN OS image (CONTROL: not audio)", 0x40000400, 0x4030B980),
     ("main BSS, low 16 MB",                0x40400000, 0x41400000),

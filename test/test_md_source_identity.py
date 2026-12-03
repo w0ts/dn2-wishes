@@ -21,7 +21,7 @@ REF = json.loads((ROOT / "test" / "data" / "md_source_v052.json").read_text())["
 @pytest.mark.parametrize("name", sorted(REF))
 def test_machine_renders_as_v052(name):
     if not os.environ.get("MD_OS_BIN") and not (ROOT.parent / "md163" / "md_uw_os1.63.bin").exists():
-        pytest.fail("the Machinedrum's OS is needed (MD_OS_BIN, docs/md.md): unchecked is not passing")
+        pytest.fail("the Machinedrum's OS is needed (MD_OS_BIN, docs/design/md-mnm/md.md): unchecked is not passing")
     bad = MI.check(REF, [name])
     assert not bad, bad
 

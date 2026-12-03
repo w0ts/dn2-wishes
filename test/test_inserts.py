@@ -1,4 +1,4 @@
-"""Per-track inserts (docs/inserts.md): the DSL program's model against the reference, bit for bit,
+"""Per-track inserts (docs/design/effects/inserts.md): the DSL program's model against the reference, bit for bit,
 tracks with no insert untouched. The SHARC runner's inserts step holds the assembled code to the
 same reference."""
 
@@ -38,11 +38,13 @@ _GEN = [0]
 def send(m: Mem, par: bytes) -> None:
     """the ColdFire's send (ins.c ins_words): the records packed after a moved change word, only when
     they differ from the last sent (as the link sends on a change)"""
-    words = D.pack(par, 0)[2:]
-    if [m.get(D.PACK + 4 * k) for k in range(D.PACK_WORDS)] != words or m.get(D.GEN) == 0:
+    words = D.pack(par, 0)[2:] + D.pack2(par, 0)[2:]
+    held = [m.get(D.PACK + 4 * k) for k in range(D.PACK_WORDS)] + [m.get(D.PACK2 + 4 * k) for k in range(D.PACK_WORDS)]
+    if held != words or m.get(D.GEN) == 0:
         _GEN[0] += 1
-        for k, w in enumerate(D.pack(par, _GEN[0])):
-            m.put(D.GEN + 4 * k, w)
+        for at, ws in D.areas(par, _GEN[0]):     # (2026-11-28: two areas, tracks 0..7 and 8..15)
+            for k, w in enumerate(ws):
+                m.put(at + 4 * k, w)
 
 
 def call(m: Mem, par: bytes, bufs, route=None) -> list[list[int]]:
@@ -62,7 +64,7 @@ def par_of(rows: dict, rows2: dict | None = None) -> bytes:
     b = bytearray(8 * D.RECORDS)
     for j, rr in enumerate((rows, rows2 or {})):
         for t, v in rr.items():
-            b[8 * (2 * t + j):8 * (2 * t + j) + 8] = bytes(v)
+            b[8 * (4 * t + j):8 * (4 * t + j) + 8] = bytes(v)
     return bytes(b)
 
 
@@ -154,8 +156,9 @@ def test_pack_round_trip():
     rnd = random.Random(4)
     v = [rnd.randrange(128) for _ in range(D.RECORDS * D.FIELDS)]
     w = D.pack(v, 77)
-    assert len(w) == 2 + D.PACK_WORDS and w[0] == 77
-    assert D.unpack(w[2:]) == v
+    w2 = D.pack2(v, 78)
+    assert len(w) == 2 + D.PACK_WORDS and w[0] == 77 and w2[:2] == [78, D.AREA2_MAGIC]
+    assert D.unpack(w[2:] + w2[2:]) == v
 
 
 def test_unpack_model_is_design_unpack():
@@ -163,8 +166,9 @@ def test_unpack_model_is_design_unpack():
     rnd = random.Random(5)
     m = mem0()
     v = [rnd.randrange(128) for _ in range(D.RECORDS * D.FIELDS)]
-    for k, w in enumerate(D.pack(v, 9)):
-        m.put(D.GEN + 4 * k, w)
+    for at, ws in D.areas(v, 9):
+        for k, w in enumerate(ws):
+            m.put(at + 4 * k, w)
     P.run(m)
     assert [m.get(D.TABLE + 4 * k) for k in range(D.RECORDS * D.FIELDS)] == v
     m.put(D.PACK, 0x7F)                          # no change word moved: the table stays
@@ -295,7 +299,7 @@ def test_silent_slots_skip_their_insert_bit_identically():
         assert got == [[fbits(x) for x in w] for w in want], f"block {b}"
     assert max(steps[400:]) < 0.5 * steps[0], (steps[0], steps[400:])
     assert max(steps[2:20]) < 0.5 * steps[0], (steps[0], steps[2:20])   # (marked after block 1: skipped from 2)
-    assert all(m.get(D.QUIET_L2 + 4 * (2 * s)) for s in (3, 4, 8, 9, 15)), "silent slots, +0.0 and -0.0, marked"
+    assert all(m.get(D.QUIET_L2 + 4 * (D.SLOTS * s)) for s in (3, 4, 8, 9, 15)), "silent slots, +0.0 and -0.0, marked"
 
 
 def test_fuzz_auto_rides_in_field_0_and_holds_the_level():
@@ -337,9 +341,8 @@ def test_tape_pgain_and_auto():
     m, r = mem0(), R.Ref()
     words = [0] * D.TP_PG_WORDS
     for t, b in pg.items():
-        i = 2 * t                                 # slot 1's record
-        words[i // 4] |= b << (8 * (i % 4))
-        r.tpg[i] = b
+        words[t // 4] |= b << (8 * (t % 4))      # (2026-11-28) a byte a track, INSERT 1's
+        r.tpg[t] = b
     for k, w in enumerate(words):
         m.put(D.TP_PG_DDR + 4 * k, w)
     acc = {t: 0.0 for t in pg}

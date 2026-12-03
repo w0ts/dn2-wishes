@@ -7,7 +7,7 @@ the Elektron mark -- and make it part of the intro's animation.
 ## Why it animates for free
 
 The start-up screen is a polar tunnel that samples a **source bitmap** for every
-panel pixel (`docs/display-path.md`). Anything drawn into that source is texture:
+panel pixel (`docs/research/coldfire/display-path.md`). Anything drawn into that source is texture:
 the tunnel scatters it through the fly-through and the final pass resolves it.
 So the burst is written into the source, every frame, before the copy routine
 runs -- the same hook as `build_intro_stamp.py`.

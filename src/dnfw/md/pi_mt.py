@@ -1,4 +1,4 @@
-"""P-I MT: the Machinedrum's physical-model tom (docs/md.md), from DSP2's P-IMT and its
+"""P-I MT: the Machinedrum's physical-model tom (docs/design/md-mnm/md.md), from DSP2's P-IMT and its
 host scale function: P-I BD's model (pi_bd.py) with the excitation's pitch depth from
 HARD, the delay taps scaled by SIZE, and the resonators' multipliers interpolated by TUNE
 (frequency) and POS (radius, gain)."""

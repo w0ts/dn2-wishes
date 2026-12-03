@@ -38,7 +38,7 @@ because the measurement is a difference between three windows that all carry
 the identical hook — the perturbation is in the baseline as well as the
 experiment. It would not be tolerable for a run whose absolute totals mattered.
 
-Needs digikit (`docs/emulator.md`) and its patched Unicorn, so run it under WSL
+Needs digikit (`docs/guides/tools/emulator.md`) and its patched Unicorn, so run it under WSL
 with digikit's interpreter. No firmware bytes are read from or written to this
 repository.
 
@@ -110,7 +110,7 @@ def run(args) -> dict:
             # A plausibly-timed turn, not a burst. The firmware scales an
             # encoder by how fast it is moved, and one large message is not a
             # fast turn -- six of +10 change nothing, while single detents a
-            # slice apart engage the parameter (docs/display-path.md).
+            # slice apart engage the parameter (docs/research/coldfire/display-path.md).
             for _ in range(slices):
                 pc = panelin.encoder(m, profile, args.encoder, args.delta)
                 spin(1)

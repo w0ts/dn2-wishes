@@ -15,7 +15,7 @@ other direction -- "auto-analysis alone finds nothing; seeds are required".
 ## Addresses
 
 The boot stream's entry point is in SHARC exec space, and
-`docs/sharc-code-map.md` establishes `load = exec * 2 + 0x28000000`. For OS
+`docs/research/sharc/sharc-code-map.md` establishes `load = exec * 2 + 0x28000000`. For OS
 1.11 the entry is `0x001c12e2`, which maps to load `0x283825c4` -- exactly the
 base of a code region, so the entry sits at offset 0 of it. That the two agree
 is a check on the mapping, not an assumption of it.
@@ -28,7 +28,7 @@ Of the branches actually reached, what share point at an offset the walk also
 decoded as an instruction start. In correctly-decoded code that is nearly all
 of them; in noise it is nearly none. Random bytes are seeded and walked the
 same way, and reported alongside, because a number without its control says
-nothing (`docs/pcm-hunt.md`).
+nothing (`docs/research/sharc/pcm-hunt.md`).
 
 Usage:
     python scripts/sharc_seeded_walk.py visa.json out/section_7_blob.aplib.bin

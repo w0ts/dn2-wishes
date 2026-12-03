@@ -1,0 +1,8 @@
+[
+  {"name": "audio_frames", "address": "0x4058F8D4", "len": 4, "decode": "u32", "why": "audio frames since power-on, 1,500 a second"},
+  {"name": "push_holdoff", "address": "0x40287C38", "len": 4, "decode": "u32", "why": "stock's push hold-off (nonzero skips every push)"},
+  {"name": "link_length", "address": "0x42441958", "len": 4, "decode": "u32", "why": "the link's length (2,748 from the DSP's boot; 0 skips every push)"},
+  {"name": "usb_tx", "address": "0x4058F200", "len": 64, "decode": "layout:usb_tx", "why": "stock 1.12's USB writer words"},
+  {"name": "frame_head", "address": "0x80005E60", "len": 48, "decode": "hex", "why": "the frame the audio interrupt builds"},
+  {"name": "voice_cell_dd40", "address": "0x8000DD40", "len": 16, "decode": "hex", "why": "a per-voice DDR cell (layout not recorded here: add one to layouts.json)"}
+]

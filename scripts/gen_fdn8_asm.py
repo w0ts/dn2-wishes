@@ -1,4 +1,4 @@
-"""Write FDN8's SHARC source, csrc/waverider/sharc/fdn8.asm (docs/fdn8.md).
+"""Write FDN8's SHARC source, csrc/waverider/sharc/fdn8.asm (docs/design/effects/fdn8.md).
 
     python scripts/gen_fdn8_asm.py [--no-resolve]
 

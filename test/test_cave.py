@@ -151,7 +151,7 @@ def test_displaced_stock_raises_when_too_few_bytes():
 #
 # Added 2026-09-13. Caves were placed at 0x40287ef6 because find_free_runs
 # offered it; it is one record of a 16-element array the firmware writes at
-# runtime, and the device took an address error. See docs/flashing.md.
+# runtime, and the device took an address error. See docs/guides/process/flashing.md.
 
 from dnfw.patch.cave import FreeRun, suspect_arrays
 

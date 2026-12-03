@@ -63,11 +63,11 @@ def _rnge_oct(p: Prog, L, d: int) -> None:
     p.iconst(12, 3)
     p.mul_ssi(2, 2, 12)
     p.lsh(2, 2, -7)                              # the choice 0..2
-    p.fconst(d, R.RNGE_ST[0] / 12.0)
+    M.kc(p, d, R.RNGE_ST[0] / 12.0)
     p.iconst(0, 1)
-    p.if_(2, "EQ", 0, lambda: p.fconst(d, R.RNGE_ST[1] / 12.0), kind="i")
+    p.if_(2, "EQ", 0, lambda: M.kc(p, d, R.RNGE_ST[1] / 12.0), kind="i")
     p.iconst(0, 2)
-    p.if_(2, "EQ", 0, lambda: p.fconst(d, R.RNGE_ST[2] / 12.0), kind="i")
+    p.if_(2, "EQ", 0, lambda: M.kc(p, d, R.RNGE_ST[2] / 12.0), kind="i")
 
 
 def hit(p: Prog, L) -> None:
@@ -90,7 +90,7 @@ def hit(p: Prog, L) -> None:
     sv(p, D_F0, 5)
     # the skin noise's one-pole at 6 f0 (under 0.45 FS)
     mulk(p, 2, 4, 6.0)
-    p.fconst(12, 0.45 * FS)
+    M.kc(p, 12, 0.45 * FS)
     p.fop(2, 2, "MIN", 12)
     KI._onepole(p, D_NZA, 2)
     # SWEP: sw = 3 SWEP^2 x (0.6 + 0.4 vm); SWTM: its time 5 .. 400 ms
@@ -118,18 +118,18 @@ def hit(p: Prog, L) -> None:
     KI._q(p, L, 2, MODE)
     mulk(p, 3, 2, -1.0 / R.TOM_MODE_909)
     addk(p, 3, 3, 1.0)
-    p.fconst(12, 0.0)
+    M.kc(p, 12, 0.0)
     p.fop(3, 3, "MAX", 12)
     sv(p, T_T9, 3)                               # t9
     addk(p, 2, 2, -R.TOM_MODE_909)
     mulk(p, 2, 2, 1.0 / (1.0 - R.TOM_MODE_909))
-    p.fconst(12, 0.0)
+    M.kc(p, 12, 0.0)
     p.fop(2, 2, "MAX", 12)                       # mo
     for k, (a, b, p9, t9s) in enumerate(((1.41, 0.18, R.TOM_P909[0], R.TOM_T909[0]),
                                          (3.0, -0.86, R.TOM_P909[1], R.TOM_T909[1]))):
         mulk(p, 4, 2, b)
         addk(p, 4, 4, a)                         # old
-        p.fconst(12, p9)
+        M.kc(p, 12, p9)
         p.fop(5, 12, "-", 4)
         ld(p, 3, T_T9)
         p.fop(5, 5, "*", 3)
@@ -140,7 +140,7 @@ def hit(p: Prog, L) -> None:
         PM.recip(p, 5, 4)
         ld(p, 4, T_T60)
         p.fop(5, 4, "*", 5)
-        p.fconst(12, 1.0)
+        M.kc(p, 12, 1.0)
         ld(p, 3, T_T9)
         p.fop(6, 12, "-", 3)
         p.fop(5, 5, "*", 6)
@@ -180,10 +180,10 @@ def hit(p: Prog, L) -> None:
         p.fop(2, 2, "*", 3)
         sv(p, S_STK, 2)
         # the hit starts: phase 0, the sweep and the body full, the modes and the noise at rest
-        p.fconst(0, 0.0)
+        M.kc(p, 0, 0.0)
         for k in (S_PH, S_NZLP) + S_IM:
             sv(p, k, 0)
-        p.fconst(0, 1.0)
+        M.kc(p, 0, 1.0)
         sv(p, S_SW, 0)
         M.declick_on(p)                         # the declick from the last sample if a sound was on
     M.on_hit(p, start)
@@ -203,7 +203,7 @@ def half(p: Prog, L) -> None:
         ld(p, 4, T_Y)
         ld(p, 5, D_R[k])
         p.fop(5, 4, "*", 5)
-        p.fconst(12, R.MODE_TOP)
+        M.kc(p, 12, R.MODE_TOP)
         p.fop(5, 5, "MIN", 12)
         sv(p, T_X, 5)
         K.cosp(p, 6, 5)
@@ -211,7 +211,7 @@ def half(p: Prog, L) -> None:
         p.fop(6, 6, "*", 7)
         sv(p, S_C[k], 6)
         ld(p, 5, T_X)
-        K.sinp(p, 6, 5)
+        M.sinp(p, 6, 5)
         ld(p, 7, D_RS[k])
         p.fop(6, 6, "*", 7)
         sv(p, S_S[k], 6)
@@ -234,7 +234,7 @@ def sample(p: Prog, L) -> None:
     PM.frac(p, 5)
     sv(p, S_PH, 5)
     # the body: sin -> the rounded triangle by SHAP: s + (soft(2 tri) / soft(2) - s) SHAP, tri from frac(ph + 3/4)
-    K.sinp(p, 6, 5)
+    M.sinp(p, 6, 5)
     sv(p, T_X, 6)
     ld(p, 5, S_PH)
     addk(p, 5, 5, 0.75)
@@ -292,7 +292,7 @@ def sample(p: Prog, L) -> None:
     sv(p, S_NZ, 11)
     ld(p, 11, S_STK)
     p.fop(9, 9, "*", 11)                         # stick
-    p.fconst(12, STK_D)
+    M.kc(p, 12, STK_D)
     p.fop(11, 11, "*", 12)
     sv(p, S_STK, 11)
     ld(p, 6, T_X)
@@ -307,14 +307,14 @@ def sample(p: Prog, L) -> None:
     p.fop(4, 15, "*", 4)
     ld(p, 5, S_DC2)
     p.fop(6, 4, "-", 5)
-    p.fconst(12, DC2_A)
+    M.kc(p, 12, DC2_A)
     p.fop(6, 12, "*", 6)
     p.fop(5, 5, "+", 6)
     sv(p, S_DC2, 5)
     p.fop(4, 4, "-", 5)
     ld(p, 6, S_DK)
     p.fop(4, 4, "+", 6)
-    p.fconst(12, DK_D)
+    M.kc(p, 12, DK_D)
     p.fop(6, 6, "*", 12)
     sv(p, S_DK, 6)
     sv(p, S_LAST, 4)

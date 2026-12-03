@@ -2,7 +2,7 @@
 
     python scripts/build_c_hello.py
 
-`docs/lfo4-build-plan.md` §8, step 0: prove the chain before any LFO4 logic
+`docs/design/modulation/lfo4-build-plan.md` §8, step 0: prove the chain before any LFO4 logic
 depends on it. `csrc/hello/` is compiled and linked at `0x46800000`, carried in
 a `CODE` chunk of the appended area, copied there by the startup loader
 (`dnfw.patch.loader`), initialised, and reached from a hook on `memcpy`'s entry
@@ -34,7 +34,7 @@ from dnfw.patch import area, cbuild, loader                # noqa: E402
 
 STOCK = ROOT / "00_Resources/00_Firmware/Digitone_II_OS1.11_dist.zip"
 MAIN_OS, BASE = 3, 0x40000400
-CODE_VA = 0x46800000              # above BSS (0x466b74d0), clear of every tenant (docs/memory-map.md)
+CODE_VA = 0x46800000              # above BSS (0x466b74d0), clear of every tenant (docs/research/coldfire/memory-map.md)
 MEMCPY_VA = 0x40134490
 MEMCPY_STOCK = bytes.fromhex("226f0004206f0008")   # movea.l 4(sp),a1 ; movea.l 8(sp),a0
 OUT = ROOT / "out/c-hello"

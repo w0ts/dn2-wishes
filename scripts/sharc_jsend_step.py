@@ -1,4 +1,4 @@
-"""The SHARC runner's jsend step (docs/inserts.md "The chorus send"): the FX bus's chorus call, sw 0x1c1be1 to its
+"""The SHARC runner's jsend step (docs/design/effects/inserts.md "The chorus send"): the FX bus's chorus call, sw 0x1c1be1 to its
 return at 0x1c1be8 (the bus pushes 0x1c1be7, as it does 0x1c1c5e for the delay), run on the stock section 7 and on the
 build, block after block.
 
@@ -34,7 +34,7 @@ INL, INR, OUTL, OUTR = 0x25B568, 0x25B5E8, 0x25B668, 0x25B6E8
 PAIRI, PAIRO = 0x25D6C8, 0x25D6D0
 BUF, BUF_END = 0x25B568, 0x25B768
 # the emulator writes what the stock chorus stores through its modified pointers at the byte-scaled alias
-# 0x28000000 + 4 a (docs/inserts.md "After the pan": the voice chain's stereo blocks, the same scaling); on the unit
+# 0x28000000 + 4 a (docs/design/effects/inserts.md "After the pan": the voice chain's stereo blocks, the same scaling); on the unit
 # both are the one place. Its output is read at either, whichever moved.
 ALIAS = 0x28000000
 MARK = 0x7FC00001

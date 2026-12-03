@@ -26,7 +26,7 @@ def test_no_committed_source_has_an_unresolved_jump():
 # v0.20: the ColdFire half of the waverider and sampler mods never writes the frame it
 # sends the DSP each tick (0x80005e60, 2,748 bytes). v0.14..v0.19 put the sample link's
 # packets in its words 2650..2681, which the DSP reads as the per-track routing
-# (docs/link-research.md, "Who sets the two tables"): the stock voices buzzed after a
+# (docs/research/sharc/link-research.md, "Who sets the two tables"): the stock voices buzzed after a
 # sample track was used. The frame may be read (the tempo); nothing may be stored there.
 CSRC = SHARC.parents[1]
 FRAME_SOURCES = sorted([*(CSRC / "waverider").glob("*.c"), *(CSRC / "sampler").glob("*.[cS]")])

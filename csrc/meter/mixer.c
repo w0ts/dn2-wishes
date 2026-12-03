@@ -40,7 +40,9 @@ typedef int s32;
 #ifndef MIX_HOST                                /* (test/test_mixmeter.py compiles this file for the host) */
 #define FRAMES (*(volatile u32 *)0x4058F8D4u)                     /* 1,500 a second (the audio ISR's) */
 #define TICK   (*(volatile u32 *)0x466768B0u)                     /* the panel tick, 121 a second, 0..4095 */
-#define REPLY_W6 (*(volatile u32 *)(0x800053A4u + LV_REPLY_AT))   /* the SPI reply's copy, word 6: halves swapped */
+#include "../include/reply.h"
+#define REPLY_W6 (*(volatile u32 *)REPLY_AT(LV_REPLY_AT))       /* the SPI reply's copy, word 6: halves swapped (2026-12-02:
+                                                                     its published buffer, reply.h) */
 #define USB_MODE (*(volatile u32 *)0x4058F2A8u)                   /* stock 1.12's getter 0x40006c4a: 5 USB audio,
                                                                      6 Overbridge */
 #define USB_OUT_ON (*(volatile u8 *)0x80005362u)                  /* USB audio: its OUT pair sent (0x400276b8) */

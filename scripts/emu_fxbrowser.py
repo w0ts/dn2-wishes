@@ -1,6 +1,6 @@
 """Does an FX parameter round-trip between a `DEST` code and a list entry?
 
-    # in WSL, with digikit's venv (docs/emulator.md):
+    # in WSL, with digikit's venv (docs/guides/tools/emulator.md):
     DT2_SECTIONS=/root/dn2-sections-111 /root/dn2-emu-venv/bin/python -u \
         scripts/emu_fxbrowser.py
 
@@ -8,7 +8,7 @@
 no panel, no page view, no encoder — so "the list shows `Feedback Gain` and
 turning the knob selects it" is the instrument's question and nothing here can
 answer it. Writing "n/a" against the whole gate would be
-`docs/PRINCIPLES.md` §19 again, so this runs every piece the browser is built
+`docs/guides/process/PRINCIPLES.md` §19 again, so this runs every piece the browser is built
 out of, by calling it:
 
 1. **the boot-time FX slot table** at `0x42c649a8`, read out of a booted

@@ -1,6 +1,6 @@
 """What is actually in the destination list, stock beside the build?
 
-    # in WSL, with digikit's venv (docs/emulator.md):
+    # in WSL, with digikit's venv (docs/guides/tools/emulator.md):
     DT2_SECTIONS=/root/dn2-sections-111 /root/dn2-emu-venv/bin/python -u \
         scripts/emu_destlist.py
 
@@ -78,7 +78,7 @@ WANTS = (("the browser's list path, 0x200", 0x0200),
 # **index** 304; entry = index + 1, so the entry is 305 and entry 304 is
 # `Overdrive` at slot 98. The first run of this harness printed the marker on
 # the wrong row for exactly that reason -- the distinction is one the record
-# table punishes constantly (`docs/lfo-parameters.md`).
+# table punishes constantly (`docs/research/parameters/lfo-parameters.md`).
 OVR_ROUTING = 305           # entry, group 15, slot 99 -- where the owner wraps
 
 

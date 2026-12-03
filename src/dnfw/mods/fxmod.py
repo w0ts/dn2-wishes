@@ -9,7 +9,7 @@ and modulate**.
 
 **Passed on the instrument on 2026-09-23** as `fxbrowser2`, in the owner's
 words: *"works :) I can modulate with the LFOs the parameters."*
-`docs/fx-master-modulation.md` carries the whole history, §12 for the engine
+`docs/research/parameters/fx-master-modulation.md` carries the whole history, §12 for the engine
 half, §15 and §18 for the browser half, and §23 for the group-name fix this mod
 also carries — stock firmware names group 16 `ERR`, because Elektron's own
 group -> short-name table holds the out-of-range fallback in Chorus's slot.

@@ -1,4 +1,4 @@
-/* DIRECT JUMP (docs/jump.md): a pattern cued with PTN + TRIG while the sequencer plays starts
+/* DIRECT JUMP (docs/design/ui/jump.md): a pattern cued with PTN + TRIG while the sequencer plays starts
  * at once, from where the playing pattern was (Elektron's rule), instead of at the end of
  * the playing pattern. Off unless the user turns it on: hold PTN and press YES (on) or NO (off);
  * the screen says DIRECT JUMP ON / OFF. The setting is the instrument's, kept in the mod's
@@ -40,9 +40,7 @@ typedef signed char s8;
 #define KEY_HELD ((int (*)(u32))0x4011FAC4u)                  /* (code) -> 1 while held */
 #define EV_PRESSED ((int (*)(void *))0x4011639Cu)              /* a fresh press, not a repeat */
 #define EV_FUNC ((int (*)(void *))0x4011638Cu)                 /* FUNC held with it */
-#define STR_NEW ((void (*)(void *, const char *, void *))0x401CEAB8u)   /* std::string(s, alloc) */
-#define STR_FREE ((void (*)(void *))0x401CD008u)
-#define SAY ((void (*)(void *, void *))0x4005628Cu)            /* the PTN screen's message line */
+#define NOTE_100MS 20u                                          /* a notice's time in the MESSAGE box: 2 s */
 #define K_YES 10u
 #define K_NO 12u
 #define K_FUNC 17u
@@ -81,9 +79,24 @@ typedef signed char s8;
 #define BOOT_FACTORY_RESET 2u
 #define SET_OWN (SET_JUMP | SET_REMOTE_OFF)                     /* the flags this file keeps itself */
 /* the other flags (bit 2 up) are other settings' (set_flag, set_flag_put): bit 2 LIVE SELECT off (csrc/msel/live.c),
- * bit 3 VOICE BUDGET off (csrc/load/load.c) */
+ * bit 3 VOICE BUDGET off (csrc/load/load.c), bit 11 AUTO-PREVIEW on (csrc/sampler/rec.c, 2026-12-02: WSET only) */
 _Static_assert(SET_SECTOR >= POOL_STORE_END && SET_SECTOR < LIB_SECTOR && SET_SECTOR >= STOCK_STORE_END,
                "the settings sector lies in our region, between the pool's image and the library");
+/* 2026-11-25, one sector one owner (Multitone's spec/data-rule.md 1.5): DN2S is upstream's (DIRECT JUMP's bit 0);
+ * Wishes' own bits (1 REMOTE CONTROL OFF, 2 LIVE SELECT OFF, 3 VOICE BUDGET OFF, 4..10 the scope) live in WSET, a
+ * sector of Wishes' range, at the same bit positions. The one-time move: while no WSET is on the +Drive, the bits
+ * are DN2S's; the first poll that finds some there writes WSET, then DN2S without them. A WSET that checks is the
+ * move's mark. */
+#define WSET_SECTOR 0x5FFD00u
+#define WSET_MAGIC 0x57534554u                                  /* 'WSET': Wishes' settings */
+#define WSET_VERSION 1u
+#define SET_WISHES 0x7FEu                       /* Wishes' bits 1..10 (1..3 above; 4..10 the scope's gain and span,
+                                                 * csrc/scope/scope.c), in DN2S until the move */
+#define SET_WISHES_W 0xFFEu                     /* WSET's bits: those, and bit 11 AUTO-PREVIEW (2026-12-02, the browser's;
+                                                 * never in DN2S: upstream's v0.80 keeps its own AUTO-PREVIEW in DN2S's
+                                                 * bit 1, which an earlier Wishes wrote as REMOTE CONTROL OFF) */
+_Static_assert(WSET_SECTOR > 0x5FFC00u && WSET_SECTOR < 0x600000u,
+               "WSET: Wishes' range, after the move record (0x5FFC00), below upstream's 0x600000");
 
 /* the state, exported for the emulator check (scripts/emu_jump.py) */
 u8 jmp_on __attribute__((section(".data"))) = 0;          /* the setting */
@@ -105,6 +118,11 @@ u8 set_remote __attribute__((section(".data"))) = 1;
 u8 set_reset_seen __attribute__((section(".data"))) = 0;   /* this boot was a FACTORY RESET (and it was applied) */
 static u32 sector[128] __attribute__((section(".data")));
 u32 set_bits __attribute__((section(".data"))) = 0;      /* the flags as read, kept when written */
+static u32 dn2s_rest __attribute__((section(".data"))) = 0;   /* DN2S's bits 4.. as read: not ours, kept */
+u8 set_move __attribute__((section(".data"))) = 0;       /* 2026-11-25: our bits found in DN2S: move them to WSET */
+u32 set_moves __attribute__((section(".data"))) = 0;     /* moves made (the gate step reads it) */
+static u32 set_changed __attribute__((section(".data"))) = 0;   /* bits set_flag_put changed before the sectors were
+                                                                * read: the read keeps them, takes only the others */
 
 /* another setting's flag in the sector: its value, and a change (written by jmp_poll) */
 int set_flag(u32 bit)
@@ -115,6 +133,8 @@ int set_flag(u32 bit)
 void set_flag_put(u32 bit, int on)
 {
     set_bits = on ? set_bits | bit : set_bits & ~bit;
+    if (!jmp_loaded)
+        set_changed |= bit;
     jmp_dirty = 1;
 }
 
@@ -144,43 +164,71 @@ void jmp_poll(void)
     if (!set_ok())
         return;
     if (!jmp_loaded) {
+        u32 sflags = 0, ours = 0;
+        int svalid = 0, wvalid = 0;
         jmp_loaded = 1;
         if (BLK_READ(SET_SECTOR, 512u, sector) == 0) {
             jmp_reads++;
             if (sector[0] == SET_MAGIC && sector[1] == SET_VERSION && sector[3] == set_check(sector)) {
-                if (set_reset_seen) {           /* the FACTORY RESET changes REMOTE CONTROL only */
-                    jmp_on = (sector[2] & SET_JUMP) != 0;
-                    set_bits = sector[2] & ~SET_OWN;
-                } else if (!jmp_dirty) {        /* nothing changed before the read: the sector's settings */
-                    jmp_on = (sector[2] & SET_JUMP) != 0;
-                    set_remote = (sector[2] & SET_REMOTE_OFF) == 0;
-                    set_bits = sector[2] & ~SET_OWN;
-                }
+                svalid = 1;
+                sflags = sector[2];
+                dn2s_rest = sflags & ~(SET_JUMP | SET_WISHES);
             }
         }
+        if (BLK_READ(WSET_SECTOR, 512u, sector) == 0) {
+            jmp_reads++;
+            if (sector[0] == WSET_MAGIC && sector[1] == WSET_VERSION && sector[3] == set_check(sector)) {
+                wvalid = 1;
+                ours = sector[2] & SET_WISHES_W;
+            }
+        }
+        if (!wvalid) {
+            ours = sflags & SET_WISHES;         /* not moved yet: they are still DN2S's */
+            set_move = (u8)(svalid && ours);    /* ... and move once (nothing to move: nothing written) */
+        }
+        if (set_reset_seen) {                   /* the FACTORY RESET changes REMOTE CONTROL only */
+            if (svalid)
+                jmp_on = (sflags & SET_JUMP) != 0;
+            set_bits = (ours & ~SET_OWN & ~set_changed) | (set_bits & set_changed);
+        } else if (!jmp_dirty) {                /* nothing changed before the read: the sectors' settings */
+            if (svalid)
+                jmp_on = (sflags & SET_JUMP) != 0;
+            set_remote = (ours & SET_REMOTE_OFF) == 0;
+            set_bits = ours & ~SET_OWN;
+        } else                                  /* a set_flag_put before the read: its bits kept, the others read */
+            set_bits = (ours & ~SET_OWN & ~set_changed) | (set_bits & set_changed);
     }
     extern int smp_er_lock;                     /* v0.39: ERASE MOD DATA (erase.c): nothing written */
-    if (jmp_dirty && !smp_er_lock) {
-        jmp_dirty = 0;
+    if ((jmp_dirty || set_move) && !smp_er_lock) {
         for (int k = 0; k < 128; k++)
             sector[k] = 0;
+        sector[0] = WSET_MAGIC;                 /* ours first: DN2S loses our bits only once WSET holds them */
+        sector[1] = WSET_VERSION;
+        sector[2] = (set_bits & SET_WISHES_W & ~SET_OWN) | (set_remote ? 0 : SET_REMOTE_OFF);
+        sector[3] = set_check(sector);
+        if (BLK_WRITE(WSET_SECTOR, 512u, sector) != 0)
+            return;                             /* tried again next pass */
+        jmp_writes++;
         sector[0] = SET_MAGIC;
         sector[1] = SET_VERSION;
-        sector[2] = (set_bits & ~SET_OWN) | (jmp_on ? SET_JUMP : 0) | (set_remote ? 0 : SET_REMOTE_OFF);
+        sector[2] = dn2s_rest | (jmp_on ? SET_JUMP : 0);
         sector[3] = set_check(sector);
-        if (BLK_WRITE(SET_SECTOR, 512u, sector) == 0)
-            jmp_writes++;
+        if (BLK_WRITE(SET_SECTOR, 512u, sector) != 0)
+            return;
+        jmp_writes++;
+        if (set_move)
+            set_moves++;
+        jmp_dirty = 0;
+        set_move = 0;
     }
 }
 
-static void say(void *view, const char *text)
+/* our notices go in live control's MESSAGE box (msg.c lc_msg_local, 2 s as usbnote.c), never the PTN view's stock message line
+ * (the User, 2026-12-03: "all of them"; 2026-12-02: "use the popup layout we use everywhere else") */
+static void say(const char *text)
 {
-    static u32 s[4] __attribute__((section(".data")));     /* the string object (no memset here) */
-    static u32 alloc __attribute__((section(".data")));
-    s[0] = s[1] = s[2] = s[3] = 0;
-    STR_NEW(s, text, &alloc);
-    SAY(*(void **)((u8 *)view + 120), s);
-    STR_FREE(s);
+    extern void lc_msg_local(const char *text, u32 dur_100ms);
+    lc_msg_local(text, NOTE_100MS);
 }
 
 /* v0.64 KEYBOARD HOLD (rec.c smp_ui_pop catches PTN + KEYBOARD: stock takes KEYBOARD before
@@ -193,7 +241,7 @@ void jmp_hold_say(u32 on)
     extern u32 smp_view_of(u32 want);
     u32 v = smp_view_of(PTN_VIEW_VT);
     if (v)
-        say((void *)v, on ? "KB HOLD ON" : "KB HOLD OFF");
+        say(on ? "KB HOLD ON" : "KB HOLD OFF");
 }
 
 /* the PTN view's key handler (its vtable slot 0x40200cdc points here): PTN held, a fresh
@@ -210,7 +258,7 @@ int jmp_key(void *view, void *ev)
         && KEY_HELD(K_PTN) && !KEY_HELD(K_FUNC)) {
         jmp_on = code == K_YES;
         jmp_dirty = 1;
-        say(view, jmp_on ? "DIRECT JUMP ON" : "DIRECT JUMP OFF");
+        say(jmp_on ? "DIRECT JUMP ON" : "DIRECT JUMP OFF");
         return 1;
     }
     return PTN_VIEW_KEY(view, ev);

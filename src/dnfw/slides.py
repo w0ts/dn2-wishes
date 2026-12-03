@@ -1,10 +1,10 @@
 """Parameter slides (A4 mk2 / Overtone style): the ColdFire half's constants, the
-continuous-slot tables and the stock sites it hooks. Design: docs/slides.md.
+continuous-slot tables and the stock sites it hooks. Design: docs/design/modulation/slides.md.
 
 The C is `csrc/slides/slide.c` and `csrc/slides/hooks.S`, linked into the page renderer's
 chunk (`dnfw.waverider.cpage`); `dnfw.waverider.coldfire.compose` writes the hooks.
 
-Storage (docs/lock-id-table.md): a trig's SLIDE and SLEN are lock records of their own in
+Storage (docs/research/parameters/lock-id-table.md): a trig's SLIDE and SLEN are lock records of their own in
 the pattern's stock lock pool (80 x 258 bytes). In RAM their header is (0x50 SLD / 0x51
 SLEN, track | 0x20); stored, (200 / 201, track). Stock firmware skips ids above 106 on
 load, so a pattern opened on stock loses its slides and nothing else.
@@ -22,19 +22,35 @@ RAM_SLD, RAM_SLEN = 0x50, 0x51          # RAM header byte 0 (kept inside 0..100,
 # v0.41: a REC trig's lock (docs/rectrig.md): the buffer a step records into, 1 or 2; the
 # same kind of record as SLD/SLEN, kept, copied and cleared with them
 ID_REC, RAM_REC = 202, 0x52
-# 2026-11-12: ENV2's six knobs, lockable (csrc/matrix, docs/matrix.md): ATK DEC SUS REL MODE RSET, ids 203..208, heads
+# 2026-11-12: ENV2's six knobs, lockable (csrc/matrix, docs/design/modulation/matrix.md): ATK DEC SUS REL MODE RSET, ids 203..208, heads
 # 0x53..0x58; their values 0..127 (MODE, RSET 0 / 1). 2026-11-19 (the User): ENV2's H, its attenuverter (DEP), id 209,
 # head 0x59, 0..127 (-64..+63). 2026-11-20 (the User): ENV2's HOLD (AHD), id 210, head 0x5A, 0..127
 ID_E2, RAM_E2, E2_KINDS = 203, 0x53, 8
-# 2026-11-20 (the User, 16a): the per-track inserts' knobs, lockable (csrc/inserts, docs/inserts.md): K1..K6 and MIX, ids
+# 2026-11-20 (the User, 16a): the per-track inserts' knobs, lockable (csrc/inserts, docs/design/effects/inserts.md): K1..K6 and MIX, ids
 # 211..217, heads 0x5B..0x61; a step's u16 holds INSERT 1's value in its low byte and INSERT 2's in its high byte
 # (0..127, 0xff none for that slot; 0xffff none)
 ID_INS, RAM_INS, INS_KINDS = 211, 0x5B, 7
-assert RAM_INS == RAM_E2 + E2_KINDS and RAM_INS + INS_KINDS - 1 <= 100 and ID_INS == ID_E2 + E2_KINDS
+# 2026-11-22 (the User): FILTER 2's eight knobs, lockable (csrc/filter2, docs/design/effects/filter2.md): MODL MODE DRIV KEY.T FREQ RES ENV
+# MIX, ids 218..225, heads 0x62..0x69; their values 0..127 (MODL 0..5, MODE 0..4). The heads pass 100: stock never uses a
+# tagged record's head as an index (scratch/filter-pages/stage2.md 4f, static + the 1.12 emulator), under three
+# conditions: a head is never 0xFF (the free mark), no hook of ours hands a tagged record to stock's step clear, record
+# copy or paste with its tag cleared (only shift, autocopy and track clear clear it, and those never read the head),
+# and our own code (slide.c our_head, k_of) follows the heads. 2026-11-25 (the User, "FILTER 2 like filter 1"): + its
+# envelope's ATK DEC SUS REL DEL, ids 226..230, heads 0x6A..0x6E (kinds 8..12); MODL and MODE (kinds 0, 1) retired: never
+# set again, ignored at the trig, kept in a pattern as they are, their ids never reused. 2026-11-26 (the User: FILTER 2 =
+# filter 1's types + OFF): kind 0 is TYPE (MODL's id 218, still retired: picked in FILTER 2 SEL); kind 1 (MODE's id 219,
+# head 0x63) is revived as G, the type's third knob (MULTI-MODE TYPE, EQ Q, COMB LPF, LEGACY TYPE, ANALOG MODE),
+# clamped per type (LOWPASS 4 has none): a MODE lock of a build before 2026-11-25 is heard again, as G. BASE, WDTH, BW.RT
+# take no kind (no new ids: not lockable)
+ID_F2, RAM_F2, F2_KINDS = 218, 0x62, 13
+assert RAM_INS == RAM_E2 + E2_KINDS and ID_INS == ID_E2 + E2_KINDS
+assert RAM_F2 == RAM_INS + INS_KINDS and ID_F2 == ID_INS + INS_KINDS
+assert RAM_F2 + F2_KINDS - 1 < 0xFF and ID_F2 + F2_KINDS - 1 < 0xFF       # never the free mark
 RAM_TAG = 0x20                          # RAM header byte 1: track | RAM_TAG (stock's track loops skip it)
-EXT_OFFSET = 1584                       # in a lock list (20 + 202 x 8 = 1636 bytes; stock writes at most 828): our 48 bytes
+EXT_OFFSET = 1560                       # in a lock list (20 + 202 x 8 = 1636 bytes; stock writes at most 828): our 76 bytes
                                         # (v0.41: 16, ENV2 2026-11-12, HOLD 2026-11-20; the inserts' 7 + a pad 2026-11-20,
-                                        # from 1600)
+                                        # from 1600; FILTER 2's 8 2026-11-22, from 1584; its 13 + a pad 2026-11-25, from
+                                        # 1568: built in RAM per played step, never stored)
 
 # SLEN: the slide's length, in 1/24 of a track step (the track's own scale followed).
 SLEN_UNITS = (3, 6, 12, 18, 24, 36, 48, 72, 96, 144, 192, 288, 384, 768, 1536)
@@ -192,6 +208,7 @@ def c_header(stock: bytes) -> str:
             f"#define SL_ID_REC {ID_REC}\n#define SL_RAM_REC {RAM_REC}\n"
             f"#define SL_ID_E2 {ID_E2}\n#define SL_RAM_E2 {RAM_E2}\n#define SL_E2N {E2_KINDS}\n"
             f"#define SL_ID_INS {ID_INS}\n#define SL_RAM_INS {RAM_INS}\n#define SL_INSN {INS_KINDS}\n"
+            f"#define SL_ID_F2 {ID_F2}\n#define SL_RAM_F2 {RAM_F2}\n#define SL_F2N {F2_KINDS}\n"
             f"#define SL_EXT {EXT_OFFSET}\n#define SL_NLEN {len(SLEN_UNITS)}\n"
             f"#define SL_LEN_DEFAULT {SLEN_DEFAULT}\n#define SL_NXT {SLEN_NXT}\n"
             f"static const unsigned int sl_shared[4] = {words(shared)};\n"

@@ -1,4 +1,4 @@
-"""The SHARC runner's xdly step (docs/xdly.md): the FX bus's delay call, sw 0x1c1c58 to its
+"""The SHARC runner's xdly step (docs/design/effects/xdly.md): the FX bus's delay call, sw 0x1c1c58 to its
 return at 0x1c1c5f, run on the stock section 7 and on the build, block after block.
 
 1. TYPE = stock (k 40 not 0): the build runs the stock delay, and every block's output, every
@@ -54,7 +54,7 @@ QUIET_FROM, QUIET_WORDS = 40, 8
 def alias(a: int) -> int:
     """where the emulator puts what the stock delay stores through its modified pointers: the buffer's BASE at the
     byte-scaled alias 0x28000000 + 4 a, as the stock chorus's (sharc_jsend_step) and the voice chain's
-    (docs/inserts.md); on the unit both are the one place. Measured 2026-11-14 (opt-md): with the pair in DDR, its 32
+    (docs/design/effects/inserts.md); on the unit both are the one place. Measured 2026-11-14 (opt-md): with the pair in DDR, its 32
     output words landed contiguously at 0x37c00800.. for OUTL 0x83f00200 (word k at alias(OUTL) + 4 k, not at
     alias(OUTL + 4 k)), and the NaN marker left at OUTL read as "non-finite" in every word"""
     return (ALIAS + 4 * a) & 0xFFFFFFFF

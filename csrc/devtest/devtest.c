@@ -1,5 +1,5 @@
-/* The test channel on the ColdFire (2026-11-11, docs/remote-ui.md; the wire format is
- * docs/remote-ui-protocol.md). A TEST BUILD only: it lets a computer on USB read the unit and, once
+/* The test channel on the ColdFire (2026-11-11, docs/guides/tools/remote-ui.md; the wire format is
+ * docs/guides/tools/remote-ui-protocol.md). A TEST BUILD only: it lets a computer on USB read the unit and, once
  * armed, press its keys. Nothing here writes flash, storage or the frame.
  *
  *   dt_rx    the SysEx commands 33..42, from link.c smp_rx (the MIDI input task). Reads, the switch
@@ -36,7 +36,9 @@
  * The two buffers are never touched: SCREEN reads the normal image, STATE says whether the glass is
  * inverted. Nothing is saved: a reboot starts disarmed and upright; the auto-disarm turns it back. */
 #include "devtest.h"
+#ifndef DT_STAGE1                                /* (stage 1, csrc/multitone/s1dbg.c: MOD_VERSION by -D) */
 #include "wr_gen.h"                              /* MOD_VERSION (dnfw.modversion) */
+#endif
 
 #define D __attribute__((section(".data")))
 #define NOJT __attribute__((optimize("no-jump-tables")))
@@ -83,8 +85,13 @@
 #define CAP_PROFILE  (1u << 10)                  /* remoteui-5: the CPU profiler (prof.c) */
 #define CAP_INVERT   (1u << 11)                  /* the glass inverted while armed; STATE's byte 88 */
 #define CAP_USBCFG   (1u << 12)                  /* REMOTE CONTROL in USB CONFIG (usbcfg.c); BUILDINFO's last byte */
-#define CAPS (CAP_TLM | CAP_INFO | CAP_SWITCH | CAP_PEEK | CAP_COUNTERS | CAP_TRACE | CAP_STATE | CAP_SCREEN | CAP_ARM | CAP_KEY \
+#define CAP_MON      (1u << 13)                  /* the debug monitor, command 80 (monitor.c) */
+#ifdef DT_STAGE1                                 /* stage 1's stock 1.12 (s1dbg.c): no profiler, glass, USB CONFIG or monitor */
+#define CAPS (CAP_INFO | CAP_SWITCH | CAP_PEEK | CAP_COUNTERS | CAP_TRACE | CAP_STATE | CAP_SCREEN | CAP_ARM | CAP_KEY)
+#else
+#define CAPS (CAP_MON | CAP_TLM | CAP_INFO | CAP_SWITCH | CAP_PEEK | CAP_COUNTERS | CAP_TRACE | CAP_STATE | CAP_SCREEN | CAP_ARM | CAP_KEY \
               | CAP_PROFILE | CAP_INVERT | CAP_USBCFG)
+#endif
 
 /* statuses (the reply's fourth byte) */
 #define ST_OK 0
@@ -106,7 +113,11 @@
 #define TR_RESET 8
 #define TR_TORN 9
 
+#ifdef DT_STAGE1
+static const char build_label[16] = "mt-stage1";      /* Multitone stage 1's stock 1.12 (csrc/multitone/s1dbg.c) */
+#else
 static const char build_label[16] = "remoteui-6";
+#endif
 #ifdef MOD_VERSION
 static const char mod_version[8] = MOD_VERSION;  /* VERSION (dnfw.modversion), e.g. "0.48" */
 #else
@@ -252,6 +263,39 @@ static void trace(u32 kind, u32 a, u32 b)
     irq_restore(sr);
 }
 
+/* the debug monitor's view of this channel (monitor.c) */
+void dt_trace(u32 kind, u32 a, u32 b)
+{
+    trace(kind, a, b);
+}
+
+u32 dt_state_bits(void)
+{
+    return armed ? 2u | (arm_flags & 1u) : 0u;
+}
+
+void dt_touch(void)
+{
+    last_cmd = clock_now();
+}
+
+u32 dt_now(void)
+{
+    return clock_now();
+}
+
+static u32 arm_gen D = 0;                        /* every transition to armed: a region the monitor selected belongs to one */
+
+u32 dt_arm_gen(void)
+{
+    return arm_gen;
+}
+
+u32 dt_tps(void)
+{
+    return tps;
+}
+
 static u32 ms_ticks(u32 ms)                       /* ms (<= MAX_MS) -> ticks at the measured rate */
 {
     return (ms * tps + 500u) / 1000u;
@@ -378,6 +422,7 @@ static void play(u32 k)                          /* one queued event, due now */
     }
 }
 
+#ifndef DT_STAGE1                                /* (stage 1 does not edit the glass's sender: no inversion) */
 /* the glass's group sender's entry (0x40131f04, by jmp): the 8 bytes flipped while dt_inv, then stock's */
 void dt_glass(u32 column, u32 page, const u8 *p)
 {
@@ -402,6 +447,7 @@ u32 dt_present(void)
     dt_inv = want;
     return GLASS_WHOLE();
 }
+#endif
 
 /* -> nonzero: a redraw is wanted (the glass's state is not the armed state yet) */
 NOJT int dt_poll(void)
@@ -409,6 +455,7 @@ NOJT int dt_poll(void)
     extern int smp_dsp_load(void);
     clock_step();
     id_step();
+    mon_poll();                                  /* a queued CALL (monitor.c), in the UI task */
     u32 now = mono, f = FRAMES;
     if (f - cal_f >= 1500u * 4u) {               /* the tick's rate against the audio frames, every 4 s */
         if (cal_f && now - cal_t < 2000000u && f - cal_f < 1500u * 60u) {   /* not after a long gap (overflow) */
@@ -456,7 +503,11 @@ NOJT int dt_poll(void)
             cnt[C_UP]++;
             trace(TR_UP, c, 0);
         }
+#ifdef DT_STAGE1
+    return 0;                                    /* (no glass to turn: dt_inv stays 0) */
+#else
     return armed != dt_inv;
+#endif
 }
 
 static u32 hash(const u8 *p)                     /* FNV-1a */
@@ -562,7 +613,7 @@ static u32 keys_in(const u8 *rq, u32 n, u8 *rp, u32 r, u8 *st)   /* KEY: u8 coun
     return r;
 }
 
-/* REMOTE CONTROL OFF (USB CONFIG, usbcfg.c; the User's ruling, docs/remote-ui.md): what still answers. The
+/* REMOTE CONTROL OFF (USB CONFIG, usbcfg.c; the User's ruling, docs/guides/tools/remote-ui.md): what still answers. The
  * reads that change nothing and show nothing of the screen or memory: BUILDINFO, COUNTERS, TRACE, STATE, the
  * switches' INFO and GET, and ARM's disarm and status. Everything else (SWITCH SET, PEEK, SCREEN, ARM's
  * handshake, KEY, PROFILE) is refused with ST_OFF */
@@ -747,6 +798,7 @@ NOJT u32 dt_rx(u32 cmd, const u8 *rq, u32 n, u8 *rp, u32 r, u8 *st)
                 last_cmd = now;
                 if (!armed) {
                     armed = 1;
+                    arm_gen++;
                     cnt[C_ARMS]++;
                     trace(TR_ARM, arm_flags, 0);
                 }
@@ -766,6 +818,8 @@ NOJT u32 dt_rx(u32 cmd, const u8 *rq, u32 n, u8 *rp, u32 r, u8 *st)
     } else if (cmd == 43) {                      /* PROFILE (prof.c): the CPU profiler */
         extern u32 prof_rx(const u8 *rq, u32 n, u8 *rp, u32 r, u8 *st);
         r = prof_rx(rq, n, rp, r, st);
+    } else if (cmd == 80) {                      /* the debug monitor (monitor.c) */
+        r = mon_rx(rq, n, rp, r, st);
     } else {
         *st = ST_ARGS;
     }

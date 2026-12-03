@@ -34,7 +34,9 @@ def test_alone_only_over_the_frame_the_scope_ended():
     screen = PAGE[PAGE.index("void wr_screen("):PAGE.index("int wr_poll(")]
     assert screen.count("scope_end(canvas,") == 2
     # (2026-11-18: the DEST popup, csrc/matrix/dest_pop.c, covers the screen as the routes popup does)
-    assert "scope_end(canvas, drew && !wpop_shown() && !mxp_visible() && !ldp_visible() && !ovw_visible());" in screen
+    # (d0fce558, 2026-11-24: nor over live control's MESSAGE and the JANK, preset and pattern pages: lcm)
+    assert "scope_end(canvas, drew && !lcm && !wpop_shown() && !mxp_visible() && !ldp_visible() && !ovw_visible());" \
+        in screen
 
 
 def test_the_drawing_sets_bytes_not_pixels():
@@ -67,7 +69,8 @@ def test_auto_is_the_default_and_the_settings_are_kept():
     assert "#define SET_LIVE_OFF 4u" in (ROOT / "csrc/msel/live.c").read_text()
     assert "#define SET_BUDGET_OFF 8u" in (ROOT / "csrc/load/load.c").read_text()
     jump = (ROOT / "csrc/jump/jump.c").read_text()
-    assert "#define SET_OWN (SET_JUMP | SET_REMOTE_OFF)" in jump and "set_bits = sector[2] & ~SET_OWN;" in jump
+    # (41881342, 2026-11-25: Wishes' bits read from its own sector WSET, `ours`, the other settings kept as read)
+    assert "#define SET_OWN (SET_JUMP | SET_REMOTE_OFF)" in jump and "set_bits = ours & ~SET_OWN;" in jump
     frm = _function(SCOPE, "void scope_settings_from(u32 bits)")
     assert "g >= 1u && g <= GAINS ? (int)g - 1 : GAINS" in frm      # out of range: AUTO
     assert "z >= 1u && z <= ZOOMS ? (int)z - 1 : ZOOM_DEFAULT" in frm

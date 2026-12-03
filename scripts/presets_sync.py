@@ -8,7 +8,7 @@
     presets_sync.py --check [DEST]                   check the published folder itself: every file passes and
                                                      sits in its set's folder, the README's table is current
 
-A preset is published only when nothing in it can name a person, a unit or a computer (docs/privacy.md), and only
+A preset is published only when nothing in it can name a person, a unit or a computer (docs/guides/process/privacy.md), and only
 when our tooling made it: the file is a ZIP exactly as Elektron Transfer writes one (no comment, no extra fields,
 no entry besides manifest.json and the payload); the manifest carries only Elektron's keys and the sound's tags;
 the payload is a new file (+Drive slot 0: a sound saved from a unit's pool carries its slot and is refused); the
@@ -42,7 +42,7 @@ from presets_sets import BY_PREFIX, SETS, Set  # noqa: E402
 DEST = ROOT / "presets"
 SUFFIX = ".dn2pst"
 MAX_BYTES = 64 * 1024
-TYPE_AT = 5 + 244            # the body's prefix, then the stored sound's machine byte (docs/machine-types.md)
+TYPE_AT = 5 + 244            # the body's prefix, then the stored sound's machine byte (docs/design/machines/machine-types.md)
 NAME_AT, NAME_LEN = 5 + 12, 16
 MANIFEST_KEYS = {"FormatVersion", "ProductType", "Payload", "FileType", "FirmwareVersion", "MetaInfo"}
 DEVICE = bytes.fromhex("020005000f")

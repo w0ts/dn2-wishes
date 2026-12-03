@@ -1,4 +1,4 @@
-"""PLAITS' engines' common ground (dnfw.engines.plaits.plaits; docs/plaits.md): the slot words they share,
+"""PLAITS' engines' common ground (dnfw.engines.plaits.plaits; docs/design/machines/plaits.md): the slot words they share,
 their memory in DDR, and the arithmetic they are written with. A leaf module: the engine modules
 (plaits_*.py) import it, dnfw.engines.plaits.plaits imports them.
 

@@ -7,7 +7,7 @@
     python tools/dn2probe.py peek ADDR [LEN]    hex dump of DDR, the SRAM or the audio windows
     python tools/dn2probe.py watch [SECONDS] [--symbols out/<build>/symbols.json]
                                                 10 readings a second: frames, ISR, lfo4's pieces
-    python tools/dn2probe.py stacks             every task's stack high-water mark (docs/coldfire-tasks.md)
+    python tools/dn2probe.py stacks             every task's stack high-water mark (docs/research/coldfire/coldfire-tasks.md)
     python tools/dn2probe.py selftest           the codec, with no device
 
     options: --port "Digitone II" (a substring of the port name), or --in N --out N
@@ -29,7 +29,7 @@ port: close Elektron Transfer and DNX first.**
 
 Divergences from digiusb.py: STATS is cumulative counters and link hashes,
 differenced here, rather than a one-second snapshot; `dsp` is new; PEEK's
-ranges are DN2 1.11's (docs/memory-map.md, docs/audio-dma.md), not the mk1's.
+ranges are DN2 1.11's (docs/research/coldfire/memory-map.md, docs/research/sharc/audio-dma.md), not the mk1's.
 """
 import argparse
 import struct
@@ -56,7 +56,7 @@ STATS_FIELDS = ('layout', 'pad', 'dtcn0', 'frames', 'samples', 'push_wait',
 STATS_FMT = '>HH10I4I'
 STATS_BYTES = struct.calcsize(STATS_FMT)
 # Layout 2 (probe protocol 2) appends these, after the four hashes, and
-# changes nothing before them (csrc/usbprobe/ext.S, docs/usbprobe.md).
+# changes nothing before them (csrc/usbprobe/ext.S, docs/guides/tools/usbprobe.md).
 STATS2_FIELDS = ('isr_over', 'idle_in', 'idle_out', 'idle_offpc', 'idle_lastpc')
 STATS2_FMT = '>5I'
 STATS2_BYTES = STATS_BYTES + struct.calcsize(STATS2_FMT)
@@ -379,7 +379,7 @@ def cmd_irptl(pr, args):
         print('IRPTL %-18s 0x%08x  %s' % (name, v, irptl_names(v)))
 
 
-# TASK_CREATE's constant arguments in DN2 1.11 (docs/coldfire-tasks.md): tcb, entry, prio, stack, size
+# TASK_CREATE's constant arguments in DN2 1.11 (docs/research/coldfire/coldfire-tasks.md): tcb, entry, prio, stack, size
 TASKS = ((0x4058D604, 0x40002A46, 10, 0x4058D658, 0x800), (0x4058BEE4, 0x40000EA0, 9, 0x4058BF38, 0x1000),
          (0x46678E7C, 0x4012A9A8, 8, 0x44617484, 0x4000), (0x445E6764, 0x40120722, 7, 0x445E67B8, 0x8000),
          (0x42C45624, 0x400D3D86, 7, 0x42C41624, 0x4000), (0x4059D1C0, 0x4002ED34, 6, 0x4059DA34, 0x28000),

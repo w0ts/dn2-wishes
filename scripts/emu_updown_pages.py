@@ -18,7 +18,7 @@ FUNC + FX's send pages 3) DOWN steps to the next page and UP to the previous one
 (held a second it runs to the last page), and stops at the ends (the page key wraps; the arrows do not). FUNC + DOWN
 steps nothing (stock shows its own box). A trig held, KEYBOARD on and grid recording page as without. Stock's AMP and
 FX pages have one page each and do nothing with the arrows. The checks hold every key's pages to that rule (AMP 2
-pages and FX 3 on the build, csrc/scope/scope.c amp_arrow, csrc/inserts/ins.c fx_arrow), compare the glass each AMP /
+pages and FX 2 on the build, csrc/scope/scope.c amp_arrow, csrc/inserts/ins.c fx_arrow), compare the glass each AMP /
 FX step leaves with the glass the page key leaves on the same page, and check that a routes popup of ours (a knob
 pushed on AMP 1/2) keeps the arrows. Main before 2026-11-20 fails the AMP and FX checks (the arrows did nothing there).
 """
@@ -38,11 +38,14 @@ import emu_modulation as EM  # noqa: E402
 KEYS = {"TRIG": 1, "SYN": 2, "FLTR": 3, "AMP": 4, "FX": 5, "MOD": 6}
 YES, UP, NO, LEFT, DOWN, RIGHT, FUNC, KEYBOARD, REC, TRIG1 = 10, 11, 12, 13, 14, 15, 17, 18, 19, 25
 ENC_A = 41                              # A's push
-INS_FUZZ, INS_TAPE = 1, 2               # csrc/inserts/ins.c T_FUZZ, T_TAPE: the two inserts with a page 2
+INS_FUZZ = 1                            # csrc/inserts/ins.c T_FUZZ: an insert with a page 2
 KB_ON = 0x42432A9C                      # KEYBOARD on (emu_coupled_stocknote.py)
 TAP_TICKS, AFTER_TICKS, SETTLE_TICKS = 8, 30, 90
-OURS = ("AMP", "FX")                    # the keys with pages of ours: their steps' glass compared with the key's
-PAGES = {"TRIG": 2, "SYN": 3, "FLTR": 2, "MOD": 3, "AMP": 2, "FX": 3, "SEND": 3}   # the build's pages, each key
+OURS = ("AMP", "FX", "FLTR")            # the keys with pages of ours: their steps' glass compared with the key's
+# the build's pages, each key (2026-11-22: FLTR 3, FILTER 2's page after stock's two: csrc/filter2/f2.c; 2026-11-25
+# FILTER 2 like filter 1: FLTR 4, its 3/4 and 4/4 after stock's two)
+# (2026-11-28: FX 2, FX 1/2 stock's and 2/2 INSERT 1: INSERT 2 gone with the FX 1/3 swaps, csrc/inserts/ins.c PAGES)
+PAGES = {"TRIG": 2, "SYN": 3, "FLTR": 4, "MOD": 3, "AMP": 2, "FX": 2, "SEND": 3}
 TITLE_ROWS = 10
 
 
@@ -246,8 +249,9 @@ def sets(r: Rig, rep: dict, pg: Pages) -> None:
     """the two sets of pages never mixed (the User, 2026-11-20: "stays within the FUNC / no-FUNC pages: no mixing of
     groups"): on a page 2 (the FUNC tap) the arrows step among the page 2s only.
     The send pages with Delay XDLY and Reverb FDN8 (their TYPE knobs G turned left): titles tell the pages (page 1
-    carries the 1/2 tag). The track FX pages with FUZZ in slot 1 and TAPE in slot 2 (ins_sel written: the page's
-    structure only), then slot 2 OFF: the glass tells the insert's page 2 ("PG 2" at A)"""
+    carries the 1/2 tag). The track FX pages with FUZZ in INSERT 1 (ins_sel written: the page's structure only): the
+    glass tells the insert's page 2 ("PG 2" at A); since 2026-11-28 (FX 1/3's swaps) INSERT 1 is the only insert page,
+    so the arrows on its page 2 stay there"""
     res: dict = {}
 
     def delay() -> None:                        # FUNC + FX, then UP to the first send page (stock stops there)
@@ -295,27 +299,17 @@ def sets(r: Rig, rep: dict, pg: Pages) -> None:
             r.tap(KEYS["FX"])
         r.tap(FUNC)
         return r.settled()
-    r.m.write(sel, bytes([INS_FUZZ, INS_TAPE]))
-    g1, g2 = p2_glass(1), p2_glass(2)
-    p2_glass(1)
+    r.m.write(sel, bytes([INS_FUZZ, 0]))
+    g1 = p2_glass(1)
     r.png(g1, "ins_p2_slot1")
-    r.png(g2, "ins_p2_slot2")
     seq = []
     for i, code in enumerate((DOWN, DOWN, UP, UP)):
         r.tap(code)
         g = r.settled()
-        seq.append(1 if r.same(g, g1) else 2 if r.same(g, g2) else 0)
+        seq.append(1 if r.same(g, g1) else 0)
         if not seq[-1]:
             r.png(g, f"ins_p2_step{i}")
     res["ins_p2"] = seq
-    r.m.write(sel, bytes([INS_FUZZ, 0]))
-    g1 = p2_glass(1)
-    r.tap(DOWN)
-    g = r.settled()
-    res["ins_p2_next_none"] = r.same(g, g1)
-    if not r.same(g, g1):
-        r.png(g1, "ins_none_before")
-        r.png(g, "ins_none_after")
     r.m.write(sel, bytes([0, 0]))
     rep["sets"] = res
     print(f"  sets  {json.dumps(res)}", flush=True)
@@ -333,9 +327,8 @@ def sets_checks(rep: dict) -> None:
              res["send_p2"] == [p["d2"], p["r2"], p["r2"], p["d2"], p["d2"]], f"{res['send_p2']}")
     EM.check("send pages 1: stock's steps (Delay -> Reverb -> Delay), no page 2", res["send_p1"] == [p["d1"], p["r1"], p["d1"]],
              f"{res['send_p1']}")
-    EM.check("inserts' page 2s (FUZZ, TAPE): DOWN INSERT 1 p2 -> INSERT 2 p2, stays; UP back, stays",
-             res["ins_p2"] == [2, 2, 1, 1], f"{res['ins_p2']}")
-    EM.check("inserts' page 2s: slot 2 with no page 2: DOWN stays on INSERT 1's page 2", res["ins_p2_next_none"])
+    EM.check("INSERT 1's page 2 (FUZZ), the one insert page: DOWN, DOWN, UP, UP all stay on it",
+             res["ins_p2"] == [1, 1, 1, 1], f"{res['ins_p2']}")
 
 
 def expect(rep: dict, name: str, n_pages: int) -> None:

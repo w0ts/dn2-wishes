@@ -81,7 +81,7 @@ UNPACK_CALLER = 0x1C9FC2        # where sw 0x1c9e76 resumes after it
 # TDM TX ring from 0x2C08E8, so the stock output stage (sw 0x1c244d) wrote track audio over the frame's tail, and
 # the engine read it back as field +0xa7c (sw 0x1c309c): a non-zero track 1 sample there set the output loop's
 # gain to 0 (sw 0x1c30bc) and zeroed MIX_BUF (mainrec, blocks 16-17). Now two pages 0x1000 apart at the start of L1
-# block 2, which no stock or firmware code or data uses (docs/memory-map.md: a harness-only row). The unit's own
+# block 2, which no stock or firmware code or data uses (docs/research/coldfire/memory-map.md: a harness-only row). The unit's own
 # R12 here is not measured.
 RX_BASE, RX_STRIDE, RX_PAGE = 0x300000, 0x1000, 0x2C08E8
 RX_INDEX = 0x268A38             # the double-buffer index both are offset by

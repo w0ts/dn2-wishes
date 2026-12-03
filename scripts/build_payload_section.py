@@ -1,13 +1,13 @@
 """Ship bytes past the end of MAIN OS, and prove they reach run time.
 
-`docs/ideas-backlog.md` §1 and §6, and the cap on §3 and §14: every feature that
+`docs/plans/ideas-backlog.md` §1 and §6, and the cap on §3 and §14: every feature that
 needs *data* -- a PCM catalogue, eight wavetable bands, a bigger logo -- is
 blocked on the same fact. The largest verified-free cave run is 896 bytes, and the
 25.3 MB above BSS holds nothing that ships.
 
 ## Why appending is not enough by itself
 
-Read at the reset path (`docs/ideas-backlog.md` §1, "The BSS clear's bounds"):
+Read at the reset path (`docs/plans/ideas-backlog.md` §1, "The BSS clear's bounds"):
 
     0x4000053e  jsr 0x4000045c   | copy .data: 0x402fc000..0x40304000 -> 0x80000000
                                  |             0x40304000..0x4030b980 -> 0x80008000

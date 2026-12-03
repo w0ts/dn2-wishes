@@ -15,7 +15,7 @@ that font can be used, which is why the character lists are smaller than DNX's.
 
 ## Parity
 
-`site/js/asciiglitch.js` is the same algorithm, line for line, and must produce
+`upstream-site/js/asciiglitch.js` is the same algorithm, line for line, and must produce
 the same pixels: `scripts/js_asciiglitch_check.mjs` fails otherwise. Both use
 only integer hashing and correctly rounded arithmetic -- `u * sqrt(u)` stands in
 for DNX's `u ** 1.45`, because `pow` is not correctly rounded and could differ

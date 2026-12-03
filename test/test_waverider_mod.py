@@ -20,7 +20,7 @@ from dnfw.waverider import coldfire as CF
 from dnfw.mnm import machines as MM_
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-STOCK_111 = ROOT / "00_Resources/00_Firmware/Digitone_II_OS1.12_dist.zip"  # the shipping build targets 1.12 (docs/os112-port.md)
+STOCK_111 = ROOT / "00_Resources/00_Firmware/Digitone_II_OS1.12_dist.zip"  # the shipping build targets 1.12 (docs/design/system/os112-port.md)
 BASE = waverider.BASE
 
 
@@ -68,7 +68,9 @@ def test_applies_to_both_sections(applied, dn2_111):
     # v0.37: and the start-up animation: the stamp's code and its frames (ANIZ); v0.39: and
     # the mod's version label over its last frame (ANZL)
     kinds = [kind for kind, _ in chunks]
-    assert sorted(kinds) == sorted([platform.area.CODE] * (want + 1) + [b"ANIZ", b"ANZL"])
+    # v0.70: and w-winter's arpscale and degreetranspose, a CODE chunk each (src/dnfw/mods/inkey.py)
+    from dnfw.mods import inkey
+    assert sorted(kinds) == sorted([platform.area.CODE] * (want + 1 + len(inkey.chunks())) + [b"ANIZ", b"ANZL"])
     assert len(applied.payloads[7]) > len(dn2_111.container.find(7).unpack())
 
 
@@ -267,11 +269,13 @@ def test_extents_do_not_overlap_each_other(dn2_111):
     assert check_compatible([("waverider", found)]) == []
 
 
-def test_the_json_reproduces_the_compose(stock):
+def test_the_json_reproduces_the_compose(stock, monkeypatch):
+    from dnfw import modversion
     from dnfw.patch.assemble import assemble, available
     from dnfw.waverider import cpage
     if not (available() and cpage.available()):
         pytest.skip("no m68k assembler or GCC")
+    monkeypatch.setenv(modversion.DATE_ENV, waverider.SPEC["mod_date"])     # the recorded source date (2026-11-26)
     built = CF.compose(stock, assemble, cpage.compile_page)
     content = bytearray(stock)
     for e in waverider.SPEC["edits"]:
@@ -410,7 +414,9 @@ def test_v039_the_mod_version_comes_from_VERSION_and_fails_when_bad(tmp_path, mo
     import pytest
     from dnfw import modversion as M
     v = M.mod_version()
-    assert v == (M.FILE.read_text().strip()) and M.c_define() == f'#define MOD_VERSION "{v}"\n'
+    monkeypatch.setenv(M.DATE_ENV, "2026-11-26")
+    assert v == (M.FILE.read_text().strip())
+    assert M.c_define() == f'#define MOD_VERSION "{v}"\n#define MOD_DATE "2026-11-26"\n#define MOD_MMDD "11-26"\n'
     for good in ("0.39", "0.62.5\n"):                  # 2026-11-19: a release on an upstream base, X.Y.Z
         f = tmp_path / "VERSION"
         f.write_text(good)
@@ -425,6 +431,37 @@ def test_v039_the_mod_version_comes_from_VERSION_and_fails_when_bad(tmp_path, mo
     monkeypatch.setattr(M, "FILE", tmp_path / "missing")
     with pytest.raises(M.VersionError):
         M.mod_version()
+
+
+def test_the_source_date_is_YYYY_MM_DD_from_the_environment_or_refused(monkeypatch):
+    """2026-11-26: dnfw.modversion.mod_date, the source commit's date compiled beside the version (MOD_DATE): taken
+    from DNFW_MOD_DATE (the code generator's --check sets the recorded one); 2026-11-28 (the boot screen's line 2):
+    checked as YYYY-MM-DD"""
+    import pytest
+    from dnfw import modversion as M
+    for good in ("2026-01-01", "2026-11-26", "2027-12-31"):
+        monkeypatch.setenv(M.DATE_ENV, good)
+        assert M.mod_date() == good
+    for bad in ("", "11-26", "2026-13-01", "2026-11-32", "26-11-26", "2026/11/26", "2026-11-26 "):
+        monkeypatch.setenv(M.DATE_ENV, bad)
+        with pytest.raises(M.VersionError):
+            M.mod_date()
+
+
+def test_the_build_names_itself_with_version_and_date():
+    """2026-11-26: the C chunk carries 'MTNM' + "WISHES <VERSION> <MM-DD>" (csrc/multitone/guestbar.c), the name
+    scripts/mt_cli.py install gives the slot by default; 2026-11-28: and 'MTGL' + its own boot lines, "WISHES" and
+    "<VERSION> <YYYY-MM-DD>" (the guest's boot screen); the generated code records the date it was compiled with"""
+    import json
+    from dnfw import modversion as M
+    spec = json.loads((ROOT / "src/dnfw/mods/waverider_code.json").read_text())
+    code = bytes.fromhex(spec["c_chunk"]["code"])
+    at = code.find(b"MTNM")
+    want = f"WISHES {M.mod_version()} {spec['mod_date'][5:]}".encode()
+    assert at >= 0 and code[at + 4:at + 32] == want.ljust(28, b"\0")
+    at = code.find(b"MTGL")
+    lines = b"WISHES".ljust(12, b"\0") + f"{M.mod_version()} {spec['mod_date']}".encode().ljust(24, b"\0")
+    assert at >= 0 and code[at + 4:at + 40] == lines
 
 
 def test_v039_the_version_label_is_ours_over_his_last_frame_only():

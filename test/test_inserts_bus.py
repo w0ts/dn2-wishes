@@ -1,4 +1,4 @@
-"""The bus inserts FDN8 and XDLY per track (docs/inserts.md "On the track's bus"): the DSL program's
+"""The bus inserts FDN8 and XDLY per track (docs/design/effects/inserts.md "On the track's bus"): the DSL program's
 model against dnfw.inserts.busref, bit for bit, two slots a track, instances moving between slots; the
 send FX's own words back as they were; tracks with no bus insert untouched; every register back."""
 
@@ -42,7 +42,7 @@ def table(rows: dict) -> bytes:
     """ROWS: (track, slot) -> record"""
     b = bytearray(8 * D.RECORDS)
     for (t, j), v in rows.items():
-        b[8 * (2 * t + j):8 * (2 * t + j) + 8] = bytes(v)
+        b[8 * (4 * t + j):8 * (4 * t + j) + 8] = bytes(v)
     return bytes(b)
 
 
@@ -69,11 +69,11 @@ def send_words(m: Mem) -> list[int]:
 
 def rows_at(b: int) -> dict:
     rows = {(0, 0): rec(D.FDN8, 0, 64, 10, 90, 30, 64, 0, 127),       # track 1: FDN8, half wet
-            (1, 1): rec(D.XDLY, 1, 127, 20, 30, 100, 40, 90),          # track 2 slot 2: XDLY, wet only
+            (1, 0): rec(D.XDLY, 1, 127, 20, 30, 100, 40, 90),          # track 2: XDLY, wet only
             (2, 0): rec(D.FDN8, 1, 127, 0, 120, 60, 127, 30, 100),     # track 3: FDN8 then XDLY
-            (2, 1): rec(D.XDLY, 0, 90, 5, 8, 127, 100, 60),
+            (2, 1): rec(D.XDLY, 0, 90, 5, 8, 127, 100, 60),         # (2026-11-28) a swap slot: never a bus insert
             (4, 0): rec(D.FUZZ, 0, 127, 127, 127, 127, 127, 127),      # a voice insert: not here
-            (5, 1): rec(D.FDN8, 9, 127, 64, 64, 64, 64, 64, 64)}       # FULL (no instance 9): passes
+            (5, 0): rec(D.FDN8, 9, 127, 64, 64, 64, 64, 64, 64)}       # FULL (no instance 9): passes
     if b >= 45:
         rows[(0, 0)] = rec(D.FDN8, 0, 64, 10, 126, 90, 0, 0, 127)     # knobs moved (SIZE near freeze)
     if b >= 50:

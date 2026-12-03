@@ -1,4 +1,4 @@
-"""The wishes record's C (csrc/wishes, docs/wishes-record.md), compiled for the host and driven through ctypes:
+"""The wishes record's C (csrc/wishes, docs/design/system/wishes-record.md), compiled for the host and driven through ctypes:
 the table against a model under every way a sound moves, the record's spelling and hash, the link in the stored
 sound's lane, and the +Drive cells over a fake +Drive (a power cut, a torn cell, ERASE's lock, a full queue).
 
@@ -17,7 +17,7 @@ import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SRC = ROOT / "csrc" / "wishes"
-SOURCES = [SRC / "table.c", SRC / "tlv.c", SRC / "store.c"]
+SOURCES = [SRC / "table.c", SRC / "tlv.c", SRC / "store.c", ROOT / "csrc" / "mtdata" / "record.c"]
 
 CELL0, CELLS = 0x5D8000, 92160   # v0.69.2 (csrc/include/dmove.h)
 SOUND = 1163
@@ -44,6 +44,7 @@ volatile u32 ins_wr_head = 0;
 unsigned host_ready = 1, host_sectors = 0x800000, host_frames = 0;
 unsigned host_reads = 0, host_writes = 0, host_fail = 0;
 u32 host_shift_moves = 0;
+void mt_prog_item(u32 saved) { (void)saved; }   /* item.c: Multitone's bar on a guest boot (guestbar.c): none here */
 static u8 disk[92160u * 512u];
 int host_blk_read(unsigned s, unsigned n, void *p)
 {
@@ -326,7 +327,7 @@ def test_the_link_lives_in_the_lane_and_nowhere_else(w):
         stored = bytearray(rnd.randrange(256) for _ in range(359))
         before = bytes(stored)
         h0, h1, n = rnd.randrange(1 << 32), rnd.randrange(1 << 32), rnd.randrange(1, 489)
-        w.wish_link_write((ctypes.c_uint8 * 359).from_buffer(stored), ctypes.c_uint32(h0), ctypes.c_uint32(h1), n)
+        w.wish_link_write((ctypes.c_uint8 * 359).from_buffer(stored), ctypes.c_uint32(h0), ctypes.c_uint32(h1), n, 1)
         lane = {b for at in LANE.values() for b in (at, at + 1)}
         assert all(stored[k] == before[k] for k in range(359) if k not in lane)
         assert stored[36] == 0x57 and stored[37] == 1
@@ -338,13 +339,13 @@ def test_a_lane_that_is_not_our_link_is_no_link(w):
     rnd = random.Random(4)
     assert read_link(w, bytes(359)) is None                    # every stock-saved sound
     stored = bytearray(359)
-    w.wish_link_write((ctypes.c_uint8 * 359).from_buffer(stored), 1, 2, 30)
+    w.wish_link_write((ctypes.c_uint8 * 359).from_buffer(stored), 1, 2, 30, 1)
     for at in [b for a in LANE.values() for b in (a, a + 1)]:   # any one byte changed: refused
         for flip in (1, 0x80):
             bad = bytearray(stored)
             bad[at] ^= flip
             assert read_link(w, bad) is None, (at, flip)
-    # Overtone 1.2 writes its words at 36, 44, .. 92 (docs/overtone-map.md 1b): random words are never a link
+    # Overtone 1.2 writes its words at 36, 44, .. 92 (docs/research/others/overtone-map.md 1b): random words are never a link
     hits = 0
     for _ in range(20000):
         other = bytearray(359)
@@ -844,3 +845,104 @@ def test_the_hosts_client_puts_and_gets_through_the_channels_framing(w):
     link = R.Link(*R.hash_of(rec), len(rec))
     assert unit.get(link) == rec
     assert unit.get(R.Link(1, 2, 10)) is None
+
+
+# -- Multitone's shared record (2026-11-25; the Multitone repository's spec/envelope.md) ---------------------------
+
+W_V2 = 0x40
+
+
+def envelope(sections: dict[int, bytes]) -> bytes:
+    """top-level tags = firmware numbers (with their flag bits), values = each firmware's fields"""
+    return spell(sections)
+
+
+def lane_link(rec: bytes, version: int) -> bytearray:
+    """a stored sound whose lane holds a link of VERSION to REC"""
+    h0, h1 = xxh32(rec, 0x57495348), xxh32(rec, 0x4E324D58)
+    head = 0x5700 | version
+    seed = head ^ h0 ^ (((h1 << 7) | (h1 >> 25)) & 0xFFFFFFFF) ^ (len(rec) << 16)
+    x = xxh32(b"", seed & 0xFFFFFFFF)
+    words = {36: head, 44: h0 >> 16, 52: h0 & 0xFFFF, 60: h1 >> 16, 68: h1 & 0xFFFF, 76: len(rec),
+             84: (x ^ (x >> 16)) & 0xFFFF}
+    stored = bytearray(359)
+    for at, v in words.items():
+        stored[at], stored[at + 1] = v >> 8, v & 0xFF
+    return stored
+
+
+def file_cell(lib, rec: bytes) -> None:
+    """REC's cell on the fake +Drive, where store.c files it"""
+    h0 = xxh32(rec, 0x57495348)
+    disk = lib.host_disk()
+    cell = cell_bytes(rec)
+    for k in range(512):
+        disk[512 * (h0 % CELLS) + k] = cell[k]
+
+
+def rec_put(lib, sound, number, tag, value: bytes) -> int:
+    return lib.wish_rec_put(ctypes.c_void_p(lib.wish_find(ctypes.c_uint32(sound))), number, tag, value, len(value))
+
+
+def test_our_fields_alone_stay_a_version_1_link(w):
+    put(w, 0xA000, 0x10, b"routes")
+    stored = save(w, 0xA000)
+    assert stored[36:38] == b"W\x01" and not entry(w, 0xA000)[3] & W_V2
+
+
+def test_another_section_makes_a_version_2_link_and_ours_still_reads(w):
+    put(w, 0xA100, 0x10, b"routes")
+    assert rec_put(w, 0xA100, 1, 0x0003, b"L" * 40) > 0
+    put(w, 0xA100, 0x11, b"env")                                   # an edit of ours: dirty, so re-hashed at save
+    stored = save(w, 0xA100)
+    e = entry(w, 0xA100)
+    assert stored[36:38] == b"W\x02" and e[3] & W_V2
+    assert e[4] == envelope({1: spell({3: b"L" * 40}), 3: spell({0x10: b"routes", 0x11: b"env"})})
+    assert get(w, 0xA100, 0x10) == b"routes" and get(w, 0xA100, 0x11) == b"env"
+    settle(w)
+    w.host_reboot()
+    load(w, 0xA1A0, stored)
+    settle(w, 2)
+    e2 = entry(w, 0xA1A0)
+    assert e2[3] & W_V2 and not e2[3] & W_LOCKED and e2[4] == e[4]
+    assert get(w, 0xA1A0, 0x11) == b"env"
+
+
+def test_the_other_section_gone_goes_back_to_version_1(w):
+    put(w, 0xA200, 0x10, b"r")
+    rec_put(w, 0xA200, 1, 0x0003, b"L" * 40)
+    rec_put(w, 0xA200, 1, 0x0003, b"")
+    put(w, 0xA200, 0x11, b"e")
+    stored = save(w, 0xA200)
+    assert stored[36:38] == b"W\x01" and entry(w, 0xA200)[4] == spell({0x10: b"r", 0x11: b"e"})
+
+
+def test_a_foreign_section_is_kept_through_our_edits(w):
+    foreign = spell({0x0001: b"other firmware"})
+    rec = envelope({2: foreign, 3: spell({0x10: b"r"})})
+    file_cell(w, rec)
+    load(w, 0xA300, lane_link(rec, 2))
+    settle(w, 2)
+    assert get(w, 0xA300, 0x10) == b"r"
+    assert put(w, 0xA300, 0x10, b"") == 0 and put(w, 0xA300, 0x12, b"lfo4") == 0
+    save(w, 0xA300)
+    assert entry(w, 0xA300)[4] == envelope({2: foreign, 3: spell({0x12: b"lfo4"})})
+
+
+def test_a_foreign_must_section_locks_the_record(w):
+    rec = envelope({0x8002: spell({0x0001: b"must"}), 3: spell({0x10: b"r"})})
+    file_cell(w, rec)
+    stored = lane_link(rec, 2)
+    load(w, 0xA400, stored)
+    settle(w, 2)
+    e = entry(w, 0xA400)
+    assert e[3] & W_LOCKED and e[3] & W_V2
+    assert put(w, 0xA400, 0x10, b"x") == -3                        # never edited around what it must not
+    out = save(w, 0xA400, bytearray(stored))
+    assert out[36:38] == b"W\x02" and read_link(w, out) == read_link(w, stored)   # saved with its link unchanged
+
+
+def test_a_later_link_version_is_no_link(w):
+    rec = spell({0x10: b"r"})
+    stored = lane_link(rec, 3)
+    assert read_link(w, stored) is None

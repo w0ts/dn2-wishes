@@ -1,7 +1,7 @@
 """v3 of the page-renumber experiment: move the TRIG group AND tell the
 classifier about it.
 
-**The one thing this build tests.** `docs/lfo4-build-plan.md` §5b argues that
+**The one thing this build tests.** `docs/design/modulation/lfo4-build-plan.md` §5b argues that
 LFO4 should sit at page `0x1d` with the TRIG group moved up to `0x1f`, because
 keeping the LFO pages contiguous turns eight sites into one-byte edits instead
 of nine caves. That argument rests on the claim that **every consumer of page id
@@ -82,8 +82,8 @@ remaining consumer is narrower than before.
 Twenty-two 4-byte writes into the parameter table and **three bytes of code**,
 each an immediate asserted against its stock value, same length, no relocation.
 Nothing alters how the image loads. Reversible by reflashing stock over the
-recovery path `docs/flashing.md` records as proven on this instrument -- and
-`docs/version-gate.md` establishes the DN2 has no downgrade gate, so an older
+recovery path `docs/guides/process/flashing.md` records as proven on this instrument -- and
+`docs/research/os-file/version-gate.md` establishes the DN2 has no downgrade gate, so an older
 stock image is accepted too.
 
 **Back up the +Drive first.** Page ids are believed not to be part of the stored

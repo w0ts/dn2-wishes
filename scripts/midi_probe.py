@@ -9,9 +9,9 @@ project with it. Reported by the DNX session from its own record. Every
 NUL-terminated body has been answered normally. Nothing in this file sends
 `0x54` at all, and if it ever does, the terminator is not optional.
 
-`docs/service-commands.md` lists commands that write persistent state --
+`docs/research/coldfire/service-commands.md` lists commands that write persistent state --
 `#WRITE_SERIAL`, `#WRITE_TESTED`, `#MMC_RECONFIGURE`, `#FULL_UPGRADE` -- and
-`docs/midi-rpc.md` lists RPCs that can destroy a +Drive: `FsRawWriteFile*`,
+`docs/research/coldfire/midi-rpc.md` lists RPCs that can destroy a +Drive: `FsRawWriteFile*`,
 `FsRawDeleteFile`, `DataClear`, and the `OsUpgrade*` trio. A wiped +Drive is
 **not recoverable** from anything this project holds.
 
@@ -29,7 +29,7 @@ exactly what it is about to send first.
 spec rather than by Elektron. Every compliant device answers it with its
 manufacturer, family, model and version, and nothing else happens. It is the
 cheapest possible end-to-end proof that the cable, the port, the framing and the
-reply path all work -- which is what `docs/midi-rpc.md` says to establish before
+reply path all work -- which is what `docs/research/coldfire/midi-rpc.md` says to establish before
 anything device-specific is attempted.
 
 No dependency is used: `python-rtmidi` and `pygame` have no wheels for the
@@ -75,7 +75,7 @@ READ_ONLY = {
 # ---------------------------------------------------------------------------
 # Elektron SysEx, as implemented by dagargo/elektroid (GPLv3) and read from its
 # src/connectors/elektron.c rather than guessed. Reuse before writing --
-# docs/references.md.
+# docs/research/references.md.
 #
 #   raw   = F0 00 20 3C 10 00 <encode87(body)> F7
 #   body  = <seq:2 BE> 00 00 <opcode> [payload]

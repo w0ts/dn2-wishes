@@ -3,7 +3,7 @@
 The check this project did not make before hooking `0x4004ca80`. That address
 appears in the image exactly once, as a vtable slot; nothing calls it directly;
 the cave spliced into it never ran; and four flashed builds were read as four
-different problems before anyone counted (`docs/lfo4-slot-plan.md`).
+different problems before anyone counted (`docs/design/modulation/lfo4-slot-plan.md`).
 
 It is one command and it costs nothing, so it belongs in front of every hook:
 

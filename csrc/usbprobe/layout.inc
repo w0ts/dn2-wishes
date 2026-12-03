@@ -2,7 +2,7 @@
 |
 | Where the probe's scratch buffers go. RAM and TAG_BYTES come from the build
 | (scripts/gen_usbprobe_code.py, -D): RAM is above the BSS end 0x466b74d0, clear
-| of every region docs/memory-map.md lists as claimed. The buffers are
+| of every region docs/research/coldfire/memory-map.md lists as claimed. The buffers are
 | rewritten before every use, so power-on garbage in them is harmless.
 
         .equ rq,  RAM                   | a request, unpacked (RQ_MAX + 4)

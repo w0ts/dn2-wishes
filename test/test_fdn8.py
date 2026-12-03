@@ -1,4 +1,4 @@
-"""FDN8 (docs/fdn8.md): the DSL program's model against the reference, bit for bit, and the
+"""FDN8 (docs/design/effects/fdn8.md): the DSL program's model against the reference, bit for bit, and the
 design's numbers. The SHARC runner's fdn8 step holds the assembled code to the same reference."""
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-/* Step 0 of LFO4 (docs/lfo4-build-plan.md §8): the smallest C that proves the
+/* Step 0 of LFO4 (docs/design/modulation/lfo4-build-plan.md §8): the smallest C that proves the
  * chain -- compiled, linked at its run address, carried in a CODE chunk,
  * copied by the loader, initialised after the BSS clear, reached from a hook
  * with the hooked routine's own arguments, and calling a firmware routine.

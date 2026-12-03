@@ -1,4 +1,4 @@
-/* The RECORDER as the Digitakt II's own SAMPLING screens, call for call (docs/recorder-dt2.md).
+/* The RECORDER as the Digitakt II's own SAMPLING screens, call for call (docs/design/sampling/recorder-dt2.md).
  *
  * Each page below is the DT2 1.16 view's display list, traced in the emulator (SamplerView's
  * draw 0x40021de0, its AssignPrompt 0x40018be6 and NameView): the same stock drawing routines

@@ -14,7 +14,7 @@ it changed as data -- the same pattern as `gen_bootscreen_code.py`:
   table replaces exactly those 224 bytes. The code reads the tables at run time,
   so no reassembly is needed and the glyph follows automatically.
 
-Outputs `src/dnfw/mods/lfowaves_code.json` and `site/js/mods/lfowaves-code.js`.
+Outputs `src/dnfw/mods/lfowaves_code.json` and `upstream-site/js/mods/lfowaves-code.js`.
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ import build_lfo_waves as waves
 import wavetables as wt
 
 OUT_JSON = ROOT / "src/dnfw/mods/lfowaves_code.json"
-OUT_JS = ROOT / "site/js/mods/lfowaves-code.js"
+OUT_JS = ROOT / "upstream-site/js/mods/lfowaves-code.js"
 
 
 def main() -> int:

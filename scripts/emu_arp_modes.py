@@ -1,14 +1,14 @@
 """Run the stock arp step for every MODE value, and the three MODE bounds, in the emulator.
 
-    # in WSL, with digikit's venv (docs/emulator.md):
+    # in WSL, with digikit's venv (docs/guides/tools/emulator.md):
     DT2_SECTIONS=/root/dn2-sections-111 /root/dn2-emu-venv/bin/python -u \\
         scripts/emu_arp_modes.py [snapshot]
 
-**The question** (docs/arp-hidden-modes.md): the 1.11 image names eight arp
+**The question** (docs/research/coldfire/arp-hidden-modes.md): the 1.11 image names eight arp
 modes, OFF TRUE UP DOWN CYCL SHUF RAND CHRD, and the instrument offers five.
 Does the step at `0x4002a0bc` implement the last three?
 
-The sequencer does not play under the emulator (docs/ideas-backlog.md §18), so
+The sequencer does not play under the emulator (docs/plans/ideas-backlog.md §18), so
 the step is called directly, on stock code, with its real arguments. The arp
 state is laid out the way the note set (`0x40029cd4`) leaves it after its reset
 (`0x40029f3a`): four held notes in the track's bitmap (`0x40598728`), the same

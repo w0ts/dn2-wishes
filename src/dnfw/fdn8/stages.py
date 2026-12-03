@@ -107,7 +107,7 @@ def until_wrap(p: Prog, word: str | None = None) -> None:
 
 def seg_call(p: Prog, name: str, body) -> None:
     """BODY R11 times (R11 > 0), in the subroutine NAME (one copy, however many calls)"""
-    p.call(name, lambda: p.loop_r(11, None, body))
+    p.call(name, lambda: p.loop_hw(None, body, cnt=11))
 
 
 def seg(p: Prog, name: str, body, body2=None) -> None:
@@ -536,7 +536,7 @@ def _lines(p: Prog) -> None:
         p.stpost(1, 0)
         p.stpost(1, 1)
     p.ld(11, P.A["nb2"])
-    p.loop_r(11, None, quarter)
+    p.loop_hw(None, quarter, cnt=11)
 
 
 def _write2_body(p: Prog) -> None:
@@ -635,7 +635,7 @@ def _output(p: Prog) -> None:
             p.fop(2, 2, "+", 0)
             p.stpost(2, 1)
             p.stpost(3, 2)
-        p.loop_r(11, BLOCK, body)
+        p.loop_hw(BLOCK, body, cnt=11)
 
     def hard():
         def body():
@@ -645,7 +645,7 @@ def _output(p: Prog) -> None:
             p.fop(6, 6, "*", 8)
             p.stpost(2, 5)                          # (on the product)
             p.stpost(3, 6)
-        p.loop_r(11, BLOCK, body)
+        p.loop_hw(BLOCK, body, cnt=11)
     p.if_(10, "NE", 7, width, hard)
 
 
@@ -709,7 +709,7 @@ def _decimate(p: Prog) -> None:
         p.fop(1, 1, "*", 3)
         p.fop(0, 0, "+", 1)
         p.stpost(2, 0)
-    p.loop_r(11, BLOCK, sum_)
+    p.loop_hw(BLOCK, sum_, cnt=11)
     p.iconst(13, Z + 4 * 9)
     p.seti(0, 13)
     p.iconst(13, XD)
@@ -730,7 +730,7 @@ def _decimate(p: Prog) -> None:
         p.stpost(3, 1)
         p.ldpost(4, 0)                              # (I0 two words on)
         p.ldpost(4, 0)
-    p.loop_r(11, BLOCK // 2, out)
+    p.loop_hw(BLOCK // 2, out, cnt=11)
     _copy(p, Z + 4 * BLOCK, P.C["dh0"], LT.DEC_HIST)
 
 
@@ -794,5 +794,5 @@ def _interp(p: Prog) -> None:
                 p.fop(1, 1, "+", 2)
             p.stpost(3, 1)
             p.ldpost(4, 0)                          # (I0 one word on)
-        p.loop_r(11, BLOCK // 2, two)
+        p.loop_hw(BLOCK // 2, two, cnt=11)
         _copy(p, b + 4 * (BLOCK // 2 - LT.INT_HIST), P.C[hist], LT.INT_HIST)

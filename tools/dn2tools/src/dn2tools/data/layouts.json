@@ -1,0 +1,12 @@
+{
+  "link": {"at": "smp_lk", "fields": [["drops", 0, "u16"], ["drop_mask", 2, "u16"], ["same", 4, "u16"], ["spi_page", 6, "u16"],
+    ["spi_new", 8, "u16"], ["spi_run", 10, "u16"], ["spi_run_max", 12, "u16"], ["last_cnt", 14, "u16"], ["no_new_run", 16, "u16"],
+    ["no_new_max", 18, "u16"], ["stale", 20, "u16"], ["fades", 22, "u16"], ["fade_mask", 24, "u16"], ["in_mask", 26, "u16"]]},
+  "skl": {"symbols": [["skl_pushes", "u32"], ["skl_push_at", "u32"], ["skl_push_gap", "u32"], ["skl_rx_last", "u32"],
+    ["skl_rx_same", "u32"], ["skl_rx_run", "u32"], ["skl_rx_runmax", "u32"], ["skl_fcount", "u32"], ["skl_wd_run", "u32"],
+    ["skl_wd_fires", "u32"], ["skl_wd_resumes", "u32"], ["skl_wd_at", "u32"], ["skl_wd_k", "u32"], ["skl_wd_sr", "u32"],
+    ["skl_wd_es", "u32"], ["skl_wd_err", "u32"], ["smp_lk_at", "u32"], ["smp_lk_n", "u32"]]},
+  "usb_tx": {"at": "0x4058F200", "fields": [["wdog_id", 20, "u32"], ["usb_state", 32, "u32"], ["queued", 36, "u32"],
+    ["woff", 40, "u32"], ["rx_posted", 52, "u32"]]},
+  "frame_head": {"at": "0x80005E60", "fields": [["command", 0, "u32"]]}
+}

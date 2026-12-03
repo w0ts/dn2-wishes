@@ -37,18 +37,18 @@ MASK = D.POST_RING - 1
 
 class PostRef:
     def __init__(self):
-        self.st = [[0] * 6 for _ in range(D.RECORDS)]        # per (voice slot, insert slot), i = 2 t + j
-        self.last = [(0, 0)] * D.RECORDS
-        self.ring = [np.zeros(D.POST_RING, F) for _ in range(D.RECORDS)]
+        self.st = [[0] * 6 for _ in range(D.POST_SLOTS)]     # per voice slot i (2026-11-28: INSERT 1's alone)
+        self.last = [(0, 0)] * D.POST_SLOTS
+        self.ring = [np.zeros(D.POST_RING, F) for _ in range(D.POST_SLOTS)]
 
     def block(self, par: bytes, left, right, route=None) -> None:
-        for i in range(D.RECORDS):
-            t, j = i >> 1, i & 1
+        for i in range(D.POST_SLOTS):
+            t = i
             tr = t if route is None else route[t] & 0xFFFF
             if tr > 15:
                 self.last[i] = (0, 0)
                 continue
-            v = par[8 * (2 * tr + j):8 * (2 * tr + j) + 8]
+            v = par[8 * D.rec(tr, 0):8 * D.rec(tr, 0) + 8]
             sel = v[0] & ((1 << D.TYPE_BITS) - 1)
             if sel not in D.POST:
                 self.last[i] = (0, 0)            # (2026-11-14) it did not run: when it runs again, from silence

@@ -1,4 +1,4 @@
-/* The routes popup: "the routes into this knob" (the User, 2026-11-11; layout A, the moving bar; docs/matrix.md,
+/* The routes popup: "the routes into this knob" (the User, 2026-11-11; layout A, the moving bar; docs/design/modulation/matrix.md,
  * scratch/modulation/dest-knob.md §1, §7). OS 1.12.
  *
  * (2026-11-19, the User) A PLAIN push opens it, on the push's RELEASE, only when nothing else happened while the knob
@@ -42,9 +42,12 @@
  * route muted or deleted; it is made anew at the next open. A muted route counts as unused. A row is a source through
  * the order table (mxp_order), never by its place on screen.
  *
- * The keys while up (the User, 2026-11-17): YES unmutes the lit row's route (on an empty row it adds one at +32, the
- * User 2026-11-18), NO (a tap) mutes it, NO held 0.6 s deletes
- * it (an empty row: nothing); FUNC + NO deletes every route of ours into this parameter. Deleted: a route of the
+ * The keys while up (the User, 2026-12-01: "NO exits; FUNC + NO deletes one route; FUNC + NO held deletes all; YES
+ * toggles on/off"): YES mutes the lit row's route, or unmutes it when muted (on an empty row it adds one at +32, the
+ * User 2026-11-18); NO closes the popup (kept, as every close; its release is ours too); FUNC + NO let go within 0.6 s
+ * deletes the lit row's route (an empty row: nothing), FUNC + NO held 0.6 s deletes every route into this parameter on
+ * this track: ours (LFO1-3, ENV1, ENV2, muted ones too) and stock's MOD SETUP entries into it. (2026-11-17..30: YES
+ * unmuted, a NO tap muted, NO held deleted the row, FUNC + NO deleted all.) Deleted: a route of the
  * record goes; stock's route 1 gets its DEST 0 and DEP's default back, and its DEP p-locks on this track are freed
  * (the pool's record made as stock's free ones are). A muted route keeps its depth (shown, the bar dotted, the lit row
  * says MUTE) and applies nothing: MUTED in the record's source byte, laid with d1 0 by matrix.c (the same cost);
@@ -118,7 +121,7 @@ typedef short s16;
 #define OWN_ROWS   5                                    /* LFO1-3, ENV1, ENV2: the record's (and DEST / DEP) */
 #define ROWS       11                                   /* then MOD SETUP's six: stock's entries (setup.c) */
 #define SHOWN      5                                    /* the rows on screen */
-#define LFO_CAP    16
+#define LFO_CAP    MXR_POOL                       /* (2026-11-30) 11: 8 routes and the three DESTs */
 #define ENV_CAP    4
 #define NONE       0x4000
 #define MUTED      0x80                                 /* a record route's source byte: muted (matrix.c MX_MUTED) */
@@ -146,6 +149,15 @@ extern const u8 *sl_ins_record(const u8 *table, u32 t, u32 k);   /* csrc/slides:
 #define INS_DEST   0xC0u                                /* (2026-11-20) the inserts' knobs (matrix.c MX_INS_DEST): 0xC0 + 7 j
                                                          * + i, slot j's K1..K6 and MIX */
 #define INS_N      14u
+#define F2_DEST    0xCEu                                /* (2026-11-22) FILTER 2's knobs (matrix.c MX_F2_DEST): 0xCE + k */
+#define F2_N       13u                                  /* (2026-11-25: + ATK DEC SUS REL DEL) */
+extern int f2_visible(void);                            /* csrc/filter2/f2.c: FILTER 2's page up */
+extern u32 f2_route_dest(u32 k, const char **name);     /* ... its knob K's destination, 0 none (4/4 B: SER / PAR) */
+extern void f2_knob_reset(int k);
+#define SP_DEST    0xDCu                                /* (2026-11-25) the VOICE menu's SPREAD (matrix.c MX_SP_DEST) */
+extern int vm_visible(void);                            /* csrc/para/vmenu.c: the VOICE menu up */
+extern u32 vm_route_dest(u32 k, const char **name);     /* ... knob K's destination: H SPREAD with UNISON on, else 0 */
+extern const u8 *sl_f2_record(const u8 *table, u32 t, u32 k);   /* csrc/slides */
 int mx_route_level(u32 v, u32 src);                    /* matrix.c: a source's value on voice V, 1.31 */
 
 static const char *const NAME[ROWS] = {"LFO1", "LFO2", "LFO3", "ENV1", "ENV2", "VEL", "MW", "PB", "AT", "BC", "KEY"};
@@ -166,7 +178,8 @@ static struct {
     int reset_done;
     u32 ign_k;                                          /* a FUNC + push begun while up (+1): its release ignored */
     u32 no_at;                                          /* NO pressed while up: when (a long NO deletes) */
-    int no_down, no_long;                               /* NO held; its long action done */
+    int no_down, no_long;                               /* FUNC + NO held; its long action (all deleted) done */
+    int no_eat;                                         /* NO closed the popup: its repeats and release are ours */
     int turned;                                         /* the lit knob turned while pushed (push-and-turn) */
     u32 next_draw;
     const char *say;                                    /* the word on screen, until SAY_AT */
@@ -371,14 +384,6 @@ int mxp_ovw_counts(u32 t, int *marks, int *active, int *muted)
                 m |= 1 << src;
         }
     }
-#if DN2_LFO4
-    {
-        const u16 *e = ((u16 * (*)(u32))LFO4_EXT_FIND)(sound_of(t));
-        u16 d = e ? e[3] : ((const u16 *)LFO4_EXT_DEFAULT)[3];   /* SPD MULT FADE DEST ... (csrc/lfo4/ext.h) */
-        if (d >> 8)
-            m |= 8;
-    }
-#endif
     *marks = m;
     *active = a;
     *muted = mu;
@@ -530,7 +535,7 @@ static void say(const char *w)
     smp_overlay_dirty = 1;
 }
 
-/* a long NO (0.6 s held): the lit row's route deleted (an empty row: nothing) */
+/* FUNC + NO let go within 0.6 s: the lit row's route deleted (an empty row: nothing) */
 static void erase(void)
 {
     if (SRC(mxp_lit) >= OWN_ROWS) {
@@ -546,8 +551,9 @@ static void erase(void)
     }
 }
 
-/* FUNC + NO (the User, 2026-11-17: "funct +no to delete all modulation for that knob"): every route of ours into this
- * slot deleted, muted ones too; (2026-11-21, the User) MOD SETUP's entries into it too */
+/* FUNC + NO held 0.6 s (the User, 2026-11-17: "funct +no to delete all modulation for that knob"; held since
+ * 2026-12-01): every route of ours into this slot deleted, muted ones too; (2026-11-21, the User) MOD SETUP's entries
+ * into it too */
 static void clear_all(void)
 {
     for (u32 r = 0; r < OWN_ROWS; r++)
@@ -555,6 +561,16 @@ static void clear_all(void)
     for (u32 j = 0; j < MXS_SOURCES; j++)
         mxp_erased += (u32)mxs_delete(P.track, j, P.slot);
     say("ALL CLEARED");
+}
+
+/* FUNC + NO held 0.6 s: every route into it deleted, once (mxp_poll, and NO's repeats) */
+static void no_long_due(void)
+{
+    if (P.up && P.no_down && !P.no_long && FRAMES_NOW - P.no_at >= LONG) {
+        P.no_long = 1;
+        P.last = FRAMES_NOW;
+        clear_all();
+    }
 }
 
 /* a MOD SETUP edit's answer (setup.c MXS_) on screen */
@@ -651,7 +667,7 @@ static int refused_but_ins(u32 t)
 
 static int refused(u32 t)
 {
-    return refused_but_ins(t) || ins_visible();
+    return refused_but_ins(t) || ins_visible() || f2_visible();
 }
 
 /* (2026-11-19) a screen, list or popup of ours (or a stock screen ours knows) over the page: the cells the page drew
@@ -669,7 +685,7 @@ static int covered(void)
 
 #define SOUND_PAGES 16u                                 /* a record's page id (+0): 0..15 the sound's own pages (SYN,
                                                          * the filter types, AMP, FLTR, PORTAMENTO, the sends;
-                                                         * docs/parameter-set-tables.md); 16.. FX and globals, MIDI,
+                                                         * docs/research/parameters/parameter-set-tables.md); 16.. FX and globals, MIDI,
                                                          * the LFOs, 29 the trig page (FILL: slot 25) */
 
 /* (2026-11-18, the User) on ENV2's page its knobs ATK HOLD DEC SUS REL are ENV2's own destinations (0xE0 + the knob):
@@ -695,8 +711,15 @@ static u32 why_not(u32 k, u32 rid, u32 *slot, const char **iname)
 {
     u32 t = UI_TRACK & 15u, why;
     *iname = 0;
-    if (ins_visible()) {
-        *slot = ins_route_dest(k, iname);
+    if (vm_visible()) {                                 /* (2026-11-25) the VOICE menu: H is SPREAD with UNISON on (vmenu.c);
+                                                         * every other knob, and H with UNISON off, stock's push alone */
+        *slot = vm_route_dest(k, iname);
+        mxp_rid = 0;
+        mxp_why = !*slot ? 3u : refused_but_ins(t) || covered() ? 2u : 0u;
+        return mxp_why;
+    }
+    if (ins_visible() || f2_visible()) {               /* (2026-11-22) FILTER 2's page the same way (f2.c) */
+        *slot = ins_visible() ? ins_route_dest(k, iname) : f2_route_dest(k, iname);
         mxp_rid = 0;
         mxp_why = !*slot ? 3u : refused_but_ins(t) || covered() ? 2u : 0u;
         return mxp_why;
@@ -743,6 +766,53 @@ static void close(void)                                 /* every change is kept 
     drop_zeros();
     P.up = 0;
     smp_overlay_dirty = 1;
+}
+
+/* rec.c smp_ui_pop, before ovw_key (2026-12-01, the User: "on FX 1/3, push A (the routes popup), then [FX] lands on
+ * FX 2; must stay on FX 1, just close the popup"): with the routes popup or an LFO's DEST popup (dest_pop.c) up, the
+ * press of the page key whose page is under it (TRIG SYN FLTR AMP FX MOD; FUNC not held: FUNC + FX's SEND pages and
+ * the other FUNC combos go on as before) closes the popup (kept) and is taken, its repeats and release with it: no
+ * page step, no overview. Another page key closes the popup and goes to its page as before (mxp_pop / ldp_pop). The
+ * key's page: its stock view among the screen's views (dots.c wr_key_page_up), so our pages over it (INSERT 1 over
+ * FX 1/2, ENV2 over AMP, FILTER 2's over FLTR) count as that key's. -> 1 when the item is taken (dropped) */
+static u32 pk_eat D_ = 0;                               /* the page key taken: code + 1, until its release */
+u32 mxp_page_keys D_ = 0;                               /* (the checks) the popups closed by their page's own key */
+int mxp_page_key(const u8 *it)
+{
+    extern int ldp_visible(void), wr_key_page_up(u32 code);
+    extern void ldp_close(void);
+    if (it[0] != IT_KEY)
+        return 0;
+    u32 code = (u32)it[4] << 24 | (u32)it[5] << 16 | (u32)it[6] << 8 | it[7];
+    u32 flags = (u32)it[8] << 24 | (u32)it[9] << 16 | (u32)it[10] << 8 | it[11];
+    int repeat = (flags & F_REPEAT) && !(flags & F_RELEASE);
+    int press = (flags & F_PRESS) && !(flags & F_RELEASE) && !repeat, release = (flags & F_RELEASE) != 0;
+    if (pk_eat && code == pk_eat - 1u) {
+        if (release)
+            pk_eat = 0;
+        if (!press)
+            return 1;
+        pk_eat = 0;                                     /* a new press: its release went elsewhere */
+    }
+    if (!press || code < 1u || code > 6u || smp_func_held)
+        return 0;
+    int mx = P.up, ld = ldp_visible();
+    if (!(mx || ld) || !wr_key_page_up(code))
+        return 0;
+    if (mx)
+        close();
+    if (ld)
+        ldp_close();
+    pk_eat = code + 1u;
+    mxp_page_keys++;
+    return 1;
+}
+
+/* (2026-11-28) csrc/fxswap/fxs.c: a long push on FX 1/3's A..C opened its list: this push opens no routes popup */
+void mxp_cancel_plain(void)
+{
+    P.plain_k = 0;
+    P.plain_d = 0;
 }
 
 int mxp_visible(void)
@@ -905,6 +975,13 @@ int mxp_pop(u8 *it)
         }
         return 0;
     }
+    if (it[0] == IT_KEY && code == K_NO && P.no_eat) {  /* the NO that closed the popup: its repeats, its release */
+        if (!press) {
+            P.no_eat = !release;
+            return 1;
+        }
+        P.no_eat = 0;                                   /* (a new press: the release went elsewhere) */
+    }
     if (!P.up)
         return 0;
     P.last = FRAMES_NOW;
@@ -936,6 +1013,10 @@ int mxp_pop(u8 *it)
     if (it[0] == IT_KEY && repeat) {                    /* a held key: UP and DOWN step on, NO and YES nothing */
         if (code == K_ARROW_UP || code == K_ARROW_DN)
             arrow(code);
+        if (code == K_NO)
+            no_long_due();                              /* (FUNC + NO held: its repeats time it too; measured in the
+                                                         * emulator 2026-12-01: no UI pass, so no mxp_poll, while FUNC
+                                                         * is held) */
         return code == K_ARROW_UP || code == K_ARROW_DN || code == K_YES || code == K_NO;
     }
     if (it[0] == IT_KEY && press) {
@@ -944,25 +1025,31 @@ int mxp_pop(u8 *it)
             arrow(code);
             return 1;
         }
-        if (code == K_NO && smp_func_held) {            /* FUNC + NO: every route into this parameter deleted */
-            clear_all();
-            return 1;
-        }
-        if (code == K_NO) {                             /* NO: mute at the release, delete when held (mxp_poll) */
-            P.no_at = FRAMES_NOW;
+        if (code == K_NO && smp_func_held) {            /* FUNC + NO: the lit row's route deleted at the release, */
+            P.no_at = FRAMES_NOW;                       /* every route into this parameter when held (mxp_poll) */
             P.no_down = 1;
             P.no_long = 0;
             return 1;
         }
-        if (code == K_YES) {                            /* YES: the lit row's route unmuted; on an empty row a route */
+        if (code == K_NO) {                             /* NO: closed (kept), as everywhere */
+            close();
+            P.no_eat = 1;
+            return 1;
+        }
+        if (code == K_YES) {                            /* YES: the lit row's route muted / unmuted; on an empty row a route */
             int where, at;                              /* at +32 (the User, 2026-11-18: as the LFO DEST popup; the */
             u32 r = SRC(mxp_lit);                       /* knob then sets it; route 1 first, as a turn from 0) */
             if (r >= OWN_ROWS) {                        /* (2026-11-21) MOD SETUP: unmute, or a new entry at +32 */
                 u32 j = r - OWN_ROWS;
                 if (mxs_find(P.track, j, P.slot) < 0)
                     setup_said(mxs_set(P.track, j, P.slot, YES_DEPTH * 0x100));
-                else if (mxs_mute(P.track, j, P.slot, 0) > 0)
-                    say("UNMUTED");
+                else {
+                    int on = !mxs_muted(P.track, j, P.slot), m = mxs_mute(P.track, j, P.slot, on);
+                    if (m > 0)
+                        say(on ? "MUTED" : "UNMUTED");
+                    else
+                        setup_said(m);
+                }
                 smp_overlay_dirty = 1;
             } else if (row_depth(r, &where, &at) == NONE || !where) {
                 if (full_for(r))
@@ -971,8 +1058,11 @@ int mxp_pop(u8 *it)
                     set_depth(r, NONE + YES_DEPTH * 0x100u);
                     smp_overlay_dirty = 1;              /* the row shows it (the User: no ADDED box over the rows) */
                 }
-            } else if (set_mute(r, 0))
-                say("UNMUTED");
+            } else {
+                int on = !row_muted(r);
+                if (set_mute(r, on))
+                    say(on ? "MUTED" : "UNMUTED");
+            }
             return 1;
         }
         if (code == K_FUNC)
@@ -980,16 +1070,10 @@ int mxp_pop(u8 *it)
         close();                                       /* a key that leaves: kept, and the key does its work */
         return 0;
     }
-    if (it[0] == IT_KEY && release && code == K_NO && P.no_down) {     /* a short NO: the lit row's route muted */
+    if (it[0] == IT_KEY && release && code == K_NO && P.no_down) {     /* a short FUNC + NO: the lit row's route deleted */
         P.no_down = 0;
-        if (!P.no_long) {
-            int m = SRC(mxp_lit) >= OWN_ROWS ? mxs_mute(P.track, SRC(mxp_lit) - OWN_ROWS, P.slot, 1)
-                                             : set_mute(SRC(mxp_lit), 1);
-            if (m > 0)
-                say("MUTED");
-            else
-                setup_said(m);
-        }
+        if (!P.no_long)
+            erase();
         return 1;
     }
     return code == K_ARROW_UP || code == K_ARROW_DN || code == K_YES || code == K_NO;   /* their releases */
@@ -1089,8 +1173,11 @@ void mxp_poll(void *screen)
         u32 k = P.push_k - 1u, rid = knob_rid(k), t = UI_TRACK & 15u;
         P.reset_done = 1;
         extern int env2_reset(u32 id);                  /* env2_page.c: ENV2's own knob on its page -> its default */
-        if (!P.up && ins_visible())                     /* (2026-11-19) an INSERT page: the insert's place (ins.c; AUTO OFF) */
+        if (!P.up && vm_visible()) {                    /* (2026-11-25) the VOICE menu: stock's (no record under the knobs) */
+        } else if (!P.up && ins_visible())         /* (2026-11-19) an INSERT page: the insert's place (ins.c; AUTO OFF) */
             ins_knob_reset((int)k);
+        else if (!P.up && f2_visible())                 /* (2026-11-22) FILTER 2's page: its knob's default (f2.c) */
+            f2_knob_reset((int)k);
         else if (!P.up && rid && rid != DEST_REC[0] && rid != DEST_REC[1] && rid != DEST_REC[2] && !refused(t)
                  && !env2_reset(rid))                   /* (2026-11-19: never an LFO's DEST, where stock's FUNC + push
                                                          * opens its list) */   /* the record's default, as stock's setValue writes it;
@@ -1100,11 +1187,7 @@ void mxp_poll(void *screen)
     }
     if (!P.up)
         return;
-    if (P.no_down && !P.no_long && FRAMES_NOW - P.no_at >= LONG) {   /* a long NO: the lit row's route deleted */
-        P.no_long = 1;
-        P.last = FRAMES_NOW;
-        erase();
-    }
+    no_long_due();
     if ((UI_TRACK & 15u) != P.track || smp_question_up() || FRAMES_NOW - P.last >= IDLE) {
         close();
         return;
@@ -1347,6 +1430,12 @@ static void locks_dyn(struct mxp_dyn *st)
         shift = 8u * ((P.slot - INS_DEST) / 7u);
         mask = 0xFFu;
     }
+    if (P.slot >= F2_DEST && P.slot < F2_DEST + F2_N) {        /* (2026-11-22) FILTER 2's knob: its kind's record */
+        rec = sl_f2_record(table, P.track, P.slot - F2_DEST);
+        ins = 1;                                    /* (no stock record to look for) */
+    }
+    if (P.slot == SP_DEST)                              /* (2026-11-25) SPREAD: a kit byte, never locked */
+        ins = 1;
     for (u32 i = 0; i < LOCK_RECS && !rec && !ins; i++)
         if (table[LOCK_REC * i] == P.slot && table[LOCK_REC * i + 1] == P.track)
             rec = table + LOCK_REC * i;
@@ -1491,7 +1580,11 @@ void mxp_draw(void *c)
     if (!P.up)
         return;
     fill(c, 0, 0, 127, 63, 0);
-    if (P.iname)                                        /* (2026-11-20) an insert's knob: INSERT 1's or 2's, its label */
+    if (P.iname && P.slot >= F2_DEST && P.slot < F2_DEST + F2_N)   /* (2026-11-22) FILTER 2's knob */
+        TEXT(c, FONT, 2, 57, 0, "FILTER 2 %.8s", P.iname);
+    else if (P.iname && P.slot == SP_DEST)              /* (2026-11-25) the VOICE menu's SPREAD */
+        TEXT(c, FONT, 2, 57, 0, "VOICE %.8s", P.iname);
+    else if (P.iname)                                   /* (2026-11-20) an insert's knob: INSERT 1's or 2's, its label */
         TEXT(c, FONT, 2, 57, 0, "INSERT %d %.8s", (int)((P.slot - INS_DEST) / 7u) + 1, P.iname);
     else {
         const char *const *nm = (const char *const *)((const u8 *)RECORD(P.rid) + 0x30);

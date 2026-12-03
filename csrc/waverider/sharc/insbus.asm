@@ -1,4 +1,4 @@
-// insbus.asm -- the bus inserts FDN8 and XDLY per track (docs/inserts.md). GENERATED
+// insbus.asm -- the bus inserts FDN8 and XDLY per track (docs/design/effects/inserts.md). GENERATED
 // by scripts/gen_inserts_asm.py from dnfw.inserts.bus; do not edit by hand.
 
 .SECTION/PM seg_pmco;
@@ -63,9 +63,9 @@ wr_ib_irz_2.:
       R0 = DM(0x200bd1e0);
       R0 = R0 - 1;
       DM(0x200bd1e0) = R0;
-      R0 = DM(0x2e3a0c);
+      R0 = DM(0x2e380c);
       R0 = PASS R0;
-      IF EQ JUMP 0xbde7ea;                   // -> wr_ib_else_3.
+      IF EQ JUMP 0xbde666;                   // -> wr_ib_else_3.
       R0 = 0x0;
       DM(0x2e54c0) = R0;
       R0 = 0x2e54d0;
@@ -86,16 +86,16 @@ wr_ib_irz_2.:
       DM(0x2e5718) = R0;
       DM(0x2e571c) = R0;
       DM(0x2e5700) = R0;
-      R0 = 0x20;
-      DM(0x2e3474) = R0;
+      R0 = 0x10;
+      DM(0x2e3888) = R0;
 .GLOBAL wr_ib_trk_4.;
 wr_ib_trk_4.:
       R0 = DM(0x2e5700);
-      R1 = LSHIFT R0 BY -1;
+      R1 = LSHIFT R0 BY -2;
       DM(0x2e5704) = R1;
       R0 = DM(0x2e5700);
       R1 = LSHIFT R0 BY 5;
-      R12 = 0x2e3600;
+      R12 = 0x2e3000;
       R2 = R12 + R1;
       DM(0x2e570c) = R2;
       I4 = R2;
@@ -338,7 +338,7 @@ wr_ib_else_27.:
       R11 = 0xc;
       R12 = 0xbde2a8;                        // return address - 1: wr_ib_ret_31. - 1
       I12 = R12;
-      JUMP 0xbde858;                         // -> wr_ib_sub_copy8.
+      JUMP 0xbde6c1;                         // -> wr_ib_sub_copy8.
 .GLOBAL wr_ib_ret_31.;
 wr_ib_ret_31.:
       R0 = DM(I0, M6);
@@ -350,7 +350,7 @@ wr_ib_ret_31.:
       R11 = 0x8;
       R12 = 0xbde2be;                        // return address - 1: wr_ib_ret_32. - 1
       I12 = R12;
-      JUMP 0xbde858;                         // -> wr_ib_sub_copy8.
+      JUMP 0xbde6c1;                         // -> wr_ib_sub_copy8.
 .GLOBAL wr_ib_ret_32.;
 wr_ib_ret_32.:
       R0 = 0x2e6a2c;
@@ -360,7 +360,7 @@ wr_ib_ret_32.:
       R11 = 0x8;
       R12 = 0xbde2d2;                        // return address - 1: wr_ib_ret_33. - 1
       I12 = R12;
-      JUMP 0xbde858;                         // -> wr_ib_sub_copy8.
+      JUMP 0xbde6c1;                         // -> wr_ib_sub_copy8.
 .GLOBAL wr_ib_ret_33.;
 wr_ib_ret_33.:
       R0 = 0x1;
@@ -380,7 +380,7 @@ wr_ib_else_30.:
       R11 = 0xc;
       R12 = 0xbde2fa;                        // return address - 1: wr_ib_ret_34. - 1
       I12 = R12;
-      JUMP 0xbde858;                         // -> wr_ib_sub_copy8.
+      JUMP 0xbde6c1;                         // -> wr_ib_sub_copy8.
 .GLOBAL wr_ib_ret_34.;
 wr_ib_ret_34.:
       R0 = DM(I0, M6);
@@ -495,7 +495,7 @@ wr_ib_eret_37.:
       R11 = 0xc;
       R12 = 0xbde401;                        // return address - 1: wr_ib_ret_38. - 1
       I12 = R12;
-      JUMP 0xbde858;                         // -> wr_ib_sub_copy8.
+      JUMP 0xbde6c1;                         // -> wr_ib_sub_copy8.
 .GLOBAL wr_ib_ret_38.;
 wr_ib_ret_38.:
       R0 = DM(I0, M6);
@@ -513,7 +513,7 @@ wr_ib_else_29.:
       R11 = 0x4;
       R12 = 0xbde421;                        // return address - 1: wr_ib_ret_41. - 1
       I12 = R12;
-      JUMP 0xbde858;                         // -> wr_ib_sub_copy8.
+      JUMP 0xbde6c1;                         // -> wr_ib_sub_copy8.
 .GLOBAL wr_ib_ret_41.;
 wr_ib_ret_41.:
       R0 = DM(I0, M6);
@@ -539,7 +539,7 @@ wr_ib_else_40.:
       R11 = 0x4;
       R12 = 0xbde44f;                        // return address - 1: wr_ib_ret_42. - 1
       I12 = R12;
-      JUMP 0xbde858;                         // -> wr_ib_sub_copy8.
+      JUMP 0xbde6c1;                         // -> wr_ib_sub_copy8.
 .GLOBAL wr_ib_ret_42.;
 wr_ib_ret_42.:
       R0 = DM(I0, M6);
@@ -660,7 +660,7 @@ wr_ib_eret_47.:
       R11 = 0x4;
       R12 = 0xbde541;                        // return address - 1: wr_ib_ret_48. - 1
       I12 = R12;
-      JUMP 0xbde858;                         // -> wr_ib_sub_copy8.
+      JUMP 0xbde6c1;                         // -> wr_ib_sub_copy8.
 .GLOBAL wr_ib_ret_48.;
 wr_ib_ret_48.:
       R0 = DM(I0, M6);
@@ -786,220 +786,27 @@ wr_ib_else_28.:
 .GLOBAL wr_ib_else_10.;
 wr_ib_else_10.:
       R0 = DM(0x2e5700);
-      R12 = 0x1;
-      R0 = R0 AND R12;
-      R0 = PASS R0;
-      IF EQ JUMP 0xbde781;                   // -> wr_ib_else_57.
-      R3 = DM(0x2e5710);
-      R12 = 0xf;
-      R8 = MIN(R3, R12);
-      R4 = 0x1;
-      F4 = FLOAT R4 BY R8;
-      R4 = TRUNC F4;
-      R12 = 0x1e4e;
-      R4 = R4 AND R12;
-      R4 = PASS R4;
-      IF EQ JUMP 0xbde76e;                   // -> wr_ib_else_58.
-      R2 = DM(0x2e570c);
-      R12 = 0x20;
-      R2 = R2 - R12;
-      I4 = R2;
-      R3 = DM(0, I4);
-      R12 = 0xf;
-      R3 = R3 AND R12;
-      R8 = MIN(R3, R12);
-      R4 = 0x1;
-      F4 = FLOAT R4 BY R8;
-      R4 = TRUNC F4;
-      R12 = 0x21b0;
-      R4 = R4 AND R12;
-      R4 = PASS R4;
-      IF EQ JUMP 0xbde758;                   // -> wr_ib_else_59.
-      R10 = DM(0x2ddff0);
-      R10 = PASS R10;
-      IF EQ JUMP 0xbde66d;                   // -> wr_ib_iago_60.
-      R8 = EMUCLK;
-      R9 = DM(0x2de13c);
-      R8 = R8 - R9;                     // into the frame
-      R9 = 0x3908;
-      R8 = R8 + R9;                     // and this insert's bound
-      COMP(R8, R10);
-      IF LE JUMP 0xbde66d;                   // -> wr_ib_iago_60.
-      R8 = DM(0x2de0f4);
-      R8 = R8 + 1;
-      DM(0x2de0f4) = R8;
-      R9 = DM(0x2e5710);
-      R12 = 0xf;
-      R9 = R9 AND R12;
-      R9 = LSHIFT R9 BY 2;
-      R12 = 0x2e1700;
-      R9 = R12 + R9;
-      I4 = R9;
-      R8 = DM(0, I4);
-      R12 = 0x1;
-      R8 = R8 + R12;
-      DM(0, I4) = R8;
-      JUMP 0xbde755;                         // -> wr_ib_iadone_61.
-.GLOBAL wr_ib_iago_60.;
-wr_ib_iago_60.:
-      R0 = DM(0x2e5704);
-      R1 = LSHIFT R0 BY 8;
-      R12 = 0x258f68;
-      R1 = R12 + R1;
-      DM(0x2e5724) = R1;
-      R12 = 0x80;
-      R1 = R12 + R1;
-      DM(0x2e5728) = R1;
-      R0 = DM(0x2e5724);
-      I0 = R0;
-      R0 = 0x2e54e0;
-      I1 = R0;
-      R2 = 0x3d90fdbc;                  // 0.07079645991325378
-      R11 = 0x20;
-.GLOBAL wr_ib_loop_62.;
-wr_ib_loop_62.:
-      R0 = DM(I0, M6);
-      F0 = F0 * F2;
-      DM(I1, M6) = F0;
-      R11 = R11 - 1;
-      IF NE JUMP 0xbde691;                   // -> wr_ib_loop_62.
-      R0 = DM(0x2e5728);
-      I0 = R0;
-      R0 = 0x2e5560;
-      I1 = R0;
-      R2 = 0x3d90fdbc;                  // 0.07079645991325378
-      R11 = 0x20;
-.GLOBAL wr_ib_loop_63.;
-wr_ib_loop_63.:
-      R0 = DM(I0, M6);
-      F0 = F0 * F2;
-      DM(I1, M6) = F0;
-      R11 = R11 - 1;
-      IF NE JUMP 0xbde6a7;                   // -> wr_ib_loop_63.
-      R0 = DM(0x2e5704);
-      R0 = LSHIFT R0 BY 1;
-      R1 = LSHIFT R0 BY 5;
-      R12 = 0x200bd600;
-      R1 = R12 + R1;
-      DM(0x2e3414) = R1;
-      R1 = LSHIFT R0 BY 11;
-      R12 = -0x7dac0000;
-      R1 = R12 + R1;
-      DM(0x2e3488) = R1;
-      R1 = 0x2e54e0;
-      DM(0x2e3418) = R1;
-      R1 = DM(0x2e5704);
-      DM(0x2e3490) = R1;
-      R1 = DM(0x2e5710);
-      DM(0x2e348c) = R1;
-      R1 = DM(0x2e570c);
-      DM(0x2e340c) = R1;
-      R12 = 0xbde6ea;                        // return address - 1: wr_ib_oret_64. - 1
-      DM(0x2e34d0) = R12;
-      JUMP 0xbd6c03;                    // the pre pass's one insert (program.one)
-.GLOBAL wr_ib_oret_64.;
-wr_ib_oret_64.:
-      R0 = DM(0x2e5704);
-      R0 = LSHIFT R0 BY 1;
-      R0 = R0 + 1;
-      R1 = LSHIFT R0 BY 5;
-      R12 = 0x200bd600;
-      R1 = R12 + R1;
-      DM(0x2e3414) = R1;
-      R1 = LSHIFT R0 BY 11;
-      R12 = -0x7dac0000;
-      R1 = R12 + R1;
-      DM(0x2e3488) = R1;
-      R1 = 0x2e5560;
-      DM(0x2e3418) = R1;
-      R1 = DM(0x2e5704);
-      DM(0x2e3490) = R1;
-      R1 = DM(0x2e5710);
-      DM(0x2e348c) = R1;
-      R1 = DM(0x2e570c);
-      DM(0x2e340c) = R1;
-      R12 = 0xbde728;                        // return address - 1: wr_ib_oret_65. - 1
-      DM(0x2e34d0) = R12;
-      JUMP 0xbd6c03;                    // the pre pass's one insert (program.one)
-.GLOBAL wr_ib_oret_65.;
-wr_ib_oret_65.:
-      R0 = 0x2e54e0;
-      I0 = R0;
-      R0 = DM(0x2e5724);
-      I1 = R0;
-      R2 = 0x41620000;                  // 14.125
-      R11 = 0x20;
-.GLOBAL wr_ib_loop_66.;
-wr_ib_loop_66.:
-      R0 = DM(I0, M6);
-      F0 = F0 * F2;
-      DM(I1, M6) = F0;
-      R11 = R11 - 1;
-      IF NE JUMP 0xbde738;                   // -> wr_ib_loop_66.
-      R0 = 0x2e5560;
-      I0 = R0;
-      R0 = DM(0x2e5728);
-      I1 = R0;
-      R2 = 0x41620000;                  // 14.125
-      R11 = 0x20;
-.GLOBAL wr_ib_loop_67.;
-wr_ib_loop_67.:
-      R0 = DM(I0, M6);
-      F0 = F0 * F2;
-      DM(I1, M6) = F0;
-      R11 = R11 - 1;
-      IF NE JUMP 0xbde74e;                   // -> wr_ib_loop_67.
-.GLOBAL wr_ib_iadone_61.;
-wr_ib_iadone_61.:
-      JUMP 0xbde76b;                         // -> wr_ib_fi_68.
-.GLOBAL wr_ib_else_59.;
-wr_ib_else_59.:
-      R0 = DM(0x2e5704);
-      R1 = LSHIFT R0 BY 6;
-      R12 = 0x200bd61c;
-      R2 = R12 + R1;
-      I4 = R2;
-      R0 = 0x0;
-      DM(0, I4) = R0;
-      DM(8, I4) = R0;
-.GLOBAL wr_ib_fi_68.;
-wr_ib_fi_68.:
-      JUMP 0xbde781;                         // -> wr_ib_fi_69.
-.GLOBAL wr_ib_else_58.;
-wr_ib_else_58.:
-      R0 = DM(0x2e5704);
-      R1 = LSHIFT R0 BY 6;
-      R12 = 0x200bd61c;
-      R2 = R12 + R1;
-      I4 = R2;
-      R0 = 0x0;
-      DM(0, I4) = R0;
-      DM(8, I4) = R0;
-.GLOBAL wr_ib_fi_69.;
-wr_ib_fi_69.:
-.GLOBAL wr_ib_else_57.;
-wr_ib_else_57.:
-      R0 = DM(0x2e5700);
-      R12 = 0x1;
+      R12 = 0x4;
       R0 = R12 + R0;
       DM(0x2e5700) = R0;
-      R0 = DM(0x2e3474);
+      R0 = DM(0x2e3888);
+      R12 = 0x1;
       R0 = R0 - R12;
-      DM(0x2e3474) = R0;
+      DM(0x2e3888) = R0;
       IF NE JUMP 0xbde0ce;                   // -> wr_ib_trk_4.
       R0 = DM(0x2e5718);
       R0 = PASS R0;
-      IF EQ JUMP 0xbde7c6;                   // -> wr_ib_else_70.
+      IF EQ JUMP 0xbde645;                   // -> wr_ib_else_57.
       R0 = 0x2e57a0;
       I0 = R0;
       R0 = 0x2e6400;
       I1 = R0;
       R11 = 0xc;
-      R12 = 0xbde7af;                        // return address - 1: wr_ib_ret_71. - 1
+      R12 = 0xbde62e;                        // return address - 1: wr_ib_ret_58. - 1
       I12 = R12;
-      JUMP 0xbde858;                         // -> wr_ib_sub_copy8.
-.GLOBAL wr_ib_ret_71.;
-wr_ib_ret_71.:
+      JUMP 0xbde6c1;                         // -> wr_ib_sub_copy8.
+.GLOBAL wr_ib_ret_58.;
+wr_ib_ret_58.:
       R0 = DM(I0, M6);
       DM(I1, M6) = F0;
       R0 = 0x2e5924;
@@ -1007,50 +814,36 @@ wr_ib_ret_71.:
       R0 = 0x2e672c;
       I1 = R0;
       R11 = 0x8;
-      R12 = 0xbde7c5;                        // return address - 1: wr_ib_ret_72. - 1
+      R12 = 0xbde644;                        // return address - 1: wr_ib_ret_59. - 1
       I12 = R12;
-      JUMP 0xbde858;                         // -> wr_ib_sub_copy8.
-.GLOBAL wr_ib_ret_72.;
-wr_ib_ret_72.:
-.GLOBAL wr_ib_else_70.;
-wr_ib_else_70.:
+      JUMP 0xbde6c1;                         // -> wr_ib_sub_copy8.
+.GLOBAL wr_ib_ret_59.;
+wr_ib_ret_59.:
+.GLOBAL wr_ib_else_57.;
+wr_ib_else_57.:
       R0 = DM(0x2e571c);
       R0 = PASS R0;
-      IF EQ JUMP 0xbde7e7;                   // -> wr_ib_else_73.
+      IF EQ JUMP 0xbde666;                   // -> wr_ib_else_60.
       R0 = 0x2e5a24;
       I0 = R0;
       R0 = 0x2e6e00;
       I1 = R0;
       R11 = 0x4;
-      R12 = 0xbde7e0;                        // return address - 1: wr_ib_ret_74. - 1
+      R12 = 0xbde65f;                        // return address - 1: wr_ib_ret_61. - 1
       I12 = R12;
-      JUMP 0xbde858;                         // -> wr_ib_sub_copy8.
-.GLOBAL wr_ib_ret_74.;
-wr_ib_ret_74.:
+      JUMP 0xbde6c1;                         // -> wr_ib_sub_copy8.
+.GLOBAL wr_ib_ret_61.;
+wr_ib_ret_61.:
       R0 = DM(I0, M6);
       DM(I1, M6) = F0;
       R0 = DM(I0, M6);
       DM(I1, M6) = F0;
       R0 = DM(I0, M6);
       DM(I1, M6) = F0;
-.GLOBAL wr_ib_else_73.;
-wr_ib_else_73.:
-      JUMP 0xbde7fd;                         // -> wr_ib_fi_75.
+.GLOBAL wr_ib_else_60.;
+wr_ib_else_60.:
 .GLOBAL wr_ib_else_3.;
 wr_ib_else_3.:
-      R1 = 0x200bd61c;
-      R0 = 0x0;
-      R13 = 0x20;
-      R11 = 0x20;
-.GLOBAL wr_ib_loop_76.;
-wr_ib_loop_76.:
-      I4 = R1;
-      DM(0, I4) = R0;
-      R1 = R13 + R1;
-      R11 = R11 - 1;
-      IF NE JUMP 0xbde7f3;                   // -> wr_ib_loop_76.
-.GLOBAL wr_ib_fi_75.;
-wr_ib_fi_75.:
       R8 = EMUCLK;
       DM(0x2ddff4) = R8;
       R9 = DM(0x2de0f0);
@@ -1085,8 +878,8 @@ wr_ib_fi_75.:
       JUMP 0x1c1ff2;                    // back into the routing: it sums the tracks' blocks into the main bus next
 .GLOBAL wr_ib_sub_copy8.;
 wr_ib_sub_copy8.:
-.GLOBAL wr_ib_loop_77.;
-wr_ib_loop_77.:
+.GLOBAL wr_ib_loop_62.;
+wr_ib_loop_62.:
       R0 = DM(I0, M6);
       DM(I1, M6) = F0;
       R0 = DM(I0, M6);
@@ -1104,7 +897,7 @@ wr_ib_loop_77.:
       R0 = DM(I0, M6);
       DM(I1, M6) = F0;
       R11 = R11 - 1;
-      IF NE JUMP 0xbde858;                   // -> wr_ib_loop_77.
+      IF NE JUMP 0xbde6c1;                   // -> wr_ib_loop_62.
       JUMP (M14, I12);
 .wr_inbus..end:
       .type wr_inbus.,STT_FUNC;

@@ -105,6 +105,8 @@ class Rig(PV.Rig):
             e.write(snd + PV.ARP_AT, bytes([0]))
             e.write(snd + PV.MOD_AT, struct.pack(">H", 0))
         e.write(sym["pv_ch"], bytes(16 * PV.CHORD))
+        if "pv_live" in sym:                            # (2026-12-02: the packed live flags, one.c pv_live)
+            e.write(sym["pv_live"], bytes(16))
         e.write(sym["pv_cur"], bytes(16))
         for n in ("pv_kept", "pv_hidden", "pv_taken", "para_live", "para_kept", "hold_seq", "hold_rel", "hold_count",
                   "hold_drops"):

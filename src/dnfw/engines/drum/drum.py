@@ -1,4 +1,4 @@
-"""DRUM: one synth drum machine, its sub type chosen by TYPE on page 1 H (scratch/drum-engine/design.md; docs/drum.md).
+"""DRUM: one synth drum machine, its sub type chosen by TYPE on page 1 H (scratch/drum-engine/design.md; docs/design/machines/drum.md).
 
 Stage 2a (2026-11-20): KICK, end to end; stage 2b: SNARE (snare.py); stage 2c: CLOSED and OPEN HAT (hats.py, CLOSED
 chokes OPEN on its track); stage 3: TOM (tom.py) and the re-voicing (scratch/drum-engine/drum_v3.py: KICK's sigh from
@@ -217,21 +217,21 @@ def half(p: Prog, L: C.Layout) -> None:
     def run():
         def snare():
             SN.half(p, L)
-            p.loop(L.W["n4"], 16, lambda: SN.sample(p, L))
+            M.kt_loop(p, L, "snare", lambda q: SN.sample(q, L))
 
         def hat():
             HA.half(p, L)
-            p.loop(L.W["n4"], 16, lambda: HA.sample(p, L))
+            M.kt_loop(p, L, "hat", lambda q: HA.sample(q, L))
 
         def tom():
             TO.half(p, L)
-            p.loop(L.W["n4"], 16, lambda: TO.sample(p, L))
+            M.kt_loop(p, L, "tom", lambda q: TO.sample(q, L))
 
         def cym():
             CY.half(p, L)
-            p.loop(L.W["n4"], 16, lambda: CY.sample(p, L))
-        on_type(snare, hat, tom, lambda: p.loop(L.W["n4"], 16, lambda: KI.sample(p, L)),
-                lambda: p.loop(L.W["n4"], 16, lambda: CL.sample(p, L)), cym)
+            M.kt_loop(p, L, "cym", lambda q: CY.sample(q, L))
+        on_type(snare, hat, tom, lambda: M.kt_loop(p, L, "kick", lambda q: KI.sample(q, L)),
+                lambda: M.kt_loop(p, L, "clap", lambda q: CL.sample(q, L)), cym)
 
     def zeros():
         p.iconst(0, 0)

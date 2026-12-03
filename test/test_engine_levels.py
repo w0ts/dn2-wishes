@@ -1,7 +1,7 @@
 """Our engines' levels against the stock synths' (2026-11-12, the User: "compare the engine levels, they should match
-approx, don't boost out of the blue"; docs/levels.md).
+approx, don't boost out of the blue"; docs/design/machines/levels.md).
 
-MEASURED is each engine at its defaults as v0.22 measured MD_LEVEL (docs/md.md): the SHARC runner, track 0 on the init
+MEASURED is each engine at its defaults as v0.22 measured MD_LEVEL (docs/design/md-mnm/md.md): the SHARC runner, track 0 on the init
 sound, note 60 at block 1, the amp stage's input (after the stock filter, before the amp), 341 blocks (227 ms), at the
 levels the engines had then (LEVELS_THEN). A held synth's band: its RMS within +-2 dB of stock WaveTone's; a hit's: its
 peak within +-2 dB of the stock synths' mean peak (WaveTone, FM TONE; FM DRUM and Swarmer do not render in the runner).

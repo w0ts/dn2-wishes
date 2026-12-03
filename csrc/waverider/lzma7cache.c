@@ -1,4 +1,4 @@
-/* 2026-11-11 (lzma-cache): the DSP program decoded once, kept on the +Drive (docs/lzma7.md, "The cache").
+/* 2026-11-11 (lzma-cache): the DSP program decoded once, kept on the +Drive (docs/design/system/lzma7.md, "The cache").
  * The User: "lzma is slower", "we have an item to do it once".
  *
  * Stock 1.12 uploads the DSP program (0x400cf4b0) from its boot routine at 0x400cf086, BEFORE the
@@ -14,8 +14,8 @@
  *   C_HDR                 the header: 'DN7C', version, length, CRC-32 of the program (the shipped
  *                         header's), the id (the stored section 7's first 24 bytes: its length, its
  *                         byte sum, the DN7Z header), a CRC-32 of those 40 bytes. Written LAST.
- *   C_DATA .. C_END - 1   the program, whole sectors (the tail past its length: whatever was in the
- *                         buffer, never read as the program)
+ *   C_DATA .. C_END - 1   the program, whole sectors (its last partial sector through the 512-byte
+ *                         buffer, zero past its length; 2026-11-24)
  *
  * A new firmware changes the id (another stream, another sum or CRC), so the copy is not used and is
  * written again. A copy cut by a power loss, erased (ERASE MOD DATA trims the range; a factory reset
@@ -48,6 +48,7 @@ _Static_assert(C_SPAN == DM_DSP_N, "the copy's sectors: dmove.h's");
 #define C_CHUNK 0x10000u                             /* the driver's largest call (64 KB) */
 
 extern uint32_t dn7_crc32(const uint8_t *p, uint32_t n);
+void mt_prog_dsp(uint32_t done, uint32_t total);   /* 2026-11-26: Multitone's bar on a guest boot (guestbar.c) */
 
 /* what this boot's copy did (for the emulator check and a PEEK on the unit):
  * 0 not tried (the +Drive not up, or a stock section 7), 1 loaded, 2 none valid (dn7c_why: 1 header
@@ -121,11 +122,6 @@ static void place(uint8_t *buf)
     c_hdr = DM_DSP_NEW;
 }
 
-static uint32_t whole(uint32_t len)
-{
-    return (len + 511u) & ~511u;
-}
-
 static uint32_t get32(const uint8_t *p)
 {
     return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
@@ -147,7 +143,29 @@ static int span(int write, uint8_t *buf, uint32_t bytes)
         int r = write ? DN7C_WRITE(C_DATA + off / 512u, n, buf + off) : DN7C_READ(C_DATA + off / 512u, n, buf + off);
         if (r)
             return -1;
+        if (!write)
+            mt_prog_dsp(off + n, bytes + 512u);        /* (the done tick follows the CRC: lzma7.c) */
     }
+    return 0;
+}
+
+/* 2026-11-24 (FILTER 2's program, 1,048,556 B: its whole sectors 1 B past the buffer, so no copy was kept or moved):
+ * the program's last partial sector, LEN's bytes past its whole sectors, through HDR (512 B, the driver's DMA buffer),
+ * never a whole sector into DST past LEN -> 0 ok. Any program up to C_ROOM fits: its sectors are C_SPAN - 1 */
+static int tail(int write, uint8_t *dst, uint32_t len)
+{
+    uint32_t at = len & ~511u, n = len - at;
+    if (!n)
+        return 0;
+    if (write) {
+        for (uint32_t i = 0; i < 512u; i++)
+            hdr[i] = i < n ? dst[at + i] : 0;
+        return DN7C_WRITE(C_DATA + at / 512u, 512u, hdr) ? -1 : 0;
+    }
+    if (DN7C_READ(C_DATA + at / 512u, 512u, hdr))
+        return -1;
+    for (uint32_t i = 0; i < n; i++)
+        dst[at + i] = hdr[i];
     return 0;
 }
 
@@ -168,7 +186,7 @@ static uint32_t header_fault(const uint8_t *id, uint32_t len, uint32_t crc)
 /* -> 1 when DST holds the program (LEN bytes, CRC-32 CRC) read from the copy of section 7 ID */
 int dn7c_load(const uint8_t *id, uint8_t *dst, uint32_t len, uint32_t crc)
 {
-    if (!drive_ok() || whole(len) > C_ROOM)
+    if (!drive_ok() || len > C_ROOM)
         return 0;
     place(dst);                                      /* v0.69.2: where the copy is (the move, once) */
     if (!c_hdr)
@@ -179,7 +197,7 @@ int dn7c_load(const uint8_t *id, uint8_t *dst, uint32_t len, uint32_t crc)
     }
     uint32_t why = header_fault(id, len, crc);
     if (!why) {
-        if (span(0, dst, whole(len))) {
+        if (span(0, dst, len & ~511u) || tail(0, dst, len)) {
             dn7c_state = 5;
             return 0;
         }
@@ -197,14 +215,16 @@ int dn7c_load(const uint8_t *id, uint8_t *dst, uint32_t len, uint32_t crc)
 /* the program just decoded and checked into DST: the copy for the next boot, its header last */
 void dn7c_store(const uint8_t *id, uint8_t *dst, uint32_t len, uint32_t crc)
 {
-    if (!drive_ok() || whole(len) > C_ROOM || !c_hdr)
+    if (!drive_ok() || len > C_ROOM || !c_hdr)
         return;                                      /* (c_hdr 0: dn7c_load could not tell the place) */
     for (uint32_t i = 0; i < 512u; i++)
         hdr[i] = 0;
-    if (DN7C_WRITE(C_HDR, 512u, hdr) || span(1, dst, whole(len))) {
+    if (DN7C_WRITE(C_HDR, 512u, hdr) || span(1, dst, len & ~511u) || tail(1, dst, len)) {
         dn7c_state = 4;
         return;
     }
+    for (uint32_t i = 0; i < 512u; i++)
+        hdr[i] = 0;
     put32(hdr, C_MAGIC);
     put32(hdr + 4, C_VERSION);
     put32(hdr + 8, len);

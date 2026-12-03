@@ -1,6 +1,6 @@
 """Offer the ARPEGGIATOR menu on MIDI tracks: one byte.
 
-`docs/ideas-backlog.md` section 10 asks the only question that decides how big
+`docs/plans/ideas-backlog.md` section 10 asks the only question that decides how big
 this feature is:
 
     Is the restriction a UI gate or an engine gate?

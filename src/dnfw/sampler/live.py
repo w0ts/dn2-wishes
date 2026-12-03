@@ -132,7 +132,7 @@ def slot_plays(word, base: int, slot: int, bank: int = 0) -> bool:
         return False
     count = SM.POOL_SLOTS if slot >= SM.REC_FIRST else word(base + 4)
     page = 0
-    if bank:                                    # v0.65: banks B..D, their own page (docs/banks.md)
+    if bank:                                    # v0.65: banks B..D, their own page (docs/design/system/banks.md)
         page = SM.BANK_AREA + (bank - 1) * SM.BANK_PAGE
         count = word(base + page + 4) if word(base + page) == SM.BANK_MAGIC else -1
     if not slot < count or (count >= 1 << 31) or count < 0:

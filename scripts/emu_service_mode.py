@@ -1,6 +1,6 @@
 """Maintenance mode under the emulator: what it starts, and what the service task answers.
 
-    # in WSL, with digikit's venv (docs/emulator.md):
+    # in WSL, with digikit's venv (docs/guides/tools/emulator.md):
     DT2_SECTIONS=/root/dn2-sections-111 /root/dn2-emu-venv/bin/python \\
         scripts/emu_service_mode.py [--limit 150000000] [--cmd "#HELLO" ...]
 
@@ -19,7 +19,7 @@ and **posted to the queue itself** -- the pointer into the ring buffer at the
 read index, and the count raised -- so the firmware's own receive
 (`0x40001928`) returns it. Nothing is redirected; the queue and the dispatcher
 run for real. Only the byte-level framing is skipped, and that is read in the
-code (`docs/service-commands.md`, "1.11: the whole path").
+code (`docs/research/coldfire/service-commands.md`, "1.11: the whole path").
 
 Only read-only commands are in the default list. Write commands are refused.
 """

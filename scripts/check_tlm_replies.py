@@ -1,4 +1,4 @@
-"""The emulator's answers to the telemetry request (docs/device-tests.md): the replies emu_waverider_menu.py's
+"""The emulator's answers to the telemetry request (docs/guides/tools/device-tests.md): the replies emu_waverider_menu.py's
 `sysex:FILE` step kept (FILE.replies.json) decoded as the harness would, and checked against what the step poked.
 
     python scripts/check_tlm_replies.py tlm_req.hex.replies.json [--hold-count N] [--hold-seq N]

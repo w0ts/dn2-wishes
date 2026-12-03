@@ -1,4 +1,4 @@
-"""SHFT: the reference model of a frequency shifter as a filter type (docs/shft.md).
+"""SHFT: the reference model of a frequency shifter as a filter type (docs/design/effects/shft.md).
 
 A frequency shifter moves every partial of the sound by the same number of Hz (a pitch
 shifter multiplies them), so harmonic sounds turn metallic and bell-like, small shifts

@@ -4,7 +4,7 @@
 
 Writes `out/arpmodes/section_3_MAIN_OS.bin` (what `dnfw mods` `arpmodes` must
 reproduce byte for byte). The `.syx` comes from `dnfw mods apply --mod
-arpmodes`. `docs/arp-hidden-modes.md` is the evidence this builds on: stock
+arpmodes`. `docs/research/coldfire/arp-hidden-modes.md` is the evidence this builds on: stock
 1.11 names eight modes, offers five, and plays CYCL for 4, 5, 6 and 7 alike.
 
 ## What it changes

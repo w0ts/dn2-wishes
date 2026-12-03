@@ -1,4 +1,4 @@
-"""AMP ON/OFF for the drum machines on the ColdFire (csrc/msel/ampsw.c, dnfw.waverider.ampsw, docs/live-select.md):
+"""AMP ON/OFF for the drum machines on the ColdFire (csrc/msel/ampsw.c, dnfw.waverider.ampsw, docs/design/ui/live-select.md):
 the gate's `drumamp` step, on the ColdFire emulator with the build installed over its own UI snapshot, the UI running.
 (The DSP's half, the bypass itself, is the `ampdsp` step: scripts/sharc_ampsw_step.py.)
 

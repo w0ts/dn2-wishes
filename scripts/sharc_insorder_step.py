@@ -1,8 +1,10 @@
 """The SHARC runner's insorder step (2026-11-11, the User: "i have the feeling insert 2 is BEFORE insert 1",
 then "DSP: always run in slot order"): track 1's two insert slots, every kind of pair, in real blocks of
 the build. The passes run by stage (pre at the voices, post at the FX sends, bus after the routing), so a
-slot 1 of CHOR, WIDE, FDN8 or XDLY with a slot 2 of a voice insert ran slot 2 first; since then slot 2
-moves to the bus pass, after slot 1 (dnfw.inserts.design.MOVERS).
+slot 1 of CHOR, WIDE, FDN8 or XDLY with a slot 2 of a voice insert ran slot 2 first; 2026-11-11..11-28 slot 2
+moved to the bus pass, after slot 1. 2026-11-28 (fx1-swap, the User): slot 2 is FX 1/3's BR swap, a voice insert at
+stock's place (the pre pass, before the filter): before a slot 1 of the post or bus pass, never moved; a post / bus
+type there is never run.
 
 Per pair, 8 blocks (the voices put at the routing's entry as sharc_mainmix_step does, FX returns zeroed):
 1. the order the DSP enters each point of a block: the pre pass, its one insert (design.INS_ONE_SW; at the
@@ -13,7 +15,6 @@ Per pair, 8 blocks (the voices put at the routing's entry as sharc_mainmix_step 
    and its reverse order differs, measured 2026-11-11);
 2. every voice buffer after the pre pass is dnfw.inserts.ref's, and every track block after the bus pass is
    dnfw.inserts.busref's, bit for bit (a moved slot 2 left out of the first, run in the second);
-3. the moved pairs' track block differs from its input after the bus pass (the moved insert did something).
 """
 
 from __future__ import annotations
@@ -105,8 +106,9 @@ def run(M5, snap, m2mach, m5img, sound, machines) -> dict:
         state = M5.init_on(snap, m2mach, m5img, warm=True)
         for b in range(BLOCKS):
             cur = {"seq": []}
-            for k, w in enumerate(D.pack(recs, 1 + b)):
-                m2.poke(state.state, D.GEN + 4 * k, w)
+            for at_, ws_ in D.areas(recs, 1 + b):    # (2026-11-28: both record areas)
+                for k, w in enumerate(ws_):
+                    m2.poke(state.state, at_ + 4 * k, w)
 
             def mark(name, extra=None, cur=cur):
                 def h(r):
@@ -158,10 +160,10 @@ def run(M5, snap, m2mach, m5img, sound, machines) -> dict:
 
     for name, (s1, s2) in CASES.items():
         caps, recs, info = one_case(s1, s2)
-        mv = D.moved(recs, 0)
+        mv = False                                      # (2026-11-28, fx1-swap: nothing moves to the bus any more)
         ok_run = len(caps) == BLOCKS and all(k in c for c in caps for k in ("in", "out", "bin", "bout"))
         pre_ok = bus_ok = ok_run
-        order_ok, changed = ok_run, 0
+        order_ok, changed, swap_first = ok_run, 0, ok_run
         pre_ref, bus_ref = R.Ref(), BR.BusRef()
         for c in caps if ok_run else []:
             bufs = [[bf(w) for w in c["in"][t]] for t in range(16)]
@@ -175,18 +177,20 @@ def run(M5, snap, m2mach, m5img, sound, machines) -> dict:
             both = stage(s1) == stage(s2) == "pre"           # the first voice playing it: slot 1, then 2
             e1, e2 = when(c["seq"], s1, False), when(c["seq"], s2, mv, 1 if both else 0)
             order_ok &= e1 is not None and e2 is not None and e1 < e2
+            swap_first &= e1 is not None and e2 is not None and e2 < e1
             changed += sum(1 for j in range(32) if c["bout"][0][0][j] != c["bin"][0][0][j])
         numbers[name] = {"run": info, "moved": mv, "sequence (last block)": caps[-1]["seq"] if caps else None,
                          "track 1 words changed by the bus pass": changed}
-        if stage(s1) == "bus" and stage(s2) == "post":  # not moved (the User's choice: a voice insert in
-            checks[f"{name}: still by stage, slot 2 (after the pan) before slot 1 (the bus)"] = ok_run and (
-                not order_ok)                           # slot 2 only); held so a change shows
+        # (2026-11-28, fx1-swap) slot 2 is a swap's: only a voice insert runs there, per voice in the pre pass (stock's
+        # place), so before a slot 1 of the post or bus pass; a post / bus type in it is never run
+        if stage(s2) != "pre":
+            checks[f"{name}: slot 2 of a post / bus type not run (a swap's slot)"] = ok_run and bus_ok and pre_ok
+        elif stage(s1) == "pre":
+            checks[f"{name}: slot 1 entered before slot 2 in every block"] = order_ok
         else:
-            checks[f"{name}: slot 1 entered before slot 2 in every block"
-                   f"{' (slot 2 moved to the bus)' if mv else ''}"] = order_ok
+            checks[f"{name}: the swap (pre pass, stock's place) entered before slot 1 ({stage(s1)}) in every block"] = (
+                ok_run and swap_first)
         checks[f"{name}: every voice buffer after the pre pass as dnfw.inserts.ref's"] = pre_ok
         checks[f"{name}: every track block after the bus pass as dnfw.inserts.busref's"] = bus_ok
-        if mv:
-            checks[f"{name}: the moved insert changes track 1's block on the bus"] = changed > 32
         print(f"    {name}: moved {mv}, order {order_ok}, pre {pre_ok}, bus {bus_ok}, changed {changed}", flush=True)
     return {"ok": all(checks.values()), "checks": checks, "numbers": numbers}

@@ -1,5 +1,5 @@
 """A voice's own clips and limiters (2026-11-20, clip-inner; the User: "NO DIGITAL CLIPPING. how clear can i make
-that?", "a synth with no effect on should not digitally clip and if it does, i want the alert"; docs/mixmeter.md).
+that?", "a synth with no effect on should not digitally clip and if it does, i want the alert"; docs/design/ui/mixmeter.md).
 
 The DSP's side, run as the model over a memory of its own: a stage that clips sets guard.CLIP_HIT, out_guard's
 clip_note turns it into the slot's bit in guard.CLIPMASK, and tdm_tx sends the mask in a clip packet in place of an

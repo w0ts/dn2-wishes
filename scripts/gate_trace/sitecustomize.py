@@ -210,3 +210,16 @@ if os.environ.get("DNFW_WRITEMAP"):
         from emulib import writemap as _writemap
         _writemap.install_process(os.environ["DNFW_WRITEMAP"])
 
+
+# 2026-12-02 (sram-p0): the SRAM pool watch (scripts/emulib/srampool.py): who reads and writes the SRAM the frame
+# borrows from stock (csrc/include/sram_pool.h). Set by scripts/emu_srampool.py (the gate's srampool step)
+if os.environ.get("DNFW_SRAMPOOL"):
+    if os.path.dirname(_here) not in sys.path:
+        sys.path.append(os.path.dirname(_here))
+    try:
+        import unicorn as _unicorn3                 # noqa: F401
+    except ImportError:
+        _unicorn3 = None
+    if _unicorn3 is not None:
+        from emulib import srampool as _srampool
+        _srampool.install_process(os.environ["DNFW_SRAMPOOL"])

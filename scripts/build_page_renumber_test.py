@@ -1,6 +1,6 @@
 """Build a test firmware that moves one page group's id, and re-routes it.
 
-**The experiment.** `docs/lfo4-feasibility.md` §3b revisited prices a real fourth
+**The experiment.** `docs/design/modulation/lfo4-feasibility.md` §3b revisited prices a real fourth
 LFO's page-id problem: the range test `(page - 0x1a) <= 2` is replicated **six**
 times, the bound is a literal `2` in all six, and the cheapest route is to
 *renumber* so LFO4 sits at page `0x1d` and the group living there moves up.
@@ -8,7 +8,7 @@ times, the bound is a literal `2` in all six, and the cheapest route is to
 That plan rests on a negative: **nothing else names that page id.** The static
 evidence for it is worthless -- the scan returned four hits and all four were
 unrelated arithmetic (a pointer subtraction, a loop bound, two stack locals).
-`docs/PRINCIPLES.md` §19 says a negative is only as good as the instrument that
+`docs/guides/process/PRINCIPLES.md` §19 says a negative is only as good as the instrument that
 produced it, and this instrument's precision on this question measured zero.
 
 So v1 of this build asked the device instead: it moved **page `0x1d` to page
@@ -27,7 +27,7 @@ store.
 **v2, this build, adds the one byte that fixes it**: `moveq #29` -> `moveq #31`
 at `0x400dc71e`, which routes page `0x1f` into `0x42c64940` exactly as `0x1d`
 was routed. If the moved parameters come back to life, the renumbering route is
-proven end to end and LFO4's page id is free. See `docs/lfo4-feasibility.md`,
+proven end to end and LFO4's page id is free. See `docs/design/modulation/lfo4-feasibility.md`,
 "What the flash answered".
 
 ## What page 0x1d actually is -- a correction made before this was built
@@ -83,7 +83,7 @@ Twenty-two 4-byte writes into the parameter table, and **one byte of code** --
 an immediate in `param_set_tables_build`, asserted against its stock value
 before it is written. **Same length, no relocation**, nothing that alters how
 the image loads. Fully reversible by reflashing stock, over the recovery path
-`docs/flashing.md` records as proven on this instrument.
+`docs/guides/process/flashing.md` records as proven on this instrument.
 
 **Back up the +Drive first.** Page ids are believed to be a runtime grouping and
 not part of the stored format -- DNX's pattern format keys p-locks on parameter
@@ -247,7 +247,7 @@ def _check_geometry(name, field) -> None:
 
     Same guard as scripts/build_modmask_test.py and build_lfo4_test.py, and for
     the same reason: a wrong anchor into a dense table still yields plausible
-    strings. See docs/lfo4-feasibility.md, "The Stage 1 corrections".
+    strings. See docs/design/modulation/lfo4-feasibility.md, "The Stage 1 corrections".
     """
     for param_id, off, expected in [
         (6, F_LONG, "Machine Type"),

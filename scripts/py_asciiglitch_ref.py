@@ -16,7 +16,7 @@ CASES = [  # mirrors scripts/asciiglitch_cases.mjs
 
 out = pathlib.Path(sys.argv[1])
 out.mkdir(parents=True, exist_ok=True)
-pix = _read_pgm(pathlib.Path("site/art/chimera.pgm"))
+pix = _read_pgm(pathlib.Path("upstream-site/art/chimera.pgm"))
 for k, opts in enumerate(CASES):
     fr = asciiglitch.frames(lambda x, y: (x, y) in pix, **opts)
     (out / f"case{k}.bin").write_bytes(b"".join(bytes(f) for f in fr))

@@ -1,6 +1,6 @@
 """Boot from reset, then run the engine: the combination nothing has tested.
 
-    # in WSL, with digikit's venv (docs/emulator.md):
+    # in WSL, with digikit's venv (docs/guides/tools/emulator.md):
     DT2_SECTIONS=/root/dn2-sections-111 /root/dn2-emu-venv/bin/python -u \
         scripts/emu_boot_engine.py [--build out/lfo4-bridge] [--frames 8] \
         [--arp-mode 5 --arp-mode 6 --arp-max 6]
@@ -19,7 +19,7 @@ Two harnesses already exist and each misses half of it:
 
 The instrument does both. So this boots from reset -- the firmware's own
 loader copies our chunk, zeroes its BSS and calls its init -- and *then* enters
-evaluator A the way `emu_lfo4_tick.py` does, with the exception reporter hooked
+evaluator A the way `emu_lfo4_tick.py` did (removed with LFO4, 2026-11-29), with the exception reporter hooked
 throughout. If the loader leaves the code in a state the direct-install path
 never produces, this is where it shows.
 """
@@ -49,8 +49,16 @@ from unicorn.m68k_const import (UC_M68K_REG_A2, UC_M68K_REG_A6,   # noqa: E402
                                 UC_M68K_REG_A7, UC_M68K_REG_D0,
                                 UC_M68K_REG_PC, UC_M68K_REG_SR)
 
-from emu_lfo4_tick import (EVAL_A, MIRROR_AT, MIRROR_BYTES, RATE, REST,   # noqa: E402
-                           SET_FRAC, STATE, STATE_LEN, TRACKS)
+# (2026-11-29) the evaluator's call as emu_lfo4_tick.py made it, that script removed with LFO4: the same values here
+EVAL_A = 0x40137a06
+MIRROR_BYTES = 202
+STATE = (0x46808000, 0x46809000, 0x4680A000)   # lfo4's relocated LFO state (live, second, backup): zeroed, as before
+STATE_LEN = 2560
+TRACKS = 16
+REST = 0x4000                                   # every slot starts centred
+MIRROR_AT = 34                                  # the prologue's `lea %a0@(34),%a0`
+RATE = 0x402A132C                               # [0x402a132c], the evaluator's global scale argument
+SET_FRAC = bytes.fromhex("a93c000000204e75")      # movel #32,%macsr ; rts (the evaluator asserts the EMAC's FRAC mode)
 
 LOAD, SAVE = 0x400DD34E, 0x400DD80A     # (live, stored) and (stored, live, flag)
 SOUND_BYTES, STORED, VALUES_AT = 1163, 359, 28
@@ -104,7 +112,7 @@ class After:
         address, and d0 holds whatever the handler left -- which came back as
         **0**, for 330 calls in a row, in `emu_table_watch.py`'s first run. The
         project had already recorded this exact failure once
-        (`docs/lfo4-build-plan.md` §"Step 4a result") and the answer there was
+        (`docs/design/modulation/lfo4-build-plan.md` §"Step 4a result") and the answer there was
         to read memory instead. That works when the value is in memory; when
         what is being tested *is* the routine's answer, the fix is to stop the
         interrupt instead. Pass `masked=False` for a call that needs the
@@ -132,7 +140,7 @@ def table_read(after, sym, key, param):
     Not `call(ext_get, ...)`: a call into firmware-resident code can be
     interrupted, and then `emu_start` stops on its instruction count and hands
     back whatever d0 holds -- which came back as 0 once and read exactly like
-    "the value never arrived" (`docs/lfo4-build-plan.md` §"Step 4a result").
+    "the value never arrived" (`docs/design/modulation/lfo4-build-plan.md` §"Step 4a result").
     """
     for i in range(EXT_SLOTS):
         if after.long(sym["ext_key"] + 4 * i) == key:

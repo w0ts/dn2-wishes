@@ -1,6 +1,7 @@
-"""The Wishes builder page's bundle (tools/web/builder.html; scripts/web_bundle.py --wishes).
+"""The Wishes builder page's bundle (site/builder.html; scripts/web_bundle.py --wishes).
 
     python scripts/web_bundle.py --wishes BUILD.syx RELEASE OUTDIR [--uncleared-test | --local-test SHA256 | --hidden-test]
+    python scripts/web_bundle.py --wishes BUILD.syx RELEASE OUTDIR --from-tree
     python scripts/web_bundle.py --check-site OUTDIR
 
 One build per release, the whole mod (there is nothing to choose: the User, 2026-11-19, "everything
@@ -21,8 +22,13 @@ refuses the folder. It is for testing the route, never for publishing.
 --local-test SHA256 is --uncleared-test for ONE named TEST build that passed the brick-risk steps (no
 machine-readable record exists for it: the coordinator passes the sha256 from the build's .txt, and it is
 printed). The build must have exactly that sha256. The row gets "local_test": {"brick_risk_sha256": ...};
-the page honours it only on localhost, in a scripts/make_site.sh --preview site, with ?localtest=1, and
+the page honours it only on localhost, in a scripts/make_site.sh --preview site, and
 make_site.sh without --preview and --check-site both refuse such a row. Never for publishing.
+
+--from-tree (scripts/local_bundles.py only, the User 2026-12-03: "it is just not normal it takes over a minute to
+build 2 pages"): the --local-test row for THIS tree, from ONE build: the traced build is written to BUILD.syx (an output
+here) and its sha256 is the row's; the zip-alone rebuild (a second build, its planner as apopt.wasm under node) is
+skipped. A local preview only; every bundle meant for a page that publishes keeps the zip-alone check.
 
 --hidden-test (the User, 2026-11-22: "a secret key (like shift + click) on the web flasher ... just for me to
 test flashing"): ONE TEST build that passed the brick-risk steps, for the public page's hidden entry (Shift+click on
@@ -111,7 +117,7 @@ def traced_build(paths: dict[str, pathlib.Path], work: pathlib.Path) -> tuple[st
     from dnfw.mnm import tables
     files = {pathlib.Path(m.__file__).resolve() for k, m in list(sys.modules.items())
              if k.split(".")[0] == "dnfw" and getattr(m, "__file__", None)}
-    files |= {pathlib.Path(p) for p in touched if p.startswith(str(SRC / "dnfw")) and not p.endswith(".pyc")}
+    files |= {pathlib.Path(p) for p in touched if p.startswith(str(SRC / "dnfw")) and "__pycache__" not in pathlib.Path(p).parts}
     out = {str(f.relative_to(SRC)): f.read_bytes() for f in files}
     # 2026-11-22: files the build reads beside the package (csrc/..., e.g. PERC's constant pool perc_pool.json, read by
     # dnfw.waverider.dsp at the tree's root): zipped under _root/, which the worker (and ISOLATED) copy to the code's parent
@@ -140,7 +146,7 @@ def isolated_rebuild(zbytes: bytes, mod_version: str, paths: dict[str, pathlib.P
     """the zip's build, run as builder-worker.js runs it (the zip in RUN/code, VERSION in RUN, nothing
     from this repository, no build variable inherited) -> its sha256, or the error's last line"""
     env = {k: v for k, v in os.environ.items() if k not in BUILD_ENV}
-    # v0.65.1 (upstream's packer, docs/packer.md): the planner as the browser runs it, apopt.wasm (here under node),
+    # v0.65.1 (upstream's packer, docs/design/system/packer.md): the planner as the browser runs it, apopt.wasm (here under node),
     # not the native library: the zip must rebuild the cleared file through the WebAssembly the page uses
     env["DNFW_APOPT"] = "node"
     with tempfile.TemporaryDirectory() as td:
@@ -184,7 +190,22 @@ ROW_KEYS = ("release", "mod_version", "os", "file", "sha256", "gate", "zip", "zi
             "dn2_sha256", "budgets")
 
 
+def build_from_tree(build: pathlib.Path) -> tuple[str, dict[str, bytes], bool] | None:
+    """--from-tree: this tree's traced build, written to BUILD -> traced_build's result (None: Elektron's files missing)"""
+    paths = stock_paths()
+    missing = [k for k in ("dn2", "dt2", "md") if k not in paths or not paths[k].is_file()]
+    if missing:
+        print(f"missing Elektron files: {', '.join(missing)} (set DN2_OS112 and DN2_STOCK_DIR)")
+        return None
+    with tempfile.TemporaryDirectory() as td:
+        traced = traced_build(paths, pathlib.Path(td))
+        build.write_bytes((pathlib.Path(td) / "out.syx").read_bytes())
+    return traced
+
+
 def main(argv: list[str]) -> int:
+    from_tree = "--from-tree" in argv
+    argv = [a for a in argv if a != "--from-tree"]
     local_sha = None
     if "--local-test" in argv:
         i = argv.index("--local-test")
@@ -200,13 +221,23 @@ def main(argv: list[str]) -> int:
         print(__doc__)
         return 2
     build, release, outdir = pathlib.Path(args[0]), args[1], pathlib.Path(args[2])
+    traced = None
+    if from_tree:
+        if local_sha is not None or hidden or "--uncleared-test" in argv:
+            print("--from-tree builds its own local test: no other test flag")
+            return 2
+        traced = build_from_tree(build)
+        if traced is None:
+            return 1
+        local_sha, test = traced[0], True
     want = hashlib.sha256(build.read_bytes()).hexdigest()
     if local_sha is not None:
         if want != local_sha:
             print(f"REFUSED: {build.name} has sha256 {want}, not the {local_sha} named for the local test")
             return 1
-        print(f"LOCAL TEST bundle: {build.name} sha256 {want}, the coordinator's word that its brick-risk steps passed "
-              "(not a release clearing). Page honours it on localhost, --preview site, ?localtest=1 only.")
+        print(f"LOCAL TEST bundle: {build.name} sha256 {want}, "
+              + ("built from this tree" if from_tree else "the coordinator's word that its brick-risk steps passed")
+              + " (not a release clearing). Page honours it on localhost, --preview site only.")
     rec_path = pathlib.Path(str(build) + ".gate.json")
     record = json.loads(rec_path.read_text()) if rec_path.is_file() else None
     if hidden and not test_cleared(record, want):
@@ -227,8 +258,10 @@ def main(argv: list[str]) -> int:
         print(f"missing Elektron files: {', '.join(missing)} (set DN2_OS112 and DN2_STOCK_DIR)")
         return 1
     mod_version = (ROOT / "VERSION").read_text().strip()
-    with tempfile.TemporaryDirectory() as td:
-        got, files, reads_mnm = traced_build(paths, pathlib.Path(td))
+    if traced is None:
+        with tempfile.TemporaryDirectory() as td:
+            traced = traced_build(paths, pathlib.Path(td))
+    got, files, reads_mnm = traced
     if got != want:
         print(f"the browser's route here gives {got}, not {build.name}'s {want}")
         return 1
@@ -237,8 +270,8 @@ def main(argv: list[str]) -> int:
         print("this build reads the Monomachine OS: set DN2_STOCK_DIR to a folder with it")
         return 1
     zbytes = _zip(files)
-    iso = isolated_rebuild(zbytes, mod_version, paths, inputs)
-    if iso != want:
+    iso = "not checked (--from-tree)" if from_tree else isolated_rebuild(zbytes, mod_version, paths, inputs)
+    if not from_tree and iso != want:
         print(f"the zip alone does not rebuild {build.name}: {iso}")
         return 1
     from dn2patch import unzip
@@ -264,8 +297,9 @@ def main(argv: list[str]) -> int:
     rows = json.loads(man.read_text()) if man.is_file() else []
     rows = [row] + [r for r in rows if r.get("release") != release]
     man.write_text(json.dumps(rows, indent=1) + "\n")
-    print(f"{zname}: {len(files)} files, {len(zbytes):,} bytes; the zip alone rebuilds {want[:16]}...; "
-          f"inputs {', '.join(inputs)}")
+    print(f"{zname}: {len(files)} files, {len(zbytes):,} bytes; "
+          + (f"the zip alone rebuilds {want[:16]}...; " if not from_tree else "zip-alone rebuild not checked (--from-tree); ")
+          + f"inputs {', '.join(inputs)}")
     if gate is None:
         print("NOT CLEARED: no gate record clears this file. The page will offer no Save, and "
               "--check-site refuses this folder.")

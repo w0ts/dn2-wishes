@@ -1,4 +1,4 @@
-"""v0.65 PROJECT RAM banks in the ColdFire emulator (csrc/sampler/link.c, banks.h; docs/banks.md):
+"""v0.65 PROJECT RAM banks in the ColdFire emulator (csrc/sampler/link.c, banks.h; docs/design/system/banks.md):
 the `banks` scenario of `emu_waverider_menu.py`'s link16 step, with the +Drive and the DSP played
 by Python as link16's other scenarios.
 

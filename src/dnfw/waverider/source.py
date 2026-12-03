@@ -44,7 +44,7 @@ def clm_frame(body: bytes) -> int | None:
     **Not `dnfw.wavetable`'s reading**, which keeps every digit in the five
     characters after `<!>` -- right for Serum's `<!>2048 ...`, wrong for a
     shorter frame: `<!>256 00000000` reads as 2560. The LFO path (and its
-    parity twin `site/js/wavetable.js`) is left alone here because it ships;
+    parity twin `upstream-site/js/wavetable.js`) is left alone here because it ships;
     this module reads only the leading run of digits.
     """
     text = body.decode("latin1")

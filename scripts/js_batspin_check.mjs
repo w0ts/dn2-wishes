@@ -5,7 +5,7 @@
  *   node scripts/js_batspin_check.mjs --ref OUT_DIR
  */
 import { readFileSync } from "node:fs";
-import { frames } from "../site/js/batspin.js";
+import { frames } from "../upstream-site/js/batspin.js";
 import { markFromPgm } from "./asciiglitch_cases.mjs";
 
 export const CASES = [
@@ -14,7 +14,7 @@ export const CASES = [
   { resolve: 2, idleFrames: 1, stars: 0, smear: 0, spin: 0, zoom: 0 },
 ];
 const arg = (n) => { const i = process.argv.indexOf(`--${n}`); return i >= 0 ? process.argv[i + 1] : null; };
-const lit = markFromPgm(new Uint8Array(readFileSync("site/art/chimera.pgm")));
+const lit = markFromPgm(new Uint8Array(readFileSync("upstream-site/art/chimera.pgm")));
 let ok = true;
 CASES.forEach((opts, k) => {
   const js = frames(lit, opts);

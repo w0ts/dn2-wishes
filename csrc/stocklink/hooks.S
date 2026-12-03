@@ -29,6 +29,8 @@
 |    0x800053a4): stock's memcpy 0x40134770 in 32-byte blocks instead of 16, then longs, then bytes, its registers
 |    left as stock's leaves them (d0 dst, d1 16, a0/a1 past the ends); stock's own routine for a copy under 32 bytes
 |    or whose two areas overlap (there the block size could change the bytes).
+| 10. (2026-12-02, DN2_REPLY2X, dnfw.waverider.pages.reply2x_on) the audio frame's copy is not made: the two buffers
+|    swap roles (section 10 below), stock's readers of the copy and of the raw reply follow two pointers.
 |
 | All of it only with DN2_STOCK_LINK_FAST (dnfw.waverider.pages.stock_link_fast_on, on by default; the User
 | 2026-11-18: "allow if bit identical yes and add a flag to switch back if needed"): off, nothing here is built, no
@@ -40,8 +42,69 @@
 | ---- 1. the SPI frame's staging fill --------------------------------------------------------------------------
 | in: a2 the frame's length (arg 1), a3 the frame (arg 2), d1 L = min(boot length, 2800). d0/d2/a0/a1 free (the
 | routine saved d2/a2/a3; after 0x400cfab4 only d0 is written before they are restored).
+| 2026-11-26 (t9: the DRUM buzz on the User's DN2, docs/design/machines/drum.md "A frame played twice"): the link's own record,
+| read only by the host (the test channel's PEEK, worktrees' capture_next2.py; nothing in the firmware reads it). This
+| is reached only by a push the SR test let through (stock skips the whole routine while DSPI SR bit 28 is clear, with
+| no timeout: one transfer that never ends stops every later push), so for the audio interrupt's frame:
+|   skl_pushes     pushes made (cumulative)
+|   skl_push_at    the frame count (0x4058f8d4) at the last one: FRAMES - skl_push_at = audio frames since
+|   skl_push_gap   the most audio frames between two pushes since power-on (1: none skipped; the boot's hold-off
+|                  of 1,500 frames comes before the first push and is not counted)
+|   skl_rx_last    the DSP's block count (block_count.asm, reply word 2) in the last transfer's reply
+|   skl_rx_same    pushes whose reply carried the same count as the push before (the SHARC sent no new reply)
+|   skl_rx_run, skl_rx_runmax   such pushes in a row now, and the most in a row
+| It writes only these words (in our chunk) and d0/d2 (free here; a3 still the frame, a2 its length; with DN2_REPLY2X a0 too, free as well); the flags are
+| set again by the cmpa after it. scripts/check_stocklink.py's fill check holds every other byte and register to
+| stock's.
+FRAMES  = 0x4058F8D4
         .globl  skl_fill
 skl_fill:
+        cmpa.l  #0x80005E60, %a3                | the audio interrupt's frame (the service push sends 0x4244198c)
+        bne.w   8f
+        move.l  FRAMES, %d0
+        move.l  %d0, %d2
+        sub.l   skl_push_at, %d2                | audio frames since the last push
+        move.l  %d0, skl_push_at
+        tst.l   skl_pushes
+        beq.s   1f                              | the first push: no gap yet
+        cmp.l   skl_push_gap, %d2
+        bls.s   1f
+        move.l  %d2, skl_push_gap
+1:      addq.l  #1, skl_pushes
+        move.l  skl_fcount, %d0                 | 2026-11-26 (link-wd): the frame counter, 1..0xFFFF (never 0: 0 is
+        addq.l  #1, %d0                         | "no counter" to the DSP, as stock's frame has it)
+        andi.l  #0xFFFF, %d0
+        bne.s   3f
+        moveq   #1, %d0
+3:      move.l  %d0, skl_fcount
+        mvz.w   34(%a3), %d2                    | 2026-11-28 (the frame record ring, below): a frame with a trigger mask
+        mvz.w   36(%a3), %d0                    | (note on / note off / filter env trig / off: the frame's +34..+41)
+        or.l    %d0, %d2
+        mvz.w   38(%a3), %d0
+        or.l    %d0, %d2
+        mvz.w   40(%a3), %d0
+        or.l    %d0, %d2
+        beq.s   6f
+        bsr.w   skl_frring                      | is recorded (one in ~100 pushes: events are rare)
+6:
+#if DN2_REPLY2X
+        jsr     skl_rxw2                        | (10.: the same 6 bytes, the hot code after it unmoved) the DSP's
+                                                | block count in the last transfer's reply (word 2): the published one
+#else
+        move.l  0x80001A28, %d0                 | the DSP's block count in the last transfer's reply (word 2)
+#endif
+        cmp.l   skl_rx_last, %d0
+        bne.s   2f
+        addq.l  #1, skl_rx_same
+        addq.l  #1, skl_rx_run
+        move.l  skl_rx_run, %d0
+        cmp.l   skl_rx_runmax, %d0
+        bls.s   8f
+        move.l  %d0, skl_rx_runmax
+        bra.s   8f
+2:      move.l  %d0, skl_rx_last
+        clr.l   skl_rx_run
+8:
         cmpa.l  #2688, %a2
         bne.w   9f
         cmpi.l  #2748, %d1
@@ -62,16 +125,278 @@ skl_fill:
         .endr
         move.w  #0x0801, %d0                    | entry 1,373, the last: CONT off, EOQ on
         move.w  %d0, 4*29(%a0)
-        jmp     0x400CFAB4                      | the DMA start, as stock
+        cmpa.l  #0x80005E60 + 2688, %a3         | 2026-11-26 (link-wd): the audio interrupt's frame (a3 past it): the
+        bne.s   7f                              | frame counter into entry 21's data half (the frame's bytes 42..43)
+        move.l  skl_fcount, %d0
+        move.w  %d0, 0x80002510 + 4*21 + 2
+7:      jmp     0x400CFAB4                      | the DMA start, as stock
 9:      move.l  %a2, %d0                        | any other length: stock's (the two instructions the jmp displaced)
         cmpa.l  #2800, %a2
         jmp     0x400CFA62                      | (ble.s on these flags)
 
+| ---- the frame record ring (2026-11-28, remote debugging step 3; docs/design/system/frame-ring.md) ----------------------
+| Called from skl_fill (above) for a push of the audio interrupt's frame whose +34..+41 trigger masks are not all 0. Copies
+| the frame's 220-byte header (note, trigger, level, machine, filter arrays), the slot map's words (2,648..2,683: the track
+| of each slot at 2,650 + 2 s) and the push's clock, counter and push count into the next of FR_N entries of FR_ENTRY bytes
+| at FR_RAM (header FR_HEAD = 64 B: magic 'FRR1', entry size, entries, total, then the three layout words), and moves on.
+| Read only by the host (PEEK, dn2tools.framering): nothing in the firmware reads it. The entry's first word (its sequence
+| number = the new total) is written last, 0 while the entry is written, so a reader sees a whole entry or none.
+| in: a3 the frame. Uses d0, d2, a0, a1 (all free in skl_fill); writes only the ring and skl_fr_ptr.
+        .globl  skl_frring
+skl_frring:
+        move.l  skl_fr_ptr, %d0
+        bne.s   4f
+        lea     FR_RAM, %a0                     | the first record since the load: the header (the RAM may hold the
+        move.l  #0x46525231, (%a0)              | last run's ring: entries are trusted only by their sequence numbers)
+        move.l  #FR_ENTRY, %d2
+        move.l  %d2, 4(%a0)
+        move.l  #FR_N, %d2
+        move.l  %d2, 8(%a0)
+        clr.l   12(%a0)
+        move.l  #220, %d2
+        move.l  %d2, 16(%a0)                   | the header bytes copied from the frame's byte 0
+        move.l  #2648, %d2
+        move.l  %d2, 20(%a0)                  | where the slot-map words copied start in the frame
+        move.l  #36, %d2
+        move.l  %d2, 24(%a0)                    | ... and how many bytes
+        lea     64(%a0), %a0
+        move.l  %a0, %d0
+4:      movea.l %d0, %a0
+        clr.l   (%a0)+
+        move.l  FRAMES, (%a0)+
+        move.l  skl_fcount, (%a0)+
+        move.l  skl_pushes, (%a0)+
+        movea.l %a3, %a1
+        .rept   55
+        move.l  (%a1)+, (%a0)+
+        .endr
+        lea     2648(%a3), %a1
+        .rept   9
+        move.l  (%a1)+, (%a0)+
+        .endr
+        move.l  FR_RAM + 12, %d2
+        addq.l  #1, %d2
+        move.l  %d2, FR_RAM + 12
+        movea.l %d0, %a0
+        move.l  %d2, (%a0)                      | the sequence number last
+        lea     FR_ENTRY(%a0), %a0
+        cmpa.l  #FR_RAM + 64 + FR_N * FR_ENTRY, %a0
+        blo.s   5f
+        lea     FR_RAM + 64, %a0
+5:      move.l  %a0, skl_fr_ptr
+        rts
+
+| ---- 9. the push watchdog (2026-11-26, link-wd; docs/design/machines/drum.md "A frame played twice", "The watchdog") ----------
+| At 0x400cf960 (the SR test: move.l 0xec03802c,%d0 ; btst #28,%d0; then beq.w to the routine's exit 0x400cfb04).
+| Stock skips the push while DSPI SR bit 28 (EOQF) is clear, with no timeout: one transfer that never ends stops
+| every later push until power-off. Here, as stock, with three additions:
+|  - a push that passes records the DSPI's transfer count (TCR, its high half TCNT: the 16-bit SPI frames clocked
+|    out since power-on) in skl_wd_tcnt0 and sets the skip run to 0;
+|  - a skip of the audio interrupt's frame (a3 0x80005e60; the service push 0x4244198c is not counted) adds 1 to
+|    skl_wd_run; under WD_N in a row it is stock's skip (d0 the SR word, as stock leaves it);
+|  - the WD_N-th skip in a row re-arms the link (skl_wd_fire below) and counts it (skl_wd_fires).
+| A healthy transfer (2,748 bytes at SCK = f/3) ends within its frame; WD_N = 16 frames (10.7 ms) would need SCK under
+| 2.1 MHz. Nothing here runs on a push that passes but the TCR read and two stores.
+DSPI_MCR  = 0xEC038000
+DSPI_TCR  = 0xEC038008
+DSPI_SR   = 0xEC03802C
+EDMA_ES   = 0xFC044004
+EDMA_ERRL = 0xFC04402C                          | write 1 to clear (channels 0..31)
+EDMA_SERQ = 0xFC044018                          | (stock's own order: CERQ 29, 28 before a push, SERQ 29, 28 after)
+EDMA_CERQ = 0xFC044019
+TCD28     = 0xFC045380                          | eDMA 28: POPR -> 0x80001a20 (the reply), 16-bit
+TCD29     = 0xFC0453A0                          | eDMA 29: 0x80002510 (the staging, a PUSHR long an entry) -> PUSHR
+MCR_RUN   = 0x80010C00                          | stock's init (0x400cf5fa): master, PCS0 idle high, both FIFOs
+                                                | cleared, not halted
+WD_N      = 16
+        .globl  skl_wd
+skl_wd:
+        move.l  DSPI_SR, %d0                    | stock's two instructions (0x400cf960)
+        btst    #28, %d0
+        beq.s   1f
+        movea.l DSPI_TCR, %a0                   | a push: the count before it (a0/a1: the push sets both before
+        move.l  %a0, skl_wd_tcnt0               | it reads them; the fill check skips them as for skl_fill)
+        clr.l   skl_wd_run
+        jmp     0x400CF96E                      | the push, as stock (its cmpa sets the flags again)
+1:      cmpa.l  #0x80005E60, %a3                | the audio interrupt's frame only
+        bne.s   8f
+        movea.l skl_wd_run, %a0
+        addq.l  #1, %a0
+        move.l  %a0, skl_wd_run
+        cmpa.l  #WD_N, %a0
+        bcc.w   skl_wd_fire
+8:      jmp     0x400CFB04                      | stock's skip (d0 the SR word, the flags of its btst unread there)
+
+| The re-arm. Each step names the fact it rests on; anything not proved on the unit says so (docs/design/machines/drum.md).
+|  1. eDMA 29 and 28's requests off (stock's CERQ, as before each push); wait (bounded) for a minor loop under way.
+|  2. The record: SR, MCR, the eDMA error status and error bits, TCNT, CITER and CSR of eDMA 29.
+|  3. k, the words of the stopped frame the SHARC already holds, two ways:
+|       kt = TCNT now - TCNT at the push (16 bits: the frames clocked out; the documented TCNT, never read by stock:
+|            unverified on the unit),
+|       kd = the entries eDMA 29 took from the staging (1374 - CITER, or all when its DONE is set) - TXCTR (SR 15:12,
+|            the entries still in the transmit FIFO).
+|     Resume only when both agree and 0 < k < W (W = the frame's words: min(link length, 2800) / 2, 1,374):
+|     the rest of the SAME staged frame (entries k .. W-1, still intact: only the push's fill writes the staging)
+|     is sent, so the SHARC's receive DMA, k words into its frame, completes it in step; this frame's push is
+|     skipped (the resumed transfer is this frame's), the next one is normal. Otherwise (k = 0: nothing went out;
+|     the two counts disagree; k out of range or the counter wrapped) the link is re-armed fresh and this frame's
+|     push goes (stock's push from 0x400cf96e: both TCDs, the FIFOs, the flags, the requests). Whether the SHARC's
+|     SPI re-synchronises on chip select by itself is unverified (no ADSP-2156x manual here).
+|  4. Both ways: the DSPI halted, its FIFOs cleared, the eDMA error bits of 28/29 cleared (ERRL, write-1-to-clear),
+|     the DSPI running again as stock's init leaves it (MCR_RUN).
+| Uses d0-d2/a0/a1 (d1/d2 saved; d0, a0, a1 are the push's or free at stock's exit). Peripheral writes: listed
+| one by one in scripts/check_stocklink.py's wd check, which holds them.
+skl_wd_fire:
+        lea     -8(%sp), %sp
+        movem.l %d1-%d2, (%sp)
+        clr.l   skl_wd_run
+        addq.l  #1, skl_wd_fires
+        move.l  0x4058F8D4, %d0                 | the frame count at the re-arm
+        move.l  %d0, skl_wd_at
+        moveq   #29, %d0                        | 1. requests off
+        move.b  %d0, EDMA_CERQ
+        moveq   #28, %d0
+        move.b  %d0, EDMA_CERQ
+        moveq   #64, %d1                        | a minor loop under way (CSR ACTIVE, bit 6) ends in a few cycles
+2:      mvz.w   TCD29 + 0x1E, %d0
+        btst    #6, %d0
+        beq.s   3f
+        subq.l  #1, %d1
+        bne.s   2b
+3:      move.l  DSPI_SR, %d0                    | 2. the record
+        move.l  %d0, skl_wd_sr
+        move.l  DSPI_MCR, %d0
+        move.l  %d0, skl_wd_mcr
+        move.l  EDMA_ES, %d0
+        move.l  %d0, skl_wd_es
+        move.l  EDMA_ERRL, %d0
+        move.l  %d0, skl_wd_err
+        mvz.w   TCD29 + 0x14, %d0               | CITER (ELINK off: 15 bits)
+        move.l  %d0, skl_wd_citer
+        mvz.w   TCD29 + 0x1E, %d0
+        move.l  %d0, skl_wd_csr
+        move.l  DSPI_TCR, %d0                   | 3. kt
+        move.l  %d0, skl_wd_tcnt
+        sub.l   skl_wd_tcnt0, %d0
+        swap    %d0
+        andi.l  #0xFFFF, %d0
+        move.l  %d0, skl_wd_kt
+        move.l  0x42441958, %d1                 | W = min(the link length, 2800) / 2, as the push's
+        cmpi.l  #2800, %d1
+        bls.s   4f
+        move.l  #2800, %d1
+4:      lsr.l   #1, %d1
+        move.l  skl_wd_csr, %d2                 | kd = (DONE ? W : W - CITER) - TXCTR
+        btst    #7, %d2
+        bne.s   5f
+        move.l  skl_wd_citer, %d2
+        andi.l  #0x7FFF, %d2
+        bra.s   6f
+5:      moveq   #0, %d2
+6:      neg.l   %d2
+        add.l   %d1, %d2
+        move.l  skl_wd_sr, %d0
+        lsr.l   #8, %d0
+        lsr.l   #4, %d0
+        andi.l  #0xF, %d0
+        sub.l   %d0, %d2
+        move.l  %d2, skl_wd_kd
+        move.l  skl_wd_kt, %d0
+        cmp.l   %d0, %d2                        | the two counts agree?
+        bne.w   20f
+        tst.l   %d0
+        beq.w   20f                             | k = 0: nothing went out
+        cmp.l   %d1, %d0
+        bcc.w   20f                             | k >= W: out of range
+        | -- resume: entries k .. W-1 of the staged frame, replies to 0x80001a20 + 2k (d0 = k, d1 = W)
+        addq.l  #1, skl_wd_resumes
+        move.l  %d0, skl_wd_k
+        sub.l   %d0, %d1                        | d1 = W - k, the words left
+        bsr.w   skl_wd_halt                     | 4.
+        move.l  %d0, %d2
+        lsl.l   #2, %d2
+        addi.l  #0x80002510, %d2
+        move.l  %d2, TCD29 + 0x00               | eDMA 29, as the push programs it but from entry k
+        move.w  #0x0202, %d2
+        move.w  %d2, TCD29 + 0x04
+        moveq   #4, %d2
+        move.w  %d2, TCD29 + 0x06
+        move.l  %d2, TCD29 + 0x08
+        moveq   #0, %d2
+        move.l  %d2, TCD29 + 0x0C
+        move.l  #0xEC038034, %d2
+        move.l  %d2, TCD29 + 0x10
+        move.w  %d1, TCD29 + 0x14
+        moveq   #0, %d2
+        move.w  %d2, TCD29 + 0x16
+        move.l  %d2, TCD29 + 0x18
+        move.w  %d1, TCD29 + 0x1C
+        moveq   #8, %d2
+        move.w  %d2, TCD29 + 0x1E
+        move.l  #0xEC03803A, %d2                | eDMA 28, its replies from word k on
+        move.l  %d2, TCD28 + 0x00
+        move.w  #0x0101, %d2
+        move.w  %d2, TCD28 + 0x04
+        moveq   #0, %d2
+        move.w  %d2, TCD28 + 0x06
+        moveq   #2, %d2
+        move.l  %d2, TCD28 + 0x08
+        moveq   #0, %d2
+        move.l  %d2, TCD28 + 0x0C
+        move.l  %d0, %d2
+        add.l   %d2, %d2
+#if DN2_REPLY2X
+        add.l   skl_rdst, %d2                   | (10.: the buffer the stopped push was filling)
+#else
+        addi.l  #0x80001A20, %d2
+#endif
+        move.l  %d2, TCD28 + 0x10
+        move.w  %d1, TCD28 + 0x14
+        moveq   #2, %d2
+        move.w  %d2, TCD28 + 0x16
+        moveq   #0, %d2
+        move.l  %d2, TCD28 + 0x18
+        move.w  %d1, TCD28 + 0x1C
+        moveq   #8, %d2
+        move.w  %d2, TCD28 + 0x1E
+        move.l  DSPI_SR, %d2                    | every flag cleared, as the push (0x400cfae4)
+        bset    #28, %d2
+        move.l  %d2, DSPI_SR
+        moveq   #29, %d2                        | requests on, as the push (0x400cfaf4)
+        move.b  %d2, EDMA_SERQ
+        moveq   #28, %d2
+        move.b  %d2, EDMA_SERQ
+        movem.l (%sp), %d1-%d2
+        lea     8(%sp), %sp
+        jmp     0x400CFB04                      | this frame's push skipped: the resumed transfer is its
+20:     | -- fresh: the link re-armed, then this frame's push as stock
+        clr.l   skl_wd_k                        | (0: the last re-arm was a fresh one)
+        bsr.w   skl_wd_halt                     | 4.
+        movem.l (%sp), %d1-%d2
+        lea     8(%sp), %sp
+        jmp     0x400CF96E                      | the push, as stock
+
+| 4.: halt the DSPI with both FIFOs cleared, the error bits of eDMA 28/29 cleared, the DSPI running as stock's init
+| leaves it. d2 used.
+skl_wd_halt:
+        move.l  #MCR_RUN + 1, %d2               | HALT (bit 0) with CLR_TXF/CLR_RXF
+        move.l  %d2, DSPI_MCR
+        move.l  #0x30000000, %d2                | ERRL bits 29, 28
+        move.l  %d2, EDMA_ERRL
+        move.l  #MCR_RUN, %d2
+        move.l  %d2, DSPI_MCR
+        rts
+
 | ---- 7. the reply copy -----------------------------------------------------------------------------------------
 MEMCPY  = 0x40134770
 | in: the caller's return, dst, src, n (stock's memcpy's arguments, jsr'd at 0x400cf956)
+#if DN2_REPLY2X
+        .globl  skl_rcopy0                      | (10.: skl_rcopy is the flip's entry, which comes here for any copy
+skl_rcopy0:                                     | but the audio frame's; this code unmoved in the hot layout)
+#else
         .globl  skl_rcopy
 skl_rcopy:
+#endif
         movea.l 4(%sp), %a1                     | dst
         movea.l 8(%sp), %a0                     | src
         move.l  12(%sp), %d0                    | n
@@ -346,15 +671,25 @@ skl_rxclr:
         .irp    k, 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63
         movem.l %d0-%d7, 32*\k(%a0)
         .endr
+#if DN2_REPLY2X
+        jsr     skl_rrec                        | (10.: the published reply's records; 6 bytes as the lea)
+#else
         lea     0x800053C0, %a0
+#endif
         movem.l %d0-%d7, (%a0)
         movem.l %d0-%d7, 32(%a0)
         movem.l %d0-%d4, 64(%a0)
         movem.l (%sp), %d2/%d4-%d7
         lea     20(%sp), %sp
         pea     0x54
+#if DN2_REPLY2X
+        jsr     skl_rrec                        | (10.: stock's arguments and a0, of the published buffer; 12 bytes
+        move.l  %a0, -(%sp)                     | as stock's two instructions)
+        lea     0x54(%a0), %a0
+#else
         pea     0x800053C0
         lea     0x80005414, %a0
+#endif
         lea     0x4013419C, %a2
         moveq   #11, %d3
         moveq   #16, %d1
@@ -381,6 +716,8 @@ OUT1    = 0x4664C074
         .globl  skl_usbout
 skl_usbout:
         lea     OUT1, %a4
+        tst.l   cue_usb                         | 2026-11-30: a track cued (csrc/cue): the headphone mix, below
+        bne.w   20f
         tst.b   0x80005362
         bne.s   1f
         clr.l   %d0                             | not streaming: stock's clear of both channels (0x4002777e)
@@ -425,7 +762,7 @@ skl_usbout:
         bsr.w   skl_ch                          | y2 <- B - 1 (mono only)
 6:      move.l  %d0, F_IX+12(%a3)
         | loop 1: per frame the distinct channels read once, then stock's two MACs (A's by d3, A+1's by d4), the store
-        clr.l   %d2                             | the frame i
+21:     clr.l   %d2                             | the frame i
 7:      bsr.w   skl_reads
         move.l  F_IX+0(%a3), %d0
         move.l  F_V(%a3,%d0.l*4), %d6
@@ -472,7 +809,11 @@ skl_usbout:
         lea     RXB, %a0
         lea     -56(%fp), %a1
         bra.s   10f
+#if DN2_REPLY2X
+9:      movea.l skl_rpub, %a0                   | (10.: as the getter's movea at 0x4002540c leaves it)
+#else
 9:      lea     0x800053A4, %a0
+#endif
         move.l  %d5, %d6
         addi.l  #-14, %d6
         asr.l   #1, %d6
@@ -482,6 +823,30 @@ skl_usbout:
 10:     lea     F_SIZE(%sp), %sp
         lea     GETTER, %a3
         jmp     0x40027768
+
+| 2026-11-30 (csrc/cue/cue.c): a track cued: the USB pair is the headphone mix, stock's two products a sample with
+| x = main (channels 0 and 1), y = the cued track's pair, d3 / d4 the balance's gains (cue_frame's cue_usb: on, d3,
+| d4, L, R), whatever USB OUT says (OFF included). The loops and the tail are the ones above (B = 1, main R).
+20:     move.l  cue_usb + 4, %d3
+        move.l  cue_usb + 8, %d4
+        lea     -F_SIZE(%sp), %sp
+        movea.l %sp, %a3
+        clr.l   F_ND(%a3)
+        clr.l   F_V+16(%a3)
+        moveq   #0, %d0
+        bsr.w   skl_ch                          | x1 <- main L
+        move.l  %d0, F_IX+0(%a3)
+        move.l  cue_usb + 12, %d0
+        bsr.w   skl_ch                          | y1 <- the track's L
+        move.l  %d0, F_IX+4(%a3)
+        moveq   #1, %d0
+        bsr.w   skl_ch                          | x2 <- main R
+        move.l  %d0, F_IX+8(%a3)
+        move.l  cue_usb + 16, %d0
+        bsr.w   skl_ch                          | y2 <- the track's R
+        move.l  %d0, F_IX+12(%a3)
+        moveq   #1, %d5                         | B (the tail's registers as after a getter call of channel 1)
+        bra.w   21b
 
 | skl_ch: channel D0 -> its index among this frame's distinct channels (added when new). Keeps d2-d7/a2-a4.
 skl_ch:
@@ -540,6 +905,180 @@ skl_reads:
         bge.s   1b
         rts
 
+| ---- 10. the reply as a flipped double buffer (2026-12-02, claude/reply2x; docs/design/system/reply-double-buffer.md) --
+| Stock: eDMA 28 writes each transfer's reply into RB0 (0x80001a20); at the next frame's link call (order 5, before its
+| push) memcpy copies RB0 -> RB1 (0x800053a4, 2,748 B), and every reader reads RB1. Here the two buffers swap roles
+| instead: skl_rpub is the published one (stock's RB1: what every reader of the copy reads), skl_rdst the one eDMA 28
+| fills (stock's RB0). At the audio frame's link call, when a full 2,748-byte push follows (link length 2,748, DSPI SR
+| EOQF set: the transfer into skl_rdst is complete), the two swap: the reply just received is published, the next
+| push fills the other buffer. That is the moment stock's copy is made, so every reader, early or late in the frame,
+| reads the same bytes as stock's copy (the early ones the previous reply, as before). Otherwise (no push now, or not a
+| full one) stock's copy is made, from skl_rdst into skl_rpub. A push of any length but 2,748 while RB1 is the
+| destination (it would run past RB1 into the frame at 0x80005e60) first goes back to stock's roles (skl_unflip).
+| The readers follow the pointers: stock's sites (jsr to the stubs below, scripts/check_stocklink.py rsites, rflip)
+| and ours (csrc/include/reply.h). Power-on: stock's roles (RB0 filled, RB1 published).
+RB0     = 0x80001A20
+RB1     = 0x800053A4
+RLEN    = 2748
+#if DN2_REPLY2X
+| Its own section, last in the hot layout (dnfw.waverider.cpage HOT): the hot code before it keeps its addresses.
+        .section .text.skl_reply, "ax", @progbits
+| skl_rcopy (0x400cf956, the jsr in place of stock's memcpy): the audio frame's copy (dst RB1, src RB0, n RLEN) goes
+| to the flip, any other to section 7's copy (skl_rcopy0).
+        .globl  skl_rcopy
+skl_rcopy:
+        move.l  4(%sp), %d0
+        cmpi.l  #RB1, %d0
+        bne.s   10f
+        move.l  8(%sp), %d0
+        cmpi.l  #RB0, %d0
+        bne.s   10f
+        move.l  12(%sp), %d0
+        cmpi.l  #RLEN, %d0
+        beq.s   skl_rflip
+        move.l  %d0, -(%sp)                     | any other length (stock never asks it: its two calls copy 2,748
+        move.l  skl_rdst, -(%sp)                | bytes or none): stock's copy as ours holds it, from the buffer
+        move.l  skl_rpub, -(%sp)                | eDMA 28 fills into the published one
+        jsr     skl_rcopy0
+        lea     12(%sp), %sp
+        rts
+10:     jmp     skl_rcopy0
+| in: the audio frame's copy. Out: stock's memcpy's registers (d0 RB1, d1 16, a0 RB0 + n, a1 RB1 + n).
+skl_rflip:
+        move.l  0x42441958, %d0                 | the link length: a full 2,748-byte transfer follows only then
+        cmpi.l  #RLEN, %d0
+        bne.s   2f
+        move.l  DSPI_SR, %d0                    | EOQF: the last transfer is done, the push follows (skl_wd reads
+        btst    #28, %d0                        | the same sticky bit: nothing clears it in between)
+        beq.s   2f
+        movea.l skl_rdst, %a0                   | the flip: the buffer just filled is published,
+        movea.l skl_rpub, %a1
+        move.l  %a1, skl_rdst                   | the published one is the next push's
+        bsr.w   skl_rset
+        bra.s   9f
+2:      movea.l skl_rdst, %a0                   | stock's copy, from the buffer eDMA 28 fills into the published one
+        movea.l skl_rpub, %a1
+        bsr.w   skl_cp
+9:      move.l  #RB1, %d0
+        moveq   #16, %d1
+        lea     RB0 + RLEN, %a0
+        lea     RB1 + RLEN, %a1
+        rts
+
+| skl_rrec (skl_rxclr): a0 = the published reply's records (+0x1c). The flags kept.
+skl_rrec:
+        movea.l skl_rpub, %a0
+        lea     0x1C(%a0), %a0
+        rts
+
+| skl_rxw2 (skl_fill's link record): d0 = the published reply's word 2 (the last transfer's, at the push). Uses a0.
+        .globl  skl_rxw2
+skl_rxw2:
+        movea.l skl_rpub, %a0
+        move.l  8(%a0), %d0
+        rts
+
+| skl_rset: a0 published.
+skl_rset:
+        move.l  %a0, skl_rpub
+        rts
+
+| skl_cp: RLEN bytes from a0 to a1 (long-aligned, apart): 85 x 32 + 28. Uses d0/d1/a0/a1.
+skl_cp:
+        lea     -28(%sp), %sp
+        movem.l %d2-%d7/%a2, (%sp)
+        moveq   #85, %d0
+1:      movem.l (%a0), %d1-%d7/%a2
+        lea     32(%a0), %a0
+        movem.l %d1-%d7/%a2, (%a1)
+        lea     32(%a1), %a1
+        subq.l  #1, %d0
+        bne.s   1b
+        movem.l (%a0), %d1-%d7
+        movem.l %d1-%d7, (%a1)
+        movem.l (%sp), %d2-%d7/%a2
+        lea     28(%sp), %sp
+        rts
+
+| skl_daddr (0x400cf9c8, the push, in place of lea 0x80001a20,%a0: eDMA 28's destination): a0 = skl_rdst. d1 is the
+| transfer's bytes (min(link length, 2800)); with RB1 the destination and any length but 2,748, stock's roles first.
+| Keeps every other register and X (N Z V C: the next instruction, move.l %a0,0xfc045390, sets them).
+        .globl  skl_daddr
+skl_daddr:
+        movea.l skl_rdst, %a0
+        cmpa.l  #RB1, %a0
+        bne.s   1f
+        cmpi.l  #RLEN, %d1
+        beq.s   1f
+        bsr.w   skl_unflip
+        movea.l skl_rdst, %a0
+1:      rts
+
+| skl_unflip: from RB0 published / RB1 filled to stock's roles. The two buffers' bytes are exchanged: RB1 gets the
+| published reply (stock's copy), RB0 the last transfer's reply not yet published (stock's RB0 before this push: the
+| bytes past a shorter transfer stay that reply's, as in stock), then RB1 is published, RB0 the destination. Keeps
+| every register and the flags (X too).
+skl_unflip:
+        lea     -44(%sp), %sp
+        movem.l %d0-%d7/%a0-%a1, (%sp)
+        move.w  %ccr, %d0
+        move.w  %d0, 40(%sp)
+        lea     RB0, %a0
+        lea     RB1, %a1
+1:      movem.l (%a0), %d0-%d3                  | 171 x 16 bytes, then 12
+        movem.l (%a1), %d4-%d7
+        movem.l %d4-%d7, (%a0)
+        movem.l %d0-%d3, (%a1)
+        lea     16(%a0), %a0
+        lea     16(%a1), %a1
+        cmpa.l  #RB0 + 171 * 16, %a0
+        bne.s   1b
+        movem.l (%a0), %d0-%d2
+        movem.l (%a1), %d4-%d6
+        movem.l %d4-%d6, (%a0)
+        movem.l %d0-%d2, (%a1)
+        lea     RB1, %a0
+        bsr.w   skl_rset
+        lea     RB0, %a0
+        move.l  %a0, skl_rdst
+        move.w  40(%sp), %d0
+        move.w  %d0, %ccr
+        movem.l (%sp), %d0-%d7/%a0-%a1
+        lea     44(%sp), %sp
+        rts
+
+| stock's reads of the copy, each a jsr over the whole 6-byte instruction (scripts/check_stocklink.py rsites):
+| skl_rlea (0x4002540c, the mode-5 USB getter 0x400253d0, in the interrupt): lea 0x800053a4,%a0 -> the published
+| buffer. skl_rlea16 (0x4002795a, mode 6): lea 0x800053ba,%a0 -> its word at +0x16. Both keep the flags (movea).
+        .globl  skl_rlea, skl_rlea16, skl_rpea, skl_rw11
+skl_rlea:
+        movea.l skl_rpub, %a0
+        rts
+skl_rlea16:
+        movea.l skl_rpub, %a0
+        lea     0x16(%a0), %a0
+        rts
+| skl_rpea (0x400277ac, 0x40027978, 0x40027a08, 0x40027a10, 0x40027a34, mode 6): pea 0x800053c0 -> the published
+| buffer's records (+0x1c) pushed. Keeps every register and X; N Z V C are left changed: at each site the next
+| instruction sets them before any reads them (lsl.l, move.l, move.l, move.l, lsl.l; 0x40027a08's a jsr).
+skl_rpea:
+        move.l  (%sp), -(%sp)                   | the return address, one long lower
+        move.l  %a0, -(%sp)
+        movea.l skl_rpub, %a0
+        lea     0x1C(%a0), %a0
+        move.l  %a0, 8(%sp)                     | the value where the return address was
+        movea.l (%sp)+, %a0
+        rts
+| skl_rw11 (0x400cfbf4: stock's getter move.w 0x80001a36,%d0 ; rts, read by a UI routine, 0x40070412): the raw
+| reply's word 11, from the buffer eDMA 28 fills (stock's RB0). The same flags (move.w), a0 kept.
+skl_rw11:
+        move.l  %a0, -(%sp)
+        movea.l skl_rdst, %a0
+        move.w  0x16(%a0), %d0
+        movea.l (%sp)+, %a0
+        rts
+#endif
+
         .data
         .align  2
         .globl  skl_tx_dirty, skl_tx_unknown, skl_tx_pending, skl_tx_written, skl_tx_armed, skl_tx_h
@@ -549,4 +1088,40 @@ skl_tx_pending: .long   0                       | this frame's half: its dirty c
 skl_tx_written: .long   0                       | this frame's half: the columns written
 skl_tx_armed:   .long   0                       | 1 from skl_clr to skl_tx_after (a frame that cleared)
 skl_tx_h:       .long   0
+| The words a push touches, packed in three 16-byte lines (2026-12-02, reply2x: the two roles of 10. with them,
+| no DDR line more a frame; skl_fr_ptr, read only when a frame is recorded, after them).
+        .balign 16
+        .globl  skl_pushes, skl_push_at, skl_push_gap, skl_rx_last, skl_rx_same, skl_rx_run, skl_rx_runmax
+        .globl  skl_fcount, skl_wd_run, skl_wd_tcnt0, skl_wd_fires, skl_wd_resumes, skl_wd_at, skl_wd_k
+        .globl  skl_wd_kt, skl_wd_kd, skl_wd_sr, skl_wd_mcr, skl_wd_es, skl_wd_err, skl_wd_citer, skl_wd_csr
+        .globl  skl_wd_tcnt, skl_fr_ptr
+skl_pushes:     .long   0                       | 2026-11-26 (t9): skl_fill's link record (above)
+skl_push_at:    .long   0
+skl_push_gap:   .long   0
+skl_rx_last:    .long   0
+skl_rx_same:    .long   0
+skl_rx_run:     .long   0
+skl_rx_runmax:  .long   0
+skl_fcount:     .long   0                       | 2026-11-26 (link-wd): the frame counter the last audio push sent
+skl_wd_run:     .long   0                       | the push watchdog (9.): skips of the audio frame in a row now
+skl_wd_tcnt0:   .long   0                       | DSPI TCR at the last push
+#if DN2_REPLY2X
+        .globl  skl_rpub, skl_rdst
+skl_rpub:       .long   RB1                     | 10.: the published reply (stock's copy), power-on as stock
+skl_rdst:       .long   RB0                     | the buffer eDMA 28 fills
+#endif
+skl_fr_ptr:     .long   0                       | the frame ring's next entry (0: not started since the load)
+skl_wd_fires:   .long   0                       | re-arms (cumulative)
+skl_wd_resumes: .long   0                       | ... of them resumes of a stopped frame
+skl_wd_at:      .long   0                       | the frame count (0x4058f8d4) at the last re-arm
+skl_wd_k:       .long   0                       | the last re-arm's k (0: fresh)
+skl_wd_kt:      .long   0                       | its two counts: TCNT's and the eDMA's
+skl_wd_kd:      .long   0
+skl_wd_sr:      .long   0                       | at the last re-arm: DSPI SR, MCR, eDMA ES, ERRL, eDMA 29 CITER, CSR, TCR
+skl_wd_mcr:     .long   0
+skl_wd_es:      .long   0
+skl_wd_err:     .long   0
+skl_wd_citer:   .long   0
+skl_wd_csr:     .long   0
+skl_wd_tcnt:    .long   0
 #endif

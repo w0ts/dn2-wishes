@@ -2,7 +2,7 @@
 
 ## Why this exists before any probe that uses input
 
-`docs/emulator.md` records the author's warning that **encoder deltas are
+`docs/guides/tools/emulator.md` records the author's warning that **encoder deltas are
 buggy**, and the standing rule here is that a trace is worth nothing until the
 thing it depends on is shown to work. If a delta delivers an *event* but no
 value *change*, every probe downstream lights the wrong half of the path and
@@ -38,11 +38,11 @@ claiming a result.
 ## What is compared
 
 The 1024-byte framebuffer behind `fb_front` (dereferenced — the symbol is the
-address of the *pointer*, see `docs/display-path.md`), rendered to ASCII so the
+address of the *pointer*, see `docs/research/coldfire/display-path.md`), rendered to ASCII so the
 change is legible rather than a hash that says only "different". A parameter
 value is text on that screen; if a number changes, it is visible here.
 
-Needs digikit (`docs/emulator.md`) and its patched Unicorn, so run it under WSL
+Needs digikit (`docs/guides/tools/emulator.md`) and its patched Unicorn, so run it under WSL
 with digikit's interpreter. No firmware bytes are read from or written to this
 repository.
 
@@ -190,7 +190,7 @@ def run(args) -> dict:
     # and sets the pc to the ISR; resuming at the pc from before the
     # injection runs the firmware with a stray frame on its stack, and it
     # asserts. That is what produced the `halt` this script first reported
-    # as a digikit bug -- see the retraction in docs/display-path.md.
+    # as a digikit bug -- see the retraction in docs/research/coldfire/display-path.md.
     pc = panelin.press(m, profile, MOD_CHANNEL, MOD_BIT)
     pc, _ran, _stop = settle(longrun, m, pc, pits, args.window // 2, args.chunk)
     pc = panelin.release(m, profile, MOD_CHANNEL, MOD_BIT)

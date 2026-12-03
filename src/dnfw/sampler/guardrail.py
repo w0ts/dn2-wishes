@@ -1,5 +1,5 @@
 """(dn2-wishes, 2026-11-22: not in our build. The guardrail is left out, VOICE BUDGET prices the notes
-(docs/guardrail-vs-voice-budget.md); this table stays for the SHARC runner's stress parts H/H2/H3, whose kits
+(docs/design/dsp-load/guardrail-vs-voice-budget.md); this table stays for the SHARC runner's stress parts H/H2/H3, whose kits
 it sizes.)
 
 v0.69: the voice/load guardrail (tester _aLinG_'s suggestion; the owner, 2026-11-19/21).
@@ -19,7 +19,7 @@ from __future__ import annotations
 import pathlib
 
 FRAME = 666_667
-# The frame guard (docs/sharc-load.md) lets our voices run until LIMIT_GUARD (0.6 of the frame,
+# The frame guard (docs/research/sharc/sharc-load.md) lets our voices run until LIMIT_GUARD (0.6 of the frame,
 # measured as 401,040 on the SHARC runner), and before each voice asks for its expected cost
 # (its last cost x 1.5, at least 60,000) to fit. Our dispatch's own work takes about 30,000 a
 # block. So a kit's voices fit with none left out while their total is at most
@@ -40,7 +40,10 @@ PER_VOICE = {
     7: 27_337,          # DPRO WAVE
     14: 31_685,         # DPRO DDRW
     15: 58_339,         # DPRO DENS
-    16: 46_210,         # VO-6
+    # VO-6: v0.72's lighter VO-6 measured 39,404 (2 -> 6 voices); four tracks at that weight
+    # (315,232) lost one voice in 16 blocks on the runner (stress H), so 41,000: its worst
+    # block, a 4 % margin; three tracks fit, as before (46,210 in v0.69)
+    16: 41_000,
     18: 22_010,         # FM+ STAT
     19: 29_731,         # FM+ PAR
     20: 21_976,         # FM+ DYN

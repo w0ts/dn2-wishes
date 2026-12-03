@@ -1,4 +1,4 @@
-"""v0.38, per-project sample pools (csrc/sampler/pools.c, docs/project-pools.md): what can be
+"""v0.38, per-project sample pools (csrc/sampler/pools.c, docs/design/sampling/project-pools.md): what can be
 checked without the emulator -- the region, the hooks, the gate step. The behaviour itself is
 the ship gate's emulator step `per-project pools (ColdFire)` (scripts/emu_pools.py)."""
 

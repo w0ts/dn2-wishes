@@ -1,4 +1,4 @@
-/* SAFE MODE's kernel (docs/safe-mode.md): a small CODE chunk, FIRST of the area's CODE chunks, so the platform
+/* SAFE MODE's kernel (docs/design/system/safe-mode.md): a small CODE chunk, FIRST of the area's CODE chunks, so the platform
  * loader (csrc/runtime/loader.S) calls its init before any other chunk's, before `main`, before the BSS clear and
  * before the caches are on.
  *
@@ -20,10 +20,21 @@
  *      +Drive read and starts with an empty project;
  *   3. every later CODE chunk's init entry is zeroed in the area, so none of our other inits runs.
  *
+ * 2026-11-22 (dual boot, docs/design/system/safe-mode-stock-dsp.md): a SAFE mark with `stock` 1 (normal.c: at most once in a row)
+ * also tries Elektron's stock DSP program, kept on the +Drive (stock7.h):
+ *        O5 0x400cf086  jsr 0x400cf4b0 (the boot routine's DSP upload, before the eMMC's set-up) -> three nops;
+ *        O6 0x400cf0f2  move.l %d0,0x4243989c (where its paths meet after the set-up) -> jsr sm_late7: the store
+ *                       replayed, then the upload (the normal boot's own two edits, dn7_late without sm_late);
+ *        O1             -> jsr sm_stock7 (stock7load.c) instead of sm_refuse7: stock's section 7 read from the
+ *                       +Drive, checked, and depacked by stock's own aPLib; anything wrong answers as sm_refuse7.
+ *      If O5 or O6 is not stock after the table, this SAFE boot is today's (no stock program), not a normal boot.
+ *
  * Nothing here writes the +Drive. A table whose CRC fails, or an override site that is not stock after the table,
  * leaves this boot normal. */
 
 #include "sm.h"
+#include "mtprobe.h"
+#include "../multitone/guest.h"
 
 typedef uint32_t u32;
 typedef uint16_t u16;
@@ -38,14 +49,23 @@ typedef uint8_t u8;
 #define CAVE_VA     0x4028DFAEu              /* never restored: the loader runs here */
 #define CAVE_LEN    138u
 
-struct sm_live sm_live __attribute__((section(".data"))) = {SM_KIND_NONE, 0, 0};
+struct sm_live sm_live __attribute__((section(".data"))) = {SM_KIND_NONE, 0, 0, 0};
 /* volatile: the build fills build and the table's fields after the link, so the compiler must read them */
 const volatile struct sm_head sm_head __attribute__((section(".text.entry"), used)) = {
     SM_MAGIC_HEAD, 0, 0, 0, 0, &sm_live, {0, 0}
 };
 
 u32 sm_why __attribute__((section(".data"))) = 0;   /* 0 none; 1 SAFE applied; 2 a bad mark; 3 table CRC; 4 a site
-                                                      * not stock; 5 the table malformed */
+                                                      * not stock; 5 the table malformed; 6 a SAFE mark on a
+                                                      * Multitone guest boot, ignored */
+
+/* O6's target: the store replayed, then the uploader, which returns to 0x400cf0f8 (lzma7late.S's dn7_late, without
+ * the record: SAFE MODE writes nothing) */
+__asm__(".text\n"
+        "        .globl  sm_late7\n"
+        "sm_late7:\n"
+        "        move.l  %d0, 0x4243989c\n"
+        "        jmp     0x400cf4b0\n");
 
 unsigned int sm_refuse7(void)                     /* O1: the depack's answer that means "no program" */
 {
@@ -99,10 +119,12 @@ static int table(const u8 *t, u32 len, int apply)
 }
 
 struct site { u32 va; u8 stock[6]; };
-static const struct site sites[3] = {
+static const struct site sites[5] = {
     {0x400CF73Au, {0x4E, 0xB9, 0x40, 0x13, 0x68, 0x20}},    /* O1 */
     {0x4002E464u, {0x4E, 0xB9, 0x40, 0x11, 0xD5, 0xD4}},    /* O2 */
     {0x400BB4A0u, {0x23, 0xC0, 0x40, 0x5C, 0xE8, 0x58}},    /* O4 */
+    {0x400CF086u, {0x4E, 0xB9, 0x40, 0x0C, 0xF4, 0xB0}},    /* O5 (the stock DSP program only) */
+    {0x400CF0F2u, {0x23, 0xC0, 0x42, 0x43, 0x98, 0x9C}},    /* O6 (the stock DSP program only) */
 };
 
 /* the byte at VA once the table is applied: the table's, where a run covers it, else what is there now */
@@ -163,7 +185,7 @@ static void later_inits_off(void)
     }
 }
 
-static void safe(void)
+static void safe(u32 stock)
 {
     const u8 *t = (const u8 *)SM_LOAD + sm_head.table_off;
     if (!sm_head.table_len || sm_crc32(t, sm_head.table_len) != sm_head.table_crc) {
@@ -179,9 +201,22 @@ static void safe(void)
             sm_why = 4;
             return;
         }
+    if (stock && !(stock_after(t, sm_head.table_len, &sites[3]) && stock_after(t, sm_head.table_len, &sites[4])))
+        stock = 0;                              /* O5/O6 not stock: today's SAFE MODE, no stock program */
     table(t, sm_head.table_len, 1);
     extern int sm_isdirty(void *);
-    put_jsr(sites[0].va, (u32)sm_refuse7);
+    extern long sm_stock7(u8 *src, u8 *dst);
+    extern void sm_late7(void);
+    if (stock) {
+        u8 *p = (u8 *)sites[3].va;
+        for (int k = 0; k < 6; k += 2) {
+            p[k] = 0x4E; p[k + 1] = 0x71;       /* O5: nop x 3 */
+        }
+        put_jsr(sites[4].va, (u32)sm_late7);    /* O6 */
+        put_jsr(sites[0].va, (u32)sm_stock7);   /* O1 */
+        sm_live.stock = 1;
+    } else
+        put_jsr(sites[0].va, (u32)sm_refuse7);
     put_jsr(sites[1].va, (u32)sm_isdirty);
     {
         u8 *p = (u8 *)sites[2].va;
@@ -201,11 +236,13 @@ void sm_init(void)
     struct sm_mark c;
     for (u32 k = 0; k < sizeof c / 4u; k++)
         ((u32 *)&c)[k] = ((volatile u32 *)m)[k];
+    mtp_boot_start(c.magic == SM_MAGIC_MARK ? c.kind : SM_KIND_NONE);   /* the Multitone boot probe (mtprobe.h) */
     for (u32 k = 0; k < sizeof c / 4u; k++)     /* one boot only */
         ((volatile u32 *)m)[k] = 0;
     sm_live.kind = SM_KIND_NONE;
     sm_live.applied = 0;
     sm_live.reason = 0;
+    sm_live.stock = 0;
     if (c.magic != SM_MAGIC_MARK)
         return;
     if (c.crc != sm_crc32(&c, sizeof c - 4u) || c.build != sm_head.build
@@ -213,8 +250,15 @@ void sm_init(void)
         sm_why = 2;
         return;
     }
+    /* 2026-11-27 (guest-hang, cause B): a Multitone guest never runs SAFE MODE (normal.c's sm_late leaves no mark
+     * there; a mark an older build of this firmware left is ignored): stage 1's root counts the guest's boots. The
+     * kernel's init has run (the caches off: its RAM read as it is) */
+    if (c.kind == SM_KIND_SAFE && mt_guest_booted(0)) {
+        sm_why = 6;
+        return;
+    }
     sm_live.kind = c.kind;
     sm_live.reason = c.why;
     if (c.kind == SM_KIND_SAFE)
-        safe();
+        safe(c.stock == 1u);
 }

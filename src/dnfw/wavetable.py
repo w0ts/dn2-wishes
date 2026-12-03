@@ -15,7 +15,7 @@ the length divides by it, otherwise the whole file is one cycle.
 `{"name": "...", "frames": [[...], ...]}`, any number of frames of any equal
 length, values in -1..1 (floats) or -127..127 (integers).
 
-**What happens to either**, the same way here and in `site/js/wavetable.js`:
+**What happens to either**, the same way here and in `upstream-site/js/wavetable.js`:
 
 1. frames are reduced to **7** by linear interpolation along the table (a table
    with fewer than 7 frames is interpolated up, one frame is repeated);

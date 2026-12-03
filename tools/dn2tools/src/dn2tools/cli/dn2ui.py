@@ -1,4 +1,4 @@
-"""The Digitone II's screen and keys, remotely (a test build; docs/remote-ui.md).
+"""The Digitone II's screen and keys, remotely (a test build; docs/guides/tools/remote-ui.md).
 
     dn2ui snap [FILE.png]                     one frame -> PNG (prints the path)
     dn2ui mirror [--fps 8] [--png-dir DIR] [--window] [--seconds S]   the live screen: terminal, PNGs, or a window
@@ -9,7 +9,7 @@
     dn2ui turn A +5 [--push]                  an encoder (A..H, LEVEL), with its push held if --push
     dn2ui seq "FUNC+SRC" "turn:A:+3" "wait:0.5" "YES"
     dn2ui wait-for FILE.png|--changed [--timeout 3]
-    dn2ui run SCENARIO.json [--out DIR]       a UI scenario file: {"name": ..., "steps": [...]} (docs/remote-ui.md)
+    dn2ui run SCENARIO.json [--out DIR]       a UI scenario file: {"name": ..., "steps": [...]} (docs/guides/tools/remote-ui.md)
     dn2ui keys                                the key names
 
 press / hold / turn / seq arm first if the unit is not armed, and leave it armed (it times out by itself).

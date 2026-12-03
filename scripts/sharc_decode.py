@@ -2,7 +2,7 @@
 
 ## Why "81% confident" is not the answer
 
-`docs/sharc-disassembly.md` reports 3,249 confident instructions against 480
+`docs/research/sharc/sharc-disassembly.md` reports 3,249 confident instructions against 480
 unknown over the L2 code region, and then records the reason that number cannot
 be taken at face value: **an all-zero 48-bit word satisfies Type21a's mask**, so
 padding decodes as confident code. A rate computed that way counts its own false
@@ -18,7 +18,7 @@ Every line looked fine. None of them was.
 ## The oracle
 
 The cjump scan is independent of the walk and is already validated
-(`docs/sharc-code-map.md`): 1,606 sites, concentrated entirely in the two code
+(`docs/research/sharc/sharc-code-map.md`): 1,606 sites, concentrated entirely in the two code
 regions, zero across 6.2 MB of data and DDR fill. So every cjump site is a known
 instruction boundary that the walk never saw.
 
@@ -65,7 +65,7 @@ try:
 except ImportError:                            # pragma: no cover
     raise SystemExit(
         "digikit's tools/sharc_disasm.py is not importable.\n"
-        "Clone m-dwyer/digikit and point at it -- see docs/emulator.md.")
+        "Clone m-dwyer/digikit and point at it -- see docs/guides/tools/emulator.md.")
 
 BLOB = 7
 L1_BASE = 0x20000000

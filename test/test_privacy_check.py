@@ -1,4 +1,4 @@
-"""scripts/privacy_check.py: private names in commits or a tree stop a push (docs/privacy.md)."""
+"""scripts/privacy_check.py: private names in commits or a tree stop a push (docs/guides/process/privacy.md)."""
 
 from __future__ import annotations
 

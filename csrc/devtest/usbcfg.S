@@ -34,3 +34,30 @@ dt_usb_label:
 dt_usb_name:
         .asciz  "REMOTE CONTROL"
         .align  2
+
+| 2026-12-02 (the User: USB CONFIG shows the automatic switch while it is on): USB AUDIO/MIDI's label invoker, put
+| in rebuild's third choice instead of stock's 0x401047d2 (coldfire.py). The switch on (usbfs.c usbfs_saved != 0:
+| a full-speed host made mode 5 out of the saved 6 or 2): "AUDIO+MIDI (JANK)"; the box stays the saved setting's
+| (stock's draw, never written). Off: stock's own invoker, its arguments and %a0 untouched ("USB AUDIO/MIDI").
+| The row's room (measured): the label from x 42, the box from x 112; "AUDIO+MIDI (JANK)" covers x 42..105.
+        .globl  dt_usb_audio_label
+dt_usb_audio_label:
+        tst.l   usbfs_saved
+        bne.s   1f
+        jmp     0x401047D2
+1:      link.w  %fp, #-4
+        move.l  %d2, -(%sp)
+        pea     -1(%fp)                         | the allocator
+        pea     dt_usb_jank_name
+        move.l  %a0, %d2
+        move.l  %a0, -(%sp)
+        jsr     0x401CEAB8                      | std::string(s, alloc), as dt_usb_label
+        lea     12(%sp), %sp
+        move.l  %d2, %d0
+        move.l  -8(%fp), %d2
+        unlk    %fp
+        rts
+
+dt_usb_jank_name:
+        .asciz  "AUDIO+MIDI (JANK)"
+        .align  2

@@ -1,4 +1,4 @@
-/* MOD SETUP's entries as the routes popup edits them (csrc/matrix/setup.c, docs/matrix.md "MOD SETUP's rows"). */
+/* MOD SETUP's entries as the routes popup edits them (csrc/matrix/setup.c, docs/design/modulation/matrix.md "MOD SETUP's rows"). */
 #ifndef MX_SETUP_H
 #define MX_SETUP_H
 

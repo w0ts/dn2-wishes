@@ -1,5 +1,5 @@
 /**
- * The builder's "Flash from this page" protocol (tools/web/wishes-flash.js), checked from the command line.
+ * The builder's "Flash from this page" protocol (site/wishes-flash.js), checked from the command line.
  * Nothing here opens a MIDI port: every DN2 below is a fake in this process.
  *
  *   node scripts/web_flash_check.mjs synthetic
@@ -19,7 +19,7 @@ import { crc32 as zcrc32 } from "node:zlib";
 import { performance } from "node:perf_hooks";
 
 const require = createRequire(import.meta.url);
-const F = require("../tools/web/wishes-flash.js");
+const F = require("../site/wishes-flash.js");
 
 const checks = [];
 function check(name, ok, detail = "") { checks.push({ name, ok: !!ok, detail: String(detail) }); }
@@ -175,7 +175,7 @@ async function synthetic() {
   check("bad file: refused before any message", r.err && r.err.code === "image" && r.ops.length === 0);
 
   // no commit anywhere in the code: the only 0x52 is the cancel
-  const src = readFileSync(new URL("../tools/web/wishes-flash.js", import.meta.url), "utf8");
+  const src = readFileSync(new URL("../site/wishes-flash.js", import.meta.url), "utf8");
   check("the module builds 0x52 only as the cancel (one byte 0x00)",
     /function cancelMessage\(seq\) \{ return rpc\(seq, OP\.END, \[0x00\]\); \}/.test(src) && (src.match(/OP\.END/g) || []).length === 3);
 }

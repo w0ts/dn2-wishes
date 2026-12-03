@@ -7,7 +7,7 @@ The last of those is the point of this file. `fxmod` is not a re-derivation of
 what is asserted here is **byte equality with the build that was measured**,
 which is a stronger statement than "the mod does what its own data says".
 
-`docs/fx-master-modulation.md` §12, §15, §18 and §23 carry the evidence.
+`docs/research/parameters/fx-master-modulation.md` §12, §15, §18 and §23 carry the evidence.
 """
 
 import pathlib
@@ -134,17 +134,6 @@ def test_refuses_an_image_whose_guards_moved(dn2_111):
                 return S
     with pytest.raises(ModError):
         fxmod.apply(Stub)
-
-
-def test_refuses_an_image_lfo4_has_applied_to(dn2_111):
-    """lfo4 moves the parameter table and leaves the stock one in place, so fxmod's ten record masks would still
-    find their stock bytes after it and land on a table nothing reads. 2026-11-17: since the OS 1.12 port lfo4 is a
-    1.12 mod and fxmod a 1.11 one, so that order cannot arise on either: lfo4 refuses the 1.11 image fxmod applies
-    to. (fxmod's own guard, "apply fxmod first, then lfo4", stays for an image that would carry both.)"""
-    from dnfw.mods import lfo4
-
-    with pytest.raises(ModError, match="is not stock"):
-        lfo4.compose(dn2_111.container.find(fxmod.SECTION).unpack())
 
 
 def test_names_twenty_four_destinations():

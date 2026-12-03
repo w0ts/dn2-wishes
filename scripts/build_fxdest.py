@@ -2,7 +2,7 @@
 
     python scripts/build_fxdest.py
 
-`docs/fx-master-modulation.md` §9 closed the question this depends on: a store
+`docs/research/parameters/fx-master-modulation.md` §9 closed the question this depends on: a store
 into `mirror[16]` at `B = 0x800068e4` is **audible** — `fxblock16` swept Delay
 Feedback Gain on the instrument on 2026-09-22 and the owner heard it sustain.
 §10 then read route A's sites and found the evaluator's destination write is a
@@ -53,7 +53,7 @@ also writes into `%sp@(56)`, the `0x4463fc18` array, not the mirror at all.
 Nothing on the instrument can *produce* a code of 101..127 yet: the destination
 browser enumerates a `ParameterSet`'s 101 slots and the FX records live in a
 different set. That is route A item 3, and reading it tonight showed it is a
-matched pair of patches rather than one cave — see `docs/fx-master-modulation.md`
+matched pair of patches rather than one cave — see `docs/research/parameters/fx-master-modulation.md`
 §11. So this build carries a demonstration, the way `lfo4-tick7` and
 `fxblock16` did:
 
@@ -85,9 +85,9 @@ the first surprise the moment the browser can offer these codes.
 Reverb (slots 25..48, codes 101..124) are the whole of what 101..127 buys.
 
 **Safety.** One 6-byte hook plus a nop, one cave in the region with the only
-hardware-confirmed cave success (`0x4028ea02`, `docs/code-caves.md`), and one
+hardware-confirmed cave success (`0x4028ea02`, `docs/design/system/code-caves.md`), and one
 byte of immediate. Nothing is written to the +Drive; reflashing stock 1.11
-reverts it (`docs/flashing.md`).
+reverts it (`docs/guides/process/flashing.md`).
 
 No firmware bytes live in this repository: everything is read from the user's
 own local image at build time. Output is a .syx under `00_Resources/02_Builds/`
@@ -114,7 +114,7 @@ from dnfw.patch.cave import Cave, CaveHook, apply
 MAIN_OS = 3
 BASE = 0x40000400
 
-# The mirror, as docs/fx-master-modulation.md §4c derives it and §9 confirmed on
+# The mirror, as docs/research/parameters/fx-master-modulation.md §4c derives it and §9 confirmed on
 # hardware. Re-derived below rather than trusted as a literal.
 MIRROR_BASE = 0x800068E4          # `lea 0x800068e4,%a2` at 0x400db14a
 HEADER = 34                       # bytes before block 0
@@ -206,7 +206,7 @@ def main() -> int:
     if not available():
         raise SystemExit(
             "no m68k assembler found -- patch/assemble.py needs m68k-linux-gnu-as "
-            "(WSL). See docs/code-caves.md."
+            "(WSL). See docs/design/system/code-caves.md."
         )
     if OUT.exists():
         raise SystemExit(
@@ -223,7 +223,7 @@ def main() -> int:
     if anchor is None:
         raise SystemExit(
             f"MAIN OS is {len(content):,} bytes -- no hook anchored for this build "
-            f"(docs/version-anchors.md)."
+            f"(docs/research/os-file/version-anchors.md)."
         )
 
     _check_controls(content, anchor["controls"])
@@ -289,7 +289,7 @@ def main() -> int:
 def _check_controls(content, controls) -> None:
     """Assert every address this build reasons from, before writing anything.
 
-    `docs/PRINCIPLES.md` §19: an address taken on trust from a document is not
+    `docs/guides/process/PRINCIPLES.md` §19: an address taken on trust from a document is not
     an instrument. Each of these is one `dnfw disasm` away by hand.
     """
     for address, expected, why in controls:

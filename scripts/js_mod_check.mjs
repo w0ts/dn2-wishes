@@ -1,7 +1,7 @@
 /**
  * Run the browser transients mod over a real `.syx`, from the command line.
  *
- * The check that matters is the one `docs/mods.md` calls the factory
+ * The check that matters is the one `docs/guides/tools/mods.md` calls the factory
  * round-trip: **extract the bank and write it straight back.** The Python tool
  * produces a byte-identical section 7 doing this. The browser tool cannot --
  * store-only packing encodes differently -- so the standard here is that the
@@ -21,11 +21,11 @@
  */
 
 import { readFileSync, writeFileSync } from "node:fs";
-import { build, load, verify } from "../site/js/firmware.js";
-import { fit } from "../site/js/audio.js";
+import { build, load, verify } from "../upstream-site/js/firmware.js";
+import { fit } from "../upstream-site/js/audio.js";
 import {
   COUNT, ENTRY_BYTES, ENTRY_SAMPLES, RATE, apply, extents, extract, toEntry, toFloat,
-} from "../site/js/mods/transients.js";
+} from "../upstream-site/js/mods/transients.js";
 
 function arg(name) {
   const i = process.argv.indexOf(`--${name}`);

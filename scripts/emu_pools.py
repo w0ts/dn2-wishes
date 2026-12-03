@@ -1,10 +1,10 @@
 """v0.38, per-project sample pools in the ColdFire emulator (csrc/sampler/pools.c,
-docs/project-pools.md): the `pools` scenario of `emu_waverider_menu.py`'s link16 step, with
+docs/design/sampling/project-pools.md): the `pools` scenario of `emu_waverider_menu.py`'s link16 step, with
 the +Drive and the DSP played by Python (as link16's other scenarios).
 
 The OS's own project code runs where the emulator can: a LOAD through ProjectManager's load
 `0x40042E6E` (its +Drive read `0x40042B92` and temp-slot write `0x40040190` stubbed to
-succeed, as docs/project-pools-research.md's probe did), so the build's three detours there
+succeed, as docs/research/storage/project-pools-research.md's probe did), so the build's three detours there
 and the stock slot setter run; a NEW through its slot-setting site `0x40042AF0` (entered
 from a stub frame, the rest of NEW skipped: the emulator cannot run it to the end), so its
 detour and the stock setter run. Then, every audio period, the DSP's directory is checked:

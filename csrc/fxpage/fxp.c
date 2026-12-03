@@ -1,4 +1,4 @@
-/* The send DELAY and REVERB pages' second page (docs/fxpage.md; 2026-11-11, the User: "fct pressed and
+/* The send DELAY and REVERB pages' second page (docs/design/effects/fxpage.md; 2026-11-11, the User: "fct pressed and
  * release switch sub page"): while the Delay page's TYPE is XDLY, or the Reverb page's FDN8 or LONG, a FUNC TAP
  * (FUNC pressed and released with no other key, push or turn between) switches between page 1, stock's eight
  * places as they are, and page 2, eight more parameters of the engine. A small tag at the title bar's right end
@@ -38,6 +38,7 @@ typedef signed char s8;
 #define IT_KNOB   1
 #define K_UP      11
 #define K_DOWN    14
+#define K_NO      12
 #define K_FUNC    17
 #define PAGE_DELAY  1                           /* fxp_seen's and fxp_up's page: the Delay page (XDLY), */
 #define PAGE_REVERB 2                           /* the Reverb page (FDN8 / LONG) */
@@ -336,6 +337,12 @@ static int arrow(u32 code)
     return 0;
 }
 
+/* 2026-11-30 (csrc/cue): FUNC + [TRIG] taken by CUE before this saw the [TRIG]: FUNC is a modifier now, its release no tap */
+void fxp_func_used(void)
+{
+    armed = 0;
+}
+
 /* rec.c smp_ui_pop, after ins_pop: 1 when the item is ours (it is dropped) */
 int fxp_pop(u8 *it)
 {
@@ -363,6 +370,13 @@ int fxp_pop(u8 *it)
         armed = 0;                              /* any other key: FUNC is a modifier now */
         if (down)
             want = 0;                           /* (another press before stock drew the step: no page 2 opened) */
+        if (down && !(flags & 8u) && code == K_NO && fxp_visible()) {
+            fxp_up = 0;                         /* 2026-12-01 (the User: "NO always exits"): page 2 closes to its page 1
+                                                 * (stock's, under it; stock's NO there does nothing: emu_no_exits) */
+            touched = -1;
+            smp_overlay_dirty = 1;
+            return 1;                           /* (rec.c takes its repeats and release with it) */
+        }
         if (down && (code == K_UP || code == K_DOWN) && fxp_visible())
             return arrow(code);                 /* (a repeat too, as stock's pages step on it) */
         return 0;

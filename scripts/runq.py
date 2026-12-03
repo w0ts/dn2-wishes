@@ -1,4 +1,4 @@
-"""One run queue for every dn2-wishes session (2026-11-12, the User: "mutualise runs"; docs/runq.md).
+"""One run queue for every dn2-wishes session (2026-11-12, the User: "mutualise runs"; docs/guides/gate/runq.md).
 
 Sessions hand their heavy jobs (SHARC runner steps, regenerations, gate steps, emulator runs)
 to this queue instead of starting them themselves. A job is the caller's tree as it is now
