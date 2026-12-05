@@ -70,6 +70,7 @@ u8 fxp_v[2][8] __attribute__((section(".data")));       /* [page - 1][place]: th
 u32 fxp_gen __attribute__((section(".data"))) = 0;      /* moves on every change: the link sends */
 int fxp_up __attribute__((section(".data"))) = 0;       /* page 2 up: 0 none, PAGE_DELAY or PAGE_REVERB */
 static int seen __attribute__((section(".data"))) = 0;  /* the page stock drew this time (0 none, or not ours) */
+static int tagged __attribute__((section(".data"))) = 0;    /* fxp_draw drew the 1/2 tag this frame (fxp_tag_again) */
 static int armed __attribute__((section(".data"))) = 0; /* FUNC went down on one of our pages and nothing since */
 static int want __attribute__((section(".data"))) = 0;  /* UP / DOWN from a page 2: the page whose page 2 opens once
                                                          * stock has drawn it (fxp_draw) */
@@ -264,6 +265,19 @@ void fxp_begin(void)
 {
     seen = 0;
     chr_seen = 0;
+    tagged = 0;
+}
+
+/* page.c wr_screen, after stock's pop-up view is drawn again over our page (upstream v0.80): on the send pages that
+ * view's strip stays up as the title bar, so it covered the 1/2 tag for good (v1.0.0's updown, measured 2026-12-03);
+ * the tag again, on the frames fxp_draw drew it only. While a stock read-out is up there, the tag covers its last
+ * 25 pixels, as before v0.80 */
+static void tag(void *c, int n);
+
+void fxp_tag_again(void *c)
+{
+    if (tagged)
+        tag(c, 1);
 }
 
 /* page.c wr_cell: stock drew cell ID (the Chorus page's DPTH: that page is up) */
@@ -468,6 +482,7 @@ void fxp_draw(void *c)
         return;
     if (!fxp_up) {
         tag(c, 1);
+        tagged = 1;
         return;
     }
     const struct fxp_param *p = table(fxp_up);

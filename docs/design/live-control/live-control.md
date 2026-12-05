@@ -1636,9 +1636,12 @@ yet.
 
 `u8 mode (0 off, 1 DIM, 2 BRIGHT), u16 mask (bit t = track t + 1, at most one bit; 0 = off) [, u8 A, u8 B (0..127)]` ->
 data `u8 cue mode, u8 mode, u16 mask, u8 A, u8 B`; no data reads. Status 2: a mode over 2, more than one bit, A or B
-over 127, another length. DIM: on the cue and still on main and its sends; BRIGHT: cue only (TO MAIN off, its sends 0).
-While a track is cued the USB pair carries the headphone mix (main and the track by B). A is the cue volume, reported
-only. The panel: FUNC clicked, then pressed and held = cue mode ([TRIG] tap DIM, hold BRIGHT, knobs A and B); plain
+over 127, another length. DIM and BRIGHT: cue only (TO MAIN off, its sends 0); since v1.0.1 (2026-12-04, the User:
+"audio goes to USB OR main out") DIM routes as BRIGHT, the two modes kept in the bytes for the hosts. While a track is
+cued the USB pair carries the headphone mix (main and the track by B); with none cued while jank is the DAC, main x
+(127 - B) / 127. The bytes stay where they were: A (129) is VOL, the USB out volume, reported only; B (130) is MIX.
+On the panel since v1.0.1 the cue screen's knob A turns MIX and knob B VOL, both 127 by default and remembered in
+Wishes' settings sector (`docs/design/sampling/cue-usb.md` section 10). The panel: FUNC clicked, then pressed and held = cue mode ([TRIG] tap DIM, hold BRIGHT, knobs A and B); plain
 FUNC held + [TRIG] stays stock's quick mute. **LIVE STATUS protocol 14, 131 bytes**: 0..124 unchanged, 125 cue mode,
 126 mode, 127..128 mask, 129 A, 130 B; a cue change also moves the mute / solo counter (byte 121). Design and
 measurements: `docs/design/sampling/cue-usb.md`.

@@ -1318,8 +1318,12 @@ def scenario_plainpush(a, report, sym):
                 up_dir = (-16 if struct.unpack(">H", before[2 * slot:2 * slot + 2])[0] >= 0x4000 else 16) * (
                     -1 if tries >= 2 else 1)
                 panel.press_for(ENCODER_PUSH[kk], 12)
-                m.pc = panel.panelin.encoder(m.m, panel.profile, kk, up_dir)
-                panel.run_ticks(8)
+                # two turns: on a list's place the first only opens its list (popup.c wpop_first_turn, the 11-30 list
+                # rate) and the second moves the value in it (wpop_turn). ANALOG 2's E is FLT2, a list of 25: one turn
+                # of 16 counts there opened the list and moved nothing (measured 2026-12-04, 4 tries: slot 40 0000)
+                for _turn in range(2):
+                    m.pc = panel.panelin.encoder(m.m, panel.profile, kk, up_dir)
+                    panel.run_ticks(8)
                 panel.release_for(ENCODER_PUSH[kk], 20)
                 shut()
                 after = bytes(m.read(snd + 20, 202))
@@ -2056,6 +2060,27 @@ def move(rig, step, run=MOVE_RUN):
     return polled() != n0
 
 
+def strip_rest(rig):
+    """(2026-12-04, v1.0.0's gate) until stock's title strip (view class 0x402008E8, +164 its slide, 0 out .. 10 in) is
+    at rest: since upstream v0.80 it is drawn over our pages and slides on them, so a forced full redraw while it moves
+    draws it further on than the glass (measured at the popup's open: the page name sliding out, 9 -> 4)"""
+    m, scr = rig.m, rig.screen
+    for _ in range(MOVE_BOUND // MOVE_CHUNK + 1):
+        node, c = (m.long(scr + 28) if scr else 0), 0
+        for _ in range(32):
+            if not node or node == scr + 20:
+                break
+            v = m.long(node + 8)
+            if v and m.long(v) == 0x402008E8:
+                c = m.long(v + 164)
+            node = m.long(node)
+        if c in (0, 10) and (not scr or m.read(scr + 32, 1) == b"\x00"):
+            return                              # at rest, and the redraw stock asked for its last position done
+        rig.panel.settle(MOVE_CHUNK)            # (2026-12-04, measured: stock sets the dirty byte at every slide
+                                                # position down to 0; compared before that frame, the glass still
+                                                # held position 1's row)
+
+
 def identity(rig, tag, shots):
     """the glass is BACK; a full redraw forced now draws exactly it"""
     back = rig.back()
@@ -2094,6 +2119,7 @@ def scenario_popglass(a, report, sym):
     shots = {"open", "bars3", "scroll", "muted"}
     rig.open(100)
     check("popglass: the popup is up", rig.visible() == 1)
+    strip_rest(rig)
     identity(rig, "open", shots)
     p0, f0 = g("mxp_parts"), g("mxp_fulls")
     late = []
@@ -3013,11 +3039,13 @@ def ins_load(m, sym, recs, call=None):
 
 
 def ins_recs():
-    """FUZZ on track 1's INSERT 1 (MIX 100, TONE 40), CHOR on track 2's INSERT 2; the rest OFF"""
+    """FUZZ on track 1's INSERT 1 (MIX 100, TONE 40); the rest OFF. The ColdFire's records (store.c: 2 t + j, its two
+    slots a track: ins_set_record's j 0 or 1), not the DSP's four (dnfw.inserts.design.RECORDS since f6c648b0, 2026-11-28:
+    sixty-four records loaded as 2 t + j wrote tracks 16..31, past ins.c's arrays). INSERT 2 is gone since then (ins_loaded
+    drops a post type there), so track 2's CHOR on it is no more"""
     from dnfw.inserts import design as DI
-    recs = [[0, 127, 0, 0, 0, 0, 0, 0] for _ in range(DI.RECORDS)]
+    recs = [[0, 127, 0, 0, 0, 0, 0, 0] for _ in range(DI.TRACKS * 2)]
     recs[0] = [DI.FUZZ, 100, 64, 40, 0, 30, 0, 100]
-    recs[3] = [DI.CHOR, 90, 50, 50, 40, 64, 100, 10]
     return recs
 
 

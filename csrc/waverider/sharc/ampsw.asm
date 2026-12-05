@@ -3,7 +3,8 @@
 //
 // Two hooks in Elektron's per-slot chain (sw 0x1c8ef1). A (sw 0x1c99b4, before the AMP loop): each slot whose
 // track (the slot map ROUTE) has its bit in the ColdFire's word (MAGIC | the tracks whose sound is a drum with AMP
-// OFF): its entry of the chain's buffer table -> DUMMY. B (sw 0x1c9a3a, after VOL's loop): the table back from
+// OFF) and whose own machine type (the frame copy) is a drum machine's: its entry of the chain's buffer table
+// -> DUMMY. B (sw 0x1c9a3a, after VOL's loop): the table back from
 // its copy (TABLE_COPY, the same 16 addresses: engine init copies it, trackbuf.asm writes both). Stock's AMP
 // stage and VOL run as stock on DUMMY: the slot's own buffer leaves the chain as it reached the AMP stage.
 
@@ -38,6 +39,12 @@ wr_asw_a.:
       DM(1, I5) = R5;
       DM(0x2e1b42) = I0;
       DM(0x2e1b43) = I1;
+      DM(0x2e1b64) = R0;
+      DM(0x2e1b68) = R4;
+      DM(0x2e1b6c) = R6;
+      DM(0x2e1b70) = R7;
+      DM(0x2e1b74) = R13;
+      DM(0x2e1b78) = I4;
       R14 = DM(0x8bfdff24);               // the ColdFire's word
       R1 = LSHIFT R14 BY -16;
       R2 = 0x414d;
@@ -45,30 +52,56 @@ wr_asw_a.:
       IF NE R14 = R14 - R14;            // (no word yet: nothing)
       R2 = 0xffff;
       R14 = R14 AND R2;
-      IF EQ JUMP 0xbd4eb9;                   // -> wr_asw_aout.
+      IF EQ JUMP 0xbd4ef1;                   // -> wr_asw_aout.
       I0 = 0x257898;
       I1 = DM(-24, I6);                 // the chain's buffer table
       R3 = 0x2e1b80;
       R5 = 0x1;
       R15 = 0x8;
+      I4 = 0x25c520;          // the frame copy's machine types (pairs as ROUTE's)
+      R6 = 0x20;                   // the drum types under 32 (slot_types)
+      R7 = 0x1a00000;                   // ... and from 32, bit t - 32
+      R13 = 0x20;
 .GLOBAL wr_asw_pair.;
 wr_asw_pair.:
+      R4 = DM(I4, M6);                  // two slots' machine types
       R1 = DM(I0, M6);                  // two slots' tracks: the shift takes the low 8 bits
+      R0 = LSHIFT R5 BY R4;
+      R0 = R0 AND R6;                   // a drum type under 32
+      R2 = R4 - R13;
+      R2 = LSHIFT R5 BY R2;
+      R2 = R2 AND R7;                   // a drum type from 32
+      R0 = R0 OR R2;
       R2 = LSHIFT R5 BY R1;
       R2 = R2 AND R14;                  // the track's bit
+      IF NE R2 = PASS R0;               // and the slot's type a drum's
       R2 = DM(0, I1);
       IF NE R2 = PASS R3;
       DM(I1, M6) = R2;
       R1 = LSHIFT R1 BY -16;
+      R4 = LSHIFT R4 BY -16;
+      R0 = LSHIFT R5 BY R4;
+      R0 = R0 AND R6;                   // a drum type under 32
+      R2 = R4 - R13;
+      R2 = LSHIFT R5 BY R2;
+      R2 = R2 AND R7;                   // a drum type from 32
+      R0 = R0 OR R2;
       R2 = LSHIFT R5 BY R1;
       R2 = R2 AND R14;                  // the track's bit
+      IF NE R2 = PASS R0;               // and the slot's type a drum's
       R2 = DM(0, I1);
       IF NE R2 = PASS R3;
       DM(I1, M6) = R2;
       R15 = R15 - 1;
-      IF NE JUMP 0xbd4e9f;                   // -> wr_asw_pair.
+      IF NE JUMP 0xbd4ebb;                   // -> wr_asw_pair.
 .GLOBAL wr_asw_aout.;
 wr_asw_aout.:
+      R0 = DM(0x2e1b64);
+      R4 = DM(0x2e1b68);
+      R6 = DM(0x2e1b6c);
+      R7 = DM(0x2e1b70);
+      R13 = DM(0x2e1b74);
+      I4 = DM(0x2e1b78);
       R3 = DM(0, I5);
       R5 = DM(1, I5);
       I0 = DM(2, I5);

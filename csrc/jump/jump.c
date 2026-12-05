@@ -123,6 +123,24 @@ u8 set_move __attribute__((section(".data"))) = 0;       /* 2026-11-25: our bits
 u32 set_moves __attribute__((section(".data"))) = 0;     /* moves made (the gate step reads it) */
 static u32 set_changed __attribute__((section(".data"))) = 0;   /* bits set_flag_put changed before the sectors were
                                                                 * read: the read keeps them, takes only the others */
+/* 2026-12-04 (v1.0.1, the User: the cue screen's two knobs "remember the setting globally"): the cue's MIX and VOL in
+ * WSET's word 4 (SET_CUE_TAG | vol << 8 | mix) with ~word 4 in word 5; words 0..3 as before, so an earlier build reads
+ * this WSET as its own (and writes words 4.. as 0: the cue's values back to their defaults, nothing else lost). Put by
+ * csrc/cue/cue.c when cue mode is left with a knob turned (set_cue_put), written by jmp_poll as every other setting */
+#define SET_CUE_TAG 0x43550000u                                 /* 'CU' in the top half: the word holds the cue's two */
+#define SET_CUE_MASK 0xFFFF8080u                                /* the tag and the two values' top bits (0) */
+u32 set_cue __attribute__((section(".data"))) = 0;      /* the word (0: none read or put) */
+u32 set_cue_gen __attribute__((section(".data"))) = 0;  /* bumped when a read found one: cue.c takes it */
+static u8 cue_put_early __attribute__((section(".data"))) = 0;   /* put before the read: the read keeps ours */
+
+void set_cue_put(u32 vol, u32 mix)
+{
+    set_cue = SET_CUE_TAG | (vol & 127u) << 8 | (mix & 127u);
+    if (!jmp_loaded)
+        cue_put_early = 1;                      /* written once the sectors are read (jmp_poll), as they are then */
+    else
+        jmp_dirty = 1;
+}
 
 /* another setting's flag in the sector: its value, and a change (written by jmp_poll) */
 int set_flag(u32 bit)
@@ -180,6 +198,10 @@ void jmp_poll(void)
             if (sector[0] == WSET_MAGIC && sector[1] == WSET_VERSION && sector[3] == set_check(sector)) {
                 wvalid = 1;
                 ours = sector[2] & SET_WISHES_W;
+                if ((sector[4] & SET_CUE_MASK) == SET_CUE_TAG && sector[5] == ~sector[4] && !cue_put_early) {
+                    set_cue = sector[4];        /* the cue's MIX and VOL (cue.c takes them at its next poll) */
+                    set_cue_gen++;
+                }
             }
         }
         if (!wvalid) {
@@ -197,6 +219,10 @@ void jmp_poll(void)
             set_bits = ours & ~SET_OWN;
         } else                                  /* a set_flag_put before the read: its bits kept, the others read */
             set_bits = (ours & ~SET_OWN & ~set_changed) | (set_bits & set_changed);
+        if (cue_put_early) {                    /* the cue's put before the read: written now, the rest as read */
+            cue_put_early = 0;
+            jmp_dirty = 1;
+        }
     }
     extern int smp_er_lock;                     /* v0.39: ERASE MOD DATA (erase.c): nothing written */
     if ((jmp_dirty || set_move) && !smp_er_lock) {
@@ -206,11 +232,14 @@ void jmp_poll(void)
         sector[1] = WSET_VERSION;
         sector[2] = (set_bits & SET_WISHES_W & ~SET_OWN) | (set_remote ? 0 : SET_REMOTE_OFF);
         sector[3] = set_check(sector);
+        sector[4] = set_cue;                    /* the cue's word, kept as read (or put) */
+        sector[5] = set_cue ? ~set_cue : 0u;
         if (BLK_WRITE(WSET_SECTOR, 512u, sector) != 0)
             return;                             /* tried again next pass */
         jmp_writes++;
         sector[0] = SET_MAGIC;
         sector[1] = SET_VERSION;
+        sector[4] = sector[5] = 0;              /* the cue's word is WSET's alone (DN2S as before: words 4.. 0) */
         sector[2] = dn2s_rest | (jmp_on ? SET_JUMP : 0);
         sector[3] = set_check(sector);
         if (BLK_WRITE(SET_SECTOR, 512u, sector) != 0)

@@ -86,7 +86,8 @@ def test_every_mod_declares_the_ram_it_names(applied):
     for version, (stock, mods) in out.items():
         for mid, (mod, content) in mods.items():
             found = ramcheck.undeclared(stock, content, _declared(mod, content),
-                                        getattr(mod, "NOT_RAM", ()), getattr(mod, "word_spans", list)())
+                                        getattr(mod, "NOT_RAM", ()),
+                                        getattr(mod, "word_spans", list)() + ramcheck.repointed(mod))
             if found:
                 bad[f"{mid} on {version}"] = [f"0x{at:08x} names 0x{v:08x}" for at, v in found[:8]]
     assert not bad, bad
@@ -103,9 +104,28 @@ def test_word_spans_still_catch_a_real_address(applied):
     _, content = mods["waverider"]
     missing = [x for x in waverider.ram() if not (x.start == PG.MOD_RAM and x.length == PG.MOD_BYTES)]
     found = ramcheck.undeclared(stock, content, missing, waverider.NOT_RAM if hasattr(waverider, "NOT_RAM") else (),
-                                waverider.word_spans())
+                                waverider.word_spans() + ramcheck.repointed(waverider))
     assert any(PG.MOD_RAM <= v < PG.MOD_RAM + PG.MOD_BYTES for _, v in found), found[:8]
     assert len(found) == sum(PG.MOD_RAM <= v < PG.MOD_RAM + PG.MOD_BYTES + ramcheck.SLACK for _, v in found)
+
+
+def test_a_repointed_stock_reference_is_still_checked(applied):
+    """waverider's edits that re-point stock's memcpy references (2026-12-03, "pointer" spans) drop only the words read
+    inside the pointer: with our C chunk left out of the declaration, every one of those edits is reported, at its
+    own place, naming wish_memcpy_stub"""
+    from dnfw.mods import waverider
+    out, _errors, _took = applied
+    stock, mods = out["1.12"]
+    _, content = mods["waverider"]
+    c_load = waverider.SPEC["c_chunk"]["load"]
+    stub = waverider.SPEC["layout"]["wish_memcpy_stub"]
+    sites = {e["va"] for e in waverider.SPEC["edits"] if e["new"] == f"{stub:08x}"}
+    assert len(sites) > 600 and sites <= {lo for lo, _hi, _k in ramcheck.repointed(waverider)}
+    missing = [x for x in waverider.ram() if x.start != c_load]
+    assert len(missing) == len(waverider.ram()) - 1
+    found = ramcheck.undeclared(stock, content, missing, waverider.NOT_RAM,
+                                waverider.word_spans() + ramcheck.repointed(waverider))
+    assert sites <= {at for at, v in found if v == stub}
 
 
 def _chunk_split(monkeypatch, load, image):

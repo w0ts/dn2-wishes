@@ -267,69 +267,165 @@ SAME_AT = 2                                    # the same-block choke: both hits
 FR_MACHINE = 148                               # (dnfw.waverider.frame.MACHINE: the header's machine types)
 
 
-def runs(m5, init, sound, machines) -> dict:
+def plan(m5, sound, machines) -> dict:
+    """run name -> (its frames, its blocks), every run of the step in the step's order. Building a run's frames runs
+    nothing: runs() runs the ones asked for, each from the same INIT"""
     from dnfw.engines.drum import drum as DR
     out = {}
-
-    def run(fb, n=RUN_BLOCKS):
-        return m5._slim(m5.run_blocks(init, fb, n))
     for name, (t, p1, p2) in _knobs().items():
-        out[name] = run(_frames(m5, sound, machines, t, p1, p2))
-    out["retrig"] = run(_frames(m5, sound, machines, DR.KICK, {}, {}, trig=(1, RETRIG_AT)))
-    out["kick>snare"] = run(_frames(m5, sound, machines, DR.KICK, {}, {}, trig=(1, RETRIG_AT),
-                                    then=(RETRIG_AT, DR.SNARE, {}, {})))
-    out["soft"] = run(_frames(m5, sound, machines, DR.KICK, {}, {}, vel=SOFT_VEL))
-    out["snare-soft"] = run(_frames(m5, sound, machines, DR.SNARE, {}, {}, vel=SOFT_VEL))
+        out[name] = (_frames(m5, sound, machines, t, p1, p2), RUN_BLOCKS)
+    out["retrig"] = (_frames(m5, sound, machines, DR.KICK, {}, {}, trig=(1, RETRIG_AT)), RUN_BLOCKS)
+    out["kick>snare"] = (_frames(m5, sound, machines, DR.KICK, {}, {}, trig=(1, RETRIG_AT),
+                                 then=(RETRIG_AT, DR.SNARE, {}, {})), RUN_BLOCKS)
+    out["soft"] = (_frames(m5, sound, machines, DR.KICK, {}, {}, vel=SOFT_VEL), RUN_BLOCKS)
+    out["snare-soft"] = (_frames(m5, sound, machines, DR.SNARE, {}, {}, vel=SOFT_VEL), RUN_BLOCKS)
     # the hats: a CLOSED hit taking a sounding OPEN one on its voice and back, a soft hit, the two-slot choke (one
     # track) and its control (two tracks)
-    out["ophh>clhh"] = run(_frames(m5, sound, machines, DR.OPHH, dict(DCAY=100), {}, trig=(1, RETRIG_AT),
-                                   then=(RETRIG_AT, DR.CLHH, {}, {})))
-    out["clhh>ophh"] = run(_frames(m5, sound, machines, DR.CLHH, {}, {}, trig=(1, RETRIG_AT),
-                                   then=(RETRIG_AT, DR.OPHH, {}, {})))
-    out["clhh-soft"] = run(_frames(m5, sound, machines, DR.CLHH, {}, {}, vel=SOFT_VEL))
+    out["ophh>clhh"] = (_frames(m5, sound, machines, DR.OPHH, dict(DCAY=100), {}, trig=(1, RETRIG_AT),
+                                then=(RETRIG_AT, DR.CLHH, {}, {})), RUN_BLOCKS)
+    out["clhh>ophh"] = (_frames(m5, sound, machines, DR.CLHH, {}, {}, trig=(1, RETRIG_AT),
+                                then=(RETRIG_AT, DR.OPHH, {}, {})), RUN_BLOCKS)
+    out["clhh-soft"] = (_frames(m5, sound, machines, DR.CLHH, {}, {}, vel=SOFT_VEL), RUN_BLOCKS)
     # stage 3: TOM's soft hit, a KICK cut by a TOM (the declick across types)
-    out["tom-soft"] = run(_frames(m5, sound, machines, DR.TOM, {}, {}, vel=SOFT_VEL))
-    out["kick>tom"] = run(_frames(m5, sound, machines, DR.KICK, {}, {}, trig=(1, RETRIG_AT),
-                                  then=(RETRIG_AT, DR.TOM, {}, {})))
+    out["tom-soft"] = (_frames(m5, sound, machines, DR.TOM, {}, {}, vel=SOFT_VEL), RUN_BLOCKS)
+    out["kick>tom"] = (_frames(m5, sound, machines, DR.KICK, {}, {}, trig=(1, RETRIG_AT),
+                               then=(RETRIG_AT, DR.TOM, {}, {})), RUN_BLOCKS)
     # stage 4: soft hits; a KICK cut by a CLAP; a CLOSED hat cut by a RIDE and back (the metal's words shared)
-    out["clap-soft"] = run(_frames(m5, sound, machines, DR.CLAP, {}, {}, vel=SOFT_VEL))
-    out["ride-soft"] = run(_frames(m5, sound, machines, DR.RIDE, {}, {}, vel=SOFT_VEL))
-    out["kick>clap"] = run(_frames(m5, sound, machines, DR.KICK, {}, {}, trig=(1, RETRIG_AT),
-                                   then=(RETRIG_AT, DR.CLAP, {}, {})))
-    out["clhh>ride"] = run(_frames(m5, sound, machines, DR.CLHH, {}, {}, trig=(1, RETRIG_AT),
-                                   then=(RETRIG_AT, DR.RIDE, {}, {})))
-    out["ride>clhh"] = run(_frames(m5, sound, machines, DR.RIDE, {}, {}, trig=(1, RETRIG_AT),
-                                   then=(RETRIG_AT, DR.CLHH, {}, {})))
+    out["clap-soft"] = (_frames(m5, sound, machines, DR.CLAP, {}, {}, vel=SOFT_VEL), RUN_BLOCKS)
+    out["ride-soft"] = (_frames(m5, sound, machines, DR.RIDE, {}, {}, vel=SOFT_VEL), RUN_BLOCKS)
+    out["kick>clap"] = (_frames(m5, sound, machines, DR.KICK, {}, {}, trig=(1, RETRIG_AT),
+                                then=(RETRIG_AT, DR.CLAP, {}, {})), RUN_BLOCKS)
+    out["clhh>ride"] = (_frames(m5, sound, machines, DR.CLHH, {}, {}, trig=(1, RETRIG_AT),
+                                then=(RETRIG_AT, DR.RIDE, {}, {})), RUN_BLOCKS)
+    out["ride>clhh"] = (_frames(m5, sound, machines, DR.RIDE, {}, {}, trig=(1, RETRIG_AT),
+                                then=(RETRIG_AT, DR.CLHH, {}, {})), RUN_BLOCKS)
     # 2026-11-26 (t9, the User's DN2: a KICK buzzing at 1,500 Hz): the ColdFire's SPI frame stopped, the DSP copies the
     # same frame (its note-on bit set) every block: the frame guard (dnfw.perc.fresh) lets it hit once, as one trig
-    out["frozen"] = run(_frames(m5, sound, machines, DR.KICK, {}, {}, trig=tuple(range(1, RUN_BLOCKS))))
-    out["frozen-snare"] = run(_frames(m5, sound, machines, DR.SNARE, {}, {}, trig=tuple(range(1, RUN_BLOCKS))))
+    out["frozen"] = (_frames(m5, sound, machines, DR.KICK, {}, {}, trig=tuple(range(1, RUN_BLOCKS))), RUN_BLOCKS)
+    out["frozen-snare"] = (_frames(m5, sound, machines, DR.SNARE, {}, {}, trig=tuple(range(1, RUN_BLOCKS))),
+                           RUN_BLOCKS)
     # 2026-11-26 (link-wd): the frame counter. The same counter from block 1 on (the same push), the note-on in every
     # block AND a header word changing every block (slot 5's note: a stock slot): hits once (the header compare alone
     # would let each block's copy through). (Two identical frames from two pushes in a row are not run here: DRUM takes
     # no note-on in the block right after a hit, guard or not; measured 2026-11-26, trig at blocks 1 and 2 = one hit's
     # series with and without the counter, 1 and 3 a retrig: test_frame_fresh holds the guard's side of it.)
     stuck = (lambda b: 0x4321 if b >= 1 else 0x4320)
-    out["same-cnt"] = run(_frames(m5, sound, machines, DR.KICK, {}, {}, trig=tuple(range(1, RUN_BLOCKS)), cnt=stuck,
-                                  words=lambda b: {NOTE5: 0x3000 + b}))
+    out["same-cnt"] = (_frames(m5, sound, machines, DR.KICK, {}, {}, trig=tuple(range(1, RUN_BLOCKS)), cnt=stuck,
+                               words=lambda b: {NOTE5: 0x3000 + b}), RUN_BLOCKS)
     # the release: a long OPEN hat (DCAY 100) hit at block 1, then the same push for good (release-stuck) or new pushes
     # of the same frame (release-ref): T_BLOCKS blocks on, the stuck one fades out over FADE_BLOCKS, then silence
-    out["release-ref"] = run(_frames(m5, sound, machines, DR.OPHH, dict(DCAY=100), {}, cnt=lambda b: 0x200 + b),
-                             LONG_BLOCKS)
-    out["release-stuck"] = run(_frames(m5, sound, machines, DR.OPHH, dict(DCAY=100), {}, cnt=stuck), LONG_BLOCKS)
-    out["choke"] = run(_two_slots(m5, sound, machines))
-    out["nochoke"] = run(_two_slots(m5, sound, machines, tracks=(0, 1)))
+    out["release-ref"] = (_frames(m5, sound, machines, DR.OPHH, dict(DCAY=100), {}, cnt=lambda b: 0x200 + b),
+                          LONG_BLOCKS)
+    out["release-stuck"] = (_frames(m5, sound, machines, DR.OPHH, dict(DCAY=100), {}, cnt=stuck), LONG_BLOCKS)
+    out["choke"] = (_two_slots(m5, sound, machines), RUN_BLOCKS)
+    out["nochoke"] = (_two_slots(m5, sound, machines, tracks=(0, 1)), RUN_BLOCKS)
     # 2026-11-20 (the User): a CLOSED and an OPEN hit on one track in ONE block: the OPEN always choked, whatever the
     # slots' render order (slot 0 OPEN: it renders first; slot 1 OPEN: the CLOSED renders first); controls on two tracks
     for os_ in (0, 1):
-        out[f"same{os_}"] = run(_two_slots(m5, sound, machines, open_slot=os_, open_at=SAME_AT, closed_at=SAME_AT))
-        out[f"samefree{os_}"] = run(_two_slots(m5, sound, machines, tracks=(0, 1), open_slot=os_, open_at=SAME_AT,
-                                               closed_at=SAME_AT))
+        out[f"same{os_}"] = (_two_slots(m5, sound, machines, open_slot=os_, open_at=SAME_AT, closed_at=SAME_AT),
+                             RUN_BLOCKS)
+        out[f"samefree{os_}"] = (_two_slots(m5, sound, machines, tracks=(0, 1), open_slot=os_, open_at=SAME_AT,
+                                            closed_at=SAME_AT), RUN_BLOCKS)
     return out
 
 
-def step(m5, init, sound, machines) -> dict:
-    rr = runs(m5, init, sound, machines)
+def run_names() -> tuple[str, ...]:
+    """every run of the step, in its order (plan()'s keys, without building a frame)"""
+    return (*_knobs(), "retrig", "kick>snare", "soft", "snare-soft", "ophh>clhh", "clhh>ophh", "clhh-soft", "tom-soft",
+            "kick>tom", "clap-soft", "ride-soft", "kick>clap", "clhh>ride", "ride>clhh", "frozen", "frozen-snare",
+            "same-cnt", "release-ref", "release-stuck", "choke", "nochoke", "same0", "samefree0", "same1",
+            "samefree1")
+
+
+# 2026-12-04 (gate speed): the step in parts, each a runner step of its own (the gate runs each in its own process, in
+# parallel): the one-process step ran its 87 runs one after another, 10,610 s on the sandbox, the release gate's
+# longest SHARC part. Every run starts from the same INIT and reads nothing another run made, so a run gives the same
+# series in any process. A comparison check is made in the part that holds every run it compares (NEEDS below); where
+# a part needs a reference run another part holds too ("start", "snare-start", "clhh-start", "ride-start"), it runs it
+# again itself (the price of the split: five runs of 24 blocks repeated). Together the parts make every run and every
+# check of the whole step: a check over every run (returns, bit-exact, sounds) is the AND of the parts' verdicts on
+# their runs, and every comparison check is made, on the same runs, in exactly the part named for it in NEEDS
+# (drum_parts() asserts both). "drum" still runs the whole step in one process.
+_KICK = ("start", "tick", "808", "techno", "held", "worst", "noclick", "clickonly", "curvline", "curvconc", "909r",
+         "boom", "random0", "random1")
+PARTS = {
+    "drum-kick": (*_KICK, "soft"),
+    "drum-snare": (*(f"snare-{n}" for n in (*SNARE_SETTINGS, "random0", "random1")), "snare-soft"),
+    "drum-hats": (*HAT_SETTINGS, "clhh-random", "ophh-random", "clhh-soft"),
+    "drum-tom-clap": (*TOM_SETTINGS, "tom-random", "tom-soft", *CLAP_SETTINGS, "clap-random", "clap-soft"),
+    "drum-cym": (*CYM_SETTINGS, "ride-random", "crash-random", "ride-soft"),
+    "drum-retrig": ("start", "retrig", "kick>snare", "kick>tom", "kick>clap", "clhh-start", "ophh>clhh", "clhh>ophh",
+                    "clhh>ride", "ride-start", "ride>clhh"),
+    "drum-guard": ("start", "snare-start", "frozen", "frozen-snare", "same-cnt", "release-ref", "release-stuck"),
+    "drum-choke": ("choke", "nochoke", "same0", "samefree0", "same1", "samefree1"),
+}
+# each comparison check of step() and the runs it reads (its "if ... in series" guard): the part that makes it
+NEEDS = {("start", "retrig"): "drum-retrig", ("start", "kick>snare"): "drum-retrig",
+         ("start", "kick>tom"): "drum-retrig", ("start", "kick>clap"): "drum-retrig",
+         ("start", "frozen"): "drum-guard", ("snare-start", "frozen-snare"): "drum-guard",
+         ("start", "same-cnt"): "drum-guard", ("release-ref", "release-stuck"): "drum-guard",
+         ("ophh>clhh", "clhh>ophh"): "drum-retrig", ("choke", "nochoke"): "drum-choke",
+         ("same0", "same1", "samefree0", "samefree1"): "drum-choke",
+         ("clhh>ride", "clhh-start"): "drum-retrig", ("ride>clhh", "ride-start"): "drum-retrig",
+         ("soft", "start"): "drum-kick", ("snare-soft", "snare-start"): "drum-snare",
+         ("clhh-soft", "clhh-start"): "drum-hats", ("tom-soft", "tom-start"): "drum-tom-clap",
+         ("clap-soft", "clap-start"): "drum-tom-clap", ("ride-soft", "ride-start"): "drum-cym"}
+
+
+def drum_parts() -> dict[str, tuple[str, ...]]:
+    """PARTS, checked: every run of the step in some part, no unknown run, no run twice in a part, and each comparison
+    check's runs all in the part NEEDS names (so the parts together make every check the whole step makes)"""
+    names = run_names()
+    held = {r for rs in PARTS.values() for r in rs}
+    assert held == set(names), ("drum parts must hold every run of the step exactly",
+                                sorted(set(names) ^ held))
+    assert all(len(rs) == len(set(rs)) for rs in PARTS.values()), "a drum part names a run twice"
+    for need, part in NEEDS.items():
+        assert set(need) <= set(PARTS[part]), (f"drum part {part} must hold the runs {need}")
+    return dict(PARTS)
+
+
+def runs(m5, init, sound, machines, cases=None) -> dict:
+    """CASES: None runs every run, else only those (run names)"""
+    pl = plan(m5, sound, machines)
+    assert tuple(pl) == run_names(), "run_names() must list plan()'s runs, in its order"
+    assert cases is None or set(cases) <= set(pl), ("no drum run", sorted(set(cases) - set(pl)))
+    out = {}
+    for name, (fb, n) in pl.items():
+        if cases is None or name in cases:
+            out[name] = m5._slim(m5.run_blocks(init, fb, n))
+    return out
+
+
+SOUND_PEAK = 0.01                              # a run sounds: its peak over this, times its ATK swell's gain (below)
+SWELL_FLOOR, SWELL_RISE = 1e-3, 1e3            # ref.Cymbal's ATK: from -60 dB (1e-3), x 1000 over its atk_n samples
+
+
+def swell_gain(name: str, blocks: int = RUN_BLOCKS, block: int = 32) -> float:
+    """the ATK swell's gain at a run's last sample (the hit at block 1), as ref.Cymbal / cymbal.py ramp it: 1.0 for a
+    run with no swell or one that ends within the run. 2026-12-04 (v1.0.0's gate): crash-reverse (ATK 110) and
+    crash-random (ATK 111) swell over ~0.9 s from -60 dB, so in their 24 blocks they peak at ~4e-4 (the reference's
+    own sound: 0.00036 in 768 samples, 0.023 by 0.5 s, 0.30 by 1.5 s; measured 2026-12-04), a design since stage 4
+    (38d8b2ad), not a silent voice"""
+    from dnfw.engines.drum import drum as DR
+    from dnfw.engines.drum import ref as R
+    kn = _knobs().get(name)
+    if kn is None or kn[0] not in (DR.RIDE, DR.CRSH) or not kn[2].get("ATK"):
+        return 1.0
+    atk_n = math.trunc(float(R.expop(kn[2]["ATK"] / 127, R.CYM_ATK[0] * R.FS, R.CYM_ATK[1] * R.FS)))
+    n = (blocks - 1) * block
+    return 1.0 if n >= atk_n else SWELL_FLOOR * SWELL_RISE ** (n / atk_n)
+
+
+def sounds(name: str, s: list) -> bool:
+    """run NAME's series S sounds (peak over SOUND_PEAK x its swell's gain), finite and under 4.0"""
+    return (max((abs(x) for x in s), default=0.0) > SOUND_PEAK * swell_gain(name)
+            and all(math.isfinite(x) and abs(x) <= 4.0 for x in s))
+
+
+def step(m5, init, sound, machines, cases=None) -> dict:
+    """CASES (2026-12-04): None the whole step, else a part's runs (drum_parts()): every check on those runs"""
+    rr = runs(m5, init, sound, machines, cases)
     exact = {k: m5.perc_exact(r) for k, r in rr.items() if r["ok"]}
     series = {k: m5.perc_series(r, 0) for k, r in rr.items() if r["ok"]}
     peaks = {k: max((abs(x) for x in s), default=0.0) for k, s in series.items()}
@@ -342,9 +438,10 @@ def step(m5, init, sound, machines) -> dict:
     c["every DRUM run returns every block"] = all(r["ok"] for r in rr.values())
     c["every DRUM run (" + ", ".join(rr) + "), every block, bit-exact to the model"] = (
         c["every DRUM run returns every block"] and all(v[0] > 0 and v[1:] == (0, 0) for v in exact.values()))
-    c["every DRUM run sounds (peak > 0.01), finite and under 4.0"] = (
-        bool(series) and all(peaks[k] > 0.01 and all(math.isfinite(x) and abs(x) <= 4.0 for x in s)
-                             for k, s in series.items()))
+    n["swell_gain_at_run_end"] = {k: round(g, 6) for k in series if (g := swell_gain(k)) < 1.0}
+    c["every DRUM run sounds (peak > 0.01, times its ATK swell's gain at the run's end where the swell outlasts the "
+      "run: crash-reverse, crash-random, ride-random), finite and under 4.0"] = (
+        bool(series) and all(sounds(k, s) for k, s in series.items()))
     cut = (RETRIG_AT + 1) * B
     for r, what in (("retrig", "the retrig"), ("kick>snare", "the retrig across types (KICK, then SNARE)"),
                     ("kick>tom", "the retrig across types (KICK, then TOM)"),

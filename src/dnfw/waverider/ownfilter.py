@@ -1,6 +1,6 @@
 """Our machines with their own filter skip stock's filter 1 (2026-11-29, the User; docs/design/machines/own-filter.md).
 
-TB-303 and ANALOG 2 each run a filter of their own (JUNO too until it was dropped, 2026-11-29). Until now each of their voices also ran the track's stock
+TB-303, JUNO and ANALOG 2 each run a filter of their own (JUNO dropped 2026-11-29, back 2026-12-04 on type 57). Until now each of their voices also ran the track's stock
 filter 1 (MULTI-MODE at the init sound: 1,432 cycles a voice a block, COMB 4,227; measured in the SHARC runner). Now
 such a voice takes stock's "no filter" (DSP filter 0), as a slot on a filter type past 5 always has.
 
@@ -20,7 +20,7 @@ machine. The rewrite only happens with one of these machines in the build (built
 
 from __future__ import annotations
 
-OWN_FILTER_NAMES = ("TB303", "ANALOG2")          # our machines with a filter of their own, by module NAME (2026-11-29: JUNO dropped)
+OWN_FILTER_NAMES = ("TB303", "JUNO", "ANALOG2")  # our machines with a filter of their own, by module NAME (JUNO: back 2026-12-04)
 STOCK_MAX = 5                                   # ColdFire filter types 0..5: stock's six filters
 NO_FILTER = 6                                   # the unpack's DSP filter 0 (dnfw.waverider.frame.FILTER_TO_DSP)
 FRAME = 0x25C48C                                # the frame copy sw 0x1c2712 keeps (scripts/sharc_waverider_m5 FRAME_COPY)

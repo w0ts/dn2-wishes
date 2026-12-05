@@ -705,6 +705,52 @@ def part_q(b, image, limit, png_dir):
           and (not quiet or stage1 or full3 <= 1),
           f"{u3[3]} UI passes, {u3[1]} draws ({u3[0]} undrawn, {full3} full), {u3[2]} distinct frames, frame == redraw "
           f"{up == ref}, differs from the page {ref != main_frame}, dirty marks {dirt()}")
+    dsym = {}
+    if stage1:
+        from dnfw.mods import multitone as M
+        dsym = M.SPEC.get("dbg", {}).get("symbols", {})
+    if stage1 and "s1t_boot_closed" in dsym:
+        # 2b. (2026-12-04, the DN2: stage 1 v1.0's type guard window drawn under the FM TONE page at start-up) a view
+        #     over the window, as when one is pushed after it: the window's node put under the main page's own view,
+        #     stock's relayout and a full redraw (the DN2's picture); s1type.c's keep_top (the debug chunk) closes it,
+        #     and the question is asked again on top, its box and two lines on the glass as before, the glass a full
+        #     redraw
+        from emu_multitone_typeguard import PAGE_CLASS, RELAYOUT, box_of
+        bx0 = box_of(up)
+        scr = m.long(m.long(MAIN_VIEW) + 44)
+        head = scr + 20
+        ns, n = [], m.long(head)
+        while n != head and len(ns) < 40:
+            ns.append(n)
+            n = m.long(n)
+        win, under = ns[-1], next((k for k in ns if m.long(m.long(k + 8)) == PAGE_CLASS), None)
+        closed0, dirt0 = m.long(dsym["s1t_boot_closed"]), dirt()
+        if under is not None:
+            nx, pv = m.long(win), m.long(win + 4)
+            m.write(pv, struct.pack(">I", nx))
+            m.write(nx + 4, struct.pack(">I", pv))
+            pv = m.long(under + 4)
+            m.write(win, struct.pack(">I", under))
+            m.write(win + 4, struct.pack(">I", pv))
+            m.write(pv, struct.pack(">I", win))
+            m.write(under + 4, struct.pack(">I", win))
+            m.flush()
+            guest(m, RELAYOUT, scr)
+        u = run(60_000_000)
+        undrawn_all += u[0]
+        v = views(m)
+        again = last()
+        bx = box_of(again)
+        shot_again = panel.screen("q-again")
+        ref = clean()
+        check("q: a view over the window: closed, the question asked again on top, its box and lines as before",
+              under is not None and m.long(s["mt112_asked"]) == 1 and v[-1:] == [QUESTION_CLASS]
+              and v.count(QUESTION_CLASS) == 1 and v[:-1] == rest and m.long(dsym["s1t_boot_closed"]) == closed0 + 1
+              and again == ref and bx0 is not None and bx is not None and bx[4] == bx0[4] and not io["faults"],
+              f"closed {m.long(dsym['s1t_boot_closed']) - closed0}, asked {m.long(s['mt112_asked'])}, views "
+              f"{[hex(x) for x in v]}, glass == redraw {again == ref}, dirty marks {dirt0} -> {dirt()}, box "
+              f"{bx0[:4] if bx0 else None} -> {bx[:4] if bx else None}, png {shot_again}")
+    dirt_open = dirt()
     panel.tap(FLTR)                                  # (modal: the window keeps it, as stock's own questions do)
     blocked = last() == ref and m.long(s["mt112_asked"]) == 1
     print(f"  (FLTR with the question up: the window kept it {blocked})", flush=True)
@@ -716,7 +762,7 @@ def part_q(b, image, limit, png_dir):
     v4 = views(m)
     check("q: NO (LOAD): the window gone, still held, no undrawn push" + (", one redraw marked" if quiet else ""),
           m.long(s["mt112_asked"]) == 3 and m.long(s["mt112_armed"]) == 1 and QUESTION_CLASS not in v4
-          and u4[0] == 0 and after_no != ref and (not quiet or dirt() == 2) and not io["faults"],
+          and u4[0] == 0 and after_no != ref and (not quiet or dirt() == dirt_open + 1) and not io["faults"],
           f"asked {m.long(s['mt112_asked'])}, armed {m.long(s['mt112_armed'])}, views {[hex(v) for v in v4]}, "
           f"draws {u4[1]} ({u4[0]} undrawn), dirty marks {dirt()}, faults {io['faults']}")
     frames = [after_no]

@@ -2247,6 +2247,10 @@ u32 smp_ui_pop(void *queue)                   /* -> the item, in d0 as the stock
             kh_set(!kh_on);
             jmp_hold_say(kh_on);
             kh_close = 1;
+            eaten |= 1u << 18;                  /* 2026-12-04: KEYBOARD's release too (below): passed on, the PTN view (PTN
+                                                 * still held) closed on it, so the NO for PTN's release went to the page
+                                                 * under it and kh_close stayed 2 (measured, the emulator's panel holding
+                                                 * both keys as a person does) */
             it[0] = IT_DROP;
             return (u32)it;
         }

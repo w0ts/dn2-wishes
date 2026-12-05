@@ -24,3 +24,9 @@ def _built() -> tuple[int, ...]:
 
 BUILT_TYPES = _built()
 BUILT_MODELS = tuple(TYPES[t] for t in BUILT_TYPES)
+
+# 2026-12-04 (the User: "some filters are SUPER quiet"): what a selection of an A2 machine from another filter type sets
+# (csrc/msel/msel.c flt_commit), as frame indices (dnfw.waverider.frame.RECORD_FIELDS) -> words: filter 2 transparent,
+# FRQ2 127 (73, Multi-Mode's SUS), RES2 0 (74, REL), MOD2 LP12 (70, DLY). Multi-Mode's own defaults there (0, 64, 0)
+# made filter 2 a 12 dB low-pass at 30 Hz. Gate steps a2fdef (the ColdFire sets them) and sharc:a2f (their level)
+COMMIT_DEFAULTS = {73: 0x7F00, 74: 0x0000, 70: 0x0000}

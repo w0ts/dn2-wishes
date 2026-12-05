@@ -138,8 +138,8 @@ CASES = {
 
 def test_registry():
     k = MM.NAMES.index("DRUM")
-    # (1bdef68e, 2026-11-29: JUNO, type 50, retired: ours from ANALOG 2's 51)
-    assert MM.TYPES[k] == 56 and 56 not in MM.RESERVED and PP.OURS_RANGE == (51, 56)
+    # (1bdef68e, 2026-11-29: JUNO, type 50, retired: ours from ANALOG 2's 51; 2026-12-04: JUNO back on 57)
+    assert MM.TYPES[k] == 56 and 56 not in MM.RESERVED and PP.OURS_RANGE == (51, 57)
     assert MM.MACHINES[k].PNAMES == DR.PNAMES and MM.MACHINES[k].PNAMES2 == DR.PNAMES2
     assert [DR.type_of(DR.type_knob(t)) for t in range(DR.N_TYPES)] == list(range(DR.N_TYPES))
 

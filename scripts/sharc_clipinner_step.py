@@ -104,10 +104,13 @@ def run(M5, snap, m2mach, m5img, sound, machines) -> dict:
     cp = [x for x in u if x["u0"] == SM.CLIP_MAGIC]
     checks["DPRO-DENS at all 127: a clip packet with slot 0's bit (its decimator's limiter)"] = (
         bool(cp) and all(x["u1"] == 1 for x in cp))
-    checks["... each clip packet clears CLIPMASK, never two in a row, an idle packet between"] = all(
+    # (2026-11-26, link-wd: every LK_EVERY-th idle packet is the frame guard's link packet, LK_MAGIC, in its place; the
+    # first block's is one: measured 2026-12-04 on v1.0.0, block 0 LK, then CLIP and POS in turn, CLIPMASK 0 at each CLIP)
+    checks["... each clip packet clears CLIPMASK, never two in a row, an idle packet (or the link packet in its "
+           "place) between"] = all(
         x["mask"] == 0 for x in cp) and all(not (a["u0"] == SM.CLIP_MAGIC and b["u0"] == SM.CLIP_MAGIC)
                                             for a, b in zip(u, u[1:])) and all(
-        x["u0"] in (SM.CLIP_MAGIC, SM.POS_MAGIC) for x in u)
+        x["u0"] in (SM.CLIP_MAGIC, SM.POS_MAGIC, SM.LK_MAGIC) for x in u)
     for name in ("user_t5", "ddrw_start", "drone_start", "silence"):
         r = out[name]["rows"]
         checks[f"{name}: no clip packet, CLIPMASK 0 throughout (a clean sound lights nothing)"] = all(

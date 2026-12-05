@@ -57,6 +57,22 @@ No release published (no `wishes/wishes.json`, or an empty list): the page says 
 published yet." in a plain note. Any other load error (a bad response, bad JSON, rows it cannot
 build) stays a red error.
 
+**Source entries** (the User, 2026-12-04: "add the option, with a warning to build from main, and branches"; the
+branches pushed to GitHub): after the releases, the Release picker lists "main (not cleared)" and one
+"<branch> (not cleared)" a branch on GitHub (`wishes/src/sources.json`). Releases stay first and the default; with no
+release, the picker's first entry picks nothing. Picking a source shows the red banner: "NOT CLEARED: this build comes
+from the source of <branch> at <commit>. It never ran the release gate: it may not boot, and it may harm the
+instrument. The page installs it into a Multitone slot only, never as the OS: no Save." Its build is never saved
+(`wishes-verdict.js` `verdictSource`: no cleared sha256 exists); the result shows its own sha256 as "not cleared",
+and Install asks again with the warning, then sends it into a slot with the note "NOT CLEARED <commit> <branch>" (the
+slot of an earlier source build, else a free one; a release's slot only as the last choice).
+
+- **Source bundles:** `python3 scripts/source_bundles.py OUTDIR [--ref REF ...]` zips each branch's own code from git
+  (src/dnfw, csrc, dn2patch.py, noboot.py; no Elektron file, nothing built) into `OUTDIR/src/<branch>/code-<sha>.zip`
+  and writes `OUTDIR/src/sources.json` afresh (a deleted branch goes); `--check OUTDIR` refuses any row that carries
+  a sha256, a gate or a test mark. A site.json build step runs both in the workflow (not in a preview).
+  Checked: `test/test_wishes_sources.py`, in Chrome `scripts/web_builder_sources_check.mjs`.
+
 - **Bundle:** `python scripts/web_bundle.py --wishes BUILD.syx RELEASE wishes`
   (`DN2_OS112`, `DN2_STOCK_DIR` name Elektron's files) refuses a build without a CLEARED
   `BUILD.syx.gate.json`, rebuilds it the browser's way, then from the zip alone in a clean
@@ -65,7 +81,8 @@ build) stays a red error.
   `wishes/vRELEASE/code-<sha>.zip` and the record's verdicts (no paths). The saved file is
   `DN2wishes_vRELEASE.syx`. `--uncleared-test` runs the same pipeline with `"gate": null` (no
   Save; never published).
-- **Publish:** `.github/workflows/wishes-pages.yml`, manual only; it runs
+- **Publish:** `.github/workflows/wishes-pages.yml`, on a push to main, a branch deleted on GitHub, a push to any
+  other branch (through `wishes-sources.yml`: the site stays main's) and by hand; it fetches every branch's tip, runs
   `web_bundle.py --check-site wishes` and stops unless a release is listed, every row is one build
   in that format (the old per-preset rows are refused), every zip is the one listed and every
   listed build has a record that clears it.

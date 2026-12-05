@@ -26,8 +26,11 @@ DRUM = MM.HOST_BY_NAME["DRUM"]
 def test_two_hosts_monomachine_first_drum_second():
     assert [h.NAME for h in MM.HOSTS] == ["MONOMACHINE", "DRUM"]
     assert [(h.TYPE, h.SEL, h.J) for h in MM.HOSTS] == [(6, "ENGN", 7), (56, "TYPE", 7)]
-    assert MM.CF_HOST_PLACES["MONOMACHINE"] == MM.CF_MONO_PLACES == (0, 44, 45, 46, 47)
-    assert MM.CF_HOST_PLACES["DRUM"] == (MM.CF_TYPES.index(56),) + tuple(range(48, 55))
+    # 2026-12-04 (JUNO back on 57): one type place more, so the others' places come one later (44 .. 47 until then)
+    extra = len(MM.CF_MACHINES)
+    assert extra == len(OLD_CF_TYPES) + (57 in MM.CF_TYPES)
+    assert MM.CF_HOST_PLACES["MONOMACHINE"] == MM.CF_MONO_PLACES == (0,) + tuple(range(extra, extra + 4))
+    assert MM.CF_HOST_PLACES["DRUM"] == (MM.CF_TYPES.index(56),) + tuple(range(extra + 4, extra + 11))
 
 
 def test_drum_has_eight_places_each_its_own_page():
@@ -102,6 +105,19 @@ def test_drum_s_dsp_reading_is_its_engine_s():
 # (stage 3): DRUM's own place and names row left out (mono_parts), re-measured on 95c764af's tree (before stage 3):
 # the same as this tree's.
 OLD_PLACES = 48
+# 2026-12-04 (JUNO back, on type 57; its 50 retired 2026-11-29): the golden's 48 places were the types below (44, one a
+# type, JUNO's on 50), then MONOMACHINE's other four engines. Each is looked up where it is now: a type at its type's
+# place, JUNO at 57's, the four after every type's place; the place numbers the tables carry are read back as the old.
+OLD_CF_TYPES = (6, 7, 14, 15, 16) + tuple(range(18, 57))
+JUNO_OLD, JUNO_NOW = 50, 57
+
+
+def old_places_now() -> tuple:
+    """the golden's 48 places (old order) -> their index in this tree's CF_ALL"""
+    at = [MM.CF_TYPES.index(JUNO_NOW if t == JUNO_OLD and JUNO_NOW in MM.CF_TYPES else t) for t in OLD_CF_TYPES]
+    return tuple(at) + tuple(range(len(MM.CF_MACHINES), len(MM.CF_MACHINES) + OLD_PLACES - len(OLD_CF_TYPES)))
+
+
 GOLDEN = {
     "mnm_name_upper": "566b89e8e4bbc91f79c1f51f37042fd30728e8207689ec5d5fa6695bb4b8469c",
     "mnm_name_short": "3363526b44fc90e58df25f52eed0eda413c16f48ef344cb11dc085304f34098c",
@@ -158,7 +174,8 @@ PER_PLACE = ("mnm_name_upper", "mnm_name_short", "mnm_npages", "mnm_labels", "mn
              "mnm_default", "mnm_widget", "mnm_unit")
 
 
-def mono_parts(hdr: str, places: tuple, mono_names: tuple[str, str], mono_pl: list, mono_th: list) -> dict:
+def mono_parts(hdr: str, places: tuple, mono_names: tuple[str, str], mono_pl: list, mono_th: list,
+               back: dict | None = None) -> dict:
     """2026-11-20 (stage 3): DRUM's own place (KICK's, a type's: index CF_TYPES.index(56)) and its names row are left
     out: KICK's page 2 G (SWHD) is new there; GOLDEN re-measured on 95c764af's tree (before stage 3) with this function"""
     a = _arrays(hdr)
@@ -170,7 +187,8 @@ def mono_parts(hdr: str, places: tuple, mono_names: tuple[str, str], mono_pl: li
                                for cr, ur in ((a["mnm_unit_curve"][i], a["mnm_unit"][i]) for i in places)]
     parts["mnm_choice_names"] = [[names[int(at):int(at) + int(n)] if 0 < int(n) < 200 else n
                                   for at, n in zip(a["mnm_choice_at"][i], a["mnm_choices"][i])] for i in places]
-    parts["mnm_tags"] = sorted([int(m), int(j), tags[int(t):int(t) + 5]] for m, j, t in a["mnm_tag_list"]
+    back = back or {i: i for i in places}                # (a place's number as the golden's tree had it)
+    parts["mnm_tags"] = sorted([back[int(m)], int(j), tags[int(t):int(t) + 5]] for m, j, t in a["mnm_tag_list"]
                                if int(m) in places)
     keep = [i for i, row in enumerate(a["wr_named_short"]) if '"CLKT"' not in row]     # (DRUM's row: KICK's names)
     parts["wr_named"] = [[a["wr_named_long"][i] for i in keep], [a["wr_named_short"][i] for i in keep],
@@ -184,8 +202,10 @@ def test_monomachine_s_tables_are_as_before():
     hdr = WP.c_header()
     a = _arrays(hdr)
     n = int(a["mnm_host_n"][0])
-    got = mono_parts(hdr, tuple(range(OLD_PLACES)), ("wr_extra_long", "wr_extra_short"),
-                     a["mnm_host_place"][:n], a["mnm_host_th"][:n - 1])
+    now = old_places_now()
+    back = {new: old for old, new in enumerate(now)}
+    got = mono_parts(hdr, now, ("wr_extra_long", "wr_extra_short"),
+                     [str(back[int(x)]) for x in a["mnm_host_place"][:n]], a["mnm_host_th"][:n - 1], back)
     assert {k: v for k, v in got.items() if GOLDEN.get(k) != v} == {}
 
 

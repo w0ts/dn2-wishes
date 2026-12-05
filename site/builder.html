@@ -89,12 +89,22 @@ const $ = (s, el = document) => el.querySelector(s);
 const DATA = "wishes/";
 const KEYS = ["dn2", "dt2", "md", "mnm"];
 const files = {};
-let releases = [], release = null, record = null, worker = null, built = null;
+let releases = [], sources = [], release = null, record = null, worker = null, built = null;
 // the local test switch (wishes-verdict.js localTestAllowed): off unless localhost + a --preview site + the row's local_test
 const env = { hostname: location.hostname, preview: false, query: location.search };
-const verdictOf = (r, rec, got) => (r && r.test ? WishesVerdict.verdictTest(r, rec, got) : WishesVerdict.verdictLocal(r, rec, got, env));
-const testOn = () => WishesVerdict.localTestAllowed(env, release) || !!(release && release.test);
+const verdictOf = (r, rec, got) => (r && r.source ? WishesVerdict.verdictSource(r, got)
+  : r && r.test ? WishesVerdict.verdictTest(r, rec, got) : WishesVerdict.verdictLocal(r, rec, got, env));
+const testOn = () => WishesVerdict.localTestAllowed(env, release) || !!(release && (release.test || release.source));
 const TEST_WARN = "TEST build: checked for brick risks only, not a release; for testing.";
+// main and the branches pushed to GitHub (the User, 2026-12-04; wishes/src/sources.json, scripts/source_bundles.py):
+// built from their source, never cleared; no Save, into a Multitone slot only
+const SRC_INDEX = DATA + "src/sources.json";
+const srcName = (r) => `${r.branch} (not cleared)`;
+const srcWarn = (r) => `NOT CLEARED: this build comes from the source of ${r.branch} at ${r.commit.slice(0, 12)}. ` +
+  "It never ran the release gate: it may not boot, and it may harm the instrument. " +
+  "The page installs it into a Multitone slot only, never as the OS: no Save.";
+const BANNER0 = $("#testBanner").textContent;                                    // the local test switch's own text
+const srcNote = (r) => `NOT CLEARED ${r.commit.slice(0, 6)} ${r.branch}`;    // the slot's note (Multitone cuts it to 32)
 
 function fmt(n) { return Number(n).toLocaleString("en-US"); }
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
@@ -160,7 +170,19 @@ function bar(label, b) {
 }
 function isCleared() { return !!(release && !release.test && release.gate && record && !record.scope && WishesVerdict.cleared(record, release.sha256)); }
 function testCleared() { return !!(release && release.test && WishesVerdict.verdictTest(release, record, release.sha256).save); }
+function drawSource() {
+  const r = release;
+  $("#release").innerHTML = `<div class="card accent"><div class="card-head"><h3>Wishes ${esc(r.branch)}</h3><span class="tag err">NOT CLEARED</span></div><div class="body">
+    <dl class="kv"><dt>source</dt><dd class="mono">${esc(r.branch)}</dd>
+      <dt>commit</dt><dd class="mono">${esc(r.commit)}</dd>
+      <dt>date</dt><dd>${esc(r.date)}</dd>
+      <dt>version</dt><dd class="mono">${esc(r.mod_version)}</dd>
+      <dt>gate</dt><dd>none ran on this build: no Save; it goes into a Multitone slot only</dd>
+      <dt>for</dt><dd>Digitone II OS ${esc(r.os)}</dd></dl>
+  </div></div>`;
+}
 function drawRelease() {
+  if (release && release.source) { drawSource(); return; }
   const r = release, ok = isCleared();
   const gate = ok ? `<span class="tag accent">CLEARED</span>` : (testOn() ? `<span class="tag err">TEST BUILD (brick-risk steps only)</span>` : `<span class="tag err">NOT CLEARED</span>`);
   $("#release").innerHTML = `<div class="card accent"><div class="card-head"><h3>Wishes v${esc(r.release)}</h3>${gate}</div><div class="body">
@@ -228,13 +250,16 @@ async function done(syx, r, rec, secs, stock) {
   const v = verdictOf(r, rec, got);
   // the stock file the build was made from, kept only when it is Elektron's own 1.12
   const stockOk = !!(stock && r.dn2_sha256 && (await hex(stock)) === r.dn2_sha256);
-  built = v.save ? { syx, got, r, rec, stock: stockOk ? stock : null } : null;
+  // a source build (main, a branch) is kept for the slot install only: v.install, never v.save
+  built = v.save || v.install ? { syx, got, r, rec, stock: stockOk ? stock : null } : null;
   iDraw();
   $("#state").className = "tag " + (v.save ? "accent" : "err");
-  $("#state").textContent = v.save ? (v.test ? "TEST BUILD" : "CLEARED") : "do not flash";
+  $("#state").textContent = v.save ? (v.test ? "TEST BUILD" : "CLEARED") : v.install ? "NOT CLEARED" : "do not flash";
+  const cleared = v.source ? `none: built from ${esc(r.branch)} ${esc(r.commit.slice(0, 12))}, not cleared`
+    : r.gate && WishesVerdict.cleared(rec, r.sha256) ? esc(v.want) : "none: no gate record clears this release (its build: " + esc(v.want || "?") + ")";
   $("#result").innerHTML = `<p class="msg ${v.save ? "ok" : "err"}"><span class="verdict">${esc(v.text)}</span> Built in ${secs.toFixed(0)} s.</p>
     <div class="hashes"><b>your build</b><span class="mono">${esc(got)}</span>
-    <b>cleared file</b><span class="mono">${r.gate && WishesVerdict.cleared(rec, r.sha256) ? esc(v.want) : "none: no gate record clears this release (its build: " + esc(v.want || "?") + ")"}</span></div>`;
+    <b>cleared file</b><span class="mono">${cleared}</span></div>`;
   $("#save").disabled = !v.save;
 }
 
@@ -308,8 +333,12 @@ async function iGo() {
   if (!built || I.busy || I.present !== true) return;
   const fw = MultitoneFw.checkFirmware(built.syx);
   if (!fw.ok) { iSay("err", "not sendable"); iLog(fw.errors.join("; ")); return; }
-  const name = `Wishes v${built.r.release}`;
+  const src = !!built.r.source;
+  // a source build: the verdict once more on the bytes about to go, then its warning
+  if (src && !verdictOf(built.r, null, await hex(built.syx)).install) { iSay("err", "not sendable"); return; }
+  const name = src ? `Wishes ${built.r.branch}` : `Wishes v${built.r.release}`;
   if (built.r.test && !confirm(`${TEST_WARN}\n\nThis is the hidden TEST entry, not a published release. Continue?`)) return;
+  if (src && !confirm(`${srcWarn(built.r)}\n\nsha256 ${built.got}\n\nInstall it into a Multitone slot?`)) return;
   I.busy = true; iDraw(); $("#iLog").textContent = "";
   try {
     iStep("slot", "on"); iSay("", "slots");
@@ -318,11 +347,17 @@ async function iGo() {
     const WISH = (MultitoneFw.REGISTRY.firmwares.find((f) => f.id === "WISH") || {}).number;
     const all = await I.mt.identities();
     const isWishes = (x) => (x.identity ? x.identity.number === WISH : /^Wishes\b/.test(x.name || ""));
-    const mine = all.find((x) => x.used && isWishes(x)) || all.find((x) => !x.used && x.empty !== false);
+    // a source build goes where an earlier source build is (its note says NOT CLEARED), else into a free slot, and
+    // replaces a release's slot only as the last choice; a release, the other way round (the confirm names what goes)
+    const uncleared = (x) => x.used && isWishes(x) && /^NOT CLEARED\b/.test(x.note || "");
+    const free = all.find((x) => !x.used && x.empty !== false);
+    const mine = src ? all.find(uncleared) || free || all.find((x) => x.used && isWishes(x))
+      : all.find((x) => x.used && isWishes(x) && !uncleared(x)) || free || all.find(uncleared);
     if (!mine) throw new Error("no free slot");
     if (!confirm(`${name} → slot ${mine.slot}${mine.used ? ` (replaces ${MultitoneFw.slotText(mine)})` : ""}, then PICK.`)) { iStep("slot", ""); iSay("", ""); return; }
     iSay("", `slot ${mine.slot}`);
-    await I.mt.install(fw, mine.slot, name);
+    if (src) await I.mt.install(fw, mine.slot, name, srcNote(built.r));
+    else await I.mt.install(fw, mine.slot, name);
     iStep("slot", "done", `slot ${mine.slot}`);
     iStep("pick", "on");
     await I.mt.pick(mine.slot);
@@ -356,10 +391,24 @@ async function loadRelease(r) {
   if (r.gate) {
     try { record = await getJson(DATA + r.gate); } catch (e) { record = null; }
   }
-  $("#src").textContent = `· v${r.release} · OS ${r.os}`;
+  $("#src").textContent = r.source ? `· ${r.branch} at ${r.commit.slice(0, 12)} · not cleared · OS ${r.os}` : `· v${r.release} · OS ${r.os}`;
   $("#testBanner").hidden = !testOn();
-  if (r.test) $("#testBanner").textContent = TEST_WARN;
+  $("#testBanner").textContent = r.source ? srcWarn(r) : r.test ? TEST_WARN : BANNER0;
   drawRelease(); refresh();
+}
+// wishes/src/sources.json: main and the branches on GitHub (none published, or a bad file: no source entry, no error)
+async function loadSources() {
+  let rows = [];
+  try { rows = await getJson(SRC_INDEX); } catch (e) { rows = []; }
+  return (Array.isArray(rows) ? rows : []).filter(r => WishesVerdict.isSource(r) && r.os === "1.12" && r.zip && r.zip_sha256
+    && Array.isArray(r.inputs) && r.dn2_sha256);
+}
+function addSources(sel) {
+  for (const r of sources) {
+    const o = document.createElement("option");
+    o.value = "src:" + r.branch; o.textContent = srcName(r);
+    sel.appendChild(o);
+  }
 }
 (async () => {
   let rows;
@@ -374,22 +423,36 @@ async function loadRelease(r) {
   }
   if (!Array.isArray(rows)) { noRelease(`<p class="msg err">Could not load the builder's data: wishes.json is not a list of releases</p>`); recall(); return; }
   releases = rows.filter(r => r && r.os === "1.12" && r.sha256 && r.zip);
+  sources = await loadSources();
+  const sel = $("#ver");
   if (!releases.length) {
     noRelease(rows.length ? `<p class="msg err">Could not load the builder's data: no release in wishes.json is one this page can build</p>`
                           : `<p class="note">No release published yet.</p>`);
+    // the sources stay on offer, after a first entry that chooses none (an uncleared build is never the default)
+    if (sources.length) {
+      const o = document.createElement("option");
+      o.value = ""; o.textContent = "No release published yet"; o.disabled = true; o.selected = true;
+      sel.appendChild(o);
+      addSources(sel);
+      $("#verRow").hidden = false;
+    }
     recall(); return;
   }
-  const sel = $("#ver");
   for (const r of releases) {
     const o = document.createElement("option");
     o.value = r.release; o.textContent = `v${r.release} (OS ${r.os})`;
     sel.appendChild(o);
   }
-  $("#verRow").hidden = releases.length < 2;
+  addSources(sel);                                     // after the releases; a release stays the default
+  $("#verRow").hidden = releases.length + sources.length < 2;
   await loadRelease(releases[0]);
   recall();
 })();
-$("#ver").onchange = () => loadRelease(releases.find(r => r.release === $("#ver").value));
+$("#ver").onchange = () => {
+  const v = $("#ver").value;
+  const r = v.startsWith("src:") ? sources.find(s => "src:" + s.branch === v) : releases.find(x => x.release === v);
+  if (r) loadRelease(r);
+};
 // -- hidden TEST entry (the User, 2026-11-22): Shift+click in the Build section (the Build button, the release card or
 // the heading) loads wishes/wishes-test.json and offers its TEST build under a red warning. Nothing changes otherwise.
 // One mode (2026-11-25) holds for it too: a TEST build goes into a Multitone slot like a release, never flashed.

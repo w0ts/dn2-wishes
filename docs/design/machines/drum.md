@@ -204,7 +204,8 @@ of perc: TOM fits.
   control on two tracks), the same-block choke (both hits in one block, the OPEN on slot 0 or slot 1: the two orders
   the same to the bit, choked from the next block against the reference, a control on two tracks) and a CLOSED trig on
   an OPEN hit on one voice.
-- `sharc:drum` (scripts/sharc_drum_step.py, the SHARC runner): KICK at its start, a tick, an 808, a techno chirp, a
+- `sharc:drum-*` (scripts/sharc_drum_step.py, the SHARC runner; since 2026-12-04 in eight parts, `sharc_drum_step.PARTS`,
+  each its own process, together every run and check below; `--only drum` names them all): KICK at its start, a tick, an 808, a techno chirp, a
   held driven body, the worst corner, two random corners; SNARE at its start, an 808, loose, the trap clap-snare, a
   rim, the worst corner, two random corners; CLOSED at its start, a tick, a 909, an acoustic one (ring, low band), the
   worst, a random corner; OPEN at its start, washy, the worst, a random corner; a retrig, a KICK cut by a SNARE, an

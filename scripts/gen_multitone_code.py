@@ -61,16 +61,15 @@ MEMBER = ["s1member.c", "s1quest.c", "s1rec.c", "s1stp.c", "s1bootc.c", "s1boot.
 # built with DT_STAGE1) in its own CODE chunk at DBG_LOAD (Wishes' C chunk's address: RAM stock 1.12 never writes,
 # src/dnfw/mods/stock112_writes.json; the gate's rammap checks it), linked first: the kernel gets its bounds
 DBG_LOAD, DBG_TOP = 0x46A40000, 0x46A50000
-# (2026-12-01) and the type guard (s1type.c, s1type.S: the User's B1 + B2), which reads and writes five of the kernel's
-# words: the kernel is linked first (its bound on the chunk's entries is the chunk's whole window, DBG_TOP), and the
-# chunk gets their addresses
+# (2026-12-01) and the type guard (s1type.c, s1type.S: the User's B2; B1 and its question removed 2026-12-04), which
+# reads and writes two of the kernel's words: the kernel is linked first (its bound on the chunk's entries is the
+# chunk's whole window, DBG_TOP), and the chunk gets their addresses
 DBG_SRC = [SRC / "s1dbg.c", SRC / "s1type.c", SRC / "s1type.S", ROOT / "csrc/devtest/devtest.c",
            ROOT / "csrc/devtest/whitelist.c"]
 DBG_SYMBOLS = ["s1dbg_head", "s1dbg_rx", "s1dbg_poll", "s1dbg_hlog", "dt_rx", "dt_poll", "dt_sw",
-               "s1t_state", "s1t_mapped", "s1t_restored", "s1t_mismatch", "s1t_held", "s1t_asked", "s1t_asks",
-               "s1t_next_held", "s1t_load", "s1t_save", "s1t_load_stub", "s1t_save_stub", "s1t_boot", "s1t_poll"]
-DBG_KERNEL = {"S1T_MEMBER": "mt1_mem", "S1T_RO_BITS": "mt_ro_bits", "S1T_ARMED": "mt112_armed",
-              "S1T_ASKED": "mt112_asked", "S1T_SC_STATE": "mt_sc_state"}
+               "s1t_state", "s1t_mapped", "s1t_restored", "s1t_mismatch", "s1t_boot_closed",
+               "s1t_load", "s1t_save", "s1t_load_stub", "s1t_save_stub", "s1t_boot", "s1t_poll"]
+DBG_KERNEL = {"S1T_MEMBER": "mt1_mem", "S1T_ASKED": "mt112_asked"}
 
 
 if DBG_LOAD & 0xFFFF or DBG_TOP - DBG_LOAD != 0x10000:

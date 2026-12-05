@@ -6,6 +6,7 @@
  *   verdict(release, record, got): {save, text, got, want}. RELEASE is the release's row of wishes.json
  *     (one build: its sha256 and its gate record's path). save is true only when the row lists a record,
  *     that record clears the row's sha256, and the build's own sha256 GOT is that sha256.
+ *   verdictSource(row, got): a main / branch source entry: never save; install (into a Multitone slot) only.
  * Shared by builder.html and the tests (node). */
 "use strict";
 (function (root) {
@@ -63,7 +64,24 @@
     return { save: true, test: true, got, want,
       text: "TEST BUILD, byte for byte the file that passed the brick-risk steps (not a release; for testing)." };
   }
-  const api = { cleared, verdict, verdictLocal, localTestAllowed, verdictTest };
+  // SOURCE ENTRIES (the User, 2026-12-04: "add the option, with a warning to build from main, and branches"; the
+  // branches pushed to GitHub): a row of wishes/src/sources.json (scripts/source_bundles.py), the code of main or a
+  // branch at one commit. No gate ever ran on what it builds, so there is no cleared sha256: never saved (no .syx to
+  // flash as the OS); the page may only install it into a Multitone slot, after its warning (install: true). A row
+  // that carries a sha256, a gate or a test mark is not a source row: refused.
+  const HEX40 = /^[0-9a-f]{40}$/;
+  function isSource(row) {
+    return !!(row && (row.source === "main" || row.source === "branch") && typeof row.branch === "string" && row.branch
+      && HEX40.test(String(row.commit)) && !("sha256" in row) && !("gate" in row) && !("test" in row) && !("local_test" in row));
+  }
+  function verdictSource(row, got) {
+    const no = (text) => ({ save: false, install: false, got, want: null, text });
+    if (!isSource(row)) return no("Not a source entry; do not flash.");
+    if (!HEX.test(String(got))) return no("The build gave no file; do not flash.");
+    return { save: false, install: true, source: true, got, want: null,
+      text: `Built from ${row.branch} ${row.commit.slice(0, 12)}, NOT CLEARED: no gate ran on this file. Install it into a Multitone slot; do not flash it.` };
+  }
+  const api = { cleared, verdict, verdictLocal, localTestAllowed, verdictTest, isSource, verdictSource };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.WishesVerdict = api;
 })(typeof self !== "undefined" ? self : this);

@@ -5,7 +5,7 @@ note sounded (scratch/unit-now/v571-checks.md). The ColdFire's allocator check (
 runner's para runs (rows poked before the leader's note-on) both passed: neither had the TDM link bring the chord's
 row, which came a period or more after the leader's note-on frame. Here the ColdFire and the DSP run together.
 
-ENGINE (JUNO 50, ANALOG 2 51; 23, 22 until 2026-11-18) is put on track 3 by MACHINE SEL's commit, PARA ON in its sound (MOD, the PARA
+ENGINE (JUNO 57, ANALOG 2 51; JUNO 50 until 2026-11-29, retired; 23, 22 until 2026-11-18) is put on track 3 by MACHINE SEL's commit, PARA ON in its sound (MOD, the PARA
 record), KEYBOARD on, then trig keys pressed one after another (a few periods apart) and held. Checks:
 - the chord is ONE voice slot (the track's voices: one);
 - the leader's row holds every pressed note, sounding (since 2026-11-17 the row rides in the voice's own frame words,
@@ -146,6 +146,8 @@ def play(a, para: int, keys=KEYS, unison: int = 0) -> dict:
     owner = c.call(SN.OWNER_FN)[0]
     c.call(lay["smp_machine_commit"], owner + 0xF4, TRACK, a.engine, 1, 1)
     c.periods(2)
+    SN.set_track_voices(c, lay, TRACK)       # (v0.78 puts it on VOICES 1: back on DYN, for UNISON's copies and the chord's
+                                             # slot among the shared pool's, as before)
     kit = c.long(SN.KIT)
     snd = kit + 52 + SN.STRIDE * TRACK
     c.poke(snd + MOD_AT, struct.pack(">H", para << 8))
@@ -300,7 +302,7 @@ def main() -> int:
     p.add_argument("--build", required=True)
     p.add_argument("--stock", required=True)
     p.add_argument("--snapshot", required=True)
-    p.add_argument("--engine", type=int, default=50, help="the machine type: 50 JUNO, 51 ANALOG 2")
+    p.add_argument("--engine", type=int, default=57, help="the machine type: 57 JUNO (50 retired), 51 ANALOG 2")
     p.add_argument("--layout", default=str(REPO / "src/dnfw/mods/waverider_code.json"))
     p.add_argument("--json", default=None)
     p.add_argument("--unison", type=int, default=0, help="UNISON voices a note (2..16); 0: UNISON off")

@@ -4,7 +4,7 @@ csrc/para/vmenu.c; docs/design/modulation/matrix.md "SPREAD as a destination") i
     emu_spread.py --build BUILD.syx --stock 1.12.syx --snapshot <ui800M snapshot of this build> [--json OUT]
 
 The ColdFire alone (emu_coupled, dsp=False: the real audio interrupt, the frame it builds, the UI), on the build's own
-snapshot, track 2 on JUNO, the stock smoother's model (emu_coupled_stocknote): A the build, B the build with stock's
+snapshot, track 2 on JUNO (ANALOG 2 while JUNO was out, 2026-11-29 .. 12-04), the stock smoother's model (emu_coupled_stocknote): A the build, B the build with stock's
 `lea 0x4002b16a,%a5` put back at 0x40027380 (stock's unison loop reads stock's getter: the negative control). The UI
 on the build's own snapshot as the matrix step's popup checks drive it (emu_matrix.setup, emulib.panel, track 1): U the
 build, C the build with vm_route_dest answering 0 (no SPREAD popup in the VOICE menu).
@@ -45,7 +45,7 @@ UNI_SET, AMNT_SET, SPREAD_SET = 0x4002916C, 0x40029252, 0x400293CC
 SITE, STOCK_LEA = 0x40027380, bytes.fromhex("4bf94002b16a")
 POS, PITCH, SLOT_TRACK, HELD = 0x4058F894, 0x8000DD60, 0x80005308, 0x4059DD1C
 B, PAN_SLOT = 0x800068E4, 89
-JUNO, T = 50, 1                                       # track 2
+ENGINE, T = 57, 1                                     # track 2 on JUNO (57 since 2026-12-04; 50 retired)
 VOICE_KEY = 49                                        # panel codes (1-based): VOICE, the encoders' pushes 41..48
 PUSH0 = 41
 ROUTES, SP_DEST, NONE, TOP = 0x0010, 0xDC, 0x4000, 0x7F00
@@ -79,8 +79,9 @@ class Rig:
         self.data = c.call(c.long(c.long(self.vs) + 40), self.vs)[0]
         self.kit = c.long(SN.KIT)
         self.snd = self.kit + 52 + 1163 * T
-        c.call(sym["smp_machine_commit"], self.owner + 0xF4, T, JUNO, 1, 1)
+        c.call(sym["smp_machine_commit"], self.owner + 0xF4, T, ENGINE, 1, 1)
         c.periods(2)
+        SN.set_track_voices(c, sym, T)       # (v0.78 puts the track on VOICES 1: back on DYN, room for UNISON's copies)
         self.down(SN.TRK)
         c.periods(3)
         self.tap(SN.TRIG1 + T)
@@ -363,7 +364,8 @@ def main() -> int:
     a = ap.parse_args()
     sym = json.loads((HERE.parent / "src/dnfw/mods/waverider_code.json").read_text())["layout"]
     need = [n for n in ("sp_get", "mx_sp_val", "sp_hits", "vm_route_dest", "mxp_visible", "mxp_opens", "mxp_why",
-                        "vm_seen", "mxp_detents", "wish_get", "wish_put", "smp_machine_commit") if n not in sym]
+                        "vm_seen", "mxp_detents", "wish_get", "wish_put", "smp_machine_commit", "vc_track_voices", "vc_cfg_seen")
+            if n not in sym]
     if need:
         print(f"FAIL: not in the layout: {need}")
         return 1

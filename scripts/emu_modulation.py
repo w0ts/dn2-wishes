@@ -693,7 +693,7 @@ def scenario_line(a, report, sym):
 
 # 2026-11-12: our own pages (md_page.c, smp_page.c) draw their knobs themselves and call mv_knob for each
 OURS = (("MACHINEDRUM", 5), ("SOPHIE", 53), ("PLAITS", 55), ("TB303", 54), ("DRONE", 52), ("ANALOG2", 51),
-        ("MONOMACHINE", 6), ("ONESHOT", 8), ("SLICE", 13), ("JUNO", 50))   # 2026-11-13: + JUNO
+        ("MONOMACHINE", 6), ("ONESHOT", 8), ("SLICE", 13), ("JUNO", 57))   # 2026-11-13: + JUNO (57 since 2026-12-04; 50 retired)
 
 
 LFO_ON = ("MACHINEDRUM", "MONOMACHINE")       # a real LFO, run by the evaluator, on these two

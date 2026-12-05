@@ -989,6 +989,8 @@ MACHSEL_COLSW_SITE = 0x4005BABE         # v0.35: MACHINE SEL's redraw after LEFT
 MACHSEL_COLSW_STOCK = bytes.fromhex("4eb94011ca9a")
 MACHSEL_COMMIT_SITE = 0x4005BBA0        # v0.30: MACHINE SEL's jsr 0x40031880 (commit(model, track, type, 1, 1))
 MACHSEL_COMMIT_STOCK = bytes.fromhex("4eb940031880")
+FLTSEL_COMMIT_SITE = 0x4005BBE0         # 2026-12-04: FILTER SEL's YES: jsr 0x40031a56 (commit(model, track, type, 1, 1))
+FLTSEL_COMMIT_STOCK = bytes.fromhex("4eb940031a56")
 MODAPPLY_SITE = 0x40027196              # v0.25: the per-frame driver's jsr 0x400db390 (apply modulation)
 MODAPPLY_STOCK = bytes.fromhex("4eb9400db390")
 HOLD_NOTE_SITE = 0x40026AFC             # the ISR's note-on gate store (csrc/hold/hooks.S), 12 bytes
@@ -1382,6 +1384,10 @@ def compose(stock: bytes, assemble, compile_c) -> dict:
          MACHSEL_COLSW_STOCK)
     edit(MACHSEL_COMMIT_SITE, bytes.fromhex("4eb9") + _long(csyms["smp_machine_commit"]),
          "MACHINE SEL's commit: between two sample machines SAMP is kept (rec.c)", MACHSEL_COMMIT_STOCK)
+    # 2026-12-04: FILTER SEL's commit: a pick of an A2 filter machine from another type sets its filter 2 transparent
+    edit(FLTSEL_COMMIT_SITE, bytes.fromhex("4eb9") + _long(csyms["flt_commit"]),
+         "FILTER SEL's commit: an A2 filter machine picked from another type gets FRQ2 127, RES2 0, MOD2 LP12 (msel.c)",
+         FLTSEL_COMMIT_STOCK)
 
     # v0.25: modulation on SAMP steps through the loaded samples (link.c, smp_mod_apply)
     _need(content, MODAPPLY_SITE - 4, bytes.fromhex("2f002440"), "the driver pushes the mirror (move.l %d0,-(sp); movea.l %d0,%a2)")
@@ -2028,7 +2034,8 @@ def compose(stock: bytes, assemble, compile_c) -> dict:
                  "sl_ins_held", "sl_ins_set", "sl_ins_record", "mx_ins_routes", "smp_tdm", "smp_command",
                  "smp_tdm_sent", "mv_own_knob"):   # 2026-11-20: the inserts locked and modulated (csrc/inserts; gate: matrix)
         layout[name] = csyms[name]
-    for name in ("ls_commits", "ls_reverts", "live_rows", "set_bits", "set_flag_put"):   # LIVE SELECT (csrc/msel; gate: livesel)
+    for name in ("ls_commits", "ls_reverts", "live_rows", "set_bits", "set_flag_put",   # LIVE SELECT (csrc/msel; gate: livesel)
+                 "flt_commit", "flt_defaults"):   # 2026-12-04: an A2 filter machine picked (msel.c; gate: a2fdef)
         layout[name] = csyms[name]
     for name in ("as_mask", "as_gen", "as_turns", "as_draws", "as_drum", "as_on", "as_set", "as_poll",
                  "as_sent"):                    # 2026-11-20: AMP ON/OFF for the drum machines (csrc/msel/ampsw.c; gate: drumamp)
@@ -2038,7 +2045,7 @@ def compose(stock: bytes, assemble, compile_c) -> dict:
                  "ins_pkt2", "ins_migrated", "ins_dropped", "fxs_knobs", "fxs_kseen", "fxs_draw", "fxs_draws", "fxs_any", "fxs_fxcloses", "fxs_fx_key", "msel_swap_list", "fxs_pends", "fxs_cancels", "fxs_pknobs", "fxs_pkseen"):   # 2026-11-28: FX 1/3's swaps (csrc/fxswap/fxs.c; gate: fx1swap)
         layout[name] = csyms[name]
     for name in ("cue_key", "cue_frame", "cue_led", "cue_poll", "cue_rx", "cue_status", "cue_set", "cue_state",
-                 "cue_sets", "cue_frames", "cue_led_claims", "cue_usb", "cue_on", "cue_vol", "cue_bal", "cue_refused", "cue_drops"):   # 2026-11-30: CUE to USB (csrc/cue/cue.c; gate: cue)
+                 "cue_sets", "cue_frames", "cue_led_claims", "cue_usb", "cue_on", "cue_vol", "cue_bal", "cue_dac", "cue_refused", "cue_drops", "cue_saves", "cue_trk_claims", "cue_route", "cue_fade_g", "cue_fade_mask", "cue_fades", "cue_fade", "cue_visible", "cue_draw", "set_cue", "set_cue_gen", "jmp_loaded", "jmp_writes"):   # 2026-11-30: CUE to USB (csrc/cue/cue.c; gate: cue)
         layout[name] = csyms[name]
     for name in ("ml_led", "ml_poll", "ml_claims", "ml_marks"):   # 2026-12-02: the play mode on PTN / SONG (csrc/modeled; gate: cue)
         layout[name] = csyms[name]

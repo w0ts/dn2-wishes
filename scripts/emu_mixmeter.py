@@ -479,6 +479,10 @@ def main() -> int:
     r.pn.release_for(TEMPO, 40)
     EM.check("the TEMPO screen over Internal Mixer 2/5: the same with the meters on and off", same_on_off("tempo"))
     shot("tempo_over_2")
+    # (the closing tap past [TEMPO]'s double press, 0.4 s from the first release since e40de750, 2026-12-01: a second
+    # press 40 ticks, 0.33 s, after it turned the system meter on, and mix_poll never ran again under it: measured
+    # 2026-12-04, mtr_on 1 and mix_live stuck at 0x700000 with USB_MODE 6)
+    r.ticks(60)
     r.pn.press_for(TEMPO, 6)
     r.pn.release_for(TEMPO, 40)
 

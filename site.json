@@ -31,6 +31,8 @@
     {"copy": ["LICENSE", "THIRD-PARTY.md"]},
     {"copy": "wishes/", "to": "wishes/", "optional": "preview",
      "why": "the build bundle (scripts/web_bundle.py --wishes); a preview without it: the builder says \"No release published yet.\""},
+    {"run": "python3 scripts/source_bundles.py \"$OUT/wishes\" && python3 scripts/source_bundles.py --check \"$OUT/wishes\"", "preview": "skip",
+     "why": "main and every branch on GitHub as NOT CLEARED source entries (wishes/src/; the workflow fetches every branch's tip first; the User, 2026-12-04)"},
     {"run": "if [ \"$PREVIEW\" = 1 ]; then python3 scripts/local_bundles.py wishes \"$OUT/wishes\" & python3 scripts/local_bundles.py multitone \"$OUT/mt\"; wait; fi",
      "why": "a local preview (make serve) offers this tree's own Wishes and Multitone stage 1 as LOCAL TEST builds, built from source into ~/.cache/w0ts-local (the User, 2026-11-26); never on Pages"},
     {"run": "if [ -d \"$OUT/wishes\" ] && grep -q '\"local_test\"' \"$OUT/wishes/wishes.json\" 2>/dev/null; then if [ \"$PREVIEW\" != 1 ]; then echo 'make_site: wishes/ holds a --local-test build; it goes only into a --preview site' >&2; exit 1; fi; echo '{\"preview\": true}' > \"$OUT/localtest-preview.json\"; fi",

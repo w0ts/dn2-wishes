@@ -162,12 +162,23 @@ def test_the_five_patches_and_nothing_else_in_the_stock_blocks(stock7, built):
     # insmain (2026-11-11): the routing's read after its per-track loop becomes JUMP wr_inbus
     ro = dsp.sw_to_load(dsp.ROUTE_SITE_SW)
     assert bootstream.read_span(stock7, ro, 6) == dsp.ROUTE_SITE_STOCK
+    # AMP ON/OFF (the User, 2026-11-20; cccddb6b, docs/design/ui/live-select.md "AMP ON/OFF"): the per-slot chain's two
+    # hooks, A before the AMP loop (8 bytes: JUMP + NOP16), B after VOL's loop (6 bytes: JUMP); stock's AMP and VOL
+    # themselves run untouched
+    amp = []
+    if "ampsw" in dsp.objects():
+        aa, ab = dsp.sw_to_load(dsp.AMPSW_A_SW), dsp.sw_to_load(dsp.AMPSW_B_SW)
+        assert bootstream.read_span(stock7, aa, 8) == dsp.AMPSW_A_STOCK
+        assert bootstream.read_span(built, aa, 8) == dsp.objects()["ampsw_a_jump"] + dsp.NOP16
+        assert bootstream.read_span(stock7, ab, 6) == dsp.AMPSW_B_STOCK
+        assert bootstream.read_span(built, ab, 6) == dsp.objects()["ampsw_b_jump"]
+        amp = [(aa, 8), (ab, 6)]
     # 2026-11-14 (the 1.12 gate): compared by the address each byte loads to, the blocks applied in order, not by
     # offset in the stream: shrink turns the twin table B's block into a fill (dsp.TWIN_B, filled from TWIN_A at
     # run time by entry_mark.asm), so the stream is shorter and every byte after B moved. The stock blocks' loaded
     # bytes differ only at the patches and in B
     sites = ((dsp.sw_to_load(dsp.ENTRY_SW), 8), (dsp.sw_to_load(dsp.LOOKUP_SITE_SW), 6), (site, 6), (call, 6),
-             (pv, 6), (rv, 6), (dl, 6), (sn, 6), (ch, 6), (ro, 6), (dsp.TWIN_B, dsp.TWIN_BYTES))
+             (pv, 6), (rv, 6), (dl, 6), (sn, 6), (ch, 6), (ro, 6), *amp, (dsp.TWIN_B, dsp.TWIN_BYTES))
     allowed = set().union(*(range(a, a + n) for a, n in sites))
     s_img, b_img = _loaded(stock7), _loaded(built)
     changed = [a for a, v in s_img.items() if b_img.get(a) != v]
@@ -310,8 +321,16 @@ def test_perc_code_is_in_l2_above_the_stock_image_and_below_the_uncached_window(
     assert [(at, len(pl)) for _, at, pl in spans] == [(dsp.PERC_L2_LOAD, dsp.PERC_L2_SPAN),
                                                       *((a, sp) for a, sp, _sw in dsp.PERC_SPANS.values()),
                                                       (dsp.SMP_L2_LOAD, dsp.SMP_L2_SPAN)]
+    # 2026-11-23 (the User; 6ff72cf1, dnfw.filter2.design CODE_L2_LOAD): FILTER 2's two code spans, the last of
+    # l2_spans, alone below the floor, inside dsp.L2_LOW (above the stock image, where complex-ping's mods ran code)
+    low = dsp.f2_l2_spans()
+    assert data[len(data) - len(low):] == low
+    assert dsp.L2_IMAGE_END < dsp.L2_LOW[0] and dsp.L2_LOW[1] == dsp.L2_IMAGE_END + 0x10000
     for _w, at, payload in data:
-        assert dsp.L2_IMAGE_END + 0x10000 <= at and at + len(payload) <= dsp.PERC_L2_LOAD
+        if (_w, at, payload) in low:
+            assert dsp.L2_LOW[0] <= at and at + len(payload) <= dsp.L2_LOW[1]
+        else:
+            assert dsp.L2_IMAGE_END + 0x10000 <= at and at + len(payload) <= dsp.PERC_L2_LOAD
         assert not (at < dsp.SMP_L2_LOAD + dsp.SMP_L2_SPAN and dsp.SMP_L2_LOAD < at + len(payload))
         assert bootstream.read_span(built, at, len(payload)) == payload
     # 2026-11-09: the sample machines' code below PERC's, after FDN8's (until then after PERC's span)

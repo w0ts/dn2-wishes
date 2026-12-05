@@ -73,12 +73,15 @@ modes. The container then needs about the N biggest step peaks (PEAK_GB below, p
                    boot is plain stock: no stamp, no check, nothing on the +Drive), stamp (a stock project's first
                    stamped SAVE: the link, one cell, MADE = LAST = Elektron . DN2 . 1.12), keep (a Wishes project:
                    its section 3 and PID / MADE kept, LAST = stock 1.12; a missing cell: the link kept as loaded)
-  7d typeguard:<case> the type guard (csrc/multitone/s1type.c, the User's B1 + B2, 2026-12-01;
+  7d typeguard:<case> the type guard (csrc/multitone/s1type.c, the User's B2, 2026-12-01; B1 removed 2026-12-04;
                    scripts/emu_multitone_typeguard.py, test/data/typeguard/sounds.json: Wishes' ANALOG 2, PLAITS, TB-303 sounds):
-                   stop (a STOP boot: both sites stock's bytes, a Wishes sound saved as stock 1.12 saves it, no hold),
+                   stop (a STOP boot: both sites stock's bytes, a Wishes sound saved as stock 1.12 saves it, no window),
                    member (the sites patched at mt1_member_late; stock's LOAD + SAVE gives each its type back, every
-                   other byte as stock's round trip; a stock sound byte for byte; a paste saved as stock; the hold:
-                   every slot write-protected, the power-off bank deferred; the window once, YES releases)
+                   other byte as stock's round trip; a stock sound byte for byte; a paste saved as stock; no hold, no
+                   window), project (a Wishes project through stock's LOAD with the UI loop running: a slot Wishes
+                   stamped gets the slot check's window alone and on top, NO loads nothing, YES loads it with no
+                   second window, that slot read-only: SAVE refused, SAVE AS keeps the machines; an unstamped slot: no
+                   window, SAVE keeps the machines)
   7c s1:<v2 case>  the same with slot 1 in format v2 (s1.h struct mt1_slot2: the MAIN OS stored unpacked, made by
                    scripts/mt_slot.py): chain2 (stage 1 reads and checks it, unpacks nothing; the kernel boots it,
                    equal to its direct boot, every guest read of its container from a staged range), badimg2 (an
@@ -166,7 +169,7 @@ CASES = ("chain", "stop", "nopick", "badcrc", "fallback", "play", "play0", "play
          "fm_move", "fm_pick", "fm_stock", "fm_no", "fm_timeout", "fm_held", "fm_deep", "fm_bounce",
          "chain2", "badimg2", "badhead2", "badmtid")
 MEMBER_CASES = ("stop", "stamp", "keep")       # stage 1 as a member (emu_multitone_member.py; STOP first: plain stock)
-TYPEGUARD_CASES = ("stop", "member")           # the type guard (emu_multitone_typeguard.py; STOP first)
+TYPEGUARD_CASES = ("stop", "member", "project")           # the type guard (emu_multitone_typeguard.py; STOP first)
 NOBS_CASES = ("jump", "jump2", "off")   # each now proves the reset route (the no-reset route wipes the +Drive, 2026-11-27)
 QUICK = ("preflight", "code-fresh", "reset-quiet", "early-ro", "rebuild", "coldfire", "rammap", "boot")
 EARLY_CASES = ("stock", "jump", "jump2", "reset", "menu")   # scripts/emu_multitone_early.py (nobs2 B2)   # always first, in order
@@ -274,6 +277,12 @@ class Stop(Exception):
 Judge = Callable[[int, str], "tuple[bool, str]"]
 
 
+# 2026-12-03 (v1.0.0's stage-1 gate: guest-p8 and slotchk stopped at their first restore): every emulator step with
+# weakptr off, as ship_gate.py's EMU_ENV: stock 1.12's snapshots (ui1200M, the per-build ones) are saved that way, and
+# its weak-pointer patch is Digitakt II's, refused by 1.12
+EMU_ENV = {"DNFW_EMU_FLAGS": '{"weakptr": false}'}
+
+
 @dataclasses.dataclass(frozen=True)
 class Step:
     """one emulator step: its command, its verdict from (exit code, output), the files removed after it, and the step
@@ -372,7 +381,8 @@ def emu_steps(a, py: str, work: pathlib.Path, bdir: pathlib.Path) -> list[Step]:
     steps += [Step(f"member:{c}", (py, "-u", "scripts/emu_multitone_member.py", a.build, "--case", c,
                                    "--json", work / f"member_{c}.json"), judge_checks) for c in MEMBER_CASES]
     steps += [Step(f"typeguard:{c}", (py, "-u", "scripts/emu_multitone_typeguard.py", a.build, "--case", c,
-                                      "--json", work / f"typeguard_{c}.json"),
+                                      "--json", work / f"typeguard_{c}.json", "--stock", a.stock,
+                                      "--png-dir", work / f"typeguard_{c}"),
                    lambda rc, out: judge_checks(rc, out, need_pass=True)) for c in TYPEGUARD_CASES]
     syxes = (a.stock,) + ((a.guest,) if a.guest else ())
     steps.append(Step("depack-eq", (py, "-u", "scripts/emu_mt_depack_eq.py", *syxes, "--fuzz", "300"),
@@ -421,7 +431,8 @@ def emu_steps(a, py: str, work: pathlib.Path, bdir: pathlib.Path) -> list[Step]:
     for mode in ("rpc", "fuzz"):
         js = work / f"p8_{mode}.json"
         steps.append(Step(f"guest-p8:{mode}", (py, "-u", "scripts/emu_multitone_p8.py", mode, "--json", js)
-                          + (("--png-dir", work / "p8_fuzz") if mode == "fuzz" else ()), judge_p8(mode, js)))
+                          + (("--png-dir", work / "p8_fuzz") if mode == "fuzz" else ()), judge_p8(mode, js),
+                          ))
     return steps
 
 
@@ -576,7 +587,7 @@ def main(a) -> int:
 
     def run(name, cmd, timeout=7200, env=None):
         print(f"  $ {' '.join(str(c) for c in cmd)}", flush=True)
-        rc, out, peak = run_capture([str(c) for c in cmd], ROOT, {**os.environ, "DNFW_DDR_ALIAS": "1", **(env or {})},
+        rc, out, peak = run_capture([str(c) for c in cmd], ROOT, {**os.environ, "DNFW_DDR_ALIAS": "1", **EMU_ENV, **(env or {})},
                                     timeout)
         peaks[name] = round(peak / 1e9, 2)
         print(f"    {name}: rc {rc}, peak {peaks[name]:.2f} GB", flush=True)

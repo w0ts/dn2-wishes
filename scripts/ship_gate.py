@@ -172,7 +172,9 @@ PYCACHE = ROOT / "out" / "ship_gate_pycache"
 # The slice step's y1, YES on a SLICE page with no sample on SAMP: the box NO SAMPLE ON SAMP over the page, as the v0.59
 # merge build drew it (ce8e92c9, sha256 fccd9cd3..., its own snapshot, 2026-11-18; the same file as 62dc9b91's y1 and as
 # a6fa7ff6's first draw after YES, measured 2026-11-20). The slice step wants y1 equal to it pixel for pixel.
-SLICE_NOTE_REF = ROOT / "test" / "data" / "slice_no_sample_v059.png"
+# 2026-12-04: v1.0.0's y1 (639fb8e9): upstream v0.79 dropped the SMP tag on a sample machine's track box (6989cf36, the
+# owner's; stock's SYN shows), the only change: 540 of the 768x384 picture's pixels, rows 96..125, columns 36..77 (the tag)
+SLICE_NOTE_REF = ROOT / "test" / "data" / "slice_no_sample_v079.png"
 if __name__ == "__main__":
     # 2026-11-17 (v0.56.3's full run): the gate's own process and its untraced steps (preflight .. overbridge)
     # write their byte-code here, never into the tree. Their __pycache__ folders in src/ and scripts/ changed the
@@ -324,6 +326,7 @@ TESTS = ["test/test_safety.py", "test/test_mods_list.py", "test/test_mods_platfo
          "test/test_libtree.py", "test/test_web_tool.py",   # v0.40: nested folders (the model, the page's levels)
          "test/test_fdn8.py",                                 # FDN8: its DSP program against the reference
          "test/test_drum.py",                                 # 2026-11-20: DRUM: its model against its reference
+         "test/test_drum_rest.py",                            # 2026-12-04: each DRUM type and SOPHIE rest after a hit
          "test/test_perc_flow.py",                            # 2026-11-20: the R12 folds (dnfw.perc.flow): dead only
          "test/test_xdly.py",                                 # XDLY: the same
          "test/test_inserts.py",                              # the inserts: the same
@@ -409,6 +412,7 @@ EMU = (("boot", "boot from reset"),
        ("msel", "MACHINE SEL in two columns (ColdFire)"),
        ("insel", "INSERT SEL, the FX icons in M.SEL's box and the title bar (ColdFire)"),
        ("livesel", "LIVE SELECT (ColdFire)"),
+       ("a2fdef", "an A2 filter machine picked from another type: its filter 2 transparent (ColdFire)"),
        ("drumamp", "AMP ON/OFF on the drum machines: H on the AMP page, the field, the DSP's mask (ColdFire)"),
        ("fx1swap", "FX 1/3's swaps of BR, OVER, SRR: the long push's list, the field, labels, stock held at 0 (ColdFire)"),
        ("lists", "lists of items in two columns at stock's SETTINGS rate: the list popup's grid, its knob and LEVEL/DATA, MACHINE SEL, FILTER 2 SEL, INSERT SEL (ColdFire)"),
@@ -420,7 +424,16 @@ EMU = (("boot", "boot from reset"),
        ("autopv", "+DRIVE AUTO-PREVIEW (ColdFire)"),
        ("drivenav", "+DRIVE keys and long names (ColdFire)"),
        ("jump", "DIRECT JUMP (ColdFire)"),
-       ("livectl", "live control: the notes the sequencer plays pushed to a USB host, exactly and only when asked; LIVE, MIXER, STEPS; the sequencer's work and frame as stock's; stage 2 STEP / TRACK / ERASE as stock's own edits; stage 4 SCALE / PATTERNS / SONG / LEVEL as stock's own state; stage 5 PLAY as stock's keyboard, MESSAGE over the page; stage 6 SCALE / MIXER / MUTE SET as stock's own pages edit them; stage 7 RECORD as stock's [RECORD] + [PLAY], from GRID and STEP RECORDING too, PLAY's notes recorded live; stage 8 CHAIN / PATTERN / TRANSPORT as stock's PTN gestures, [PLAY] / [STOP] and program change; stage 9 the JANK row in SETTINGS, its page, keys and pushes, LINK MODE's [PLAY] / [STOP] against stock's (ColdFire)"),
+       ("livectl", "live control: the notes the sequencer plays pushed to a USB host, exactly and only when asked; LIVE, MIXER, STEPS; the sequencer's work and frame as stock's; real time, protocol 16 (ColdFire)"),
+       ("livectl-edit", "live control stages 2, 4, 5, 6: STEP / TRACK / ERASE as stock's own edits; SCALE / PATTERNS / SONG / LEVEL as stock's own state; PLAY as stock's keyboard, MESSAGE over the page; SCALE / MIXER / MUTE SET as stock's own pages edit them (ColdFire)"),
+       ("livectl-rec", "live control stage 7: RECORD as stock's [RECORD] + [PLAY], from GRID and STEP RECORDING too, PLAY's notes recorded live (ColdFire)"),
+       ("livectl-chain", "live control stage 8: CHAIN / PATTERN / TRANSPORT as stock's PTN gestures, [PLAY] / [STOP] and program change (ColdFire)"),
+       ("livectl-jank", "live control stage 9: the JANK row in SETTINGS, its page, keys and pushes (ColdFire)"),
+       ("livectl-link", "live control stage 9: LINK MODE's [PLAY] / [STOP] against stock's (ColdFire)"),
+       ("livectl-pages", "live control stage 10: PAGES as stock's own calls (ColdFire)"),
+       ("livectl-loops", "live control stage 11: LOOP and LENGTH as stock's own setters (ColdFire)"),
+       ("livectl-chg", "live control stages 11-12: requests through the link's receive path, LIVE STATUS's change signals (ColdFire)"),
+       ("livectl-lp15", "live control stage 15: the Launchpad's step commands as stock's own routines (ColdFire)"),
        ("presettrack", "live control PRESET (72), Load in current track: LOAD / KEEP / DISCARD / STATE as stock's own preset load and the kit's set-sound, the original back byte for byte, the unit's YES / NO, a link drop, the refusals (ColdFire)"),
        ("slides", "parameter slides (ColdFire)"),
        ("flexcore", "FLEX on the ColdFire: recorder trigs, ARM, the panel, an older BOUNCE track's trigs (ColdFire)"),
@@ -447,6 +460,7 @@ EMU = (("boot", "boot from reset"),
        ("flexlag", "FLEX: a take plays back on the step, the sequencer's own notes, on both processors (coupled)"),
        ("flexlag0", "FLEX: a take on PLAY's own first step plays back on it, on both processors (coupled)"),
        ("mute", "FLEX MUTE SRC: the SRC track out of the mix, still recorded, on both processors (coupled)"),
+       ("cuebus", "CUE DIM / BRIGHT: the cued track out of the DSP's main-bus loop, its own block kept, on both processors (coupled)"),
        ("fineswap", "STRT/LEN/LOOP fine records swapped in and out (ColdFire)"),
        ("fineknob", "STRT's knob against stock's fine FREQ (ColdFire)"),
        ("modulation", "modulation: the destination lists, the LFO cascade, the moving controls (ColdFire)"),
@@ -480,17 +494,18 @@ EMU = (("boot", "boot from reset"),
        ("paravmenu", "PARA on the VOICE menu's B: stock's places as stock's, B OFF / ON on ANALOG 2 and JUNO (ColdFire)"),
        ("voiceled", "PARA on the VOICE key's LED: magenta on a PARA ON track, stock's teal/backlight/white elsewhere, refreshed on a change (ColdFire)"),
        ("usbnote", "the USB link's notes drawn in the MESSAGE box (JANK ON / LAUNCHPAD / JANK OFF, USB AUDIO+MIDI and back, USB CLOCK IN), none over a dialog; LIVE ON's DAC role; USB CONFIG while switched (ColdFire)"),
-       ("cue", "CUE to USB: cue mode (FUNC clicked, then held), [TRIG] tap DIM / hold BRIGHT, TO MAIN, the sends, the headphone mix on the USB pair, knobs A / B, CUE SET 76; nothing written with no cue (ColdFire)"),
+       ("cue", "CUE to USB: cue mode (FUNC clicked, then held), [TRIG] tap DIM / hold BRIGHT, TO MAIN, the sends, the headphone mix and the no-cue fader on the USB pair, knobs A / B, CUE SET 76; no stock word written with no cue (ColdFire)"),
        ("spreadmod", "SPREAD as a matrix destination: with no route every frame stock's (V.AMNT 1..15, SPREAD 0/64/127, UNISON off), the routes popup on H with UNISON on only, an LFO route heard on the held copies (ColdFire)"),
        ("envclone", "ENV1/ENV2's clone against stock's own AMP envelope (SHARC runner)"),
        ("ampdsp", "AMP ON/OFF: OFF unity bit for bit, ON and every other slot stock's (SHARC runner)"),
-       ("ownfilter", "TB-303 / ANALOG 2 skip stock's filter 1: as on no filter, bit for bit; WaveTone keeps it (SHARC runner)"),
+       ("ownfilter", "TB-303 / JUNO / ANALOG 2 skip stock's filter 1: as on no filter, bit for bit; WaveTone keeps it (SHARC runner)"),
        ("mbxdsp", "the debug monitor's DSP peek: answers what is asked, once, in a packet; stock's outputs and packets as without it (SHARC runner)"),
        ("f2dsp", "FILTER 2: OFF leaves the chain as it is, ON the model bit for bit, registers given back (SHARC runner)"),
        ("f2env", "FILTER 2's envelope: stock's filter envelope cloned, bit for bit, block by block (SHARC runner)"),
        ("f2stock", "FILTER 2 = filter 1: Elektron's six, the ANALOG machines and the base-width band bit for bit against filter 1, the comb ring clear (SHARC runner)"),
        ("link16-dead", "sample link, dead link (ColdFire)"))
 EMU_ID = {n: i for i, n in EMU}
+EMU_NAMES = dict(EMU)
 # 2026-11-16 (the User: "for me if a feature break, it is not reason to not flash. we should not flash what can
 # brick"): feature steps. A failure of one is recorded in the build's .gate.json as a known issue and printed; it
 # does not block CLEARED TO FLASH. Every other step blocks, the RAM guard and `rammap` included. Only steps whose
@@ -498,6 +513,10 @@ EMU_ID = {n: i for i, n in EMU}
 # or wild-read failure inside one still blocks.
 # (slides was one from 2026-11-19 to 11-20, until its check-timing fix and the half-rate declaration: the User,
 # "slides then passes and leaves the feature list")
+# (readout, dialogs and mixcpu were here from 2026-12-05 for v1.0.0, after they failed on main 8864541d (gate9); all
+# three were the checks' own faults, measured: readout's wait ended before stock's countdown did, mixcpu counted the UI
+# pass's phase, and dialogs' harness posted its first request from no task (a CPU exception in the harness's own call,
+# not the firmware's). Fixed in the checks; they block again.)
 FEATURE_STEPS = ("flexplay",)
 assert all(f in dict(EMU) for f in FEATURE_STEPS) and not set(FEATURE_STEPS) & set(BRICK_EMU)
 
@@ -548,6 +567,8 @@ def resolve_only(spec: str) -> set[str]:
             out.add("sharc:" + x)
         elif x == "mnm":                        # 2026-11-16: the runner's mnm, in its parts (mnm-...)
             out |= {i for i, p in parts.items() if any(s.startswith("mnm-") for s in p)}
+        elif x == "drum":                       # 2026-12-04: the runner's drum, in its parts (drum-...)
+            out |= {i for i, p in parts.items() if any(s.startswith("drum-") for s in p)}
         else:
             raise SystemExit(f"--only: no step {x!r} (python scripts/ship_gate.py --list)")
     return out
@@ -1775,7 +1796,7 @@ def main() -> int:
             cu_js = work / "cue.json"
             cu_snap = snap.parent / "ui1200M.snap"
             cu_cmd = [a.venv, "-u", "scripts/emu_cue.py", "--build", a.build, "--stock-image", a.stock,
-                      "--snapshot", cu_snap if cu_snap.exists() else snap, "--json", cu_js]
+                      "--snapshot", cu_snap if cu_snap.exists() else snap, "--json", cu_js, "--png-dir", work / "cue-screens"]
             ml_cmd = [a.venv, "-u", "scripts/emu_modeled.py", "--build", a.build, "--stock-image", a.stock,
                       "--snapshot", cu_snap if cu_snap.exists() else snap, "--json", work / "modeled.json"]
 
@@ -1793,7 +1814,7 @@ def main() -> int:
                     if rc != 0 or not last.startswith("PASS"):
                         return False, "modeled: " + ("\n".join(l for l in out.splitlines() if "FAIL" in l)[-900:] or out[-900:])
                 return True, (f"quick mute stock's, cue mode, DIM / BRIGHT / knobs / off / moved / late, the headphone mix, CUE SET as designed; cost {r.get('cost')}; PTN / SONG mode dim, stock's lights kept")[:800]
-            later("cue", "CUE to USB: cue mode (FUNC clicked, then held), [TRIG] tap DIM / hold BRIGHT, TO MAIN, the sends, the headphone mix on the USB pair, knobs A / B, CUE SET 76; nothing written with no cue (ColdFire)", "CUE to USB: cue mode (FUNC clicked, then held), [TRIG] tap DIM / hold BRIGHT, TO MAIN, the sends, the headphone mix on the USB pair, knobs A / B, CUE SET 76; nothing written with no cue (ColdFire)", [cu_cmd, ml_cmd, sorted(EMU_ENV.items())], cu_body)
+            later("cue", "CUE to USB: cue mode (FUNC clicked, then held), [TRIG] tap DIM / hold BRIGHT, TO MAIN, the sends, the headphone mix and the no-cue fader on the USB pair, knobs A / B, CUE SET 76; no stock word written with no cue (ColdFire)", "CUE to USB: cue mode (FUNC clicked, then held), [TRIG] tap DIM / hold BRIGHT, TO MAIN, the sends, the headphone mix and the no-cue fader on the USB pair, knobs A / B, CUE SET 76; no stock word written with no cue (ColdFire)", [cu_cmd, ml_cmd, sorted(EMU_ENV.items())], cu_body)
 
         # 2026-12-02: the USB link's notes (in live control's MESSAGE box) and LIVE ON's DAC role (csrc/usbfs/usbnote.c, csrc/livectl/live.c protocol 15,
         # scripts/emu_usb_notice.py): from the stock-booted ui1200M (as livectl and cue), the build installed
@@ -1922,7 +1943,7 @@ def main() -> int:
                 if rc != 0 or not last.startswith("PASS"):
                     return False, "\n".join(l for l in out.splitlines() if "FAIL" in l)[-900:] or out[-900:]
                 return True, last[6:][:800]
-            later("ownfilter", "TB-303 / ANALOG 2 skip stock's filter 1: as on no filter, bit for bit; WaveTone keeps it (SHARC runner)",
+            later("ownfilter", "TB-303 / JUNO / ANALOG 2 skip stock's filter 1: as on no filter, bit for bit; WaveTone keeps it (SHARC runner)",
                   "own-filter machines skip stock's filter 1 (SHARC runner)", [of_cmd, sorted(EMU_ENV.items())], of_body)
 
             # 2026-11-28 (the User): the debug monitor's DSP peek and stack read (scripts/sharc_mbx_step.py, the tree's DSP image): the hook in
@@ -2231,7 +2252,7 @@ def main() -> int:
             # moves with every build's code: from 736e511a (LFO4 off by default) the first draw after the press came
             # at +4.25 M and y1 at +4.0 M saw the page unchanged, though the box was drawn as before (measured: the
             # draw after the press brings it in every build; shifting the press by 0.5 M brought it back in time).
-            # The fact now also wants that draw, and the box pixel for pixel as v0.59 drew it (SLICE_NOTE_REF).
+            # The fact now also wants that draw, and the box pixel for pixel as v0.59 drew it (SLICE_NOTE_REF; the track box SYN since v0.79).
 
             # v0.40 (a user: "sometimes EDIT SLICE POINTS or CREATE SLICE GRID returns CANNOT
             # READ IT"): the menus opened again and again, TR.DET OFF and ON, after CLEAR SLICE
@@ -3249,7 +3270,12 @@ def main() -> int:
         if "smp_question_up" in lay and "rec_overlay" in lay:
             pa = ("wait:5,press:17,wait:3,tap:49,wait:3,release:17,wait:10,png:rec,tap:18,wait:4,png:p1,wait:6,png:p2,"
                   "wait:10,png:p3,wait:10,png:p4,wait:30,png:p5")
-            pb = "wait:5,png:page,tap:18,wait:4,png:p1,wait:6,png:p2,wait:10,png:p3,wait:10,png:p4,wait:30,png:p5"
+            # (2026-12-04, v1.0.0: B on the AMP page, which has no title mark of ours: on SYN / FLTR our item icon is
+            # drawn over the page name's strip again, and stock's title object carries a pop-up exactly as a page
+            # name (measured: the same counters, "WaveTone (2/3)" or "Folded: Pentaton. Min"), so it shows over
+            # KEYBOARD's pop-up there too, as up to v0.79; A's RECORDER has no icon)
+            pb = ("wait:5,tap:4,wait:30,png:page,tap:18,wait:4,png:p1,wait:6,png:p2,wait:10,png:p3,wait:10,png:p4,"
+                  "wait:30,png:p5")
             pjs = {k: work / f"popup{k}.json" for k in "ab"}
             p_cmds = {k: [a.venv, "-u", "scripts/emu_waverider_menu.py", "--root", ROOT, "--build", bdir,
                           "--snapshot", snap, "--steps", st, "--png-dir", work / f"popup{k}", "--json", pjs[k]]
@@ -3281,14 +3307,19 @@ def main() -> int:
 
         # 6j4. v0.80: SLCE / LEN read-outs as the Digitakt II's ("Slice Select=7"): track 1 on SLICE, knob E
         # (SLCE) then F (LEN) each call stock's pop-up once, with its own text; knob A (TUNE) calls it not; the
-        # title strip shows each and stock's countdown takes it away
+        # title strip shows each and stock's countdown takes it away.
+        # (2026-12-05, gate9: the countdown, the pop-up's frames left at P+76 (P = *0x446488c8), moves about 7 every
+        # 30 M instructions here: 0x74 when LEN's read-out is up, 0x2b still after the 300 M this step waited, 0 only
+        # ~510 M after the last knob, on v1.0.0 and on af5ecb2d alike (measured). The 300 M wait never saw it end: the
+        # check passed while the glass still lagged on SLCE's read-out at f2, and failed once a build's timing put
+        # LEN's on the glass there (the cue merge). 700 M: the countdown at 0 and the page drawn again, with margin)
         if "sl_readouts" in lay and "smp_question_up" in lay:
             kit_ = 0x4210D08C                                  # 1.11 0x4210c08c
             snd_ = kit_ + 52
             R_ = lay["sl_readouts"]
             ro = (f"wait:3,poke:{snd_ + 0xDE:#x}:0d,poke:{snd_ + 0x6A:#x}:0000,wait:4,tap:2,wait:8,png:page,"
                   f"spin:4:1,wait:4,png:e1,wait:6,png:e2,mem:{R_:#x}:4,spin:5:1,wait:4,png:f1,wait:6,png:f2,"
-                  f"mem:{R_:#x}:4,spin:0:1,wait:10,mem:{R_:#x}:4,wait:300,png:gone,mem:{R_:#x}:4")
+                  f"mem:{R_:#x}:4,spin:0:1,wait:10,mem:{R_:#x}:4,wait:700,png:gone,mem:{R_:#x}:4")
             rjs = work / "readout.json"
             r_cmd = [a.venv, "-u", "scripts/emu_waverider_menu.py", "--root", ROOT, "--build", bdir,
                      "--snapshot", snap, "--steps", ro, "--png-dir", work / "readout", "--json", rjs]
@@ -4540,6 +4571,24 @@ def main() -> int:
             later("drumamp", "AMP ON/OFF on the drum machines: H on the AMP page, the field, the DSP's mask (ColdFire)",
                   "AMP ON/OFF on the drum machines (ColdFire)", [da_cmd, sorted(EMU_ENV.items())], da_body)
 
+        # 2026-12-04 (the User: "some filters are SUPER quiet. basically all our filters"): an A2 filter machine picked
+        # from another filter type gets FRQ2 127, RES2 0, MOD2 LP12 (csrc/msel/msel.c flt_commit; Multi-Mode's SUS REL DLY
+        # 0 64 0 left filter 2 a 30 Hz low-pass): scripts/emu_a2f_defaults.py from the build's snapshot, LIVE SELECT's pick
+        # and stock's YES, A2 to A2 and back to MULTI-MODE keeping the sound's. Its level: the SHARC runner's a2f step.
+        # Keyed on flt_commit, so a build without it skips it
+        if "flt_commit" in lay:
+            ad_js = work / "a2fdef.json"
+            ad_cmd = [a.venv, "-u", "scripts/emu_a2f_defaults.py", "--build", bdir, "--snapshot", snap, "--json", ad_js]
+
+            def ad_body(tdir):
+                rc, out = run("A2 filter defaults", ad_cmd, logs, env=EMU_ENV, trace=tdir)
+                last = out.strip().splitlines()[-1] if out.strip() else ""
+                if rc != 0 or not last.startswith("PASS"):
+                    return False, "\n".join(l for l in out.splitlines() if l.startswith("FAIL"))[-900:] or out[-900:]
+                return True, last[:800]
+            later("a2fdef", "an A2 filter machine picked from another type: its filter 2 transparent (ColdFire)",
+                  "A2 filter machine selection defaults (ColdFire)", [ad_cmd, sorted(EMU_ENV.items())], ad_body)
+
         # 2026-11-28 (the User, fx1-swap): FX 1/3's swaps (csrc/fxswap/fxs.c, docs/design/effects/inserts.md "FX 1/3's
         # swaps"): scripts/emu_fx1_swap.py from the build's snapshot: a short push is the routes popup's, a long one (0.5 s)
         # the list; picks into the sound's field WT_FX1, the labels, the frame holding stock's cell at 0 (a negative control
@@ -4954,16 +5003,38 @@ def main() -> int:
             l15cmds = [[a.venv, "-u", "scripts/emu_live_ctl15.py", "--build", a.build, "--stock-image", a.stock,
                         "--snapshot", lsnap, "--json", ldir / f"{n}.json", *x] for n, x in l15runs]
 
-            def lc_body(tdir):
-                if lsnap_missing:
-                    return False, lsnap_missing
-                res = {}
-                for (n, _), cmd in zip(lruns, lcmds):
+            # 2026-12-04 (the User: "split the run in as many individual tasks"): live control in ten steps, one a stage
+            # (its build run and its stock reference together, the comparison between them inside the step). One step
+            # ran all 30 runs one after another: 4.6 h on the sandbox, the release gate's longest step. Every run, every
+            # comparison and every snapshot is the one-step livectl's; only the steps they are in changed
+            def lc_runs(runs, cmds, tdir, res):
+                """run each of RUNS (name, args) with its command, one after another; its JSON into RES -> None, or
+                (False, why) at the first that fails"""
+                for (n, _), cmd in zip(runs, cmds):
                     rc, out = run(f"livectl {n}", cmd, logs, env=EMU_ENV, trace=tdir)
                     last = out.strip().splitlines()[-1] if out.strip() else ""
                     if rc != 0 or not last.endswith("PASS"):
-                        return False, f"{n}: " + ("\n".join(l for l in out.splitlines() if "FAIL" in l)[-900:] or out[-900:])
-                    res[n] = json.loads((ldir / f"{n}.json").read_text())
+                        bad = "\n".join(ln for ln in out.splitlines() if "FAIL" in ln)
+                        return False, f"{n}: " + (bad[-900:] or out[-900:])
+                    js = ldir / f"{n}.json"
+                    if js.exists():
+                        res[n] = json.loads(js.read_text())
+                return None
+
+            def lc_part(runs, cmds, check):
+                """a step's body: its runs, then CHECK(res) -> (why list, summary)"""
+                def body(tdir):
+                    if lsnap_missing:
+                        return False, lsnap_missing
+                    res: dict = {}
+                    failed = lc_runs(runs, cmds, tdir, res)
+                    if failed:
+                        return failed
+                    why, summary = check(res)
+                    return not why, ("; ".join(why) if why else summary)
+                return body
+
+            def lc1_check(res):
                 why = []
                 for n in ("on", "off"):
                     if res[n]["seq"] != res["stock"]["seq"]:
@@ -4973,34 +5044,18 @@ def main() -> int:
                 on = res["on"]
                 if not on.get("events"):
                     why.append("on: nothing pushed")
-                for (n, _), cmd in zip(lrtruns, lrtcmds):
-                    rc, out = run(f"livectl {n}", cmd, logs, env=EMU_ENV, trace=tdir)
-                    last = out.strip().splitlines()[-1] if out.strip() else ""
-                    if rc != 0 or not last.endswith("PASS"):
-                        bad = "\n".join(ln for ln in out.splitlines() if "FAIL" in ln)
-                        return False, f"{n}: " + (bad[-900:] or out[-900:])
-                for (n, _), cmd in zip(l2runs, l2cmds):
-                    rc, out = run(f"livectl {n}", cmd, logs, env=EMU_ENV, trace=tdir)
-                    last = out.strip().splitlines()[-1] if out.strip() else ""
-                    if rc != 0 or not last.endswith("PASS"):
-                        return False, f"{n}: " + ("\n".join(l for l in out.splitlines() if "FAIL" in l)[-900:] or out[-900:])
-                    res[n] = json.loads((ldir / f"{n}.json").read_text())
+                return why, (f"on: {len(on.get('events', []))} notes in {len(on.get('sent', []))} pushes, exactly the "
+                             f"plan's, per step {on.get('per_step')}; cost {on.get('cost')}; off: no message; the "
+                             f"sequencer's {len(on['seq'])} builder calls as stock's, {len(on['frame_hashes'])} frames as "
+                             "with the push off; real time (protocol 16) with the UI idle and loaded")
+
+            def lc2_check(res):
+                why = []
                 ed, ref = res["edit"], res["editref"]
                 for k in ("clean_hash", "written_hash", "final_hash"):
                     if ed[k] != ref[k]:
                         why.append(f"stage 2: the pattern ({k}) differs from stock's")
-                rc, out = run("livectl info", l4cmd, logs, env=EMU_ENV, trace=tdir)
-                last = out.strip().splitlines()[-1] if out.strip() else ""
-                if rc != 0 or not last.endswith("PASS"):
-                    return False, "info: " + ("\n".join(l for l in out.splitlines() if "FAIL" in l)[-900:] or out[-900:])
-                info = json.loads((ldir / "info.json").read_text())
-                for (n, _), cmd in zip(l5runs, l5cmds):
-                    rc, out = run(f"livectl {n}", cmd, logs, env=EMU_ENV, trace=tdir)
-                    last = out.strip().splitlines()[-1] if out.strip() else ""
-                    if rc != 0 or not last.endswith("PASS"):
-                        bad = "\n".join(ln for ln in out.splitlines() if "FAIL" in ln)
-                        return False, f"{n}: " + (bad[-900:] or out[-900:])
-                    res[n] = json.loads((ldir / f"{n}.json").read_text())
+                info = res["info"]
                 pl, pref = res["play"], res["playref"]
                 if len(pl["steps"]) != len(pref["steps"]) or not pl["steps"]:
                     why.append("stage 5: PLAY's steps and the keyboard's differ in number")
@@ -5011,13 +5066,6 @@ def main() -> int:
                 if pl["midi"] != pref["midi"]:
                     why.append("stage 5: PLAY on a MIDI track differs from the keyboard's")
                 msg = res["msg"]
-                for (n, _), cmd in zip(l6runs, l6cmds):
-                    rc, out = run(f"livectl {n}", cmd, logs, env=EMU_ENV, trace=tdir)
-                    last = out.strip().splitlines()[-1] if out.strip() else ""
-                    if rc != 0 or not last.endswith("PASS"):
-                        bad = "\n".join(ln for ln in out.splitlines() if "FAIL" in ln)
-                        return False, f"{n}: " + (bad[-900:] or out[-900:])
-                    res[n] = json.loads((ldir / f"{n}.json").read_text())
                 st6, sref = res["set"], res["setref"]
                 if len(st6["steps"]) != len(sref["steps"]) or not st6["steps"]:
                     why.append("stage 6: the sets' steps and stock's pages' differ in number")
@@ -5027,13 +5075,22 @@ def main() -> int:
                             why.append(f"stage 6: step {k + 1} ({x['what']} {x['arg']}): {f} differs from stock's page")
                 if st6.get("values") != sref.get("values"):
                     why.append("stage 6: the final scale / root / VOL bytes differ from stock's pages'")
-                for (n, _), cmd in zip(l7runs, l7cmds):
-                    rc, out = run(f"livectl {n}", cmd, logs, env=EMU_ENV, trace=tdir)
-                    last = out.strip().splitlines()[-1] if out.strip() else ""
-                    if rc != 0 or not last.endswith("PASS"):
-                        bad = "\n".join(ln for ln in out.splitlines() if "FAIL" in ln)
-                        return False, f"{n}: " + (bad[-900:] or out[-900:])
-                    res[n] = json.loads((ldir / f"{n}.json").read_text())
+                return why, (f"stage 2: STEP / TRACK / ERASE leave the pattern as stock's toggle does, "
+                             f"{ed.get('status')}, cost {ed.get('cost')}; stage 4: SCALE in "
+                             f"{len(info.get('scale', []))} cases as stock's KEYBOARD SETUP draws it, its 36 names; "
+                             f"LEVEL as the encoder wrote it; PATTERNS as stock's test, "
+                             f"{len(info.get('patterns', {}).get('held', []))} held, cost a bank "
+                             f"{max(info.get('patterns', {}).get('cost', [0]))}{info.get('song_summary', '')}; "
+                             f"stage 5: PLAY's {len(pl['steps'])} notes as the keyboard's (calls, records, voices), "
+                             f"a chord {pl.get('chord', {}).get('voices')}, every held note ended by "
+                             f"{', '.join(e['how'] for e in pl['ends'])}, cost {pl.get('cost')}; MESSAGE drawn, gone "
+                             f"{msg.get('after', {}).get('frames_to_gone')} frames on, the page back, nothing changed; "
+                             f"stage 6: {len(st6['steps'])} SCALE / MIXER / MUTE SET steps as stock's pages edit them "
+                             f"(pattern, kit, frame, masks, setters), STEPS playing {[r[5] for r in st6.get('playing', [])]} "
+                             f"as stock's running test, queue {st6.get('status')}, cost {st6.get('cost')}")
+
+            def lc7_check(res):
+                why = []
                 r7, r7ref = res["rec"], res["recref"]
                 if len(r7["steps"]) != len(r7ref["steps"]) or len(r7["passes"]) != 2 or len(r7ref["passes"]) != 2:
                     why.append("stage 7: the record steps or passes and stock's differ in number")
@@ -5059,13 +5116,16 @@ def main() -> int:
                             why.append(f"stage 7: pass quantised {x['quant']}: the {f} recorded differs from stock's keyboard's")
                 if r7["final"] != r7ref["final"]:
                     why.append("stage 7: the pattern after STOP differs from stock's")
-                for (n, _), cmd in zip(l8runs, l8cmds):
-                    rc, out = run(f"livectl {n}", cmd, logs, env=EMU_ENV, trace=tdir)
-                    last = out.strip().splitlines()[-1] if out.strip() else ""
-                    if rc != 0 or not last.endswith("PASS"):
-                        bad = "\n".join(ln for ln in out.splitlines() if "FAIL" in ln)
-                        return False, f"{n}: " + (bad[-900:] or out[-900:])
-                    res[n] = json.loads((ldir / f"{n}.json").read_text())
+                return why, (f"stage 7: RECORD as stock's [RECORD] + [PLAY] and [PLAY] "
+                             f"({len(r7['steps'])} states, 2 passes: the pattern "
+                             f"{[x['pattern'] for x in r7['passes']]}; from GRID / STEP RECORDING {[x['pattern'] for x in r7['modes']]}), PLAY after GRID "
+                             f"{[x[0] for x in r7.get('play_after_grid', {}).get('notes', [])]} recorded, read back {len(r7.get('read_back', []))} ways, "
+                             f"another track {r7.get('other_track', {}).get('changed')}, ends {r7.get('ends')}, "
+                             f"MIDI START {r7.get('midi')}, cost "
+                             f"{ {k: (v['calls'], v['max']) for k, v in r7.get('cost', {}).items()} }")
+
+            def lc8_check(res):
+                why = []
                 r8, r8ref = res["chain"], res["chainref"]
                 if len(r8["steps"]) != len(r8ref["steps"]) or len(r8["steps"]) < 20:
                     why.append("stage 8: the steps and stock's differ in number")
@@ -5078,20 +5138,31 @@ def main() -> int:
                 for f in ("at", "switches", "jmp"):
                     if j8.get(f) != j8ref.get(f):
                         why.append(f"stage 8: PATTERN's jump: {f} differs from DIRECT JUMP's PTN + TRIG")
-                for (n, _), cmd in zip(l9runs, l9cmds):
-                    rc, out = run(f"livectl {n}", cmd, logs, env=EMU_ENV, trace=tdir)
-                    last = out.strip().splitlines()[-1] if out.strip() else ""
-                    if rc != 0 or not last.endswith("PASS"):
-                        bad = "\n".join(ln for ln in out.splitlines() if "FAIL" in ln)
-                        return False, f"{n}: " + (bad[-900:] or out[-900:])
-                    res[n] = json.loads((ldir / f"{n}.json").read_text())
-                for (n, _), cmd in zip(l10runs, l10cmds):
-                    rc, out = run(f"livectl {n}", cmd, logs, env=EMU_ENV, trace=tdir)
-                    last = out.strip().splitlines()[-1] if out.strip() else ""
-                    if rc != 0 or not last.endswith("PASS"):
-                        bad = "\n".join(ln for ln in out.splitlines() if "FAIL" in ln)
-                        return False, f"{n}: " + (bad[-900:] or out[-900:])
-                    res[n] = json.loads((ldir / f"{n}.json").read_text())
+                return why, (f"stage 8: CHAIN / PATTERN / TRANSPORT as stock's PTN gestures, keys and program change "
+                             f"({len(r8['steps'])} states), the jump as DIRECT JUMP's at {j8.get('at')} "
+                             f"-> {j8.get('jmp')}, reads {len(r8.get('build_only', {}))}")
+
+            def lc9_check(res):
+                why = []
+                r9, r9ref = res["jank"], res["jankref"]
+                if [x[0] for x in r9["walk"][:8]] != [x[0] for x in r9ref["walk"][:8]]:
+                    why.append("stage 9: the SETTINGS walk's cursor differs from stock's")
+                for k, (x, y) in enumerate(zip(r9["walk"][:8], r9ref["walk"][:8])):
+                    if x[1] != y[1]:
+                        why.append(f"stage 9: SETTINGS row {k}: the rows' pixels differ from stock's (the scroll bar aside)")
+                return why, (f"stage 9: SETTINGS walked as stock's then JANK (index 8), the page drawn "
+                             f"{r9.get('page', {}).get('sel_fraction')} of its line inverted, "
+                             f"{len(r9.get('keys', {}).get('events', []))} key events in order, {len(r9.get('seqs', []))} "
+                             "pushes in seq, closings key / host / lease / saver")
+
+            def lc9link_check(res):
+                k9 = res["link"]
+                return [], (f"stage 9: LINK MODE {len(k9.get('rows', []))} rows against link mode off, the LED "
+                            f"{k9.get('pending', {}).get('led')} (driver values {k9.get('pending', {}).get('driver_values')}), "
+                            f"notice {k9.get('pending', {}).get('notice')!r}")
+
+            def lc10_check(res):
+                why = []
                 for x, y in zip(res["pages"]["results"], res["pagesref"]["results"]):
                     for f in ("mask", "lists", "leds", "last_set", "reseek", "starts"):
                         if not same_but_mode_led(f, x, y):
@@ -5101,13 +5172,11 @@ def main() -> int:
                         why.append(f"stage 10: PAGES {x['what']}: the steps the builders play differ from stock's")
                 if res["pages"]["ui_change"] != res["pagesref"]["ui_change"]:
                     why.append("stage 10: the mask on a UI pattern change differs from stock's")
-                for (n, _), cmd in zip(l11runs, l11cmds):
-                    rc, out = run(f"livectl {n}", cmd, logs, env=EMU_ENV, trace=tdir)
-                    last = out.strip().splitlines()[-1] if out.strip() else ""
-                    if rc != 0 or not last.endswith("PASS"):
-                        bad = "\n".join(ln for ln in out.splitlines() if "FAIL" in ln)
-                        return False, f"{n}: " + (bad[-900:] or out[-900:])
-                    res[n] = json.loads((ldir / f"{n}.json").read_text())
+                return why, (f"stage 10: PAGES in {len(res['pages']['results'])} cases as stock's own calls (mask, "
+                             "playlists, LEDs, re-seek, the steps played), the mask on a UI pattern change")
+
+            def lc11_check(res):
+                why = []
                 for x, y in zip(res["loops"]["results"], res["loopsref"]["results"]):
                     if "skipped" in y:
                         continue                         # (a loop stock has no gesture for: the build's only, checked against its list)
@@ -5117,81 +5186,40 @@ def main() -> int:
                     if any(a_ != b_ for k_ in ("t1", "t3") for a_, b_ in zip(x["play"][k_], y["play"][k_])
                            if a_[1] is not None and b_[1] is not None):
                         why.append(f"stage 11: LOOP {x['what']}: the steps the builders play differ from stock's")
-                rc, out = run("livectl link12", l12cmd, logs, env=EMU_ENV, trace=tdir)
-                last = out.strip().splitlines()[-1] if out.strip() else ""
-                if rc != 0 or not last.endswith("PASS"):
-                    bad = "\n".join(ln for ln in out.splitlines() if "FAIL" in ln)
-                    return False, "link12: " + (bad[-900:] or out[-900:])
-                rc, out = run("livectl chg13", l13cmd, logs, env=EMU_ENV, trace=tdir)
-                last = out.strip().splitlines()[-1] if out.strip() else ""
-                if rc != 0 or not last.endswith("PASS"):
-                    bad = "\n".join(ln for ln in out.splitlines() if "FAIL" in ln)
-                    return False, "chg13: " + (bad[-900:] or out[-900:])
-                for (n, _), cmd in zip(l15runs, l15cmds):
-                    rc, out = run(f"livectl {n}", cmd, logs, env=EMU_ENV, trace=tdir)
-                    last = out.strip().splitlines()[-1] if out.strip() else ""
-                    if rc != 0 or not last.endswith("PASS"):
-                        return False, f"{n}: " + ("\n".join(ln for ln in out.splitlines() if "FAIL" in ln)[-900:] or out[-900:])
-                    res[n] = json.loads((ldir / f"{n}.json").read_text())
-                for k_, v_ in res["lp15ref"]["cps"].items():
-                    if res["lp15"]["cps"].get(k_) != v_:
-                        why.append(f"stage 14: the pattern at checkpoint {k_} differs from stock's own routines'")
                 for k_ in ("len_16", "per_track_all", "per_track_one"):
                     if res["loops"][k_] != res["loopsref"][k_]:
                         why.append(f"stage 11: LENGTH {k_}: the lengths differ from stock's own setter's")
                 ui_ref = res["loopsref"]["ui_change"]
                 if {k_: res["loops"]["ui_change"][k_] for k_ in ui_ref} != ui_ref:
                     why.append("stage 11: the mask on a UI pattern change differs from stock's")
-                r9, r9ref, k9 = res["jank"], res["jankref"], res["link"]
-                if [x[0] for x in r9["walk"][:8]] != [x[0] for x in r9ref["walk"][:8]]:
-                    why.append("stage 9: the SETTINGS walk's cursor differs from stock's")
-                for k, (x, y) in enumerate(zip(r9["walk"][:8], r9ref["walk"][:8])):
-                    if x[1] != y[1]:
-                        why.append(f"stage 9: SETTINGS row {k}: the rows' pixels differ from stock's (the scroll bar aside)")
-                return not why, ("; ".join(why) if why else
-                                 f"on: {len(on['events'])} notes in {len(on['sent'])} pushes, exactly the plan's, "
-                                 f"per step {on.get('per_step')}; cost {on.get('cost')}; off: no message; the "
-                                 f"sequencer's {len(on['seq'])} builder calls as stock's, {len(on['frame_hashes'])} frames as with the push off; "
-                                 f"stage 2: STEP / TRACK / ERASE leave the pattern as stock's toggle does, "
-                                 f"{ed.get('status')}, cost {ed.get('cost')}; stage 4: SCALE in "
-                                 f"{len(info.get('scale', []))} cases as stock's KEYBOARD SETUP draws it, its 36 names; "
-                                 f"LEVEL as the encoder wrote it; PATTERNS as stock's test, "
-                                 f"{len(info.get('patterns', {}).get('held', []))} held, cost a bank "
-                                 f"{max(info.get('patterns', {}).get('cost', [0]))}{info.get('song_summary', '')}; "
-                                 f"stage 5: PLAY's {len(pl['steps'])} notes as the keyboard's (calls, records, voices), "
-                                 f"a chord {pl.get('chord', {}).get('voices')}, every held note ended by "
-                                 f"{', '.join(e['how'] for e in pl['ends'])}, cost {pl.get('cost')}; MESSAGE drawn, gone "
-                                 f"{msg.get('after', {}).get('frames_to_gone')} frames on, the page back, nothing changed; "
-                                 f"stage 6: {len(st6['steps'])} SCALE / MIXER / MUTE SET steps as stock's pages edit them "
-                                 f"(pattern, kit, frame, masks, setters), STEPS playing {[r[5] for r in st6.get('playing', [])]} "
-                                 f"as stock's running test, queue {st6.get('status')}, cost {st6.get('cost')}; "
-                                 f"stage 7: RECORD as stock's [RECORD] + [PLAY] and [PLAY] "
-                                 f"({len(r7['steps'])} states, 2 passes: the pattern "
-                                 f"{[x['pattern'] for x in r7['passes']]}; from GRID / STEP RECORDING {[x['pattern'] for x in r7['modes']]}), PLAY after GRID "
-                                 f"{[x[0] for x in r7.get('play_after_grid', {}).get('notes', [])]} recorded, read back {len(r7.get('read_back', []))} ways, "
-                                 f"another track {r7.get('other_track', {}).get('changed')}, ends {r7.get('ends')}, "
-                                 f"MIDI START {r7.get('midi')}, cost "
-                                 f"{ {k: (v['calls'], v['max']) for k, v in r7.get('cost', {}).items()} }; "
-                                 f"stage 8: CHAIN / PATTERN / TRANSPORT as stock's PTN gestures, keys and program change "
-                                 f"({len(r8['steps'])} states), the jump as DIRECT JUMP's at {j8.get('at')} "
-                                 f"-> {j8.get('jmp')}, reads {len(r8.get('build_only', {}))}; "
-                                 f"stage 9: SETTINGS walked as stock's then JANK (index 8), the page drawn "
-                                 f"{r9.get('page', {}).get('sel_fraction')} of its line inverted, "
-                                 f"{len(r9.get('keys', {}).get('events', []))} key events in order, {len(r9.get('seqs', []))} "
-                                 f"pushes in seq, closings key / host / lease / saver; LINK MODE {len(k9.get('rows', []))} rows "
-                                 f"against link mode off, the LED {k9.get('pending', {}).get('led')} "
-                                 f"(driver values {k9.get('pending', {}).get('driver_values')}), notice "
-                                 f"{k9.get('pending', {}).get('notice')!r}")
-            later("livectl", "live control: the notes the sequencer plays pushed to a USB host, exactly and only when "
-                  "asked; LIVE, MIXER, STEPS; the sequencer's work and frame as stock's; stage 2 STEP / TRACK / "
-                  "ERASE as stock's own edits; stage 4 SCALE / PATTERNS / SONG / LEVEL as stock's own state; stage 5 PLAY as "
-                  "stock's keyboard, MESSAGE over the page; stage 6 SCALE / MIXER / MUTE SET as stock's own pages edit "
-                  "them; stage 7 RECORD as stock's [RECORD] + [PLAY], from GRID and STEP RECORDING too, PLAY's notes recorded live; "
-                  "stage 8 CHAIN / PATTERN / TRANSPORT as stock's PTN gestures, [PLAY] / [STOP] and program change; "
-                  "stage 9 the JANK row in SETTINGS, its page, keys and pushes, LINK MODE's [PLAY] / [STOP] against stock's (ColdFire)",
-                  "live control (ColdFire)", [*lcmds, *lrtcmds, *l2cmds, l4cmd, *l5cmds, *l6cmds, *l7cmds, *l8cmds, *l9cmds, *l10cmds, *l11cmds, l12cmd, l13cmd, *l15cmds,
-                                              sorted(EMU_ENV.items())],
-                  lc_body)
+                return why, (f"stage 11: LOOP in {len(res['loops']['results'])} cases and LENGTH as stock's own "
+                             "setters, the mask on a UI pattern change")
+
+            def lc12_check(res):
+                return [], "stages 11-12: PAGES / LOOP / LENGTH through the link's receive path; LIVE STATUS's change signals"
+
+            def lc15_check(res):
+                why = [f"stage 14: the pattern at checkpoint {k_} differs from stock's own routines'"
+                       for k_, v_ in res["lp15ref"]["cps"].items() if res["lp15"]["cps"].get(k_) != v_]
+                return why, f"stage 15: the Launchpad's step commands, {len(res['lp15ref']['cps'])} checkpoints as stock's own routines"
+
+            l4runs, l12runs = (("info", []),), (("link12", []), ("chg13", []))
+            l9menu, l9link = l9runs[:2], l9runs[2:]
+            lc_steps = (
+                ("livectl", (*lruns, *lrtruns), [*lcmds, *lrtcmds], lc1_check),
+                ("livectl-edit", (*l2runs, *l4runs, *l5runs, *l6runs), [*l2cmds, l4cmd, *l5cmds, *l6cmds], lc2_check),
+                ("livectl-rec", l7runs, l7cmds, lc7_check),
+                ("livectl-chain", l8runs, l8cmds, lc8_check),
+                ("livectl-jank", l9menu, l9cmds[:2], lc9_check),
+                ("livectl-link", l9link, l9cmds[2:], lc9link_check),
+                ("livectl-pages", l10runs, l10cmds, lc10_check),
+                ("livectl-loops", l11runs, l11cmds, lc11_check),
+                ("livectl-chg", l12runs, [l12cmd, l13cmd], lc12_check),
+                ("livectl-lp15", l15runs, l15cmds, lc15_check),
+            )
+            for sid, runs, cmds, check in lc_steps:
+                gname = EMU_NAMES[sid]
+                later(sid, gname, gname, [*cmds, sorted(EMU_ENV.items())], lc_part(runs, cmds, check))
 
         # 2026-11-30: live control PRESET (72), "Load in current track" (csrc/livectl/preset.c, docs/design/ui/preset-to-track.md;
         # scripts/emu_live_ctl14.py): the +Drive's sector read is the one stub (the library is not in the emulator); the loader 0x4012f422,
@@ -6006,7 +6034,7 @@ def main() -> int:
         on_runs = [(name, [a.coupled_py, "-u", "scripts/emu_coupled_stocknote.py", "--build", a.build, "--stock",
                            a.stock, "--snapshot", snap, "--tracks", "", "--ours", spec, *extra,
                            "--json", work / f"ournote_{name}.json"])
-                   for name, spec, extra in (("drone", "2:52", ()), ("juno", "2:50", ()),
+                   for name, spec, extra in (("drone", "2:52", ()), ("juno", "2:57", ()),
                                              ("drone15", "2:52", ("--advance", "15", "--expect-slot", "15")))]
 
         def on_body(tdir):
@@ -6027,7 +6055,7 @@ def main() -> int:
         # note's fundamental in the leader's render (emu_coupled_para.py)
         pc_runs = [(name, [a.coupled_py, "-u", "scripts/emu_coupled_para.py", "--build", a.build, "--stock", a.stock,
                            "--snapshot", snap, "--engine", str(ty), "--json", work / f"parachord_{name}.json"])
-                   for name, ty in (("juno", 50), ("analog2", 51))]
+                   for name, ty in (("juno", 57), ("analog2", 51))]   # (JUNO: 57 since 2026-12-04)
 
         def pc_body(tdir):
             for name, cmd in pc_runs:
@@ -6050,7 +6078,7 @@ def main() -> int:
         pu_runs = [(name, [a.coupled_py, "-u", "scripts/emu_coupled_para.py", "--build", a.build, "--stock", a.stock,
                            "--snapshot", snap, "--engine", str(ty), "--unison", str(u),
                            "--json", work / f"paraunison_{name}.json"])
-                   for name, ty, u in (("analog2", 51, 3), ("juno", 50, 2))]
+                   for name, ty, u in (("analog2", 51, 3), ("juno", 57, 2))]   # (JUNO: 57 since 2026-12-04)
 
         def pu_body(tdir):
             for name, cmd in pu_runs:
@@ -6187,6 +6215,26 @@ def main() -> int:
             later("mute", "FLEX MUTE SRC: the SRC track out of the mix, still recorded, on both processors (coupled)",
                   "FLEX MUTE SRC: the SRC track out of the mix, still recorded, on both processors (coupled)",
                   [mu_cmd, sorted(EMU_ENV.items())], mu_body)
+
+        # 2026-12-04 (the User: a BRIGHT track stayed on the main): the cue's BRIGHT through both processors, the
+        # ColdFire's own frame into the DSP; what the main-bus loop adds is read against the tracks' blocks
+        if "cue_set" in lay:
+            cb_js = work / "cuebus.json"
+            cb_cmd = [a.coupled_py, "-u", "scripts/emu_coupled_cue.py", "--build", a.build, "--stock", a.stock,
+                      "--snapshot", snap, "--json", cb_js]
+
+            def cb_body(tdir):
+                rc, out = run("cue bus coupled", cb_cmd, logs, env=EMU_ENV, trace=tdir)
+                last = out.strip().splitlines()[-1] if out.strip() else ""
+                if rc != 0 or not last.startswith("PASS"):
+                    return False, out[-900:]
+                return True, ("on the ColdFire and the DSP together: BRIGHT and DIM on a stock note's track set the frame's "
+                              "TO MAIN bit and zero its voices' sends; the DSP's main-bus loop adds every other "
+                              "track's block and not T's (residual 0), T's own block sounds; off: T back on the bus "
+                              "and its sends back; stock's own TO MAIN setting read the same, and kept over a cue; the switch's "
+                              "crossfade (v1.0.1): the TO MAIN bit flips only while T's block is silent, the USB gain and "
+                              "LEVEL step at most 1/8 a block")
+            later("cuebus", "CUE DIM / BRIGHT: the cued track out of the DSP's main-bus loop, its own block kept, on both processors (coupled)", "CUE DIM / BRIGHT: the cued track out of the DSP's main-bus loop, its own block kept, on both processors (coupled)", [cb_cmd, sorted(EMU_ENV.items())], cb_body)
 
         # v0.48 (impbox, the owner: "exact dt2"): STRT, LEN, LOOP's fine records (fmt.c
         # smp_fine), on the ColdFire emulator: swapped in on ONESHOT/STRETCH/REPITCH/BOUNCE,

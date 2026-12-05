@@ -124,4 +124,112 @@ def run(M5, snap, m2mach, m5img, sound, machines) -> dict:
     checks["stock filters: every buffer after the pass is the buffer before it (10 blocks)"] = (
         bool(caps) and all(c["out"] == c["in"] for c in caps))
     numbers["stock filters: run info"] = info if "halt" in info else {"blocks": len(caps)}
+    lc, ln = levels(M5, snap, m2mach, m5img, sound, machines)
+    checks.update(lc)
+    numbers.update(ln)
     return {"ok": all(checks.values()), "checks": checks, "numbers": numbers}
+
+
+# 2026-12-04 (the User: "some filters are SUPER quiet. basically all our filters"): the level of a JUNO note (the User's
+# measurement) through each A2 filter machine as a selection leaves it (design.COMMIT_DEFAULTS: filter 2 transparent),
+# FREQ open, against MULTI-MODE open on the same note (a bright WaveTone note puts DIOD 12 dB and LADR 6 dB under it,
+# their own top: the models pass a sawtooth within 1.1 dB). Until then filter 2 kept Multi-Mode's SUS REL DLY (0, 64, 0): a 12 dB low-pass at
+# 30 Hz, 24 to 38 dB down on the DN2. Two short runs (seven voices, then five), well inside the DSP's voice budget.
+ROUTE_FRAME = 0xA5A                     # the frame's slot map: halfword s = slot s's track
+RESUME_SW = 0x1C99B8                    # the chain at its AMP stage (dnfw.filter2.design.RESUME_SW): every slot filtered
+LEVEL_BLOCKS, LEVEL_FROM = 12, 4        # blocks run, the first measured (the note on block 1)
+LEVEL_TOL_DB = 3.0                      # an A2 machine at its defaults, FREQ open: within this of MULTI-MODE open
+FREQ_OPEN = 0x7F00                      # FREQ 127
+LEVEL_VOICE = "JUNO"                    # the voice of the User's measurement (a JUNO track, 2026-12-04)
+FREQ_LOW, FREQ_DROP_DB = 0x2000, 6.0    # FREQ at 32 (of 127): at least this much under the machine at FREQ open
+I_FREQ_FRAME = 67
+
+
+def _rms_db(words) -> float:
+    import math
+    import struct
+    xs = [struct.unpack("<f", struct.pack("<I", w & 0xFFFFFFFF))[0] for w in words]
+    xs = [x for x in xs if math.isfinite(x)]
+    r = math.sqrt(sum(x * x for x in xs) / max(1, len(xs)))
+    return round(20 * math.log10(r), 2) if r > 0 else -999.0
+
+
+def _level_run(M5, snap, m2mach, m5img, sound, machines, voice, cases: dict) -> tuple[dict, str | None]:
+    """one run, the voice's note (machine type, its frame words) on each slot of `cases` (slot s: (filter type,
+    frame words over the voice's), its own track s); each slot's RMS (dBFS) at the AMP stage's input, blocks LEVEL_FROM.., and a halt if any"""
+    m2, V = M5.m2, M5.V
+    mtype, wave = voice
+
+    def frame(b):
+        f = M5.base_frame(sound, machines, t0=4, trigger=False)
+        for s in range(16):
+            f.put(ROUTE_FRAME + 2 * s, s)
+        for s, (typ, over) in cases.items():
+            f.header(FR.MACHINE, s, mtype)
+            for i, w in {**wave, **over}.items():
+                f.param(s, i, w)
+            f.header(FR.FILTER, s, typ)
+            f.header(FR.NOTE, s, 0x3C00)
+            if b == 1:
+                f.trigger(s, masks=(34, 38))
+        return f.to_bytes()
+
+    state = M5.init_on(snap, m2mach, m5img, warm=True)
+    got = {s: [] for s in cases}
+    for b in range(LEVEL_BLOCKS):
+        cur = {}
+
+        def at_amp(r):
+            if "done" in cur:
+                return
+            cur["done"] = 1
+            for s in cases:
+                bp = m2.word(r.state, V.TRACK_BUFFERS + 4 * s) or 0
+                cur[s] = [m2.word(r.state, bp + 4 * i) or 0 for i in range(M5.BLOCK)]
+        out = M5.run_blocks(state, lambda _b, b=b: frame(b), 1, extra_hooks={RESUME_SW: at_amp})
+        if not out.get("ok") or "done" not in cur:
+            return {}, f"block {b}: {out.get('halt') or 'the AMP stage not reached'}"
+        state = out["state"]
+        if b >= LEVEL_FROM:
+            for s in cases:
+                got[s] += cur[s]
+    return {s: _rms_db(w) for s, w in got.items()}, None
+
+
+def levels(M5, snap, m2mach, m5img, sound, machines) -> tuple[dict, dict]:
+    """run 1: slot 0 MULTI-MODE, then each A2 machine at its defaults, FREQ open on all, and the first machine on the
+    init sound's records as they were before a selection set them (a number, the bug's); run 2: each A2 machine at its
+    defaults with FREQ low"""
+    from dnfw.engines.analog2.filters import design as DS
+    from dnfw.mnm import machines as MM
+    built = DS.BUILT_TYPES
+    k = MM.NAMES.index(LEVEL_VOICE)
+    voice = (MM.TYPES[k], M5.mnm_words(k))
+    opened = {I_FREQ_FRAME: FREQ_OPEN}
+    one = {0: (0, opened)}
+    for k, t in enumerate(built):
+        one[1 + k] = (t, {**DS.COMMIT_DEFAULTS, **opened})
+    old = 1 + len(built)
+    one[old] = (built[0], opened)
+    two = {k: (t, {**DS.COMMIT_DEFAULTS, I_FREQ_FRAME: FREQ_LOW}) for k, t in enumerate(built)}
+    lv, halt = _level_run(M5, snap, m2mach, m5img, sound, machines, voice, one)
+    lo, halt2 = ({}, None) if halt else _level_run(M5, snap, m2mach, m5img, sound, machines, voice, two)
+    halt = halt or halt2
+    name = {t: DS.TYPES[t] for t in built}
+    ref = lv.get(0, -999.0)
+    rel = {name[t]: round(lv[1 + k] - ref, 2) for k, t in enumerate(built)} if not halt else {}
+    low = {name[t]: round(lo[k] - lv[1 + k], 2) for k, t in enumerate(built)} if not halt else {}
+    checks = {
+        f"levels: each A2 machine at a selection's defaults (FRQ2 127, RES2 0, MOD2 LP12), FREQ open, within "
+        f"{LEVEL_TOL_DB} dB of MULTI-MODE open on the same {LEVEL_VOICE} note": (
+            halt is None and ref > -60 and all(abs(d) <= LEVEL_TOL_DB for d in rel.values())),
+        f"levels: FREQ moves them (FREQ 32: at least {FREQ_DROP_DB} dB under FREQ open, each)": (
+            halt is None and all(d <= -FREQ_DROP_DB for d in low.values())),
+    }
+    numbers = {"levels: MULTI-MODE open at the AMP stage's input, dBFS": ref,
+               "levels: each A2 machine at its defaults, FREQ open, dB against MULTI-MODE open": rel,
+               "levels: FREQ 32 against FREQ open, dB": low,
+               f"levels: {name[built[0]]} on the init sound's records (no selection: SUS 0 REL 64 DLY 0), FREQ open, "
+               "dB against MULTI-MODE open": round(lv[old] - ref, 2) if not halt else None,
+               "levels: run info": halt or {"blocks": LEVEL_BLOCKS, "runs": 2}}
+    return checks, numbers

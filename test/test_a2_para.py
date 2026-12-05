@@ -35,7 +35,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 # the engines PARA plays (para.ENGINES), each with its per-note step (the last before the shared stage) and its shared
 # stage's steps (taken out on a member in the reference): ANALOG 2 drive | filter, out; JUNO DCO | ladder, post
 ENGINE = {"ANALOG2": (A2, "_drive", ("_filter", "_out")), "JUNO": (J, "_osc", ("_ladder", "_post"))}
-ENGINES = tuple(e for e in ENGINE if e in MM.NAMES)   # (2026-11-29: JUNO dropped from the build)
+ENGINES = tuple(e for e in ENGINE if e in MM.NAMES)   # (JUNO out of the build 2026-11-29 .. 12-04)
 assert ENGINES == tuple(e for e in PARA.ENGINES if e in MM.NAMES)
 
 

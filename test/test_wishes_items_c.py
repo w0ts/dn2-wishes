@@ -99,12 +99,13 @@ def call(fn, a, b, buf: bytearray, stored_first: bool):
         fn(ctypes.c_uint32(a), cbuf)
 
 
-def link(rec: bytes) -> bytes:
-    """-> the 14 contiguous bytes item.c writes for REC (the sound link's words, in a row)"""
+def link(rec: bytes, version: int = 1) -> bytes:
+    """-> the 14 contiguous bytes item.c writes for REC (the sound link's words, in a row); VERSION 2: REC spelt as
+    Multitone's envelope (W_V2, the project settings' stamp: csrc/wishes/stampw.c)"""
     h0, h1 = xxh32(rec, 0x57495348), xxh32(rec, 0x4E324D58)
-    seed = 0x5701 ^ h0 ^ (((h1 << 7) | (h1 >> 25)) & 0xFFFFFFFF) ^ (len(rec) << 16)
+    seed = (0x5700 | version) ^ h0 ^ (((h1 << 7) | (h1 >> 25)) & 0xFFFFFFFF) ^ (len(rec) << 16)
     x = xxh32(b"", seed & 0xFFFFFFFF)
-    return (b"\x57\x01" + h0.to_bytes(4, "big") + h1.to_bytes(4, "big") + len(rec).to_bytes(2, "big")
+    return (bytes([0x57, version]) + h0.to_bytes(4, "big") + h1.to_bytes(4, "big") + len(rec).to_bytes(2, "big")
             + ((x ^ (x >> 16)) & 0xFFFF).to_bytes(2, "big"))
 
 

@@ -162,8 +162,11 @@ MTID_CASES = {"chain": GUEST_MTID, "badcrc": GUEST_MTID, "fallback": GUEST_MTID,
 # the boot messages (csrc/multitone/msg.c): what each case must put on the screen at the decision point (None:
 # nothing sent, stock's logo stays); badcrc: the header reads, so the boot frame shows before the container's CRC
 # fails; v2 (chain2, badimg2): the frame before the image's CRC is checked; badhead2: the header refused. The label's
-# trailing version and date are dropped on the frame; MULTITONE's version: multitone_code.json "mt_date"
-VER = f"0.0.1 {SPEC['mt_date']}"
+# trailing version and date are dropped on the frame; MULTITONE's version: s1.h MT1_RELEASE (never a copy: v1.0.0
+# failed here on 0.0.1) and multitone_code.json "mt_date"
+RELEASE = next(ln.split('"')[1] for ln in (HERE.parent / "csrc/multitone/s1.h").read_text().splitlines()
+               if ln.startswith("#define MT1_RELEASE"))
+VER = f"{RELEASE} {SPEC['mt_date']}"
 
 
 def ver_or_date(w: str) -> bool:

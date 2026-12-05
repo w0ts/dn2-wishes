@@ -213,7 +213,7 @@ def test_the_c_side_keeps_its_numbers_and_bounds():
     lr = (ROOT / "csrc/sampler/linkread.c").read_text()
     pools = (ROOT / "csrc/sampler/pools.c").read_text()
     lib = (ROOT / "csrc/sampler/lib.c").read_text()
-    assert "#define PROTO 8" in link
+    assert "#define PROTO 9" in link                     # link 9 (2026-12-01): MOVE 77, MOVE FOLDER 78
     assert "cmd == 11 || cmd == 14" in link and "(cmd >= 15 && cmd <= 23)" in link
     # READ: our region's first sector, up to the device's end, lib.c's bounds
     assert "#define LR_FLOOR 0x600000u" in lr and "sector < BLK_SECTORS" in lr

@@ -74,6 +74,7 @@ class Panel:
         self.ran = 0                # instructions run since the snapshot resumed (every settle)
         self.clock = None           # frame_clock(): (FRAMES's address, its value at the resume, frames a second)
         self.tclock = None          # tick_clock(): [FRAMES's address, its value at tick 0, last tick read, ticks run]
+        self.held = {}              # each key group's keys held down now (hold / let_go): see _send
         # v0.34 (docs/research/coldfire/timing-model.md): the audio interrupt at its real cadence, when the
         # machine was built with digikit's SSI0/eDMA event source (Machine(ssi0_request_hz=..))
         ssi = machine.ev.get("ssi0_dma") if hasattr(machine, "ev") else None
@@ -177,34 +178,45 @@ class Panel:
         return seen
 
     # --- input --------------------------------------------------------------
-    def tap(self, key, after=SETTLE):
+    def _send(self, key, down):
+        """KEY down or up, the other keys of its group that are held (hold) kept down. The panel's wire carries a
+        group's whole state (emu/panelin.py: eight keys a byte), so a press sent alone lets go of every other key of
+        its group: [MOD] held + [FX] tapped was [MOD] let go at [FX]'s press, never the chord a person plays. Stock's
+        own key state (KEY_HELD 0x4011FAC4) then said [MOD] was up, and since rec.c's held_settle (6971029a,
+        2026-11-29) asks it, every same-group chord (MOD + FX, PTN + KEYBOARD) went unseen (measured 2026-12-04:
+        PTN held, KEYBOARD pressed: KEY_HELD(PTN) 1 -> 0)"""
         channel, bit = key
-        self.m.pc = self.panelin.press(self.m.m, self.profile, channel, bit)
+        others = self.held.get(channel, 0) & ~(1 << bit)
+        f = self.panelin.press if down else self.panelin.release
+        self.m.pc = f(self.m.m, self.profile, channel, bit, others)
+
+    def tap(self, key, after=SETTLE):
+        self._send(key, True)
         self.settle(TAP)
-        self.m.pc = self.panelin.release(self.m.m, self.profile, channel, bit)
+        self._send(key, False)
         return self.settle(after)
 
     def hold(self, key, instructions=SETTLE):
-        channel, bit = key
-        self.m.pc = self.panelin.press(self.m.m, self.profile, channel, bit)
+        self._send(key, True)
+        self.held[key[0]] = self.held.get(key[0], 0) | 1 << key[1]
         return self.settle(instructions)
 
     def let_go(self, key, after=SETTLE):
-        channel, bit = key
-        self.m.pc = self.panelin.release(self.m.m, self.profile, channel, bit)
+        self.held[key[0]] = self.held.get(key[0], 0) & ~(1 << key[1])
+        self._send(key, False)
         return self.settle(after)
 
     def press_for(self, key, ticks):
         """KEY pressed, then N panel ticks run with it down (stock's key task sends its repeats meanwhile, as on the
         unit; tick_clock first) -> the ticks run"""
-        channel, bit = key
-        self.m.pc = self.panelin.press(self.m.m, self.profile, channel, bit)
+        self._send(key, True)
+        self.held[key[0]] = self.held.get(key[0], 0) | 1 << key[1]
         return self.run_ticks(ticks)
 
     def release_for(self, key, ticks):
         """KEY let go, then N panel ticks run"""
-        channel, bit = key
-        self.m.pc = self.panelin.release(self.m.m, self.profile, channel, bit)
+        self.held[key[0]] = self.held.get(key[0], 0) & ~(1 << key[1])
+        self._send(key, False)
         return self.run_ticks(ticks)
 
     def push_and_turn(self, encoder, delta, times=2, dwell=SETTLE // 2):

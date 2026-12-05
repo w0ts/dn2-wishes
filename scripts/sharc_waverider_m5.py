@@ -27,6 +27,9 @@ dispatch, per-track chain), as Milestone 4 does. Steps, each PASS/FAIL
    type-5 run tracks 1-15 match a stock run; the stock filter types likewise.
 4o. **stockout** (2026-11-12, `sharc_stockout_step.py`) -- with stock machines only, what leaves the engine (main mix,
    tracks' routed and panned blocks, FX returns, TDM slots 0-13, Overbridge records) is the stock image's, every block.
+4c. **cuemain** (2026-12-04, `sharc_cuemain_step.py`) -- the cue's BRIGHT words (the frame's TO MAIN bit, the
+   slot's sends 0) take the track off the main bus: DM(0x257aa8) = the frame word, the bus silent solo and the others'
+   sum in a mix, the track's own block and TDM pair kept; build = stock bit for bit (the cue changes no DSP code).
 4k. **trkbuf** (2026-11-15, `sharc_trkbuf_step.py`) -- after trackbuf.asm's first pass (entry_mark.asm, as the
    firmware runs it), every voice slot's buffer reaches its TRK bucket (0x259f68 + 0x100 k, FLEX's TRK sources) as on
    stock: 16 of 16, a marker per slot; a control with the old interleaved pointer table must be seen.
@@ -593,7 +596,7 @@ def main(argv=None):
     p.add_argument("--frame-be", help="a frame as the ColdFire holds it at 0x80005e60 (16-bit BE)")
     p.add_argument("--frames", help="a glob of per-block frames (DSP order), sorted")
     p.add_argument("--no-selmap", action="store_true", help="skip selmap (no WSL)")
-    p.add_argument("--steps", default="decode,map,voice,guard,stress,chords,garbage,wipe,smp,link,rec,flexlevel,mainmark,mainrec,recwhole,pvmix,dacover,levels,clipinner,fdn8,xdly,jsend,sendfx,inserts,insall,a2f,inspost,insbus,pitrack,mainmix,insorder,tdm,twin,stock,stockout,trkbuf,tableready,mnm-ma,mnm-mb,mnm-drone,mnm-a2,mnm-para-a2,mnm-para-juno,mnm-plaits,drum,ghost-z,ghost-d,ghost-h,frame")   # 2026-11-16: mnm in its parts (MNM_PARTS); "mnm" runs it whole   # v0.27: shft, gran removed; v0.45: ping removed   # voice: PERC
+    p.add_argument("--steps", default="decode,map,voice,guard,stress,chords,garbage,wipe,smp,link,rec,flexlevel,mainmark,mainrec,recwhole,pvmix,dacover,levels,clipinner,fdn8,xdly,jsend,sendfx,inserts,insall,a2f,inspost,insbus,pitrack,mainmix,insorder,tdm,twin,stock,stockout,cuemain,trkbuf,tableready,mnm-ma,mnm-mb,mnm-drone,mnm-a2,mnm-para-a2,mnm-para-juno,mnm-plaits,drum-kick,drum-snare,drum-hats,drum-tom-clap,drum-cym,drum-retrig,drum-guard,drum-choke,ghost-z,ghost-d,ghost-h,frame")   # 2026-11-16: mnm in its parts (MNM_PARTS); "mnm" runs it whole   # v0.27: shft, gran removed; v0.45: ping removed   # voice: PERC
     p.add_argument("--tag", default="", help="names this run's frame WAVs and report: m5_frame_TAG_*.wav, m5_report_TAG.json")
     a = p.parse_args(argv)
     if a.seconds < 2:
@@ -602,6 +605,11 @@ def main(argv=None):
     default_parts = [x for x in p.get_default("steps").split(",") if x.startswith("mnm-")]
     if sorted(default_parts) != sorted(mnm_parts()) or not {x for x in steps if x.startswith("mnm-")} <= set(mnm_parts()):
         raise SystemExit(f"--steps: the mnm parts are {', '.join(mnm_parts())} (the default must list them all)")
+    # (the drum parts' module read only when a drum part runs: no other part's reuse record holds it)
+    default_drum = [x for x in p.get_default("steps").split(",") if x.startswith("drum-")]
+    if any(x.startswith("drum-") for x in steps) and (sorted(default_drum) != sorted(drum_parts())
+                                                       or not {x for x in steps if x.startswith("drum-")} <= set(drum_parts())):
+        raise SystemExit(f"--steps: the drum parts are {', '.join(drum_parts())} (the default must list them all)")
     OUT.mkdir(parents=True, exist_ok=True)
     t_start = time.perf_counter()
     dk = m1.Digikit(a.digikit)
@@ -919,6 +927,13 @@ def main(argv=None):
             gc.collect()
             show(results["4o_stockout"])
 
+        if "cuemain" in steps:
+            print("\nstep 4c: the cue's BRIGHT words take the track off the DSP's main bus (2026-12-04)")
+            cm_step = importlib.import_module("sharc_cuemain_step")
+            results["4c_cuemain"] = cm_step.run(sys.modules[__name__], snap, m2mach, m5, stock_img, sound, machines)
+            gc.collect()
+            show(results["4c_cuemain"])
+
         if "trkbuf" in steps:
             print("\nstep 4k: every voice slot's buffer reaches its TRK bucket after trackbuf.asm (2026-11-15)")
             tk_step = importlib.import_module("sharc_trkbuf_step")
@@ -970,6 +985,13 @@ def main(argv=None):
             results["8d_drum"] = dr_step.step(sys.modules[__name__], warm(), sound, machines)
             gc.collect()
             show(results["8d_drum"])
+        for part, cases in (drum_parts() if any(x.startswith("drum-") for x in steps) else {}).items():
+            if part in steps:   # 2026-12-04: its parts, each in a process of its own in the gate
+                print(f"\nstep 8d ({part}): DRUM, runs {', '.join(cases)}", flush=True)
+                dr_step = importlib.import_module("sharc_drum_step")
+                results[f"8d_{part}"] = dr_step.step(sys.modules[__name__], warm(), sound, machines, cases=frozenset(cases))
+                gc.collect()
+                show(results[f"8d_{part}"])
 
         if "mnm" in steps:
             print("\nstep 8: the Monomachine machines (v0.26)")
@@ -1646,13 +1668,15 @@ def step_stress(init, sound, machines) -> dict:
     from dnfw.sampler import guardrail as GR
     vo6 = MMx.NAMES.index("VO-6")
 
-    def vo_frame(n):
+    def vo_frame(n, note=None):
         def fr(b):
             f = base_frame(sound, machines, t0=MMx.TYPES[vo6], trigger=False,
                            others={t: MMx.TYPES[vo6] for t in range(1, n)})
             for t in range(n):
                 for slot, w in mnm_words(vo6, [rnd.randrange(128) for _ in range(8)]).items():
                     f.param(t, slot, w)
+                if note is not None:
+                    f.header(FR.NOTE, t, note)
             if b == 1:
                 for t in range(n):
                     f.trigger(t)
@@ -1687,7 +1711,14 @@ def step_stress(init, sound, machines) -> dict:
         return f.to_bytes()
     rh2, sh2, eh2, _ = scenario("H2", 16, h2_frame, memory_clock=True)
     rh3, sh3, eh3, _ = scenario("H3", 16, h3_frame, memory_clock=True)
-    ri, si, ei, _ = scenario("I", 16, vo_frame(16), memory_clock=True)
+    # 2026-12-04 (v1.0.0's gate): I at note 127, VO-6's dearest block (~10 pulses a block: 300bba70's worst case). At
+    # note 60 sixteen VO-6 voices now fit our frame (build 639fb8e9: no voice left out, ours done at 0.435 of the frame;
+    # on 2026-11-25 four VO-6 tracks still left one out, above: VO-6 got cheaper since, e.g. 300bba70, which change
+    # did most is not measured), so that kit no longer stands for "well past the frame"; the frame guard must still
+    # leave voices out of one that is
+    ri, si, ei, _ = scenario("I", 16, vo_frame(16, note=0x7F00), memory_clock=True)
+    i_sounding = sum(1 for t in range(16) if ri["ok"] and any(
+        t in blk and V.peak(blk[t]["out"]) > 1e-4 for blk in ri["perc"][2:]))
     gr_h = n_vo * GR.weight(MMx.TYPES[vo6])
     gr_h2 = 7 * GR.weight(5)
     gr_h3 = 11 * GR.weight(one)
@@ -1727,7 +1758,8 @@ def step_stress(init, sound, machines) -> dict:
     n.update({"guardrail": {"limit": GR.LIMIT, "H": {"weight": gr_h, "skips": sh, "our_end_over_P": eh and round(eh / P, 3)},
                             "H2": {"weight": gr_h2, "skips": sh2, "our_end_over_P": eh2 and round(eh2 / P, 3)},
                             "H3": {"weight": gr_h3, "skips": sh3, "our_end_over_P": eh3 and round(eh3 / P, 3)},
-                            "I": {"skips": si, "our_end_over_P": ei and round(ei / P, 3)}}})
+                            "I": {"skips": si, "our_end_over_P": ei and round(ei / P, 3), "note": 127,
+                                  "voices_heard": i_sounding}}})
     fin_f = rf["ok"] and all(math.isfinite(x) for blk in rf["buffers"] for t in range(16) for x in blk[t])
     checks = {
         "every block of both returns": ra["ok"] and rb["ok"],
@@ -1748,8 +1780,8 @@ def step_stress(init, sound, machines) -> dict:
         "(G0): never left out": rg["ok"] and rg0["ok"] and bool(sg) and g_same and g_heard >= 10,
         "v0.69 (upstream's guardrail kits, kept here as checks of the frame guard: the guardrail itself is not in "
         "our build): H (three VO-6 tracks, two voices each), H2 (seven P-I tracks) "
-        "and H3 (eleven ONESHOTs) play every block with no voice left out; I (sixteen VO-6 voices) does leave "
-        "voices out":
+        "and H3 (eleven ONESHOTs) play every block with no voice left out; I (sixteen VO-6 voices at note 127, "
+        "VO-6's dearest block) does leave voices out":
             rh["ok"] and rh2["ok"] and rh3["ok"] and ri["ok"] and max(gr_h, gr_h2, gr_h3) <= GR.LIMIT
             and sh == 0 and sh2 == 0 and sh3 == 0 and bool(si),
         "with time short, voices are left out and counted (A)": bool(sa),
@@ -4607,6 +4639,12 @@ MNM_PARTS = {"mnm-ma": ("machines:0:6", "silent"),
              "mnm-para-a2": ("para:a2",),
              "mnm-para-juno": ("para:juno",),
              "mnm-plaits": ("juno-env", "plaits-models", "plaits-walk")}
+
+
+def drum_parts() -> dict[str, tuple[str, ...]]:
+    """2026-12-04 (gate speed): DRUM's step in parts (sharc_drum_step.PARTS: each part's runs; together every run and
+    every check of the whole step, which "drum" still runs in one process)"""
+    return importlib.import_module("sharc_drum_step").drum_parts()
 
 
 def mnm_parts() -> dict[str, tuple[str, ...]]:

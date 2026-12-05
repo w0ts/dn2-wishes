@@ -113,7 +113,7 @@ def table(eng: dict, fxr: dict) -> dict:
         "engines": eng,
         # 2026-11-21: PARA as one voice (scripts/para_cost.py): a chord's slot = the voice + base + add[its notes]
         "para": PC.table_costs("ANALOG2"),
-        # 2026-11-29: JUNO dropped (no track plays PARA on it: its type is retired); ANALOG 2's in its place, never read
+        # (2026-11-29 .. 12-04, JUNO out of the build: ANALOG 2's in its place, never read)
         "para_juno": PC.table_costs("JUNO" if "JUNO" in _MM.NAMES else "ANALOG2"),
     }
 

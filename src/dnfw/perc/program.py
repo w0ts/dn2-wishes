@@ -193,6 +193,10 @@ assert CHOKE_OFF + 4 * 16 <= VEL_OFF
 # tables end at +0x33A8)
 CLOCK_OFF = 0x33BC
 assert CLOCK_OFF + 4 <= CHOKE_OFF
+# 2026-12-04 (drum-idle): each slot's machine type last block (type_moved), 16 words in the free gap after the frame
+# guard's words (perc.fresh, to +0x3324) and before CLOCK_OFF
+TYPES_OFF = 0x3340
+assert TYPES_OFF + 4 * 16 <= CLOCK_OFF
 # 2026-11-10 (poly16, the User: 16 PLAITS voices on every engine): 30,000, not MNM_COST's 60,000: a
 # note's start costs about a steady block now (the heaviest engine's ~25,000 on the memory clock),
 # and sixteen notes started together must fit the frame at it (16 x 60,000 cannot: only six
@@ -371,6 +375,46 @@ def para_prepass(p: Prog, L: M.Layout) -> None:
                  rests=(L.md.mnm.scratch + RESTS_OFF, MNM_QUIET_BLOCKS))   # 2026-11-18: a resting leader's shadows go
 
 
+def type_moved(p: Prog, L: M.Layout) -> None:
+    """2026-12-04 (drum-idle, the User's DN2: a track moved from FM TONE to DRUM or SOPHIE with AMP OFF played a steady
+    tone with no note). A voice of ours plays the machine of its last note until its next note (md.voice.advance: the
+    machine changes only with a note), so a slot whose machine type changed with no note went on rendering its old
+    voice under the new machine; stock's AMP (no note: closed) hid it, AMP OFF (dnfw.waverider.ampsw) let it through.
+    Now a slot whose type (Rt 2, the frame's) differs from last block's (TYPES_OFF) with no note this block (R3 bit 0)
+    rests its voice until its next note (VW quiet = QUIET_BLOCKS: md.voice.advance renders silence; a trig sets it 0),
+    on the types PERC's voice plays (VOICE_MASK, OURS_RANGE). Slot u in I0, I5 at the scratch + 4 u. Keeps R2, R3;
+    clobbers R0, R1, R12-R14, I1."""
+    p.ldi(0, TYPES_OFF // 4, 5)
+    p.sti(TYPES_OFF // 4, 5, 2)
+
+    def no_note():
+        p.iconst(14, 0)
+        p.iconst(12, 32)
+
+        def small():
+            p.iconst(13, 1)
+            MDK._shift_r(p, 13, 13, 2)
+            p.iconst(12, VOICE_MASK)
+            p.iop(14, 13, "AND", 12)
+
+        def rest():
+            p.geti(1, 0)
+            p.lsh(12, 1, 10)
+            p.iconst(13, L.md.state + 4 * MDK.VW["quiet"])
+            p.iop(12, 13, "+", 12)
+            p.seti(1, 12)
+            p.iconst(13, MDV.QUIET_BLOCKS)
+            p.sti(0, 1, 13)
+        p.if_(2, "GE", 12, lambda: in_ours_range(p, 2, lambda: p.iconst(14, 1)), small, kind="i")
+        p.ifz(14, "NE", rest)
+
+    def moved():
+        p.iconst(12, 1)
+        p.iop(12, 3, "AND", 12)                # a note this block: it changes the machine itself
+        p.ifz(12, "EQ", no_note)
+    p.if_(0, "NE", 2, moved, kind="i")
+
+
 def mnm_ages(p: Prog, L: M.Layout) -> None:
     """v0.29: every slot's key and Monomachine cost for this block (MNM_KEYS_OFF), and the
     slots in key order (ORDER_OFF), and (2026-11-12) the budget sums (CUM_OFF). Clobbers R0-R15, I0-I2."""
@@ -400,6 +444,7 @@ def mnm_ages(p: Prog, L: M.Layout) -> None:
         p.geti(10, 0)
         p.iop(10, 10, "+", 10)                 # 2 u
         half(p, 2, 148, 10)                    # the slot's machine type, as raw_type
+        type_moved(p, L)
         p.iconst(4, 0)
         p.iconst(14, 0)                        # R14: ours (PERC, Monomachine, a sample machine): nonzero
         # 2026-11-12 (opt-host): which types are ours, and Monomachine machines, by one bit each of two masks

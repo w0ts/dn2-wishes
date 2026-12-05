@@ -540,6 +540,12 @@ def proof(r, rep):
                                                 # glass compared once the scope draws alone over it, as title_back does
             r.panel.panel.write_png(bytes(r.m.read(r.m.long(FB_BACK), 1024)), str(pathlib.Path(r.a.work) / "title_after.png"))
             identity(r, fails, "the title's message ran out")
+    from unicorn import UC_HOOK_CODE
+    at_poll = {}
+
+    def on_poll(uc, ad, sz, us):                         # (2026-12-04) the ring's position as the poll began: the
+        at_poll["pos"] = r.m.long(r.sym["scope_pos"])  # harness's feed, standing in for the ISR's tap, can land
+    r.m.uc.hook_add(UC_HOOK_CODE, on_poll, begin=r.sym["scope_poll"], end=r.sym["scope_poll"])   # mid-frame
     last_alone = r.m.long(r.sym["scope_alone"])
     for _step in range(int(121 * 4)):
         fed_ticks(r, 1)
@@ -549,7 +555,14 @@ def proof(r, rep):
             ring = list(struct.unpack(f">{RING}h", bytes(r.m.read(r.sym["scope_ring"], 2 * RING))))
             pos = r.m.long(r.sym["scope_pos"])
             back = bytes(r.m.read(r.m.long(FB_BACK), 1024))
-            want, got = model_strip(ring, pos, r.gain_k()), back_strip(back)
+            got = back_strip(back)
+            # v1.0.0's gate, 2026-12-04 (measured): a frame drawn across a tick boundary met the feed in the middle,
+            # the ring 64 samples on when the harness read it; trace() reads scope_pos once and drew from the earlier
+            # one (the ring's newest 64 samples land in the oldest slots, not shown). The frame is v1's drawing from
+            # one of the two positions the trace can have read: as the poll began, or as it is now
+            want = model_strip(ring, pos, r.gain_k())
+            if want != got and at_poll.get("pos", pos) != pos:
+                want = model_strip(ring, at_poll["pos"], r.gain_k())
             frames_seen += 1
             if want != got:
                 fails.append(f"frame {frames_seen}: strip differs from v1's drawing in {len(want ^ got)} pixels")
@@ -1057,7 +1070,11 @@ def persist(a, lay, work, rep):
     r.tap(SYN)
     if not r.open_scope():
         fails.append("the scope page did not open")
-    w0 = len(r.io["writes"])
+    # (the settings sectors' writes only: since 3e2f77aa, 2026-11-26, Multitone's working-project stamp MTWS 0x4D8001 is
+    # written on the +Drive too, once after the boot, by another owner: measured 2026-12-04 inside the turns' window)
+    def set_writes():
+        return [x for x in r.io["writes"] if x in (WSET_SECTOR, SET_SECTOR)]
+    w0 = len(set_writes())
     for _ in range(3):                          # G three detents: AUTO -> x16 -> x8 -> x4
         r.turn_g(-1)
         r.run_fed(3)
@@ -1074,9 +1091,9 @@ def persist(a, lay, work, rep):
     want = state(r)
     if not (0 <= want[0] < GAINS and want[1] == 3):
         fails.append(f"the turns gave {want}: not a manual gain and 17 ms")
-    early = len(r.io["writes"]) - w0
+    early = len(set_writes()) - w0
     r.run_fed(121 * 2)                          # a second after the last turn: written
-    writes = len(r.io["writes"]) - w0
+    writes = len(set_writes()) - w0
     out["writes_during_turns"], out["writes_after"] = early, writes
     if early or writes != 2:                    # WSET, then upstream's DN2S (jump.c: one sector, one owner)
         fails.append(f"settings writes: {early} during the turns, {writes} in all (WSET and DN2S once, after them)")

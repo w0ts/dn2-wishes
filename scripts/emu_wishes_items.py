@@ -20,6 +20,11 @@ stored 89,088 B):
 6. the pattern's link moves to another unused lock record when its record gets a lock (the body stock writes);
    with all 80 lock records in use, the one with the fewest locked steps gives way to it (the User, 2026-11-12);
 7. ERASE's lock up: nothing written; no fault; the lock never found taken.
+
+The project's settings (2026-11-25, csrc/wishes/stampw.c) are stamped at every SAVE: their record is Multitone's
+envelope (link version 2) from the first save, the kernel's section (PID, MADE, LAST, USES) with or without a record of
+ours, so 1. and 2. read the entry's record and check its version 2 link and sections instead of zeros and a version 1
+link, and 5. the cell's spelling byte (2).
 """
 
 from __future__ import annotations
@@ -52,6 +57,7 @@ SCRATCH = 0x47740000                    # our buffers: four stored patterns' roo
 WISH_RAM, WISH_MAP = 0x47280000, 0x500000
 CELL0, CELLS = 0x5D8000, 92160   # v0.69.2 (csrc/include/dmove.h)
 TAG = 0x0100
+W_V2 = 0x40                             # csrc/wishes/wish.h: the record spelt as Multitone's envelope (link version 2)
 
 failures: list[str] = []
 report: dict = {"checks": {}, "cost": {}}
@@ -66,6 +72,21 @@ def check(name, ok, detail=""):
 
 from test.test_wishes_c import cell_bytes, spell, xxh32               # noqa: E402 -- one reference, host-tested
 from test.test_wishes_items_c import link                              # noqa: E402
+
+
+def sections(rec: bytes) -> dict[int, dict[int, bytes]]:
+    """an envelope (version 2) -> {section: {tag: value}} (as test_stampw_c.sections reads it)"""
+    out, k = {}, 0
+    while k + 4 <= len(rec):
+        t, n = struct.unpack_from(">HH", rec, k)
+        inner, j = {}, k + 4
+        while j + 4 <= k + 4 + n:
+            tt, nn = struct.unpack_from(">HH", rec, j)
+            inner[tt] = rec[j + 4:j + 4 + nn]
+            j += 4 + nn
+        out[t] = inner
+        k += 4 + n
+    return out
 
 
 def main() -> int:
@@ -135,14 +156,38 @@ def main() -> int:
         uc.mem_write(FRAMES, struct.pack(">I", frames))
         call(lay["wish_poll"])
 
-    def round_trip(name, kind, a_live, b_live, size, stored_n, save, load, lane_of, carry=True):
+    def entry(live):
+        """the table's entry for LIVE (struct wish, csrc/wishes/wish.h) -> (flags, record), or None"""
+        at = call(lay["wish_find"], live)
+        if not at:
+            return None
+        n, flags = struct.unpack(">HB", mem(at + 8, 3))
+        return flags, mem(at + 12, n)
+
+    def stamp_of(name, live, stored, lane, when):
+        """(2026-11-25, csrc/wishes/stampw.c) the settings SAVE stamps Multitone's kernel section first: the record is
+        an envelope (link version 2) from the first save, PID 8 bytes, MADE = LAST = this build, USES -> its record"""
+        e = entry(live)
+        flags, rec = e if e else (0, b"")
+        sec = sections(rec) if rec else {}
+        k = sec.get(1, {})
+        check(f"{name}: SAVE {when}: the project stamp (kernel section: PID, MADE = LAST, USES), link version 2",
+              flags & W_V2 and set(k) == {1, 2, 3, 4} and len(k[1]) == 8 and k[2] == k[3]
+              and stored[lane:lane + 14] == link(rec, 2), f"flags {flags:#x}, sections {sorted(sec)}, at {lane}")
+        return rec, sec
+
+    def round_trip(name, kind, a_live, b_live, size, stored_n, save, load, lane_of, carry=True, stamped=False):
         uc.mem_write(bufs[0], noise[:stored_n])
         uc.mem_write(bufs[1], noise[:stored_n])
         call(save, bufs[0], a_live, 0)
         s0 = mem(bufs[0], stored_n)
         lane = lane_of(s0)
-        check(f"{name}: SAVE with no record writes zeros where the link goes", s0[lane:lane + 14] == bytes(14),
-              f"at {lane}")
+        if stamped:
+            _rec0, sec0 = stamp_of(name, a_live, s0, lane, "with no record of ours")
+            check(f"{name}: ... the stamp alone (no Wishes section)", set(sec0) == {1}, f"{sorted(sec0)}")
+        else:
+            check(f"{name}: SAVE with no record writes zeros where the link goes", s0[lane:lane + 14] == bytes(14),
+                  f"at {lane}")
         value = f"{name} wish".encode()
         check(f"{name}: wish_put on it", put(a_live, value) == 0)
         call(save, bufs[1], a_live, 0)
@@ -150,9 +195,15 @@ def main() -> int:
         diff = [k for k in range(stored_n) if s1[k] != s0[k]]
         check(f"{name}: SAVE with a record: every byte outside the link as stock saved it",
               all(lane <= k < lane + 14 for k in diff), f"differs at {diff[:8]}")
-        rec = spell({TAG: value})
-        check(f"{name}: the link as test_wishes_items_c spells it", s1[lane:lane + 14] == link(rec),
-              s1[lane:lane + 14].hex())
+        if stamped:
+            rec, sec1 = stamp_of(name, a_live, s1, lane, "with a record")
+            check(f"{name}: ... the record in Wishes' section, the stamp's PID and MADE kept",
+                  sec1.get(3) == {TAG: value} and sec1.get(1, {}).get(1) == sec0.get(1, {}).get(1)
+                  and sec1.get(1, {}).get(2) == sec0.get(1, {}).get(2), f"{sorted(sec1)}")
+        else:
+            rec = spell({TAG: value})
+            check(f"{name}: the link as test_wishes_items_c spells it", s1[lane:lane + 14] == link(rec),
+                  s1[lane:lane + 14].hex())
         before = mem(b_live, size)
         call(load, b_live, bufs[1], 0)
         check(f"{name}: LOAD of the linked one into another: the record there", get(b_live) == value)
@@ -175,6 +226,8 @@ def main() -> int:
         c = disk.get(sector)
         want = bytearray(cell_bytes(rec))
         want[5] = kind
+        if stamped:
+            want[19] = 2                        # store.c cell_make: the spelling, 2 for an envelope (W_V2)
         a_, b_ = 1, 0
         for x in want[:508]:
             a_ += x
@@ -203,7 +256,8 @@ def main() -> int:
     ps_live = item(WI_PROJECT, 0)
     check("wish_item names the project's settings", ps_live == PS)
     round_trip("project settings", WI_PROJECT, ps_live, ps_live, PS_BYTES, PS_STORED, PS_SAVE, PS_LOAD,
-               lambda s: PS_LANE, carry=False)              # 738 B: smaller than a sound, never carried by copy
+               lambda s: PS_LANE, carry=False, stamped=True)   # 738 B: smaller than a sound, never carried by copy;
+                                                                # stamped at every SAVE (2026-11-25, stampw.c)
 
     # 6. the record that held the link gets a lock: the link moves
     rec_i = (lane - 2 - LOCKS) // REC

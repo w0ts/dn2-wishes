@@ -591,7 +591,7 @@ wr_f2_else_43.:
       DM(0x2ddaa8) = R0;
       R12 = 0xbc4741;                        // return address - 1: wr_f2_sret_45. - 1
       I12 = R12;
-      JUMP 0xbd9988;                    // a2f.asm's one copy of a slot's work (wr_a2f_slot)
+      JUMP 0xbd9992;                    // a2f.asm's one copy of a slot's work (wr_a2f_slot)
 .GLOBAL wr_f2_sret_45.;
 wr_f2_sret_45.:
       JUMP 0xbc4b1d;                         // -> wr_f2_fi_46.

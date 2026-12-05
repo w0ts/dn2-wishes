@@ -13,11 +13,22 @@
 # one listed (scripts/web_bundle.py --check-site); an empty list is allowed (the builder then says "No release
 # published yet"). An --uncleared-test bundle ("gate": null) never passes.
 # A repository has one Pages site: upstream's pages.yml (upstream-site/) stays manual and is not run here.
+#
+# Source entries (the User, 2026-12-04: "add the option, with a warning to build from main, and branches"; the
+# branches pushed to GitHub): every run fetches the tip of every branch of this repository and lays out one NOT
+# CLEARED source bundle each (scripts/source_bundles.py, a build step of site.json: wishes/src/sources.json), made
+# afresh every run, so a deleted branch's bundle goes with the next run. The site itself is always main's: a push to
+# another branch runs wishes-sources.yml (on that branch), whose end starts this workflow on main (workflow_run);
+# a branch deleted on GitHub starts it too (delete).
 name: wishes-pages
 
 on:
   push:
     branches: [main]
+  delete:
+  workflow_run:
+    workflows: [wishes-sources]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -31,7 +42,7 @@ concurrency:
 
 jobs:
   deploy:
-    if: github.repository == 'w0ts/dn2-wishes'
+    if: github.repository == 'w0ts/dn2-wishes' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -40,6 +51,9 @@ jobs:
       - uses: actions/checkout@v5
         with:
           submodules: recursive   # third_party/multitone (the manager and the flasher; its own third_party/DNX)
+      - name: every branch's tip
+        # the source entries (scripts/source_bundles.py reads refs/remotes/origin/*): one commit each, no history
+        run: git fetch --no-tags --depth=1 origin '+refs/heads/*:refs/remotes/origin/*'
       - uses: actions/setup-node@v4
         with:
           node-version: '22'

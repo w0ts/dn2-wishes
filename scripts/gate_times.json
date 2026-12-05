@@ -1,6 +1,6 @@
 {
  "note": "each step alone (ship_gate.py --only) on the farm; expect_s the measured seconds, mem_gb the measured peak of the step's processes (GB); limit_s, if not given, max(limit_min_s, limit_factor x expect_s): past it gate_parallel.py kills the step (a failed step). Read by ship_gate.py --list and gate_parallel.py only (no step's verdict).; sharc:ghost-z/-d/-h estimated from the 2026-11-20 audit runs (4.6 s a block on the farm, 1.9 GB seen)",
- "source": "modulation and lfowaves mem_gb measured 2026-11-18 on the farm (each step alone in its own systemd scope, the scope's MemoryPeak, page cache included, build 20f0f0f9 of claude/cpu-cuts): 13.2 and 15.6 GB; four steps sharing one 30 GB scope had both killed by the OOM killer; v0.54.2 rr gate on the farm (32 jobs at once); mnm parts and the split insert steps estimated (2026-11-16); flexplay taken as long as flex (not measured on v0.54.2); coupled steps 6.5 GB (seen 3-6 GB on the farm); v0.56.3 candidate: rammap, paravoice and flexpool estimated (not measured on the farm: rammap 600 s, the ColdFire emulator steps paravoice and flexpool 1800 s, 4.5 GB as the other emulator steps), mnm-para-a2/juno kept at the slot-chord estimate (PARA as one voice runs fewer blocks); sharc:sendfx estimated 2026-11-21 (272 runner blocks at about 4.6 s a block, not measured on the farm); jump measured 2026-11-26 on the sandbox (ship_gate --only jump alone in a docker --memory 8g container, its memory.peak; claude/mt-main 1cade895): 2.11 GB, 2,105 s (its 11 runs one after another; one alone 1.95 GB); 46 GB was recorded before, source not found; erase measured the same way 2026-11-26 (ui1200M, the alias mapped, machines collected; build fae57a98): 3.44 GB, 1,143 s; the stage-1 wsguard parts (wsguard:c .. wsguard:d, gate_stage1.py) measured 2026-11-26 on sandbox in the stage-1 gate of claude/mt-name a19e069d (--jobs 4, four steps at once): each step's seconds and its process's peak resident memory (wait4's ru_maxrss)",
+ "source": "modulation and lfowaves mem_gb measured 2026-11-18 on the farm (each step alone in its own systemd scope, the scope's MemoryPeak, page cache included, build 20f0f0f9 of claude/cpu-cuts): 13.2 and 15.6 GB; four steps sharing one 30 GB scope had both killed by the OOM killer; v0.54.2 rr gate on the farm (32 jobs at once); mnm parts and the split insert steps estimated (2026-11-16); flexplay taken as long as flex (not measured on v0.54.2); coupled steps 6.5 GB (seen 3-6 GB on the farm); v0.56.3 candidate: rammap, paravoice and flexpool estimated (not measured on the farm: rammap 600 s, the ColdFire emulator steps paravoice and flexpool 1800 s, 4.5 GB as the other emulator steps), mnm-para-a2/juno kept at the slot-chord estimate (PARA as one voice runs fewer blocks); sharc:sendfx estimated 2026-11-21 (272 runner blocks at about 4.6 s a block, not measured on the farm); jump measured 2026-11-26 on the sandbox (ship_gate --only jump alone in a docker --memory 8g container, its memory.peak; claude/mt-main 1cade895): 2.11 GB, 2,105 s (its 11 runs one after another; one alone 1.95 GB); 46 GB was recorded before, source not found; erase measured the same way 2026-11-26 (ui1200M, the alias mapped, machines collected; build fae57a98): 3.44 GB, 1,143 s; the stage-1 wsguard parts (wsguard:c .. wsguard:d, gate_stage1.py) measured 2026-11-26 on sandbox in the stage-1 gate of claude/mt-name a19e069d (--jobs 4, four steps at once): each step's seconds and its process's peak resident memory (wait4's ru_maxrss); sharc:ghost-z and sharc:ghost-d measured 2026-12-04 on the sandbox (ship_gate --only alone, each in a docker --memory 6g container, its memory.peak; v1.0.0 build 639fb8e9, both PASS): 5.80 GB each, 2,169 s and 2,250 s (the runner's own seconds); sharc:tableready measured 2026-12-04 on the sandbox (ship_gate --only sharc:tableready alone in a docker --memory 8g container, its memory.peak; v1.0.0 build 639fb8e9, tableready on ANALOG 2): 6.67 GB, passed (the v1.0.0 gate's driver capped it at 5 GB from the old 4.5 and the run was killed, rc -9); livectl split in ten steps 2026-12-04: each part's seconds from the v1.0.0 gate run of 2026-12-03 on the sandbox (the one-step livectl, its runs' log times; 16,520 s in all, container peak 2.50 GB), lp15ref not timed (lp15 763 s, the part taken as twice it); sharc:drum split in eight parts 2026-12-04 (sharc_drum_step.PARTS), each part measured 2026-12-04 on the sandbox (ship_gate --only PART alone in a docker --memory 5g container, 1 CPU, its memory.peak; v1.0.0 build 5ac87d69, all eight PASS; up to four at once beside the v1.0.0 gate): the one-step drum took 10,610 s; sharc:cuemain measured 2026-12-04 on the sandbox (the runner --steps cuemain alone in a docker container, 2 CPUs, its memory.peak; v1.0.0 build 5ac87d69, PASS): 3.1 GB, 1,504 s; cuebus the same way (emu_coupled_cue.py alone, ui800M-v014): 3.6 GB, 1,710 s",
  "limit_min_s": 1800,
  "limit_factor": 2.5,
  "default": {
@@ -48,9 +48,45 @@
    "expect_s": 96,
    "mem_gb": 4.5
   },
-  "sharc:drum": {
-   "expect_s": 5978,
-   "mem_gb": 4.0
+  "sharc:drum-kick": {
+   "expect_s": 1937,
+   "mem_gb": 2.42
+  },
+  "sharc:drum-snare": {
+   "expect_s": 1385,
+   "mem_gb": 2.43
+  },
+  "sharc:drum-hats": {
+   "expect_s": 1934,
+   "mem_gb": 2.42
+  },
+  "sharc:drum-tom-clap": {
+   "expect_s": 1907,
+   "mem_gb": 2.44
+  },
+  "sharc:drum-cym": {
+   "expect_s": 1563,
+   "mem_gb": 2.09
+  },
+  "sharc:drum-retrig": {
+   "expect_s": 1332,
+   "mem_gb": 2.43
+  },
+  "sharc:drum-guard": {
+   "expect_s": 1344,
+   "mem_gb": 2.43
+  },
+  "sharc:drum-choke": {
+   "expect_s": 857,
+   "mem_gb": 2.08
+  },
+  "cuebus": {
+   "expect_s": 1710,
+   "mem_gb": 3.6
+  },
+  "sharc:cuemain": {
+   "expect_s": 1504,
+   "mem_gb": 3.1
   },
   "sharc:trkbuf": {
    "expect_s": 148,
@@ -162,6 +198,10 @@
   },
   "lists": {
    "expect_s": 120,
+   "mem_gb": 4.5
+  },
+  "a2fdef": {
+   "expect_s": 900,
    "mem_gb": 4.5
   },
   "pagedots": {
@@ -346,7 +386,7 @@
   },
   "sharc:tableready": {
    "expect_s": 2149,
-   "mem_gb": 4.5
+   "mem_gb": 6.7
   },
   "sharc:chords": {
    "expect_s": 2221,
@@ -481,12 +521,12 @@
    "mem_gb": 6.5
   },
   "sharc:ghost-z": {
-   "expect_s": 2100,
-   "mem_gb": 4.0
+   "expect_s": 2169,
+   "mem_gb": 5.8
   },
   "sharc:ghost-d": {
-   "expect_s": 2100,
-   "mem_gb": 4.0
+   "expect_s": 2250,
+   "mem_gb": 5.8
   },
   "sharc:ghost-h": {
    "expect_s": 2900,
@@ -557,8 +597,44 @@
    "mem_gb": 1.95
   },
   "livectl": {
-   "expect_s": 1000,
-   "mem_gb": 4.0
+   "expect_s": 1010,
+   "mem_gb": 2.6
+  },
+  "livectl-edit": {
+   "expect_s": 935,
+   "mem_gb": 2.6
+  },
+  "livectl-rec": {
+   "expect_s": 702,
+   "mem_gb": 2.6
+  },
+  "livectl-chain": {
+   "expect_s": 690,
+   "mem_gb": 2.6
+  },
+  "livectl-jank": {
+   "expect_s": 636,
+   "mem_gb": 2.6
+  },
+  "livectl-link": {
+   "expect_s": 1877,
+   "mem_gb": 2.6
+  },
+  "livectl-pages": {
+   "expect_s": 6381,
+   "mem_gb": 2.6
+  },
+  "livectl-loops": {
+   "expect_s": 2220,
+   "mem_gb": 2.6
+  },
+  "livectl-chg": {
+   "expect_s": 1037,
+   "mem_gb": 2.6
+  },
+  "livectl-lp15": {
+   "expect_s": 1530,
+   "mem_gb": 2.6
   },
   "presettrack": {
    "expect_s": 25,

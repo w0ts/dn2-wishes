@@ -351,9 +351,10 @@ def ours(a, work, lay) -> dict:
     opened = r.long("smp_fb_open") == 1 and r.long("smp_fb_browse") == 0 and r.long("ovw_preset_opens") == p0 + 1
     r.p.release_for(PRESET, 60)
     bafter = r.shot("o_b_after")
-    acts_ram = actions(r, 0)
+    acts_ram = actions(r, 0)                    # (6 actions with LOAD TRK, 5 browse only: upstream v0.80's AUTO-PREVIEW,
+                                                # smp_page.c smp_fb_action's 9, last in PROJECT RAM's SAMPLE ACTION menu)
     fact("[PRESET] held 1.3 s on a sample track: the browser for the track (LOAD TRK offered)",
-         opened and D(bheld, pre5) > 300 and 0 in acts_ram and len(acts_ram) == 5, f"{acts_ram}")
+         opened and D(bheld, pre5) > 300 and 0 in acts_ram and len(acts_ram) == 6, f"{acts_ram}")
     fact("... let go: the browser still up, the screen unchanged (no PRESET menu)",
          r.long("smp_fb_open") == 1 and D(bafter, bheld) == 0, f"{D(bafter, bheld)} px")
     closed = close_browser(r)
@@ -369,7 +370,7 @@ def ours(a, work, lay) -> dict:
     acts_ram, acts_lib = actions(r, 0), actions(r, 1)
     fact("[PRESET] held 1.3 s on an FM TONE track: browse only (no LOAD TRK in either store)",
          r.long("smp_fb_open") == 1 and r.long("smp_fb_browse") == 1 and 0 not in acts_ram and 0 not in acts_lib
-         and len(acts_ram) == 4, f"ram {acts_ram} lib {acts_lib}")
+         and len(acts_ram) == 5, f"ram {acts_ram} lib {acts_lib}")
     fact("... NO closes it", close_browser(r))
     set_type(r, keep_ty)
     faults = list(getattr(r.m, "faults", []))

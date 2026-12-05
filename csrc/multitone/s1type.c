@@ -1,5 +1,5 @@
-/* The type guard (the User, 2026-12-01: B1 + B2), in stage 1's debug chunk: a Wishes sound opened by stock 1.12 keeps its
- * machine.
+/* The type guard (the User, 2026-12-01: B2; B1 removed 2026-12-04), in stage 1's debug chunk: a Wishes sound opened by
+ * stock 1.12 keeps its machine when it is saved untouched.
  *
  * Measured (worktrees/typeguard-scratch rt.py, rp.py): stock 1.12's sound loader 0x400dd34e keeps a stored machine type
  * only when (type + 1) & 0xff < 6 (0..4 and 255; `moveq #6,%d2` at 0x400dd3ea, the test at 0x400dd41c); any other
@@ -13,14 +13,19 @@
  *       of the type, live 222 -> stored 244), a sound whose live type is still 0, whose stored type is 0 and whose
  *       values still hash the same is saved with its stashed type. An edited sound (any value of 94..241 changed), a
  *       machine change (its values reset) or a pasted sound (another sound's values) is saved as stock saves it.
- *   B1  a load that stock changes arms the hold: every project slot write-protected for this session (slotchk112.c's
- *       mt_ro_bits: SAVE and SAVE AS show stock's "WRITE PROTECTED"), and the power-off write of the working project
- *       deferred (0x40296048 kept at -1, as boot112.c's hold; re-picked at the release). Once the loads have been quiet
- *       for half a second, stock's YES/NO window on a quiet main page:
- *           WISHES MACHINES
- *           SAVING LOSES THEM
- *       YES: the hold released (the user saves anyway: B2 still keeps every untouched sound's machine); NO: the hold
- *       stays for this session. A later load that stock changes (another project) arms it and asks again.
+ *
+ * No question of its own (the User, 2026-12-04: "we had a perfectly okay notice before"). v1.0's B1 (every slot
+ * write-protected, the power-off bank deferred, its own window "WISHES MACHINES / SAVING LOSES THEM") is gone: a
+ * project Wishes stamped is asked about by the slot check before it loads (csrc/mtdata/slotchk112.c: "MADE WITH
+ * WISHES 1.0" / "OPEN READ-ONLY? Y/N"; YES: that slot read-only for the session, SAVE refused with stock's "WRITE
+ * PROTECTED", SAVE AS to another slot works; NO: nothing loads), and the working project by boot112.c's check at
+ * power-on. B1 asked a second time after slotchk's YES, over the loaded page. What only B1 caught opens silently now
+ * (the User's choice, 2026-12-04): a project with no stamp (saved by Wishes before its stamps, ~v0.76, or not saved
+ * since), a working project whose stamp is missing or not tied to it, one Wishes sound loaded into a stock project.
+ * B2 still keeps every untouched sound's machine when such a project is saved.
+ *
+ * The kernel's LOAD / NEW question (boot112.c via s1quest.c) is kept the top view here (keep_top, 6a0ab218: the
+ * kernel has no room left): a view pushed over it gets it closed and asked again on a quiet page.
  *
  * STOP held at power-on stays stock byte for byte: the two sites are written only from mt1_member_late (a member boot:
  * s1dbg_poll with a 0 screen), into the RAM copy of MAIN OS (0x40000400.., code in the DDR, writable: ACR0 0x4007E020 has
@@ -35,10 +40,7 @@
 #error "S1T_MEMBER and the kernel's other addresses: scripts/gen_multitone_code.py"
 #endif
 #define MEMBER      (*(volatile u32 *)S1T_MEMBER)        /* mt1_mem.member */
-#define RO_BITS     ((volatile u32 *)S1T_RO_BITS)        /* mt_ro_bits (slotchk112.c), 0..127 in words 0..3 */
-#define BOOT_ARMED  (*(volatile u32 *)S1T_ARMED)         /* mt112_armed: the boot hold's question first */
-#define BOOT_ASKED  (*(volatile u32 *)S1T_ASKED)         /* mt112_asked: 1 while its window is up */
-#define SC_STATE    (*(volatile u32 *)S1T_SC_STATE)      /* mt_sc_state: a slot question up or pending */
+#define BOOT_ASKED  (*(volatile u32 *)S1T_ASKED)         /* mt112_asked: 1 while the kernel's window is up */
 
 #define ALIAS       0x08000000u
 #define LOAD_SITE   0x400DD3E6u                           /* mvs.b 28(%a2),%d0 ; moveq #6,%d2 */
@@ -59,21 +61,10 @@
 #define KIT_SOUNDS  (KITS * TRACKS)
 #define OTHERS      128u                                  /* any other live sound (the pool, a clipboard): a ring */
 
-#define NEXT_BANK   (*(volatile int *)0x40296048)
-#define PICK_NEXT   ((void (*)(void))0x400F2008u)
-#define FRAMES      (*(volatile u32 *)0x4058F8D4u)        /* 1,500 a second */
-#define QUIET       750u                                  /* half a second without a changed load */
-
-#define Q_NEW        ((u32 (*)(u32))0x40120544u)
-#define Q_STR        ((void (*)(void *, const char *, void *))0x401CEAB8u)
-#define Q_STR_FREE   ((void (*)(void *))0x401CD008u)
-#define Q_FN_FREE    ((void (*)(void *))0x40188366u)
-#define Q_WINDOW     ((void (*)(void *, void *, void *, void *, int))0x40112D0Eu)
-#define Q_OPEN       ((void (*)(void *, void *, int))0x4011CB9Eu)
-#define Q_COUNT_FREE ((void (*)(void *))0x401883ACu)
-#define Q_MAIN_VIEW  0x44648980u
-#define Q_BLOCK_VT   0x401DD7E4u
-#define Q_BYTES      0x8Cu
+#define Q_CLASS      0x4020671Cu                         /* ConfirmWindow's vtable */
+#define Q_CLOSE      ((void (*)(u32))0x4011CB3Eu)        /* View::close: +48 = 1, the screen told; it drops the view */
+#define Q_CLOSING    48u
+#define LIST_WALK    32u
 
 #define D_ __attribute__((section(".data")))
 
@@ -84,10 +75,7 @@ u32 s1t_state D_ = 0;           /* 0 not patched, 1 patched, 3 a site not stock'
 u32 s1t_mapped D_ = 0;          /* loads whose type stock changed */
 u32 s1t_restored D_ = 0;        /* saves given back their type */
 u32 s1t_mismatch D_ = 0;        /* saves of a stashed sound not restored (its values or type changed) */
-u32 s1t_held D_ = 0;            /* 1 while the hold is on */
-u32 s1t_asked D_ = 0;           /* 0 none, 1 the window up, 2 YES, 3 NO */
-u32 s1t_asks D_ = 0, s1t_next_held D_ = 0;
-static u32 seen D_ = 0, at D_ = 0, ro_ours[4] D_ = {0, 0, 0, 0};
+u32 s1t_boot_closed D_ = 0;     /* the kernel's LOAD / NEW question closed because a view was pushed over it */
 
 /* the stash: a type (0 none) and its values' hash per live sound */
 static u8 k_type[KIT_SOUNDS] D_;
@@ -128,32 +116,6 @@ static int mapped(u32 type)
     return ((type + 1u) & 0xFFu) >= 6u;                   /* stock's test, 0x400dd416..0x400dd41e */
 }
 
-static void hold(void)
-{
-    for (u32 w = 0; w < 4u; w++) {
-        ro_ours[w] |= ~RO_BITS[w];
-        RO_BITS[w] = 0xFFFFFFFFu;
-    }
-    if (NEXT_BANK >= 0) {
-        NEXT_BANK = -1;
-        s1t_next_held = 1;
-    }
-    s1t_held = 1;
-}
-
-static void release(void)
-{
-    for (u32 w = 0; w < 4u; w++) {
-        RO_BITS[w] &= ~ro_ours[w];
-        ro_ours[w] = 0;
-    }
-    s1t_held = 0;
-    if (s1t_next_held) {
-        s1t_next_held = 0;
-        PICK_NEXT();
-    }
-}
-
 /* s1type.S at the loader's site: LIVE is being filled from STORED (its type not yet tested) */
 void s1t_load(u32 live, const u8 *stored)
 {
@@ -180,9 +142,6 @@ void s1t_load(u32 live, const u8 *stored)
         o_hash[k] = h;
     }
     s1t_mapped++;
-    at = FRAMES;
-    if (!s1t_held)
-        hold();
 }
 
 /* s1type.S at the saver's site: STORED[244] has just been written from LIVE[222] */
@@ -251,91 +210,41 @@ void s1t_boot(void)
     s1t_state = 1;
 }
 
-/* -- the question ------------------------------------------------------------------------------------------------ */
+/* -- the kernel's LOAD / NEW question kept on top ----------------------------------------------------------------- */
 
 static int ram_ok(u32 a)
 {
     return a >= 0x40000000u && a < 0x48000000u && !(a & 3u);
 }
 
-static void answer(void *functor, u32 yes)
+/* the last ConfirmWindow on SCREEN's list still its top view -> 1. Anything after it (stock draws views in list order:
+ * that view would be drawn over the window; 2026-12-04, the DN2's broken picture) -> the window closed (stock's
+ * View::close: no answer; the screen drops it and draws again) and 0: s1quest.c asks again once the page is quiet.
+ * No ConfirmWindow on the list -> 1, nothing to do. */
+static int keep_top(void *screen)
 {
-    (void)functor;
-    if (s1t_asked == 1u)
-        s1t_asked = (yes & 0xFFu) ? 2u : 3u;
-}
+    u32 s = (u32)screen, end = s + 20u, n = *(volatile u32 *)end, v = 0, w = 0, k;
 
-static int manage(u32 *dest, const u32 *src, int op)
-{
-    if (op == 0)
-        dest[0] = 0;
-    else if (op == 1)
-        dest[0] = (u32)src;
-    else if (op == 2) {
-        dest[0] = src[0];
-        dest[1] = src[1];
+    for (k = 0; k < LIST_WALK && n != end && ram_ok(n); k++) {
+        v = *(volatile u32 *)(n + 8u);
+        if (ram_ok(v) && *(volatile u32 *)v == Q_CLASS)
+            w = v;
+        n = *(volatile u32 *)n;
     }
+    if (n != end || !w || w == v)
+        return 1;                                         /* on top, none, or a list not walked to its end */
+    if (!*(volatile u8 *)(w + Q_CLOSING))
+        Q_CLOSE(w);
     return 0;
 }
 
-static void ask(void *screen)
-{
-    u32 main_view = *(volatile u32 *)Q_MAIN_VIEW;
-    char alloc = 0;
-    u32 s_title = 0, s_line = 0, fn[4], sp[2], *blk;
-
-    if (!ram_ok(main_view) || *(volatile u32 *)(main_view + 44u) != (u32)screen)
-        return;                                           /* not on a quiet main page: the next pass tries again */
-    blk = (u32 *)Q_NEW(Q_BYTES);
-    if (!ram_ok((u32)blk))
-        return;
-    blk[0] = Q_BLOCK_VT;
-    blk[1] = 1;
-    blk[2] = 1;
-    blk[3] = (u32)blk + 16u;
-    fn[0] = 0;
-    fn[1] = 0;
-    fn[2] = (u32)manage;
-    fn[3] = (u32)answer;
-    Q_STR(&s_title, "WISHES MACHINES", &alloc);
-    Q_STR(&s_line, "SAVING LOSES THEM", &alloc);
-    Q_WINDOW(blk + 4, &s_title, &s_line, fn, 0);
-    Q_STR_FREE(&s_line);
-    Q_STR_FREE(&s_title);
-    Q_FN_FREE(fn);
-    sp[0] = (u32)blk + 16u;
-    sp[1] = (u32)blk;
-    s1t_asked = 1;
-    s1t_asks++;
-    Q_OPEN((void *)main_view, sp, 0);
-    Q_COUNT_FREE(&sp[1]);
-}
-
-/* the UI loop, every pass (STOP boots too: then nothing was patched and nothing happens) */
+/* the UI loop, every pass (STOP boots too: then the kernel asks nothing and nothing happens) */
 void s1t_poll(void *screen)
 {
-    if (s1t_state != 1u)
+    if (!MEMBER)
         return;
-    if (s1t_held && NEXT_BANK >= 0) {                     /* the application task picked the bank since: deferred */
-        NEXT_BANK = -1;
-        s1t_next_held = 1;
+    if (BOOT_ASKED == 1u && !keep_top(screen)) {         /* the kernel's question: asked again by s1quest.c */
+        BOOT_ASKED = 0;
+        s1t_boot_closed++;
     }
-    if (s1t_asked == 2u) {
-        s1t_asked = 0;
-        seen = s1t_mapped;
-        release();
-        return;
-    }
-    if (s1t_asked == 3u) {
-        s1t_asked = 0;
-        seen = s1t_mapped;
-        return;                                           /* NO: held for this session */
-    }
-    if (s1t_asked || seen == s1t_mapped || FRAMES - at < QUIET)
-        return;
-    if (BOOT_ARMED || BOOT_ASKED == 1u || SC_STATE)
-        return;                                           /* another question first */
-    if (!s1t_held)
-        hold();                                           /* (released by an earlier YES: a new load arms it again) */
-    ask(screen);
 }

@@ -79,6 +79,9 @@ PARTS: tuple[Part, ...] = (
     Part("MNM_DRUM", "DRUM", "machines",
          "DRUM: one synth drum machine, its type on page 1 H (KICK first; SNARE, CLOSED / OPEN HAT, TOM to come), "
          "machine type 56."),
+    Part("MNM_JUNO", "JUNO", "machines",
+         "Optimist's JUNO (fm-106 / KR-106, GPL-3.0-only): the Juno-106 DCO, VCF on ANALOG 2's OTA core, HPF, "
+         "its ADSR; machine type 57 (2026-12-04; 50 until 2026-11-29, retired)."),
     Part("FLT_A2SVF", "A2 SVF", "filters", "Filter machine: two ANALOG 2 SVFs (LP12 LP24 BP HP NOTCH)."),
     Part("FLT_A2LADR", "A2 Ladder", "filters", "Filter machine: two transistor ladders (Moog-style)."),
     Part("FLT_A2OTA", "A2 OTA", "filters", "Filter machine: two OTA 4-poles (IR3109, Juno-style)."),

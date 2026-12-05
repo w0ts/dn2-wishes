@@ -267,7 +267,7 @@ def rec(typ, inst, mix, *k):
 
 
 def bus_table(on: bool, b: int = 0) -> bytes:
-    """GHOST_BUS: long (XDLY FDBK 100, FDN8 SIZE 90: tails of seconds), short (XDLY FDBK 20, FDN8 SIZE 5: under -80 dB within ~0.7 s), moved (short, a TAPE in slot 2 under each: moved to the bus), off"""
+    """GHOST_BUS: long (XDLY FDBK 100, FDN8 SIZE 90: tails of seconds), short (XDLY FDBK 20, FDN8 SIZE 5: under -80 dB within ~0.7 s), moved (short, a TAPE in slot 1 under each: until 2026-11-28 moved to the bus; since INSERT 2 went (86800ae6) slot 1 is FX 1/3's first swap, run in the pre pass), off"""
     out = bytearray(8 * D.RECORDS)
     mode = os.environ.get("GHOST_BUS", "short")
     if on and mode != "off":
@@ -275,7 +275,7 @@ def bus_table(on: bool, b: int = 0) -> bytes:
         if mode in ("short", "moved"):
             rows = {(0, 0): rec(D.XDLY, 0, 127, 3, 4, 20, 0, 90), (1, 0): rec(D.FDN8, 0, 127, 0, 5, 100, 0, 0, 127)}
         if mode == "moved":                                   # 2026-11-20: a TAPE in slot 2 under each, moved to the
-            for t in (0, 1):                                  # bus (design.moved): its rings at MV_RING_DDR
+            for t in (0, 1):                                  # bus (design.moved; gone 2026-11-28: a pre-pass swap)
                 rows[(t, 1)] = rec(D.TAPE, 0, 127, 64, 64, 64, 64, 64, 64)
         jump = int(os.environ.get("GHOST_XJUMP", "0") or 0)   # from this block on, XDLY's times at 10 s: the heads
         if jump and b >= jump:                                # jump into the lines' never-written part
@@ -304,7 +304,9 @@ def stale_fill(M5, st, seed: int) -> int:
     """the run-time (unloaded) delay areas filled with noise, as a unit's memory holds old audio"""
     from dnfw.engines.plaits import plk
     rnd = random.Random(seed)
-    areas = [(D.MV_RING_DDR, D.MV_INSTANCES * 2048), (plk.BIG_DDR, 16 * plk.BIG_STRIDE),
+    # (2026-12-04: the moved inserts' rings, design.MV_RING_DDR, went with INSERT 2 on 2026-11-28 (86800ae6, the
+    # FX 1/3 swaps): no slot moves to the bus any more, so that area is gone from the list)
+    areas = [(plk.BIG_DDR, 16 * plk.BIG_STRIDE),
              (D.FDN8_RING_DDR, D.FDN8_INSTANCES * D.FDN8_RING_STRIDE),
              (D.XDLY_LINES_DDR, D.XDLY_INSTANCES * D.XDLY_LINES_STRIDE),
              (dsp.PARA_POOL_L2, dsp.PARA_POOL_BYTES), (dsp.PARA_POOL2_L2, dsp.PARA_POOL2_BYTES)]

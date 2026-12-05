@@ -35,7 +35,7 @@ Scenarios:
             double tap and FUNC's old tap + hold show nothing; [TEMPO] tapped twice shows it over the page body, its rows
             named DSP, CPU, RAM (title bar untouched); its quarter-second updates go alone (only changed groups, none when nothing changed); lines
             moving under it change nothing; tapped twice again: the page body exactly as before; FUNC + SRC with it on:
-            still up, and once off MACHINE SEL exactly as a plain FUNC + SRC; an encoder turn with it on: still up
+            SRC (a page key) turns it off and MACHINE SEL opens exactly as a plain FUNC + SRC; an encoder turn with it on: still up
   costs     the UI's instructions (wr_poll a pass, the full draw with panel_diff) with the meter down, and with it up
             (its update alone, a full draw): runs on any build, for the comparison with main's
   restart   a restart that keeps the RAM: the clock near 0, the code's data loaded again, MV->next and the meter's
@@ -535,8 +535,9 @@ def scenario_bigmeter(r, rep):
       - while up, C and D moved: each quarter second's update drawn alone (no page draw), only changed groups sent; lines
         moving under it change nothing on the glass;
       - tapped twice again: one full redraw, the page body as before the meter, the glass as a full redraw draws it;
-      - FUNC + SRC with the meter on: it stays up, and once off MACHINE SEL exactly as a plain FUNC + SRC opens it; an
-        encoder turn with it on: still up (2026-11-28: it stays up through every key and knob).
+      - FUNC + SRC with the meter on: SRC's press, a page key's, turns it off (78f2fdce, 2026-11-28, the User: "pressing
+        any pages should exit it"; docs/design/ui/meter.md) and MACHINE SEL opens exactly as a plain FUNC + SRC opens it;
+        an encoder turn with it on: still up.
     The UI's instructions: an update alone against a full draw with the meter up"""
     m = r.m
     big = r.sym.get("mtr_big")
@@ -654,17 +655,19 @@ def scenario_bigmeter(r, rep):
     redraw(r)
     meter_up(r)
     was = up()
-    r.panel.hold(FUNC, 3_000_000)                                # (2026-11-28: the meter stays up through every key)
+    r.panel.hold(FUNC, 3_000_000)                                # (FUNC alone: the meter stays up)
+    held = up()
     r.panel.tap((0, 1), 3_000_000)
     r.panel.let_go(FUNC, 10_000_000)
     r.settle(60_000_000)
     still = up()
-    m.write(r.sym["mtr_on"], struct.pack(">I", 0))               # (off by its word: a [TEMPO] pair would reach MACHINE SEL)
+    m.write(r.sym["mtr_on"], struct.pack(">I", 0))               # (off by its word, as before 78f2fdce: a no-op now)
     m.flush()
     r.settle(60_000_000)
     withm = r.back()
     r.png("bigmeter-funcsrc-meter", withm)
-    r.check("bigmeter: FUNC + SRC with the meter on: the meter stays up", was and still, f"up {was}, then {still}")
+    r.check("bigmeter: FUNC + SRC with the meter on: FUNC leaves it up, SRC (a page key) turns it off",
+            was and held and not still, f"up {was}, FUNC held {held}, after SRC {still}")
     r.check("bigmeter: ... then the meter off: MACHINE SEL exactly as a plain FUNC + SRC",
             withm == plain and plain != before, f"{sum(a != b for a, b in zip(withm, plain))} bytes differ")
     r.identity("bigmeter: MACHINE SEL")

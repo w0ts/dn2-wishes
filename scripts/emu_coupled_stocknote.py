@@ -40,6 +40,21 @@ FLOOR, CEIL = 1e-3, 4.0
 SMOOTHER = 0x400DB28E                   # the stock parameter smoother (1.12; emu_slides.py)
 SM_STATE, SM_SRC, SM_OUT = 0x8000DE60, 0x80003AF0, 0x800068E4
 OWNER_FN = 0x4018AC5A                   # MACHINE SEL's model owner (1.12; emu_coupled_recplay.py)
+VC_SET_VOICES = 0x40029094              # the VOICE SETUP page's VOICES setter (cfg, track, n; csrc/sampler/rec.c)
+DYN = 0                                 # VOICES DYN: the track plays from the shared pool
+
+
+def set_track_voices(c, lay: dict, t: int, n: int = DYN) -> tuple[int, int]:
+    """track T's VOICES (VOICE SETUP) set to N through the page's own setter, as the user does -> (before, after).
+    v0.78 (owner, 2026-11-28: "default all monomachine and PERC tracks to one voice, then allow the user to increase
+    manually"; rec.c smp_machine_commit): MACHINE SEL's commit puts a track switched to one of our machines (they are
+    Monomachine hosts) on VOICES 1, one voice of its own. The coupled runs written before it (a note on a given voice
+    slot, UNISON copies, a PARA chord's slots) put the track back on DYN, as they ran then (the gate's voices1 step
+    sets VOICES through the same setter)."""
+    before = c.call(lay["vc_track_voices"], t)[0]
+    c.call(VC_SET_VOICES, c.long(lay["vc_cfg_seen"]), t, n)
+    c.periods(2)
+    return before, c.call(lay["vc_track_voices"], t)[0]
 
 
 def install_smoother_model(c) -> None:
@@ -80,7 +95,7 @@ def main() -> int:
     p.add_argument("--stock", required=True)
     p.add_argument("--snapshot", required=True)
     p.add_argument("--tracks", default="1", help="stock tracks (0-based; not 0: unassigned voices read 0); 1: track 2, type 0")
-    p.add_argument("--ours", default="", help="TRACK:TYPE of ours put on first (52 DRONE, 50 JUNO since 2026-11-18: the gate's ournote, "
+    p.add_argument("--ours", default="", help="TRACK:TYPE of ours put on first (52 DRONE, 57 JUNO since 2026-12-04 (50 retired): the gate's ournote, "
                                                  "one a run with --tracks '', so its note is on voice slot 0)")
     p.add_argument("--layout", default=str(REPO / "src/dnfw/mods/waverider_code.json"))
     p.add_argument("--periods", type=int, default=48)
@@ -113,6 +128,8 @@ def main() -> int:
     for t, ty in ours:
         c.call(lay["smp_machine_commit"], owner + 0xF4, t, ty, 1, 1)
         c.periods(2)
+        vb, va = set_track_voices(c, lay, t)    # (v0.78 puts it on VOICES 1, slot 0 its own: back on DYN)
+        print(f"  track {t + 1} on type {ty}: VOICES {vb} -> {va} (DYN)", flush=True)
     kit = c.long(KIT)
     types = [c.read(kit + 52 + STRIDE * t + SOUND_TYPE, 1)[0] for t in range(16)]
     rep = {"types": types, "tracks": {}, "halt": None}

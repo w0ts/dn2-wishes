@@ -46,7 +46,17 @@ def fact(what: str, ok: bool, detail: str = "") -> None:
 
 
 class Rpc:
-    """USB MIDI requests into stock's receive callback from the MIDI task's own loop (emu_safemode_rpc.py main)"""
+    """USB MIDI requests into stock's receive callback from the MIDI task's own loop (emu_safemode_rpc.py main).
+
+    The first request wakes the MIDI task, parked in the snapshot (it is not at its loop's wait yet). Until 2026-12-05
+    it was a Machine.call(USB_RX) from whatever the CPU was running: on the harness's own stack (0x46a00000), outside
+    every task. When stock's post inside it switched to the woken task at once, the context saved for the task that was
+    "running" was that harness stack, and switching back returned into the call's frame: PC 0x0000000d (the Ping's
+    length), vector 4, stock's EXCEPTION reporter (gate9, v1.0.0 voiceovw / browser, measured; a timing shift decided
+    whether the post switched at once). Now the first request is posted from the UI task's own context: at the entry of
+    smp_ui_pop (every UI pass), a trampoline (jsr USB_RX; addq.l #8,sp; rts) runs and returns into smp_ui_pop as it
+    was entered (the arguments are on the stack, d0-d1/a0-a1 are free at an entry), so a switch saves a real task's
+    context, as a task posting a message does."""
 
     def __init__(self, r):
         from unicorn import UC_HOOK_CODE
@@ -55,11 +65,26 @@ class Rpc:
         self.r = r
         self.replies: list[bytes] = []
         self.pending: list[int] = []
+        self.first: int | None = None              # the first request's length, until the UI task has posted it
+        self.first_posted = 0
         self.loop_seen = 0
         self.buf = m.alloc(8192)
         self.tramp = m.alloc(16)
         m.write(self.tramp, bytes.fromhex("4eb9") + struct.pack(">I", R.USB_RX) + bytes.fromhex("508f4ef9")
                 + struct.pack(">I", R.MIDI_WAIT))
+        self.ui_site = r.lay["smp_ui_pop"]
+        self.tramp_ui = m.alloc(16)                # jsr USB_RX; addq.l #8,sp; rts (back into smp_ui_pop's entry)
+        m.write(self.tramp_ui, bytes.fromhex("4eb9") + struct.pack(">I", R.USB_RX) + bytes.fromhex("508f4e75"))
+
+        def at_ui(uc, address, size, user):
+            if self.first is None:
+                return
+            n, self.first = self.first, None
+            sp = uc.reg_read(UC_M68K_REG_A7) - 12
+            uc.mem_write(sp, struct.pack(">III", self.buf, n, self.ui_site))
+            uc.reg_write(UC_M68K_REG_A7, sp)
+            uc.reg_write(UC_M68K_REG_PC, self.tramp_ui)
+            self.first_posted += 1
 
         def at_sender(uc, address, size, user):      # no USB host: the reply captured, the send "done" at once
             sp = uc.reg_read(UC_M68K_REG_A7)
@@ -88,6 +113,7 @@ class Rpc:
         m.uc.hook_add(UC_HOOK_CODE, at_sender, begin=R.SENDER, end=R.SENDER)
         m.uc.hook_add(UC_HOOK_CODE, at_wait, begin=R.MIDI_WAIT, end=R.MIDI_WAIT)
         m.uc.hook_add(UC_HOOK_CODE, at_job_wait, begin=R.JOB_WAIT, end=R.JOB_WAIT)
+        m.uc.hook_add(UC_HOOK_CODE, at_ui, begin=self.ui_site, end=self.ui_site)
         m.flush()
 
     def send(self, msg: bytes, settle: int) -> list[dict]:
@@ -96,8 +122,8 @@ class Rpc:
         self.m.flush()
         if self.loop_seen:
             self.pending.append(len(msg))
-        else:
-            self.m.call(R.USB_RX, self.buf, len(msg))
+        else:                                      # the MIDI task still parked: posted by the UI task (see the class)
+            self.first = len(msg)
         self.r.p.settle(settle)
         return [R.decode(x) for x in self.replies[before:]]
 

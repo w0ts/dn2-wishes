@@ -1,1 +1,29 @@
-[]
+[
+ {
+  "release": "1.0",
+  "mod_version": "1.0.0",
+  "os": "1.12",
+  "file": "DN2wishes_v1.0.syx",
+  "sha256": "12ca3637ffa4c5a70ceca4f8c0d6db6aa4f7d3dc0ed1fbf07ebe5f395b727670",
+  "gate": "v1.0/DN2wishes_v1.0.syx.gate.json",
+  "zip": "v1.0/code-1c6d557c15ff.zip",
+  "zip_sha256": "1c6d557c15ff7cd8b5c8a1095c301bbeffa20c65442bca4c8aabd7865a8e4e7d",
+  "inputs": [
+   "dn2",
+   "dt2",
+   "md",
+   "mnm"
+  ],
+  "dn2_sha256": "7e5b8a733d4ab1fdf7e5d22757f7d8eddaa3cbf71d0858874a791844c02ceb35",
+  "budgets": {
+   "dsp_upload": {
+    "used": 1048446,
+    "limit": 1048575
+   },
+   "usb": {
+    "used": 2096053,
+    "limit": 2097152
+   }
+  }
+ }
+]

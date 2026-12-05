@@ -149,16 +149,38 @@ sound set ON keeps ON when it moves to another drum machine.
 - Room: ampsw.asm 346 B in L2's gap after PI-RS's table (0x200A9C90..0x200AA000), its data 192 B in L1 F2's tail
   (0x2E1B40..0x2E1C00): claimed in `test/test_dsp_claims.py`.
 - **Elektron's DSP code rule**: declared in `scripts/sharc_stockout_step.py` (the User's option 1): output words may
-  differ from stock only for slots playing a track whose bit is set, and only while it is. With stock machines no bit
-  is ever set, so `stockout` stays bit-identical.
+  differ from stock only for slots playing a drum machine (their own type) on a track whose bit is set, and only while
+  it is. With stock machines no bit is ever set, and no stock slot is ever bypassed, so `stockout` stays bit-identical.
 
 **Known limit.** The bit is the track's: a voice playing another sound (a sound lock) follows its track's setting and
-its track's drum test. A lock to a synth sound on a drum track with AMP OFF bypasses that synth's AMP too.
+its track's drum test. A lock to a synth sound on a drum track with AMP OFF bypasses that synth's AMP too when the
+synth is a drum-capable machine (SOPHIE, PLAITS); a stock machine's slot never is (2026-12-04: the slot's own type).
+
+**A machine change with no note (2026-12-04, drum-idle; measured on the User's DN2 in v1.0).** A track moved from FM
+TONE (or DRONE) to DRUM or SOPHIE in MACHINE SEL played a steady tone with AMP OFF and no note (-11 to -18 dB rms; with
+DRUM 2615 + 3400 Hz, with SOPHIE 64 + 3664 Hz, the same whatever note was held); AMP ON was silent. Cause, measured
+(the coupled emulator and the SHARC runner): MACHINE SEL with no note leaves the voice slots that played the track's
+stock machine routed to the track, and their machine type in the frame stays the stock one (a slot's type changes
+with a note). Stock's oscillators run on; only stock's AMP keeps a released voice silent. Hook A chose its slots by
+the track's bit alone, so those stale stock slots skipped their AMP and played on, steady, at a pitch of their own
+state and the track's new words (the runner: a released WaveTone voice, exactly silent, plays at peak 0.16 from the
+block the word sets its track's bit). Fix (`dnfw.waverider.ampsw`, hook A): a slot is bypassed only when its track's
+bit is set AND its own machine type in the frame copy (`FRAME_TYPES`) is a drum machine's (`slot_types`: PERC, SOPHIE,
+DRUM, PLAITS); every other slot keeps stock's AMP and VOL. The first attempt (`dnfw.perc.program.type_moved`: a voice
+of ours whose slot's type changes with no note rests) stays: harmless (R4), but on the DN2 the slot's type does not
+change without a note, so it did not reach this case.
 
 **Checked.** `ampdsp` (the SHARC runner, this tree's DSP image, SOPHIE on slot 0 and WaveTone on slot 1, ATK 16 and VOL
 64 on both): track 0 OFF: slot 0 leaves VOL's loop bit for bit as it reached the AMP stage, every block, while stock's
 AMP level of that slot moves on as in the run without the word, and every other slot is the same as there; track 0 ON
-with every other bit set: slot 0 bit-identical; a word without MAGIC: every slot and the main mix bit-identical.
+with every other bit set: slot 0 bit-identical, and slot 1 (WaveTone, its bit set) too, stock's AMP acting on it
+(2026-12-04); a word without MAGIC: every slot and the main mix bit-identical. Its R5 (2026-12-04, the DN2's case): a
+released WaveTone voice still routed to a track that became a drum with AMP OFF, the track's words the DN2's DRUM
+sound's, no note: every block bit for bit as with no word (silent).
+Its R4 (2026-12-04), AMP OFF on every track: a DRUM voice never hit exactly silent; a held DRONE voice whose slot
+moves to DRUM or SOPHIE with no note stops at the change (after it only a fading offset, -44 dB falling ~5 % a block,
+which the next note clears) until its next hit; that DRUM hit bit for bit a fresh voice's. `test/test_drum_rest.py`
+(the model): every DRUM type and SOPHIE, hit once, rest after their own decay and stay under -120 dB.
 `drumamp` (the ColdFire emulator, the build's own snapshot): every machine picked from an odd AMP and VOL: the AMP words
 and VOL never written; the mask's bit exactly on the drum machines (PLAITS: MODL onto BD SD VA HH: on on off on); the
 field set and cleared; the page drawn, H turned right / left / pushed, VOL untouched; H on WaveTone turns VOL as stock;

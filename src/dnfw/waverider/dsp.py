@@ -1269,6 +1269,8 @@ def regions() -> list[tuple[str, int, int, str]]:
              ("DRUM's hat chokes, a word a track (CHOKE_OFF)", getattr(PP, "CHOKE_OFF", None), 64),
              ("the frame guard's last header and counters (perc.fresh)", _fresh().FRESH_OFF, _fresh().FRESH_BYTES),
              ("PERC's block clock (CLOCK_OFF, DRUM's choke)", getattr(PP, "CLOCK_OFF", None), 4),
+             ("each slot's machine type last block (TYPES_OFF, perc.program.type_moved)", getattr(PP, "TYPES_OFF", None),
+              64),
              ("the post inserts' aux and gate words (inserts.design.POST_AUX_L2)", _ins().POST_AUX_L2 - MNM_SCRATCH_L2,
               _ins().POST_AUX_END - _ins().POST_AUX_L2)]
     from ..fdn8 import program as FDP              # 2026-11-20 (ghost audit): lever 5's diffusers, PERSISTENT delay state

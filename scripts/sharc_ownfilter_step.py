@@ -1,7 +1,7 @@
 """Our machines with their own filter skip stock's filter 1 (2026-11-29, the User; dnfw.waverider.ownfilter,
 docs/design/machines/own-filter.md): the gate's `ownfilter` step, the SHARC runner on this tree's DSP image.
 
-Each of TB-303 and ANALOG 2 (those in the build; JUNO dropped 2026-11-29) plays on voice slots 0..5 (each slot its own track, the slot
+Each of TB-303, JUNO and ANALOG 2 (those in the build) plays on voice slots 0..5 (each slot its own track, the slot
 map), a note on blocks 1 and 8, slot s on the ColdFire filter type s (stock's six). The same frames are run again
 with every slot on filter type 6 (the unpack's "no filter"). A last run puts WaveTone on slots 0..5 (types 0..5) and
 the three machines on slots 6..8 (type 3, COMB-). PASS when:

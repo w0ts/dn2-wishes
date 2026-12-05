@@ -56,8 +56,53 @@ SETTER, KIT_SETTER, LOCK_SET_SND = 0x40037B74, 0x40037D86, 0x40037CB6
 AMP, FX_KEY, LFO_KEY, RECORD_KEY, TRIG1, FUNC = (0, 3), (0, 4), (0, 5), (2, 2), (3, 0), (2, 0)
 KNOB_G, KNOB_H, KNOB_A = 6, 7, 0
 GAP = 4_000_000                         # instructions between records: each feed is a record of its own
+WAIT_STEP, WAIT_MOST = 250_000, 40      # past GAP, until the UI loop has taken the feed (bound: 10 M instructions)
 FAILS = MX.FAILS
 check = MX.check
+
+
+def taken(m, sym):
+    """-> the knob items the UI loop takes, as (knob 1..8, counts), in order: kn_item's argument (rec.c smp_ui_pop
+    hands it every UI item), hooked once a machine"""
+    t = getattr(m, "kn_taken", None)
+    if t is not None:
+        return t
+    from unicorn import UC_HOOK_CODE
+    from unicorn import m68k_const as UK
+    t = m.kn_taken = []
+
+    def on_item(uc, ad, sz, us):
+        it = struct.unpack(">I", bytes(uc.mem_read(uc.reg_read(UK.UC_M68K_REG_A7) + 4, 4)))[0]
+        if it:
+            b = bytes(uc.mem_read(it, 9))
+            if b[0] == 1:                               # IT_KNOB: its code (+4), its counts (+8, signed)
+                t.append((struct.unpack(">I", b[4:8])[0], struct.unpack(">b", b[8:9])[0]))
+    m.uc.hook_add(UC_HOOK_CODE, on_item, begin=sym["kn_item"], end=sym["kn_item"])
+    m.flush()                                           # (a code hook sees only blocks translated after it)
+    return t
+
+
+def send(m, panel, sym, k, d, gap=GAP):
+    """one record of D counts on knob K (0 = A): fed, GAP run, then on until the UI loop has taken exactly that record,
+    and a step more for its handler.
+    (2026-12-04, v1.0's gate on af5ecb2d: the panel task sends the counts turned on its own timer, and a feed's counts
+    were not always sent within GAP: they then went with the next feed's as ONE record. Measured on the routes' turn:
+    on af5ecb2d the sixth +1 went with the first +5 as a record of 6 (a medium record, 1 unit a count: 0x4100 where
+    the check wants 0x4200); on 20315e52 the first +5 went with the second (10 units either way: it passed). Which feed
+    merged followed only the timer's phase, so the instructions run before: the code's layout, not the knobs' code)"""
+    t = taken(m, sym)
+    n0 = len(t)
+    m.pc = panel.panelin.encoder(m.m, panel.profile, k, d)
+    panel.settle(gap)
+    for _ in range(WAIT_MOST):
+        if [c for kk, c in t[n0:] if kk == k + 1]:
+            break
+        panel.settle(WAIT_STEP)
+    got = [c for kk, c in t[n0:] if kk == k + 1]
+    panel.settle(WAIT_STEP)
+    if got != [d]:                                      # (checked only when wrong: a check line a feed is noise)
+        check(f"knob {'ABCDEFGH'[k]}: a feed of {d} counts taken by the UI as one record of its own", False,
+              f"records {got}")
 
 
 def rig(a, sym, what):
@@ -80,8 +125,7 @@ def rig(a, sym, what):
     r.put = put
 
     def feed(k, d, gap=GAP):
-        m.pc = panel.panelin.encoder(m.m, panel.profile, k, d)
-        panel.settle(gap)
+        send(m, panel, sym, k, d, gap)
     r.feed = feed
 
     def pause():
@@ -383,8 +427,7 @@ def scenario_routes(a, report, sym):
         return None
 
     def feed(d):
-        m.pc = panel.panelin.encoder(m.m, panel.profile, k, d)
-        panel.settle(GAP)
+        send(m, panel, sym, k, d)
     for _ in range(6):                                  # slow: 1 a count records -> 1 unit every POP_DIV counts
         feed(+1)
     slow = lfo1()
@@ -455,8 +498,7 @@ def scenario_dest(a, report, sym):
     d0 = dep()
     vals = []
     for _ in range(20):
-        r.m.pc = r.panel.panelin.encoder(r.m.m, r.panel.profile, DP.KNOB_D, -5)
-        r.panel.settle(GAP)
+        send(r.m, r.panel, sym, DP.KNOB_D, -5)
         vals.append(dep())
         if vals[-1] is None:
             break
@@ -482,15 +524,13 @@ def scenario_env2(a, report, sym):
     k0 = knob()
     vals = []
     for _ in range(40):
-        m.pc = panel.panelin.encoder(m.m, panel.profile, KNOB_H, -5)
-        panel.settle(GAP)
+        send(m, panel, sym, KNOB_H, -5)
         vals.append(knob())
         if vals[-1] <= 64:
             break
     held = []
     for _ in range(HOLD):
-        m.pc = panel.panelin.encoder(m.m, panel.profile, KNOB_H, -1)
-        panel.settle(GAP)
+        send(m, panel, sym, KNOB_H, -1)
         held.append(knob())
     check("env2: H (the attenuverter) from 127 (+100 %) turned down lands on exactly 64 (0 %), held there",
           k0 == 127 and vals and vals[-1] == 64 and held == [64] * HOLD, f"{vals}, held {held}")

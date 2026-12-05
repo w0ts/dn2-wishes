@@ -64,6 +64,56 @@ typedef signed char s8;
  * with getFilterType(model, track) and commits with (model, track, type, 1, 1), measured in the 1.12 image */
 #define FILTER_GET    ((int (*)(u32, int))0x400313A6u)
 #define FILTER_COMMIT ((u32 (*)(u32, int, int, int, int))0x40031A56u)
+
+/* 2026-12-04 (the User: "some filters are SUPER quiet. basically all our filters"; gate step a2fdef).
+ * An A2 filter machine (SVF .. MS20, flt_filters) reads Multi-Mode's records; its second filter's FRQ2 RES2 MOD2 are
+ * the filter envelope's SUS REL DLY (records 47 48 44), whose defaults (0, 64, 0) make filter 2 a 12 dB low-pass at
+ * 30 Hz: 24 to 38 dB under stock's filters on the same sound. A commit of a track's filter from any other type to an
+ * A2 machine (stock's YES on FILTER SEL, its call at 0x4005bbe0; LIVE SELECT's and the FUNC + G list's picks) sets
+ * filter 2 transparent, as FILTER 2's convert does for its ANALOG types: FRQ2 127, RES2 0, MOD2 LP12. A commit from
+ * one A2 machine to another, a sound load, a kit and LIVE SELECT's revert keep what the sound holds. */
+#define A2D_PARAM_SET ((u32 (*)(u32, u32, u32))0x40041A40u)
+#define A2D_SET_VALUE ((u32 (*)(u32, u32, u32, u32, u32, u32, u32))0x40037326u)
+#define A2D_UI_OWNER  ((u32 (*)(void))0x4018AC5Au)
+#define A2D_FRQ2  47u                                /* the records (Multi-Mode's SUS REL DLY) and their values */
+#define A2D_RES2  48u
+#define A2D_MOD2  44u
+u32 flt_defaults __attribute__((section(".data"))) = 0;  /* commits that set them (the gate's step a2fdef reads it) */
+
+static int a2_machine(int f)
+{
+#if FLT_SETS
+    for (int k = 0; k < FLT_SETS; k++)
+        if (f == flt_filters[k])
+            return 1;
+#else
+    (void)f;
+#endif
+    return 0;
+}
+
+static void a2d_put(u32 owner, u32 id, u32 value, u32 track)
+{
+    u32 ps = A2D_PARAM_SET(owner, id, track);
+    if (ps)
+        A2D_SET_VALUE(ps, id, value, track, 0, 0, 1);
+}
+
+u32 flt_commit(u32 model, int track, int type, int a, int b)
+{
+    int was = (track >= 0 && track < 16) ? FILTER_GET(model, track) : type;
+    u32 r = FILTER_COMMIT(model, track, type, a, b);
+    if (was != type && a2_machine(type) && !a2_machine(was) && FILTER_GET(model, track) == type) {
+        u32 owner = A2D_UI_OWNER();
+        if (owner) {
+            a2d_put(owner, A2D_FRQ2, 127u << 8, (u32)track);
+            a2d_put(owner, A2D_RES2, 0u, (u32)track);
+            a2d_put(owner, A2D_MOD2, 0u, (u32)track);
+            flt_defaults++;
+        }
+    }
+    return r;
+}
 #define IT_KEY    0
 #define IT_KNOB   1
 #define K_YES     10
@@ -474,7 +524,7 @@ static void ls_commit(u32 v)
     if (*(volatile int *)(v + V_PAGE)) {
         if (t != *(volatile int *)(v + V_FILTER)) {
             *(volatile int *)(v + V_FILTER) = t;
-            FILTER_COMMIT(model, track, t, 1, 1);
+            flt_commit(model, track, t, 1, 1);
             ls_commits++;
             ls_dirty = 1;
         }
@@ -611,7 +661,7 @@ static void fp_commit(void)
         return;
     }
     if (type != FILTER_GET(fp_model(), fp_track())) {
-        FILTER_COMMIT(fp_model(), fp_track(), type, 1, 1);
+        flt_commit(fp_model(), fp_track(), type, 1, 1);
         ls_commits++;
         ls_dirty = 1;
     }
@@ -634,7 +684,7 @@ static void fp_close(int how)
     } else if (how == PICK && fp_open == 2)
         f2_sel_pick(fp_track(), msel_f2rows[fp_at]);
     else if (how == PICK && type != fp_was)
-        FILTER_COMMIT(fp_model(), fp_track(), type, 1, 1);
+        flt_commit(fp_model(), fp_track(), type, 1, 1);
     fp_open = 0;
     wpop_modal(0, 0, 0, 0, 0, 0);
 }

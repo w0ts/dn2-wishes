@@ -1155,6 +1155,30 @@ another firmware's engine is changed when it is loaded, and the change is writte
 (2.4), but the sound's own stock bytes are not. The name shown comes from the directory on this unit (installed
 firmwares) or from the registry table compiled into the kernel; else "FIRMWARE <number>".
 
+**What stage 1 (stock 1.12) does, as built (2026-12-04, branch `claude/s1-readonly`).** One notice: the slot check's
+(`csrc/mtdata/slotchk112.c`, the User's decision of 2026-11-25). On stock's LOAD from a slot, before anything loads, the
+slot's MTWS stamp is read; stage 1's open list is stock's own (Elektron . DN2 1.0..1.12), so a project a Wishes build
+stamped is not listed and stock's ConfirmWindow asks, whole and the top view, `MADE WITH WISHES 1.0` /
+`OPEN READ-ONLY? Y/N` (the stamp's LAST: name and version, `M.m[.p]`). **YES:** the project loads and plays; that slot
+alone is read-only until power-off (stock's `MmcFs::isWriteProtected` answers 1 for it: SAVE over it is refused with
+stock's own `WRITE PROTECTED`, nothing of the slot written); SAVE AS to another slot is written. **NO:** nothing loads;
+the menu stays as it was. The working project at power-on has boot112.c's check and question (14.1 of the shared-data
+plan). Under every load, the type guard's B2 (`csrc/multitone/s1type.c`): a Wishes sound stock maps to FM TONE is
+stashed with a hash of its values, and saved with its own machine as long as it was not edited (a SAVE AS, a SAVE, the
+power-off write if it goes through stock's sound saver: not measured).
+
+- **Removed: B1** (v1.0, 2026-12-01..04): every project slot write-protected, the power-off bank deferred, and its own
+  window `WISHES MACHINES` / `SAVING LOSES THEM`. Measured on v1.0.0 (`emu_multitone_typeguard.py --case project`):
+  after the slot check's YES, B1 opened a second window over the loaded page, write-protected all 128 slots (SAVE AS
+  refused too) and held the power-off bank at -1. The User (2026-12-04): "we had a perfectly okay notice before".
+- **The power-off write is stock's again.** Nothing defers it: the read-only slot keeps the Wishes project as it was,
+  and the working copy (the loaded project, playing) is written at power-off as stock writes it. The read-only mark is
+  RAM only, so after a power cycle the working copy is a stock 1.12 project like any other; the Wishes original stays
+  in its slot until a SAVE over that slot.
+- **Open without a question (the User's choice, 2026-12-04: "no warning for them"):** a project with no stamp (saved by
+  Wishes before its stamps, 2026-11-26, and not saved since), a working project whose stamp is missing or not tied to
+  it, one Wishes sound loaded into a stock project. B2 still keeps each untouched sound's machine at a save.
+
 **The working project.** Stock reads the working project (slot 128 / MRAM) at every boot, so switching firmware opens
 the last firmware's working state at once, before any question. Three ways, to choose (Q7):
 (a) the boot of another firmware starts **empty** and does not write over the working state (SAFE MODE's mechanism:

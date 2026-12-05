@@ -1,4 +1,4 @@
-"""JUNO (machine type 50; 23 until 2026-11-18, dnfw.engines.juno.juno) in the model (the program the SHARC runs bit for bit): its tables, its
+"""JUNO (machine type 57 since 2026-12-04; 50 until 2026-11-29, retired; 23 until 2026-11-18, dnfw.engines.juno.juno) in the model (the program the SHARC runs bit for bit): its tables, its
 place in the registry and on the pages, every WAVE x HPF choice finite and audible, its pitch, the VCF envelope's
 release; and ANALOG2 unchanged by the ladder core JUNO shares (2026-11-12: dnfw.engines.analog2.filters.models.ladder_core)."""
 
@@ -64,7 +64,8 @@ def test_tables():
 
 def test_registry_and_pages():
     k = MM.NAMES.index("JUNO")
-    assert MM.TYPES[k] == 50 and 50 not in MM.RESERVED
+    # 2026-12-04: JUNO back on 57; its old 50 stays retired (a track on it loads silent)
+    assert MM.TYPES[k] == 57 and 57 not in MM.RESERVED and MM.RETIRED.get(50) == "JUNO"
     assert MM.MACHINES[k].PNAMES == J.PNAMES and MM.MACHINES[k].PNAMES2[:7] == J.PNAMES2
     ch = WP.MNM_CHOICES["JUNO"]
     assert len(ch["WAVE"]) == len(J.WAVES) and len(ch["HPF"]) == len(J.HPFS)

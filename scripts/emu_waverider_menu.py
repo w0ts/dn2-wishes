@@ -2603,7 +2603,6 @@ def main() -> int:
             glass_watch[1].append(bytes(uc_.mem_read(va_, n_)))
     uc.hook_add(UC_HOOK_CODE, at_glass_group, begin=0x40131F0C, end=0x40131F0C)
     uc.hook_add(UC_HOOK_CODE, at_glass_show, begin=0x40131EEC, end=0x40131EEC)
-    held_keep: dict = {}                     # presskeep: each key group's keys held
     for step in [s.strip() for s in steps_text.split(",") if s.strip()]:
         step_now["name"] = step
         if step == "func-src":
@@ -2760,12 +2759,10 @@ def main() -> int:
             panel.settle(10_000_000)
         elif step.startswith("presskeep:"):
             # (2026-11-23, inkey's PARA chord) a key pressed with the keys already pressed this way kept down: panelin.press
-            # sets its whole group of eight, so plain press: would let go of the others (emu_coupled_para's way)
+            # sets its whole group of eight, so plain press: would let go of the others (emu_coupled_para's way). 2026-12-04:
+            # Panel.hold keeps the group's held keys itself, so this is press: under its old name
             code = int(step[10:])
-            ch_, bit_ = (code - 1) // 8, (code - 1) % 8
-            panel.m.pc = panel.panelin.press(panel.m.m, panel.profile, ch_, bit_, held_keep.get(ch_, 0))
-            held_keep[ch_] = held_keep.get(ch_, 0) | 1 << bit_
-            panel.settle(2_000_000)
+            panel.hold(((code - 1) // 8, (code - 1) % 8), 2_000_000)
         elif step.startswith("press:") or step.startswith("release:"):
             kind, code = step.split(":")
             key = ((int(code) - 1) // 8, (int(code) - 1) % 8)

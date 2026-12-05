@@ -4,7 +4,7 @@ lib.c): emu_waverider_menu.py's link16 `linkread` scenario, the gate's `linkread
 On the ColdFire emulator, the +Drive played by Python (every write logged), through smp_rx exactly
 as the USB host's SysEx arrives:
 
-- HELLO says link 8;
+- HELLO says link 9 (link 8 brought reading back; 9, 2026-12-01: MOVE 77, MOVE FOLDER 78);
 - READ: every quarter of sectors of the pool image, the lists, the library and the device's last
   sector equals the bytes there; refused below 0x600000 (0x5FFFFF), at and past the device's end,
   a fifth quarter, a short request, the device not ready; nothing written by reading;
@@ -178,7 +178,7 @@ def run(cx):
 
     # -- HELLO --------------------------------------------------------------------------------
     st, r = sx(1)
-    facts["HELLO: link 8"] = st == 0 and len(r) >= 2 and r[1] == 8
+    facts["HELLO: link 9"] = st == 0 and len(r) >= 2 and r[1] == 9
 
     # -- READ: bytes and bounds ------------------------------------------------------------------
     long_end = struct.unpack(">I", m.read(0x4461C6B0, 4))[0]

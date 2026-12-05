@@ -1,0 +1,22 @@
+# A push to any branch but main: starts wishes-pages (its workflow_run trigger), which lays the site out from main and
+# lists every branch on GitHub as a NOT CLEARED source entry of the builder (scripts/source_bundles.py; the User,
+# 2026-12-04: "add the option, with a warning to build from main, and branches", "Branches pushed to GitHub").
+#
+# It does nothing itself: the site is deployed only by wishes-pages, run on main (workflow_run runs the default
+# branch's workflow), so a branch never deploys its own site and the github-pages environment keeps its main-only rule.
+# A branch cut before this file existed does not start it; the next push to main, a branch deletion or a manual run of
+# wishes-pages lists it all the same.
+name: wishes-sources
+
+on:
+  push:
+    branches-ignore: [main]
+
+permissions: {}
+
+jobs:
+  start:
+    if: github.repository == 'w0ts/dn2-wishes'
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "wishes-pages lists ${GITHUB_REF_NAME} at ${GITHUB_SHA} as a NOT CLEARED source entry"

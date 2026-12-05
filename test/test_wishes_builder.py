@@ -196,7 +196,7 @@ def test_the_page_builds_the_release_with_no_choices():
     body = re.sub(r'<nav class="site".*?</nav>', "", page, flags=re.S)      # the tabs name the presets page
     for gone in ("preset", "What goes in", "details class=\"parts\"", "chips"):
         assert gone not in body, gone
-    assert '$("#verRow").hidden = releases.length < 2;' in page
+    assert '$("#verRow").hidden = releases.length + sources.length < 2;' in page   # the source entries count (2026-12-04)
     assert "el.hidden = !need.includes(el.dataset.k)" in page and "release ? release.inputs : KEYS" in page
     assert '`<p class="note">No release published yet.</p>`' in page          # neutral, not .bad
     assert "if (e.status === 404) rows = [];" in page                           # a missing wishes.json is no error
@@ -219,12 +219,20 @@ def test_the_page_wires_save_to_the_verdict_only():
 
 def test_the_workflow_runs_on_main_and_by_hand_and_checks_the_site():
     """wishes-pages runs on every push to main, like the other w0ts sites (2026-11-24), and by hand; never on a
-    schedule or another branch. Upstream's pages.yml stays manual."""
+    schedule. A push to another branch (2026-12-04, the source entries) only starts it through wishes-sources
+    (workflow_run: main's workflow, main's site), and so does a deleted branch. Upstream's pages.yml stays manual."""
     wf = (ROOT / ".github" / "workflows" / "wishes-pages.yml").read_text()
     on = wf.split("\non:", 1)[1].split("\npermissions:", 1)[0]
     assert "workflow_dispatch" in on and "schedule" not in on
     assert re.search(r"\n  push:\n    branches: \[main\]\n", on) and on.count("branches") == 1
+    assert re.search(r"\n  workflow_run:\n    workflows: \[wishes-sources\]\n    types: \[completed\]\n", on)
+    assert "\n  delete:\n" in on and "github.event.workflow_run.conclusion == 'success'" in wf
+    assert "'+refs/heads/*:refs/remotes/origin/*'" in wf                    # every branch's tip, for source_bundles.py
     assert "web_bundle.py --check-site wishes" in wf
+    src = (ROOT / ".github" / "workflows" / "wishes-sources.yml").read_text()
+    son = src.split("\non:", 1)[1].split("\npermissions:", 1)[0]
+    assert re.search(r"\n  push:\n    branches-ignore: \[main\]\n", son) and "permissions: {}" in src
+    assert "uses:" not in src and "environment:" not in src                  # it deploys nothing itself
     pages = (ROOT / ".github" / "workflows" / "pages.yml").read_text()
     assert "push" not in pages.split("\non:", 1)[1].split("\npermissions:", 1)[0]
 

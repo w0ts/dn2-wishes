@@ -145,7 +145,11 @@ class Rig:
         self.pn.release_for(FUNC, 40)
 
     def response(self, n=4):
-        """knob A turned right after a full draw, N times: panel ticks from the turn to the next full draw"""
+        """knob A turned right after a full draw, N times: [panel ticks from the turn to the UI pass that takes it (rec.c
+        smp_input_seq moves), panel ticks from that pass to the next full draw]. (2026-12-05, gate9: the turn to the
+        draw alone was the UI pass's phase plus the draw: the passes come every 4 ticks, the knob is drawn at the pass
+        after the one that takes it (both builds, measured), so a turn landing 1 tick after a pass read 7 where one
+        landing on it read 4; v1.0.0's timing moved the turn by that tick. Each part is bounded on its own now)"""
         out = []
         for k in range(n):
             s0 = self.st["screens"]
@@ -153,14 +157,17 @@ class Rig:
                 self.pn.settle(100_000)
                 if self.st["screens"] != s0:
                     break
-            t0, s1 = self.pn.ticks(), self.st["screens"]
+            t0, s1, q0 = self.pn.ticks(), self.st["screens"], self.long("smp_input_seq")
             self.m.pc = self.pn.panelin.encoder(self.m.m, self.pn.profile, 0, 1 if k % 2 == 0 else -1)
-            got = None
+            took = got = None
             for _ in range(200):
                 self.pn.settle(100_000)
                 self._uart_poll()
+                if took is None and self.long("smp_input_seq") != q0:
+                    took = self.pn.ticks()
                 if self.st["screens"] != s1:
-                    got = self.pn.ticks() - t0
+                    if took is not None:
+                        got = [took - t0, self.pn.ticks() - took]
                     break
             out.append(got)
         return out
@@ -196,7 +203,9 @@ class Rig:
 # the gate's ceilings (2026-11-20, the User's CPU on the MIXER pages; measured on v0.62.6 9d72c027 before the fix:
 # mix_draw 34,000 instructions a draw, the meters +0.9 % of the CPU on Internal Mixer 2/5 with every meter moving, 30
 # full draws a second; after: 5,200, +0.3 %; then the User's 10 draws a second, a key or a knob drawn at once)
-LIMITS = {"draw_instr": 6000, "added_pct": 0.6, "poll_instr_s": 120_000, "draws_s": 10.6, "response_ticks": 5}
+# (2026-12-05) take_ticks: the turn taken by the next UI pass (one every 4 ticks); response_ticks: from that pass, drawn
+LIMITS = {"draw_instr": 6000, "added_pct": 0.6, "poll_instr_s": 120_000, "draws_s": 10.6, "take_ticks": 5,
+          "response_ticks": 5}
 
 
 def check_limits(rep, pages) -> None:
@@ -213,9 +222,11 @@ def check_limits(rep, pages) -> None:
         EM.check(f"page {pg + 1}/5: stock's full redraws held to 10 a second (at most {LIMITS['draws_s']})",
                  v["draws_s"] <= LIMITS["draws_s"] and v["draws_s"] >= 9.0, str(v["draws_s"]))
     resp = rep.get("response") or []
-    EM.check(f"a knob turned on the MIXER right after a full draw: drawn within {LIMITS['response_ticks']} panel "
-             "ticks (not held to the next tenth of a second)", len(resp) >= 3
-             and all(t is not None and t <= LIMITS["response_ticks"] for t in resp), str(resp))
+    EM.check(f"a knob turned on the MIXER right after a full draw: taken by the next UI pass (within "
+             f"{LIMITS['take_ticks']} panel ticks), drawn within {LIMITS['response_ticks']} panel ticks of it (not "
+             "held to the next tenth of a second)", len(resp) >= 3
+             and all(t is not None and t[0] <= LIMITS["take_ticks"] and t[1] <= LIMITS["response_ticks"]
+                     for t in resp), str(resp))
 
 
 def main() -> int:

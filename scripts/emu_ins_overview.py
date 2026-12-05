@@ -7,11 +7,12 @@ One emulator run (scripts/emu_waverider_menu.py), the panel's own key bytes:
      2026-11-18: "coming from another page... it on press down"), and its release steps nothing more; held past stock's
      first key repeat (30 ticks) and let go: no step (stock's own hold test, the MOD key's: 20 ticks steps, 28 not).
   2. FX held 0.25 s on stock's FX page: stock's value view (the labels change), no overview, no page step.
-  3. All 32 slots set (every type, MIX 0 and up, a slot-1 mover kept at MIX 0, a FULL XDLY), FX held 1.4 s: the
+  3. All 32 slots set (every type, MIX 0 and up, a FULL XDLY), FX held 1.4 s: the
      overview, pixel for pixel dnfw.inserts.overview.render (FUL in either blink phase).
-  4. Let go after the overview: it closes, no tap played, the page is the one under it (not FX 2/3).
-  5. FX tapped on the FX page: INSERT 1 (FX 2/3), the tap played; held 0.25 s there: our labels read values, and
-     let go: no step; tapped: INSERT 2.
+  4. Let go after the overview: it closes, no tap played, the page is the one under it (not FX 2/2).
+  5. FX tapped on the FX page: INSERT 1 (FX 2/2), the tap played; held 0.25 s there: our labels read values, and
+     let go: no step; tapped: the next page, FX 1/2 (FX has two pages since INSERT 2 went with the FX 1/3 swaps:
+     8bb78b49, 2026-12-01).
   6. FX held a second, then another key (NO): the overview closes; FX's release then steps nothing.
   7. FUNC + FX: stock's SEND page, no tap played, no overview.
   8. AMP: tapped, stock's AMP page; held there, stock's values, no step; held 1.4 s, its own overview (emu_overviews.py) and no step; tapped
@@ -21,7 +22,7 @@ One emulator run (scripts/emu_waverider_menu.py), the panel's own key bytes:
      while held (FX: as step 2's), and the release steps nothing more; FX held a second there: the overview, let go: FX 1/3; AMP held 1.4 s: AMP 1/3.
   11. (2026-11-19, the User: "auto gain should be off by default on our disto FXs") AUTO on the distortions: every
      slot's DIST FOLD HARM AUTO and its FUZZ / TAPE AUTO set ON beforehand (as a slot keeps them from an earlier pick
-     or project), INSERT 1 up, M.SEL turned by its knob through DIST, FOLD, FUZZ, HARM, TAPE: each picked with AUTO
+     or project), INSERT 1 up, M.SEL moved through DIST, FOLD, FUZZ, HARM, TAPE (its list: msel_steps): each picked with AUTO
      OFF; on TAPE and on DIST AUTO turned ON by its knob (G), then FUNC + a long push on G (the frame count moved 1,000,
      0.67 s): OFF again, the page still page 1 (B then turns DRIV, not page 2's AGE).
 Exit 0 and "OVERVIEW OK" when every fact holds; the facts are in WORK/overview.json.
@@ -41,6 +42,7 @@ sys.path.insert(0, str(HERE.parent / "src"))
 from dnfw.inserts import overview as O  # noqa: E402
 
 K_FX, K_FUNC, K_NO, K_AMP = 5, 17, 12, 4
+K_UP, K_DOWN = 11, 14
 K_SYN = 2                               # stock's SYN key (step 10: another page)
 K_PUSH_G = 47                           # encoder G's push (A..H: 41..48)
 UI_TRACK, FRAMES = 0x42432A6C, 0x4058F8D4  # the track shown; the frame count (1,500 a second; no audio interrupt here)
@@ -63,7 +65,7 @@ SLOTS = [
     [(0, 127, NO_INST), (0, 127, NO_INST)],      # 4  OFF OFF
     [(FDN8, 40, 0), (3, 0, NO_INST)],            # 5  FDN8, FOLD at MIX 0
     [(9, 127, NO_INST), (12, 0, NO_INST)],       # 6  SUB, RING at MIX 0
-    [(4, 0, NO_INST), (6, 70, NO_INST)],         # 7  CHOR at MIX 0 kept (a mover before a voice insert), HARM
+    [(4, 0, NO_INST), (6, 70, NO_INST)],         # 7  CHOR at MIX 0, HARM
     [(13, 80, NO_INST), (XDLY, 50, 0)],          # 8  JUNO, XDLY
     [(6, 70, NO_INST), (11, 0, NO_INST)],        # 9  HARM, GATR at MIX 0
     [(5, 1, NO_INST), (FDN8, 0, 1)],             # 10 WIDE at MIX 1, FDN8 at MIX 0
@@ -74,8 +76,6 @@ SLOTS = [
     [(XDLY, 45, 3), (1, 127, NO_INST)],          # 15 XDLY, FUZZ
     [(XDLY, 20, NO_INST), (4, 0, NO_INST)],      # 16 XDLY FULL (the DSP has four), CHOR at MIX 0
 ]
-VOICE = {1, 2, 3, 6, 9, 10, 11, 12}             # ins.c is_voice / is_mover
-MOVER = {4, 5, 13, FDN8, XDLY}
 
 
 def expected_states():
@@ -84,11 +84,9 @@ def expected_states():
         y, _, inst = SLOTS[t][j]
         return y != 0 and not (y in (FDN8, XDLY) and inst == NO_INST)
 
-    def mix_off(t, j):
-        y, mix, _ = SLOTS[t][j]
-        if not runs(t, j) or mix != 0:
-            return False
-        return not (j == 0 and y in MOVER and SLOTS[t][1][0] in VOICE and runs(t, 1) and not mix_off(t, 1))
+    def mix_off(t, j):                  # (no slot-1 mover kept at MIX 0 before a voice insert in slot 2 since the FX 1/3
+        _, mix, _ = SLOTS[t][j]         # swaps took the voice inserts out of INSERT 2: f6c648b0, 2026-11-28; 8bb78b49)
+        return runs(t, j) and mix == 0
 
     st = [[0, 0] for _ in range(16)]
     for t in range(16):
@@ -149,19 +147,14 @@ def steps(lay):
     return s
 
 
-def mid(y):
-    """M.SEL's value in the middle of type Y's band"""
-    return (POS[y] * 128 + 64) // TYPES
-
-
-def spins(enc, d):
-    """D detents on ENC as plain turns of at most 8 each (the recorder step's turns are 3 and 9 detents)"""
-    out = []
-    while d:
-        n = max(-8, min(8, d))
-        out += [f"spin:{enc}:{n}"]
-        d -= n
-    return out
+def msel_steps(d):
+    """M.SEL moved D types on in its list's order (ins.c ORDER): since 2026-11-30 (c752e41b, the User: every list at
+    stock's SETTINGS rate) A's turn opens INSERT SEL's list popup (the opening turn only opens it: rec.c
+    wpop_first_turn) and the list moves a row only every 6 counts, past a rest that refills with time; the arrows move
+    it a type a press (popup.c wpop_arrow -> ins.c ins_move: the middle of that type's band, as the knob would). So: A
+    turned once (the list up; already up, one count is below a row: nothing moves), then D arrows"""
+    key = K_DOWN if d > 0 else K_UP
+    return ["spin:0:1", ticks(10)] + [f"tap:{key}", ticks(5)] * abs(d)
 
 
 def auto_reads(lay):
@@ -188,12 +181,12 @@ def auto_steps(lay):
     s += auto_reads(lay)                                                     # read 0: before any pick
     at = 0
     for y in AUTO_PICKS:                                                     # reads 1..5: each pick
-        s += spins(0, mid(y) - at) + [ticks(10)] + auto_reads(lay)
-        at = mid(y)
+        s += msel_steps(POS[y] - at) + [ticks(10)] + auto_reads(lay)
+        at = POS[y]
     s += ["spin:6:1", ticks(10)] + auto_reads(lay)                          # read 6: TAPE's AUTO ON (G right)
     s += long_push_g() + auto_reads(lay) + ["png:u_tape_reset"]             # read 7: FUNC + long push G: OFF
     s += ["spin:1:3", ticks(10)] + auto_reads(lay)                          # read 8: B turns DRIV (page 1 kept)
-    s += spins(0, mid(DIST) - at) + [ticks(10)] + auto_reads(lay)          # read 9: DIST picked again: OFF
+    s += msel_steps(POS[DIST] - at) + [ticks(10)] + auto_reads(lay)        # read 9: DIST picked again: OFF
     s += ["spin:6:1", ticks(10)] + auto_reads(lay)                          # read 10: DIST's AUTO ON
     s += long_push_g() + auto_reads(lay) + ["png:u_dist_reset"]             # read 11: OFF
     return s
@@ -287,10 +280,12 @@ def main() -> int:
         "5 FX tapped on the FX page: another page (INSERT 1)": shots["t5_ins1"] != shots["t4_after"],
         "5 FX held on INSERT 1: our labels read values": shots["t5_ins_values"] != shots["t5_ins1"],
         "5 ... let go: no step (a hold, as stock reads one)": body(shots["t5_hold"]) == body(shots["t5_ins1"]),
-        "5 ... then tapped: INSERT 2": body(shots["t5_ins2"]) != body(shots["t5_ins1"]),
+        "5 ... then tapped: the next page (FX 1/2)": body(shots["t5_ins2"]) != body(shots["t5_ins1"]),
         "6 held a second again: the overview": diff(shots["t6_ovw"], ovw_model) < 200,
         "6 another key closes it": diff(shots["t6_closed"], ovw_model) > 500,
-        "6 FX let go after: no step": body(shots["t6_after"]) == body(shots["t6_closed"]),
+        # (the page under the overview is stock's FX 1/2 since INSERT 2 went: while FX is down it shows its values, so
+        # t6_closed, FX still held, is that value view; let go with no step, the page is the one step 6 began on)
+        "6 FX let go after: no step": body(shots["t6_after"]) == body(shots["t5_ins2"]),
         "7 FUNC + FX: stock's SEND page": shots["t7_send"] not in (shots["t6_after"], ovw_model),
         "8 AMP tapped: another page": body(shots["a1"]) != body(shots["t7_send"]),
         "8 AMP held on stock's AMP page: its values, no step": body(shots["a_held"]) != body(shots["a1"]),

@@ -70,6 +70,7 @@ LINK_SOURCES = [SOURCE.parents[1] / "sampler" / "link.c", SOURCE.parents[1] / "s
                 SOURCE.parents[1] / "msel" / "ampsw.c",              # AMP ON/OFF for the drum machines (2026-11-20)
                 SOURCE.parents[1] / "fxswap" / "fxs.c",              # FX 1/3's BR / OVER / SRR swaps (2026-11-28)
                 SOURCE.parents[1] / "cue" / "cue.c",                 # CUE to USB: FUNC tapped / held + [TRIG] (2026-11-30)
+                SOURCE.parents[1] / "cue" / "page.c",                # ... the cue screen: MIX and VOL (v1.0.1, 2026-12-04)
                 SOURCE.parents[1] / "modeled" / "led.c",             # the play mode dim on PTN / SONG (2026-12-02)
                 SOURCE.parents[1] / "macros" / "mac.c",              # MACROS: FUNC + [FLTR] twice (2026-12-01)
                 SOURCE.parents[1] / "filter2" / "f2.c",              # FILTER 2's values and words (2026-11-22)
@@ -203,7 +204,7 @@ FDN8_ENTRIES = ["rvt_poll", "rvt_cell", "rvt_state", "rvt_placed", "rvt_seen"]
 # XDLY (csrc/xdly, docs/design/effects/xdly.md): the Delay page's TYPE, the same way
 XDLY_ENTRIES = ["dlt_poll", "dlt_cell", "dlt_state", "dlt_placed", "dlt_seen"]
 CUE_ENTRIES = ["cue_key", "cue_frame", "cue_led", "cue_poll", "cue_rx", "cue_status", "cue_set", "cue_state", "cue_sets",
-               "cue_frames", "cue_led_claims", "cue_usb", "cue_on", "cue_vol", "cue_bal", "cue_refused", "cue_drops"]   # CUE to USB (csrc/cue, 2026-11-30): the state the cue check reads
+               "cue_frames", "cue_led_claims", "cue_usb", "cue_on", "cue_vol", "cue_bal", "cue_dac", "cue_refused", "cue_drops", "cue_saves", "cue_trk_claims", "cue_visible", "cue_draw", "cue_route", "cue_fade_g", "cue_fade_mask", "cue_fades", "cue_fade"]   # CUE to USB (csrc/cue, 2026-11-30): the state the cue check reads
 FXP_ENTRIES = ["fxp_pop", "fxp_draw", "fxp_begin", "fxp_seen", "fxp_words", "fxp_active", "fxp_gen", "fxp_up", "fxp_v", "fxp_record", "fxp_set_record", "fxp_defaults"]
 # the per-track inserts (csrc/inserts, docs/design/effects/inserts.md): the page's hooks and the values the checks read
 INS_ENTRIES = ["ins_period", "ins_take", "ins_trig", "ins_ui_poll", "ins_knob_now", "ins_route_dest", "ins_pkt", "ins_chg",
@@ -274,6 +275,7 @@ ENG_ENTRIES = ["eng_test_hook", "eng_sort_hook", "eng_ctor_hook", "eng_label", "
 # LIVE SELECT (csrc/msel/msel.c, live.c, live.S): its hooks and the state the checks read
 LIVE_ENTRIES = ["live_menu_hook", "live_label", "live_box", "live_yes", "live_delta", "live_row", "live_on", "live_rows",
                 "msel_poll", "ls_commits", "ls_reverts", "set_bits",
+                "flt_commit", "flt_defaults",   # 2026-12-04: an A2 filter machine picked: filter 2 transparent (msel.c; gate: a2fdef)
                 # 2026-11-20: AMP ON/OFF for the drum machines (csrc/msel/ampsw.c): the state the drumamp check reads
                 "as_mask", "as_gen", "as_turns", "as_draws", "as_drum", "as_on", "as_set", "as_poll", "as_pop", "as_draw",
                 "as_sent",

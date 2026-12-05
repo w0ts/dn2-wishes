@@ -1,5 +1,43 @@
 # DN2 WISHES — CHANGELOG — Digitone II (all builds are based on OS 1.12)
 
+## Wishes v1.0 (5 Dec 2026, 12ca3637, the first release)
+
+- **File:** DN2wishes_v1.0.syx (SHA-256 12ca3637ffa4c5a70ceca4f8c0d6db6aa4f7d3dc0ed1fbf07ebe5f395b727670), main
+  8864541d's firmware (main 555457a8 builds the same file). On the builder page (wishes/v1.0, code zip 1c6d557c).
+- **Its clearing, the User's decision (5 Dec):** the per-step results on this exact file, not one ship_gate.py run.
+  gate9 (sandbox): 189 of 192 steps PASS; readout, dialogs and mixcpu failed there, and the cause was measured in the
+  checks, not the firmware (dialogs: the harness's first USB request ran on its own stack, outside any task, and a
+  task switch saved that stack; readout: its wait ended before stock's countdown did; mixcpu: one limit for the UI
+  pass's phase plus the draw). With the fixed checks (claude/gate9-fix 0679b9d5) all three PASS on 12ca3637, and
+  dialogs PASS on the 827f0350 control. The short checks gate9 never reached its final pass with: 25 PASS. flexplay (a
+  feature step), rerun alone on this file: its known issue of gate5 and gate7, unchanged (corr 0.1109, head 39.0).
+- **On the DN2:** the drum AMP fix measured on its branch build (silent machine switches); this file in slot 1 boots,
+  healthy state 5. The VOICE-held + USB SysEx check and DRUM with AMP ON: before the push.
+- What is new since the last test builds: the cue screen (routing, MIX/VOL kept, crossfade, [TRK] purple), the drum
+  AMP fix, Multitone stage 1's read-only question (releases/v1.0.md).
+
+## Multitone 1.0.0 (5 Dec 2026, stage 1 7c56e825, CLEARED)
+
+- **File:** DN2multitone_v1.0.0.syx (SHA-256 7c56e825a9dd1e15b5a18b572948abea6a99dcfd38c38ede7f34bddeed6f5a7d),
+  stage 1 of main 8864541d. Flashed on the DN2 4 Dec by Claude (flash_cli, YES through the remote UI) on the User's
+  "flash it now". The full stage-1 gate after (`ship_gate.py --profile stage1`, sandbox, main 8864541d, the Wishes
+  guest 12ca3637 of the same tree): **CLEARED TO FLASH**, 6944 s, no known issues; byte for byte the flashed file.
+- **Loading a Wishes project from stock 1.12** shows only the slot check's question again, "MADE WITH WISHES 1.0 /
+  OPEN READ-ONLY? Y/N" (YES: the project opens write-protected, SAVE AS works; NO: nothing loads). The type guard's
+  own window, its every-slot hold and its deferred power-off write are removed; it keeps only the SAVE that keeps an
+  untouched sound's machine type (B2). On the DN2 (5 Dec): a project saved with Wishes, loaded from stock and answered
+  NO, checked by the User ("it works"); stock stayed on UNTITLED.
+- Offered in Multitone's installer (the multitone repository's site/multitone.json, its first cleared build;
+  merged there as af071c8, not pushed yet).
+
+## DN2 slots (5 Dec 2026)
+
+- On the User's request the DN2 holds only the Wishes build to be released: slot 1 = main 12ca3637
+  (DN2wishes_v1.0.0_main_12ca3637_TEST.syx, SHA-256 12ca3637ffa4c5a70ceca4f8c0d6db6aa4f7d3dc0ed1fbf07ebe5f395b727670:
+  the v1.0.0 candidate with the drum AMP fix and the cue screen), booted, healthy state 5; slots 2 and 3 forgotten.
+  Its full gate (gate9) did NOT clear: dialogs, mixcpu and readout failed (all passed on main af5ecb2d); the cause is
+  being looked for.
+
 ## Our notices in the message box (3 Dec 2026, TEST build, main 3feb6253)
 
 - **File:** DN2wishes_v0.80.1_12-03_linknote_3feb6253_TEST.syx (SHA-256

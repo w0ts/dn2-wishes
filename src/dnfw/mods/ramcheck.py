@@ -79,6 +79,20 @@ def named(stock: bytes, content: bytes) -> list[tuple[int, int]]:
     return sorted(set(found))
 
 
+def repointed(mod) -> list[tuple[int, int, str]]:
+    """A mod's edits that replace one of stock's 32-bit absolute references, and nothing else, as "pointer" spans
+    (`not_addresses`): 4 bytes that named stock code now name ours (waverider: wish_memcpy_stub's 687,
+    wish_memset_stub's 307, the attribute rows' 3). The word read 2 bytes in is the new pointer's low half and stock's
+    next opcode (0x46a44684 then 0x4a82 reads 0x46844a82, 2026-12-03), never an address; the pointer itself is still
+    checked. Kept here, not in the mod, so the mod's module (read by every emulator step) does not change for it"""
+    spec, base = getattr(mod, "SPEC", None), getattr(mod, "BASE", None)
+    if not spec or base is None or "edits" not in spec or "stock_length" not in spec:
+        return []
+    end = base + spec["stock_length"]
+    return [(e["va"], e["va"] + 4, "pointer") for e in spec["edits"]
+            if len(e["stock"]) == len(e["new"]) == 8 and base <= int(e["stock"], 16) < end]
+
+
 def undeclared(stock: bytes, content: bytes, ram, not_ram=(), spans=()) -> list[tuple[int, int]]:
     """(where, value) for each named address no declared range holds.
 
@@ -103,7 +117,9 @@ def undeclared(stock: bytes, content: bytes, ram, not_ram=(), spans=()) -> list[
 #     a struct's other fields or padding), never an address, and is not counted; the pointer itself is checked as
 #     anywhere (its target must be declared). The User approved this rule 2026-11-18 as the root fix for the seam
 #     false alarms (it replaces the pointer-table-only rule: fxp_delay's 6-byte {label, def} entries read
-#     0x468c0000 at a pointer's low half + def + padding);
+#     0x468c0000 at a pointer's low half + def + padding). 2026-12-03: a mod's edit that replaces one of stock's
+#     32-bit absolute references with its own (4 bytes, nothing else: waverider's memcpy/memset references) is such
+#     a pointer too (`repointed`); the word 2 bytes in is its low half and stock's next opcode;
 #   anywhere else: a word inside a printable run of 6 bytes or more, or of 4 or more ending in NUL (a C string,
 #     "Flex\0"), is text, not an address.
 def not_addresses(found, content: bytes, spans) -> list[tuple[int, int]]:

@@ -1247,6 +1247,35 @@ void ins_title_poll(void)
     was = up;
 }
 
+/* page.c wr_poll, every UI pass (2026-12-04, v1.0.0's gate: matrix popglass): stock's title strip (the page name or a
+ * pop-up's text; its view, class 0x402008E8, +164 its slide, 0 out .. 10 in) moves only when the screen is drawn in
+ * full, since upstream v0.80 draws it again over our pages, and our pages' alone updates (the routes and DEST popups,
+ * the scope, the meters, the overview, the moving lines) leave the title bar as the last full draw left it: a strip
+ * sliding in or out stayed half way. 1 while it is not at rest (at rest: fully in with the title's countdown running,
+ * or out with it over), and page.c asks the full redraw */
+int ins_strip_moving(void)
+{
+    static int last __attribute__((section(".data"))) = 0;
+    u32 pv = view_of(0x402008E8u);              /* walked every pass (2026-12-04): a pointer kept from an earlier pass
+                                                 * outlived its view, the strip off the screen, its object's words still
+                                                 * there: a slide-out due on every pass, a full redraw each (mixovw's cost) */
+    static int shown __attribute__((section(".data"))) = 0;
+    if (!pv) {                                  /* gone: one full draw more the pass it goes (its last slide row is
+                                                 * still on the glass: matrix popglass), then none */
+        int went = shown;
+        shown = last = 0;
+        return went;
+    }
+    shown = 1;
+    int c = *(volatile int *)(pv + 164);
+    u8 *m = title();
+    int t = m ? *(volatile int *)(m + 0x4C) : 0;
+    int moved = c != last;                      /* (a draw moves the slide and draws where it was: one more after it
+                                                 * stops, or its last row stays: measured, 1 -> 0 left row 0 lit) */
+    last = c;
+    return moved || (c < 10 ? (c > 0 || t > 0) : t <= 0);
+}
+
 void ins_title_icon(void *c)
 {
     extern void *wr_screen_obj;

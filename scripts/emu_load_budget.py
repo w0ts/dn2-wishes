@@ -283,7 +283,7 @@ def twin(e, sym, build, t, n):
     return got, ref, mh == ms
 
 
-A2_TYPE, JUNO_TYPE, MOD_AT = 51, 50, 20 + 2 * 37   # (22, 23 until 2026-11-18)   # the PARA engines' machine type values; the sound's MOD (PARA)
+A2_TYPE, JUNO_TYPE, MOD_AT = 51, 57, 20 + 2 * 37   # (22, 23 until 2026-11-18; JUNO 50 until 2026-11-29, 57 since 12-04)   # the PARA engines' machine type values; the sound's MOD (PARA)
 
 
 PV_CHORD = 8 + 10 * 16                              # csrc/para/one.h: pv_chord (live, track, seq, pad, ages, then 10

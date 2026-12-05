@@ -14,8 +14,8 @@
  *               receiver (7D 03) does not take: F0 00 20 3C 7D 01 from USB only (as Wishes' link.c smp_rx), the
  *               reply sent through stock's sender as the receiver's are; every other message goes on to stock;
  *   s1dbg_poll  from mt1_poll (s1member.c), the UI loop's redraw test, every pass and on every boot: devtest.c's
- *               dt_poll (the queued keys, their release, the auto-disarm), and the type guard's question (s1type.c);
- *               with a 0 screen, once from mt1_member_late on a member boot: the type guard's two sites patched.
+ *               dt_poll (the queued keys, their release, the auto-disarm), and s1type.c's keep-on-top of the
+ *               kernel's question; with a 0 screen, once from mt1_member_late on a member boot: the type guard's two sites patched.
  * Inert unless a host talks to it: stock 1.12 has no REMOTE CONTROL setting, so the reads answer always (they change
  * nothing) and the keys only after the host's ARM handshake (a nonce, ten seconds to confirm), disarmed after ARMTIME
  * (300 s) without a command; nothing is armed at power-on. Nothing here writes flash or the frame; the one +Drive
@@ -166,6 +166,6 @@ int s1dbg_poll(void *screen)
         s1t_boot();                               /* the type guard's two sites (s1type.c) */
         return 0;
     }
-    s1t_poll(screen);                             /* its question and its hold (nothing on a STOP boot) */
+    s1t_poll(screen);                             /* the kernel's question kept on top (nothing on a STOP boot) */
     return dt_poll();
 }

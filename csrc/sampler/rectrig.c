@@ -804,6 +804,8 @@ void ms_frame(void *dst, const void *src, u32 n)
         for (u32 s = 86; s <= 88; s++)
             f[FRAME_SLOT(v, s)] = (u16)((f[FRAME_SLOT(v, s)] * g) >> 8);
     }
+    extern void cue_fade(volatile u16 *f);
+    cue_fade(CTL_FRAME);                              /* v1.0.1: the cue switch's crossfade (csrc/cue/cue.c) */
 }
 
 int rt_q_waiting(void)                          /* a QREC take not started yet */

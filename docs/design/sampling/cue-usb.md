@@ -259,3 +259,117 @@ as before. jank's side (not made here; spec for the jank session): `core/jank_dn
 (an older DN2 answers bit 1 with status 2, which jank reads as "no live control"); `d->st.push` (byte 1) is then a role
 mask, not 0/1. Checked: `emu_cue` (LIVE ON 2 enters cue mode, 3 refused) and `emu_usb_notice` (LIVE ON 2: on, MIXER
 answered, no note push; 4 refused; 0 off).
+
+## 9. "BRIGHT leaves the track on the main" (the User on the DN2, 2026-12-04): measured
+
+On the DN2 (Wishes v1.0.0, the FM-1 as the DAC host: LIVE ON {1, 2}, reading IN 0x83) the User held [TRIG] 0.4 s in cue
+mode; the key went bright purple and the track still played. The User's ruling: the cue overrules stock's AUDIO ROUTING
+TO MAIN, whatever that setting is.
+
+**Stage 2's DSP check had never been run.** Section 4 planned "runner: frame +0x2c bit t -> main bus without track t";
+section 5 measured only the ColdFire's words (the settings -> 0x80005374 -> frame +0x2c), and `emu_cue` checks only those
+words. Both are now measured, on v1.0.0 (sha256 5ac87d69...) [M]:
+
+- **Runner, `cuemain`** (`scripts/sharc_cuemain_step.py`, part `sharc:cuemain`): a sine in the voice slots, frames poked
+  as the cue writes them, stock image and build side by side. DM(0x257aa8) at the main-bus loop = the frame's word every
+  block; solo: the main bus 0.84 peak with no cue, 0.0 with BRIGHT and 0.0 with stock's TO MAIN off; mix with BRIGHT:
+  the bus = the other tracks' blocks summed, T left out, exactly; T's block and its TDM pair as with no cue; the build's
+  bus, mix words, blocks and TDM 0..13 = stock's bit for bit in every scenario (the cue changes no DSP code). 23 PASS.
+- **Coupled, `cuebus`** (`scripts/emu_coupled_cue.py`): a stock note on track 2 (ui800M), cue_set BRIGHT, the
+  ColdFire's own frames into the DSP. Every period +0x2c = 0x2, the voice's three send words 0, DM(0x257aa8) = 0x2; the
+  loop's adds (both buses, read before and after it, sw 0x1c2038 -> 0x1c2076) = the other tracks' blocks with residual
+  0.0, where adding T would leave T's whole size (1.0 x T); T's block sounds (0.012). Cue off: the loop adds T again
+  (residual 0.0), its sends back. Stock's TO MAIN off for T through 0x40025a58 (its menu's copy): the DSP leaves T out
+  the same way, and a BRIGHT on and off over it keeps 0x80005374 = the setting (bit T set).
+  With one of ours on the track (`--ours 52`, DRONE) the loop leaves it out the same way (residual 0.0).
+- No rewrite race: cue_frame and the frame fill both run in the audio interrupt, cue_frame first (`smp_mod_apply`), and
+  0x40025a58 runs only on a settings change; the coupled frames carried the bit every period.
+
+So in both emulators BRIGHT takes the track off the main bus (and so off the master chain, MAIN OUT, the DN2's
+headphones and TDM 0/1), with stock machines and over stock's own setting. **What the DN2 showed is not reproduced.**
+Not measured, for the device test:
+
+1. **The FM-1's headphones carry the cued track by design.** The FM-1 plays only the IN pair (optimist
+   `docs/LAUNCHPAD-DN2-DESIGN.md`, stage 2), and the IN pair while a track is cued is the headphone mix: main x (127 - B) /
+   127 + track x B / 127, B 64 by default. The track is in it at about half level, DIM or BRIGHT; only the DN2's own
+   outputs lose it. Heard on the FM-1, BRIGHT and "still on the main" sound alike; MAIN OUT is the place to listen.
+2. **The hold may have been read as DIM.** HOLD_FR is 600 frames = 0.4 s exactly, measured from the press's pop to the
+   first repeat or the release; DIM and BRIGHT light the same LED (97). LIVE STATUS byte 126 (1 DIM, 2 BRIGHT) says which.
+3. **What the emulators do not hold:** the coupled harness does not compute the master mix (0x268438 reads 0.693, TDM
+   0/1 full scale, with no note at all), so the stages after the main bus are checked only through the bus.
+
+## 10. v1.0.1: USB OR main out, the cue screen (the User, 2026-12-04)
+
+The User's rule: **"audio goes to USB OR main out"**. A cued track plays on USB and not on main out; every other track
+plays on main out and not on USB, blended by the cue / main fader. Then: "when we double tap funct: the screen should
+swich to a screen with two knobs. Knob A: main/cue mix for the usb out (default 127 and remember the setting globally)
+Knob B: usb volume out (default 127 and rememebr the sertting globally)"; on the questions: "dont reinvent the wheel".
+
+**Routing** (`csrc/cue/cue.c cue_frame`):
+
+- **Every cue leaves main out.** DIM (a tap) now routes exactly as BRIGHT (a hold): TO MAIN's bit in 0x80005374 and the
+  frame, the track's three send cells 0. The User did not say whether the two should still differ; both states stay
+  (LIVE STATUS 126, CUE SET 76 modes 1 / 2, the same LED 97) so the FM-1's and jank's parsers stay right, and they
+  route the same.
+- **The fader applies with no cue too**, while cue mode's conditions hold (`jank_dac`, section 8): USB = main x
+  (127 - MIX) / 127. `cue_poll` (the UI task) stores `cue_dac`; the audio ISR reads it, never `jank_dac` itself. In
+  `skl_usbout`'s cue path y is main again with d4 = 0: the same two channel reads and two products a sample as stock's
+  stereo USB OUT MAIN. Outside those conditions the USB pair is stock's, as before.
+- **MIX starts at 127 (the cue alone).** With nothing cued and MIX at 127 the USB pair is **silent** until MIX moves
+  toward main: the FM-1's / jank's headphones hear nothing at the first power-on until the knob is turned. That is the
+  rule as given (the User's ruling, kept).
+
+**The cue screen** (`csrc/cue/page.c`, drawn by `page.c wr_screen` before every other page of ours): today's cue mode,
+unchanged (FUNC clicked, then pressed and held, only with jank / the FM-1 as the DAC; the purple [TRIG] LEDs as
+before). While FUNC is held in it the glass shows: a title bar as stock's ("CUE", the cued track T1..T16 or "--" at its
+right end), and two knobs in stock's own cell widgets and places (`widgets.h`, as the send pages' second page):
+
+| knob | label | value | role |
+|---|---|---|---|
+| A | MIX | `cue_bal` 0..127 | the main / cue mix of the USB out: 0 main alone, 127 the cue alone (until v1.0.0: knob B) |
+| B | VOL | `cue_vol` 0..127 | the USB out volume, reported to the host in LIVE STATUS (until v1.0.0: knob A) |
+
+Every knob is the cue screen's while it is up (C..H dropped: the page under it is not turned blind); stock's page
+comes back when FUNC is let go. Nothing of ours is drawn alone over it (the `lcm` rule, as the JANK page), and
+stock's pop-up strip and the send pages' 1/2 tag are not drawn over it.
+
+**Remembered globally** (`csrc/jump/jump.c`): the instrument's setting, not a project's, in Wishes' settings sector WSET
+(0x5FFD00): word 4 = `'CU' << 16 | VOL << 8 | MIX`, word 5 its complement. Words 0..3 are as before, so an earlier build
+reads this WSET as its own (and writes words 4.. as 0: MIX and VOL back to 127, nothing else lost); DN2S (upstream's)
+gets words 4.. = 0 as before. `cue.c` puts the two values once, when cue mode is left with one of them turned
+(`set_cue_put`); `jmp_poll` (the UI task) writes WSET and DN2S at its next pass, as for every other setting; never the
+audio ISR, never per detent. A put before the +Drive is read waits for the read, then is written with the sectors'
+other settings as read. CUE SET's values (the host's) are not written.
+
+**[TRK] held** (stock's track select on the [TRIG] keys: the selected track red, the others white). The User (the
+same day, after trying the first v1.0.1 test build): "we dont change anything for non cued tracks. cued track are
+dimmed puprle when not selected, bright purple when selected", "only while the pruple cue mode is available". So
+only while cue mode is available (`cue_dac`) and a track is cued, `cue_led` (the same claim in `rec.c bn_led_walk`, the
+first write wins) lights the cued track's key 97 when it is the selected track (`UI_TRACK`), 83 when not; every other
+key, and everything with nothing cued or without jank, is stock's. `cue_poll` asks a compose when [TRK]'s state or the
+selection changes while it claims.
+
+**The switch's crossfade** (the User, the same day, from the FM-1's side: "when switching track cue there are little
+glitches. we should do a short xfade on the dn2 (usb and main out)"; the FM-1 measured its stream clean, 0 drops, 48
+frames a packet). The main bus takes a track whole or leaves it: TO MAIN is a bit tested in stock's main-bus loop
+(section 1.1), with no gain, and a ramp there would be stock DSP code (section 1.5, the stockout rules). So the switch
+is made in silence, on the ColdFire alone (`cue.c cue_route_now`, `cue_fade`): the tracks a switch moves (the one
+leaving the cue, the one entering it) fade out over 8 frames, the routing words (TO MAIN's bit, the send cells, the USB
+pair's channels) change at 0, then the tracks fade in over 8 frames. 8 frames of 1/1500 s each way: 5.3 ms out, 5.3 ms
+in, 10.7 ms in all. The fade scales what the frame carries (as MUTE SRC does, `rectrig.c ms_frame`, which now calls
+`cue_fade` last): the moved tracks' voices' LEVEL (frame byte 116 + 2v) and three sends; the cued track's USB share
+(d4) with it. A new cue during a fade goes on from where the fade is. A DIM / BRIGHT change on the same track moves
+nothing and fades nothing. Without jank as the DAC (a host's CUE SET alone) the USB pair goes back to stock's USB OUT at
+the switch, as before (not that path's use).
+
+**CUE SET 76 / LIVE STATUS:** byte layout unchanged: 129 = VOL (`cue_vol`), 130 = MIX (`cue_bal`); CUE SET's optional
+bytes are `vol, mix` in that order. Only which knob turns which changed.
+
+**Checks:** `cue` (`scripts/emu_cue.py`): DIM's TO MAIN bit and sends 0; the no-cue fader with and without jank; the USB
+pair per case; the cue screen on the glass (PNGs); MIX / VOL on A / B; the settings sector (served +Drive): written
+once on leaving, nothing while FUNC is held, read back at power-on; [TRK] held with and without a cue, selected or not, jank gone. `cuebus` (`scripts/emu_coupled_cue.py`): a DIM run
+with BRIGHT's five links. `sharc:cuemain`: the frame words are the same for both modes. The crossfade: `cue`'s xfade (the
+USB pair read every frame across cue on, off, on, moved: no step above 1/8 of the track's level, TO MAIN's bit changed at
+the frame the track's USB share is 0) and `cuebus`'s link 11 (the note held: the DSP's TO MAIN bit flips only while T's
+block is silent, the USB gain and the frame's LEVEL step at most 1/8 a block; `--break hard`, the words switched in one
+frame as before, is its negative control).

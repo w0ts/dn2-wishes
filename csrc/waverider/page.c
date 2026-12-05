@@ -443,6 +443,7 @@ void wr_screen(void *screen, void *canvas)
     extern void ins_title(void);
     extern void wpop_begin(void);
     extern void wpop_draw(void *canvas);
+    int ttl_icon = 0;                           /* ins_title_icon drew this frame (again after stock's strip, below) */
     wpop_begin();                               /* the list popup: offered as the page draws */
     { extern void fxp_begin(void); fxp_begin(); }   /* the send pages' second page (csrc/fxpage) */
     { extern void vm_begin(void); vm_begin(); }     /* PARA on the VOICE menu's B (csrc/para) */
@@ -476,12 +477,16 @@ void wr_screen(void *screen, void *canvas)
     extern void pf_draw(void *canvas);
     extern int jk_visible(void);                /* 2026-11-25: live control's JANK page (csrc/livectl/jank.c) */
     extern void jk_draw(void *canvas);
+    extern int cue_visible(void);               /* v1.0.1: the cue screen (csrc/cue/page.c) */
+    extern void cue_draw(void *canvas);
     {   /* (2026-11-19: the scope covers TRIG page 2's SLD and SLEN too: E and F are its, not the slides') */
         extern int scope_visible(void);
         sl_screen(1, rec_visible() || slc_visible() || smp_fb_visible() || smp_list_visible() || scope_visible()
-                     || tn_visible() || pf_visible() || jk_visible());
+                     || tn_visible() || pf_visible() || jk_visible() || cue_visible());
     }
-    if (jk_visible())                           /* the JANK page, over SETTINGS (jank.c) */
+    if (cue_visible())                          /* v1.0.1: the cue screen while cue mode is held (csrc/cue/page.c) */
+        cue_draw(canvas);
+    else if (jk_visible())                      /* the JANK page, over SETTINGS (jank.c) */
         jk_draw(canvas);
     else if (pf_visible())                      /* v0.69: PERFORM (csrc/sampler/perf.c) */
         pf_draw(canvas);
@@ -541,7 +546,8 @@ void wr_screen(void *screen, void *canvas)
         {   /* the item's icon in the title bar while it names the page (csrc/inserts/ins.c; not under a list of ours) */
             extern void ins_title_icon(void *canvas);
             extern int isel_up(void);
-            if (!msel_visible() && !isel_up())
+            ttl_icon = !msel_visible() && !isel_up();
+            if (ttl_icon)
                 ins_title_icon(canvas);
         }
         wpop_draw(canvas);                      /* the list popup, over the page */
@@ -556,11 +562,20 @@ void wr_screen(void *screen, void *canvas)
      * the overview and live control's messages, which stay over everything. Not over the browser and the sample
      * list: they own the title bar (the path, AUTO) and the keys, so a pop-up there is the page's underneath
      * ("Oneshot (1/2)" over the browser's path, measured 2026-12-02) */
-    if (!smp_fb_visible() && !smp_list_visible()) {
+    if (!smp_fb_visible() && !smp_list_visible() && !cue_visible()) {   /* (v1.0.1: nor over the cue screen) */
         extern u32 smp_view_of(u32 want);
         u32 popv = smp_view_of(0x402008E8u);
-        if (popv)
+        if (popv) {
             ((void (*)(void *, void *))0x400F8716u)((void *)popv, canvas);
+            /* 2026-12-04 (v1.0.0's gate: insel, f2page, updown): the page name's strip stays up as long as the name
+             * is shown, so this redraw covered our title-bar marks for good; they are drawn again over it, as before
+             * v0.80, unless one of our list popups is open over the page */
+            extern void ins_title_icon(void *canvas);
+            extern int wpop_shown(void), mxp_visible(void), ldp_visible(void);
+            if (ttl_icon && !wpop_shown() && !mxp_visible() && !ldp_visible())
+                ins_title_icon(canvas);
+        }
+        { extern void fxp_tag_again(void *canvas); fxp_tag_again(canvas); }   /* the send pages' 1/2 tag (csrc/fxpage) */
     }
     extern void mtr_draw(void *canvas);
     mtr_draw(canvas);                           /* the system meter's box (and the load labels), over everything */
@@ -570,7 +585,7 @@ void wr_screen(void *screen, void *canvas)
     extern void ps_draw(void *canvas);
     extern int pt_visible(void);                /* 2026-11-30: live control's PRESET preview modal (csrc/livectl/preset.c) */
     extern void pt_draw(void *canvas);
-    int lcm = lc_msg_visible() || jk_visible() || ps_visible() || pt_visible();   /* (2026-11-25: and nothing alone over the JANK page either) */
+    int lcm = lc_msg_visible() || jk_visible() || cue_visible() || ps_visible() || pt_visible();   /* (2026-11-25: and nothing alone over the JANK page either) */
     { extern int ovw_visible(void); extern void ovw_draw(void *canvas); extern void ovw_end(void *canvas, int drew);
       if (ovw_visible()) ovw_draw(canvas);     /* a page key's overview, held a second, over the meter's icons too
                                                  * (its own title bar carries its figures; csrc/inserts/ovw.c) */
@@ -608,8 +623,8 @@ int wr_env2_covers(void)
 {
     extern int sn_up(void), rec_visible(void), slc_visible(void), smp_fb_visible(void), smp_list_visible(void);
     extern int msel_visible(void), ins_visible(void), scope_visible(void), env2_visible(void);
-    extern int tn_visible(void), jk_visible(void);
-    return !sn_up() && !jk_visible() && !tn_visible() && !rec_visible() && !slc_visible() && !smp_fb_visible() && !smp_list_visible()
+    extern int tn_visible(void), jk_visible(void), cue_visible(void);
+    return !sn_up() && !cue_visible() && !jk_visible() && !tn_visible() && !rec_visible() && !slc_visible() && !smp_fb_visible() && !smp_list_visible()
            && !msel_visible() && !ins_visible() && !scope_visible() && env2_visible();
 }
 
@@ -744,6 +759,8 @@ int wr_poll(void *screen)
     extern int ps_poll(void *screen);
     int xfer = ps_poll(screen);                 /* 2026-11-28: a sample transfer active (csrc/sampler/pause.c): the work that
                                                  * can wait is skipped below and in mtr_poll, its message over the page */
+    { extern int ins_strip_moving(void); if (ins_strip_moving()) SET_DIRTY(screen); }   /* stock's title strip sliding:
+                                                 * drawn in full, never left half way by the alone updates below (ins.c) */
     mtr_poll(screen);                           /* the system meter, FUNC tapped then held, every page (csrc/meter) */
     { extern void ovw_poll(void *screen); ovw_poll(screen); }   /* the page keys' overviews, FX's tap (csrc/inserts/ovw.c) */
     extern void wpop_poll(void *screen);

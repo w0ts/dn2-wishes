@@ -137,7 +137,7 @@ def test_the_table_covers_every_place_the_firmware_has():
     assert len(t["mnm"]) == len(names)
     for name, cost in zip(names, t["mnm"]):
         assert (cost == 0) == (name == "REMOVED"), name          # a place with no cost would be a free voice
-    for name in ("DRONE", "TB303", *MM.MONO_ENGINES):          # (2026-11-29: JUNO dropped)
+    for name in ("JUNO", "DRONE", "TB303", *MM.MONO_ENGINES):  # (JUNO: out 2026-11-29 .. 12-04)
         assert t["mnm"][names.index(name)] == t["engines"][name], name
     for M in MM.CF_ALL:                                          # DRUM's types: the dearer of start and worst
         if getattr(M, "HOST", "") == "DRUM":

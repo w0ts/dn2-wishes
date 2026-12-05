@@ -66,22 +66,56 @@ def _halfrate_args() -> bytes:
     return (bytes.fromhex("48574eb9") + struct.pack(">I", _spec()["c_text_symbols"]["lh_args"]) + bytes.fromhex("588f"))
 
 
+def _route_probe() -> bytes:
+    """DN2_ROUTE_PROBE (a test build's, 2026-11-21): jsr mx_probe between stock's evaluator and the matrix; without it,
+    nothing"""
+    from dnfw.waverider import pages
+    if not pages.route_probe_on():
+        return b""
+    return bytes.fromhex("4eb9") + struct.pack(">I", _spec()["layout"]["mx_probe"])
+
+
+def _sram_k() -> tuple[int, int, int]:
+    """(SP_K, SP_K_TOP, SP_KGUARD) from csrc/include/sram_pool.h: order 4's stack in the on-chip SRAM"""
+    text = (ROOT / "csrc/include/sram_pool.h").read_text()
+    val = {m.group(1): int(m.group(2), 0)
+           for m in re.finditer(r"#define\s+(SP_K|SP_K_BYTES|SP_KGUARD)\s+(0x[0-9A-Fa-f]+|\d+)u?\b", text)}
+    assert re.search(r"#define\s+SP_K_TOP\s+\(SP_K \+ SP_K_BYTES\)", text), "sram_pool.h's SP_K_TOP"
+    return val["SP_K"], val["SP_K"] + val["SP_K_BYTES"], val["SP_KGUARD"]
+
+
 def test_the_frames_evaluator_call_goes_through_the_pre_pass_into_stocks_then_the_matrix():
+    """2026-12-02 (sram-r2a, 45845784; docs/design/system/sram-pool-round2.md #8): order 4 runs on its own stack K in
+    the on-chip SRAM (csrc/include/sram_pool.h SP_K): the caller's SP kept on K, the seven arguments copied from the
+    caller's stack, the guard below the stack written at the entry and checked at the exit, the caller's SP back"""
     from dnfw.waverider import coldfire as CF
     e = _edit(CF.MOD_EVAL_SITE)
     assert bytes.fromhex(e["stock"]) == CF.MOD_EVAL_STOCK == bytes.fromhex("4eb940137a06")
     new = bytes.fromhex(e["new"])
     lay = _spec()["layout"]
     assert new == bytes.fromhex("4eb9") + struct.pack(">I", lay["mod_eval"])
-    want = (bytes.fromhex("4eb9") + struct.pack(">I", lay["mod_eval_pre"])
+    k, k_top, guard = _sram_k()
+    put_guard = (bytes.fromhex("41f9") + struct.pack(">I", k)                # lea SP_K,%a0
+                 + bytes.fromhex("223c") + struct.pack(">I", guard))         # move.l #SP_KGUARD,%d1
+    want = (bytes.fromhex("204f")                                      # movea.l %sp,%a0: the caller's stack
+            + bytes.fromhex("4ff9") + struct.pack(">I", k_top)         # lea SP_K_TOP,%sp: order 4 on K
+            + bytes.fromhex("2f08")                                    # move.l %a0,-(%sp): the caller's SP
             + bytes.fromhex("4fefffe4")                                # lea -28(%sp),%sp
-            + bytes.fromhex("2eaf0020")                                # move.l 32(%sp),(%sp): the first argument again
-            + b"".join(bytes.fromhex("2f6f") + struct.pack(">HH", 32 + 4 * k, 4 * k) for k in range(1, 7))
+            + bytes.fromhex("2ea80004")                                # move.l 4(%a0),(%sp): the first argument again
+            + b"".join(bytes.fromhex("2f68") + struct.pack(">HH", 4 + 4 * n, 4 * n) for n in range(1, 7))
+            + put_guard + bytes.fromhex("20c1") * 3 + bytes.fromhex("2081")   # the guard: move.l %d1,(%a0)+ x3, (%a0)
+            + bytes.fromhex("4eb9") + struct.pack(">I", lay["mod_eval_pre"])
             + _halfrate_args()                                         # (DN2_LFO_HALFRATE: lh_args on the copies)
             + bytes.fromhex("4eb940137a06")                            # stock's evaluator, the seven arguments in place
+            + _route_probe()                                           # (DN2_ROUTE_PROBE: mx_probe)
             + bytes.fromhex("4eb9") + struct.pack(">I", lay["mx_eval"])   # then the matrix (csrc/matrix), B still first
             + bytes.fromhex("4eb9") + struct.pack(">I", lay["smp_lfo_fix"])   # v0.65.1: each sample voice's SAMP keeps its bank
-            + bytes.fromhex("4fef001c4e75"))                           # lea 28(%sp),%sp ; rts
+            + bytes.fromhex("4fef001c")                                # lea 28(%sp),%sp
+            + put_guard                                                # the guard still whole?
+            + bytes.fromhex("b298660c" "b2986608" "b2986604")          # cmp.l (%a0)+,%d1 ; bne.s 8f (x3)
+            + bytes.fromhex("b2906706")                                # cmp.l (%a0),%d1 ; beq.s 9f
+            + bytes.fromhex("52b9") + struct.pack(">I", lay["sp_kbad"])   # 8: addq.l #1,sp_kbad
+            + bytes.fromhex("2e574e75"))                               # 9: movea.l (%sp),%sp ; rts
     assert _chunk(lay["mod_eval"], len(want)) == want
 
 

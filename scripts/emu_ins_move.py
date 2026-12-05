@@ -11,6 +11,8 @@ keeps its records at 0x6E0500..0x6E05FF, so ours moved to 0x5FF000 + 2 p + c, th
    mark: each whole old copy copied byte for byte to the same copy of the same record at the new place,
    the mark written, the old sectors never written; the working copy's inserts loaded;
 2. LOAD 7: project 7's inserts, from the newer copy, as v0.67.5 saved them;
+   (2026-11-28, fx1-swap: INSERT 2 is gone; a loaded slot 2 is moved to an FX 1/3 swap or dropped, ins.c migrate2:
+   in 1. and 2. INSERT 1 as saved, INSERT 2 OFF, each recorded slot 2 counted moved or dropped)
 3. PERFORM on project 0, whose PERFORM sectors (0x6E0500/1) hold the old working copy: eight empty
    macros (the old record refused), and on project 7 (no record): empty too;
 4. a second power-on: the mark found, nothing copied again, nothing written but the working copy;
@@ -47,7 +49,7 @@ def record(p, seq, slots):
     w = [MAGIC, 1, p, seq] + [0] * 124
     body = bytearray(256)
     for (t, j), f in slots.items():
-        body[8 * (4 * t + j):8 * (4 * t + j) + 8] = bytes(f)
+        body[8 * (2 * t + j):8 * (2 * t + j) + 8] = bytes(f)
     w[W_REC:W_REC + 64] = list(struct.unpack(">64I", bytes(body)))
     w[W_CHECK] = check(w)
     return struct.pack(">128I", *w)
@@ -77,13 +79,21 @@ def run(cx):
         out = {}
         for t in range(16):
             for j in range(2):
-                y = sel[4 * t + j]
+                y = sel[2 * t + j]
                 at = ((t * 2 + j) * 14 + y) * 6
-                out[(t, j)] = (y, mod[4 * t + j]) + tuple(kv[at:at + 6])
+                out[(t, j)] = (y, mod[2 * t + j]) + tuple(kv[at:at + 6])
         return out
 
     def want(slots):
-        return {(t, j): slots.get((t, j), (0, None))[:2] for t in range(16) for j in range(2)}
+        """INSERT 1 as recorded; INSERT 2 OFF once loaded (2026-11-28, fx1-swap: ins.c migrate2 moves an old slot 2 to
+        an FX 1/3 swap or drops it)"""
+        return {(t, j): slots.get((t, j), (0, None))[:2] if j == 0 else (0, None) for t in range(16) for j in range(2)}
+
+    def slot2(slots):
+        return sum(1 for (_t, j), f in slots.items() if j == 1 and f[0])
+
+    def moved2():
+        return i32("ins_migrated") + i32("ins_dropped")
 
     def got_short(ins):
         return {k: (v[0], v[1] if v[0] else None) for k, v in ins.items()}
@@ -125,6 +135,7 @@ def run(cx):
     # 1. power-on: the move
     n0 = len(wlog)
     copied0 = i32("ins_st_copied")
+    m0 = moved2()
     power_on()
     w1 = [s for s, _ in wlog[n0:]]
     copies = {s - OLD + NEW: d for s, d in old.items()}
@@ -136,13 +147,15 @@ def run(cx):
           "written, the old sectors not written; the working copy's inserts loaded"] = (
         i32("ins_st_moved") == 1 and i32("ins_st_copied") - copied0 == 3 and same and mark_ok
         and all(disk.get(s) == d for s, d in old.items()) and not [s for s in w1 if OLD <= s < OLD + 0x200]
-        and got_short(inserts()) == want(work))
+        and got_short(inserts()) == want(work) and moved2() - m0 == slot2(work))
 
     # 2. LOAD 7: the newer copy's inserts
+    m7 = moved2()
     a7 = os_load(7)
     ins7 = inserts()
     facts["2 LOAD 7: project 7's inserts from its newer copy, as v0.67.5 saved them"] = (
-        a7 == 7 and all(ins7[k] == v for k, v in p7_new.items()) and got_short(ins7) == want(p7_new))
+        a7 == 7 and all(ins7[k] == v for k, v in p7_new.items() if k[1] == 0) and got_short(ins7) == want(p7_new)
+        and moved2() - m7 == slot2(p7_new))
 
     # 3. PERFORM: project 0's sectors hold the old working copy; project 7 has no record
     put("pf_owner", -2)
