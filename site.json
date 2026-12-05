@@ -6,6 +6,7 @@
     {"href": "manager.html", "label": "Manager"},
     {"href": "presets.html", "label": "Presets"},
     {"href": "controller.html", "label": "Ableton Link + Launchpad X", "match": ["controller*.html"]},
+    {"href": "cue.html", "label": "Cue"},
     {"href": "help.html", "label": "Help"}
   ],
   "checks": [
@@ -20,7 +21,7 @@
      "why": "the cleared Multitone stage-1 builds (the installer the builder mounts where Multitone is missing; empty: blocked)"},
     {"run": "python3 scripts/make_manager.py \"$OUT/manager.html\"",
      "why": "Multitone's manager page in Wishes' header, Wishes' own Sample import as its Samples tab"},
-    {"copy": ["site/samples.html", "site/help.html", "site/presets.html"]},
+    {"copy": ["site/samples.html", "site/help.html", "site/presets.html", "site/cue.html"]},
     {"run": "python3 scripts/make_controller.py \"$OUT\"", "why": "the Controller pages (site/controller/)"},
     {"run": "python3 scripts/presets_zip.py \"$OUT/presets\" >/dev/null", "why": "one zip of each presets/ folder, reproducible"},
     {"copy": "site/manifest.webmanifest"},

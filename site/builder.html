@@ -18,6 +18,11 @@ input[type=file] { display: none; }
 ol.phases li[hidden] { display: none; }
 #iLog:empty, #mtInstall:empty, #mtInstallFlash:empty { display: none; }
 #iConn { display: inline-flex; }
+/* the install's progress (the User, 2026-12-05: "the progress should be more clear"): what is happening, a bar, the figures */
+#iBar { display: grid; grid-template-columns: max-content 1fr; gap: 2px var(--sp-3); align-items: center; margin: var(--sp-2) 0; }
+#iBar[hidden] { display: none; }
+#iBar b { font-weight: 600; } #iBar .note { grid-column: 2; font-size: var(--fs-1); }
+#iTrack { height: 8px; background: rgba(0, 0, 0, .1); overflow: hidden; } #iFill { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
 #result .hashes { display: grid; grid-template-columns: max-content 1fr; gap: 2px var(--sp-3); font-size: 14px; margin: var(--sp-1) 0 0; }
 #result .hashes span { overflow-wrap: anywhere; }
 .card .body { padding-top: var(--sp-1); }
@@ -75,6 +80,7 @@ ol.phases li[hidden] { display: none; }
       <li data-k="pick">PICK</li>
     </ol>
     <div class="row"><span id="iState" class="tag"></span></div>
+    <div id="iBar" hidden><b id="iWhat"></b><div id="iTrack"><div id="iFill"></div></div><span id="iFig" class="note"></span></div>
     <div id="mtInstall"></div>
     <div id="mtInstallFlash"></div>
     <div class="row"><button id="iGo" type="button" disabled>Install Wishes</button></div>
@@ -286,6 +292,23 @@ function iStep(k, st, text) {
   if (text !== undefined) li.title = text;
 }
 function iLog(t) { const l = $("#iLog"); l.textContent += new Date().toISOString().slice(11, 23) + " " + t + "\n"; l.scrollTop = l.scrollHeight; }
+// the bar: what is happening now (WHAT), and while the slot is written its share, bytes and time left
+const IB = { t0: 0 };
+function iBar(what, n, total, note) {
+  $("#iBar").hidden = false; $("#iWhat").textContent = what;
+  $("#iFill").style.width = total ? (100 * Math.min(n, total) / total).toFixed(1) + "%" : "0";
+  $("#iFig").textContent = note || "";
+}
+function iProgress(n, total) {
+  if (n === 0) IB.t0 = performance.now();
+  const s = (performance.now() - IB.t0) / 1000, pct = Math.floor(100 * n / total);
+  if (n < total) {
+    const left = n > 0 ? Math.max(1, Math.round(s * (total - n) / n)) : null;
+    iBar(`Writing the slot · ${pct} %`, n, total, `${fmt(n)} of ${fmt(total)} bytes sent${left ? ` · about ${left} s left` : ""}. Keep the DN2 connected.`);
+  } else {
+    iBar("The DN2 checks the slot", n, total, `${fmt(total)} bytes sent in ${Math.round(s)} s; the DN2 reads the slot back and compares its CRC.`);
+  }
+}
 function iSay(cls, text) { $("#iState").className = "tag " + cls; $("#iState").textContent = text; }
 function iDraw() {
   $("#iGo").disabled = !built || I.busy || I.present !== true || !I.conn || !I.conn.connected;
@@ -294,7 +317,7 @@ async function iProbe() {
   const p = I.conn && I.conn.ports;
   if (!p) return;
   if (I.mt) { try { I.mt.abort(); } catch (_) { /* the last port's */ } }
-  const mt = MultitoneFw.createManager({ send: (b) => p.output.send(b), log: iLog, INFO_TIMEOUT_MS: 1500 });
+  const mt = MultitoneFw.createManager({ send: (b) => p.output.send(b), log: iLog, progress: iProgress, INFO_TIMEOUT_MS: 1500 });
   I.mt = mt;
   p.input.addEventListener("midimessage", (e) => { const b = e.data; if (I.mt === mt && b && b.length > 6 && b[4] === 0x7D && b[5] === 0x03) mt.receive(b); });
   let info = null;
@@ -341,7 +364,7 @@ async function iGo() {
   if (src && !confirm(`${srcWarn(built.r)}\n\nsha256 ${built.got}\n\nInstall it into a Multitone slot?`)) return;
   I.busy = true; iDraw(); $("#iLog").textContent = "";
   try {
-    iStep("slot", "on"); iSay("", "slots");
+    iStep("slot", "on"); iSay("", "slots"); iBar("Reading the DN2's slots", 0, 0, "");
     // the slot Wishes is in: by the slot's identity (Multitone protocol 6: the MTID record, registry id WISH; the User,
     // 2026-11-28: "no slot name, id in the protocol"); a DN2 without identity records still has the name this page wrote
     const WISH = (MultitoneFw.REGISTRY.firmwares.find((f) => f.id === "WISH") || {}).number;
@@ -355,18 +378,20 @@ async function iGo() {
       : all.find((x) => x.used && isWishes(x) && !uncleared(x)) || free || all.find(uncleared);
     if (!mine) throw new Error("no free slot");
     if (!confirm(`${name} → slot ${mine.slot}${mine.used ? ` (replaces ${MultitoneFw.slotText(mine)})` : ""}, then PICK.`)) { iStep("slot", ""); iSay("", ""); return; }
-    iSay("", `slot ${mine.slot}`);
+    iSay("", `slot ${mine.slot}`); iBar(`Starting slot ${mine.slot}`, 0, 0, "The DN2 checks the build before anything is written.");
     if (src) await I.mt.install(fw, mine.slot, name, srcNote(built.r));
     else await I.mt.install(fw, mine.slot, name);
     iStep("slot", "done", `slot ${mine.slot}`);
-    iStep("pick", "on");
+    iStep("pick", "on"); iBar("PICK", 1, 1, `Slot ${mine.slot} written and checked; choosing it for the next power-on.`);
     await I.mt.pick(mine.slot);
     iStep("pick", "done", `slot ${mine.slot}`);
     iSay("accent", `${name}: slot ${mine.slot}, picked`);
+    iBar("Done", 1, 1, `Switch the DN2 off and on: Multitone starts ${name} from slot ${mine.slot}. Holding STOP at power-on starts stock 1.12.`);
     I.done = true;
   } catch (e) {
     iSay("err", "stopped");
     iLog(e && e.message || String(e));
+    if (!$("#iBar").hidden) iBar("Stopped", 0, 0, (e && e.message || String(e)) + (e && e.untouched ? " Nothing was written." : " Install again."));
     for (const k of ["slot", "pick"]) { const li = document.querySelector(`#iSteps li[data-k=${k}]`); if (li.dataset.st === "on") li.dataset.st = "fail"; }
   } finally {
     I.busy = false; iDraw();
