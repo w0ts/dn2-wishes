@@ -2,15 +2,13 @@
 
 - 1.12 support.
 - Installs as a Multitone guest into a +Drive slot (never flashed), following the [Multitone protocol](https://w0ts.github.io/multitone/protocol.html).
-- Machines: JUNO, ANALOG (filters SVF, LADR, OTA, DIODE, MS-20), TB-303, PLAITS, SOPHIE, DRONE.
 - Paraphonic mode on ANALOG and JUNO (VOICE page, knob B): a chord through one filter.
-- Insert effects: FUZZ, TAPE, FOLD, CHOR, WIDE, HARM, FDN8, XDLY, SUB, DIST, GATER,
-  RING, JUNO.
 - Modulation matrix.
 - Voice budget: new notes take the voice of an old one before the DSP runs out of time.
 - Seven new LFO waveforms (from dn2mk2).
 - Mixer meters, and !CLIP whenever anything clips.
-- Oscilloscope (hold [TRIG]) and overviews of all 16 tracks (hold SYN, FLTR, AMP, FX, MOD or VOICE).
+- Oscilloscope (hold [TRIG]).
+- Overviews of all 16 tracks (hold SYN, FLTR, AMP, FX, MOD or VOICE).
 - Over 190 tagged presets for every added machine.
 
 ## Machines
