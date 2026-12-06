@@ -2,12 +2,12 @@
   "site": {"name": "Wishes", "prefix": "dn2-wishes", "repo": "https://github.com/w0ts/dn2-wishes", "index": "about.html"},
   "nav": [
     {"href": "about.html", "label": "About"},
-    {"href": "builder.html", "label": "Builder"},
+    {"href": "builder.html", "label": "Installer"},
     {"href": "manager.html", "label": "Manager"},
+    {"href": "help.html", "label": "Manual"},
     {"href": "presets.html", "label": "Presets"},
-    {"href": "controller.html", "label": "Ableton Link + Launchpad X", "match": ["controller*.html"]},
-    {"href": "cue.html", "label": "Cue"},
-    {"href": "help.html", "label": "Help"}
+    {"href": "controller.html", "label": "Controller", "match": ["controller*.html"]},
+    {"href": "cue.html", "label": "Cue"}
   ],
   "checks": [
     {"run": "python3 scripts/web_bundle.py --check-site wishes", "preview": "skip",
