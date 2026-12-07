@@ -6,7 +6,7 @@
     {"href": "manager.html", "label": "Manager"},
     {"href": "help.html", "label": "Manual"},
     {"href": "presets.html", "label": "Presets"},
-    {"href": "controller.html", "label": "Controller", "match": ["controller*.html"]},
+    {"href": "controller.html", "label": "Ableton Link + Launchpad X", "match": ["controller*.html"]},
     {"href": "cue.html", "label": "Cue"}
   ],
   "checks": [
