@@ -36,8 +36,9 @@ jobs:
           else
             BEFORE="${{ github.event.before }}"
             if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then BEFORE="${{ github.sha }}~1"; fi
-            # our own series only: Wishes' releases/ also carries upstream's v0.xx posts, which are not releases of this repository
-            F=$(git diff --name-only --diff-filter=A "$BEFORE" "${{ github.sha }}" -- 'releases/v1.*.md' 'releases/v2.*.md' | tr '\n' ' ')
+            # our own series only: Wishes' releases/ also carries upstream's posts (v0.xx, v1.0x: two parts), which are not
+            # releases of this repository; ours have three parts (v1.1.0, v1.1.1-t1). 2026-12-16: v1.00..v1.05 slipped through
+            F=$(git diff --name-only --diff-filter=A "$BEFORE" "${{ github.sha }}" -- 'releases/v[0-9]*.*.*.md' | tr '\n' ' ')
             echo "files=$F" >> "$GITHUB_OUTPUT"
           fi
       - name: Release each
