@@ -13,6 +13,9 @@
 - Oscilloscope (hold [TRIG]).
 - Overviews of all 16 tracks (hold SYN, FLTR, AMP, FX, MOD or VOICE).
 - Over 190 tagged presets for every added machine.
+- [Cue](cue.html): hear a track on headphones before the room hears it (jank or the FM-1 as the USB host).
+- [Launchpad X](controller.html): play and control the DN2 from a Launchpad X.
+- [Ableton Link](controller.html): the DN2's tempo in sync with Ableton Live and other Link apps.
 
 ## Machines
 
