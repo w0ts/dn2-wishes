@@ -84,6 +84,7 @@ ol.phases li[hidden] { display: none; }
       <li data-k="pick">PICK</li>
     </ol>
     <div class="row"><span id="iState" class="tag"></span></div>
+    <div id="iWhy" class="note" hidden></div>
     <div id="iBar" hidden><b id="iWhat"></b><div id="iTrack"><div id="iFill"></div></div><span id="iFig" class="note"></span></div>
     <div id="mtInstall"></div>
     <div id="mtInstallFlash"></div>
@@ -341,10 +342,18 @@ async function iProbe() {
   const was = I.present;
   I.present = !!info;
   if (info) {
+    $("#iWhy").hidden = true;
     iStep("mt", "done", info.bootedAsGuest ? "a guest runs" : "");
     if (was === false) iStep("back", "done");
     iSay("accent", "Multitone");
   } else {
+    // why, in plain words (the User, 2026-12-16): only a Multitone-aware firmware answers; stage 1 answers in slot 0
+    $("#iWhy").innerHTML = "<b>No Multitone answered.</b> Only a firmware that knows Multitone answers here: Multitone's "
+      + "stage 1 with Elektron's OS (slot 0), or a Multitone guest such as Wishes. If another firmware runs now, switch the DN2 "
+      + "off, then hold <b>STOP</b> while switching it on: it starts in slot 0, then press Connect again. Also check the "
+      + "cable and that the Digitone II port is chosen in Connect; if the Mac's MIDI was restarted, quit the browser "
+      + "and open it again. If Multitone is not installed on this DN2, install it with the step below.";
+    $("#iWhy").hidden = false;
     iStep("mt", "fail", "no Multitone");
     iStep("mtinst", "on");
     iSay("", "no Multitone");
