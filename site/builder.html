@@ -43,7 +43,7 @@ ol.phases li[hidden] { display: none; }
 <div id="testBanner" class="banner err" hidden>TEST BUILD: local test switch on. This file passed the brick-risk steps only, NOT the release clearing.</div>
 <main>
   <!--w0ts:header-->
-  <section>
+  <section id="srcBox" hidden>
     <p class="lead"><span id="src" class="mono"></span></p>
   </section>
 
@@ -220,7 +220,7 @@ function drawRelease() {
 function noRelease(html) {
   release = null; record = null; built = null;
   $("#release").innerHTML = html;
-  $("#src").textContent = "";
+  $("#src").textContent = ""; $("#srcBox").hidden = true;
   $("#state").className = "tag"; $("#state").textContent = "nothing to build";
   refresh();
 }
@@ -431,7 +431,9 @@ async function loadRelease(r) {
   if (r.gate) {
     try { record = await getJson(DATA + r.gate); } catch (e) { record = null; }
   }
-  $("#src").textContent = r.source ? `· ${r.branch} at ${r.commit.slice(0, 12)} · not cleared · OS ${r.os}` : `· v${r.release} · OS ${r.os}`;
+  // only a source build (not cleared) says what it is; a release needs no line of its own (the User, 2026-12-16)
+  $("#src").textContent = r.source ? `${r.branch} at ${r.commit.slice(0, 12)} · not cleared · OS ${r.os}` : "";
+  $("#srcBox").hidden = !r.source;
   $("#testBanner").hidden = !testOn();
   $("#testBanner").textContent = r.source ? srcWarn(r) : r.test ? TEST_WARN : BANNER0;
   drawRelease(); refresh();
