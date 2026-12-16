@@ -507,10 +507,15 @@ ENG_CTOR_STOCK = bytes.fromhex("1541058415410585")
 # (0x40104f42), its three choices added, jmps to dt_usb_rebuild (a fourth item) before it puts the cursor back
 USB_REBUILD_SITE = 0x40105220           # movea.l (%a2),%a0 ; clr.l -(%sp) ; move.l %d6,-(%sp)
 USB_REBUILD_STOCK = bytes.fromhex("205242a72f06")
-# 2026-12-02: the third choice's label invoker in that rebuild (move.l #0x401047d2,%d0: "USB AUDIO/MIDI"); ours says the
-# automatic switch (csrc/devtest/usbcfg.S dt_usb_audio_label)
-USB_AUDIO_LABEL_SITE = 0x40105170
-USB_AUDIO_LABEL_STOCK = bytes.fromhex("203c401047d2")
+# 2026-12-05, USB CUE (csrc/devtest/usbcfg.c): the three rows' box draws in rebuild (move.l #draw,%d0), and hook S at the
+# entry of stock's USB setting setter (link.w %fp,#-4 ; move.l 8(%fp),%d0), whose only callers are the rows' YES / turn
+USB_DRAW_SITES = ((0x40104FF4, 0x40104C88, "dt_usb_draw_ob"), (0x401050E6, 0x40104CE2, "dt_usb_draw_midi"),
+                  (0x401051B4, 0x40104D3A, "dt_usb_draw_am"))
+USB_HAND_SITE = (0x400BB7BA, "4e56fffc202e0008", "usbfs_hand_hook", "stock's USB setting setter: a row chosen by hand")
+USB_HAND_GUARDS = ((0x400BB7C2, "2f02", "the setter goes on: move.l %d2,-(%sp) (usbfs_hand_hook jumps back here)"),
+                   (0x40104DC4, "4eb9400bb7ba", "USB MIDI's YES calls the setter"),
+                   (0x40104DDC, "4eb9400bb7ba", "OVERBRIDGE's YES calls the setter"),
+                   (0x40104DF4, "4eb9400bb7ba", "USB AUDIO/MIDI's YES calls the setter"))
 # 2026-11-25: live control stage 9, the JANK row in SETTINGS (csrc/livectl/jank.c, jank.S): the SETTINGS rebuild
 # (0x4009fbe0), its nine rows added, jmps to jk_menu_hook (the JANK row) before it puts the cursor back
 JANK_MENU_SITE = 0x4009FF88             # movea.l (%a2),%a0 ; pea 2
@@ -659,7 +664,12 @@ USBFS_SITES = (
     (0x400039A8, "222f000402c123810c00", "usbfs_fb_value", True, "feedback post: the value, 16.16 per FRINDEX unit -> 10.14 per ms", None),
     (0x400039D4, "203c00040080", "usbfs_fb_tok", True, "feedback post: the dTD token (4 -> 3 bytes)", None),
     (0x400039E8, "720421410020", "usbfs_fb_len", True, "feedback post: the dTD's length (4 -> 3)", None),
-    (0x40003F8A, "322a00042839" "4058ee7473c19081e688", "usbfs_out_rd", True, "OUT reader: the bytes of the packet taken, counted", None),)
+    # 2026-12-12 (back, the User; removed 2026-12-05 for room): the OUT reader's counter (docs/design/system/usb-fs-audio.md 16)
+    (0x40003F8A, "322a00042839" "4058ee7473c19081e688", "usbfs_out_rd", True, "OUT reader: the bytes of the packet taken, counted", None),
+    # 2026-12-05 (USB CUE's 4 channels at high speed, docs/design/sampling/cue-usb.md section 12): the audio interrupt's silent
+    # frame in mode 5 (clear + fill of stock's 32-frame buffer), the 4-channel buffer while usbcue4
+    (0x400279BA, "4878010048794664c0744eb94013419c4878002048794664c0744eb940003d004fef0010", "usbfs_silent", True,
+     "the audio interrupt's silent frame in mode 5: the USB buffer cleared and filled (stock's, or the 4-channel one)", None),)
 
 
 def site_bytes(stock_hex: str, target: int, call: bool, tail: str | None = None) -> bytes:
@@ -742,7 +752,8 @@ LC_GUARDS = (                             # what the shims rely on and jump back
     (0x400DA03C, "42af00607168", "lc_pre resumes: clr.l 96(%sp) ; mvs.w 23770(%a0),%d0 (the kit's MIDI mask)"),
     (0x400D9FFE, "2a3942c5b9a8", "... %d5 the pattern the builder is handed (the next one, 0x42c5b9a8) ..."),
     (0x400DA00C, "2a3942c5b9a0", "... or the playing one (0x42c5b9a0)"),
-    (0x40054850, "4feffff048d7041c", "stage 2: stock's trig toggle (track object, step, on), GRID RECORDING's [TRIG]"),
+    # (stage 2's trig toggle 0x40054850, livectl/edit.c TRIG_SET: v0.96's RC edit puts a jmp to rc_batch there and checks
+    # these same 8 stock bytes, 4feffff048d7041c; rc_batch hands every caller but live recording's two to stock's body)
     (0x40054988, "71af000f2f004878", "stage 14: stock's step-mute (flag bit 2) setter (track object, step, on)"),
     (0x4004FE7C, "4fefffec48d7440c", "stage 14: stock's track speed setter (track object, index 0..6)"),
     (0x4003A88A, "4feffff448d7040c", "stage 14: stock's pattern speed setter (pattern settings object, index 0..6)"),
@@ -983,6 +994,13 @@ TOBJ_SITE = 0x40027340                  # the voice loop after the LFO evaluator
 TOBJ_STOCK = bytes.fromhex("2040b2a80146")
 KB_REC_SITES = (0x40072D74, 0x40072DCA)    # v0.48: the RECORD key's jsr 0x40055cca (grid recording on?), both toggles
 KB_REC_STOCK = bytes.fromhex("4eb940055cca")
+# v0.96 (Ericxgao, PR #6): live recording's step clear (0x40054850) in one setter call from its
+# two recording callers (csrc/sampler/recclear.S, docs/record-clear.md)
+RC_SITE, RC_STOCK = 0x40054850, bytes.fromhex("4feffff048d7041c")
+RC_CALLERS = ((0x40055886, "4ebaefc84fef000c", "held-step maintenance: jsr 0x40054850 (flag 0)"),
+              (0x40045234, "4eb9400548504fef000c", "a recorded note's step: jsr 0x40054850 (flag 1)"))
+RC_BODY = bytes.fromhex("242f0014262f0018282f001c2f024ebab02e588fb0836f4e7984"
+                        "45fafe1c2f0448780001")   # 0x40054858..: the body rc_batch hands back to
 KEYNOTES_SITE = 0x40058BE8              # v0.23: KeyboardView's jsr 0x40034460(kbd, &notes, key)
 KEYNOTES_STOCK = bytes.fromhex("4eb940034460")
 MACHSEL_COLSW_SITE = 0x4005BABE         # v0.35: MACHINE SEL's redraw after LEFT / RIGHT (jsr 0x4011ca9a)
@@ -1370,6 +1388,15 @@ def compose(stock: bytes, assemble, compile_c) -> dict:
     # second press turned grid recording off and left KEYBOARD off (seen in the emulator).
     # kb_rec_hook (sampler/hooks.S) asks the same question and gives KEYBOARD back as stock's
     # release path does.
+    # v0.96 (Ericxgao, PR #6): the step clear's two recording callers in one setter call
+    for site, want, what in RC_CALLERS:
+        _need(content, site, bytes.fromhex(want), what)
+    _need(content, RC_SITE + 8, RC_BODY, "the step clear's body: the guard, then the setter five times")
+    _need(content, 0x40054690, bytes.fromhex("4e56ffe448d7043c"), "the flag setter's entry")
+    edit(RC_SITE, bytes.fromhex("4ef9") + _long(csyms["rc_batch"]) + bytes.fromhex("4e71"),
+         "the step clear from live recording: one setter call with the union of its flags (v0.96, PR #6)",
+         RC_STOCK)
+
     for site in KB_REC_SITES:
         _need(content, site - 4, bytes.fromhex("2f2a006c"), "the RECORD key's handler pushes its recorder")
         _need(content, site + 6, bytes.fromhex("4fef00104a00"), "the handler pops three arguments and tests the answer")
@@ -1642,14 +1669,19 @@ def compose(stock: bytes, assemble, compile_c) -> dict:
     edit(USB_REBUILD_SITE, bytes.fromhex("4ef9") + _long(csyms["dt_usb_rebuild"]),
          "USB CONFIG's rebuild: a fourth item, REMOTE CONTROL (dt_usb_rebuild), before the cursor is put back",
          USB_REBUILD_STOCK)
-    # 2026-12-02: USB AUDIO/MIDI's label while the automatic switch is on (csrc/devtest/usbcfg.S dt_usb_audio_label;
-    # gate: usbnote, its menu part): rebuild's third choice gets our label invoker (stock's 0x401047d2 when off)
-    _need(content, USB_AUDIO_LABEL_SITE + 6, bytes.fromhex("2f480050"), "... move.l %a0,80(%sp): the label's manager stored")
-    _need(content, 0x401051B4, bytes.fromhex("203c40104d3a"), "the third choice's draw: setting 2 (USB AUDIO/MIDI)")
-    edit(USB_AUDIO_LABEL_SITE, bytes.fromhex("203c") + _long(csyms["dt_usb_audio_label"]),
-         "USB CONFIG: USB AUDIO/MIDI's label invoker -> dt_usb_audio_label (AUDIO+MIDI (JANK) while switched)",
-         USB_AUDIO_LABEL_STOCK)
-    layout["dt_usb_audio_label"] = csyms["dt_usb_audio_label"]
+    # 2026-12-05, USB CUE (csrc/devtest/usbcfg.c, csrc/usbfs/usbfs.c; docs/design/sampling/cue-usb.md section 11): the three
+    # stock rows' box draws -> ours (the ACTIVE row ticked: USB CUE's while the automatic switch is on, USB AUDIO/MIDI's box
+    # empty while USB CUE is chosen); hook S at stock's setting setter (its callers: the three rows' YES and turn)
+    for va, stock_draw, sym in USB_DRAW_SITES:
+        edit(va, bytes.fromhex("203c") + _long(csyms[sym]), f"USB CONFIG: a row's box draw -> {sym} (the active row ticked)",
+             bytes.fromhex("203c") + _long(stock_draw))
+        layout[sym] = csyms[sym]
+    for va, want, why in USB_HAND_GUARDS:
+        _need(content, va, bytes.fromhex(want), why)
+    va, stock_hex, sym, what = USB_HAND_SITE
+    edit(va, site_bytes(stock_hex, csyms[sym], False), f"USB CONFIG: {what} ({sym})", bytes.fromhex(stock_hex))
+    for sym in ("dt_usb_cue_label", "usbfs_hand", "usbcue_hands", "usbcue_on", "usbcue_chosen", "usbcue_choose"):
+        layout[sym] = csyms[sym]
 
     # the sample link: SysEx in (v0.14); out over the TDM link alone (v0.20)
     edit(LINK_RX_SITE, bytes.fromhex("4eb9") + _long(csyms["smp_rx_hook"]),
@@ -1692,7 +1724,8 @@ def compose(stock: bytes, assemble, compile_c) -> dict:
     for va, stock_hex, sym, call, what, tail in (USBFS_SITES if pages.usb_fs_on() else ()):
         edit(va, site_bytes(stock_hex, csyms[sym], call, tail), f"usbfs: {what} ({sym})", bytes.fromhex(stock_hex))
     if pages.usb_fs_on():                   # stage 1's state, read by the emulator proof and by PEEK on the unit
-        for name in ("usbfs_speed", "usbfs_setup", "usbfs_entry", "usbfs_rec", "usbfs_on", "usbfs_in_prime", "usbfs_saved"):
+        for name in ("usbfs_speed", "usbfs_setup", "usbfs_entry", "usbfs_rec", "usbfs_on", "usbfs_in_prime", "usbfs_saved",
+                     "usbcue4", "usbcue_out4", "usbfs_silent"):
             layout[name] = csyms[name]
 
     for va, want, why in SLIDE_DRAW_GUARDS:
@@ -1860,7 +1893,7 @@ def compose(stock: bytes, assemble, compile_c) -> dict:
         edit(va, bytes.fromhex("4eb9") + _long(csyms[label]) + bytes.fromhex("4e71") * ((n - 6) // 2),
              f"slides: copy/paste carries SLD/SLEN ({label})", bytes.fromhex(stock_hex))
     for name in ("sl_ui_table", "sl_page_up", "sl_page_seen", "sl_knob", "sl_pre_hook", "sl_pre", "sl_apply", "sl_smooth", "sl_build", "sl_clear", "sl_load", "sl_save",
-                 "sl_lock_get", "sl_lock_set", "sl_v", "sl_on", "sl_cap", "sl_started", "sl_nxt_last", "sl_ticks", "sl_pasted", "sl_tclip", "sl_paste",
+                 "sl_lock_get", "sl_lock_set", "sl_on", "sl_started", "sl_nxt_last", "sl_ticks", "sl_pasted", "sl_tclip", "sl_paste",
                  "sl_draw_sld", "sl_draw_slen"):
         layout[name] = csyms[name]
     edit(VOICE_COPY_SITE, bytes.fromhex("4eb9") + _long(csyms["wish_voice_copy"]) + bytes.fromhex("6046"),
@@ -1903,7 +1936,7 @@ def compose(stock: bytes, assemble, compile_c) -> dict:
                  "mxp_note", "mxp_per_note",
                  "mxs_copy", "mxs_mark", "mxs_copies", "mxs_refresh", "mxs_set", "mxs_mute",
                  "mxs_delete", "mxs_offers", "mxp_dims", "mxp_ticks",
-                 "env2_visible", "mx_env2_locks", "sl_e2_held", "sl_e2_set", "env2_amp_draw", "wr_turn_held", "wr_drawn_at"):
+                 "env2_visible", "l4m_poll", "mx_env2_locks", "sl_e2_held", "sl_e2_set", "env2_amp_draw", "wr_turn_held", "wr_drawn_at"):
         layout[name] = csyms[name]              # 2026-11-12: the matrix (csrc/matrix): the checks call them
     for name in ("mod_mask_hook", "mod_lfo_mask", "mod_eval", "mod_eval_pre", "mod_wb", "mod_wb_cell",
                  "sm_fast", "lfo_fast", "mods_fast", "tobj_cmp", "tobj_val", "tobj_chg", "sp_kbad", "mv_begin", "mv_cell", "mv_cell_span", "mv_knob", "mv_poll", "mv_end", "sl_lastv", "wr_screen"):
@@ -1913,7 +1946,7 @@ def compose(stock: bytes, assemble, compile_c) -> dict:
     for name in (("lh_selw", "lh_n") if pages.lfo_halfrate_on() else ()):
         layout[name] = csyms[name]              # 2026-11-20: half-rate LFOs (cascade.c lh_args): each frame's voice turns,
                                                 # read by the slides step's stock comparison (scripts/slides_stock.py)
-    for name in ("mx_eow", "mx_m_of", "mx_atab", "mx_lay_first", "mxa_convert", "mxa_compat", "mxa_converted",
+    for name in ("mx_eow", "mx_l4b", "mx_m_of", "mx_atab", "mx_lay_first", "mxa_convert", "mxa_compat", "mxa_converted",
                  "mxa_changed", "mxa_saved", "mx_route_level", "wish_drop", "mxa_stored", "wish_att_head",
                  "wish_att_lost", "wish_memcpy_stub"):
         layout[name] = csyms[name]              # 2026-11-19: DEP the attenuverter (csrc/matrix/atten.c): the checks
@@ -1960,8 +1993,8 @@ def compose(stock: bytes, assemble, compile_c) -> dict:
                  "rec_overlay", "rec_src", "rec_dest", "smp_ram", "smp_ram_at", "rec_phase", "trim_slot",
                  "trim_n", "trim_s", "trim_e", "nm_cur", "nm_text", "slc_state", "slc_page_seen", "slc_seen_draw", "slc_letgo", "slc_open_track",
                  "smp_analyse", "smp_analysis", "smp_onsets", "smp_slices_set", "smp_slices_get",
-                 "slc_nfr", "slc_sl", "slc_ns", "slc_cur", "slc_grid_n", "smp_pos", "smp_pos_at", "smp_periods", "smp_dir_ok", "smp_meta_ok", "smp_lst_open", "smp_fb_open", "smp_fb_folder", "smp_fb_cur", "smp_fb_count", "smp_fb_mark_count", "smp_fb_mark_unused", "smp_fb_marked", "smp_fb_menu", "smp_mod_apply", "smp_quant", "smp_samp_turned", "smp_overlay_dirty", "rec_pv_on", "smp_func_held", "smp_question_up", "sl_readouts", "sn_opens", "sn_results", "sn_up", "smp_machine_commit", "smp_rx", "smp_fb_store", "smp_lib_refresh", "smp_lib_pending", "smp_lp_queued", "smp_lib_state", "smp_lib_writes", "smp_lib_load", "smp_lib_slot_of", "smp_lib_preview", "smp_lib_preview_stop", "smp_fb_rowtext", "smp_mq_off", "smp_fb_mcur", "smp_lp_done", "smp_lp_full", "smp_fb_auto", "smp_fb_auto_starts", "smp_lp_skipped", "smp_rec_store_named", "smp_name_set", "smp_formats", "smp_rs_done", "smp_rs_last", "smp_trim", "smp_l_order", "smp_walk_total", "smp_held_lo", "smp_held_hi", "smp_knob_d", "smp_knob_at", "smp_dsp_load", "smp_load_peak", "smp_load_seen", "smp_load_at", "wr_screen_obj", "rec_state", "rec_heard", "slc_kb_c", "slc_alloc_n", "smp_tables", "smp_pv_state", "trim_zoom", "trim_head_x", "sl_ui_table_now", "smp_push_slot", "sl_rec_knob", "sl_rec_held", "sl_rec_table", "rec_view", "rec_rlen", "rec_link", "rec_room", "as_done", "rec_saved_slot", "rec_rstrt", "rec_thres", "rec_src", "rec_chan", "sl_rec_page", "smp_rec_place", "smp_slot_empty", "smp_pl_dirp", "rec_combo", "rec_overlay", "rt_on", "rt_play", "rt_rplace", "rt_rbytes", "rt_pend", "rt_cur", "rt_cur_end", "rt_manual", "rt_qrec", "rt_qplay", "rt_pos", "rt_steps", "rt_nx_place", "rt_nx_room", "rt_nx_need", "rt_w", "rt_gen", "q_gen", "q_fire", "q_cancel", "rt_fired", "rt_refused", "rt_swaps", "rt_qfired", "rt_why", "rt_why_at", "rt_trig", "rt_bounce_samp", "rt_is_bounce", "rt_buf_of", "rt_trig_get", "rt_trig_toggle", "rt_rearm", "rt_count", "rt_take_handover", "rt_regions", "rt_rsteps", "rt_last_step", "rt_used", "rt_fired_at", "rt_fired_trk", "rt_why_trk", "rt_last_key", "rt_late", "bn_page", "bn_yes_at", "bn_active", "bn_led_walk", "bn_led_poll", "bn_led_claims", "bn_open", "bn_save", "bn_pages", "bn_said_at", "bn_said_n", "bn_nothing_at", "rt_frame", "rt_poll", "rt_cut", "smp_rt_sent", "rec_rt_take", "rt_q_set", "rt_q_waiting", "rt_knob", "rt_state", "rt_arm", "rt_req", "bn_sub", "rt_flex_req", "rt_req_waiting", "rt_buf_value", "rt_buf_code", "rt_samp_buf", "smp_samp_direct", "rec_gain", "sl_knob_push", "rt_clear", "bn_clear_ask", "bn_cleared", "bn_cleared_at", "fx_get", "fx_set", "fx_valid", "ms_frame", "ms_mask", "ms_frames", "ms_playing_mask", "ms_play_force", "rt_mute_knob", "bn_mute", "rec_peak", "rec_mon", "rec_sent_chan", "slc_view0", "slc_fv_n", "slc_fv_lo", "slc_fv_hi", "slc_fine_views", "slc_live_sends", "slc_grid_jumps", "smp_save_keep", "smp_save_head", "kh_on", "kh_close", "kh_set", "slc_follows", "slc_snaps", "smp_fine_reads", "smp_frames_read", "tn_retune", "tn_poll", "tn_pop", "tn_draw", "tn_kb_draw", "tn_kb_up", "tn_visible", "tn_set", "tn_offset", "tn_publish", "tn_cur", "tn_root", "tn_mask", "tn_ui", "tn_user", "tn_snap", "tn_sel", "tn_frames", "tn_writes", "tn_reads", "tn_bad", "tn_owner", "tn_opens", "tn_note", "tn_from", "pf_ui", "pf_sel", "pf_col", "pf_mute", "pf_opens", "pf_frames", "pf_writes", "pf_reads", "pf_bad", "pf_owner", "pf", "pf_set", "pf_tab", "pf_tsel", "pf_dbg", "pf_poll", "pf_publish", "pf_apply", "pf_mark", "vc_track_voices", "vc_cfg_seen", "vc_one_voice",
-                 "jmp_on", "jmp_armed", "jmp_pending", "jmp_count", "jmp_last", "jmp_loaded", "jmp_dirty",
+                 "slc_nfr", "slc_sl", "slc_ns", "slc_cur", "slc_grid_n", "smp_pos", "smp_pos_at", "smp_periods", "smp_dir_ok", "smp_meta_ok", "smp_lst_open", "smp_fb_open", "smp_fb_folder", "smp_fb_cur", "smp_fb_count", "smp_fb_mark_count", "smp_fb_mark_unused", "smp_fb_marked", "smp_fb_menu", "smp_mod_apply", "smp_quant", "smp_samp_turned", "smp_overlay_dirty", "rec_pv_on", "smp_func_held", "smp_question_up", "sl_readouts", "sn_opens", "sn_results", "sn_up", "smp_machine_commit", "smp_rx", "smp_fb_store", "smp_lib_refresh", "smp_lib_pending", "smp_lp_queued", "smp_lib_state", "smp_lib_writes", "smp_lib_load", "smp_fb_load_project", "smp_fb_load_poll", "smp_fb_mark", "smp_lib_slot_of", "smp_lib_preview", "smp_lib_preview_stop", "smp_fb_rowtext", "smp_mq_off", "smp_fb_mcur", "smp_lp_done", "smp_lp_full", "smp_fb_auto", "smp_fb_auto_starts", "smp_lp_skipped", "smp_rec_store_named", "smp_name_set", "smp_formats", "smp_rs_done", "smp_rs_last", "smp_trim", "smp_l_order", "smp_walk_total", "smp_held_lo", "smp_held_hi", "smp_knob_d", "smp_knob_at", "smp_dsp_load", "smp_load_peak", "smp_load_seen", "smp_load_at", "wr_screen_obj", "rec_state", "rec_heard", "slc_kb_c", "slc_fold_n", "slc_keynotes", "slc_alloc_n", "smp_tables", "smp_pv_state", "trim_zoom", "trim_head_x", "sl_ui_table_now", "smp_push_slot", "sl_rec_knob", "sl_rec_held", "sl_rec_table", "rec_view", "rec_rlen", "rec_link", "rec_room", "as_done", "rec_saved_slot", "rec_rstrt", "rec_thres", "rec_src", "rec_chan", "sl_rec_page", "smp_rec_place", "smp_pl_reload", "smp_pl_soft", "smp_pl_soft_used", "smp_pool_room", "smp_pl_res_soft", "smp_bk_queued", "smp_bk_back", "smp_bk_lost", "smp_bk_told", "smp_bk_busy", "smp_pl_res_count", "smp_bk_why", "smp_pl_again", "smp_pl_changed", "smp_rec_held", "rec_any_empty", "smp_slot_empty", "smp_pl_dirp", "rec_combo", "rec_overlay", "rt_on", "rt_play", "rt_rplace", "rt_rbytes", "rt_pend", "rt_cur", "rt_cur_end", "rt_manual", "rt_qrec", "rt_qplay", "rt_pos", "rt_steps", "rt_nx_place", "rt_nx_room", "rt_nx_need", "rt_w", "rt_gen", "q_gen", "q_fire", "q_cancel", "rt_fired", "rt_refused", "rt_swaps", "rt_qfired", "rt_why", "rt_why_at", "rt_trig", "rt_bounce_samp", "rt_is_bounce", "rt_buf_of", "rt_trig_get", "rt_trig_toggle", "rt_rearm", "rt_count", "rt_take_handover", "rt_regions", "rt_rsteps", "rt_last_step", "rt_used", "rt_fired_at", "rt_fired_trk", "rt_why_trk", "rt_last_key", "rt_late", "bn_page", "bn_yes_at", "bn_active", "bn_led_walk", "bn_led_poll", "bn_led_claims", "bn_open", "bn_save", "bn_pages", "bn_said_at", "bn_said_n", "bn_nothing_at", "rt_frame", "rt_poll", "rt_cut", "smp_rt_sent", "rec_rt_take", "rt_q_set", "rt_q_waiting", "rt_knob", "rt_state", "rt_arm", "rt_req", "bn_sub", "rt_flex_req", "rt_req_waiting", "rt_buf_value", "rt_buf_code", "rt_samp_buf", "smp_samp_direct", "rec_gain", "sl_knob_push", "rt_clear", "bn_clear_ask", "bn_cleared", "bn_cleared_at", "fx_get", "fx_set", "fx_valid", "ms_frame", "ms_mask", "ms_frames", "ms_playing_mask", "ms_play_force", "rt_mute_knob", "bn_mute", "rec_peak", "rec_mon", "rec_sent_chan", "slc_view0", "slc_fv_n", "slc_fv_lo", "slc_fv_hi", "slc_fine_views", "slc_live_sends", "slc_grid_jumps", "smp_save_keep", "smp_save_head", "kh_on", "kh_close", "kh_set", "slc_follows", "slc_snaps", "smp_fine_reads", "smp_frames_read", "tn_retune", "tn_poll", "tn_pop", "tn_draw", "tn_kb_draw", "tn_kb_up", "tn_visible", "tn_set", "tn_offset", "tn_publish", "tn_cur", "tn_root", "tn_mask", "tn_ui", "tn_user", "tn_snap", "tn_sel", "tn_frames", "tn_writes", "tn_reads", "tn_bad", "tn_owner", "tn_opens", "tn_note", "tn_from", "pf_ui", "pf_off", "pf_sel", "pf_col", "pf_mute", "pf_opens", "pf_frames", "pf_writes", "pf_reads", "pf_bad", "pf_owner", "pf", "pf_set", "pf_tab", "pf_tsel", "pf_dbg", "pf_poll", "pf_publish", "pf_apply", "pf_mark", "vc_track_voices", "vc_cfg_seen", "vc_one_voice", "vc_keep", "vc_was",
+                 "jmp_on", "jmp_armed", "jmp_pending", "jmp_count", "jmp_last", "jmp_loaded", "jmp_dirty", "boot_rec", "boot_shown", "smp_lp_told", "smp_lp_left",
                  "jmp_reads", "jmp_writes", "jmp_to", "jmp_from", "jmp_key", "jmp_poll", "jmp_forced",
                  "set_move", "set_moves",   # 2026-11-25: the WSET move (jump.c; gate: jump, its move case)
                  # 2026-11-12: REMOTE CONTROL in USB CONFIG (csrc/devtest/usbcfg.c; the settings sector, jump.c)
@@ -2001,7 +2034,8 @@ def compose(stock: bytes, assemble, compile_c) -> dict:
                  "ins_hdr_tail", "ins_inst", "ins_slot_state", "ovw_up", "ovw_opens", "ovw_taps", "amp_sub", "ovw_key", "ovw_poll",
                  "ovw_alone", "ovw_fulls", "smp_tlm_cost", "smp_lk", "smp_lk_at", "smp_lk_n", "load_stock",
                  "ins_store_poll", "ins_st_writes", "ins_st_loads", "ins_st_fails", "ins_st_moved", "ins_st_copied",   # the inserts' records
-                 "ins_st_booted", "dm_ok", "dm_run", "dm_bits", "dm_tried", "dm_runs", "dm_fails", "dm_copied",
+                 "ins_st_booted", "ins_edits", "ins_wr_ring", "ins_wr_head",   # (2026-12-05, gate: insowner)
+                 "dm_ok", "dm_run", "dm_bits", "dm_tried", "dm_runs", "dm_fails", "dm_copied",
                  # 2026-11-26 Multitone's boot check and stamps (csrc/mtdata/boot112.c; gate: wsguard)
                  "mt112_armed", "mt112_state", "mt112_asked", "mt112_mram_d0", "mt112_verdict", "mt112_bank", "mt112_unsaved", "mt112_mram_held",
                  "mt112_next_held", "mt112_loads", "mt112_ws_writes", "mt112_slot_writes", "mt112_fails",
@@ -2026,7 +2060,7 @@ def compose(stock: bytes, assemble, compile_c) -> dict:
                  "mix_clip_n", "mix_why", "mix_draws", "mix_live_bits", "skc_packet", "skc_figures", "skc_notes", "skc_cuts", "skc_wipes", "skc_type", "skc_a2", "skc_a2_blocks", "skc_ins_blocks", "skc_rebase", "skc_packets", "load_stock_steals", "load_over", "load_keyups",
                  "mix_clip_forget", "mix_inner_in", "mix_inner_n", "mix_inner_last", "mix_dirty", "mix_held", "mix_let", "mix_thr_off", "smp_input_seq", "mtr_start_done", "mtr_start_at", "mtr_start_polls", "mtr_starting",
                  "mix_ovw_get", "mix_ovw_takes", "ovw_mix_taps", "ovw_mix_k", "mix_ov_clip_at", "mix_ov_live",
-                 "ovw_tempo_opens", "ovw_preset_opens", "smp_fb_browse", "smp_fb_nactions", "smp_fb_action", "wr_dialog_draws"):   # 2026-11-20: the mixer meters (csrc/meter/mixer.c; gate: mixmeter); 2026-11-21: the OUTPUTS overview (mixovw), the start-up's quiet (startup.c)
+                 "ovw_tempo_opens", "ovw_preset_opens", "ovw_preset_dbl", "smp_fb_browse", "smp_fb_nactions", "smp_fb_action", "wr_dialog_draws"):   # 2026-11-20: the mixer meters (csrc/meter/mixer.c; gate: mixmeter); 2026-11-21: the OUTPUTS overview (mixovw), the start-up's quiet (startup.c)
         layout[name] = csyms[name]
     for name in ("ins_period", "ins_take", "ins_trig", "ins_ui_poll", "ins_knob_now", "ins_route_dest", "ins_pkt",
                  "ins_chg", "ins_pkts", "ins_urgents", "ins_trigs", "ins_lk", "ins_moff", "ins_keep",
@@ -2048,6 +2082,8 @@ def compose(stock: bytes, assemble, compile_c) -> dict:
                  "cue_sets", "cue_frames", "cue_led_claims", "cue_usb", "cue_on", "cue_vol", "cue_bal", "cue_dac", "cue_refused", "cue_drops", "cue_saves", "cue_trk_claims", "cue_route", "cue_fade_g", "cue_fade_mask", "cue_fades", "cue_fade", "cue_visible", "cue_draw", "set_cue", "set_cue_gen", "jmp_loaded", "jmp_writes"):   # 2026-11-30: CUE to USB (csrc/cue/cue.c; gate: cue)
         layout[name] = csyms[name]
     for name in ("ml_led", "ml_poll", "ml_claims", "ml_marks"):   # 2026-12-02: the play mode on PTN / SONG (csrc/modeled; gate: cue)
+        layout[name] = csyms[name]
+    for name in ("dl_rx", "dl_poll", "dl_ring", "dl_seq", "dl_dropped"):   # 2026-12-11: 100 DEBUG LOG (csrc/livectl/dbglog.c; gate: cue; scripts/dn2_debuglog.py)
         layout[name] = csyms[name]
     for name in ("un_poll", "un_count", "un_last"):     # 2026-12-02: the USB link's pop-ups (csrc/usbfs/usbnote.c; gate: usbnote)
         layout[name] = csyms[name]

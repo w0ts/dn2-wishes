@@ -70,6 +70,8 @@ MASTER = 0x268438                        # the master mix (64 floats), what the 
 OUTPUT_CALL_SW = 0x1C307B                # the output stage's call (TDM written by its end)
 TX_BASE, TX_PAGE_WORD = 0x2C08E8, 0x268A38
 FRAME_TO_MAIN = 0x2C
+USB_MODE = 0x4058F2A8                    # stock's USB mode word (5 USB AUDIO/MIDI, USB CUE underneath; emu_cue.py)
+USB_SETTING = 0x405CE898                 # stock's saved USB setting byte (2 USB AUDIO/MIDI; USB CUE with WSET bit 12)
 SENDS = (86, 87, 88)                     # DEL, REV, CHR: the frame's words 168 + 2 s + 146 v (emu_coupled_mute.py)
 CUE_DIM, CUE_BRIGHT = 1, 2
 FLOOR = 1e-3                             # a sounding block
@@ -98,6 +100,16 @@ def main() -> int:
     P = c.panel.panelin
     rep = {"links": {}, "numbers": {}, "break": a.brk, "track": t}
     fail = []
+    # USB CUE active, as emu_cue.py's jank(usbfs=1) (the automatic switch: usbfs_saved 6, usbfs_on 1, the mode word 5):
+    # since 2026-12-06 (f129b1de, measured on the DN2) cue_poll clears any cue, CUE SET's too, at the next UI pass while
+    # USB CUE is not active (usbfs.c usbcue_on), so a cue set without it never reaches the frame (the 1.1.0 rc3 gate,
+    # 2026-12-11: +0x2c 0 in every period, links 1.1 .. 2.5 and 11 failed). Link 0b checks it holds after UI passes
+    # (rc4, 2026-12-11: "chosen" alone, setting byte 2 + WSET bit 12, did not).
+    def usb_cue():
+        c.poke(lay["usbfs_on"], struct.pack(">I", 1))
+        c.poke(lay["usbfs_saved"], struct.pack(">I", 6))
+        c.poke(USB_MODE, struct.pack(">I", 5))
+    usb_cue()
 
     def link(name, ok, detail=""):
         rep["links"][name] = {"ok": bool(ok), "detail": detail}
@@ -236,6 +248,12 @@ def main() -> int:
     bit = 1 << t
     link("0. stock's AUDIO ROUTING TO MAIN has track T on main (the snapshot's project)", not setting0 & bit,
          f"settings + 264 = {setting0:#x}")
+    c.periods(4)
+    dac0 = c.read(lay["cue_dac"], 1)[0]
+    if not link("0b. USB CUE active after UI passes (cue_dac 1: a cue is kept, usbfs.c usbcue_on)", dac0 == 1,
+                f"cue_dac {dac0}, usbfs_on {c.long(lay['usbfs_on'])}, usbfs_saved {c.long(lay['usbfs_saved'])}, "
+                f"mode {c.long(USB_MODE)}"):
+        return done()
 
     quiet = play(6, note=False)                  # nothing played: what the DSP's outputs hold on their own here
     rep["numbers"]["quiet"] = {"loop adds": max(peaks(quiet, "bus")), "master": max(peaks(quiet, "master")),

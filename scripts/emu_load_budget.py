@@ -37,6 +37,18 @@ stole, as every voice was released, and judged by a fixed LOAD_AVAIL the unit's 
 2026-11-25 (the unit: JUNO / ANALOG chords, UNISON and PARA one voice with nothing else playing):
 18. a 3-note chord at the unit's idle rooms (bus pass 44,768, the voices' own 134,800): three slots, none stolen;
 19. the same without the voices' room reported: the bus room decides as before, the later notes steal.
+2026-12-07 (issue 6: a sample track played one voice; its voice was priced at its retrigger block):
+22. 12 notes held in turn on one ONESHOT track (the table's price, a fresh DSP packet per note, each sounding voice
+    spent at the DSP's steady 13,241): the slots taken at the unit's idle rooms (bus 44,768, voices 134,800), at
+    120,000 / 200,000 and at 200,000 / 300,000: 2, 7 and 12; VOICE BUDGET OFF 12;
+23. a tick of two notes on that track: the first takes the rooms by its note block (voice + load_extra, the retrigger
+    price) in load_pend, so a second note of the tick is judged against a room less by that, not by a steady voice;
+    the second, with nothing sounding to steal, takes a free slot and counts its block in load_pend too.
+2026-12-09 (issue #7: FILTER 2 analog types broke voices up; one budget rule with #6), FILTER 2's cost a slot:
+24. a ONESHOT track with FILTER 2 ANALOG DIODE (load_poll's price: its voice + load_f2[DIOD]) admits fewer voices than
+    with FILTER 2 OFF at 120,000 / 200,000, never more at the unit's idle rooms;
+25. a stock machine's track with FILTER 2 DIOD: its slots priced with it, its note stock's result exactly (never steals);
+26. a measured voice gets FILTER 2 on top of the DSP's measure (the voice's own span): the note that fits OFF steals.
 2026-11-25 (the User: each unison voice carries a copy of the whole PARA chord; csrc/para/one.c), track 0 PARA, UNISON 3:
 20. a PARA note that reaches load_pre asks UNISON x a chord of one: 3 x (voice + BASE);
 21. three copies of a chord of 4 (one a slot) are priced 3 x (BASE + ADD[4]) over the same three slots PARA OFF: the
@@ -333,6 +345,253 @@ def room_checks(e: Emu, sym, res) -> None:
     res["rooms_19"] = {"hook": got, "stock": ref, "over": over}
     check("19 no voices' room reported: the bus room decides as before, the later notes steal",
           over == 2 and got[0] == ref[0], f"hook {[hex(s) for s in got]}, stock {[hex(s) for s in ref]}, over {over}")
+
+
+ONESHOT_STEADY = 13241                              # the DSP's steady block of a ONESHOT voice (dsp_cost, measured 2026-12-06)
+
+
+def sample_slots(e: Emu, sym, bus: int, voices: int, cost: int, extra: int, off: int = 0) -> tuple[int, int]:
+    """12 notes held in turn on track 11 (ONESHOT), a fresh idle packet each (the rooms less what the sounding voices
+    spend at the DSP's steady block): -> (slots held at the end, notes made to steal)"""
+    snap = e.save(SPANS)
+    k = Kit(e, sym, [cost] * 16, off=off)
+    if "load_extra" in sym:
+        e.w16(sym["load_extra"] + 2 * 11, extra)
+    o0 = e.r32(sym["load_over"])
+    for i in range(12):
+        held = e.r32(HELD)
+        n = bin(held).count("1")
+        idle_rooms(e, sym, bus - ONESHOT_STEADY * n, voices - ONESHOT_STEADY * n, 244440)
+        k.telemetry({v: ONESHOT_STEADY for v in range(16) if held & (1 << v)})
+        e.w32(sym["load_pend"], 0)
+        k.play(11, 40 + i, True)
+    slots = bin(e.r32(HELD)).count("1")
+    over = e.r32(sym["load_over"]) - o0
+    e.restore(snap)
+    return slots, over
+
+
+def sample_checks(e: Emu, sym, res) -> None:
+    """22, 23: a sample machine's voice priced at its steady block, a note's block counted in load_pend (2026-12-07)"""
+    from dnfw import load as LD
+    t = LD.load()
+    cost, extra = t["type"]["8"], t.get("type_extra", {}).get("8", 0)
+    got = {}
+    for bus, voices, want in ((44768, 134800, 2), (120000, 200000, 7), (200000, 300000, 12)):
+        got[(bus, voices)] = sample_slots(e, sym, bus, voices, cost, extra)
+    off = sample_slots(e, sym, 44768, 134800, cost, extra, off=1)
+    res["sample_22"] = {f"{b}/{v}": {"slots": s, "steals": o} for (b, v), (s, o) in got.items()}
+    res["sample_22"]["budget_off"] = {"slots": off[0], "steals": off[1]}
+    res["sample_22"]["price"] = {"voice": cost, "note_extra": extra}
+    check("22 12 notes held in turn on a ONESHOT track: 2 slots at the unit's idle rooms, 7 at 120,000 / 200,000, "
+          "12 at 200,000 / 300,000, VOICE BUDGET OFF 12",
+          [got[k][0] for k in sorted(got)] == [2, 7, 12] and off[0] == 12 and cost == 15837,
+          f"price {cost} (+{extra} a note): " + ", ".join(f"{b:,}/{v:,}: {s} slots, {o} steals" for (b, v), (s, o) in got.items())
+          + f"; budget off {off[0]}")
+    # 23: the rooms bus 50,000 / voices 200,000, nothing sounding. Note 1 asks 29,756 of the bus room and fits; a steady
+    # pend (15,837) would leave the second note of the tick 34,163, which fits; its block (31,577) leaves 18,423, which
+    # does not: it is not admitted by the room (it takes a free slot, no sounding voice to steal)
+    snap = e.save(SPANS)
+    k = Kit(e, sym, [cost] * 16)
+    if "load_extra" in sym:
+        e.w16(sym["load_extra"] + 2 * 11, extra)
+    idle_rooms(e, sym, 50000, 200000, 244440)
+    e.w32(sym["load_pend"], 0)
+    o0 = e.r32(sym["load_over"])
+    k.play(11, 60, True)
+    pend1 = e.r32(sym["load_pend"])
+    o1 = e.r32(sym["load_over"])
+    first_held = e.r32(HELD)
+    s2 = k.play(11, 64, True, new_tick=False)
+    o2 = e.r32(sym["load_over"])
+    free2 = e.r32(sym["load_last_free"])
+    free2 = free2 - (1 << 32) if free2 & 0x80000000 else free2
+    e.restore(snap)
+    pend2 = e.r32(sym["load_pend"])
+    res["sample_23"] = {"pend_after_first": pend1, "pend_after_second": pend2, "room_second": free2}
+    check("23 a tick of two notes: the first counts its note block in load_pend, the second is judged without that room "
+          "and counts its own",
+          pend1 == cost + extra and extra > 0 and free2 == 50000 - pend1 and pend2 == 2 * pend1,
+          f"pend {pend1} (voice {cost} + {extra}) then {pend2}; held {first_held:#06x}, second took {s2:#06x}, "
+          f"its bus room {free2}")
+
+
+def burst(e: Emu, sym, bus: int, voices: int, price: int, extra: int, held0: int, n: int) -> dict:
+    """the worst frame (2026-12-07): N notes of one ONESHOT track in ONE tick, HELD0 voices sounding before (each at the
+    DSP's steady block, spent from the rooms the idle packet reported), the voice priced PRICE, its note block EXTRA over
+    that: -> the slots the notes got, how many retriggered a sounding voice, how many were made to steal"""
+    snap = e.save(SPANS)
+    k = Kit(e, sym, [price] * 16)
+    if "load_extra" in sym:
+        e.w16(sym["load_extra"] + 2 * 11, extra)
+    for i in range(held0):
+        k.play(11, 30 + i, hook=False)
+    before = e.r32(HELD)
+    idle_rooms(e, sym, bus - ONESHOT_STEADY * held0, voices - ONESHOT_STEADY * held0, 244440)
+    k.telemetry({v: ONESHOT_STEADY for v in range(16) if before & (1 << v)})
+    e.w32(sym["load_pend"], 0)
+    o0 = e.r32(sym["load_over"])
+    got = [k.play(11, 60 + i, True, new_tick=(i == 0)) for i in range(n)]
+    out = {"slots": got, "retriggers": sum(bool(g & before) for g in got), "steals": e.r32(sym["load_over"]) - o0}
+    e.restore(snap)
+    return out
+
+
+def burst_report(e: Emu, sym, res) -> None:
+    """informational (no check): what N sample notes starting in one block do at the unit's idle rooms, with the old
+    price (31,577, no extra) and the new (15,837, +15,740 in load_pend). The cost against the room is arithmetic from the
+    model's rows (a fresh slot's note block ~13,640 = 1.03 x steady, a retrigger's 26,928: dsp_cost), the coupled frame
+    was not run"""
+    from dnfw import load as LD
+    t = LD.load()
+    new, extra = t["type"]["8"], t.get("type_extra", {}).get("8", 0)
+    old = new + extra                                  # (the old price: the retrigger block's)
+    res["burst"] = {}
+    print("  worst frame: N notes of one ONESHOT track in one tick, bus room 44,768 (less 13,241 a sounding voice)")
+    for held0 in (0, 1, 2):
+        for n in (1, 2, 3, 4):
+            row = {}
+            for label, price, ex in (("old", old, 0), ("new", new, extra)):
+                row[label] = burst(e, sym, 44768, 134800, price, ex, held0, n)
+            res["burst"][f"held{held0}_n{n}"] = row
+            r = row["new"]
+            fresh, retrig = n - r["retriggers"], r["retriggers"]
+            low = fresh * 13640 + retrig * (26928 - ONESHOT_STEADY)
+            high = n * 26928
+            room = 44768 - ONESHOT_STEADY * held0
+            print(f"    {held0} sounding, {n} notes: old steals {row['old']['steals']} retriggers {row['old']['retriggers']}; "
+                  f"new steals {r['steals']} retriggers {retrig}; the notes' blocks {low:,}..{high:,} vs room {room:,} "
+                  f"(over by {max(0, low - room):,}..{max(0, high - room):,} = {max(0, high - room) / 666667:.1%} of the frame at most)")
+
+
+SOUND_TYPE = 0xDE                                   # a sound's machine type (load.c track_cost: s[0xDE])
+ONESHOT_TYPE, F2_DIOD = 8, 10                       # the ONESHOT sample machine's type; FILTER 2's TYPE 10 (ANALOG DIODE)
+
+
+def sound_at(e: Emu, t: int) -> int:
+    return e.r32(KIT_PTR) + 52 + 1163 * t
+
+
+def poll(e: Emu, sym, t: int, ty: int, f2: int) -> dict:
+    """track T on machine type TY, its FILTER 2 TYPE F2 (csrc/filter2/f2.c f2_type), then load.c's load_poll (the UI
+    loop's pricing, track_cost): -> what it priced the track"""
+    was = e.read(sound_at(e, t) + SOUND_TYPE, 1)
+    e.write(sound_at(e, t) + SOUND_TYPE, bytes([ty]))
+    e.write(sym["f2_type"] + t, bytes([f2]))
+    e.call(sym["load_poll"])
+    e.write(sound_at(e, t) + SOUND_TYPE, was)       # (the machine type back: guard_floor reads it at the note)
+    e.write(sym["load_off"], bytes([0]))            # (the snapshot's setting: the budget on, as Kit has it)
+    e.w32(sym["load_fx"], 0)
+
+    def rd(n: str) -> int:
+        return struct.unpack(">H", e.read(sym[n] + 2 * t, 2))[0]
+    return {"voice": rd("load_voice"), "extra": rd("load_extra"), "stock": rd("load_stock")}
+
+
+def f2_slots(e: Emu, sym, f2: int, bus: int, voices: int, steady: int) -> tuple[int, int, dict]:
+    """12 notes held in turn on track 11 (ONESHOT, FILTER 2 TYPE F2), priced by load_poll, a fresh idle packet each (the
+    rooms less what the sounding voices spend: STEADY a voice, its FILTER 2 included): -> (slots, steals, the price)"""
+    snap = e.save(SPANS)
+    k = Kit(e, sym, [0] * 16)
+    price = poll(e, sym, 11, ONESHOT_TYPE, f2)
+    o0 = e.r32(sym["load_over"])
+    for i in range(12):
+        held = e.r32(HELD)
+        n = bin(held).count("1")
+        idle_rooms(e, sym, bus - steady * n, voices - steady * n, 244440)
+        k.telemetry({v: ONESHOT_STEADY for v in range(16) if held & (1 << v)})
+        e.w32(sym["load_pend"], 0)
+        k.play(11, 40 + i, True)
+    slots = bin(e.r32(HELD)).count("1")
+    over = e.r32(sym["load_over"]) - o0
+    e.restore(snap)
+    return slots, over, price
+
+
+def f2_checks(e: Emu, sym, res) -> None:
+    """2026-12-09 (issue #7, one budget rule with #6): FILTER 2's cost a slot (dnfw.load "f2", load_f2 by TYPE) in the
+    voice's price.
+    24. ONESHOT on track 11, FILTER 2 OFF then ANALOG DIODE: load_poll prices the voice + load_f2[DIOD], and 12 notes
+        held in turn at 120,000 / 200,000 (each sounding voice spending its steady block, FILTER 2's on top) take fewer
+        slots with DIOD; at the unit's idle rooms (44,768 / 134,800) never more;
+    25. a stock machine's track with FILTER 2 DIOD, its slots' price with it always (load_stock), and its note over a full
+        budget: stock's result exactly, no check made, nothing stolen (the User, 2026-11-23: stock decides);
+    26. a voice measured dearer than its table (load_meas, the DSP's measure of the voice alone): FILTER 2 is added on
+        top of the measure; a room the measure alone fits is too small with DIOD: the note steals."""
+    if not all(n in sym for n in ("f2_type", "load_poll")):
+        check("24 FILTER 2's f2_type and load.c's load_poll are in the build", False)
+        return
+    from dnfw import load as LD
+    t = LD.load()
+    f2c = t["f2"][F2_DIOD]
+    for k in range(16):                               # (a clean start: no FILTER 2 on any track)
+        e.write(sym["f2_type"] + k, bytes([0]))
+    got = {}
+    for f2 in (0, F2_DIOD):
+        for bus, voices in ((44768, 134800), (120000, 200000)):
+            got[(f2, bus)] = f2_slots(e, sym, f2, bus, voices, ONESHOT_STEADY + (f2c if f2 else 0))
+    p0, pd = got[(0, 44768)][2], got[(F2_DIOD, 44768)][2]
+    res["f2_24"] = {f"f2 {f2} {b}": {"slots": s, "steals": o, "price": p} for (f2, b), (s, o, p) in got.items()}
+    check("24 ONESHOT with FILTER 2 DIOD: priced its voice + load_f2[DIOD], fewer slots at 120,000 / 200,000, never "
+          "more at the unit's idle rooms",
+          pd["voice"] == p0["voice"] + f2c and f2c > 0 and got[(F2_DIOD, 120000)][0] < got[(0, 120000)][0]
+          and got[(F2_DIOD, 44768)][0] <= got[(0, 44768)][0],
+          f"price {p0['voice']} -> {pd['voice']} (+{f2c}); slots OFF / DIOD: idle rooms {got[(0, 44768)][0]} / "
+          f"{got[(F2_DIOD, 44768)][0]}, 120,000/200,000 {got[(0, 120000)][0]} / {got[(F2_DIOD, 120000)][0]}")
+    # 25: track 1 FM TONE (stock type 0) with DIOD; tracks 0's eight voices of ours held at 35,000 (the LOAD_AVAIL budget
+    # full, and a bus room of 1,000 reported): the stock note is stock's
+    snap = e.save(SPANS)
+    Kit(e, sym, [35000] * 16)
+    pr0 = poll(e, sym, 1, 0, 0)
+    pr = poll(e, sym, 1, 0, F2_DIOD)
+    e.restore(snap)
+    e.write(sym["f2_type"] + 1, bytes([0]))
+
+    def build25():
+        k = Kit(e, sym, [35000] * 16, stock={1})
+        e.w16(sym["load_stock"] + 2 * 1, pr["stock"])
+        e.write(sym["f2_type"] + 1, bytes([F2_DIOD]))
+        for nn in range(8):
+            k.play(0, 40 + nn, hook=False)
+        idle_rooms(e, sym, 1000, 1000, 244440)
+        return k
+    c0 = counters(e, sym)
+    g25, r25, same = twin(e, sym, build25, 1, 90)
+    c1 = counters(e, sym)
+    e.write(sym["f2_type"] + 1, bytes([0]))
+    res["f2_25"] = {"stock_price": pr, "stock_price_f2_off": pr0, "hook": g25, "stock": r25, "checks": c1["checks"] - c0["checks"],
+                    "over": c1["over"] - c0["over"]}
+    check("25 a stock track with FILTER 2 DIOD: its slot priced with it (load_stock), its note stock's result exactly, "
+          "no check, nothing stolen",
+          pr["stock"] == pr0["stock"] + f2c and pr0["stock"] > 0 and pr["voice"] == 0 and g25 == r25 and same
+          and c1["checks"] == c0["checks"] and c1["over"] == c0["over"],
+          f"load_stock {pr0['stock']} -> {pr['stock']}, hook {g25:#06x} / stock {r25:#06x}, memory equal {same}, "
+          f"checks +{c1['checks'] - c0['checks']}, steals +{c1['over'] - c0['over']}")
+    # 26: as 12 (table 6,000, measured 15,000: asks 15,000 + 7,500 + (60,000 - 15,000) + 6,000 = 73,500), a 75,000 room:
+    # FILTER 2 OFF fits (stock's result); DIOD asks (15,000 + f2) x 1.5 + (60,000 - 15,000 - f2) + 6,000: over, it steals
+    out = {}
+    for f2 in (0, F2_DIOD):
+        snap = e.save(SPANS)
+        k = Kit(e, sym, [6000] * 16)
+        for nn in range(11):
+            k.play(11, 40 + nn, hook=False)
+        snd = e.r32(HELD)
+        k.release(snd)
+        k.telemetry({v: 9000 for v in range(16) if snd & (1 << v)}, 75000)
+        e.w16(sym["load_meas"] + 2 * 11, 15000)
+        e.write(sym["f2_type"] + 11, bytes([f2]))
+        t0_ = e.r32(sym["load_tails"])
+        g = k.play(11, 90, True)
+        out[f2] = {"took": g, "stole": e.r32(sym["load_tails"]) - t0_, "need": e.r32(sym["load_last_need"]),
+                   "sounding": snd}
+        e.write(sym["f2_type"] + 11, bytes([0]))
+        e.restore(snap)
+    res["f2_26"] = {str(k_): v for k_, v in out.items()}
+    check("26 a measured voice: FILTER 2 on top of the measure (OFF fits a 75,000 room, DIOD steals a tail)",
+          out[0]["stole"] == 0 and out[0]["need"] == 15000 and out[F2_DIOD]["stole"] == 1
+          and out[F2_DIOD]["need"] == 15000 + f2c and not (out[F2_DIOD]["took"] & ~out[F2_DIOD]["sounding"]),
+          f"OFF need {out[0]['need']} stole {out[0]['stole']}; DIOD need {out[F2_DIOD]['need']} stole "
+          f"{out[F2_DIOD]['stole']} took {out[F2_DIOD]['took']:#06x}")
 
 
 def para_checks(e: Emu, sym, res) -> None:
@@ -658,6 +917,9 @@ def main() -> int:
           got and not (got & ~snd) and t1 == t0 + 1, f"hook {got:#06x}, sounding {snd:#06x}")
     para_checks(e, sym, res)
     room_checks(e, sym, res)
+    sample_checks(e, sym, res)
+    burst_report(e, sym, res)
+    f2_checks(e, sym, res)
     res["pass"] = all(OK)
     print(("PASS" if all(OK) else "FAIL") + f": {sum(OK)} of {len(OK)} checks")
     if a.json:

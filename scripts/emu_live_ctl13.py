@@ -89,8 +89,8 @@ def main() -> int:  # noqa: C901, PLR0915
     def status() -> tuple:
         s, d = r.rx(44, bytes([0]))
         r.lease = c.long(FRAMES)
-        if s != 0 or len(d) != 131 or d[0] != 16:
-            fails.append(f"LIVE STATUS: status {s}, {len(d)} bytes, protocol {d[:1].hex()} (16, 131 bytes expected)")
+        if s != 0 or len(d) != 131 or d[0] != 17:
+            fails.append(f"LIVE STATUS: status {s}, {len(d)} bytes, protocol {d[:1].hex()} (17, 131 bytes expected)")
             return (0,) * 6
         return tuple(d[P0:P0 + 6])
 
@@ -116,8 +116,8 @@ def main() -> int:  # noqa: C901, PLR0915
     app = r.app
     s, d = r.rx(44, bytes([1, 1]))
     r.lease = c.long(FRAMES)
-    if s != 0 or len(d) != 131 or d[0] != 16:
-        fails.append(f"LIVE ON: status {s}, {len(d)} bytes (131), protocol {d[:1].hex()} (16)")
+    if s != 0 or len(d) != 131 or d[0] != 17:
+        fails.append(f"LIVE ON: status {s}, {len(d)} bytes (131), protocol {d[:1].hex()} (17)")
     c.periods(20)
     last["v"] = status()
     pat = c.long(0x42C5B9A0)

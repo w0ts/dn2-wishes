@@ -127,3 +127,44 @@ def test_native_code_the_step_built(tmp_path):
     assert ins.get(made, "").startswith("f:")
     ins, made, _ = _step(tmp_path / "d", [], [["dl", str(tmp_path / "d" / "scratch" / "lib.so")]])
     assert ins.get(made, "").startswith("f:")
+
+
+def _traced(tmp: pathlib.Path, scripts: list[str], before: dict | None = None) -> tuple[dict, pathlib.Path]:
+    """2026-12-13: Python processes run under the real tracer (scripts/gate_trace) one after the other, with the
+    step's own temporary folder (BEFORE: files already there), and a program nothing accounts for (as the coupled
+    steps run git: the folder stays in the record); -> (the record's inputs, the folder)"""
+    import subprocess
+    trace, scratch, work = tmp / "trace", tmp / "scratch", tmp / "work"
+    for d in (trace, scratch, work, work / "logs"):
+        d.mkdir(parents=True)
+    for name, data in (before or {}).items():
+        (scratch / name).write_bytes(data)
+    here = pathlib.Path(__file__).resolve().parent.parent
+    env = {**os.environ, "DNFW_GATE_TRACE": str(trace), "DNFW_GATE_SCRATCH": str(scratch), "TMPDIR": str(scratch),
+           "PYTHONPATH": str(here / "scripts" / "gate_trace")}
+    for src in scripts + ["import subprocess; subprocess.run(['/bin/sh', '-c', 'true'])"]:
+        subprocess.run([sys.executable, "-c", src], cwd=scratch, env=env, check=True)
+    return GC.inputs(trace, work, work / "logs"), scratch
+
+
+def test_a_file_the_step_moved_onto_its_name_is_not_an_input(tmp_path):
+    """mnm/dpro.py's digibank: NAME.tmp written, os.replace onto NAME, read by a later process of the step. NAME was
+    an input of the coupled steps, in their temporary folder, gone once the step ended: never reused (rel110,
+    2026-12-13: ournote, parachord, paraunison)"""
+    ins, scratch = _traced(tmp_path, [
+        "import os; open('c.tmp', 'wb').write(b'cache'); os.replace('c.tmp', 'c.bin')",
+        "import os; open('d.tmp', 'wb').write(b'moved'); os.rename('d.tmp', 'd.bin')",
+        "open('c.bin', 'rb').read(); open('d.bin', 'rb').read()"])
+    assert str(scratch / "c.bin") not in ins and str(scratch / "d.bin") not in ins
+    assert ins.get(str(scratch), "").startswith("d:")               # the folder itself stays in (sh ran)
+
+
+def test_a_move_of_what_the_step_did_not_write_stays_an_input(tmp_path):
+    """the controls: a file a program nothing accounts for wrote, moved by Python and read; a file that was there
+    before the step, moved and read: what lands at the new name was not written by the step's Python"""
+    ins, scratch = _traced(tmp_path, [
+        "import subprocess; subprocess.run(['/bin/sh', '-c', 'echo sh > s.tmp'])",
+        "import os; os.replace('s.tmp', 's.bin'); os.replace('old.tmp', 'old.bin')",
+        "open('s.bin', 'rb').read(); open('old.bin', 'rb').read()"], before={"old.tmp": b"there before"})
+    assert ins.get(str(scratch / "s.bin"), "").startswith("f:")
+    assert ins.get(str(scratch / "old.bin"), "").startswith("f:")

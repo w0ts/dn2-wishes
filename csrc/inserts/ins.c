@@ -163,6 +163,15 @@ static const u8 ROUTE_OK[TYPES] = {0x00, 0x3F, 0x3F, 0x1F, 0x32, 0x0D, 0x1F, 0x3
 #ifndef INS_FRAMES
 #define INS_FRAMES (*(volatile u32 *)0x4058F8D4u)   /* frames since boot, 1,500 a second (the host tests: their own) */
 #endif
+/* 2026-12-14 (the User, on a double STOP: "let's do as the stock does"): stock 1.12's stop-all word. Its double STOP
+ * (0x400d9932 -> 0x4002580a(2)) and a kit / project load (0x40027bdc) set it; its audio interrupt (0x400273f4..0x40027474)
+ * then holds its send delay at FEEDBACK 0, VOL 0 and its send reverb at DECAY 0, VOL x 127/128 a frame while it is not 0;
+ * the next trig (0x40026c3e) clears it. Measured in the 1.12 emulator (stock's own writes, 2026-12-14); the 1.12 image
+ * refers to 0x4058f550 seven times and to 0x4058e550 never */
+#ifndef INS_STOP_ALL
+#define INS_STOP_ALL (*(volatile u32 *)0x4058F550u)
+#endif
+#define STOP_ONE  0x8000u                       /* ins_stopg's 1.0 (Q15) */
 
 u8 ins_sel[16][SLOTS] __attribute__((section(".data")));    /* the type (from ins_selv's band) */
 u8 ins_selv[16][SLOTS] __attribute__((section(".data")));   /* M.SEL as turned, 0..127: each type a band of it */
@@ -224,6 +233,12 @@ static u8 hdr_rmask[32] __attribute__((section(".data")));      /* the knobs rou
 u32 ins_tpg_w[8] __attribute__((section(".data")));            /* TAPE's PGAIN words (ins_tpg_words), as last made: a
                                                                * byte a track, words 0..3 (2026-11-28; 4..7 zeros) */
 u32 ins_tpg_gen __attribute__((section(".data"))) = 1;         /* moves when they differ (link.c sends them) */
+/* (2026-12-14) stock's stop-all on our inserts, as stock's on its send FX: while the word is not 0, XDLY's FDBK (K3) and MIX
+ * 0, FDN8's SIZE (K2) 0 and its MIX x ins_stopg, which goes x 127/128 a frame from 1.0 (stock's reverb VOL); every other
+ * type as it was. The type and instance stay (a MIX 0 here is the dry, never OFF: the lines are kept, as stock's). Every
+ * group packed again within 4 blocks of a change (ins_urgent), the kit's values back when the word is 0 */
+u32 ins_stopped __attribute__((section(".data"))) = 0;
+u32 ins_stopg __attribute__((section(".data"))) = STOP_ONE;
 
 static void ins_changed_all(void);
 
@@ -547,6 +562,16 @@ static void live_words(int r, u32 *a, u32 *b)
     u32 m = hdr_rmask[r];
     *a = hdr_f0[r] | LIVE(c, o, m, I_MIX) << 7 | LIVE(c, o, m, 0) << 14 | LIVE(c, o, m, 1) << 21;
     *b = LIVE(c, o, m, 2) | LIVE(c, o, m, 3) << 7 | LIVE(c, o, m, 4) << 14 | LIVE(c, o, m, 5) << 21;
+    if (ins_stopped) {                          /* (2026-12-14) stock's stop-all (ins_stopped's comment) */
+        u32 y = hdr_f0[r] & 0xFu;
+        if (y == T_XDLY) {
+            *a &= ~(0x7Fu << 7);                /* MIX 0 */
+            *b &= ~0x7Fu;                       /* FDBK (K3) 0 */
+        } else if (y == T_FDN8) {
+            u32 mix = (*a >> 7 & 0x7Fu) * ins_stopg >> 15;
+            *a = (*a & ~(0x7Fu << 7 | 0x7Fu << 21)) | mix << 7;   /* MIX x the fade, SIZE (K2) 0 */
+        }
+    }
 }
 
 /* knob K's swap on track T as its record's two words (swap_fields' eight fields) */
@@ -600,6 +625,14 @@ static int pack_group(u32 g)
 void ins_period(void)
 {
     init();
+    u32 st = INS_STOP_ALL != 0u;
+    if (st != ins_stopped) {                    /* (2026-12-14) stop-all set or cleared: every group packed again soon */
+        ins_stopped = st;
+        ins_stopg = STOP_ONE;
+        volatile u32 *uw = (volatile u32 *)ins_urgent;
+        uw[0] = uw[1] = 0x01010101u;
+    } else if (st)
+        ins_stopg = ins_stopg * 127u >> 7;      /* stock's reverb VOL x 127/128 a frame */
     const volatile u32 *dw = (const volatile u32 *)ins_dirty;
     if (dw[0] | dw[1] | dw[2] | dw[3])
         for (int t = 0; t < 16; t++)
@@ -1081,10 +1114,7 @@ void ins_func_push(void)
     ins_armed = 0;
 }
 
-static int ram_ok(u32 a)
-{
-    return a >= 0x40000000u && a < 0x48000000u && !(a & 3);
-}
+int ram_ok(u32 a);                              /* one copy in the chunk (room, 2026-12-05): sampler/rec.c */
 
 static u32 view_of(u32 cls)                     /* the screen's view of class CLS, or 0 */
 {
@@ -1549,6 +1579,25 @@ static const char *ins_name(int i, int arg)
 
 extern const u8 *msel_fx_icon(int type);
 
+/* (2026-12-10, the User: the two-column list "everywhere there is a list of items") GATER's PATN (field 1 on page 1,
+ * a 0..127 knob read as 16 patterns: md_page.c unit_text_of MU_PATN, 8 a pattern) is a list popup: its names, and a
+ * move to the middle of the pattern's band through the knob's own turn (ARG: the knob, 2..7) */
+#define T_GATER   11
+#define G_PATN    1
+#define N_PATN    16
+static const char *patn_name(int i, int arg)
+{
+    (void)arg;
+    return mu_ins(T_GATER, G_PATN, i * (128 / N_PATN) + 128 / N_PATN / 2);
+}
+
+static void patn_move(int d, int knob)
+{
+    int t = UI_TRACK & 15, j = (ins_up - 1) & 1, v = ins_kv[t][j][T_GATER][G_PATN];
+    int to = clamp(v * N_PATN / 128 + d, 0, N_PATN - 1);
+    turn(knob, to * (128 / N_PATN) + 128 / N_PATN / 2 - v);
+}
+
 static const u8 *ins_icon(int i, int arg)      /* (2026-11-30) the list popup's icons: INSERT SEL's */
 {
     (void)arg;
@@ -1618,6 +1667,8 @@ void ins_draw(void *c)
         if (lk <= 127u)
             v = (u8)lk;                         /* (2026-11-20) a trig held: its lock */
         wg_knob(c, k + 1, v);
+        if (y == T_GATER && f == G_PATN)        /* PATN: the list popup (patn_move) */
+            wpop_offer_mv(k + 1, LABEL[y][k], N_PATN, v * N_PATN / 128, patn_name, 0, k + 2, patn_move);
         const char *vt = (smp_values_held() || ovw_fx_held() || k == touched) ? mu_ins(y, f, v) : 0;   /* the knob turned last (or SYN held): its value in its unit */
         wg_label(c, k + 1, vt ? vt : ins_pg ? LABEL2[y][k] : LABEL[y][k]);
         place_marks(c, k + 1, f < 6 ? 7 * j + f : -1, lk <= 127u);

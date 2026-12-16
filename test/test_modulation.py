@@ -109,6 +109,9 @@ def test_the_frames_evaluator_call_goes_through_the_pre_pass_into_stocks_then_th
             + bytes.fromhex("4eb940137a06")                            # stock's evaluator, the seven arguments in place
             + _route_probe()                                           # (DN2_ROUTE_PROBE: mx_probe)
             + bytes.fromhex("4eb9") + struct.pack(">I", lay["mx_eval"])   # then the matrix (csrc/matrix), B still first
+            + bytes.fromhex("2f17")                                    # (2026-12-14) move.l (%sp),-(%sp): B again
+            + bytes.fromhex("4eb9") + struct.pack(">I", _spec()["c_text_symbols"]["pv_out"])   # PARA's rows, last
+            + bytes.fromhex("588f")                                    # addq.l #4,%sp
             + bytes.fromhex("4eb9") + struct.pack(">I", lay["smp_lfo_fix"])   # v0.65.1: each sample voice's SAMP keeps its bank
             + bytes.fromhex("4fef001c")                                # lea 28(%sp),%sp
             + put_guard                                                # the guard still whole?

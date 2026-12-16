@@ -92,24 +92,39 @@ int wr_key_page_up(u32 code)
     return 0;
 }
 
-void wr_dots_star(void *c)
+/* the dots already in the column, as stock or whoever drew them left them: their count (0 for none) and the page's (the
+ * filled one) in *AT. Shared with the send pages (csrc/fxpage/fxp.c), which add one dot of their own */
+int wr_dots_read(void *c, int *at)
 {
-    if (msel_visible() || isel_up() || ovw_visible() || !overview_page())
-        return;
-    int n = 0, at = 0;
+    int n = 0;
+    *at = 0;
     for (int y = COL_TOP; y >= 0; y--) {        /* from the top: a pixel at x 126 starts a dot */
         if (!px_on(c, DOT_X, y))
             continue;
         if (px_on(c, DOT_X - 1, y) && px_on(c, DOT_X + 1, y)) {
-            at = n;                             /* the page's, 3 rows */
+            *at = n;                            /* the page's, 3 rows */
             y -= 2;
         }
         n++;
     }
+    return n;
+}
+
+/* the column again, N dots with dot AT filled (stock's routine, as every page of ours draws them) */
+void wr_dots_draw(void *c, int n, int at)
+{
+    cv_fill(c, DOT_X - 2, 0, DOT_X + 1, COL_TOP, 0);
+    PAGE_DOTS(0, c, n, at, 7);
+}
+
+void wr_dots_star(void *c)
+{
+    if (msel_visible() || isel_up() || ovw_visible() || !overview_page())
+        return;
+    int at, n = wr_dots_read(c, &at);
     if (!n)
         n = 1;                                  /* a page of one: stock drew none */
-    cv_fill(c, DOT_X - 2, 0, DOT_X + 1, COL_TOP, 0);
-    PAGE_DOTS(0, c, n + 1, at, 7);
+    wr_dots_draw(c, n + 1, at);
     int ly = -1;                                /* the last dot: the lowest pixel at x 126 (never the page's) */
     for (int y = 0; y <= COL_TOP && ly < 0; y++)
         if (px_on(c, DOT_X, y))

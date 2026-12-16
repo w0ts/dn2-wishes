@@ -7,8 +7,8 @@ The ColdFire alone on the coupled emulator (emu_live_ctl8.Rig), from the stock-b
                click before is stock's quick mute (mutes, unmutes)
     jank       (2026-12-01, cue mode only with jank as the DAC: full-speed mode 5 with its IN stream, live control's
                host, no Launchpad) the click and a half refused with no live-control host, with no USB audio (usbfs_on
-               0, and usbfs_on with the stream stopped), with a Launchpad (LIVE ON 1, and 3): no cue mode, FUNC held +
-               [TRIG] stock's quick mute; accepted with all of them, jank declared as the DAC (LIVE ON 2, protocol 15)
+               0, and usbfs_on with the stream stopped): no cue mode, FUNC held + [TRIG] stock's quick mute; accepted
+               in USB CUE with a Launchpad (LIVE ON 1, and 3; since 2026-12-05, the User), with all of them, jank declared as the DAC (LIVE ON 2, protocol 15)
                and an older jank alone (LIVE ON 0, the rest of the check). The emulator has no USB host: the
                stream is in_pkts moved at each cue_poll, the host's keepalive lc_at = FRAMES there
     trk        (v1.0.1) [TRK] held, jank as the DAC: nothing cued, every [TRIG] LED stock's; a cued track not selected,
@@ -34,11 +34,12 @@ The ColdFire alone on the coupled emulator (emu_live_ctl8.Rig), from the stock-b
     late       a second press after a second: plain FUNC (stock's quick mute)
     drop       cue mode held with BRIGHT on 3 made by the keys, then jank goes (usbfs_on 0, the stream stops): cue mode
                left, the keys' cue cleared (0x80005374, the frame, cue_usb back), no purple; FUNC still held + [TRIG]
-               stock's quick mute; a cue made by CUE SET stays when jank goes
+               stock's quick mute; a cue made by CUE SET is cleared too when jank goes (2026-12-06)
     usb        mode 5, a known pattern in the receive halves: DIM B 0 main exactly, B 127 the track exactly, B 64 the
-               blend; BRIGHT B 64 the same blend; the cue off: stock's USB OUT again; jank as the DAC, no cue: B 0 main
-               exactly, B 64 main x 63 / 127, B 127 silence; DIM B 64 the blend; jank gone: stock's USB OUT
-    live       LIVE STATUS protocol 16 (lppush, 2026-12-03; no new bytes), 131 bytes, 125..130 (cue mode, mode, mask, A, B); CUE SET 76 forms, refusals
+               blend, main + the track both full (1.1.0), B 32 / 96 one side faded, the sum saturated; BRIGHT B 64
+               the same; the cue off: stock's USB OUT again; jank as the DAC, no cue: B 0 main
+               exactly, B 64 main (full), B 96 main x 31 / 63, B 127 silence; DIM B 64 the blend; jank gone: stock's USB OUT
+    live       LIVE STATUS protocol 17 (LC_DACVOL, 2026-12-11; no new bytes), 131 bytes, 125..130 (cue mode, mode, mask, A, B); CUE SET 76 forms, refusals
     persist    (v1.0.1) the +Drive served here: power-on reads MIX / VOL back; a put made before it was ready (its
                sector count 0) is written once the sectors are read (WSET word 4, the flags kept, DN2S's words 4.. 0);
                turns in cue mode write nothing while FUNC is held and WSET + DN2S once when it is let go; no turn, no
@@ -76,6 +77,8 @@ SENDS = (86, 87, 88)
 REC_OBJ, RO_GRID, GRID_SET = 0x446488C8, 624, 0x40055D48
 K_FUNC, K_FX, K_TRIG1, K_TRK = 17, 5, 25, 16
 UI_TRACK = 0x42432A6C                                   # the selected track (perf.c, cue.c)
+USB_MODE = 0x4058F2A8                                   # stock's USB mode word (5 USB AUDIO/MIDI, USB CUE underneath)
+USB_SETTING = 0x405CE898                                # stock's saved USB setting byte (2 USB AUDIO/MIDI; USB CUE with WSET bit 12)
 LED_TRIG0 = 26
 BLK_READ, BLK_WRITE = 0x4012C87A, 0x4012CA60            # the +Drive's sector read / write (jump.c)
 BLK_READY, BLK_SECTORS = 0x4461C68C, 0x4461C6B0
@@ -96,6 +99,87 @@ LED_IDLE = 83                                           # ... the other 15 (all 
 def trig_purple(lv, t):
     """cue mode's [TRIG] LEDs: track t's (2, 97), the other 15 (2, 83)"""
     return all(lv[LED_TRIG0 + k] == [2, LED_CUED if k == t else LED_IDLE] for k in range(16))
+
+
+DL_E, DL_N, DL_MAX, DL_RATE = 48, 340, 40, 20             # csrc/livectl/dbglog.c
+DL_CMD = 100                                              # (2026-12-11: not 77, which is MOVE on link 9: csrc/sampler/lib.c)
+L1 = importlib.import_module("emu_live_ctl")
+HDR = bytes([0xF0, 0x00, 0x20, 0x3C, 0x7D, 0x01])       # link.c's sx_hdr
+
+
+def link_rx(r, cmd: int, args: bytes):
+    """CMD as the USB host's SysEx frame through link.c smp_rx (the real routing, not lc_rx) -> (status, data)"""
+    c = r.c
+    msg = HDR + L1.pack7(bytes([0x12, 0x34, cmd]) + args) + b"\xF7"
+    c.poke(L8.SCRATCH, msg)
+    r.sent.clear()
+    c.call(r.lay["smp_rx"], L8.SCRATCH, len(msg), 2)
+    if not r.sent:
+        return None, b""
+    out = L1.unpack7(r.sent[-1][6:-1])
+    if len(out) < 4 or out[2] != cmd | 0x80:
+        return None, b""
+    return out[3], bytes(out[4:])
+
+
+def dl_entries(c, lay, first: int, last: int) -> list[tuple[int, int, int, int, bytes]]:
+    """dbglog.c's entries FIRST .. LAST - 1 as (number low half, source, FRAMES, length, bytes)"""
+    out = []
+    for k in range(first, last):
+        e = c.read(lay["dl_ring"] + (k % DL_N) * DL_E, DL_E)
+        out.append((struct.unpack(">H", e[2:4])[0], e[1], struct.unpack(">I", e[4:8])[0], e[0], bytes(e[8:8 + e[0]])))
+    return out
+
+
+def debug_log(r, lay, rd32, check) -> None:
+    """100 DEBUG LOG (2026-12-11): a host's line kept as sent with its number and FRAMES; no bytes or 41 refused (status 2);
+    over 20 a second counted as dropped, status 0; with USB CUE active our own line once a second (source 1, format 1,
+    the USB mode word 5 last)"""
+    c = r.c
+    seq0, drop0 = rd32(lay["dl_seq"]), rd32(lay["dl_dropped"])
+    line = bytes([0x10, 1, 2, 3, 0xFE])
+    s1, d1 = r.rx(DL_CMD, line)
+    seq1 = rd32(lay["dl_seq"])
+    got = dl_entries(c, lay, seq1 - 1, seq1)[0] if seq1 > seq0 else None
+    k1 = struct.unpack(">I", bytes(d1[:4]))[0] if len(d1) >= 8 else None
+    check("debuglog: 100 keeps a host line as sent (source 0, its length, its number in the answer)",
+          s1 == 0 and got is not None and got[1] == 0 and got[3] == len(line) and got[4] == line and k1 == seq1 - 1
+          and got[0] == (k1 & 0xFFFF),
+          f"st {s1} answer {bytes(d1).hex()} seq {seq0}->{seq1} entry {got}")
+    # through link.c as a host sends it (2026-12-11: the first checks called lc_rx directly and missed that link.c gave
+    # 77 to MOVE): 100 lands in the log; 77 does not (it is MOVE's, link 9)
+    seq_a = rd32(lay["dl_seq"])
+    s_l, d_l = link_rx(r, DL_CMD, line)
+    seq_b = rd32(lay["dl_seq"])
+    s_m, _ = link_rx(r, 77, bytes([0xFF, 0xFF, 0xFF]))       # MOVE entry 65535: refused by MOVE (status 1)
+    seq_c = rd32(lay["dl_seq"])
+    check("debuglog: through link.c smp_rx, 100 is kept (status 0, one entry); 77 is MOVE's (refused there, status 1), "
+          "never the log's", s_l == 0 and seq_b == seq_a + 1 and s_m == 1 and seq_c == seq_b,
+          f"100: st {s_l} seq {seq_a}->{seq_b}; 77: st {s_m} seq {seq_c}")
+    s_empty, _ = r.rx(DL_CMD, b"")
+    s_long, _ = r.rx(DL_CMD, bytes(DL_MAX + 1))
+    s_max, _ = r.rx(DL_CMD, bytes(range(DL_MAX)))
+    check("debuglog: no bytes and 41 bytes refused (status 2), 40 bytes kept",
+          s_empty == 2 and s_long == 2 and s_max == 0, f"st {s_empty} {s_long} {s_max}")
+    f0, seq2, drop2 = rd32(L8.FRAMES), rd32(lay["dl_seq"]), rd32(lay["dl_dropped"])
+    sts = [r.rx(DL_CMD, bytes([0x10, i]))[0] for i in range(30)]
+    f1 = rd32(L8.FRAMES)
+    kept, dropped = rd32(lay["dl_seq"]) - seq2, rd32(lay["dl_dropped"]) - drop2
+    ours_in = [e for e in dl_entries(c, lay, seq2, seq2 + kept) if e[1] == 1]
+    windows = 2 + (f1 - f0) // 1500
+    check("debuglog: 30 lines at once: every answer status 0, kept + dropped = 30 (ours aside), at most 20 a second kept",
+          all(s == 0 for s in sts) and kept - len(ours_in) + dropped == 30 and kept - len(ours_in) <= DL_RATE * windows
+          and dropped > 0, f"kept {kept} (ours {len(ours_in)}), dropped {dropped}, FRAMES {f0}->{f1}, dropped before {drop0}")
+    seq3, fa = rd32(lay["dl_seq"]), rd32(L8.FRAMES)
+    while rd32(L8.FRAMES) - fa < 3200:
+        c.periods(50)
+    seq4 = rd32(lay["dl_seq"])
+    ours = [e for e in dl_entries(c, lay, seq3, seq4) if e[1] == 1]
+    gaps = [b[2] - a[2] for a, b in zip(ours, ours[1:])]
+    check("debuglog: USB CUE active: our line once a second (source 1, format 1, 25 bytes, the USB mode word 5 last)",
+          rd32(lay["cue_dac"]) >> 24 == 1 and len(ours) >= 2 and all(e[3] == 25 and e[4][0] == 1 and e[4][-4:] ==
+          b"\x00\x00\x00\x05" for e in ours) and all(1500 <= g < 1700 for g in gaps),
+          f"cue_dac {rd32(lay['cue_dac']) >> 24}, ours {[(e[2], e[4].hex()) for e in ours]}, gaps {gaps}")
 
 
 def main() -> int:  # noqa: C901, PLR0915
@@ -210,15 +294,34 @@ def main() -> int:  # noqa: C901, PLR0915
             uc_.mem_write(IN_PKTS, struct.pack(">I", (n + 1) & 0xFFFFFFFF))
         if sim["host"]:
             uc_.mem_write(lay["lc_at"], bytes(uc_.mem_read(L8.FRAMES, 4)))
+    # (2026-12-05) the USB link's notes (usbnote.c un_poll) are not this check's (gate step usbnote has them): the switch
+    # words set here would put "USB CUE" in the MESSAGE box over the cue screen; un_poll returns at once
+    def skip_un(uc_, address, size, user):
+        sp = uc_.reg_read(r.K.UC_M68K_REG_A7)
+        uc_.reg_write(r.K.UC_M68K_REG_A7, sp + 4)
+        uc_.reg_write(r.K.UC_M68K_REG_PC, struct.unpack(">I", bytes(uc_.mem_read(sp, 4)))[0])
+    uc.hook_add(UC_HOOK_CODE, skip_un, begin=lay["un_poll"], end=lay["un_poll"])
     plo, _ = span("cue_poll")
     uc.hook_add(UC_HOOK_CODE, on_poll, begin=plo, end=plo)
     c.machine.flush()
 
-    def jank(usbfs=None, stream=None, host=None, live=None):
-        """usbfs: usbfs_on; stream: the IN stream; host: live control's keepalive (off: lc_at 0); live: LIVE ON's byte
-        (0 jank alone, 1 with a Launchpad)"""
+    def jank(usbfs=None, stream=None, host=None, live=None, chosen=None):
+        """(2026-12-05, USB CUE) chosen: True USB CUE chosen in USB CONFIG (stock's setting byte 2, WSET bit 12, the mode
+        word 5); False: the bit off (the setting and the mode word as they are). usbfs: 1 USB CUE by the automatic switch
+        (the mode word 5, usbfs_saved 6, usbfs_on 1); 0: the switch gone (usbfs_saved 0, usbfs_on 0; the mode word as it
+        is: a saved USB AUDIO/MIDI). stream: the IN stream (no longer read by the cue); host: live control's keepalive
+        (off: lc_at 0); live: LIVE ON's byte (0 jank alone, 1 with a Launchpad)"""
+        if chosen is not None:
+            bits = rd32(lay["set_bits"])
+            c.poke(lay["set_bits"], struct.pack(">I", bits | 0x1000 if chosen else bits & ~0x1000))
+            if chosen:
+                c.poke(USB_SETTING, bytes([2]))
+                c.poke(USB_MODE, struct.pack(">I", 5))
         if usbfs is not None:
             c.poke(lay["usbfs_on"], struct.pack(">I", int(usbfs)))
+            c.poke(lay["usbfs_saved"], struct.pack(">I", 6 if usbfs else 0))
+            if usbfs:
+                c.poke(USB_MODE, struct.pack(">I", 5))
         if stream is not None:
             sim["stream"] = stream
         if host is not None:
@@ -312,12 +415,21 @@ def main() -> int:  # noqa: C901, PLR0915
     def leave():
         r.keys(K_FUNC, False, 30)
 
-    def gains(b):
-        g = lambda v: 0x80000000 if v == 127 else (-(v * 16909320)) & 0xFFFFFFFF   # noqa: E731
+    def gains(b, v=None):
+        """cue.c cue_frame's two gains, negated, in Q31 (1.0 exactly 0x80000000, a 63rd 2^31 // 63): main 1.0 up to B 64,
+        then (127 - B) / 63; the cue B / 63, 1.0 from B 63 (1.1.0, the User 2026-12-11: both at 100 % at noon), x VOL / 127
+        (v1.0.2: VOL applied on the DN2; V = the unit's cue_vol when not given)"""
+        v = vol_bal()[0] if v is None else v
+
+        def vol_of(g):
+            return g if v >= 127 else (g // 127) * v + (g % 127) * v // 127
+
+        def g(k):                                       # k = the side's steps toward full (63 and more: full)
+            return (-vol_of(0x80000000 if k >= 63 else k * 34087042)) & 0xFFFFFFFF
         return g(127 - b), g(b)
 
     def fader_words(b):
-        """cue_usb with no cue while jank is the DAC: on, main x (127 - B) / 127, y = main (channels 0, 1) at 0"""
+        """cue_usb with no cue in USB CUE: on, main x M(B) x VOL / 127 (gains), y = main (channels 0, 1) at 0"""
         return [1, gains(b)[0], 0, 0, 1]
 
     # ---- none: keys that are not the cue's, stock's quick mute
@@ -390,34 +502,57 @@ def main() -> int:  # noqa: C901, PLR0915
               f"lc_on {lc_on()}")
         check(f"fader: {what}: not jank as the DAC: cue_usb off (stock's USB OUT, no fader)",
               usbw()[0] == 0 and c.read(lay["cue_dac"], 1)[0] == 0, f"{usbw()} dac {c.read(lay['cue_dac'], 1)[0]}")
-    jank(usbfs=1, stream=True, host=False)
-    refused("full-speed audio streaming, no live-control host", 3)
+    # (2026-12-05, v1.0.2, the User: cue mode whenever USB CUE is active, any host, no stream condition; Launchpad hosts
+    # included since the same day): refused outside USB CUE (USB MIDI; plain USB AUDIO/MIDI with jank's live control and its stream;
+    # the bit alone with the setting not 2); entered in USB CUE chosen by hand with no host at all
     jank(usbfs=0, stream=True, host=True, live=0)
-    refused("live control's host alone (LIVE ON 0), no USB audio (usbfs_on 0)", 3)
-    jank(usbfs=1, stream=False)
-    refused("the host, full-speed mode 5, the IN stream stopped a second", 3)
-    jank(stream=True, live=1)
+    c.poke(USB_MODE, struct.pack(">I", 2))
+    c.machine.flush()
+    c.periods(20)
+    refused("not USB CUE (USB MIDI), live control's host and a stream", 3)
+    c.poke(USB_MODE, struct.pack(">I", 5))
+    c.poke(USB_SETTING, bytes([2]))
+    c.machine.flush()
+    c.periods(20)
+    refused("plain USB AUDIO/MIDI (mode 5, no switch, the bit off), live control's host and a stream", 3)
+    jank(chosen=True)
+    c.poke(USB_SETTING, bytes([1]))
+    c.machine.flush()
+    c.periods(20)
+    refused("WSET bit 12 alone, stock's setting OVERBRIDGE (another build chose it): not USB CUE", 3)
+    jank(chosen=True, stream=False, host=False)
+    enter()
+    on_m = on_()
+    r.keys(K_FUNC, False, 30)
+    check("jank: USB CUE chosen in USB CONFIG (setting 2 + bit 12, mode 5), no host, no stream: the click and a half "
+          "enters cue mode", on_m == 1 and on_() == 0, f"cue mode {on_m} then {on_()}")
+    # (2026-12-05, the User: the FM-1 with a Launchpad on its hub declares one, LIVE ON 1): a Launchpad declared no
+    # longer refuses cue mode in USB CUE
+    def entered(what):
+        enter()
+        on = on_()
+        r.keys(K_FUNC, False, 30)
+        check(f"jank: {what}: the click and a half enters cue mode", on == 1 and on_() == 0,
+              f"cue mode {on} then {on_()}, lc_on {lc_on()}")
+    jank(chosen=False, usbfs=1, stream=True, host=True, live=1)
     lp = lc_on()
-    refused(f"the host with a Launchpad (LIVE ON 1, lc_on {lp})", 3)
+    entered(f"USB CUE (AUTO) with a Launchpad host (LIVE ON 1, lc_on {lp})")
     jank(live=3)
-    refused(f"the host with a Launchpad that also says DAC (LIVE ON 3, lc_on {lc_on()})", 3)
+    entered(f"USB CUE (AUTO) with a Launchpad that also says DAC (LIVE ON 3, lc_on {lc_on()})")
     # protocol 15 (2026-12-02): jank declares the role, LIVE ON 2 = jank is the DAC, no Launchpad: cue mode is entered
     jank(live=2)
     lp2 = lc_on()
     enter()
     on2 = on_()
     r.keys(K_FUNC, False, 30)
-    check("jank: jank declared as the DAC (LIVE ON 2, protocol 15): live control on (lc_on 2) and the click and a half "
-          "enters cue mode", lp2 == 2 and on2 == 1 and on_() == 0, f"lc_on {lp2} cue mode {on2} then {on_()}")
+    check("jank: USB CUE (AUTO), jank declared as the DAC (LIVE ON 2, protocol 15): live control on (lc_on 2) and the "
+          "click and a half enters cue mode", lp2 == 2 and on2 == 1 and on_() == 0, f"lc_on {lp2} cue mode {on2} then {on_()}")
     jank(live=0)
-    pk0 = rd32(IN_PKTS)
     c.periods(20)
-    now, pk1, at = rd32(L8.FRAMES), rd32(IN_PKTS), rd32(lay["lc_at"])
-    check("jank: jank alone (LIVE ON 0): lc_on 0, usbfs_on 1, REMOTE CONTROL ON, the stream (in_pkts moves) and the "
-          "lease (lc_at) fresh", lc_on() == 0 and rd32(lay["usbfs_on"]) == 1 and lp == 1 and pk1 != pk0 and
-          0 <= now - at < 1500 and c.read(lay["set_remote"], 1)[0] == 1,
-          f"lc_on {lc_on()} (Launchpad {lp}) in_pkts {pk0}->{pk1} FRAMES {now} lc_at {at} "
-          f"remote {c.read(lay['set_remote'], 1)[0]} usbfs_on {rd32(lay['usbfs_on'])}")
+    now, at = rd32(L8.FRAMES), rd32(lay["lc_at"])
+    check("jank: jank alone (LIVE ON 0) in USB CUE (AUTO): lc_on 0, usbfs_saved 6, the mode word 5, the lease (lc_at) fresh",
+          lc_on() == 0 and rd32(lay["usbfs_saved"]) == 6 and rd32(USB_MODE) == 5 and lp == 1 and 0 <= now - at < 1500,
+          f"lc_on {lc_on()} (Launchpad {lp}) FRAMES {now} lc_at {at} saved {rd32(lay['usbfs_saved'])} mode {rd32(USB_MODE)}")
     # ---- fader: jank as the DAC, no cue: the USB pair = main x (127 - B) / 127; nothing else of the cue's written
     writes.clear()
     kf = cost_snap()
@@ -461,8 +596,8 @@ def main() -> int:  # noqa: C901, PLR0915
     jank(usbfs=0)
     tc1 = rd32(lay["cue_trk_claims"])
     lv_gone = trk_leds()
-    check("trk: cue mode not available (usbfs_on 0), the host's cue kept -> every [TRIG] LED stock's (no claim)",
-          cue() == (2, sel) and lv_gone == lv_stock and rd32(lay["cue_trk_claims"]) == tc1, f"cue {cue()} {lv_gone}")
+    check("trk: cue mode not available (usbfs_on 0), the host's cue cleared (2026-12-06) -> every [TRIG] LED stock's (no claim)",
+          cue() == (0, 0) and lv_gone == lv_stock and rd32(lay["cue_trk_claims"]) == tc1, f"cue {cue()} {lv_gone}")
     report["trk"] = {"other": lv_other, "selected": lv_sel, "gone": lv_gone}
     r.rx(76, bytes([0, 0, 0]))
     jank(usbfs=1, stream=True, host=True, live=0)
@@ -651,7 +786,12 @@ def main() -> int:  # noqa: C901, PLR0915
     r.rx(76, bytes([2, 0, 4]))                          # the host's cue (CUE SET): BRIGHT on 3
     c.periods(10)
     jank(usbfs=0, stream=False)
-    check("drop: a cue made by CUE SET stays when jank goes (the host's)", cue() == (2, 2), str(cue()))
+    check("drop: a cue made by CUE SET is cleared too when jank goes (2026-12-06: USB CUE not active, nothing else could undo it)",
+          cue() == (0, 0), str(cue()))
+    r.rx(76, bytes([2, 0, 4]))                          # a CUE SET while USB CUE is not active: cleared at the next UI pass
+    c.periods(10)
+    check("drop: a CUE SET made outside USB CUE is cleared at the next UI pass (the DN2's T1 silent, 2026-12-06)",
+          cue() == (0, 0) and snapshot_state()["isr"] == base["isr"], f"{cue()} {snapshot_state()}")
     r.rx(76, bytes([0, 0, 0]))
     c.periods(10)
     jank(host=False)
@@ -669,9 +809,10 @@ def main() -> int:  # noqa: C901, PLR0915
     c.machine.flush()
     usocost: dict = {}
 
-    def pair(mode, bal, mask=2):
-        """CUE SET MODE on track MASK's bit (channels 4, 5 for track 2), B = BAL: the USB pair's first frame"""
-        r.rx(76, bytes([mode, 0, mask if mode else 0, 100, bal]))
+    def pair(mode, bal, mask=2, vol=127):
+        """CUE SET MODE on track MASK's bit (channels 4, 5 for track 2), MIX = BAL, VOL = VOL (v1.0.2: applied on the DN2): the USB
+        pair's first frame"""
+        r.rx(76, bytes([mode, 0, mask if mode else 0, vol, bal]))
         c.periods(24)                                   # (v1.0.1: the switch's crossfade, 17 frames)
         dac = c.read(lay["cue_dac"], 1)[0]
         usocost[f"{('none', 'dim', 'bright')[mode]} B{bal}{' jank' if dac else ''}"] = uso["last"]
@@ -684,30 +825,111 @@ def main() -> int:  # noqa: C901, PLR0915
         return tuple(hex(x) for x in v)
     s0 = {k: v << 8 for k, v in vals.items()}
     main_lr, trk_lr = (s0[0], s0[1]), (s0[4], s0[5])
+    # (2026-12-06) a cue lives only while USB CUE is active: every case below runs with it on
+    jank(usbfs=1, stream=True, host=True, live=0)
     usbrows = {f"dim B{bal}": pair(1, bal) for bal in (0, 127, 64)}
     usbrows["bright B64"] = pair(2, 64)
-    exp64 = ((s0[0] * 63 + s0[4] * 64) // 127, (s0[1] * 63 + s0[5] * 64) // 127)
-    check("usb: DIM B 0 -> main exactly, B 127 -> the track exactly, B 64 -> the blend (within 4 LSB); BRIGHT B 64 the "
-          "same blend", usbrows["dim B0"] == main_lr and usbrows["dim B127"] == trk_lr and
-          near(usbrows["dim B64"], exp64) and near(usbrows["bright B64"], exp64),
-          f"{ {k: hx(v) for k, v in usbrows.items()} } want B64 {hx(exp64)}")
-    lr_off = pair(0, 64)
-    check("usb: the cue off, not jank as the DAC -> stock's USB OUT (MAIN here) again",
-          (lr_off == main_lr or base["usb"] != (1, 0, 0, 1)) and usbw()[0] == 0,
-          f"{hx(lr_off)} usb bytes {base['usb']} cue_usb {usbw()}")
-    usbrows["no cue, stock"] = lr_off
-    # jank as the DAC (v1.0.1): the fader applies with no cue: main x (127 - B) / 127
-    jank(usbfs=1, stream=True, host=True, live=0)
+    # 1.1.0 (the User 2026-12-11: "at noon both should be at 100%"): main full up to B 64, the track full from B 63
+    exp64 = (s0[0] + s0[4], s0[1] + s0[5])
+    usbrows["dim B32"], usbrows["dim B96"] = pair(1, 32), pair(1, 96)
+    exp32 = (s0[0] + s0[4] * 32 // 63, s0[1] + s0[5] * 32 // 63)
+    exp96 = (s0[0] * 31 // 63 + s0[4], s0[1] * 31 // 63 + s0[5])
+    check("usb: DIM B 0 -> main exactly, B 127 -> the track exactly, B 64 -> main + the track, both full; B 32 -> main + "
+          "the track x 32 / 63, B 96 -> main x 31 / 63 + the track (within 4 LSB); BRIGHT B 64 the same as DIM",
+          usbrows["dim B0"] == main_lr and usbrows["dim B127"] == trk_lr and near(usbrows["dim B64"], exp64) and
+          near(usbrows["bright B64"], exp64) and near(usbrows["dim B32"], exp32) and near(usbrows["dim B96"], exp96),
+          f"{ {k: hx(v) for k, v in usbrows.items()} } want B64 {hx(exp64)} B32 {hx(exp32)} B96 {hx(exp96)}")
+    # the sum past full scale saturates (hooks.S 3.: OMC for the cue's mix only), never wraps to the other sign
+    def pattern(vs):
+        for h in range(2):
+            for i in range(32):
+                for ch, v in vs.items():
+                    c.poke(RXB + 4 * (ch + 16 * (i + 32 * h)), struct.pack(">I", v))
+        c.machine.flush()
+    pattern({**vals, 0: 0x600000, 4: 0x600000, 1: 0xA00000, 5: 0xA00000})
+    usbrows["dim B64 loud"] = pair(1, 64)
+    pattern(vals)
+    sat = usbrows["dim B64 loud"]
+    check("usb: DIM B 64 with main and the track each at 3/4 of full scale: L clips at the top (>= 0x7FFFFF00), R "
+          "(each at -3/4) at the bottom (<= -0x7FFFFF00), not wrapped", sat[0] >= 0x7FFFFF00 and sat[1] <= -0x7FFFFF00,
+          hx(sat))
+    # v1.0.2 (the User 2026-12-05: VOL always applied on the DN2): DIM B 0 VOL 64 -> main x 64 / 127; B 127 VOL 0 -> silence
+    usbrows["dim B0 vol64"] = pair(1, 0, vol=64)
+    usbrows["dim B127 vol0"] = pair(1, 127, vol=0)
+    exp_v64 = (s0[0] * 64 // 127, s0[1] * 64 // 127)
+    check("usb: VOL applied on the DN2: DIM B 0 VOL 64 -> main x 64 / 127 (within 4 LSB), B 127 VOL 0 -> silence",
+          near(usbrows["dim B0 vol64"], exp_v64) and usbrows["dim B127 vol0"] == (0, 0),
+          f"{hx(usbrows['dim B0 vol64'])} want {hx(exp_v64)}, {hx(usbrows['dim B127 vol0'])}")
+    # jank as the DAC (v1.0.1): the fader applies with no cue: main x M(B) (1.1.0: full up to B 64, then (127 - B) / 63)
     fad = {bal: pair(0, bal) for bal in (0, 64, 127)}
     dacw = (c.read(lay["cue_dac"], 1)[0], usbw())
-    exp_f64 = (s0[0] * 63 // 127, s0[1] * 63 // 127)
-    check("usb: jank as the DAC, no cue: B 0 -> main exactly, B 64 -> main x 63 / 127 (within 4 LSB), B 127 -> silence",
-          dacw[0] == 1 and fad[0] == main_lr and near(fad[64], exp_f64) and fad[127] == (0, 0),
-          f"dac {dacw} { {k: hx(v) for k, v in fad.items()} } want B64 {hx(exp_f64)}")
+    fad[96] = pair(0, 96)
+    exp_f64 = main_lr
+    exp_f96 = (s0[0] * 31 // 63, s0[1] * 31 // 63)
+    check("usb: jank as the DAC, no cue: B 0 -> main exactly, B 64 -> main (full), B 96 -> main x 31 / 63 (within 4 LSB), "
+          "B 127 -> silence", dacw[0] == 1 and fad[0] == main_lr and near(fad[64], exp_f64) and near(fad[96], exp_f96)
+          and fad[127] == (0, 0), f"dac {dacw} { {k: hx(v) for k, v in fad.items()} } want B64 {hx(exp_f64)}")
     usbrows.update({f"no cue, jank B{k}": v for k, v in fad.items()})
     usbrows["dim B64, jank"] = pair(1, 64)
     check("usb: jank as the DAC, DIM B 64 -> the blend as without jank", near(usbrows["dim B64, jank"], exp64),
           hx(usbrows["dim B64, jank"]))
+    # protocol 17 (2026-12-11, the User: jank's DAC volume follows the cue's VOL): LIVE ON bit 3 (LC_DACVOL) -> VOL left out
+    # of the USB gains (the host's DAC applies it), still reported (CUE SET's answer = LIVE STATUS 125..130); bit 3 gone ->
+    # VOL applied here again; an unknown bit (0x10) refused with status 2, live control as it was
+    s_dv, _d = r.rx(44, bytes([1, 0x0A]))                # LC_DAC | LC_DACVOL
+    r.lease = c.long(L8.FRAMES)
+    on_dv = c.read(lay["lc_on"], 1)[0]
+    usbrows["dim B0 vol64, dacvol"] = pair(1, 0, vol=64)
+    usbrows["no cue B64 vol0, dacvol"] = pair(0, 64, vol=0)
+    _s, ans_dv = r.rx(76, b"")                           # CUE SET with no bytes: the cue part as it is
+    check("usb: LIVE ON bit 3 (the host's DAC follows VOL): VOL left out here: DIM B 0 VOL 64 -> main exactly, no cue "
+          "B 64 VOL 0 -> main (full at noon, within 4 LSB); VOL still reported (0)",
+          s_dv == 0 and on_dv == 0x0A and usbrows["dim B0 vol64, dacvol"] == main_lr
+          and near(usbrows["no cue B64 vol0, dacvol"], exp_f64) and len(ans_dv) >= 6 and ans_dv[4] == 0,
+          f"st {s_dv} lc_on {on_dv:#x} {hx(usbrows['dim B0 vol64, dacvol'])} want {hx(main_lr)}, "
+          f"{hx(usbrows['no cue B64 vol0, dacvol'])} want {hx(exp_f64)}, answer {ans_dv.hex()}")
+    s_bad, _d = r.rx(44, bytes([1, 0x1A]))               # bit 4: not a role (protocol 17)
+    on_bad = c.read(lay["lc_on"], 1)[0]
+    s_d, _d = r.rx(44, bytes([1, 0x02]))                 # LC_DAC alone again: VOL applied on the DN2
+    r.lease = c.long(L8.FRAMES)
+    usbrows["dim B0 vol64, dac"] = pair(1, 0, vol=64)
+    check("usb: an unknown LIVE ON bit refused (status 2, live control unchanged); bit 3 gone -> VOL applied here again "
+          "(DIM B 0 VOL 64 -> main x 64 / 127)",
+          s_bad == 2 and on_bad == 0x0A and s_d == 0 and near(usbrows["dim B0 vol64, dac"], exp_v64),
+          f"st {s_bad} lc_on {on_bad:#x}, st {s_d} {hx(usbrows['dim B0 vol64, dac'])} want {hx(exp_v64)}")
+    debug_log(r, lay, rd32, check)                       # 100 DEBUG LOG (2026-12-11), live control on, USB CUE active
+    r.rx(44, bytes([1, 0]))                              # as before: live control off (jank(live=0))
+    # (2026-12-05) USB CUE's 4 channels to a high-speed host (csrc/usbfs usbcue4; the IN path in units: emu_usb_cue4.py):
+    # skl_usbout fills usbcue_out4, frame i = main L, main R as read (channels 0, 1), then the cue pair (the 2-channel pair's
+    # L, R), every frame; stock's IN fill is given that buffer, 64 units, and not stock's 32-frame one
+    fills: list = []
+
+    def on_fill(uc_, address, size, user):
+        sp = uc_.reg_read(r.K.UC_M68K_REG_A7)
+        fills.append(struct.unpack(">II", bytes(uc_.mem_read(sp + 4, 8))))
+    hfill = uc.hook_add(UC_HOOK_CODE, on_fill, begin=0x40003D00, end=0x40003D00)
+    o4 = lay["usbcue_out4"]
+    c.poke(lay["usbcue4"], struct.pack(">I", 1))
+    c.machine.flush()
+
+    def quad(mode, bal):
+        fills.clear()
+        lr = pair(mode, bal)
+        return lr, [struct.unpack(">4i", c.read(o4 + 16 * i, 16)) for i in range(32)], list(fills)
+    q4 = {"no cue B64": quad(0, 64), "dim B64": quad(1, 64), "bright B127": quad(2, 127)}
+    check("usb4: 4 channels: every frame main L R exactly (channels 0, 1), then the cue pair as the 2-channel one (no cue B 64: "
+          "main, full at noon; DIM B 64: main + the track; BRIGHT B 127: the track)",
+          all(all(f == (s0[0], s0[1], lr[0], lr[1]) for f in q) for lr, q, _f in q4.values())
+          and near(q4["no cue B64"][0], exp_f64) and near(q4["dim B64"][0], exp64) and q4["bright B127"][0] == trk_lr,
+          str({k: (hx(lr), hx(q[0]), hx(q[31])) for k, (lr, q, _f) in q4.items()}))
+    check("usb4: stock's IN fill is given the 4-channel buffer, 64 units, and never its 32-frame one",
+          all(f and all(x == (o4, 64) for x in f) for _lr, _q, f in q4.values()), str({k: f[:2] for k, (_l, _q, f) in q4.items()}))
+    c.poke(lay["usbcue4"], bytes(4))
+    c.machine.flush()
+    fills.clear()
+    pair(1, 64)
+    check("usb4: usbcue4 0: the fill is given stock's buffer, 32 frames", bool(fills) and all(x == (OUT1, 32) for x in fills), str(fills[:2]))
+    uc.hook_del(hfill)
     # the switch's crossfade (v1.0.1, the User: "a short xfade on the dn2 (usb and main out)"): jank as the DAC, B 127,
     # the pair read every frame from the CUE SET on: BRIGHT on track 2 (channels 4, 5), off, on again, moved to track 3
     # (channels 6, 7); 0x80005374's bit read with it (the main bus switches when the track's USB share is 0)
@@ -720,9 +942,9 @@ def main() -> int:  # noqa: C901, PLR0915
             c.periods(1)
             got.append((struct.unpack(">ii", c.read(OUT1, 8)), rd32(ISR_TO_MAIN)))
         return got
-    xf = {"on": frames_of([2, 0, 2, 100, 127]), "off": frames_of([0, 0, 0, 100, 127]),
-          "on again": frames_of([2, 0, 2, 100, 127]), "moved": frames_of([2, 0, 4, 100, 127])}
-    frames_of([0, 0, 0, 100, 127])
+    xf = {"on": frames_of([2, 0, 2, 127, 127]), "off": frames_of([0, 0, 0, 127, 127]),
+          "on again": frames_of([2, 0, 2, 127, 127]), "moved": frames_of([2, 0, 4, 127, 127])}
+    frames_of([0, 0, 0, 127, 127])
     full = {"on": s0[4], "off": s0[4], "on again": s0[4], "moved": max(s0[4], s0[6])}
     xrep = {}
     for name, got in xf.items():
@@ -762,7 +984,8 @@ def main() -> int:  # noqa: C901, PLR0915
     c.machine.flush()
     c.periods(10)
 
-    # ---- live control
+    # ---- live control (USB CUE active: a CUE SET outside it is cleared, 2026-12-06)
+    jank(usbfs=1, stream=True, host=True, live=0)
     s, d = r.rx(44, bytes([1, 1]))
     r.lease = c.long(L8.FRAMES)
     c.periods(20)
@@ -772,8 +995,8 @@ def main() -> int:  # noqa: C901, PLR0915
     r.rx(76, bytes([2, 0, 2, 90, 30]))
     c.periods(10)
     s, d = status()
-    check("live: LIVE STATUS protocol 16, 131 bytes, 125..130 = (0, BRIGHT, 0x0002, 90, 30)",
-          s == 0 and len(d) == 131 and d[0] == 16 and tuple(d[125:131]) == (0, 2, 0, 2, 90, 30),
+    check("live: LIVE STATUS protocol 17, 131 bytes, 125..130 = (0, BRIGHT, 0x0002, 90, 30)",
+          s == 0 and len(d) == 131 and d[0] == 17 and tuple(d[125:131]) == (0, 2, 0, 2, 90, 30),
           f"{s} {len(d)} {d[:1].hex()} {d[125:131].hex()}")
     mix = d[121] if len(d) > 121 else 0
     for args, want in ((bytes([2, 0, 8]), (2, 3)), (bytes([1, 1, 0]), (1, 8)), (bytes([0, 0, 0]), (0, 0))):
@@ -789,6 +1012,7 @@ def main() -> int:  # noqa: C901, PLR0915
     for bad in (bytes([2, 0, 3]), bytes([3, 0, 1]), bytes([2, 0]), bytes([1, 0, 1, 128, 0])):
         s, _ = r.rx(76, bad)
         check(f"live: CUE SET {bad.hex()} refused (status 2)", s == 2, str(s))
+    jank(usbfs=0, stream=False, host=False)
     c.periods(20)
     st = snapshot_state()
     check("live: after CUE SET off, 0x80005374 as before any cue, cue_usb off",

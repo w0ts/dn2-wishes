@@ -214,8 +214,8 @@ def main() -> int:  # noqa: C901, PLR0915
             if st != 4:
                 fails.append(f"{cmd} before LIVE ON: status {st}, not 4")
         st, d = rx(44, bytes([1, 1]))
-        if st != 0 or d[0] != 16 or len(d) != 131:
-            fails.append(f"LIVE ON: status {st}, protocol {d[:1].hex()} (16 expected), {len(d)} bytes (131 expected)")
+        if st != 0 or d[0] != 17 or len(d) != 131:
+            fails.append(f"LIVE ON: status {st}, protocol {d[:1].hex()} (17 expected), {len(d)} bytes (131 expected)")
         for cmd, bad in ((55, bytes([16, 0, 255])), (55, bytes([0, 36, 255])), (55, bytes([0, 0, 12])), (55, bytes([0, 0])),
                          (55, bytes([254, 0, 0])), (56, bytes([16, 0, 0])), (56, bytes([0, 6, 0])), (56, bytes([0, 0, 128])),
                          (56, bytes([0, 0])), (57, bytes([2, 0, 0])), (57, bytes([0, 0]))):

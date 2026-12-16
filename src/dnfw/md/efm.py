@@ -42,13 +42,15 @@ def ifloat(p: Prog, d: int, a: int, sc: int = 0, t: int = 12) -> None:
     p.float_(d, a, t)
 
 
-def ceil_i(p: Prog, d: int, y: int) -> None:
-    """Rd = ceil(Fy) (Fy is changed; d != y). Clobbers R12."""
+def ceil_i(p: Prog, d: int, y: int, one: int | None = None) -> None:
+    """Rd = ceil(Fy) (Fy is changed; d != y). Clobbers R12. ONE (opt16-drum): a register the caller holds ONE_M in."""
     p.trunc(d, y)
     ifloat(p, 12, d)
     p.fop(y, y, "-", 12)                       # the fraction, (-1, 1)
-    p.fconst(12, ONE_M)
-    p.fop(y, y, "+", 12)
+    if one is None:
+        p.fconst(12, ONE_M)
+        one = 12
+    p.fop(y, y, "+", one)
     p.trunc(12, y)                             # 1 if the fraction was > 0
     p.iop(d, 12, "+", d)
 
@@ -145,8 +147,12 @@ def hp(p: Prog, st: int, ke: int, kd: int, half: float | None, top: int | None =
     elif half:
         p.fconst(12, half)
         p.fop(6, 6, "-", 12)
-    ceil_i(p, 10, 6)
-    ceil_i(p, 11, 5)
+    one = None
+    if half != "reg":                          # (opt16-drum: ONE_M loaded once for both, F3 free here)
+        p.fconst(3, ONE_M)
+        one = 3
+    ceil_i(p, 10, 6, one)
+    ceil_i(p, 11, 5, one)
     s(p, 2, st)
     p.iop(2, 1, "-", 2)
     p.iop(2, 9, "+", 2)                        # x - s + y
@@ -189,6 +195,13 @@ def split_w(p: Prog, k: int, kh: int) -> None:
     ss(p, kh + 1, 3)
 
 
+def int_w(p: Prog, k: int, kh: int) -> None:
+    """S[kh] = W[k], the integer word (opt16-drum, 2026-12-14: the pairs' MOD, feedback gains and MDEC, read whole by
+    xprod / xfloor with AH None, where split_w's halves were rebuilt into it every sample). Clobbers R1."""
+    w(p, 1, k)
+    ss(p, kh, 1)
+
+
 def _unsplit(p: Prog, d: int, h: int, lo: int, sh: int = 0) -> None:
     """2026-11-10 (perf): Rd = (Fh 2^12 + Flo) << SH, the integer whose halves split() made
     (both exact integers as floats). Clobbers R12 (d not 12)."""
@@ -210,7 +223,10 @@ def xfloor(p: Prog, d: int, e: int, ch: int, cl: int, sh: int) -> None:
     """Rd = floor(Re C / 2^sh), exactly: Re a signed 24-bit integer, C = Fch 2^12 + Fcl
     (0 <= C < 2^24, halves as floats), 16 <= sh <= 23. Clobbers R1, R2, R12."""
     assert 16 <= sh <= 23 and e not in (1, 12) and cl != 1
-    _unsplit(p, 1, ch, cl, 23 - sh)            # C 2^(23 - sh) < 2^31
+    if ch is None:                             # (opt16-drum: C in R1 already, an integer word: sh 23 only)
+        assert sh == 23
+    else:
+        _unsplit(p, 1, ch, cl, 23 - sh)        # C 2^(23 - sh) < 2^31
     p.lsh(2, e, 8)                             # Re 2^8: |.| <= 2^31
     p.mul_ssf(d, 1, 2)                         # floor(Re C 2^(31 - sh) / 2^31)
 
@@ -220,7 +236,8 @@ def xprod(p: Prog, ah: int, al: int, b: int, sh: int) -> None:
     (0 <= A < 2^24), Rb a signed 24-bit integer, 0 <= sh <= 7. With A = 2a, sh = 0 this is
     the 56300's accumulator after mpy(a, b): A1 = R9, A0 = R10. Clobbers R1, R2, R12."""
     assert 0 <= sh <= 7 and b not in (1, 2, 9, 12) and al != 1
-    _unsplit(p, 1, ah, al)
+    if ah is not None:                         # (opt16-drum: AH None: A in R1 already, an integer word)
+        _unsplit(p, 1, ah, al)
     if sh < 7:
         p.lsh(2, b, 7 - sh)                    # Rb 2^(7 - sh): |.| < 2^30
         p.mul_ssf(9, 1, 2)                     # floor(A Rb / 2^(24 + sh))
@@ -256,6 +273,17 @@ def xround(p: Prog, d: int, ah: int, al: int, b: int) -> None:
         return
     _unsplit(p, 1, ah, al)                     # A < 2^25
     xround_i(p, d, 1, b)
+
+
+def xround_f(p: Prog, d: int, af: int, b: int) -> None:
+    """xround (EXACT False) with A as a float in Faf (opt16-drum, 2026-12-14: the fixed pairs' 2f, a float word made
+    once a block, for its halves and their sum each sample; Fh 2^12 + Flo is that float exactly, A even and < 2^25).
+    Clobbers R2, R12."""
+    assert not EXACT and af not in (2, 12) and b not in (2, 12)
+    p.float0(2, b)
+    p.fop(2, af, "*", 2)                       # A b (the product's operands swapped: the same float)
+    p.iconst(12, -24)
+    p.fix_by(d, 2, 12)
 
 
 def xround_i(p: Prog, d: int, a: int, b: int, cr: tuple[int, int, int] | None = None, a7: int | None = None,
@@ -371,7 +399,25 @@ def sine_i(p: Prog, L: K.Layout, d: int, f: int, idx: int) -> None:
 
 
 # -- the FM operator pair ------------------------------------------------------------------
-def pair(p: Prog, L: K.Layout, o: dict, ix: int = 3) -> None:
+def _span(o: dict) -> int | None:
+    """the pair's lowest state word, when its words span at most 64 (I0 then reaches them all), else None"""
+    ks = [v + d for key, v in o.items() if key not in ("menv_shared",) and isinstance(v, int) for d in (0, 1)]
+    lo, hi = min(ks), max(ks)
+    return lo if hi - lo <= 63 else None
+
+
+def pair_i0(p: Prog, o: dict, ix: int = 3) -> None:
+    """I0 = the pair's state word lo + 32 (pair's set-up; opt16-drum: before a sample loop, for pair(i0_set=True),
+    where nothing else in the loop takes I0). Clobbers R12, R13."""
+    lo = _span(o)
+    assert lo is not None
+    p.geti(13, 1 if ix == 1 else 3)
+    p.iconst(12, p.ioff(1 if ix == 1 else 3, 4 * (K.S0 + lo + 32)))     # (I3 is biased: shrink)
+    p.iop(13, 12, "+", 13)
+    p.seti(0, 13, "I0 = the pair's state word lo + 32")
+
+
+def pair(p: Prog, L: K.Layout, o: dict, ix: int = 3, i0_set: bool = False) -> None:
     """One sample of an EFM operator pair, exactly as the firmware computes it; F4 = the
     carrier's sine (R7 = it as a word). O names state words (two-word values at k, k + 1:
     whole, then the 24-bit fraction, in 2^-47 accumulator units / 2^24 = sine indices),
@@ -388,15 +434,14 @@ def pair(p: Prog, L: K.Layout, o: dict, ix: int = 3) -> None:
     Leaves R8 = f. Clobbers R1-R3, R5-R15, I1, I0 (perf, 2026-11-11: I0 = the pair's state words, centred, when
     they span at most 64 words: every access then folds into a compute, and no rebase after a table read)."""
     rebase(p, L, ix)
-    ks = [v + d for key, v in o.items() if key not in ("menv_shared",) and isinstance(v, int) for d in (0, 1)]
-    lo, hi = min(ks), max(ks)
-    if hi - lo <= 63:
-        p.geti(13, 1 if ix == 1 else 3)
-        p.iconst(12, p.ioff(1 if ix == 1 else 3, 4 * (K.S0 + lo + 32)))     # (I3 is biased: shrink)
-        p.iop(13, 12, "+", 13)
-        p.seti(0, 13, "I0 = the pair's state word lo + 32")
+    lo = _span(o)
+    if lo is not None:
+        if not i0_set:
+            pair_i0(p, o, ix)
         _CEN[0] = lo + 32
         ix = 0
+    else:
+        assert not i0_set
     if "ramp" in o:
         ld(p, 7, o["ramp"], ix)
         ld(p, 5, o["Ph"], ix)
@@ -417,8 +462,7 @@ def pair(p: Prog, L: K.Layout, o: dict, ix: int = 3) -> None:
         split(p, 11, 14, 15)
     else:
         ld(p, 8, o["P"], ix)
-        ld(p, 14, o["f2"], ix)
-        ld(p, 15, o["f2"] + 1, ix)
+        ld(p, 14, o["f2"], ix)                 # 2f as a float (opt16-drum: pair_fixed)
     # the modulator
     index2(p, o["phm"], o.get("fbm"), ix)
     ld(p, 9, o["incm"], ix)
@@ -427,9 +471,8 @@ def pair(p: Prog, L: K.Layout, o: dict, ix: int = 3) -> None:
     sine_i(p, L, 7, 4, 2)                      # mo
     rebase(p, L, ix)
     if "fbm" in o:
-        ld(p, 5, o["mfb"], ix)
-        ld(p, 6, o["mfb"] + 1, ix)
-        xprod(p, 5, 6, 7, 7)
+        ld(p, 1, o["mfb"], ix)                 # (opt16-drum: whole words, int_w)
+        xprod(p, None, None, 7, 7)
         st(p, o["fbm"], 9, ix)
         st(p, o["fbm"] + 1, 10, ix)
     if "menv" in o:
@@ -439,10 +482,12 @@ def pair(p: Prog, L: K.Layout, o: dict, ix: int = 3) -> None:
         if not o.get("menv_shared"):
             menv_dec(p, o, ix)
     # the carrier: inc_c = (mpy(mf, MOD) << 3 + f) >> 8, mf = hi(rnd(mpy(msig, f)))
-    xround(p, 7, 14, 15, 7)
-    ld(p, 5, o["mod"], ix)
-    ld(p, 6, o["mod"] + 1, ix)
-    xprod(p, 5, 6, 7, 4)
+    if "ramp" in o:
+        xround(p, 7, 14, 15, 7)
+    else:
+        xround_f(p, 7, 14, 7)
+    ld(p, 1, o["mod"], ix)
+    xprod(p, None, None, 7, 4)
     p.iconst(12, 255)
     p.iop(3, 8, "AND", 12)
     p.lsh(3, 3, 16)
@@ -454,9 +499,8 @@ def pair(p: Prog, L: K.Layout, o: dict, ix: int = 3) -> None:
     sine_i(p, L, 7, 4, 2)                      # co
     if "fbc" in o:
         rebase(p, L, ix)
-        ld(p, 5, o["cfb"], ix)
-        ld(p, 6, o["cfb"] + 1, ix)
-        xprod(p, 5, 6, 7, 7)
+        ld(p, 1, o["cfb"], ix)
+        xprod(p, None, None, 7, 7)
         st(p, o["fbc"], 9, ix)
         st(p, o["fbc"] + 1, 10, ix)
 
@@ -474,9 +518,8 @@ def pair_at(p: Prog, L: K.Layout, name: str, o: dict, base: int) -> None:
 def menv_dec(p: Prog, o: dict, ix: int = 3) -> None:
     """menv = hi(mpy(MDEC, menv)). Clobbers R1-R3, R5, R6, R11-R13."""
     ld(p, 11, o["menv"], ix)
-    ld(p, 5, o["mdec"], ix)
-    ld(p, 6, o["mdec"] + 1, ix)
-    xfloor(p, 11, 11, 5, 6, 23)
+    ld(p, 1, o["mdec"], ix)                    # (opt16-drum: the whole word, int_w)
+    xfloor(p, 11, 11, None, None, 23)
     st(p, o["menv"], 11, ix)
 
 
@@ -492,7 +535,7 @@ def edec(p: Prog, k: int, kd: int) -> None:
 
 def pair_fixed(p: Prog, o: dict, kp: int, kmf: int, base: int = 0) -> None:
     """A fixed-pitch pair's block constants (its words at BASE + O[.]): P = W[kp],
-    inc_m = mpy(P, W[kmf]) >> 5, 2P's halves. Clobbers R1-R3, R5, R6, R8-R12."""
+    inc_m = mpy(P, W[kmf]) >> 5, 2P as a float. Clobbers R1-R3, R5, R6, R8-R12."""
     w(p, 8, kp)
     ss(p, base + o["P"], 8)
     w(p, 1, kmf)
@@ -501,9 +544,8 @@ def pair_fixed(p: Prog, o: dict, kp: int, kmf: int, base: int = 0) -> None:
     ss(p, base + o["incm"], 9)
     ss(p, base + o["incm"] + 1, 10)
     p.lsh(1, 8, 1)
-    split(p, 1, 2, 3)
+    ifloat(p, 2, 1)                            # 2P as a float (opt16-drum: pair's xround_f), exact: even, < 2^25
     ss(p, base + o["f2"], 2)
-    ss(p, base + o["f2"] + 1, 3)
 
 
 def phase_set(p: Prog, k: int, r: int) -> None:
@@ -604,9 +646,9 @@ def bd_block(p: Prog) -> None:
     ss(p, o["Ph"] + 1, 3)
     split_w(p, 8, o["rdec"])
     split_w(p, 3, o["mfrq"])
-    split_w(p, 6, o["mfb"])
-    split_w(p, 4, o["mod"])
-    split_w(p, 5, o["mdec"])
+    int_w(p, 6, o["mfb"])
+    int_w(p, 4, o["mod"])
+    int_w(p, 5, o["mdec"])
     dec_d(p, 1, 2)
     ss(p, o["damp"], 1)
 
@@ -876,9 +918,9 @@ class EFMSD:
     def render(p: Prog, L: K.Layout) -> None:
         o = SD
         pair_fixed(p, o, 1, 3)
-        split_w(p, 6, o["mfb"])
-        split_w(p, 4, o["mod"])
-        split_w(p, 5, o["mdec"])
+        int_w(p, 6, o["mfb"])
+        int_w(p, 4, o["mod"])
+        int_w(p, 5, o["mdec"])
         dec_d(p, 1, 2)
         ss(p, o["damp"], 1)
         dec_d(p, 1, 8)
@@ -887,10 +929,13 @@ class EFMSD:
         ss(p, o["nlev"], 1)
         hp_coefs(p, 9, o["nhe"], o["nhd"])
         hp_coefs(p, 10, o["ohe"], o["ohd"])
+        # opt16-drum (2026-12-14): I0 set for the pair once a block (nothing else here takes it); the count in R0; the
+        # noise word's shift through R13 (dead after fib), not a spill; the output word kept in R1 over env_dec
+        pair_i0(p, o)
 
         def one():
             K.fib(p, L, o["f1"], o["f2n"], 4)
-            p.ash(1, 12, -8)                   # the noise word
+            p.ash(1, 12, -8, tmp=13)           # the noise word
             hp(p, o["nhs"], o["nhe"], o["nhd"], None)
             s(p, 5, o["nenv"])
             p.fop(4, 4, "*", 5)                # noise * noise env
@@ -898,18 +943,16 @@ class EFMSD:
             p.fop(4, 4, "*", 5)
             ss(p, TMP, 4)
             env_dec(p, o["nenv"], o["dn"])
-            pair(p, L, o)
+            pair(p, L, o, i0_set=True)
             s(p, 5, o["amp"])
             p.fop(4, 4, "*", 5)
             s(p, 5, TMP)
             p.fop(4, 4, "+", 5)
             K.sat(p, 4)
             to_word(p, 1, 4)
-            ss(p, TMP, 1)
-            env_dec(p, o["amp"], o["damp"])
-            s(p, 1, TMP)
+            env_dec(p, o["amp"], o["damp"])    # (leaves R1)
             hp(p, o["ohs"], o["ohe"], o["ohd"], None)
-        out_loop(p, L, one)
+        out_loop(p, L, one, reg=True)
 
 
 # -- EFM-RS ----------------------------------------------------------------------------------
@@ -971,8 +1014,8 @@ class EFMRS:
         o = RS_PAIR
         for base, k in ((0, 1), (20, 5)):
             pair_fixed(p, o, k, k + 1, base)
-            split_w(p, k + 3, base + o["mfb"])
-            split_w(p, k + 2, base + o["mod"])
+            int_w(p, k + 3, base + o["mfb"])
+            int_w(p, k + 2, base + o["mod"])
         dec_d(p, 1, 9)
         ss(p, RS["ds"], 1)
         dec_d(p, 1, 10)
@@ -1017,11 +1060,11 @@ CB = dict(e1=46, e2=47, d1=48, d2=49, l1=50, l2=51)
 
 def cf_block(p: Prog, bases, kmod: int, kcfb: int) -> None:
     """The carrier-feedback pairs' shared block words: MOD, the feedback gain and MDEC
-    (W5) halves."""
+    (W5), whole words (int_w)."""
     for base in bases:
-        split_w(p, kmod, base + CF_PAIR["mod"])
-        split_w(p, kcfb, base + CF_PAIR["cfb"])
-    split_w(p, 5, CF_ENV["mdec"])
+        int_w(p, kmod, base + CF_PAIR["mod"])
+        int_w(p, kcfb, base + CF_PAIR["cfb"])
+    int_w(p, 5, CF_ENV["mdec"])
 
 
 def cf_trig(p: Prog, bases) -> None:
@@ -1087,6 +1130,8 @@ class EFMCB:
         wf(p, 1, 9, -23)
         ss(p, CB["l2"], 1)
 
+        # opt16-drum (2026-12-14): the pairs' mean kept in F4 over menv_dec, the envelopes summed in F7, F8, F14 (which
+        # menv_dec leaves), the product (operands swapped: the same float) kept in F4 over env_dec; the count in R0
         def one():
             pair_at(p, L, "efm_cf_pair", CF_PAIR, 0)
             ss(p, TMP, 4)
@@ -1094,23 +1139,19 @@ class EFMCB:
             s(p, 5, TMP)
             p.fop(4, 4, "+", 5)
             K.mul_k(p, 4, 4, 0.5)
-            ss(p, TMP, 4)
             menv_dec(p, CF_ENV)
             ss(p, 20 + CF_PAIR["menv"], 11)
-            s(p, 4, CB["e1"])
-            s(p, 5, CB["l1"])
-            p.fop(4, 4, "*", 5)
-            s(p, 6, CB["e2"])
-            s(p, 5, CB["l2"])
-            p.fop(6, 6, "*", 5)
-            p.fop(4, 4, "+", 6)
-            s(p, 5, TMP)
-            p.fop(4, 4, "*", 5)
-            ss(p, TMP, 4)
+            s(p, 7, CB["e1"])
+            s(p, 8, CB["l1"])
+            p.fop(7, 7, "*", 8)
+            s(p, 14, CB["e2"])
+            s(p, 8, CB["l2"])
+            p.fop(14, 14, "*", 8)
+            p.fop(7, 7, "+", 14)
+            p.fop(4, 7, "*", 4)
             env_dec(p, CB["e1"], CB["d1"])
             env_dec(p, CB["e2"], CB["d2"])
-            s(p, 4, TMP)
-        out_loop(p, L, one)
+        out_loop(p, L, one, reg=True)
 
 
 HH = dict(amp=20, damp=21, tph=22, tinc=23, tw9=24, tw10=25, hps=26, hpe=28, hpd=29)
@@ -1203,7 +1244,7 @@ class EFMHH:
             p.fop(4, 4, "*", 5)
             to_word(p, 1, 4)
             hp(p, HH["hps"], HH["hpe"], HH["hpd"], 0.5)
-        out_loop(p, L, one)
+        out_loop(p, L, one, reg=True)
 
 
 # -- EFM-CY ----------------------------------------------------------------------------------

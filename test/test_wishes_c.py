@@ -723,6 +723,91 @@ def test_an_unknown_field_survives_an_edit_by_this_build(w):
     assert read_link(w, save(w, 0x12000)) != read_link(w, stored)
 
 
+# -- 2026-12-10: tag 0x0015 was MOD SETUP's marks' and FILTER 2's (tlv.c wish_old_marks) ---------------------------
+
+OLD15, SETUP = 0x0015, 0x0018                  # WT_FLT2 (and the marks before 2026-12-10), WT_MX_SETUP
+F2_DEF = bytes([0, 0, 0, 0, 64, 127, 0, 0, 127, 0, 0, 64, 0, 64, 0, 0, 0, 127, 0, 2])   # f2.c DEF
+
+
+def marks_field(rnd: random.Random, k: int) -> bytes:
+    """K marks as setup.c mark_put writes them: {list << 2 | place} below 24, each once; slot not 0; any depth"""
+    out = b""
+    for e in rnd.sample(range(24), k):
+        out += bytes([e, rnd.randrange(1, 256)]) + rnd.randrange(-32768, 32513).to_bytes(2, "big", signed=True)
+    return out
+
+
+def f2_field(rnd: random.Random) -> bytes:
+    """a FILTER 2 field as f2.c writes it (20 bytes; each knob within its top; FREQ's low byte 0 as f2_set_knob)"""
+    v = bytearray(rnd.randrange(128) for _ in range(19)) + bytes([2])
+    v[0], v[3], v[9], v[15] = rnd.randrange(12), rnd.randrange(101), 0, rnd.randrange(2)
+    return bytes(v)
+
+
+def f2_field_old(rnd: random.Random, n: int) -> bytes:
+    """a 10- or 16-byte field of the builds before 2026-11-26: MODL 0..5, MODE 0..4, then knobs, FREQ low byte 0"""
+    v = bytearray(rnd.randrange(128) for _ in range(n))
+    v[0], v[1], v[9] = rnd.randrange(6), rnd.randrange(5), 0
+    if n == 16:
+        v[15] = rnd.randrange(2)
+    return bytes(v)
+
+
+def old_marks(lib, v: bytes) -> int:
+    return lib.wish_old_marks(v, len(v))
+
+
+def test_a_0x0015_field_is_read_as_what_its_bytes_are(w):
+    rnd = random.Random(15)
+    for _ in range(3000):
+        assert old_marks(w, marks_field(rnd, rnd.randrange(1, 25))) == 1
+        assert old_marks(w, f2_field(rnd)) == 0
+        assert old_marks(w, f2_field_old(rnd, rnd.choice((10, 16)))) == 0
+    assert old_marks(w, F2_DEF) == 0
+    assert old_marks(w, b"") == 0 and old_marks(w, bytes(4)) == 0          # slot 0: never written by setup.c
+    assert old_marks(w, bytes([3, 9, 0, 0, 3, 9, 0, 0])) == 0             # one place named twice: not marks
+
+
+def test_old_marks_at_0x0015_are_found_and_moved_whole(w):
+    rnd = random.Random(16)
+    m = marks_field(rnd, 7)
+    put(w, 0x14000, OLD15, m)                                           # as a build before 2026-12-10 saved it
+    out = ctypes.create_string_buffer(96)
+    assert w.wish_marks_get(ctypes.c_uint32(0x14000), out, 96) == len(m) and out.raw[:len(m)] == m
+    assert w.wish_marks_out(ctypes.c_uint32(0x14000)) == 0
+    assert get(w, 0x14000, SETUP) == m and get(w, 0x14000, OLD15) is None
+
+
+def test_filter_2_at_0x0015_is_never_marks_and_never_moved(w):
+    rnd = random.Random(17)
+    f = f2_field(rnd)
+    put(w, 0x15000, OLD15, f)
+    out = ctypes.create_string_buffer(96)
+    assert w.wish_marks_get(ctypes.c_uint32(0x15000), out, 96) == -1
+    assert w.wish_marks_out(ctypes.c_uint32(0x15000)) == 0
+    assert get(w, 0x15000, OLD15) == f and get(w, 0x15000, SETUP) is None
+
+
+def test_new_marks_win_over_stale_ones_at_0x0015(w):
+    rnd = random.Random(18)
+    old, new = marks_field(rnd, 3), marks_field(rnd, 2)
+    put(w, 0x16000, OLD15, old)
+    put(w, 0x16000, SETUP, new)
+    out = ctypes.create_string_buffer(96)
+    assert w.wish_marks_get(ctypes.c_uint32(0x16000), out, 96) == len(new) and out.raw[:len(new)] == new
+    assert w.wish_marks_out(ctypes.c_uint32(0x16000)) == 0
+    assert get(w, 0x16000, SETUP) == new and get(w, 0x16000, OLD15) is None
+
+
+def test_a_move_that_does_not_fit_removes_nothing(w):
+    rnd = random.Random(19)
+    m = marks_field(rnd, 24)                                            # 96 bytes
+    put(w, 0x17000, OLD15, m)
+    assert put(w, 0x17000, 0x0100, bytes(488 - 4 - 96 - 4 - 50)) == 0   # room left: 50 bytes, the move needs 100
+    assert w.wish_marks_out(ctypes.c_uint32(0x17000)) < 0
+    assert get(w, 0x17000, OLD15) == m and get(w, 0x17000, SETUP) is None
+
+
 def test_removing_the_last_field_removes_the_link(w):
     put(w, 0x13000, 1, b"a")
     save(w, 0x13000)

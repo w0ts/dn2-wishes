@@ -381,6 +381,11 @@ MNM_RECS = (tuple(_perc.PARAMS) + tuple(_perc.FX_PARAMS) + (_perc.TYPE_REC + (0,
             + tuple(_perc.P3_RECS))   # (rid, slot, lo, top) x 24
 
 
+# (2026-12-07, room) the longest label of a Monomachine control: every one is 4 characters or fewer, so a row is 5 bytes, not 6
+# (2 KiB less in the image, 208 B less stored: scratch/room-candidates.md)
+MNM_LABEL_CHARS = 4
+
+
 def mnm_pnames(M) -> tuple[str, ...]:
     """a machine's 24 control names: its eight, then its page 2's and page 3's (none: eight '---')"""
     return tuple(M.PNAMES) + tuple(getattr(M, "PNAMES2", ("---",) * 8)) + tuple(getattr(M, "PNAMES3", ("---",) * 8))
@@ -550,6 +555,9 @@ def mnm_c_header() -> str:
 
     def arr(rows):
         return ", ".join("{" + ", ".join(map(str, r)) + "}" for r in rows)
+    label_texts = [sh if sh != "---" and sh not in MNM_UNPORTED else "-" for M in _mnm.CF_ALL for sh in mnm_pnames(M)]
+    if max(map(len, label_texts)) > MNM_LABEL_CHARS:      # (2026-12-07, room: mnm_labels' rows are 4 characters and a NUL)
+        raise ValueError(f"a Monomachine control label is longer than {MNM_LABEL_CHARS} characters: mnm_labels[...][{MNM_LABEL_CHARS + 1}]")
     labels = ", ".join("{" + ", ".join(q + (sh if sh != "---" and sh not in MNM_UNPORTED else "-") + q
                                        for sh in mnm_pnames(M)) + "}" for M in _mnm.CF_ALL)
     pidx = _pch_names()[0]
@@ -585,7 +593,8 @@ def mnm_c_header() -> str:
         f"#define MNM_PCH {MNM_PCH}",
         # v0.63: the tables every reader shares are weak, not static: one copy in the image
         # instead of one a file (md_page.c, page.c, fmt.c: about 2.7 KB, the room the keyboard
-        # HOLD needed under the 2 MiB USB upgrade buffer); their contents are unchanged
+        # HOLD needed under the 2 MiB USB upgrade buffer, Wishes' bound until 1.1.0: a Multitone guest since,
+        # dnfw.multitone.guestfit); their contents are unchanged
         f"__attribute__((weak)) const unsigned char mnm_pch_idx[128] = {{{', '.join(map(str, pidx))}}};",
         f"#define MNM_FLIST {MNM_FLIST}\n#define MNM_LIN2 {MNM_LIN2}\n#define MNM_SQR4 {MNM_SQR4}",
         f"__attribute__((weak)) const unsigned char mnm_flist_idx[128] = {{{', '.join(map(str, _flist_names()[0]))}}};",
@@ -598,10 +607,11 @@ def mnm_c_header() -> str:
         "static inline const char *mnm_cont_text(int n, int k, char *b) { int h = k >= 127 ? (n == MNM_LIN2 ? 200 : 400) : n == MNM_LIN2 ? 200 * k / 128 : 400 * k * k / 16384; int i = 0; b[i++] = (char)('0' + h / 100); b[i++] = '.'; b[i++] = (char)('0' + h / 10 % 10); if (n == MNM_SQR4) b[i++] = (char)('0' + h % 10); b[i] = 0; return b; }",
         "#define MNM_J 24                       /* a machine's controls: page 1's eight, page 2's, page 3's */",
         f"__attribute__((weak)) const unsigned char mnm_npages[MNM_N] = {{{', '.join(str(mnm_pages(M)) for M in _mnm.CF_ALL)}}};",
-        # 2026-11-30 (lists2col: the lists' grid and rate did not fit the 2 MiB USB upgrade buffer, the build 214 bytes
+        # 2026-11-30 (lists2col: the lists' grid and rate did not fit the 2 MiB USB upgrade buffer, Wishes' bound until
+        # 1.1.0 (a Multitone guest since, dnfw.multitone.guestfit), the build 214 bytes
         # over): mnm_labels, mnm_choices, mnm_choice_at and mnm_choice_names weak, as v0.63's tables: one copy in the
         # image instead of one a file that reads it (md_page.c, page.c, fmt.c: about 15 KB); their contents unchanged
-        f"__attribute__((weak)) const char mnm_labels[MNM_N][MNM_J][6] = {{{labels}}};",
+        f"__attribute__((weak)) const char mnm_labels[MNM_N][MNM_J][{MNM_LABEL_CHARS + 1}] = {{{labels}}};",
         f"static const unsigned int mnm_per_note[MNM_N] = {{{', '.join(f'{x:#x}u' for x in mnm_per_note_masks())}}};",
         f"__attribute__((weak)) const unsigned char mnm_lo[MNM_J] = {{{', '.join(str(lo) for _r, _s, lo, _t in MNM_RECS)}}};",
         f"__attribute__((weak)) const unsigned char mnm_top[MNM_J] = {{{', '.join(str(t) for _r, _s, _lo, t in MNM_RECS)}}};",
@@ -1151,6 +1161,33 @@ assert PROF_RAM + PROF_BYTES <= 0x47800000, "profiler, stack"
 WISH_RAM = 0x47280000                           # just above the banks (v0.65.1; the profiler was below until then)
 WISH_BYTES = 0x464200                           # 4 x 8192 + 2 x 8192 x 2 + 2 x 16384 + 512 x 512 + 512 + 6 x 8192 + 512 x 8192
 assert _smp.BANK_RAM + _smp.BANK_RAM_BYTES <= WISH_RAM and WISH_RAM + WISH_BYTES <= 0x47800000, "banks, wishes, the stack"   # below it: the banks (sampler.machines.BANK_RAM, v0.65.1)
+# 2026-12-12: the 512 B sectors our C reads the +Drive into, outside every placed image. Stock's block read
+# (0x4012c87a) fills a 16-aligned whole-sector destination by eSDHC DMA, and the RAM guard (scripts/emulib/ramguard.py)
+# refuses a DMA write into a chunk the build places, so none of them may be the C chunk's .data any more (each was;
+# scripts/emu_dma_secs.py, the gate step `dmasecs`). Their place: the unused tail of pools.c's bank list staging
+# (BANK_RAM + 0x80000; BL_W ends at +0x3A000, BL_H is at +0x40000), where boot112.c's MT112_DMA (+0x3F800),
+# lzma7cache.c's header (+0x3F200) and inserts/store.c's sector (+0x3F400) already are (+0x3F000 was SAFE MODE's
+# record), and dmove.c's buffer (+0x0, 64 KiB a call) never reaches. Nothing zeroes them: each is read or cleared before
+# it is looked at. cpage.py passes each as WR_SEC_<NAME>; a host test and stage 1 keep their own .data. The RAM map has
+# them in waverider.ram()'s BANK_RAM extent (one extent: test_ram_112 holds the extents apart).
+DMA_SEC_BASE = _smp.BANK_RAM + 0x80000 + 0x3C000
+DMA_SECS = ("GUESTRX",            # csrc/multitone/guestrx.c sec: the 7D 03 receiver (an install's read-back, SLOT, ...)
+            "SLOTCHK_HEAD",       # csrc/mtdata/slotchk112.c head: a slot project's header, before stock's LOAD
+            "SLOTCHK_STAMP",      # ... stamp: its stamp
+            "ERASE",              # csrc/sampler/erase.c er_buf: ERASE's cell scan and read-back
+            "ERASEALL",           # csrc/sampler/eraseall.c fw_sec: REMOVE FIRMWARE's slot headers
+            "LINK_HDR",           # csrc/sampler/link.c hdr: the pool image's header
+            "LINK_PEEK",          # csrc/sampler/link.c pk_sec: link 83 PEEK's sector
+            "LIB_HI",             # csrc/sampler/lib.c hi_sec: folders 64..127's header
+            "LIB_X",              # csrc/sampler/lib.c x_sec: the library's extension header
+            "JUMP",               # csrc/jump/jump.c sector: the settings sectors (DN2S, WSET)
+            "PERF",               # csrc/sampler/perf.c rec: PERFORM's record
+            "TUNE")               # csrc/sampler/tune.c rec: the microtuning record
+DMA_SEC = {n: DMA_SEC_BASE + 0x200 * k for k, n in enumerate(DMA_SECS)}
+DMA_SEC_BYTES = 0x200 * len(DMA_SECS)
+_DMA_STAGING = (_smp.BANK_RAM + 0x80000 + 0x3A000, _smp.BANK_RAM + 0x80000 + 0x3F000)   # (the tail, below +0x3F000)
+assert DMA_SEC_BASE % 16 == 0 and _DMA_STAGING[0] <= DMA_SEC_BASE and DMA_SEC_BASE + DMA_SEC_BYTES <= _DMA_STAGING[1] \
+    and DMA_SEC_BASE + DMA_SEC_BYTES <= _smp.BANK_RAM + _smp.BANK_RAM_BYTES, "the +Drive sectors: in the staging's free tail"
 MX_RAM = 0x476F0000                             # the matrix's tables (csrc/matrix/matrix.c struct mx_state): each
 MX_BYTES = 0x8000                               # track's routes laid out twice, the envelopes, the scratch row
 assert WISH_RAM + WISH_BYTES <= MX_RAM and MX_RAM + MX_BYTES <= PROF_RAM, "wishes, matrix, profiler"
@@ -1178,10 +1215,10 @@ def md_c_header() -> str:
     Elektron data here), the FX page's clips, the machines' descriptions in capitals."""
     from ..md import ui
     q = chr(34)
-    upper = ", ".join(q + DESCRIPTIONS[n.split("-")[1]].upper() + q for n in _perc.NAMES)
+    assert all(DESCRIPTIONS[n.split("-")[1]].isascii() and len(DESCRIPTIONS[n.split("-")[1]]) <= 11 for n in _perc.NAMES), \
+        "page.c perc_tag makes the capitals itself: ASCII, 11 characters"
     return (ui.c_header() + f"#define MDUI_LOAD {MDUI_LOAD:#x}u\n#define MD_FX_NIBBLES {MD_FX_NIBBLES:#x}u\n"
-            f"#define TRACK_LEVEL_ID {TRACK_LEVEL_ID}\n"
-            f"static const char perc_what_upper[PERC_N][12] = {{{upper}}};\n")
+            f"#define TRACK_LEVEL_ID {TRACK_LEVEL_ID}\n")
 
 
 def source(page_draw: int, cell: int, place: int) -> str:

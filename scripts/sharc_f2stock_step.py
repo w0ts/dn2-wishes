@@ -9,14 +9,16 @@ and the same values (MIX 127, DRIV 0):
                COMB +. Each block, at wr_f2's entry the slot's block is set to what filter 1's render took on that
                block, so FILTER 2's X is the same input; at the crossfade (wr_f2_premix_stock) X == filter 1's output
                (after LEGACY's crossfade), bit for bit; FILTER 2's state == filter 1's (the type's state words; LEGACY
-               also its crossfade words, stock's at engine +0x13e9c + 0x38 s). The combs start with their ring clear
-               (CLR = 1 poked: the init without the clear runs on block 0); IGNORED: the state words left out.
+               also its crossfade words, stock's at engine +0x13e9c + 0x38 s). The combs' rings are zero from the DSP
+               image's load (as stock's); IGNORED: the state words left out.
   slots 8..12  TYPE 7..11, filter 1's ANALOG machine (SVF LADR OTA DIOD MS20), PAR: F2_IN set to what a2f's slot work
                took for filter 1 on that block; at wr_f2_premix_a2 X == a2f's output for the slot, bit for bit; FILTER
                2's ANALOG state (design.A2_STATE, words 0..11) == a2f's.
-  slot 13      COMB - from block 0 with its ring first filled with 1.0 (filter 1: MULTI-MODE): the ring clear, a chunk
-               a block (design.CLR_CHUNK): the slot leaves wr_f2 as it reached it while the clear runs (blocks
-               0 .. RING_WORDS / CLR_CHUNK - 1), the whole ring 0.0 after it, then the comb runs (the slot changes).
+  slot 13      COMB - taken on block 0 (filter 1: MULTI-MODE): the comb runs from its first block, never a dry block
+               (2026-12-10, the User's DN2: the slot was left dry 16 blocks, 10.7 ms, while its ring was cleared, a
+               click on each voice's first comb note; the rings are now zero from the DSP image's load, as stock's,
+               test_f2_rings): from block 2 on (its note at block 1) its ring changes every block with sound (a dry
+               slot writes none).
 
 2026-11-26 (claude/f2open): FILTER 2 runs its own base-width band (BASE WDTH BW.RT) as filter 1 runs its (stock's
 setup 0xb813e8 and render 0xb81368, before the filter when BW.RT is PRE, after it when POST). Each slot has a band of
@@ -154,17 +156,9 @@ def main() -> int:
         state = M.init_on(snap, m2mach, M.Image(dk, img.stream), warm=True)
         for k, w in enumerate(words):
             m2.poke(state.state, D.pkt_ddr() + 4 * k if k < D.PKT_WORDS else D.slots_ddr() + 4 * (k - D.PKT_WORDS), w)
-        for s, t in typ.items():                 # the combs' rings clear: the init without the clear on block 0
-            if t in (4, 6) and s != CLEAR_SLOT:
-                sp = D.STATE + D.SLOT_BYTES * s
-                m2.poke(state.state, sp + 4 * D.TTAG, t)
-                m2.poke(state.state, sp + 4 * D.CLR, 1)
-        ring13 = D.RING_DDR + D.RING_STRIDE * CLEAR_SLOT
-        for i in range(D.RING_WORDS):
-            m2.poke(state.state, ring13 + 4 * i, 0x3F800000)
         bufp = [m2.word(state.state, D.BUFFERS + 4 * s) or 0 for s in range(16)]
         slot_of = {b: s for s, b in enumerate(bufp)}
-        steps = D.RING_WORDS // D.CLR_CHUNK
+        ring13 = ()
         for b in range(a.blocks):
             cur = {"in1": {}, "out1": {}, "st1": {}, "a2in": {}, "x": {}, "last": None, "bw": {}, "bwlast": None}
 
@@ -248,6 +242,7 @@ def main() -> int:
 
             def at_end(r):
                 cur["post13"] = rd(r.state, bufp[CLEAR_SLOT], 32)
+                cur["ring13"] = tuple(rd(r.state, D.RING_DDR + D.RING_STRIDE * CLEAR_SLOT, D.RING_WORDS))
                 cur["s2"], cur["s1"] = {}, {}
                 for s in CASES:
                     t = typ[s]
@@ -268,9 +263,6 @@ def main() -> int:
                     else:
                         cur["s1"][s] = rd(r.state, AP.STATE + AP.SLOT_BYTES * s, 12)
                         cur["s2"][s] = rd(r.state, D.A2_STATE + D.A2_SLOT_BYTES * s, 12)
-                cur["clr13"] = m2.word(r.state, D.STATE + D.SLOT_BYTES * CLEAR_SLOT + 4 * D.CLR) or 0
-                if b == steps - 1:
-                    cur["ring13"] = rd(r.state, ring13, D.RING_WORDS)
             hooks = {fn: at_render for fn in renders}
             hooks.update({RET_ALL: at_ret, a2_slot: at_a2, D.CAP_SW: at_cap, D.F2_SW: at_f2, premix_stock: at_premix,
                           premix_a2: at_premix, D.RESUME_SW: at_end, P.BW_RENDER: at_bw})
@@ -308,21 +300,20 @@ def main() -> int:
                                                 "state": [(i, hex(x), hex(y)) for i, (x, y) in
                                                           enumerate(zip(e.get("st1") or [], e.get("st2") or []))
                                                           if x != y][:4]}))
-            if b < steps:
-                if cur["post13"] != cur["pre13"]:
-                    bad[CLEAR_SLOT].append((b, "the slot changed while its ring is cleared"))
-            elif b >= steps + 1 and cur["post13"] == cur["pre13"]:
-                bad[CLEAR_SLOT].append((b, "the comb does not run after the clear"))
-            if b == steps - 1 and any(cur["ring13"]):
-                bad[CLEAR_SLOT].append((b, f"ring not clear: {sum(1 for w in cur['ring13'] if w)} words"))
-            if b == steps and cur["clr13"] != 0:
-                bad[CLEAR_SLOT].append((b, f"CLR {cur['clr13']} after the init block"))
-            print(f"block {b}: off {[s for s in CASES if bad[s] and bad[s][-1][0] == b]}", flush=True)
+            # a comb that runs writes into its ring every sample (wrapping at its delay): from block 2 (its note at block
+            # 1) its ring changes every block whose input has sound, and holds sound (a dry slot writes none). Its output
+            # is its input until the delay has passed, so an unchanged slot is not a dry slot
+            if b >= 2 and any(cur["pre13"]) and (cur["ring13"] == ring13 or not any(cur["ring13"])):
+                bad[CLEAR_SLOT].append((b, "the slot left dry: its ring did not change"))
+            ring13 = cur["ring13"]
+            print(f"block {b}: off {[s for s in CASES if bad[s] and bad[s][-1][0] == b]}; slot {CLEAR_SLOT}: input "
+                  f"{sum(1 for w in cur['pre13'] if w)}/32 words, ring {sum(1 for w in ring13 if w)} words not zero, "
+                  f"out == in {cur['post13'] == cur['pre13']}", flush=True)
         checks.setdefault("every block returns", True)
     names = {s: (ST.TYPES[t]["name"] if t <= 6 else f"ANALOG TYPE {t}") + f" (slot {s}, G {kn[s]['g']})"
              for s, t in typ.items()}
     for s in CASES:
-        what = ("the ring clear: dry while it runs, the ring 0.0, then the comb" if s == CLEAR_SLOT else
+        what = ("a comb taken runs at once: never a dry block" if s == CLEAR_SLOT else
                 "FILTER 2 == filter 1, output and state, bit for bit, every block")
         checks[f"{names[s]}: {what}"] = not bad[s] and checks["every block returns"]
         if bad[s]:
@@ -342,7 +333,7 @@ def main() -> int:
     print(("FAIL: " + "; ".join(failed)) if failed else
           f"PASS: FILTER 2 == filter 1 bit for bit, Elektron's six (LEGACY's three), the five ANALOG machines and the "
           f"base-width band; the "
-          f"comb ring clear ({a.blocks} blocks)", flush=True)
+          f"comb taken runs at once ({a.blocks} blocks)", flush=True)
     return 1 if failed else 0
 
 

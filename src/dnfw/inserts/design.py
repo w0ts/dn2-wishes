@@ -74,7 +74,7 @@ AREA2_MAGIC = 0x46583153                          # 'FX1S' (bit 31 clear)
 AREA_GROUPS = 8
 assert RECORDS * FIELDS * 7 == 32 * 2 * PACK_WORDS
 # the bus pass's L2 (dnfw.waverider.dsp.INSBUS_L2_LOAD: the 16 KB between the sample machines' code,
-# which ends at 0x200bc000, and PERC's at 0x200be200 (0x200c0000 until 2026-11-12); clear of ports3's 0x200b1800..0x200b6000): its
+# which ends at 0x200bc300 since 1.1.1 (0x200bc000 before), and PERC's at 0x200be200 (0x200c0000 until 2026-11-12); clear of ports3's 0x200b1800..0x200b6000): its
 # code, then its state
 BUS_STATE = 0x200BD180                            # (dnfw.waverider.dsp.INSBUS_STATE_L2; 0x200bd000 until 2026-11-12, the code's span + 0x180)
 BUS_STATE_END = 0x200BE200                        # PERC's code starts here (dnfw.waverider.dsp.PERC_L2_LOAD)
@@ -103,8 +103,11 @@ assert FLAGS + 4 * FLAG_WORDS <= 0x2E3A40
 # (BYP_SW[k], program.bypass), which leaves the stage out for a slot whose track has swap k (FX 1/3's A, B, C): the
 # swap replaces stock's work. (site, name, stock stage)
 BYP_SITES = ((0x1C9459, "BR", 0xB8251B), (0x1C95C9, "OVER", 0x1CDB56), (0x1C95B4, "SRR", 0xB8265B))
-BYP_SW = tuple(0xBD6C03 + 3 * k for k in range(len(BYP_SITES)))    # after the entry's 48-bit JUMP
-INS_ONE_SW = 0xBD6C03 + 3 * len(BYP_SITES)       # the pre pass's one insert (dnfw.inserts.program.one), after the
+BYP_EMIT = False                                 # (2026-12-07, fix5auto) the bypass code (program.bypass) is not emitted while dsp.BYP_ON is off
+                                                 # (fxfix, 2026-11-29: nothing jumps to it): its 48-bit entries stay, as jumps to the walk, so
+                                                 # every address is the same; about 200 bytes of the DSP upload (section 7's room)
+BYP_SW = tuple(0xBD6B03 + 3 * k for k in range(len(BYP_SITES)))    # after the entry's 48-bit JUMP
+INS_ONE_SW = 0xBD6B03 + 3 * len(BYP_SITES)       # the pre pass's one insert (dnfw.inserts.program.one), after the
                                                  # entry's and the swaps' 48-bit JUMPs (dnfw.waverider.dsp.INS_SW + 12)
 
 
@@ -240,6 +243,7 @@ TP_PG_DB = 1.0 / 6.020599913279624                # 1 dB in octaves (exp2)
 AUTO_ON = 0.5                                     # p6 = field 5 / 127 above this: on (the page writes 0 or 127)
 AUTO_TAU = 0.05
 AUTO_A = 1.0 - math.exp(-BLOCK / (AUTO_TAU * FS))
+FRESH_K = 4.0                                    # (2026-12-07, fix5auto) a block whose input power is over K x its Pin starts a note: AUTO seeds again
 AUTO_FLOOR = 1e-8                                 # a power (-80 dB)
 AUTO_R_MIN, AUTO_R_MAX = 2.0 ** -12, 2.0 ** 12
 # 2026-11-12 (the guard's hold, perc.guard.ins_gate): the same instances' aux words are 4: AUTO's Pin, Pout, the

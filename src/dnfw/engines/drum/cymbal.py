@@ -29,6 +29,7 @@ from . import hats as HA
 from . import kick as KI
 from . import ref as R
 from . import snare as SN
+from . import svfs as SV
 from .dmath import addk, ld, mulk, sv
 
 FS = R.FS
@@ -53,6 +54,8 @@ _HATS = (S_HN, T_VM, D_RING, D_MIX, T_X, HA.T_Y, T_TR, D_KA, D_KB, HA.D_DSTEP) +
     + HA.P_DRIFT + (HA.P_JRNG,)
 assert len(set(_OWN)) == len(_OWN) and not set(_OWN) & set(_HATS) and not set(_OWN) & set(SN.SHARED)
 WORDS = 85
+
+CYM_TPL = SV.cym_template(A_SVF, B_SVF, C_SVF, D_WA, D_WB)
 
 TUNE, DCAY, TONE, BELL, COLR, HIT, DRIV = range(7)            # page 1 A..G
 SET, SWEL, ATK, SNAP, NOIS, DRFT, RIVT, VEL = range(8)        # page 2 (q0..q6, VEL on H: q7)
@@ -372,38 +375,23 @@ def half(p: Prog, L) -> None:
 
 def sample(p: Prog, L) -> None:
     """One sample at I4 (ref.Cymbal.sample). Clobbers R0-R15, I1, I12."""
-    HA.metal(p)                                  # F8 x, F9 the noise's sample
-    p.fpass(6, 8)
-    p.fpass(5, 9)
-    # the bell pair (bp x their weights), the body (bp x r)
-    SN._ptr(p, A_SVF)
-    PD.svf(p)
-    ld(p, 12, D_WA)
-    p.fop(7, 10, "*", 12)
-    p.fpass(8, 6)
-    SN._ptr(p, B_SVF)
-    PD.svf(p)
-    ld(p, 12, D_WB)
-    p.fop(10, 10, "*", 12)
-    p.fop(7, 7, "+", 10)                         # bell
-    p.fpass(8, 6)
-    SN._ptr(p, C_SVF)
-    PD.svf(p)
-    p.ldi(12, 1, 1)
-    p.fop(4, 10, "*", 12)                        # body
+    HA.metal(p)                                  # F8 x, F9 the noise's sample (kept there: opt16-drum)
+    # the bell pair (bp x their weights) into F7, the body (bp x r) into F4: the three Svfs on x (F8) as one
+    # multifunction schedule through I0 (opt16-drum: dnfw.engines.drum.svfs, the same operations; I0 set by drum.half)
+    SV.emit(p, CYM_TPL, SV.CYM_REGS, SV.CYM_FIXED, SV.CYM_FREE, SV.CYM_KEEP)
     # the top: tl2 += ((x - tl1) - tl2) ta, tl1 = x
     ld(p, 0, S_TL1)
     ld(p, 1, S_TL2)
-    p.fop(2, 6, "-", 0)
+    p.fop(2, 8, "-", 0)
     p.fop(2, 2, "-", 1)
     mulk(p, 2, 2, TOP_A)
     p.fop(1, 1, "+", 2)
     sv(p, S_TL2, 1)
-    sv(p, S_TL1, 6)
+    sv(p, S_TL1, 8)
     # the rivets: c = the noise where |noise| > 0.94, else 0; rl += (c - rl) rva; c - rl
-    K.fabs(p, 2, 5)
+    K.fabs(p, 2, 9)
     M.kc(p, 12, R.RIVT_TH)
-    p.if_(2, "GT", 12, lambda: p.fpass(3, 5), lambda: M.kc(p, 3, 0.0))
+    p.if_(2, "GT", 12, lambda: p.fpass(3, 9), lambda: M.kc(p, 3, 0.0))
     ld(p, 0, S_RL)
     p.fop(2, 3, "-", 0)
     mulk(p, 2, 2, RV_A)

@@ -649,7 +649,7 @@ sum, the image CRC the mark carries and every check of the kernel after the rese
 | stage 1: image CRC (3,196,288 B) | 31.96 M | 14.38 M (with the uncached copy) | as the container's |
 | stage 1: the two uncached copies, root write, mark | 10.17 M | < 0.01 M | the copies are in the CRC passes above |
 | **stage 1, decision point -> soft reset** | **198.2 M** | **62.3 M** | |
-| kernel: CRC tables | 0.02 M | 0.06 M | five tables (5 KB in the chunk's data) |
+| kernel: CRC tables | 0.02 M | 0.06 M | five tables (5 KB in the chunk's data); four since 2026-12-11 (4 KB, below) |
 | kernel: container range CRC | 18.86 M | 8.02 M | the same CRC |
 | kernel: image CRC | 31.96 M | 13.58 M | the same CRC |
 | kernel: image copy over `0x40000400` | 5.59 M | 1.20 M | eight words a `movem.l` pair |
@@ -662,7 +662,11 @@ How, and how each is proven:
   tail; the word loop is inline assembly (17 instructions a word, 18 with the copy; GCC's `-Os` made 24). Proven: a
   Python model of the same steps equals zlib on 8,000 lengths and alignments; the compiled code in unicorn equals
   zlib at alignments 0 to 7 and lengths 0 to 39 and up to 65,536 (and the copy's bytes); the chain case checks every CRC end
-  to end.
+  to end. **2026-12-11 (the kept stamp left the kernel chunk 640 B over the mark):** the byte table is gone; the CRC
+  stays byte-reversed from the first byte to the last, and the byte loop indexes the byte-reversed T0 (`t0[r >> 24 ^
+  b] ^ r << 8`), so four tables, 1 KiB less. Proven again the same way: the Python model equals zlib on 3,000 random
+  lengths and alignments, and the compiled kernel in unicorn (ColdFire V4e) equals zlib on 378 cases (`mt_crc32` at
+  alignments 0 to 7, lengths 0 to 39, 511, 512, 4,093 and 65,536; `mt_crc32_copy` with its copied bytes).
 - **The copy through the uncached alias** now runs inside the container's and the image's CRC passes (each word read
   once, stored once through `+0x08000000`, as before rounded up to a whole word). The container's copy is made before
   its CRC is known: it writes the window only, and a container that fails is never used. No cache instruction is used

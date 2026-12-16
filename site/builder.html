@@ -69,7 +69,7 @@ ol.phases li[hidden] { display: none; }
     <div class="row"><button id="go" disabled>Build</button><span id="state" class="tag">waiting for the files</span></div>
     <div id="log" class="log"></div>
     <div id="result"></div>
-    <div class="row"><button id="save" class="quiet" disabled>Save the .syx</button></div>
+    <div class="row"><button id="save" class="quiet" disabled title="the file for a Multitone slot (Install below, or the kit's mt_cli.py install): never flash it as the OS">Save the .syx (for a slot)</button></div>
   </section>
 
   <section id="installSec">
@@ -178,6 +178,17 @@ function bar(label, b) {
   return `<div class="bar"><b>${label}</b><div class="track"><div class="fill ${pct > 98.5 ? "warn" : ""}" style="width:${pct.toFixed(2)}%"></div></div>
     <span class="fig">${fmt(b.used)} of ${fmt(b.limit)} B · ${fmt(b.limit - b.used)} free</span></div>`;
 }
+// what binds the build (wishes_bundle.py budgets): a Multitone slot's limits (stage 1's: the MAIN OS unpacked, the
+// ranges staged), never the 2 MiB USB upgrade buffer of a flashed OS (Wishes is a guest only from 1.1.0, the User
+// 2026-12-12); an older row without guest figures keeps its USB bar
+function budgetBars(b) {
+  if (!b) return "";
+  const ok = (x) => !!(x && Number.isFinite(x.used) && Number.isFinite(x.limit) && x.limit > 0);
+  const guest = ok(b.guest_image) && ok(b.guest_ranges);
+  return (ok(b.dsp_upload) ? bar("DSP upload", b.dsp_upload) : "")
+    + (guest ? bar("MAIN OS in a slot (unpacked)", b.guest_image) + bar("Slot ranges (staged)", b.guest_ranges)
+      : ok(b.usb) ? bar("USB image", b.usb) : "");
+}
 function isCleared() { return !!(release && !release.test && release.gate && record && !record.scope && WishesVerdict.cleared(record, release.sha256)); }
 function testCleared() { return !!(release && release.test && WishesVerdict.verdictTest(release, record, release.sha256).save); }
 function drawSource() {
@@ -203,7 +214,7 @@ function drawRelease() {
         : WishesVerdict.localTestAllowed(env, r) ? "local build from source (this computer only): no gate cleared it; Save and Install are offered for this exact sha256"
         : "no gate record clears this file: the page will build it but offers no Save"}</dd>
       <dt>for</dt><dd>Digitone II OS ${esc(r.os)}</dd></dl>
-    <div class="bars">${r.budgets ? bar("DSP upload", r.budgets.dsp_upload) + bar("USB image", r.budgets.usb) : ""}</div>
+    <div class="bars">${budgetBars(r.budgets)}</div>
   </div></div>`;
 }
 function noRelease(html) {
@@ -264,7 +275,7 @@ async function done(syx, r, rec, secs, stock) {
   built = v.save || v.install ? { syx, got, r, rec, stock: stockOk ? stock : null } : null;
   iDraw();
   $("#state").className = "tag " + (v.save ? "accent" : "err");
-  $("#state").textContent = v.save ? (v.test ? "TEST BUILD" : "CLEARED") : v.install ? "NOT CLEARED" : "do not flash";
+  $("#state").textContent = v.save ? (v.test ? "TEST BUILD" : "CLEARED") : v.install ? "NOT CLEARED" : "do not install";
   const cleared = v.source ? `none: built from ${esc(r.branch)} ${esc(r.commit.slice(0, 12))}, not cleared`
     : r.gate && WishesVerdict.cleared(rec, r.sha256) ? esc(v.want) : "none: no gate record clears this release (its build: " + esc(v.want || "?") + ")";
   $("#result").innerHTML = `<p class="msg ${v.save ? "ok" : "err"}"><span class="verdict">${esc(v.text)}</span> Built in ${secs.toFixed(0)} s.</p>

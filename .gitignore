@@ -41,3 +41,11 @@ out/
 
 # the code generator's temporary header folder (cpage.compile_page), while a build or the gate compiles
 csrc/waverider/wr_gen_*/
+
+# local working files in the checkout (2026-12-11, the User): session worktrees, DN2 tool dumps, debug logs
+/worktrees/
+/shell-out/
+/link_*.json
+/dn2ui-events.jsonl
+/TODO.md
+.DS_Store

@@ -106,16 +106,19 @@ def _put(out: list[str], c: str) -> None:
         out.append(c if " " <= c <= "~" else "?")
 
 
-def row_text(slot: int, label: bytes, current: bool, date: bytes = b"") -> str:
+def row_text(slot: int, label: bytes, current: bool, date: bytes = b"", note: bytes = b"") -> str:
     """list.c name_row, the row's line (layout D, 2026-12-02): the number (2 columns), '*' on the pick, the identity
-    (LABEL, stage 1's slot_label; "SLOT nn" when empty) with its " MM-DD" shown whole: DATE, the MTID record's
-    'YYYY-MM-DD' (its bytes 48..57). Upper case, printable, ROW_COLS characters at most"""
+    (LABEL, stage 1's slot_label) with its " MM-DD" shown whole: DATE, the MTID record's 'YYYY-MM-DD' (its bytes
+    48..57). No identity: the slot's NOTE (the User, 2026-12-06: "if there is no identity we display the
+    note/comment"), else "SLOT nn". Upper case, printable, ROW_COLS characters at most"""
     out: list[str] = []
     name = label.split(b"\0", 1)[0][:32].decode("latin-1")
     for c in (f"{slot // 10}" if slot >= 10 else " ") + f"{slot % 10}" + ("*" if current else " "):
         _put(out, c)
     if not name:
-        name = record_name(b"", slot)
+        for c in note[:32].decode("latin-1") or record_name(b"", slot):
+            _put(out, c)
+        return "".join(out)
     if len(name) >= 6 and name[-6] == " " and name[-3] == "-":
         name = name[:-5] + date[:10].decode("latin-1").ljust(10, "\0")
     for c in name:

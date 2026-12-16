@@ -47,6 +47,8 @@ class Ref:
         self.tpg = [0] * D.TRACKS                # TAPE's PGAIN bytes by track (design.TP_PG_DDR; the caller sets them)
         self.tape_auto_late = False              # (2026-11-30, tapeclick) True: AUTO measures TAPE's delayed output, as
                                                  # until then (the click at a note's start; the runner's control only)
+        self.auto_seed = True                    # (2026-12-07, fix5auto) False: a fresh AUTO instance's first block gets c = T
+                                                 # (the old behaviour; the tests' and the runner's control only)
 
     def block(self, par: bytes, bufs, route=None, tempo: int = 0, clk: int = 0) -> None:
         """TEMPO: the frame's BPM x 120 (0: 120 BPM); CLK: the ColdFire's clock word (design.CLK)"""
@@ -76,6 +78,11 @@ class Ref:
         self.k = k
         self.fz_auto = bool(v[0] & D.FZ_AUTO_BIT)
         self.ri = D.rec(tr, 0) if ri is None else ri  # the record (TAPE's PGAIN: INSERT 1's alone, 2026-11-28)
+        if self.auto_seed and self.auto_fresh(sel, p, buf, k):
+            self.seed_auto(sel, p, buf, k)
+        self.run_type(sel, k, p, buf)
+
+    def run_type(self, sel, k, p, buf) -> None:
         if sel == D.FUZZ:
             self.fuzz(self.st[k], p, buf)
         elif sel == D.TAPE:
@@ -92,6 +99,31 @@ class Ref:
             self.gater(self.st[k], p, buf)
         elif sel == D.RING:
             self.ring_mod(self.st[k], p, buf)
+
+    def auto_fresh(self, sel, p, buf, k) -> bool:
+        """(2026-12-07, fix5auto; program.fresh_np) an insert (not TAPE: its ring, its own fix) whose block has input power
+        (above the floor) of more than design.FRESH_K x its Pin: a note on a voice slot that was not used for about a second (Pin at
+        its floor), or one that came again while the slot still carries the last note's powers (a quiet tail's ratio, which
+        sat 17 dB low). Its powers are not a measure of this note: with AUTO on c = T (fresh) or a stale ratio (warm)"""
+        if sel == D.TAPE:
+            return False
+        s = F(0.0)
+        for x in buf:
+            x = F(x)
+            s = s + x * x
+        lim = self.au[k][0] * F(D.FRESH_K * D.BLOCK)
+        lim = max(lim, F(D.BLOCK * D.AUTO_FLOOR))
+        return bool(s > lim)
+
+    def seed_auto(self, sel, p, buf, k) -> None:
+        """the type runs once over a copy of the block from the same state and powers ZERO: they leave A x the block's means,
+        which are scaled by 1 / A to the means themselves (the block's own Pin : Pout, and no new seed at the next block); the
+        real run starts from the state as it was and its gain is T x sqrt(Pin / Pout) of this very block"""
+        st = list(self.st[k])
+        self.au[k] = [F(0), F(0)]
+        self.run_type(sel, k, p, np.array(buf, F))
+        self.au[k] = [x * F(1 / D.AUTO_A) for x in self.au[k]]
+        self.st[k] = st
 
     def auto_gain(self, on, t) -> np.float32:
         """AUTO's gain for this block (program.auto_pre): 1.0 off, else T x sqrt(Pin / Pout)"""

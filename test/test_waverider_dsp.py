@@ -165,6 +165,10 @@ def test_the_five_patches_and_nothing_else_in_the_stock_blocks(stock7, built):
     # AMP ON/OFF (the User, 2026-11-20; cccddb6b, docs/design/ui/live-select.md "AMP ON/OFF"): the per-slot chain's two
     # hooks, A before the AMP loop (8 bytes: JUMP + NOP16), B after VOL's loop (6 bytes: JUMP); stock's AMP and VOL
     # themselves run untouched
+    # upstream v1.05 (audit F28): the audio task's skip, IF NOT SZ JUMP (PC, 0xa), becomes IF NOT SZ JUMP wr_slip
+    sl = dsp.sw_to_load(dsp.SLIP_SITE_SW)
+    assert bootstream.read_span(stock7, sl, 6) == dsp.SLIP_SITE_STOCK
+    assert bootstream.read_span(built, sl, 6) == dsp.objects()["slip_jump"] == bytes.fromhex("30061600c0f5")   # (sw 0x16f5c0: dsp.SLIP_SW)
     amp = []
     if "ampsw" in dsp.objects():
         aa, ab = dsp.sw_to_load(dsp.AMPSW_A_SW), dsp.sw_to_load(dsp.AMPSW_B_SW)
@@ -178,7 +182,7 @@ def test_the_five_patches_and_nothing_else_in_the_stock_blocks(stock7, built):
     # run time by entry_mark.asm), so the stream is shorter and every byte after B moved. The stock blocks' loaded
     # bytes differ only at the patches and in B
     sites = ((dsp.sw_to_load(dsp.ENTRY_SW), 8), (dsp.sw_to_load(dsp.LOOKUP_SITE_SW), 6), (site, 6), (call, 6),
-             (pv, 6), (rv, 6), (dl, 6), (sn, 6), (ch, 6), (ro, 6), *amp, (dsp.TWIN_B, dsp.TWIN_BYTES))
+             (pv, 6), (rv, 6), (dl, 6), (sn, 6), (ch, 6), (ro, 6), (sl, 6), *amp, (dsp.TWIN_B, dsp.TWIN_BYTES))
     allowed = set().union(*(range(a, a + n) for a, n in sites))
     s_img, b_img = _loaded(stock7), _loaded(built)
     changed = [a for a, v in s_img.items() if b_img.get(a) != v]
@@ -200,6 +204,7 @@ def _loaded(stream: bytes) -> dict[int, int]:
 def test_ddr_spans_are_clear_of_the_stock_image_and_the_engine():
     from dnfw.md import core as MDK
     ddr = dsp.ddr_spans()
+    ddr = [d for d in ddr if not d[0].startswith("FILTER 2's comb rings")]     # (2026-12-10: test_f2_rings)
     # the Monomachine's scratch and state (zeros; v0.26: RESONATOR's and CZ's state and
     # tables went), PING's and PERC's tables (v0.27: SHFT's and GRAN's, GRAN's buffers went);
     # Waverider's wavetables went in v0.11. v0.26: the Machinedrum's shipped tables (the
@@ -367,9 +372,9 @@ def test_the_region_is_written_end_to_end_and_code_is_nop_padded():
     assert all(e == a for e, a in zip(ends, at[1:]))           # no unwritten gap
     obj = dsp.objects()
     code_spans = [x for x in sp if "asm" in x[0]]
-    assert len(code_spans) == 6       # (2026-11-10: + trackbuf.asm; 2026-11-28: + mbx.asm)  # (the type lookup is data, not code; v0.26: RESONATOR, CZ gone; v0.27: GRAN)
+    assert len(code_spans) == 7       # (2026-11-10: + trackbuf.asm; 2026-11-28: + mbx.asm; upstream v1.05: + page_slip.asm)  # (the type lookup is data, not code; v0.26: RESONATOR, CZ gone; v0.27: GRAN)
     # v0.11: Waverider's reader, loop and osc 2 are gone (their room is zeros); PERC is in L2
-    for (what, _, payload), code in zip(code_spans, (obj["idle_load"], obj["block_count"], obj["entry_mark"], obj["mbx"],
+    for (what, _, payload), code in zip(code_spans, (obj["idle_load"], obj["page_slip"], obj["block_count"], obj["entry_mark"], obj["mbx"],
                                                      obj["ping"], obj["trackbuf"])):
         assert payload[:len(code)] == code
         assert len(payload) - len(code) >= 64 and not any(payload[len(code):]), what
@@ -560,7 +565,7 @@ def test_f2_saves_what_it_uses_and_hands_back_to_the_chain():
         return re.sub(r"DM\((-?\d+), I5\)", lambda m: f"DM({F2.BASE + 4 * int(m.group(1)):#x})", ln)
     hw = re.compile(r"LCNTR = R\d+, DO wr_f2_hwend_\d+\. UNTIL LCE;")
     raw = _code_lines("f2")
-    assert sum(1 for ln in raw if hw.fullmatch(ln)) == 2
+    assert sum(1 for ln in raw if hw.fullmatch(ln)) == 1           # (2 until 2026-12-10: the comb ring's clear)
     lines = [absolute(ln) for ln in raw if not hw.fullmatch(ln)]
     set_i5 = f"I5 = {F2.BASE:#x};"
     saved = {f"R{k}" for k in range(16)} | {f"I{i}" for i in F2.SAVED_I} | {"M4"}
@@ -761,8 +766,54 @@ def test_the_debug_monitors_dsp_peek_is_where_the_hooks_go_and_stores_only_to_it
     assert f"R0 = DM({FRESH.LK_DUE:#x});" not in smp.split("wr_smp_lk_back.:")[0].splitlines()[-3]
     stores = {ln.split("=")[0].strip() for ln in (l.split("//")[0].strip() for l in src.splitlines()) if ln.startswith("DM(")}
     own = {f"DM({a:#x})" for a in (mbx.SAVE_R9, mbx.SAVE_R10, mbx.SAVE_R11, mbx.SAVE_I0, mbx.SAVE_I1, mbx.LAST, SM.MBX_DUE, SM.LINK_BUF)}
-    own |= {f"DM({SM.LINK_BUF + 0x390 + 4 * k:#x})" for k in range(mbx.RAW_WORDS)}
+    own |= {f"DM({SM.MBX_RAW + 4 * k:#x})" for k in range(mbx.RAW_WORDS)}
     assert stores == own | {"DM(I1, M6)", "DM(I4, M6)"}               # I1 points at the answer's units, I4 at the packet buffer
-    assert SM.MBX_UNITS + 4 * 15 <= SM.MBX_DUE < SM.LINK_BUF + 0x390 and SM.LINK_BUF + 0x390 + 4 * mbx.RAW_WORDS <= SM.LINK_BUF + 0x400
-    assert SM.LINK_BUF + 0x340 >= SM.LINK_BUF + 0x300 + 4 * 16        # above the status's staged halves
+    # 2026-12-12: the answer's words are clear of the link's receive buffer (every packet writes LINK_BUF + 4 u, u < RX_UNITS)
+    # and of mbx.asm's code and its tail, inside its block
+    assert SM.MBX_UNITS + 4 * 15 <= SM.MBX_DUE < SM.MBX_RAW and SM.MBX_RAW + 4 * mbx.RAW_WORDS <= dsp.MBX_DATA_DM + dsp.MBX_DATA_BYTES
+    assert dsp.MBX_DATA_DM == SM.MBX_UNITS and dsp.MBX_DATA_DM + dsp.MBX_DATA_BYTES <= 0x2E0500
+    assert dsp.MBX_DM + len(dsp.objects()["mbx"]) + 80 <= dsp.MBX_DATA_DM
+    for a in (SM.MBX_UNITS, SM.MBX_DUE, SM.MBX_RAW):
+        assert not SM.LINK_BUF <= a < SM.LINK_BUF + 4 * SM.RX_UNITS
     assert mbx.pool_ddr() == dsp.SMP_POOL_DDR + mbx.pool_off()
+
+
+def test_touching_spans_are_one_block_run_and_the_loaded_image_is_the_same(stock7, built):
+    # 2026-12-06 (room): spans that touch are joined before they become blocks: fewer headers, zero runs that cross a
+    # span boundary filled, the image the stock stream plus ours byte for byte what one block per span loads
+    spans = dsp.spans() + dsp.l1b2_spans() + dsp.ddr_spans() + dsp.l2_spans() + dsp.fx_spans(stock7)
+    unmerged = bootstream.insert_before_final(stock7, b"".join(dsp._blocks(at, p) for _, at, p in spans))
+    merged = bootstream.insert_before_final(
+        stock7, b"".join(dsp._blocks(at, p) for _, at, p in dsp.merge_spans(spans)))
+    assert bootstream.load_regions(merged) == bootstream.load_regions(unmerged)
+    assert len(merged) <= len(unmerged) - 250                      # measured: 300 B
+    assert len(built) == len(dsp.drop_twin(merged))                # section7 builds the merged form
+    w = bootstream.walk(merged)
+    assert w.complete and w.stopped_at == len(merged)
+
+
+def _perc_pooled_loads() -> set[int]:
+    """the values perc.asm's code loads from the constant pool (`Rn = DM(k, I6);`), read from perc_pool.json's words"""
+    import re
+    from dnfw.perc import cpool as CP
+    words = json.loads((SHARC / "perc_pool.json").read_text())["words"]
+    assert len(words) == CP.POOL_WORDS
+    ks = (re.fullmatch(r"R\d+ = DM\((-?\d+), I6\);", ln) for ln in _code_lines("perc"))
+    return {words[int(m.group(1)) + CP.POOL_WORDS // 2] for m in ks if m}
+
+
+def test_v091_a_sample_voice_is_reserved_at_its_own_floor():
+    """v0.91 (a tester: PERC went silent while a ONESHOT track played chords): each sample voice sounding is held
+    back from PERC's time at max(1.5 x its last cost, SMP_FLOOR), not FLOOR; the sample voices' own check uses
+    the same floor; PERC's and the Monomachine's voices keep FLOOR"""
+    from dnfw.perc import guard as G
+    assert G.SMP_FLOOR == 30_000 < G.FLOOR == 60_000
+    smp = "\n".join(_code_lines("smp"))
+    perc = "\n".join(_code_lines("perc"))
+    assert f"{G.SMP_FLOOR:#x}" in smp and f"{G.SMP_FLOOR:#x}" in perc      # the sample check; the reserve
+    # PERC's own check: FLOOR loaded, as an immediate or (up099, 2026-12-13: the v0.99 merge made it frequent
+    # enough to be pooled) from the constant pool's word that holds it (dnfw.perc.cpool: DM(j - POOL_WORDS/2, I6))
+    assert f"{G.FLOOR:#x}" in perc or G.FLOOR in _perc_pooled_loads()
+    # a chord of four ONESHOT voices measured at 20,000 cycles each now holds back 120,000, not 240,000
+    held = lambda cost, floor: 4 * max(cost + cost // 2, floor)          # noqa: E731
+    assert held(20_000, G.SMP_FLOOR) == 120_000 and held(20_000, G.FLOOR) == 240_000

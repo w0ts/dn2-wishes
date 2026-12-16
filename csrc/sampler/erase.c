@@ -1,4 +1,6 @@
-/* v0.39: ERASE MOD DATA (docs/design/system/erase-mod-data.md; owner-approved 2026-11-02).
+/* v0.39: ERASE MOD DATA (docs/design/system/erase-mod-data.md; owner-approved 2026-11-02); since 2026-12-10 ERASE THIS
+ * FIRMWARE'S DATA (the User's rule of 2026-11-27: a firmware erases only its own data; never the samples, never another
+ * firmware's data, never a slot; docs/design/multitone/erase-split.md).
  *
  * Erases exactly the mod's own +Drive regions (docs/research/coldfire/memory-map.md's +Drive table) with the
  * eMMC's erase command, the stock block driver's TRIM (0x4012c792(sector, count): CMD35
@@ -10,12 +12,16 @@
  *   the bank lists (pools.c, v0.65)    0x5E0000 .. 0x5EE7FF, 0x5F0000 .. 0x5FE7FF (v0.65.1: ours)
  *   the pool image (link.c)            0x600000 .. 0x6C8000   (header 0x600000)
  *   the per-project lists (pools.c)    0x6D0000 .. 0x6E02FF   (superblocks 0x6D0000/1)
- *   the inserts' records (store.c)     0x6E0400 .. 0x6E0501   (2026-11-11: missed until then, so
- *                                      ERASE left the inserts of every project behind)
- *   the DSP program's copy (lzma7cache.c) 0x6E8000 .. 0x6E8800 (2026-11-11: decoded once; a
- *                                      boot after the erase decodes and writes it again)
- *   the wishes record's cells          0x6F0800 .. 0x6FEFFF   (csrc/wishes/store.c, 2026-11-11)
- *   the settings sector (jump.c)       0x6FF000
+ *   the microtuning records (tune.c)   0x6E0400 .. 0x6E04FF   (DN2T; 2026-12-10: missed until then)
+ *   the PERFORM records (perf.c)       0x6E0500 .. 0x6E05FF   (DN2P; 2026-12-10: missed until then)
+ *   the inserts' records (store.c)     0x5FF000 .. 0x5FF101   (DN2I; not their move mark 0x5FF102)
+ *   the DSP program's copy (lzma7cache.c) 0x5FF200 .. 0x5FFA00 (DN7C: decoded once; a boot after the
+ *                                      erase decodes and writes it again)
+ *   SAFE MODE's record, stock's DSP    0x5FFB00, 0x5EE800 .. 0x5EF000 (DN2B-SM, DN7S)
+ *   the wishes record's cells          0x5D8000 .. 0x5EE7FF   (DN2W, csrc/wishes/store.c: kept when a cell holds
+ *                                      another firmware's section)
+ *   the settings sectors (jump.c)      0x6FF000, 0x5FFD00     (DN2S, WSET)
+ *   (never the move record 0x5FFC00 nor the inserts' move mark 0x5FF102: a move would run again)
  *   (not the library: shared, the samples; 2026-11-28 only Multitone's SAMPLES erase names it, at power-on)
  *
  * Nothing below 0x5E0000 is ever named (0x600000 until v0.65.1): the stock store (below 0x458000) and the factory
@@ -104,6 +110,10 @@ typedef unsigned char u8;
 #define WISH_AT 0x5D8000u                                           /* csrc/wishes/store.c CELL0 (v0.69.2: here, 92,160 cells) */
 #define WISH_END (WISH_AT + 92160u)
 #define WSET_AT 0x5FFD00u                                           /* 2026-11-25: Wishes' own settings (jump.c WSET) */
+#define TUNE_AT 0x6E0400u                                           /* 2026-12-10: the microtuning records (DN2T, dmove.h DM_TUNE_NEW) */
+#define TUNE_END (TUNE_AT + 256u)                                   /* 2 copies x 128 projects (tune.c) */
+#define PERF_AT 0x6E0500u                                           /* 2026-12-10: the PERFORM records (DN2P, perf.c PF_AT) */
+#define PERF_END (PERF_AT + 256u)                                   /* perf.c PF_END */
 #define ER_CHUNK 2048u                                              /* stock FORMAT's call */
 #define ER_TRIES 5u                     /* v0.40: a call (TRIM or a verify read) tried at most 5 times */
 #define ER_PAUSE_FR 300u                /* 200 ms between tries (or ER_PAUSE_PASSES passes ... */
@@ -127,6 +137,8 @@ _Static_assert(S7_AT >= WISH_END && S7_AT_END <= 0x5F0000u && S7_AT_END <= INS_A
                "2026-11-22: stock's DSP program between the wishes record and the old bank lists B");
 _Static_assert(BL_A >= 0x6E0500u && BL_A_END <= LIB_X_AT && BL_B >= LIB_X_END && BL_B_END <= SET_SECTOR,
                "v0.69.2: the bank lists at upstream's places, around the library's extension");
+_Static_assert(TUNE_AT >= PL_END && TUNE_END == PERF_AT && PERF_END == BL_A,
+               "2026-12-10: the tunings and PERFORM between the lists and the bank lists (DN2T, DN2P)");
 
 /* 2026-11-25, Multitone's erase rule (spec/data-rule.md 4; the User): ERASE MOD DATA erases this firmware's formats
  * and sections only. The cells (DN2W) are the kernel's, shared: a record there may hold another firmware's section,
@@ -159,7 +171,11 @@ static u32 er_tries D_ = 0;             /* this call's failed tries */
 static u32 er_hold_fr D_ = 0, er_hold_n D_ = 0;     /* a pause or a busy wait: since (frames), passes */
 static int er_hold D_ = 0;              /* 0 none, 1 a pause before a try again, 2 waiting for the card */
 static u32 er_pos D_ = 0;               /* the next sector of the job */
+#ifdef WR_SEC_ERASE                                  /* stock's block read fills it by DMA: outside the C chunk (pages.py DMA_SEC, 2026-12-12) */
+static u8 *const er_buf = (u8 *)WR_SEC_ERASE;
+#else
 static u8 er_buf[512] __attribute__((section(".data"), aligned(16)));
+#endif
 
 /* job -> [start, end) */
 #define ER_JOBS 16
@@ -175,7 +191,9 @@ static void er_job(int j, u32 *a, u32 *b)
     case 0: *a = POOL_SECTOR; *b = POOL_SECTOR + 1u; return;       /* the pool image's header */
     case 1: *a = PL_SB; *b = PL_END; return;                        /* the lists (superblocks first) */
     case 2: *a = SET_SECTOR; *b = SET_SECTOR + 1u; return;          /* the settings */
-    case 3: case 4: case 5: *a = *b = 0; return;                    /* 2026-11-28: the library is shared (the
+    case 3: *a = TUNE_AT; *b = TUNE_END; return;                    /* 2026-12-10: the microtuning records */
+    case 4: *a = PERF_AT; *b = PERF_END; return;                    /* 2026-12-10: the PERFORM records */
+    case 5: *a = *b = 0; return;                                    /* 2026-11-28: the library is shared (the
                                                                      * samples): only Multitone's SAMPLES erase
                                                                      * names it (stage 1, s1erase.c) */
     case 6: *a = INS_AT; *b = INS_END; return;                      /* 2026-11-11: the inserts' records */
@@ -221,6 +239,8 @@ static int er_inside(u32 s, u32 n)
     if ((s >= BL_A && s + n <= BL_A_END) || (s >= BL_B && s + n <= BL_B_END))   /* v0.65 */
         return 1;
     if (s == WSET_AT && n == 1u)                /* 2026-11-25: Wishes' own settings */
+        return 1;
+    if (s >= TUNE_AT && s + n <= PERF_END)      /* 2026-12-10: the tunings and PERFORM (DN2T, DN2P) */
         return 1;
     return 0;
 }
@@ -354,10 +374,11 @@ static int er_trim(u32 s, u32 n)
 /* the verify's list: K -> a sector. Every header sector first (the pool's; the lists'
  * superblocks and each list copy's header; the settings; the library's superblock, index,
  * folders), then 64 a range spread over it, its first and last among them (the pool's frames, the
- * lists, the library's frames, 2026-11-11 the inserts' records, the DSP program's copy: its header first, the wishes record's cells) */
+ * lists, 2026-11-11 the inserts' records, the DSP program's copy: its header first, the wishes record's cells;
+ * 2026-12-10 the tunings and PERFORM) */
 #define ER_SPREAD 64u
 static u32 er_nhead(void) { return 1u + 2u + 2u * 129u + 1u + 1u; }   /* 2026-11-28: no library headers */
-#define ER_SPANS_CHECKED 9u                     /* the spread ranges (spread_job) */
+#define ER_SPANS_CHECKED 11u                     /* the spread ranges (spread_job) */
 
 static u32 er_check_sector(u32 k)
 {
@@ -376,7 +397,7 @@ static u32 er_check_sector(u32 k)
         return WSET_AT;                         /* 2026-11-25 */
     k -= h;
     u32 j = k / ER_SPREAD, i = k % ER_SPREAD, a, b;
-    static const u8 spread_job[ER_SPANS_CHECKED] = {11, 1, 6, 7, 8, 9, 10, 12, 13};   /* (2026-11-28: not 14) */   /* (WSET: a header, er_check_sector) */   /* the pool's frames, the lists, the library,
+    static const u8 spread_job[ER_SPANS_CHECKED] = {11, 1, 6, 7, 8, 9, 10, 12, 13, 3, 4};   /* (2026-11-28: not 14) */   /* (WSET: a header, er_check_sector) */   /* the pool's frames, the lists, the library,
                                                                   * the inserts, the DSP program's copy, the wishes,
                                                                   * v0.65 the bank lists */
     er_job(spread_job[j < ER_SPANS_CHECKED ? j : ER_SPANS_CHECKED - 1u], &a, &b);   /* (2026-11-21: + SAFE MODE's one sector; 2026-11-22: + stock's

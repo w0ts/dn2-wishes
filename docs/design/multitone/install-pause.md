@@ -26,6 +26,28 @@ tiers, nothing extra frozen, the sequencer untouched. Built on `claude/install-p
   `CHECKING SLOT n` during END, then `INSTALLED SLOT n` / `INSTALL FAILED` for 2 s.
 - **Checked:** the gate step `xferpause` (`scripts/emu_xfer_pause.py`, case 5).
 
+### 0.1 Stage 1's box (Multitone 1.0.1, 2026-12-05)
+
+The User: *"this EXISTS IN WISHES. im asking you to back port it to multitone"*. An install into stage 1 itself (1.12 +
+MULTITONE, STOP held, or no pick) now shows the same line, alone in Wishes' one-line box (x 2..125, canvas y 22..38,
+stock's grid label font): `INSTALLING SLOT n  p%`, `CHECKING SLOT n`, `INSTALLED SLOT n`, `INSTALL FAILED`, with the
+same phases and timings (10 s quiet, END at most 120 s, the result 2 s). Stage 1 pauses nothing (stock 1.12 has none of
+Wishes' UI work to skip), so there is no `TRANSFER: ENGINE PAUSED` line.
+
+- **Shared code:** `csrc/multitone/ipbox.h` holds the phases, timings, `ip_set`, `ip_active` and the line, included by
+  Wishes' `pause.c` and stage 1's `s1ipbox.c`; `cv_fill` (`csrc/waverider/cvfill.h`) and the font's widths
+  (`csrc/livectl/glyphw.h`) likewise. Wishes' C chunk is unchanged byte for byte (`gen_waverider_code.py --check`).
+- **Where it runs:** the kernel had 32 B left, so the box lives in the debug chunk (`s1dbg.c`, head version 3). The
+  kernel's SysEx hook (`s1rx.c mt1_rx_any`) hands every message to the chunk's `rx`, which runs the kernel's
+  unchanged `mt_rx` with the phases set around it at the points where Wishes' receiver sets them inside it
+  (`s1ipbox.c s1ip_rx`; `guestrx.c`'s `IP_*` macros stay no-ops in stage 1's build). Without the chunk, `mt_rx` runs
+  alone. The UI loop's redraw test (`mt1_poll` -> the chunk's `poll`) marks the screen dirty once each time the line
+  changes. A new edit of the UI loop's draw (`0x4002e4ca`, the site Wishes' `wr_screen` uses) -> `mt1_screen` -> the
+  chunk's `screen`: stock's draw, then the box. The box is not drawn while stage 1's LOAD / NEW question or slot-check
+  window is up, or while the screen saver is on. The kernel now has 0 B left.
+- **Checked:** the stage-1 gate step `rx-box` (`scripts/emu_multitone_ipbox.py`); the `rx` step also checks the phases
+  of its real install (INSTALLED, one start, one end).
+
 Sections 1 to 5 below are the stage-1 study as written before the decision; the tiers B and C and the live-control
 part of A were not taken.
 

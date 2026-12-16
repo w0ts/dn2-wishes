@@ -187,7 +187,7 @@ an ESP32-S3 host; the S31/P4 or a Mac hear mode 5 at high speed).
 ## 5. Stage 2 measured, stage 3 built (2026-11-30, after the User's answers)
 
 The User: FUNC tapped then [TRIG] = DIM (USB + main + sends), FUNC held + [TRIG] = BRIGHT (USB only, sends off), one
-track at a time, stays cued when the USB host goes away.
+track at a time, stays cued when the USB host goes away (changed 2026-12-06: it is cleared as soon as USB CUE is not active, section 7).
 
 Measured on stock 1.12 (stage2.py, the coupled emulator, ui1200M) [M]:
 - TO MAIN: settings long +264 (0x42432b69) -> 0x80005374 by 0x40025a58 (called only on a settings change: 0 calls in
@@ -231,7 +231,7 @@ FUNC a modifier for that key (stock's).
 - LIVE STATUS protocol 14, 131 bytes (CUE SET renumbered 76, 2026-12-01: 72..75 went to PRESET and the Launchpad's commands): 125 cue mode (1 while FUNC is held in it), 126 mode (0, 1 DIM, 2 BRIGHT),
   127..128 mask, 129 A, 130 B. CUE SET 76: `u8 mode, u16 mask [, u8 A, u8 B]` -> those six bytes; no data reads.
 
-## 8. Only with jank as the DAC (the User, 2026-12-01)
+## 8. Only with jank as the DAC (the User, 2026-12-01; replaced by section 11, 2026-12-05)
 
 "can the cue mode only enable when jank is connected and in audio/dac mode?", then: "audio/dac mode" = jank used as the
 audio DAC, NO Launchpad. The click and a half enters cue mode only while all four hold (`cue.c jank_dac`):
@@ -246,8 +246,14 @@ audio DAC, NO Launchpad. The click and a half enters cue mode only while all fou
 Otherwise FUNC and every key are stock's (FUNC held + [TRIG] = quick mute). When the condition stops holding (jank
 unplugged, a Launchpad plugged, the stream stopped, the lease over), at the next UI pass cue mode is left as if FUNC
 were let go ([TRIG] LEDs stock's; FUNC's release no tap; a [TRIG] still down keeps its release dropped, decides
-nothing), and **a cue made by the keys is cleared** (a BRIGHT track back on main and its sends): without jank nothing
-could undo it. A cue set by CUE SET (76: the host's, e.g. jank's Launchpad cue pads) is the host's and stays.
+nothing), and **any cue is cleared**, the keys' and CUE SET's alike (a track back on main and its sends): outside USB CUE
+nothing could undo it (the key gesture is refused there). 2026-12-06, measured on the DN2: a cue left on T1
+(`cue_state` track 0, `cue_route` 0x100, `cue_sets` 1, `cue_refused` 5) while the USB mode was switched away from USB
+CUE took T1 off the main bus (its own stereo block still had signal), so T1 was silent while T2/T3 played. Until then a
+cue made by CUE SET (76, e.g. jank's Launchpad cue pads) stayed "as the host's". Now it lasts only while USB CUE is
+active: `cue_poll` (the UI task, every pass) clears it when `cue_host()` is false. While USB CUE is active a CUE SET
+works as before. The clear is one 16-bit store of `cue_state`; the audio ISR reads it once per frame
+(`cue_route_now`) and fades the switch out as for any cue change, so it cannot see a half-written state.
 
 **The role is declared (2026-12-02, protocol 15).** LIVE ON `44 {1, u8 what}`: bit 0 the note push (jank with a
 Launchpad), **bit 1 (`LC_DAC`) "jank is the audio DAC, no Launchpad"**; other bits status 2. Live control is on while
@@ -312,7 +318,7 @@ Knob B: usb volume out (default 127 and rememebr the sertting globally)"; on the
   (LIVE STATUS 126, CUE SET 76 modes 1 / 2, the same LED 97) so the FM-1's and jank's parsers stay right, and they
   route the same.
 - **The fader applies with no cue too**, while cue mode's conditions hold (`jank_dac`, section 8): USB = main x
-  (127 - MIX) / 127. `cue_poll` (the UI task) stores `cue_dac`; the audio ISR reads it, never `jank_dac` itself. In
+  M(MIX) (section 13; until 1.1.0 (127 - MIX) / 127). `cue_poll` (the UI task) stores `cue_dac`; the audio ISR reads it, never `jank_dac` itself. In
   `skl_usbout`'s cue path y is main again with d4 = 0: the same two channel reads and two products a sample as stock's
   stereo USB OUT MAIN. Outside those conditions the USB pair is stock's, as before.
 - **MIX starts at 127 (the cue alone).** With nothing cued and MIX at 127 the USB pair is **silent** until MIX moves
@@ -373,3 +379,145 @@ USB pair read every frame across cue on, off, on, moved: no step above 1/8 of th
 the frame the track's USB share is 0) and `cuebus`'s link 11 (the note held: the DSP's TO MAIN bit flips only while T's
 block is silent, the USB gain and the frame's LEVEL step at most 1/8 a block; `--break hard`, the words switched in one
 frame as before, is its negative control).
+
+## 11. USB CUE: an explicit mode (the User, 2026-12-05; replaces section 8's condition)
+
+The User's choices (relayed 2026-12-05): USB CONFIG gets a fourth row, **USB CUE**; cue mode is entered **whenever USB
+CUE is active** (no "host reads the audio" condition, and no Launchpad condition either: a host that declares a
+Launchpad, LIVE ON 1 or 3, enters cue mode too, `cue_host()` checks `usbcue_on()` alone, `emu_cue` checks LIVE ON 1 and
+3; corrected 2026-12-14, this line said "Launchpad hosts still excluded"); a full-speed host (jank, the
+FM-1) switches to USB CUE automatically, from a saved OVERBRIDGE, USB MIDI **or USB AUDIO/MIDI**, labelled **USB CUE
+(AUTO)**, and back to the saved row on unplug; **VOL (knob B) is always applied on the DN2**, every host. Checkpoint A
+(this section) keeps 2 channels; 4 channels to a computer at high speed (1-2 main, 3-4 the cue mix) is checkpoint B.
+
+**Storage, safe for stock 1.12 and older builds.** USB CUE is mode 5 (USB AUDIO/MIDI) underneath. Stock's saved byte
+(0x405ce898, getter 0x400bb798 and setter 0x400bb7ba clamp it to 0..2; the power-on pick 0x400cf216 reads it raw and
+five places test "== 2") stays **2**; USB CUE is **WSET bit 12** (`jump.c` `SET_WISHES_W` 0x1FFE, `usbfs.c` `SET_USBCUE`),
+honoured only with that 2 (`usbcue_chosen`). Stock 1.12, or a build before this one, reads plain USB AUDIO/MIDI.
+
+**The menu** (`csrc/devtest/usbcfg.c`): rebuild's three stock rows get our box draws (`dt_usb_draw_ob / _midi / _am`,
+three `move.l #draw,%d0` edits in rebuild), then `dt_usb_item` adds USB CUE and REMOTE CONTROL. Every row's box shows
+the **active** row: the automatic switch on, or USB CUE chosen, ticks USB CUE (its label "USB CUE (AUTO)" while the
+switch is on, `usbcfg.S dt_usb_cue_label`); otherwise stock's setting's row. USB AUDIO/MIDI's label is stock's again
+(the 2026-12-02 "AUDIO+MIDI (JANK)" label edit is gone). USB CUE's YES (or a turn right) = `usbcue_choose`: stock's
+setter(2), bit 12, stock's mode switch to 5.
+
+**Hook S** (stock's setter's entry, `usbfs.S usbfs_hand_hook`; its only callers are the three rows' YES / turn, guarded
+by `coldfire.py` `USB_HAND_GUARDS`): a row chosen by hand forgets the automatic switch (`usbfs_saved` 0) and clears bit
+12, then the setter goes on. Before it, a hand choice while switched did not stick (the unplug went back to the old
+saved row while the menu showed the new one). Kept as before: a hand choice of OVERBRIDGE or USB MIDI while a full-speed
+host stays plugged can switch again at the host's next SETUP.
+
+**The automatic switch** (`usbfs.c usbfs_speed`): as before from a saved 6 or 2; now also from a saved 5 unless USB CUE
+is already chosen: `usbfs_saved` = 5, the mode word stays 5 (no re-enumeration); unplug or a high-speed host clears it.
+The note (`usbnote.c`) says "USB CUE" (was "USB AUDIO+MIDI"); back: "USB OVERBRIDGE" / "USB MIDI" / "USB AUDIO/MIDI".
+
+**Cue mode's condition** (`cue.c cue_host`, replaces `jank_dac`): `usbcue_on()` (mode 5 and either the switch or USB CUE
+chosen). **A Launchpad declared no longer refuses it** (the User, 2026-12-05: the FM-1 with a Launchpad on its hub
+declares one, LIVE ON bit 0, and cue mode had worked there before protocol 15); a key cue and a CUE SET cue (the
+Launchpad's cue pads) set the same cue, the last one wins. The IN-stream and the
+REMOTE CONTROL / lease conditions are gone: USB CUE chosen with no host at all enters cue mode. `cue_dac` now means
+"USB CUE active" (the fader with no cue, the [TRK] LEDs).
+
+**VOL applied on the DN2** (`cue.c cue_frame`, `vol_of`): both gains are x VOL / 127 (32-bit, no 64-bit helper;
+VOL 127 leaves them exact, so MIX 0 / VOL 127 is still stock's USB OUT MAIN bit for bit). LIVE STATUS byte 129 still
+reports VOL. **The jank and Optimist (FM-1) sides must stop applying VOL** to their DAC volume, else it is applied twice
+(not edited here: their repositories are other sessions').
+
+**Checks** (relevant steps; no full gate): `usbnote` (`emu_usb_notice.py`: the five rows' labels and the one ticked box
+read on the glass in each state, USB CUE (AUTO) from 6 and from 5, the menu writes nothing, hook S, `usbcue_choose`;
+the notes "USB CUE" and back "USB AUDIO/MIDI"); `cue` (`emu_cue.py`: refused in USB MIDI, plain USB AUDIO/MIDI, bit 12
+with the setting not 2, and with a Launchpad; entered in USB CUE chosen with no host and in USB CUE (AUTO); VOL 64 halves
+the pair, VOL 0 silences it); `test/test_devtest_usbcfg.py`. The YES freeze in the emulator, measured
+(2026-12-05, a control run): stock's OWN row (USB AUDIO/MIDI's YES from USB MIDI, no code of ours in the path but the
+setter's hook S) stops the same way: the setter wrote 2, stock's switch 0x40006c16 was called once, the mode word stayed 2,
+no row was drawn again, and 500 ms of emulated time took 994 s, the PC almost always at 0x400043a0, stock's teardown
+waiting for ENDPTFLUSH (0xfc0b01b4) bit 17 to clear, which the emulator (no USB controller, the register plain memory)
+never does. So the freeze is the emulator's, not USB CUE's; the menu checks set the words and call `usbcue_choose` with
+the mode already 5 instead.
+
+## 12. USB CUE's 4 channels to a computer (the User, 2026-12-05; checkpoint B)
+
+The User's choice: in USB CUE a **high-speed** host (a computer) gets **4 channels**: 1-2 the main mix (what stock's USB
+AUDIO/MIDI sends), 3-4 the cue mix (MIX and VOL, section 11). jank and the FM-1 are full-speed hosts: they keep the 2
+channels (the cue mix) at full speed, unchanged. Plain USB AUDIO/MIDI and OVERBRIDGE stay stock's, byte for byte.
+
+**The descriptor** (`usbfs.c` `PATCH`, its third column): stock's configuration (0x402fc3c3, in RAM) with three bytes
+changed while USB CUE is on a high-speed host and put back otherwise: terminal 5's bNrChannels (+0x44) 4, AS_GENERAL's
+bNrChannels (+0xd1) 4, iso IN 0x83's wMaxPacketSize (+0xe1) 112 (7 frames of 16 bytes: 6 a ms at 48 kHz, one more for
+the clock's drift). `usbfs_speed` picks it at each SETUP (`usbcue4` = high speed and USB CUE chosen: our entry, whose
+setup `usbfs_setup` writes EP3 IN's capability 0x40700000 after stock's).
+
+**Re-enumeration.** A host reads the channel count once, at enumeration. So a row changed by hand while a high-speed
+host is connected makes it enumerate again: USB CUE's YES from USB AUDIO/MIDI (`usbcue_choose`, the mode word already 5)
+and USB AUDIO/MIDI's YES from USB CUE's 4 channels (hook S, `usbfs_hand(2)` with `usbcue4`) call stock's teardown
+0x40006bac and its deferred attach 0x40006bc6 (what stock's own mode switch does). OVERBRIDGE and USB MIDI change the
+mode word, so stock's switch does it. A full-speed host is never re-enumerated by this (2 channels both ways). An unplug
+ends the 4 channels (`usbfs_unplug`).
+
+**The audio path** (no change unless `usbcue4`):
+- `skl_usbout` (`hooks.S`, the audio interrupt's USB pair) also writes `usbcue_out4` (32 frames of 4 longs): main L R
+  as read (channels 0, 1), then the 2-channel pair it already makes (the cue mix); its tail gives stock's IN fill
+  0x40003d00 that buffer, 64 units, instead of stock's 32-frame one.
+- The fill's IN path counts **8-byte units**, 2 a frame (F1 `usbfs_in_reset` 12 units a packet; F3 `usbfs_in_rate` the
+  frames from stock's accumulator stored x 2, so a packet never splits a frame; F6 `usbfs_cb_mask` the SOF phase x 2).
+- The ring: 16 slots of 112 bytes at 0x80009700 (the full-speed area, unused at high speed; F2 `usbfs_in_slot`). The
+  stream's start (`usbfs_in_start`) primes 11 silent packets of 96 bytes, as stock primes 11 of 48.
+- The silent frame (C2 0x400279ba, `usbfs_silent`: the interrupt's path while 0x4058f54c is set) clears and gives the
+  4-channel buffer, else stock's.
+
+**Room.** B takes 303 bytes of the packed image. To make room, the full-speed audio path's counters and the record's
+counts went (`usbfs_note`, its wrapper and calls, site R at 0x40003f8a; the record keeps the last SETUP's PORTSC,
+choice and entry, its fields at their offsets): 202 bytes.
+
+**Checks.** `usbcue4` (`scripts/emu_usb_cue4.py`, new): USB AUDIO/MIDI after USB CUE byte for byte stock's (the
+configuration, every IN / OUT / feedback dTD, the memory; stock's own image the control); USB CUE: the three bytes, EP3
+IN's capability, the prime, 96-byte packets of whole 4-channel frames in order (80 / 112 at a clock 0.01 % slow / fast),
+the SOF phase in units, the silent frame; the re-enumeration (teardown and attach counted). `cue` (`emu_cue.py`, usb4):
+every frame main L R then the cue pair, with a track cued and without; the fill given the 4-channel buffer. `coldfire`,
+`overbridge`, `linkfast` (`usbwin`: C2's stub against stock with the flag off), `usbfs`.
+
+**On the DN2 (not measurable in the emulator).** A computer recording 4 channels in USB CUE: 1-2 the main mix, 3-4 the
+headphone mix, no clicks over minutes; the switch USB AUDIO/MIDI <-> USB CUE with the computer plugged (it then sees 2 or
+4 channels); jank and the FM-1 still 2 channels.
+
+
+## 12. jank's DAC follows VOL (the User, 2026-12-11; protocol 17)
+
+jank's first DAC unit (TLV320DAC3100) played the DN2 very quietly: its fixed start level (about -32 dB analog) times the
+DN2's digital VOL. The User: "we have on the cue screen on the dn2 a cue volume, why not send that to set the dac
+volume ??" So a host may now declare that **its DAC follows VOL**:
+
+- **LIVE ON bit 3, `LC_DACVOL` (0x08), protocol 17** (`csrc/livectl/live.h`, `live.c`). It combines with bits 0..2. An
+  older Wishes (protocol 16) refuses an unknown bit with status 2 and leaves live control as it was: jank sends bit 3
+  only when LIVE STATUS byte 0 is 17 or more, and resends without it on status 2.
+- **While `lc_on` holds bit 3**, `cue_frame` builds both USB gains from MIX alone, as at VOL 127: the host sets its
+  DAC's analog volume from LIVE STATUS byte 129 (jank: 0 mute, 127 its ceiling). VOL is still turned by knob B, stored in
+  WSET, reported in byte 129, and settable through CUE SET. MIX stays digital on the DN2.
+- **When the bit goes** (LIVE ON without it, LIVE OFF, the 10 s lease lapsing, USB down: `lc_on` 0), the next frame
+  applies VOL on the DN2 again, so a host that vanishes never leaves the DN2's USB pair at full volume into another DAC.
+- **Hosts without the bit** (the FM-1, jank before protocol 17) keep section 11's rule: VOL applied on the DN2, their DAC
+  at its fixed level.
+
+**Checks:** `emu_cue.py` (`cue`): LIVE ON {1, 0x0A} gives DIM B 0 VOL 64 = main exactly and no cue B 64 VOL 0 = main (full
+at noon, section 13; VOL left out), with the VOL still reported; an unknown bit (0x10) is refused with status 2 and live control
+unchanged; LIVE ON {1, 0x02} again gives DIM B 0 VOL 64 = main x 64 / 127. The live-control steps expect protocol 17.
+
+## 13. MIX: both at full at noon (1.1.0)
+
+The User, 2026-12-11: "cue mix : at noon both should be at 100% volume". DJ mixers' CUE / MASTER headphone knob works
+this way (Pioneer's, as its users describe it: centre = both at 100 %, each end = one side alone); a crossfader's
+constant-power law (-3 dB each at the centre) and the linear one Wishes had until 1.1.0 (-6 dB each) are the other two
+laws in use.
+
+- **The law**, A = MIX 0..127: main M(A) = 1 for A <= 64, else (127 - A) / 63; the cue C(A) = 1 for A >= 63, else
+  A / 63. A 0 is main alone, A 127 the cue alone (both exact, as before); A 63 and 64 both at full. In Q31 a 63rd is
+  34087042 (2^31 / 63, rounded down), 1.0 is 0x80000000 exactly; VOL (or the host's DAC, section 12) scales both.
+- **The sum can pass full scale** (main and the cue each up to full). `skl_usbout` (stocklink hooks.S 3.) sets the
+  EMAC's saturation (MACSR OMC) for the cue's mix only, so a loud sum clips at the top or the bottom instead of wrapping
+  to the other sign; it puts stock's mode bits back after the mix (the flags as the MACs left them, d0 / d1 as stock's).
+  Stock's own USB OUT path (no cue mode) is untouched.
+
+**Checks:** `emu_cue.py` (`cue`): DIM B 64 = main + the track, B 32 = main + the track x 32 / 63, B 96 = main x 31 / 63
++ the track; no cue B 64 = main, B 96 = main x 31 / 63; main and the track each at 3/4 of full scale at B 64 clip
+(L >= 0x7FFFFF00, R <= -0x7FFFFF00), not wrapped.

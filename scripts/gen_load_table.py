@@ -25,16 +25,17 @@ from dnfw import load as LD  # noqa: E402
 from dnfw.mnm import machines as _MM  # noqa: E402
 
 
-def engines() -> dict[str, int]:
-    """dsp_cost name -> the table's cost a voice"""
-    out = {}
+def engines() -> tuple[dict[str, int], dict[str, int]]:
+    """dsp_cost name -> the table's cost a voice; and the sample machines' note block over it (dnfw.load.trig_extra)"""
+    out, extra = {}, {}
     for name, fam, setup in DC.cases():
         out[name] = LD.per_voice(DC.row(name, fam, DC.run_engine(setup)))
         print(f"  {name:16s} {out[name]:6,d}", flush=True)
     for name, ty in DC.sampler_cases():
-        out[name] = LD.per_voice(DC.row(name, "SAMPLE", DC.run_sampler(ty), sampler=True))
-        print(f"  {name:16s} {out[name]:6,d}", flush=True)
-    return out
+        r = DC.row(name, "SAMPLE", DC.run_sampler(ty), sampler=True)
+        out[name], extra[name] = LD.per_voice(r), LD.trig_extra(r)
+        print(f"  {name:16s} {out[name]:6,d}  (+{extra[name]:,d} a note)", flush=True)
+    return out, extra
 
 
 def fx() -> dict[str, dict]:
@@ -64,11 +65,10 @@ def place_cost(M, eng: dict, var: dict) -> int:
     return max(found)
 
 
-def table(eng: dict, fxr: dict) -> dict:
+def table(eng: dict, fxr: dict, extra: dict) -> dict:
     import para_cost as PC                    # (scripts/, on sys.path above)
     from dnfw.engines.analog2.filters import design as A2D
     from dnfw.filter2 import design as F2D
-    from dnfw.waverider.msel import FILTER_NAMES
     from dnfw.inserts import design as ID
     from dnfw.md import voice as MDV
     from dnfw.mnm import machines as MM
@@ -89,8 +89,10 @@ def table(eng: dict, fxr: dict) -> dict:
     mnm = [place_cost(M, eng, var) for M in MM.CF_ALL]
     types = {t: m(LD.STOCK[t]) for t in LD.STOCK}
     types.update({ty: eng[n] for n, ty in SM.TYPE_OF.items() if n in eng})
+    type_extra = {ty: extra[n] for n, ty in SM.TYPE_OF.items() if n in extra}
     return {
-        "method": "dnfw.load: per voice (max(steady, trig) + PER_VOICE) x (1 + MARGIN); fx x (1 + MARGIN)",
+        "method": "dnfw.load: per voice (max(steady, trig) + PER_VOICE) x (1 + MARGIN), a sample machine's at its steady "
+                  "block (type_extra: its note block over that); fx x (1 + MARGIN)",
         # 2026-11-25 (FILTER 2 like filter 1): FILTER 2's pass with no slot ON (every slot's envelope, stepped every block
         # whatever FILTER 2 is, and the pass's save and restore) is fixed work: in the fixed part, out of what is left
         "margin": LD.MARGIN, "per_voice": LD.PER_VOICE, "avail": LD.AVAIL - m(fxr["(F2 pass, none ON)"]["idle"]),
@@ -99,11 +101,12 @@ def table(eng: dict, fxr: dict) -> dict:
         "mnm": mnm, "mnm_names": [M.NAME for M in MM.CF_ALL],
         "plaits": plaits, "sophie": sophie, "a2flt": a2flt, "mono": mono,
         "type": {str(k): v for k, v in sorted(types.items())},
+        "type_extra": {str(k): v for k, v in sorted(type_extra.items())},
         "filter": {str(t): m(fxr[f"A2 {n}"]["per_voice"]) for t, n in A2D.TYPES.items()},
-        # 2026-11-22: FILTER 2 a voice, by its TYPE (2026-11-26: 0 OFF nothing, 1..6 filter 1's types 0..5, 7..11 filter
-        # 1's ANALOG machine's cost; csrc/load/load.c load_f2, csrc/filter2/f2.c), and FILTER 2 ON's fixed part once
-        "f2": [0] + [m(fxr[f"F2 {FILTER_NAMES[F2D.cf_type(t)]}"]["per_voice"]) for t in F2D.STOCK_TYPES]
-              + [m(fxr[f"A2 {A2D.TYPES[F2D.cf_type(t)]}"]["per_voice"]) for t in F2D.A2_TYPES],
+        # 2026-11-22: FILTER 2 a voice, by its TYPE (0 OFF nothing; csrc/load/load.c load_f2, csrc/filter2/f2.c), and
+        # FILTER 2 ON's fixed part once. 2026-12-09 (issue #7): every TYPE FILTER 2's own runner measure, the dearer of
+        # its steady and its note block (scripts/sharc_f2_cost.py), no longer filter 1's ANALOG machine's for 7..11
+        "f2": [0] + [m(fxr[f"F2 TYPE {t}"]["per_voice"]) for t in (*F2D.STOCK_TYPES, *F2D.A2_TYPES)],
         "f2_on": m(fxr["(F2 ON fixed)"]["fixed"]),
         "ins": {str(t): m(fxr[f"INS {ID.NAMES[t]}"]["per_voice"]) for t in range(len(ID.NAMES))
                 if f"INS {ID.NAMES[t]}" in fxr},
@@ -123,7 +126,8 @@ def main() -> int:
     ap.add_argument("--check", action="store_true")
     a = ap.parse_args()
     DC._install()
-    t = table(engines(), fx())
+    eng, extra = engines()
+    t = table(eng, fx(), extra)
     text = json.dumps(t, indent=1, sort_keys=True) + "\n"
     if a.check:
         same = LD.TABLE.exists() and LD.TABLE.read_text() == text

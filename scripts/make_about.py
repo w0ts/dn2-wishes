@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Make the site's About page: python3 scripts/make_about.py site/about.md OUT/about.html [ICONS_URL_PREFIX]
+"""Make the site's About page: python3 scripts/make_about.py [--tab NAME] site/about.md OUT/about.html [ICONS_URL_PREFIX]
+(--tab: another page in the same layout, its title "w0ts / Wishes · NAME": site/glitches.md for the No Glitches tab)
 
 site/about.md is the About page's one source (the users' page: what the mod is, its machines, effects and
 filters, install, credits; README.md is the developers' page and links to the site), turned into the About page of
@@ -43,6 +44,11 @@ def inline(text: str) -> str:
     return "".join(out)
 
 
+def anchor(heading: str) -> str:
+    """A heading's id, so other pages can link to it: "Playing without glitches" -> playing-without-glitches."""
+    return re.sub(r"[^a-z0-9]+", "-", heading.lower()).strip("-")
+
+
 def convert(md: str, icons: str) -> tuple[str, str]:
     title, body = "About", []
     closer = ""            # the box open at this point: the lead under the title (in its own box), then one <section> per "## " part
@@ -77,7 +83,7 @@ def convert(md: str, icons: str) -> tuple[str, str]:
                     body.append(closer + "<section>")
                     closer = "</section>"
                 tag = "h%d" % len(m.group(1))
-                body.append("<%s>%s</%s>" % (tag, inline(m.group(2)), tag))
+                body.append('<%s id="%s">%s</%s>' % (tag, anchor(m.group(2)), inline(m.group(2)), tag))
             i += 1
         elif line.startswith("<"):
             block = []
@@ -109,7 +115,7 @@ PAGE = """<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>w0ts / Wishes · About</title>
+<title>w0ts / Wishes · %(tab)s</title>
 <link rel="icon" type="image/png" href="icons/wishes-192.png">
 <link rel="apple-touch-icon" href="icons/wishes-180.png">
 <link rel="stylesheet" href="https://w0ts.github.io/site-style/common.css">
@@ -132,12 +138,16 @@ td img { display: block; image-rendering: pixelated; }
 
 
 def main() -> None:
-    if len(sys.argv) not in (3, 4):
+    args = sys.argv[1:]
+    tab = "About"
+    if len(args) >= 2 and args[0] == "--tab":      # another page in the same layout (the Glitches tab: site/glitches.md)
+        tab, args = args[1], args[2:]
+    if len(args) not in (2, 3):
         raise SystemExit(__doc__)
-    src, dst = Path(sys.argv[1]), Path(sys.argv[2])
-    icons = sys.argv[3] if len(sys.argv) == 4 else "about-icons/"
+    src, dst = Path(args[0]), Path(args[1])
+    icons = args[2] if len(args) == 3 else "about-icons/"
     _, body = convert(src.read_text(encoding="utf-8"), icons)
-    dst.write_text(PAGE % {"body": body}, encoding="utf-8")
+    dst.write_text(PAGE % {"body": body, "tab": html.escape(tab)}, encoding="utf-8")
 
 
 if __name__ == "__main__":

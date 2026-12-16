@@ -452,3 +452,17 @@ def test_the_buildinfo_reply_layout_matches_the_firmware():
         "(u32)__image_start", "(u32)(__rodata_end - __image_start)", "s == ID_READY ? id_crc : 0u", "id_ticks",
         "id_slice_max"]
     assert "for (u32 k = 0; k < 8; k++)" in block and "rp[r++] = (u8)(s == ID_READY);" in block
+
+
+def test_a_hand_turn_is_small_records_apart():
+    """--hand (2026-12-15): stock's menu and list knobs eat a one-record turn whole (the knob's rest), so a hand turn
+    is records of HAND_STEP counts, each more than one panel flush (~67 ms) after the last, adding up to the delta"""
+    ev, total = K.turn_events(4, -10, hand=True)
+    assert [e.value for e in ev] == [-4, -4, -2]
+    assert [e.at_ms for e in ev] == [0, K.HAND_GAP_MS, 2 * K.HAND_GAP_MS]
+    assert all(e.kind == P.ENCODER and e.code == 4 for e in ev)
+    assert K.HAND_GAP_MS > 67 and total == 3 * K.HAND_GAP_MS
+    plain, _ = K.turn_events(4, -10)
+    assert [e.value for e in plain] == [-10]              # a plain turn stays one record
+    pushed, _ = K.turn_events(0, 9, push=True, hand=True)
+    assert pushed[0].kind == P.PRESS and [e.value for e in pushed[1:]] == [4, 4, 1]

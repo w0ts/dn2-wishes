@@ -51,13 +51,18 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from dnfw.patch.cbuild import SCALE8, find_toolchain            # noqa: E402
+from dnfw.patch.cbuild import FPU_OP, SCALE8, find_toolchain    # noqa: E402
 
 AT = re.compile(r"^\s*([0-9a-f]+):")
 
 
-def offenders(image: pathlib.Path, base: int, tool):
-    """-> {address: the disassembled line} using a scale the ColdFire has not.
+def offenders(image: pathlib.Path, base: int, tool, fpu: bool = True):
+    """-> {address: the disassembled line} using a scale the ColdFire has not, or (FPU) an FPU instruction
+    (2026-12-05: the DN2's MCF5441x has no FPU; Wishes 1.0's fxp_words trapped on one, EXCEPTION V0B).
+
+    The FPU check is for code: a scan of a code range (the gate's, of each CODE chunk's recorded code). Against a
+    baseline (--against, a whole MAIN OS section, mostly data) it is off: F-line words are common in data, e.g. our
+    vtable pointer 0x46a6f3e0 at 0x40200cdc, whose low word reads as an FPU instruction (measured, nofpu 2026-12-05).
 
     The toolchain comes from `dnfw.patch.cbuild`, which already knows how to
     reach an m68k objdump through WSL on this machine. A first version looked
@@ -70,7 +75,7 @@ def offenders(image: pathlib.Path, base: int, tool):
         raise SystemExit(f"  objdump failed: {r.stderr.strip()[:200]}")
     found = {}
     for line in r.stdout.splitlines():
-        if not SCALE8.search(line):
+        if not (SCALE8.search(line) or (fpu and FPU_OP.match(line))):
             continue
         m = AT.match(line)
         if m:
@@ -92,15 +97,16 @@ def main() -> int:
               "build is not a passing one.", file=sys.stderr)
         return 2
 
-    bad = offenders(args.image.resolve(), args.base, tool)
+    bad = offenders(args.image.resolve(), args.base, tool, fpu=not args.against)
     if args.against:
-        base = offenders(args.against.resolve(), args.base, tool)
+        base = offenders(args.against.resolve(), args.base, tool, fpu=False)
         shared = len(set(bad) & set(base))
         bad = {a: line for a, line in bad.items() if a not in base}
         print(f"  {shared} shared with {args.against.name} -- those are its data, "
               f"not this build's code.")
     if not bad:
-        print(f"  {args.image.name}: no scale-8 addressing. Safe on this point.")
+        what = "no scale-8 addressing" if args.against else "no scale-8 addressing, no FPU instruction"
+        print(f"  {args.image.name}: {what}. Safe on this.")
         return 0
     print(f"  {len(bad)} instruction(s) the ColdFire V4e cannot execute:\n")
     for address in sorted(bad):
@@ -109,6 +115,8 @@ def main() -> int:
           "  8-byte-strided array indexed by a variable; split it into parallel\n"
           "  arrays, or index through an explicit pointer. This faults on the\n"
           "  instrument and nowhere else -- see csrc/lfo4/carry.c.\n"
+          "  An FPU instruction (0xF2xx / 0xF3xx) traps on the DN2's MCF5441x, which\n"
+          "  has no FPU (EXCEPTION V0B, Line-F): use integers -- see csrc/fxpage/fxp.c.\n"
           "  If an address is past the end of stock MAIN OS it is in the appended\n"
           "  area, which is data the loader copies and nothing executes.")
     return 1

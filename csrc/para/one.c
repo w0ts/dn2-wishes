@@ -18,7 +18,8 @@
  *     slot's), the ARP's safety net (below), stop-all, PARA turned off; the leader's own note-off kept back while its
  *     chord holds a note, and sent when none is held; then the chord RELEASES (its row still live: the DSP renders
  *     its notes through the release tail) until the DSP reports its slot quiet, and ends;
- *   - pv_out (slide.c's sl_smooth, every frame): each PARA engine voice's row in its own frame words (2026-11-17;
+ *   - pv_out (every frame; since 2026-12-14 at the end of mod_eval, csrc/modulation/hooks.S, after the LFOs, the
+ *     routes and the slides, so it is the last writer of those words): each PARA engine voice's row in its own frame words (2026-11-17;
  *     until then the TDM link sent the rows to the pool's DDR, a period or more after the voice's note-on).
  * Nothing here changes stock's allocator or its tables; the masks are put back in the same call.
  *
@@ -653,7 +654,8 @@ _Static_assert(PV_HELD << 7 == 0x100u && PV_SOUND << 7 == 0x200u && PV_USED == 1
                "the row's place bits from the flags");
 /* 2026-11-17 (the User: "shouldnt voice just one dsp voice if one exist already?"; v0.57.1 on the unit: the row came
  * over the TDM link a period or more after the leader's note-on, and only the lowest note sounded): every frame, after
- * the smoother (sl_smooth, as the velocity), each voice whose sound is ANALOG 2 or JUNO gets its row in its own frame
+ * the smoother (2026-12-14: after the LFO evaluator, the matrix's routes and the slides too, from mod_eval: they write
+ * the same OUT cells, an LFO or a route into slot 50 clamped a live chord word to 0x7f00; scripts/emu_pararow.py), each voice whose sound is ANALOG 2 or JUNO gets its row in its own frame
  * words: halfword i in frame slot PV_ROW_SLOT + i (FM TONE's records; none of our machines reads them,
  * dnfw.engines.analog2.para ROW_SLOT). The DSP reads the voice and its pitches from the same frame. OUT: the
  * smoother's output (the frame's source), word 17 + 101 v + slot */

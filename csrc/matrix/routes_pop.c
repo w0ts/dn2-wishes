@@ -160,6 +160,7 @@ extern u32 vm_route_dest(u32 k, const char **name);     /* ... knob K's destinat
 extern const u8 *sl_f2_record(const u8 *table, u32 t, u32 k);   /* csrc/slides */
 int mx_route_level(u32 v, u32 src);                    /* matrix.c: a source's value on voice V, 1.31 */
 
+extern int env2_lfo4(u32 t);                            /* (lfo4) env2_page.c: track T's ENV2 OFF, its LFO 4 on */
 static const char *const NAME[ROWS] = {"LFO1", "LFO2", "LFO3", "ENV1", "ENV2", "VEL", "MW", "PB", "AT", "BC", "KEY"};
 static const u8 DEST_REC[3] = {78, 88, 98};             /* LFO1-3 DEST and DEP (stock's records) */
 static const u8 DEP_REC[3] = {83, 93, 103};
@@ -696,7 +697,7 @@ static u32 slot_of(u32 rid)
 {
     extern int env2_field_drawn_page(u32 id);           /* env2_page.c: ID is one of ENV2's own on its page */
     extern int env2_field_index(u32 id);
-    if (amp_sub == AMP_ENV2_PAGE && env2_field_drawn_page(rid)) {
+    if (env2_field_drawn_page(rid)) {                   /* (ENV2's page, or LFO 4's: MOD 4/4) */
         int f = env2_field_index(rid);
         return f >= 0 && (u32)f < E2_N ? E2_DEST + (u32)f : 0u;
     }
@@ -1003,6 +1004,7 @@ int mxp_pop(u8 *it)
             int where, at;                              /* turn 1 unit every 3 counts, whole units, the notch at 0 */
             s32 old = (s32)row_depth(SRC(mxp_lit), &where, &at);
             s32 dep = kn_whole(old, kn_units(d), DEP_TOP);
+            dep = kn_func_dep(old, dep);                /* (2026-12-10) FUNC held: stock's LFO DEP jump */
             dep = kn_value(KN_KEY_POP | P.slot << 6 | SRC(mxp_lit), old, dep, NONE);
             if (dep != old)
                 set_depth(SRC(mxp_lit), (u32)dep);
@@ -1588,7 +1590,8 @@ void mxp_draw(void *c)
         TEXT(c, FONT, 2, 57, 0, "INSERT %d %.8s", (int)((P.slot - INS_DEST) / 7u) + 1, P.iname);
     else {
         const char *const *nm = (const char *const *)((const u8 *)RECORD(P.rid) + 0x30);
-        TEXT(c, FONT, 2, 57, 0, "%s%.8s", P.slot >= E2_DEST ? "ENV2 " : "", *nm ? *nm : "");
+        TEXT(c, FONT, 2, 57, 0, "%s%.8s", P.slot >= E2_DEST ? (env2_lfo4(UI_TRACK & 15u) ? "LFO4 " : "ENV2 ") : "",
+             *nm ? *nm : "");                           /* (lfo4) an OFF track's knobs E0.. are its LFO 4's */
     }
     if (note_opens != mxp_opens) {                      /* taken once an open, from the page drawn under it */
         note_opens = mxp_opens;
@@ -1620,7 +1623,7 @@ void mxp_draw(void *c)
             ic = ICON[w < 7u ? w : 0u];
         }
         icon(c, 1, y, ic);
-        TEXT(c, FONT, 13, y, 0, "%s", NAME[r]);
+        TEXT(c, FONT, 13, y, 0, "%s", r == E2_ROW && env2_lfo4(P.track) ? "LFO4" : NAME[r]);   /* (lfo4) OFF */
         int muted = row_muted(r);
         if (where && dep != NONE) {                     /* a route; at depth 0 the row is empty, as with none */
             s32 d = (s32)dep - NONE;

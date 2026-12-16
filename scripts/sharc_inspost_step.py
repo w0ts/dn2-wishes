@@ -62,7 +62,9 @@ def run(M5, snap, m2mach, m5img, sound, machines) -> dict:
         return lo, ro
 
     def route_of(b):
-        rt = [0xFFFF] * 16
+        rt = [0] * 16                            # idle slots: track 0, as stock 1.12 sends a slot no note took (0x40026a3c
+        # writes 0x80005308[v] only when a note takes voice v; 0 from boot, never 0xFFFF: a slot map of 0xFFFF makes stock's
+        # routing 0x1c1f1e read past its 32-pointer table into PERC's delay lines, 2026-12-15 memmap)
         for j, tr in enumerate((0, 1, 4, 15, 1, 3)):
             rt[(b // 6 + j) % 6] = tr
         return rt
@@ -142,6 +144,7 @@ def run(M5, snap, m2mach, m5img, sound, machines) -> dict:
     caps, info = blocks(par_of, 40, True)
     ref = R.PostRef()
     exact, first_bad, bare_same, regs_back, changed, maps = bool(caps), None, True, True, 0, set()
+    real_map = True
     for b, c in enumerate(caps):
         lin = [[bf(w) for w in c["in"][0][s_]] for s_ in range(16)]
         rin = [[bf(w) for w in c["in"][1][s_]] for s_ in range(16)]
@@ -152,7 +155,10 @@ def run(M5, snap, m2mach, m5img, sound, machines) -> dict:
             first_bad = first_bad if first_bad is not None else b
         for s_ in range(16):
             tr = c["route"][s_]
-            if tr > 15 or c["par"][8 * tr] not in D.POST:
+            real_map &= 0 <= tr <= 15
+            if not 0 <= tr <= 15:
+                continue
+            if c["par"][8 * tr] not in D.POST:
                 bare_same &= c["out"][0][s_] == c["in"][0][s_] and c["out"][1][s_] == c["in"][1][s_]
         regs_back &= c["regs_out"] == c["regs_in"]
         changed += sum(1 for s_ in range(16) for j in range(32) if c["out"][0][s_][j] != c["in"][0][s_][j])
@@ -160,7 +166,8 @@ def run(M5, snap, m2mach, m5img, sound, machines) -> dict:
     checks["WIDE, CHOR, JUNO: every slot after the pass as dnfw.inserts.postref's (40 blocks; tracks 1 2 5 16 "
            "rotating over six slots, track 2 on two, knobs moved, track 1 WIDE -> CHOR, track 16 WIDE -> JUNO "
            "I+II -> II, track 5 CHOR -> JUNO I)"] = exact
-    checks["WIDE, CHOR: the slots whose track has no post insert untouched"] = bare_same
+    checks["WIDE, CHOR: the slots whose track has no post insert untouched"] = bare_same and real_map
+    checks["WIDE, CHOR: every slot of the DSP's map holds a track 0..15 (idle slots too, as stock 1.12 sends)"] = real_map
     checks["WIDE, CHOR: every register the engine passed back at the sends' entry"] = regs_back
     checks["WIDE, CHOR: they change the sound (not a pass-through)"] = changed > 500
     checks["WIDE, CHOR: the slot map really moved (the DSP's own copy)"] = len(maps) >= 5
@@ -179,7 +186,7 @@ def run(M5, snap, m2mach, m5img, sound, machines) -> dict:
         return bytes(rows)
 
     def back_route(b):
-        rt = [0xFFFF] * 16
+        rt = [0] * 16                            # idle slots: track 0 (see route_of)
         rt[0] = 2 if 14 <= b < 18 else 0                                     # slot 0: track 1, 3, 1
         rt[3] = 5
         return rt

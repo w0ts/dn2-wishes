@@ -121,7 +121,12 @@ static void convert(u32 s, u8 *v, int n)
 /* sound S's field (-> its stored length: an old field converted in V), else the defaults (OFF) (-> 0) */
 static int get_len(u32 s, u8 *v)
 {
-    int n = s ? wish_get(s, WT_FLT2, v, V_N) : -1;
+    u8 b[96];                                   /* (2026-12-10) the field whole: MOD SETUP's marks run to 96 bytes */
+    int n = s ? wish_get(s, WT_FLT2, b, sizeof b) : -1;
+    if (n > 0 && n <= (int)sizeof b && wish_old_marks(b, n))
+        n = -1;                                 /* MOD SETUP's marks saved at the shared old tag: not FILTER 2's */
+    for (int i = 0; i < V_N; i++)
+        v[i] = b[i];
     if (n >= V_N)
         return n;                               /* (a longer field of a later build: its first 20 bytes) */
     if (n == V_OLD || n == V_OLD16) {
@@ -175,7 +180,8 @@ int f2_put(u32 s, const u8 *v)
     int same = 1;
     for (int i = 0; i < V_N; i++)
         same &= v[i] == DEF[i];
-    return wish_put(s, WT_FLT2, v, same ? 0u : (u32)V_N);
+    int r = wish_marks_out(s);                  /* (2026-12-10) MOD SETUP's marks saved at 0x0015: moved first */
+    return r < 0 ? r : wish_put(s, WT_FLT2, v, same ? 0u : (u32)V_N);
 }
 
 u32 f2_ui_sound(void)
@@ -187,6 +193,10 @@ u32 f2_ui_sound(void)
  * written once as 20 bytes (convert) */
 void f2_poll(void)
 {
+    {
+        extern void f2_page_poll(void);
+        f2_page_poll();                         /* FILTER 2 OFF: its pages close (f2_page.c, 2026-12-11) */
+    }
     u32 kit = KIT;
     if (!kit || (kit == seen_kit && wish_edits == seen_edits && !retry))
         return;

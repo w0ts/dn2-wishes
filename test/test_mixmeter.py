@@ -153,31 +153,29 @@ def test_clip_word_halves_magic_and_outputs_in_use(lib):
     assert stamps(lib) == [0] * BITS
 
 
-def test_a_voices_own_clip_stamps_its_track(lib):
-    """2026-11-20 (clip-inner; the User: "NO DIGITAL CLIPPING ... if it does, i want the alert"): a clip packet's
-    voice slots, each stamped on the track it plays (OWNER), whatever the outputs in use; a slot with no track (OWNER
-    out of range) lights the label alone"""
+def test_a_voices_own_clip_stamps_nothing(lib):
+    """2026-12-08 (the User: "what reach an output AND will clip at that OUTPUT"; replaces the 2026-11-20 test that a
+    clip packet stamped its tracks): a clip packet (a voice's or an insert's own flat top) stamps no bit and lights no
+    label, whatever its slots, tracks and returns; only the diagnosis words move. CONTROL (must fail on the old code,
+    which stamped): the same slots and tracks lit the label there"""
     own = (ctypes.c_uint * 16).in_dll(lib, "mix_host_owner")
     for s in range(16):
         own[s] = (s + 3) % 16
     own[9] = 127
-    var(lib, "mix_live").value = 1 << 20                               # Overbridge's tracks not in use: irrelevant
+    var(lib, "mix_live").value = 1 << 20
     var(lib, "host_frames").value = 3000
     clear(lib)
-    lib.mix_inner_in(1 << 1 | 1 << 9 | 1 << 14, 0, 0)
-    at = stamps(lib)
-    assert at[4] == 3001 and at[1] == 3001                             # slots 1 -> track 4, 14 -> track 1
-    assert at[23] == 3001                                              # slot 9: no track, the label only
-    assert sum(1 for x in at if x) == 3
-    assert var(lib, "mix_inner_last").value == 1 << 4 | 1 << 1
-    assert lib.mix_clip_recent(3000 + 100)
-    clear(lib)
-    lib.mix_inner_in(0, 0, 0)
+    n0 = var(lib, "mix_inner_n").value
+    lib.mix_inner_in(1 << 1 | 1 << 9 | 1 << 14, 1 << 7 | 1 << 15, 1 << 0 | 1 << 2)
     assert stamps(lib) == [0] * BITS
-    lib.mix_inner_in(0, 1 << 7 | 1 << 15 | 1 << 16, 1 << 0 | 1 << 2)  # per-track stages' tracks, the sends' returns
-    at = stamps(lib)
-    assert at[7] == 3001 and at[15] == 3001 and at[16] == 3001 and at[18] == 3001
-    assert sum(1 for x in at if x) == 4                                # (track bits past 15 ignored)
+    assert not lib.mix_clip_recent(3000 + 100)
+    assert var(lib, "mix_inner_n").value == n0 + 1
+    assert var(lib, "mix_inner_last").value == (1 << 1 | 1 << 9 | 1 << 14) << 16 | 1 << 7 | 1 << 15
+    # what reaches an output still lights it: the DSP's clip word, bit 20 (the analog outputs, in use)
+    w = SM.LV_REPLY_MAGIC | 1 << 20
+    var(lib, "host_reply").value = (w & 0xFFFF) << 16 | w >> 16
+    lib.mix_clip_in()
+    assert stamps(lib)[20] == 3001 and lib.mix_clip_recent(3000 + 100)
 
 
 def ov_stamps(lib):
@@ -199,7 +197,7 @@ def test_overview_outputs_in_use(lib, mode, extra):
 
 def test_overview_stamps_every_output_in_use_the_label_its_own(lib):
     """an Overbridge track channel's clip stamps the overview's own stamps, never the CLIP label's / the MIXER's "!"
-    (their 2026-11-20 rule); a voice's own clip (mix_inner_in) stamps theirs, never the overview's"""
+    (their 2026-11-20 rule); a voice's own clip (mix_inner_in) stamps neither (2026-12-08)"""
     var(lib, "host_mode").value = 6
     live = 1 << 19 | 1 << 20 | 1 << 21 | 1 << 22
     var(lib, "mix_live").value = live
@@ -216,7 +214,7 @@ def test_overview_stamps_every_output_in_use_the_label_its_own(lib):
     clear(lib)
     ov_clear(lib)
     lib.mix_inner_in(0, 1 << 6, 0)
-    assert stamps(lib)[6] == 7001 and ov_stamps(lib) == [0] * BITS
+    assert stamps(lib) == [0] * BITS and ov_stamps(lib) == [0] * BITS
     var(lib, "host_mode").value = 5                                      # USB audio, no pair: a track's channel unused
     var(lib, "mix_ov_live").value = lib.mix_ov_live_bits(1 << 20)
     lib.mix_clip_in()

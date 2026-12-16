@@ -1,5 +1,17 @@
 # The USB upgrade's 2 MiB limit (found 2026-10-18)
 
+> **2026-12-12: no longer binding for Wishes.** From Wishes 1.1.0 on, Wishes ships only as a Multitone guest (the
+> User, 2026-12-12): it is installed into a +Drive slot through Multitone stage 1's receiver (SysEx 7D 03: BEGIN2,
+> WRITE, END) and never reaches stock's USB OS upgrade, so this buffer does not bound it. What bounds a guest is
+> what stage 1 stages: its RAM window (`mt.h` `MT_WIN..MT_WIN_END`) split in two (`csrc/multitone/s1.h`), the
+> unpacked MAIN OS at `MT1_IMG_AT` up to `MT1_IMG_MAX` (4 MiB) and the container's bytes at `MT1_CONT_AT` up to
+> `MT1_CONT_MAX` (3 MiB - 64 KiB), plus what `mt1_slot2_room` checks on the ranges the installer sends
+> (`docs/design/multitone/multiboot.md`, "guests leave the 2 MiB USB limit"). `mt.h`'s `MT_CONT_LO..MT_CONT_HI`
+> is the SPI NOR's OS container: it binds a flashed OS, not a guest. The preflight checks a guest against
+> those, read from the headers (`src/dnfw/multitone/guestfit.py`, `dnfw.safety` rule 6), and prints its 2 MiB
+> figure as information only. Everything below still binds every image that is **flashed**: stock, upstream's
+> mods and Multitone stage 1 (`scripts/flash_cli.py` and the flasher refuse an image over it).
+
 **What happened.** v0.7 (CZ) sent from Elektron Transfer over USB stalled at the same
 point twice, with the bar full and a fraction of a second left; stock 1.11 went
 through the same route at once (owner, 2026-10-18). The file was intact (sha256

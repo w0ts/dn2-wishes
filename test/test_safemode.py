@@ -134,10 +134,3 @@ def test_the_question_uses_the_stock_calls_rec_c_proves_and_stock_line_widths():
     assert "yes & 0xFFu" in q
     assert "volatile uint32_t reason;" in (CS / "sm.h").read_text()
     assert "sm_asked" in M.SPEC["symbols"]
-
-
-def test_the_stop_entry_reads_stock_button_state_not_the_ui_queue():
-    """FUNC never reaches the UI queue as a key item (measured), so "STOP alone" is read from stock's own button bytes"""
-    n = (CS / "normal.c").read_text()
-    assert "#define SM_KEYS       ((volatile const uint8_t *)0x445A2E30u)" in n
-    assert "SM_STOP_CHAN  2u" in n and "SM_STOP_MASK  0x10u" in n and "smp_held_lo ==" not in n

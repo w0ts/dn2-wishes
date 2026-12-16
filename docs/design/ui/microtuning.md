@@ -79,7 +79,7 @@ in the project as `claude/microtuning-spec.md`. This file says what was built an
   (v0.69.2; 0x6E0600 + 2p + c until v0.69.1, copied once by csrc/sampler/dmove.c). The copies are written in
   turn, and the newer sequence wins. The region runs 0x6E0400..0x6E04FF, below upstream's PERFORM (0x6E0500).
   (dn2-wishes: upstream's v0.61 puts it at 0x6E0400, which here is the inserts' records.)
-- ERASE MOD DATA does not erase it (as upstream's v0.61).
+- ERASE THIS FIRMWARE'S DATA (ERASE MOD DATA until 2026-12-10) erases it since 2026-12-10 (the User: Wishes' records, as Multitone's root erases them for Wishes).
 - Contents: 'DN2T', version 1, the project, the sequence, the tuning, ROOT, the switches, the 8
   USER slots (12 signed shorts each) and a check.
 - A record is refused, and 12-TET used, if its check, its project number or any value is wrong.
@@ -114,7 +114,7 @@ in the project as `claude/microtuning-spec.md`. This file says what was built an
 - 12 notes per octave, octave-repeating.
 - One tuning per project.
 - USER slots are named USER 1..8; they cannot be renamed.
-- ERASE MOD DATA does not yet clear the tunings' region: a project's tuning survives an erase.
+- (Until 2026-12-10 ERASE MOD DATA did not clear the tunings' region: a project's tuning survived an erase.)
 
 ## dn2-wishes (the v0.62 merge, 2026-11-19)
 

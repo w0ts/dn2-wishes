@@ -233,8 +233,8 @@ class Rig:
 
 
 def glyph_widths() -> list[int]:
-    """the font's measured widths of 0x21..0x7e (csrc/livectl/msg.c GLYPH_W, the table jank.c lays out by)"""
-    src = (HERE.parent / "csrc/livectl/msg.c").read_text()
+    """the font's measured widths of 0x21..0x7e (csrc/livectl/glyphw.h GLYPH_W, msg.c's and jank.c's table since 7888c8ab)"""
+    src = (HERE.parent / "csrc/livectl/glyphw.h").read_text()
     body = re.search(r"GLYPH_W\[94\] = \{(.*?)\};", src, re.S).group(1)
     nums = [int(x) for x in re.findall(r"\d+", re.sub(r"/\*.*?\*/", "", body, flags=re.S))]
     if len(nums) != 94:
@@ -365,8 +365,8 @@ def menu_part(r: Rig, fails: list, rep: dict) -> None:
     # live control on
     s, d = r.rx(44, bytes([1, 1]))
     r.lease = c.long(FRAMES)
-    if s != 0 or d[0] != 16 or len(d) != 131:
-        fails.append(f"LIVE ON: status {s}, protocol {d[:1].hex()} (16), {len(d)} bytes (131)")
+    if s != 0 or d[0] != 17 or len(d) != 131:
+        fails.append(f"LIVE ON: status {s}, protocol {d[:1].hex()} (17), {len(d)} bytes (131)")
     for bad in (bytes([4, 255, 255, 0]), bytes([0, 255, 255, 8]), bytes([0, 255, 255, 1, 32]) + b"A" * 32,
                 bytes([0, 255, 255, 1, 1, 0x7F]), bytes([0, 255, 255, 1, 1, 0x1F]), bytes([0, 1, 255, 1, 1, 0x41]),
                 bytes([0, 255, 32, 1, 1, 0x41]), bytes([0, 255, 255, 1, 1, 0x41, 0x41]), bytes([0, 255, 255, 2, 1, 0x41]),
@@ -740,8 +740,8 @@ def link_part(r: Rig, fails: list, rep: dict) -> None:
             fails.append(f"LINK MODE {args.hex()} before LIVE ON: status {s}, not 4")
     s, d = r.rx(44, bytes([1, 1]))
     r.lease = c.long(FRAMES)
-    if s != 0 or d[0] != 16 or len(d) != 131:
-        fails.append(f"LIVE ON: status {s}, protocol {d[:1].hex()} (16), {len(d)} bytes (131)")
+    if s != 0 or d[0] != 17 or len(d) != 131:
+        fails.append(f"LIVE ON: status {s}, protocol {d[:1].hex()} (17), {len(d)} bytes (131)")
     for bad in (bytes([5]), bytes([2, 0, 1]), bytes([4]), bytes([1, 0]), b""):
         s, _ = r.rx(65, bad)
         if s != 2:

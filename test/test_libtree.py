@@ -96,8 +96,11 @@ def test_lib_c_is_the_model():
     link = (ROOT / "csrc/sampler/link.c").read_text()
     # link 9 (2026-12-01): upstream v0.79's MOVE (its 32) and MOVE FOLDER (its 33) as 77 and 78 here, since our 32 is
     # TLM and 33 the test channel's BUILDINFO; link 8 (reading back) kept 30 and 31 as v0.40 made them
-    assert re.search(r"#define PROTO (\d+)", link).group(1) == "9"
-    assert "cmd == 30 || cmd == 31 || cmd == 77 || cmd == 78" in link
+    # link 10 (up085): upstream v0.82's TAILS (its 34) and FTAILS (its 35) as 81 and 82, v0.83's PEEK (its 36) as 83,
+    # since 33..43 are the test channel's
+    assert re.search(r"#define PROTO (\d+)", link).group(1) == "10"
+    assert "cmd == 30 || cmd == 31 || cmd == 77 || cmd == 78 || cmd == 81 || cmd == 82" in link
+    assert "cmd == 81" in c and "cmd == 82" in c and "cmd == 83" in link
     assert "cmd == 77" in c and "cmd == 78" in c and "smp_lib_folder_move(" in c
     # (LIST's reply, 132 bytes, fits the reply buffer: it ran on into rq before v0.40; 2026-11-11 the buffer is
     # 160, the test channel's, devtest.c)

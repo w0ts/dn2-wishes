@@ -149,7 +149,7 @@ static void cue_one(u32 p)
     CUE(e, 1);
 }
 
-static u32 transport(void)                                  /* 0 stopped, 1 playing, 2 paused (stock's words) */
+u32 transport(void)                                         /* 0 stopped, 1 playing, 2 paused (stock's words); linkmode.c's too */
 {
     u32 a = SEQ_PLAYING, b = SEQ_STARTED;
     if ((a | b) == 1u)

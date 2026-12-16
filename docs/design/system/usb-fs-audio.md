@@ -315,3 +315,24 @@ What did not happen is on jank's side: `hostdiag_uac step:0 seen:0`: jank's audi
 of the local dn2audio builds (e9ce8c74 and the others). jank's fix: build its host images with the client (sdkconfig.dn2audio, or
 the option on by default for the N16R8). Nothing to fix in the switch for this case. Not measured on the unit: unplug and re-plug
 through that hub (the emulator's `auto` part covers the sequence).
+
+## 16. 2026-12-05: the counters went for room; USB CUE's 4 channels share the path
+
+To fit USB CUE's 4 channels (`docs/design/sampling/cue-usb.md` section 12) and the rest of 1.0.1 in the 2 MiB upgrade buffer (novbus was measured with them, then left out:
+it does not work without VBUS on the DN2), the
+audio path's counters (`usbfs_note`, its wrapper `usbfs_notew` and the calls in F3, B1, O3 and the IN prime) and the
+record's counts (setups, choices, switches, restores) were removed, and site R (0x40003f8a, the OUT reader: it only
+counted) with them: 202 bytes. `usbfs_rec` keeps the last SETUP's PORTSC, mode << 8 | choice and entry; its other fields
+stay at their offsets, as initialised. The F1-F3, F6, the IN start and the setup now also carry USB CUE's 4-channel
+high-speed path (`usbcue4`), which changes nothing while it is 0.
+
+**2026-12-12: the counters are back (the User).** Wishes is a Multitone guest only from 1.1.0, so the 2 MiB upgrade
+buffer no longer bounds it (`docs/research/os-file/usb-upgrade-limit.md`, dated note). Restored as they were before
+the cut: `usbfs_note` and `usbfs_notew`, the calls in F3 (an IN packet's frames), B1 (the feedback value) and R (site
+`0x40003f8a`, the OUT reader's bytes, a packet's first visit only), O3's post count and the full-speed IN prime's count
+(now in `usbfs_in_start`'s full-speed branch: the prime routine is shared with USB CUE's 4 channels since 2026-12-05,
+whose primes are not counted, as they never were), and the record's setups, choices, switches (+0x24), restores
+(+0x28) and the mode to go back to (+0x2C). The audio path's counters move only while `usbfs_on` (full speed): with
+it 0 (stock's high speed, and USB CUE's 4-channel high-speed path `usbcue4`) the stubs count nothing and do what
+stock's instructions did (site R replays its five). The record's SETUP counts move at every SETUP, as before.
+`scripts/emu_usb_fs.py` checks the counts again (setups, choices, switches, restores, IN / OUT / feedback counts).

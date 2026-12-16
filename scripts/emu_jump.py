@@ -150,7 +150,7 @@ def main() -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--build", required=True, help="a directory with the build's section_3_MAIN_OS.bin")
     p.add_argument("--snapshot", required=True)
-    p.add_argument("--scenario", required=True, choices=("off", "on", "ref", "pc", "persist", "rapid", "move"))
+    p.add_argument("--scenario", required=True, choices=("off", "on", "ref", "pc", "persist", "rapid", "move", "boot"))
     p.add_argument("--variant", default="pp", choices=("pp", "pt", "odd"))
     p.add_argument("--stock", action="store_true", help="install nothing: the control")
     p.add_argument("--png-dir", default=None)
@@ -180,7 +180,7 @@ def main() -> int:
             attkit.store_kit(m)  # (2026-11-21) a converted kit stored back: converted once
         sys.path.insert(0, str(HERE.parent / "src"))
         lay = json.loads((HERE.parent / "src/dnfw/mods/waverider_code.json").read_text())["layout"]
-        syms = {k: v for k, v in lay.items() if k.startswith(("jmp_", "set_"))}
+        syms = {k: v for k, v in lay.items() if k.startswith(("jmp_", "set_", "boot_"))}
     m.flush()
 
     # the +Drive: served here (the emulator's device is 15 MB and reads zeros)
@@ -208,6 +208,15 @@ def main() -> int:
     faults = []
     uc.hook_add(UC_HOOK_CODE, lambda u, ad, sz, us: faults.append(f"{u.reg_read(K.UC_M68K_REG_PC):#x}"),
                 begin=FAULT_REPORTER, end=FAULT_REPORTER)
+    if os.environ.get("JUMP_TRACE_AT"):             # dev: each event a handler at this address gets
+        _ta = int(os.environ["JUMP_TRACE_AT"], 0)
+
+        def _tr(u, ad, sz, us):
+            sp_ = u.reg_read(K.UC_M68K_REG_A7)
+            ev_ = struct.unpack(">I", bytes(u.mem_read(sp_ + 8, 4)))[0]
+            print(f"  trace {_ta:#x}: code {struct.unpack('>I', bytes(u.mem_read(ev_ + 12, 4)))[0]} "
+                  f"ev {bytes(u.mem_read(ev_, 24)).hex()}", flush=True)
+        uc.hook_add(UC_HOOK_CODE, _tr, begin=_ta, end=_ta)
     png = pathlib.Path(a.png_dir or (pathlib.Path(a.build) / "jump-screens"))
     panel = Panel(m, png_dir=str(png))
     panel.settle(20_000_000)
@@ -235,7 +244,8 @@ def main() -> int:
             bounded.run(uc, m.m, fn, SENTINEL, 5_000_000)
 
     E = types.SimpleNamespace(m=m, panel=panel, isr=isr, guest=guest, u8=u8, u16=u16, u32=u32, sym=sym, syms=syms,
-                              disk=disk, io=io, faults=faults, ui_share=lambda k: panel.settle(200_000) if k % 8 == 7 else None)
+                              disk=disk, io=io, faults=faults, read=m.read,
+                              ui_share=lambda k: panel.settle(200_000) if k % 8 == 7 else None)
     return run(a, E)
 
 
@@ -306,6 +316,45 @@ def run(a, E) -> int:
     def sector():
         s = disk.get(SET_SECTOR)
         return None if s is None else s[:16].hex()
+
+    if a.scenario == "boot":
+        # v0.81 (docs/research/storage/poweron-restore.md): the power-on restore's record, taken at the first
+        # rec_poll; PTN held + FUNC + NO shows it as stock's pop-up, FUNC + NO alone is stock's.
+        # up085: OS 1.12's words (port_os112.py; upstream's 1.11 through A()), our panel's chords
+        FUNC = (2, 0)
+        MIRROR_KITS = 0x405CE96C + 0xAE0200
+        blob = E.read(MIRROR_KITS, 0x2A00 * 129)
+        fm = sum(not all(blob[0x2A00 * k + 0x3C + 0x167 * t + 244] == 0 for t in range(16)) for k in range(129))
+        rec = [u32(syms["boot_rec"] + 4 * i) for i in range(6)]
+        want = [1, u32(0x40287A60), u32(0x4029604C), u32(0x405CE858), u32(0x42432D44), fm]
+        out.update(boot_rec=rec, boot_want=want)
+        shown0 = sym("boot_shown", 4)
+        panel.hold(FUNC, 2_000_000)
+        panel.tap(NO, after=3_000_000)
+        panel.let_go(FUNC, 3_000_000)
+        out["shown_func_no"] = sym("boot_shown", 4) - shown0
+        # PTN and FUNC are both on button group 2: our panel's hold() keeps the group's other held keys in
+        # the mask it sends (emulib/panel.py _send; emu_jump_coupled's Keys the same), as the unit sends them
+        assert PTN[0] == FUNC[0] == 2
+        panel.hold(PTN, 3_000_000)
+        out["png_ptn"] = panel.screen("ptn_held")
+        panel.hold(FUNC, 2_000_000)
+        out["png_ptn_func"] = panel.screen("ptn_func_held")
+        panel.tap(NO, after=3_000_000)
+        out["png_boot"] = panel.screen("ptn_func_no")
+        panel.let_go(FUNC, 2_000_000)
+        panel.let_go(PTN, 3_000_000)
+        out["shown_ptn_func_no"] = sym("boot_shown", 4) - shown0
+        out["popup_holder"] = u32(0x446488C8)
+        out["on_after"] = sym("jmp_on")
+        out["writes"] = [f"{s_:#x}" for s_ in io["writes"]]
+        out["ok"] = (rec == want and out["shown_func_no"] == 0 and out["shown_ptn_func_no"] == 1
+                     and out["on_after"] == 0 and not io["writes"] and not faults)
+        out["faults"] = faults
+        print(f"emu_jump {a.scenario}: {json.dumps(out)}", flush=True)
+        if a.json:
+            pathlib.Path(a.json).write_text(json.dumps(out, indent=1))
+        return 0 if out["ok"] else 1
 
     if a.scenario in ("on", "persist", "pc", "rapid"):
         press_with_ptn(YES, "ptn_yes")

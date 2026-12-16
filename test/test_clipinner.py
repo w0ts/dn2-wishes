@@ -5,7 +5,8 @@ The DSP's side, run as the model over a memory of its own: a stage that clips se
 clip_note turns it into the slot's bit in guard.CLIPMASK, and tdm_tx sends the mask in a clip packet in place of an
 idle packet (never two in a row), then clears it. Each engine's own flag (PLAITS' Limiter and Clip16,
 the Monomachine decimator's limiter, DRUM's drive and hold) against the stage's own threshold. The ColdFire's side is
-test_mixmeter's (mix_inner_in); the voices at real settings the runner's (step clipinner)."""
+test_mixmeter's (mix_inner_in: since 2026-12-08 the packet stamps nothing, the User: "what reach an output AND will
+clip at that OUTPUT"; the DSP still sends it, for diagnosis); the voices at real settings the runner's (step clipinner)."""
 
 from __future__ import annotations
 

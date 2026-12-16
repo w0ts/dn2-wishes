@@ -14,6 +14,8 @@ the glass as a PNG in OUT's folder OUT_png/. The checks ("MACROS OK" ends a pass
   5. The source remembered: PITCH BEND picked, NO, another page (SYN), the double tap again: PITCH BEND.
   6. Two FUNC + [FLTR] 0.6 s apart: stock's (SETUP opens, then closes), MACROS not opened.
   7. SETUP's own VELOCITY MOD row: stock's page, nothing of ours drawn over it (its second line "VELOCITY" stays).
+  8. (2026-12-10) MACROS on VELOCITY right after: below the two name lines (stock's META line, the destinations, the
+     knobs, the values) the glass is stock's VELOCITY page's, pixel for pixel.
 """
 
 from __future__ import annotations
@@ -188,6 +190,19 @@ def main() -> int:
     r.tap(U.NO)
     r.tap(U.NO)
     shot("16_end")
+    # 8. (2026-12-10, the User: stock's META line back, the values as stock shows them) MACROS on VELOCITY right after
+    # stock's own VELOCITY page: below the two name lines (rows 21..63: the META line, the destinations, the knobs and
+    # their values, the source's level) the glass is stock's, pixel for pixel
+    double(True)                        # (PITCH BEND remembered) -> UP: KEY TRK -> RIGHT: VELOCITY
+    r.tap(U.UP)
+    r.tap(U.RIGHT)
+    g3 = shot("17_ours_velocity")
+    diff = [y for y in range(21, 64) if rows(g3, y, y + 1) != rows(g2, y, y + 1)]
+    check("8. MACROS on VELOCITY: rows 21..63 (META, destinations, knobs, values) as stock's VELOCITY page",
+          var("mac_src") == 1 and views() == [MODSET_VT] and not diff, f"src {var('mac_src')}, rows differing {diff[:8]}")
+    check("8. stock's META line drawn (rows 25..29 lit)", any("#" in t for t in rows(g3, 25, 30)))
+    r.tap(U.NO)
+    shot("18_end")
 
     res = {"fails": FAILS, "shots": shots, "counts": {k: var(k) for k in ("mac_opens", "mac_doubles", "mac_moves",
                                                                           "mac_draws")}}

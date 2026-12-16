@@ -233,7 +233,14 @@ def test_the_row_is_read_from_the_voices_own_frame_words():
     assert not used & set(range(PARA.ROW_SLOT, PARA.ROW_SLOT + 2 * PARA.row_words()))
     one = (ROOT / "csrc/para/one.c").read_text()
     assert "#define PV_ROW_SLOT 50u" in one and PARA.ROW_SLOT == 50
-    assert "pv_out(OUT);" in (ROOT / "csrc/slides/slide.c").read_text()
+    # (2026-12-14) pv_out is the last writer of those words: at the end of mod_eval, after the LFO evaluator, the
+    # matrix's routes and the slides (sl_smooth runs before mod_eval); scripts/emu_pararow.py checks it on the build
+    hooks = (ROOT / "csrc/modulation/hooks.S").read_text()
+    body = hooks[hooks.index("\nmod_eval:"):]
+    body = body[:body.index(".globl", 1)]                               # mod_eval alone
+    calls = [ln.split()[1] for ln in body.splitlines() if ln.split()[:1] == ["jsr"]]
+    assert calls.index("mx_eval") < calls.index("pv_out") < calls.index("smp_lfo_fix"), calls
+    assert "pv_out(OUT)" not in (ROOT / "csrc/slides/slide.c").read_text()
     assert "pv_row" not in (ROOT / "csrc/sampler/link.c").read_text()
 
 

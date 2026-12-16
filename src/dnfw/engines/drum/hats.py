@@ -41,6 +41,7 @@ from . import dmath as M
 from . import kick as KI
 from . import ref as R
 from . import snare as SN
+from . import svfs as SV
 from .dmath import addk, ld, mulk, sv
 
 FS = R.FS
@@ -73,6 +74,8 @@ SNAP_D = float(R.tau_coef(R.HAT_SNAP_TAU))
 CHOKE_D = float(R.tau_coef(R.HAT_CHOKE_TAU))
 DK_D = KI.DK_D
 ROUTE = 0x257898                               # 16 x s16: the track each voice slot plays (dnfw.inserts.design.ROUTE)
+HAT1_TPL = SV.hat1_template(B_SVF, D_HPG, D_BPG, D_G2)
+HAT2_TPL = SV.hat2_template(H_SVF, L_SVF, T_Y, T_X, D_LOWB)
 ONE_BITS, SIGN_BIT = 0x3F800000, 0x80000000    # +1.0; +1.0 less the sign bit's word is -1.0
 
 
@@ -513,16 +516,9 @@ def _after_metal(p: Prog, L) -> None:
     ld(p, 10, D_TOPA)
     p.fop(9, 10, "*", 9)
     p.fop(8, 8, "+", 9)
-    # the band (toward its high-pass by TOP); the soft clip at 2 g, its level held
-    SN._ptr(p, B_SVF)
-    PD.svf(p)                                    # F9 hp, F10 bp
-    ld(p, 11, D_HPG)
-    p.fop(9, 9, "*", 11)
-    ld(p, 11, D_BPG)
-    p.fop(10, 10, "*", 11)
-    p.fop(10, 10, "+", 9)
-    ld(p, 14, D_G2)
-    p.fop(15, 10, "*", 14)
+    # the band (toward its high-pass by TOP); the soft clip at 2 g, its level held (opt16-drum: the band and its
+    # products as one multifunction schedule through I0, dnfw.engines.drum.svfs; I0 set by drum.half)
+    SV.emit(p, HAT1_TPL, SV.HAT1_REGS, SV.HAT1_FIXED, SV.HAT1_FREE, SV.HAT1_KEEP)
     PD.soft(p)
     ld(p, 14, D_COMP)
     p.fop(15, 15, "*", 14)
@@ -572,21 +568,9 @@ def _after_metal(p: Prog, L) -> None:
     p.iop(0, 12, "+", 0)
     sv(p, S_HN, 0)
     sv(p, T_TR, 6)                               # (v)
-    # the high-pass after the VCA (stage 3: the 808's order), the 808's low band of x x LOWB x v
-    ld(p, 8, T_Y)
-    p.fop(8, 8, "*", 6)
-    SN._ptr(p, H_SVF)
-    PD.svf(p)                                    # F9 hp
-    sv(p, T_Y, 9)
-    ld(p, 8, T_X)
-    SN._ptr(p, L_SVF)
-    PD.svf(p)                                    # F10 bp
-    ld(p, 11, D_LOWB)
-    p.fop(10, 10, "*", 11)
-    ld(p, 11, T_TR)
-    p.fop(10, 10, "*", 11)
-    ld(p, 9, T_Y)
-    p.fop(4, 9, "+", 10)
+    # the high-pass after the VCA (stage 3: the 808's order), the 808's low band of x x LOWB x v (opt16-drum: the two
+    # Svfs side by side as one multifunction schedule, dnfw.engines.drum.svfs; v in F6 is T_TR's word, F4 the sum)
+    SV.emit(p, HAT2_TPL, SV.HAT2_REGS, SV.HAT2_FIXED, SV.HAT2_FREE, SV.HAT2_KEEP)
     # the declick; the output held under 0.99 (a noise burst's rare peak: ref.HAT_TOP)
     ld(p, 6, S_DK)
     p.fop(4, 4, "+", 6)

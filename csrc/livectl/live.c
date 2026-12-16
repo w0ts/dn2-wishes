@@ -75,7 +75,7 @@
 #define MREC_DEF 38u
 
 #define LC_LEASE (1500u * 10u)                              /* frames: 10 s */
-#define LC_PROTO 16u                                        /* 2: stage 2 (ERASE, STEP, TRACK; edit.c); 3: stage 4 (MIXER's
+#define LC_PROTO 17u                                        /* 2: stage 2 (ERASE, STEP, TRACK; edit.c); 3: stage 4 (MIXER's
                                                                LEVEL, SCALE, PATTERNS, SONG; info.c); 4: stage 5 (PLAY, play.c;
                                                                MESSAGE, msg.c; TRACK read, edit.c); 5: stage 6 (SCALE SET,
                                                                MIXER SET, MUTE SET, set.c; SCALE's root and key mode; STEPS'
@@ -92,7 +92,8 @@
                                                                16: the notes and the playhead in real time (rt.c): LIVE ON's
                                                                bit 2 (LC_STEPS) adds 79 STEP PUSH; 47 keeps its format and now
                                                                leaves with stock's MIDI out; LIVE STATUS's ring size 128 (no
-                                                               new bytes) */
+                                                               new bytes); 17: LIVE ON's bit 3 (LC_DACVOL: the host's DAC
+                                                               follows the cue's VOL, cue.c leaves VOL out; no new bytes) */
 #define ST_ARGS 2
 #define ST_OFF 7
 
@@ -146,10 +147,11 @@ static u8 pend_step[16] D;                                  /* ... and its step 
 static u16 pend_smask D = 0;
 volatile u8 lc_pend D = 0;
 /* 2026-12-02 (docs/design/sampling/cue-usb.md section 8): LIVE ON {1, what}: bit 0 the note push (jank with a Launchpad), bit 1
- * the host's declared role "jank is the audio DAC, no Launchpad" (protocol 15). Live control is on while lc_on != 0: the
+ * the host's declared role "jank is the audio DAC, no Launchpad" (protocol 15); bit 2 the step push (16); bit 3 the host's
+ * DAC follows the cue's VOL (17, cue.c leaves VOL out of the USB gains while it is set). Live control is on while lc_on != 0: the
  * requests, the lease, the JANK page, the pushes of keys and link requests; the note push only with bit 0. A host that sends
  * neither bit (jank alone before protocol 15) turns live control off, as before */
-volatile u8 lc_on D = 0;                                    /* LC_NOTES | LC_DAC, 0 off */
+volatile u8 lc_on D = 0;                                    /* LC_NOTES | LC_DAC | LC_STEPS | LC_DACVOL, 0 off */
 volatile u32 lc_at D = 0;                                   /* FRAMES at the last live request */
 /* counters (LIVE STATUS) */
 volatile u32 lc_made D = 0, lc_sent D = 0, lc_lost D = 0, lc_msgs D = 0, lc_waits D = 0, lc_dropped D = 0;
@@ -400,6 +402,10 @@ NOJT void lc_poll(void)
 {
     extern void ubx_sample(void);
     ubx_sample();                                           /* the USB black box (usbbox.c), every UI pass */
+    {
+        extern void dl_poll(void);
+        dl_poll();                                          /* 100 DEBUG LOG: our line once a second with USB CUE (dbglog.c) */
+    }
     lc_edit_poll();
     lc_preset_poll();                                       /* stage 13: PRESET's queue, the unit's YES / NO, live control on or not */
     lc_chg_poll();                                          /* stage 12: the change counters, live control on or not */
@@ -438,10 +444,7 @@ NOJT void lc_poll(void)
         jk_push();
 }
 
-static void put32(u8 *p, u32 v)
-{
-    p[0] = (u8)(v >> 24); p[1] = (u8)(v >> 16); p[2] = (u8)(v >> 8); p[3] = (u8)v;
-}
+void put32(u8 *p, u32 v);                       /* one copy in the chunk (room, 2026-12-05): sampler/link.c */
 
 static u32 track_len(const u8 *pat, u32 t)
 {
@@ -548,7 +551,8 @@ static u32 steps(const u8 *rq, u32 n, u8 *rp, u32 r, u8 *st)
 
 /* 44 LIVE, 45 MIXER, 46 STEPS; 48 STEP, 49 TRACK (edit.c); 50 SCALE, 51 PATTERNS, 52 SONG (info.c); 53 PLAY (play.c),
  * 54 MESSAGE (msg.c); 55 SCALE SET, 56 MIXER SET, 57 MUTE SET, 67 PAGES, 68 LOOP, 69 LENGTH (set.c); 58 RECORD (rec.c); 59 CHAIN, 60 PATTERN,
- * 61 TRANSPORT (seq.c); 62 JANK PAGE, 64 JANK OPEN (jank.c), 65 LINK MODE (linkmode.c) (link.c smp_rx: RQ
+ * 61 TRANSPORT (seq.c); 62 JANK PAGE, 64 JANK OPEN (jank.c), 65 LINK MODE (linkmode.c); 76 CUE SET (csrc/cue), 100 DEBUG
+ * LOG (dbglog.c) (link.c smp_rx: RQ
  * its N bytes, the reply's data from RP + R, room to 160) */
 NOJT u32 lc_rx(u32 cmd, const u8 *rq, u32 n, u8 *rp, u32 r, u8 *st)
 {
@@ -562,7 +566,7 @@ NOJT u32 lc_rx(u32 cmd, const u8 *rq, u32 n, u8 *rp, u32 r, u8 *st)
     if (cmd == 44u) {
         if (sub == 1u) {
             u8 want = n >= 5 ? rq[4] : LC_NOTES;
-            if (want & ~(LC_NOTES | LC_DAC | LC_STEPS)) {
+            if (want & ~(LC_NOTES | LC_DAC | LC_STEPS | LC_DACVOL)) {
                 *st = ST_ARGS;
                 return r;
             }
@@ -613,6 +617,10 @@ NOJT u32 lc_rx(u32 cmd, const u8 *rq, u32 n, u8 *rp, u32 r, u8 *st)
     if (cmd == 76u) {
         extern u32 cue_rx(const u8 *rq, u32 n, u8 *rp, u32 r, u8 *st);
         return cue_rx(rq, n, rp, r, st);                    /* 76 CUE SET (csrc/cue) */
+    }
+    if (cmd == 100u) {
+        extern u32 dl_rx(const u8 *rq, u32 n, u8 *rp, u32 r, u8 *st);
+        return dl_rx(rq, n, rp, r, st);                     /* 100 DEBUG LOG (dbglog.c, 2026-12-11) */
     }
     *st = ST_ARGS;
     return r;

@@ -197,6 +197,20 @@ struct mx_tab {
 } __attribute__((aligned(4)));          /* (2026-11-18) the m68k ABI aligns an s32 at 2: the tables sat at +654, every
                                          * route's longs and env_out (+10026, the ENV routes' source) misaligned, two
                                          * bus accesses each on the ColdFire; now all of them on 4 */
+/* (lfo4, 2026-12-06, the User: ENV 2 set OFF is a 4th LFO) a voice's 4th LFO, one 64-byte line of MX_RAM: lfo_fast's
+ * last pass of the voice (hooks.S .Lf_lfo with 48(%sp) = 3) keeps stock's 40-byte LFO state in st (offsets as stock's
+ * 80..119(%a2)), reads its eight cells from p as stock reads a row's 68..82(%a4) (SPD MULT FADE DEST WAVE SPH MODE DEP;
+ * DEST unused: the output is a matrix source, ENV2's) and leaves -out x DEP in out. mx_eval (mx_env2) fills p from
+ * the voice's ENV2 knob cells after their routes (the LFO runs a frame behind its cells) and gives out to the routes
+ * as ENV2's word when the track's ENV2 byte (record byte 6, RSET's) is 2 */
+struct mx_l4 {
+    u32 st[10];
+    u16 p[8];
+    s32 out;
+    u32 pad;
+};
+_Static_assert(sizeof(struct mx_l4) == 64u, "hooks.S: the 4th LFO's block is 64 bytes (lsl #6)");
+#define K_LFO4 2u                       /* the record's RSET byte: 0 reset off, 1 on, 2 OFF = the 4th LFO */
 struct mx_state {
     u32 magic;
     u32 edits;                          /* wish_edits when the tables were last laid out */
@@ -219,6 +233,7 @@ struct mx_state {
      * every frame before the routes add to them) became the frame's scratch in on-chip SRAM: KROW below */
     u16 iroute[16];                     /* (2026-11-20) track t's routes into its inserts' knobs: bit i, knob i (any source,
                                          * muted too: csrc/inserts ins_keep reads MIX's) */
+    struct mx_l4 l4[16] __attribute__((aligned(16)));   /* (lfo4) the voices' 4th LFOs: cleared with the rest by mx_zero */
 };
 _Static_assert(__builtin_offsetof(struct mx_state, tab) % 4u == 0, "the route tables long-aligned");
 _Static_assert(EO_W * 4u == 32u, "env_out's row: two cache lines");
@@ -348,6 +363,7 @@ s32 mx_m_of(u32 a)
  * state pointer when the rows had the LFO state's stride */
 #ifndef MX_HOST
 const u32 mx_eow = SP_EO + 4u * W_OUT(0);   /* (2026-12-02, sram-p0) env_out in SRAM (O) */
+const u32 mx_l4b = MX_RAM + __builtin_offsetof(struct mx_state, l4);   /* (lfo4) hooks.S: the voices' 4th LFO blocks */
 #endif
 _Static_assert(W_X1(0) == W_OUT(0) + 1u && W_OUT(1) - W_OUT(0) == 2u && EO_W == 8u,
                "lfo_fast: W_OUT(l) at mx_eow + 32 v + 8 l, W_X1(l) 4 bytes after it");
@@ -422,8 +438,10 @@ u32 mx_lay(const u8 *val, int n, const u8 *env, int en, struct mx_tab *tab)
     }
     if (en < (int)K_N)
         env = plain;
+    const u32 l4 = env[K_RSET] == K_LFO4;                /* (lfo4) ENV2 OFF: its knobs are the 4th LFO's cells */
     for (u32 k = 0; k < K_N - 1u; k++)
-        tab->env2[k] = (u8)(k == K_MODE || k == K_RSET ? env[k] != 0 : env[k] > 127u ? 127u : env[k]);
+        tab->env2[k] = (u8)(k == K_RSET ? (l4 ? K_LFO4 : env[k] != 0)
+                            : k == K_MODE && !l4 ? env[k] != 0 : env[k] > 127u ? 127u : env[k]);
     for (u32 k = 0; k < K_H; k++)
         tab->e2w[k] = (u16)(tab->env2[k] << 8);
     tab->e2w[K_H] = (u16)((127u - (env[K_N - 1] > 127u ? 127u : env[K_N - 1])) << 8);   /* H: byte 7 is 127 - knob */
@@ -1151,8 +1169,22 @@ static inline __attribute__((always_inline)) const u8 *mx_e2_knobs(const struct 
     return merged;
 }
 
-static inline __attribute__((always_inline)) void mx_env2(struct mx_env *ev, s32 *eo, const u16 *e2)
+static inline __attribute__((always_inline)) void mx_env2(struct mx_env *ev, s32 *eo, const u16 *e2, struct mx_l4 *l4,
+                                                           u32 lfo)
 {
+    if (lfo) {                  /* (lfo4) ENV2 OFF: the 4th LFO's cells (SPD MULT FADE DEST WAVE SPH MODE DEP) from the
+                                 * knob cells after their routes, its output (lfo_fast ran before this) as ENV2's word */
+        l4->p[0] = e2[K_ATK];
+        l4->p[1] = e2[K_HOLD];
+        l4->p[2] = e2[K_DEC];
+        l4->p[3] = e2[K_RSET];
+        l4->p[4] = e2[K_SUS];
+        l4->p[5] = e2[K_REL];
+        l4->p[6] = e2[K_MODE];
+        l4->p[7] = e2[K_H];
+        eo[1] = l4->out;
+        return;
+    }
     /* 0..127: the routes clamp the cells to 0..0x7f00. (2026-11-19) The routes' source is the level x H, negated
      * (mx_m_of: exactly -level at 100 %); the envelope's own state is not scaled. (2026-11-20) MODE, RSET and H from
      * the knob row, after the routes into them: MODE and RSET as ENV1 reads its cells (the high byte not 0) */
@@ -1258,6 +1290,7 @@ void mx_eval(mx_addr b)
                                                          * ((2026-12-02, round 2 B) in P0) */
     const u8 *const mk = mk_tabs();                     /* (round 2 B) the live tables' armed home, or none: DDR */
     s32 *eo = EOUT;
+    struct mx_l4 *l4 = S->l4;                           /* (lfo4) each voice's 4th LFO, stepped with the voice */
     /* (2026-11-21, the User's CPU) the inserts' cells are read only by mx_ins_group, on the voice each of its group's
      * two tracks last played (sl_lastv, set by the note path earlier in this same interrupt: unchanged during the
      * frame): only those voices' cells get SET copied in (the same cells, the same offsets; the other voices' insert
@@ -1269,7 +1302,7 @@ void mx_eval(mx_addr b)
     f2_prep(kit52);                                     /* (2026-11-22) each voice's FILTER 2 SET, (2026-12-02,
                                                          * sram-p0) into its knob row's cells directly */
 #endif
-    for (u32 v = 0; v < 16; v++, row += 202u, e2 += MX_ROW_CELLS, ev += 2, eo += EO_W) {
+    for (u32 v = 0; v < 16; v++, row += 202u, e2 += MX_ROW_CELLS, ev += 2, eo += EO_W, l4++) {
         u32 snd = VSOUND[v];
         u32 off = snd - kit52;
         u32 t = off < 16u * 1163u ? (off * 3607u) >> 22 : 16u;     /* off / 1163, exact for a whole sound 0..15 */
@@ -1327,7 +1360,7 @@ void mx_eval(mx_addr b)
             :
             : [e] "a"(e), [lfo] "a"(eo), [row] "a"(row), [top] "d"((s32)MX_TOP), [dk] "a"(dk)
             : "d0", "d1", "d2", "d3", "d4", "d5", "cc", "memory");
-        mx_env2(ev, eo, e2);
+        mx_env2(ev, eo, e2, l4, tab->env2[K_RSET] == K_LFO4);
         __asm__ volatile (
             MX_R8B("152", "156", "158", "19") MX_R8("160", "164", "166", "20") MX_R8B("168", "172", "174", "21")
             MX_R8("176", "180", "182", "22")
@@ -1347,7 +1380,7 @@ void mx_eval(mx_addr b)
             :
             : [e] "a"(e), [lfo] "a"(eo), [row] "a"(row), [top] "d"((s32)MX_TOP), [dk] "a"(dk)
             : "d0", "d1", "d2", "d3", "d4", "d5", "cc", "memory");
-        mx_env2(ev, eo, e2);
+        mx_env2(ev, eo, e2, l4, tab->env2[K_RSET] == K_LFO4);
         __asm__ volatile (
             MX_PAIR("144", "12", "13") MX_PAIR("168", "14", "15")     /* ENV2's 12..15 */
             :
@@ -1359,7 +1392,7 @@ void mx_eval(mx_addr b)
             if (k == MX_LFO)
                 mx_env1(ev, eo, row);
             if (k == MX_LFO + MX_ENVR)
-                mx_env2(ev, eo, e2);
+                mx_env2(ev, eo, e2, l4, tab->env2[K_RSET] == K_LFO4);
             volatile s16 *cell = (volatile s16 *)(e->cell < 0 ? (u8 *)e2 + SP_BK0 + e->cell : row + e->cell);
             s32 x = (s32)*cell + mx_mac(E_D1(e), *(volatile s32 *)((volatile u8 *)MX_SRCB + e->src));
             *cell = (s16)(x < 0 ? 0 : x > MX_TOP ? MX_TOP : x);

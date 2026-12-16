@@ -15,6 +15,10 @@ Wishes' wr_poll use (dnfw.waverider.coldfire POLL_SITE), one of the SysEx router
   slot LOAD, the cells; nothing on a STOP boot). It opens no list: the stock-UI list went with the fast menu
   (docs/design/multitone/multitone-list.md, section 9). Its context is checked too: the screen pushed before it, the answer's
   low byte tested after it;
+- 0x4002e4ca `jsr 0x4011d60a` (the UI loop's draw of its screen, only when isDirty answered; the site Wishes' wr_screen
+  uses, dnfw.waverider.coldfire SCREEN_SITE) -> `jsr mt1_screen` (csrc/multitone/s1rx.c, 1.0.1), which replays stock's
+  draw, then draws the install's box over the frame while a slot install runs (csrc/multitone/s1ipbox.c, in the debug
+  chunk). Its context is checked too: the canvas and the screen pushed before it, `jsr (%a4)` after it;
 - 0x4002ed5e `jsr 0x4012d484` (the boot task's +Drive state call, just before stock decides to format) -> `jsr
   mt_fg_state` (csrc/multitone/fgstate.c, the format guard's boot-task check: no format and no factory content
   without a YES on stage 1's question at the decision point, csrc/multitone/fmtguard.c,
@@ -60,6 +64,10 @@ UPLOAD_LATE_SITE, UPLOAD_LATE_STOCK = 0x400CF0F2, bytes.fromhex("23c04243989c")
 NOPS3 = bytes.fromhex("4e714e714e71")
 POLL_SITE, POLL_STOCK = 0x4002E464, bytes.fromhex("4eb94011d5d4")
 POLL_BEFORE, POLL_AFTER = bytes.fromhex("2f0a"), bytes.fromhex("588f4a00")    # move.l %a2,-(sp) / addq #4; tst.b %d0
+# (1.0.1, 2026-12-05) the UI loop's draw of its screen, reached only when isDirty answered (the site Wishes' wr_screen
+# uses, dnfw.waverider.coldfire SCREEN_SITE): the install's box over stock's frame (csrc/multitone/s1ipbox.c)
+SCREEN_SITE, SCREEN_STOCK = 0x4002E4CA, bytes.fromhex("4eb94011d60a")
+SCREEN_BEFORE, SCREEN_AFTER = bytes.fromhex("2f0b2f0a"), bytes.fromhex("4e94")  # push canvas, screen / jsr (%a4)
 RX_SITE, RX_STOCK = 0x4012197A, bytes.fromhex("47f940207f9e")   # dnfw.waverider.coldfire LINK_RX_SITE, LINK_RX_STOCK
 # the format guard (csrc/multitone/fgstate.c, docs/design/multitone/format-guard.md 3.4): the boot task's state call
 FG_SITE, FG_STOCK = 0x4002ED5E, bytes.fromhex("4eb94012d484")
@@ -99,6 +107,7 @@ def extents(firmware=None) -> list[Extent]:
         Extent(SECTION, UPLOAD_EARLY_SITE - platform.BASE, 6, "the DSP upload's early call -> nops", ID),
         Extent(SECTION, UPLOAD_LATE_SITE - platform.BASE, 6, "the decision point -> jsr mt1_hook", ID),
         Extent(SECTION, POLL_SITE - platform.BASE, 6, "the UI loop's redraw test -> jsr mt1_poll", ID),
+        Extent(SECTION, SCREEN_SITE - platform.BASE, 6, "the UI loop's draw of its screen -> jsr mt1_screen", ID),
         Extent(SECTION, RX_SITE - platform.BASE, 6, "the SysEx router's lea -> jsr mt1_rx_hook", ID),
         Extent(SECTION, FG_SITE - platform.BASE, 6, "the boot task's +Drive state call -> jsr mt_fg_state", ID)] + [
         Extent(SECTION, va - platform.BASE, len(stock), what, ID) for va, stock, _o, _n, what in MEMBER_EDITS]
@@ -106,8 +115,12 @@ def extents(firmware=None) -> list[Extent]:
 
 def ram() -> list[Extent]:
     d = SPEC["dbg"]
-    return [Extent(RAM, MT_WIN, MT_TOP - MT_WIN, "Multitone: the window (the staged guest), the kernel, the mark", ID),
-            Extent(RAM, d["load"], d["end"] - d["load"], "Multitone stage 1's debug channel (csrc/multitone/s1dbg.c)", ID)]
+    ds = sorted(SPEC["secs"]["dbg"].values())
+    return [Extent(RAM, MT_WIN, MT_TOP - MT_WIN, "Multitone: the window (the staged guest), the kernel and, below the "
+                   "mark, its +Drive sectors (gen_multitone_code.py S1_SECS_KERNEL, 2026-12-12), the mark", ID),
+            Extent(RAM, d["load"], d["end"] - d["load"], "Multitone stage 1's debug channel (csrc/multitone/s1dbg.c)", ID),
+            Extent(RAM, ds[0], ds[-1] + 0x200 - ds[0], "Multitone stage 1's debug channel's +Drive sectors, at the top of "
+                   "its window (gen_multitone_code.py S1_SECS_DBG, 2026-12-12)", ID)]
 
 
 def word_spans() -> list[tuple[int, int, str]]:
@@ -117,8 +130,9 @@ def word_spans() -> list[tuple[int, int, str]]:
     d = SPEC["dbg"]
     dbg_text = min(v for k, v in d["symbols"].items() if k != "s1dbg_head" and v > d["load"])
     font_s = SPEC["symbols"]["mt1_font_s"]     # menu.c's 3 x 5 font, 64 u16 bitmaps: read as pixels, never a pointer
+    sv = SPEC["sv"]                            # (2026-12-10) the services' code, after their table
     return [(SPEC["code_start"], SPEC["text_end"], "code"), (dbg_text, d["text_end"], "code"),
-            (font_s, font_s + 128, "opaque")]
+            (sv["code_start"], sv["text_end"], "code"), (font_s, font_s + 128, "opaque")]
 
 
 def _edit(base: bytearray, va: int, stock: bytes, new: bytes, what: str) -> None:
@@ -153,6 +167,10 @@ def apply(firmware) -> Result:
     _need(base, POLL_SITE + len(POLL_STOCK), POLL_AFTER, "the UI loop's test of isDirty's answer")
     _edit(base, POLL_SITE, POLL_STOCK, bytes.fromhex("4eb9") + struct.pack(">I", SPEC["symbols"]["mt1_poll"]),
           "the UI loop's redraw test")
+    _need(base, SCREEN_SITE - len(SCREEN_BEFORE), SCREEN_BEFORE, "the UI loop's push of the canvas and the screen")
+    _need(base, SCREEN_SITE + len(SCREEN_STOCK), SCREEN_AFTER, "the UI loop's call after its draw")
+    _edit(base, SCREEN_SITE, SCREEN_STOCK, bytes.fromhex("4eb9") + struct.pack(">I", SPEC["symbols"]["mt1_screen"]),
+          "the UI loop's draw of its screen")
     _edit(base, RX_SITE, RX_STOCK, bytes.fromhex("4eb9") + struct.pack(">I", SPEC["symbols"]["mt1_rx_hook"]),
           "the SysEx router's lea")
     _edit(base, FG_SITE, FG_STOCK, bytes.fromhex("4eb9") + struct.pack(">I", SPEC["symbols"]["mt_fg_state"]),
@@ -162,16 +180,21 @@ def apply(firmware) -> Result:
     image = bytearray(bytes.fromhex(SPEC["code"]))
     if struct.unpack_from(">I", image, 0)[0] != MAGIC_HEAD:
         raise ModError("multitone_code.json: the kernel's head is not at its first bytes")
-    build = zlib.crc32(bytes(base) + bytes(image)) & 0xFFFFFFFF
+    sv = bytes.fromhex(SPEC["sv"]["code"])
+    build = zlib.crc32(bytes(base) + bytes(image) + sv) & 0xFFFFFFFF      # (2026-12-10: the services too)
     struct.pack_into(">I", image, 4, build)                  # mt_head.build
     code = platform.area.CodeChunk(SPEC["load"], bytes(image), SPEC["bss"], SPEC["init"]).pack()
     d = SPEC["dbg"]                                         # the debug channel (s1dbg.c): its own chunk, after the kernel
     dbg = platform.area.CodeChunk(d["load"], bytes.fromhex(d["code"]), d["bss"], 0).pack()
-    out = platform.join(bytes(base), [(platform.area.CODE, code), (platform.area.CODE, dbg)])
+    # (2026-12-10, 1.1) the services (csrc/mtdata/services.h) first: the loader copies the chunks in this order and
+    # calls the kernel's mt_init, which may chain a guest at once (nobs2 B2), so they are in RAM before it
+    svc = platform.area.CodeChunk(SPEC["sv"]["load"], sv, 0, 0).pack()
+    out = platform.join(bytes(base), [(platform.area.CODE, svc), (platform.area.CODE, code), (platform.area.CODE, dbg)])
     return Result(payloads={SECTION: out},
                   extents=extents(firmware),
                   notes=[f"Multitone stage 1: kernel at 0x{SPEC['load']:08x} ({len(image):,} B), hook 0x{hook:08x}, "
                          f"poll 0x{SPEC['symbols']['mt1_poll']:08x}, menu 0x{SPEC['symbols']['mt1_menu']:08x}, "
                          f"receiver 0x{SPEC['symbols']['mt1_rx_hook']:08x}, "
                          f"debug channel 0x{d['load']:08x} ({len(d['code']) // 2:,} B), "
+                         f"services 0x{SPEC['sv']['load']:08x} ({len(sv):,} B), "
                          f"build id 0x{build:08x}"])

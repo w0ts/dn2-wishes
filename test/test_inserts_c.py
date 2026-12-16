@@ -18,6 +18,11 @@ HARNESS = r"""
 /* cv_fill lives in csrc/waverider/page.c (the firmware's one rectangle fill, 2026-11-17); the page's drawing is
  * never run here, so a stand-in only links it */
 void cv_fill(void *cv, int x0, int y0, int x1, int y1, int on) { (void)cv; (void)x0; (void)y0; (void)x1; (void)y1; (void)on; }
+typedef unsigned int u32;
+/* (2026-12-05) one copy in the chunk outside ins.c (room): sampler/rec.c's ram_ok; no RAM is walked here */
+int ram_ok(u32 a) { (void)a; return 0; }
+/* (2026-12-05) one copy in the chunk outside ins.c (room): waverider/md_page.c's wg_label; never drawn here */
+void wg_label(void *c, int s, const char *name) { (void)c; (void)s; (void)name; }
 
 #include <stdio.h>
 typedef unsigned int u32;
@@ -308,6 +313,11 @@ TURN_HARNESS = r"""
 /* cv_fill lives in csrc/waverider/page.c (the firmware's one rectangle fill, 2026-11-17); the page's drawing is
  * never run here, so a stand-in only links it */
 void cv_fill(void *cv, int x0, int y0, int x1, int y1, int on) { (void)cv; (void)x0; (void)y0; (void)x1; (void)y1; (void)on; }
+typedef unsigned int u32;
+/* (2026-12-05) one copy in the chunk outside ins.c (room): sampler/rec.c's ram_ok; no RAM is walked here */
+int ram_ok(u32 a) { (void)a; return 0; }
+/* (2026-12-05) one copy in the chunk outside ins.c (room): waverider/md_page.c's wg_label; never drawn here */
+void wg_label(void *c, int s, const char *name) { (void)c; (void)s; (void)name; }
 
 #include <stdio.h>
 typedef unsigned int u32;
@@ -399,6 +409,11 @@ def test_a_type_picked_starts_at_mix_0_a_loaded_one_keeps_its_mix(tmp_path):
 
 AUTO_HARNESS = r"""
 void cv_fill(void *cv, int x0, int y0, int x1, int y1, int on) { (void)cv; (void)x0; (void)y0; (void)x1; (void)y1; (void)on; }
+typedef unsigned int u32;
+/* (2026-12-05) one copy in the chunk outside ins.c (room): sampler/rec.c's ram_ok; no RAM is walked here */
+int ram_ok(u32 a) { (void)a; return 0; }
+/* (2026-12-05) one copy in the chunk outside ins.c (room): waverider/md_page.c's wg_label; never drawn here */
+void wg_label(void *c, int s, const char *name) { (void)c; (void)s; (void)name; }
 
 #include <stdio.h>
 typedef unsigned int u32;

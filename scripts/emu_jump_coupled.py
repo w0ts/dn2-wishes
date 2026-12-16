@@ -63,7 +63,7 @@ def main() -> int:
     p.add_argument("--build", required=True, help="the build (.syx)")
     p.add_argument("--stock-image", required=True, help="stock (.syx)")
     p.add_argument("--snapshot", required=True)
-    p.add_argument("--scenario", required=True, choices=("off", "on", "ref", "pc", "persist", "rapid", "move"))
+    p.add_argument("--scenario", required=True, choices=("off", "on", "ref", "pc", "persist", "rapid", "move", "boot"))
     p.add_argument("--variant", default="pp", choices=("pp", "pt", "odd"))
     p.add_argument("--stock", action="store_true", help="install nothing: the control")
     p.add_argument("--json")
@@ -77,7 +77,7 @@ def main() -> int:
     syms = {}
     if not a.stock:
         lay = json.loads((HERE.parent / "src/dnfw/mods/waverider_code.json").read_text())["layout"]
-        syms = {k: v for k, v in lay.items() if k.startswith(("jmp_", "set_"))}
+        syms = {k: v for k, v in lay.items() if k.startswith(("jmp_", "set_", "boot_"))}
 
     # the +Drive, served as emu_jump.py serves it
     disk: dict[int, bytes] = {}
@@ -148,12 +148,22 @@ def main() -> int:
             finally:
                 c.seq_hold = False
 
+        held: dict[int, int] = {}               # up085: a group's other held keys stay in the mask sent (emulib/panel.py
+                                                # _send: the wire carries a group's whole state; PTN + FUNC, the boot read-out)
+
+        def _send(self, key, down):
+            others = self.held.get(key[0], 0) & ~(1 << key[1])
+            f = c.panel.panelin.press if down else c.panel.panelin.release
+            m.pc = f(m.m, c.panel.profile, key[0], key[1], others)
+
         def hold(self, key, instructions=SETTLE):
-            m.pc = c.panel.panelin.press(m.m, c.panel.profile, *key)
+            self._send(key, True)
+            self.held[key[0]] = self.held.get(key[0], 0) | 1 << key[1]
             self.run(instructions)
 
         def let_go(self, key, after=SETTLE):
-            m.pc = c.panel.panelin.release(m.m, c.panel.profile, *key)
+            self.held[key[0]] = self.held.get(key[0], 0) & ~(1 << key[1])
+            self._send(key, False)
             self.run(after)
 
         def tap(self, key, after=SETTLE):
@@ -172,7 +182,7 @@ def main() -> int:
     if a.scenario not in ("on", "persist", "pc", "rapid"):
         panel.settle(PTN_YES)                   # the time the others spend on PTN + YES (TIME_BALANCE)
     E = types.SimpleNamespace(m=m, panel=panel, isr=isr, guest=guest, u8=u8, u16=u16, u32=u32, sym=sym, syms=syms,
-                              disk=disk, io=io, faults=faults,
+                              disk=disk, io=io, faults=faults, read=c.read,
                               ui_share=lambda k: None)   # (the UI runs every period here, not in emu_jump's windows)
     return J.run(a, E)
 

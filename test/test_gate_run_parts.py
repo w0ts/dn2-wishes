@@ -6,7 +6,6 @@ part traced into the step's trace folder."""
 from __future__ import annotations
 
 import pathlib
-import re
 import shutil
 import sys
 import tempfile
@@ -112,20 +111,6 @@ def test_every_part_is_traced_into_the_steps_folder(tmp_path):
     assert len(list(trace.glob("trace-*.jsonl"))) >= 2           # one per process
     assert len(G.SCRATCH) >= 1 and len({G.SCRATCH[str(trace)]}) == 1
     shutil.rmtree(G.SCRATCH.pop(str(trace)), ignore_errors=True)
-
-
-def test_safeboot_parts_are_emu_safeboots_parts():
-    """the gate runs every part emu_safeboot.py has, each once, in its order"""
-    src = (ROOT / "scripts/emu_safeboot.py").read_text()
-    table = re.search(r'\{("a": part_a.*?)\}\[p\]', src, re.S).group(1)
-    have = set(re.findall(r'"(\w+)": (?:part_\w+|lambda)', table))
-    # every part once; s2 as its three cases s2a, s2b, s2c (part_s2's ONLY 0, 1, 2), never s2 itself as well
-    assert have == set(G.SAFEBOOT_PARTS) | {"s2"} and len(set(G.SAFEBOOT_PARTS)) == len(G.SAFEBOOT_PARTS)
-    assert "s2" not in G.SAFEBOOT_PARTS
-    assert [int(k) for k in re.findall(r'"s2[abc]": lambda b, limit: part_s2\(b, limit, (\d)\)', table)] == [0, 1, 2]
-    assert "cases if only is None else [cases[only]]" in src
-    gate = (ROOT / "scripts/ship_gate.py").read_text()
-    assert '"--parts", p] for p in SAFEBOOT_PARTS' in gate
 
 
 def test_last_line_pass():

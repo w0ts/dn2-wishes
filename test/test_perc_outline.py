@@ -68,3 +68,70 @@ def test_sizes_follow_the_encodings_selas_gave():
     assert OL._size("R0 = DM(10, I3);") == 4 and OL._size("R0 = DM(140, I3);") == 6
     assert OL._size("R1 = R1 + R2;") == 2 and OL._size("R1 = R2 + R1;") == 4
     assert OL._size("F4 = F4 * F12, R1 = DM(3, I3);") == 6
+
+
+# 2026-12-11 (stage 2a): the render pass over PERC's main span, only where a site runs at most RENDER_MAX_RUNS times
+def _loop_r(name: str, count: int, body: list[str]) -> list[str]:
+    """the DSL's loop_r: `R3 = N;`, the top, BODY, `R3 = R3 - 1; IF NE JUMP top`"""
+    return [f"      R3 = 0x{count:x};", f".GLOBAL {name}.;", f"{name}.:", *body, "      R3 = R3 - 1;",
+            f"      IF NE JUMP 0x0;                  // -> {name}."]
+
+
+def _loop(name: str, count: int, body: list[str]) -> list[str]:
+    """the DSL's loop: the count in a scratch word"""
+    return ["      R0 = 0x%x;" % count, "      DM(0x2e5d54) = R0;", f".GLOBAL {name}.;", f"{name}.:", *body,
+            "      R0 = DM(0x2e5d54);", "      R0 = R0 - 1;", "      DM(0x2e5d54) = R0;",
+            f"      IF NE JUMP 0x0;                  // -> {name}."]
+
+
+def _render(lines: list[str], max_runs: int = 2):
+    return OL.apply({"perc": lines}, event=("perc",), min_gain=1, exit_sw=0x1000, max_runs=max_runs, tag="r")
+
+
+def _runs(lines: list[str]) -> list:
+    text = OL._Text({"perc": lines}, 0x1000)
+    return OL._runs_per_block(text), text
+
+
+def test_runs_per_block_multiplies_the_counted_loops_around_an_instruction():
+    lines = [*_loop("wr_pk_loop_1", 2, [*RUN, *_loop_r("wr_pk_loop_2", 16, RUN)]), *EXIT]
+    runs, text = _runs(lines)
+    assert runs[text.body.index(RUN[0].strip())] == 2
+    assert max(r for r in runs if r is not None) == 32
+    assert runs[-1] == 1                                # the exit, after both loops
+
+
+def test_a_loop_without_a_stated_count_has_no_runs():
+    unknown = [".GLOBAL wr_pk_pic_cnt_1.;", "wr_pk_pic_cnt_1.:", *RUN, "      R0 = PASS R0;",
+               "      IF NE JUMP 0x0;                  // -> wr_pk_pic_cnt_1."]
+    runs, text = _runs([*unknown, *EXIT])
+    assert runs[0] is None and runs[-1] == 1
+
+
+def test_an_out_of_line_block_jumped_to_from_a_loop_counts_as_in_the_loop():
+    body = ["      R1 = PASS R1;", "      IF LT JUMP 0x0;                  // -> wr_pk_blk_7.",
+            ".GLOBAL wr_pk_ret_8.;", "wr_pk_ret_8.:", "      R2 = PASS R2;"]
+    blk = [".GLOBAL wr_pk_blk_7.;", "wr_pk_blk_7.:", "      R5 = 0x1;", "      JUMP 0x0;                  // -> wr_pk_ret_8."]
+    lines = [*_loop_r("wr_pk_loop_1", 16, body), *EXIT, *blk]
+    runs, text = _runs(lines)
+    assert runs[text.body.index("R5 = 0x1;")] == 16
+
+
+def test_the_render_pass_outlines_at_most_twice_a_block_and_never_a_sample_loop():
+    twice = _loop("wr_pk_loop_1", 2, [*_body(1), *_body(2)])
+    sample = _loop_r("wr_pk_loop_2", 16, [*_body(3), *_body(4)])
+    out, rep = _render([*twice, *EXIT])
+    assert rep["sites"] >= 2 and any("// -> wr_pk_sub_olr" in ln for ln in out["perc"])
+    out, rep = _render([*sample, *EXIT])
+    assert rep["sites"] == 0
+    out, rep = _render([*twice, *EXIT], max_runs=1)
+    assert rep["sites"] == 0
+
+
+def test_a_dispatch_table_leads_into_its_machines():
+    table = ["      I12 = R0;", "      JUMP (M14, I12);", "      NOP;", ".GLOBAL wr_pk_md_render_table_1.;",
+             "wr_pk_md_render_table_1.:", "      JUMP 0x0;                  // -> wr_pk_md_render_0_2.",
+             ".GLOBAL wr_pk_md_render_0_2.;", "wr_pk_md_render_0_2.:", *RUN, "      R11 = 0x3;"]
+    lines = [*_loop_r("wr_pk_loop_1", 16, table), *EXIT]
+    runs, text = _runs(lines)
+    assert runs[text.body.index("R11 = 0x3;")] == 16

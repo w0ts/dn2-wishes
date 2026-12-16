@@ -14,7 +14,8 @@
  * two: anything else refuses (never met).
  *
  * Mute (the User, 2026-11-21: option A). The entry stays in the sound, untouched: stock firmware plays it. The record
- * holds a mark (WT_MX_SETUP: {list << 2 | place, slot, depth}, 4 bytes a mark) of the entry as it was muted. The voices
+ * holds a mark (WT_MX_SETUP: {list << 2 | place, slot, depth}, 4 bytes a mark; 0x0018 since 2026-12-10, 0x0015 before:
+ * wish.h, tlv.c wish_marks_get) of the entry as it was muted. The voices
  * read MOD SETUP from their own 153-byte copies (0x8000487c + 153 v), which stock writes at two places only: a note
  * (0x4002549c, the sound given to voice v) and an edit (0x4002591e, every voice of the track). Both copy through
  * mxs_copy (setup.S; their `lea memcpy,%a3` point there): the same bytes as stock's copy, but an entry that equals its track's
@@ -34,7 +35,6 @@ typedef short s16;
 #define PARAM_SET   ((u32 (*)(u32, u32, u32))0x40041A40u)
 #define MIRROR_COPY ((u32 (*)(u32, u32))0x4002591Eu)    /* stock: the sound's MOD SETUP into each voice of track T */
 #define WALK_END    (*(const u8 *)0x400395B9u)          /* the list builder's slot bound (dest_pop.c) */
-#define WT_MX_SETUP 0x0015u
 #define SOUND0      0x160u                              /* UI_OWNER's sound objects: + 960 t */
 #define SOUND_OBJ   960u
 #define VT_VEL      0x401DF2F8u                         /* VEL's interface vtable (ModConfig) */
@@ -147,7 +147,7 @@ static int set_depth(u32 t, u32 j, u32 p, s32 w)        /* stock's setDepth (its
 #define MARKS_MAX (4u * MXS_SOURCES * MXS_PLACES)
 static int marks_get(u32 t, u8 *v)
 {
-    int n = wish_get(mxr_sound(t), WT_MX_SETUP, v, MARKS_MAX);
+    int n = wish_marks_get(mxr_sound(t), v, MARKS_MAX);
     return n < 0 ? 0 : n > (int)MARKS_MAX ? (int)MARKS_MAX : n & ~3;
 }
 
@@ -175,6 +175,8 @@ static void refresh(u32 t)
 static int mark_put(u32 t, u32 j, u32 p, int on, u32 slot, s32 w)
 {
     u8 v[MARKS_MAX + 4];
+    if (wish_marks_out(mxr_sound(t)) < 0)             /* (2026-12-10) marks saved at 0x0015: in WT_MX_SETUP first */
+        return -MXS_NO_ROOM;
     int n = marks_get(t, v), at = mark_at(v, n, mxs_list[j], p);
     if (!on) {
         if (at < 0)
@@ -228,7 +230,7 @@ static int lay(u32 t, u32 sound)                        /* -> 1 when the marks c
         return 0;
     for (u32 e = 0; e < 24u; e++)
         m[e] = 0;
-    int n = wish_get(sound, WT_MX_SETUP, v, MARKS_MAX);
+    int n = wish_marks_get(sound, v, MARKS_MAX);
     n = n < 0 ? 0 : n > (int)MARKS_MAX ? (int)MARKS_MAX : n & ~3;
     for (int i = 0; i + 4 <= n; i += 4)
         if (v[i] < 24u && v[i + 1])

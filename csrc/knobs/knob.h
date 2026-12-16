@@ -34,6 +34,14 @@ typedef int s32;
  * counts they all go on to stock at once (its push + turn's big steps) and no popup opens (csrc/matrix/routes_pop.c) */
 #define KN_PUSH_WOBBLE 4
 
+/* (2026-12-10, the User: "i want our pages to work as stock!") FUNC held while turning: stock's own jump of a stock
+ * record's kind at stock's knob rate (notch.c kn_func_rec; it replaced 2026-12-07's steps of 4 and 10 %). The records
+ * whose kinds our places borrow where they have no stock record of their own: */
+#define KN_REC_MID      71      /* PAN: min / centre / max in the turn's way (FILTER 2's MIX and DRIV) */
+#define KN_REC_DEF      46      /* FLTR DEC: to the default, as stock SYN's plain knobs (our machines' plain controls) */
+#define KN_REC_DEP      83      /* LFO1 DEP: the same on a bipolar depth (ENV2's H, the route depths) */
+#define KN_DEP_TOP   32766      /* a route's depth: 0 .. 0x7FFE (1/256 units), 0x4000 its 0 */
+
 /* the knob of the UI item being handled (1 A .. 8 H), 0 none; its counts (rec.c smp_ui_pop -> kn_item) */
 extern u32 kn_cur, kn_tcb;
 extern int kn_d;
@@ -42,6 +50,13 @@ void kn_item(const u8 *it);
 /* a knob-driven write of the value of KEY from OLD to NOW, with its notch at N: -> the value to write. Outside a
  * knob item (CC, NRPN, Overbridge, a load, our own writes) -> NOW as it is */
 s32 kn_value(u32 key, s32 old, s32 now, s32 n);
+/* a knob-driven turn with FUNC held, from OLD to NOW (whole units in LO .. HI, DEF its default): stock record ID's jump
+ * at stock's steps, OLD between them; every other write (FUNC not held, not a knob item), NOW as it is */
+int kn_funcing(void);                           /* a knob-driven write with FUNC held (the knob item's own task) */
+s32 kn_func_rec(u32 id, s32 old, s32 now, s32 lo, s32 hi, s32 def);
+/* ... a route's depth (0 .. KN_DEP_TOP, 1/256 units, 0x4000 its 0) turned from OLD to NOW: LFO1 DEP's jump (-100 %, 0,
+ * +100 %; 0 deletes the route, as a turn to it does) */
+s32 kn_func_dep(s32 old, s32 now);
 /* stock's records: the notch of record ID (its value at the centre, units of 1/256), -1 none */
 s32 kn_centre(u32 id);
 /* our popups: the units a record of D counts moves (the current knob's leftover kept) */

@@ -1,5 +1,7 @@
 # SAFE MODE (2026-11-21)
 
+**2026-12-05 (the User's cut, for room in the image): SAFE MODE's normal-boot half is gone from Wishes.** `csrc/safemode/normal.c` keeps only Multitone's boot probe, the guest's bar and its healthy report; the boot record, STOP held alone at power-on, the crash-loop SAFE reset and `stock7rx.c` (the 7D 02 receiver) were removed, and the `safeboot` gate step with them. Multitone replaced SAFE MODE: a guest keeps stage 1's STOP at power-on and its failed-boot counter; a Wishes flashed directly as the OS has no STOP recovery of its own. The kernel chunk (`dnfw.mods.safemode`, `safeboot-table`) still ships, but nothing can enter it. The text below is the design as it was.
+
 If the Wishes firmware stops the DN2 from starting (a crash or a freeze before the UI has run for 30 s), the next
 start comes up in **SAFE MODE**: stock Digitone II OS 1.12's own ColdFire code, byte for byte, with no DSP program
 (no audio) and an empty project. Its job is to let the User send a fixed firmware with Elektron Transfer over USB

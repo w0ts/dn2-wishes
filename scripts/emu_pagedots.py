@@ -25,12 +25,17 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "src"))
 import emu_updown_pages as U  # noqa: E402
+from emu_encoder_trace import guest  # noqa: E402
 
 TOP_ROW = 10                                    # the first row under the title bar
 KEYS = ("TRIG", "SYN", "FLTR", "AMP", "FX", "MOD")
 STARRED = ("SYN", "FLTR", "AMP", "FX", "MOD")
 STAR = (".#.", "###", ".#.")    # dots.c's, rows from the top, x 125..127
 WANT_PAGES = {"TRIG": 2, "SYN": 3, "FLTR": 4, "AMP": 2, "FX": 2, "MOD": 3}   # the snapshot's track (an FM machine)
+# (2026-12-11, the User: "only 2 pages when filter 2 is off"): FLTR walked twice, FILTER 2 OFF (the snapshot's: stock's
+# two pages, two dots) and then with a FILTER 2 type (TYPE 1, f2_sel_pick: four pages, four dots)
+RUNS = (("TRIG", 2), ("SYN", 3), ("FLTR", 2), ("FLTR", 4), ("AMP", 2), ("FX", 2), ("MOD", 3))
+UI_TRACK = 0x42432A6C                           # the UI's track byte (low 4 bits; emu_f2_page.py)
 
 
 def star_at(lit: set) -> int | None:
@@ -77,11 +82,13 @@ def main() -> int:
         if not ok:
             fails.append(what)
 
-    for name in KEYS:
+    for name, n in RUNS:
+        if name == "FLTR" and n == 4:           # a FILTER 2 type on the UI track: FILTER 2's 3/4 and 4/4 are there
+            guest(r.m, r.lay["f2_sel_pick"], r.m.read(UI_TRACK, 1)[0] & 15, 1)
         r.tap(U.KEYS["SYN" if name == "TRIG" else "TRIG"])     # from another key's page: the key opens its first
         r.p.run_ticks(120)
         seen = []
-        for i in range(WANT_PAGES[name]):
+        for i in range(n):
             r.tap(U.KEYS[name] if i == 0 else U.DOWN)
             r.p.run_ticks(120)
             g = r.settled()
@@ -94,13 +101,15 @@ def main() -> int:
                   not stray and len(d) >= 2 and all(b - a == 7 for a, b in zip(rows, rows[1:])),
                   f"rows {rows}, stray pixels {stray[:6]}")
             check(f"{name} page {i + 1}: one dot lit, this page's", lit_at == [i], f"lit {lit_at} of {len(d)}")
+            if name == "FLTR":
+                check(f"FLTR ({n} pages) page {i + 1}: {n} dots", len(d) == n, f"{len(d)} dots")
             st = star_at(set(r.P.lit(g)))
             if name in STARRED:
                 check(f"{name} page {i + 1}: the overview's star, 7 rows below the last dot",
                       st is not None and bool(rows) and st == rows[-1] + 7, f"star at {st}, dots {rows}")
             else:
                 check(f"{name} page {i + 1}: no star (no overview)", st is None, f"star at {st}")
-        rep["pages"][name] = seen
+        rep["pages"][name if name != "FLTR" else f"FLTR{n}"] = seen
     pathlib.Path(a.json).write_text(json.dumps(rep, indent=1, default=str))
     print(("FAIL: " + "; ".join(fails[:6])) if fails else
           "PASS: the page dots: one lit, the page's, on every page of TRIG SYN FLTR AMP FX MOD; the overview's star on "

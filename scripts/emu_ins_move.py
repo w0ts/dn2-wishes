@@ -9,7 +9,9 @@ keeps its records at 0x6E0500..0x6E05FF, so ours moved to 0x5FF000 + 2 p + c, th
 
 1. power-on with v0.67.5's records at the old place (project 7's two copies, the working copy) and no
    mark: each whole old copy copied byte for byte to the same copy of the same record at the new place,
-   the mark written, the old sectors never written; the working copy's inserts loaded;
+   the mark written, the old sectors never written; stock back with project 7: 7's inserts loaded
+   (2026-12-05, store.c W_OWN: a working copy with no owner word, as every one before, is refused at power-on;
+   scripts/emu_ins_owner.py);
 2. LOAD 7: project 7's inserts, from the newer copy, as v0.67.5 saved them;
    (2026-11-28, fx1-swap: INSERT 2 is gone; a loaded slot 2 is moved to an FX 1/3 swap or dropped, ins.c migrate2:
    in 1. and 2. INSERT 1 as saved, INSERT 2 OFF, each recorded slot 2 counted moved or dropped)
@@ -136,6 +138,7 @@ def run(cx):
     n0 = len(wlog)
     copied0 = i32("ins_st_copied")
     m0 = moved2()
+    m.write(ACTIVE, struct.pack(">b", 7))       # (stock's working state restored project 7)
     power_on()
     w1 = [s for s, _ in wlog[n0:]]
     copies = {s - OLD + NEW: d for s, d in old.items()}
@@ -144,10 +147,10 @@ def run(cx):
     mark_ok = struct.unpack(">2I", mark[:8]) == (0x444E324D, 0x444E324D ^ 0xFFFFFFFF)
     notes["1"] = {"writes": [hex(s) for s in w1], "moved": i32("ins_st_moved"), "copied": i32("ins_st_copied") - copied0}
     facts["1 power-on, v0.67.5's records at the old place: each whole copy copied byte for byte, the mark "
-          "written, the old sectors not written; the working copy's inserts loaded"] = (
+          "written, the old sectors not written; stock back with 7: 7's inserts (the working copy has no owner)"] = (
         i32("ins_st_moved") == 1 and i32("ins_st_copied") - copied0 == 3 and same and mark_ok
         and all(disk.get(s) == d for s, d in old.items()) and not [s for s in w1 if OLD <= s < OLD + 0x200]
-        and got_short(inserts()) == want(work) and moved2() - m0 == slot2(work))
+        and got_short(inserts()) == want(p7_new) and moved2() - m0 == slot2(p7_new))
 
     # 2. LOAD 7: the newer copy's inserts
     m7 = moved2()

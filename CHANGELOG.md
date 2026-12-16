@@ -1,5 +1,515 @@
 # DN2 WISHES — CHANGELOG — Digitone II (all builds are based on OS 1.12)
 
+## Wishes 1.1.1 test build: upstream v1.02 to v1.05 (16 Dec 2026; merged into main b7295af7; installed in slot 3, not tested on the DN2 yet; not fully gated)
+
+- **File:** DN2wishes_v1.1.1_12-16_3e214e31_TEST.syx (SHA-256 75af1d5b168eb421f4d9189da5f3d868bb76ed900b6e5fcecb48a1ed00f714df),
+  built from 3e214e31 (claude/up105: main 5b6beb81 + opt16-drum c28bea10 + upstream v1.05), `DNFW_MOD_DATE=2026-12-16`.
+- **Taken from upstream:** v1.02/v1.03: a PERC or Monomachine note the guard leaves out on its first block plays on
+  the next block instead of being lost, waiting at most 8 blocks (about 5 ms). v1.02: **PERFORM switched off**
+  ([MOD] + [FX] opens nothing of ours, no macro offset reaches a sound; the macros stay saved), as upstream, until
+  the User rules on it. v1.04: FUNC + YES previews the slot's own bank (B, C, D previewed bank A's slot 127) and a bad
+  entry previews nothing. v1.05: a skipped audio pass flips the output page (no lasting "8-bit" output after a late
+  block), the sample voices' output guard, the load guard ignores off-length frames, a voice's peak cost starts at
+  FLOOR at a machine change.
+- **Moved for our layout:** the owed-note words to 0x2E90..0x2EE0 of the Monomachine scratch (upstream's sit in our
+  frame guard's words); `page_slip.asm` to 0x2deb80 (upstream's 0x2ded80 is inside our entry_mark.asm); smp.asm's L2
+  span 0x6300 (it grew 556 B past its room), insbus.asm 0x300 up to 0x200bc300 (its end kept).
+- **Not taken:** the GUARDW age fix and the fastpaths control (neither exists in ours); upstream's VERSION, FIRMWARE.md.
+- **Checks:** see the branch's report (relevant steps only; the full gate runs once for the 1.1.1 batch).
+
+## Wishes 1.1.0 (16 Dec 2026, 1c5a7f15, the second release: a Multitone guest only; cleared, released on the User's go)
+
+- **File:** DN2wishes_v1.1.0.syx (SHA-256 1c5a7f1566af65e1557838596144ba632bcfea194a909439ed87be308348f376), built as
+  DN2wishes_v1.1.0_12-14_d550ce40.syx from main d550ce40. The release's source is 5cf3a0b9: d550ce40 plus gate-input
+  fixes only (the memory map's review of the DSP objects added since v0.99, `docs/memmap*.json`; the inserts and inspost
+  runner steps send idle voice slots track 0, as stock 1.12 does), which leave the build unchanged. It replaces the
+  27dd20fb build of 13 Dec below, which was never published. On the builder page (wishes/v1.1.0, code zip 5340e192,
+  made from a clean 5cf3a0b9 checkout with Multitone pinned at 2bd1e63; the zip alone rebuilds this file, checked).
+- **Its clearing:** the full `ship_gate.py` on this exact file, 2026-12-16T03:56 UTC: **CLEARED TO FLASH**, 176 gates.
+  **One known issue** (the feature step `flexlag`, the User's OK, d75716b9): a FLEX take plays back about 5 ms early
+  (lag -240 samples in the emulator, limit 3 ms; the take is the input and is heard, only its start is early).
+- **On the DN2:** installed in slot 2; the User gave the go to release it (16 Dec 2026).
+- **New since the 13 Dec build (27dd20fb):**
+  - **Wishes' own sample identity again (MT_SV_OWN, 1adf2e28, d1753d15):** the sample record on SAVE and USED IN no
+    longer need Multitone's services; the Multitone 1.1 stage 1 is still read for the guest limits. This is what was
+    planned for 1.1.1; the User kept the version at 1.1.0 (a0a9d0c2).
+  - **A double STOP mutes our XDLY and FDN8 inserts** as stock mutes its send FX (XDLY FDBK and MIX 0; FDN8 SIZE 0 and
+    MIX a frame at x127/128); the kit's values come back at PLAY. A plain STOP changes nothing (160fa7e2).
+  - **XDLY / FDN8 page 2 is a page dot**, not a "1/2" tag that hid stock's tempo (1c5b6c21).
+  - **The DSP peek's answer no longer sits inside the link's receive buffer** (9fe7a5df): every ColdFire packet
+    overwrote it; measured on the DN2 (rc10).
+  - **PARA:** pv_out is the last writer of a PARA voice's row, so an LFO, a route or a slide on a PARA voice is not
+    overwritten (58fd61ec).
+  - **Upstream v0.97 to v1.01:** GUARDW (the DSP guard's read-only load readout, `tools/dn2diag.py guard`; the memory
+    check in the gate), CURSOR and HARDENING (DPRO-WAVE, DPRO-DDRW and DPRO-DENS build their tables with a checked
+    place; every power-on zero is loaded as zero), CHORDS (the guard plans each PERC and Monomachine voice at what its
+    machine really costs: fewer dropouts beside ONESHOT chords), RELATCH (an LFO on SLICE SELECT no longer restarts
+    the note). Details in docs/history/upstream-history.md.
+- **Not in it, still on main:** the double PRESET press (claude/preset2x); the Wishes 2.0 lamps (the synths, dn2mk2
+  FM+, MD, RIFT's CONTOUR) and the missing-lamp dialog.
+- **Everything else is as in the 13 Dec entry below** (a Multitone guest only; every 1.0.1 entry; FILTER 2 fixes; the
+  cue bus; upstream v0.86 to v0.96; not in it: RECT, FLNG and FILT).
+
+## Wishes 1.1.0 + upstream v1.01 RELATCH (14 Dec 2026; branch claude/up101, merged into main, in the 16 Dec build above)
+
+- **Taken from upstream:** v1.01's re-latch fix: on GRID and SLICE, an LFO on SLICE SELECT no longer restarts the note every block; a SLCE change in a note's first 24 blocks still takes the note again, but the window stays the note's first (`sampler/program.py`, test `test_sampler_relatch.py`). `scripts/audit_reserve.py`'s heavy, sweep and storm scenes.
+- **Not taken:** the GUARDW copy retry in `link.c` (we do not carry GUARDW since v0.97, so there is nothing to fix); upstream's VERSION, FIRMWARE.md. DSP objects (`smp.asm`, `smp.json`, `sharc_code.json`) and `waverider_code.json` regenerated with `DNFW_MOD_DATE=2026-12-14`.
+
+## Wishes 1.1.0 (13 Dec 2026, 27dd20fb, the first 1.1.0 build: a Multitone guest only; replaced by the 16 Dec build above, never published)
+
+- **File:** DN2wishes_v1.1.0.syx (SHA-256 27dd20fbafd73b01e0441db87450755f673c77b0eac3bcb40758b2bc9187cef7), built
+  as DN2wishes_v1.1.0_12-12_f6303ca5.syx from main f6303ca5 (claude/rc11); the release's source is a10e05e0
+  (claude/release-1.1.0: f6303ca5 plus three harness fixes for flexplay and flexlag 3b, no firmware change). On the
+  builder page (wishes/v1.1.0, code zip 65cbf865, made from a clean a10e05e0 checkout; the zip alone rebuilds this
+  file). Multitone pinned at f82b57a.
+- **Ships only as a Multitone guest (the User, 2026-12-12):** installed into a +Drive slot, never flashed as the OS.
+  The preflight checks it against stage 1's guest limits (read from csrc/multitone): guest image 3,854,852 of
+  4,194,304 B, staged ranges 703,484 of 3,079,680 B; the 2 MiB USB upgrade buffer is information only for a guest
+  (2,097,063 of 2,097,152 B). DSP upload 1,044,500 of 1,048,575 B.
+- **What it holds since v1.0:** every Wishes 1.0.1 entry below (the send-FX page crash fix, ERASE THIS FIRMWARE'S
+  DATA, ONEVOICE, the two-column lists and MODULATION SETUP's META line, LFO 4 as the 4th MOD page, CLIP and the
+  LFO 4 / ENV2 values, issues 5, 6 and 7, PLAITS PART, the inserts' fix, USB CUE), then the FILTER 2 fixes (TYPE
+  change silence, COMB/FDBK, the comb's first-note click, OFF = stock's two pages, the deadline add-back), the cue bus
+  (MIX law, LC_DACVOL), DRUM's even voices and our machines' velocity, the sample identity through Multitone 1.1's
+  services, the kept working stamp, the DMA sectors out of the chunks, the USB full-speed audio telemetry, and
+  upstream v0.86 to v0.96 (the plate reverb left out). **Not in it:** the FX 1/3 types RECT, FLNG and FILT and WIDE's
+  AP mode (af578ecb, reverted by 959e04d2: they return as plugins in 2.0).
+- **Its clearing:** the full `ship_gate.py` on this exact file (sandbox, 2026-12-13T16:31:45): **CLEARED TO FLASH**,
+  174 gates passed (3 n/a: data chunks that never execute), no known issues; flexplay (the feature step) passed, with
+  the harness fixes of a10e05e0 (the voice's own pitch and note read inside the DSP block).
+- **On the DN2:** installed as a guest in slot 2 (12-12); the slot's v2 image is 4,558,844 B, CRC 7dace916, exactly
+  what mt_slot.py gives from the cleared file. Slot 2 is the active pick: it booted healthy (healthy_state 5, tries 0)
+  at every power-on of 12-13 (about 12 restarts) and played the test project's pattern. The release post's numbered
+  tests (releases/v1.1.0.md), 13 Dec, driven by Claude through the remote panel, nothing saved, restarted after:
+  1 PASS (boots healthy; the pattern plays, main mix -20 to -23 dB each second on USB); 2 PASS (Chorus JUNO, XDLY
+  page 2 KNEE and FDN8 page 2 WDTH changed, no crash); 4 PASS (FILTER 2 OFF: FLTR 1/2..2/2; ON: 4 pages; TYPE
+  switched three times while playing, the recorded mix steady, still healthy; OFF again: 2 pages); 5 PASS (LFO 4
+  on: MOD (4/4); a turn of WAVE opens its list). 3 not on the DN2 (VOICE SETUP's knobs do not answer remote turns)
+  and 6 not on the DN2 (it needs jank as the DAC): the User accepted the gate's voices1 and cuebus steps on this
+  file for both.
+- **Found while publishing:** the builder's zip lacked scripts/mt_slot.py, which the guest check loads, so the zip
+  alone (the page's build) stopped at the preflight; fixed in scripts/wishes_bundle.py (beside_package, 7995bbab).
+
+## Wishes 1.0.1: ERASE THIS FIRMWARE'S DATA (10 Dec 2026; branch claude/erase, not merged yet; test build DN2wishes_v1.0.1_12-10_erase_TEST.syx, sha256 0eee7f407038f363caa213e200e44de343276488f05c43894f483169836a6c3f; not installed, not on a DN2, not fully gated)
+
+- **Renamed (the User, 10 Dec 2026: a firmware erases only its own data):** ERASE MOD DATA is now ERASE THIS FIRMWARE'S DATA. On the DN2: sample browser, +DRIVE, RIGHT, the first row ERASE DATA; the question reads ERASE WISHES' DATA? / +DRIVE SAMPLES AND OTHER / FIRMWARES STAY (it said ERASE ALL SAMPLES AND MOD DATA?, which had not been true since 28 Nov); then ARE YOU SURE? as before. The Sample import page's button and the help page say the same.
+- **What it erases:** Wishes' records only: PROJECT RAM (the pool image), the projects' sample lists and RAM banks, the inserts, the microtuning and PERFORM records, the per-sound records (cells holding another firmware's section are kept), Wishes' and DIRECT JUMP's settings, SAFE MODE's record and the cached DSP programs. Never the +Drive samples (the library, its index extension and folders), another firmware's data, a slot, the move marks, or Elektron's data. The samples are erased from the web manager (Erase, ERASE SAMPLES), by Multitone at the next power-on.
+- **Fixed:** the microtuning (`0x6E0400..0x6E04FF`) and PERFORM (`0x6E0500..0x6E05FF`) records survived an erase; now erased, as Multitone's own ERASE DATA erases them for Wishes.
+- **Room:** USB image 2,094,942 of 2,097,152 B (slack +2,210, was +2,311 on main 8fefa6a1: 101 B more, one SysEx packet). `waverider_code.json` regenerated in the bench with `DNFW_MOD_DATE=2026-12-10`.
+- **Checks:** the gate step `erase` now ties its regions to the registry (every Wishes record erased; the library, Multitone's root, stamps and slots and the move marks never named) and compares every library sector byte for byte: on main's build (8fefa6a1) 45 of 52 checks pass, 7 fail (the tunings and PERFORM left behind); on this build 52 of 52 checks pass (547 TRIM calls, 44 library sectors unchanged, not one command in the library). New `test/test_erase_regions.py` (erase.c's jobs against the step's regions and the registry: fails on main, passes here); `test_lib_ceiling.py`'s stale erase test (failing on main since 28 Nov) now asserts ERASE never names the library. Sandbox, step by step: preflight group (preflight, code-fresh, rebuild, dsp-identity, hwrules, symbols, coldfire, overbridge), boot, erase, dialogs: all passed. No full gate (one runs for the batch). DN2: not tested.
+
+## Wishes 1.0.1 ONEVOICE: leaving a one-voice machine gives the VOICES back; LIVE SELECT NO undoes it all (10 Dec 2026; branch claude/onevoice, not merged yet; no test build sent)
+
+- **What was wrong (reproduced in the emulator on main 78def71f):** a track on VOICES 3 switched to PERC (VOICES 1 by the one-voice rule) and back to FM DRUM came back on DYN, not 3. (LIVE SELECT's NO already gave the VOICES back since b0af57ed; gate runs F and G pass again here.)
+- **Fix:** when the rule sets VOICES 1 (PERC, SLICE or a Monomachine host chosen from another kind), the VOICES found is kept in the sound's wishes record (new field `WT_VOICES_WAS`, 0x0017: the track and its VOICES; our record only, no stock byte changes). Leaving for a polyphonic machine, still on VOICES 1, gives that VOICES back; with nothing kept (a sound made before 1.0.1, or copied from another track) DYN, what stock gives a track it adds (its project converter writes VOICES 0). A VOICES the user changed on the one-voice machine is left as it is. LIVE SELECT keeps the sound's whole wishes record when the list opens and puts it back with NO (or a close without YES), the kept VOICES included.
+- **Not changed (a question to the User):** VOICES is one setting per project in stock (VoiceConfig, project storage +10264), the machine is per pattern kit; the rule acts only through MACHINE SEL, so a pattern change, a sound paste, a kit or preset load and undo leave VOICES as they were.
+- **Room:** USB image 2,094,942 of 2,097,152 B (slack +2,210, was +2,311 on main 78def71f: +101 B); DSP upload unchanged (1,048,484 of 1,048,575). ColdFire `waverider_code.json` regenerated with `DNFW_MOD_DATE=2026-12-10`.
+- **Checks (sandbox, step by step, on build f00a327f):** preflight group (preflight, code-fresh, rebuild, dsp-identity, hwrules, symbols, coldfire, overbridge), boot, machines, voices1 (runs A-G as before; new H: VOICES 3 -> PERC 1 -> back 3, was DYN on main, measured; I: PERC keeping 3, preview FM DRUM, NO: the kept 3 back; J: AMP ON survives a preview and NO), livesel, wishes, drumamp: all PASS. Unit tests of the touched files: 114 passed, 1 failed (`test_live_select::test_default_on_and_the_sector_keeps_other_flags`, fails the same on main 78def71f: not this change). Not on a DN2.
+
+## Wishes 1.0.1 UI: the last lists in the grid, MODULATION SETUP's META line (10 Dec 2026; branch claude/uirest, not merged yet; no test build sent, not on a DN2, not fully gated)
+
+- **Lists in two columns, the re-audit (the User, 2026-12-01: "everywhere there is a list of items"):** four lists still
+  showed one value at a time. LFO 4's WAVE (E) and MODE (G) on MOD (4/4): their popup had been taken away on 12-06,
+  because it moved LFO1's values. They now have their own popup, and WAVE's list starts with ENV2, the place below the
+  first wave that turns LFO 4 off again. GATER's PATN (16 patterns) on the INSERT pages. The A2 filters' MODE and MOD2
+  (LP12 LP24 BP HP NTCH), on filter 1's FLTR pages and on FILTER 2's ANALOG pages. All four use MACHINE SEL's grid at
+  stock's SETTINGS rate; the arrows move them one entry, or six. No other list of items is left: the full list is in
+  `docs/design/ui/popups.md`.
+- **The overview's star (the User, 2026-12-01):** it was already on main (SYN, FLTR, AMP, FX, MOD). Now also checked on
+  MOD (4/4), LFO 4's page: four dots, the 4th lit, the star below them.
+- **MODULATION SETUP (FUNC + [FLTR] twice), from the User's answers on the screen's mock-up:** stock's META line is
+  back (FX / AMP / SYN / MM above each destination). Below our two name lines the screen is stock's page, pixel for
+  pixel (checked against stock's own VELOCITY page). The names are shorter: KEY TRK, VELOCITY, AFTERTCH, PB, MOD WHL,
+  BREATH. The arrows are unchanged.
+- **Room:** USB image 2,095,447 of 2,097,152 B (+606, slack 1,705). Each change alone on main: LFO 4's lists +202,
+  GATER's PATN +101, the A2 filters' MODE +404, MODULATION SETUP -202. No DSP change.
+- **Checks (sandbox, branch build; the new checks fail on main 78def71f):** `lfo4page` (new scenario popup; switch
+  reaches ENV2 through the list; MOD (4/4)'s dots and star), `lists` (new steps 6, 7, 8), `macros` (new step 8: stock's
+  rows 21..63, values included).
+
+## Wishes 1.0.1 + upstream v0.92 to v0.94 (10 Dec 2026; branch claude/up094 f73345d2, not merged yet; test build DN2wishes_v1.0.1_12-10_up094_TEST.syx, sha256 3c8dc5d6fc8ce57e863b726ddf69d3f00d5f9225c39613d32a53ecaa14289b79; not installed, not on a DN2, not fully gated)
+
+- **Taken from upstream:** v0.92 POOL FULL fixed (a load may take the room of another project's samples that the +Drive library still holds, only when the pool is otherwise full; they come back from the library when their project opens, SAMPLES COMING BACK; every slot read twice before it counts as changed); v0.93 room (the parameter slides' working memory, 11.5 KB, moved to the pool's mirror RAM) and two gate checks against the USB MULTI crash's kind (no stock routine declared as returning a pointer; every emulator step traps a bad free); v0.94 a PERC voice left out for a block fades back in on its next block (a note struck there keeps its attack). Nothing left out.
+- **Changed on the way in:** SAMPLES COMING BACK shows in our MESSAGE box (the User's ruling, 2026-12-02/03), not stock's title-bar pop-up, and without upstream's count (the box holds 20 letters). Upstream's allocator trap was written in OS 1.11's addresses: ported to 1.12's (read in 1.12's image). Our `sl_on` byte flags and the velocity fix kept with v0.93's move.
+- **Found by v0.93's new check, in our own code:** live control's own MIDI-out message (sent when stock posts nothing in that interrupt) took its address from the wrong register: the old build wrote the message near address 0 and posted that address. Now it reads the address stock returns (`csrc/livectl/rt.c`; checked in the disassembly of both builds).
+- **Room:** USB image 2,094,841 of 2,097,152 B (slack +2,311, was +3,523); DSP upload 1,048,454 of 1,048,575 B (margin 121, was 125); PERC span 7,536 B left (was 7,750). v0.94's fade in put the DSP upload 87 B over; fixed with `perc/outline.py` MIN_GAIN 50 -> 35 (more outlining in PERC's event code only, never a block's steady work; stored DSP +28 B). No feature of ours was cut.
+- **Checks on this file (sandbox, step by step):** preflight (25 checks), rammap, boot, bootpoison, fuzz, slides, livectl, SHARC stockout (stock outputs bit-identical), SHARC decode/map/voice/guard (with v0.94's fade-in check), SHARC stress and reserve, pools (v0.92's facts 14a-14c), banks: all passed, every emulator step under the new allocator trap. Unit tests of the touched files: 118 passed, 1 failed (`test_lib_ceiling.py::test_erase_stops_at_the_ceiling`, which fails on main too: `erase.c` and the test are untouched by this merge). No full gate (one runs for the batch). DN2: not tested.
+
+## Wishes 1.0.1 + upstream v0.89 to v0.91, plate left out (9 Dec 2026; branch claude/upmerge 39f2316c, merged into main; test build DN2wishes_v1.0.1_12-05_upmerge_b9da5fbc_TEST.syx, sha256 d9fa6f2a8a6cf6938dadf17e3491b4b81c072cca405ae1cbe8df7829ededf4fc; not installed (the DN2 was off), not on a DN2, not fully gated)
+
+- **Taken from upstream (v0.88 .. v0.91):** v0.90 slice keys in order (SLICE or GRID track, KB SETUP folded, chromatic, root C: the trig keys play slices) and the slice editor's D naming its mode; v0.91 sample-voice reserve 30,000 instead of 60,000 (a sounding sample voice holds back what it really costs, so busy projects keep more voices), and the PERC fade and third strike (a PERC or Monomachine voice the guard has to leave out fades instead of clicking); v0.89 IDLE only in the recorder source loop (idle 15,283 -> 15,045 instructions per block; our own TDM loop already equalled upstream's).
+- **Left out on purpose (the User, 9 Dec 2026):** the plate reverb (v0.91): the stock reverb stays, its outputs stay bit-identical. v0.92 POOL FULL is not out yet and is not merged.
+- **Found and fixed in upstream's code:** its slices rule called 0x4018A97A, the OS 1.11 address, which is not code on 1.12 (a KEYBOARD key in that mode would have jumped into garbage); now 0x4018AC5A. Its slices harness used 1.11 addresses (now 1.12's). Our gate ran retired generators (rings, cz, gran) and failed preflight; the stale mbx object after the recorder loop moved labels is regenerated and now checked.
+- **Room:** USB image 2,093,528 of 2,097,152 B (slack +3,624, was +89); DSP upload 1,048,450 of 1,048,575 B (margin 125, was 69); PERC span 7,750 B left (was 8,050). The merge was 227 B over on the DSP upload and 315 B over on the USB image; fixed with `perc/outline.py` MIN_GAIN 80 -> 50 (more outlining in event code only, -364 B raw) and a harder LZMA encoder search for section 7 (`codec/lzma7.py`: mf BT2, nice_len 48, depth 0; stored DSP -3.9 KB, same stream format and decoder). No feature of ours was cut.
+- **Test premise changed (the User's ruling):** SHARC `stress` F and G required voices to be left out; under the lower reserve none are (G skips 17 -> 0, our_end 0.331 -> 0.359; F skips 133 -> 0, our_end 0.316 -> 0.482). They now require that no voice is lost silently (every voice left out is counted, or every PERC voice started at block 1 sounds in blocks 2..5), our_end <= 0.8, the ONESHOT identical to its output alone, buffers finite; every other assertion is kept.
+- **Checks on this file (sandbox):** crash set (preflight 25 checks, rammap, boot, bootpoison, engine, fuzz, machines, lfo4page, destpop, updown, knobnotch, mixmeter, fx1swap, slices-fold, paravoice, dronehold, drumamp, meter), SHARC stockout (required: stock outputs bit-identical), decode/map/voice/guard, reserve, partstale, chords, link/rec/mainrec/pvmix/tdm, stress (after the rewrite), unit tests (test_perc_rest_compose, test_perc_outline, test_lzma7, test_lzma7cache, test_waverider_dsp, test_waverider_slicer): all passed. DN2: not tested.
+
+## Wishes 1.0.1 PLAITS PART: a young voice no longer reads stale words (8 Dec 2026; branch claude/plaitsfix 86d1b0a1, merged into main; test build DN2wishes_v1.0.1_12-05_plaitsfix_7a4e7842_TEST.syx, sha256 10a645cd09885564604767d3bd43eca1ec4080ea67ef006fbccbbe0a21a5142d; not flashed, not a release)
+
+- **What the User saw:** on track 2 the PLAITS machine on PART clipped and sounded different, one note at a time, on voices 6, 7, 8 and 15 (voice slots 5, 6, 7, 14); the unit's `skc_wipes` counted 2 to 3 wipes per 12 notes at every knob extreme (about 70 ms after the note on).
+  Wishes 1.0 (4af9da99) wipes the same way: it is not a regression of the LFO 4 work.
+- **Cause:** a PART voice's delay buffer (a 8,192-word ring in DDR) is not cleared at the voice's start. `_jit` (plaits_part.py) zeroes each word no write has reached just before the half that reads it,
+  but for the two moving lines (AP4, DEL) it left the zeroing out in a half whose every read is unwritten and relied on `_moving`'s stale loop. `_moving` has its own test and, when the half's read window wraps round the ring's end,
+  runs the masked walk, which has no stale loop and reads the words themselves: stale DDR on the unit holds NaN, so AP4 / DEL read NaN, DAPA, DAPB and DEL followed, and the output guard wiped the voice (BLOWN info 0x23 + slot).
+  Only the first ~3,400 samples of a voice, and only on a slot whose ring wrap falls there (the write pointer starts at 544 x slot): AP4 wraps in slot 14 at block ~15, DEL in slot 5 at ~78, slot 6 at ~97, slot 1 at ~4.
+- **Fix:** `_jit` clears the skip flag when `_moving` would take the masked walk (the same test, `MOVING_LOHI`), so those words are zeroed like every other half's. Zeroed buffers: the output is bit-identical to before.
+- **Numbers:** PERC object 171,570 -> 171,662 B (+92 B): the L2 span's room 8,142 -> 8,050 B (span 179,712 B); perc2a and perc2b unchanged (2,578 and 2,184 B left). The 1 MiB upload: 1,048,506 B unpacked of 1,048,575 (69 B left);
+  the 2 MiB USB image: +89 B. ColdFire: `waverider_code.json` regenerated with `DNFW_MOD_DATE=2026-12-05`: byte-identical to main's (no ColdFire change).
+- **Test:** the runner's step `partstale` (scripts/sharc_part_stale_step.py, blocking, a part of its own in gate_sharc.GROUPS): PART on slot 1 (DEL wraps) and slot 14 (AP4 wraps) with the PLAITS big buffers zeroed and with stale noise (every odd word NaN): no wipe, no silent block,
+  the stale output bit-identical to the zeroed one. Before the fix both slots fail (1 wipe each, silent blocks 4-17 and 15-17); after, both pass. 424 s, 5.35 GB (gate_times.json).
+- **Checks on the build (sandbox, 8 Dec):** preflight (24 checks), rammap, boot, bootpoison, engine, fuzz, fx1swap, lfo4page, destpop, updown, knobnotch, mixmeter PASS; emu_lfo4 PASS; the SHARC runner's stockout (stock-identical outputs, types 0-4) PASS (1,926 s, 3.44 GB); partstale PASS. No full gate.
+
+## Wishes 1.0.1 LFO 4 is the 4th page of the MOD key (8 Dec 2026; branch claude/lfo4mod a7f743fd + 51540f56, merged into main; test build DN2wishes_v1.0.1_12-05_lfo4mod_a7f743fd_TEST.syx, sha256 b3e0b0eac511f682d8dd6b83005552c5117a5baae7dcbd30239f7084489a588d, installed in DN2 slot 5, CRC 64598dc4; not on the User's DN2 tested yet, not fully gated)
+
+- **What the User asked:** LFO 4 on the MOD pages, a 4th page added dynamically; on page 4, a switch to a track without LFO 4 goes to LFO 1.
+- **What it does:** on a track whose LFO 4 is on, stock's own page list gets a 4th entry (stock gives the title "MOD (n/4)", the dots and the wrap) and our LFO 4 picture is drawn over LFO 3's page. A track without LFO 4 keeps stock's three pages (glass-identical, checked). A track switch from page 4 to a track without LFO 4 goes to LFO 1 and stock's pointers are restored. AMP 2/2 of an LFO 4 track shows only E, as the word OFF (E down gives RESET). E on page 4 switching LFO 4 off retitles the page "MOD (1/3)".
+- **Room:** ColdFire 2,097,063 of 2,097,152 B in the USB image (39 B real slack). Both shrinks were needed: #2 FXS_ICON as u16 plus a mask for row 16, and #5 `perc_what_upper` derived. UI cost (wr_screen instructions per redraw): MOD 3/4 152,796; MOD 4/4 216,764 (+42 %, stock draws LFO 3's page underneath).
+- **Known gap:** LFO 4 toggled by an outside write while MOD is up on the same page leaves the title stale until the next MOD tap.
+- **Test:** `emu_lfo4_page.py` rewritten (11 scenarios), new gate step `lfo4page` in `ship_gate.py`; fuzz gains MOD taps, track switches with LFO 4 on and LFO 4 switches under the page.
+- **Checks on the build (sandbox):** preflight (24), rammap, boot, bootpoison, engine, fuzz, lfo4page, destpop, updown, knobnotch, mixmeter, fx1swap, emu_lfo4 (140 cases) and 49 unit tests: all passed. Not run: the full gate, the `modulation` step. DN2: not tested.
+
+## Wishes 1.0.1 CLIP follows the outputs only + LFO 4 and ENV2 draw their values (8 Dec 2026; branch claude/combine = claude/clipinner + claude/lfo4blank; not on main, not flashed, not a release)
+
+- **CLIP (the User's rule of 8 Dec 2026, replaces the 20 Nov ruling):** CLIP stayed lit on tracks 1 and 2 at mixer volume 0 (track 1: FUZZ 63 +
+  DIST 70, whose output stops at exactly 1.0). The User: "what reach an output AND will clip at that OUTPUT". The CLIP title label and a
+  track's "!" now light only for audio that reaches an output and clips at that output (the DSP's clip word, judged after the track volume and
+  the mix); a track at volume 0 never lights it. A flat top inside a voice or an insert (the clip packets) stamps nothing: the packet is only
+  counted (`mix_inner_n`) and its slots and tracks are kept (`mix_inner_last`) for diagnosis. The DSP still sends the packets (no DSP change).
+  Measured on the DN2 (8 Dec): the recording of track 1 never passed 1.0 but had 132 / 846 / 812 samples exactly at 1.0 in 3 runs.
+  csrc/meter/mixer.c; docs/design/ui/mixmeter.md; test_mixmeter (`test_a_voices_own_clip_stamps_nothing`, with a control that bit 20 still lights
+  the label), the emulator's `mixmeter` step (`inner`).
+- **LFO 4's page and ENV2's G (DEST) and H (DEP) drew labels only, no values:** the knob method's label-only argument was set for ids above 74 on
+  LFO 4's page and on ENV2's G and H (label-only is for the shape's knobs, ids below 68). The emulator's lfo4 page check counted calls, not pixels,
+  so it passed; `emu_lfo4_page.py` now fails on a page of labels only and on a blank G or H. csrc/matrix/env2_page.c.
+- **Numbers (measured by the agents of the two branches, before this merge):** the CLIP change: the ColdFire step room was +101 B, now +291 B;
+  the LFO 4 / ENV2 change: +4 B net.
+- **Merge:** src/dnfw/mods/waverider_code.json (generated) conflicted and was regenerated from the merged sources with
+  `DNFW_MOD_DATE=2026-12-05` (main's recorded date; the two branches had been regenerated on the sandbox with 2026-12-08).
+
+## Wishes 1.0.1 FX 1/3 swaps: FUZZ, FOLD, DIST, HARM start every note levelled (7 Dec 2026, GitHub issue 5; branch claude/fix5auto; not on main, not flashed, not a release)
+
+- **What was wrong:** the AUTO level control scales the effect by sqrt(power in / power out), two averages of about 50 ms. On a
+  voice slot that had not played for about a second both sit at their floor, so the first block of a note was not levelled
+  (FUZZ +24 dB over the dry in the runner). The DN2 reproduction (FUZZ about 63 on A, DIST about 70 on B, track 1, single notes):
+  every onset 0 dBFS in the first 20 ms, then -30 to -40 dBFS after 100 to 200 ms; at 0.6 s and 0.2 s spacing the onsets
+  alternated (-18.5 .. 0 and -14.5 .. 0 dBFS), because a slot that still carried the last note's powers levelled by them.
+- **What changed:** a block whose input power is more than 4 times the instance's own input average (design.FRESH_K; a note on
+  an unused slot, or a loud note on a slot that still carries a quiet tail) first runs the effect once over a copy of the block
+  from zero averages; the averages it leaves are scaled to the block's own means, and the real run starts from the effect's
+  state as it was and levels by that ratio. TAPE keeps its own fix. Within 4 times (steady play) and AUTO off: the same words as
+  before (host test, bit for bit). The guard's bound for such a block is doubled. The dead bypass code (dsp.BYP_ON is off since
+  29 Nov) is no longer emitted (design.BYP_EMIT False, the User approved; an assert keeps BYP_ON from being turned on without it;
+  its three entry jumps stay, every address is the same): it made the room.
+- **Runner, case 2e (FUZZ + DIST swaps, AUTO on, tracks 0 and 1, decaying notes of 2.5 ms time constant: a note from silence at
+  block 25, and a loud note again at block 49 over the first one's quiet tail), output over the dry, dB:** first 4 blocks' peak,
+  fresh slot at the note: new -0.8 (slot 0), 1.5 (slot 1); old behaviour (control) 13.4, 12.3. The same slot at the second note:
+  new -1.1, 0.7; old behaviour 7.7, 6.6. Block by block (the 4th block is where the dry is near a zero crossing):
+  slot 0 fresh -2.0 -1.3 0.6 8.9, warm -2.0 -1.5 0.3 8.4; slot 1 fresh -1.3 0.1 5.4 6.7, warm -1.4 -0.2 4.6 6.0;
+  old behaviour slot 0 fresh 14.2 10.3 8.4 23.9, warm 5.5 2.8 2.0 19.4; slot 1 fresh 12.3 7.7 18.1 15.5, warm 3.4 1.9 12.8 10.0.
+- **Steps, sandbox, on the build below (relevant steps only, no full gate), all PASS:** preflight, code-fresh, rebuild, dsp-identity,
+  hwrules, symbols, coldfire, overbridge, rammap, boot, SHARC inserts (all 22 checks, case 2e included: the model bit for bit over
+  70 blocks, a fresh slot's first 4 blocks at most 6 dB over the dry, within 12 dB of the warm slot's, the control fails), insall,
+  insorder, insbus, stockout (types 0-4 bit-identical to stock). Host tests: test/test_inserts_fresh.py 28 pass; test_inserts*.py and
+  test_para_inserts.py 69 pass; test_insert_sel's one-drawing test fails on main too; test_inserts_c.py needs the C harness
+  (does not link for arm64 here: not run). **NOT RUN:** the full gate, the unit step, inspost, a2f, clipinner, flex.
+  Before the case's warm sample was a true retrigger it used a slow swell (no note start there) and failed the 12 dB check
+  with 17.5 dB; the check itself was not changed.
+- **Room:** section 7 1,048,414 of 1,048,575 (161 B margin; main 1,048,262, margin 313); inserts program 9,894 B in its 10,384 B span.
+- **Test build (not a release, not flashed, nothing tested on the DN2):** DN2wishes_v1.0.1_12-05_fix5auto_3b9d07df_TEST.syx,
+  sha256 8d1aa232d6dc62942e47653e1cf14031de55b467e696799fff0484e5fa10fdf1 (the same bytes as the earlier file named 367bcaf2).
+- **Check on the DN2:** the f5_play.py test: single notes every 3 s, 0.6 s and 0.2 s, FUZZ + DIST at about 63/70 on track 1.
+  Expected: the first-20 ms peaks all alike within a few dB and not at full scale. Failure: hot clicks on slow notes or alternating onsets.
+
+
+## Wishes 1.0.1 functurn: FUNC + turn steps on our pages (7 Dec 2026; branch claude/functurn; not on main, not flashed, not a release)
+
+- **What changed for the User:** with FUNC held, a turn of a knob moves in steps on our pages (the User, 2026-12-07):
+  - a plain 0 to 127 control with no step of its own (the controls of our machines that did not move at all with FUNC held before: PERC, the Monomachine machines and the sample machines; ENV2's and LFO 4's knobs; FILTER 2's knobs) stops on every multiple of 4 and on both ends, 0 and 127. A bipolar knob (ENV2 H, FILTER 2's ENV) steps by 4 each side of its 0, and 0 is always a stop;
+  - a route's depth in the routes popup and the LFO DEST popup moves in 10 % steps of its travel (3,277 units, about 13 counts): its 0 (0x4000) and 3,277 units each side, and both ends. 0 is always a stop, so a route can still be deleted by turning to 0;
+  - with FUNC held the snap-to-0 notch has no hold (0 is one of the steps); let go of FUNC and the knob moves in single values again.
+  - Unchanged: stock's ids (their own FUNC jump), TUNE of the sample machines (stock's octave jump), FUNC + G FILTER 2 SEL, FUNC + E / H zero crossing, FUNC + E slice grid, FUNC + pushed knob (macro reset), choices, FM+ ratios, FX page 2, FLEX R.LEN. Knob-driven writes only: a CC, NRPN, Overbridge, a load and the sequencer are never stepped (the notch's guard). A CC that arrives while FUNC is held and a knob was just turned is now written as it comes (it was dropped before on those controls).
+  - Not stepped: MOD SETUP's depth rows (setup_turn), ranges under 32 values (they already move a value a click).
+- **Files:** `csrc/knobs/notch.c` (`kn_stop`, `kn_func`, `kn_func_dep`, `kn_funcing`; `kn_value` returns the value as it comes with FUNC held), `csrc/knobs/knob.h` (`KN_FUNC_STEP` 4, `KN_FUNC_DEP` 3277, `KN_FUNC_DEP_TOP`, `KN_FUNC_DEP_ZERO`), call sites `csrc/sampler/fmt.c` (func_kind NONE), `csrc/matrix/dest_pop.c`, `csrc/matrix/routes_pop.c`, `csrc/matrix/env2_page.c` (ENV2 and LFO 4), `csrc/filter2/f2_page.c`; tests `test/test_knob_c.py` (8 new), gate steps `knobnotch` (scenarios func, funcdest, funcenv2 in `scripts/emu_knobnotch_func.py`) and `functurn` (its NONE cases now step; a CC case); `docs/design/ui/knob-notch.md`, help cards (FUNC + turn: steps; Snap to 0) in `site/help.html`, a line in `site/about.md`; `waverider_code.json` regenerated on the sandbox.
+- **Byte cost:** 303 bytes of ColdFire (all call sites; one shared stop routine). Room in the 2 MiB upgrade buffer: 392 -> **89 bytes** (measured on the sandbox, main 6ea7c284 built the same way: +392; this build +89). Under 100 bytes left: the next ColdFire change must give something back.
+- **Checks (sandbox, relevant steps only, no full gate):** build sha256 8b1963efd772000f9a395f655424fb3762322ea5aac10a483c871e4a9790a92e (a test build from this branch, deleted from the sandbox with the run: **not a release**, never gated as a whole: no `CLEARED TO FLASH`, do not flash on these checks alone).
+  PASS (sandbox, one container each): preflight, code-fresh, rebuild, dsp-identity, hwrules, symbols, coldfire, overbridge (one run, 8 steps); rammap; boot; **knobnotch** (the old scenarios and the new func, funcdest, funcenv2); **functurn** (its NONE cases now step: 32 -> 36 and 28, 126 -> 127, 1 -> 0, 127 stays, a CC with no knob item as sent, FUNC released as sent; a new CC case); destpop; matrix. Host test: `test/test_knob_c.py` 24 passed (8 new, 16 before). Before the fix to the depth's 0 (a first run stepped a route's depth from 0 instead of its 0 at 0x4000: funcdest failed, knobnotch FAIL) the build was regenerated and every step above re-run on the final build. Peaks (container): destpop 7.8 GiB, matrix 3.2, knobnotch 2.0, functurn 2.0, build 0.4.
+  **NOT RUN:** the other brick-risk steps of rule 2 (bootpoison, machines, engine, fuzz, ournote and the rest), the full `ship_gate.py`, the coupled DSP steps, the `unit` step (`test_help_page.py` has 2 failures on main too: a stock key RECORD in the lit-key test; its site build needs the multitone submodule, empty in this worktree); nothing on the DN2.
+- **To check on the DN2 (nothing tested on hardware):**
+  1. A PERC track (track 1), SYN page 1, knob C (HOLD): hold FUNC and turn right slowly: the value should go 0, 4, 8 ... 124, 127, one stop about every 3 counts; left: back down to 0. Without FUNC single values again. Stock's octave jump on PERC's first control (knob A) must still jump by octaves.
+  2. A sample machine track (ONESHOT), a plain knob (for example a level): the same steps of 4; TUNE keeps stock's octave jump.
+  3. ENV2's page (hold MOD / the ENV2 page key), knob H (the attenuverter): FUNC + turn steps by 4 and goes through its 0 without holding on it; without FUNC a slow turn holds on 0 (snap to 0).
+  4. LFO 1's page, D pushed (the DEST popup) with a route: FUNC + turn moves its depth in 10 % steps; at its 0 the route is deleted. Same in the routes popup (push a knob and let go).
+  5. A failure sounds and looks like: a value stuck between stops, no step on a turn, a step with a MIDI CC (a controller moving the same knob while FUNC is held), or FUNC + turn on a stock page (a filter's FREQ on a stock machine) behaving differently from before (it must be stock's).
+
+## Wishes 1.0.1 fix6: a sample track plays more than one voice (7 Dec 2026, GitHub issue 6; branch claude/fix6; not on main, not flashed, not a release)
+
+- **What changed for the User:** a sample machine (ONESHOT, WERP, STRETCH, REPITCH, GRID, SLICE) was priced by the VOICE
+  BUDGET at its retrigger block (old and new note together, twice its steady block): ONESHOT 31,577 cycles. At the
+  unit's idle room (bus 44,768, voices 134,800) one such voice already filled the room, so every new note stole the
+  held voice: one voice, clicks. Now the price is its steady block (ONESHOT 15,837). The note's own block is no longer
+  asked twice: a note takes the room by its block (voice + 15,740 for ONESHOT, `load_type_extra`) until the DSP's next
+  packet shows it, so notes of one tick are not admitted into a room that is too big. That also holds for a note that
+  takes a free slot with nothing sounding to steal (it was not counted before).
+- **Slots taken by 12 notes held in turn on one ONESHOT track** (emulator, stock allocator, a fresh DSP packet per note,
+  each sounding voice at the DSP's steady 13,241), before / after, measured again on main f4c7cd7c (the design note's
+  numbers, 1 / 6 / 12, were unchanged by LFO 4, VO-6, FILTER 2 and v0.87 / v0.88):
+
+  | room bus / voices | before | after |
+  |---|---|---|
+  | 44,768 / 134,800 (the unit's idle) | 1 slot, 11 steals | 2 slots, 10 steals |
+  | 120,000 / 200,000 | 6 slots | 7 slots |
+  | 200,000 / 300,000 | 12 | 12 |
+
+  VOICE BUDGET OFF: 12 slots, as before. Other sample prices: WERP 36,845 -> 18,620, STRETCH 19,768 -> 9,941, REPITCH
+  32,191 -> 16,023, GRID 31,534 -> 15,700, SLICE 31,431 -> 15,706. Engines (JUNO, PLAITS, VO-6 ...) and the stock tracks
+  are not touched. So on a default all-stock project the second voice is the most the unit's idle room gives; more at a
+  lighter kit.
+- **Worst frame (the User's rule: only the worst frame counts); arithmetic from the model's rows, the emulator's counts of
+  steals, the coupled frame was NOT run:** a note's block is about 13,640 on a free slot and 26,928 when it retriggers a
+  sounding voice (net about 13,700 more than that voice's steady block). Notes admitted by the room are now counted at
+  their block, so they cannot add up past the room. The one new case: 1 voice sounding, 1 new note: before it stole the
+  held voice, now it takes a second slot (13,640 against 31,527 left). What the budget does not stop, before or after:
+  with nothing sounding to steal, every note of one tick takes a free slot unchecked, so 4 sample notes in one block
+  (about 54,600) pass the idle bus room 44,768 by about 9,800 cycles = 1.5 % of the 666,667-cycle frame (at most 9.4 %
+  if every block were the retrigger 26,928); and with voices sounding, extra notes of the tick steal them (2 sounding, 2
+  new notes: 54,000 at most against 18,300 left). The DSP's frame guard is the safety net: it leaves a voice out of the
+  block when its expected cost does not fit before its limit (silent for that block, counted; a sample voice left out
+  twice in a note stops). Listen for a short dropout or a missing start of a note when several sample notes start
+  together (a chord of 4 or more on a sample track, or several sample tracks on one step): that is the guard, not a crash.
+- **Files:** `src/dnfw/load/__init__.py` (`per_voice`, `trig_extra`), `scripts/gen_load_table.py`, `table.json` (type,
+  type_extra), `csrc/load/load.c` (`load_extra`, `pend`, `pend_now`), `cpage.py` (`load_extra` exported for the check),
+  `scripts/emu_load_budget.py` (checks 22 and 23, a worst-frame report), `test/test_load_budget.py`; `waverider_code.json`
+  regenerated on the sandbox (`gen_load_table.py` and `--check`, `gen_perc_asm.py`, `gen_waverider_sharc.py --assemble`,
+  `DNFW_MOD_DATE=2026-12-05 gen_waverider_code.py`; the PERC and SHARC files came out identical: the DSP is unchanged).
+  Not taken: rule B (two prices), the stock-track admission (issues 5 / 7).
+- **Checks (sandbox, relevant steps only):** test build DN2wishes_v1.0.1_12-05_fix6_0d7001ec_TEST.syx, sha256
+  b0012c3e71345fc914bf24c03be039e30fe1b1bd5c1c1603d43321d83661cb65 (deleted from the sandbox with the run; a test build
+  from this branch, **not a release**, never gated as a whole: no `CLEARED TO FLASH`, do not flash on these checks alone).
+  PASS: preflight, code-fresh, rebuild, dsp-identity, hwrules, symbols, coldfire, overbridge, rammap, boot, paravoice
+  (30 of 30), dronehold (22 of 22), voices1; `scripts/emu_load_budget.py` 28 of 28 (the 26 earlier checks and the new 22
+  and 23); `test/test_load_budget.py` 11 passed (one new). **`unit` FAILED: 3 failed, 1,069 passed, 30 skipped, 25 errors,
+  none in the voice budget; the same 3 failures and the host-link errors (`undefined reference to ram_ok` in ins.c's
+  host build) were reproduced on main f4c7cd7c itself:** `test_inserts_c.py` (a type picked starts at mix 0; its
+  fixtures error), `test_fxpage.py::test_active_means_not_at_the_defaults` (its fixtures error),
+  `test_sampler.py::test_the_host_tool_sends_into_the_drive_library`. Not fixed here. **NOT RUN:** the other gate steps
+  (fuzz, machines, bootpoison, ournote, flexplay, the coupled DSP steps) and the full `ship_gate.py`; the coupled frame
+  for the worst-frame numbers. Image room in the 2 MiB upgrade buffer: 392 bytes (main f4c7cd7c: 493; this fix costs 101
+  bytes). Sandbox: 2 to 3 CPUs a container, 5 to 6 GiB caps, nice 19, three containers at most; peaks 0.46 GiB
+  (generation), 1.9 GiB (emulator check), 2.1 GiB (the steps), 1.2 GiB (unit); load stayed under 3.
+- **To check on the DN2 (nothing tested on hardware):** a default project, one sample track (ONESHOT) with a recorded
+  sample, 12 notes held in turn: 2 voices should sound (before: 1, and a click on each new note); with VOICE BUDGET OFF
+  12. A failure sounds like the old one (one voice, the held note cut with a click at every new note) or, new, short
+  dropouts when several sample notes start in the same block.
+
+## Wishes 1.0.1 upstream v0.88 RECFIX merged (7 Dec 2026, branch claude/up088; not on main, not flashed, no build sent)
+
+- **Taken (v0.88 RECFIX):** the recorder's area (about 31 MB) belongs to the project that is open: a new, empty project no
+  longer says NO ROOM (`link.c` `smp_rec_place` ignores the other projects' takes' room); a project loaded again finds
+  its own takes, and one another project recorded over stays silent (`pools.c` `area_entry`, `AREA_UNKNOWN`: held, never
+  another project's audio); `smp_rec_held` and `rec_any_empty` (NO SLOT only when no slot is free; the second line says
+  what holds the space); `emu_pools.py` fact 13 (the `pools` step); the three symbols in `coldfire.py`'s export list.
+  `pools.c` uses our one shared `le32`/`put_le32` (link.c), no second copy.
+- **Ours where upstream's hunk is for the old screen:** upstream edited the old RECORDER box in `smp_page.c`; ours draws
+  the DT2's box in `rec_dt2.c`, so the same rule is there: NO SLOT / FREE only when no slot is empty, else NO ROOM and a
+  second line FLEX (the buffers' takes hold the space) or UNLOAD (this project's own recordings). Shorter than upstream's
+  FLEX BUFS / UNLOAD ONE because the box is 32 px wide; **not seen on a screen or in the emulator's picture**.
+- **Not taken:** `VERSION`, `FIRMWARE.md`, `CLAUDE.md`, `site/`, `releases/v0.88.md`, `releases/v0.84-t7.md` (their process
+  and numbering; ours is series 1.0.1). Section in `docs/history/upstream-history.md`. `waverider_code.json` regenerated on the
+  sandbox (`gen_perc_asm.py`, `gen_waverider_sharc.py --assemble`, `DNFW_MOD_DATE=2026-12-05 gen_waverider_code.py`: only
+  `waverider_code.json` changed; the PERC and SHARC files came out identical, so the DSP is unchanged; the section 7 size was not measured again).
+- **Checks (sandbox, relevant steps only, on a test build DN2wishes_v1.0.1_12-05_up088_7be7e449_TEST.syx, sha256
+  ff04b29392cd58420ef08b6a2a2b00991e519984c166c6dd57ff078864eff9cd, deleted from the sandbox with the run, not a release):**
+  PASS: preflight, code-fresh (ColdFire and SAFE MODE code current), reset-quiet, early-ro, rebuild, dsp-identity, hwrules,
+  symbols, coldfire, overbridge, rammap, boot, flexcore (32/32). **NOT RUN, by the User's decision (the gate was stopped):
+  flex (its coupled run had been going for over 45 min), flexrestart, linkread, pools (the step for this merge's
+  change), and the unit tests.** flex failed once only because the cached engine-init snapshot was missing; it was built and the rerun was stopped. Nothing
+  failed on the code. Peaks: 0.6 GiB (preflight steps), 3.4 GiB (flexcore), the coupled flex run about 2.9 GiB, at 8 CPUs, 16 GiB cap, nice 19.
+- **Unverified:** the recorder behaviour itself (new project records, a loaded project's takes, NO ROOM / NO SLOT screens), on the
+  emulator (`pools` not run) and on the DN2 (nothing tested on hardware).
+
+## Wishes 1.0.1 upstream v0.86 LEAN + v0.87 FLEXFIX merged (6 Dec 2026, branch claude/up087; not on main, not flashed, no build sent)
+
+- **Taken (FLEX, v0.86 + v0.87):** the Octatrack's recorder trigs: a one-shot belongs to the track (one bit a track in RAM;
+  one take spends every one-shot of the track in every pattern; YES YES on FLEX REC and a project change re-arm); a
+  recorder trig into its own running take starts it again (none refused); v0.87's fixes: the restart was refused because
+  another command's echo made the take look manual (`rt_buf_live`), a manual recording is saved once, no trig refused NO
+  ROOM while the room is worked out, one-shot re-arm and last-step-of-a-pattern fixes. `csrc/sampler/rec.c`, `rectrig.c`
+  merged without a conflict; our link, protocol and command ids untouched. The ColdFire chunks were regenerated
+  (`gen_waverider_code.py`), so `waverider_code.json` moves in every address after `rec.c`. Gate: `flexrestart` (new) and
+  `flexcore` extended, `emu_coupled_flex.py --restart`, `emulib/panel.py` `EMU_EXACT=1` (a diagnostic, never set by the gate).
+  `docs/design/sampling/flex-design.md`: upstream's section v0.86.
+- **LEAN (lighter sample voices) NOT taken, ours already has it:** the DT2 reader's tables lie in L2 since 2026-11-12
+  (`SMP_TABLES_L2`, decimator in L1); upstream's other L2 address, `smp.asm`/`smp.json`, `dsp.py`, `live.py`,
+  `sharc_code.json` and test edits were left (ours wins). **The DSP is unchanged: section 7 is 1,048,446 B, 129 B under
+  `lzma7.MAX` (1,048,575), measured on the merged build; nothing was cut.** `smpcost` taken and adapted: bounds are ours
+  (per voice and block, measured: estimates 9,957 GRID .. 10,360 WERP; DDR -24; STRETCH, ours alone, 5,304 and 158),
+  limits 300 DDR accesses and 12,000 estimated cycles; it fails a return of the tables to DDR.
+- **Not taken:** upstream's `CLAUDE.md`, `VERSION`, `FIRMWARE.md`, `releases/v0.86.md`, `releases/v0.87.md`, `site/`
+  (their process and numbering; ours is series 1.0.1). Sections in `docs/history/upstream-history.md`.
+- **Checks (sandbox, relevant steps only, no full gate; build DN2wishes_v1.0.1_12-06_0a087000_TEST.syx, sha256
+  429a9f7112303dca1abd5a4006214fa5a3464ae8a165809e850cc13ed873592e, built from the merged tree, not a release):** PASS: preflight,
+  code-fresh, rebuild, dsp-identity, hwrules, symbols, coldfire, overbridge, rammap, boot, engine, machines, fuzz (the
+  build's own snapshot), flexcore, flex, flexrestart, flexlag, flexlag0, sharc:flexlevel, sharc:stockout (Elektron's
+  DSP bit-identical), sharc:smpcost. **flexplay (a feature step): its standing known issue, unchanged in kind (P3, the render is not the take at the note's pitch; corr 0.0138), not blocking.** Unit tests: 3 failed, 1066 passed, 30 skipped, 25 errors, **the same 3 + 25 on main
+  964748c1** (test_inserts_c and test_fxpage: `ram_ok` undefined in the host harness; test_sampler's host tool), not this merge.
+
+## Wishes 1.0.1 USB CUE, checkpoint B: guest test build (5 Dec 2026, 2d0e1610, branch claude/usbcue; not flashed)
+
+- **File:** DN2wishes_v1.0.1_usbcue_2d0e1610_GUEST.syx (SHA-256
+  2d0e1610a350d5362d8f58f65ef095eb2c6d1c23268402a1d8c8a4f958375690), a guest for a +Drive slot (NOBOOT), built from
+  claude/usbcue 7fdb2584 on main cebaf275. No CLEARED TO FLASH: only the steps relevant to the change ran, each
+  `ship_gate.py --only` on the sandbox (results below). Image: 2,095,447 of 2,097,152 bytes (1,705 to spare).
+- **USB CUE's 4 channels to a computer** (the User, 2026-12-05): in USB CUE, a high-speed host (a computer) gets four
+  input channels: 1-2 the main mix as in USB AUDIO/MIDI, 3-4 the cue mix (MIX and VOL applied). Choosing USB CUE with
+  a computer plugged makes it enumerate again to see the 4 channels. jank and the FM-1 (full-speed hosts) keep 2
+  channels, the cue mix, as before. USB AUDIO/MIDI stays stock's 2 channels byte for byte.
+- **Cue mode with a Launchpad on the host** (the User, 2026-12-05): a Launchpad declared by the host (LIVE ON bit 0,
+  e.g. the FM-1 with a Launchpad on its hub) no longer refuses the click and a half. The DN2's keys and the
+  Launchpad's cue pads set the same cue: the last one wins.
+- **SAFE MODE's Wishes half removed** (the User, 2026-12-05, for room; Multitone replaced SAFE MODE). What the User
+  loses: **a Wishes flashed directly as the OS has no STOP recovery of its own any more** (STOP held alone at power-on,
+  and the automatic SAFE start after a failed start, are gone); a guest keeps stage 1's STOP at power-on and its
+  failed-boot counter. **The 7D 02 "stock section 7" sender gets no answer** (the builder page had already stopped
+  offering it; `scripts/stock7_cli.py` sends it with no reply now). The `safeboot` gate step went with it. The SAFE
+  MODE kernel still ships, unused.
+- **Room** (the 2 MiB upgrade buffer): the SAFE MODE cut frees 1,717 bytes; small trims in the full-speed audio code
+  (202) and one copy each of identical helpers (202) pay for checkpoint B.
+- **Checks (emulator, sandbox, a partial run, never a gate pass):** every step PASS on this exact file: preflight, code-fresh, rebuild, dsp-identity,
+  hwrules, symbols, coldfire, overbridge, safeboot-table, boot, bootpoison, linkfast, usbfs, usbcue4 (new), cue (with
+  the Launchpad facts), usbnote, livectl, linkread, pools. Unit tests: 69 passed (usbfs, devtest_usbcfg, meter_quiet,
+  safemode, gate_run_parts, mt_cli_end). Failing the same on main cebaf275, not this change: pagedots, tune, perform,
+  usbstall, test_lib_ceiling, test_help_page (3), test_web_one_mode, test_flash_cli (collection).
+- **To check on the DN2:**
+  1. Install into a slot, pick it, power on: the DN2 starts; USB CONFIG shows OVERBRIDGE, USB MIDI, USB AUDIO/MIDI,
+     USB CUE, REMOTE CONTROL.
+  2. A computer: choose USB CUE in USB CONFIG with the computer plugged. The computer sees the Digitone again with
+     4 input channels; record all 4: 1-2 the main mix, 3-4 the cue mix (cue a track with FUNC clicked then held +
+     [TRIG]; MIX knob A, VOL knob B change 3-4 only).
+  3. USB AUDIO/MIDI on the same computer: 2 channels, as stock.
+  4. jank: USB CUE (AUTO) as before, 2 channels, the cue mix heard on jank.
+  5. The FM-1 with its Launchpad: USB CUE (AUTO); FUNC click and a half enters cue mode.
+
+## Wishes 1.0.1 test build: no FPU code (5 Dec 2026, 9ffeda7c, claude/nofpu; not gated in full, not flashed)
+
+- **Fixed: Chorus TYPE JUNO, or a changed XDLY/FDN8 value, crashes the DN2 (EXCEPTION V0B); fixed in 1.0.1.** The
+  DN2 showed `EXCEPTION DS0062 / V0B M5 P46A7481C`: vector 11, Line-F, at fxp_words + 2 (v1.0). The DN2's ColdFire
+  is an MCF5441x, which has no floating-point unit (NXP MCF5441x Reference Manual MCF54418RM rev. 5, Table 3-9, D0
+  hardware configuration, bit 12 FPU: "0 FPU execute engine not present in core. (This is the value used for this
+  device.)"). The send pages' second page (csrc/fxpage/fxp.c fxp_words) was float C, compiled for -mcpu=5475 (a V4e
+  with an FPU) into 48 FPU instructions; the emulator's m68k core has an FPU and ran them. fxp_words ran as soon as
+  fxp_active() said 1: JUNO on the Chorus page, or any page-2 value of the Delay (XDLY) or Reverb (FDN8 / LONG)
+  pages off its default.
+- **The fix:** fxp_words in integers only: each float32 operation is the exact integer result rounded to 24
+  significant bits (to nearest, ties to even), the constants (scripts/gen_fxp_derive.py) exact at 2^-31. The words
+  the DSP gets are the same bits for every value 0..127 of every knob: against the design (numpy float32) and the old
+  float C (host, no fused multiply-add), and the ColdFire code itself run in Unicorn, STOCK and JUNO
+  (test/test_fxpage.py).
+- **Every ColdFire chunk scanned for FPU instructions** (each function from its own start): in v1.0 and main only
+  fxp_words had any (48); the Wishes asm, machines and filter chunks, Multitone's stage-1 kernel and debug chunk,
+  SAFE MODE, the boot stamp and lfowaves' code have none. Now none anywhere.
+- **Guards so it cannot come back:** the C build (dnfw.patch.cbuild) refuses an FPU instruction (first word
+  0xF2xx / 0xF3xx) in its link and any of libgcc's soft-float helpers; the gate's ColdFire step
+  (scripts/check_coldfire.py) refuses one in every CODE chunk's code (it fails v1.0 12ca3637 at 0x46a40000..
+  0x46a9ce80, fxp_words); test/test_fxpage.py traps any FPU instruction the C chunk runs, as the DN2 does (v1.0's
+  chunk: 0x46a7481c, the DN2's PC), with a planted control. The Machinedrum's screen graphics chunk (0x46af0000,
+  bitmaps and fonts, never called) is now listed as data in the gate (two of its words read as F-line).
+  -msoft-float was measured and not taken: it changes integer code too.
+- **File:** DN2wishes_v1.0.1_12-05_nofpu_TEST.syx (SHA-256
+  9ffeda7cab710c8121d28cee7ea9d0d4b1064f12052528cf944d02f32b4b830e), NOBOOT, main 63302567 (the inserts fix) + this
+  fix. Size: the C chunk's code +124 B (fxp_words and its helpers), its image the same 539,160 B (the 2 KiB-aligned
+  data does not move). Room: 190 bytes left in the 2 MiB upgrade buffer (main: 291; this fix costs 101 bytes
+  packed). The DSP program is main's byte for byte.
+- **Checks (sandbox, `ship_gate.py --only`, on this file; a partial run, never a gate pass):** preflight,
+  code-fresh, rebuild, dsp-identity, hwrules, symbols, coldfire (every CODE chunk's code: no scale-8, no FPU
+  instruction; MAIN OS against stock), overbridge, boot, insowner (8 facts), insmove (6 facts): PASS.
+  test/test_fxpage.py (19): PASS (and test/test_patch_area.py before the merge). No full gate (one per batch).
+- **On the DN2:** nothing yet. To check there: Chorus TYPE JUNO, and each XDLY / FDN8 page-2 value turned, no
+  EXCEPTION.
+
+## Fix: the inserts come back with their own project (5 Dec 2026, branch claude/insfix; no build sent, not flashed)
+
+- **Seen on the DN2:** TAPE on T2-T5 came back after reboots and a power cycle on a 16 FM TONE project that never
+  had them. The inserts' working copy (their record 128, written 2 s after a knob edit) was loaded at every
+  power-on, whatever project stock came back with; stock restores its own working state, which can be another
+  project (a crash before stock wrote it, a LOAD in stock 1.12 or a Multitone guest).
+- **Now:** every inserts record names the project it was written for (the slot stock calls active, -1 for an unsaved
+  one). At power-on the working copy is loaded only when it belongs to the project stock came back with; otherwise
+  that project's saved inserts, otherwise every slot OFF. Unsaved insert edits of the same project still survive a
+  power cycle; SAVE, LOAD and NEW behave as before, with the same +Drive writes. A working copy written by an older
+  build is not trusted once (the active project's saved inserts load instead). Not told apart: two unsaved NEW
+  projects.
+- **Checks (emulator, sandbox, each `ship_gate.py --only`; a partial run, never a gate pass):** the preflight group
+  (preflight, code-fresh, rebuild, dsp-identity, hwrules, symbols, coldfire, overbridge), boot, `insmove` (6 facts)
+  and `insowner` (new, `scripts/emu_ins_owner.py`, 8 facts: today's case, the unsaved edit kept, an old working
+  copy refused, SAVE / LOAD / NEW, the same +Drive writes): PASS on the NOBOOT build b567e710 (sha256
+  b567e710a49c3552bca6bac11da273cddd7cf3a8533f20035af0b8b82a501fbc). Negative control: main's store.c in the same
+  harness brings TAPE back on project 3 (fact 3 fails). Room: 291 bytes left in the 2 MiB upgrade buffer (main:
+  391; the change costs 100 bytes packed).
+
+## Wishes 1.0.1 USB CUE, checkpoint A: guest test build (5 Dec 2026, 09e52c22, branch claude/usbcue; not flashed)
+
+- **File:** DN2wishes_v1.0.1_usbcue_09e52c22_GUEST.syx (SHA-256
+  09e52c2216498df309129d9b5e4ff110a80ff74e1c7f93a8cc5bbb440c00a121), a guest for a +Drive slot (NOBOOT). No CLEARED TO
+  FLASH: only the steps relevant to the change ran, each `ship_gate.py --only` on the sandbox: preflight, code-fresh,
+  rebuild, dsp-identity, hwrules, symbols, coldfire, overbridge, linkfast, boot, usbnote, cue, livectl: PASS. Image:
+  2,097,063 of 2,097,152 bytes (89 to spare).
+- **USB CUE, an explicit mode** (the User, 2026-12-05): USB CONFIG has four rows, OVERBRIDGE, USB MIDI, USB AUDIO/MIDI,
+  **USB CUE**, then REMOTE CONTROL; the tick shows the row that is active now. USB CUE is stock's USB AUDIO/MIDI underneath
+  (saved as stock's 2 plus a Wishes bit: stock 1.12 or an older build reads USB AUDIO/MIDI). Cue mode can be entered
+  whenever USB CUE is active (no more "the host reads the audio" condition); a Launchpad host still owns the cue.
+- **jank and the FM-1 switch to USB CUE by themselves**, now from a saved USB AUDIO/MIDI too (before: OVERBRIDGE and USB
+  MIDI only); USB CONFIG then shows **USB CUE (AUTO)**, and the saved row comes back on unplug. A row chosen by hand
+  while switched sticks (before, the unplug went back to the old row).
+- **VOL (knob B) is applied on the DN2, for every host** (cue_usb's gains x VOL / 127). The jank and Optimist (FM-1)
+  sides must stop applying it themselves, or it is applied twice.
+- **The notes:** "USB CUE" when the switch is made, "USB AUDIO/MIDI" when a saved USB AUDIO/MIDI comes back.
+- **Emulator finding:** a row's YES in USB CONFIG (stock's own USB AUDIO/MIDI row as the control, and USB CUE alike)
+  stops the emulator: stock's teardown waits on ENDPTFLUSH (0xfc0b01b4, bit 17), which the emulator never clears
+  (PC 0x400043a0; 500 ms of emulated time took 994 s). The real controller clears it; the checks call stock's setter
+  and usbcue_choose directly, with the mode already 5 (no teardown).
+- **On the DN2, to check:** USB CONFIG's four rows and the tick; USB CUE chosen with a computer, cue mode entered (FUNC
+  click and a half); jank on a saved USB AUDIO/MIDI shows "USB CUE (AUTO)" and the note, unplug gives USB AUDIO/MIDI
+  back; VOL heard on jank (applied twice until jank stops applying it).
+
+## Wishes 1.0.1 test build (5 Dec 2026, 6e0eeabb, upstream v0.81..v0.85 merged; not gated in full, not flashed)
+
+- **File:** DN2wishes_v1.0.1_12-05_up085_TEST.syx (SHA-256
+  6e0eeabb25732efea1134a269faf49e5dc9293bbcd69a3a140c6a2025abf0b36), branch claude/up085 (main 2ba4e5b8 + upstream
+  v0.85). No CLEARED TO FLASH: only the steps relevant to the merge ran, each `ship_gate.py --only` alone on the
+  sandbox, on this file's snapshot.
+- **Checks:** preflight (25 checks: code-fresh, rebuild, dsp-identity, hwrules, symbols, coldfire, overbridge,
+  safeboot-table), boot, jump (with upstream's boot read-out run), popup, readout, banks, autopv, drive, drivenav,
+  samplist, slice, pools, recorder: PASS. mirror, linkread and link16 failed first in their harnesses (mirror tried
+  32 sounds for our 59 types; linkread expected link 9; link16 could not find three of upstream's LOAD TO PROJ
+  names, lost from the export lists in the merge). Fixed and rerun alone: PASS (mirror: 59 types on 64 sounds).
+  unit: 1089 passed, 1 failed (test_linkread still asserted link 9); fixed, that file rerun: PASS. The firmware
+  file did not change through these fixes (same sha256).
+- **From upstream (docs/history/upstream-history.md):** the power-on record (hold PTN, then FUNC + NO: BOOT B F R H K
+  on stock's pop-up, read-only), the `mirror` gate step (every one of our 59 machine types through stock's own SAVE
+  and restore of the working project), LOAD TO PROJECT takes every ticked sample (queue 512), POOL FULL said in our
+  message box ("FULL: n NOT LOADED"), the sample link's TAILS / FTAILS / PEEK (ours are 81, 82, 83: link 10), a
+  quicker +DRIVE browser.
+- **Not taken:** upstream v0.85's previews at the sample's own pitch. Its DSP part does not fit: the uploader takes
+  1,048,575 B of DSP program unpacked, main's is 1,048,446 B, the stepped preview made it 1,049,366 B (measured) and
+  the build was refused. A 44.1 kHz sample still previews about a semitone and a half sharp in the +DRIVE browser and
+  the slice editor (on a track it plays at its pitch). The DSP program is main's byte for byte.
+- **Nothing of ours lost:** every line main added since v0.80 is in the merge or changed on purpose (each change
+  listed with its reason), unexplained losses: 0.
+- **On the DN2:** nothing yet. To check there: the BOOT read-out after a power-on; LOAD TO PROJ with 20+ ticked; a
+  full pool; the Multitone manager's sample tools against link 10.
+
+## Multitone 1.0.1 (5 Dec 2026, stage 1 9b61977c, CLEARED)
+
+- **File:** DN2multitone_v1.0.1.syx (SHA-256 9b61977ca11b72aeb40ed092aa2751048fe622333b1df4e1060c3e9c1c5644b9),
+  stage 1 of main 2ba4e5b8. The full stage-1 gate (`ship_gate.py --profile stage1`, sandbox, the Wishes guest
+  v1.0 12ca3637): **CLEARED TO FLASH**, 9866 s, no known issues. Not flashed yet.
+- **The install box on the DN2's screen**, the same as Wishes': while the web manager or the installer writes a
+  slot, stage 1 shows "INSTALLING SLOT n  42%", then "CHECKING SLOT n", then "INSTALLED SLOT n" or "INSTALL FAILED"
+  over the page. Its code lives in the debug chunk (the stage-1 kernel has no room left); new gate step `rx-box`.
+- Offered in Multitone's installer (the multitone repository's site/multitone.json, 0722d29, not pushed yet).
+- **To check on the DN2:** install a build into a slot from the web manager and watch the box go through its
+  four lines.
+
 ## Wishes v1.0 (5 Dec 2026, 12ca3637, the first release)
 
 - **File:** DN2wishes_v1.0.syx (SHA-256 12ca3637ffa4c5a70ceca4f8c0d6db6aa4f7d3dc0ed1fbf07ebe5f395b727670), main
@@ -14,7 +524,9 @@
 - **On the DN2:** the drum AMP fix measured on its branch build (silent machine switches); this file in slot 1 boots,
   healthy state 5. The VOICE-held + USB SysEx check and DRUM with AMP ON: before the push.
 - What is new since the last test builds: the cue screen (routing, MIX/VOL kept, crossfade, [TRK] purple), the drum
-  AMP fix, Multitone stage 1's read-only question (releases/v1.0.md).
+  AMP fix, Multitone stage 1's read-only question (releases/v1.0.0.md).
+- **Known issue (found 5 Dec on the DN2):** Chorus TYPE JUNO, or a changed XDLY/FDN8 value, crashes the DN2
+  (EXCEPTION V0B); fixed in 1.0.1 (FPU instructions in fxp_words; the MCF5441x has no FPU).
 
 ## Multitone 1.0.0 (5 Dec 2026, stage 1 7c56e825, CLEARED)
 
@@ -93,7 +605,7 @@
   PASS: the preflight group, rammap, boot, bootpoison, machines, engine, fuzz, paravoice, dronehold, voices1,
   slides, keepsamp, recdialog, dialogs, question, linkfast, recorder, link16 (with the six MOVE checks), flexlag,
   flexlag0, mute; test_libtree.
-- **ONEVOICE:** a track switched to PERC, SLICE or a Monomachine machine starts on VOICES 1 (VOICE SETUP's own
+- **ONEVOICE:** a track switched to PERC, SLICE or a Monomachine machine (any Monomachine host, ours too) starts on VOICES 1 (VOICE SETUP's own
   setter); between those machines, and on a pattern load, VOICES stay.
 - **MOVE and MOVE FOLDER** on the +Drive library (link 9 here: commands 77 and 78; upstream's 32 and 33 are our TLM and
   test channel). The manager has no move yet.

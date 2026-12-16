@@ -36,10 +36,7 @@ static inline int wg_x(int s) { return 24 + 26 * (s & 3); }
 static inline int wg_y(int s) { return s < 4 ? 27 : 0; }
 
 /* a cell's label (4 characters), stock's font and place */
-static inline void wg_label(void *c, int s, const char *name)
-{
-    WG_LABEL(c, WG_FONT_LABEL, wg_x(s) + 9, wg_y(s), 1, 0, "XXXX", "%s", name);
-}
+void wg_label(void *c, int s, const char *name);    /* one copy in the chunk (room, 2026-12-05): waverider/md_page.c */
 
 static inline void wg_knob(void *c, int s, int k)       /* k 0..127 */
 {

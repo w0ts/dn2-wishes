@@ -57,6 +57,14 @@ TAP_MS = 80             # a tap: well inside the UI's hold threshold
 GAP_MS = 60             # between a modifier going down and the next key
 ENC_STEP = 30           # the firmware flushes at most +-30 detents at once
 ENC_GAP_MS = 25
+# A turn as a hand gives it (2026-12-15): stock's menu and list knobs (VOICE SETUP, the TYPE list, SETTINGS: the knob
+# step 0x4011364e) keep a rest of 48 per knob that a record eats while it is above 24 (3 per count), refilled by
+# 1 a tenth of a second. A turn sent as one record after a pause is eaten whole and moves nothing; the panel's own
+# records (about 15 a second, one per flush of the timer wheel) eat the rest first and then move. So: records of
+# HAND_STEP counts, HAND_GAP_MS apart (more than one flush, so none merge); the first ~8 counts are the rest's.
+# Parameter pages have no rest: a hand turn there moves by the whole delta, as any turn does.
+HAND_STEP = 4
+HAND_GAP_MS = 80
 
 
 class Blocked(Exception):
@@ -117,17 +125,21 @@ def chord_events(combo: str, tap_ms: int = TAP_MS, allow_destructive: bool = Fal
     return events, total
 
 
-def turn_events(encoder: int, delta: int, push: bool = False, start_ms: int = 0) -> tuple[list[P.Event], int]:
+def turn_events(encoder: int, delta: int, push: bool = False, start_ms: int = 0,
+                hand: bool = False) -> tuple[list[P.Event], int]:
+    """the KEY events of one turn: records of ENC_STEP counts ENC_GAP_MS apart, or with HAND, of HAND_STEP counts
+    HAND_GAP_MS apart (a menu or list knob: see HAND_STEP)"""
     if delta == 0:
         return [], 0
+    size, gap = (HAND_STEP, HAND_GAP_MS) if hand else (ENC_STEP, ENC_GAP_MS)
     steps, left = [], delta
     while left:
-        s = max(-ENC_STEP, min(ENC_STEP, left))
+        s = max(-size, min(size, left))
         steps.append(s)
         left -= s
     t0 = start_ms + (GAP_MS if push else 0)
-    events = [P.Event(P.ENCODER, encoder, t0 + ENC_GAP_MS * i, s) for i, s in enumerate(steps)]
-    end = t0 + ENC_GAP_MS * len(steps)
+    events = [P.Event(P.ENCODER, encoder, t0 + gap * i, s) for i, s in enumerate(steps)]
+    end = t0 + gap * len(steps)
     if push:
         hold = end + GAP_MS - start_ms
         events.insert(0, P.Event(P.PRESS, 41 + encoder if encoder < 8 else 49, start_ms, hold))
@@ -195,12 +207,12 @@ class Keys:
         events, total = chord_events(key, ms, self.allow_destructive)
         self._send(events, f"hold {key} {ms}", total, wait)
 
-    def turn(self, encoder: str | int, delta: int, push: bool = False, wait: bool = True) -> None:
-        events, total = turn_events(encoder_of(encoder), delta, push)
-        self._send(events, f"turn {encoder} {delta:+d}{' push' if push else ''}", total, wait)
+    def turn(self, encoder: str | int, delta: int, push: bool = False, wait: bool = True, hand: bool = False) -> None:
+        events, total = turn_events(encoder_of(encoder), delta, push, hand=hand)
+        self._send(events, f"turn {encoder} {delta:+d}{' push' if push else ''}{' hand' if hand else ''}", total, wait)
 
     def sequence(self, steps: list[str], pause_s: float = 0.25, out_dir: str | pathlib.Path = ".") -> list[str]:
-        """steps: 'FUNC+SRC', 'turn:A:+5', 'push:A:-3', 'hold:PLAY:600', 'wait:0.5', 'snap:NAME' (a PNG in OUT_DIR),
+        """steps: 'FUNC+SRC', 'turn:A:+5', 'push:A:-3', 'hand:E:+12' (a hand turn: HAND_STEP), 'hold:PLAY:600', 'wait:0.5', 'snap:NAME' (a PNG in OUT_DIR),
         'expect:changed' (the screen differs from the last snap, else AssertionError). -> the PNGs written"""
         from .screen import write_png
         shots: list[str] = []
@@ -220,9 +232,9 @@ class Keys:
                 if self.wait_for_screen(lambda f: f != last, timeout=2.0) is None:
                     raise AssertionError(f"the screen did not change (step {len(shots)})")
                 continue
-            if kind in ("turn", "push"):
+            if kind in ("turn", "push", "hand"):
                 enc, d = rest.split(":")
-                self.turn(enc, int(d), push=kind == "push")
+                self.turn(enc, int(d), push=kind == "push", hand=kind == "hand")
             elif kind == "hold":
                 key, ms = rest.split(":")
                 self.hold(key, int(ms))

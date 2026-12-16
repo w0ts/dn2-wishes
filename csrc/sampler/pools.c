@@ -192,8 +192,19 @@ static u32 res_rev D_ = 1, res_built D_ = 0;
 static u32 res_n D_ = 0;
 static int res_owner D_ = -2;
 
-static u32 le32(const u8 *p) { return p[0] | p[1] << 8 | (u32)p[2] << 16 | (u32)p[3] << 24; }
-static void put_le32(u8 *p, u32 v) { p[0] = v; p[1] = v >> 8; p[2] = v >> 16; p[3] = v >> 24; }
+u32 le32(const u8 *p);                          /* one copy in the chunk (room, 2026-12-05): sampler/link.c */
+void put_le32(u8 *p, u32 v);
+/* v0.88 (from RIFT, the owner: "the 32 MB record space MUST clear with a new project"): an entry
+ * whose frames lie in the recordings' area. That area is the open project's alone now
+ * (link.c smp_rec_place), so another project may have recorded over a take this list names: one
+ * with a known sum is checked by the loader as ever (wrong -> silent, NOT LOADED); one without
+ * is held silent (a sum nothing meets), never played as someone else's frames, and kept */
+static int area_entry(const u8 *e)
+{
+    u32 a = le32(e), f = le32(e + 4);
+    return f && a >= SMP_POOL_DDR + REC_OFFSET && a < SMP_POOL_DDR + REC_END;
+}
+#define AREA_UNKNOWN 0xFFFFFFFFu
 
 static u32 csum(const u8 *p, u32 n)            /* link.c's checksum (the image header's) */
 {
@@ -611,6 +622,8 @@ static void bl_restore(int ok)
             int g = G_OF(b, s);
             EXPECT_B[g - POOL_SLOTS] = ok ? sums[s] : 0u;
             copy(EXPECT_BE(g), pg + 8u + 16u * s, 16);
+            if (!EXPECT_B[g - POOL_SLOTS] && area_entry(pg + 8u + 16u * s))
+                EXPECT_B[g - POOL_SLOTS] = AREA_UNKNOWN;   /* v0.88: held silent */
         }
     }
     if (!ok)
@@ -628,6 +641,70 @@ static void bl_restore(int ok)
 
 /* -- extents no new sample may take ------------------------------------------------------- */
 
+/* v0.92 (POOL FULL in a new project, a tester's report 2026-12-07): 1 while link.c's pool_room
+ * looks for room a second time, the first having found none. Then another project's bank A
+ * sample that the +Drive library can give back (its LIBID, a slot below the recorder's, no slice
+ * table after its frames, not in the recordings' area) holds nothing; a recording, a sample with
+ * no library identity, banks B..D's samples (their lists keep no LIBID) and every meta block
+ * still hold theirs. That project's slot fails its sum when it is loaded again and comes back
+ * from the library (link.c bk_queue): never wrong, never lost while the library keeps it */
+int smp_pl_soft D_ = 0;
+static int res_soft D_ = 0;
+u32 smp_pl_res_soft D_ = 0;                     /* extents the last soft build left free (the gate) */
+/* (the second review of the same fix in its sister code, P-A1 and P-A2:) a slot gives its room only if
+ * its list holds its sum and the library holds its copy NOW: the frames, the format and the sum its
+ * LIBID names (lib_id: the sum mixed with its address). A sample deleted from the +Drive library since,
+ * or one with no sum, keeps its room. The library's (sum, frames | format) pairs, sorted by sum, in
+ * our RAM for the soft build (only when the pool is otherwise full) */
+#define LXS ((u32 *)(SMP_MIRROR + 0x410000u))  /* sums */
+#define LXF ((u32 *)(SMP_MIRROR + 0x420000u))  /* frames | format << 31 (parallel: no 8-scaled index) */
+_Static_assert(0x420000u + 16384u * 4u <= SMP_MIRROR_BYTES, "the library's sorted sums inside the mirror");
+extern int smp_lib_cap(void), smp_lib_used(int k), smp_lib_fmt(int k);
+extern u32 smp_lib_sum(int k), smp_lib_frames(int k);
+static u32 lx_n D_ = 0;
+
+static void lx_build(void)
+{
+    int cap = smp_lib_cap();
+    if (cap > 16384)
+        cap = 16384;
+    lx_n = 0;
+    for (int k = 0; k < cap; k++)
+        if (smp_lib_used(k)) {
+            LXS[lx_n] = smp_lib_sum(k);
+            LXF[lx_n] = (smp_lib_frames(k) & 0x7FFFFFFFu) | (u32)(smp_lib_fmt(k) != 0) << 31;
+            lx_n++;
+        }
+    for (u32 gap = lx_n / 2u; gap > 0; gap /= 2u)
+        for (u32 i = gap; i < lx_n; i++) {
+            u32 a = LXS[i], f = LXF[i], j = i;
+            while (j >= gap && LXS[j - gap] > a) {
+                LXS[j] = LXS[j - gap];
+                LXF[j] = LXF[j - gap];
+                j -= gap;
+            }
+            LXS[j] = a;
+            LXF[j] = f;
+        }
+}
+
+/* the library holds a sample of SUM with FR frames of format FMT */
+static int lx_has(u32 sum, u32 fr, u32 fmt)
+{
+    u32 lo = 0, hi = lx_n, want = (fr & 0x7FFFFFFFu) | (u32)(fmt != 0) << 31;
+    while (lo < hi) {
+        u32 mid = (lo + hi) / 2u;
+        if (LXS[mid] < sum)
+            lo = mid + 1u;
+        else
+            hi = mid;
+    }
+    for (; lo < lx_n && LXS[lo] == sum; lo++)
+        if (LXF[lo] == want)
+            return 1;
+    return 0;
+}
+
 static void res_add(u32 lo, u32 hi)
 {
     if (hi > lo && res_n < RES_MAX) {
@@ -642,6 +719,9 @@ static void res_add(u32 lo, u32 hi)
 static void res_build(void)
 {
     res_n = 0;
+    smp_pl_res_soft = 0;
+    if (smp_pl_soft)
+        lx_build();
     for (int p = 0; p < PL_N; p++) {
         if (!LINFO[p].valid || p == smp_pl_owner)
             continue;
@@ -655,6 +735,12 @@ static void res_build(void)
             u32 ns = e[13] > 64 ? 64u : e[13];
             if (ns && !(e[14] & 1))
                 n = (((lo + n + 3u) & ~3u) - lo) + 12u * ns;
+            u32 id = le32(d + LIBID_OFFSET + 4u * k);
+            if (smp_pl_soft && k < REC_FIRST && id && LSUM(p)[k] && !(ns && !(e[14] & 1))
+                && !(lo < REC_END && lo + n > REC_OFFSET) && lx_has(id ^ addr * 0x9E3779B1u, fr, fmt)) {
+                smp_pl_res_soft++;                  /* (the library gives it back: v0.92) */
+                continue;
+            }
             res_add(lo & ~511u, (lo + n + 511u) & ~511u);
         }
         if (le32(d + META_PTR) == META_PTR_MAGIC) {
@@ -702,11 +788,12 @@ static void res_build(void)
     res_n = m;
     res_built = res_rev;
     res_owner = smp_pl_owner;
+    res_soft = smp_pl_soft;
 }
 
 static void res_fresh(void)
 {
-    if (res_built != res_rev || res_owner != smp_pl_owner)
+    if (res_built != res_rev || res_owner != smp_pl_owner || res_soft != smp_pl_soft)
         res_build();
 }
 
@@ -839,6 +926,8 @@ static int apply(int kind, int slot)
     for (int k = 0; k < POOL_SLOTS; k++) {
         EXPECT[k] = W_SUMS[k];
         copy(EXPECT_E(k), dir + 8 + 16 * (u32)k, 16);
+        if (!EXPECT[k] && area_entry(dir + 8 + 16 * (u32)k))
+            EXPECT[k] = AREA_UNKNOWN;           /* v0.88: held silent */
     }
     if ((fl & F_META) && meta_place_ok(dir)) {
         copy(smp_pl_metap(), W_META, META_ROOM);

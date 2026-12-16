@@ -174,10 +174,20 @@ them a check:
 
 (`echo N > DIR/jobs` changes the number of jobs while it runs.)
 
+**A wrap that runs each step in a container names it with `--container` (2026-12-14).** On the sandbox the
+steps run through `scripts/sandbox_bench.sh`, each in a docker container that dockerd owns. The time-limit kill
+used to reach the docker client alone, so the container ran on. In the 1.1.0 batch gate four killed steps went on
+for hours at a CPU each, and rel110's did too. `--container 'gf-RUN-{step}'` (`{step}`: the step's id with
+everything but A-Z a-z 0-9 - _ made `_`, as its copy and log are named) has the kill run `docker stop` on it
+as well; the log says whether it stopped.
+
 ## 2026-11-25: the crash tests side by side on a Linux server (`scripts/sandbox_crash.sh`)
 
 The User (2026-11-25): run the crash tests (CLAUDE.md rule 2, the brick-risk steps) in parallel on the Linux
 server instead of one at a time on the shared Mac. Nothing in any check changed; two things did:
+
+(2026-12-05: the `safeboot` step was removed with SAFE MODE's normal-boot half, the User's cut; what follows
+about it is history.)
 
 1. **safeboot's parts are processes of their own** (`ship_gate.py` `SAFEBOOT_PARTS`, `run_parts`). emu_safeboot.py's
    parts (a, b, e, n, t, m, s, s2, s3, s4) each build their own state from the two files and run their own boots,

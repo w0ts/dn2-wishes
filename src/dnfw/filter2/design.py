@@ -198,9 +198,17 @@ SLOT_BYTES = 4 * SLOT_WORDS
 # a slot's words 0..5: spare (FILTER 2's own A2 filter until 2026-11-26: its 4 states, last cutoff, setting)
 ELVL, ESTG, ECNT = 6, 7, 8                      # the envelope: its level (negated, 0 .. -1), stage (0 release, 1 decay,
                                                 # 2 attack, 3 delay), delay count (samples)
-TTAG, CLR = 9, 10                               # 2026-11-26: the TYPE the slot's state was made for (0 none: a new TYPE
-                                                # starts it afresh), a comb ring's chunks still to clear + 1 (0: none;
-                                                # 1: cleared, the init next); word 11 spare
+HOLD = 0                                        # 2026-12-06 (issue #7): the deadline test's hold: blocks a refused slot must fit
+                                                # again before FILTER 2 runs on it once more (F2_HOLD)
+TTAG = 9                                        # 2026-11-26: the TYPE the slot's state was made for (0 none: a new TYPE
+                                                # starts it afresh); words 10 (a comb ring's chunks still to clear until
+                                                # 2026-12-10) and 11 spare
+# 2026-12-06 (issue #7, the User's DN2: FILTER 2 DIOD on a chord of 8 notes took D from 74 to 96 %, 16 notes 100 %): each ON slot's
+# pass is run only when expected to end before the frame's deadline (dnfw.perc.guard INS_DLP, as a2f's and the inserts' are), a refused
+# slot waits F2_HOLD blocks of fitting before it runs again (no flicker). The bounds, cycles a slot's pass is expected to take on
+# the unit (the runner's 2.4-4.0k stock types, 3.0k DIOD are memory-clock counts; the unit measured about 16k a DIOD slot)
+F2_HOLD = 16
+F2_BOUND_STOCK, F2_BOUND_ANALOG = 8_000, 16_000
 X = STATE + 16 * SLOT_BYTES                     # 32 floats: the filter's own block
 _NAMES = ["s", "cnt", "mask", "w0", "w1", "sp", "bufb", "hcnt", "g0", "gA", "gB", "cut", "mix", "drv", "lvl", "w2", "tm",
           "om", "pt", "po", "w3", "typ", "st", "eo", "xn", "gout", "gis", "gip", "tn", "pn", "bw"]
@@ -214,9 +222,10 @@ C = {n: SCRATCH + 4 * k for k, n in enumerate(_NAMES)}
 # 2026-11-26 in L1 block 2: moved out to keep FILTER 2's L1 data inside the range that has run on units)
 DDR_LO = 0x82C00000
 RING_DDR, RING_STRIDE, RING_WORDS = DDR_LO, 0x8000, 0x2000
-# 2026-11-26 (the User): a comb ring cleared CLR_CHUNK words a block (stock's init clears all 8,192 in one call, 94k
-# cycles), the slot dry until it is clear, then the comb's init without its clear (stock.py _comb_init)
-CLR_CHUNK = 512
+# 2026-12-10 (the User's DN2: a click on each voice's first comb note): the rings are zero from the DSP image's load at
+# power-on (dsp._f2_rings), as stock's boot clears filter 1's, and never cleared again; a voice taking a comb type runs
+# the comb's init without its clear at once (stock.py _comb_init). (2026-11-26 .. 12-10: a ring was cleared 512 words a
+# block when its voice took a comb type, the slot dry those 16 blocks, 10.7 ms: the click)
 STOCK_DDR, STOCK_STRIDE = DDR_LO + 0x80000, 0x130
 LEG_XF = 0xD4                                   # LEGACY's crossfade words in its slot's state (after the 0xd4 B state):
                                                 # 0 a (start), 1 a, 2 a's step, 7 b (start), 8 b, 9 b's step (stock's
@@ -227,7 +236,7 @@ F2_IN = DDR_LO + 0x82000                        # 16 x 32 floats: PAR's input, t
 # 0xb81368, reset 0xb8135a: dnfw.filter2.program _band_*), on 8 words of FILTER 2's own as stock's at 0x2533e0 + 0x20 s
 BW_DDR, BW_STRIDE = F2_IN + 16 * 128, 0x20
 DDR_HI = BW_DDR + 16 * BW_STRIDE
-assert LEG_SCR + 128 <= F2_IN and LEG_XF + 40 <= STOCK_STRIDE and RING_WORDS % CLR_CHUNK == 0
+assert LEG_SCR + 128 <= F2_IN and LEG_XF + 40 <= STOCK_STRIDE
 # wr_f2 runs inside Elektron's chain: every register it uses saved here and put back (R0-R15, I0-I4, I12, ASTAT)
 SAVE_R = SCRATCH + 4 * len(_NAMES)
 SAVE_I = SAVE_R + 4 * 16

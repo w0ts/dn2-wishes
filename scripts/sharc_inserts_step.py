@@ -13,6 +13,11 @@ captured at the inserts' entry (dnfw.waverider.dsp.INS_SW) and at PING's (where 
    BUILT (no walk) and back; the buffers silenced from each return: the reference's bit for bit, exact zeros.
 2d. (2026-11-30, tapeclick) TAPE + AUTO at a note from silence, INSERT 1 and an FX 1/3 swap: the reference's bit for
    bit, the onset's peak at most 2 x the dry's (steps: reported); the old AUTO measure on the same inputs (control) over 10 x.
+2e. (2026-12-07, fix5auto; GitHub issue #5) FUZZ (A) + DIST (B) with AUTO on tracks 0 and 1, the buffers carrying the test's own
+   decaying notes: a note from silence (a fresh slot) and a loud note again 24 blocks later over the first one's quiet tail (a
+   true retrigger on a warm slot): the reference's bit for bit; the first 4 blocks' output peak over the dry's: a fresh slot's
+   at most 6 dB over its dry (steps: reported), and within 12 dB of the warm slot's; the control (ref.Ref.auto_seed False: c = T
+   on a fresh instance's first block, the old behaviour) on the same inputs must fail it.
 """
 
 from __future__ import annotations
@@ -43,7 +48,9 @@ def run(M5, snap, m2mach, m5img, sound, machines) -> dict:
         """the track each voice slot plays at block b: tracks 1, 2, 5, 16 (0, 1, 4, 15) and track 2
         again on a second voice, moving over the five sounding slots every 6 blocks"""
         k = b // 6
-        rt = [0xFFFF] * 16
+        rt = [0] * 16                            # idle slots: track 0, as stock 1.12 sends a slot no note took (0x40026a3c
+        # writes 0x80005308[v] only when a note takes voice v; 0 from boot, never 0xFFFF: a slot map of 0xFFFF makes stock's
+        # routing 0x1c1f1e read past its 32-pointer table into PERC's delay lines, 2026-12-15 memmap)
         for j, tr in enumerate((0, 1, 4, 15, 1)):
             rt[(k + j) % 5] = tr
         return rt
@@ -56,7 +63,7 @@ def run(M5, snap, m2mach, m5img, sound, machines) -> dict:
                 f.put(0xA5A + 2 * s_, tr)
         return f.to_bytes()
 
-    def blocks(par_of, n, routed=False, frames_fn=None, fixed_gen=False, tpg=None, silent=None):
+    def blocks(par_of, n, routed=False, frames_fn=None, fixed_gen=False, tpg=None, silent=None, feed=None):
         caps = []
         cur = {}
 
@@ -77,6 +84,10 @@ def run(M5, snap, m2mach, m5img, sound, machines) -> dict:
                 for t in range(16):
                     for j in range(32):
                         m2.poke(r.state, cur["ptr"][t] + 4 * j, 0)
+            if feed is not None:                 # (2e: the voices' buffers carry the test's own notes, feed(block, slot))
+                for t in range(16):
+                    for j, x in enumerate(feed(len(caps), t)):
+                        m2.poke(r.state, cur["ptr"][t] + 4 * j, fb(x))
             cur["in"] = [[m2.word(r.state, cur["ptr"][t] + 4 * j) or 0 for j in range(32)] for t in range(16)]
             cur["route"] = [((m2.word(r.state, D.ROUTE + 4 * (s_ // 2)) or 0) >> (16 * (s_ & 1))) & 0xFFFF
                             for s_ in range(16)]
@@ -127,7 +138,7 @@ def run(M5, snap, m2mach, m5img, sound, machines) -> dict:
     caps, info = blocks(par_of, 40, tpg=tpg)
     ref = R.Ref()
     ref.tpg[4] = (-6) & 0x7F
-    exact, first_bad, others_same, changed = bool(caps), None, True, 0
+    exact, first_bad, others_same, changed, real_map = bool(caps), None, True, 0, True
     for b, c in enumerate(caps):
         bufs = [[bf(w) for w in c["in"][t]] for t in range(16)]
         ref.block(D.records(c["par"]), bufs, c["route"])
@@ -135,13 +146,15 @@ def run(M5, snap, m2mach, m5img, sound, machines) -> dict:
         if c.get("out") != want:
             exact = False
             first_bad = first_bad or b
-        bare = [s_ for s_ in range(16) if c["route"][s_] > 15
-                or c["par"][8 * c["route"][s_]] not in D.BUILT]            # its track has no insert running
+        real_map &= all(0 <= tr <= 15 for tr in c["route"])
+        bare = [s_ for s_ in range(16) if real_map
+                and c["par"][8 * c["route"][s_]] not in D.BUILT]          # its track has no insert running
         others_same &= all(c["out"][s_] == c["in"][s_] for s_ in bare)
         changed += sum(1 for t in (0, 1, 2, 3, 4) for j in range(32) if c["out"][t][j] != c["in"][t][j])
     checks["FUZZ, TAPE, FOLD, HARM: every buffer after the pass as dnfw.inserts.ref's (40 blocks: FUZZ on "
            "two tracks, TAPE, FOLD and HARM on one each, knobs moved, a track switched on)"] = exact
-    checks["FUZZ: the voices whose track has no insert (OFF, a type not built) untouched"] = others_same
+    checks["FUZZ: the voices whose track has no insert (OFF, a type not built) untouched"] = others_same and real_map
+    checks["FUZZ: every slot of the DSP's map holds a track 0..15 (idle slots too, as stock 1.12 sends)"] = real_map
     checks["FUZZ: it changes the sound (not a pass-through)"] = changed > 500
     numbers["FUZZ: first mismatch (block)"] = first_bad
     numbers["FUZZ: run info"] = info if "halt" in info else {"blocks": len(caps)}
@@ -158,7 +171,7 @@ def run(M5, snap, m2mach, m5img, sound, machines) -> dict:
         return bytes(rows)
 
     def back_route(b):
-        rt = [0xFFFF] * 16
+        rt = [0] * 16                            # idle slots: track 0 (see route_of)
         rt[0] = 3 if 14 <= b < 18 else 0                                     # slot 0: track 0, 3, 0
         rt[3] = 5
         return rt
@@ -195,8 +208,9 @@ def run(M5, snap, m2mach, m5img, sound, machines) -> dict:
         recs[8 * D.rec(0, 0):8 * D.rec(0, 0) + 8] = bytes([D.TAPE | D.FZ_AUTO_BIT, 127, 127, 30, 20, 25, 50, 10])
         recs[8 * D.rec(1, 1):8 * D.rec(1, 1) + 8] = bytes([D.TAPE | D.FZ_AUTO_BIT, 127, 127, 30, 20, 25, 50, 10])
         return bytes(recs)
-    def click_route(b):                          # slot 0 plays track 0, slot 1 track 1 (its voice), no other slot
-        rt = [0xFFFF] * 16
+    def click_route(b):                          # slot 0 plays track 0, slot 1 track 1 (its voice); the idle slots
+                                                 # carry track 0 (never played), as on the unit
+        rt = [0] * 16                            # idle slots: track 0 (see route_of)
         rt[0], rt[1] = 0, 1
         return rt
     caps, info = blocks(click_par, 42, click_route, silent=lambda b: b < 25)
@@ -214,7 +228,7 @@ def run(M5, snap, m2mach, m5img, sound, machines) -> dict:
             first_bad = first_bad if first_bad is not None else b
         if 25 <= b < 41:
             for tr in (0, 1):
-                for s_ in (s_ for s_ in range(16) if c["route"][s_] == tr):     # (the slots it plays this block)
+                for s_ in (s_ for s_ in (tr,) if c["route"][s_] == tr):     # (the slot that plays its note)
                     for k, out in (("dsp", [bf(w) for w in c["out"][s_]]), ("old", olds[s_])):
                         seen[k][tr]["in"] += [bf(w) for w in c["in"][s_]]
                         seen[k][tr]["out"] += out
@@ -235,6 +249,66 @@ def run(M5, snap, m2mach, m5img, sound, machines) -> dict:
     numbers["click: first mismatch (block); out / dry (peak, step) by track, the build and the old measure"] = (
         first_bad, got)
     numbers["click: run info"] = info if "halt" in info else {"blocks": len(caps)}
+
+    # 2e. (2026-12-07, fix5auto; GitHub issue #5, FX 1 / FX 3 swap FUZZ + DIST: "some voices sound like they are not / differently
+    # processed") swaps A = FUZZ (amount 64) and B = DIST on tracks 0 and 1 (ins.c swap_fields, AUTO on), the voice buffers
+    # carrying the test's own notes (a sine, 220 Hz on slot 0 and 330 Hz on slot 1, peak 0.25, decaying with a time constant of
+    # 2.5 ms): silence until block 25 (a fresh slot: powers at the floor), the note at block 25, which has decayed to a quiet tail
+    # when the note comes again at block 49 (24 blocks, 16 ms, later: a true retrigger on a warm slot, carrying the first
+    # note's powers). AUTO's gain on a fresh instance's first block was T (the old behaviour, ref.Ref.auto_seed False: the
+    # control); now the block's own Pin / Pout (program.passes), and at a loud note over a quiet tail too
+    def feed_notes(b, t):
+        if t not in (0, 1) or b < 25:
+            return np.zeros(32, np.float32)
+        x = ((b - 25 if b < 49 else b - 49) * 32 + np.arange(32)) / 48000.0
+        return (0.25 * np.sin(2 * np.pi * (220, 330)[t] * x) * np.exp(-x / 0.0025)).astype(np.float32)
+    def fresh_par(b):
+        recs = bytearray(8 * D.RECORDS)
+        for tr in (0, 1):
+            recs[8 * D.rec(tr, 1):8 * D.rec(tr, 1) + 8] = bytes([D.FUZZ | D.FZ_AUTO_BIT, 127, 64, 90, 0, 30, 0, 127])
+            recs[8 * D.rec(tr, 2):8 * D.rec(tr, 2) + 8] = bytes([D.DIST, 127, 64, 90, 20, 64, 64, 127])
+        return bytes(recs)
+    caps, info = blocks(fresh_par, 70, click_route, feed=feed_notes)
+    new_ref, ctl = R.Ref(), R.Ref()
+    ctl.auto_seed = False
+    exact, first_bad = len(caps) == 70, None
+    peaks = {k: {} for k in ("dsp", "ctl")}
+    for b, c in enumerate(caps):
+        bufs = [[bf(w) for w in c["in"][t]] for t in range(16)]
+        olds = [list(x) for x in bufs]
+        new_ref.block(c["par"], bufs, c["route"])
+        ctl.block(c["par"], olds, c["route"])
+        if c.get("out") != [[fb(x) for x in bufs[t]] for t in range(16)]:
+            exact = False
+            first_bad = first_bad if first_bad is not None else b
+        for s_ in (0, 1):
+            for k, out in (("dsp", [bf(w) for w in c["out"][s_]]), ("ctl", olds[s_])):
+                peaks[k][(b, s_)] = (float(np.abs(np.array([bf(w) for w in c["in"][s_]], np.float64)).max()),
+                                     float(np.abs(np.array(out, np.float64)).max()))
+
+    def over_db(k, s_, b0):                      # the first 4 blocks' output peak over their dry's, dB
+        d = max(peaks[k][(b0 + i, s_)][0] for i in range(4))
+        o = max(peaks[k][(b0 + i, s_)][1] for i in range(4))
+        return round(20 * float(np.log10(max(o, 1e-9) / max(d, 1e-9))), 1)
+    fresh_ok = {k: [over_db(k, s_, 25) for s_ in (0, 1)] for k in ("dsp", "ctl")}
+    warm_ok = {k: [over_db(k, s_, 49) for s_ in (0, 1)] for k in ("dsp", "ctl")}
+    print(f"    fresh slots (note at 25) out over dry, first 4 blocks, dB: {fresh_ok}; warm (note at 49): {warm_ok}", flush=True)
+
+    def per_block(k, s_, b0):                    # each of the first 4 blocks' output peak over its dry's, dB
+        return [round(20 * float(np.log10(max(peaks[k][(b0 + i, s_)][1], 1e-9) / max(peaks[k][(b0 + i, s_)][0], 1e-9))), 1)
+                for i in range(4)]
+    for k in ("dsp", "ctl"):
+        print(f"    per block out over dry, dB, {k}: " + "; ".join(
+            f"slot {s_} fresh {per_block(k, s_, 25)} warm {per_block(k, s_, 49)}" for s_ in (0, 1)), flush=True)
+    checks["FUZZ + DIST swaps at a note on a fresh slot and on a warm one: every buffer as dnfw.inserts.ref's (70 blocks)"] = exact
+    checks["a fresh slot's first 4 blocks: output peak at most 6 dB over the dry's"] = all(x <= 6.0 for x in fresh_ok["dsp"])
+    checks["a fresh slot's first 4 blocks within 12 dB of the warm slot's (out over dry)"] = all(
+        abs(fresh_ok["dsp"][s_] - warm_ok["dsp"][s_]) <= 12.0 for s_ in (0, 1))
+    checks["the control (c = T on a fresh instance's first block, the old behaviour) fails the first of these (over 6 dB)"] = any(
+        x > 6.0 for x in fresh_ok["ctl"])
+    numbers["fresh/warm: first mismatch (block); out over dry (first 4 blocks, dB) by slot 0, 1: fresh and warm, the build and the old behaviour"] = (
+        first_bad, fresh_ok, warm_ok)
+    numbers["fresh/warm: run info"] = info if "halt" in info else {"blocks": len(caps)}
 
     # 2c. 2026-11-12 (opt-host's measure on A09: T9 owns slots 2..15, so its DIST ran 14 times a block, sounding or
     # not): slots 2..15 on track 10's DIST, one of them sounding; the silent ones skip it once at rest (program.quiet,
@@ -305,11 +379,11 @@ def run(M5, snap, m2mach, m5img, sound, machines) -> dict:
             exact = False
             first_bad = first_bad or b
         rotated.add(tuple(c["route"][:5]))
-        quiet &= all(c["out"][t] == c["in"][t] for t in range(5, 16))
+        quiet &= all(c["route"][t] == 0 and c["out"][t] == want[t] for t in range(5, 16))
     checks["voices moving: every slot gets the insert of the track it plays, as dnfw.inserts.ref's "
            "(36 blocks, tracks 1 2 5 16 rotating over five slots, track 2 on two at once)"] = exact
     checks["voices moving: the slot map really moved (the DSP's own copy of it)"] = len(rotated) >= 5
-    checks["voices moving: the slots playing no track untouched"] = quiet
+    checks["voices moving: the idle slots (no note: track 0, as stock 1.12 sends) get track 0's insert, as the reference's"] = quiet
     numbers["voices moving: first mismatch (block); slot maps seen"] = (first_bad, len(rotated))
 
     # 3. the pass's cost alone: called at its entry, stopped at PING's, on a state after the blocks

@@ -518,6 +518,8 @@ static int refused(u32 t, int l)
 }
 
 extern int env2_visible(void);
+extern u32 env2_dest_knob(void);                        /* (lfo4) env2_page.c: G, or D on LFO 4's page */
+extern int env2_lfo4(u32 t);                            /* (lfo4) env2_page.c: track T's ENV2 OFF, its LFO 4 on */
 static int env2_up(void)                                /* ENV2's page: G is its DEST (env2_page.c) */
 {
     return env2_visible();
@@ -534,7 +536,7 @@ static int open(void)
         return 0;
     }
     P.lfo = l;
-    P.knob = l == ENV2 ? KNOB_G : KNOB_D;
+    P.knob = l == ENV2 ? env2_dest_knob() : KNOB_D;   /* (lfo4) LFO 4's page: D */
     P.track = t;
     P.nroutes = 0;
     make_rows();
@@ -629,6 +631,7 @@ static void turn(int d)
     }
     s32 old = dep;                                      /* (2026-11-19, the User: knob precision, csrc/knobs) a slow */
     dep = kn_whole(old, kn_units(d), DEP_TOP);          /* turn 1 unit every 3 counts, whole units, the notch at 0 */
+    dep = kn_func_dep(old, dep);                        /* (2026-12-10) FUNC held: stock's LFO DEP jump */
     dep = kn_value(KN_KEY_POP | 0x8000u | (u32)P.lfo << 9 | e, old, dep, NONE);
     if (dep == old)
         return;
@@ -701,7 +704,8 @@ int ldp_pop(u8 *it)
     u32 flags = (u32)it[8] << 24 | (u32)it[9] << 16 | (u32)it[10] << 8 | it[11];
     int repeat = (flags & F_REPEAT) && !(flags & F_RELEASE);
     int press = (flags & F_PRESS) && !(flags & F_RELEASE) && !repeat, release = (flags & F_RELEASE) != 0;
-    u32 kn = P.up ? P.knob : env2_up() ? KNOB_G : KNOB_D;   /* (2026-11-19) D on an LFO page, G on ENV2's */
+    u32 kn = P.up ? P.knob : env2_up() ? env2_dest_knob() : KNOB_D;   /* (2026-11-19) D on an LFO page, G on ENV2's
+                                                         * ((lfo4) D on LFO 4's) */
     int d_held = (smp_held_hi >> (K_PUSH0 - 32 + kn)) & 1u;
 
     if (it[0] == IT_KEY && code == K_PUSH0 + kn && !press)
@@ -879,8 +883,8 @@ static void draw_all(void *c)
 {
     u32 top = top_row(), used = pool_used();
     cv_fill(c, 0, 0, 127, 63, 0);
-    if (P.lfo == ENV2)
-        TEXT(c, FONT, 2, 57, 0, "ENV2 DEST");
+    if (P.lfo == ENV2)                                  /* (lfo4) an OFF track's source 4 is its LFO 4 */
+        TEXT(c, FONT, 2, 57, 0, env2_lfo4(P.track) ? "LFO4 DEST" : "ENV2 DEST");
     else
         TEXT(c, FONT, 2, 57, 0, "LFO%d DEST", P.lfo + 1);
     TEXT(c, FONT, used >= 10u ? 107 : 111, 57, 0, "%d/%d", (int)used, P.lfo == 3 ? 1 : P.lfo == ENV2 ? ENV_CAP : MXR_POOL);

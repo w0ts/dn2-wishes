@@ -89,8 +89,10 @@ def _image_rows(content: bytes, have: set[int]) -> list[dict]:
             continue
         c = area.CodeChunk.unpack(data)
         if c.load not in have:
-            from dnfw.mods import safemode                # noqa: PLC0415  (2026-11-21: its head, code, constants)
+            from dnfw.mods import multitone, safemode     # noqa: PLC0415  (2026-11-21: its head, code, constants)
             const = safemode.SPEC["const_end"] if c.load == safemode.SPEC["load"] else c.load
+            if c.load == multitone.SPEC["sv"]["load"]:     # (2026-12-10) Multitone's services: no data, no BSS,
+                const = c.load + len(c.image)              # the whole chunk constant
             rows.append({"name": f"the image's code chunk at {c.load:#010x}", "load": c.load,
                          "code": c.image.hex(), "const_end": const})
     return rows

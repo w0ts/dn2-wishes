@@ -188,7 +188,7 @@ wr_js_loop_7.:
       DM(0x2e3d70) = R0;
       R12 = 0xbd0d5f;                        // return address - 1: wr_js_jret_8. - 1
       I12 = R12;
-      JUMP 0xbd88e0;                    // JUNO's one copy (inspost.asm wr_ip_juno.)
+      JUMP 0xbd88d4;                    // JUNO's one copy (inspost.asm wr_ip_juno.)
 .GLOBAL wr_js_jret_8.;
 wr_js_jret_8.:
       R2 = -0x7dab0000;

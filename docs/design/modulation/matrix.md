@@ -270,6 +270,38 @@ ENV2's knob row's, as ATK..REL's. **HOLD's lock**: stored id 210, RAM head 0x5A 
 every sound: three cells more a voice copied, H's table read every frame (about 16 x 6 instructions a frame, not
 measured on the unit); bit-exact for a sound with no route into MODE, RSET or H (`test/test_matrix_c.py`).
 
+## LFO 4: ENV 2 OFF (2026-12-06, claude/lfo4)
+
+The User: knob E on ENV2's page has three positions, RSET off, RSET on, **OFF**; with OFF the track's ENV2 is not
+computed and a 4th LFO runs in its place. Decided (the User): OFF is not lockable and not routable.
+
+- **The evaluator** (`csrc/modulation/hooks.S` lfo_fast, a 4th pass per voice; `matrix.c` struct mx_l4, 64 B a voice
+  in MX_RAM): the same body as LFO1-3, the same cost for every voice used or not (no idle skip). Its eight cells are
+  ENV2's knob row (after the routes into it), its output (-out x DEP) is ENV2's source word (`eo[1]`): every route
+  "from ENV2" (source 4) of an OFF track hears LFO 4. It writes no DEST of stock's.
+- **The record** (`WT_MX_ENV` 0x0011, the same 8 bytes, no new tag): byte 6 = 2 is OFF (matrix.c `K_LFO4`); then
+  byte 0 SPD, 1 MULT, 2 FADE, 3 WAVE, 4 SPH (SLEW with RND), 5 MODE, 7 = 127 - DEP (ENV2's H: the attenuverter, 0 is
+  100 %). **DEST is not a byte**: it is the record's routes from source 4 (`WT_MX_ROUTES`, up to four, ENV2's own), so
+  it is saved, loaded, copied and cleared with the sound's record as ENV2's routes always were. An older build reads
+  byte 6 = 2 as RESET (`mx_lay` takes any non-zero byte as on): the track plays ENV2 with LFO 4's bytes as its knobs.
+- **OFF is not lockable** (a trig held, E stays 0..1, `env2_turn`) **and not routable** (the frame takes OFF from the
+  record's byte, `tab->env2[K_RSET]`, never from the knob row's RSET cell, which a route or a lock may move: on an OFF
+  track that cell is LFO 4's unused DEST cell). The page decides the same way: a RSET lock (0..1) left on a trig
+  from when the track was ON never turns an OFF track's page back into ENV2's while that trig is held.
+- **The page** (`csrc/matrix/env2_page.c`): AMP 2/2 of an OFF track is LFO 4's page, drawn as ENV2's is (stock's AMP
+  page object and knob method) with LFO1's records, so stock's labels, value texts and ranges: A SPD, B MULT, C FADE,
+  D DEST, E WAVE, F SPH (SLEW when WAVE is RND, as stock's LFO page), G MODE, H DEP; no shape. Its title (the title
+  bar's word on [AMP] and at the switch) is LFO4. ENV2's bytes are kept at the switch both ways: ENV2's values show as
+  LFO 4's (clamped to each record's range on the page; the evaluator clamps WAVE and MULT itself) and come back
+  unchanged. **E turned below the first wave** (no trig held) is RSET on again: ENV2's page, nothing lost. A trig held:
+  LFO 4's knobs set the step's locks (ENV2's lock kinds, the same bytes), E never switches.
+- **DEST**: D opens the DEST popup (`dest_pop.c`) on source 4's routes, headed **LFO4 DEST** (ENV2's G opens the same
+  popup headed ENV2 DEST); its value is the first such route's slot. The routes popup names source 4 **LFO4** on an
+  OFF track, and LFO 4's own knobs as destinations "LFO4 SPD" etc. (0xE0 + the byte, ENV2's knob row: routable for
+  free; LFO 4 into its own knobs is refused as ENV2 into its own).
+- Checks: `scripts/emu_lfo4.py` (the evaluator, bit-exact against LFO1), `scripts/emu_lfo4_page.py` (the page, the
+  switch both ways, the DEST popup, SAVE/LOAD of an OFF record and its route).
+
 ## SPREAD as a destination (2026-11-25)
 
 The User: SPREAD (the VOICE menu's knob H) becomes a route destination, its popup on a push of H; held unison notes
@@ -439,8 +471,10 @@ route everything stays stock's.
     None, and passes the builder's mask for want 0x200, the same test as the DEST popup's `ldp_valid`; ENV2's and the
     inserts' knobs never) shows the row; a turn or YES is refused with NOT IN SETUP.
   - **Mute** (option A): the entry stays in the sound, untouched (stock firmware plays it, stock's page shows it); the
-    record holds a mark (`WT_MX_SETUP`, 0x0015: `{list << 2 | place, slot, depth}`, 4 bytes a mark) of the entry as it
-    was muted. The voices read MOD SETUP from their own 153-byte copies (`0x8000487c + 153 v`), which stock writes in
+    record holds a mark (`WT_MX_SETUP`, 0x0018: `{list << 2 | place, slot, depth}`, 4 bytes a mark) of the entry as it
+    was muted. (0x0015 until 2026-12-10, a tag FILTER 2's field had too: each overwrote the other. A 0x0015 field saved
+    before is read by what its bytes are, `csrc/wishes/tlv.c` `wish_old_marks`: whole marks, each place once, slot not 0,
+    and not FILTER 2's 20-byte field with its VERSION byte 2; the marks move to 0x0018 at the next write of either.) The voices read MOD SETUP from their own 153-byte copies (`0x8000487c + 153 v`), which stock writes in
     two places only: a note (`0x4002549c`, the sound given to a voice) and an edit (`0x4002591e`, every voice of the
     track, after each setValue). Both load memcpy into `%a3` once (`lea 0x40134770,%a3` at `0x400254f0` and
     `0x4002594c`, which the wishes build had pointed at `wish_memcpy_stub`); those two `lea` now name `mxs_copy`: a

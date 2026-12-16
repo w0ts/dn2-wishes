@@ -1,4 +1,7 @@
-"""Send Elektron's stock 1.12 DSP program to a Digitone II running a dual-boot Wishes build, from the command line:
+"""(2026-12-05: Wishes no longer answers 7D 02: stock7rx.c was removed with SAFE MODE's normal-boot half. The
+8-in-7 framing here is still what mt_cli.py and its tests use.)
+
+Send Elektron's stock 1.12 DSP program to a Digitone II running a dual-boot Wishes build, from the command line:
 the builder page's "stock sound for SAFE MODE" (site/wishes-stock7.js) for a build the page does not offer
 (a TEST file). The User runs it; it writes only the +Drive range the firmware accepts (0x5EE800.., the firmware
 refuses anything but stock 1.12's section 7, reads every sector back and writes its header last).

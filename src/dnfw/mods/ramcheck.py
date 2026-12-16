@@ -90,7 +90,16 @@ def repointed(mod) -> list[tuple[int, int, str]]:
         return []
     end = base + spec["stock_length"]
     return [(e["va"], e["va"] + 4, "pointer") for e in spec["edits"]
-            if len(e["stock"]) == len(e["new"]) == 8 and base <= int(e["stock"], 16) < end]
+            if len(e["stock"]) == len(e["new"]) == 8 and base <= int(e["stock"], 16) < end] + hooked(spec)
+
+
+def hooked(spec) -> list[tuple[int, int, str]]:
+    """2026-12-11 (the v0.95 merge): a mod's edits that write `jsr` / `jmp` (abs).l over stock (waverider's hooks:
+    0x4eb9 / 0x4ef9, then our routine's address) as "pointer" spans on that address, va + 2 .. va + 6. The word read
+    2 bytes into it is the address's low half and stock's next opcode (load_alloc_hook at 0x46a84698 then 0x2d42 read
+    0x46982d42 at 0x400269ea), never an address; the address itself is still checked"""
+    return [(e["va"] + 2, e["va"] + 6, "pointer") for e in spec["edits"]
+            if len(e["new"]) >= 12 and e["new"][:4].lower() in ("4eb9", "4ef9")]
 
 
 def undeclared(stock: bytes, content: bytes, ram, not_ram=(), spans=()) -> list[tuple[int, int]]:

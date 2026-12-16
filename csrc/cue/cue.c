@@ -14,12 +14,20 @@
  *   knob is the cue's then (the page under it is not turned blind). Two knobs, the values in cue_bal / cue_vol:
  *   KNOB A, MIX: the main / cue fader 0..127 of the HEADPHONE MIX the USB stereo pair carries (cue_bal; 127 = the cue
  *           alone, 0 = main alone; until v1.0.0 it was knob B):
- *           a track cued:  L = main L x (127 - A) / 127 + track L x A / 127, R the same;
- *           none cued:     L = main L x (127 - A) / 127, R the same, while jank is the DAC (below; v1.0.1, the User:
+ *           a track cued:  L = main L x M(A) + track L x C(A), R the same, the sum saturated (hooks.S 3.);
+ *           none cued:     L = main L x M(A), R the same, while USB CUE is active (below; v1.0.1, the User:
  *                          the fader applies with no cue too): at 127 the USB pair is silent until A moves toward
  *                          main; otherwise stock's USB OUT, untouched;
- *   KNOB B, VOL: the USB out volume 0..127 (cue_vol; until v1.0.0 knob A), never applied here: reported in LIVE STATUS
- *           for the host (jank's / the FM-1's DAC volume);
+ *           the law (1.1.0, the User 2026-12-11: "at noon both should be at 100%", as DJ mixers' CUE/MASTER knob):
+ *           M(A) = 1 for A <= 64, else (127 - A) / 63; C(A) = 1 for A >= 63, else A / 63 (until 1.1.0 linear,
+ *           M = (127 - A) / 127, C = A / 127, so each at half at noon);
+ *   KNOB B, VOL: the USB out volume 0..127 (cue_vol; until v1.0.0 knob A), APPLIED HERE since v1.0.2 (2026-12-05, the
+ *           User: "always applied on the DN2, jank and FM-1 included"): both gains x B / 127; reported in LIVE STATUS
+ *           byte 129. A host that declares its DAC follows VOL (LIVE ON bit 3, LC_DACVOL, protocol 17; 2026-12-11, the
+ *           User, jank's DAC: "we have on the cue screen on the dn2 a cue volume, why not send that to set the dac
+ *           volume ??") sets its DAC's analog volume from byte 129, and VOL is then left out here (the gains as at
+ *           B 127) while live control holds the bit; when the lease lapses or the host goes, VOL is applied here again.
+ *           A host without the bit (the FM-1, a jank before protocol 17) keeps its DAC at full, VOL applied here;
  *   both 127 at the first power-on and remembered globally (the User: "remember the setting globally"): the instrument's,
  *   not a project's, in Wishes' settings sector (jump.c WSET word 4), put when cue mode is left with one of them turned
  *   and written by jump.c's poll, never from the audio ISR; CUE SET's values (the host's) are not written;
@@ -28,25 +36,23 @@
  *   active/cued one very bright purple").
  * Outside cue mode the [TRIG] LEDs are stock's (2026-12-01, the User on the DN2: the purple only while cue mode is held);
  * the cue itself stays set and heard.
- * The cue itself is run-time only (never saved); it stays whatever the USB host does.
- * ONLY WITH JANK AS THE DAC (2026-12-01, the User: "can the cue mode only enable when jank is connected and in audio/dac
- * mode?", "audio/dac mode" = jank with NO Launchpad). Cue mode is entered only while jank_dac() holds, all four of:
- *   usbfs_on                 mode 5 on the full-speed configuration: the host is full speed only (jank's ESP32-S3) and
- *                            the DN2 is in USB AUDIO/MIDI (csrc/usbfs);
- *   the IN stream runs       usbfs_rec.in_pkts (+0x64, one a millisecond while the host reads the audio) moved within
- *                            the last second (sampled at each UI pass and at the FUNC press);
- *   live control's host      REMOTE CONTROL ON (set_remote) and a live request within the 10 s lease (live.c lc_at);
- *   no Launchpad             (2026-12-02, protocol 15) the role jank declared: LIVE ON with bit 1 (LC_DAC, "jank is the
- *                            audio DAC, no Launchpad") and not bit 0 (the note push, a Launchpad). A jank image from before
- *                            protocol 15 declares nothing: it sends LIVE ON 0 alone (jank firmware/main/usb_lp.c live_pump:
- *                            jdl_want_push(s_lpx_up)), which leaves live control off; for it, as before, lc_on 0 with a
- *                            live request within the lease counts as jank alone.
+ * The cue itself is run-time only (never saved); it lasts only while USB CUE is active (cue_poll clears it otherwise).
+ * ONLY IN USB CUE (2026-12-05, v1.0.2, the User; replaces 2026-12-01's "only with jank as the DAC"): cue mode is entered
+ * while cue_host() holds:
+ *   USB CUE active           usbfs.c usbcue_on(): mode 5 and either USB CONFIG's USB CUE row (stock's setting 2 + WSET
+ *                            bit 12) or the automatic switch (a full-speed host made it USB CUE (AUTO) for the
+ *                            connection); any host, either speed, whether or not it reads the audio, a Launchpad
+ *                            declared or not (2026-12-05, the User: the FM-1 with a Launchpad on its hub declares one,
+ *                            LIVE ON bit 0; cue mode worked there before protocol 15). A key cue and a CUE SET cue (the
+ *                            Launchpad's cue pads) set the same cue: the last one wins (cue_set).
  * Otherwise the click and a half is not ours: FUNC and every key go to stock (FUNC held + [TRIG] its quick mute), the
- * knobs too. When it stops holding (jank unplugged, a Launchpad plugged, the stream stopped, the lease over), at the next
- * UI pass: cue mode is left as if FUNC were let go (the [TRIG] LEDs stock's again; a [TRIG] still down keeps its release
- * dropped but decides nothing; FUNC's release is no tap), and a cue made by the keys is cleared (the track back on main
- * and its sends, the USB pair stock's): without jank nothing could undo it. A cue made by CUE SET (76, the host's,
- * e.g. jank's Launchpad cue pads) is the host's and stays.
+ * knobs too. When it stops holding (USB CUE left: the host gone after an automatic switch, another row chosen), at
+ * the next UI pass: cue mode is left as if FUNC were let go (the [TRIG] LEDs stock's again; a
+ * [TRIG] still down keeps its release dropped but decides nothing; FUNC's release is no tap), and ANY cue is
+ * cleared, the keys' and CUE SET's alike (the track back on main and its sends, the USB pair stock's): nothing could undo
+ * it otherwise (2026-12-06, measured on the DN2: a cue left on T1 after the USB mode switched away from USB CUE kept T1
+ * off the main bus, and the key gesture is refused outside USB CUE). A CUE SET (76, e.g. jank's Launchpad cue pads)
+ * while USB CUE is not active is cleared at the next UI pass too; while USB CUE is active it stays, unchanged.
  * The system meter does not read FUNC (since 2026-11-28 it is [TEMPO] tapped twice; meter.c mtr_key only clears
  * mtr_func_ended on FUNC items), so the click and a half belongs to the cue alone.
  *
@@ -60,12 +66,13 @@
  *     stock's setter ids 68 / 69 / 67) of the modulated row, after stock's modulation, as fxs_frame does;
  *   - the USB pair: stock's mode-5 fill (stocklink hooks.S skl_usbout) makes each sample as two EMAC products,
  *     -(d3 x ch A) - (d4 x ch A+1) (stock's mono fold, 0.5 / 0.5); with a cue it takes cue_usb: x = main (channels 0, 1),
- *     y = the track's pair (2 + 2t, 3 + 2t), d3 = -(127 - B) / 127, d4 = -B / 127 (Q31; B 0 gives d3 = -1.0 exactly:
- *     main as stock's USB OUT MAIN sends it). The same two products a sample as stock's mono path, two more channel reads.
- *     With no cue while jank is the DAC: y = main too and d4 = 0 (the same two channel reads as stock's stereo MAIN).
+ *     y = the track's pair (2 + 2t, 3 + 2t), d3 = -M(A) x VOL / 127, d4 = -C(A) x VOL / 127 (the law above; Q31; A 0 and
+ *     VOL 127 give d3 = -1.0 exactly: main as stock's USB OUT MAIN sends it). The same two products a sample as stock's
+ *     mono path, two more channel reads. With no cue in USB CUE: y = main too and d4 = 0 (the same two channel reads as
+ *     stock's stereo MAIN).
  * The state is one u16 (cue_state: mode << 8 | track), stored at once by the UI task (keys) or the MIDI task (CUE SET,
- * live.c 76), read by the audio ISR; jank as the DAC is one u8 (cue_dac) the UI task stores at each pass (cue_poll),
- * read by the ISR too. With no cue ever set and jank never the DAC, nothing here writes a stock word. */
+ * live.c 76), read by the audio ISR; USB CUE active is one u8 (cue_dac) the UI task stores at each pass (cue_poll),
+ * read by the ISR too. With no cue ever set and USB CUE never active, nothing here writes a stock word. */
 typedef unsigned int u32;
 typedef unsigned short u16;
 typedef unsigned char u8;
@@ -109,9 +116,6 @@ typedef signed char s8;
 #define KNOB_A       1u
 #define KNOB_B       2u
 
-#define LC_LEASE     (1500u * 10u)                        /* live.c's lease: a live request within 10 s */
-#define STREAM_FOR   1500u                                /* frames: an IN packet within the last second */
-#define REC_IN_PKTS  (0x64u / 4u)                         /* usbfs_rec.in_pkts, as a word index */
 
 #define CUE_RAMP     8u                                   /* frames a half of the switch's crossfade (cue_route_now) */
 #define VOICE_TRACK  ((volatile u32 *)0x80005308u)        /* each DSP voice's track (rectrig.c) */
@@ -121,17 +125,15 @@ typedef signed char s8;
 
 volatile u16 cue_state D = 0;                             /* mode << 8 | track; mode 0: no cue */
 volatile u8 cue_on D = 0;                                 /* cue mode: FUNC held after the click */
-volatile u8 cue_vol D = 127;                              /* knob B, VOL: the USB out volume, reported only */
+volatile u8 cue_vol D = 127;                              /* knob B, VOL: the USB out volume (applied here, or by the host's DAC: LC_DACVOL) */
 volatile u8 cue_bal D = 127;                              /* knob A, MIX: the main / cue fader (127: the cue alone) */
-volatile u8 cue_dac D = 0;                                /* jank is the DAC (cue_poll): the fader with no cue */
+volatile u8 cue_dac D = 0;                                /* USB CUE active (cue_poll): the fader with no cue */
 volatile u32 cue_usb[5] D = {0, 0, 0, 0, 0};              /* skl_usbout: on, d3, d4, channel L, channel R (cue_frame) */
 u32 cue_sets D = 0;                                       /* (the checks) gestures and CUE SETs applied */
 u32 cue_frames D = 0;                                     /* (the checks) frames with a cue */
 u32 cue_led_claims D = 0;                                 /* (the checks) LED claims */
-u32 cue_refused D = 0;                                    /* (the checks) click and a half refused: not jank as the DAC */
-u32 cue_drops D = 0;                                      /* (the checks) cue mode left because jank stopped being the DAC */
-static u8 by_key D = 0;                                   /* the cue was made by the keys (cleared when jank goes) */
-static u32 pk_seen D = 0, pk_at D = 0;                    /* the last in_pkts seen, FRAMES | 1 when it moved */
+u32 cue_refused D = 0;                                    /* (the checks) click and a half refused: not in USB CUE */
+u32 cue_drops D = 0;                                      /* (the checks) cue mode left because USB CUE stopped */
 static u32 was_off D = 0, was_usb D = 0;                  /* (the ISR) what the last frame wrote */
 u32 cue_route D = 0;                                     /* (the ISR) the routing the words carry: 0x100 | track, or 0 */
 u32 cue_fade_g D = CUE_RAMP;                              /* (the ISR) the moved tracks' gain, 0..CUE_RAMP */
@@ -170,29 +172,17 @@ void cue_set(u32 mode, u32 t)
     cue_sets++;
 }
 
-/* jank as the DAC (the head): full-speed mode 5, its IN stream running, live control's host, no Launchpad */
-static int jank_dac(void)
+/* USB CUE active (2026-12-05, the head's rule): the USB mode is USB CUE (chosen in USB CONFIG, or the automatic
+ * switch's), at either speed, whatever the host; a Launchpad declared by a live-control host no longer refuses it
+ * (the User, 2026-12-05) */
+static int cue_host(void)
 {
-    extern u8 set_remote;
-    extern volatile u8 lc_on;
-    extern volatile u32 lc_at;
-    extern u32 usbfs_on;
-    extern volatile u32 usbfs_rec[];
-    u32 now = FRAMES, pk = usbfs_rec[REC_IN_PKTS];
-    if (pk != pk_seen) {
-        pk_seen = pk;
-        pk_at = now | 1u;
-    }
-    /* signed: the stamp's | 1 may be a frame ahead, and the MIDI task may stamp lc_at after NOW was read */
-    u8 role = lc_on;
-    int alone = (role & 3u) == 2u || role == 0u;            /* declared DAC (protocol 15), or an older jank's LIVE ON 0 */
-    return usbfs_on && pk_at && (int)(now - pk_at) <= (int)STREAM_FOR && set_remote && lc_at &&
-           (int)(now - lc_at) <= (int)LC_LEASE && alone;
+    extern u32 usbcue_on(void);
+    return usbcue_on() != 0u;
 }
 
 static void toggle(u32 mode, u32 t)                       /* the same again turns it off, else MODE on T */
 {
-    by_key = 1;
     if (cue_mode() == mode && cue_track() == t)
         cue_set(CUE_NONE, 0);
     else
@@ -204,7 +194,7 @@ static u32 clamp127(int v)
     return v < 0 ? 0u : v > 127 ? 127u : (u32)v;
 }
 
-/* cue mode left (FUNC let go, or jank gone): MIX and VOL put to the settings sector if one was turned (jump.c writes it
+/* cue mode left (FUNC let go, or USB CUE left): MIX and VOL put to the settings sector if one was turned (jump.c writes it
  * at its next poll, the UI task's) */
 static void leave_mode(void)
 {
@@ -258,8 +248,8 @@ int cue_key(const u8 *it, u32 code, u32 flags, int func_held)
             return 0;
         if (down) {
             cue_on = armed && (int)(armed_until - FRAMES) >= 0;   /* pressed again within a second of the click */
-            if (cue_on && !jank_dac()) {
-                cue_on = 0;                               /* not jank as the DAC: stock's FUNC */
+            if (cue_on && !cue_host()) {
+                cue_on = 0;                               /* not in USB CUE: stock's FUNC */
                 cue_refused++;
             }
             func_at = FRAMES;
@@ -324,13 +314,21 @@ static u32 cue_route_now(void)
     return cue_route;
 }
 
+/* G x V / 127, rounded down, without a 64-bit product (G <= 2^31, V <= 127); V 127: G itself */
+static u32 vol_of(u32 g, u32 v)
+{
+    return v >= 127u ? g : (g / 127u) * v + (g % 127u) * v / 127u;
+}
+
 void cue_frame(void)
 {
     u32 st = cue_route_now(), t = st & 15u;
     u32 off = st != 0u;                                   /* DIM and BRIGHT alike: off main and the sends (v1.0.1) */
-    u32 usb = off || cue_dac;                             /* the fader: a cue, or jank as the DAC with no cue */
+    extern u32 usbcue4;                                   /* (csrc/usbfs: 4 channels to a high-speed host) */
+    u32 usb = off || cue_dac || usbcue4;                  /* the fader: a cue, or USB CUE with no cue (always with 4
+                                                           * channels: skl_usbout's cue branch fills them) */
     if (!usb && !was_usb)
-        return;                                           /* no cue nor jank now nor last frame: nothing written */
+        return;                                           /* no cue nor USB CUE now nor last frame: nothing written */
     if (off) {
         ISR_TO_MAIN = rd32(SET_TO_MAIN) | 1u << t;
         u32 snd = KIT + 52u + 1163u * t;
@@ -345,11 +343,16 @@ void cue_frame(void)
         ISR_TO_MAIN = rd32(SET_TO_MAIN);                  /* back to what stock copied from the settings */
     }
     if (usb) {
-        u32 b = cue_bal > 127u ? 127u : cue_bal;
-        /* -g in Q31: 127 -> 0x80000000 (-1.0 exactly), else -(g x 16909320) (2^31 / 127, rounded down) */
-        cue_usb[1] = b == 0u ? 0x80000000u : (u32)-(int)((127u - b) * 16909320u);
+        extern volatile u8 lc_on;                         /* (csrc/livectl/live.c) LIVE ON's bits while live control is on */
+        u32 b = cue_bal > 127u ? 127u : cue_bal, v = cue_vol > 127u ? 127u : cue_vol;
+        if (lc_on & 0x08u)                                /* LC_DACVOL (live.h): the host's DAC applies VOL (protocol 17) */
+            v = 127u;
+        /* gains in Q31: 0x80000000 is 1.0 exactly, a step of 1/63 is 34087042 (2^31 / 63, rounded down): main full up
+         * to A 64, the cue full from A 63 (the law above); x VOL / 127 (v1.0.2, the User 2026-12-05: VOL applied on
+         * the DN2 for every host), stored negated (the EMAC's msac) */
+        cue_usb[1] = 0u - vol_of(b <= 64u ? 0x80000000u : (127u - b) * 34087042u, v);
         if (off) {
-            u32 g = b == 127u ? 0x80000000u : b * 16909320u;
+            u32 g = vol_of(b >= 63u ? 0x80000000u : b * 34087042u, v);
             if (cue_fade_g < CUE_RAMP)
                 g = (g / CUE_RAMP) * cue_fade_g;          /* the cued track's share, faded with its LEVEL */
             cue_usb[2] = 0u - g;
@@ -391,7 +394,7 @@ void cue_fade(volatile u16 *f)
 }
 
 /* [TRK] held (stock's track select on the [TRIG] keys: the selected track red, the others white) while cue mode is
- * available (jank as the DAC) and a track is cued: the cued track's key purple, bright when it is the selected track,
+ * available (USB CUE) and a track is cued: the cued track's key purple, bright when it is the selected track,
  * dim when not; every other key stock's (v1.0.1, the User 2026-12-04: "we dont change anything for non cued tracks.
  * cued track are dimmed puprle when not selected, bright purple when selected", "only while the pruple cue mode is
  * available") */
@@ -434,15 +437,15 @@ void cue_poll(void)
         cue_vol = (u8)(set_cue >> 8 & 127u);
         cue_bal = (u8)(set_cue & 127u);
     }
-    int dac = jank_dac();
-    cue_dac = (u8)(dac != 0);                             /* the ISR's fader with no cue (cue_frame) */
-    if (!dac) {                                           /* jank gone (or a Launchpad, no stream): see the head */
+    int dac = cue_host();
+    cue_dac = (u8)(dac != 0);                             /* USB CUE active: the ISR's fader with no cue (cue_frame) */
+    if (!dac) {                                           /* USB CUE left: see the head */
         if (cue_on) {
             leave_mode();
             trig_t = 0xFFu;
             cue_drops++;
         }
-        if (by_key && cue_state)
+        if (cue_state)                                    /* the keys' cue and CUE SET's alike (2026-12-06) */
             cue_set(CUE_NONE, 0);
     }
     u32 st = cue_state;
@@ -477,7 +480,6 @@ u32 cue_rx(const u8 *rq, u32 n, u8 *rp, u32 r, u8 *st)
             *st = ST_ARGS;
             return r;
         }
-        by_key = 0;                                       /* the host's cue */
         if (n == 8u) {
             cue_vol = rq[6];
             cue_bal = rq[7];

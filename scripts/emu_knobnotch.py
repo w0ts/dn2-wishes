@@ -27,6 +27,13 @@ routes    the routes popup (a plain push on FLTR's FREQ, since plain-push): a sl
 dest      the DEST popup (LFO1's D): a route added at +32 turned down reaches exactly 0 and is deleted.
 env2      ENV2's page, H (its attenuverter, from 127 = +100 %): turned down it lands on exactly 64 (0 %), held.
 
+func      (2026-12-10, the User: "i want our pages to work as stock!"; emu_knobnotch_func.py) FUNC held while turning
+          jumps as stock's own knobs (csrc/knobs/notch.c kn_func_rec): a plain control of ours (PERC's) jumps to its
+          default and stays (stock SYN's plain knobs), at stock's knob rate (records go by with no move between jumps); a
+          CC (no knob item) and another task's write move as sent, FUNC released gives the plain value; the notch has
+          no hold with FUNC held (PAN across C). funcdest: the DEST popup's depth from +32 jumps to exactly 0 (the
+          route deleted), stock LFO DEP's kind. funcenv2: ENV2's H from 127 visits 64 (0 %) and 0, nothing between.
+
 Last line PASS or FAIL.
 """
 
@@ -541,13 +548,15 @@ def main() -> int:
     p = argparse.ArgumentParser()
     p.add_argument("--build", required=True)
     p.add_argument("--snapshot", required=True)
-    p.add_argument("--scenario", default="sound,fine,plock,outside,unipolar,routes,dest,env2")
+    p.add_argument("--scenario", default="sound,fine,plock,outside,unipolar,routes,dest,env2,func,funcdest,funcenv2")
     p.add_argument("--json", default=None)
     a = p.parse_args()
     sym = json.loads((HERE.parent / "src/dnfw/mods/waverider_code.json").read_text())["layout"]
     report: dict = {"constants": K}
     run = {"sound": scenario_sound, "fine": scenario_fine, "plock": scenario_plock, "outside": scenario_outside,
            "unipolar": scenario_unipolar, "routes": scenario_routes, "dest": scenario_dest, "env2": scenario_env2}
+    import emu_knobnotch_func as FUNC_SCENARIOS         # (2026-12-07) FUNC + turn
+    run.update(FUNC_SCENARIOS.scenarios(sys.modules[__name__]))
     for name in a.scenario.split(","):
         print(f"== {name}", flush=True)
         try:

@@ -315,13 +315,13 @@ class Shell:
         self.say(f"sent {' '.join(a)} (the unit disarms itself after ARMTIME)")
 
     def c_knobs(self, a: list[str]) -> None:
-        """knobs ENCODER DELTA [push]   (A..H, LEVEL)"""
+        """knobs ENCODER DELTA [push] [hand]   (A..H, LEVEL; hand: as a hand turns, for menu and list knobs)"""
         if len(a) < 2:
-            raise ShellError("knobs ENCODER DELTA [push]")
+            raise ShellError("knobs ENCODER DELTA [push] [hand]")
         k = self._keys()
         if not self.s.ch.arm_status().armed:
             k.arm()
-        k.turn(a[0], _int(a[1]), "push" in a[2:])
+        k.turn(a[0], _int(a[1]), "push" in a[2:], hand="hand" in a[2:])
         self.say(f"turned {a[0]} {_int(a[1]):+d}")
 
     def c_help(self, _a: list[str]) -> None:

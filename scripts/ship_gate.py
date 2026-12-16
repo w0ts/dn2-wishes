@@ -19,7 +19,7 @@ failure:
 3. **SHARC runner** (`sharc_waverider_m5.py`, if section 7 changed): PERC and every
    filter and machine of ours bit-exact to its model, and types 0-4 bit-identical to stock.
 4. **ColdFire instruction set** (`check_coldfire.py`): every `CODE` chunk the loader
-   runs has no scale-8 addressing; and every hit in MAIN OS against stock lies past
+   runs has no scale-8 addressing and no FPU instruction (2026-12-05: the MCF5441x has no FPU); and every hit in MAIN OS against stock lies past
    stock's end *and* outside every `CODE` chunk (i.e. in data that never executes).
 5. **boot from reset** (`emu_boot_check.py`): boots and draws its UI, no fault (v0.37: and the
    start-up animation's first frame is s!Rwa²'s).
@@ -98,6 +98,13 @@ failure:
    off is stock's state every tick; on, every track goes on from its own step (Elektron's rule); a cue
    that is not the PTN view's stays stock's; the setting persists in its sector; rapid fire (83 cues). Every run
    on the coupled emulator: the UI and the audio ISR every period (the stock control too).
+6m. **the working project's mirror** (v0.81, `emu_mirror.py`, docs/research/storage/poweron-restore.md): the live
+   project serialised into the power-on image, 32 sounds (64 for ours) given every type -1..TYPES_LAST, restored
+   with stock's own restore, cleared and serialised again: every type back, version 3, kits' version
+   and tail magic, no default constructor called. Stock's own bound with the mod's types is the
+   negative control (it must fail); stock with types -1..4 the positive one. Then MACHINE SEL's own
+   commit on two tracks (a stock type, our last), the UI run on: the active kit's record holds both
+   (the change goes through a queued job); with that job stopped it must not (negative control).
 6q. **UI fuzz** (v0.33, `emu_fuzz_ui.py`): the sample pages driven at random, two seeds.
    v0.34 (docs/research/coldfire/timing-model.md): with the audio interrupt firing on its own at its real
    cadence through the real vectors, preempting the mod's UI code; a CPU exception, the
@@ -210,6 +217,11 @@ DATA_ONLY: dict[int, str] = {       # (Waverider's wave-display bytes were one, 
     # the Monomachine build: the tables csrc/sampler/link.c sends the DSP at power-on (read
     # as bytes from TABLE_LOAD, never called; dnfw.mods.waverider._tables)
     0x47000000: "the DSP's tables, sent at power-on by the sample link (data, never called)",
+    # 2026-12-05 (nofpu): the Machinedrum's screen graphics, dnfw.md.ui.blob() at dnfw.waverider.pages.MDUI_LOAD: its
+    # magic, the knob, clip and pointer bitmaps, three fonts and the machines' table, read by csrc/waverider/md_page.c,
+    # never jumped to. Scanned whole as code until now; the FPU check found two of its words reading as F-line
+    # (0x46af13ac f2c5, 0x46af16e8 f3fb)
+    0x46AF0000: "the Machinedrum's screen graphics (dnfw.md.ui.blob: bitmaps, fonts, a table; data, never called)",
 }
 
 
@@ -316,6 +328,7 @@ TESTS = ["test/test_safety.py", "test/test_mods_list.py", "test/test_mods_platfo
          "test/test_sampler_relatch.py", "test/test_pools.py", "test/test_linkread.py",
          "test/test_gate_cache_foreign.py",                 # v0.48: the cache's cross-worktree guard and its control
          "test/test_gate_cache_scratch.py",                 # 2026-11-16: a step's own temporary folder, its controls
+         "test/test_gate_overbridge_tmp.py",                # 2026-12-13: the overbridge step writes nothing in the tree
          "test/test_slides.py",
          "test/test_honest_models.py",                      # nobs2 B0: the pin, eSDHC and UART8 receive models
          "test/test_lfowaves_112.py",                       # lfowaves on 1.12, SHIPPED
@@ -330,9 +343,11 @@ TESTS = ["test/test_safety.py", "test/test_mods_list.py", "test/test_mods_platfo
          "test/test_perc_flow.py",                            # 2026-11-20: the R12 folds (dnfw.perc.flow): dead only
          "test/test_xdly.py",                                 # XDLY: the same
          "test/test_inserts.py",                              # the inserts: the same
+         "test/test_inserts_fresh.py",                        # 2026-12-07 (fix5auto): a fresh insert's first block levelled by its own power
          "test/test_inserts_post.py",                         # the post inserts (CHOR, WIDE): the same
          "test/test_inserts_bus.py",                          # the bus inserts (FDN8, XDLY per track): the same
          "test/test_inserts_c.py",                            # the ColdFire's packed values against design.pack
+         "test/test_ins_live_c.py",                           # 2026-12-14: the inserts' live values, stock's stop-all on them
          "test/test_wishes.py", "test/test_wishes_c.py", "test/test_wishes_items_c.py", "test/test_wishes_pst.py", "test/test_matrix_c.py",      # the wishes record: its stubs, its C on the host
          "test/test_meter_quiet.py", "test/test_meter_stamp.py", "test/test_meter_startup.py",
          "test/test_ins_overview.py", "test/test_overviews.py",                         # 2026-11-17: the inserts overview's letters, names, layout                         # the CPU label quiet while stock loads or upgrades
@@ -342,7 +357,12 @@ TESTS = ["test/test_safety.py", "test/test_mods_list.py", "test/test_mods_platfo
          "test/test_stock_units.py", "test/test_juno.py", "test/test_a2_glide.py",
          "test/test_mods_matrix.py", "test/test_telemetry.py", "test/test_mods_ramcheck.py",
          "test/test_ramguard.py",                            # the RAM guard's no_dma rows (fd850113)
-         "test/test_apopt.py", "test/test_banks.py"]        # v0.65: the optimal packer; banks B..D on the DSP's model
+         "test/test_dma_secs.py",                            # 2026-12-12: no +Drive sector of ours in the C chunk's .data
+         "test/test_dn2h_writes.py",                         # 2026-12-14: a DN2H write is ours only as ids.c writes it
+         "test/test_gate_parallel_kill.py",                  # 2026-12-14: a step's time-limit kill stops its container
+         "test/test_apopt.py", "test/test_banks.py",         # v0.65: the optimal packer; banks B..D on the DSP's model
+         "test/test_dpro_cursor.py",                        # v0.98 (audit F15): a garbage DIGIPRO cursor rebuilds inside the bank
+         "test/test_zero_at_load.py"]                       # v1.00 (audit F18): every 0-at-power-on word is zero-loaded
 HIT = re.compile(r"^\s+([0-9a-f]{8}):", re.M)
 # stock's MachineListView (csrc/msel/msel.c): its class, the cursor's row (dividers counted), the page (0 the
 # machines, 1 the filters), and the reader of the type under its cursor (stock's YES reads it)
@@ -371,12 +391,12 @@ FIRST = (("preflight", "preflight (never reused)"),
 # always"): first the brick risks (BRICK_EMU: a build that cannot power on, that faults with our machines on
 # its tracks, that corrupts what it saves, that faults under the UI), before the unit tests; then the rest,
 # quickest first (v0.37's timings), the hour-long dead link last
-BRICK_EMU = ("boot", "bootpoison", "safeboot", "wsguard", "machines", "engine", "fuzz", "paravoice", "dronehold")   # 2026-11-26 wsguard, 2026-12-02 bootpoison (the User)
+BRICK_EMU = ("boot", "bootpoison", "wsguard", "machines", "engine", "fuzz", "paravoice", "dronehold")   # 2026-11-26 wsguard, 2026-12-02 bootpoison (the User)
 EMU = (("boot", "boot from reset"),
        ("bootpoison", "boot from reset, the mod's RAM full of garbage"),   # upstream v0.77
-       ("safeboot", "SAFE MODE from reset: the record, the SAFE boot as stock 1.12, hostile input, the reset cap; the question (ColdFire)"),
        ("wsguard", "Multitone's working-project guard: held, never read or overwritten until LOAD / NEW; hostile stamps a normal boot; the slot stamp (ColdFire)"),
        ("machines", "every machine through MACHINE SEL's own list; a power-on with ours on the tracks (ColdFire)"),
+       ("wsidecar", "Multitone's services: a SAVE's sidecar and USED IN under no Multitone, stage 1 1.0, 1.1, a broken chunk (ColdFire)"),
        ("engine", "engine + LOAD/SAVE"),
        ("fuzz", "UI fuzz, two seeds, the audio interrupt at its real rate (ColdFire)"),
        ("paravoice", "PARA as one voice: joined notes take no slot, every note-off route, the chord's slot kept (ColdFire)"),
@@ -387,7 +407,7 @@ EMU = (("boot", "boot from reset"),
        ("updown", "UP / DOWN page through AMP's and FX's pages as stock's own pages; stock's pages unchanged (ColdFire)"),
        ("newproj", "new project (ColdFire)"),
        ("keepsamp", "SAMP kept across sample machines (ColdFire)"),
-       ("voices1", "PERC, SLICE and Monomachine tracks start on one voice (ColdFire)"),
+       ("voices1", "PERC, SLICE and Monomachine tracks start on one voice, and leave it again (ColdFire)"),
        ("functurn", "FUNC + turn (ColdFire)"),
        ("flexpool", "FLEX buffers in every sample machine's SAMP (ColdFire)"),
        ("aniz", "start-up animation, every frame"),
@@ -407,6 +427,7 @@ EMU = (("boot", "boot from reset"),
        ("recflow", "recorder flow (ColdFire)"),
        ("stockname", "stock NAME screen: NO, and its fallback (ColdFire)"),
        ("slice", "SLICE menus and SLICES keys (ColdFire)"),
+       ("slices-fold", "slice keys in order, KEYBOARD folded in C chromatic (ColdFire)"),
        ("samplist", "sample list, browser, playhead (ColdFire)"),
        ("colsw", "MACHINE SEL columns, SYN held (ColdFire)"),
        ("msel", "MACHINE SEL in two columns (ColdFire)"),
@@ -435,6 +456,7 @@ EMU = (("boot", "boot from reset"),
        ("livectl-chg", "live control stages 11-12: requests through the link's receive path, LIVE STATUS's change signals (ColdFire)"),
        ("livectl-lp15", "live control stage 15: the Launchpad's step commands as stock's own routines (ColdFire)"),
        ("presettrack", "live control PRESET (72), Load in current track: LOAD / KEEP / DISCARD / STATE as stock's own preset load and the kit's set-sound, the original back byte for byte, the unit's YES / NO, a link drop, the refusals (ColdFire)"),
+       ("mirror", "the working project's mirror: every machine type through SAVE and LOAD (ColdFire)"),
        ("slides", "parameter slides (ColdFire)"),
        ("flexcore", "FLEX on the ColdFire: recorder trigs, ARM, the panel, an older BOUNCE track's trigs (ColdFire)"),
        ("rectext", "RECORDER text inside its places, every state and R.LEN value (ColdFire)"),
@@ -447,6 +469,7 @@ EMU = (("boot", "boot from reset"),
        ("perform", "PERFORM: [MOD] + [FX], the macros, MODULATION SETUP, PERF MUTE (ColdFire)"),
        ("performrec", "PERFORM: the offsets and each project's macros record (ColdFire)"),
        ("insmove", "the inserts' records moved off upstream's sectors, old projects converted (ColdFire)"),
+       ("insowner", "the inserts' working copy comes back only with the project stock restored (ColdFire)"),
        ("drivemove", "our +Drive data out of upstream's places: tunings, bank lists, wishes, SAFE, DSP copy (ColdFire)"),
        ("slicefine", "SLICE editor: live edits, zero-crossing snap, deep zoom, a played slice picked (ColdFire)"),
        ("thres", "THRES on both processors (coupled)"),
@@ -454,13 +477,17 @@ EMU = (("boot", "boot from reset"),
        ("ournote", "our machines' notes through both processors (coupled)"),
        ("parachord", "a PARA chord through both processors: one slot, every note heard (coupled)"),
        ("paraunison", "PARA with UNISON through both processors: a copy of the chord on each unison voice (coupled)"),
+       ("pararow", "PARA's row as pv_out wrote it, whatever modulates those words (ColdFire)"),
        ("paralive", "PARA chords played live: every note joins and is held to its own key-up, a chord ends after its tail (ColdFire)"),
        ("flex", "FLEX: a recorder trig's take played by a note, on both processors (coupled)"),
        ("flexplay", "FLEX buffers played by a ONESHOT track, on both processors (coupled)"),
+       ("flexrestart", "FLEX: a recorder trig restarts the running take, on both processors (coupled)"),
        ("flexlag", "FLEX: a take plays back on the step, the sequencer's own notes, on both processors (coupled)"),
        ("flexlag0", "FLEX: a take on PLAY's own first step plays back on it, on both processors (coupled)"),
        ("mute", "FLEX MUTE SRC: the SRC track out of the mix, still recorded, on both processors (coupled)"),
        ("cuebus", "CUE DIM / BRIGHT: the cued track out of the DSP's main-bus loop, its own block kept, on both processors (coupled)"),
+       ("heaptrap", "HEAPTRAP: its negative control (ColdFire)"),
+       ("recclear", "live recording's step clear in one call: patterns identical to stock's, and its control (ColdFire)"),
        ("fineswap", "STRT/LEN/LOOP fine records swapped in and out (ColdFire)"),
        ("fineknob", "STRT's knob against stock's fine FREQ (ColdFire)"),
        ("modulation", "modulation: the destination lists, the LFO cascade, the moving controls (ColdFire)"),
@@ -469,12 +496,15 @@ EMU = (("boot", "boot from reset"),
        ("mixmeter", "the MIXER pages' meters over stock's pixels, alone updates, latches and the CLIP label (ColdFire)"),
        ("noexits", "NO exits every page and overlay of ours, the stock page under it as before; stock's NO there changes nothing (ColdFire)"),
        ("longkeys", "[TEMPO] tapped twice: the meter on/off (NO off, keys and knobs dropped while up); held 1 s: the meter while held, 6 s: the USB black box; [PRESET] held 1 s: the sample browser; taps and FUNC combos as stock (ColdFire)"),
+       ("preset2x", "[PRESET] pressed twice (the second within 0.3 s of the first tap's release) opens the preset list, whatever the menu's cursor; one tap and two far apart are stock's menu (ColdFire)"),
        ("mixovw", "the OUTPUTS overview: FUNC + [MOD] held a second, every fixed-point output and its clip marks, live; a tap still opens stock's MIXER; let go, the screen of before (ColdFire)"),
        ("dialogs", "our screens never over stock's system dialogs: an OS upgrade arriving (receiving screen, UPGRADE OS NOW?) with the scope, the overviews, the big meter or the browser up shows stock's screens pixel for pixel; those overlays close (ColdFire)"),
        ("saver", "nothing of ours over stock's screen saver: on FLTR's, AMP's and FX's page dots and with the scope up, the glass black while the saver is up, and back at a key (ColdFire)"),
        ("usbstall", "the USB SysEx stall: our sends never wait on a host that reads nothing; the black box's words as the memory, on the glass with [TEMPO] held 6 s; stock's receive faults (ColdFire)"),
+       ("usbcue4", "USB CUE's 4 channels at high speed: USB AUDIO/MIDI after USB CUE byte for byte stock's (the configuration, every IN / OUT / feedback dTD, the memory; control: stock's image); USB CUE: stock's configuration but its three 4-channel bytes, 96-byte packets of whole 4-channel frames in order, the silent frame; a row changed by hand re-enumerates a high-speed host only (ColdFire)"),
        ("usbfs", "full-speed USB AUDIO/MIDI, stage 1: a full-speed host gets the full-speed descriptors and setup, a high-speed host stock's exact words (control: stock's image), the mode never changes the other modes (ColdFire)"),
        ("xferpause", "the transfer pause: a message with the pause bit shows TRANSFER: ENGINE PAUSED and skips our waiting UI work, 2 s after the last back as before; without the bit nothing (ColdFire)"),
+       ("dmasecs", "our +Drive sectors and stock's DMA: every path of ours that reads the +Drive into a sector (a slot load's check, a 7D 03 SLOT and an install's read-back, PEEK, the pool header, the library, the settings, the tuning and PERFORM records, REMOVE FIRMWARE's scan, ERASE) with stock's real block read and data on the card, under the RAM guard: no destination inside a chunk the build places (ColdFire)"),
        ("mixcpu", "the MIXER pages' CPU: stock's redraws held to 10 a second (a key or knob at once), a full draw's meters, what they add on each page, under their ceilings (ColdFire)"),
        ("lfowaves", "LFO waveforms: the seven new waves modulating and drawn (ColdFire)"),
        ("link16", "sample link (ColdFire)"),
@@ -489,6 +519,7 @@ EMU = (("boot", "boot from reset"),
        ("matrix", "the matrix's routes heard as stock's route 1, at a constant cost (ColdFire)"),
        ("srampool", "the on-chip SRAM the frame borrows from stock: ours alone, the frame's scratch never seen (ColdFire)"),
        ("destpop", "the DEST popup: an LFO's routes, first route in DEST/DEP, mute and delete; stock's DEST check unchanged (ColdFire)"),
+       ("lfo4page", "LFO 4 as the MOD key's 4th page: stock's own list and title, ENV2's E as OFF, tracks without LFO 4 as stock (ColdFire)"),
        ("setuprows", "the routes popup's MOD SETUP rows: stock's entries edited through stock's objects, mute heard as 0 (ColdFire)"),
        ("knobnotch", "knob notches on bipolar values (CC, NRPN, Overbridge exact; unipolar as stock), our popups' slow turns (ColdFire)"),
        ("paravmenu", "PARA on the VOICE menu's B: stock's places as stock's, B OFF / ON on ANALOG 2 and JUNO (ColdFire)"),
@@ -502,7 +533,8 @@ EMU = (("boot", "boot from reset"),
        ("mbxdsp", "the debug monitor's DSP peek: answers what is asked, once, in a packet; stock's outputs and packets as without it (SHARC runner)"),
        ("f2dsp", "FILTER 2: OFF leaves the chain as it is, ON the model bit for bit, registers given back (SHARC runner)"),
        ("f2env", "FILTER 2's envelope: stock's filter envelope cloned, bit for bit, block by block (SHARC runner)"),
-       ("f2stock", "FILTER 2 = filter 1: Elektron's six, the ANALOG machines and the base-width band bit for bit against filter 1, the comb ring clear (SHARC runner)"),
+       ("f2stock", "FILTER 2 = filter 1: Elektron's six, the ANALOG machines and the base-width band bit for bit against filter 1, a comb taken runs at once (SHARC runner)"),
+       ("f2switch", "FILTER 2's TYPE switched as FILTER 2 SEL's preview does, its DDR words NaN at the start: every word it writes and the send returns finite (SHARC runner)"),
        ("link16-dead", "sample link, dead link (ColdFire)"))
 EMU_ID = {n: i for i, n in EMU}
 EMU_NAMES = dict(EMU)
@@ -517,7 +549,10 @@ EMU_NAMES = dict(EMU)
 # three were the checks' own faults, measured: readout's wait ended before stock's countdown did, mixcpu counted the UI
 # pass's phase, and dialogs' harness posted its first request from no task (a CPU exception in the harness's own call,
 # not the firmware's). Fixed in the checks; they block again.)
-FEATURE_STEPS = ("flexplay",)
+# (flexlag from 2026-12-14 for 1.1.0: a FLEX take on a step change starts 240 samples early in the emulator, same on
+# every run, cause not found; flexlag0 passes. The User: "we can keep flexlag as a known issue". A timing check, no
+# fault, no corruption.)
+FEATURE_STEPS = ("flexplay", "flexlag")
 assert all(f in dict(EMU) for f in FEATURE_STEPS) and not set(FEATURE_STEPS) & set(BRICK_EMU)
 
 
@@ -530,7 +565,9 @@ def sharc_ids() -> dict[str, list[str]]:
 def all_ids() -> list[tuple[str, str]]:
     return ([x for x in FIRST if x[0] != "unit"] + [(i, n) for i, n in EMU if i in BRICK_EMU]
             + [x for x in FIRST if x[0] == "unit"] + [(i, n) for i, n in EMU if i not in BRICK_EMU]
-            + [(i, "SHARC runner: " + ",".join(p)) for i, p in sharc_ids().items()])
+            + [(i, "SHARC runner: " + ",".join(p)) for i, p in sharc_ids().items()]
+            + [("memmap", "DSP memory map: every SHARC part's record merged (December stability plan; docs/memmap.json) "
+                          "(never reused)")])
 
 
 def step_rows() -> list[dict]:
@@ -612,11 +649,6 @@ NOT_EMULATOR = {"code fresh", "rebuild", "hwrules", "mfcheck", "coldfire_main", 
                 "linkfast"}   # steps that run no ColdFire
 SCRATCH: dict[str, str] = {}                 # 2026-11-16: a step's trace folder -> its own temporary folder (run())
 SCRATCH_LOCK = threading.Lock()              # 2026-11-25: a step's parts run in threads (run_parts) share it
-# 2026-11-25 (gate speed, the User: the crash tests in parallel): emu_safeboot.py's parts, in its own order. Each is
-# a process of its own (`--parts P`): every part builds its own state from the two files and runs its own boots, so
-# alone it makes exactly the checks it makes in one process with the others. s2's three cases (each a SAFE boot of its
-# own, the longest part) are its parts s2a, s2b, s2c: together exactly part s2's checks
-SAFEBOOT_PARTS = ("a", "b", "e", "n", "t", "m", "s", "s2a", "s2b", "s2c", "s3", "s4", "g")   # g: 2026-11-27, a guest
 
 
 MODE_LED_IDS, MODE_LED_DIM = (4, 5), [2, 102]
@@ -753,9 +785,9 @@ def run(name, cmd, log_dir, env=None, cwd=ROOT, trace=None):
     out, _ = proc.communicate()
     LIVE.remove(proc)
     (log_dir / f"{name}.log").write_text(out)
-    trap = [ln for ln in out.splitlines() if ln.startswith(("LOWTRAP FAIL", "CODEGUARD FAIL"))]
+    trap = [ln for ln in out.splitlines() if ln.startswith(("LOWTRAP FAIL", "CODEGUARD FAIL", "HEAPTRAP FAIL"))]
     if trap:                                    # v0.46: a wild read fails the step it ran in (remoteui-6: and
-        LOWTRAP.setdefault(threading.get_ident(), []).append(f"{name}: {trap[0][:600]}")   # a code write)
+        LOWTRAP.setdefault(threading.get_ident(), []).append(f"{name}: {trap[0][:600]}")   # a code write; v0.93: a bad free)
     print(f"    rc {proc.returncode}, {round(time.time() - t)} s, log {log_dir / (name + '.log')}",
           flush=True)
     return proc.returncode, out
@@ -812,11 +844,11 @@ def main() -> int:
                    help="stage1: a Multitone stage-1 build (stock 1.12 + the kernel only): scripts/gate_stage1.py")
     p.add_argument("--guest", type=pathlib.Path, help="--profile stage1 (required there since 2026-11-27): a Wishes "
                    "build of this tree to chain as the guest (s1:wishes, s1:guest2x)")
-    # 2026-11-25: a step made of independent harness runs (today safeboot's parts) runs them side by side. Never
+    # 2026-11-25: a step made of independent harness runs (safeboot's parts until 2026-12-05) runs them side by side. Never
     # in a reuse record's commands: how many ran at once changes no check. 2026-11-26: with --profile stage1 the
     # same option runs the stage-1 emulator steps N at once after the quick checks (scripts/gate_stage1.py)
     p.add_argument("--jobs", type=int, default=int(os.environ.get("DNFW_GATE_JOBS", "1")), metavar="N",
-                   help="wishes: a step's parts at once (safeboot); --profile stage1: the emulator steps N at once "
+                   help="wishes: a step's parts at once (none today); --profile stage1: the emulator steps N at once "
                         "after the quick checks; 1: one after another (default; $DNFW_GATE_JOBS)")
     p.add_argument("--mem-gb", type=float, default=float(os.environ.get("DNFW_GATE_MEM_GB", "0")),
                    help="with --jobs: the parts' measured peaks (gate_times.json) running at once stay under "
@@ -901,8 +933,15 @@ def main() -> int:
         since (gate_cache); else BODY(trace) -> (ok, detail), and a pass is kept. OWN: the
         files the step's verdict reads (v0.28, the SHARC runner's: gate_sharc.py), else
         all of this script's own inputs."""
-        key = [gate_cache.norm_cmd(c, work) for c in cmds]
+        # v0.91: the scripts a step's commands run are its inputs too. The tracer starts inside the interpreter,
+        # after it has opened the script it was given, so a step's own script (the SHARC runner's
+        # sharc_waverider_m5.py among them) was never traced: an edit to it reused the old pass. The marker in
+        # the key retires every record made without them
+        key = [gate_cache.norm_cmd(c, work) for c in cmds] + [["inputs: argv scripts (v0.91)"]]
+        argv_files = gate_cache.argv_inputs(cmds, ROOT, work)    # (2026-12-15: never a step's --out file)
         rec = gate_cache.lookup(ROOT, name, key, work)
+        if rec and any(rec["inputs"].get(k) != v for k, v in argv_files.items()):
+            rec = None                          # (a record that holds a script but not as it is now)
         if rec:
             reused[name] = rec["date"]
             print(f"  (reused: the pass of {rec['date']}, build {rec['build'][:12]}; its "
@@ -915,7 +954,8 @@ def main() -> int:
         if wild:                                # v0.46: whatever the step found, a wild read fails it
             ok, detail = False, ("a read below 0x40000000 by our code (the v0.44 freeze's kind), or a write into "
                                  "the C chunk's code or rodata (emulib/codeguard.py), or a change by anyone but "
-                                 "our loader to a chunk the build placed in RAM (emulib/ramguard.py): "
+                                 "our loader to a chunk the build placed in RAM (emulib/ramguard.py), or a bad free "
+                                 "(the USB MULTI crash's kind, emulib/heaptrap.py): "
                                  + "; ".join(wild))
         if ok:
             # v0.38: this script's own inputs are the same in a full run and an --only run: the
@@ -926,6 +966,7 @@ def main() -> int:
                                "differ between a full and an --only run; import it in the setup")
             ins = gate_cache.inputs(tdir, work, logs)
             ins.update(own_inputs(own))
+            ins.update(argv_files)
             gate_cache.store(ROOT, name, key, ins, detail, sha)
         shutil.rmtree(tdir / gate_cache.PYCACHE, ignore_errors=True)   # the step's own byte-code and temporary
         shutil.rmtree(SCRATCH.pop(str(tdir), ""), ignore_errors=True)  # files (run()), after its inputs are hashed
@@ -1018,6 +1059,25 @@ def main() -> int:
             # the card (code-fresh above ties the built chunks to these sources)
             rc_e, out_e = run("early read only", [sys.executable, "scripts/check_early_readonly.py"], logs)
             gate("the early +Drive driver never writes the card", rc_e == 0, out_e.strip()[-400:])
+            # v0.91: the DSP objects too. The laptop's gate runs these generators (the bench's gate.yml, in this
+            # order) before it builds, so a stale committed object would make its gated file differ from a plain
+            # apply of the commit. Each generator runs here; a changed object fails the step (the tree then holds
+            # the fresh objects: commit them and build again)
+            objs = sorted([*(ROOT / "csrc/waverider/sharc").glob("*.asm"), *(ROOT / "csrc/waverider/sharc").glob("*.json"),
+                           ROOT / "src/dnfw/waverider/sharc_code.json"])
+            before = {f: hashlib.sha256(f.read_bytes()).hexdigest() for f in objs if f.is_file()}
+            gens = [[sys.executable, f"scripts/gen_{g}_asm.py"] for g in ("ampsw", "fdn8", "inserts", "perc", "ping", "smp", "xdly")]   # (cz, gran and rings are retired: they no longer run)
+            gens.append([sys.executable, "scripts/gen_waverider_sharc.py", "--assemble"])
+            gens.append([sys.executable, "scripts/gen_mbx.py"])      # 2026-12-09: the debug monitor's peek follows smp.asm's labels (it went stale once in the v0.91 merge)
+            rc_g, out_g = 0, ""
+            for g in gens:
+                rc1, o1 = run("dsp fresh", g, logs, env={"PYTHONPATH": str(ROOT / "src")})
+                rc_g, out_g = rc_g or rc1, out_g + o1
+            changed = [str(f.relative_to(ROOT)) for f in objs if f.is_file() and
+                       before.get(f) != hashlib.sha256(f.read_bytes()).hexdigest()]
+            gate("DSP objects current", rc_g == 0 and not changed,
+                 "every generator gives the committed object" if rc_g == 0 and not changed else
+                 (f"stale, now regenerated: {changed}" if changed else out_g.strip()[-400:]))
         # and the file under test is what this tree builds, byte for byte (so every step below
         # tests these sources, not an older build of them)
         if wanted("rebuild"):
@@ -1092,7 +1152,9 @@ def main() -> int:
         # reached the layout (6k was, once: smp_machine_commit was linked but not listed)
         # (v0.38: before the emulator steps; it reads only the C and the layout)
         if wanted("symbols"):
-            csrc_text = "".join(f.read_text() for f in (ROOT / "csrc").rglob("*.c"))
+            # (2026-12-13) os.walk follows csrc/multitone, mtdata, devtest: symlinks into the Multitone kit (third_party/multitone),
+            # which rglob does not enter
+            csrc_text = "".join(f.read_text() for f in sorted(pathlib.Path(d, n) for d, _, ns in os.walk(ROOT / "csrc", followlinks=True) for n in ns) if f.suffix == ".c")
             for sym, what in (("smp_question_up", "stock questions and held keys (ColdFire)"),
                               ("smp_machine_commit", "SAMP kept across sample machines (ColdFire)"),
                               ("smp_knob_at", "FUNC + turn (ColdFire)"),
@@ -1104,11 +1166,39 @@ def main() -> int:
                               ("jmp_on", "DIRECT JUMP (ColdFire)"),
                               ("tn_retune", "microtuning: KB SETUP's TUNE, the TUNING page, the frame's retune (ColdFire)"),
                               ("tn_poll", "microtuning: each project's tuning record (ColdFire)"),
+                              ("slc_fold_n", "slice keys in order, KEYBOARD folded in C chromatic (ColdFire)"),
                               ("slc_live_sends", "SLICE editor: live edits, zero-crossing snap, deep zoom, a played slice picked (ColdFire)")):
                 if re.search(rf"\b{sym}\b", csrc_text) and sym not in lay:
                     gate(what, False, f"{sym} is in the C but not in the layout: the check cannot run")
-            results["symbols"] = "PASS: every C-keyed check has its symbol in the layout"
-            print("[PASS] symbols: every C-keyed check has its symbol in the layout\n", flush=True)
+            # 2026-12-05 (the USB MULTI power-on crash, QA): stock returns in d0, but m68k gcc
+            # reads a returned pointer from a0, so a stock routine cast to a function returning a
+            # pointer hands back whatever a0 held (operator new: the heap's own state). None may be
+            # declared so in csrc: return u32 and cast the value.
+            ptr_ret = re.compile(r"\(\s*(?:const\s+)?[A-Za-z_]\w*(?:\s+[A-Za-z_]\w*)*\s*\*+\s*\(\s*\*\s*\)"
+                                 r"\s*\([^()]*(?:\([^()]*\)[^()]*)*\)\s*\)\s*\(?\s*(0x4[0-9A-Fa-f]{7}u?|[A-Za-z_]\w*)")
+            # (v0.95, RIFT v0.54's ac36c46e4: each file's text with its whitespace folded, so a cast split over lines
+            # is seen; a function pointer among the arguments; any address name; and no typedef of a pointer-returning
+            # function pointer, the cast's other spelling)
+            ptr_tdef = re.compile(r"typedef\s+(?:const\s+)?[A-Za-z_]\w*(?:\s+[A-Za-z_]\w*)*\s*\*+\s*\(\s*\*\s*(\w+)\s*\)\s*\(")
+            # (v0.95 merge, 2026-12-11: such a typedef is refused where a stock routine can reach it: a cast to its
+            # name, or a variable of it set to an address. Our popups' name and icon callbacks (wpop_name_fn,
+            # msel_icon_fn, ...) are typedefs of this form that only ever hold our own gcc-built functions, passed
+            # by name: caller and callee agree on a0, and no cast or address ever goes into them)
+            ptr_tdef_use = r"\(\s*NAME\s*\)|\bNAME\s+\w+[^;=]*=\s*\(?\s*(?:0x4[0-9A-Fa-f]{7}|[A-Z][A-Z0-9_]*\b)"
+            texts = {f: re.sub(r"\s+", " ", f.read_text(errors="replace"))
+                     for f in sorted(pathlib.Path(d, n) for d, _, ns in os.walk(ROOT / "csrc", followlinks=True) for n in ns) if f.suffix in (".c", ".h")}   # (kit symlinks: as above)
+            reach = {m.group(1) for text in texts.values() for m in ptr_tdef.finditer(text)
+                     if any(re.search(ptr_tdef_use.replace("NAME", m.group(1)), t) for t in texts.values())}
+            bad = [f"{f.relative_to(ROOT)}: {m.group(0)[:120]}"
+                   for f, text in texts.items()
+                   for m in (*ptr_ret.finditer(text), *(m for m in ptr_tdef.finditer(text) if m.group(1) in reach))]
+            if bad:
+                gate("symbols: no stock routine declared as returning a pointer (it returns in d0)", False,
+                     "; ".join(bad[:6]))
+            results["symbols"] = ("PASS: every C-keyed check has its symbol in the layout; "
+                                  "no stock routine declared as returning a pointer")
+            print("[PASS] symbols: every C-keyed check has its symbol in the layout; "
+                  "no stock routine declared as returning a pointer (it returns in d0)\n", flush=True)
 
         # 4. ColdFire instruction set
         # (va, offset of its image in sec3, length) for every CODE chunk, from the
@@ -1149,7 +1239,7 @@ def main() -> int:
                 f.write_bytes(image[lo - va:hi - va])
                 rc, out = run(f"coldfire_{lo:08x}", [sys.executable, "scripts/check_coldfire.py",
                                                      f, "--base", hex(lo)], logs)
-                gate(f"ColdFire: code {lo:#x}..{hi:#x}", rc == 0, "no scale-8 addressing"
+                gate(f"ColdFire: code {lo:#x}..{hi:#x}", rc == 0, "no scale-8 addressing, no FPU instruction"
                      if rc == 0 else out[-800:])
             if va == safemode_code()[0]:
                 end = va + len(image)
@@ -1248,45 +1338,11 @@ def main() -> int:
                           if good else out[-800:])
         later("boot", "boot from reset", "boot from reset", [boot_cmd], boot_body)
 
-        # 5a. 2026-11-21 (docs/design/system/safe-mode.md): SAFE MODE from reset (scripts/emu_safeboot.py): a, the normal boot's record;
-        # b, a pending record -> the SAFE mark and a reset, then the SAFE boot: MAIN OS stock 1.12 after the loader, no
-        # other init, no DSP program, no +Drive write, the UI; f (in b), the empty project: no working-project read, no
-        # MRAM write; e, hostile marks and records; n, the NORMAL-ONCE and STOP marks; t, the mark lost: the cap. Then the
-        # question (O2) on stock 1.12's UI snapshot (scripts/emu_safemode_question.py: from reset the UI loop is never
-        # reached): it opens by itself, YES stays, NO leaves the NORMAL-ONCE mark and resets. The STOP entry on the build
-        # installed over that snapshot (scripts/emu_safemode_stop.py): STOP alone held 1 s enters; a STOP tap, a hold under 1 s, FUNC + STOP and no key do not (2026-11-21).
-        # The update RPC in SAFE MODE's state (scripts/emu_safemode_rpc.py, part c): Ping, SoftwareVersion,
-        # OsUpgradeStart and four OsUpgradeWrite chunks through the USB MIDI receive path, each accepted
-        # (The step's title stays as it is: it is also the EMU entry's, and the two must match.)
-        # 2026-11-25 (gate speed): each part of emu_safeboot.py a process of its own (SAFEBOOT_PARTS), and the
-        # question, STOP and RPC harnesses beside them; with --jobs N they run side by side (run_parts). The step
-        # passes only if every one of them passes, each with its own checks as before, under the same RAM guard
-        sb_cmds = [[a.venv, "-u", "scripts/emu_safeboot.py", a.stock, a.build, "--parts", p] for p in SAFEBOOT_PARTS]
-        sq_cmd = [a.venv, "-u", "scripts/emu_safemode_question.py", a.build, "--png-dir", work / "safemode-question"]
-        ss_cmd = [a.venv, "-u", "scripts/emu_safemode_stop.py", a.build]
-        sr_cmd = [a.venv, "-u", "scripts/emu_safemode_rpc.py", a.build, "--chunks", "4", "--sender-returns"]
+        # 5a. (2026-12-05, the User's cut) SAFE MODE's normal-boot half is gone (csrc/safemode/normal.c keeps only
+        # Multitone's probe, bar and healthy report), and the safeboot step with it. Its UI-snapshot environment
+        # stays: wsguard runs under it.
         sq_env = {"DT2_MAIN_IMG": str(pathlib.Path(os.environ["DT2_SECTIONS"]) / "section_3_MAIN_OS.bin"),
                   "DNFW_EMU_FLAGS": '{"weakptr": false}'}
-        sb_parts = ([(f"safeboot-{p}", c, None) for p, c in zip(SAFEBOOT_PARTS, sb_cmds)]
-                    + [("safeboot-question", sq_cmd, sq_env), ("safeboot-stop", ss_cmd, sq_env),
-                       ("safeboot-rpc", sr_cmd, sq_env)])
-        # each part's measured time and peak, to order and bound the parts at once (never a verdict's input)
-        part_times = json.loads((HERE / "gate_times.json").read_text()).get("parts", {})
-
-        def safeboot_body(tdir):
-            res = run_parts(sb_parts, logs, tdir, jobs=a.jobs, mem_gb=a.mem_gb, times=part_times)
-            for (name, _, _), r in zip(sb_parts, res):
-                if r is not None and not (r[0] == 0 and last_line_pass(r[1])):
-                    return False, f"{name}: " + r[1][-800:]
-            if any(r is None for r in res):
-                return False, "safeboot: a part did not run"
-            return True, ("the record at boot; SAFE MODE as stock 1.12 after the loader, nothing of ours run, no DSP "
-                          "program, no +Drive write, an empty project; hostile input normal; two resets at most; the "
-                          "question opens, YES stays, NO restarts normally; STOP alone enters; the update RPC answers; a "
-                          "Multitone guest never runs SAFE MODE (no record, no reset, an old mark ignored)")
-        later("safeboot", "SAFE MODE from reset: the record, the SAFE boot as stock 1.12, hostile input, the reset cap; "
-              "the question (ColdFire)", "safeboot", [*sb_cmds, sq_cmd, ss_cmd, sr_cmd, sorted(sq_env.items())],
-              safeboot_body)
 
         # 5a2. 2026-11-26 (the User: a brick-risk step, blocking, and in the stage-1 profile; csrc/mtdata/boot112.c,
         # docs/design/multitone/shared-data-plan.md 10): Multitone's working-project guard (scripts/emu_wsguard.py). From reset,
@@ -1305,6 +1361,33 @@ def main() -> int:
         later("wsguard", "Multitone's working-project guard: held, never read or overwritten until LOAD / NEW; hostile "
               "stamps a normal boot; the slot stamp (ColdFire)", "wsguard", [ws_cmd, sorted(sq_env.items())],
               wsguard_body)
+
+        # 5a3. 2026-12-10 (Multitone's services, csrc/mtdata/services.h; the User: "wishes should understand which version
+        # of multitone is installed ... and report an error to the user otherwise"): a SAVE's sample sidecar and USED IN
+        # with no Multitone, under stage 1 1.0 (no services), 1.1 (the services of multitone_code.json, under a
+        # RAM-guard row) and a broken services chunk: the message once a boot, written only with the services
+        # (scripts/emu_wsidecar.py). 2026-12-13 (the User: a Wishes flashed without Multitone keeps the sample record):
+        # with Wishes' own engine (dnfw.waverider.cpage SV_OWN) the sidecar is written and USED IN runs in every case,
+        # no message, no service called; under 1.1 the cross-check: Wishes' identities and sidecar bytes against stage 1's
+        # services and Multitone's reference (conformance/mtkit)
+        wsc_cmds = [[a.venv, "-u", "scripts/emu_wsidecar.py", a.stock, a.build, "--case", c,
+                     "--json", work / f"wsidecar_{c}.json", "--png-dir", work / f"wsidecar_{c}"]
+                    for c in ("alone", "mt10", "mt11", "badcrc")]
+
+        def wsidecar_body(tdir):
+            for cmd in wsc_cmds:
+                rc, out = run(f"wsidecar {cmd[6]}", cmd, logs, env=sq_env, trace=tdir)
+                if rc != 0 or not out.strip().splitlines()[-1].startswith("WSIDECAR PASS"):
+                    return False, out[-800:]
+            if json.loads((work / "wsidecar_alone.json").read_text()).get("own"):    # 2026-12-13: cpage SV_OWN
+                return True, ("Wishes' own engine: under no Multitone, stage 1 1.0, 1.1 and a broken chunk the sidecar "
+                              "written (valid by Multitone's reference), USED IN run, no message, no service called; "
+                              "1.1: Wishes' identities and sidecar bytes = stage 1's services' = the reference")
+            return True, ("no Multitone: 'SIDECAR:NO MULTITONE' / 'USED IN:NO MULTITONE' once; stage 1 1.0: 'NEEDS MT "
+                          "1.1' once; a broken chunk: 'MULTITONE DAMAGED'; nothing written; 1.1: the sidecar written, "
+                          "no message, the services' chunk never written")
+        later("wsidecar", "Multitone's services: a SAVE's sidecar and USED IN under no Multitone, stage 1 1.0, 1.1, a "
+              "broken chunk (ColdFire)", "wsidecar", wsc_cmds + [sorted(sq_env.items())], wsidecar_body)
 
         # 5a0. upstream v0.77 (the pulled v0.73-t1 crashed at start-up on a unit; the emulator maps RAM
         # zeroed, a unit's DRAM powers up with garbage): the same boot with the mod's own RAM
@@ -1402,7 +1485,8 @@ def main() -> int:
         EMU_ENV = {"DT2_MAIN_IMG": str(pathlib.Path(os.environ["DT2_SECTIONS"]) / "section_3_MAIN_OS.bin"),
                    "DNFW_EMU_FLAGS": '{"weakptr": false}',
                    "DNFW_LOWTRAP": "1",   # v0.46: every emulator step traps wild reads (emulib/lowtrap.py)
-                   "DNFW_CODEGUARD": "1"}   # remoteui-6: ... and writes into the C chunk's code (emulib/codeguard.py)
+                   "DNFW_CODEGUARD": "1",   # remoteui-6: ... and writes into the C chunk's code (emulib/codeguard.py)
+                   "DNFW_HEAPTRAP": "1"}  # v0.93 (2026-12-05): and bad frees (emulib/heaptrap.py)
         if "smp_tdm_sent" in lay:
             syms = work / "link16_syms.json"
             syms.write_text(json.dumps({k: v for k, v in lay.items() if k.startswith("smp_") or k == "rec_state"}))   # (rec_state: linkread's busy check)
@@ -1748,6 +1832,26 @@ def main() -> int:
                   "unchanged (ColdFire)", "the DEST popup: an LFO's routes, first route in DEST/DEP, mute and delete; "
                   "stock's DEST check unchanged (ColdFire)", [dp_cmd, sorted(EMU_ENV.items())], dp_body)
 
+        # 2026-12-08: LFO 4 as the MOD key's 4th page (csrc/matrix/l4mod.c, env2_page.c; scripts/emu_lfo4_page.py): stock's
+        # page list swapped for a track whose LFO 4 is on (MOD (n/4), the dots), our picture on the 4th page, ENV2's E as
+        # OFF, a track switch off the page goes to LFO 1, a track without LFO 4 draws stock's pages as before, the MOD view
+        # kept at one address, the MIDI view never written; the LFO 4 DEST popup, SAVE and LOAD of the record
+        if "l4m_poll" in lay:
+            l4_js = work / "lfo4page.json"
+            l4_cmd = [a.venv, "-u", "scripts/emu_lfo4_page.py", "--build", a.build, "--snapshot", snap, "--json", l4_js]
+
+            def l4_body(tdir):
+                rc, out = run("lfo4page", l4_cmd, logs, env=EMU_ENV, trace=tdir)
+                last = out.strip().splitlines()[-1] if out.strip() else ""
+                if rc != 0 or not last.startswith("PASS"):
+                    return False, "\n".join(l for l in out.splitlines() if "FAIL" in l)[-900:] or out[-900:]
+                r = json.loads(l4_js.read_text()) if l4_js.exists() else {}
+                return True, (f"MOD (1/4)..(4/4) with LFO 4 on, stock's three pages without; page 4 draws LFO 4's knobs; "
+                              f"track switch to LFO 1; view at {r.get('view')}; wr_screen cost {r.get('cost')}")[:800]
+            later("lfo4page", "LFO 4 as the MOD key's 4th page: stock's own list and title, ENV2's E as OFF, tracks without "
+                  "LFO 4 as stock (ColdFire)", "LFO 4 as the MOD key's 4th page: stock's own list and title, ENV2's E as OFF, "
+                  "tracks without LFO 4 as stock (ColdFire)", [l4_cmd, sorted(EMU_ENV.items())], l4_body)
+
         # 2026-11-21: the routes popup's MOD SETUP rows (csrc/matrix/setup.c, setup.S; scripts/emu_setuprows.py): stock's
         # entries edited through stock's own MOD SETUP objects (a turn, YES at +32 in the first free place, FULL at 4, a
         # long NO frees the place, two entries merged, FUNC + NO), NOT IN SETUP as stock's list, a muted entry heard as
@@ -1998,7 +2102,7 @@ def main() -> int:
             # 2026-11-26 (the User: "FILTER 2 = a full copy of filter 1"): every slot a case, filter 1 and FILTER 2 with
             # the same TYPE and values: Elektron's six (LEGACY's TYPE 0, 1, 2) on the same input, output and state bit
             # for bit; TYPE 7..11 against filter 1's ANALOG machine (a2f.asm's slot work), output and state; a comb's
-            # ring cleared a chunk a block, the slot dry meanwhile (scripts/sharc_f2stock_step.py)
+            # ring zero from the image's load, a comb taken running at once, never dry (scripts/sharc_f2stock_step.py)
             fs_js = work / "f2stock.json"
             fs_cmd = [a.venv, "-u", "scripts/sharc_f2stock_step.py", "--image", a.stock, "--digikit", a.digikit_sharc,
                       "--json", fs_js]
@@ -2009,8 +2113,25 @@ def main() -> int:
                 if rc != 0 or not last.startswith("PASS"):
                     return False, "\n".join(l for l in out.splitlines() if "FAIL" in l)[-900:] or out[-900:]
                 return True, last[6:][:800]
-            later("f2stock", "FILTER 2 = filter 1: Elektron's six, the ANALOG machines and the base-width band bit for bit against filter 1, the comb ring clear (SHARC runner)",
+            later("f2stock", "FILTER 2 = filter 1: Elektron's six, the ANALOG machines and the base-width band bit for bit against filter 1, a comb taken runs at once (SHARC runner)",
                   "FILTER 2 against filter 1, every type (SHARC runner)", [fs_cmd, sorted(EMU_ENV.items())], fs_body)
+
+            # 2026-12-10 (the User's DN2: FILTER 2 SEL's preview passed LEGACY LP/HP, then the whole unit silent, the send
+            # FX holding a NaN): the TYPE stepped as the preview steps it, with FILTER 2's DDR words NaN at the start (a
+            # unit's memory is not zeros): no NaN or infinity in what FILTER 2 writes nor in the send returns
+            # (scripts/sharc_f2switch_step.py)
+            fw_js = work / "f2switch.json"
+            fw_cmd = [a.venv, "-u", "scripts/sharc_f2switch_step.py", "--image", a.stock, "--digikit", a.digikit_sharc,
+                      "--fill", "nan", "--json", fw_js]
+
+            def fw_body(tdir):
+                rc, out = run("f2switch", fw_cmd, logs, env={"PYTHONPATH": str(ROOT / "src")}, trace=tdir)
+                last = out.strip().splitlines()[-1] if out.strip() else ""
+                if rc != 0 or not last.startswith("PASS"):
+                    return False, "\n".join(l for l in out.splitlines() if "FAIL" in l)[-900:] or out[-900:]
+                return True, last[6:][:800]
+            later("f2switch", "FILTER 2's TYPE switched as FILTER 2 SEL's preview does, its DDR words NaN at the start: every word it writes and the send returns finite (SHARC runner)",
+                  "FILTER 2's TYPE switched, DDR NaN at the start (SHARC runner)", [fw_cmd, sorted(EMU_ENV.items())], fw_body)
 
         # 6c. the RECORDER screen (v0.22): FUNC+VOICE opens it over any page, its knobs
         # change the recorder and never the track's sound, NO closes it, and the UI keeps
@@ -2331,6 +2452,27 @@ def main() -> int:
             later("slice", "SLICE menus and SLICES keys (ColdFire)", "SLICE menus and SLICES keys (ColdFire)",
                   [slc_cmd, busy_cmd, sorted(EMU_ENV.items()), hashlib.sha256(SLICE_NOTE_REF.read_bytes()).hexdigest()],
                   slc_body)
+
+        # 6f2. v0.90 (the owner, 2026-12-06: the slice keys "sequentially (and across pages)" with
+        # KEYBOARD folded in C chromatic): emu_slices_fold.py calls slc_keynotes against stock's
+        # KEYNOTES: GRID 4..64 and SLICE 5, 7, 40 slices in order, pages by octave, none past the
+        # last; every other state (NORMAL, another scale, root D, SLCE at a slice, no slices, FM,
+        # ONESHOT) byte for byte stock's notes
+        if "slc_fold_n" in lay:
+            fsyms = work / "slices_fold_syms.json"
+            fsyms.write_text(json.dumps({k: lay[k] for k in ("slc_keynotes", "slc_fold_n", "slc_sl", "smp_dir_ok")}))
+            fold_cmd = [a.venv, "-u", "scripts/emu_slices_fold.py", "--root", ROOT, "--build", bdir,
+                        "--snapshot", snap, "--syms", fsyms, "--work", work / "slices_fold",
+                        "--python", a.venv]
+
+            def fold_body(tdir):
+                rc, out = run("slices fold", fold_cmd, logs, env=EMU_ENV, trace=tdir)
+                good = rc == 0 and re.findall(r'slices-fold: \{"ok": (true|false)', out) == ["true"]
+                return good, ("[TRIG] k is slice k (+16 an octave, none past the last) when folded in C "
+                              "chromatic; every other state stock's notes" if good else out[-1500:])
+            later("slices-fold", "slice keys in order, KEYBOARD folded in C chromatic (ColdFire)",
+                  "slice keys in order, KEYBOARD folded in C chromatic (ColdFire)",
+                  [fold_cmd, sorted(EMU_ENV.items())], fold_body)
 
         # 6g. v0.25, GRID's ALLOCATE SLICE (YES on a GRID track's page): trigs placed on steps
         # 1, 3, 5 in GRID RECORDING; CREATE LINEAR LOCKS locks slices 1, 2, 3 on them (the
@@ -2780,7 +2922,7 @@ def main() -> int:
 
                 # 6l1. upstream v0.80 AUTO-PREVIEW (the DT2's), merged into ours (rec.c fb_pv_poll: one setting,
                 # smp_fb_auto; a start only once the cursor has rested FB_AUTO_REST, 113 ticks). INCOMING with six
-                # samples. RIGHT, the menu's last row (the seventh: the list scrolls), YES: ticked, the menu stays;
+                # samples. RIGHT, the menu's last row (the eighth since USED IN, 2026-12-10: the list scrolls), YES: ticked, the menu stays;
                 # NO: the cursor's sample plays at once (the toggle counts as rested). DOWN: nothing until it rests,
                 # then the next. YES let go does not stop it. DOWN held: the row it lands on plays once rested (the
                 # 0.4 s before the hold steps on); stepping on by itself (lrpt_reps, upstream's): nothing new; let
@@ -2800,7 +2942,7 @@ def main() -> int:
                     aps = base + lead + asteps + samp_all(3) + [f"poke:{lay['smp_overlay_dirty']:#x}:00000001", "wait:10"] + turn(2) + [
                         "wait:10", "press:17", "wait:2", "yes", "wait:2", "release:17", "wait:8",
                         "up", "wait:4", "yes", "wait:6", "yes", "wait:6"] + look_                  # 0: in INCOMING, off
-                    aps += clk(50) + ["right", "wait:4"] + ["down", "wait:2"] * 6 + ["png:m1", "yes", "wait:4", "png:m2"] + look_  # 1
+                    aps += clk(50) + ["right", "wait:4"] + ["down", "wait:2"] * 7 + ["png:m1", "yes", "wait:4", "png:m2"] + look_  # 1
                     aps += [mem(lay["smp_fb_menu"])] + clk(100) + ["no", "wait:6"] + look_      # 2: menu shut: row 0 plays
                     aps += clk(300) + ["down", "wait:6"] + look_                                # 3: moved, not rested
                     aps += clk(500) + look_                                                     # 4: rested: row 1
@@ -2808,7 +2950,7 @@ def main() -> int:
                     aps += clk(600) + ["press:14", "wait:16"] + clk(900) + look_                # 6: DOWN held, rested
                     aps += clk(1200) + clk(1320) + clk(1440) + clk(1560) + look_                # 7: stepping on by itself
                     aps += ["release:14", "wait:16"] + clk(1900) + look_                        # 8: let go, rested
-                    aps += ["right", "wait:4"] + ["down", "wait:2"] * 6 + ["yes", "wait:4", "no", "wait:6"] + look_   # 9
+                    aps += ["right", "wait:4"] + ["down", "wait:2"] * 7 + ["yes", "wait:4", "no", "wait:6"] + look_   # 9
                     aps += clk(1700) + ["up", "wait:6"] + clk(2000) + look_                     # 10: off, a move
                     ajs = work / "autopv.json"
                     ap_cmd = [a.venv, "-u", "scripts/emu_waverider_menu.py", "--root", ROOT, "--build", bdir,
@@ -2835,7 +2977,7 @@ def main() -> int:
                         s0 = st[0]
                         sh = r["screens"]
                         facts = {"off: nothing plays in the list": on[0] == 0,
-                                 "the menu's seventh row, YES: ticked, the menu still up": on[1] == 1 and st[1] == s0
+                                 "the menu's eighth row (AUTO-PREVIEW, below USED IN), YES: ticked, the menu still up": on[1] == 1 and st[1] == s0
                                  and col(lay["smp_fb_menu"])[0] == 1,
                                  "its tick box drawn (the row changed)": pathlib.Path(sh["m1"]).read_bytes()
                                  != pathlib.Path(sh["m2"]).read_bytes(),
@@ -3401,37 +3543,97 @@ def main() -> int:
             _order = list(_cfw.LIST_NEW)
             vo = lay["vc_one_voice"]
             vc = "wait:3," + ",".join(f"call:{vo:#x}:{t}" for t in _order)
-            vjs = {k: work / f"voices1{k}.json" for k in "abc"}
+            # v0.79 (owner: "both: code gaps"): the other way and LIVE SELECT. Run D: a track on PERC (5) with VOICES 1 (the
+            # page's setter) switched by MACHINE SEL up to the machine before it (FM DRUM, 3: not one-voice): DYN again.
+            # Run E: the same with VOICES 3 set by the user: 3 stays. Run F: LIVE SELECT (on by default), track on type 3
+            # DYN, the cursor rested on PERC: the preview gives VOICES 1; NO gives DYN back. Run G: the same with VOICES 3
+            # set before it opens: the preview gives 1, NO gives 3 back (the saved value, not DYN)
+            tick, rest = 0x466768B0, (250 * 120 + 500) // 1000    # msel.c TICK and REST, as step "livesel" reads them
+            def setv(n):                                          # VOICES n through the page's own setter
+                return f"call:{sv:#x}:long@{cs:#x}:0:{n}"
+            rd = f"call:{rv:#x}:0"
+            vd = (f"wait:3,poke:{ty:#x}:05,wait:4,tap:2,wait:6,{rd},{setv(1)},{rd},"
+                  f"func-src,wait:20,up,wait:4,yes,wait:20,types,{rd}")
+            ve = (f"wait:3,poke:{ty:#x}:05,wait:4,tap:2,wait:6,{rd},{setv(3)},{rd},"
+                  f"func-src,wait:20,up,wait:4,yes,wait:20,types,{rd}")
+
+            def vlive(pre):
+                return (f"wait:3,poke:{ty:#x}:03,wait:4,tap:2,wait:6,{rd},{pre}func-src,wait:20,down,wait:8,"
+                        f"addl:{tick:#x}:{rest + 50},wait:10,types,{rd},no,wait:20,types,{rd}")
+            vf, vg = vlive(""), vlive(setv(3) + "," + rd + ",")
+            # 1.0.1 (the User: leaving gives back the VOICES the track had; NO undoes it all). Run H: a track on type 3
+            # with VOICES 3, LIVE SELECT's cursor rested on PERC (VOICES 1), then back on type 3: VOICES 3 again (v0.79
+            # gave DYN), kept by YES. Run I: a PERC track on VOICES 1 whose sound keeps VOICES 3 (rec.c vc_keep, as the
+            # rule's switch writes it), the cursor rested on FM DRUM (3: VOICES 3, nothing kept), then NO: PERC, VOICES 1
+            # and the kept 3 back (rec.c vc_was), so a later leaving still gives 3. Run J: the sound's other record
+            # fields come back with NO too (AMP ON/OFF set ON, ampsw.c as_set / as_on, around a preview on PERC)
+            rest_ = f"wait:8,addl:{tick:#x}:{rest + 50},wait:10,types"
+            vh = (f"wait:3,poke:{ty:#x}:03,wait:4,tap:2,wait:6,{rd},{setv(3)},{rd},func-src,wait:20,down,{rest_},{rd},"
+                  f"up,{rest_},{rd},yes,wait:20,types,{rd}")
+            vk, vw = lay.get("vc_keep", 0), lay.get("vc_was", 0)
+            vi = (f"wait:3,poke:{ty:#x}:05,wait:4,tap:2,wait:6,{rd},{setv(1)},call:{vk:#x}:0:3,{rd},call:{vw:#x}:0,"
+                  f"func-src,wait:20,up,{rest_},{rd},call:{vw:#x}:0,no,wait:20,types,{rd},call:{vw:#x}:0")
+            aon = f"call:{lay['as_on']:#x}:sound0"
+            vj = (f"wait:3,poke:{ty:#x}:03,wait:4,tap:2,wait:6,call:{lay['as_set']:#x}:sound0:1,{aon},func-src,wait:20,"
+                  f"down,{rest_},{aon},no,wait:20,types,{aon}")
+            vjs = {k: work / f"voices1{k}.json" for k in "abcdefghij"}
             v_cmds = {k: [a.venv, "-u", "scripts/emu_waverider_menu.py", "--root", ROOT, "--build", bdir,
                           "--snapshot", snap, "--steps", st, "--png-dir", work / f"voices1{k}", "--json", vjs[k]]
-                      for k, st in (("a", va), ("b", vb), ("c", vc))}
+                      for k, st in (("a", va), ("b", vb), ("c", vc), ("d", vd), ("e", ve), ("f", vf), ("g", vg),
+                                    ("h", vh), ("i", vi), ("j", vj))}
 
             def v_body(tdir):
-                got = {}
-                for k in "abc":
+                got, was, aon_ = {}, [], []
+                for k in "abcdefghij":
                     rc, out = run(f"one voice {k}", v_cmds[k], logs, env=EMU_ENV, trace=tdir)
                     if rc != 0 or not vjs[k].exists():
                         return False, out[-800:]
                     r = json.loads(vjs[k].read_text())
-                    fn = vo if k == "c" else rv
+                    fn = vo if k == "c" else lay["as_on"] if k == "j" else rv
                     c = [x["d0"] for x in r.get("direct_calls", []) if int(x["fn"], 16) == fn]
-                    got[k] = (c + [None] * 4, (r["memory"].get("types@0") or [None])[0])
-                (ca, ta), (cb, tb), (cc, _tc) = got["a"], got["b"], got["c"]
+                    tys = [v[0] for k_, v in r["memory"].items() if k_.startswith("types@") and v]
+                    got[k] = (c + [None] * 5, (tys + [None])[0], (tys + [None, None])[1])
+                    if k == "i":
+                        was = [x["d0"] for x in r.get("direct_calls", []) if int(x["fn"], 16) == vw] + [None] * 3
+                    if k == "h":
+                        got["h2"] = ((tys + [None] * 3)[2],)
+                (ca, ta, _), (cb, tb, _), (cc, _tc, _) = got["a"], got["b"], got["c"]
+                (cd, td, _), (ce, te, _), (cf, tf, tf2), (cg, tg, tg2) = got["d"], got["e"], got["f"], got["g"]
+                (ch, th, th2), (ci, ti, ti2), (cj, tj, tj2) = got["h"], got["i"], got["j"]
                 from dnfw.mnm import machines as _mm                  # noqa: PLC0415
                 want = {t: int(t == 5 or t == 13 or t in _mm.TYPES) for t in _order}
+
+                def one(t):
+                    return t is not None and (t == 5 or t == 13 or t in _mm.TYPES)
                 rule = {t: (1 if cc[i] else 0) if cc[i] is not None else None for i, t in enumerate(_order)}
                 facts = {"A: before, track 1 and 2 on DYN": ca[0] == 0 and ca[1] == 0,
                          "A: MACHINE SEL to PERC": ta == 5,
                          "A: then track 1 on VOICES 1, track 2 still DYN": ca[2] == 1 and ca[3] == 0,
                          "B: a Monomachine track set to VOICES 3 by the page's setter": cb[0] == 0 and cb[1] == 3,
                          "B: MACHINE SEL on to the next Monomachine machine keeps VOICES 3": tb == _order[_order.index(6) + 1] and tb in _mm.TYPES and cb[2] == 3,
-                         "C: the rule: one voice for PERC, SLICE and every Monomachine machine, none for any other": rule == want}
+                         "C: the rule: one voice for PERC, SLICE and every Monomachine machine, none for any other": rule == want,
+                         "D: a PERC track on VOICES 1, MACHINE SEL to a machine that is not one-voice: DYN again":
+                             cd[:3] == [0, 1, 0] and td is not None and not one(td),
+                         "E: the same with VOICES 3 set by the user: 3 stays":
+                             ce[:3] == [0, 3, 3] and te is not None and not one(te),
+                         "F: LIVE SELECT preview of PERC gives VOICES 1, NO gives DYN back":
+                             cf[:3] == [0, 1, 0] and tf == 5 and tf2 == 3,
+                         "G: the same with VOICES 3 before it opens: the preview 1, NO gives 3 back":
+                             cg[:4] == [0, 3, 1, 3] and tg == 5 and tg2 == 3,
+                         "H: VOICES 3, a preview on PERC gives 1, back on type 3 gives 3 (not DYN), YES keeps 3":
+                             ch[:5] == [0, 3, 1, 3, 3] and th == 5 and th2 == 3 and got["h2"][0] == 3,
+                         "I: PERC on 1 keeping 3, a preview on FM DRUM gives 3, NO gives PERC on 1 with 3 kept again":
+                             ci[:4] == [0, 1, 3, 1] and was[:3] == [3, -1, 3] and ti == 3 and ti2 == 5,
+                         "J: the sound's other record fields (AMP ON) are back after a preview on PERC and NO":
+                             cj[0] == 1 and cj[2] == 1 and tj == 5 and tj2 == 3}
                 good = all(facts.values())
                 return good, ("a track switched to PERC starts on VOICES 1 (track 2 untouched); a Monomachine "
                               "track on VOICES 3 keeps 3 when switched to another; the rule gives one voice to PERC, "
-                              "SLICE and the Monomachine machines and to nothing else" if good else f"{facts} {got}")
-            later("voices1", "PERC, SLICE and Monomachine tracks start on one voice (ColdFire)",
-                  "PERC, SLICE and Monomachine tracks start on one voice (ColdFire)", [v_cmds["a"], v_cmds["b"], v_cmds["c"], sorted(EMU_ENV.items())], v_body)
+                              "SLICE and the Monomachine machines and to nothing else; leaving them for another kind "
+                              "gives back the VOICES it had (3 set by the user stays); LIVE SELECT's NO gives back the VOICES it found, the "
+                              "VOICES kept and the sound's other record fields" if good else f"{facts} {got} kept={was}")
+            later("voices1", "PERC, SLICE and Monomachine tracks start on one voice, and leave it again (ColdFire)",
+                  "PERC, SLICE and Monomachine tracks start on one voice, and leave it again (ColdFire)", [v_cmds[k] for k in "abcdefghij"] + [sorted(EMU_ENV.items())], v_body)
 
         # 6m. v0.32: FUNC + turn on our machines' controls (a tester's list; the owner: a control
         # that jumps with FUNC goes on jumping to its next value, one that does not stays put).
@@ -3465,8 +3667,14 @@ def main() -> int:
             rid[play] = SMf.PLAY_REC
             lfo_rec, lfo_slot = 94, 60                # v0.33: an LFO record (stock's, LFO3's first)
 
-            def fcase(ty, slot, old, held, knob, fresh, value):
-                s = [f"poke:{snd0 + 0xDE:#x}:{ty:02x}", f"poke:{snd0 + 20 + 2 * slot:#x}:{old:04x}",
+            cur_tcb = 0x4664BCDC                      # the running task's TCB (csrc/knobs/notch.c CUR_TCB)
+
+            def fcase(ty, slot, old, held, knob, fresh, value, item=0):
+                # item: 1 = the UI loop's own knob item is being handled (kn_item: kn_cur, kn_d of 3 counts, kn_tcb the
+                # running task's), 0 = none (a CC, NRPN, a load: kn_cur 0)
+                s = [f"poke:{lay['kn_cur']:#x}:{item:08x}", f"poke:{lay['kn_d']:#x}:{(3 * (1 if knob > 0 else -1)) & 0xFFFFFFFF:08x}",
+                     f"call:{memcpy:#x}:{lay['kn_tcb']:#x}:{cur_tcb:#x}:4",
+                     f"poke:{snd0 + 0xDE:#x}:{ty:02x}", f"poke:{snd0 + 20 + 2 * slot:#x}:{old:04x}",
                      f"poke:{lay['smp_func_held']:#x}:{held:08x}",
                      f"poke:{lay['smp_knob_d']:#x}:{knob & 0xFFFFFFFF:08x}"]
                 s += [f"call:{memcpy:#x}:{lay['smp_knob_at']:#x}:{clock:#x}:4"] if fresh else \
@@ -3474,7 +3682,17 @@ def main() -> int:
                 r = lfo_rec if slot == lfo_slot else rid[slot]       # (the setter passes the record: v0.33 reads it)
                 return s + [f"call:{lay['smp_quant']:#x}:sound0:{slot}:{value:#x}:{r}"]
             cases = [("PERC's first control: stock's octave jump kept", (5, ptch, 0x4000, 1, 1, True, 0x4C00), 0x4C00),
-                     ("PERC, another control: it stays put", (5, other, 0x2000, 1, 1, True, 0x7F00), 0x2000),
+                     # 2026-12-10 (the User: "i want our pages to work as stock!"; replaces 2026-12-07's steps of 4): a
+                     # control with no jump of its own takes stock FLTR DEC's jump with FUNC held, a knob item handled: to
+                     # the record's default, then stays (docs/design/ui/knob-notch.md); a CC (no knob item) is never moved.
+                     # (PERC's third control is HOLD, record 254, default 0x7f00 = 127: either way, from anywhere -> 127)
+                     ("PERC, another control (HOLD) at 32, FUNC + turn right: its default, 127", (5, other, 0x2000, 1, 1, True, 0x2100, 1), 0x7F00),
+                     ("PERC, another control (HOLD) at 32, FUNC + turn left: its default, 127", (5, other, 0x2000, 1, -1, True, 0x1F00, 1), 0x7F00),
+                     ("PERC, another control at 126, right: its default, 127", (5, other, 0x7E00, 1, 1, True, 0x7F00, 1), 0x7F00),
+                     ("PERC, another control at 1, left: its default, 127", (5, other, 0x0100, 1, -1, True, 0x0000, 1), 0x7F00),
+                     ("PERC, another control at 127, right: stays", (5, other, 0x7F00, 1, 1, True, 0x7F00, 1), 0x7F00),
+                     ("PERC, another control, a CC while FUNC is held (no knob item): as sent", (5, other, 0x2000, 1, 1, True, 0x5000, 0), 0x5000),
+                     ("PERC, another control, FUNC released: the plain turn's value", (5, other, 0x2000, 0, 1, True, 0x2100, 1), 0x2100),
                      ("SOPHIE's MODL, right: the next choice in one click", (dwave, wprs, w_off << 8, 1, 1, True, 0x0000), w_on << 8),
                      ("SOPHIE's MODL, left: back in one click", (dwave, wprs, w_on << 8, 1, -1, True, 0x7F00), w_off << 8),
                      ("ONESHOT's PLAY, right: the next mode in one click", (8, play, p_from << 8, 1, 1, True, 0x0000), p_to << 8),
@@ -3543,8 +3761,8 @@ def main() -> int:
                     facts = {n: (g == w) for (n, _a, w), g in zip(cases, got)}
                     good = len(got) == len(cases) and all(facts.values())
                     why = f"{facts} got={[hex(g) for g in got]}"
-                return good, ("FUNC + turn: PERC's first control keeps stock's octave jumps; other controls of ours "
-                              "stay put; choices step one a click either way (WPRS, PLAY); no change without FUNC, "
+                return good, ("FUNC + turn: PERC's first control keeps stock's octave jumps; other plain controls "
+                              "of ours jump to their default, as stock FLTR DEC (a CC is never moved); choices step one a click either way (WPRS, PLAY); no change without FUNC, "
                               "with a stale knob, or on a stock machine" if good else why)
             later("functurn", "FUNC + turn (ColdFire)", "FUNC + turn (ColdFire)", [f_cmd, sorted(EMU_ENV.items())], f_body)
 
@@ -4812,6 +5030,8 @@ def main() -> int:
             jruns = [("off", "pp", True), ("off", "pp", False), ("pc", "pp", False), ("on", "pp", False),
                      ("ref", "pp", True), ("on", "pt", False), ("ref", "pt", True), ("on", "odd", False),
                      ("persist", "pp", False), ("rapid", "pp", False), ("move", "pp", False)]
+            if "boot_rec" in lay:
+                jruns.append(("boot", "pp", False))     # v0.81: the power-on record, PTN + FUNC + NO
             # 2026-11-14 (the 1.12 gate's blind spots): both runs from one snapshot that booted
             # stock (ui1200M, no section beside it), the build installed over it. 1.12's per-build
             # ui800M booted THIS build: its UI state calls into the build's C chunk, so reverted to
@@ -4869,6 +5089,11 @@ def main() -> int:
                 if not rp.get("ok"):
                     why.append(f"rapid fire: {rp.get('n_bad')} of {rp.get('cues')} cues not switched at the next "
                                f"boundary from where the pattern was, e.g. {rp.get('bad', [])[:2]}")
+                bt = res.get(("boot", "pp", False))
+                if bt is not None and not bt.get("ok"):
+                    why.append(f"power-on record: taken {bt.get('boot_rec')}, stock's words {bt.get('boot_want')}; "
+                               f"shown by FUNC + NO {bt.get('shown_func_no')}, by PTN + FUNC + NO "
+                               f"{bt.get('shown_ptn_func_no')}; writes {bt.get('writes')}")
                 on = res[("on", "pp", False)]
                 return not why, ("; ".join(why) if why else
                                  f"off and a program-change cue: stock's state every tick; on: switched "
@@ -4878,7 +5103,10 @@ def main() -> int:
                                  f"{res[('on', 'odd', False)]['jmp']['jmp_last']}), and from PLAY where stock plays it; "
                                  "the setting written, read back at power-on, turned off; v0.40: rapid fire, "
                                  f"{res[('rapid', 'pp', False)].get('cues')} cues at every phase after a switch "
-                                 "(pairs, PTN held across two), each at the next boundary")
+                                 "(pairs, PTN held across two), each at the next boundary"
+                                 + ("; v0.81: the power-on record taken at the first poll equals stock's boot words "
+                                    "and the mirror's count of kits not all FM TONE, shown once by PTN + FUNC + NO (stock's pop-up), "
+                                    "not by FUNC + NO alone, nothing written" if bt is not None else ""))
             later("jump", "DIRECT JUMP (ColdFire)", "DIRECT JUMP (ColdFire)", [*jcmds, sorted(EMU_ENV.items())], jump_body)
 
         # 2026-11-23: live control (csrc/livectl, docs/design/live-control/live-control.md; scripts/emu_live_ctl.py): a pattern of known
@@ -5248,6 +5476,67 @@ def main() -> int:
                               "the unit's YES / NO, a link drop leaves it pending, a pattern change drops it, smp_rx, protocol 13")
             later("presettrack", "live control PRESET (72), Load in current track: LOAD / KEEP / DISCARD / STATE as stock's own preset load and the kit's set-sound, the original back byte for byte, the unit's YES / NO, a link drop, the refusals (ColdFire)", "live control PRESET (ColdFire)", [pcmd, sorted(EMU_ENV.items())], pt_body)
 
+        # 6m. the working project's mirror (v0.81, QA 2026-12-02, docs/research/storage/poweron-restore.md): power-on
+        # restores the active project from a RAM image dumped to flash at power-off, never from the
+        # +Drive. A sound SAVE and LOAD disagree about comes back as a default FM TONE. Here: the
+        # live project serialised, 32 sounds given every type, restored by stock's own restore,
+        # serialised again: every type back, no default constructor. Controls: stock with -1..4
+        # (must pass), stock's LOAD bound with our types (must fail: the step can see a loss)
+        mdir = work / "mirror"
+        mdir.mkdir(exist_ok=True)
+        # up085 (1.12): as the jump step, one snapshot that booted stock (ui1200M, no section beside it), the build
+        # installed over it; the per-build ui800M booted the build, and reverted to stock (--stock) its UI state calls
+        # into the build's C chunk
+        msnap = snap.parent / "ui1200M.snap"
+        if not msnap.exists() or pathlib.Path(f"{msnap}.section_3_MAIN_OS.bin").exists():
+            msnap = snap
+        mruns = [("build", "roundtrip", False, []), ("stock", "roundtrip", True, []),
+                 ("negative", "roundtrip", True, ["--types-last", "20"]),
+                 ("type", "type", False, []), ("type-stock", "type", True, []),
+                 ("type-negative", "type", True, ["--block-save"])]
+        mcmds = [[a.venv, "-u", "scripts/emu_mirror.py", "--scenario", sc, "--build", bdir, "--snapshot", msnap,
+                  "--png-dir", mdir / nm, "--json", mdir / f"{nm}.json"] + (["--stock"] if st else []) + extra
+                 for nm, sc, st, extra in mruns]
+
+        def mirror_body(tdir):
+            res = {}
+            for (nm, _sc, _st, _x), cmd in zip(mruns, mcmds):
+                rc, out = run(f"mirror {nm}", cmd, logs, env=EMU_ENV, trace=tdir)
+                got = re.findall(r"^emu_mirror \w+: (\{.*\})$", out, re.M)
+                if not got:
+                    return False, f"{nm}: no result (rc {rc}): {out[-600:]}"
+                res[nm] = json.loads(got[-1])
+                if res[nm].get("faults"):
+                    return False, f"{nm}: faults {res[nm]['faults']}"
+            b, s0, neg = res["build"], res["stock"], res["negative"]
+            why = []
+            if not s0.get("ok"):
+                why.append(f"stock control failed: {s0.get('bad')[:3]} defaults {s0.get('defaults')}")
+            if neg.get("ok") or not neg.get("bad"):
+                why.append("negative control passed: the step cannot see a type lost by LOAD")
+            if not b.get("ok"):
+                why.append(f"types lost: {b.get('bad')[:4]}, defaults {b.get('defaults')}, "
+                           f"restore {b.get('restore_ok')}, converted {b.get('converted')}, kits {b.get('kits')}")
+            if b.get("types") != list(range(-1, b.get("types_last", -2) + 1)):
+                why.append(f"not every type tried: {b.get('types')}")
+            t, ts, tn = res["type"], res["type-stock"], res["type-negative"]
+            if not ts.get("ok"):
+                why.append(f"type: stock control failed: changed {ts.get('changed')}")
+            if tn.get("ok") or tn.get("changed"):
+                why.append("type: negative control passed: the step cannot see a type that never reaches the mirror")
+            if not t.get("ok"):
+                why.append(f"type: MACHINE SEL's commit did not reach the mirror: plan {t.get('plan')}, "
+                           f"changed {t.get('changed')}, held {t.get('held')}")
+            return not why, ("; ".join(why) if why else
+                             f"{len(b['types'])} types (-1..{b['types_last']}) on {b.get('sounds', 32)} sounds: serialised, restored "
+                             "by stock's restore, serialised again: every type back, version 3, kits version 4 and "
+                             f"tail magic, 0 default constructors; stock -1..4 the same; stock's bound with ours loses "
+                             f"{len(neg['bad'])} (the step sees a loss); MACHINE SEL's commit of types {[ty for _, ty in t['plan']]} "
+                             f"reaches the active kit's record (kit {t['kits_changed']}) and nothing else, as stock's "
+                             "does; with the mirror's SAVE job stopped it does not (the step sees it)")
+        later("mirror", "the working project's mirror: every machine type through SAVE and LOAD (ColdFire)", "the working project's mirror: every machine type through SAVE and LOAD (ColdFire)",
+              [*mcmds, sorted(EMU_ENV.items())], mirror_body)
+
         # 6s. parameter slides (docs/design/modulation/slides.md, scripts/emu_slides.py): on the ColdFire, a trig's
         # locks applied as the frame ISR's note block applies them, then the real frame ISR every
         # frame: with SLIDE on, FILTER FREQ and FM TONE's FDBK ramp to the trig's locks over SLEN,
@@ -5359,7 +5648,9 @@ def main() -> int:
             return True, (f"{last[6:]}: recorder trigs and a slide through SAVE/LOAD byte for byte; the buffers on "
                           f"with a directory, a manual recording kept clear of a buffer's plan; over two passes "
                           f"the trig fires each pass and the one-shot once (then spent), each a take sent to the "
-                          f"DSP, the voice on buffer 1; ARM OFF fires nothing; the LED site ours; record 244 BUF "
+                          f"DSP, the voice on buffer 1; ARM OFF fires nothing; v0.86 the Octatrack's one-shots (one take "
+                          f"spends every one-shot of the track, in every pattern; YES YES and a project change "
+                          f"re-arm) and a trig restarting its buffer's running take; the LED site ours; record 244 BUF "
                           f"on FLEX only; FUNC + VOICE opens FLEX REC, its LEDs the trigs; SAMP never glides; "
                           f"CHAN, FILE NAME; the Monomachine's TUNE")
         later("flexcore", "FLEX on the ColdFire: recorder trigs, ARM, the panel, an older BOUNCE track's trigs (ColdFire)",
@@ -5832,7 +6123,40 @@ def main() -> int:
         # depth (+30); NO back to PERFORM, where A turned moves macro A; FUNC + YES twice: PERF MUTE on
         # and off; FUNC + A pushed: macro A back to 0; [MOD] + [FX] again: closed. Every screen drawn,
         # each its own
-        if "pf_poll" in lay:
+        if "pf_poll" in lay and "pf_off" in lay:
+            # v1.02 (the owner, 2026-12-13): PERFORM switched off (perf.c PF_ON 0). [FX] alone, [MOD] held + [FX],
+            # then A pushed and turned: nothing of ours ever comes up, PERFORM is never opened, pf_off reads 1
+            L = {n: lay[n] for n in ("pf_ui", "pf_opens", "pf_off")}
+            M = lambda n, k=4: f"mem:{L[n]:#x}:{k}"                       # noqa: E731
+            ps = ["wait:6", "tap:5", "wait:20", M("pf_ui"),
+                  "press:6", "wait:10", "tap:5", "wait:20", "release:6", "wait:10", M("pf_ui"), M("pf_opens"),
+                  "tap:41", "wait:20", "spin:0:20", "spin:5:2", "spin:6:2", "wait:10", M("pf_ui"), M("pf_off"), "png:off"]
+            pf_js = work / "perform.json"
+            pf_cmd = [a.venv, "-u", "scripts/emu_waverider_menu.py", "--root", ROOT, "--build", bdir,
+                      "--snapshot", snap, "--steps", ",".join(ps), "--png-dir", work / "perform", "--json", pf_js]
+
+            def pf_body(tdir):
+                rc, out = run("PERFORM", pf_cmd, logs, env=EMU_ENV, trace=tdir)
+                if rc != 0 or not pf_js.exists():
+                    return False, out[-900:]
+                mem = json.loads(pf_js.read_text())["memory"]
+
+                def seq(addr):
+                    a_ = hex(addr)
+                    ks = sorted((k for k in mem if k == a_ or k.startswith(a_ + "@")),
+                                key=lambda k: int(k.split("@")[1]) if "@" in k else -1)
+                    return [struct.unpack(">i", bytes.fromhex(mem[k]))[0] for k in ks]
+                ui, opens, off = seq(L["pf_ui"]), seq(L["pf_opens"]), seq(L["pf_off"])
+                facts = {"pf_off reads 1": off == [1],
+                         "nothing of ours up after [FX], [MOD] + [FX], A pushed and turned": ui == [0, 0, 0],
+                         "PERFORM never opened": opens == [0]}
+                good = all(facts.values())
+                return good, ("PERFORM is off: [MOD] + [FX] opens nothing of ours, the knobs reach nothing of ours"
+                              if good else json.dumps({k: v for k, v in facts.items() if not v}) + f" ui={ui} opens={opens} off={off}")
+            later("perform", "PERFORM: [MOD] + [FX], the macros, MODULATION SETUP, PERF MUTE (ColdFire)",
+                  "PERFORM: [MOD] + [FX], the macros, MODULATION SETUP, PERF MUTE (ColdFire)",
+                  [pf_cmd, sorted(EMU_ENV.items())], pf_body)
+        elif "pf_poll" in lay:
             L = {n: lay[n] for n in ("pf", "pf_ui", "pf_sel", "pf_mute", "pf_opens")}
             M = lambda n, k=4: f"mem:{L[n]:#x}:{k}"                       # noqa: E731
             ps = ["wait:6", "tap:5", "wait:20", M("pf_ui"), "png:fx_alone",
@@ -5905,6 +6229,13 @@ def main() -> int:
                 r = json.loads(res.read_text())
                 facts = r.get("facts", {})
                 good = bool(r.get("ok")) and len(facts) >= 10 and all(facts.values())
+                if "pf_off" in lay:                    # v1.02: PERFORM off (emu_perform.py's own facts say so)
+                    good = good and any(k.startswith("2off") for k in facts)
+                if "pf_off" in lay and good:
+                    return good, ("PERFORM off: no macro offset reaches a cell or a voice; each project's macros still "
+                                  "written after two seconds into their own sectors, read on LOAD and at power-on, reset "
+                                  "by NEW, a corrupted copy falls back, nothing written under ERASE's lock, every write "
+                                  "in its region")
                 return good, ("the macros' offsets land on the mirror exactly and come off again; each project's "
                               "macros written after two seconds into their own sectors, read on LOAD and at power-on, "
                               "reset by NEW, a corrupted copy falls back, nothing written under ERASE's lock, every "
@@ -5937,6 +6268,29 @@ def main() -> int:
             later("insmove", "the inserts' records moved off upstream's sectors, old projects converted (ColdFire)",
                   "the inserts' records moved off upstream's sectors, old projects converted (ColdFire)",
                   [im_cmd, sorted(EMU_ENV.items())], im_body)
+
+        # 2026-12-05 (the DN2: TAPE on T2-T5 came back on a project that never had them): record 128 names the project
+        # it was written for and comes back only with the project stock restored, else that project's own record
+        # (csrc/inserts/store.c W_OWN; scripts/emu_ins_owner.py): today's case, the unsaved edit kept, an old record
+        # refused, SAVE / LOAD / NEW as before, no more +Drive writes
+        if "ins_st_moved" in lay:
+            io_syms = work / "insowner_syms.json"
+            io_syms.write_text(json.dumps(lay))
+            io_cmd = [a.venv, "-u", "scripts/emu_waverider_menu.py", "--root", ROOT, "--build", bdir,
+                      "--snapshot", snap, "--steps", f"link16:{io_syms}:insowner", "--png-dir", work / "insowner"]
+
+            def io_body(tdir):
+                rc, out = run("insowner", io_cmd, logs, env=EMU_ENV, trace=tdir)
+                res = work / "insowner" / "link16_insowner.json"
+                if rc != 0 or not res.exists():
+                    return False, f"the harness did not finish (rc {rc})"
+                r = json.loads(res.read_text())
+                bad = [k for k, v in r.get("facts", {}).items() if not v]
+                return (bool(r.get("ok")) and len(r.get("facts", {})) >= 8 and not bad), (
+                    f"{len(r.get('facts', {}))} facts" if not bad else f"failed: {bad} notes={r.get('notes')}")
+            later("insowner", "the inserts' working copy comes back only with the project stock restored (ColdFire)",
+                  "the inserts' working copy comes back only with the project stock restored (ColdFire)",
+                  [io_cmd, sorted(EMU_ENV.items())], io_body)
 
         # v0.69.2 (the User: "our +Drive data lives where upstream names nothing"): csrc/sampler/dmove.c moves our
         # tunings (to upstream's 0x6E0400), the bank lists (back to upstream's 0x6E0600 / 0x6F0800), the wishes record
@@ -6093,6 +6447,25 @@ def main() -> int:
               "PARA with UNISON through both processors: a copy of the chord on each unison voice (coupled)",
               [[c for _n, c in pu_runs], sorted(EMU_ENV.items())], pu_body)
 
+        # 2026-12-14 (the up099 merge, upstream v0.99's slotedge on ANALOG 2 / JUNO): a PARA voice's row (frame words
+        # 50..61) reaches the DSP exactly as pv_out wrote it, with an LFO, a route of our matrix and a sliding lock on
+        # those words (each also moving a word of its own, the control): pv_out runs after them (scripts/emu_pararow.py)
+        pr_runs = [(name, [a.coupled_py, "-u", "scripts/emu_pararow.py", "--build", a.build, "--stock", a.stock,
+                           "--snapshot", snap, "--engine", str(ty), "--json", work / f"pararow_{name}.json"])
+                   for name, ty in (("analog2", 51), ("juno", 57))]
+
+        def pr_body(tdir):
+            for name, cmd in pr_runs:
+                rc, out = run(f"para row ({name})", cmd, logs, env=EMU_ENV, trace=tdir)
+                last = out.strip().splitlines()[-1] if out.strip() else ""
+                if rc != 0 or not last.startswith("PASS"):
+                    return False, f"{name}: " + out[-1500:]
+            return True, ("ANALOG 2 and JUNO: a held chord's row reaches the DSP as pv_out wrote it in every frame, with an "
+                          "LFO, a matrix route and a sliding lock on its words (each moving its control word)")
+        later("pararow", "PARA's row as pv_out wrote it, whatever modulates those words (ColdFire)",
+              "PARA's row as pv_out wrote it, whatever modulates those words (ColdFire)",
+              [[c for _n, c in pr_runs], sorted(EMU_ENV.items())], pr_body)
+
         # 2026-11-18 (v0.59.1 on the unit: chords never ended, joined notes ended a frame after they joined, no key-up
         # released a member): PARA chords of 3, 4, 6 and 8 notes played on the KEYBOARD 0, 1, 5 and 20 ms apart through
         # the ColdFire's own UI, ISR and allocator: one start and N - 1 joins, every note held to its own key-up, the
@@ -6151,6 +6524,29 @@ def main() -> int:
             later("flexplay", "FLEX buffers played by a ONESHOT track, on both processors (coupled)",
                   "FLEX buffers played by a ONESHOT track, on both processors (coupled)",
                   [fp_cmd, sorted(EMU_ENV.items())], fp_body)
+
+        # v0.87 (QA E, 2026-12-05; the Octatrack's way, flex-ot): trigs on steps 1 and 2, R.LEN 2: the
+        # second starts the running take again; the DSP records on through it and the take is the
+        # input from the restart, whole (emu_coupled_flex.py --restart, R1..R4). Its first run found
+        # the status bug (rec_rt_take lost to another command's echo: the restart refused as a manual
+        # take's turn, R1); rt_buf_live fixed it
+        if "rt_trig" in lay:                                     # every build with FLEX
+            fr_js = work / "flexrestart.json"
+            fr_cmd = [a.coupled_py, "-u", "scripts/emu_coupled_flex.py", "--build", a.build, "--stock", a.stock,
+                      "--snapshot", snap, "--restart", "--json", fr_js]
+
+            def fr_body(tdir):
+                rc, out = run("flexrestart coupled", fr_cmd, logs, env=EMU_ENV, trace=tdir)
+                last = out.strip().splitlines()[-1] if out.strip() else ""
+                if rc != 0 or not last.startswith("PASS"):
+                    return False, out[-900:]
+                return True, ("on the ColdFire and the DSP together: a recorder trig into the running take "
+                              "starts it again (none refused), the DSP records on through it and stops once, "
+                              "the entry holds the restarted take's R.LEN, and the take is the input from the "
+                              "restart, its start and end at one lag")
+            later("flexrestart", "FLEX: a recorder trig restarts the running take, on both processors (coupled)",
+                  "FLEX: a recorder trig restarts the running take, on both processors (coupled)",
+                  [fr_cmd, sorted(EMU_ENV.items())], fr_body)
 
         # v0.76 (Dubmaster: FLEX takes a tick late on playback): SRC IN fed a known noise, a fresh
         # note on track 1's step 2 and a recorder trig on the same step, the pattern playing (a step
@@ -6235,6 +6631,43 @@ def main() -> int:
                               "crossfade (v1.0.1): the TO MAIN bit flips only while T's block is silent, the USB gain and "
                               "LEVEL step at most 1/8 a block")
             later("cuebus", "CUE DIM / BRIGHT: the cued track out of the DSP's main-bus loop, its own block kept, on both processors (coupled)", "CUE DIM / BRIGHT: the cued track out of the DSP's main-bus loop, its own block kept, on both processors (coupled)", [cb_cmd, sorted(EMU_ENV.items())], cb_body)
+
+        # v0.95 (RIFT v0.54's 91a0a7ed0): HEAPTRAP's negative control: stock's free called on the allocator's own
+        # state on the build must fail its process (exit 98), so every other emulator step's HEAPTRAP can fail
+        hp_cmd = [a.venv, "-u", "scripts/emu_heaptrap_control.py", "--build", bdir, "--snapshot", snap]
+
+        def hp_body(tdir):
+            rc, out = run("heaptrap control", hp_cmd, logs, env=EMU_ENV, trace=tdir)
+            last = out.strip().splitlines()[-1] if out.strip() else ""
+            if rc != 0 or not last.startswith("PASS"):
+                return False, out[-600:]
+            return True, ("stock's free called on the allocator's own state: the guard fails that process (exit 98), "
+                          "so every other emulator step's HEAPTRAP can fail")
+        later("heaptrap", "HEAPTRAP: its negative control (ColdFire)", "HEAPTRAP: its negative control (ColdFire)",
+              [hp_cmd, sorted(EMU_ENV.items())], hp_body)
+
+        # v0.96 (Ericxgao, PR #6 item 1; csrc/sampler/recclear.S, docs/record-clear.md): live recording's
+        # step clear in one setter call. The same live take on the build and on it with the hook's 8 bytes
+        # put back to stock: patterns and kit identical byte for byte; and --break (a wrong mask) must FAIL
+        rc_cmd = [a.venv, "-u", "scripts/emu_recclear.py", "--build", bdir, "--snapshot", snap,
+                  "--venv", a.venv]   # (its default is upstream's digikit venv path: absent here)
+
+        def rc_body(tdir):
+            rc, out = run("recclear", rc_cmd, logs, env=EMU_ENV, trace=tdir)
+            if rc != 0 or "each fact passed" not in out:
+                return False, out[-900:]
+            rcb, outb = run("recclear --break", rc_cmd + ["--break"], logs, env=EMU_ENV, trace=tdir)
+            if rcb == 0 or "FAIL  3 " not in outb:
+                return False, "the negative control (a wrong mask in the batch) did not fail fact 3: " + outb[-600:]
+            facts_ = [ln for ln in out.splitlines() if ln.startswith("PASS")]
+            return True, "; ".join(f.split(": ", 1)[1] for f in facts_) + "; a wrong mask fails it"
+        later("recclear", "live recording's step clear in one call: patterns identical to stock's, and its control (ColdFire)",
+              "live recording's step clear in one call: patterns identical to stock's, and its control (ColdFire)",
+              [rc_cmd, sorted(EMU_ENV.items())], rc_body)
+
+        # v0.96's step fastpaths (PR #6's compiled checks of v0.79's PERFORM and tuning idle paths) is not here: those
+        # idle skips were dropped in our v0.79.1 merge, with test/test_interrupt_fastpaths.py (the User's rule: only
+        # the worst-case frame counts; docs/history/upstream-history.md v0.79 "For us")
 
         # v0.48 (impbox, the owner: "exact dt2"): STRT, LEN, LOOP's fine records (fmt.c
         # smp_fine), on the ColdFire emulator: swapped in on ONESHOT/STRETCH/REPITCH/BOUNCE,
@@ -6403,6 +6836,24 @@ def main() -> int:
                        "stock (ColdFire)")
             later("longkeys", lk_what, lk_what, [lk_cmd, sorted(EMU_ENV.items())], lk_body)
 
+        # 6m2d3a. 2026-12-15 (the User: "a double press on the PRESET key opens the preset list directly"): csrc/inserts/ovw.c.
+        # scripts/emu_preset_double.py: one tap the stock menu; two taps within 0.3 s the preset list (stock's own LOAD of the
+        # menu), pixel for pixel stock's menu + YES, whatever item the menu's cursor is on; two taps far apart the menu opened
+        # and closed; stock 1.12 the control
+        if "ovw_preset_dbl" in lay:
+            pd_work = work / "preset2x"
+            pd_cmd = [a.venv, "-u", "scripts/emu_preset_double.py", "--build", a.build, "--snapshot", snap,
+                      "--work", pd_work]
+
+            def pd_body(tdir):
+                rc, out = run("preset2x", pd_cmd, logs, env=EMU_ENV, trace=tdir)
+                good = rc == 0 and "PRESET DOUBLE OK" in out
+                return good, ("[PRESET] twice: the preset list as the menu's LOAD; once or far apart: stock's menu" if good else
+                              "\n".join(l for l in out.splitlines() if "BAD" in l)[-900:] or out[-900:])
+            pd_what = ("[PRESET] pressed twice (the second within 0.3 s of the first tap's release) opens the preset list, "
+                       "whatever the menu's cursor; one tap and two far apart are stock's menu (ColdFire)")
+            later("preset2x", pd_what, pd_what, [pd_cmd, sorted(EMU_ENV.items())], pd_body)
+
         # 6m2d3b. 2026-12-01 (the User: "All our own pages/overlays: NO always exits"): scripts/emu_no_exits.py: each page
         # or overlay of ours opened from its stock page, NO tapped: closed, the stock page under it exactly as before;
         # stock 1.12 (ui1200M) the control: NO on those stock pages changes nothing
@@ -6472,6 +6923,20 @@ def main() -> int:
             us_what = dict(EMU)["usbstall"]
             later("usbstall", us_what, "the USB SysEx stall (ColdFire)", [us_cmd, sorted(EMU_ENV.items())], us_body)
 
+        # 6m2d6a. 2026-12-05 (docs/design/sampling/cue-usb.md section 12): scripts/emu_usb_cue4.py, USB CUE's 4 channels to a
+        # high-speed host and USB AUDIO/MIDI byte for byte stock's (control: stock's image)
+        if "usbcue4" in lay:
+            u4_work = work / "usbcue4"
+            u4_cmd = [a.venv, "-u", "scripts/emu_usb_cue4.py", "--build", a.build, "--snapshot", snap, "--work", u4_work]
+
+            def u4_body(tdir):
+                rc, out = run("usbcue4", u4_cmd, logs, env=EMU_ENV, trace=tdir)
+                good = rc == 0 and "USBCUE4 OK" in out
+                return good, ("USB AUDIO/MIDI: stock's bytes; USB CUE: 4 channels, whole frames, in order; re-enumeration on a hand change"
+                              if good else "\n".join(ln for ln in out.splitlines() if "BAD" in ln)[-900:] or out[-900:])
+            u4_what = dict(EMU)["usbcue4"]
+            later("usbcue4", u4_what, "USB CUE's 4 channels (ColdFire)", [u4_cmd, sorted(EMU_ENV.items())], u4_body)
+
         # 6m2d6b. 2026-11-29 (docs/design/system/usb-fs-audio.md): scripts/emu_usb_fs.py, hook P at 0x40006f94: mode 5's SETUP
         # packets with the port speed forced to full speed and to high speed, against stock's own image
         if "usbfs_rec" in lay:
@@ -6503,6 +6968,25 @@ def main() -> int:
                               else "\n".join(l for l in out.splitlines() if "BAD" in l)[-900:] or out[-900:])
             xp_what = dict(EMU)["xferpause"]
             later("xferpause", xp_what, "the transfer pause (ColdFire)", [xp_cmd, sorted(EMU_ENV.items())], xp_body)
+
+        # 6m2d8. 2026-12-12: our +Drive sectors and stock's DMA (scripts/emu_dma_secs.py). Stock's block read fills a
+        # 16-aligned whole-sector destination by eSDHC DMA, and the RAM guard refuses a DMA write into a chunk the build
+        # places; the steps above that take these paths play the +Drive from Python (a harness write, never DMA to the
+        # guard) or read zeros into zeros. Here every path runs stock's own read against the emulated card holding bytes
+        # that are never zero: no destination inside a placed chunk (pages.DMA_SEC), the RAM guard in the process
+        if "mt_slotchk_load_hook" in lay:
+            ds_work = work / "dmasecs"
+            ds_cmd = [a.venv, "-u", "scripts/emu_dma_secs.py", "--build", a.build, "--snapshot", snap, "--work", ds_work]
+
+            def ds_body(tdir):
+                rc, out = run("dmasecs", ds_cmd, logs, env=EMU_ENV, trace=tdir)
+                good = rc == 0 and "DMA SECS OK" in out
+                return good, ("every path's reads by stock's own driver, its DMA, none into a placed chunk; the RAM guard "
+                              "quiet" if good
+                              else "\n".join(l for l in out.splitlines() if "BAD" in l or "CODEGUARD" in l)[-900:]
+                              or out[-900:])
+            later("dmasecs", dict(EMU)["dmasecs"], "our +Drive sectors and stock's DMA (ColdFire)",
+                  [ds_cmd, sorted(EMU_ENV.items())], ds_body)
 
         # 6m2e. 2026-11-20 (the User on the unit: "cpu is 94%", "we need to optimise mixer pages"): stock redraws the
         # MIXER pages in full 30 times a second and our meters with every draw; the User: "10 per sec is fine" (held in
@@ -6661,6 +7145,23 @@ def main() -> int:
                     ok, d = sharc_box[k] if k < len(sharc_box) else (False, "did not run: an earlier part failed")
                     gate(f"SHARC runner: {','.join(steps)}", ok, d)
                     ran.add("sharc:" + "+".join(steps))
+
+        # December stability plan (2026-12-11, upstream v0.97): the DSP's memory, from every part's record
+        # (scripts/sharc_memmap.py): no word of ours shared outside docs/memmap.json's reviewed shares, and no object
+        # touching memory outside its reviewed footprint (docs/memmap-footprint.json). After the parts: they made the
+        # records. dn2-wishes (2026-12-13): outside the runner's block, so a run whose parts were all reused (their
+        # records in out/memmap from the per-step runs) or an --only memmap run still checks them; every record must
+        # have been made on this tree's DSP objects (--same-code); never reused (docs/memmap*.json are its inputs alone)
+        if wanted("memmap") and all(ok for ok, _ in sharc_box):
+            have, missing = gate_sharc.memmap_files()
+            if missing:
+                gate("DSP memory map", False, f"no record for the parts {missing}: run them again (out/memmap/)")
+            else:
+                rc_m, out_m = run("memmap", [a.sharc_py or sys.executable, "scripts/sharc_memmap.py", "--merge",
+                                             *map(str, have), "--same-code", "--out", work / "memmap.json"], logs)
+                gate("DSP memory map", rc_m == 0, "every shared word reviewed, every object inside its footprint"
+                     if rc_m == 0 else out_m.strip()[-800:])
+            ran.add("memmap")
 
     except Stop as s:
         for proc in list(LIVE):                 # the SHARC runner, if it is still going

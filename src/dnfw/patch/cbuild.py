@@ -43,6 +43,21 @@ OBJDUMP_NAMES = ("m68k-linux-gnu-objdump", "m68k-elf-objdump", "m68k-none-elf-ob
 # every build is disassembled and checked here, where it cannot be skipped.
 SCALE8 = re.compile(r":[lw]:8\)")
 
+# 2026-12-05 (Wishes 1.0.1, EXCEPTION V0B M5 at fxp_words + 2 on the DN2): the DN2's ColdFire is an MCF5441x, which
+# has NO floating-point unit (NXP MCF5441x Reference Manual MCF54418RM rev. 5, Table 3-9, D0 hardware configuration:
+# "FPU ... 0 FPU execute engine not present in core. (This is the value used for this device.)"). -mcpu=5475 names a
+# V4e with an FPU, so GCC compiled float C to FPU instructions, gas assembled them and the emulator's generic m68k
+# core ran them; the instrument took a Line-F trap (vector 11). Two guards, as for the scale factor of 8:
+# - FPU_OP: an FPU instruction (F-line, coprocessor 1: its first word 0xF2xx or 0xF3xx) anywhere in the link's
+#   disassembly is a build failure. Other F-line words the core has (cpushl, intouch, wddata, wdebug: 0xF4xx,
+#   0xFBxx) are not matched;
+# - SOFT_FLOAT: any of libgcc's soft-float helpers in the link is a build failure too (some float operations are
+#   calls even with -mcpu=5475; this toolchain's libgcc is one multilib, built for the 68020: not ColdFire code).
+# -mcpu stays 5475 and -msoft-float is NOT used: measured 2026-12-05 it changes integer code as well (the Wishes C
+# chunk got a scale-8 instruction, Multitone's stage-1 kernel grew 16 bytes past its MBHO mark). No float in the C.
+FPU_OP = re.compile(r"^\s*[0-9a-f]+:\s+f[23][0-9a-f]{2}\b", re.M)
+SOFT_FLOAT = re.compile(r"^__(?:\w+[sdxt]f[23]?|fix(?:uns)?[sdxt]f[sdt]i)$")   # __mulsf3, __floatsisf, __fixdfsi ...
+
 CFLAGS = (
     f"-mcpu={CPU}", "-Os", "-std=gnu11", "-ffreestanding", "-fno-builtin", "-nostdlib",
     "-fno-pic", "-fno-common", "-fno-tree-loop-distribute-patterns",
@@ -226,6 +241,19 @@ def _refuse_unrunnable(tool: CToolchain, elf: Path) -> None:
             "Split the 8-byte-strided array into parallel arrays, or index it "
             "through an explicit pointer (csrc/lfo4/carry.c has the worked case)."
             % (len(bad), ("\n    ").join(bad[:8])))
+    fpu = fpu_lines(r.stdout)
+    if fpu:
+        raise AssemblyError(
+            "this build contains %d FPU instruction(s); the DN2's ColdFire (MCF5441x) has no FPU and "
+            "traps on them (EXCEPTION V0B, Line-F):\n    %s\n"
+            "Use integer or fixed-point arithmetic (csrc/fxpage/fxp.c has the worked case)."
+            % (len(fpu), ("\n    ").join(fpu[:8])))
+
+
+def fpu_lines(disassembly: str) -> list[str]:
+    """-> the lines of an objdump disassembly whose instruction is an FPU one (FPU_OP)"""
+    return [m.group(0).strip() + "  " + ln.split("\t")[-1].strip()
+            for ln in disassembly.splitlines() for m in [FPU_OP.match(ln)] if m]
 
 
 def require_toolchain() -> CToolchain:
@@ -281,8 +309,6 @@ def build(sources: list[Path], *, base: int, entries: list[str] = (),
         if r.returncode:
             raise AssemblyError(_clean(r.stderr) or "objcopy failed")
 
-        _refuse_unrunnable(tool, elf)
-
         r = tool.run(tool.nm, ["--defined-only", tool.path_for(elf)])
         if r.returncode:
             raise AssemblyError(_clean(r.stderr) or "nm failed")
@@ -292,6 +318,12 @@ def build(sources: list[Path], *, base: int, entries: list[str] = (),
             if m:
                 symbols[m.group(3)] = int(m.group(1), 16)
                 kinds[m.group(3)] = m.group(2)
+        soft = sorted(n for n in symbols if SOFT_FLOAT.match(n))
+        if soft:
+            raise AssemblyError(f"float arithmetic in the C: libgcc's soft-float helpers were linked ({', '.join(soft)}); "
+                                "the DN2's ColdFire has no FPU and these are 68020 code: use integers "
+                                "(csrc/fxpage/fxp.c has the worked case)")
+        _refuse_unrunnable(tool, elf)          # (after: linked soft-float helpers would read as 68020 modes)
 
         image = binout.read_bytes() if binout.exists() else b""
         want = symbols["__image_end"] - base

@@ -106,6 +106,38 @@ def scenario_steps(lay) -> list[str]:
     return st
 
 
+# 2026-12-08 (LFO 4 as the MOD key's 4th page, csrc/matrix/l4mod.c): the ENV2 record (wishes tag 0x11, 8 bytes) of a sound
+# written through wish_put: byte 6 = 2 is OFF = LFO 4 on, byte 6 = 1 is RESET = off. The 8 bytes are staged in free DDR
+# (0x47F00000, the top of the 128 MiB: nothing of the firmware's lives there)
+ENV_TAG, STAGE = 0x11, 0x47F00000
+
+
+def lfo4_steps(lay, track: int, on: bool) -> list[str]:
+    """track T's LFO 4 on (OFF) or off (RESET), through the record's own setter"""
+    if "wish_put" not in lay:
+        return []
+    rec = bytes([90, 5, 64, 2, 30, 1, 2 if on else 1, 27])
+    return [f"poke:{STAGE:#x}:{rec.hex()}", f"call:{lay['wish_put']:#x}:sound{track}:{ENV_TAG:#x}:{STAGE:#x}:8"]
+
+
+def lfo4_page_steps(rnd) -> list[str]:
+    """MOD taps (the page keys of the MOD view, whose list becomes four long), a track switch (TRK held, a TRIG key: tracks
+    1..4, LFO 4 on for 1 and 3 only), LFO 4 switched on and off under the page, the knobs and pushes of the page"""
+    kind = rnd.randrange(6)
+    if kind == 0:
+        return ["tap:6", "wait:3", "tap:6", "wait:3", "tap:6", "wait:3", "tap:6"]
+    if kind == 1:
+        return ["tap:6", "wait:3", "tap:6", "wait:3", "tap:6", "wait:3", "tap:6", "wait:3", "press:16",
+                f"tap:{25 + rnd.randrange(4)}", "release:16"]
+    if kind == 2:
+        return ["press:16", f"tap:{25 + rnd.randrange(4)}", "release:16", "wait:4"]
+    if kind == 3:
+        return ["tap:6"]
+    if kind == 4:
+        return [f"turn:{rnd.randrange(8)}:{rnd.choice((-3, -1, 1, 3))}", "wait:2", f"turn:{rnd.randrange(8)}:{rnd.choice((-1, 1))}"]
+    return [f"tap:{41 + rnd.randrange(8)}"]
+
+
 def pool_steps(lay) -> list[str]:
     """gate 6h's pool: four slots (one empty), two folders, long names, overviews"""
     from dnfw.sampler import machines as SMx
@@ -143,6 +175,7 @@ def seed_steps(lay, seed: int, n: int, real_isr: bool = False) -> list[str]:
     st += [f"poke:{KIT + 52 + SOUND * t + 0x6A:#x}:{rnd.choice((1, 2, 3, 4)):02x}00" for t in range(16)]
     st += [f"poke:{KIT + 52 + SOUND * t + SLCE_AT:#x}:0000" for t in range(16)]      # v0.38: SLCE at NOTE
     st += pool_steps(lay) + ["wait:6", "tap:2", "wait:8", "alive:start"]
+    st += lfo4_steps(lay, 0, True) + lfo4_steps(lay, 2, True)
 
     def turn():
         v = rnd.choice((0, 1, 2, 3, 4, 5, 9, 60, 127))
@@ -175,6 +208,9 @@ def seed_steps(lay, seed: int, n: int, real_isr: bool = False) -> list[str]:
         (1, lambda: chord_steps(rnd.sample(range(16), 4))),
         (1, lambda: ["tap:53"]),                                                  # ARP
         (3, lambda: [f"seq:{rnd.choice((1, 2, 4))}"]),
+        # 2026-12-08: LFO 4's page (MOD taps and track switches with LFO 4 on, its switch under the page)
+        (4, lambda: lfo4_page_steps(rnd)),
+        (1, lambda: lfo4_steps(lay, rnd.choice((0, 1, 2, 3)), bool(rnd.randrange(2)))),
     ]
     weights = [w for w, _ in acts]
     for i in range(n):

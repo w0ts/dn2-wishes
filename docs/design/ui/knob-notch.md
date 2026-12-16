@@ -61,3 +61,36 @@ Depths are kept on whole units (the first turn drops a fraction); the top end st
 
 Per UI item: a type test. Per knob-driven write: a table lookup and a few compares. Nothing per frame, nothing on the
 DSP. RAM: 8 x 32 bytes of knob state and nine counters, in our image's .data.
+
+## FUNC + turn: as stock (the User, 2026-12-10: "i want our pages to work as stock!")
+
+2026-12-07's steps of 4 and 10 % are gone. With FUNC held, a knob-driven turn on our pages does what stock's pages do
+(`kn_func_rec`, `kn_func_dep` in notch.c). Stock 1.12, measured in the emulator (`scripts/emu_func_turn.py`,
+`scripts/emu_func_trace.py`, stock's page knob handler 0x4006750c..): each record id has a kind (0x4243425C + 68 x id);
+its knob step (0x4011364e, table at kind + 16) gives a step about every 20 counts, never a plain one, and with FUNC held
+each step goes to the kind's jump (kind + 64, called on kind + 52 with the value, the step's sign, min, max, default):
+
+| stock jump | what a FUNC + turn does | stock knobs (measured) |
+|---|---|---|
+| 0x400bbd32 default | to the record's default, then stays | FLTR DEC SUS REL ENV, RES; AMP ATK HOLD DEC REL; FLTR 2/2 D E F; SYN 2/2, 3/3 levels |
+| 0x400bbddc / 0x400bbe1e middle | min / centre / max, in the turn's way | AMP PAN, LFO FADE SPH DEP, FLTR G |
+| 0x400bbd20 end | min or max, by the turn's way | |
+| own stops | FREQ octaves (48 60 72 84 127), LFO SPD and MULT, VOL 0 / 100 / 127, SYN ratios by 12 or 40 | |
+| choices | one a step | LFO WAVE MODE, AMP 0..1 |
+| none | the plain turn / nothing | FLTR A (FUNC + A is another parameter), DEL |
+
+Ours, each from its stock record:
+
+| our page | record whose jump it uses |
+|---|---|
+| ENV2 (AMP 2/2) | its stock AMP record (62..66, 73, 74); H (the attenuverter) LFO1 DEP's (83): 0 %, then -100 % / +100 % |
+| LFO 4 (MOD 4/4) | LFO1's records, place by place, as on LFO1's page |
+| FILTER 2 (FLTR 3/4, 4/4) | the place's stock record (`f2_page.c` REC, `f2_rec_*` by type); MIX and DRIV, PAN's (71); DEL turns as ever |
+| a route's depth (routes popup, DEST popup) | LFO1 DEP's: 0 (the route deleted, as a turn to 0), then -100 % / +100 % |
+| our machines' plain controls (func_kind NONE) | FLTR DEC's (46): to the control's default, as stock SYN's plain knobs (`KN_REC_DEF`; the User's choice, 2026-12-10) |
+
+- The guard is the notch's (`kn_funcing`: a knob item handled, by its own task, FUNC held). CC, NRPN, Overbridge, loads
+  and the sequencer are never stepped. With FUNC held the notch has no hold.
+- The rate is stock's: `KL_STEP` on our knob state (the list rows' rest, refilled at stock's knob tick).
+- Left as they are: stock's ids, TUNE of the sample machines, the existing FUNC meanings (FUNC + G FILTER 2 SEL, FUNC + E /
+  H zero crossing, FUNC + E slice grid, FUNC + pushed knob, choices, FM+ ratios, FX page 2, FLEX R.LEN).

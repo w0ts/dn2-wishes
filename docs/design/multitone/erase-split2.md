@@ -57,7 +57,7 @@ repository's `spec/data-rule.md`, `identity.md`, `envelope.md`, `boot-rule.md`, 
 | 0x600000 .. 0x6FFFFF | DN2Q, DN2J, DN2K, DN2T, DN2P, DN2B, DN2S | 2 DPAT | **Wishes** (its line implements them) | DPAT's, shared with Wishes |
 | 0x6F0000 .. 0x6F0700, 0x6FF800 .. 0x6FF804 | DN2X, DN2F (the library's index extension, folders 64..127) | 2 | Wishes | **samples** |
 | 0x700000 .. CEIL-1 | DN2L the library | 2 | Wishes | **samples** |
-| CEIL .. END | the top 1 GiB, registered ranges from the end down (none yet); old samples above the ceiling | - | - | per line |
+| CEIL .. END | the top 1 GiB, registered ranges from the end down (2026-12-12: 4 RIFT END-0x7FF..END with RSET, 6 DigiRust END-0xFFF..END-0x800 with DRSS, 5 Overtone END-0x17FF..END-0x1000 with OVSS); old samples above the ceiling | 4, 5, 6 | - | per line; SAMPLES' phase 0 keeps them (4.4) |
 
 CEIL = (sectors - 0x200000) rounded down to 0x800: 0x2C1A000 on the 48,340,992-sector unit (`data-rule.md` 2). The
 gap 0x4D8083 .. 0x4D80FF is free today [D: formats.txt, `sample-sidecar.md` 3]; MTER takes four sectors of it.

@@ -63,7 +63,7 @@ belong to Multitone's shared data.** 68 and 69 are LOOP and LENGTH (stage 11), *
 | sub | args | |
 |---|---|---|
 | 0 STATUS | `u8 0` | the status below (answers with REMOTE CONTROL OFF too) |
-| 1 ON | `u8 1, u8 what` | `what` bit 0 = push the notes; bit 1 jank is the DAC (protocol 15); bit 2 = push each track's playhead, 79 STEP PUSH (protocol 16); other bits: status 2. `what` 0 = off. Notes still queued from an earlier session are dropped first |
+| 1 ON | `u8 1, u8 what` | `what` bit 0 = push the notes; bit 1 jank is the DAC (protocol 15); bit 2 = push each track's playhead, 79 STEP PUSH (protocol 16); bit 3 = the host's DAC follows the cue's VOL, which the DN2 then leaves out of the USB gains (protocol 17, `docs/design/sampling/cue-usb.md` section 12); other bits: status 2. `what` 0 = off. Notes still queued from an earlier session are dropped first |
 | 2 OFF | `u8 2` | |
 
 Status data (31 bytes; more with each stage, below): `u8 live protocol (1; 2 with stage 2, 3 with stage 4, 4 with
@@ -1656,8 +1656,8 @@ now be read. A host sends bit 1 only to a Digitone whose LIVE STATUS says protoc
 
 The USB link's notes (`csrc/usbfs/usbnote.c`, the same date): once a settled change, its text in live control's MESSAGE box
 (`msg.c` `lc_msg_local`: the same centred box over the finished frame as 54 MESSAGE and jank's Launchpad feedback, 2 s, a
-newer note or MESSAGE replacing it): JANK ON / LAUNCHPAD / JANK OFF (live control's state), USB AUDIO+MIDI and USB OVERBRIDGE /
-USB MIDI (the automatic full-speed switch and its way back), USB CLOCK IN (MIDI clock arriving over USB); debounced (0.5 s, 2 s
+newer note or MESSAGE replacing it): JANK ON / LAUNCHPAD / JANK OFF (live control's state), USB CUE (was USB AUDIO+MIDI until 2026-12-05) and USB OVERBRIDGE /
+USB MIDI / USB AUDIO/MIDI (the automatic full-speed switch and its way back), USB CLOCK IN (MIDI clock arriving over USB); debounced (0.5 s, 2 s
 for an end), never while a stock dialog is up. The first version used stock's title-bar pop-up (`popup_show` 0x400562e6): on
 the DN2 it showed only as stock's small strip for about 4 s, hidden by menus and our overlays (measured 2026-12-02). Gate step
 `usbnote` (the box checked on the glass for every note; one screen of each text, `usbnote_box_*`).
@@ -1669,3 +1669,35 @@ boxes stay stock's (the saved OVERBRIDGE or USB MIDI stays filled) and nothing i
 from x 42, the box from x 112, 3 to 4 px a glyph and 3 a space: "AUDIO+MIDI (JANK)" covers x 42..105 (the longer
 "OVERBRIDGE · AUDIO+MIDI (JANK)" does not fit). The labels are asked again at every redraw of the list; a switch made while
 the list is open shows by itself (the list is redrawn when the switch's pop-up goes, measured on the emulator). Gate step `usbnote` (its menu part: the three screens `usbnote_menu_off`, `_switched`, `_back`).
+
+**Replaced 2026-12-05 (USB CUE, `docs/design/sampling/cue-usb.md` section 11):** the label edit above is gone; USB CONFIG has
+a fourth row, USB CUE, before REMOTE CONTROL, and every row's box shows the ACTIVE row (`csrc/devtest/usbcfg.c` `active_row`):
+while the automatic switch is on that is USB CUE, labelled **`USB CUE (AUTO)`**, and the saved row's box is empty until the
+host goes; nothing is written. USB CUE = stock's setting 2 + WSET bit 12. Gate step `usbnote`'s menu part reads the labels
+and the one ticked box on the glass in each state (`usbnote_menu_*`).
+
+## 100 DEBUG LOG: a host's lines kept on the DN2, read over USB (2026-12-11, `csrc/livectl/dbglog.c`; `scripts/emu_cue.py`)
+
+The User, 2026-12-11: jank's DAC counters recorded on the DN2 itself and read afterwards over USB. jank cannot keep its own
+record: unplugged it loses its power, and writing its flash while it plays stalls its audio. No LIVE STATUS protocol change:
+a build without it answers 100 with status 2, as any command it does not know.
+
+**Not 77 (2026-12-11):** the first build of it (rc7) used 77, which link.c gives to MOVE (link 9, upstream v0.79's sample move, `csrc/sampler/lib.c`) before live control: a host's lines became "move library entry 1 into folder 0". Its checks had called `lc_rx` directly; `emu_cue.py` now also sends 100 and 77 through `link.c smp_rx`, as a host does. A new command number is checked against link.c's whole dispatch, not against live control's list.
+
+- **100 DEBUG LOG** (REMOTE CONTROL ON, like every live-control command): 1..40 bytes, kept as sent (by convention a
+  format byte first). Answer: u32 the entry's number, u32 host lines dropped so far. Status 2: no bytes or more than 40.
+  More than 20 lines a second (1,500 FRAMES): not kept, counted in `dl_dropped`, status 0.
+- **Ours:** while USB CUE is active (`cue_dac`), once a second (`dl_poll`, from `lc_poll`), source 1, format 1:
+  `cue_frames`, `skl_fcount`, `skl_wd_fires`, stock's IN rate word 0x40287a84 (frames per packet, 16.16),
+  `usbfs_on << 8 | usbcue4`, stock's USB mode word, six big-endian u32s.
+- **The record:** 340 entries of 48 bytes in RAM (`dl_ring`, 16,320 bytes): u8 length, u8 source (0 the host, 1 ours),
+  u16 the entry number's low half, u32 FRAMES when kept, then the bytes. `dl_seq` counts entries since power-on; the
+  newest 340 are kept (about 2.8 minutes at one host line and one of ours a second). Written with interrupts masked (the
+  MIDI task and the UI task both write). Lost at power-off; kept while the DN2 stays on, e.g. while its USB cable moves
+  from jank to the Mac.
+- **Read back:** `python scripts/dn2_debuglog.py --layout <the running build's waverider_code.json> --out log.txt` (the
+  test channel's PEEK only: nothing is written to the DN2).
+
+**Checks (`emu_cue.py`, gate step `cue`):** through link.c, 100 kept and 77 left to MOVE; a line kept as sent with its number in the answer; no bytes and 41 bytes refused,
+40 kept; 30 lines at once all answered 0, kept + dropped = 30, at most 20 a second kept; with USB CUE active our line once
+a second (1,500..1,700 FRAMES apart), format 1, the USB mode word 5 last.

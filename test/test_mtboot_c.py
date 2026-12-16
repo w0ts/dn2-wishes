@@ -93,7 +93,7 @@ def ksec(mt, me: bytes, types=()) -> bytes:
 def ws_stamp(mt, bank: int, me: bytes, types=()) -> bytes:
     k = ksec(mt, me, types)
     sec = (ctypes.c_uint8 * 512)()
-    assert mt.mt_ws_claim(sec, bank, k, len(k)) == 0
+    assert mt.mt_ws_claim(sec, bank, k, len(k), None) == 0
     return bytes(sec)
 
 

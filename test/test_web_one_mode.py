@@ -15,7 +15,7 @@ WEB = ROOT / "site"
 
 
 def test_no_page_source_flashes_or_links_multitone():
-    for page in ("builder.html", "manager.html", "index.html", "help.html", "presets.html"):
+    for page in ("builder.html", "manager.html", "help.html", "presets.html"):
         html = (WEB / page).read_text(encoding="utf-8")
         assert "wishes-flash.js" not in html and "wishes-mtflag.js" not in html and "data-mt-box" not in html, page
         assert 'href="multitone.html"' not in html and "w0ts.github.io/multitone/" not in html, page

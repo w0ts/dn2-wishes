@@ -136,6 +136,22 @@ the modulation matrix; icons on the left wherever possible". In the grid (msel.c
   popup_stock.c); the FUNC + G filter list (icons) -- 11-30;
 - the tunings (2026-12-01, tune.c): TUNING's A (TUNE) and KB SETUP's H (TUNE, OFF first) as a list popup; no icons
   (none exist for tunings). `lists` step 5.
+- LFO 4's WAVE (E) and MODE (G) on MOD (4/4) (2026-12-10, re-audit): the page draws LFO1's records 79 and 82 as its
+  own, so stock's popup on them was taken away on 12-06 (it moved LFO1's values, c41e55db) and the two showed one value
+  at a time. Now offered by `env2_page.c` itself (LFO1's records' names through `popup_stock.c` wpop_stock_name, its
+  own move `l4_turn`): WAVE's list starts with ENV2, the knob's place below the first wave (RESET: ENV2's page again).
+  `lfo4page` scenario `popup`.
+- Lists drawn as one name on a 0..127 knob (2026-12-10, re-audit; the 12-01 audit missed them): GATER's PATN on the
+  INSERT pages (16 patterns, `ins.c` patn_move: the middle of the pattern's band through the knob's own turn) and the
+  A2 filters' MODE and MOD2 (LP12 LP24 BP HP NTCH, record 38 and 44: filter 1's FLTR pages, `page.c` flt_cell, the
+  record written as the knob writes it; FILTER 2's ANALOG pages, `f2_page.c` list_move, FILTER 2's own byte; both the
+  middle of the mode's band, `page.c` wr_flt_mode_step). `lists` steps 6, 7, 8.
+
+Re-audit 2026-12-10 (every list since 12-01: LFO 4 and ENV2's pages, JUNO back on type 57, CUE's screen, upstream
+v0.88 .. v0.94, and every unit text of ours, md_page.c unit_text_of): no other list of items is left; ENV2's MODE (2),
+RSET (3), JUNO's MODE I / II / I+II (3), the sampler's L+R / L / R (3) and the switches are shorter than POPUP_MIN;
+GATER's RATE (1/2 .. 1/64) is numbers (left alone as stock's speeds are); LFO 4's DEST is a destination (the matrix's,
+left out).
 
 Left as they are, and why:
 

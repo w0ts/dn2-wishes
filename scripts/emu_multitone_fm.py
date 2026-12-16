@@ -81,7 +81,7 @@ def presses(keys: list[str], start: int, every: int = 200) -> list[tuple[int, st
 
 
 # the cases: slots (valid headers), pick (the root's, None: no root), bad (a header whose CRC fails), unnamed (no MTID
-# record: its stored name must not show, "SLOT nn"), guest (the slot holding the guest's real container: a chain), the key script after PLAY's release (RELEASE ms;
+# record: its stored name must not show; its note if it has one, else "SLOT nn"), guest (the slot holding the guest's real container: a chain), the key script after PLAY's release (RELEASE ms;
 # "release": None = PLAY never let go), the menu's end, and whether stock is run on to its UI after the menu
 SCAN = {"play": ([1], 1, [], []), "play0": ([], None, [], []), "play1": ([3], 3, [], [3]),
         "play3": ([1, 2, 5], 2, [], []), "play62": (list(range(1, 63)), 62, [], []),
@@ -148,7 +148,8 @@ def labels(case: str) -> list[str]:
     out = [(" 0*" if not c["pick"] else " 0 ") + "1.12 + MULTITONE"]
     for s in c["slots"]:
         lab = b"" if s in c.get("unnamed", []) else label(s)
-        out.append(mt_label.row_text(s, lab, s == c["pick"], DATE))
+        note = b"" if s in BAD_NOTES.get(case, set()) else c.get("notes", {}).get(s, b"")
+        out.append(mt_label.row_text(s, lab, s == c["pick"], DATE, note))
     return out
 
 

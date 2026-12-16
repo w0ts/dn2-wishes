@@ -1,30 +1,16 @@
-# Wishes sample import (browser)
+# Wishes site (browser)
 
-`index.html` (+ `wishes.css`, the look it shares with the builder) is the whole tool: one page, no server, no packages. It does what
-`tools/dn2samples.py send` does, with a window: pick the Digitone II's MIDI ports, drop or
-browse WAVs, see which slot each goes to and how much memory is used, sent and left, and
-send them over USB (SysEx, sample link 4; firmware v0.22 or later).
-
-- **Run it:** open `index.html` in Chrome or Edge (from disk works), or host it on any
-  static site (GitHub Pages from a public repo). Allow MIDI with SysEx when asked.
-- **What a send does:** your samples on the instrument are replaced by the list, in its
-  order (SAMP 1, 2, ...); recordings stay. The samples go to the +Drive, then into the DSP,
-  and load at every power-on.
-- **Memory:** 368 MB for yours when the instrument's power-on RAM check passed, else 96 MB
-  (`docs/design/sampling/sampler.md`, "400 MB, and a RAM check"). The 32 MB recordings area is skipped.
-- `test/test_web_tool.py` runs the page's core under node and checks it builds the same
-  image and SysEx as `dn2samples.py`, byte for byte.
+The sample import (send WAVs to the Digitone II over USB, the +Drive library, memory, transfers, diagnostics, erase)
+is no longer a page of its own here: it is the Manager's Samples tab, which is Multitone's (`third_party/multitone`,
+its `site/parts/samples.html`; the User, 2026-12-11: every manager feature and its code live in Multitone, Wishes
+imports them through the submodule). `samples.html` sends to that tab. `test/test_web_tool.py` still runs its core
+under node and checks it builds the same image and SysEx as `tools/dn2samples.py` and `dnfw.sampler.live`, byte for
+byte, because that Python is Wishes'.
 
 ## Icon
 
-The page carries its own favicon (embedded in `index.html`, so it shows even when the
-file is opened on its own). `icons/` holds the same mark for a desktop shortcut:
-
-- **Windows:** right-click the desktop, **New > Shortcut**, point it at Chrome or Edge with
-  the page, e.g. `"C:\Program Files\Google\Chrome\Application\chrome.exe" --app="file:///C:/path/to/site/index.html"`,
-  then **Properties > Change Icon...** and pick `icons/wishes.ico`.
-- `icons/wishes-512.png` and `icons/wishes-180.png` for anything else (macOS, a
-  home-screen icon).
+`icons/` holds the Wishes mark: `wishes-180.png` is the pages' touch icon, `wishes-512.png` and `wishes.ico` are for a
+desktop shortcut or a home-screen icon.
 
 # Wishes builder (browser)
 
@@ -95,8 +81,8 @@ slot of an earlier source build, else a free one; a release's slot only as the l
 - **The Manager** (`manager.html`) is Multitone's manager as Multitone's site shows it (the User, 2026-11-25: "manager
   moves in multitone and wishes just embeds it as submodule"): `third_party/multitone` (w0ts/multitone), its
   `scripts/make_components.sh` lays the components and DNX out in `mt/`, and `scripts/make_manager.py` fills
-  `site/manager.html` (Multitone's `site/manager.html` in Wishes' header) with Wishes' own Sample import as its
-  Samples tab (`index.html`'s marked parts, through Multitone's `vendor_samples.py` and `make_page.py`).
+  `site/manager.html` (Multitone's `site/manager.html` in Wishes' header) with Multitone's own Samples tab
+  (`site/parts/samples.html`, through Multitone's `make_page.py`). Wishes keeps no manager code.
   `samples.html` sends to its Samples tab. Checked with Multitone's own tab check (`test/test_web_manager_tabs.py`).
 - **One mode** (the User, 2026-11-25: "Remove it now"; "we will release everything at once"): Wishes is never flashed
   from any page; it goes into a Multitone slot. The Manager's Firmwares tab sends to the +Drive only. No flag, no box

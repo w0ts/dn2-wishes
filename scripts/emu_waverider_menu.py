@@ -66,6 +66,7 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+import importlib
 import json
 import os
 import pathlib
@@ -82,6 +83,106 @@ from emulib.panel import DOWN, LEFT, NO, RIGHT, UP, YES, Panel  # noqa: E402
 
 FUNC, SRC = (2, 0), (0, 1)             # codes 17 and 2 (code = channel * 8 + bit + 1)
 KEYS = {"up": UP, "down": DOWN, "left": LEFT, "right": RIGHT, "yes": YES, "no": NO}
+
+
+# -- DN2H, the library's sample identities, as the emulated +Drive's checks see them (2026-12-14) ----------------------
+# Since 1.1.0 (batch) Wishes runs the identity engine itself (MT_SV_OWN: the kit's ids.c in Wishes' chunk,
+# docs/design/multitone/services.md "Wishes' own copy"), so a Wishes run with no stage 1 writes the identities
+# (registry format DN2H, 0x5EF100..0x5EF1FF), which stage 1's services wrote for it before. The engine's design
+# (kit/csrc/mtdata/services.h): the hashes at the span's first 128 sectors and the ties at the next 128, one u32 each
+# (big-endian) per library entry K; mt_ids_lib_put writes K's hash sector first and its tie sector last, each sector
+# whole from the engine's RAM copy. Entry K HOLDS when its hash has bit 0 set and its tie is the entry's tie now (its
+# frames' sum ^ its first sector x 0x9E3779B1 ^ its frames x 0x85EBCA6B); a record whose tie is not the entry's is not
+# held (the engine reads it as no identity).
+# dn2h_watch checks each write into the span as it lands, against the library on the emulated +Drive at that moment:
+# every word a hash sector carries is 0 or has bit 0 set; every record a tie sector makes held carries the identity of
+# the entry's frames by Multitone's reference (conformance/mtkit/sampleid.py). dn2h_own then says a sector of the span
+# is the engine's: written, and every write there checked clean. A region check accepts a DN2H sector only through it.
+# Measured first (2026-12-14, the batch build 3253f105, link16 lib, nest, recstore and pools): 64 writes there, every
+# one from mt_ids_lib_put (through wr_io), hash then tie each time, each hash its entry's reference identity.
+# (Here, not a module of emulib: every gate step's reuse record hashes scripts/emulib's listing.)
+DN2H_LIB_INDEX, DN2H_LIB_X_IDX, DN2H_CAP_LO = 0x700001, 0x6F0001, 2048     # lib.c LIB_INDEX, LIB_X_IDX, LIB_CAP_LO
+
+
+def dn2h_span() -> tuple[int, int]:
+    """DN2H's sectors from Multitone's registry: (first, end excluded), 128 of hashes then 128 of ties"""
+    got = dn2h_span.__dict__.get("v")
+    if got is None:
+        mtfw = importlib.import_module("dnfw.multitone.mtfw")
+        (rng,) = [m for m in mtfw.registry().formats if m.id == "DN2H"][0].drive
+        got = dn2h_span.v = (rng.lo.offset, rng.hi.offset + 1)
+        assert got[1] - got[0] == 256, "DN2H: 128 sectors of hashes, then 128 of ties (services.h)"
+    return got
+
+
+def dn2h_entry(disk: dict, k: int) -> bytes:
+    """library entry K as the emulated +Drive holds it (zeros where nothing is)"""
+    s, j = ((DN2H_LIB_INDEX + k // 8, k % 8) if k < DN2H_CAP_LO
+            else (DN2H_LIB_X_IDX + (k - DN2H_CAP_LO) // 8, (k - DN2H_CAP_LO) % 8))
+    return disk.get(s, bytes(512))[64 * j:64 * j + 64]
+
+
+def dn2h_tie(e: bytes) -> int:
+    first, frames, total = struct.unpack_from("<I", e)[0], struct.unpack_from("<I", e, 4)[0], struct.unpack_from("<I", e, 16)[0]
+    return (total ^ (first * 0x9E3779B1) ^ (frames * 0x85EBCA6B)) & 0xFFFFFFFF
+
+
+def dn2h_identity(disk: dict, e: bytes) -> int | None:
+    """the reference identity of entry E's frames on the emulated +Drive (int16 mono), None if not int16"""
+    first, frames, fmt = struct.unpack_from("<I", e)[0], struct.unpack_from("<I", e, 4)[0], e[12]
+    if fmt != 1 or not 0 < frames < 0x40000000:
+        return None
+    sys.path.insert(0, str(HERE.parent / "third_party/multitone/conformance"))
+    sampleid = importlib.import_module("mtkit.sampleid")
+    pcm = b"".join(disk.get(first + q, bytes(512)) for q in range((2 * frames + 511) // 512))[:2 * frames]
+    return sampleid.identity(sampleid.pcm_be_from_le(pcm), 1)[0]
+
+
+def dn2h_problems(disk: dict, sector: int, data: bytes) -> list[str]:
+    """what is wrong with DATA written to SECTOR (inside the span), the +Drive as it is (a tie write's hash sector
+    already holds what was written before it) -> [] when the write is the engine's, as designed"""
+    first, _ = dn2h_span()
+    ties = first + 128
+    words = struct.unpack(">128I", data[:512])
+    if sector < ties:
+        return [f"{sector:#x}[{i}] {w:#010x}: a hash without bit 0" for i, w in enumerate(words) if w and not w & 1]
+    hashes = struct.unpack(">128I", disk.get(sector - 128, bytes(512)))
+    out = []
+    for i, t in enumerate(words):
+        k = (sector - ties) * 128 + i
+        e = dn2h_entry(disk, k)
+        if not t or t != dn2h_tie(e) or not any(e):
+            continue                                        # not held: the engine reads no identity there
+        want = dn2h_identity(disk, e)
+        if want is None or hashes[i] != want:
+            out.append(f"entry {k}: held with hash {hashes[i]:#010x}, its frames' identity "
+                       f"{'none (not int16)' if want is None else hex(want)}")
+    return out
+
+
+def dn2h_watch(io: dict, disk: dict, sector: int, data: bytes) -> None:
+    """a write of whole sectors at SECTOR, before it lands: each sector of the span checked, the result in IO"""
+    first, end = dn2h_span()
+    st = io.setdefault("dn2h", {"written": set(), "problems": [], "writes": 0})
+    for q in range(len(data) // 512):
+        s = sector + q
+        if first <= s < end:
+            st["writes"] += 1
+            st["written"].add(s)
+            seen = {**disk, **{sector + j: data[512 * j:512 * j + 512] for j in range(q)}}   # (this write's own, before)
+            st["problems"] += dn2h_problems(seen, s, data[512 * q:512 * q + 512])
+
+
+def dn2h_own(io: dict, sector: int) -> bool:
+    """SECTOR is the identity engine's: inside DN2H, written, and no write there broke the design"""
+    st = io.get("dn2h")
+    first, end = dn2h_span()
+    return bool(st) and first <= sector < end and sector in st["written"] and not st["problems"]
+
+
+def dn2h_report(io: dict) -> dict:
+    st = io.get("dn2h") or {"written": set(), "problems": [], "writes": 0}
+    return {"writes": st["writes"], "sectors": sorted(hex(s) for s in st["written"]), "problems": st["problems"][:10]}
 
 # the accessors the build touches, and where each keeps its type argument on entry
 WATCH = {
@@ -169,10 +270,18 @@ def link16(machine, uc, K, guest_call, syms, scenario, SL, SM, WD):
         if address == BLK_READ:
             io["reads"] += 1
             data = b"".join(disk.get(sector + k, bytes(512)) for k in range(n // 512))
+            fl = io.get("flaky")                # v0.92 (emu_pools 14c): a sector that reads wrong N times, then right
+            if fl:
+                for k in range(n // 512):
+                    if fl.get(sector + k, 0) > 0:
+                        fl[sector + k] -= 1
+                        data = data[:512 * k] + bytes(b ^ 0x55 for b in data[512 * k:512 * k + 512]) + data[512 * k + 512:]
             uc.mem_write(buf, data)
         else:
             io["writes"] += 1
             data = bytes(uc.mem_read(buf, n))
+            if dn2h_span()[0] < sector + n // 512 and sector < dn2h_span()[1]:   # 2026-12-14: the identity engine's
+                dn2h_watch(io, disk, sector, data)
             for k in range(n // 512):
                 disk[sector + k] = data[512 * k:512 * k + 512]
             if "log" in io:                     # v0.38 (emu_pools.py): every write, in order
@@ -1059,7 +1168,7 @@ def link16(machine, uc, K, guest_call, syms, scenario, SL, SM, WD):
               # when the library is made; v0.45: the extension's header, lib.c LIB_X_AT, cleared then
               # so an older library's extension never counts again)
               and all(s >= LIB or 0x6D0000 <= s < 0x6E0300 or 0x6FF800 <= s < 0x6FF805 or s in (0x5FF102, 0x5FFC00)
-                      or 0x6F0000 <= s < 0x6F0701 for s in wrote))
+                      or 0x6F0000 <= s < 0x6F0701 or dn2h_own(io, s) for s in wrote))
         # LOAD TO PROJECT: SNARE B and HAT C into the first empty pool slots (no pool yet:
         # a directory made), each slot's frames on the +Drive's pool image and sent to the DSP
         lp_ok = False
@@ -1091,9 +1200,46 @@ def link16(machine, uc, K, guest_call, syms, scenario, SL, SM, WD):
             lp_ok = (long("smp_lp_done") == 2 and nms == ["SNARE B", "HAT C"] and [e[1] for e in ents] == [1000, 500]
                      and img_at(ents[0][0], 2000) == b and img_at(ents[1][0], 1000) == c
                      and dsp_at(ents[0][0], 2000) == b and dsp_at(ents[1][0], 1000) == c
-                     and all(s >= STORE_SECTOR for s in disk))
+                     and all(s >= STORE_SECTOR or dn2h_own(io, s) for s in disk))
         out["load_to_project"] = lp_ok
         ok = ok and lp_ok
+        # v0.84 (kittito: ticked samples not all loaded; moog: "nothing happens" with the pool
+        # full): 20 samples asked to load at once: the queue takes all 20 and all 20 land in the
+        # pool (v0.31..v0.83's queue held 16 and dropped the rest); then the pool refusing one:
+        # the title bar's POOL FULL said once, with how many were let go
+        many_ok = False
+        if "smp_fb_load_project" in syms:
+            ks = []
+            for j in range(20):
+                r_ = send(f"MANY {j:02d}", 0, bytes(rng.randrange(256) for _ in range(400)))
+                ks.append(r_[0] if r_ else None)
+            done0 = long("smp_lp_done")
+            q0 = long("smp_lp_queued")
+            # (the browser's own LOAD TO PROJECT, ticks and keys, is emu_drive_nest.py's: from the UI
+            # it queues every tick; here the queue itself takes 20 and the pool gets all 20)
+            for k_ in ks:
+                if k_ is not None:
+                    call("smp_lib_load", k_)
+            queued = long("smp_lp_queued") - q0
+            for _ in range(20000):
+                period()
+                call("smp_boot")
+                call("smp_fb_load_poll")
+                if long("smp_lp_done") - done0 >= 20 and long("smp_lstate") in (0, 4):
+                    break
+            loaded = long("smp_lp_done") - done0
+            told0 = long("smp_lp_told")
+            machine.write(syms["smp_lp_full"], struct.pack(">i", 1))
+            call("smp_fb_load_poll")
+            told1, left1, full1 = long("smp_lp_told"), long("smp_lp_left"), long("smp_lp_full")
+            call("smp_fb_load_poll")                 # nothing new: said once
+            told2 = long("smp_lp_told")
+            out["many"] = {"sent": sum(k_ is not None for k_ in ks), "loaded": loaded, "told": [told0, told1, told2],
+                           "left": left1, "full_after": full1, "queued": queued}
+            many_ok = (None not in ks and queued == 20 and loaded == 20 and told1 == told0 + 1 and left1 >= 1
+                       and full1 == 0 and told2 == told1)
+        out["load_many"] = many_ok
+        ok = ok and many_ok
         # v0.39 (the owner, v0.38: "all of them show as if loaded onto Slot 3 while I only loaded
         # one, and now they sound the same when I preview"): a pack's samples of one length
         # whose names are one for their 35 characters (the host tools keep 35; this pool has
@@ -1175,6 +1321,7 @@ def link16(machine, uc, K, guest_call, syms, scenario, SL, SM, WD):
                 lid_ok = all(lf.values())
             out["lib_identity"] = lf
         out["lib_identity_ok"] = lid_ok
+        out["dn2h"] = dn2h_report(io)
         ok = ok and lid_ok
         # a device too small for the library: refused, and not one more sector written
         before = dict(disk)
@@ -1321,10 +1468,12 @@ def link16(machine, uc, K, guest_call, syms, scenario, SL, SM, WD):
         facts["every write in the library's region or the pool's directory"] = all(
             s >= 0x700000 or STORE_SECTOR <= s < STORE_SECTOR + 1 + 64 or s in disk_before and disk_before[s] == disk[s]
             or s in (0x6D0000, 0x6D0001)    # the per-project lists' superblock (pools.c): a directory save's
+            or dn2h_own(io, s)              # (1.1.0 batch: the identities, the engine's design: dn2h_watch)
             for s in disk)
         out["diag_writes_outside"] = sorted(hex(s) for s in disk if not (
             s >= 0x700000 or STORE_SECTOR <= s < STORE_SECTOR + 1 + 64 or s in disk_before and disk_before[s] == disk[s]
-            or s in (0x6D0000, 0x6D0001)))[:40]
+            or s in (0x6D0000, 0x6D0001) or dn2h_own(io, s)))[:40]
+        out["dn2h"] = dn2h_report(io)
         final = dict(disk)
         bad = []
         for i, st_ in enumerate(snaps):
@@ -1426,7 +1575,8 @@ def link16(machine, uc, K, guest_call, syms, scenario, SL, SM, WD):
         res = emu_lib_nest.run({"machine": machine, "call": call, "long": long, "period": period,
                                 "disk": disk, "io": io, "syms": syms, "uc": uc, "K": K,
                                 "pack7": pack7, "unpack7": unpack7, "UC_HOOK_CODE": UC_HOOK_CODE,
-                                "sender": SYSEX_SENDER, "scratch": SENTINEL + 0x1000})
+                                "sender": SYSEX_SENDER, "scratch": SENTINEL + 0x1000,
+                                "dn2h_own": lambda s_: dn2h_own(io, s_), "dn2h_report": lambda: dn2h_report(io)})
         disk.clear()
         out.update(res)
         out["ok"] = bool(res["ok"]) and not route.get("changed")
@@ -1443,7 +1593,8 @@ def link16(machine, uc, K, guest_call, syms, scenario, SL, SM, WD):
         res = emu_pools.run({"machine": machine, "call": call, "long": long, "period": period,
                              "disk": disk, "io": io, "pool": pool, "dsp": dsp, "syms": syms,
                              "SL": SL, "SM": SM, "base": base, "guest_call": guest_call,
-                             "scratch": SENTINEL + 0x2000, "mirror": SMx.MIRROR})
+                             "scratch": SENTINEL + 0x2000, "mirror": SMx.MIRROR,
+                             "dn2h_own": lambda s_: dn2h_own(io, s_), "dn2h_report": lambda: dn2h_report(io)})
         disk.clear()
         out.update(res)
         out["ok"] = bool(res["ok"]) and not route.get("changed")
@@ -1555,6 +1706,20 @@ def link16(machine, uc, K, guest_call, syms, scenario, SL, SM, WD):
                 break
         res = emu_ins_move.run({"machine": machine, "call": call, "disk": disk, "io": io, "syms": syms,
                                 "guest_call": guest_call, "scratch": SENTINEL + 0x2000})
+        disk.clear()
+        out.update(res)
+    elif scenario == "insowner":
+        # 2026-12-05: the inserts' working copy comes back only with the project it was written for
+        # (csrc/inserts/store.c W_OWN): scripts/emu_ins_owner.py
+        sys.path.insert(0, str(HERE))
+        import emu_ins_owner                    # noqa: PLC0415
+        for _ in range(200):                    # the snapshot's own boot first (the RAM check)
+            period()
+            call("smp_boot")
+            if long("smp_booted") == 2:
+                break
+        res = emu_ins_owner.run({"machine": machine, "call": call, "disk": disk, "io": io, "syms": syms,
+                                 "guest_call": guest_call, "scratch": SENTINEL + 0x2000})
         disk.clear()
         out.update(res)
     elif scenario == "perform":
@@ -1865,10 +2030,48 @@ def link16(machine, uc, K, guest_call, syms, scenario, SL, SM, WD):
                    header=hdr[:12].hex(), sent_back=dsp["sent_back"],
                    heard=long("smp_tdm_heard"), disk_writes=io["writes"],
                    routing_changed=route.get("changed", 0), name=name.decode("latin-1"), count=count)
+        # v0.83 (link 10; here PEEK is 83, upstream's 36: up085): PEEK reads the image back as the +Drive holds it, 112 bytes at any
+        # offset (across a sector's end too), and nothing past the image; it writes nothing
+        peek_ok = False                         # (a build without the link has nothing to read)
+        if "smp_rx" in syms:
+            sys.path.insert(0, str(HERE.parent / "tools"))
+            from dn2probe import pack7 as _p7, unpack7 as _u7     # noqa: PLC0415
+            bufp = SENTINEL + 0x1000
+            prep = []
+
+            def at_send_p(uc_, address, size, user):
+                sp = uc.reg_read(K.UC_M68K_REG_A7)
+                b_, n_, _ab, _port = struct.unpack(">4I", bytes(uc.mem_read(sp + 4, 16)))
+                prep.append(bytes(uc.mem_read(b_, n_)))
+            hp = uc.hook_add(UC_HOOK_CODE, at_send_p, begin=SYSEX_SENDER, end=SYSEX_SENDER)
+
+            def peek(off):
+                msg = bytes([0xF0, 0, 0x20, 0x3C, 0x7D, 1]) + _p7(struct.pack(">HBI", 7, 83, off)) + b"\xF7"
+                machine.write(bufp, msg)
+                prep.clear()
+                call("smp_rx", bufp, len(msg), 2)
+                if not prep:
+                    return None, b""
+                m_ = _u7(prep[-1][6:-1])
+                return m_[3], m_[4:]
+            w0 = io["writes"]                   # (a count here)
+            img = lambda o, n: b"".join(disk.get(STORE_SECTOR + 1 + (o + k) // 512, bytes(512))[(o + k) % 512:(o + k) % 512 + 1]
+                                        for k in range(n))
+            peeks = {}
+            for o in (0, 8 + 16 * slot, 500, rec_off + 1400, SM.POOL_BYTES - 112):
+                st_, d_ = peek(o)
+                peeks[o] = st_ == 0 and len(d_) == 116 and struct.unpack_from(">I", d_, 0)[0] == o and d_[4:] == img(o, 112)
+            st_past, d_past = peek(SM.POOL_BYTES - 111)
+            st_far, _ = peek(0xFFFFFFF0)
+            peek_ok = (all(peeks.values()) and st_past == 1 and len(d_past) == 0 and st_far == 1
+                       and io["writes"] == w0)
+            out["peek"] = {"reads": {hex(k): v for k, v in peeks.items()}, "past": st_past, "far": st_far,
+                           "writes": io["writes"] - w0}
+            uc.hook_del(hp)
         out["ok"] = (out["saved"] == 1 and got == exp and entry[0] == base + rec_off
                      and entry[1] == 3000 and entry[3] == 1 and hdr[:4] == b"DN2Q"
                      and name == b"REC041" and count >= slot + 1
-                     and not route.get("changed"))
+                     and not route.get("changed") and peek_ok)
     elif scenario == "norm":
         status_out()
         for _ in range(200):                    # past the boot's RAM check
@@ -2039,6 +2242,18 @@ def main() -> int:
         INSTR_PER_SEC = 4_680_000              # emu.pit.INSTR_PER_SEC (digikit is on the path once Machine is built)
         isr_flags = dict(ssi0_request_hz=max(1, round(32 * INSTR_PER_SEC / a.isr_frame)), ssi0_legacy_upgrade=True)
     machine = Machine(a.snapshot, **isr_flags)
+    # v0.93: the pool's mirror (SMP_MIRROR, 5 MB up to 0x47000000) is RAM on the unit, so it is mapped
+    # whole, as emu_coupled, emu_flexcore and emu_bouncegone map it. The snapshot holds only the pages
+    # stock had touched, so the mod's first touch of a mirror page (v0.93's slides at +0x440000) is no
+    # missing hardware. A first touch anywhere else outside the snapshot, above the mirror included, is
+    # still recorded as a fault (the fuzz's control: sl_v moved to 0x47040000 fails it).
+    from unicorn import UC_PROT_ALL as _PROT, UcError as _UcErr
+    from dnfw.sampler import machines as _SMm
+    for _page in range(_SMm.MIRROR, _SMm.MIRROR + _SMm.MIRROR_BYTES, 0x100000):
+        try:
+            machine.uc.mem_map(_page, 0x100000, _PROT)
+        except _UcErr:
+            pass                               # already in the snapshot
     if a.isr_frame:
         from emu.pit import INSTR_PER_SEC as _ips
         assert _ips == INSTR_PER_SEC, "digikit's instruction clock changed: recalibrate --isr-frame"
@@ -3087,6 +3302,14 @@ def main() -> int:
             # 2026-11-17 (the overviews): the kit's sixteen sounds as they are now, keyed as mem: is
             kit = machine.long(KIT_POINTER)
             mems[f"sounds@{len(mems)}"] = machine.read(kit + 52, SOUND_STRIDE * 16).hex() if kit else ""
+        elif step.startswith("ramdump:"):
+            # v0.96: every mapped region, writable or not, to png_dir/NAME.ram: per region a
+            # header (">II": base, length) then its bytes (scripts/emu_recclear.py diffs two runs)
+            png_dir.mkdir(parents=True, exist_ok=True)
+            with open(png_dir / f"{step[8:]}.ram", "wb") as fh:
+                for lo, hi, _perms in sorted(uc.mem_regions()):
+                    fh.write(struct.pack(">II", lo, hi - lo + 1))
+                    fh.write(bytes(uc.mem_read(lo, hi - lo + 1)))
         elif step.startswith("mem:"):
             _, va, n = step.split(":")
             # a second read of the same address keeps the first: key it by its order

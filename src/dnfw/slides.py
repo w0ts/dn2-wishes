@@ -189,6 +189,13 @@ def _vel_slot() -> int:
     return PM.VEL_SLOT
 
 
+def _types_last() -> int:
+    """2026-12-09 (velfix): the highest machine type; 5.. are ours (dnfw.waverider.coldfire.TYPES_LAST): slide.c
+    writes the note velocity on a voice whose type is in 5..this (our high block 51..57 too, not only under 32)"""
+    from .waverider import coldfire as WC
+    return WC.TYPES_LAST
+
+
 def c_header(stock: bytes) -> str:
     shared, machine = masks(stock)
 
@@ -217,7 +224,7 @@ def c_header(stock: bytes) -> str:
             f"static const char *const sl_len_text[{len(SLEN_TEXT)}] = {{{texts}}};\n"
             f"#define SL_PERC_TYPE {PERC_TYPE}\n#define SL_PERC_TYPE_SLOT {PERC_TYPE_SLOT}\n"
             f"#define SL_PERC_N {len(MD.MACHINES)}\n"
-            f"#define SL_VEL_SLOT {_vel_slot()}\n"
+            f"#define SL_VEL_SLOT {_vel_slot()}\n#define SL_TYPES_LAST {_types_last()}\n"
             f"static const unsigned char sl_perc_slot[8] = {{{', '.join(map(str, PERC_SLOTS))}}};\n"
             f"static const unsigned char sl_perc_bits[{len(MD.MACHINES)}] = {{{md_bits}}};\n"
             f"static const unsigned int sl_perc_fx[4] = {fx};\n"

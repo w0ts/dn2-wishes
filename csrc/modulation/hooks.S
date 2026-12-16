@@ -18,7 +18,8 @@ mod_mask_hook:
 | 0x400272d4 (was: jsr 0x40137a06, the LFO evaluator, its seven arguments on the stack):
 | mod_eval_pre, then the evaluator with the caller's seven arguments pushed again, then the
 | matrix's routes (csrc/matrix mx_eval(B), B the first argument, still on the stack: the
-| evaluator writes only its own locals), then (v0.65.1) smp_lfo_fix. The caller treats
+| evaluator writes only its own locals), then (2026-12-14) PARA's rows (csrc/para/one.c pv_out(B), the last writer
+| of a PARA voice's frame words 50..61), then (v0.65.1) smp_lfo_fix. The caller treats
 | d0-d1/a0-a1 as the evaluator's scratch.
 | (2026-12-02, sram-r2a: docs/design/system/sram-pool-round2.md #8) all of it on order 4's own stack in the on-chip
 | SRAM, K (csrc/include/sram_pool.h: the top 512 B of the DSP frame, scratch between the send and the build): the
@@ -57,6 +58,9 @@ mod_eval:
                                         | the profile (csrc/matrix/matrix.c); d0-d1/a0-a1 its scratch
 #endif
         jsr     mx_eval
+        move.l  (%sp), -(%sp)           | (2026-12-14) pv_out(B): PARA's rows into their voices' frame words 50..61
+        jsr     pv_out                  | LAST, after the LFOs, the routes and the slides (csrc/para/one.c): nothing
+        addq.l  #4, %sp                 | else then writes them before the frame is built (scripts/emu_pararow.py)
         jsr     smp_lfo_fix             | v0.65 banks (csrc/sampler/link.c): each sample voice's SAMP keeps its bank after
         lea     28(%sp), %sp            | the LFOs and the routes (upstream hooks this site with smp_lfo_hook; ours is here)
         lea     SP_K, %a0               | the guard still whole? (%d0 kept: smp_lfo_fix's, as before)
@@ -497,6 +501,9 @@ lfo_fast:
 #endif
         tst.b   74(%sp)                 | stock: tst.b 75(%sp) ; bne ; tst.l 92(%sp) ; beq (the same answer)
         beq     .Lf_keep
+        moveq   #3, %d0
+        cmp.l   48(%sp), %d0          | (lfo4) the 4th LFO's state is not in stock's backup: no copy
+        beq     .Lf_keep
         .word   0x226f, 0x003c          | movea.l 60(%sp),%a1
         .word   0x4aa9, 0x0df4          | tst.l  3572(%a1)
         beq     .Lf_keep
@@ -871,13 +878,20 @@ lfo_fast:
 | converted, a sound lock, LFO4, before the load's first UI pass): stock's route 1 itself, DEP its depth. %fp, %a0,
 | %d1 and %d7 are free here (written before they are read again); %d0 keeps the output.
         EOW_FP
-        mvz.w   82(%a4), %d7            | DEP
+        moveq   #3, %d1
+        cmp.l   48(%sp), %d1          | (lfo4) the 4th LFO's word is in its own block: 136(%a2) = block + 56
+        bne.s   1f
+        lea     136(%a2), %fp
+1:      mvz.w   82(%a4), %d7            | DEP
         lsr.l   #7, %d7
         lea     mx_atab, %a0
         move.l  (%a0,%d7.l*4), %d1      | M
         mac.l   %d1, %d0, %acc0
         movclr.l %acc0, %d1             | -out x DEP
         move.l  %d1, (%fp)
+        moveq   #3, %d1
+        cmp.l   48(%sp), %d1          | (lfo4) no DEST: its output is a matrix source only (ENV2's, matrix.c mx_env2)
+        beq     .Lf_nodest
 .Lf_dest:                               | (a held output's way: %fp = EOW_FP, .Lh_lfo)
         mvs.b   74(%a4), %d7            | DEST (stock: mvs.b 74(%a4),%d2 ; mvs.w %d2,%d7: %d2 dead here)
         .word   0x7264                  | moveq  #100,%d1
@@ -963,6 +977,9 @@ lfo_fast:
         bra.s   2f
 1:      .word   0x256a, 0x0050, 0x0070  | move.l 80(%a2),112(%a2)
 2:
+        moveq   #3, %d0
+        cmp.l   48(%sp), %d0          | (lfo4) the 4th LFO, run after LFO1: the voice is done
+        beq     .Lf_vend
         .word   0x53af, 0x0030          | subq.l #1,48(%sp) (stock's bottom and outer, word for word)
         .word   0x45ea, 0xffd8          | lea    -40(%a2),%a2
         .word   0x70ff                  | moveq  #-1,%d0
@@ -970,6 +987,21 @@ lfo_fast:
         .word   0x49ec, 0xfff0          | lea    -16(%a4),%a4
         .word   0xb0af, 0x0030          | cmp.l  48(%sp),%d0
         bne     .Lf_lfo
+| (lfo4, 2026-12-06) the 4th LFO: ENV2's slot when the track's ENV2 is OFF. The same body, the same cost for every voice
+| (constant, used or not), its 40-byte state, its eight parameter cells and its output word in the voice's 64-byte block
+| of MX_RAM (matrix.c struct mx_l4: state at +0, cells at +40 as stock's 68..82(%a4) read them, the output at +56).
+| %a2 = block - 80, %a3 = block + 36, %a4 = block - 28: the same offsets as stock's LFO state and row.
+        moveq   #3, %d0
+        move.l  %d0, 48(%sp)
+        movea.l mx_l4b, %a2
+        move.l  %a5, %d0
+        lsl.l   #6, %d0
+        adda.l  %d0, %a2
+        lea     36(%a2), %a3
+        lea     -28(%a2), %a4
+        lea     -80(%a2), %a2
+        bra     .Lf_lfo
+.Lf_vend:
         .word   0x223c, 0x0000, 0x00ca  | move.l #202,%d1
         .word   0x7e78                  | moveq  #120,%d7
         .word   0x243c, 0x0000, 0x0099  | move.l #153,%d2
@@ -1044,6 +1076,9 @@ lfo_fast:
         bra     .Ld_mac
 #if DN2_LFO_HALFRATE
 .Lh_lfo:                                | (DN2_LFO_HALFRATE) not this voice's turn: the LFO's output as its last turn
+        moveq   #3, %d0
+        cmp.l   48(%sp), %d0          | (lfo4) no DEST: its word keeps its last turn's value
+        beq     .Lf_nodest
         move.l  84(%a2), %d0            | left it, into its DEST (stock's write, mod_wb, the clamp) as every frame
         EOW_FP                          | (2026-11-19) its scaled output as its last turn left it (its W_OUT word)
         bra     .Lf_dest

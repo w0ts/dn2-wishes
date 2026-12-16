@@ -36,8 +36,19 @@ STOCK_NAMES = {0: "FM TONE", 1: "WAVETONE", 2: "FM DRUM", 3: "SWARMER", 4: "MIDI
 
 
 def per_voice(row: dict) -> int:
-    """a dsp_cost.py row -> the table's cost of one voice"""
-    return round((max(row["steady"]["cost"], row["trig"]["cost"]) + PER_VOICE) * (1 + MARGIN))
+    """a dsp_cost.py row -> the table's cost of one voice. 2026-12-07 (issue 6, the User: rule A): a sample machine's
+    voice is priced at its steady block, not its retrigger block (old and new note, 2 x steady): the note's block is
+    counted once, by load.c's 1.5 x allowance, and by trig_extra when a note is added to the rooms until the DSP's next
+    packet. At the retrigger price ONESHOT (31,577) filled the unit's idle room with one voice."""
+    st = row["steady"]["cost"]
+    return round(((st if row.get("sampler") else max(st, row["trig"]["cost"])) + PER_VOICE) * (1 + MARGIN))
+
+
+def trig_extra(row: dict) -> int:
+    """a sample row -> what a note's block costs over a sounding voice's price (its retrigger price less per_voice);
+    csrc/load/load.c adds it to what a note takes of the DSP's rooms (load_pend) until the next packet shows it"""
+    full = round((max(row["steady"]["cost"], row["trig"]["cost"]) + PER_VOICE) * (1 + MARGIN))
+    return max(0, full - per_voice(row))
 
 
 def load() -> dict:
@@ -48,6 +59,12 @@ def _guard_floor() -> int:
     """the DSP's frame guard expects a voice at max(1.5 x its last cost, FLOOR) at its turn (dnfw.perc.guard.around)"""
     from ..perc import guard
     return guard.FLOOR
+
+
+def _guard_floor_mnm() -> int:
+    """the least the guard expects of a Monomachine-style machine's voice that has a measured cost (guard.PLAITS_FLOOR)"""
+    from ..perc import guard
+    return guard.PLAITS_FLOOR
 
 
 def _guard_frame() -> int:
@@ -97,6 +114,9 @@ def c_header(t: dict | None = None) -> str:
              f"#define LOAD_TAIL {TAIL}u                 /* a released voice still sounding: the DSP's slot cost / 16 over this */",
              # 2026-11-13: the DSP guard's least expected cost of a voice (dnfw.perc.guard.FLOOR): the budget keeps it free
              f"#define LOAD_GUARD_FLOOR {_guard_floor()}u",
+             # 2026-12-06 (vo6poly): ... and of a Monomachine-style machine's voice once it has a cost (the guard's
+             # PLAITS path, dnfw.perc.program MNM_START: 1.25 x its cost, at least PLAITS_FLOOR)
+             f"#define LOAD_GUARD_FLOOR_MNM {_guard_floor_mnm()}u",
              # 2026-11-25: the frame (cycles) and the guard's first LIMIT (guard.tail_limit: 0.6016 P), so the budget
              # finds the voices' own deadline from the idle packet's TAIL
              f"#define LOAD_FRAME_P {_guard_frame()}u",
@@ -120,6 +140,8 @@ def c_header(t: dict | None = None) -> str:
              arr("load_a2flt", t["a2flt"]),
              arr("load_mono", t["mono"]),
              arr("load_type", by_type(t["type"])),
+             # 2026-12-07 (issue 6): a sample machine's note block over its voice's price (0 for the others): load_pend
+             arr("load_type_extra", by_type(t["type_extra"])),
              arr("load_filter", by_type(t["filter"], 16)),
              arr("load_f2", t["f2"]),                       # 2026-11-22: FILTER 2 a voice, by its TYPE (0 OFF; 12)
              f"#define LOAD_F2_ON {t['f2_on']}u            /* 2026-11-26: FILTER 2 ON on a track: its fixed part, once */",

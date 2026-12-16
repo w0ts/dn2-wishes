@@ -62,7 +62,7 @@ wr_ip_isz_1.:
 wr_ip_irz_2.:
       R0 = DM(0x2e3808);
       R0 = PASS R0;
-      IF EQ JUMP 0xbd8878;                   // -> wr_ip_else_3.
+      IF EQ JUMP 0xbd886c;                   // -> wr_ip_else_3.
       R0 = 0x0;
       DM(0x2e3d50) = R0;
       R0 = 0x10;
@@ -240,7 +240,7 @@ wr_ip_else_11.:
       R12 = 0x2030;
       R7 = R7 AND R12;
       R7 = PASS R7;
-      IF EQ JUMP 0xbd8850;                   // -> wr_ip_else_12.
+      IF EQ JUMP 0xbd8844;                   // -> wr_ip_else_12.
       R0 = DM(0x2e3d50);
       R1 = LSHIFT R0 BY 5;
       R12 = 0x2e3a40;
@@ -281,7 +281,7 @@ wr_ip_else_13.:
 .GLOBAL wr_ip_else_14.;
 wr_ip_else_14.:
       R9 = PASS R9;
-      IF EQ JUMP 0xbd81c3;                   // -> wr_ip_else_15.
+      IF EQ JUMP 0xbd81c1;                   // -> wr_ip_else_15.
       R2 = DM(0x2e3d5c);
       I4 = R2;
       R9 = 0x0;
@@ -301,9 +301,8 @@ wr_ip_else_14.:
       DM(1, I4) = R9;
       DM(2, I4) = R9;
       DM(3, I4) = R9;
-      R12 = 0xbd81c2;                        // return address - 1: wr_ip_ret_16. - 1
-      I12 = R12;
-      JUMP 0xbd8be9;                         // -> wr_ip_sub_ring0.
+      I12 = 0xbd81c0;                        // return address - 1: wr_ip_ret_16. - 1
+      JUMP 0xbd8bdf;                         // -> wr_ip_sub_ring0.
 .GLOBAL wr_ip_ret_16.;
 wr_ip_ret_16.:
 .GLOBAL wr_ip_else_15.;
@@ -337,23 +336,23 @@ wr_ip_loop_17.:
       F8 = F8 * F9;
       DM(I1, M6) = F8;
       R11 = R11 - 1;
-      IF NE JUMP 0xbd81f6;                   // -> wr_ip_loop_17.
+      IF NE JUMP 0xbd81f4;                   // -> wr_ip_loop_17.
       R5 = DM(0x2e3d4c);
       R6 = 0x5;
       COMP(R5, R6);
-      IF NE JUMP 0xbd8213;                   // -> wr_ip_else_18.
+      IF NE JUMP 0xbd8211;                   // -> wr_ip_else_18.
       R1 = 0x125c;
       DM(0x200a7544) = R1;
-      JUMP 0xbd8229;                         // -> wr_ip_fi_19.
+      JUMP 0xbd8227;                         // -> wr_ip_fi_19.
 .GLOBAL wr_ip_else_18.;
 wr_ip_else_18.:
       R5 = DM(0x2e3d4c);
       R6 = 0xd;
       COMP(R5, R6);
-      IF NE JUMP 0xbd8224;                   // -> wr_ip_else_20.
+      IF NE JUMP 0xbd8222;                   // -> wr_ip_else_20.
       R1 = 0x1644;
       DM(0x200a7544) = R1;
-      JUMP 0xbd8229;                         // -> wr_ip_fi_21.
+      JUMP 0xbd8227;                         // -> wr_ip_fi_21.
 .GLOBAL wr_ip_else_20.;
 wr_ip_else_20.:
       R1 = 0x2c88;
@@ -377,7 +376,7 @@ wr_ip_fi_19.:
       R9 = 0x1;
       R10 = DM(0x2ddff0);
       R10 = PASS R10;
-      IF EQ JUMP 0xbd8262;                   // -> wr_ip_else_22.
+      IF EQ JUMP 0xbd8260;                   // -> wr_ip_else_22.
       R8 = EMUCLK;
       R9 = DM(0x2de13c);
       R8 = R8 - R9;
@@ -385,7 +384,7 @@ wr_ip_fi_19.:
       R8 = R8 + R9;
       R9 = 0x1;
       COMP(R8, R10);
-      IF LE JUMP 0xbd8262;                   // -> wr_ip_else_23.
+      IF LE JUMP 0xbd8260;                   // -> wr_ip_else_23.
       R9 = 0x0;
 .GLOBAL wr_ip_else_23.;
 wr_ip_else_23.:
@@ -395,27 +394,27 @@ wr_ip_else_22.:
       I4 = R2;
       R3 = DM(2, I4);
       R9 = PASS R9;
-      IF EQ JUMP 0xbd8283;                   // -> wr_ip_else_24.
+      IF EQ JUMP 0xbd8281;                   // -> wr_ip_else_24.
       R0 = 0x0;
       R3 = PASS R3;
-      IF EQ JUMP 0xbd8280;                   // -> wr_ip_else_25.
+      IF EQ JUMP 0xbd827e;                   // -> wr_ip_else_25.
       R12 = 0x1;
       R3 = R3 - R12;
       DM(2, I4) = R3;
       R0 = 0x3;
       R3 = PASS R3;
-      IF NE JUMP 0xbd8280;                   // -> wr_ip_else_26.
+      IF NE JUMP 0xbd827e;                   // -> wr_ip_else_26.
       R0 = 0x1;
 .GLOBAL wr_ip_else_26.;
 wr_ip_else_26.:
 .GLOBAL wr_ip_else_25.;
 wr_ip_else_25.:
-      JUMP 0xbd828f;                         // -> wr_ip_fi_27.
+      JUMP 0xbd828d;                         // -> wr_ip_fi_27.
 .GLOBAL wr_ip_else_24.;
 wr_ip_else_24.:
       R0 = 0x3;
       R3 = PASS R3;
-      IF NE JUMP 0xbd828b;                   // -> wr_ip_else_28.
+      IF NE JUMP 0xbd8289;                   // -> wr_ip_else_28.
       R0 = 0x2;
 .GLOBAL wr_ip_else_28.;
 wr_ip_else_28.:
@@ -426,7 +425,7 @@ wr_ip_fi_27.:
       DM(0x200a7548) = R0;
       R1 = 0x2;
       COMP(R0, R1);
-      IF LT JUMP 0xbd82c9;                   // -> wr_ip_else_29.
+      IF LT JUMP 0xbd82c7;                   // -> wr_ip_else_29.
       R8 = DM(0x2de0f4);
       R9 = 0x1;
       R8 = R8 + R9;
@@ -434,13 +433,13 @@ wr_ip_fi_27.:
       R1 = 0xe;
       R2 = 0x2;
       COMP(R0, R2);
-      IF NE JUMP 0xbd82ac;                   // -> wr_ip_else_30.
+      IF NE JUMP 0xbd82aa;                   // -> wr_ip_else_30.
       R1 = DM(0x2e3d4c);
 .GLOBAL wr_ip_else_30.;
 wr_ip_else_30.:
       R2 = 0x4;
       COMP(R0, R2);
-      IF NE JUMP 0xbd82b4;                   // -> wr_ip_else_31.
+      IF NE JUMP 0xbd82b2;                   // -> wr_ip_else_31.
       R1 = 0xf;
 .GLOBAL wr_ip_else_31.;
 wr_ip_else_31.:
@@ -459,11 +458,11 @@ wr_ip_else_29.:
       R0 = DM(0x200a7548);
       R1 = 0x2;
       COMP(R0, R1);
-      IF GE JUMP 0xbd8774;                   // -> wr_ip_else_32.
+      IF GE JUMP 0xbd8770;                   // -> wr_ip_else_32.
       R0 = DM(0x200a7548);
       R1 = 0x1;
       COMP(R0, R1);
-      IF NE JUMP 0xbd82f7;                   // -> wr_ip_else_33.
+      IF NE JUMP 0xbd82f3;                   // -> wr_ip_else_33.
       R0 = 0x0;
       DM(0x2e3d88) = R0;
       DM(0x2e3d8c) = R0;
@@ -471,9 +470,8 @@ wr_ip_else_29.:
       DM(0x2e3d94) = R0;
       DM(0x2e3d98) = R0;
       DM(0x2e3d9c) = R0;
-      R12 = 0xbd82f6;                        // return address - 1: wr_ip_ret_34. - 1
-      I12 = R12;
-      JUMP 0xbd8be9;                         // -> wr_ip_sub_ring0.
+      I12 = 0xbd82f2;                        // return address - 1: wr_ip_ret_34. - 1
+      JUMP 0xbd8bdf;                         // -> wr_ip_sub_ring0.
 .GLOBAL wr_ip_ret_34.;
 wr_ip_ret_34.:
 .GLOBAL wr_ip_else_33.;
@@ -481,7 +479,7 @@ wr_ip_else_33.:
       R5 = DM(0x2e3d4c);
       R6 = 0x5;
       COMP(R5, R6);
-      IF NE JUMP 0xbd8490;                   // -> wr_ip_else_35.
+      IF NE JUMP 0xbd848c;                   // -> wr_ip_else_35.
       R0 = DM(0x2e3d70);
       R1 = 0x40000000;                  // 2.0
       F0 = F0 * F1;
@@ -496,14 +494,14 @@ wr_ip_else_33.:
       R0 = DM(0x2e3d78);
       R1 = 0x40800000;                  // 4.0
       F0 = F0 * F1;
-      I12 = 0xbd8326;                        // return address - 1: wr_ip_ret_36. - 1
-      JUMP 0xbd8c00;                         // -> wr_ip_sub_exp2.
+      I12 = 0xbd8322;                        // return address - 1: wr_ip_ret_36. - 1
+      JUMP 0xbd8bf6;                         // -> wr_ip_sub_exp2.
 .GLOBAL wr_ip_ret_36.;
 wr_ip_ret_36.:
       R1 = -0x44087903;                 // -0.0075539336539804935
       F0 = F0 * F1;
-      I12 = 0xbd8330;                        // return address - 1: wr_ip_ret_37. - 1
-      JUMP 0xbd8c00;                         // -> wr_ip_sub_exp2.
+      I12 = 0xbd832c;                        // return address - 1: wr_ip_ret_37. - 1
+      JUMP 0xbd8bf6;                         // -> wr_ip_sub_exp2.
 .GLOBAL wr_ip_ret_37.;
 wr_ip_ret_37.:
       R1 = 0x3f800000;                  // 1.0
@@ -512,14 +510,14 @@ wr_ip_ret_37.:
       R0 = DM(0x2e3d7c);
       R1 = 0x40aa4d3c;                  // 5.321928024291992
       F0 = F0 * F1;
-      I12 = 0xbd8345;                        // return address - 1: wr_ip_ret_38. - 1
-      JUMP 0xbd8c00;                         // -> wr_ip_sub_exp2.
+      I12 = 0xbd8341;                        // return address - 1: wr_ip_ret_38. - 1
+      JUMP 0xbd8bf6;                         // -> wr_ip_sub_exp2.
 .GLOBAL wr_ip_ret_38.;
 wr_ip_ret_38.:
       R1 = -0x4297f173;                 // -0.05665450170636177
       F0 = F0 * F1;
-      I12 = 0xbd834f;                        // return address - 1: wr_ip_ret_39. - 1
-      JUMP 0xbd8c00;                         // -> wr_ip_sub_exp2.
+      I12 = 0xbd834b;                        // return address - 1: wr_ip_ret_39. - 1
+      JUMP 0xbd8bf6;                         // -> wr_ip_sub_exp2.
 .GLOBAL wr_ip_ret_39.;
 wr_ip_ret_39.:
       R1 = 0x3f800000;                  // 1.0
@@ -581,7 +579,7 @@ wr_ip_loop_40.:
       DM(-32, I3) = R10;
       DM(I3, M6) = F6;
       R11 = R11 - 1;
-      IF NE JUMP 0xbd839d;                   // -> wr_ip_loop_40.
+      IF NE JUMP 0xbd8399;                   // -> wr_ip_loop_40.
       R8 = DM(I0, M6);
       R12 = DM(I1, M6);
       F2 = F8 - F12;
@@ -636,7 +634,7 @@ wr_ip_loop_40.:
 wr_ip_loop_41.:
       R11 = PASS R13;
       R11 = PASS R11;
-      IF EQ JUMP 0xbd8480;                   // -> wr_ip_else_42.
+      IF EQ JUMP 0xbd847c;                   // -> wr_ip_else_42.
 .GLOBAL wr_ip_loop_43.;
 wr_ip_loop_43.:
       R8 = DM(I4, M6);
@@ -659,48 +657,48 @@ wr_ip_loop_43.:
       F9 = F12 + F9;
       DM(I1, M6) = F9;
       R11 = R11 - 1;
-      IF NE JUMP 0xbd845c;                   // -> wr_ip_loop_43.
+      IF NE JUMP 0xbd8458;                   // -> wr_ip_loop_43.
 .GLOBAL wr_ip_else_42.;
 wr_ip_else_42.:
       I4 = R15;
       R13 = PASS R14;
       R10 = R10 - 1;
-      IF NE JUMP 0xbd8457;                   // -> wr_ip_loop_41.
+      IF NE JUMP 0xbd8453;                   // -> wr_ip_loop_41.
       DM(0x2e3d8c) = R6;
       DM(0x2e3d90) = R7;
-      JUMP 0xbd8774;                         // -> wr_ip_fi_44.
+      JUMP 0xbd8770;                         // -> wr_ip_fi_44.
 .GLOBAL wr_ip_else_35.;
 wr_ip_else_35.:
       R5 = DM(0x2e3d4c);
       R6 = 0xd;
       COMP(R5, R6);
-      IF NE JUMP 0xbd84a2;                   // -> wr_ip_else_45.
-      I12 = 0xbd849e;                        // return address - 1: wr_ip_jret_46. - 1
-      JUMP 0xbd88e0;                         // -> wr_ip_juno.
+      IF NE JUMP 0xbd849e;                   // -> wr_ip_else_45.
+      I12 = 0xbd849a;                        // return address - 1: wr_ip_jret_46. - 1
+      JUMP 0xbd88d4;                         // -> wr_ip_juno.
 .GLOBAL wr_ip_jret_46.;
 wr_ip_jret_46.:
-      JUMP 0xbd8774;                         // -> wr_ip_fi_47.
+      JUMP 0xbd8770;                         // -> wr_ip_fi_47.
 .GLOBAL wr_ip_else_45.;
 wr_ip_else_45.:
       R0 = DM(0x2e3d7c);
       R1 = 0x407f5c29;                  // 3.990000009536743
       F0 = F0 * F1;
       R0 = TRUNC F0;
-      R0 = R0 + 1;
+      R12 = 0x1;
+      R0 = R12 + R0;
       DM(0x2e3db0) = R0;
       R1 = -0x1;
       F0 = FLOAT R0 BY R1;
-      R12 = 0xbd84ba;                        // return address - 1: wr_ip_ret_48. - 1
-      I12 = R12;
-      JUMP 0xbd8c3a;                         // -> wr_ip_sub_recip.
+      I12 = 0xbd84b7;                        // return address - 1: wr_ip_ret_48. - 1
+      JUMP 0xbd8c30;                         // -> wr_ip_sub_recip.
 .GLOBAL wr_ip_ret_48.;
 wr_ip_ret_48.:
       DM(0x2e3dc4) = R0;
       R0 = DM(0x2e3d74);
       R1 = 0x40d49a78;                  // 6.643856048583984
       F0 = F0 * F1;
-      I12 = 0xbd84ca;                        // return address - 1: wr_ip_ret_49. - 1
-      JUMP 0xbd8c00;                         // -> wr_ip_sub_exp2.
+      I12 = 0xbd84c7;                        // return address - 1: wr_ip_ret_49. - 1
+      JUMP 0xbd8bf6;                         // -> wr_ip_sub_exp2.
 .GLOBAL wr_ip_ret_49.;
 wr_ip_ret_49.:
       R1 = 0x480bcf65;                  // 143165.578125
@@ -723,8 +721,8 @@ wr_ip_ret_49.:
       R0 = DM(0x2e3d84);
       R1 = -0x3f5e1d8b;                 // -5.05889368057251
       F0 = F0 * F1;
-      I12 = 0xbd8500;                        // return address - 1: wr_ip_ret_50. - 1
-      JUMP 0xbd8c00;                         // -> wr_ip_sub_exp2.
+      I12 = 0xbd84fd;                        // return address - 1: wr_ip_ret_50. - 1
+      JUMP 0xbd8bf6;                         // -> wr_ip_sub_exp2.
 .GLOBAL wr_ip_ret_50.;
 wr_ip_ret_50.:
       R1 = 0x3f7ffffe;                  // 0.9999998807907104
@@ -752,7 +750,7 @@ wr_ip_loop_51.:
       DM(I0, M6) = F0;
       DM(I0, M6) = F0;
       R11 = R11 - 1;
-      IF NE JUMP 0xbd8521;                   // -> wr_ip_loop_51.
+      IF NE JUMP 0xbd851e;                   // -> wr_ip_loop_51.
       R0 = 0x0;
       DM(0x2e3dcc) = R0;
       R10 = DM(0x2e3db0);
@@ -762,9 +760,8 @@ wr_ip_loop_52.:
       R0 = LSHIFT R0 BY 30;
       R12 = DM(0x2e3dc8);
       R0 = R12 + R0;
-      R12 = 0xbd8547;                        // return address - 1: wr_ip_ret_53. - 1
-      I12 = R12;
-      JUMP 0xbd8c54;                         // -> wr_ip_sub_sine.
+      I12 = 0xbd8542;                        // return address - 1: wr_ip_ret_53. - 1
+      JUMP 0xbd8c4a;                         // -> wr_ip_sub_sine.
 .GLOBAL wr_ip_ret_53.;
 wr_ip_ret_53.:
       R1 = DM(0x2e3dbc);
@@ -776,9 +773,8 @@ wr_ip_ret_53.:
       R0 = LSHIFT R0 BY 30;
       R12 = DM(0x2e3d88);
       R0 = R12 + R0;
-      R12 = 0xbd8565;                        // return address - 1: wr_ip_ret_54. - 1
-      I12 = R12;
-      JUMP 0xbd8c54;                         // -> wr_ip_sub_sine.
+      I12 = 0xbd855e;                        // return address - 1: wr_ip_ret_54. - 1
+      JUMP 0xbd8c4a;                         // -> wr_ip_sub_sine.
 .GLOBAL wr_ip_ret_54.;
 wr_ip_ret_54.:
       R1 = DM(0x2e3dbc);
@@ -798,14 +794,14 @@ wr_ip_ret_54.:
       R1 = 0x1;
       R0 = R0 AND R1;
       R0 = PASS R0;
-      IF EQ JUMP 0xbd8592;                   // -> wr_ip_else_55.
+      IF EQ JUMP 0xbd858b;                   // -> wr_ip_else_55.
       R5 = -0x41000000;                 // -0.5
 .GLOBAL wr_ip_else_55.;
 wr_ip_else_55.:
       R0 = DM(0x2e3db0);
       R1 = 0x1;
       COMP(R0, R1);
-      IF NE JUMP 0xbd859d;                   // -> wr_ip_else_56.
+      IF NE JUMP 0xbd8596;                   // -> wr_ip_else_56.
       R5 = 0x0;                         // 0.0
 .GLOBAL wr_ip_else_56.;
 wr_ip_else_56.:
@@ -820,7 +816,8 @@ wr_ip_else_56.:
       F2 = F2 * F4;
       DM(0x2e3de0) = R2;
       R7 = DM(0x2e3d8c);
-      R7 = R7 + 1;
+      R12 = 0x1;
+      R7 = R12 + R7;
       DM(0x2e3de4) = R7;
       R4 = 0x2e3c40;
       I0 = R4;
@@ -834,8 +831,8 @@ wr_ip_else_56.:
       R7 = 0x4;
       R15 = DM(0x2e3de4);
       R15 = LSHIFT R15 BY 2;
-      I12 = 0xbd85e1;                        // return address - 1: wr_ip_ret_57. - 1
-      JUMP 0xbd8c90;                         // -> wr_ip_sub_span.
+      I12 = 0xbd85dd;                        // return address - 1: wr_ip_ret_57. - 1
+      JUMP 0xbd8c86;                         // -> wr_ip_sub_span.
 .GLOBAL wr_ip_ret_57.;
 wr_ip_ret_57.:
       R15 = R15 + R6;
@@ -897,13 +894,13 @@ wr_ip_loop_58.:
       F8 = F8 + F12, DM(I0, M6) = F14;
       R15 = R15 + R7, DM(I1, M6) = F8;
       R11 = R11 - 1;
-      IF NE JUMP 0xbd85e5;                   // -> wr_ip_loop_58.
+      IF NE JUMP 0xbd85e1;                   // -> wr_ip_loop_58.
       R0 = DM(0x2e3dcc);
       R12 = 0x1;
       R0 = R12 + R0;
       DM(0x2e3dcc) = R0;
       R10 = R10 - 1;
-      IF NE JUMP 0xbd8535;                   // -> wr_ip_loop_52.
+      IF NE JUMP 0xbd8532;                   // -> wr_ip_loop_52.
       R4 = DM(0x2e3d64);
       I0 = R4;
       R4 = DM(0x2e3d68);
@@ -964,7 +961,7 @@ wr_ip_loop_59.:
       F1 = F14 + F13, DM(I2, M6) = F9;
       DM(I1, M6) = F1;
       R11 = R11 - 1;
-      IF NE JUMP 0xbd86b6;                   // -> wr_ip_loop_59.
+      IF NE JUMP 0xbd86b2;                   // -> wr_ip_loop_59.
       R8 = DM(0, I0);
       R14 = DM(0, I1);
       F3 = F8 + F14, F12 = DM(-32, I3);
@@ -1011,14 +1008,13 @@ wr_ip_else_32.:
       R3 = DM(0x200a7548);
       R1 = 0x2;
       COMP(R3, R1);
-      IF LT JUMP 0xbd87a4;                   // -> wr_ip_else_60.
+      IF LT JUMP 0xbd879e;                   // -> wr_ip_else_60.
       R1 = 0x2;
       COMP(R3, R1);
-      IF NE JUMP 0xbd8798;                   // -> wr_ip_else_61.
+      IF NE JUMP 0xbd8792;                   // -> wr_ip_else_61.
       R0 = DM(0, I4);
-      R12 = 0xbd8797;                        // return address - 1: wr_ip_ret_62. - 1
-      I12 = R12;
-      JUMP 0xbd8d17;                         // -> wr_ip_sub_ins_ramp.
+      I12 = 0xbd8791;                        // return address - 1: wr_ip_ret_62. - 1
+      JUMP 0xbd8d0d;                         // -> wr_ip_sub_ins_ramp.
 .GLOBAL wr_ip_ret_62.;
 wr_ip_ret_62.:
 .GLOBAL wr_ip_else_61.;
@@ -1027,20 +1023,19 @@ wr_ip_else_61.:
       R2 = DM(0x200a7540);
       I4 = R2;
       DM(0, I4) = R0;
-      JUMP 0xbd87cf;                         // -> wr_ip_fi_63.
+      JUMP 0xbd87c7;                         // -> wr_ip_fi_63.
 .GLOBAL wr_ip_else_60.;
 wr_ip_else_60.:
       R1 = 0x1;
       COMP(R3, R1);
-      IF NE JUMP 0xbd87bd;                   // -> wr_ip_else_64.
+      IF NE JUMP 0xbd87b5;                   // -> wr_ip_else_64.
       R2 = DM(0x200a754c);
       I0 = R2;
       R1 = DM(0, I0);
       R0 = DM(0x200a7550);
       F0 = F0 - F1;
-      R12 = 0xbd87bc;                        // return address - 1: wr_ip_ret_65. - 1
-      I12 = R12;
-      JUMP 0xbd8d17;                         // -> wr_ip_sub_ins_ramp.
+      I12 = 0xbd87b4;                        // return address - 1: wr_ip_ret_65. - 1
+      JUMP 0xbd8d0d;                         // -> wr_ip_sub_ins_ramp.
 .GLOBAL wr_ip_ret_65.;
 wr_ip_ret_65.:
 .GLOBAL wr_ip_else_64.;
@@ -1062,14 +1057,13 @@ wr_ip_fi_63.:
       R3 = DM(0x200a7548);
       R1 = 0x2;
       COMP(R3, R1);
-      IF LT JUMP 0xbd87ff;                   // -> wr_ip_else_66.
+      IF LT JUMP 0xbd87f5;                   // -> wr_ip_else_66.
       R1 = 0x2;
       COMP(R3, R1);
-      IF NE JUMP 0xbd87f3;                   // -> wr_ip_else_67.
+      IF NE JUMP 0xbd87e9;                   // -> wr_ip_else_67.
       R0 = DM(1, I4);
-      R12 = 0xbd87f2;                        // return address - 1: wr_ip_ret_68. - 1
-      I12 = R12;
-      JUMP 0xbd8d17;                         // -> wr_ip_sub_ins_ramp.
+      I12 = 0xbd87e8;                        // return address - 1: wr_ip_ret_68. - 1
+      JUMP 0xbd8d0d;                         // -> wr_ip_sub_ins_ramp.
 .GLOBAL wr_ip_ret_68.;
 wr_ip_ret_68.:
 .GLOBAL wr_ip_else_67.;
@@ -1078,20 +1072,19 @@ wr_ip_else_67.:
       R2 = DM(0x200a7540);
       I4 = R2;
       DM(1, I4) = R0;
-      JUMP 0xbd882a;                         // -> wr_ip_fi_69.
+      JUMP 0xbd881e;                         // -> wr_ip_fi_69.
 .GLOBAL wr_ip_else_66.;
 wr_ip_else_66.:
       R1 = 0x1;
       COMP(R3, R1);
-      IF NE JUMP 0xbd8818;                   // -> wr_ip_else_70.
+      IF NE JUMP 0xbd880c;                   // -> wr_ip_else_70.
       R2 = DM(0x200a754c);
       I0 = R2;
       R1 = DM(0, I0);
       R0 = DM(0x200a7558);
       F0 = F0 - F1;
-      R12 = 0xbd8817;                        // return address - 1: wr_ip_ret_71. - 1
-      I12 = R12;
-      JUMP 0xbd8d17;                         // -> wr_ip_sub_ins_ramp.
+      I12 = 0xbd880b;                        // return address - 1: wr_ip_ret_71. - 1
+      JUMP 0xbd8d0d;                         // -> wr_ip_sub_ins_ramp.
 .GLOBAL wr_ip_ret_71.;
 wr_ip_ret_71.:
 .GLOBAL wr_ip_else_70.;
@@ -1120,7 +1113,7 @@ wr_ip_fi_69.:
       DM(4, I4) = R8;
       R8 = DM(0x2e3d9c);
       DM(5, I4) = R8;
-      JUMP 0xbd8861;                         // -> wr_ip_fi_72.
+      JUMP 0xbd8855;                         // -> wr_ip_fi_72.
 .GLOBAL wr_ip_else_12.;
 wr_ip_else_12.:
       R0 = DM(0x2e3d50);
@@ -1140,7 +1133,7 @@ wr_ip_fi_72.:
       R0 = R0 - R12;
       DM(0x2e3d44) = R0;
       IF NE JUMP 0xbd7fdb;                   // -> wr_ip_slot_4.
-      JUMP 0xbd888b;                         // -> wr_ip_fi_73.
+      JUMP 0xbd887f;                         // -> wr_ip_fi_73.
 .GLOBAL wr_ip_else_3.;
 wr_ip_else_3.:
       R1 = 0x2e3a5c;
@@ -1153,7 +1146,7 @@ wr_ip_loop_74.:
       DM(0, I4) = R0;
       R1 = R13 + R1;
       R11 = R11 - 1;
-      IF NE JUMP 0xbd8881;                   // -> wr_ip_loop_74.
+      IF NE JUMP 0xbd8875;                   // -> wr_ip_loop_74.
 .GLOBAL wr_ip_fi_73.;
 wr_ip_fi_73.:
       R8 = EMUCLK;
@@ -1197,14 +1190,14 @@ wr_ip_juno.:
       R3 = 0x3b4ca038;                  // 0.003122342750430107
       R1 = 0x1;
       COMP(R0, R1);
-      IF NE JUMP 0xbd88fe;                   // -> wr_ip_else_75.
+      IF NE JUMP 0xbd88f2;                   // -> wr_ip_else_75.
       R2 = 0x24d100;
       R3 = 0x3b2343eb;                  // 0.00249123084358871
 .GLOBAL wr_ip_else_75.;
 wr_ip_else_75.:
       R1 = 0x2;
       COMP(R0, R1);
-      IF NE JUMP 0xbd890a;                   // -> wr_ip_else_76.
+      IF NE JUMP 0xbd88fe;                   // -> wr_ip_else_76.
       R2 = 0x1573c00;
       R3 = 0x39ae2650;                  // 0.00033216411247849464
 .GLOBAL wr_ip_else_76.;
@@ -1275,12 +1268,13 @@ wr_ip_loop_77.:
       R6 = DM(0x2e3d60);
       R7 = 0x4;
       R15 = DM(0x2e3d8c);
-      R15 = R15 + 1;
+      R12 = 0x1;
+      R15 = R15 + R12;
       R15 = LSHIFT R15 BY 2;
       R4 = DM(0x2e3dcc);
       I0 = R4;
-      I12 = 0xbd89ae;                        // return address - 1: wr_ip_ret_78. - 1
-      JUMP 0xbd8c90;                         // -> wr_ip_sub_span.
+      I12 = 0xbd89a4;                        // return address - 1: wr_ip_ret_78. - 1
+      JUMP 0xbd8c86;                         // -> wr_ip_sub_span.
 .GLOBAL wr_ip_ret_78.;
 wr_ip_ret_78.:
       R15 = R15 + R6;
@@ -1336,7 +1330,7 @@ wr_ip_loop_79.:
       F9 = F9 + F12;
       R15 = R15 + R7, DM(I0, M6) = F9;
       R11 = R11 - 1;
-      IF NE JUMP 0xbd89b6;                   // -> wr_ip_loop_79.
+      IF NE JUMP 0xbd89ac;                   // -> wr_ip_loop_79.
       R0 = DM(0x2e3dd0);
       DM(0x2e3dd4) = R0;
       R0 = DM(0x2e3dc4);
@@ -1346,7 +1340,7 @@ wr_ip_loop_79.:
       R0 = DM(0x2e3e44);
       R0 = R0 - 1;
       DM(0x2e3e44) = R0;
-      IF NE JUMP 0xbd8992;                   // -> wr_ip_loop_77.
+      IF NE JUMP 0xbd8986;                   // -> wr_ip_loop_77.
       R0 = DM(0x2e3d90);
       R14 = DM(0x2e3d94);
       R2 = DM(0x2e3d98);
@@ -1421,7 +1415,7 @@ wr_ip_loop_80.:
       F2 = F9 - F2;
       F15 = F13 - F15;
       R11 = R11 - 1;
-      IF NE JUMP 0xbd8a5d;                   // -> wr_ip_loop_80.
+      IF NE JUMP 0xbd8a53;                   // -> wr_ip_loop_80.
       DM(0x2e3d90) = R0;
       DM(0x2e3d94) = R14;
       DM(0x2e3d98) = R2;
@@ -1483,7 +1477,7 @@ wr_ip_loop_81.:
       F15 = F12 + F13;
       DM(I1, M6) = F15;
       R11 = R11 - 1;
-      IF NE JUMP 0xbd8b3a;                   // -> wr_ip_loop_81.
+      IF NE JUMP 0xbd8b30;                   // -> wr_ip_loop_81.
       R10 = DM(0, I0);
       F14 = F10 * F5, F15 = DM(0, I1);
       F1 = F10 + F15, F0 = DM(-32, I3);
@@ -1533,7 +1527,7 @@ wr_ip_loop_82.:
       DM(I0, M6) = F0;
       DM(I0, M6) = F0;
       R11 = R11 - 1;
-      IF NE JUMP 0xbd8bf2;                   // -> wr_ip_loop_82.
+      IF NE JUMP 0xbd8be8;                   // -> wr_ip_loop_82.
       JUMP (M14, I12);
 .GLOBAL wr_ip_sub_exp2.;
 wr_ip_sub_exp2.:
@@ -1542,7 +1536,7 @@ wr_ip_sub_exp2.:
       R1 = TRUNC F0;
       F2 = FLOAT R1;
       COMP(F2, F0);
-      IF LE JUMP 0xbd8c12;                   // -> wr_ip_else_83.
+      IF LE JUMP 0xbd8c08;                   // -> wr_ip_else_83.
       R1 = R1 - 1;
       R3 = 0x3f800000;                  // 1.0
       F2 = F2 - F3;
@@ -1592,15 +1586,15 @@ wr_ip_sub_sine.:
       F0 = FLOAT R0 BY R1;
       R1 = 0x3f000000;                  // 0.5
       COMP(F0, F1);
-      IF LE JUMP 0xbd8c67;                   // -> wr_ip_else_84.
+      IF LE JUMP 0xbd8c5d;                   // -> wr_ip_else_84.
       R2 = 0x3f800000;                  // 1.0
       F0 = F2 - F0;
-      JUMP 0xbd8c73;                         // -> wr_ip_fi_85.
+      JUMP 0xbd8c69;                         // -> wr_ip_fi_85.
 .GLOBAL wr_ip_else_84.;
 wr_ip_else_84.:
       R1 = -0x41000000;                 // -0.5
       COMP(F0, F1);
-      IF GE JUMP 0xbd8c73;                   // -> wr_ip_else_86.
+      IF GE JUMP 0xbd8c69;                   // -> wr_ip_else_86.
       R2 = -0x40800000;                 // -1.0
       F0 = F2 - F0;
 .GLOBAL wr_ip_else_86.;
@@ -1653,7 +1647,7 @@ wr_ip_sub_span.:
       I4 = R12;
       R6 = R12 - R8;
       R8 = PASS R8;
-      IF GE JUMP 0xbd8cfa;                   // -> wr_ip_else_87.
+      IF GE JUMP 0xbd8cf0;                   // -> wr_ip_else_87.
       R12 = 0x1000;
       R14 = R8 + R12;
       R14 = R14 + R13;
@@ -1679,10 +1673,10 @@ wr_ip_loop_88.:
       R14 = DM(I3, M6);
       DM(I4, M6) = F14;
       R9 = R9 - 1;
-      IF NE JUMP 0xbd8ce7;                   // -> wr_ip_loop_88.
+      IF NE JUMP 0xbd8cdd;                   // -> wr_ip_loop_88.
       I3 = R13;
       I4 = R8;
-      JUMP 0xbd8cfe;                         // -> wr_ip_fi_89.
+      JUMP 0xbd8cf4;                         // -> wr_ip_fi_89.
 .GLOBAL wr_ip_else_87.;
 wr_ip_else_87.:
       R14 = R8 + R13;
@@ -1690,7 +1684,7 @@ wr_ip_else_87.:
 .GLOBAL wr_ip_fi_89.;
 wr_ip_fi_89.:
       R11 = PASS R11;
-      IF EQ JUMP 0xbd8d15;                   // -> wr_ip_else_90.
+      IF EQ JUMP 0xbd8d0b;                   // -> wr_ip_else_90.
       R12 = 0x3;
       R11 = R12 + R11;
       R11 = LSHIFT R11 BY -2;
@@ -1705,7 +1699,7 @@ wr_ip_loop_91.:
       R14 = DM(I3, M6);
       DM(I4, M6) = F14;
       R11 = R11 - 1;
-      IF NE JUMP 0xbd8d09;                   // -> wr_ip_loop_91.
+      IF NE JUMP 0xbd8cff;                   // -> wr_ip_loop_91.
 .GLOBAL wr_ip_else_90.;
 wr_ip_else_90.:
       JUMP (M14, I12);
@@ -1723,7 +1717,7 @@ wr_ip_loop_92.:
       F2 = F2 + F0;
       DM(I1, M6) = F2;
       R11 = R11 - 1;
-      IF NE JUMP 0xbd8d25;                   // -> wr_ip_loop_92.
+      IF NE JUMP 0xbd8d1b;                   // -> wr_ip_loop_92.
       JUMP (M14, I12);
 .wr_inpost..end:
       .type wr_inpost.,STT_FUNC;

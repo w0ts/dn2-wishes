@@ -114,15 +114,24 @@ struct slide {
     u16 from[NS], to[NS];
 };
 
-struct slide sl_v[NV] D;
+/* v0.93: sl_v and sl_cap live in the pool's mirror RAM (+0x440000, after pools.c's LXF; the renderer's image had
+ * 1,440 bytes left). Nothing clears that RAM at power-on, so neither is read before it is written: a voice's slide
+ * only while its sl_on flag is set (trigger() writes the whole slide first), a track's values only while
+ * sl_cap_ok[t] says capture() wrote them. */
+#if !defined(SMP_MIRROR)
+#error "SMP_MIRROR: sl_v and sl_cap live in the mirror"
+#endif
+#define sl_v ((struct slide *)(SMP_MIRROR + 0x440000u))
+_Static_assert(sizeof(struct slide) * NV <= 0x4000u, "sl_v fits before sl_cap");
 /* (2026-12-02, sram-r2a: docs/design/system/sram-pool-round2.md 4.1) each voice's slide on or not, packed: sl_smooth
  * reads it every frame for the 16 voices, one cache line instead of one 518-byte slide each (15 lines for 30 bytes).
  * 1 whenever sl_v[v].n is not 0: set BEFORE n is set (trigger), cleared AFTER n is cleared (sl_pre, sl_apply, and
  * sl_smooth when its pass ends the slide), so a reader between the two finds the flag set and looks at n itself, as
- * before; never 0 while n is not */
+ * before; never 0 while n is not. (v0.93: and sl_v[v] is never read while it is 0: the mirror is not cleared) */
 volatile u8 sl_on[NV] __attribute__((section(".data"), aligned(16)));
 #define SL_ORDER() __asm__ volatile ("" ::: "memory")   /* (the compiler keeps the flag's and n's stores in order) */
-u16 sl_cap[NV][NS] D;                           /* per track: the values before the trig */
+#define sl_cap ((u16 (*)[NS])(SMP_MIRROR + 0x444000u))  /* per track: the values before the trig */
+_Static_assert(0x444000u + 2u * NV * NS <= 0x448000u && 0x448000u <= SMP_MIRROR_BYTES, "sl_cap inside the mirror");
 u32 sl_cap_frame[NV] D = {0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu,
                           0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu,
                           0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu,
@@ -140,7 +149,10 @@ u32 sl_ticks D;                                 /* frames the tick has run */
  * 2026-11-14 (the unit, r5: every note played at the track default 100, MIDI and sequencer): the cell is indexed by
  * the VOICE. 0x40026ac0 is `move.w %d0,(0x8000dd40,%d2.l*2)`, and %d2 is the voice: the same block stores %d3 (the
  * track) at 0x80005308 + 4 %d2 (0x40026a3c, the voice's track) and hands %d2 to sl_pre as v (0x40026bac). Reading
- * it at the track gave the velocity of whatever note last took voice t (or the default). */
+ * it at the track gave the velocity of whatever note last took voice t (or the default).
+ * 2026-12-09 (velfix; the unit: DRUM, type 56, played every note at full level): our types are 5..SL_TYPES_LAST
+ * (dnfw.waverider.coldfire.TYPES_LAST). The test was `< 32` from before our machines moved to the high block
+ * (51..57, 2026-11-18): since then no machine of ours there got its velocity. */
 #define VELOCITY ((volatile u16 *)0x8000DD40u)       /* per VOICE, written at the note (0x40026ac0) */
 u16 sl_vel[NV] D;
 
@@ -371,11 +383,11 @@ u32 sl_smooth(void *src)
     u32 inc = (w << 16) / 112500u;              /* 1/24 steps a frame, 16.16, at 1x */
     for (u32 v = 0; v < NV; v++) {              /* velocity: our voices' note velocity into the frame */
         const u8 *s = VSOUND(v);
-        if (sl_vel[v] && s && s[SOUND_TYPE] >= 5 && s[SOUND_TYPE] < 32)
+        if (sl_vel[v] && s && s[SOUND_TYPE] >= 5 && s[SOUND_TYPE] <= SL_TYPES_LAST)
             OUT[IDX(v, SL_VEL_SLOT)] = sl_vel[v];
     }
-    extern void pv_out(volatile u16 *out);      /* 2026-11-17: PARA's rows in its voices' own frame words (para/one.c) */
-    pv_out(OUT);
+    /* (2026-11-17..2026-12-14 PARA's rows were written here, pv_out; now after the LFOs, the routes and these slides:
+     * csrc/modulation/hooks.S mod_eval, so nothing writes a PARA voice's words 50..61 after them) */
     for (u32 v = 0; v < NV; v++) {
         if (!sl_on[v])                          /* (2026-12-02) the packed flag: no slide, its line unread */
             continue;
@@ -1108,6 +1120,20 @@ u8 *sl_ui_table_now(void)
  *
  * The same kind of record as SLD / SLEN (kinds 3.., ids SL_ID_E2..): a trig held, an ENV2 knob turned sets its lock on
  * every held step; the step's values reach the voice through the lock list (sl_build, sl_apply). */
+
+/* (lfo4, 2026-12-06) a trig key is down -> 1, before any knob has turned under it: stock's held object marks the step
+ * at the key press (+600) and its "edited" byte (+616, which held() waits for) only at the first turn, measured in the
+ * emulator; ENV2's page (csrc/matrix/env2_page.c) asks it so that no turn with a trig down switches ENV2 / LFO 4 */
+int sl_trig_down(void)
+{
+    u8 *obj = HELD_OBJ;
+    if (!obj)
+        return 0;
+    for (u32 s = 0; s < 128u; s++)
+        if (BIT_TEST(obj + 600, s) & 0xFF)
+            return 1;
+    return 0;
+}
 
 /* a trig held -> its lock of ENV2 knob J (0 ATK .. 5 RSET, 6 H, 7 HOLD), 0xffff none; 0x10000 when no trig is held */
 u32 sl_e2_held(u32 j)

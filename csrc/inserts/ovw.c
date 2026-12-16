@@ -126,6 +126,13 @@ typedef unsigned char u8;
 #define DTAP_TICKS    48u                                         /* [TEMPO]'s second press within 0.4 s of the first tap's
                                                                    * release: a double tap (stock's own 0x04 window, 30 ticks
                                                                    * from the first PRESS, missed a person's double press) */
+#define PDTAP_TICKS   36u                                         /* [PRESET]'s second press within 0.3 s of the first tap's
+                                                                   * release (2026-12-15, the User: a double press opens the
+                                                                   * preset list; measured stock: the menu opens on the release) */
+#define PRESET_MENU_VT 0x401E71B8u                                /* the PRESET / KIT menu view's vtable (measured, stock 1.12) */
+#define PRESET_LOAD   ((void (*)(u32))0x4008AF7Au)                /* (menu view): what the menu's YES does on LOAD (its key
+                                                                   * handler 0x4008c78e, cursor view+88 = 0; the jump table's
+                                                                   * first entry, 0x4008c914) -> opens "LOAD PRESET > TRACK n" */
 #define REDRAW_TICKS  30u                                         /* the overview drawn again: FUL, the loads (4 a s) */
 #define MIX_REDRAW_TICKS 12u                                      /* the MIXER overview: 10 a second (its levels' rate) */
 #define REPLAY_TICKS  60u                                         /* a played tap not seen in half a second: given up */
@@ -176,6 +183,10 @@ static int tempo_tapped D = 0;           /* the last [TEMPO] item was a plain ta
 static int tempo_second D = 0;           /* this [TEMPO] press came within DTAP_TICKS of a tap: a second tap if let go */
 static u32 tempo_rel_at D = 0;           /* the last plain tap's release, in ticks */
 u32 ovw_tempo_pages D = 0;               /* (the checks) [TEMPO] held with the meter on: meter <-> numbers page */
+static int preset_tapped D = 0;          /* the last [PRESET] item was a plain tap's release */
+static u32 preset_rel_at D = 0;          /* ... its release, in ticks */
+static int preset_open_due D = 0;        /* a double press: the list is opened at the next UI pass (ovw_poll) */
+u32 ovw_preset_dbl D = 0;                /* (the checks) double presses that opened the preset list */
 u32 ovw_tempo_opens D = 0, ovw_preset_opens D = 0;   /* (the checks) long [TEMPO], long [PRESET] */                  /* (the checks) FUNC + MOD taps played */
 
 static u32 ticks_since(u32 at)
@@ -292,6 +303,20 @@ static void tempo_release(int drop)
     tempo_second = 0;
 }
 
+/* the screen's top view when it is the PRESET / KIT menu, else 0 (the same walk as tune.c's tn_kb_up) */
+static u32 preset_menu(void)
+{
+    extern void *wr_screen_obj;
+    u32 s = (u32)wr_screen_obj;
+    if (s < 0x44000000u || s >= 0x48000000u || (s & 1u))
+        return 0;
+    u32 node = *(volatile u32 *)(s + 28);
+    if (node < 0x44000000u || node >= 0x48000000u || (node & 1u) || node == s + 20)
+        return 0;
+    u32 v = *(volatile u32 *)(node + 8);
+    return v >= 0x44000000u && v < 0x48000000u && !(v & 1u) && *(volatile u32 *)v == PRESET_MENU_VT ? v : 0;
+}
+
 /* VOICE, PRESET, TEMPO (stock's: every item goes on but the release of a hold that showed the overview, the big
  * meter or opened the browser) */
 static int voice_item(u32 code, u32 flags, int down)
@@ -306,12 +331,27 @@ static int voice_item(u32 code, u32 flags, int down)
         hk = code;
         fx_at = TICK;
         fx_long = ovw_shown = fx_mod = voice_drop = 0;
+        if (code == K_PRESET) {          /* (2026-12-15) a second press within PDTAP_TICKS of a tap, the menu that tap opened
+                                          * still up: ours alone (press, repeats and release held back), the list opened at
+                                          * the next UI pass. Not as a long hold (the browser) */
+            int second = fx_own == OWN_WATCH && preset_tapped && ticks_since(preset_rel_at) <= PDTAP_TICKS && preset_menu();
+            preset_tapped = 0;
+            if (second) {
+                preset_open_due = 1;
+                fx_long = ovw_shown = voice_drop = 1;
+                return 1;
+            }
+        }
         return 0;
     }
     if (down)                            /* its repeats: stock's; once a long [TEMPO] or [PRESET] acted, ours (a
                                           * repeat reads as a press: the browser's page-key test closed it at once) */
         return voice_drop && code != K_VOICE;
     int drop = voice_drop;
+    if (code == K_PRESET) {              /* a plain tap's release is noted (a double press needs it) */
+        preset_tapped = fx_own == OWN_WATCH && hk == K_PRESET && !fx_mod && !drop && ticks_since(fx_at) < LONG_TICKS;
+        preset_rel_at = TICK;
+    }
     if (code == K_TEMPO) {
         tempo_release(drop);
         tempo_down();
@@ -422,6 +462,8 @@ int ovw_key(const u8 *it, u32 code, u32 flags)
         fx_own = OWN_NONE;
     if (it[0] == IT_KNOB || (it[0] == IT_KEY && down && !(flags & F_REPEAT) && code != K_TEMPO))
         tempo_tapped = 0;                /* another key or a knob between two [TEMPO] taps: not a double tap */
+    if (it[0] == IT_KNOB || (it[0] == IT_KEY && down && !(flags & F_REPEAT) && code != K_PRESET))
+        preset_tapped = 0;               /* ... and between two [PRESET] taps */
     if (it[0] == IT_KEY && code == K_MOD) {
         extern int smp_question_up(void);
         if (replay && code == rk) {       /* a FUNC + MOD tap we play: stock's (its MIXER) */
@@ -514,6 +556,15 @@ void ovw_poll(void *screen)
         replay = 0;                      /* never came: the next FX is the panel's own */
     if (mix_play)
         play_mix();
+    if (preset_open_due) {               /* (2026-12-15) a double [PRESET]: stock's LOAD of the menu still up */
+        preset_open_due = 0;
+        u32 v = preset_menu();
+        if (v) {
+            PRESET_LOAD(v);
+            dirty();
+            ovw_preset_dbl++;
+        }
+    }
     if (tap_due) {
         tap_due = 0;
         if (!(PANEL_LAST[PAGE_CH] >> BIT_OF(hk) & 1u)) {   /* (down again on the panel: that press is the user's) */

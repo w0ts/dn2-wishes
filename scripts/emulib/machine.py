@@ -186,6 +186,10 @@ class Machine:
             from emulib import codeguard
             codeguard.install(self.uc)
 
+        if os.environ.get("DNFW_HEAPTRAP") == "1":  # 2026-12-05: the allocator guard (emulib/heaptrap.py)
+            from emulib.heaptrap import install as heap_install
+            heap_install(self.uc)
+
     def _whole_ddr(self):
         """2026-11-19 (newproj, the wishes slab's page 0x47300000): a snapshot holds only the 1 MiB pages that had
         been touched when it was saved, and digikit records the first access to any other page as a fault (then maps

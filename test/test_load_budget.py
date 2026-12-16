@@ -52,7 +52,7 @@ def test_stock_tracks_and_the_setting_leave_stocks_allocation_alone():
     pre = re.search(r"void load_pre\(.*?\n}\n", LOAD_C, re.S).group(0)
     assert "if (load_off || a[2] != 1u || a[0] > 15u)" in pre          # off, a note-off, no track: nothing
     assert "if (!one)" in pre                                          # a stock machine's or MIDI's note: nothing
-    assert pre.index("if (fits_now(sum, one * (u32)n, one))") < pre.index("LIVE_POOL &= keep;")
+    assert pre.index("if (fits_now(sum, one * (u32)n, one, floor))") < pre.index("LIVE_POOL &= keep;")
 
 
 def test_release_tails_are_stolen_first_and_the_dsp_room_decides():
@@ -92,11 +92,21 @@ def test_the_table_is_generated_and_fits_the_coldfires_words():
 
 
 def test_the_room_asked_keeps_the_guards_floor_free():
-    # 2026-11-13 (the coupled proof): the guard expects a voice at max(1.5 x its cost, FLOOR) at its turn
+    # 2026-11-13 (the coupled proof): the guard expects a voice at max(1.5 x its cost, FLOOR) at its turn.
+    # 2026-12-06 (vo6poly): a Monomachine-style machine's voice takes PLAITS' guard path (1.25 x its cost, at least
+    # PLAITS_FLOOR), so the budget keeps that floor free for it, not FLOOR's 60,000 (which made VO-6's second chord
+    # note steal the first)
     from dnfw.perc import guard as G
-    assert f"#define LOAD_GUARD_FLOOR {G.FLOOR}u" in LD.c_header(LD.load())
+    from dnfw.perc import program as PP
+    h = LD.c_header(LD.load())
+    assert f"#define LOAD_GUARD_FLOOR {G.FLOOR}u" in h
+    assert f"#define LOAD_GUARD_FLOOR_MNM {G.PLAITS_FLOOR}u" in h
     asked = re.search(r"static int room_asked\(.*?\n}\n", LOAD_C, re.S).group(0)
-    assert "LOAD_GUARD_FLOOR - one" in asked and "need + need / 2u + floor_part + ROOM_MARGIN" in asked
+    assert "floor - one" in asked and "need + need / 2u + floor_part + ROOM_MARGIN" in asked
+    floor = re.search(r"static u32 guard_floor\(.*?\n}\n", LOAD_C, re.S).group(0)
+    assert "LOAD_GUARD_FLOOR_MNM : LOAD_GUARD_FLOOR" in floor and "mnm_index" in floor
+    # the guard's side: every Monomachine-style machine has the start bound that selects the PLAITS path
+    assert 0 < PP.MNM_START_BOUND <= G.FLOOR
 
 
 def test_a_para_chord_is_priced_as_one_voice_by_its_notes():
@@ -163,3 +173,22 @@ def test_the_coldfire_reads_the_place_table_bounded_and_refuses_a_stale_one():
         assert "gen_load_table" in str(e)
     else:
         raise AssertionError("a stale table must stop the build")
+
+
+def test_a_sample_voice_is_priced_at_its_steady_block_and_a_note_takes_its_block():
+    # 2026-12-07 (issue 6: a sample track played one voice): ONESHOT 31,577 at its retrigger block, 15,837 at its steady
+    # block; the note block (the retrigger less that) is taken from the rooms by load_pend, not asked again of each note
+    t = LD.load()
+    row = {"sampler": True, "steady": {"cost": 13241}, "trig": {"cost": 26928}}
+    assert LD.per_voice(row) == 15837 and LD.trig_extra(row) == 15740
+    assert LD.per_voice(dict(row, sampler=False)) == 31577             # an engine keeps the dearer of the two
+    assert t["type"]["8"] == 15837 and t["type_extra"]["8"] == 15740    # ONESHOT, the table's
+    assert set(t["type_extra"]) == {"8", "9", "10", "11", "12", "13"}   # the sample machines ONESHOT .. SLICE
+    assert all(t["type"][k] + v <= 65535 for k, v in t["type_extra"].items())
+    assert "load_type_extra[32]" in LD.c_header(t)
+    pre = re.search(r"void load_pre\(.*?\n}\n", LOAD_C, re.S).group(0)
+    assert "if (fits_now(sum, one * (u32)n, one, floor))" in pre         # the note is judged at its voice's price
+    assert pre.count("load_pend += pend;") == 2                          # ... fitting, and taking a free slot unchecked
+    assert "u32 pend = (one + (para_on_track(t) ? 0u : load_extra[t])) * (u32)n;" in pre
+    post = re.search(r"void load_post\(.*?\n}\n", LOAD_C, re.S).group(0)
+    assert "load_pend += pend_now > freed ? pend_now - freed : 0;" in post

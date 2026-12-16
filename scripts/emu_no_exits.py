@@ -21,6 +21,9 @@ INSERT page, AMP 2/2, FILTER 2's page and the send page 2: the key's stock page,
   recorder   FUNC + VOICE: the RECORDER (csrc/sampler/rec.c)
   jank       [SETTINGS], DOWN to its last row JANK, YES: the JANK page (csrc/livectl/jank.c; NO closes it with live
              control on too since 2026-12-01, emu_live_ctl9.py checks that case and its OPEN push) -> the SETTINGS list
+  macros     FUNC + [FLTR] twice on SYN: MACROS (csrc/macros/mac.c) -> SYN
+  lfo4       (2026-12-10) ENV2's E turned to OFF on AMP 2/2 (LFO 4 on), [MOD] to MOD (4/4): LFO 4's page
+             (csrc/matrix/l4mod.c) -> MOD (3/4), LFO3's page under it; the track's ENV2 turned back afterwards
 A NO's repeats and release go with it: the page under does not move after its release either.
 With --stock-snapshot (stock 1.12's own ui1200M, no build), the control: NO on stock's SYN, LFO1, FX, AMP, FLTR, TRIG
 and send Delay pages changes nothing (so closing to that page is all NO does). "NO EXITS OK" ends a pass.
@@ -40,6 +43,7 @@ import emu_modulation as EM  # noqa: E402
 import emu_updown_pages as U  # noqa: E402
 
 K = U.KEYS
+UI_TRACK = 0x42432A6C                           # the UI's track byte (low 4 bits; emu_f2_page.py)
 NO, FUNC, UP, DOWN, TEMPO, PUSH_A, PUSH_D, YES, SETTINGS = 12, 17, 11, 14, 9, 41, 44, 10, 8
 VOICE_KEY = (6, 0)                      # [VOICE] (code 50): the panel's channel 6, bit 0 (csrc/inserts/ovw.c K_VOICE)
 FACTS: dict[str, bool] = {}
@@ -109,6 +113,8 @@ def case(r: U.Rig, name: str, base, opener, is_up, closer=None) -> None:
 
 def ours(a, rep: dict) -> None:
     r = U.Rig(a)
+    code = json.loads((HERE.parent / "src/dnfw/mods/waverider_code.json").read_text())
+    r.lay = {**code.get("c_text_symbols", {}), **r.lay}     # (the C chunk's functions too: l4m_visible)
     o = Ours(r)
     t0 = o.long("mtr_toggles")
     case(r, "meter", lambda: U.enter(r, "SYN"), lambda: (r.tap(TEMPO, 8, 10), r.tap(TEMPO, 8, 60)),
@@ -121,6 +127,8 @@ def ours(a, rep: dict) -> None:
     case(r, "amp2", lambda: U.enter(r, "AMP"), lambda: r.tap(K["AMP"]), lambda: o.long("amp_sub") != 0)
 
     def fltr_base():                            # FLTR's stock page 2/4, under FILTER 2's 3/4
+        # (2026-12-11: FILTER 2 OFF has only stock's 2 pages, so the UI track gets a FILTER 2 type first: TYPE 1)
+        EM.guest(r.m, r.lay["f2_sel_pick"], r.m.read(UI_TRACK, 1)[0] & 15, 1)
         U.enter(r, "FLTR")
         r.tap(K["FLTR"])
     case(r, "fltr3", fltr_base, lambda: r.tap(K["FLTR"]), lambda: o.long("f2_up") != 0)
@@ -150,8 +158,39 @@ def ours(a, rep: dict) -> None:
     case(r, "jank", jank_base, lambda: r.tap(YES, 8, 60), lambda: o.byte("jk_open") == 1)
     rep["jank_reason"] = o.byte("jk_reason")
     fact("jank: closed by a key (reason 1)", rep["jank_reason"] == 1, str(rep["jank_reason"]))
+
+    def macros_open():                          # FUNC held, [FLTR] tapped twice (csrc/macros/mac.c)
+        r.down(FUNC, 4)
+        r.tap(K["FLTR"], 8, 10)
+        r.tap(K["FLTR"], 8, 30)
+        r.up(FUNC, 60)
+    case(r, "macros", lambda: U.enter(r, "SYN"), macros_open, lambda: o.long("mac_up") != 0)
+    lfo4(r, o, rep)
     faults = list(getattr(r.m, "faults", []))
     fact("no fault (no guest exception)", not faults, str(faults[:3]))
+
+
+def lfo4(r: U.Rig, o: Ours, rep: dict) -> None:
+    """LFO 4's page, MOD (4/4) of a track whose ENV2 is OFF: NO back to MOD (3/4), LFO3's page under it"""
+    def env2_e(turns: int) -> None:             # AMP 2/2, ENV2's page: E turned (up: RESET, OFF)
+        U.enter(r, "AMP")
+        r.tap(K["AMP"])
+        for _ in range(abs(turns)):
+            r.turn(4, 20 if turns > 0 else -20)
+        r.p.run_ticks(60)
+    env2_e(3)
+
+    def base():                                 # MOD (3/4): LFO3's page
+        U.enter(r, "MOD")
+        r.tap(K["MOD"])
+        r.tap(K["MOD"])
+    case(r, "lfo4", base, lambda: r.tap(K["MOD"]), lambda: o.call("l4m_visible") & 0xFF == 1)
+    env2_e(-3)
+    U.enter(r, "MOD")
+    for _ in range(3):
+        r.tap(K["MOD"])
+    rep["lfo4_after_off"] = o.call("l4m_visible") & 0xFF
+    fact("lfo4: ENV2 back from OFF, MOD's 4th page gone", rep["lfo4_after_off"] == 0, str(rep["lfo4_after_off"]))
 
 
 def stock(a, rep: dict) -> None:
@@ -185,8 +224,9 @@ def main() -> int:
             p.error("--json or --work")
         pathlib.Path(a.work).mkdir(parents=True, exist_ok=True)
         a.json = str(pathlib.Path(a.work) / "noexits.json")
-    lay = json.loads((HERE.parent / "src/dnfw/mods/waverider_code.json").read_text())["layout"]
-    need = [n for n in ("mtr_on", "mtr_toggles", "mxp_visible", "ldp_p", "ins_up", "amp_sub", "f2_up", "scope_up",
+    code = json.loads((HERE.parent / "src/dnfw/mods/waverider_code.json").read_text())
+    lay = {**code.get("c_text_symbols", {}), **code["layout"]}
+    need = [n for n in ("mac_up", "l4m_visible", "mtr_on", "mtr_toggles", "mxp_visible", "ldp_p", "ins_up", "amp_sub", "f2_up", "scope_up",
                         "fxp_up", "dlt_seen", "rec_overlay", "jk_open", "jk_reason") if n not in lay]
     rep: dict = {}
     if need:

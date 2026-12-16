@@ -8,6 +8,10 @@ profile". Run through ship_gate.py, never alone:
 --guest (a Wishes build of this tree) is required (2026-11-27, the User: guest-hang): without one the gate fails.
 
 It stops at the first failure; only a pass of every step writes STAGE1.syx.gate.json and prints CLEARED TO FLASH.
+Every emulator step (boot onwards, 2026-12-12, the User: "guard + fix") runs under the RAM guard
+(scripts/emulib/ramguard.py, as ship_gate.py's steps): no one but our loader changes a byte of stage 1's kernel, debug
+channel or services chunk, through the cached address, the uncached alias (mapped as the same memory) or DMA; each
+step's guard record is logs/<step>_ramguard.jsonl, and a guard failure fails the step.
 --jobs N (default 1: one step after another, as above; the User, 2026-11-26: "speed things up"): steps 1-6 still run
 first, in order, stopping at the first failure; then the emulator steps (6b onwards) run as concurrent processes, at
 most N at once, longest first (EXPECT_S below), each with its own log, card image, JSON and TMPDIR. A failure stops
@@ -22,7 +26,8 @@ modes. The container then needs about the N biggest step peaks (PEAK_GB below, p
                    write behind its guard of read-only commands, DATPORT never written (scripts/check_early_readonly.py,
                    its own mutants first; nobs2 B2, option D)
   3 rebuild        `dnfw mods apply STOCK --mod multitone` here gives the build, byte for byte
-  4 coldfire       the kernel's code to __text_end (after its 16-byte head), and the debug channel's chunk's, hold
+  4 coldfire       the kernel's code to __text_end (after its 16-byte head), and the debug channel's chunk's (after
+                   its head: gen_multitone_code.py dbg code_start), hold
                    no instruction the ColdFire cannot run (scale-8)
   5 rammap         the kernel's RAM (the window, the kernel, the mark: 0x47800000..0x47F10000) and the debug
                    channel's chunk (0x46A40000..) are clear of every RAM stock 1.12 writes
@@ -33,10 +38,15 @@ modes. The container then needs about the N biggest step peaks (PEAK_GB below, p
                    process, PNG folder and JSON (2026-11-26: the whole script in one process set the gate's floor,
                    6,259 s): wsguard:c, :o, :i, :h-<case> (part h's six hostile boots, one step each: crc, tie,
                    erased, length, stampread, bankread), :u, :s, :d, :q (2026-11-29: the question shown cleanly:
-                   it waits for a quiet main page, no undrawn buffer pushed, every key works after YES / NO); the
-                   step passes only if every part passes
+                   it waits for a quiet main page, no undrawn buffer pushed, every key works after YES / NO), :k
+                   and :r (2026-12-11, the kept stamp: a restart's claim over another firmware's kept stamp is held,
+                   the claim alone boots as before; YES on a held project carries the other firmware's stamp in the
+                   claim); the step passes only if every part passes
   6c slotchk       a slot project made by a firmware stock 1.12 does not open is asked about before it loads; YES
                    read-only (scripts/emu_slotchk.py --scenario load, on stage 1's symbols)
+  6c' dmasecs      stage 1's +Drive sectors and stock's DMA (scripts/emu_s1_dma_secs.py, 2026-12-12): a slot load, a
+                   7D 03 SLOT and install, the scheduled erase, stock's real block read into the sectors outside the
+                   chunks (gen_multitone_code.py S1_SECS_*)
   6d early:<case>  stage 1's early decision at the loader's call (scripts/emu_multitone_early.py; csrc/multitone/s1early.c,
                    docs/design/multitone/nobs2.md section 9), the panel's side of UART8 and the honest eSDHC modelled:
                    stock (pick 0 and no root decided early, the frame replayed into stock's BACK, stock's start-up equal
@@ -82,6 +92,10 @@ modes. The container then needs about the N biggest step peaks (PEAK_GB below, p
                    stamped gets the slot check's window alone and on top, NO loads nothing, YES loads it with no
                    second window, that slot read-only: SAVE refused, SAVE AS keeps the machines; an unstamped slot: no
                    window, SAVE keeps the machines)
+  7d' s1sidecar:<case> the sample sidecar (csrc/multitone/s1sp.c, 2026-12-10; scripts/emu_s1sidecar.py): stop (a STOP
+                   boot: the slot write's exit stays the kernel's, nothing written outside the slot), member (the exit
+                   pointed at s1sp_tail; stock's slot write: the stamp, then the empty sidecar tied to the slot;
+                   7D 03 SIDECAR current / empty / none / stale, status 1 at place 129, status 4 held; INFO the kernel's)
   7c s1:<v2 case>  the same with slot 1 in format v2 (s1.h struct mt1_slot2: the MAIN OS stored unpacked, made by
                    scripts/mt_slot.py): chain2 (stage 1 reads and checks it, unpacks nothing; the kernel boots it,
                    equal to its direct boot, every guest read of its container from a staged range), badimg2 (an
@@ -98,6 +112,12 @@ modes. The container then needs about the N biggest step peaks (PEAK_GB below, p
                    written by END, NOTE rewrites it (the header untouched), removes it, keeps 32 bytes of a longer
                    one, refused for an empty slot, 0, 63 and an open install, an old slot (no note) takes one; the card holds the slot and the root exactly, nothing else; stock's Ping,
                    SoftwareVersion and OsUpgradeStart still answered by stock through the hook
+  7e2 rx-box      the install's box (csrc/multitone/s1ipbox.c, 1.0.1; scripts/emu_multitone_ipbox.py) on the stock 1.12
+                   UI, the UI loop running: Wishes' one-line box with INSTALLING SLOT n  p% mid-write (the screen
+                   marked dirty once a change, never on the passes between), none under stage 1's question window,
+                   released after 10 s without a message and taken again by the next WRITE, CHECKING SLOT n (END's
+                   phase at every read of its read-back), INSTALLED SLOT n for 2 s then the page exactly as before,
+                   INSTALL FAILED for a refused install; PNGs in the work folder's rx_box/
   7e' s1debug     the debug channel (Wishes' test channel 7D 01 on stage 1's stock 1.12, csrc/multitone/s1dbg.c;
                    scripts/emu_s1debug.py): BUILDINFO, PEEK of stage 1's own state (mt112_state) and a refusal
                    outside the whitelist, SCREEN (a whole frame, hash checked), KEY unarmed refused, ARM, SETTINGS
@@ -170,6 +190,8 @@ CASES = ("chain", "stop", "nopick", "badcrc", "fallback", "play", "play0", "play
          "chain2", "badimg2", "badhead2", "badmtid")
 MEMBER_CASES = ("stop", "stamp", "keep")       # stage 1 as a member (emu_multitone_member.py; STOP first: plain stock)
 TYPEGUARD_CASES = ("stop", "member", "project")           # the type guard (emu_multitone_typeguard.py; STOP first)
+SIDECAR_CASES = ("stop", "member", "badsv")   # the sample sidecar (emu_s1sidecar.py, 2026-12-10; STOP first;
+                                                # badsv: the services broken, 1.1)
 NOBS_CASES = ("jump", "jump2", "off")   # each now proves the reset route (the no-reset route wipes the +Drive, 2026-11-27)
 QUICK = ("preflight", "code-fresh", "reset-quiet", "early-ro", "rebuild", "coldfire", "rammap", "boot")
 EARLY_CASES = ("stock", "jump", "jump2", "reset", "menu")   # scripts/emu_multitone_early.py (nobs2 B2)   # always first, in order
@@ -177,10 +199,10 @@ EARLY_CASES = ("stock", "jump", "jump2", "reset", "menu")   # scripts/emu_multit
 # --jobs: each emulator step's expected seconds on sandbox (the order: longest first) and its memory peak (GB: the
 # container's cap = the N biggest). The whole serial stage-1 gate's container 4.5 GB (2026-11-26), so 4.5 GB is the
 # bound taken for every step not measured alone. Seconds measured on sandbox (2026-11-26, sh-final, two jobs at once):
-# rx 1303, s1:rx-chain 942; the others are estimates. The wsguard parts' seconds and peaks are gate_times.json's
-# ("wsguard:<part>", measured on sandbox under --jobs). Every run records each step's own seconds ("secs") and peak
-# resident memory ("peak_gb") in the record to correct them.
-EXPECT_S = {"rx": 2000, "rx-checks": 1500, "guest-p8:fuzz": 600, "slotchk": 400, "guest-p8:rpc": 200, "depack-eq": 200, "nobs-ref": 10}
+# rx 1303, s1:rx-chain 942 (rx-box 90 s alone, 1.9 GB, 2026-12-05); the others are estimates. The wsguard parts'
+# seconds and peaks are gate_times.json's ("wsguard:<part>", measured on sandbox under --jobs). Every run records each
+# step's own seconds ("secs") and peak resident memory ("peak_gb") in the record to correct them.
+EXPECT_S = {"dmasecs": 400, "rx": 2000, "rx-box": 120, "rx-checks": 1500, "guest-p8:fuzz": 600, "slotchk": 400, "guest-p8:rpc": 200, "depack-eq": 200, "nobs-ref": 10}
 LONG_CASES = {"stock": 500, "menu": 310, "reset": 2300,     # early:* (measured on sandbox, 2026-11-28; jump 830)
               "chain": 950, "chain2": 950, "wishes": 950, "wishes2": 950, "rx-chain": 950, "jump": 950, "jump2": 2900,
               "fm_timeout": 300, "fm_held": 300, "fm_no": 300, "guest2x": 1500, "panelquiet:chain": 400,
@@ -189,7 +211,8 @@ LONG_CASES = {"stock": 500, "menu": 310, "reset": 2300,     # early:* (measured 
               "fg_guest_w": 900, "fg_guest_site": 900, "fg_factory_yes": 600, "fg_no": 500}
 PANELQUIET_CASES = ("chain", "chain2", "fm_pick", "cut", "fm_cut")
 ERASE_CASES = ("slot", "samples", "data3", "resume", "changed", "refused", "inuse", "stop", "gone", "slotpick",
-               "everything")   # scripts/emu_mt_erase.py
+               "everything", "samplestop", "data4", "data5", "data6")   # scripts/emu_mt_erase.py (2026-12-12: the
+                                                                        # registry's lines 4..6 and their top ranges)
 # the format guard (scripts/emu_multitone_fg.py CASES, in its order; test/test_gate_stage1_jobs.py holds them equal)
 FG_CASES = ("fg_ok", "fg_no", "fg_timeout", "fg_yes", "fg_empty", "fg_held", "fg_heldrel", "fg_func3", "fg_func3_yes",
             "fg_factory", "fg_factory_yes", "fg_factory_rec", "fg_record", "fg_late", "fg_late1", "fg_late4",
@@ -200,7 +223,7 @@ PEAK_GB: dict[str, float] = {}
 DEFAULT_S, DEFAULT_GB = 120, 4.5
 # wsguard's parts (scripts/emu_wsguard.py's PARTS and H_CASES, in its order; test/test_gate_stage1_jobs.py holds them
 # equal): one step each, part h one step per hostile case
-WSG_PARTS = ("c", "o", "i", "h", "u", "s", "d", "q")
+WSG_PARTS = ("c", "o", "i", "h", "k", "u", "s", "d", "q", "r")   # (2026-12-11 k, r: the kept stamp)
 WSG_H_CASES = ("crc", "tie", "erased", "length", "stampread", "bankread")
 
 
@@ -282,6 +305,34 @@ Judge = Callable[[int, str], "tuple[bool, str]"]
 # its weak-pointer patch is Digitakt II's, refused by 1.12
 EMU_ENV = {"DNFW_EMU_FLAGS": '{"weakptr": false}'}
 
+# 2026-12-12 (the User, "guard + fix"): every emulator step under the RAM guard (scripts/emulib/ramguard.py), as
+# ship_gate.py's run() for Wishes' steps: no one but our loader changes a byte of stage 1's chunks (the kernel, the
+# debug channel, the services: s1_guard_rows), through the cached address, the uncached alias (mapped as the same
+# memory: DNFW_DDR_ALIAS) or DMA. The steps below run no ColdFire. A step whose output carries the guard's failure
+# line has failed, whatever its own verdict (a harness may judge a child process by its output alone).
+NOT_EMULATOR = frozenset({"code-fresh", "reset-quiet", "early-ro", "rebuild", "coldfire", "coldfire:dbg",
+                          "coldfire:sv"})
+GUARD_FAIL = "CODEGUARD FAIL"
+
+
+def guard_env(name: str, env: dict, guard: dict, log_dir: pathlib.Path) -> tuple[dict, str | None]:
+    """the environment of step NAME with the RAM guard -> (env, None), or (env, why) when the guard cannot run (an
+    unguarded emulator step is a failed one). GUARD: {"rows": the rows' file} or {"error": why}. A step that places
+    other chunks than stage 1's names its own rows' file in its env (DNFW_RAMGUARD: guest-p8, P8_ROWS)."""
+    if name in NOT_EMULATOR:
+        return env, None
+    rows = env.get("DNFW_RAMGUARD") or guard.get("rows")
+    if guard.get("error") or not rows or not pathlib.Path(rows).is_file():
+        return env, f"{GUARD_FAIL}: the RAM guard cannot run: {guard.get('error') or f'no rows file {rows}'}"
+    path = os.pathsep.join([str(HERE / "gate_trace")] + ([env["PYTHONPATH"]] if env.get("PYTHONPATH") else []))
+    return {**env, "DNFW_DDR_ALIAS": "1", "DNFW_RAMGUARD": str(rows),
+            "DNFW_RAMGUARD_LOG": str(log_dir / f"{_safe(name)}_ramguard.jsonl"), "PYTHONPATH": path}, None
+
+
+def guard_failures(out: str) -> list[str]:
+    """the RAM guard's failure lines in a step's output"""
+    return [ln.strip() for ln in out.splitlines() if GUARD_FAIL in ln]
+
 
 @dataclasses.dataclass(frozen=True)
 class Step:
@@ -334,6 +385,54 @@ def judge_p8(mode: str, js: pathlib.Path) -> Judge:
     return judge
 
 
+def s1_guard_rows(path: pathlib.Path) -> pathlib.Path:
+    """the RAM guard's rows for every emulator step (emulib/ramguard.py chunks_file): stage 1's three chunks, each
+    with its constant span (code and constants) -> PATH"""
+    if str(HERE) not in sys.path:
+        sys.path.insert(0, str(HERE))
+    from dnfw.mods import multitone as M
+    from emulib import ramguard
+    s = M.SPEC
+    rows = [{"name": "stage 1's kernel (csrc/multitone)", "load": s["load"], "code": s["code"],
+             "const_end": s["const_end"]},
+            {"name": "stage 1's debug channel (s1dbg.c)", "load": s["dbg"]["load"], "code": s["dbg"]["code"],
+             "const_end": s["dbg"]["const_end"]},
+            {"name": "stage 1's services (csrc/mtdata)", "load": s["sv"]["load"], "code": s["sv"]["code"],
+             "const_end": s["sv"]["const_end"]}]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    ramguard.chunks_file(rows, path)
+    return path
+
+
+P8_ROWS = "p8ramguard.json"
+
+
+def p8_guard_rows(path: pathlib.Path, s1_rows: pathlib.Path) -> pathlib.Path:
+    """the RAM guard's rows for guest-p8 (2026-12-12): that step places no stage-1 build at 0x47F00000 but the
+    kernel emu_multitone_p3.build_kernel links (kernel.c, msg.c, fgstate.c, its build id), and runs its patches; the
+    row is that kernel, its constant span to its __data_start (as gen_multitone_code.py's), with stage 1's debug
+    channel and services rows (S1_ROWS) -> PATH. (Against stage 1's kernel bytes, the bytes the two images happen
+    to share were armed and the TEST kernel's own state writes read as foreign writes.)"""
+    if str(HERE) not in sys.path:
+        sys.path.insert(0, str(HERE))
+    import emu_multitone_p3 as P3
+    from emulib import ramguard
+    k = P3.build_kernel()
+    rows = [{"name": "the TEST kernel guest-p8 places (emu_multitone_p3.build_kernel)", "load": P3.MT_LOAD,
+             "code": k.image.hex(), "const_end": k["__data_start"]}]
+    rows += [r for r in json.loads(s1_rows.read_text()) if r["load"] != P3.MT_LOAD]
+    ramguard.chunks_file(rows, path)
+    return path
+
+
+def judge_dmasecs(rc: int, out: str) -> tuple[bool, str]:
+    """emu_s1_dma_secs.py: exit 0, DMA SECS OK, the RAM guard quiet"""
+    ok = rc == 0 and "DMA SECS OK" in out and "CODEGUARD FAIL" not in out
+    bad = [ln.strip() for ln in out.splitlines() if "BAD" in ln or "CODEGUARD" in ln]
+    return ok, ("every path's reads by stock's own driver, none into a chunk; the RAM guard quiet" if ok
+                else "; ".join(bad)[:600] or out.strip()[-400:])
+
+
 def emu_steps(a, py: str, work: pathlib.Path, bdir: pathlib.Path) -> list[Step]:
     """the emulator steps after the quick checks, in the gate's order"""
     steps: list[Step] = []
@@ -355,6 +454,12 @@ def emu_steps(a, py: str, work: pathlib.Path, bdir: pathlib.Path) -> list[Step]:
                                   "--member", "mt1_mem", "--png-dir", work / "slotchk",
                                   "--json", work / "slotchk.json"),
                       lambda rc, out: judge_checks(rc, out, need_pass=True)))
+
+    # 2026-12-12 (the User via the Multitone session, Multitone 1.1.0): stage 1's +Drive sectors and stock's DMA, under
+    # the RAM guard as every emulator step (guard_env): a slot load, a 7D 03 SLOT and install, the scheduled erase,
+    # with stock's real block read into the sectors (gen_multitone_code.py S1_SECS_*), scripts/emu_s1_dma_secs.py
+    steps.append(Step("dmasecs", (py, "-u", "scripts/emu_s1_dma_secs.py", a.build, "--snapshot", snap,
+                                  "--work", work / "dmasecs"), judge_dmasecs))
 
     def s1(case: str, guest: pathlib.Path, name: str, card: pathlib.Path | None = None, pick: int = 1,
            after: str | None = None, drive2: bool = False) -> Step:
@@ -384,6 +489,10 @@ def emu_steps(a, py: str, work: pathlib.Path, bdir: pathlib.Path) -> list[Step]:
                                       "--json", work / f"typeguard_{c}.json", "--stock", a.stock,
                                       "--png-dir", work / f"typeguard_{c}"),
                    lambda rc, out: judge_checks(rc, out, need_pass=True)) for c in TYPEGUARD_CASES]
+    # 2026-12-10: the sample sidecar (s1sp.c: the empty sidecar after a slot write, 7D 03 SIDECAR from the debug chunk)
+    steps += [Step(f"s1sidecar:{c}", (py, "-u", "scripts/emu_s1sidecar.py", a.stock, a.build, "--case", c,
+                                      "--json", work / f"s1sidecar_{c}.json", "--png-dir", work / f"s1sidecar_{c}"),
+                   lambda rc, out: judge_checks(rc, out, need_pass=True)) for c in SIDECAR_CASES]
     syxes = (a.stock,) + ((a.guest,) if a.guest else ())
     steps.append(Step("depack-eq", (py, "-u", "scripts/emu_mt_depack_eq.py", *syxes, "--fuzz", "300"),
                       judge_last_line))
@@ -391,6 +500,9 @@ def emu_steps(a, py: str, work: pathlib.Path, bdir: pathlib.Path) -> list[Step]:
     steps.append(Step("rx", (py, "-u", "scripts/emu_multitone_rx.py", a.build, a.stock, "--slot", "3",
                              "--card", rx_card, "--json", work / "rx.json"), judge_checks))
     steps.append(s1("chain", a.stock, "s1:rx-chain", card=rx_card, pick=3, after="rx"))
+    # 2026-12-05 (Multitone 1.0.1, the User: "back port it to multitone"): the install's box on the glass
+    steps.append(Step("rx-box", (py, "-u", "scripts/emu_multitone_ipbox.py", a.build, a.stock,
+                                 "--png-dir", work / "rx_box", "--json", work / "rx_box.json"), judge_checks))
     # 2026-11-29: the debug channel (Wishes' test channel 7D 01 on stage 1's stock 1.12, csrc/multitone/s1dbg.c)
     steps.append(Step("s1debug", (py, "-u", "scripts/emu_s1debug.py", a.build, "--json", work / "s1debug.json",
                                   "--png", work / "screens" / "s1debug.png"), judge_checks))
@@ -432,7 +544,7 @@ def emu_steps(a, py: str, work: pathlib.Path, bdir: pathlib.Path) -> list[Step]:
         js = work / f"p8_{mode}.json"
         steps.append(Step(f"guest-p8:{mode}", (py, "-u", "scripts/emu_multitone_p8.py", mode, "--json", js)
                           + (("--png-dir", work / "p8_fuzz") if mode == "fuzz" else ()), judge_p8(mode, js),
-                          ))
+                          env=(("DNFW_RAMGUARD", str(work / P8_ROWS)),)))   # (its own rows: p8_guard_rows)
     return steps
 
 
@@ -447,6 +559,9 @@ def execute(step: Step, run, tmp_root: pathlib.Path | None = None) -> tuple[bool
     try:
         rc, out = run(step.name, list(step.cmd), env=env or None)
         ok, detail = step.judge(rc, out)
+        guard = guard_failures(out)
+        if guard:                              # (the RAM guard's failure fails the step, whatever its verdict)
+            ok, detail = False, "; ".join(guard)[:600]
     except subprocess.TimeoutExpired:
         ok, detail = False, "ran out of time"
     except Exception as e:                     # (a step that cannot run has failed: never a pass)
@@ -585,10 +700,20 @@ def main(a) -> int:
         if not ok and halt:
             raise Stop(name)
 
+    guard: dict[str, str] = {}
+    try:                                       # stage 1's chunks, for the RAM guard in every emulator step
+        guard["rows"] = str(s1_guard_rows(work / "s1ramguard.json"))
+    except Exception as e:                     # noqa: BLE001 -- an unguarded emulator step is a failed one
+        guard["error"] = f"{type(e).__name__}: {e}"
+
     def run(name, cmd, timeout=7200, env=None):
         print(f"  $ {' '.join(str(c) for c in cmd)}", flush=True)
-        rc, out, peak = run_capture([str(c) for c in cmd], ROOT, {**os.environ, "DNFW_DDR_ALIAS": "1", **EMU_ENV, **(env or {})},
-                                    timeout)
+        full, why = guard_env(name, {**os.environ, "DNFW_DDR_ALIAS": "1", **EMU_ENV, **(env or {})}, guard, logs)
+        if why is not None:
+            print(f"  {why}", flush=True)
+            (logs / f"{_safe(name)}.log").write_text(why)
+            return 99, why
+        rc, out, peak = run_capture([str(c) for c in cmd], ROOT, full, timeout)
         peaks[name] = round(peak / 1e9, 2)
         print(f"    {name}: rc {rc}, peak {peaks[name]:.2f} GB", flush=True)
         (logs / f"{_safe(name)}.log").write_text(out)
@@ -631,23 +756,33 @@ def main(a) -> int:
         kbin = work / "kernel_text.bin"
         kbin.write_bytes(code)
         rc, out = run("coldfire", [py, "scripts/check_coldfire.py", "--base", hex(spec["code_start"]), kbin])
-        # the debug channel's chunk (s1dbg.c, 2026-11-29): its code after its 16-byte head (data: magic, version,
-        # the two entries), to its __text_end
+        # the debug channel's chunk (s1dbg.c, 2026-11-29): its code after its head (data: magic, version, the
+        # entries; 24 bytes since 1.0.1's screen entry: gen_multitone_code.py's code_start), to its __text_end
         d = spec["dbg"]
         dbin = work / "dbg_text.bin"
-        dbin.write_bytes(bytes.fromhex(d["code"])[16:d["text_end"] - d["load"]])
-        drc, dout = run("coldfire:dbg", [py, "scripts/check_coldfire.py", "--base", hex(d["load"] + 16), dbin])
+        dbin.write_bytes(bytes.fromhex(d["code"])[d["code_start"] - d["load"]:d["text_end"] - d["load"]])
+        drc, dout = run("coldfire:dbg", [py, "scripts/check_coldfire.py", "--base", hex(d["code_start"]), dbin])
         dplaced = sec3.find(bytes.fromhex(d["code"])) > 0
-        gate("coldfire", rc == 0 and placed > 0 and drc == 0 and dplaced,
-             out.strip()[-200:] + "; debug channel: " + dout.strip()[-200:]
+        # (2026-12-10, 1.1) the services' chunk: its code after the table, to its __text_end
+        sv = spec["sv"]
+        sbin = work / "sv_text.bin"
+        sbin.write_bytes(bytes.fromhex(sv["code"])[sv["code_start"] - sv["load"]:sv["text_end"] - sv["load"]])
+        src, sout = run("coldfire:sv", [py, "scripts/check_coldfire.py", "--base", hex(sv["code_start"]), sbin])
+        splaced = sec3.find(bytes.fromhex(sv["code"])) > 0
+        gate("coldfire", rc == 0 and placed > 0 and drc == 0 and dplaced and src == 0 and splaced,
+             out.strip()[-200:] + "; debug channel: " + dout.strip()[-200:] + "; services: " + sout.strip()[-200:]
+             + ("" if splaced else " (the services chunk was not found in the build's MAIN OS)")
              + ("" if placed > 0 else " (the kernel chunk was not found in the build's MAIN OS)")
              + ("" if dplaced else " (the debug chunk was not found in the build's MAIN OS)"))
 
         writes = json.loads((ROOT / "src/dnfw/mods/stock112_writes.json").read_text())["ranges"]
         dlo, dhi = spec["dbg"]["load"], spec["dbg"]["end"]     # the debug channel's chunk (s1dbg.c)
-        hits = [r for r in writes for lo, hi in ((WIN_LO, WIN_HI), (dlo, dhi))
+        ds = sorted(spec["secs"]["dbg"].values())              # (2026-12-12) its +Drive sectors, at its window's top
+        slo, shi = ds[0], ds[-1] + 0x200
+        hits = [r for r in writes for lo, hi in ((WIN_LO, WIN_HI), (dlo, dhi), (slo, shi))
                 if int(r[0], 16) < hi and int(r[1], 16) > lo]
-        gate("rammap", not hits, f"0x{WIN_LO:08x}..0x{WIN_HI:08x} and the debug channel's 0x{dlo:08x}..0x{dhi:08x} "
+        gate("rammap", not hits, f"0x{WIN_LO:08x}..0x{WIN_HI:08x}, the debug channel's 0x{dlo:08x}..0x{dhi:08x} and "
+             f"its sectors' 0x{slo:08x}..0x{shi:08x} "
              f"clear of stock 1.12's writes ({len(writes)} ranges, boots from reset and UI fuzz)" if not hits
              else f"stock writes {hits}")
 
@@ -674,6 +809,11 @@ def main(a) -> int:
 
         (work / "screens").mkdir(exist_ok=True)
         steps = select_only(emu_steps(a, py, work, bdir), getattr(a, "only", None))
+        if guard.get("rows") and any(dict(s.env).get("DNFW_RAMGUARD") == str(work / P8_ROWS) for s in steps):
+            try:                               # (a step without its rows file fails: guard_env)
+                p8_guard_rows(work / P8_ROWS, pathlib.Path(guard["rows"]))
+            except Exception as e:             # noqa: BLE001
+                print(f"  {GUARD_FAIL}: guest-p8's rows could not be made: {type(e).__name__}: {e}", flush=True)
         if jobs == 1:
             run_serial(steps, run, gate, secs)
         else:

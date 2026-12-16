@@ -55,7 +55,9 @@ _NAMES = ["t", "i", "j", "rec", "w1", "sa", "buf", "gn"] + [f"p{k}" for k in ran
     "icost", "ist", "d0", "d31",  # the gate (2026-11-12): this type's bound, its status, the dry's first and last
     "qa", "zin", "ap0", "ap1",   # quiet (2026-11-12): the mark's address, the input's OR, AUTO's powers before
     "tpg",                       # TAPE's PGAIN (2026-11-13), the gain
-    "lb", "ddr"]                 # (2026-11-29, swap-fast) the slot's block in L1 (LBUF): 1 / 0, its DDR buffer
+    "lb", "ddr",                 # (2026-11-29, swap-fast) the slot's block in L1 (LBUF): 1 / 0, its DDR buffer
+    "np", "bk"]                  # (2026-12-07, fix5auto) passes left (2: a fresh instance measures its own first block), the real
+                                 # buffer's address while pass 1 runs on XBUF
 C = {n: SCRATCH + 4 * k for k, n in enumerate(_NAMES)}
 assert len(C) == len(_NAMES)
 SCRATCH_BYTES = 4 * len(_NAMES)
@@ -82,7 +84,10 @@ assert STATE + STATE_BYTES <= 0x31B000           # (FILTER 2's data, dnfw.filter
 # insert then reads and writes L1, not DDR (the same words, so the same output bit for bit)
 LBUF = STATE + STATE_BYTES                       # 32 floats
 PRE_TAB = LBUF + 4 * D.BLOCK                     # 16 words: track t has a record the pre pass runs (BUILT)
-assert PRE_TAB + 4 * D.TRACKS <= 0x31B000
+XBUF = PRE_TAB + 4 * D.TRACKS                    # (2026-12-07, fix5auto) a copy of the block: a fresh AUTO instance's pass 1
+assert XBUF + 4 * D.BLOCK <= 0x31B000
+FRESH_TYPES = (D.FUZZ, D.DIST, D.FOLD, D.HARM)   # the types with AUTO that the fresh pass is for (TAPE: tapeclick's own fix)
+FRESH_POWER = D.BLOCK * D.AUTO_FLOOR   # a block's sum of squares above which its input is not silence
 
 
 def state_bytes() -> bytes:
@@ -155,6 +160,118 @@ def _auto_post(p: Prog) -> None:
         p.fop(3, 3, "*", 1)
         p.fop(2, 2, "+", 3)
         p.sti(k, 4, 2)
+
+
+def fresh_np(p: Prog) -> None:
+    """C['np'] = 2 when this instance is a FRESH one (ref.Ref.auto_fresh): any type but TAPE (its ring, and tapeclick's own fix;
+    the types with AUTO are FUZZ, DIST, FOLD, HARM; the others, and AUTO off, give the same words twice) whose input power
+    (Pin, at C['aa']) is at AUTO_FLOOR or less, on a block whose own input power (its 32 squares) is above 32 x AUTO_FLOOR;
+    else 1. A note on a slot unused for about a second has both powers at the floor, so AUTO's gain was T, un-levelled
+    (fix5auto: FUZZ +24 dB over its dry in the first block). A fresh block runs the type twice: C['icost'] (the guard's
+    bound, set before) doubles. Inline (one call site; I4 at the powers (C['aa']) on entry and on exit). Clobbers R0-R2, R5, R6, R8, R11, R12, I0"""
+    p.iconst(0, 1)
+    p.st(C["np"], 0)
+    p.ld(5, C["sel"])
+    p.iconst(6, 1)
+    p.iconst(1, D.TAPE)
+    p.if_(5, "EQ", 1, lambda: p.iconst(6, 0), kind="i")          # TAPE: its ring, and tapeclick's own fix
+
+    def twice():
+        p.iconst(0, 2)
+        p.st(C["np"], 0)
+        p.ld(8, C["icost"])
+        p.lsh(8, 8, 1)
+        p.st(C["icost"], 8)
+
+    def own():
+        p.ld(2, C["buf"])
+        p.seti(0, 2)
+        p.fconst(8, 0.0)
+
+        def sq():
+            p.ldpost(1, 0)
+            p.fop(1, 1, "*", 1)
+            p.fop(8, 8, "+", 1)
+        p.loop_r(11, D.BLOCK, sq)
+        p.ldi(0, 0, 4)                           # Pin (I4 at the powers: the caller set it)
+        p.fconst(1, D.FRESH_K * D.BLOCK)
+        p.fop(0, 0, "*", 1)
+        p.fconst(1, FRESH_POWER)
+        p.fop(0, 0, "MAX", 1)
+        p.if_(8, "GT", 0, twice)
+    p.ifz(6, "NE", own)
+
+
+def _fresh_prep(p: Prog) -> None:
+    """pass 1 of a fresh instance: the type runs over a copy of the block (XBUF), from the powers as they are"""
+    p.ld(2, C["buf"])
+    p.st(C["bk"], 2)
+    p.seti(0, 2)
+    p.iconst(2, XBUF)
+    p.seti(1, 2)
+    p.st(C["buf"], 2)
+
+    def one_():
+        p.ldpost(3, 0)
+        p.stpost(1, 3)
+    p.loop_r(11, D.BLOCK, one_)
+    p.ld(2, C["aa"])                             # the powers from zero: pass 1 leaves A x the block's means
+    p.seti(4, 2)
+    p.fconst(0, 0.0)
+    p.sti(0, 4, 0)
+    p.sti(1, 4, 0)
+
+
+def _fresh_between(p: Prog) -> None:
+    """after pass 1: the real buffer again, the state words as the instance began; the powers are pass 1's (about A x the
+    block's means: their ratio is the block's own), scaled by 1 / A to the means themselves"""
+    p.ld(2, C["aa"])
+    p.seti(4, 2)
+    p.fconst(1, 1 / D.AUTO_A)
+    for k in range(2):
+        p.ldi(0, k, 4)
+        p.fop(0, 0, "*", 1)
+        p.sti(k, 4, 0)
+    p.ld(2, C["bk"])
+    p.st(C["buf"], 2)
+    p.ld(2, C["sa"])
+    p.seti(4, 2)
+    p.iconst(2, C["s0"])
+    p.seti(1, 2)
+
+    def one_():
+        p.ldpost(8, 4)
+        p.stpost(1, 8)
+    p.loop_r(11, D.STATE_WORDS, one_)
+
+
+def passes(p: Prog, body) -> None:
+    """BODY once; twice when C['np'] is 2 (fresh_np): pass 1 on a copy of the block, then (between) the real run on the
+    powers it left. Emit mode: a loop over the passes"""
+    p.ld(0, C["np"])
+    p.iconst(1, 2)
+    p.if_(0, "EQ", 1, lambda: _fresh_prep(p), kind="i")
+    top = p.label("pass")
+    p.place(top)
+    if p.run:
+        while True:
+            body()
+            p.ld(0, C["np"])
+            p.dec(0, 0)
+            p.st(C["np"], 0)
+            if p.r[0] == 0:
+                break
+            _fresh_between(p)
+        return
+    body()
+    p.ld(0, C["np"])
+    p.dec(0, 0)
+    p.st(C["np"], 0)
+    done = p.label("passed")
+    p.jump("EQ", done)
+    _fresh_between(p)
+    p.jump("", top)
+    p.place(done)
 
 
 def auto_set(p: Prog, t: float | None) -> None:
@@ -2628,6 +2745,8 @@ def one(p: Prog) -> None:
             p.ld(0, C["fz"])
             p.ifz(0, "NE", lambda: fz_loop(p))
 
+    fresh = any(t in D.BUILT for t in FRESH_TYPES)
+
     def gated():
         dry_ends(p)
         p.ld(1, C["sel"])                        # the type's bound (COST_TAB)
@@ -2639,10 +2758,12 @@ def one(p: Prog) -> None:
         p.st(C["icost"], 1)
         p.ld(2, C["aa"])                         # AUTO's powers as they were (quiet_mark)
         p.seti(4, 2)
+        if fresh:                                # (2026-12-07, fix5auto) a fresh block runs the type twice: twice its bound
+            fresh_np(p)                          # (leaves I4 as it is)
         for k in range(2):
             p.ldi(1, k, 4)
             p.st(C[f"ap{k}"], 1)
-        G.ins_gate(p, C["icost"], C["aa"], C["ist"], run, typ_at=C["sel"])
+        G.ins_gate(p, C["icost"], C["aa"], C["ist"], (lambda: passes(p, run)) if fresh else run, typ_at=C["sel"])
         smooth(p)
         quiet_mark(p)
     quiet(p, gated)
@@ -3001,7 +3122,7 @@ def program(next_sw: int, prefix: str = "in") -> str:
     main = "wr_in_main"
     p.jump("", main)                             # (48 bits: the swaps' three entries at INS_SW + 3 k + 3, then one)
     for k in range(len(D.BYP_SITES)):            # 2026-11-29 (fx-cost): stock's BR / OVER / SRR call sites' targets
-        p.jump("", f"wr_in_byp{k}")
+        p.jump("", f"wr_in_byp{k}" if D.BYP_EMIT else main)
     p.place(ONE)                                 # 2026-11-11: one insert, a callable for the bus pass too
     one(p)
     p.ld(12, C["ret"])
@@ -3011,7 +3132,8 @@ def program(next_sw: int, prefix: str = "in") -> str:
     body(p)
     G.ins_end(p)
     p.jump_abs("", next_sw, "ping.asm's wr_ping (it returns to the stock chain)")
-    bypass(p)
+    if D.BYP_EMIT:
+        bypass(p)
     p.emit_subs()
     p.raw(".wr_ins..end:")
     p.raw("      .type wr_ins.,STT_FUNC;")

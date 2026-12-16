@@ -11,8 +11,10 @@
  * The device descriptor (PID 0x1034), the strings and the teardown are stock's. No audio code changes in stage 1: a full-speed
  * host that opens a stream gets stock's 56-byte packets (stage 2 changes them).
  *
- * The record (usbfs_rec) is always on, in the C chunk's RAM, so the debug monitor's PEEK reads what the unit saw: the answer to
- * "what does PORTSC say at the first SETUP, and which entry did P choose" (the study's one unmeasured question). */
+ * The record (usbfs_rec) is always on, in the C chunk's RAM, so the debug monitor's PEEK reads what the unit saw: PORTSC at the
+ * last SETUP, the entry P chose, the SETUPs and choices, the automatic switch's switches and restores, and at full speed the audio
+ * path's counts (usbfs_note). (2026-12-05 they went for room; 2026-12-12 back, the User: Wishes is a Multitone guest, no 2 MiB
+ * bound; docs/design/system/usb-fs-audio.md section 16.) */
 typedef unsigned int u32;
 typedef unsigned char u8;
 typedef unsigned short u16;
@@ -31,17 +33,26 @@ extern void usbfs_setup(void);                          /* usbfs.S: stock's 0x40
  * in the configuration: iso OUT 0x03's and iso IN 0x83's wMaxPacketSize 56 -> 392, the feedback endpoint's 4 -> 3, the MIDI bulk endpoints' 512 -> 64.
  * (wTotalLength is stock's own: its code writes it at 0x40006800.) */
 #define STOCK_CFG 0x402FC3C3u
-struct patch { u16 at; u8 fs, hs; };
-static const struct patch PATCH[9] = {
-    {0x0A3, 0x88, 0x38}, {0x0A4, 0x01, 0x00}, {0x0B2, 0x03, 0x04}, {0x0E1, 0x88, 0x38}, {0x0E2, 0x01, 0x00},
-    {0x130, 0x40, 0x00}, {0x131, 0x00, 0x02}, {0x13E, 0x40, 0x00}, {0x13F, 0x00, 0x02},
+/* (2026-12-05, USB CUE at high speed; docs/design/sampling/cue-usb.md section 12) a third column: the 4-channel configuration, stock's
+ * high-speed one with terminal 5's channels (+0x44) and AS_GENERAL's (+0xD1) 2 -> 4 and iso IN 0x83's wMaxPacketSize 56 -> 112.
+ * Columns: 0 stock (high speed), 1 full speed, 2 USB CUE at high speed */
+struct patch { u16 at; u8 v[3]; };
+static const struct patch PATCH[11] = {
+    {0x0A3, {0x38, 0x88, 0x38}}, {0x0A4, {0x00, 0x01, 0x00}}, {0x0B2, {0x04, 0x03, 0x04}}, {0x0E1, {0x38, 0x88, 0x70}},
+    {0x0E2, {0x00, 0x01, 0x00}}, {0x130, {0x00, 0x40, 0x00}}, {0x131, {0x02, 0x00, 0x02}}, {0x13E, {0x00, 0x40, 0x00}},
+    {0x13F, {0x02, 0x00, 0x02}}, {0x044, {0x02, 0x02, 0x04}}, {0x0D1, {0x02, 0x02, 0x04}},
 };
 
-static void patch_cfg(int fs)
+static void patch_cfg(u32 k)
 {
-    for (u32 i = 0; i < 9u; i++)
-        *(volatile u8 *)(STOCK_CFG + PATCH[i].at) = fs ? PATCH[i].fs : PATCH[i].hs;
+    for (u32 i = 0; i < 11u; i++)
+        *(volatile u8 *)(STOCK_CFG + PATCH[i].at) = PATCH[i].v[k];
 }
+
+/* 1 while the host was given the 4-channel configuration (a high-speed host, USB CUE): the IN path's units (usbfs.S), the
+ * 4-channel buffer filled and sent (csrc/stocklink skl_usbout: frame i = main L, main R, the cue pair's L, R, 16 bytes) */
+u32 usbcue4 D = 0;
+u32 usbcue_out4[128] D = {0};
 
 /* the table entry (40 bytes): setup, teardown, device descriptor, configuration, its length, 0, 0, strings, 9, HS flag.
  * Stock's entry 5 except the setup function and the configuration; the HS flag stays 1 (PFSC is never forced) */
@@ -55,26 +66,27 @@ u32 usbfs_entry[10] D = {(u32)usbfs_setup, 0x40004054u, 0x402FC50Bu, STOCK_CFG, 
 struct usbfs_record {
     u32 magic;                                          /* 'UFS1' */
     u32 setups;                                         /* SETUP packets seen */
-    u32 chose_fs, chose_stock, chose_none;
+    u32 chose_fs, chose_stock, chose_none;              /* which entry P chose (chose_none: never counted) */
     u32 portsc;                                         /* PORTSC at the last SETUP */
     u32 mode_chose;                                     /* mode << 8 | CHOSE_*, the last SETUP's */
     u32 entry;                                          /* 0x4058f2a4 after P */
     u32 swaps;                                          /* the entry pointer changed */
-    u32 ring_portsc[REC_N];                             /* unused since the image has no room (stay 0): portsc / mode_chose above hold the last SETUP */
+    u32 ring_portsc[REC_N];                             /* [0] +0x24 switches to mode 5, [1] +0x28 restores of the saved mode, [2] +0x2C the
+                                                         * mode to go back to (0: none); the rest stay 0 */
     u32 ring_mode_chose[REC_N];                         /* ... and their mode << 8 | CHOSE_* (parallel arrays: the ColdFire has no x8 index) */
-    /* stage 2 (the audio path, usbfs.S stubs; counted only while usbfs_on) */
-    u32 in_pkts;                                        /* +0x64 IN packets queued (one a millisecond: 1,000 a second; usbfs.S usbfs_in_rate counts it, while usbfs_on) */
-    u32 in_frames;                                      /* +0x68 unused, stays 0 */
-    u32 in_min, in_max;                                 /* +0x6C, +0x70 unused (in_min starts at 0xFFFFFFFF), stay */
-    u32 in_odd;                                         /* +0x74 unused, stays 0 */
-    u32 in_primes;                                      /* +0x78 unused since the build uses stock's IN prime (11 silent packets of 6 frames); stays 0 */
-    u32 out_posts;                                      /* +0x7C unused (no room for the OUT counters): stays 0 */
-    u32 out_done;                                       /* +0x80 unused, stays 0 */
-    u32 out_bytes;                                      /* +0x84 unused, stays 0 */
-    u32 out_odd;                                        /* +0x88 unused, stays 0 */
-    u32 fb_posts;                                       /* +0x8C unused, stays 0 */
-    u32 fb_last;                                        /* +0x90 unused, stays 0 */
-    u32 fb_odd;                                         /* +0x94 unused (fb_last shows it); stays 0 */
+    /* stage 2 (the audio path, usbfs.S stubs; counted only while usbfs_on: full speed) */
+    u32 in_pkts;                                        /* +0x64 IN packets queued (one a millisecond; usbfs_in_rate) */
+    u32 in_frames;                                      /* +0x68 their frames */
+    u32 in_min, in_max;                                 /* +0x6C, +0x70 the fewest and most frames a packet (in_min starts at 0xFFFFFFFF) */
+    u32 in_odd;                                         /* +0x74 packets outside 47..49 frames */
+    u32 in_primes;                                      /* +0x78 full-speed IN primes (usbfs_in_start) */
+    u32 out_posts;                                      /* +0x7C OUT dTDs posted (usbfs_out_len) */
+    u32 out_done;                                       /* +0x80 OUT packets taken by the reader (usbfs_out_rd, site R) */
+    u32 out_bytes;                                      /* +0x84 their bytes */
+    u32 out_odd;                                        /* +0x88 taken packets of 0, over 392 or not whole frames */
+    u32 fb_posts;                                       /* +0x8C feedback packets posted (usbfs_fb_value) */
+    u32 fb_last;                                        /* +0x90 the last feedback value (10.14 frames a ms) */
+    u32 fb_odd;                                         /* +0x94 feedback values outside 46.5..49.5 */
 };
 struct usbfs_record usbfs_rec D = {0x55465331u, 0, 0, 0, 0, 0, 0, 0, 0, {0}, {0},
                                    0, 0, 0xFFFFFFFFu, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
@@ -91,10 +103,71 @@ u32 usbfs_on D = 0;                                     /* 1 while the current e
 #define SELECT_MODE ((void (*)(u32))0x40006C16u)
 u32 usbfs_saved D = 0;
 
+/* USB CUE (2026-12-05, the User; docs/design/sampling/cue-usb.md section 11): USB CONFIG's fourth row. Mode 5 underneath,
+ * saved as stock's setting 2 (USB AUDIO/MIDI) and WSET bit 12: stock 1.12, Multitone's pick 0 or an older build read plain
+ * USB AUDIO/MIDI (stock's getter clamps to 0..2, but its power-on pick 0x400cf216 reads the byte raw: a 3 would boot USB
+ * MIDI under a USB AUDIO/MIDI tick, so the byte never holds one). The bit alone, the byte not 2, means nothing. The
+ * automatic switch puts the unit in USB CUE for the connection (usbfs_saved != 0, "USB CUE (AUTO)" in USB CONFIG) */
+#define SETTING_GET ((u32 (*)(void))0x400BB798u)       /* stock's saved setting: 0 MIDI, 1 OVERBRIDGE, 2 AUDIO/MIDI */
+#define SETTING_PUT ((void (*)(u32))0x400BB7BAu)
+#define SET_USBCUE 0x1000u                              /* jump.c WSET bit 12 */
+extern int set_flag(u32 bit);
+extern void set_flag_put(u32 bit, int on);
+u32 usbcue_hands D = 0;                                 /* (the checks) hook S: a row chosen by hand */
+
+u32 usbcue_chosen(void)                                 /* USB CUE is the saved row */
+{
+    return set_flag(SET_USBCUE) && (SETTING_GET() & 0xFFu) == 2u;
+}
+
+u32 usbcue_on(void)                                     /* USB CUE now: chosen, or the automatic switch on */
+{
+    return MODE == 5u && (usbfs_saved != 0u || usbcue_chosen());
+}
+
+/* hook S (usbfs.S usbfs_hand_hook), the entry of stock's setter 0x400bb7ba, whose only callers are USB CONFIG's three rows'
+ * YES and turn (0x40104dc2 / dd8 / df0) and our USB CUE row (usbcue_choose): a row chosen by hand wins, the automatic
+ * switch is forgotten (the saved mode is the one chosen now) and USB CUE's bit cleared (usbcue_choose sets it after) */
+#define DETACH ((void (*)(void))0x40006BACu)          /* stock's switch's two halves: the teardown (detach) ... */
+#define ATTACH ((void (*)(void))0x40006BC6u)          /* ... and the deferred attach (0x40006c16 calls them around the mode word) */
+
+/* (2026-12-05) USB AUDIO/MIDI and USB CUE are both mode 5, so stock's switch does nothing between them; a high-speed host
+ * would keep the configuration it read (2 or 4 channels). The host is made to enumerate again, as stock's switch does for
+ * a new mode: its teardown, then its deferred attach (the next SETUPs pick the configuration) */
+static void usbcue_again(void)
+{
+    DETACH();
+    ATTACH();
+}
+
+void usbfs_hand(u32 setting)
+{
+    usbcue_hands++;
+    usbfs_saved = 0u;
+    if (set_flag(SET_USBCUE))
+        set_flag_put(SET_USBCUE, 0);
+    if (usbcue4 && setting == 2u)                         /* USB CUE's 4 channels -> USB AUDIO/MIDI's 2, mode 5 still */
+        usbcue_again();
+}
+
+/* USB CONFIG's USB CUE row, YES: stock's setter (hook S runs), the bit, mode 5. Already USB CUE: nothing. From USB
+ * AUDIO/MIDI with a high-speed host connected (PORTSC CCS, PSPD 10): a new enumeration, for the 4 channels */
+void usbcue_choose(void)
+{
+    u32 was = MODE, sc = PORTSC;
+    if (was == 5u && usbcue_chosen())
+        return;
+    SETTING_PUT(2u);
+    set_flag_put(SET_USBCUE, 1);
+    SELECT_MODE(5u);
+    if (was == 5u && (sc & 1u) && ((sc >> 26) & 3u) == 2u)
+        usbcue_again();
+}
+
 /* usbfs.S usbfs_speed_hook: once a SETUP packet, before its request is dispatched */
 void usbfs_speed(void)
 {
-    u32 sc = PORTSC, mode = MODE, cur = ENTRY, chose = CHOSE_NONE;
+    u32 sc = PORTSC, mode = MODE, cur = ENTRY, chose = CHOSE_NONE, c4 = 0u;
     u32 fs = ((sc >> 26) & 3u) == 0u;
     if (usbfs_saved && mode != 5u)
         usbfs_saved = 0u;                               /* the menu chose a mode meanwhile: it wins */
@@ -104,13 +177,16 @@ void usbfs_speed(void)
         usbfs_on = 0u;
         usbfs_rec.ring_portsc[1]++;                     /* +0x28 restores of the saved mode */
         usbfs_rec.ring_portsc[2] = 0u;
+        if (back == 5u)
+            goto pick;                                  /* (a saved USB AUDIO/MIDI: the mode is 5 already, stock's entry
+                                                         * and configuration below) */
         SELECT_MODE(back);
         usbfs_rec.setups++;
         usbfs_rec.mode_chose = mode << 8 | CHOSE_NONE;
         usbfs_rec.entry = ENTRY;
         return;
     }
-    if (!usbfs_saved && fs && (mode == 6u || mode == 2u)) {     /* a full-speed host on Overbridge or MIDI only: audio + MIDI */
+    if (!usbfs_saved && fs && (mode == 6u || mode == 2u)) {     /* a full-speed host on Overbridge or MIDI only: USB CUE */
         usbfs_saved = mode;
         usbfs_on = 0u;
         usbfs_rec.ring_portsc[0]++;                     /* +0x24 switches to mode 5 */
@@ -121,12 +197,21 @@ void usbfs_speed(void)
         usbfs_rec.ring_portsc[2] = usbfs_saved;         /* +0x2C the mode to go back to (0: none) */
         return;
     }
-    if (mode == 5u && (cur == STOCK_ENTRY5 || cur == (u32)usbfs_entry)) {
-        u32 want = ((sc >> 26) & 3u) == 0u ? (u32)usbfs_entry : STOCK_ENTRY5;
-        chose = want == STOCK_ENTRY5 ? CHOSE_STOCK : CHOSE_FS;
-        ENTRY = want;
-        patch_cfg(want == (u32)usbfs_entry);
+    if (!usbfs_saved && fs && mode == 5u && !usbcue_chosen()) { /* (2026-12-05) on a saved USB AUDIO/MIDI: USB CUE too, the
+                                                                 * mode already 5 (no new enumeration); the entry below */
+        usbfs_saved = 5u;
+        usbfs_rec.ring_portsc[0]++;
+        usbfs_rec.ring_portsc[2] = usbfs_saved;
     }
+pick:
+    if (mode == 5u && (cur == STOCK_ENTRY5 || cur == (u32)usbfs_entry)) {
+        c4 = !fs && usbcue_chosen();                    /* USB CUE at high speed: our entry (its setup: EP3 IN 112), 4 channels */
+        u32 want = fs || c4 ? (u32)usbfs_entry : STOCK_ENTRY5;
+        chose = fs ? CHOSE_FS : CHOSE_STOCK;
+        ENTRY = want;
+        patch_cfg(fs ? 1u : c4 ? 2u : 0u);
+    }
+    usbcue4 = c4;                                       /* written once (the audio interrupt reads it; never a 0 between two 1s) */
     usbfs_on = chose == CHOSE_FS;
     usbfs_rec.chose_fs += chose == CHOSE_FS;
     usbfs_rec.chose_stock += chose == CHOSE_STOCK;
@@ -140,6 +225,7 @@ void usbfs_speed(void)
 void usbfs_unplug(void)
 {
     u32 back = usbfs_saved;
+    usbcue4 = 0u;
     if (back && MODE == 5u) {
         usbfs_saved = 0u;
         usbfs_on = 0u;
@@ -151,7 +237,7 @@ void usbfs_unplug(void)
 }
 
 /* usbfs.S usbfs_notew, with the C scratch registers saved: what the audio path did, in the record. KIND 0: an IN packet of V frames was queued;
- * 1: a feedback packet with the 10.14 value V was posted; 2: the reader took an OUT packet of V bytes */
+ * 1: a feedback packet with the 10.14 value V was posted; 2: the reader took an OUT packet of V bytes (2026-12-12: back, as before 2026-12-05) */
 void usbfs_note(u32 kind, u32 v)
 {
     if (kind == 0u) {

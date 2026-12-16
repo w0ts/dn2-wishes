@@ -20,10 +20,26 @@ guest); each case writes them there:
   capbit      an unknown build id with MT_HEAD_EARLY (stage 1 built since 2026-11-29): ROUTE 1 status 0, flags 1
 
 The slot-header recorder in Wishes' receiver (the User, 2026-11-30; csrc/multitone/hlrec.h), in each case after ROUTE:
-INFO's capabilities (31 booted as a guest, 29 not: bit 4 LOG), then FORGET of empty slot HL_SLOT: status 0, one entry
+INFO's capabilities (31 booted as a guest, 29 not: bit 4 LOG; + 32, SIDECAR, with Wishes' own identity engine, MT_SV_OWN,
+since 2026-12-13), then FORGET of empty slot HL_SLOT: status 0, one entry
 in the recorder's sector (FORGET, the slot, the request's seq, who 2 when booted as a guest else 3, number 3, the
 header empty before, the head's build id or 0 without a head), written before the slot's header sector, and LOG part 0
 = the sector's first 128 B.
+
+The guest-size limits (2026-12-12, stage 1 1.1.0; the User: a later change of them needs only a new stage 1): BEGIN2 in
+the receiver checks a v2 slot against the limits of the stage 1 that booted it, its services entry MT_SV_LIMITS
+(csrc/mtdata/services.h struct mt_sv_limits, read by s1.h mt1_lim_get), else the compiled ones (s1.h MT1_IMG_MAX
+4 MiB). On one machine, a BEGIN2 of an image of RAISED - 512 B (over the compiled 4 MiB) and one of exactly 4 MiB, under
+each services area:
+
+  lim:none     no table (zeros, as with no stage 1): RAISED - 512 refused (status 1, ROOM 2), 4 MiB taken
+  lim:v10      a table of services 1.0 (16 entries, no MT_SV_LIMITS; a stage 1 1.0.x): the same
+  lim:raised   services 1.1, the record's img_max RAISED: RAISED - 512 taken, 4 MiB taken
+  lim:badcheck the same record with its check word wrong: the compiled limits (refused, taken)
+  lim:toobig   a record whose img_max is over 16 MiB (s1.h MT1_LIM_CAP, a bound against nonsense): the compiled limits
+  lim:real     this tree's own services chunk (dnfw.mods.multitone SPEC sv), its record's img_max set to RAISED (check
+               word and chunk CRC redone): RAISED - 512 taken (the reader reads the real layout)
+  lim:real112  the same chunk as built (img_max 4 MiB): RAISED - 512 refused, 4 MiB taken
 """
 
 from __future__ import annotations
@@ -54,6 +70,21 @@ CASES = {  # name: (head present, build id, capabilities, state why, ROUTE 1 tak
     "notbooted": (True, 0x09A66287, 0, 0, False),
     "ba801720": (True, 0x09A66287, 0, 1, True),
     "capbit": (True, 0x12345678, HEAD_EARLY, 1, True),
+}
+
+SV_AT, SV_BODY = 0x47EF0000, 24                  # services.h MT_SV_AT, MT_SV_BODY
+LIM_MAGIC, LIM_WORDS, LIM_ENTRY = 0x4D544C4D, 16, 16   # 'MTLM', MT_SV_LIM_WORDS, MT_SV_LIMITS
+IMG_MAX, V2_ROOM = 0x400000, 0x2F0000 - 512      # s1.h MT1_IMG_MAX, MT1_V2_ROOM (today's compiled values)
+RAISED = 0x500000                                # a raised img_max a later stage 1 could publish
+LIM_SLOT, BEGIN2, ROOM2 = 5, 8, 11 << 8 | 2      # BEGIN2's refusal: fgsites.h MT_RX_WHY(MT_RX_ROOM, 2)
+LIM_CASES = {  # name: (services_area's spec, RAISED - 512 taken)
+    "none": (None, False),
+    "v10": ((1, 0, None), False),
+    "raised": ((1, 1, (RAISED, V2_ROOM, V2_ROOM)), True),
+    "badcheck": ((1, 1, (RAISED, V2_ROOM, V2_ROOM), 1), False),
+    "toobig": ((1, 1, (0x2000000, V2_ROOM, V2_ROOM)), False),   # over s1.h MT1_LIM_CAP (16 MiB)
+    "real": ("real", True),
+    "real112": ("real112", False),
 }
 
 failures: list[str] = []
@@ -99,9 +130,17 @@ def send(machine, msg: bytes) -> list[bytes]:
     return sent
 
 
+def own_engine() -> bool:
+    """2026-12-13: a Wishes with its own sample identity engine (dnfw.waverider.cpage SV_OWN, MT_SV_OWN: no svneed.c's
+    mt_sv_need linked): guestrx.c then always offers SIDECAR (INFO capability bit 5)"""
+    syms = json.loads((HERE.parent / "src/dnfw/mods/waverider_code.json").read_text())["c_text_symbols"]
+    return "mt_sv_need" not in syms
+
+
 def hdrlog(name: str, mt, disk, booted: bool, build: int) -> None:
     """the recorder in Wishes' receiver: FORGET of an empty slot recorded first, then the header zeroed; LOG"""
     import mt_cli
+    want_caps = (31 if booted else 29) | (32 if own_engine() else 0)
     d = mt(INFO).get("data", b"")
     caps = struct.unpack_from(">I", d, 48)[0] if len(d) >= 52 else None
     w0 = len(disk.log)
@@ -115,13 +154,88 @@ def hdrlog(name: str, mt, disk, booted: bool, build: int) -> None:
     got = (e.get("op"), e.get("slot"), e.get("req_seq"), e.get("who"), e.get("number"), e.get("was_valid"),
            e.get("build"))
     exp = ("FORGET", HL_SLOT, f.get("seq"), "Wishes (guest)" if booted else "Wishes (OS)", 3, False, build)
-    check(f"{name}: INFO capabilities {31 if booted else 29}; FORGET {HL_SLOT} (empty): 0, recorded first (the "
+    check(f"{name}: INFO capabilities {want_caps}; FORGET {HL_SLOT} (empty): 0, recorded first (the "
           "recorder's sector, then the header's), one entry: FORGET, its seq, who "
           f"{2 if booted else 3}, number 3, header empty before, build {build:#010x}; LOG 0 = the sector's first 128 B",
-          caps == (31 if booted else 29) and f.get("status") == 0
+          caps == want_caps and f.get("status") == 0
           and writes == [("W", HL_SECTOR), ("W", 0x4D8000 + HL_SLOT * PART)] and log["valid"] and log["next"] == 1
           and got == exp and lg.get("status") == 0 and lg.get("data") == disk.s.get(HL_SECTOR, b"")[:128],
           f"{caps} {f.get('status')} {writes} {got} vs {exp} LOG {lg.get('status')}")
+
+
+def services_area(spec: tuple | None) -> bytes:
+    """the services chunk's front at SV_AT for SPEC = (major, minor, (img_max, v2_room, v1_room) or None[, a value
+    XORed into the check word]); None: zeros. The entries other than MT_SV_LIMITS point at a word of code after it"""
+    if spec is None:
+        return bytes(0x200)
+    if spec in ("real", "real112"):
+        return real_services(RAISED if spec == "real" else None)
+    major, minor, lim, *bad = spec
+    count = LIM_ENTRY + 1 if lim else LIM_ENTRY
+    rec_at = SV_AT + SV_BODY + 8 * count
+    code = rec_at + (4 * LIM_WORDS if lim else 0)
+    ents = [(rec_at, 1) if k == LIM_ENTRY else (code, 1) for k in range(count)]
+    rec = b""
+    if lim:
+        words = [LIM_MAGIC, 1 << 16, 4 * LIM_WORDS, *lim] + [0] * (LIM_WORDS - 7)
+        x = 0
+        for w in words:
+            x ^= w
+        rec = struct.pack(f">{LIM_WORDS}I", *words, (x ^ 0xFFFFFFFF) ^ (bad[0] if bad else 0))
+    body = b"".join(struct.pack(">2I", *e) for e in ents) + rec + struct.pack(">I", 0x4E754E75)  # (rts, rts)
+    crc = zlib.crc32(body)
+    return struct.pack(">6I", 0x4D545356, major << 16 | minor, count, SV_BODY + len(body), crc, 0x010100) + body
+
+
+def real_services(img_max: int | None) -> bytes:
+    """this tree's services chunk (gen_multitone_code.py's), its limits record's img_max set to IMG_MAX when given"""
+    from dnfw.mods import multitone as M
+    sv = bytearray(bytes.fromhex(M.SPEC["sv"]["code"]))
+    count = struct.unpack_from(">I", sv, 8)[0]
+    at = struct.unpack_from(">I", sv, SV_BODY + 8 * LIM_ENTRY)[0] - SV_AT
+    if img_max is not None:
+        struct.pack_into(">I", sv, at + 12, img_max)
+        words = struct.unpack_from(f">{LIM_WORDS - 1}I", sv, at)
+        x = 0
+        for w in words:
+            x ^= w
+        struct.pack_into(">I", sv, at + 4 * (LIM_WORDS - 1), x ^ 0xFFFFFFFF)
+        struct.pack_into(">I", sv, 16, zlib.crc32(bytes(sv[SV_BODY:])))
+    assert count == LIM_ENTRY + 1 and struct.unpack_from(">I", sv, at)[0] == LIM_MAGIC, "not services 1.1"
+    return bytes(sv)
+
+
+def begin2_args(img_len: int) -> bytes:
+    """BEGIN2's args for slot LIM_SLOT: an image of IMG_LEN B, one 512-byte range at the container's start"""
+    total = ((img_len + 511) & ~511) + 512
+    return (struct.pack(">4I", LIM_SLOT, total, 0, 0x0112) + bytes(32) + struct.pack(">3I", img_len, 0, 1)
+            + struct.pack(">3I", 0, 512, 0x12345678) + bytes(12 * 3) + struct.pack(">I", 0xFFFFFFFF) + bytes(32))
+
+
+def limits(a, bdir: pathlib.Path) -> None:
+    """the guest-size limits (the docstring's lim:CASE): BEGIN2's verdicts under each services area"""
+    import emu_erase as E
+    from emu_multitone_rx import mt_decode, mt_request
+    from emulib.machine import SNAP
+    disk = E.Disk()
+    machine, st = E.harness(argparse.Namespace(build=str(bdir), snapshot=a.snapshot or SNAP), disk)
+    seq = [0x600]
+
+    def begin2(img_len: int) -> tuple:
+        seq[0] += 1
+        got = [d for d in (mt_decode(r) for r in send(machine, mt_request(seq[0], BEGIN2, begin2_args(img_len)))) if d]
+        r = got[0] if len(got) == 1 and got[0].get("seq") == seq[0] else {}
+        d = r.get("data", b"")
+        return r.get("status"), struct.unpack_from(">I", d, 0)[0] if len(d) >= 4 else None
+    for name, (spec, taken) in LIM_CASES.items():
+        machine.write(SV_AT, services_area(spec))
+        machine.flush()
+        big, mx = begin2(RAISED - 512), begin2(IMG_MAX)
+        report["lim:" + name] = {"raised-512": big, "4MiB": mx, "errors": st.get("errors")}
+        want_big = (0, 0) if taken else (1, ROOM2)
+        check(f"lim:{name}: BEGIN2 of {RAISED - 512:#x} B {'taken' if taken else 'refused (status 1, ROOM 2)'}; "
+              f"{IMG_MAX:#x} B taken", big == want_big and mx[0] == 0 and not st.get("errors"),
+              f"{big} {mx} {st.get('errors')}")
 
 
 def main() -> int:
@@ -177,6 +291,7 @@ def main() -> int:
         check(f"{name}: {what}; ROUTE 0 status 0, flags 0",
               good and r0.get("status") == 0 and f0 == 0 and not st.get("errors"), json.dumps(rec)[:300])
         hdrlog(name, mt, disk, head and why == 1, build if head else 0)
+    limits(a, bdir)
     report["ok"] = not failures
     if a.json:
         a.json.write_text(json.dumps(report, indent=1, default=str))

@@ -66,6 +66,32 @@ STATE, SRC, OUT = 0x8000DE60, 0x80003AF0, 0x800068E4
 DETENT_PERIODS = 10                      # turn()'s periods a detent: 10 M of UI, past the slowest first detent (4.3 M)
 NOTE_CELLS = 0x254B14                    # the DSP's note a voice (perc/program.py)
 SLOT_TUNE = 25
+LFO_DEP_SLOTS = (8, 16, 24)              # LFO1-3 DEP (DEST at 4, 12, 20: dnfw.slides.DEST_SLOTS); 0x4000 is 0 %
+
+
+def quiet_lfos(c, snd):
+    """2026-12-12 (flexdbg): the track's LFO1-3 DEP at 0x4000 (0 %: the matrix's attenuverter, stock's DEP scale), so
+    no LFO route moves the voice's pitch. OS 1.12's snapshot kit (ours since v0.56) has LFO1 on TUNE at DEP 100 % on
+    track 2: the TUNE word the frame carries moved -0.2 .. +1.9 semitones block to block (measured on 1.1.0 f6303ca5),
+    so the render was the take at a wandering pitch and no single rate matched it (P3 0.11; the render against the take
+    read at each block's own TUNE: 0.948). -> the slots written"""
+    for s_ in LFO_DEP_SLOTS:
+        c.poke(snd + 20 + 2 * s_, struct.pack(">H", 0x4000))
+    return LFO_DEP_SLOTS
+
+
+def chain_tap(prev, fn):
+    """a DSP tap (Coupled.taps: fn(r, cc)) run after the one already at that address, if any"""
+    if prev is None:
+        return fn
+    return lambda r, cc: (prev(r, cc), fn(r, cc))
+
+
+def tune_semitones(word):
+    """the TUNE word as the DSP reads it (dnfw.sampler.program, v0.51): the whole word, its low byte the semitone's
+    fraction in 1/256, 4.00 .. 124.00 around 64.00 (until 2026-12-12 this harness floored it to the word >> 8: a word
+    just under 0x4000 read as a whole semitone down)"""
+    return (max(4 << 8, min(124 << 8, word)) - (64 << 8)) / 256.0
 
 
 def install_smoother_model(c):
@@ -109,9 +135,13 @@ def main() -> int:
     p.add_argument("--layout", default=str(HERE.parent / "src/dnfw/mods/waverider_code.json"))
     p.add_argument("--stock", default=str(HERE.parent.parent / "Digitone_II_OS1.11.syx"))
     p.add_argument("--snapshot", default=str(HERE.parent.parent / "digikit/out/snapshots/dn2-1.11/ui800M-v014.snap"))
-    p.add_argument("--break", dest="brk", default=None, choices=("notrig", "nosamp", "wrongbuf", "noclear", "poolsamp", "nohold"))
+    p.add_argument("--break", dest="brk", default=None, choices=("notrig", "nosamp", "wrongbuf", "noclear", "poolsamp", "nohold",
+                                                               "zerotake", "tune1"))
     p.add_argument("--pool", action="store_true",
                    help="v0.55: after the take (links 0..4), a ONESHOT track on SAMP B1 plays it (links P1..P3)")
+    p.add_argument("--restart", action="store_true",
+                   help="v0.87 (QA E): ordinary trigs on steps 1 and 2, R.LEN 2: the second starts the running "
+                        "take again; the DSP's take is the input from the restart, whole (links R1..R4)")
     p.add_argument("--json", default=None)
     p.add_argument("--raw-smoother", action="store_true",
                    help="leave the stock smoother to the emulated EMAC (its fractional products halved): "
@@ -203,6 +233,8 @@ def main() -> int:
     link("1b. [TRIG 1] put a one-shot recorder trig on step 1 (the lock store: 2)", tv == 2, f"rt_trig_get {tv}")
     bufv = c.call(lay["rt_buf_of"], T)[0]
     link("1c. a fresh FLEX track is on BUF 01", bufv == 0, f"rt_buf_of {bufv}")
+    if a.restart:
+        return restart(c, lay, rep, link, finish, tap, table, SM, D)
 
     # v0.50 (impbox: "BUF can't be set"): knob C turns BUF, four detents a buffer, through the knob's
     # own path (the sound's slot 35 at sound + 20 + 2 x 35, where rt_buf_of reads it); back to 01
@@ -517,17 +549,104 @@ def main() -> int:
     return finish()
 
 
+def restart(c, lay, rep, link, finish, tap, table, SM, D):
+    """v0.87 (QA E, 2026-12-05): flex-ot's restart on the side that writes. Ordinary recorder trigs on
+    steps 1 and 2 (the one-shot on step 1 made ordinary), R.LEN 2 steps, the pattern 4: step 1 starts a
+    take, step 2's trig starts it again in the same place (rt_trig's restart, CMD_NOW with a new
+    sequence number while the DSP records). R1 both fired, none refused; R2 the DSP recorded on through
+    the restart and finished once, after it; R3 the entry holds two steps (the restarted take's
+    length); R4 the take is the input from the restart (not from step 1), whole: its start and its end
+    match the input at one lag. Negative controls, measured 2026-12-05: flex-ot at e6fe5579 (the DSP's
+    status echo decided whether a take was a buffer's; another command's echo mid-take made it a manual
+    one) fails at R1, the second trig refused "a manual take's turn" (why 2); v0.49..v0.86 refuse a trig
+    into a running take outright and fail at R1 too."""
+    T = 1
+    c.call(lay["sl_lock_set"], table, T, 0, 2, 1)
+    c.call(lay["sl_lock_set"], table, T, 1, 2, 1)
+    c.call(lay["fx_set"], T, 2, 2)
+    rep["setup"].append(("recorder trigs on steps 1 and 2, R.LEN 2", "direct: sl_lock_set, fx_set"))
+    tap(12)                                                      # NO: the panel closed
+    c.periods(40)                                                # rt_poll plans R.LEN 2
+    fired0, ref0 = c.long(lay["rt_fired"]), c.long(lay["rt_refused"])
+    tap(20)                                                      # PLAY
+    fires, rec, trace = [], [], []
+    ended = None
+    for n in range(900):
+        if not c.period():
+            break
+        f = c.long(lay["rt_fired"]) - fired0
+        if f > len(fires):
+            fires.append(c.blocks)
+        st = c.last_status[0]
+        recording = st & 0xFF00 == 0x5A00 and st & 3 == 2
+        rec.append(recording)
+        if n < 600 and (n % 8 == 0 or f > len(fires) - 1):
+            trace.append((c.blocks, f"{st:#06x}", f"{c.last_status[1]:#06x}", c.long(lay["rt_manual"]),
+                          c.long(lay["rt_refused"]) - ref0))
+        if len(fires) >= 2 and not recording and any(rec):
+            ended = c.blocks
+            break
+    tap(21)                                                      # STOP
+    c.periods(4)
+    refused = c.long(lay["rt_refused"]) - ref0
+    rep["numbers"]["restart"] = {"fires": fires, "ended": ended, "refused": refused, "why": c.long(lay["rt_why"]), "trace": trace}
+    if not link("R1. both trigs fired, none refused (the second into the running take)", len(fires) >= 2 and refused == 0,
+                f"fired at blocks {fires}, refused {refused} (why {c.long(lay['rt_why'])})"):
+        return finish()
+    first = rec.index(True) if True in rec else None
+    gaps = sum(1 for i in range(1, len(rec)) if rec[i - 1] and not rec[i]) if first is not None else -1
+    bpm120 = struct.unpack(">H", c.read(0x80005E60 + 2 * 108, 2))[0] or 14400
+    one = 86400000 // bpm120
+    if not link("R2. the DSP recorded on through the restart and finished once, after it",
+                first is not None and gaps == 1 and ended is not None and 32 * (ended - fires[1]) >= 2 * one - 2048,
+                f"recording from period {first}, stops {gaps}, ended block {ended}, restart block {fires[1]}"):
+        return finish()
+    e0 = [c.dsp_word(D.SMP_POOL_DDR + SM.BUF_DIR + 4 * j) for j in range(3)]
+    addr, frames = e0[0], e0[1]
+    if not link("R3. buffer 1's entry holds the restarted take: two steps", addr and abs(frames - 2 * one) <= 64,
+                f"entry {e0}, two steps {2 * one}"):
+        return finish()
+
+    def frames_at(off, n):
+        out = []
+        for i in range(off, off + n, 2):
+            w = c.dsp_word(addr + 2 * i)
+            for h in (w & 0xFFFF, w >> 16):
+                out.append(((h ^ 0x8000) - 0x8000) / 32768.0)
+        return out[:n]
+    take = frames_at(0, frames)
+    src = []
+    for b in range(ended + 8):
+        src += chirp(b)[0]
+    lo = max(0, 32 * fires[0] - 4096)
+    l1, c1 = best_match(take[256:2304], src, range(lo, 32 * ended))
+    l2, c2 = best_match(take[frames - 2304:frames - 256], src, range(lo, 32 * ended))
+    start, end = l1 - 256, l2 - (frames - 2304)
+    rep["numbers"]["restart"].update({"start": start, "end": end, "corr": [c1, c2]})
+    link("R4. the take is the input from the restart, whole (its start and its end at one lag)",
+         c1 > 0.99 and c2 > 0.99 and abs(start - end) <= 2 and abs(start - 32 * fires[1]) < one // 2
+         and start - 32 * fires[0] > one // 2,
+         f"start at input sample {start} (corr {c1:.4f}), end's lag {end} (corr {c2:.4f}); fires at samples "
+         f"{[32 * f for f in fires]}, a step {one}")
+    return finish()
+
+
 def pool(c, a, lay, rep, link, finish, held, tap, key, P, owner, kit, take, SM):
     """v0.55 (owner: "add the recorded buffers (1-8) to the end of the project RAM list"): track 2
     ONESHOT (smp_machine_commit, at the start with track 1's FLEX), its SAMP B1 (buffer 1's code, BUF_SAMP0, as the knob or the list
     sets it: written into the sound here), a note on it: the frame sends its voice the buffer's
     playing half (P1), the DSP renders it (P2), and the render is the take at the note's pitch (P3).
-    Negative control poolsamp: SAMP 127 (an empty slot) instead: fails at P1."""
+    Negative control poolsamp: SAMP 127 (an empty slot) instead: fails at P1.
+    2026-12-12 (flexdbg): track 2's LFOs quieted (quiet_lfos: the 1.12 kit's LFO1 on TUNE) and TUNE read with its
+    fraction (tune_semitones). Negative controls, both ending after P3: zerotake (the take zeroed in the DSP before
+    the note: fails at P3, corr 0.0025 on f6303ca5, or at P2 if no other track-2 voice sounds) and tune1 (the frame sends the voice TUNE a semitone over its row's, the
+    render at a wrong rate: fails at P3)."""
     T2 = 2
     snd2 = kit + 52 + STRIDE * T2
     code = SM.BUF_SAMP0 if a.brk != "poolsamp" else 127
     c.poke(snd2 + 20 + 2 * SLOT_SAMP, struct.pack(">H", code << 8))
     rep["setup"].append(("track 2 ONESHOT, SAMP B1", "direct: smp_machine_commit; the sound's SAMP word"))
+    rep["setup"].append(("track 2's LFO1-3 DEP 0 % (no pitch LFO: quiet_lfos)", f"direct: slots {quiet_lfos(c, snd2)}"))
     held(16, True)
     tap(24 + T2 + 1)                                             # [TRK] + [TRIG 3]: track 2
     held(16, False)
@@ -542,6 +661,23 @@ def pool(c, a, lay, rep, link, finish, held, tap, key, P, owner, kit, take, SM):
         mid["bufs"] = [cc.M.m2.floats(r.state, cc.M.m2.word(r.state, cc.M.V.TRACK_BUFFERS + 4 * v), 32) for v in range(16)]
         mid["notes"] = cc.M.m2.floats(r.state, NOTE_CELLS, 16)
     c.taps[c.M.dsp.PING_SW] = at_mid
+    if a.brk == "zerotake":                                      # negative control: the take zeroed in the DSP
+        from dnfw.waverider import dsp as D
+        e_addr = c.dsp_word(D.SMP_POOL_DDR + SM.BUF_DIR)
+        e_fr = c.dsp_word(D.SMP_POOL_DDR + SM.BUF_DIR + 4)
+        for k in range((e_fr + 1) // 2):
+            c.dsp_poke(e_addr + 4 * k, 0)
+    if a.brk == "tune1":                                         # negative control: the DSP sent TUNE a semitone
+        def fil(fr):                                             # over what the voice row holds (P3 reads the row)
+            b = bytearray(fr)
+            vt = struct.unpack(">16I", c.read(SLOT_TRACK, 64))
+            for v in range(16):
+                if vt[v] == T2:
+                    o = 168 + 2 * SLOT_TUNE + 146 * v
+                    w = struct.unpack(">H", bytes(b[o:o + 2]))[0]
+                    b[o:o + 2] = struct.pack(">H", min(0xFFFF, w + 0x100))
+            return bytes(b)
+        c.frame_filter = fil
     if not c.read(KB_ON, 1)[0]:
         tap(18)
     c.machine.pc = P.press(c.machine.m, c.panel.profile, *key(33))
@@ -572,7 +708,7 @@ def pool(c, a, lay, rep, link, finish, held, tap, key, P, owner, kit, take, SM):
         start = next(i for i, x in enumerate(out) if abs(x) > 1e-4)
         note = notes.get(note_v)
         tw = tunes.get(note_v, 0x4000)
-        tune = max(0, min(120, (tw >> 8) - 4)) - 60
+        tune = tune_semitones(tw)
         rate = 2.0 ** ((note - 60 + tune) / 12.0) if note is not None else None
         seg = out[start + 32:start + 32 + 1536]
         best = (None, -2.0)
@@ -603,7 +739,9 @@ def pool(c, a, lay, rep, link, finish, held, tap, key, P, owner, kit, take, SM):
         # measured 2026-11-15: about 70 frames in, corr 0.98)
         link("P3. the render is the take at the note's pitch, from its start (within four blocks)",
              rate is not None and corr > 0.95 and lag is not None and lag <= 128,
-             f"note {note}, TUNE {tune:+d}: rate {rate}; corr {corr:.4f}, head {lag}")
+             f"note {note}, TUNE {tune:+.2f} ({tw:#06x}): rate {rate}; corr {corr:.4f}, head {lag}")
+    if a.brk in ("zerotake", "tune1"):                           # the controls end at P3
+        return finish()
     mute_links(c, a, lay, rep, link, held, tap, key, P, T2)
     return finish()
 

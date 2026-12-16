@@ -19,6 +19,8 @@ frame   the frame's parameter path (the smoother, MOD SETUP, the evaluator call)
         copy (0x4002549c) is masked too; a sound not the kit's never.
 exact   (--base) with no mark, the same frames as the base build, bit for bit; the copies' and the frame's
         instructions on both (the cost).
+tags    (2026-12-10) FILTER 2 and a muted entry on one sound, either first, and records saved with either at 0x0015 (the
+        tag both used until then): both kept, neither read as the other (csrc/wishes/tlv.c wish_old_marks)
 look    the popup's screens (routes, MOD SETUP rows with an entry and a muted one, the dimmed levels on the rows with no
         route) -> *_png/look_*.png
 
@@ -42,7 +44,7 @@ sys.path.insert(0, str(HERE.parent / "src"))
 import emu_matrix as MX                                             # noqa: E402 -- its machine, popup rig, frames
 import emu_modulation as MO                                         # noqa: E402
 
-SETUP_TAG = 0x0015                      # WT_MX_SETUP (csrc/matrix/setup.c)
+SETUP_TAG = 0x0018                      # WT_MX_SETUP (csrc/wishes/wish.h; 0x0015 until 2026-12-10)
 LIST = (0, 2, 1, 4, 3, 5)               # row VEL MW PB AT BC KEY -> the sound's list (setup.c mxs_list)
 VEL, MW, PB, AT, BC, KEY = range(6)
 ROW0 = 5                                # the popup's first MOD SETUP row (routes_pop.c OWN_ROWS)
@@ -299,6 +301,90 @@ def put_marks(m, sym, ms):
     m.call(sym["mx_poll"])
 
 
+OLD_TAG = 0x0015                        # WT_FLT2; MOD SETUP's marks' too before 2026-12-10 (csrc/wishes/tlv.c)
+F2_SVF = bytes([7, 0, 0, 0, 64, 127, 0, 0, 100, 0, 0, 64, 0, 64, 0, 0, 0, 127, 0, 2])   # FILTER 2 on ANALOG SVF, 20 B
+
+
+def mark_of(m, sym, t, j, p):
+    return m.long(sym["mxs_mark"] + 4 * (24 * t + (LIST[j] << 2 | p)))
+
+
+def wish_raw(m, sym, snd, tag, val=None):
+    """the record's field TAG: written (VAL, as an older build saved it), or read -> bytes, None when absent"""
+    buf = m.alloc(128)
+    if val is not None:
+        m.write(buf, val)
+        m.flush()
+        m.call(sym["wish_put"], snd, tag, buf, len(val))
+        return val
+    n = MO.guest(m, sym["wish_get"], snd, tag, buf, 128) & 0xFFFFFFFF
+    return bytes(m.read(buf, n)) if n <= 128 else None
+
+
+def scenario_tags(a, report, sym):
+    """(2026-12-10) one sound with FILTER 2 and a muted MOD SETUP entry, whichever is set first, and the records an
+    older build saved with either field at the tag the two shared (0x0015): both kept, neither read as the other"""
+    rep = {}
+    mw_mark = struct.pack(">BBh", LIST[MW] << 2 | 0, FREQ, 0x1800)        # MW's first entry (LISTS) muted
+    # 1. mute, then FILTER 2 picked (FILTER 2 SEL's pick: f2_put)
+    m, snd = frame_machine(a.build, a.snapshot, sym, LISTS)
+    MO.guest(m, sym["mxs_mute"], 0, MW, FREQ, 1)
+    m.call(sym["mx_poll"])
+    muted = mark_of(m, sym, 0, MW, 0)
+    MO.guest(m, sym["f2_sel_pick"], 0, 7)
+    m.call(sym["mx_poll"])
+    rep["mute_then_f2"] = [muted, mark_of(m, sym, 0, MW, 0), MO.guest(m, sym["f2_sel_row"], 0)]
+    check("tags: a muted MOD SETUP entry stays muted when FILTER 2 is picked on its sound",
+          muted != 0 and rep["mute_then_f2"][1] == muted and rep["mute_then_f2"][2] == 7, f"{rep['mute_then_f2']}")
+    del m
+    gc.collect()
+    # 2. FILTER 2 picked, then a mute
+    m, snd = frame_machine(a.build, a.snapshot, sym, LISTS)
+    MO.guest(m, sym["f2_sel_pick"], 0, 7)
+    MO.guest(m, sym["mxs_mute"], 0, MW, FREQ, 1)
+    m.call(sym["mx_poll"])
+    rep["f2_then_mute"] = [MO.guest(m, sym["f2_sel_row"], 0), mark_of(m, sym, 0, MW, 0),
+                           sum(1 for e in range(24) if m.long(sym["mxs_mark"] + 4 * e)),
+                           (wish_raw(m, sym, snd, OLD_TAG) or b"").hex()]
+    check("tags: FILTER 2 stays ANALOG SVF when a MOD SETUP entry of its sound is muted, its field untouched, one mark",
+          rep["f2_then_mute"][:3] == [7, rep["f2_then_mute"][1], 1] and rep["f2_then_mute"][1] != 0
+          and len(rep["f2_then_mute"][3]) == 40, f"{rep['f2_then_mute']}")
+    del m
+    gc.collect()
+    # 3. a record saved before 2026-12-10 with the marks at 0x0015: they mute, FILTER 2 reads OFF; a pick keeps both
+    m, snd = frame_machine(a.build, a.snapshot, sym, LISTS)
+    wish_raw(m, sym, snd, OLD_TAG, mw_mark)
+    m.call(sym["mx_poll"])
+    old = [mark_of(m, sym, 0, MW, 0), MO.guest(m, sym["f2_sel_row"], 0)]
+    MO.guest(m, sym["f2_sel_pick"], 0, 7)
+    m.call(sym["mx_poll"])
+    rep["old_marks"] = old + [mark_of(m, sym, 0, MW, 0), MO.guest(m, sym["f2_sel_row"], 0),
+                              (wish_raw(m, sym, snd, 0x0018) or b"").hex()]
+    check("tags: old marks at 0x0015 mute their entry and FILTER 2 reads OFF", old[0] != 0 and old[1] == 0, f"{old}")
+    check("tags: FILTER 2 picked on that sound: the marks move to 0x0018, both kept",
+          rep["old_marks"][2] == old[0] and rep["old_marks"][3] == 7 and wish_raw(m, sym, snd, 0x0018) == mw_mark
+          and len(f2 := wish_raw(m, sym, snd, OLD_TAG) or b"") == 20 and f2[0] == 7 and f2[19] == 2,
+          f"{rep['old_marks']}")
+    del m
+    gc.collect()
+    # 4. a record saved before with FILTER 2 at 0x0015: no mark read from it; a mute keeps FILTER 2
+    m, snd = frame_machine(a.build, a.snapshot, sym, LISTS)
+    wish_raw(m, sym, snd, OLD_TAG, F2_SVF)
+    m.call(sym["mx_poll"])
+    row = [m.long(sym["mxs_mark"] + 4 * e) for e in range(24)]
+    rep["old_f2"] = [MO.guest(m, sym["f2_sel_row"], 0), sum(1 for x in row if x)]
+    MO.guest(m, sym["mxs_mute"], 0, MW, FREQ, 1)
+    m.call(sym["mx_poll"])
+    rep["old_f2"] += [MO.guest(m, sym["f2_sel_row"], 0), mark_of(m, sym, 0, MW, 0),
+                      (wish_raw(m, sym, snd, OLD_TAG) or b"").hex()]
+    check("tags: old FILTER 2 at 0x0015 reads as FILTER 2 and lays no mark", rep["old_f2"][:2] == [7, 0],
+          f"{rep['old_f2']}")
+    check("tags: a mute on that sound keeps FILTER 2's field byte for byte",
+          rep["old_f2"][2] == 7 and rep["old_f2"][3] != 0 and wish_raw(m, sym, snd, OLD_TAG) == F2_SVF,
+          f"{rep['old_f2']}")
+    report["tags"] = rep
+
+
 def scenario_frame(a, report, sym):
     n = min(a.frames, 60)
     rep = {}
@@ -428,13 +514,13 @@ def main() -> int:
     p.add_argument("--base-snapshot", default=None)
     p.add_argument("--base-layout", default=None, help="the base build's waverider_code.json (its mod_eval, mx_poll)")
     p.add_argument("--frames", type=int, default=60)
-    p.add_argument("--scenario", default="edit,offers,frame,look")
+    p.add_argument("--scenario", default="edit,offers,frame,look,tags")
     p.add_argument("--json", default=None)
     a = p.parse_args()
     sym = json.loads((HERE.parent / "src/dnfw/mods/waverider_code.json").read_text())["layout"]
     report: dict = {}
     run = {"edit": scenario_edit, "offers": scenario_offers, "frame": scenario_frame, "exact": scenario_exact,
-           "look": scenario_look}
+           "look": scenario_look, "tags": scenario_tags}
     for name in a.scenario.split(","):
         print(f"== {name}", flush=True)
         try:

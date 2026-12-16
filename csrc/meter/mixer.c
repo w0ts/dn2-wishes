@@ -62,9 +62,7 @@ extern volatile u32 mix_host_owner[16];
 #define GLASS_SHOW  ((void (*)(void))0x40131EECu)
 #define CANVAS_BUF(cv) (*(u8 **)((u8 *)(cv) + 16))
 
-#define BITS 24                                 /* the DSP's clip bits; 23: a voice's own clip whose track is not known
-                                                   (mix_inner_in) */
-#define BIT_INNER_ANY 23
+#define BITS 24                                 /* the DSP's clip bits (23: unused since 2026-12-08, mix_inner_in) */
 #define ROWS 17                                 /* a meter's rows: 3 dB each, the top one full scale */
 #define POLL_TICKS 12u                          /* an update 10 times a second */
 #define HOLD_FRAMES 4500u                       /* the peak tick: 3 s */
@@ -86,7 +84,7 @@ volatile u32 mix_live D = 0;                    /* the bits whose output is in u
 /* 2026-11-21, the OUTPUTS overview (the User: "I want to see what clips. So only what is not float"; "We have many more
  * track with overbridge"): its own stamps, of every fixed-point output in use, the tracks' and returns' own Overbridge
  * channels included in Overbridge mode. The CLIP label and the MIXER pages' "!" keep mix_clip_at and its 2026-11-20
- * rule ("only when it matters": no track's or return's own channel); a voice's own clips (mix_inner_in) are not here */
+ * rule ("only when it matters": no track's or return's own channel); a voice's own clips (mix_inner_in) stamp nothing since 2026-12-08 */
 volatile u32 mix_ov_clip_at[BITS] D;            /* each bit's last clip in use for the overview, frames | 1 (0: none) */
 volatile u32 mix_ov_live D = 0;                 /* the bits whose output is in use for the overview (mix_poll) */
 volatile u32 mix_want D = 0;                    /* a mixer page with meters is up: the DSP's levels asked (link.c) */
@@ -125,35 +123,18 @@ void mix_clip_in(void)                          /* link.c: every period, the DSP
     mix_clip_n++;
 }
 
-/* link.c: a clip packet (2026-11-20, clip-inner; the User: "NO DIGITAL CLIPPING ... if it does, i want the alert"):
- * the voice slots one of whose own stages clipped or limited (the DSP's perc.program.clip_note: DRONE's and
- * ANALOG2's knees past 1 dB, PLAITS' Clip16 and Limiter, the Monomachine decimator's and the Machinedrum's limiters,
- * DRUM's drive and hold, the A2 filter models' holds and knees), the tracks of the per-track stages (the inserts' holds and
- * clamps, a track's XDLY loop knee) and the send returns (the send XDLY's loop knee).
- * Each slot's track (OWNER) stamped as its output's clip would be, in use or not (a voice's own clip always matters):
- * the CLIP label, and the track's "!" on its mixer page */
-volatile u32 mix_inner_n D = 0, mix_inner_last D = 0;     /* (the checks) clip packets, the last one's tracks */
+/* link.c: a clip packet (2026-11-20, clip-inner): the voice slots, the per-track stages' tracks and the send returns
+ * whose own stage clipped or limited. 2026-12-08, the User: "what reach an output AND will clip at that OUTPUT": it
+ * stamps NOTHING any more (no label, no "!"): a flat top inside a voice or an insert (FUZZ / DIST at 1.0) is judged
+ * where it reaches an output, by the DSP's clip word (mix_clip_in: bits 19..22 and the tracks' own channels in use),
+ * after the track volume and the mix. The packet is kept for diagnosis: the counters and the last packet's slots
+ * (high half) and tracks (low half), read by scratch/clip-root/watch.py */
+volatile u32 mix_inner_n D = 0, mix_inner_last D = 0;     /* (the checks) clip packets, the last one's slots << 16 | tracks */
 
-void mix_inner_in(u32 slots, u32 tracks, u32 rets)   /* ... and the per-track stages' tracks, the sends' returns */
+void mix_inner_in(u32 slots, u32 tracks, u32 rets)
 {
-    u32 f = FRAMES | 1u, trk = tracks & 0xFFFFu;
-    for (int t = 0; t < 16; t++)
-        if (trk >> t & 1u)
-            mix_clip_at[t] = f;
-    for (int r = 0; r < 3; r++)
-        if (rets >> r & 1u)
-            mix_clip_at[16 + r] = f;
-    for (int s = 0; s < 16; s++) {
-        if (!(slots >> s & 1u))
-            continue;
-        u32 t = OWNER[s];
-        if (t < 16u) {
-            mix_clip_at[t] = f;
-            trk |= 1u << t;
-        } else
-            mix_clip_at[BIT_INNER_ANY] = f;     /* (no track known: the label still lights) */
-    }
-    mix_inner_last = trk;
+    (void)rets;
+    mix_inner_last = slots << 16 | (tracks & 0xFFFFu);
     mix_inner_n++;
 }
 

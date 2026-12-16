@@ -774,6 +774,9 @@ skl_usbout:
         move.l  %d2, %d1
         lsl.l   #3, %d1
         move.l  %d0, (%a4,%d1.l)
+        lea     usbcue_out4, %a0                | (2026-12-05, USB CUE's 4 channels: frame i at 16 i: x1 as read, then the
+        move.l  %d6, (%a0,%d1.l*2)              | pair's L; usbfs.S counts it in 8-byte units; unread unless usbcue4)
+        move.l  %d0, 8(%a0,%d1.l*2)
         move.l  F_IX+8(%a3), %d0                | loop 2's operands kept for its pass
         move.l  F_V(%a3,%d0.l*4), %d0
         move.l  %d0, F_L2(%a3,%d1.l)
@@ -786,21 +789,34 @@ skl_usbout:
         bne.s   7b
         | loop 2: B's by d3, then B-1's by d4 (stock's order), the store at 0x4664c078 + 8 i
         lea     OUT1 + 4, %a2
+        lea     usbcue_out4, %a0
         clr.l   %d2
 8:      move.l  %d2, %d1
         lsl.l   #3, %d1
         move.l  F_L2(%a3,%d1.l), %d0
         move.l  F_L2+4(%a3,%d1.l), %d6
         addq.l  #8, %a2
+        move.l  %d0, 4(%a0,%d1.l*2)             | (4 channels: x2 as read, then the pair's R)
         msac.l  %d3, %d0, %acc0
         msac.l  %d4, %d6, %acc0
         movclr.l %acc0, %d0
         move.l  %d0, -8(%a2)
+        move.l  %d0, 12(%a0,%d1.l*2)
         addq.l  #1, %d2
         moveq   #32, %d1
         cmp.l   %d2, %d1
         bne.s   8b
-        | stock's registers after its last getter call (B, frame 31): a0, a1; d5 = B, d7 = B - 1, a3 the getter
+        move.l  skl_cue_macsr, %d6              | (the cue's mix: stock's mode bits back, the flags as the MACs left
+        beq.s   12f                             | them; d0/d1 as stock's, d6 set again just below)
+        clr.l   skl_cue_macsr
+        move.l  %d0, -(%sp)
+        move.l  %macsr, %d0
+        andi.l  #0x0F0F, %d0
+        andi.l  #0x00F0, %d6
+        or.l    %d6, %d0
+        move.l  %d0, %macsr
+        move.l  (%sp)+, %d0
+12:     | stock's registers after its last getter call (B, frame 31): a0, a1; d5 = B, d7 = B - 1, a3 the getter
         move.l  %d5, %d7
         subq.l  #1, %d7
         moveq   #13, %d6
@@ -822,7 +838,14 @@ skl_usbout:
         adda.l  %d6, %a1                        | 3 x ((B - 14) >> 1), as the getter's lea
 10:     lea     F_SIZE(%sp), %sp
         lea     GETTER, %a3
+        tst.l   usbcue4
+        bne.s   11f
         jmp     0x40027768
+11:     pea     64                              | (2026-12-05) USB CUE's 4 channels (csrc/usbfs): stock's fill given the
+        pea     usbcue_out4                     | 4-channel buffer, 64 units of 8 bytes, then stock's own path after it
+        jsr     0x40003D00
+        addq.l  #8, %sp
+        jmp     0x4002777A
 
 | 2026-11-30 (csrc/cue/cue.c): a track cued: the USB pair is the headphone mix, stock's two products a sample with
 | x = main (channels 0 and 1), y = the cued track's pair, d3 / d4 the balance's gains (cue_frame's cue_usb: on, d3,
@@ -846,6 +869,15 @@ skl_usbout:
         bsr.w   skl_ch                          | y2 <- the track's R
         move.l  %d0, F_IX+12(%a3)
         moveq   #1, %d5                         | B (the tail's registers as after a getter call of channel 1)
+        | 2026-12-11 (the User: the cue MIX's noon is both at 100 %, csrc/cue/cue.c): main + the track can pass full
+        | scale, which wraps unless the EMAC saturates. It saturates (MACSR's OMC, bit 7) for this mix only: stock's
+        | MACSR is kept (bit 31 marks it) and its mode bits (7..4) put back after loop 2 (stock's getter uses no MAC)
+        move.l  %macsr, %d0
+        move.l  %d0, %d1
+        ori.l   #0x80000000, %d1
+        move.l  %d1, skl_cue_macsr
+        ori.l   #0x80, %d0
+        move.l  %d0, %macsr
         bra.w   21b
 
 | skl_ch: channel D0 -> its index among this frame's distinct channels (added when new). Keeps d2-d7/a2-a4.
@@ -1088,6 +1120,8 @@ skl_tx_pending: .long   0                       | this frame's half: its dirty c
 skl_tx_written: .long   0                       | this frame's half: the columns written
 skl_tx_armed:   .long   0                       | 1 from skl_clr to skl_tx_after (a frame that cleared)
 skl_tx_h:       .long   0
+        .globl  skl_cue_macsr
+skl_cue_macsr:  .long   0                       | 3.: stock's MACSR | bit 31 while the cue's mix saturates, else 0
 | The words a push touches, packed in three 16-byte lines (2026-12-02, reply2x: the two roles of 10. with them,
 | no DDR line more a frame; skl_fr_ptr, read only when a frame is recorded, after them).
         .balign 16

@@ -588,12 +588,31 @@ def fibw(p: Prog, k1: int, k2: int, d: int) -> None:
     p.ash(d, d, -8)
 
 
-def out_ints(p: Prog, L: K.Layout, body) -> None:
+def fib_skip(p: Prog, k1: int, k2: int, n: int) -> None:
+    """fibw N times (N even) with nothing kept but the generator: its words in R12, R13 (two steps a pass: (a, b) ->
+    (a + b, a + 2b), each mod 2^24), the words stored as fibw leaves them (opt16-drum, 2026-12-14: was N fibw calls
+    and their unused outputs). Clobbers R0, R12-R15."""
+    assert n % 2 == 0
+    s(p, 12, k1)
+    s(p, 13, k2)
+    p.iconst(14, 0xFFFFFF)
+
+    def two():
+        p.iop(12, 12, "+", 13)
+        p.iop(12, 12, "AND", 14)
+        p.iop(13, 13, "+", 12)
+        p.iop(13, 13, "AND", 14)
+    p.loop0(n // 2, two, one=15)
+    ss(p, k1, 12)
+    ss(p, k2, 13)
+
+
+def out_ints(p: Prog, L: K.Layout, body, reg: bool = False) -> None:
     """gnd.out_loop for a body that leaves a word in R4: stored as a Q23 float."""
     def one():
         body()
         to_q23(p, 4, 4)
-    out_loop(p, L, one)
+    out_loop(p, L, one, reg)
 
 
 FLOORW_FAST = True
@@ -1934,52 +1953,43 @@ class TRXS2:
                 fibw(p, 6, 7, 4)
                 p.if_(4, "GT", 2, lambda: iaddk(p, 1, 1, S.K57), kind="i")
                 _clamp(p, 1)
-                p.ipass(9, 1)
-                p.st(C["c"], 9)
                 p.ipass(6, 1)
                 p.iconst(5, S.K58)
-                wmul(p)                               # (R2 is kept: wmul leaves it)
-                p.ipass(1, 4)
-                p.ld(4, C["c"])
-            out_loop(p, L, crackle)
+                wmul(p)                               # (R1, R2, R11 are kept: wmul leaves them)
+                p.ipass(11, 4)                        # (opt16-drum: the envelope's next value through R11, not a
+                p.ipass(4, 1)                         # scratch word; the count in R0)
+                p.ipass(1, 11)
+            out_loop(p, L, crackle, reg=True)
             _clamp(p, 1)
             ss(p, 11, 1)
-            # 32..63: gated by it
+            # 32..63: gated by it (opt16-drum, 2026-12-14: the block's words walked by I0, which nothing here else
+            # takes, not by R1 through I1 and an add)
             p.ld(1, C["mdb"])
             iaddk(p, 1, 1, 4 * K.OUT0)
+            p.seti(0, 1)
 
             def gate():
                 fibw(p, 6, 7, 5)
-                p.seti(1, 1)
-                p.ldi(6, 0, 1)
+                p.ldi(6, 0, 0)
                 wmul(p)
-                p.seti(1, 1)
-                p.sti(0, 1, 4)
-                p.iconst(12, 4)
-                p.iop(1, 12, "+", 1)
+                p.stpost(0, 4)
             p.loop0(32, gate)
             # 64..79: mixed in, each into a pair
-            p.ld(1, C["mdb"])
-            iaddk(p, 1, 1, 4 * K.OUT0)
+            p.seti(0, 1)
 
             def mix():
                 fibw(p, 6, 7, 6)
                 w(p, 5, 9)
                 wmul(p)
-                p.seti(1, 1)
-                p.ldi(5, 0, 1)
-                iadd(p, 4, 4, 5)
+                p.ldi(9, 0, 0)
+                iadd(p, 4, 9, 4)
                 p.ash(4, 4, -1)
-                p.sti(0, 1, 4)
-                p.sti(1, 1, 4)
-                p.iconst(12, 8)
-                p.iop(1, 12, "+", 1)
+                p.stpost(0, 4)
+                p.stpost(0, 4)
             p.loop0(16, mix)
-            p.loop0(16, lambda: fibw(p, 6, 7, 4))    # 80..95
-            s(p, 0, 6)
-            s(p, 1, 7)
-            ss(p, 6, 1)
-            ss(p, 7, 0)                               # stored swapped
+            fib_skip(p, 6, 7, 16)                     # 80..95
+            ss(p, 6, 13)
+            ss(p, 7, 12)                              # stored swapped
             # the noise envelope (a block)
             s(p, 1, 2)
             s(p, 0, 9)
@@ -1996,6 +2006,7 @@ class TRXS2:
             state_base(p, L)
             p.ld(1, C["mdb"])
             iaddk(p, 1, 1, 4 * (K.S0 + S.XA))
+            p.seti(0, 1)                              # (opt16-drum: the noise kept through I0, as above)
 
             # the filters inline (path_inline): the limiter's bounds in R15 (the block) and R0 (free in the loop's
             # body: loop() reloads it), 2^-22 in F10 until the oscillators below take R10
@@ -2015,10 +2026,7 @@ class TRXS2:
                 p.ipass(5, 4)
                 p.ld(6, C["d"])
                 _wmul_body(p, top=15 if not EXACT else None)
-                p.seti(1, 1)
-                p.sti(0, 1, 4)                        # the noise, kept (S47..)
-                p.iconst(12, 4)
-                p.iop(1, 12, "+", 1)
+                p.stpost(0, 4)                        # the noise, kept (S47..)
                 for k in (0, 1):
                     s(p, 6, 3 + k)
                     K.sine(p, L, 4, 6)
@@ -2054,25 +2062,27 @@ class TRXS2:
         s(p, 2, 10)
         p.ld(1, C["mdb"])
         iaddk(p, 1, 1, 4 * (K.S0 + S.XA))
+        # (opt16-drum, 2026-12-14: the kept noise walked by I0; the limiter's top in R1 and the first product in R11,
+        # which wmul leaves; the count in R0)
+        p.seti(0, 1)
+        p.iconst(1, 0x7FFFFF)
 
         def out():
             p.ldi(5, 0, 5)
             p.ipass(6, 2)
-            wmul(p)
-            p.st(C["c"], 4)
+            _wmul_body(p, top=1)
+            p.ipass(11, 4)
             p.ipass(5, 2)
             p.ld(6, C["e"])
-            wmul(p)
+            _wmul_body(p, top=1)
             p.ipass(2, 4)
-            p.ld(4, C["c"])
-            p.seti(1, 1)
-            p.ldi(5, 0, 1)
-            iadd(p, 4, 4, 5)
+            p.ldpost(5, 0)
+            iadd(p, 4, 11, 5)
             p.lsh(4, 4, 1)
-            _clamp(p, 4)
-            p.iconst(12, 4)
-            p.iop(1, 12, "+", 1)
-        out_ints(p, L, out)
+            p.iop(4, 4, "MIN", 1)
+            p.iconst(12, -0x800000)
+            p.iop(4, 4, "MAX", 12)
+        out_ints(p, L, out, reg=True)
         ss(p, 10, 2)
 
 

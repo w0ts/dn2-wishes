@@ -136,6 +136,34 @@ No unit? Add `--sim` to any command: the simulator answers as the firmware does 
 `dn2ui` (screen and keys): `snap [FILE]`, `show`, `mirror [--fps 8] [--window] [--png-dir DIR] [--seconds S]`,
 `arm`, `disarm`, `status`, `press KEY|CHORD...`, `hold KEY MS`, `turn ENC DELTA [--push]`, `seq STEP...`,
 `wait-for FILE.png|--changed`, `run SCENARIO.json`, `keys`.
+`read A..D` prints the number in a top-row knob's label and `set A..D VALUE` turns until the label reads VALUE (a closed
+loop, `dn2tools/readout.py`: it reads the 4x5 digit font; 0..127-style integers only, not lists, note names or
+negatives; E..H's labels are cut off by the screen's edge). Measured 2026-12-08: A to 63 in 6 turns, B to 70 in 10, the
+unit's own title bar confirmed "Dist Drive=70".
+
+**Lists by name, never by key counts (2026-12-14, `dn2tools/listread.py`).** `list` prints the items a list screen
+shows (`>` marks the highlighted one); `pick NAME [--keys DOWN,UP] [--yes]` presses one step at a time and reads the
+screen after every press until NAME is highlighted (a dropped press is pressed again; at a list's end it goes back;
+a list that comes round without NAME stops; with no list open it presses nothing); `insert TRACK NAME` sets a track's
+INSERT: it finds FX page 2 by knob A's M.SEL label, opens the list, picks, YES, then opens the list again to read back
+what is set. `learn "LINE=NAME,NAME" ...` teaches the reader the glyphs of the open list (the unit's 3x5 list font,
+`data/listfont.json`; a glyph not learned reads `?`). Why: blind counts picked DIST for RECT and FILT for the stock
+swap on 2026-12-14. Measured that day: RECT in 7 presses, XDLY in 5, OFF in 18, each read back.
+
+Traps found doing it:
+
+- **NO in the M.SEL list returns to FX page 1**, YES to page 2. A turn of A on page 1 edits BR. `insert` never
+  turns A off page 2.
+- **A list closes between two `dn2ui` calls**: open and pick in one call (`insert`, or Python with one `Keys`).
+- The M.SEL list does not wrap at its top (UP on OFF does nothing).
+- `machine TRACK CATEGORY NAME` (MACHINE SEL) and `swap TRACK CATEGORY NAME` (FX swap A: FX page 1, A's push held;
+  `DN2 BR` is stock) pick the category column with FUNC+DOWN/UP, then the item, YES, and read both back. A list
+  left open makes FUNC+SRC open another (FILTER 2 SEL): both start with NO.
+- **Moving a list's cursor tries each item** (M.SEL, MACHINE SEL: the load-on-use requests count up as it moves), and
+  one the unit refuses puts POOL FULL over the screen. `pick` heads straight for a name it can see (fewer items
+  tried on the way) and waits a box out (up to ~3 s) before taking a still screen for the list's end; the page
+  finders wait up to 2.5 s for a box to clear before pressing FX.
+- A list's columns are split at its dotted rule, so a category's selection dot never joins the next column.
 
 `dn2test profile` (the CPU profiler, below): `--seconds N --label L --out DIR [--rate 997] [--source auto|timer|audio]
 [--stock-dis F | --stock-bin F | --stock-symbols F] [--ours waverider_code.json]`, `--compare A.json B.json`,

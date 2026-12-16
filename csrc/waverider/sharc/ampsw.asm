@@ -37,8 +37,8 @@ wr_asw_a.:
       I5 = 0x2e1b40;
       DM(0, I5) = R3;
       DM(1, I5) = R5;
-      DM(0x2e1b42) = I0;
-      DM(0x2e1b43) = I1;
+      DM(0x2e1b48) = I0;
+      DM(0x2e1b4c) = I1;
       DM(0x2e1b64) = R0;
       DM(0x2e1b68) = R4;
       DM(0x2e1b6c) = R6;
@@ -52,7 +52,7 @@ wr_asw_a.:
       IF NE R14 = R14 - R14;            // (no word yet: nothing)
       R2 = 0xffff;
       R14 = R14 AND R2;
-      IF EQ JUMP 0xbd4ef1;                   // -> wr_asw_aout.
+      IF EQ JUMP 0xbd4ef6;                   // -> wr_asw_aout.
       I0 = 0x257898;
       I1 = DM(-24, I6);                 // the chain's buffer table
       R3 = 0x2e1b80;
@@ -65,14 +65,16 @@ wr_asw_a.:
 .GLOBAL wr_asw_pair.;
 wr_asw_pair.:
       R4 = DM(I4, M6);                  // two slots' machine types
-      R1 = DM(I0, M6);                  // two slots' tracks: the shift takes the low 8 bits
-      R0 = LSHIFT R5 BY R4;
+      R1 = DM(I0, M6);                  // two slots' tracks (the even slot's in the low half)
+      R2 = FEXT R4 BY 0:16;             // the even slot's type alone
+      R0 = LSHIFT R5 BY R2;
       R0 = R0 AND R6;                   // a drum type under 32
-      R2 = R4 - R13;
+      R2 = R2 - R13;
       R2 = LSHIFT R5 BY R2;
       R2 = R2 AND R7;                   // a drum type from 32
       R0 = R0 OR R2;
-      R2 = LSHIFT R5 BY R1;
+      R2 = FEXT R1 BY 0:16;             // the even slot's track alone
+      R2 = LSHIFT R5 BY R2;
       R2 = R2 AND R14;                  // the track's bit
       IF NE R2 = PASS R0;               // and the slot's type a drum's
       R2 = DM(0, I1);

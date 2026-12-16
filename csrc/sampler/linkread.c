@@ -40,8 +40,8 @@ extern void smp_pl_reread(int p);
 
 u32 smp_lr_reads __attribute__((section(".data"))) = 0;    /* sectors read, for the gate */
 
-static u32 lget(const u8 *p) { return p[0] | p[1] << 8 | (u32)p[2] << 16 | (u32)p[3] << 24; }
-static void lput(u8 *p, u32 v) { p[0] = v; p[1] = v >> 8; p[2] = v >> 16; p[3] = v >> 24; }
+u32 le32(const u8 *p);                          /* one copy in the chunk (room, 2026-12-05): sampler/link.c */
+void put_le32(u8 *p, u32 v);
 
 /* something of ours is writing the +Drive, or is about to */
 static int lr_busy(void)
@@ -58,8 +58,8 @@ static int lr_in(u32 sector)
 
 static u32 lr_read(const u8 *rq, u32 n, u8 *rp, u32 r, u8 *st)
 {
-    u32 sector = n >= 8 ? lget(rq + 3) : 0xFFFFFFFFu, q = n >= 8 ? rq[7] : 0xFFu;
-    lput(rp + r, sector); r += 4;
+    u32 sector = n >= 8 ? le32(rq + 3) : 0xFFFFFFFFu, q = n >= 8 ? rq[7] : 0xFFu;
+    put_le32(rp + r, sector); r += 4;
     rp[r++] = (u8)q;
     if (n < 8 || q > 3u || !lr_in(sector)) {
         *st = 1;
@@ -102,20 +102,20 @@ static u32 lr_pool(const u8 *rq, u32 n, u8 *rp, u32 r, u8 *st)
             *st = 1;
             return r;
         }
-        *st = (u8)(lr_busy() ? 4 : smp_pl_put_begin(rq[4], lget(rq + 5), lget(rq + 9)));
+        *st = (u8)(lr_busy() ? 4 : smp_pl_put_begin(rq[4], le32(rq + 5), le32(rq + 9)));
         return r;
     }
     if (op == 2) {                              /* PUT WRITE u32 offset, data -> u32 the next offset */
         u32 next = 0;
-        int e = n < 8 ? 1 : lr_busy() ? 4 : smp_pl_put_write(lget(rq + 4), rq + 8, n - 8, &next);
+        int e = n < 8 ? 1 : lr_busy() ? 4 : smp_pl_put_write(le32(rq + 4), rq + 8, n - 8, &next);
         *st = (u8)e;
-        lput(rp + r, next); r += 4;
+        put_le32(rp + r, next); r += 4;
         return r;
     }
     if (op == 3) {                              /* PUT END -> u32 the list's sequence, u8 its copy */
         u32 seq = 0, copy = 0xFFu;
         *st = (u8)(lr_busy() ? 4 : smp_pl_put_end(&seq, &copy));
-        lput(rp + r, seq); r += 4;
+        put_le32(rp + r, seq); r += 4;
         rp[r++] = (u8)copy;
         return r;
     }

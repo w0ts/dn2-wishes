@@ -32,6 +32,16 @@ NXP's datasheet before anything is built on it** — but the implication is
 serious enough to record now, because it invalidates an argument this project
 used.
 
+**Confirmed 2026-12-05: no FPU.** NXP's MCF5441x Reference Manual (MCF54418RM,
+rev. 5, 05/2018), §3.3.4.15 Reset Exception, Table 3-9 "D0 Hardware Configuration
+Info Field Description", bit 12 FPU: "0 FPU execute engine not present in core.
+(This is the value used for this device.)" (EMAC, bit 13: present). The data
+sheet (MCF54418, rev. 8) lists the core's units as EMAC, hardware divide, CAU, MMU
+and BDM, no FPU. Measured the hard way: Wishes 1.0's fxp_words, float C compiled
+for `-mcpu=5475`, took `EXCEPTION V0B` (Line-F) on the DN2 at its first FPU
+instruction. Since 1.0.1 the build and the gate refuse FPU instructions in our
+code (`dnfw.patch.cbuild`, `scripts/check_coldfire.py`).
+
 ### What it invalidates: the zero-FPU evidence
 
 `docs/research/parameters/engine-index-map.md` §9 argued the ColdFire does no audio DSP from two

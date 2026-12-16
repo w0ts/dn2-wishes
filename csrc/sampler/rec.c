@@ -23,12 +23,14 @@
  * moves on to the next empty slot. The DSP answers in the SPI reply's tail (smp_status):
  * its state, the command it last took, the frames recorded, the block's peak.
  */
+#include "../mtdata/services.h"                  /* USED IN's state (2026-12-10, ident.c) */
 #include "wr_gen.h"
 
 typedef unsigned int u32;
 typedef unsigned short u16;
 typedef unsigned char u8;
-#include "banks.h"                              /* v0.65: global slots, the banks */
+#include "../wishes/wish.h"                     /* 1.0.1: WT_VOICES_WAS, the VOICES kept (vc_was) */
+#include "banks.h"                             /* v0.65: global slots, the banks */
 /* v0.78: the VOICE SETUP page's own calls (VoiceMenuView 0x400282c6): the pattern's VoiceConfig,
  * a track's VOICES (0 DYN, n locked) and its setter (clamped to the free voices, then notified) */
 #define VC_UI ((u32 (*)(void))0x4018AC5Au)          /* 1.11 0x4018a97a (port_os112: moved) */
@@ -652,6 +654,8 @@ static void fx_save(void)
 
 void rec_poll(void)
 {
+    extern void boot_rec_take(void);            /* v0.81: the power-on restore's record (jump.c) */
+    boot_rec_take();
     extern void tn_poll(void);                  /* v0.61: the project's tuning (tune.c) */
     tn_poll();
     extern void pf_poll(void);                  /* v0.69: the project's PERFORM macros (perf.c) */
@@ -673,6 +677,8 @@ void rec_poll(void)
     sn_poll();                                  /* v0.54: the stock NAME screen's answer */
     smp_marquee_poll();                         /* v0.39: the selected long name's marquee */
     fb_pv_poll();
+    extern void smp_fb_load_poll(void);
+    smp_fb_load_poll();                         /* v0.84: LOAD TO PROJECT past the queue's 16 (POOL FULL, link.c) */
     extern void rt_poll(void);
     extern int rt_manual, rt_q_waiting(void);
     if (bn_active()) {                          /* v0.51: FLEX REC shows the track's own settings */
@@ -703,7 +709,8 @@ void rec_poll(void)
         /* v0.41: the command the DSP last took was a REC trig's (bit 15 of the echo): its take
          * is a buffer's, not saved nor shown as this screen's (and our last command, sent
          * before it, was taken: the link is fine) */
-        rec_rt_take = (st[1] & 0x8000u) != 0;
+        extern int rt_buf_live(void);
+        rec_rt_take = (st[1] & 0x8000u) != 0 || ((rec_state == 1 || rec_state == 2) && rt_buf_live());
         if (rec_rt_take && sent_seq && rec_link == 0)
             rec_link = 1;
         rt_manual = (!rec_rt_take && (rec_state == 1 || rec_state == 2)) || rt_q_waiting();
@@ -721,10 +728,11 @@ void rec_poll(void)
             if (rec_taken >= 0) {
                 smp_save_recording(rec_taken, rec_off, rec_frames);
                 rec_saved_slot = rec_taken;
+                rec_taken = -1;                     /* v0.87: saved once; never again by another take's end */
                 if (rec_overlay) {                  /* NORMALIZING, then TRIM, as the DT2 */
                     rec_phase = PH_WORK;
                     work_at = FRAMES | 1u;
-                    trim_slot = rec_taken;
+                    trim_slot = rec_saved_slot;
                     trim_n = rec_frames;
                     trim_s = 0;
                     trim_e = rec_frames;
@@ -1042,6 +1050,15 @@ int vc_track_voices(u32 t)
     return c && t < 16 ? VC_VOICES(c, t) : -1;
 }
 
+/* v0.79: a track's VOICES set through the page's own setter (0 DYN, n locked); only when it differs.
+ * LIVE SELECT's NO (msel.c ls_revert) puts the track's VOICES back with it */
+void vc_set_track_voices(u32 t, int n)
+{
+    u32 c = VC_OF(VC_PATTERN(VC_UI()));
+    if (c && t < 16 && n >= 0 && VC_VOICES(c, t) != n)
+        VC_SET_VOICES(c, t, n);
+}
+
 /* v0.30: MACHINE SEL's commit (its call at 0x4005bba0): from one sample machine to another
  * the sample stays (the owner: switching between DT2 machines lost it; the commit resets the
  * sound to the new machine's defaults, SAMP to OFF). Anything else is stock's. */
@@ -1051,6 +1068,21 @@ int vc_track_voices(u32 t)
 int vc_one_voice(int ty)
 {
     return ty == 5 || ty == 13 || (ty >= 4 && mnm_index(ty - 4) >= 0);
+}
+
+/* 1.0.1: track T's VOICES kept when the rule set it to 1 (its sound's field WT_VOICES_WAS: the track, the VOICES):
+ * -> it, -1 none (or kept for another track: a sound copied from one) */
+int vc_was(u32 t)
+{
+    u8 v[2];
+    return wish_get(KIT + 52u + 1163u * t, WT_VOICES_WAS, v, 2) == 2 && v[0] == t && v[1] < 0x80u ? v[1] : -1;
+}
+
+/* ... kept as N (-1: the field removed) */
+void vc_keep(u32 t, int n)
+{
+    u8 v[2] = {(u8)t, (u8)n};
+    wish_put(KIT + 52u + 1163u * t, WT_VOICES_WAS, v, n >= 0 ? 2u : 0u);
 }
 
 u32 smp_machine_commit(u32 model, u32 track, u32 type, u32 a, u32 b)
@@ -1063,6 +1095,7 @@ u32 smp_machine_commit(u32 model, u32 track, u32 type, u32 a, u32 b)
             keep = smp_samp_word((int)track);
     }
     int was = track < 16 && KIT ? SOUND_TYPE(track) : -1;
+    int back = vc_one_voice(was) ? vc_was(track) : -1;   /* 1.0.1: the VOICES kept, read before the commit */
     u32 r = MACHINE_COMMIT(model, track, type, a, b);
     if ((keep >> 8) > 0 && SOUND_TYPE(track) == (int)type && smp_samp_word((int)track) != keep)
         smp_set_samp_word((int)track, keep);
@@ -1117,10 +1150,24 @@ u32 smp_machine_commit(u32 model, u32 track, u32 type, u32 a, u32 b)
     /* v0.78 (owner, 2026-11-29: "slice should definitely be locked to one voice"): SLICE (13) too */
     int heavy = vc_one_voice((int)type);
     int was_heavy = vc_one_voice(was);
-    if (track < 16 && KIT && SOUND_TYPE(track) == (int)type && heavy && !was_heavy) {
-        u32 cfg = VC_OF(VC_PATTERN(VC_UI()));
-        if (cfg && VC_VOICES(cfg, track) != 1)
+    u32 cfg = track < 16 && KIT && SOUND_TYPE(track) == (int)type && was != (int)type ? VC_OF(VC_PATTERN(VC_UI())) : 0;
+    /* 1.0.1 (the User: leaving it gives back the VOICES the track had): the VOICES found when the rule sets 1 is kept
+     * in the sound's wishes record (WT_VOICES_WAS, with the track's number). The record outlives stock's commit
+     * (measured: AMP ON kept across MACHINE SEL), so from one one-voice machine to the next it stays */
+    if (cfg && heavy && !was_heavy) {
+        back = VC_VOICES(cfg, track);
+        if (back != 1)
             VC_SET_VOICES(cfg, track, 1);
+        vc_keep(track, back);
+    }
+    /* v0.79: the other way: a track leaving PERC, SLICE or a Monomachine machine for any other kind, still on
+     * the VOICES 1 the rule gave it, gets back the VOICES kept (1.0.1; none kept: DYN, 0, what stock gives a new
+     * track: its project converter 0x40014160 writes VOICES 0 for every track it adds). Any other VOICES is the
+     * user's: left */
+    if (cfg && was_heavy && !heavy) {
+        if (VC_VOICES(cfg, track) == 1)
+            VC_SET_VOICES(cfg, track, back > 0 ? back : 0);
+        vc_keep(track, -1);
     }
     return r;
 }
@@ -1256,7 +1303,7 @@ static int sn_manage(u32 *dest, const u32 *src, int op)       /* std::function's
     return 0;
 }
 
-static int ram_ok(u32 a);
+int ram_ok(u32 a);
 int sn_up(void)                                 /* a NameView in the screen's list */
 {
     extern void *wr_screen_obj;
@@ -2034,7 +2081,7 @@ static u32 after_pop(u8 *it, u32 code, u32 flags)
  * class alone). It is put up and drawn once BEFORE OsUpgradeState's +4 is written 1 (the same run: the draw first), so
  * the state alone (csrc/meter/quiet.c) is seen one draw late: that draw had the scope on top (the User's report) */
 #define UPGRADE_VTABLE 0x402042E4u
-static int ram_ok(u32 a)
+int ram_ok(u32 a)                               /* one copy in the chunk (room, 2026-12-05): used by others */
 {
     return a >= 0x40000000u && a < 0x48000000u && !(a & 3);
 }
@@ -2712,7 +2759,21 @@ u32 smp_ui_pop(void *queue)                   /* -> the item, in d0 as the stock
                 smp_fb_menu = 0;
             } else if (smp_fb_menu == 1) {      /* SAMPLE ACTION */
                 int act = smp_fb_action(on_folder, smp_fb_mcur);
-                if (code == K_UP || code == K_DOWN)
+                extern int smp_uin_top;
+                extern struct mt_ids *smp_uin_ids(void);
+                extern void smp_uin_start(int libk), smp_uin_stop(void);
+                const struct mt_ids *uin = smp_uin_ids();
+                if (uin && uin->uin_state) {     /* 2026-12-10: USED IN up: UP / DOWN scroll, NO / LEFT back */
+                    if (code == K_NO || code == K_LEFT)
+                        smp_uin_stop();
+                    else if (code == K_DOWN && smp_uin_top + 4 < uin->uin_found)
+                        smp_uin_top++;
+                    else if (code == K_UP && smp_uin_top > 0)
+                        smp_uin_top--;
+                } else if (code == K_YES && act == 10 && slot >= 0 && smp_fb_store == 1) {
+                    smp_uin_top = 0;
+                    smp_uin_start(slot);         /* (ident.c searches, two projects a UI pass) */
+                } else if (code == K_UP || code == K_DOWN)
                     lst_press(code);            /* v0.39: held, it goes on */
                 else if (code == K_NO || code == K_LEFT)
                     smp_fb_menu = 0;

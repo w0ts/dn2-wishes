@@ -1,7 +1,7 @@
 """Clear a build in about an hour: every ship_gate step alone, in parallel, then ONE full run (2026-11-16).
 
     gate_parallel.py TREE STOCK BUILD --run-dir DIR [--jobs 8] [--max-jobs 20] [--reserve-gb 16]
-                     [--wrap 'BENCH {tree}'] [--venv PY] [--steps a,b,...]
+                     [--wrap 'BENCH {tree}'] [--container 'gf-RUN-{step}'] [--venv PY] [--steps a,b,...]
 
 1. Each step that the gate can reuse (ship_gate.py --list --json: "reused") runs alone (`ship_gate.py --only STEP`)
    in its own copy of TREE, longest first (each step's expected time, measured), at most JOBS at once, each under
@@ -9,7 +9,8 @@
    the memory available, less what our running steps may still grow to (each step's measured peak), must hold the
    step's own peak and RESERVE more. JOBS can be changed while it runs: `echo N > DIR/jobs`.
 2. If every step passed, each copy's reuse records (out/gate_cache) are merged into TREE's: every record kept once,
-   newest last, gate_cache.KEEP a step. Nothing is judged here.
+   newest last, gate_cache.KEEP a step. Nothing is judged here. (2026-12-13) Each passed SHARC part's memory record
+   (out/memmap/*.json) is copied into TREE's out/memmap as the part ends, for the full run's memmap step.
 3. ONE full `ship_gate.py` run on TREE. It reuses a step's pass only when every input the step read re-hashes
    identical (gate_cache.lookup), runs every step it cannot reuse, and runs the never-reused steps itself. Only that
    run can print CLEARED TO FLASH, as always.
@@ -80,6 +81,33 @@ def tree_rss(pid: int, kids: dict[int, list[int]], rss: dict[int, int]) -> int:
         total += rss.get(p, 0)
         todo += kids.get(p, [])
     return total
+
+
+def safe_name(step_id: str) -> str:
+    """the step's id as its copy, its log and the bench wrapper's container are named (A-Z a-z 0-9 - _, the rest _)"""
+    return "".join(c if c.isascii() and (c.isalnum() or c in "-_") else "_" for c in step_id)
+
+
+def container_name(template: str, step_id: str) -> str | None:
+    """--container's TEMPLATE for STEP_ID ({step}: its safe name), None when no container is named"""
+    return template.replace("{step}", safe_name(step_id)) if template else None
+
+
+def stop_step(proc: subprocess.Popen, container: str | None, docker: str = "docker") -> str:
+    """a step past its limit: its process group killed, then its CONTAINER stopped (2026-12-14: killing the docker
+    client leaves the container dockerd runs; four of them ran on for hours) -> what was done, for the log"""
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except OSError:
+        proc.kill()
+    if not container:
+        return "killed"
+    try:
+        r = subprocess.run([docker, "stop", "-t", "10", container], capture_output=True, text=True, timeout=120)
+        ok, why = r.returncode == 0, (r.stderr or r.stdout).strip()[-200:]
+    except (OSError, subprocess.TimeoutExpired) as e:
+        ok, why = False, repr(e)[:200]
+    return f"killed, container {container} stopped" if ok else f"killed, container {container} NOT stopped: {why}"
 
 
 class Job:
@@ -160,6 +188,9 @@ def main() -> int:
     p.add_argument("--max-jobs", type=int, default=20, help="the ceiling, whatever DIR/jobs says")
     p.add_argument("--reserve-gb", type=float, default=16.0, help="memory left free beyond our steps' peaks")
     p.add_argument("--wrap", default="", help="command prefix that runs ship_gate with {tree} at TREE's path")
+    p.add_argument("--container", default="",
+                   help="the step's container as --wrap names it ({step}: the step's safe name, e.g. gf-RUN-{step}): "
+                        "stopped too when the step runs past its limit")
     p.add_argument("--python", default="python")
     p.add_argument("--venv", default="")
     p.add_argument("--steps", default="", help="only these steps in phase 1 (default: every reusable step)")
@@ -172,6 +203,7 @@ def main() -> int:
         (run_dir / d).mkdir(parents=True, exist_ok=True)
     (run_dir / "jobs").write_text(f"{args.jobs}\n")
     (args.tree / "out").mkdir(exist_ok=True)        # before the copies: the tree's listing is an input of some steps
+    (args.tree / "out" / "memmap").mkdir(exist_ok=True)   # (and out's: the SHARC parts' memory records come back here)
     env = dict(os.environ)
     t0 = time.time()
 
@@ -212,12 +244,9 @@ def main() -> int:
             if job.proc.poll() is None:
                 job.peak = max(job.peak, tree_rss(job.proc.pid, *table))
                 if time.time() - job.start > job.step["limit_s"] and not job.killed:
-                    say(f"{job.step['id']} past its limit of {job.step['limit_s']} s: killed (a failed step)")
                     job.killed = True
-                    try:
-                        os.killpg(job.proc.pid, signal.SIGKILL)
-                    except OSError:
-                        job.proc.kill()
+                    done_ = stop_step(job.proc, container_name(args.container, job.step["id"]))
+                    say(f"{job.step['id']} past its limit of {job.step['limit_s']} s: {done_} (a failed step)")
                 continue
             job.rc = job.proc.returncode
             running.remove(job)
@@ -235,6 +264,13 @@ def main() -> int:
                 keep.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(r, keep / r.name)
             if job.rc in (0, 3):
+                # (2026-12-13, upstream v0.97's memmap step) a SHARC part's memory record (out/memmap), into TREE's:
+                # the full run's memmap step merges every part's record, reused parts' included
+                mm = job.copy / "out" / "memmap"
+                if mm.is_dir():
+                    (args.tree / "out" / "memmap").mkdir(parents=True, exist_ok=True)
+                    for r in mm.glob("*.json"):
+                        shutil.copy2(r, args.tree / "out" / "memmap" / r.name)
                 shutil.rmtree(job.copy, ignore_errors=True)
                 shutil.rmtree(run_dir / "tmp" / job.copy.name, ignore_errors=True)
         limit = jobs_limit(run_dir, args.jobs, args.max_jobs)
@@ -245,7 +281,7 @@ def main() -> int:
                 break
             pending.remove(step)
             job = Job(step)
-            safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in step["id"])
+            safe = safe_name(step["id"])
             job.copy = run_dir / "copies" / safe
             shutil.rmtree(job.copy, ignore_errors=True)
             copy_tree(args.tree, job.copy)

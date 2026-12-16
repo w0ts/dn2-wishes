@@ -13,8 +13,10 @@
  *
  * So MACROS is stock's view, opened by us: the knobs, the destination list, undo, Overbridge and saving are stock's.
  * Ours: the gesture, the arrows (another source: its builder again), and the top of the glass, drawn after stock's
- * frame: "MODULATION SETUP" stays, its second line (the source) and the META line (each column's destination group)
- * go, the six names in two lines take their place, the active one inverted, the destination's name one line higher.
+ * frame: "MODULATION SETUP" stays, its second line (the source) goes, the six names in two lines take its place, the
+ * active one inverted. (2026-12-10, the User, on the screen's mock-up: stock's META line, each column's destination
+ * group FX / AMP / SYN / MM above the destination's name, stays as stock draws it: "no idea why we removed it"; the
+ * names shorter: KEY TRK, VELOCITY, AFTERTCH, PB, MOD WHL, BREATH.) Below the two name lines the glass is stock's.
  *
  * The gesture: stock's FUNC + [FLTR] opens SETUP and a second one closes it. A second FUNC + [FLTR] within 0.4 s of the
  * first (FRAMES, 1,500 a second; no other key or knob between) is the double tap: when SETUP is up stock closes it as
@@ -53,7 +55,7 @@ typedef unsigned char u8;
 /* stock's menu order; each source's builder (stock 1.12: KEY TRACKING 0x400ba2a8, VELOCITY 0x400baee4, AFTERTOUCH
  * 0x400bac58, PITCH BEND 0x400ba9f4, MOD WHEEL 0x400ba790, BREATH CONTROLLER 0x400ba52c, each title read on the glass) */
 static const u32 BUILDER[N_SRC] = {0x400BA2A8u, 0x400BAEE4u, 0x400BAC58u, 0x400BA9F4u, 0x400BA790u, 0x400BA52Cu};
-static const char *const NAME[N_SRC] = {"KEY TRACK", "VELOCITY", "AFTERTOUCH", "PITCH BEND", "MOD WHEEL", "BREATH CTL"};
+static const char *const NAME[N_SRC] = {"KEY TRK", "VELOCITY", "AFTERTCH", "PB", "MOD WHL", "BREATH"};
 static const u32 F_LIST[2] = {FONT_VT, FR_VAL};
 
 u32 mac_src D = 1;                                       /* the remembered source (VELOCITY until one is picked) */
@@ -173,20 +175,9 @@ int mac_pop(const u8 *it)
 /* --- drawing: the canvas as stock's SET_PIXEL reads it (+4 width, +8 height, +12 longs a column, +16 the bits; pixel
  * (x, y) bit 31 - (y & 31) of long x * stride + (y >> 5), y up from the bottom); here y counts from the top --------- */
 #define GLASS_H    64
-#define BODY_X     18                                    /* right of the source's column (its level, its icon) */
-#define META_Y     25                                    /* stock's META line, y 25..29 */
-#define DEST_Y     31                                    /* stock's destination line, y 31..35 */
 #define HEAD_Y0    5
 #define HEAD_Y1    20
 #define CELL_W     41
-
-static int get_px(const int *cv, int x, int ty)
-{
-    int y = GLASS_H - 1 - ty;
-    if (x < 0 || y < 0 || x >= cv[1] || y >= cv[2])
-        return 0;
-    return (int)(((const u32 *)cv[4])[x * cv[3] + (y >> 5)] >> (31 - (y & 31)) & 1u);
-}
 
 static void put_px(const int *cv, int x, int ty, int on)
 {
@@ -202,32 +193,6 @@ extern void cv_fill(void *cv, int x0, int y0, int x1, int y1, int on);
 static void fill(void *c, int x0, int ty0, int x1, int ty1, int on)
 {
     cv_fill(c, x0, GLASS_H - 1 - ty1, x1, GLASS_H - 1 - ty0, on);
-}
-
-static int divider(int x, int ty)                        /* stock's dotted column lines: x 45, 73, 101, odd rows */
-{
-    return (x == 45 || x == 73 || x == 101) && (ty & 1);
-}
-
-/* the destination's name into META's line, once a stock draw (a second pass finds its line empty and does nothing) */
-static void lift_dest(void *c)
-{
-    const int *cv = (const int *)c;
-    int any_px = 0;
-    for (int x = BODY_X; x < 128 && !any_px; x++)
-        for (int ty = DEST_Y; ty < DEST_Y + 5; ty++)
-            if (!divider(x, ty) && get_px(cv, x, ty)) {
-                any_px = 1;
-                break;
-            }
-    if (!any_px)
-        return;
-    for (int x = BODY_X; x < 128; x++) {
-        for (int ty = META_Y; ty < META_Y + 5; ty++)
-            put_px(cv, x, ty, get_px(cv, x, ty + (DEST_Y - META_Y)));
-        for (int ty = META_Y + 5; ty <= DEST_Y + 5; ty++)
-            put_px(cv, x, ty, divider(x, ty));
-    }
 }
 
 static int text_w(const char *s)                         /* the list font: 4 px a glyph, 3 a space (SETUP's, measured) */
@@ -259,7 +224,6 @@ void mac_draw(void *canvas)
     if (!mac_up || !smp_view_of(MODSET_VT))
         return;
     mac_draws++;
-    lift_dest(canvas);
     fill(canvas, 0, HEAD_Y0, 127, HEAD_Y1, 0);
     for (int i = 0; i < N_SRC; i++)
         name_cell(canvas, i);

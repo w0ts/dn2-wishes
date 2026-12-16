@@ -18,6 +18,7 @@ H = (ROOT / "csrc" / "knobs" / "knob.h").read_text()
 K = {m.group(1): int(m.group(2)) for m in re.finditer(r"#define (KN_\w+)\s+(\d+)u?\b", H)}
 HOLD, PASS, HOLD_END = K["KN_HOLD"], K["KN_PASS"], K["KN_HOLD_END"]
 SLOW, DIV, FAST, MUL = K["KN_POP_SLOW"], K["KN_POP_DIV"], K["KN_POP_FAST"], K["KN_POP_FAST_MUL"]
+FTOP = K["KN_DEP_TOP"]
 N = 0x4000
 
 
@@ -39,6 +40,11 @@ def L(tmp_path_factory):
     lib.kn_whole.restype = ctypes.c_int32
     lib.kn_whole.argtypes = [ctypes.c_int32, ctypes.c_int, ctypes.c_int32]
     lib.kn_centre.restype = ctypes.c_int32
+    lib.kn_func_rec.restype = ctypes.c_int32
+    lib.kn_func_rec.argtypes = [ctypes.c_uint32] + [ctypes.c_int32] * 5
+    lib.kn_func_dep.restype = ctypes.c_int32
+    lib.kn_func_dep.argtypes = [ctypes.c_int32] * 2
+    lib.kn_funcing.restype = ctypes.c_int
     return lib
 
 
@@ -207,3 +213,61 @@ def test_list_rest_refills_at_the_knob_tick(L):
     assert s.rows(0, gap=100 * tick) == 0 and s.rest == LK["KN_LIST_REST"]   # up to the rest of a knob left alone
     s.rest = 60
     assert s.rows(0, gap=100 * tick) == 0 and s.rest == 60       # above it: as it is (stock's tick adds only below)
+
+
+# (2026-12-10, the User: "i want our pages to work as stock!") FUNC held while turning: stock's own jump of a stock
+# record's kind (notch.c kn_func_rec, measured in the emulator: emu_knobnotch.py func, funcdest, funcenv2). The host has no
+# stock kinds; what it checks is the guard: knob-driven only, FUNC held only (the same guard as the notch).
+class Func:
+    """a knob item handled, FUNC held or not"""
+
+    def __init__(self, L, held=True, code=3):
+        self.L = L
+        ctypes.c_int.in_dll(L, "smp_func_held").value = int(held)
+        Knob(L, code=code)                              # (a fresh knob: the clock moved, no hold left)
+        L.kn_item(ctypes.c_char_p(bytes([1, 0, 0, 0, 0, 0, 0, code, 3, 0, 0, 0])))
+
+
+@pytest.fixture
+def held(L):
+    yield Func(L)
+    ctypes.c_int.in_dll(L, "smp_func_held").value = 0
+
+
+def test_func_held_on_a_knob_item_takes_over_the_turn(L, held):
+    assert L.kn_funcing()
+    assert L.kn_func_rec(71, 10, 11, 0, 127, 64) == 10  # (the host: no stock kind, no jump; the turn is not as it came)
+    assert L.kn_func_dep(0x2000, 0x2100) == 0x2000
+
+
+def test_func_the_delay_turns_as_ever(L, held):
+    assert L.kn_func_rec(44, 10, 11, 0, 127, 0) == 11   # FILTER 2's DEL (stock's DEL with FUNC: its own turn)
+    assert L.kn_func_rec(321, 10, 11, 0, 127, 0) == 11  # (no stock record: as it came)
+
+
+def test_func_with_func_held_the_notch_has_no_hold(L, held):
+    k = Knob(L, value=N + 0x100)                        # the notch's own case: down across the centre, slow
+    L.kn_item(ctypes.c_char_p(bytes([1, 0, 0, 0, 0, 0, 0, 8, 0xFE, 0, 0, 0])))
+    assert L.kn_value(83, k.v, k.v - 2 * 0x100, N) == N - 0x100      # not caught on C (FUNC held)
+    ctypes.c_int.in_dll(L, "smp_func_held").value = 0
+    L.kn_item(ctypes.c_char_p(bytes([1, 0, 0, 0, 0, 0, 0, 8, 0xFE, 0, 0, 0])))
+    assert L.kn_value(83, k.v, k.v - 2 * 0x100, N) == N              # FUNC released: caught again
+
+
+def test_func_release_returns_to_single_values(L):
+    Func(L, held=False)
+    assert not L.kn_funcing()
+    assert L.kn_func_rec(71, 10, 11, 0, 127, 64) == 11  # a plain turn: as it is
+    assert L.kn_func_dep(0, 0x100) == 0x100
+
+
+def test_func_only_a_knob_item_of_this_task_jumps(L, held):
+    L.kn_item(ctypes.c_char_p(bytes([2, 0, 0, 0, 0, 0, 0, 10, 1, 0, 0, 0])))   # a key's item: no knob item handled
+    assert not L.kn_funcing()
+    assert L.kn_func_rec(71, 10, 11, 0, 127, 64) == 11 and L.kn_func_dep(0, 5) == 5   # a CC, NRPN, a load: as sent
+    ctypes.c_uint32.in_dll(L, "kn_cur").value = 0
+    assert L.kn_func_rec(71, 10, 30, 0, 127, 64) == 30
+
+
+def test_func_dep_top_is_the_routes():
+    assert FTOP == 0x7FFE

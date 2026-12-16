@@ -8,7 +8,12 @@
  *     always (stock renders every such voice every block, sounding or not: measured, docs/design/dsp-load/load-budget.md);
  *   - a slot of one of our machines: its track's cost while its key is held, or while the DSP still reports it busy
  *     (its release: the telemetry's per-slot cost, link.c smp_tlm_cost, over LOAD_TAIL); else nothing;
- *   - the send FX and the bus inserts (load_fx), and FILTER 2's fixed part while a track has it ON (2026-11-26).
+ *   - the send FX and the bus inserts (load_fx), and FILTER 2's fixed part while a track has it ON (2026-11-26);
+ *   - FILTER 2 (2026-12-09, issue #7, one rule with #6's): a track's FILTER 2 TYPE costs load_f2[TYPE] on every slot
+ *     whose voice is the track's, sounding or not (the DSP runs it on each ON slot), so it is in a voice's price
+ *     (track_cost), on top of the DSP's measure of a voice (which never holds it), and in a quiet slot's cost; a
+ *     voice released for a heavy note frees its voice, not its FILTER 2. A stock machine's slots carry it always
+ *     (load_stock), and a stock note still never steals: stock decides (the User, 2026-11-23).
  * If the new note's voices do not fit, the allocator is made to STEAL rather than take a free slot: for this one
  * call its live masks (the shared pool, and the track's own if it has reserved voices) keep only the held slots, so
  * stock steals the oldest of them by its own STEAL mode and the new note retriggers it (its cost freed at once).
@@ -80,9 +85,9 @@ extern volatile u32 smp_periods;                /* link.c: the periods (audio IS
  * asks of the DSP's bus-pass room. The guard admits a voice at its turn only if max(1.5 x its last cost,
  * LOAD_GUARD_FLOOR) still fits before its limit, so the room left after every voice must keep LOAD_GUARD_FLOOR less a
  * voice's own cost free for the last one; then the note itself, half again for its note block, and a margin. */
-static int room_asked(u32 need, u32 one)
+static int room_asked(u32 need, u32 one, u32 floor)
 {
-    u32 floor_part = LOAD_GUARD_FLOOR > one ? LOAD_GUARD_FLOOR - one : 0u;
+    u32 floor_part = floor > one ? floor - one : 0u;
     return (int)(need + need / 2u + floor_part + ROOM_MARGIN);
 }
 
@@ -96,9 +101,9 @@ static int bus_asked(u32 need)
 }
 
 /* the note fits both rooms; FREED what the steals gave back */
-static int room_fits(u32 need, u32 one, int bus, int voices, int freed)
+static int room_fits(u32 need, u32 one, u32 floor, int bus, int voices, int freed)
 {
-    return room_asked(need, one) <= voices + freed && bus_asked(need) <= bus + freed;
+    return room_asked(need, one, floor) <= voices + freed && bus_asked(need) <= bus + freed;
 }
 extern u8 ins_sel[16][2];                       /* ins.c: each track's two insert types */
 extern u8 fxs_pick[16][3];                      /* csrc/fxswap/fxs.c: each track's swaps (0 stock) */
@@ -107,7 +112,18 @@ extern u32 f2_on;                               /* ... bit t: track t's FILTER 2
 extern int rvt_state, dlt_state;                /* fdn8/ui.c, xdly/ui.c: 1 when the send is FDN8 / XDLY */
 extern int fxp_chorus_type(void);               /* fxpage/fxp.c: 1 when the chorus send is JUNO */
 
+/* 2026-12-09 (issue #7, one budget rule with #6): FILTER 2 of track T a slot, cycles (load_f2 by its TYPE; 0 OFF). It
+ * runs on every slot whose voice is the track's, sounding or not (csrc/filter2/f2.c: a slot's ON bit is its track's
+ * TYPE), after the voice: the DSP's per-slot measure (smp_tlm_cost, the voice's own span) never holds it */
+static u32 f2_slot(int t)
+{
+    u32 m = f2_type[t];
+    return load_f2[m < sizeof load_f2 / sizeof load_f2[0] ? m : 0u];
+}
+
 u16 load_voice[16] __attribute__((section(".data"))) = {0};   /* a voice of track t (one of ours), cycles; 0 stock, MIDI */
+u16 load_extra[16] __attribute__((section(".data"))) = {0};   /* what a note of track t's block costs over its voice
+                                                               * (a sample machine's retrigger, load_type_extra; 2026-12-07) */
 u16 load_stock[16] __attribute__((section(".data"))) = {0};   /* a slot of track t (a stock machine's), cycles, always */
 u32 load_fx __attribute__((section(".data"))) = 0;            /* the send FX and the bus inserts */
 u32 load_busins __attribute__((section(".data"))) = 0;        /* the bus inserts alone (they run after the rooms' pass) */
@@ -132,7 +148,10 @@ static u32 hid_pool __attribute__((section(".data"))) = 0;    /* the free slots 
 static u32 hid_mask __attribute__((section(".data"))) = 0;
 static int hid_t __attribute__((section(".data"))) = -1;
 static u32 need_now __attribute__((section(".data"))) = 0;
+static u32 pend_now __attribute__((section(".data"))) = 0;    /* ... and what it takes of the rooms till the next packet */
+static u32 extra_got __attribute__((section(".data"))) = 0;   /* track_cost: the track's note-block extra */
 static u32 one_now __attribute__((section(".data"))) = 0;
+static u32 floor_now __attribute__((section(".data"))) = 0;
 static u32 sum_now __attribute__((section(".data"))) = 0;
 static u16 cost_was[16] __attribute__((section(".data"))) = {0};
 static u16 voice_was[16] __attribute__((section(".data"))) = {0};
@@ -205,6 +224,7 @@ static u32 track_cost(int t, int *stock)
     int ty = (signed char)s[0xDE];
     u32 c = 0;
     *stock = 0;
+    extra_got = 0;
     if (ty >= 0 && ty <= 3) {
         *stock = 1;
         c = load_type[ty];
@@ -221,8 +241,10 @@ static u32 track_cost(int t, int *stock)
             c = load_a2flt[choice(t, LOAD_J_A2, sizeof load_a2flt / sizeof load_a2flt[0], 1)];
         else if (mi >= 0)                       /* a host: its choice's place (MONOMACHINE's ENGN, DRUM's TYPE) */
             c = mnm_cost(mnm_live(mi, WORD(t, mnm_slot[mnm_sel_j(mi)])));
-        else if (ty > 0 && ty < 32)
-            c = load_type[ty];                  /* the sample machines */
+        else if (ty > 0 && ty < 32) {
+            c = load_type[ty];                  /* the sample machines, at their steady block (2026-12-07, issue 6) */
+            extra_got = load_type_extra[ty];
+        }
     }
     if (c) {                                    /* the filter, the inserts a voice runs */
         int f = s[0xDF];
@@ -233,8 +255,7 @@ static u32 track_cost(int t, int *stock)
             if (y < 16 && !(LOAD_BUS_MASK & (1u << y)))
                 c += load_ins[y];
         }
-        u32 m = f2_type[t];                     /* (2026-11-22) FILTER 2, by its TYPE (2026-11-26; csrc/filter2/f2.c) */
-        c += load_f2[m < sizeof load_f2 / sizeof load_f2[0] ? m : 0u];
+        c += f2_slot(t);                        /* (2026-11-22) FILTER 2, by its TYPE (2026-11-26; csrc/filter2/f2.c) */
     }
     return c > 65535u ? 65535u : c;
 }
@@ -262,6 +283,7 @@ void load_poll(void)
             load_meas[t] = 0;
         voice_was[t] = (u16)c;
         load_voice[t] = (u16)(stock ? 0 : c);
+        load_extra[t] = (u16)(stock || !c ? 0 : extra_got);
         load_stock[t] = (u16)(stock ? c : 0);
         u32 m = load_meas[t];
         m -= m >> 6;
@@ -319,11 +341,13 @@ int load_fit(u32 c)
 
 /* -- the interrupt: before and after stock's allocator, at a note-on --------------------------------------------- */
 
-/* a voice of track T, cycles: its table cost, or its track's measured voices when dearer (2026-11-13) */
+/* a voice of track T, cycles: its table cost, or its track's measured voices when dearer (2026-11-13), FILTER 2 on top
+ * of the measure (2026-12-09: the table's price has it, the measure has not) */
 static u32 voice_cost(int t)
 {
     u32 c = load_voice[t];
-    return c && load_meas[t] > c ? load_meas[t] : c;
+    u32 m = load_meas[t] ? load_meas[t] + f2_slot(t) : 0u;
+    return c && m > c ? m : c;
 }
 
 /* PARA (ANALOG 2, JUNO). Since 2026-11-16 a chord plays on ONE slot, its leader (csrc/para/one.c,
@@ -379,11 +403,12 @@ static u32 slot_cost(int v)
     if (load_stock[own])
         return load_stock[own];
     if (!sounding(v))
-        return 0;
+        return f2_slot(own);                    /* (2026-12-09: a quiet slot of a track with FILTER 2 still runs it) */
     u32 c = para_on_track(own) ? para_chord(own, para_notes(v, own)) : voice_cost(own),
-        m = (u32)smp_tlm_cost[v] * 16u;
-    return m > c ? m : c;                       /* (2026-11-13: what the DSP measured, when dearer; 2026-11-21: a PARA
-                                                 * track's slot is its chord, by its sounding notes) */
+        m = (u32)smp_tlm_cost[v] * 16u + f2_slot(own);
+    return m > c ? m : c;                       /* (2026-11-13: what the DSP measured, when dearer, FILTER 2 on top
+                                                 * (2026-12-09); 2026-11-21: a PARA track's slot is its chord, by its
+                                                 * sounding notes) */
 }
 
 /* 2026-11-25: the voices' own room from the first insert pass after them (the A2 filters', else the pre pass's: both
@@ -422,15 +447,25 @@ static int room_now(int *bus, int *voices)
     return 1;
 }
 
+/* what the DSP's frame guard expects of a voice of track T at least (2026-12-06, vo6poly): a Monomachine-style machine's
+ * voice, once the DSP has measured it, is expected at 1.25 x its cost and at least PLAITS_FLOOR (dnfw.perc.program
+ * MNM_START: every such machine takes PLAITS' guard path), every other machine's at FLOOR. Asking FLOOR of VO-6 kept
+ * ~40,000 cycles free that no VO-6 voice needs, and made the second note of a chord steal the first. */
+static u32 guard_floor(int t)
+{
+    int ty = (signed char)SOUND(t)[0xDE];
+    return mnm_index(ty - 4) >= 0 ? LOAD_GUARD_FLOOR_MNM : LOAD_GUARD_FLOOR;
+}
+
 /* the note fits: by the DSP's rooms while reported (2026-11-13, 2026-11-25), else by LOAD_AVAIL */
-static int fits_now(u32 sum, u32 need, u32 one)
+static int fits_now(u32 sum, u32 need, u32 one, u32 floor)
 {
     int bus, voices;
     if (room_now(&bus, &voices)) {
         load_by_room++;
         load_last_free = bus;
         load_last_vfree = voices;
-        return room_fits(need, one, bus, voices, 0);
+        return room_fits(need, one, floor, bus, voices, 0);
     }
     load_last_free = (int)LOAD_AVAIL - (int)sum;
     return sum + need <= LOAD_AVAIL;
@@ -472,8 +507,13 @@ void load_pre(const u32 *a)
     load_checks++;
     load_last_sum = sum;
     load_last_need = one * (u32)n;
-    if (fits_now(sum, one * (u32)n, one)) {
-        load_pend += one * (u32)n;              /* (the DSP's next packet will show it) */
+    u32 floor = guard_floor(t);
+    /* 2026-12-07 (issue 6): a note is judged at its voice's price (a sample machine's steady block) but takes the
+     * rooms by its note block (one + load_extra: the retrigger, 26,928 of a ONESHOT's 15,837), so the notes of one
+     * tick, before the DSP's next packet shows them, are not admitted into a room too big by up to 11,000 each */
+    u32 pend = (one + (para_on_track(t) ? 0u : load_extra[t])) * (u32)n;
+    if (fits_now(sum, one * (u32)n, one, floor)) {
+        load_pend += pend;                      /* (the DSP's next packet will show it) */
         return;
     }
     if (TICK_DUE)                               /* this tick's copy first (the allocator would make it, over ours) */
@@ -491,13 +531,17 @@ void load_pre(const u32 *a)
     int own = LIVE_HAS[t] != 0;
     u32 cand = own ? LIVE_MASK[t] : LIVE_POOL;
     u32 keep = cand & tails ? tails : held;     /* a release tail first, else a held voice */
-    if (!(cand & keep))                         /* nothing sounding to steal: let it take a free slot (the guard decides) */
+    if (!(cand & keep)) {                       /* nothing sounding to steal: let it take a free slot (the guard decides) */
+        load_pend += pend;                      /* (2026-12-07: it takes the rooms all the same: the tick's next note sees it) */
         return;
+    }
     if (keep == tails)
         load_tails++;
     load_over++;
     need_now = one * (u32)n;
+    pend_now = pend;
     one_now = one;
+    floor_now = floor;
     sum_now = sum;
     hid_t = t;
     hid_pool = LIVE_POOL & ~keep;
@@ -527,7 +571,7 @@ void load_post(u32 taken, u8 *fp)
     u32 now = TICK;
     extern u32 hold_latch(void);
     u32 lat = hold_latch();                     /* DRONE HOLD's and HOLD's latches (hold.c) */
-    while (by_room ? !room_fits(need_now, one_now, bus, voices, (int)freed)
+    while (by_room ? !room_fits(need_now, one_now, floor_now, bus, voices, (int)freed)
                    : sum + need_now > LOAD_AVAIL) {   /* a heavy note: the next oldest held voices released */
         int best = -1;
         u32 at = 0;
@@ -559,12 +603,14 @@ void load_post(u32 taken, u8 *fp)
         GATE_A[best] = 0;
         GATE_B[best] = 0;
         *(volatile u32 *)(VOICE(best) + 12) = 0;
-        sum -= cost_was[best];
-        freed += cost_was[best];                /* (its release still sounds a while: the guard covers that) */
+        u32 gone = cost_was[best] - f2_slot(VOICE(best)[1]);   /* (2026-12-09: FILTER 2 runs on on the released
+                                                                * slot, its track's still: not freed) */
+        sum -= gone;
+        freed += gone;                          /* (its release still sounds a while: the guard covers that) */
         taken |= b;                             /* (not picked twice) */
         load_keyups++;
     }
-    load_pend += need_now > freed ? need_now - freed : 0;
+    load_pend += pend_now > freed ? pend_now - freed : 0;
     hid_t = -1;
 }
 
@@ -658,6 +704,7 @@ static const char *fits(u32 c)
         if (y < 16 && !(LOAD_BUS_MASK & (1u << y)))
             c += load_ins[y];
     }
+    c += f2_slot(t);                            /* (2026-12-09) and its FILTER 2, as track_cost */
     int n = load_fit(c);
     if (n >= LOAD_VOICES)
         return 0;                               /* all 16 fit: the list's own tag */

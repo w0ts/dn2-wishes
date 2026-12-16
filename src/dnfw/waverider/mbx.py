@@ -89,7 +89,7 @@ def _program() -> list[tuple[str | None, str, str | None]]:
     from ..sampler import machines as SM
     cell = f"0x{pool_ddr():x}"
     cell1 = f"0x{pool_ddr() + 4:x}"
-    raw = SM.LINK_BUF + 0x390
+    raw = SM.MBX_RAW
     prog: list[tuple[str | None, str, str | None]] = [
         ("wr_mbx", f"DM({SAVE_R9:#x}) = R9;", None),                        # R9, R10 are the caller's here (entry_mark restored them)
         (None, f"DM({SAVE_R10:#x}) = R10;", None),

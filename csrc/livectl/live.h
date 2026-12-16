@@ -12,10 +12,14 @@
 #define SEQ_RUNNING() ((SEQ_STARTED | SEQ_PLAYING) == 1u)
 
 /* LIVE ON {1, what}: bit 0 the note push (jank with a Launchpad), bit 1 the host's role "jank is the audio DAC, no
- * Launchpad" (protocol 15), bit 2 the step push (protocol 16: 79 STEP PUSH, each track's playhead as it moves) */
-#define LC_NOTES 0x01u
-#define LC_DAC   0x02u
-#define LC_STEPS 0x04u
+ * Launchpad" (protocol 15), bit 2 the step push (protocol 16: 79 STEP PUSH, each track's playhead as it moves), bit 3 the
+ * host's DAC follows the cue's VOL (protocol 17, 2026-12-11, the User: "we have on the cue screen on the dn2 a cue volume,
+ * why not send that to set the dac volume ??"): VOL is then left out of the USB gains here (cue.c cue_frame) and the host
+ * sets its DAC from LIVE STATUS byte 129 */
+#define LC_NOTES  0x01u
+#define LC_DAC    0x02u
+#define LC_STEPS  0x04u
+#define LC_DACVOL 0x08u
 
 #define LC_RING 128u                                        /* the notes ready to go: a power of two */
 #define LC_PER_MSG 16u

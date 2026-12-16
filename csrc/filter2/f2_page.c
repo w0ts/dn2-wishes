@@ -83,7 +83,14 @@ extern void ins_say(const char *text, int slide);
 extern const char *ins_title_now(void);
 extern int smp_values_held(void);
 extern void wr_flt_as(int ftype);               /* page.c: the records' names / texts as filter type FTYPE's (-2 back) */
-extern void wr_flt_mode(void *canvas, int x0, int y0, u32 id, int v, int ftype);   /* page.c: an ANALOG MODE's text */
+extern int wr_flt_mode(void *canvas, int x0, int y0, u32 id, int v, int ftype);   /* page.c: an ANALOG MODE's text; -> its
+                                                 * list's place (at << 12 | n << 8 | list), -1 none */
+extern const char *wr_flt_mode_name(int i, int arg);   /* page.c: the list's names (ARG & 0xFF) */
+extern int wr_flt_mode_step(int arg, int v, int d);    /* page.c: a record value D entries on, its band's middle */
+typedef const char *(*wpop_name_fn)(int i, int arg);
+typedef void (*wpop_move_fn)(int d, int arg);
+extern void wpop_offer_mv(int slot, const char *label, int n, int cur, wpop_name_fn name, wpop_name_fn tag, int arg,
+                          wpop_move_fn move);
 
 static u32 fltr_view(void)
 {
@@ -120,12 +127,22 @@ int f2_title_type(void)
 }
 
 /* csrc/inserts/ovw.c: [FLTR]'s press is ours (held back, its tap played): our pages up, or stock's FLTR 2/2 */
-int f2_fltr_ours(void)
+static int ui_type(void);
+
+/* 2026-12-11 (the User: "can we have only 2 pages when filter 2 is off ?"): FILTER 2 OFF on the track (TYPE 0): stock's
+ * FLTR page alone, 1/2 and 2/2 as stock's (its dots, its titles, [FLTR] and DOWN as stock's); FILTER 2 is picked as
+ * before with RIGHT (FILTER 2 SEL, csrc/msel), then 3/4 and 4/4 are there. Picked OFF on 3/4 or 4/4: ours closes */
+static int f2_pages(void)
 {
-    return f2_up || stock_sub() == 1;
+    return ui_type() != 0;
 }
 
-static void title_name(char *out, const char *t, int page)  /* T's text before " (", then " (PAGE/4)" */
+int f2_fltr_ours(void)
+{
+    return f2_up || (stock_sub() == 1 && f2_pages());
+}
+
+static void title_name(char *out, const char *t, int page)  /* T's text before " (", then " (PAGE/4)" (/2: f2_pages) */
 {
     int n = 0;
     while (t && t[n] && n < 14 && !(t[n] == ' ' && t[n + 1] == '('))
@@ -136,7 +153,7 @@ static void title_name(char *out, const char *t, int page)  /* T's text before "
     out[n++] = '(';
     out[n++] = (char)('0' + page);
     out[n++] = '/';
-    out[n++] = '4';
+    out[n++] = f2_pages() ? '4' : '2';
     out[n++] = ')';
     out[n] = 0;
 }
@@ -163,6 +180,15 @@ static void close(void)
         title_name(t2, sname[0] ? sname : "FILTER", 2);
         ins_say(t2, 1);
     }
+}
+
+/* f2.c f2_poll, every UI pass: FILTER 2 OFF while 3/4 or 4/4 is up (the FLT2 list's OFF once the list has closed, a
+ * preset, a kit change): ours closes, stock's 2/2 (2026-12-11: in f2_draw it waited for a redraw that need not come) */
+void f2_page_poll(void)
+{
+    extern int msel_fp_open(void);
+    if (f2_up && !f2_pages() && !msel_fp_open())
+        close();
 }
 
 /* page knob K's place on the page up for TYPE (a kind, a track value, P_NONE); FUNC held on 3/4: A is DEL */
@@ -253,6 +279,15 @@ static void toggle_par(void)                    /* B's push on 4/4: SER <-> PAR 
     smp_overlay_dirty = 1;
 }
 
+/* place P (knob K) of TYPE's stock record (its knob, label and, 2026-12-10, its FUNC + turn kind); 0 FILTER 2's own */
+static u32 place_rec(int k, int p, int type)
+{
+    u32 id = f2_up == 3 && p == K_DEL ? REC_DEL : REC[f2_up - 3][k & 7];
+    if (f2_up == 3 && (p == K_FREQ || p == K_RES || p == K_G))
+        id = p == K_FREQ ? f2_rec_freq[type] : p == K_RES ? f2_rec_res[type] : f2_rec_g[type];
+    return id;
+}
+
 static void turn(int k, int d)
 {
     u32 s = f2_ui_sound();
@@ -263,6 +298,11 @@ static void turn(int k, int d)
     int p = place_of(k, f2_type_of(v));
     if (p == P_NONE)
         return;
+    /* (2026-12-10, the User: "i want our pages to work as stock!") FUNC held: the jump of the place's stock record, as
+     * stock's FLTR pages (notch.c kn_func_rec; FUNC + A is DEL, which turns as ever, as stock's); FILTER 2's own (MIX,
+     * DRIV) as our plain controls (knob.h KN_REC_MID) */
+    u32 fid = place_rec(k, p, f2_type_of(v));
+    fid = fid ? fid : KN_REC_MID;
     f2_turns++;
     touched = k;
     smp_overlay_dirty = 1;
@@ -271,6 +311,7 @@ static void turn(int k, int d)
         int top = p == P_BASE || p == P_WDTH ? 127 : 1, o = *b > top ? top : *b;
         int x = o + (top == 1 ? d : kn_units(d));
         x = x < 0 ? 0 : x > top ? top : x;
+        x = kn_func_rec(fid, o, x, 0, top, def_of(v, p));
         if (x != o) {
             *b = (u8)x;
             f2_put(s, v);
@@ -282,6 +323,7 @@ static void turn(int k, int d)
     if (lk != 0x10000u) {                       /* a trig held: its lock, from the knob's value */
         int o = lk != 0xFFFFu ? (int)(lk > (u32)top ? (u32)top : lk) : f2_knob(v, p), x = o + units;
         x = x < 0 ? 0 : x > top ? top : x;
+        x = kn_func_rec(fid, o, x, 0, top, def_of(v, p));
         if (p == K_ENV)
             x = kn_value(KN_KEY_POP | 0x4000u | KN_KEY_LOCK | (u32)p, o, x, 64);
         if (x != o || lk == 0xFFFFu)
@@ -290,6 +332,7 @@ static void turn(int k, int d)
     }
     int o = f2_knob(v, p), x = o + units;
     x = x < 0 ? 0 : x > top ? top : x;
+    x = kn_func_rec(fid, o, x, 0, top, def_of(v, p));
     if (p == K_ENV)
         x = kn_value(KN_KEY_POP | 0x4000u | (u32)p, o, x, 64);
     if (x == o)
@@ -319,7 +362,7 @@ static int page_keys(u32 code, int press, int repeat)    /* [FLTR] and the arrow
             close();
             return 0;
         }
-        if (stock_sub() == 1) {                 /* stock's FLTR 2/2: ours, 3/4 */
+        if (stock_sub() == 1 && f2_pages()) {   /* stock's FLTR 2/2: ours, 3/4 (FILTER 2 OFF: stock's, 2/2 -> 1/2) */
             show(3);
             return 1;
         }
@@ -335,7 +378,7 @@ static int page_keys(u32 code, int press, int repeat)    /* [FLTR] and the arrow
                 show(4);                        /* (DOWN on 4/4: nothing, the end) */
             return 1;
         }
-        if (code == K_DOWN && stock_sub() == 1) {
+        if (code == K_DOWN && stock_sub() == 1 && f2_pages()) {
             show(3);
             return 1;
         }
@@ -460,6 +503,24 @@ static void curve(u32 page, void *c, const u8 *v, int type)    /* E + F's respon
         CURVE_COMB(page, c, 0, 1, f, r, g, cf == 3 ? -1 : 1);
 }
 
+/* (2026-12-10, the User: the two-column list "everywhere there is a list of items") an ANALOG FILTER 2's MODE / MOD2 list
+ * popup moved D entries: FILTER 2's own byte (ARG: k << 8 | page.c's list), the middle of the entry's band */
+static void list_move(int d, int arg)
+{
+    u32 s = f2_ui_sound();
+    u8 v[V_N];
+    if (!s)
+        return;
+    f2_get(s, v);
+    int p = place_of(arg >> 8, f2_type_of(v));
+    if (p < 0 || p >= N_K)
+        return;
+    int x = wr_flt_mode_step(arg, rec_value(v, p), d) >> 8, top = f2_top(v, p);
+    f2_set_knob(v, p, x > top ? top : x);
+    f2_put(s, v);
+    smp_overlay_dirty = 1;
+}
+
 static void place_draw(u32 page, void *c, knob_fn knob, const u8 *v, u32 locked, int k, int type)
 {
     int p = place_of(k, type), x = wg_x(k), y = wg_y(k), show_v = smp_values_held() || k == touched;
@@ -467,9 +528,7 @@ static void place_draw(u32 page, void *c, knob_fn knob, const u8 *v, u32 locked,
         WG_BLIT(c, (const void *)EMPTY, x + 1, y + 7, 0);
         return;
     }
-    u32 id = f2_up == 3 && p == K_DEL ? REC_DEL : REC[f2_up - 3][k];
-    if (f2_up == 3 && (p == K_FREQ || p == K_RES || p == K_G))
-        id = p == K_FREQ ? f2_rec_freq[type] : p == K_RES ? f2_rec_res[type] : f2_rec_g[type];
+    u32 id = place_rec(k, p, type);
     int lk = p >= 0 && p < N_K && (locked >> p & 1u);
     if (!id) {                                  /* FILTER 2's own: MIX (its label SER / PAR), DRIV */
         int x7 = f2_knob(v, p);
@@ -481,8 +540,13 @@ static void place_draw(u32 page, void *c, knob_fn knob, const u8 *v, u32 locked,
     }
     s32 val = rec_value(v, p);
     knob(page, c, x, y, id, val, ANIM(page + 148u, (u32)k), (u32)lk, (u32)lk, flag_of(id), 0);
-    if (type >= T_ANALOG && (id == 38u || id == REC_DEL))
-        wr_flt_mode(c, x, y, id, val, type);    /* MODE / MOD2: the mode's name, as filter 1's ANALOG page */
+    if (type >= T_ANALOG && (id == 38u || id == REC_DEL)) {   /* MODE / MOD2: the mode's name, as filter 1's ANALOG
+                                                 * page, and its list popup */
+        int a = wr_flt_mode(c, x, y, id, val, type);
+        if (a >= 0)
+            wpop_offer_mv(k, *(const char **)(REC_BASE + 60u * id + 0x30u), a >> 8 & 15, a >> 12, wr_flt_mode_name, 0,
+                          k << 8 | (a & 0xFF), list_move);
+    }
     if (show_v) {
         char b[12];
         b[0] = 0;
@@ -530,7 +594,7 @@ void f2_draw(void *c)
 void f2_dots(void *c)
 {
     int sub = stock_sub();
-    if (sub < 0 || f2_up)
+    if (sub < 0 || f2_up || !f2_pages())        /* FILTER 2 OFF: stock's two dots and "(n/2)" as they are */
         return;
     fill(c, 124, 0, 127, 53, 0);
     PAGE_DOTS(0, c, 4, sub, 7);

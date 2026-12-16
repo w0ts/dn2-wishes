@@ -209,7 +209,11 @@ int smp_er_pick D_ = 0;                         /* the row: 0 ERASE MOD DATA, 1 
 u32 smp_er_fw D_ = 0;                           /* REMOVE FIRMWARE's slot as chosen (0: none found) */
 static u8 fw_used[MT_PARTS] D_ = {0};
 static char fw_name[MT_PARTS][FW_NAME] D_ = {{0}};
+#ifdef WR_SEC_ERASEALL                                  /* stock's block read fills it by DMA: outside the C chunk (pages.py DMA_SEC, 2026-12-12) */
+static u8 *const fw_sec = (u8 *)WR_SEC_ERASEALL;
+#else
 static u8 fw_sec[512] __attribute__((section(".data"), aligned(16)));
+#endif
 
 /* every slot's header read once the row is first chosen (63 sector reads): which hold a firmware, and its name */
 void smp_er_fw_scan(void)

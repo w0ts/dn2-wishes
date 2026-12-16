@@ -60,6 +60,11 @@
  *                MODE (linkmode.c) (stage 9; 63 JANK KEY and 66 LINK REQUEST are the unit's pushes, never requests)
  *  33..43    2026-11-11: the test channel (csrc/devtest/devtest.c, docs/guides/tools/remote-ui-protocol.md): BUILDINFO,
  *                SWITCH, PEEK, COUNTERS, TRACE, STATE, SCREEN, ARM, KEY, PROFILE (prof.c); a test build only
+ *  81 TAILS   u16 K -> up085 (link 10; upstream v0.82's 34, link 9): u32 count, then four entries from K: u16 k, the name's
+ *                letters 24..35 (LIST sends 0..23)
+ *  82 FTAILS  u8 F -> up085 (upstream v0.82's 35): four folders from F: the name's letters 24..30 (FOLDERS sends 0..23)
+ *  83 PEEK    u32 offset -> up085 (upstream v0.83's 36, its link 10): it, then 112 bytes of the +Drive's pool image there
+ *                (read only; status 1 outside the image or while an image is being sent)
  *  27 ENTRY   u8 slot -> v0.35: its 16-byte pool entry (base, frames, rate, format word, little
  *                endian), its 8-byte short name, u32 the pool's DSP address
  *
@@ -104,7 +109,7 @@ _Static_assert(SMP_MIRROR_BYTES >= 0x10000u + 3u * 0x10000u, "the stages fit in 
 #ifndef TLM_BUILD
 #define TLM_BUILD 0x00470001u                 /* the telemetry frame's build id: 0.47, frame format 1 */
 #endif
-#define PROTO 9                                 /* link 9 (2026-12-01, upstream v0.79's link 8 renumbered: 32 and 33 are our TLM and test channel): MOVE (77), MOVE FOLDER (78); link 8: READ (11), POOL (14), LIB ENTRY (15): reading back (docs/design/sampling/sampler.md); v0.40: FOLDER IN (30), TREE (31): folders in folders; v0.35: DROP (26); v0.31: the library (16..23); v0.22: 400 MB, the recordings' area a hole */
+#define PROTO 10                                /* link 10 (up085: upstream v0.82/v0.83's TAILS 34, FTAILS 35, PEEK 36 renumbered 81, 82, 83: 33..43 are our test channel); link 9 (2026-12-01, upstream v0.79's link 8 renumbered: 32 and 33 are our TLM and test channel): MOVE (77), MOVE FOLDER (78); link 8: READ (11), POOL (14), LIB ENTRY (15): reading back (docs/design/sampling/sampler.md); v0.40: FOLDER IN (30), TREE (31): folders in folders; v0.35: DROP (26); v0.31: the library (16..23); v0.22: 400 MB, the recordings' area a hole */
 #define BLK_READ  ((int (*)(u32, u32, void *))0x4012C87Au)          /* (sector, bytes, buf) -> 0 ok */
 #define BLK_WRITE ((int (*)(u32, u32, const void *))0x4012CA60u)
 #define BLK_READY (*(volatile u32 *)0x4461C68Cu)                    /* the device is up */
@@ -219,7 +224,11 @@ static u8 rq[RQ_MAX] __attribute__((section(".data")));
 static u8 rp[160] __attribute__((section(".data")));   /* 2026-11-11: 160, the test channel's (devtest.c) */
 _Static_assert(6u + 160u + (160u + 6u) / 7u + 1u <= TX_MAX, "the longest reply packs into tx");
 static u8 tx[TX_MAX] __attribute__((section(".data")));
+#ifdef WR_SEC_LINK_HDR                                  /* stock's block read fills it by DMA: outside the C chunk (pages.py DMA_SEC, 2026-12-12); one sector */
+static u32 *const hdr = (u32 *)WR_SEC_LINK_HDR;
+#else
 static u32 hdr[128] __attribute__((section(".data"), aligned(16)));   /* one sector */
+#endif
 int smp_booted __attribute__((section(".data"))) = 0;
 u32 smp_cmds __attribute__((section(".data"))) = 0;                /* commands sent */
 u32 smp_hi __attribute__((section(".data"))) = 0;                  /* the image's bytes (0: none) */
@@ -252,12 +261,12 @@ static u32 checksum(const u8 *p, u32 n)
     return b << 16 ^ a;
 }
 
-static u32 le32(const u8 *p)
+u32 le32(const u8 *p)                           /* one copy in the chunk (room, 2026-12-05): le32 / put_le32 / put32 / get32, used by others */
 {
     return p[0] | p[1] << 8 | (u32)p[2] << 16 | (u32)p[3] << 24;
 }
 
-static void put_le32(u8 *p, u32 v)
+void put_le32(u8 *p, u32 v)
 {
     p[0] = v; p[1] = v >> 8; p[2] = v >> 16; p[3] = v >> 24;
 }
@@ -1193,6 +1202,11 @@ static int l_area_read __attribute__((section(".data"))) = 0;   /* K_AREA from t
 int smp_area_ok(void);
 static int l_kind __attribute__((section(".data"))) = K_BLANK;
 static int l_entry __attribute__((section(".data"))) = -1;       /* the entry due next (a global slot) */
+/* v0.92: a slot that fails its sum is read once more before it counts as bad (RIFT's v0.36 K-B6 second read):
+ * one bad read of the +Drive never marks a slot or moves its sample */
+static int l_again_due __attribute__((section(".data"))) = -1;   /* the slot to read again next */
+static int l_again __attribute__((section(".data"))) = -1;       /* the slot last read again */
+u32 smp_pl_again __attribute__((section(".data"))) = 0;           /* second reads (the gate's) */
 /* v0.65: the pages whose blank (power-on, a switch), whole (the load's end) copy, count (a live
  * entry) or slice area is still to go to the DSP: bit b, bank b */
 static u32 l_blank_m __attribute__((section(".data"))) = 0;
@@ -1354,6 +1368,52 @@ u32 smp_pl_slot_sum(int k)
 
 static int bad(u32 k) { return k < (u32)SMP_ALL && (pl_bad[k >> 5] >> (k & 31) & 1u); }
 
+/* -- v0.92: samples coming back (POOL FULL in a new project: a tester's report, 2026-12-07) ---
+ * Every project's list used to hold its samples' room for good, deleted projects' too, so after
+ * enough projects a new one's LOAD TO PROJECT said POOL FULL. Now, when the pool has no room
+ * left over (pool_room's second look, pools.c smp_pl_soft), another project's library sample
+ * gives its room. That project's slot then fails its sum when it is loaded again: instead of
+ * being emptied (smp_pl_bad_fix), it is queued here and comes back from the +Drive library,
+ * found by its LIBID, into the pool's own room, its entry as it was but for the address. Until
+ * then it stays bad: every directory page sent to the DSP blanks its entry (silent, never wrong),
+ * and its list keeps naming it, so a project left before its samples came back loses nothing.
+ * Bank A's slots below the recorder's only; a recording, a slot with no library identity, or
+ * one with a slice table after its frames is emptied as before. smp_pl_reload 0: none of this
+ * (the gate's control) */
+int smp_pl_reload __attribute__((section(".data"))) = 1;
+static u32 bk_m[4] __attribute__((section(".data"))) = {0, 0, 0, 0};    /* slots to come back (their entries kept) */
+static u32 bk_gen __attribute__((section(".data"))) = 1;               /* a load voids the queue */
+u32 smp_bk_queued __attribute__((section(".data"))) = 0;               /* the gate reads these */
+u32 smp_bk_back __attribute__((section(".data"))) = 0;
+u32 smp_bk_lost __attribute__((section(".data"))) = 0;
+u32 smp_bk_why __attribute__((section(".data"))) = 0;                 /* the last let go's reason (the gate's notes) */
+_Static_assert(REC_FIRST <= 128, "bk_m covers bank A");
+static u32 lib_id(u32 sum, u32 addr);
+
+static int bk_on(u32 k) { return k < (u32)REC_FIRST && (bk_m[k >> 5] >> (k & 31) & 1u); }
+
+static void bk_queue(int k)
+{
+    if (!smp_pl_reload || k < 0 || k >= REC_FIRST || is_recording((u32)k))
+        return;
+    const u8 *e = ENTRY(k);
+    u32 id = le32(LIBID(k)), ns;
+    (void)slice_table(k, &ns);
+    if (!id || (ns && !(e[14] & 1)))
+        return;
+    bk_m[(u32)k >> 5] |= 1u << (k & 31);
+    smp_bk_queued++;
+}
+
+/* samples still to come back (the in-flight one counted by link.c's caller) */
+int smp_bk_pending(void)
+{
+    int n = 0;
+    for (u32 k = 0; k < (u32)REC_FIRST; k++)
+        n += bk_on(k);
+    return n;
+}
+
 /* a slot's frames all read and checked: its sum; against what its list recorded */
 static void slot_done(void)
 {
@@ -1362,10 +1422,18 @@ static void slot_done(void)
     if (!s)
         s = 1;
     u32 want = smp_pl_expect(k, ENTRY(k));
+    if (want && want != s && l_again != k) {    /* v0.92: the first failure: read it once more */
+        l_again = k;
+        l_again_due = k;
+        smp_pl_again++;
+        l_entry = -1;
+        return;
+    }
     if (want && want != s) {
         pl_bad[(u32)k >> 5] |= 1u << (k & 31);  /* not given to the DSP: silent, never wrong */
         smp_pl_mismatch++;
         l_entry = -1;
+        bk_queue(k);                            /* v0.92: back from the library, if it has it */
         return;
     }
     ssum_set(k, s);
@@ -1482,6 +1550,12 @@ static int next_range(void)
     }
     if (l_slot == 0 && !l_order_ok)
         load_order();
+    if (l_again_due >= 0) {                     /* v0.92: the second read, straight after the first */
+        int k = l_again_due;
+        l_again_due = -1;
+        if (slot_range((u32)k))
+            return 1;
+    }
     while (l_slot < (u32)SMP_ALL)
         if (slot_range(smp_l_order[l_slot++]))
             return 1;
@@ -1683,6 +1757,10 @@ void smp_load(void)                             /* load (again) whatever the ima
     area_m = 0;
     for (u32 k = 0; k < SMP_ALL / 32; k++)      /* v0.38: this load finds its own */
         pl_bad[k] = 0;
+    for (u32 k = 0; k < 4; k++)                 /* v0.92: and its own samples to come back */
+        bk_m[k] = 0;
+    bk_gen++;
+    l_again = l_again_due = -1;                 /* v0.92: each load reads again for itself */
     l_slot = 0;
     l_kind = K_BLANK;
     l_entry = -1;
@@ -1930,8 +2008,13 @@ u32 smp_rec_place(int dest, u32 *room)
 {
     u32 best = 0, best_len = 0;
     /* v0.38: and every other project's recordings (pools.c): their ends are candidates too,
-     * and nothing starts inside one or runs into one */
-    int nres = smp_pl_res_count();
+     * and nothing starts inside one or runs into one. v0.88 (from RIFT; the owner: "the 32 MB
+     * record space MUST clear with a new project"): no more. Every list but the open one kept its
+     * takes' room for good (a deleted project's too), until an empty project said NO ROOM. The
+     * area is the open project's: another project's take recorded over is held silent when that
+     * project loads (pools.c area_entry), never played as these frames */
+    const int skip_pl = 1;
+    int nres = skip_pl ? 0 : smp_pl_res_count();
     extern u32 rt_rplace[BUF_HALVES], rt_rbytes[BUF_HALVES], rt_nx_place[BUF_N], rt_nx_need[BUF_N];   /* v0.44: 16 halves, 8 next places */
     for (int c = -1; c < POOL_SLOTS + nres + BUF_HALVES + BUF_N; c++) {    /* each candidate start: 0, or a recording's end */
         u32 s = 0;
@@ -1967,12 +2050,12 @@ u32 smp_rec_place(int dest, u32 *room)
             if (a >= s && a < next)
                 next = a & ~511u;
         }
-        if (smp_pl_clash(REC_OFFSET + s, REC_OFFSET + s + 1u))
+        if (!skip_pl && smp_pl_clash(REC_OFFSET + s, REC_OFFSET + s + 1u))
             inside = 1;
         extern int rt_regions(int dest, u32 s, u32 *next);   /* v0.41: the buffers' takes, and their next places */
         if (rt_regions(dest, s, &next))
             inside = 1;
-        u32 nx = smp_pl_next(REC_OFFSET + s);
+        u32 nx = skip_pl ? 0xFFFFFFFFu : smp_pl_next(REC_OFFSET + s);
         if (nx != 0xFFFFFFFFu && nx - REC_OFFSET < next)
             next = (nx - REC_OFFSET) & ~511u;
         if (!inside && next > s && next - s > best_len) {
@@ -1982,6 +2065,29 @@ u32 smp_rec_place(int dest, u32 *room)
     }
     *room = best_len;
     return best;
+}
+
+/* v0.88: what holds the recordings' area when there is no room for a take: 1 the FLEX / REC-trig
+ * buffers' takes or next places (rectrig.c), 0 this project's own recordings (UNLOAD ONE) */
+int smp_rec_held(void)
+{
+    extern u32 rt_rbytes[BUF_HALVES], rt_nx_need[BUF_N];
+    for (int i = 0; i < BUF_HALVES; i++)
+        if (rt_rbytes[i])
+            return 1;
+    for (int i = 0; i < BUF_N; i++)
+        if (rt_nx_need[i])
+            return 1;
+    return 0;
+}
+
+/* v0.88: any slot of bank A's 0..122 empty now (NO FREE SLOT only when none is) */
+int rec_any_empty(void)
+{
+    for (int k = 0; k < 123; k++)
+        if (smp_slot_empty(k))
+            return 1;
+    return 0;
 }
 
 /* from rec.c when a recording is done: into slot SLOT, its frames at OFF bytes into the
@@ -2673,8 +2779,13 @@ extern const char *smp_lib_name(int k);
 extern int smp_lib_read(int k, u32 off, u32 bytes, void *buf);
 extern u8 *smp_lib_stage(void);
 extern int smp_lib_busy(void);
-#define LPQ 128                                 /* every user slot (SAMP 1..122) can be queued at once; 16 dropped the rest of a big selection silently */
-static short lp_q[LPQ] __attribute__((section(".data")));
+#define LPQ 512                                 /* v0.84: was 16 (more ticked were dropped); the pool's slots are fewer. Ours had 128 (every user slot, SAMP 1..122, at once): 512 holds that and every bank's */
+/* v0.92: in our RAM (the mirror, past the editor's frames: FINE ends at 0x7D200, META starts at 0x80000),
+ * not in the page renderer's image, which it filled with 1 KB of zeros; it needs none (head and tail
+ * say what holds a value) */
+#define lp_q ((short *)(SMP_MIRROR + 0x7E000u))
+_Static_assert(0x79000u + 2u * 8192u + 512u <= 0x7E000u && 0x7E000u + 2u * LPQ <= 0x80000u,
+               "LOAD TO PROJECT's queue lies between the editor's frames and the meta block");
 static u32 lp_head __attribute__((section(".data"))) = 0, lp_tail __attribute__((section(".data"))) = 0;
 static int lp_k __attribute__((section(".data"))) = -1;      /* the library entry being copied */
 static int lp_slot __attribute__((section(".data"))) = -1;
@@ -2698,6 +2809,61 @@ int smp_lib_load(int k)                          /* -> 0 queued */
 }
 
 int smp_lib_pending(void) { return (int)(lp_head - lp_tail) + (lp_k >= 0); }
+
+/* v0.84 (kittito, 2026-11-12: "selecting several samples does not load them all"; moog, 11-01:
+ * LOAD TO PROJ "nothing happens" with the pool full): the queue held 16 and v0.31..v0.83 dropped
+ * the rest of a LOAD TO PROJECT without a word; it holds 512 now, more than the pool's slots.
+ * When the pool has no slot or no room left (smp_lp_full, set by lp_poll), what is still queued
+ * is let go and our MESSAGE box says so, once: "FULL: n NOT LOADED" (rec_poll calls this) */
+u32 smp_lp_told __attribute__((section(".data"))) = 0;      /* POOL FULL said (for the gate) */
+u32 smp_lp_left __attribute__((section(".data"))) = 0;      /* how many it let go, the last time */
+int smp_bk_busy(void);
+u32 smp_bk_told __attribute__((section(".data"))) = 0;      /* SAMPLES COMING BACK said (for the gate) */
+void smp_fb_load_poll(void)
+{
+    static u32 told_at __attribute__((section(".data"))) = 0;
+    static u32 bk_told_gen __attribute__((section(".data"))) = 0;
+    if (bk_told_gen != bk_gen && smp_bk_busy()) {  /* v0.92: once a load, while its samples come back */
+        bk_told_gen = bk_gen;
+        /* in our MESSAGE box, as every notice of ours (msg.c lc_msg_local; the User, 2026-12-02/03), not stock's
+         * title-bar pop-up as upstream's ("SAMPLES COMING BACK: %d" on 1.11's 0x446478c8): the box holds 20
+         * letters, so the count is left out */
+        extern void lc_msg_local(const char *text, u32 dur_100ms);
+        lc_msg_local("SAMPLES COMING BACK", 20u);   /* 2 s, as the FULL notice below */
+        smp_bk_told++;
+    }
+    if (!smp_lp_full)
+        return;
+    u32 left = 1u + (lp_head - lp_tail);        /* the one refused and those still queued */
+    lp_tail = lp_head;
+    smp_lp_full = 0;
+    smp_lp_left = left;
+    u32 now = *(volatile u32 *)0x4058F8D4u;      /* the UI's clock, 1,500 a second (1.12) */
+    if (smp_lp_told && now - told_at < 1500u)
+        return;                                 /* (one burst, said once) */
+    told_at = now;
+    /* in our MESSAGE box, as every notice of ours (msg.c lc_msg_local; the User, 2026-12-02/03), not
+     * stock's pop-up as upstream's: its 20 letters hold "FULL: n NOT LOADED" with n up to 999 (upstream's
+     * "POOL FULL: n NOT LOADED" is 25 with three digits) */
+    char text[24];
+    u32 m = 0;
+    for (const char *c = "FULL: "; *c; c++)
+        text[m++] = *c;
+    char dig[4];
+    u32 nd = 0, v = left > 999u ? 999u : left;
+    do {
+        dig[nd++] = (char)('0' + v % 10u);
+        v /= 10u;
+    } while (v);
+    while (nd)
+        text[m++] = dig[--nd];
+    for (const char *c = " NOT LOADED"; *c; c++)
+        text[m++] = *c;
+    text[m] = 0;
+    extern void lc_msg_local(const char *text, u32 dur_100ms);
+    lc_msg_local(text, 20u);                    /* 2 s, as jump.c's and usbnote.c's */
+    smp_lp_told++;
+}
 
 /* the pool slot holding library entry K (same frames, same short name), or -1 */
 static void stem7(const char *ln, char *st)
@@ -2732,11 +2898,21 @@ int smp_lib_slot_of(int k)
     const char *ln = smp_lib_name(k);
     stem7(ln, st);
     u32 fr = smp_lib_frames(k), rate = smp_lib_rate(k), fmt = (u32)smp_lib_fmt(k), sum = smp_lib_sum(k);
+    /* v0.85: which banks are live, once a call (smp_bank_live walks the reserved extents; it was
+     * asked twice for every slot of every bank, for every row the +DRIVE browser drew: a third of
+     * the browser's time). Nothing in this loop changes it */
+    u32 live = 0;
+    for (int b = 1; b < BANK_N; b++)
+        if (smp_bank_live(b))
+            live |= 1u << b;
     for (int s = 0; s < SMP_ALL; s++) {         /* v0.65: every bank's (A's below the recorder's) */
-        if (s < POOL_SLOTS ? s >= REC_FIRST : !g_ok(s))
+        if (s < POOL_SLOTS ? s >= REC_FIRST : (G_SLOT(s) >= 127u || !(live >> G_BANK(s) & 1u)))
             continue;
         const u8 *e = ENTRY(s);
-        if (smp_slot_empty(s) || le32(e + 4) != fr || le32(e + 8) != rate || le32(e + 12) != fmt)
+        /* the entry's frames, rate and format first; then smp_slot_empty's own test (dir_ok and g_ok
+         * hold here: dir_ok above, g_ok by the bank's bit) */
+        if (le32(e + 4) != fr || le32(e + 8) != rate || le32(e + 12) != fmt
+            || le32(e) < SMP_POOL_DDR + DATA_OFFSET || le32(e + 4) == 0)
             continue;
         /* v0.39: only the slot LOAD TO PROJECT filled from this very sample. v0.38 went by the
          * frames and the names alone, and a pack's samples of one length (one tempo's loops,
@@ -2775,7 +2951,7 @@ int smp_lib_slot_of(int k)
 static int clashes(u32 a, u32 z, u32 lo, u32 hi) { return a < hi && lo < z; }
 
 /* BYTES (512-rounded) of room in the pool's areas -> its offset, or 0 */
-static u32 pool_room(u32 bytes)
+static u32 pool_room_in(u32 bytes)
 {
     static const u32 seg[2][2] = {{DATA_OFFSET, REC_OFFSET}, {REC_END, POOL_BYTES}};
     for (int g = 0; g < 2; g++) {
@@ -2825,6 +3001,27 @@ static u32 pool_room(u32 bytes)
     return 0;
 }
 
+/* v0.92 (POOL FULL in a new project): with SOFT, when the pool has no room left over from every
+ * project's samples, the room another project's library sample holds (pools.c smp_pl_soft): that
+ * sample comes back from the library when its project is loaded again (bk_queue). A LOAD TO
+ * PROJECT and a sample coming back may; a preview never does */
+u32 smp_pl_soft_used __attribute__((section(".data"))) = 0;      /* rooms so found (the gate reads it) */
+static u32 pool_room(u32 bytes, int soft)
+{
+    extern int smp_pl_on, smp_pl_soft;
+    u32 off = pool_room_in(bytes);
+    if (off || !soft || !smp_pl_on || !smp_pl_reload)
+        return off;
+    smp_pl_soft = 1;
+    off = pool_room_in(bytes);
+    smp_pl_soft = 0;
+    if (off)
+        smp_pl_soft_used++;
+    return off;
+}
+
+u32 smp_pool_room(u32 bytes, int soft) { return pool_room((bytes + 511u) & ~511u, soft); }   /* (the gate) */
+
 int smp_lib_preview(int k)                       /* -> 0: asked; -1: not now */
 {
     extern int smp_lib_used(int k), smp_lib_fmt(int k);
@@ -2835,7 +3032,7 @@ int smp_lib_preview(int k)                       /* -> 0: asked; -1: not now */
     if (b > PREVIEW_BYTES)
         b = PREVIEW_BYTES;
     b = (b + 511u) & ~511u;
-    u32 off = pool_room(b);
+    u32 off = pool_room(b, 0);
     if (!off || off > POOL_BYTES - PREVIEW_BYTES)
         return -1;                              /* (the DSP holds a preview below that: the review) */
     pv_k = k;
@@ -2863,10 +3060,70 @@ static void pv_poll(void)
         smp_pv_state = 0;                           /* the +Drive refused it */
     if (smp_pv_state == 2 && (l_kind != K_PREVIEW || smp_lstate == L_DONE || smp_lstate == L_IDLE
                           || l_off - pv_off >= (pv_bytes < PV_START ? pv_bytes : PV_START))) {
+        /* up085: upstream v0.85's rate word (its stepped preview) not taken: the DSP side does not fit the
+         * uploader's 1 MiB (docs/history/upstream-history.md, v0.85). Word for word, as before */
         smp_command(CMD_PREVIEW, PREVIEW_AT, pv_off, (pv_bytes / 2u), 0);
         smp_pv_state = 3;
     }
 }
+
+/* v0.92: the next slot to come back -> 1 one started (or let go), 0 none queued. Its library
+ * entry by its LIBID (the library sum mixed with the address it had) and its frames and format;
+ * its room by pool_room's second look too. Not found, no room, or the slot changed since it was
+ * queued: let go (counted), and the next smp_pl_bad_fix empties it as before */
+static int lp_back __attribute__((section(".data"))) = 0;       /* 1: lp_k comes back into lp_slot */
+static u32 lp_back_gen __attribute__((section(".data"))) = 0;
+/* slot K still names library entry LI as it did (its address and LIBID the pair, its frames and
+ * format the entry's) and is still held silent: else it changed since */
+static int bk_same(u32 k, int li)
+{
+    const u8 *e = ENTRY(k);
+    return bad(k) && smp_lib_used(li) && le32(e + 4) == smp_lib_frames(li) && e[12] == (u8)smp_lib_fmt(li)
+           && lib_id(smp_lib_sum(li), le32(e)) == le32(LIBID(k));
+}
+
+static int bk_next(void)
+{
+    extern int smp_lib_cap(void), smp_lib_state, smp_lib_count(void);
+    if (smp_lib_state != 2)
+        return 0;                                    /* the library not read yet (a power-on): wait */
+    for (u32 k = 0; k < (u32)REC_FIRST; k++) {
+        if (!bk_on(k))
+            continue;
+        const u8 *e = ENTRY(k);                      /* (queued until it is back or let go: smp_pl_bad_fix
+                                                      * leaves a queued slot as it is, the copy in flight too) */
+        u32 fr = le32(e + 4), fmt = e[12];
+        int li = -1, cap = smp_lib_cap();
+        for (int j = 0; j < cap && li < 0; j++)
+            if (bk_same(k, j))
+                li = j;
+        if (li < 0) {
+            bk_m[k >> 5] &= ~(1u << (k & 31));
+            smp_bk_lost++;                           /* not in the library, or changed since */
+            smp_bk_why = 1u << 24 | (bad(k) ? 2u : 0u) | (smp_lib_count() ? 1u : 0u);
+            return 1;
+        }
+        u32 bytes = (fr * (fmt ? 2u : 4u) + 511u) & ~511u;
+        u32 off = pool_room(bytes, 1);
+        if (!off) {
+            bk_m[k >> 5] &= ~(1u << (k & 31));
+            smp_bk_lost++;                           /* the pool full even so */
+            smp_bk_why = 2u << 24;
+            return 1;
+        }
+        lp_k = li;
+        lp_slot = (int)k;
+        lp_off = off;
+        lp_bytes = bytes;
+        lp_at = 0;
+        lp_back = 1;
+        lp_back_gen = bk_gen;
+        return 1;
+    }
+    return 0;
+}
+
+int smp_bk_busy(void) { return smp_bk_pending(); }   /* (the pop-up, the gate: the one in flight counted) */
 
 static void lp_poll(void)
 {
@@ -2900,6 +3157,8 @@ static void lp_poll(void)
         return;
     }
     if (lp_k < 0) {
+        if (dir_ok && bk_next())                     /* v0.92: this project's samples first */
+            return;
         if (lp_head == lp_tail)
             return;
         int k = lp_q[lp_tail++ % LPQ];
@@ -2924,7 +3183,7 @@ static void lp_poll(void)
                     s = G_OF(b, j);
         }
         u32 bytes = (smp_lib_frames(k) * (smp_lib_fmt(k) ? 2u : 4u) + 511u) & ~511u;
-        u32 off = s >= 0 ? pool_room(bytes) : 0;
+        u32 off = s >= 0 ? pool_room(bytes, 1) : 0;    /* (v0.92: other projects' library samples give room) */
         if (!off) {
             smp_lp_full = 1;
             return;
@@ -2942,11 +3201,39 @@ static void lp_poll(void)
     u8 *buf = smp_lib_stage();
     if (smp_lib_read(lp_k, lp_at, n, buf) != 0 || image_write(lp_off + lp_at, n, buf) != 0) {
         lp_k = -1;                                   /* the +Drive refused: this one stops */
+        if (lp_back) {
+            bk_m[(u32)lp_slot >> 5] &= ~(1u << (lp_slot & 31));
+            smp_bk_lost++;                           /* (v0.92: one coming back stays silent) */
+            smp_bk_why = 3u << 24;
+        }
+        lp_back = 0;
         return;
     }
     lp_at += n;
     if (lp_at < lp_bytes)
         return;
+    if (lp_back) {                                   /* v0.92: back: its entry as it was, at its new place */
+        lp_back = 0;
+        if (lp_back_gen == bk_gen)                   /* (a newer load cleared the queue: its own now) */
+            bk_m[(u32)lp_slot >> 5] &= ~(1u << (lp_slot & 31));
+        if (lp_back_gen == bk_gen && bk_same((u32)lp_slot, lp_k)) {
+            u8 *eb = ENTRY(lp_slot);
+            put_le32(eb, SMP_POOL_DDR + lp_off);
+            put_le32(LIBID(lp_slot), lib_id(smp_lib_sum(lp_k), SMP_POOL_DDR + lp_off));
+            pl_bad[(u32)lp_slot >> 5] &= ~(1u << (lp_slot & 31));    /* given to the DSP from now */
+            if (smp_hi < lp_off + lp_bytes)
+                smp_hi = lp_off + lp_bytes;
+            overview_clear(lp_slot);
+            dir_due |= DUE(lp_slot);
+            one_due = lp_slot;
+            smp_bk_back++;
+        } else {
+            smp_bk_lost++;                           /* another load since, or the slot changed */
+            smp_bk_why = 4u << 24 | (lp_back_gen == bk_gen ? 1u : 0u) | (bad((u32)lp_slot) ? 2u : 0u);
+        }
+        lp_k = -1;
+        return;
+    }
     u8 *e = ENTRY(lp_slot);                          /* done: the entry, the name */
     put_le32(e, SMP_POOL_DDR + lp_off);
     put_le32(e + 4, smp_lib_frames(lp_k));
@@ -3189,6 +3476,46 @@ void smp_boot(void)
     lp_poll();                                          /* v0.31: LOAD TO PROJECT */
     rs_poll();                                          /* v0.46: a recording into +DRIVE > RECORDED */
     analyse_poll();
+    extern void smp_id_poll(void);
+    smp_id_poll();                                      /* 2026-12-10: the identities, the sidecar, USED IN (ident.c) */
+}
+
+/* -- 2026-12-10: what ident.c (the sample identity, the sidecar) needs of the pool here --------------------------- */
+
+/* global slot K's directory entry: its frames' address, frames, format (as stored) and library id (0: none; bank A's
+ * recorder slots keep none) -> 0, or -1 for an empty slot or one no page holds */
+int smp_id_slot(int k, u32 *addr, u32 *frames, u32 *fmt, u32 *libid)
+{
+    if (!g_ok(k) || smp_slot_empty(k))
+        return -1;
+    const u8 *e = ENTRY(k);
+    *addr = le32(e);
+    *frames = le32(e + 4);
+    *fmt = le32(e + 12) & ~TAKE_HEAD_BIT;
+    *libid = k < POOL_SLOTS && k >= REC_FIRST ? 0u : le32(LIBID(k));
+    return 0;
+}
+
+/* nothing else of ours reads or writes the pool's image, nor is a recording or a buffer take running (rs_poll's
+ * test, and the recorder's) */
+int smp_id_quiet(void)
+{
+    extern int rec_running(void);
+    return !(smp_pl_busy() || sstate || dir_due || lp_k >= 0 || lp_head != lp_tail || rs_slot >= 0 || an_state == 1
+             || (smp_lstate != L_DONE && smp_lstate != L_IDLE) || smp_pv_state == 1 || smp_pv_state == 2
+             || smp_er_lock || rec_running());
+}
+
+/* BYTES (at most 4 KB) of the frames at pool address ADDR from byte OFF, read from the pool's image into BUF (4,608 B,
+ * 16-aligned: whole sectors) -> where they start in BUF, 0 when not */
+const u8 *smp_id_frames(u32 addr, u32 off, u32 bytes, u8 *buf)
+{
+    if (bytes > 4096u || addr < SMP_POOL_DDR)
+        return 0;
+    u32 src = addr - SMP_POOL_DDR + off, lo = src & ~511u, hi = (src + bytes + 511u) & ~511u;
+    if (hi > POOL_BYTES || hi - lo > 4608u || image_read(lo, hi - lo, buf) != 0)
+        return 0;
+    return buf + (src - lo);
 }
 
 /* -- v0.38: what pools.c (per-project pools) needs of the pool here ---------------------------- */
@@ -3305,7 +3632,7 @@ int smp_pl_bad_any(void)
 {
     u32 a = 0;
     for (int k = 0; k < SMP_ALL / 32; k++)
-        a |= pl_bad[k];
+        a |= pl_bad[k] & ~(k < 4 ? bk_m[k] : 0u);   /* (v0.92: not those coming back) */
     return a != 0;
 }
 
@@ -3314,7 +3641,7 @@ int smp_pl_bad_any(void)
 void smp_pl_bad_fix(void)
 {
     for (u32 k = 0; k < (u32)SMP_ALL; k++) {
-        if (!bad(k))
+        if (!bad(k) || bk_on(k))                /* (v0.92: one coming back keeps its entry, silent) */
             continue;
         u8 *en = ENTRY(k);
         for (int j = 0; j < 16; j++)
@@ -3323,7 +3650,7 @@ void smp_pl_bad_fix(void)
         dir_due |= DUE(k);
     }
     for (u32 k = 0; k < SMP_ALL / 32; k++)
-        pl_bad[k] = 0;
+        pl_bad[k] &= k < 4 ? bk_m[k] : 0u;      /* (v0.92: those coming back stay bad until back) */
     dir_due |= 1;
 }
 
@@ -3407,12 +3734,12 @@ static u32 pack7(const u8 *src, u32 n, u8 *dst)
     return out;
 }
 
-static void put32(u8 *p, u32 v)
+void put32(u8 *p, u32 v)
 {
     p[0] = v >> 24; p[1] = v >> 16; p[2] = v >> 8; p[3] = v;
 }
 
-static u32 get32(const u8 *p)
+u32 get32(const u8 *p)
 {
     return (u32)p[0] << 24 | (u32)p[1] << 16 | (u32)p[2] << 8 | p[3];
 }
@@ -3451,11 +3778,6 @@ void smp_rx(const u8 *msg, u32 len, u32 source)
         extern void ps_stamp(void);
         if (xfer_wants_pause(msg, len))
             ps_stamp();
-    }
-    if (len > 6 && msg[4] == 0x7D && msg[5] == 0x02) {   /* 2026-11-22 (ours): stock's DSP program for SAFE MODE */
-        extern int s7_rx(const u8 *msg, u32 len, u32 source);   /* (csrc/safemode/stock7rx.c) */
-        s7_rx(msg, len, source);
-        return;
     }
     if (len > 6 && msg[4] == 0x7D && msg[5] == 0x03) {   /* 2026-11-25 (ours): Multitone's guest receiver */
         extern int mt_rx(const u8 *msg, u32 len, u32 source);   /* (csrc/multitone/guestrx.c) */
@@ -3606,7 +3928,7 @@ void smp_rx(const u8 *msg, u32 len, u32 source)
         for (u32 c = 0; c < 8; c++)
             rp[r++] = dir_ok && k < POOL_SLOTS ? NAME(k)[c] : 0;
         put32(rp + r, SMP_POOL_DDR); r += 4;
-    } else if ((cmd >= 15 && cmd <= 23) || cmd == 26 || cmd == 30 || cmd == 31 || cmd == 77 || cmd == 78) {   /* link 8: 15 LIB ENTRY */   /* v0.31 (link 5): the +Drive's library (lib.c); v0.40 30, 31; link 9: 77 MOVE, 78 MOVE FOLDER (upstream v0.79's 32, 33) */
+    } else if ((cmd >= 15 && cmd <= 23) || cmd == 26 || cmd == 30 || cmd == 31 || cmd == 77 || cmd == 78 || cmd == 81 || cmd == 82) {   /* link 8: 15 LIB ENTRY */   /* v0.31 (link 5): the +Drive's library (lib.c); v0.40 30, 31; link 9: 77 MOVE, 78 MOVE FOLDER (upstream v0.79's 32, 33); up085: 81 TAILS, 82 FTAILS (upstream v0.82's 34, 35) */
         extern u32 smp_lib_rx(u32 cmd, const u8 *rq, u32 n, u8 *rp, u32 r, u8 *st);
         r = smp_lib_rx(cmd, rq, n, rp, r, &rp[3]);
     } else if (cmd == 28) {                     /* v0.39: ERASE MOD DATA, "ERASE" -> started at the */
@@ -3701,6 +4023,35 @@ void smp_rx(const u8 *msg, u32 len, u32 source)
         put32(rp + r, smp_ins_tail); r += 4;    /* TAIL / 16 */
         for (int t = 0; t < 4; t++)
             smp_ins_room[t] = 0xFFFF;
+    } else if (cmd == 83) {                     /* up085 (link 10; upstream v0.83's 36): PEEK u32 offset -> it, 112 bytes */
+        /* of the pool image on the +Drive as it is now (the active project's directory, meta,
+         * slices and frames: the computer saves a project's samples). Read only, one sector
+         * kept; outside the image, or with the store not ready, status 1 and nothing read */
+#ifdef WR_SEC_LINK_PEEK                                  /* stock's block read fills it by DMA: outside the C chunk (pages.py DMA_SEC, 2026-12-12) */
+        static u8 *const pk_sec = (u8 *)WR_SEC_LINK_PEEK;
+#else
+        static u8 pk_sec[512] __attribute__((section(".data")));
+#endif
+        static u32 pk_at __attribute__((section(".data"))) = 0xFFFFFFFFu;
+        u32 off = n >= 7 ? get32(rq + 3) : 0xFFFFFFFFu;
+        if (off >= POOL_BYTES || off + 112u > POOL_BYTES || up_bytes) {
+            rp[3] = 1;
+        } else {
+            put32(rp + r, off); r += 4;
+            for (u32 c = 0; c < 112u; c++) {
+                u32 at = (off + c) & ~511u;
+                if (at != pk_at) {
+                    if (image_read(at, 512u, pk_sec) != 0) {
+                        pk_at = 0xFFFFFFFFu;
+                        rp[3] = 1;
+                        r = 4;
+                        break;
+                    }
+                    pk_at = at;
+                }
+                rp[r++] = pk_sec[(off + c) & 511u];
+            }
+        }
     } else if (cmd == 25) {                     /* v0.34: SCAN u32 address, u32 words -> u16 seq */
         if (n < 11) {
             rp[3] = 1;
@@ -3717,7 +4068,8 @@ void smp_rx(const u8 *msg, u32 len, u32 source)
     } else if ((cmd >= 44 && cmd <= 65 && cmd != 47 && cmd != 63) || (cmd >= 67 && cmd <= 69) || cmd == 72) {   /* 2026-11-23: live control (csrc/livectl, docs/design/live-control/live-control.md): LIVE, MIXER, STEPS; 2026-11-24 STEP, TRACK; stage 4 SCALE, PATTERNS, SONG; stage 5 PLAY, MESSAGE; stage 6 SCALE / MIXER / MUTE SET; stage 7 RECORD; stage 8 CHAIN / PATTERN / TRANSPORT; stage 9 JANK PAGE / JANK OPEN / LINK MODE (63, 66: pushes only) */
         extern u32 lc_rx(u32 cmd, const u8 *rq, u32 n, u8 *rp, u32 r, u8 *st);
         r = lc_rx(cmd, rq, n, rp, r, &rp[3]);
-    } else if (cmd >= 73 && cmd <= 76) {        /* 76 CUE SET (csrc/cue; 2026-12-01: it was never routed, status 2 on the unit); 2026-11-30 stage 15 (the Launchpad's step commands): 73 GRID SPEED, 74 STEP NOTES, 75 STEP MUTE (70 / 71 are Multitone's, 72 PRESET) */
+    } else if ((cmd >= 73 && cmd <= 76) || cmd == 100) {   /* 100 DEBUG LOG (csrc/livectl/dbglog.c, 2026-12-11; NOT 77:
+                                                 * 77 / 78 are MOVE / MOVE FOLDER, link 9, above); 76 CUE SET (csrc/cue; 2026-12-01: it was never routed, status 2 on the unit); 2026-11-30 stage 15 (the Launchpad's step commands): 73 GRID SPEED, 74 STEP NOTES, 75 STEP MUTE (70 / 71 are Multitone's, 72 PRESET) */
         extern u32 lc_rx(u32 cmd, const u8 *rq, u32 n, u8 *rp, u32 r, u8 *st);
         r = lc_rx(cmd, rq, n, rp, r, &rp[3]);
     } else {

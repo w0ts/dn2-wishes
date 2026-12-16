@@ -13,6 +13,7 @@
 /* the cue page's own layout: common.css does the rest */
 .keys { display: grid; grid-template-columns: max-content 1fr; gap: var(--sp-1) var(--sp-3); margin: 0; }
 .keys dt { font-weight: 600; white-space: nowrap; } .keys dd { margin: 0; }
+img.board { display: block; width: 100%; max-width: 320px; height: auto; margin: var(--sp-2) 0; }
 @media (max-width: 560px) { .keys { grid-template-columns: 1fr; } .keys dd { margin-bottom: var(--sp-2); } }
 </style>
 <!--w0ts:switcher-->
@@ -22,25 +23,29 @@
   <!--w0ts:header-->
   <section>
     <p class="lead">Cue a track: hear it on headphones before the room hears it. The cued track leaves the Digitone II's main mix and goes to a pair of headphones on a USB host, mixed with the main as much as you like. Bring it back when it is ready.</p>
-    <p class="msg warn"><b>Needs a USB host with a headphone output</b> The DN2 sends the cue over USB audio; the host plays it. Without one, FUNC stays stock's and nothing on this page happens.</p>
+    <p class="msg warn"><b>Needs USB CUE and a USB host with a headphone output</b> The DN2 sends the cue over USB audio; the host plays it. Cue mode works only while USB CONFIG is on USB CUE (chosen by you, or switched by itself for jank or the FM-1). Otherwise FUNC stays stock's and nothing on this page happens.</p>
   </section>
 
   <section>
   <h2>Which host</h2>
   <dl class="keys">
     <dt>Optimist on the FM-1</dt><dd>Works today with Optimist's main branch: the FM-1 is the USB host of the DN2 (and of a Launchpad X if you like). The FM-1's headphone output plays the cue; its own sound goes to the DN2 over USB. With a Launchpad on the FM-1, the cue is set from the FM-1's side; without one, the DN2's own keys below set it.</dd>
-    <dt>jank + a DAC</dt><dd>Coming: jank (ESP32-S3) as the DN2's USB host with a headphone DAC, as a small cue box.</dd>
+    <dt>Jank Dac Mini</dt><dd>Works today: a small cue box, an ESP32-S3 board and a headphone DAC running Jank, the DN2's USB host through a powered hub. Its headphone jack plays the cue; it has no controls, the DN2's keys below set it. How to build one: <a href="https://w0ts.github.io/jank/devices.html#dac">Jank's Devices page, Jank Dac Mini</a> (its firmware is on Jank's main branch, not in a release yet).</dd>
   </dl>
+  <img class="board" src="img/esp32-s3-nicemcu.webp" alt="A NiceMCU ESP32-S3 board: black PCB, one USB-C socket, the kind of ESP32-S3 board the Jank Dac Mini is built on" width="442" height="329" loading="lazy">
+  <img src="img/jank-dac-mini.webp" alt="The Jank Dac Mini, a small grey printed box with its LED lit, between a Digitone II showing JANK in its SETTINGS menu and a pair of headphones plugged into the box" width="1600" height="1314" loading="lazy">
+  <p>Cue, Launchpad and Link can all work at the same time (jank newer than v0.2.0: its next release). Only the Launchpad needs a USB hub; Link and Cue need only a small USB OTG adaptor. Which hub works: <a href="https://w0ts.github.io/jank/manual.html#usb-hub">the USB hub section of Jank's manual</a>. The Launchpad and Link are on <a href="controller.html">the Ableton Link + Launchpad X page</a>.</p>
   </section>
 
   <section>
   <h2>Set it up</h2>
   <ol class="steps">
-    <li>Wishes v1.0 or later on the DN2 (<a href="builder.html">the Builder</a>).</li>
-    <li>SETTINGS &gt; SYSTEM &gt; USB CONFIG &gt; REMOTE CONTROL on (it is on by default in Wishes).</li>
-    <li>Plug the DN2 into the host. The DN2 switches itself to USB audio + MIDI under it, whatever USB CONFIG says.</li>
+    <li>Wishes v1.0.1 or later on the DN2 (<a href="builder.html">the Builder</a>).</li>
+    <li>With jank or the FM-1: plug the DN2 into it. The DN2 switches itself to USB CUE, whatever USB CONFIG says; USB CONFIG shows <b>USB CUE (AUTO)</b> ticked. Unplug, and your own USB CONFIG choice is back.</li>
+    <li>With any other host (a computer): SETTINGS &gt; SYSTEM &gt; USB CONFIG &gt; <b>USB CUE</b>. It stays chosen across power-offs. The computer gets 4 channels: 1-2 the main mix (as USB AUDIO/MIDI sends it), 3-4 the headphone mix (MIX and VOL below). Choosing USB CUE or USB AUDIO/MIDI with the computer plugged makes it reconnect, then it sees 4 or 2 channels. jank and the FM-1 get the headphone mix on 2 channels.</li>
     <li>Headphones on the host's output.</li>
   </ol>
+  <p class="note">jank and the FM-1 also need REMOTE CONTROL on (SETTINGS &gt; SYSTEM &gt; USB CONFIG; on by default in Wishes) for their own controls. Cue mode itself does not.</p>
   </section>
 
   <section>
@@ -49,10 +54,10 @@
     <dt>FUNC, FUNC held</dt><dd>Cue mode: press FUNC and let go, then press it again within a second and hold it. The cue screen comes over the page while FUNC is held; let go and your page is back. A plain FUNC held + [TRIG] is still stock's quick mute.</dd>
     <dt>[TRIG]</dt><dd>Cues that track: it leaves the main mix (MAIN OUT, the DN2's own headphones, USB main) and its sends, and goes to the host's headphones. The same key again puts it back on main; another key moves the cue there. One track at a time, with a short crossfade.</dd>
     <dt>Knob A · MIX</dt><dd>What the headphones hear: main only at 0, the cued track only at 127, both in between.</dd>
-    <dt>Knob B · VOL</dt><dd>The host's headphone volume.</dd>
+    <dt>Knob B · VOL</dt><dd>The volume of what goes out over USB: 127 full, 0 silent. The DN2 applies it itself, for every host.</dd>
     <dt>LEDs</dt><dd>In cue mode the 16 [TRIG] LEDs are dim purple and the cued track's is bright. Outside cue mode they are stock's; the cue stays heard.</dd>
   </dl>
-  <p class="note">MIX and VOL are kept across power-offs. The cue itself is never saved with a project: after a restart every track is on main. Unplug the host and a cue set on the DN2 ends by itself.</p>
+  <p class="note">MIX and VOL are kept across power-offs. The cue itself is never saved with a project: after a restart every track is on main. Leave USB CUE (unplug jank or the FM-1, or choose another USB CONFIG row) and a cue set on the DN2 ends by itself. With a Launchpad on the host the DN2's keys cue too: the Launchpad's cue pads and the keys set the same cue, the last one wins.</p>
   </section>
 </main>
 </body>

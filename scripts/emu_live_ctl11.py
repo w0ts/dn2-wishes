@@ -252,7 +252,7 @@ def main() -> int:  # noqa: C901, PLR0915
         s1, d1 = rx(46, bytes([0, 0]))
         s2, d2 = rx(44, bytes([0]))
         got1 = tuple(d1[104:107]) if s1 == 0 and len(d1) == 107 else None
-        got2 = tuple(d2[116:119]) if s2 == 0 and len(d2) == 131 and d2[0] == 16 else None
+        got2 = tuple(d2[116:119]) if s2 == 0 and len(d2) == 131 and d2[0] == 17 else None
         if got1 != want or got2 != want:
             fails.append(f"{label}: STEPS {got1} ({len(d1)} bytes), LIVE STATUS {got2} ({len(d2)} bytes, protocol {d2[:1].hex()}), "
                          f"expected {want}")
@@ -343,8 +343,8 @@ def main() -> int:  # noqa: C901, PLR0915
                 fails.append(f"cmd {cmd} before LIVE ON: status {s}, not 4")
         s, d = rx(44, bytes([1, 1]))
         r.lease = c.long(FRAMES)
-        if s != 0 or d[0] != 16 or len(d) != 131:
-            fails.append(f"LIVE ON: status {s}, protocol {d[:1].hex()} (16), {len(d)} bytes (131)")
+        if s != 0 or d[0] != 17 or len(d) != 131:
+            fails.append(f"LIVE ON: status {s}, protocol {d[:1].hex()} (17), {len(d)} bytes (131)")
         bad = [(68, b""), (68, bytes([5])), (68, bytes([128, 8])), (68, bytes([0, 129])), (68, bytes([255, 8])),
                (69, b""), (69, bytes([255])), (69, bytes([255, 0])), (69, bytes([255, 129])), (69, bytes([16, 8])),
                (69, bytes([3, 8]))]                     # (the last: one track while the pattern has one length for all)

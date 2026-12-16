@@ -180,7 +180,7 @@ def test_wsguard_is_one_step_per_part(tmp_path):
     assert G.WSG_PARTS == _literal(script, "PARTS") and G.WSG_H_CASES == _literal(script, "H_CASES")
     names = [n for n, _ in G.wsguard_parts()]
     assert names == (["wsguard:c", "wsguard:o", "wsguard:i"] + [f"wsguard:h-{k}" for k in G.WSG_H_CASES]
-                     + ["wsguard:u", "wsguard:s", "wsguard:d", "wsguard:q"])
+                     + ["wsguard:k", "wsguard:u", "wsguard:s", "wsguard:d", "wsguard:q", "wsguard:r"])
 
     class A:
         stock, build, guest = tmp_path / "stock.syx", tmp_path / "s1.syx", None
@@ -270,3 +270,31 @@ def test_format_guard_is_one_step_per_case(tmp_path):
     cmd = [str(c) for c in rxc.cmd]
     assert "--checks" in cmd and cmd[cmd.index("--guest") + 1] == str(A.guest)
     assert G.shared_outputs(G.units_of(steps), work, (work / "build",)) == []
+
+
+def test_every_emulator_step_runs_under_the_ram_guard(tmp_path):
+    """2026-12-12 (the User, "guard + fix"): every emulator step gets the RAM guard and the alias; the quick
+    non-emulator checks do not; a guard that cannot run fails the step"""
+    rows = tmp_path / "rows.json"
+    rows.write_text("[]")
+    env, why = G.guard_env("s1:chain", {"PYTHONPATH": "src"}, {"rows": str(rows)}, tmp_path)
+    assert why is None and env["DNFW_RAMGUARD"] == str(rows) and env["DNFW_DDR_ALIAS"] == "1"
+    assert env["PYTHONPATH"].split(":")[0].endswith("gate_trace") and env["PYTHONPATH"].endswith("src")
+    assert env["DNFW_RAMGUARD_LOG"] == str(tmp_path / "s1_chain_ramguard.jsonl")
+    for name in G.NOT_EMULATOR:
+        assert G.guard_env(name, {}, {"rows": str(rows)}, tmp_path) == ({}, None)
+    _, why = G.guard_env("boot", {}, {"error": "ImportError: x"}, tmp_path)
+    assert why.startswith(G.GUARD_FAIL)
+    own = tmp_path / "own.json"                # a step's own rows (guest-p8): used when they exist, else it fails
+    _, why = G.guard_env("guest-p8:rpc", {"DNFW_RAMGUARD": str(own)}, {"rows": str(rows)}, tmp_path)
+    assert why.startswith(G.GUARD_FAIL)
+    own.write_text("[]")
+    env, why = G.guard_env("guest-p8:rpc", {"DNFW_RAMGUARD": str(own)}, {"rows": str(rows)}, tmp_path)
+    assert why is None and env["DNFW_RAMGUARD"] == str(own)
+
+
+def test_a_ram_guard_failure_fails_a_passing_step(tmp_path):
+    def run(name, cmd, timeout=7200, env=None):
+        return 0, "PASS every check\nCODEGUARD FAIL: 1 write(s) changed a chunk"
+    ok, detail, _ = G.execute(_step("s"), run)
+    assert not ok and detail.startswith("CODEGUARD FAIL")

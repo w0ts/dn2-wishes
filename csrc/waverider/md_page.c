@@ -15,6 +15,11 @@
 #include "wr_gen.h"
 #include "widgets.h"                   /* 2026-11-09: stock's own widgets (docs/design/ui/widgets.md) */
 
+void wg_label(void *c, int s, const char *name)  /* one copy in the chunk (room, 2026-12-05): widgets.h's, every page's labels */
+{
+    WG_LABEL(c, WG_FONT_LABEL, wg_x(s) + 9, wg_y(s), 1, 0, "XXXX", "%s", name);
+}
+
 typedef unsigned int u32;
 typedef unsigned short u16;
 typedef unsigned char u8;

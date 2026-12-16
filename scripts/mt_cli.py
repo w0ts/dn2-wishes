@@ -76,7 +76,7 @@ def reason(word: int) -> str:
     code, index = word >> 8, word & 0xFF
     return f"{REASONS.get(code, f'code {code}')} (index {index:#x})" if word else "none"
 SLOTS = 63
-ROOM = 0x300000 - 512                          # csrc/multitone/s1.h MT1_CONT_MAX - 512
+ROOM = 0x2F0000 - 512                          # csrc/multitone/s1.h MT1_CONT_MAX - 512 (0x300000 until stage 1 1.1)
 
 
 def container(path: pathlib.Path) -> bytes:

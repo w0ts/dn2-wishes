@@ -179,8 +179,10 @@ def part_modes(build, snap, lay, stock_cfg, ours_cfg):
     rec = lambda: {k: h.L(lay["usbfs_rec"] + 4 * i) for i, k in enumerate(                      # noqa: E731
         ("magic", "setups", "fs", "stock", "none", "portsc", "mode_chose", "entry", "swaps"))}
     dev = h.get_descriptor(1, 18)
+    # (2026-12-12) the record's counts are back (docs/design/system/usb-fs-audio.md section 16)
     fact("fs: the first SETUP records PSPD 00 and mode 5, chose ours", rec()["setups"] == 1 and rec()["fs"] == 1
-         and rec()["mode_chose"] == (5 << 8 | 1) and (rec()["portsc"] >> 26) & 3 == 0, str(rec()))
+         and rec()["mode_chose"] == (5 << 8 | 1) and (rec()["portsc"] >> 26) & 3 == 0 and rec()["entry"] == lay["usbfs_entry"],
+         str(rec()))
     fact("fs: the entry pointer is our copy", h.entry() == lay["usbfs_entry"], f"{h.entry():#x}")
     fact("fs: the device descriptor is stock's (PID 0x1034, 18 bytes)",
          dev is not None and dev[0] == 18 and dev[2] == bytes.fromhex("12010002ef02014035193410010001020301"), str(dev))
@@ -217,6 +219,7 @@ def part_modes(build, snap, lay, stock_cfg, ours_cfg):
     hb = Host(build, snap, lay, speed=2)
     hb.get_descriptor(1, 18)
     fact("hs: the entry stays stock's entry 5, the record says high speed", hb.entry() == STOCK5 and
+         struct.unpack(">I", bytes(hb.m.uc.mem_read(lay["usbfs_rec"] + 0x18, 4)))[0] == 5 << 8 | 0 and
          struct.unpack(">I", bytes(hb.m.uc.mem_read(lay["usbfs_rec"] + 12, 4)))[0] == 1)
     cfg_hs = hb.get_descriptor(2, 0x148)
     fact("hs: the configuration served is stock's, byte for byte", cfg_hs is not None and cfg_hs[0] == 0x148 and cfg_hs[2] == stock_cfg)
@@ -397,9 +400,10 @@ def part_audio(build, snap, lay, stock_cfg):
     fact("fs OUT: each taken packet is posted again as a 392-byte dTD and its feedback as 3 bytes",
          len(fs["reposts"]) > 100 and all((q["tok"] >> 16 & 0x7FFF) == 392 and FS_OUT <= q["buf"] < FS_END for q in fs["reposts"]) and
          all(w[:3] == b"\x00\x00\x0c" for w in fs["fb_after"]), f"{len(fs['reposts'])} reposts")
+    # (2026-12-12) the audio path's counters are back (removed 2026-12-05 for room; docs/design/system/usb-fs-audio.md section 16)
     r = fs["rec"]
-    fact("fs: the record counts the IN packets (1,000 +-), 48 to 49 frames each, none odd", r["in_pkts"] >= 1000 and r["in_min"] == 48 and r["in_max"] in (48, 49)
-         and r["in_odd"] == 0 and r["in_primes"] == 1, str(r))
+    fact("fs: the record counts the IN packets (1,000 +-), 48 to 49 frames each, none odd", r["in_pkts"] >= 1000 and r["in_min"] == 48
+         and r["in_max"] in (48, 49) and r["in_odd"] == 0 and r["in_primes"] == 1, str(r))
     fact("fs: the record counts the OUT packets and bytes, the feedback and its last value 0x000C0000, none odd",
          r["out_done"] > 100 and r["out_bytes"] >= 384 * r["out_done"] and r["out_odd"] == 0 and r["fb_last"] == 0xC0000 and r["fb_odd"] == 0
          and r["out_posts"] == 16 + len(fs["reposts"]), str(r))
@@ -467,7 +471,7 @@ def part_auto(build, snap, lay):
         fact(f"auto, mode {mode}: one switch recorded", h.L(rec + 0x24) == 1 and h.L(rec + 0x2C) == mode, f"{h.L(rec + 0x24)} {h.L(rec + 0x2C)}")
         h.get_descriptor(1, 18)                              # the host re-enumerates: now mode 5 at full speed
         fact(f"auto, mode {mode}: the re-enumeration SETUP gets the full-speed entry", h.entry() == lay["usbfs_entry"] and h.L(MODE) == 5, f"{h.entry():#x}")
-        fact(f"auto, mode {mode}: no second switch while switched", h.L(rec + 0x24) == 1 and h.L(saved_at) == mode)
+        fact(f"auto, mode {mode}: no second switch while switched", h.L(rec + 0x24) == 1 and h.L(MODE) == 5 and h.L(saved_at) == mode)
         h.m.write(0xFC0B0144, struct.pack(">I", h.L(0xFC0B0144) | 0x100))
         h.rig.interrupt(0x100)                               # the host went away: suspend
         fact(f"auto, mode {mode}: unplug puts the saved mode back", h.L(MODE) == mode and h.entry() == stock_entry and h.L(saved_at) == 0,
@@ -496,7 +500,8 @@ def part_auto(build, snap, lay):
         before = h.entry()
         h.get_descriptor(1, 18)
         h.get_descriptor(2, 0x40)
-        fact(f"auto, mode {mode}: a high-speed host changes nothing", h.L(MODE) == mode and h.entry() == before and h.L(saved_at) == 0 and h.L(rec + 0x24) == 0,
+        fact(f"auto, mode {mode}: a high-speed host changes nothing", h.L(MODE) == mode and h.entry() == before and h.L(saved_at) == 0
+             and h.L(rec + 0x24) == 0,
              f"mode {h.L(MODE)} entry {h.entry():#x}")
         del h
         gc.collect()

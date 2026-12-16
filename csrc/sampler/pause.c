@@ -21,7 +21,7 @@
  * 2026-12-01, the install pause (the User: "when we copy a firmware to slot, we should also stop stuff, like we do when we
  * transfer samples"; docs/design/multitone/install-pause.md): the same pause for EVERY slot install, whatever the host
  * sends, from BEGIN through the end of END (its read-back included). Multitone's receiver (csrc/multitone/guestrx.c, the
- * MIDI task; Wishes only, stage 1 has none of it) tells the phase (ip_set): 1 installing (a BEGIN taken), 2 checking
+ * MIDI task; stage 1 has its own box, csrc/multitone/s1ipbox.c, the same line alone) tells the phase (ip_set): 1 installing (a BEGIN taken), 2 checking
  * (END reading the slot back), 3 installed, 4 failed (END's status not 0, a WRITE that failed, the install closed by a
  * hold); each of the install's messages (BEGIN, WRITE, END) stamps ip_last. Nothing latches: the install keeps the pause
  * on while (phase 1) its install is open and its last message came within IP_QUIET (10 s), (phase 2) END runs, at most
@@ -36,19 +36,11 @@
 #define SET_DIRTY ((void (*)(void *))0x4011D5DEu)
 #define FRAMES (*(volatile u32 *)0x4058F8D4u)               /* 1,500 a second */
 #define ACTIVE_FRAMES (1500u * 2u)                          /* a transfer active: a message within the last 2 s */
-/* the box: the canvas counts y up from the bottom (row 63 the top); stock's title bar is y 54..63 */
-#define BOX_X0 2
-#define BOX_X1 125
-#define BOX_Y0 22
-#define BOX_Y1 38
-#define TEXT_Y 28
+/* the one-line box (BOX_*, TEXT_Y) and the install's timings (IP_*): ../multitone/ipbox.h */
 
 extern void cv_fill(void *cv, int x0, int y0, int x1, int y1, int on);
 extern int lc_char_adv(u32 ch);                             /* the font's advance (csrc/livectl/msg.c) */
 
-#define IP_QUIET (1500u * 10u)                              /* an install silent this long: the pause released */
-#define IP_END_MAX (1500u * 120u)                           /* END's read-back, at most (the hosts' END time-out) */
-#define IP_SHOW (1500u * 2u)                                /* INSTALLED / INSTALL FAILED shown */
 /* the box with the install's line: two lines (the canvas's y up from the bottom) */
 #define IP_Y0 13
 #define IP_Y1 42
@@ -92,80 +84,7 @@ void ps_stamp(void)
     ps_msgs++;
 }
 
-/* guestrx.c (the MIDI task): one of the install's messages (BEGIN, WRITE, END) */
-void ip_msg(void)
-{
-    ip_last = FRAMES | 1u;
-}
-
-/* guestrx.c (the MIDI task): the install's phase (SLOT 0: the one already set); the stamp first, then the phase */
-void ip_set(u32 phase, u32 slot)
-{
-    ip_last = FRAMES | 1u;
-    if (slot)
-        ip_slot = slot;
-    if (phase == 1u)
-        ip_starts++;
-    else if (phase >= 3u)
-        ip_ends++;
-    ip_phase = phase;
-}
-
-/* the install's phase while it holds the pause, else 0 (signed ages: a stamp is FRAMES | 1, see ps_poll) */
-static u32 ip_active(u32 *pct)
-{
-    extern u32 mt_rx_progress(u32 *next, u32 *len);         /* (guestrx.c) the install open, its next offset, length */
-    u32 ph = ip_phase, at = ip_last, next = 0, len = 0;
-    if (!ph || !at)
-        return 0;
-    int age = (int)(FRAMES - at);
-    if (ph == 1u) {
-        if (!mt_rx_progress(&next, &len) || age >= (int)IP_QUIET)
-            return 0;
-        *pct = len ? next / (len / 100u + 1u) : 0u;          /* (no overflow; 99 at most until END) */
-        if (*pct > 99u)
-            *pct = 99u;
-        return 1;
-    }
-    if (ph == 2u)
-        return age < (int)IP_END_MAX ? 2u : 0u;
-    return age < (int)IP_SHOW ? ph : 0u;
-}
-
-static char *put_str(char *d, const char *s)
-{
-    while (*s)
-        *d++ = *s++;
-    return d;
-}
-
-static char *put_num(char *d, u32 v)
-{
-    char t[10];
-    int n = 0;
-    do {
-        t[n++] = (char)('0' + v % 10u);
-        v /= 10u;
-    } while (v && n < 10);
-    while (n)
-        *d++ = t[--n];
-    return d;
-}
-
-/* the install's line for PHASE (and PCT) into ip_text */
-static void ip_line(u32 phase, u32 pct)
-{
-    static const char *const WHAT[] = {"", "INSTALLING SLOT ", "CHECKING SLOT ", "INSTALLED SLOT ", "INSTALL FAILED"};
-    char *d = put_str(ip_text, WHAT[phase]);
-    if (phase != 4u)
-        d = put_num(d, ip_slot);
-    if (phase == 1u) {
-        d = put_str(d, "  ");
-        d = put_num(d, pct);
-        *d++ = '%';
-    }
-    *d = 0;
-}
+#include "../multitone/ipbox.h"                             /* ip_msg, ip_set, ip_active, ip_line (shared with stage 1) */
 
 /* once a UI pass (page.c wr_poll, before the meter) -> a transfer active now */
 int ps_poll(void *screen)

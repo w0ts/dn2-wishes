@@ -21,7 +21,13 @@ are records of D counts (the panel's encoder sums), each in its own UI item.
      (KB SETUP), H turned +1: the TUNE list popup opens in the grid (nothing changes), H +30 eaten, +12 two rows: the
      track tuned with the second tuning past 12-TET (OFF first), its cell lit; H pushed: TUNING; A +1: the list over
      it, the tuning kept; A +30 eaten, +6 a row, +6 eaten: the tuning after; NO twice, the state put back (tn_set);
-  6. no fault.
+  6. (2026-12-10, the re-audit) GATER's PATN (16 patterns on a 0..127 knob): slot 1 GATER (ins_isel_pick), INSERT 1, C
+     turned +1: the PATN list popup in the grid, the knob's value kept; C +30 eaten, +12 two rows: the value two
+     patterns on (the middle of its band), its cell lit;
+  7. an A2 filter's MODE (filter 1 ANALOG SVF, record 38: LP12 LP24 BP HP NTCH on a 0..127 record): FLTR 1/4, G +1: the
+     MODE list popup; G +30, +12: two rows, the lit cell two on;
+  8. FILTER 2 ANALOG (its own byte G, FLTR 3/4's G): the same list, FILTER 2's byte moved two modes (filter 1's kept);
+  9. no fault.
 
 Every check prints PASS or FAIL; the last line is PASS or FAIL. Screens: --json's stem + _png/ (popup_open, popup_moved,
 msel_level, f2sel_level, isel_level, kbsetup_tune_open, kbsetup_tune_moved, tuning_tune_open, tuning_tune_moved).
@@ -44,6 +50,7 @@ FRAMES = 0x4058F8D4
 MOD_KEY, FX_KEY, SYN_KEY, FUNC_KEY = (0, 5), (0, 4), (0, 1), (2, 0)     # codes 6, 5, 2, 17
 TRIG_KEY, KEYBOARD, PUSH_H = (0, 0), (2, 1), (5, 7)                     # codes 1, 18, 48
 NO = (1, 3)                                                             # code 12
+DOWN_KEY = (1, 5)                                                       # code 14
 PUSH_A = (5, 0)                                                         # code 41
 LEVEL, KNOB_A, KNOB_E, KNOB_H = 8, 0, 4, 7                              # panel encoder channels
 MSEL_VT, MSEL_CURSOR = 0x401DFDE8, 420                                  # stock's MachineListView, its cursor row
@@ -276,8 +283,88 @@ def main() -> int:
     else:
         check("5. the tunings' list: no tune.c in this build", False)
 
+    import struct
+    track = m.read(0x42432A6C, 1)[0] & 15
+    kit = struct.unpack(">I", bytes(m.read(0x800052A0, 4)))[0]
+    snd = kit + 52 + 1163 * track
+    KNOB_C, KNOB_G = 2, 6
+
+    # 6. (2026-12-10) GATER's PATN in the grid (csrc/inserts/ins.c patn_move)
+    if "ins_isel_pick" in fn and "ins_kv" in lay:
+        panel.tap(TRIG_KEY, after=20_000_000)
+        guest(m, fn["ins_isel_pick"], 0, 11)
+        kv = lay["ins_kv"] + ((track * 2 + 0) * 14 + 11) * 6 + 1        # ins_kv[t][slot 0][GATER][PATN]
+        m.write(kv, bytes([4]))                                          # 16TH, the middle of its band
+        panel.tap(FX_KEY, after=10_000_000)
+        panel.tap(FX_KEY, after=30_000_000)
+        turn(KNOB_C, 1)
+        g7 = glass()
+        shot("gater_patn_open")
+        up7, at7, v7 = popup_up(), lit_cell(g7), m.read(kv, 1)[0]
+        check("6. INSERT 1 GATER: C turned, the PATN list popup up in the grid, PATN kept", up7 == 1 and at7 == 0
+              and v7 == 4, f"wpop_shown {up7}, lit {at7}, PATN {v7}")
+        turn(KNOB_C, 30)
+        turn(KNOB_C, 12)
+        g7b = glass()
+        shot("gater_patn_moved")
+        v7b = m.read(kv, 1)[0]
+        check("6. C +30 eaten, +12 two rows: PATN two patterns on (4TH, the middle of its band), its cell lit",
+              v7b == 2 * 8 + 4 and lit_cell(g7b) == 2, f"PATN {v7b}, lit {lit_cell(g7b)}")
+        panel.tap(NO, after=20_000_000)
+        guest(m, fn["ins_isel_pick"], 0, 0)                             # (back as found: slot 1 OFF)
+    else:
+        check("6. GATER's PATN list: no ins_isel_pick / ins_kv in this build", False)
+
+    # 7. an A2 filter's MODE on filter 1's FLTR 1/4 (csrc/waverider/page.c flt_cell)
+    f1_was = m.read(snd + 0xDF, 1)[0]
+    m.write(snd + 0xDF, bytes([7]))                                      # ANALOG SVF (an A2 filter: types 7..11)
+    panel.tap(TRIG_KEY, after=20_000_000)
+    panel.tap((0, 2), after=30_000_000)                                  # [FLTR]: FLTR 1/4
+    turn(KNOB_G, 1)
+    g8 = glass()
+    shot("a2_mode_open")
+    up8, at8 = popup_up(), lit_cell(g8)
+    check("7. filter 1 ANALOG SVF, FLTR 1/4: G turned, the MODE list popup up in the grid", up8 == 1 and at8 is not None,
+          f"wpop_shown {up8}, lit {at8}")
+    sg = 1 if at8 is None or at8 <= 2 else -1                            # (toward the far end of the five)
+    turn(KNOB_G, 30 * sg)
+    turn(KNOB_G, 12 * sg)
+    g8b = glass()
+    shot("a2_mode_moved")
+    check("7. G 30 counts eaten, 12 more two rows: the mode two on, its cell lit",
+          at8 is not None and lit_cell(g8b) == at8 + 2 * sg, f"lit {at8} -> {lit_cell(g8b)}")
+    panel.tap(NO, after=20_000_000)
+
+    # 8. FILTER 2 ANALOG: its own byte (csrc/filter2/f2_page.c list_move)
+    scratch = lay["f2_tcell"] + 2 * 14 * 16
+    f2 = bytes([7, 0, 0, 64, 64, 127, 0, 0, 100, 0, 0, 0, 127, 0, 0, 1, 0, 127, 0, 2])   # ANALOG, G (MODE) 0
+    m.write(scratch, f2)
+    rc9 = guest(m, lay["wish_put"], snd, 0x15, scratch, len(f2)) & 0xFFFFFFFF
+    m.write(scratch, bytes(28))
+    panel.tap(TRIG_KEY, after=20_000_000)
+    panel.tap((0, 2), after=30_000_000)
+    panel.tap((0, 2), after=30_000_000)
+    panel.tap(DOWN_KEY, after=30_000_000)                                # FLTR 3/4: FILTER 2's first page
+    turn(KNOB_G, 1)
+    g9 = glass()
+    shot("f2_mode_open")
+    up9, at9 = popup_up(), lit_cell(g9)
+    turn(KNOB_G, 30)
+    turn(KNOB_G, 12)
+    g9b = glass()
+    shot("f2_mode_moved")
+    n9 = guest(m, lay["wish_get"], snd, 0x15, scratch, 28) & 0xFFFFFFFF
+    got9 = bytes(m.read(scratch, 28))
+    m.write(scratch, bytes(28))
+    check("8. FILTER 2 ANALOG, FLTR 3/4: G turned, the MODE list popup up (MODE 0 lit)", rc9 == 0 and up9 == 1 and at9 == 0,
+          f"put {rc9}, wpop_shown {up9}, lit {at9}")
+    check("8. G +30 eaten, +12 two rows: FILTER 2's MODE byte in the third mode's band (BP), its cell lit",
+          n9 == 20 and got9[1] * 5 // 127 == 2 and lit_cell(g9b) == 2, f"byte {got9[1]}, lit {lit_cell(g9b)}")
+    panel.tap(NO, after=20_000_000)
+    m.write(snd + 0xDF, bytes([f1_was]))
+
     faults = getattr(m.m, "faults", [])
-    check("6. no fault", not faults, str(faults[:3]))
+    check("9. no fault", not faults, str(faults[:3]))
     failed = [n for n, ok in results if not ok]
     report["results"] = results
     if a.json:
@@ -285,7 +372,8 @@ def main() -> int:
     print(f"{len(results) - len(failed)}/{len(results)} passed", flush=True)
     print(("FAIL: " + "; ".join(failed[:6])) if failed else
           "PASS: the lists in two columns at stock's SETTINGS rate: the popup's grid, its knob and LEVEL/DATA, "
-          "MACHINE SEL, FILTER 2 SEL, INSERT SEL, the tunings (KB SETUP's H, TUNING's A)", flush=True)
+          "MACHINE SEL, FILTER 2 SEL, INSERT SEL, the tunings (KB SETUP's H, TUNING's A), GATER's PATN, the A2 filters' "
+          "MODE (filter 1 and FILTER 2)", flush=True)
     return 1 if failed else 0
 
 

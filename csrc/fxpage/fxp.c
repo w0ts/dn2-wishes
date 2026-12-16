@@ -70,7 +70,6 @@ u8 fxp_v[2][8] __attribute__((section(".data")));       /* [page - 1][place]: th
 u32 fxp_gen __attribute__((section(".data"))) = 0;      /* moves on every change: the link sends */
 int fxp_up __attribute__((section(".data"))) = 0;       /* page 2 up: 0 none, PAGE_DELAY or PAGE_REVERB */
 static int seen __attribute__((section(".data"))) = 0;  /* the page stock drew this time (0 none, or not ours) */
-static int tagged __attribute__((section(".data"))) = 0;    /* fxp_draw drew the 1/2 tag this frame (fxp_tag_again) */
 static int armed __attribute__((section(".data"))) = 0; /* FUNC went down on one of our pages and nothing since */
 static int want __attribute__((section(".data"))) = 0;  /* UP / DOWN from a page 2: the page whose page 2 opens once
                                                          * stock has drawn it (fxp_draw) */
@@ -154,11 +153,64 @@ void fxp_set_record(const u8 *f)
 #define FXP_WORDS 12
 #include "fxp_derive.h"
 
-static u32 fbits(float f)
+/* 2026-12-05 (Wishes 1.0.1: EXCEPTION V0B, a Line-F trap, at fxp_words + 2 on the DN2): the DN2's ColdFire, an
+ * MCF5441x, has NO floating-point unit, and this used to be float C (-mcpu=5475 compiled it to FPU instructions,
+ * which the emulator's generic m68k core ran). Now integers only: a value is held as an integer V at the scale
+ * 2^-FXP_Q (the constants of fxp_derive.h, exact there), and each float32 operation of the formulas is the exact
+ * integer result rounded to 24 significant bits (r24: to nearest, ties to even, as the FPU's fsmul / fsadd did and
+ * numpy's float32 does). test/test_fxpage.py holds every knob of every parameter to the design and to the old float
+ * formulas, bit for bit. All values here are normal floats (no zero but 0 itself, no subnormal, no overflow). */
+#define FX_ONE (1u << FXP_Q)                    /* 1.0 at the scale */
+#define F_ONE  0x3F800000u                      /* float32 1.0 */
+
+/* the top set bit of V > 0 */
+static int top(u32 v)
 {
-    union { float f; u32 u; } x;
-    x.f = f;
-    return x.u;
+    int p = 31;
+    while (!(v >> p))
+        p--;
+    return p;
+}
+
+/* V rounded to 24 significant bits (to nearest, ties to even), at V's own scale */
+static u32 r24(u32 v)
+{
+    if (!v || top(v) < 24)
+        return v;
+    int s = top(v) - 23;
+    u32 rem = v & ((1u << s) - 1), half = 1u << (s - 1);
+    v -= rem;
+    if (rem > half || (rem == half && (v >> s & 1)))
+        v += 1u << s;
+    return v;
+}
+
+/* the float32 bits of V x 2^-Q (V of 24 significant bits at most, from r24; 0 gives 0.0) */
+static u32 pack(u32 v, int q)
+{
+    if (!v)
+        return 0;
+    int p = top(v);
+    u32 m = p >= 23 ? v >> (p - 23) : v << (23 - p);
+    return (u32)(p - q + 127) << 23 | (m & 0x7FFFFFu);
+}
+
+/* K x C: one float32 multiply of the knob K by the constant C (fixed), rounded */
+static u32 mul(int k, u32 c)
+{
+    return r24((u32)k * c);
+}
+
+/* WDTH's two words, (1 + x) / 2 and (1 - x) / 2 of x = K x C: each sum rounded, the halving exact */
+static void width(u32 *w, int k, int def, u32 c)
+{
+    w[0] = F_ONE;
+    w[1] = 0;
+    if (k != def) {
+        u32 x = mul(k, c);
+        w[0] = pack(r24(FX_ONE + x), FXP_Q + 1);
+        w[1] = pack(r24(FX_ONE - x), FXP_Q + 1);
+    }
 }
 
 void fxp_words(u32 *w)
@@ -169,30 +221,15 @@ void fxp_words(u32 *w)
     const u8 *d = fxp_v[0];
     w[0] = fxp_gen;
     w[1] = xd_kf_bits[d[1] & 127];
-    float kn = d[2] == XD_KN_DEF ? XD_KNEE_F : (float)d[2] * XD_KN_STEP_F + XD_KN_LO_F;
-    w[2] = fbits(kn);
-    float wl = 1.0f, wr = 0.0f;
-    if (d[3] != XD_WD_DEF) {
-        float x = (float)d[3] * XD_WD_K_F;
-        wl = (1.0f + x) * 0.5f;
-        wr = (1.0f - x) * 0.5f;
-    }
-    w[3] = fbits(wl);
-    w[4] = fbits(wr);
-    w[5] = fbits(d[4] == XD_IN_DEF ? 0.0f : ((float)d[4] - 64.0f) * XD_IN_K_F);
+    w[2] = d[2] == XD_KN_DEF ? XD_KNEE_BITS : pack(r24(mul(d[2], XD_KN_STEP_Q) + XD_KN_LO_Q), FXP_Q);
+    width(w + 3, d[3], XD_WD_DEF, XD_WD_K_Q);
+    int n = (int)d[4] - 64;                     /* (k - 64) x IN_K: 0 at the default */
+    w[5] = n < 0 ? pack(mul(-n, XD_IN_K_Q), FXP_Q) | 0x80000000u : pack(mul(n, XD_IN_K_Q), FXP_Q);
     const u8 *r = fxp_v[1];                     /* the Reverb engine's: sd f wl wr (dnfw.fdn8.design.derive) */
     w[6] = fxp_gen;
-    w[7] = fbits(r[0] == FD_DF_DEF ? 1.0f : (float)r[0] * FD_DF_K_F);
-    w[8] = fbits(r[2] == FD_FZ_DEF ? 0.0f : (float)r[2] * FD_FZ_K_F);
-    wl = 1.0f;
-    wr = 0.0f;
-    if (r[1] != FD_WD_DEF) {
-        float x = (float)r[1] * FD_WD_K_F;
-        wl = (1.0f + x) * 0.5f;
-        wr = (1.0f - x) * 0.5f;
-    }
-    w[9] = fbits(wl);
-    w[10] = fbits(wr);
+    w[7] = r[0] == FD_DF_DEF ? F_ONE : pack(mul(r[0], FD_DF_K_Q), FXP_Q);
+    w[8] = r[2] == FD_FZ_DEF ? 0 : pack(mul(r[2], FD_FZ_K_Q), FXP_Q);
+    width(w + 9, r[1], FD_WD_DEF, FD_WD_K_Q);
     w[11] = (u32)chr_get();                     /* the chorus send's TYPE (dnfw.inserts.design.JS_TYPE) */
     chr_sent = (int)w[11];
 }
@@ -265,19 +302,6 @@ void fxp_begin(void)
 {
     seen = 0;
     chr_seen = 0;
-    tagged = 0;
-}
-
-/* page.c wr_screen, after stock's pop-up view is drawn again over our page (upstream v0.80): on the send pages that
- * view's strip stays up as the title bar, so it covered the 1/2 tag for good (v1.0.0's updown, measured 2026-12-03);
- * the tag again, on the frames fxp_draw drew it only. While a stock read-out is up there, the tag covers its last
- * 25 pixels, as before v0.80 */
-static void tag(void *c, int n);
-
-void fxp_tag_again(void *c)
-{
-    if (tagged)
-        tag(c, 1);
 }
 
 /* page.c wr_cell: stock drew cell ID (the Chorus page's DPTH: that page is up) */
@@ -419,16 +443,14 @@ static void fill(void *c, int x0, int y0, int x1, int y1, int on)
     cv_fill(c, x0, y0, x1, y1, on);             /* (2026-11-17) the same pixels a column word at a time: page.c */
 }
 
-#define TAG_X0 103                              /* the title bar's right end (stock's bar is y 54..63) */
-#define TAG_Y0 54
-
-/* the small tag, light digits on a dark box in the stock title bar: 1/2 or 2/2 */
-static void tag(void *c, int n)
-{
-    fill(c, TAG_X0, TAG_Y0, 127, 63, 0);
-    char s[4] = {(char)('0' + n), '/', '2', 0};
-    WG_TEXT(c, 0x44508ED8u, TAG_X0 + 12, TAG_Y0 + 2, 2, "%s", s);   /* the grid's label font (page.c FONT) */
-}
+/* The page dots (the User, 2026-12-12: the "1/2" tag covered stock's tempo in the title bar, so it is gone; "page
+ * dots, the way our machine pages do"). One column, x 125..127, as stock's send pages draw it (one dot a page, the
+ * page's filled); a page 2 is one dot more at its end, the way FILTER 2, AMP and FX extend the same column (csrc/
+ * waverider/dots.c reads and redraws it): page 1 shows stock's dots and the extra one, unlit, so FUNC's page 2 is
+ * seen; page 2 lights it (its own fills wipe the column, so the dots are read before them). A second column beside
+ * the first was not used: the places' labels reach x 120, and the star, FUNC and the other pages know one column only. */
+extern int wr_dots_read(void *c, int *at);
+extern void wr_dots_draw(void *c, int n, int at);
 
 /* a place's value in its unit (md_page.c mu_fxp, dnfw.engines.units _fxp_units: 2026-11-13, the User: no bare
  * 0..127): SLEW ms, KNEE dB, INPT signed %, DIFF %; a place without one in % */
@@ -480,9 +502,11 @@ void fxp_draw(void *c)
         fxp_up = 0;                             /* stock moved to another page (or the TYPE is stock's) */
     if (!seen)
         return;
+    int dots_at, dots_n = wr_dots_read(c, &dots_at);    /* (before page 2's fills clear the column) */
+    if (!dots_n)
+        dots_n = 3;                             /* (stock's send pages: Delay, Reverb, Chorus) */
     if (!fxp_up) {
-        tag(c, 1);
-        tagged = 1;
+        wr_dots_draw(c, dots_n + 1, dots_at);   /* page 1: the extra dot unlit */
         return;
     }
     const struct fxp_param *p = table(fxp_up);
@@ -496,5 +520,5 @@ void fxp_draw(void *c)
         const char *vt = (smp_values_held() || s == touched) ? text(fxp_up, s, fxp_v[g][s]) : 0;
         wg_label(c, s, vt ? vt : p[s].label);
     }
-                                                /* (2026-11-12, the User: no tag on page 2 "2/2": the page's own title says it) */
+    wr_dots_draw(c, dots_n + 1, dots_n);        /* (page 2 has no tag: its own title says it) the extra dot lit */
 }

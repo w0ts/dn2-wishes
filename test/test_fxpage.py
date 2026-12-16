@@ -20,6 +20,12 @@ HARNESS = r"""
 /* cv_fill lives in csrc/waverider/page.c (the firmware's one rectangle fill, 2026-11-17); the page's drawing is
  * never run here, so a stand-in only links it (as test_inserts_c) */
 void cv_fill(void *cv, int x0, int y0, int x1, int y1, int on) { (void)cv; (void)x0; (void)y0; (void)x1; (void)y1; (void)on; }
+/* csrc/waverider/dots.c: the page dots' column (the send pages add one dot) */
+int wr_dots_read(void *c, int *at) { (void)c; *at = 0; return 3; }
+void wr_dots_draw(void *c, int n, int at) { (void)c; (void)n; (void)at; }
+/* (2026-12-05) one copy in the chunk outside fxp.c (room): waverider/md_page.c's wg_label; the page is never drawn here,
+ * so a stand-in only links it (as test_inserts_c, 19b67659) */
+void wg_label(void *c, int s, const char *name) { (void)c; (void)s; (void)name; }
 
 #include <stdio.h>
 typedef unsigned int u32;
@@ -133,10 +139,193 @@ def test_a_project_that_never_touched_the_page_sends_the_constants(exe):
     assert first[7:11] == [fbits(1.0), fbits(0.0), fbits(1.0), fbits(0.0)]
 
 
+# 2026-12-05 (Wishes 1.0.1, the V0B crash): fxp_words was float C, and the DN2's ColdFire (MCF5441x) has no FPU: it
+# trapped (Line-F) at its first FPU instruction. It is integer C now; these are the old float formulas, as v1.0's
+# fxp.c had them, compiled for the host's FPU (each operation rounded to float32, no fused multiply-add), to show
+# the integer code gives the same bits for every value of every knob.
+OLD = r"""
+#include <stdio.h>
+#include <string.h>
+typedef unsigned int u32;
+static u32 fbits(float f) { u32 u; memcpy(&u, &f, 4); return u; }
+int main(void)
+{
+    unsigned d1, d2, d3, d4, r0, r1, r2;
+    while (scanf("%u %u %u %u %u %u %u", &d1, &d2, &d3, &d4, &r0, &r1, &r2) == 7) {
+        u32 w[11];
+        float kn = d2 == XD_KN_DEF ? XD_KNEE_F : (float)d2 * XD_KN_STEP_F + XD_KN_LO_F;
+        w[2] = fbits(kn);
+        float wl = 1.0f, wr = 0.0f;
+        if (d3 != XD_WD_DEF) { float x = (float)d3 * XD_WD_K_F; wl = (1.0f + x) * 0.5f; wr = (1.0f - x) * 0.5f; }
+        w[3] = fbits(wl); w[4] = fbits(wr);
+        w[5] = fbits(d4 == XD_IN_DEF ? 0.0f : ((float)d4 - 64.0f) * XD_IN_K_F);
+        w[7] = fbits(r0 == FD_DF_DEF ? 1.0f : (float)r0 * FD_DF_K_F);
+        w[8] = fbits(r2 == FD_FZ_DEF ? 0.0f : (float)r2 * FD_FZ_K_F);
+        wl = 1.0f; wr = 0.0f;
+        if (r1 != FD_WD_DEF) { float x = (float)r1 * FD_WD_K_F; wl = (1.0f + x) * 0.5f; wr = (1.0f - x) * 0.5f; }
+        w[9] = fbits(wl); w[10] = fbits(wr);
+        printf("%u %u %u %u %u %u %u %u\n", w[2], w[3], w[4], w[5], w[7], w[8], w[9], w[10]);
+    }
+    return 0;
+}
+"""
+
+
+def _old_defines() -> list[str]:
+    import numpy as np
+
+    def f(x) -> str:
+        return float(np.float32(x)).hex() + "f"
+    return [f"-DXD_KNEE_F={f(XD.KNEE)}", f"-DXD_KN_STEP_F={f(XD.KN_STEP)}", f"-DXD_KN_LO_F={f(XD.KN_LO)}",
+            f"-DXD_WD_K_F={f(XD.WD_K)}", f"-DXD_IN_K_F={f(XD.IN_K)}", f"-DXD_KN_DEF={XD.KN_DEF}",
+            f"-DXD_WD_DEF={XD.WD_DEF}", f"-DXD_IN_DEF={XD.IN_DEF}", f"-DFD_DF_K_F={f(FD.DF_K)}",
+            f"-DFD_WD_K_F={f(FD.WD_K)}", f"-DFD_FZ_K_F={f(FD.FZ_K)}", f"-DFD_DF_DEF={FD.DF_DEF}",
+            f"-DFD_WD_DEF={FD.WD_DEF}", f"-DFD_FZ_DEF={FD.FZ_DEF}"]
+
+
+def test_every_knob_is_the_old_float_formulas_bits(exe, tmp_path):
+    """each word depends on one knob: every knob 0..127 (all seven at once, then each alone at the others'
+    defaults) gives the old float code's bits, and the design's"""
+    cc = shutil.which("cc") or shutil.which("clang") or shutil.which("gcc")
+    (tmp_path / "old.c").write_text(OLD)
+    r = subprocess.run([cc, "-O0", "-ffp-contract=off", *_old_defines(), "-o", str(tmp_path / "old"),
+                        str(tmp_path / "old.c")], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr[-1500:]
+    dflt = (XD.SL_DEF, XD.KN_DEF, XD.WD_DEF, XD.IN_DEF, FD.DF_DEF, FD.WD_DEF, FD.FZ_DEF)
+    cases = [(k,) * 7 for k in range(128)]
+    for i in range(1, 7):
+        cases += [dflt[:i] + (k,) + dflt[i + 1:] for k in range(128)]
+    old = run(tmp_path / "old", cases)
+    new = run(exe, cases)[1:]
+    assert len(old) == len(new) == len(cases)
+    for c, o, n in zip(cases, old, new):
+        assert [n[2], n[3], n[4], n[5], n[7], n[8], n[9], n[10]] == o, c
+        assert n[2:6] == [fbits(x) for x in XD.derive(*c[:4])[1:]], c
+        assert n[7:11] == [fbits(x) for x in FD.derive(*c[4:])], c
+
+
+class LineF(Exception):
+    """the emulated ColdFire met an FPU instruction (0xF2xx / 0xF3xx) in our code: the DN2's MCF5441x, with no FPU,
+    takes EXCEPTION V0B (Line-F) there"""
+
+
+class ColdFire:
+    """the committed C chunk (src/dnfw/mods/waverider_code.json) in Unicorn's ColdFire, its functions called as a jsr
+    would. Unicorn's core HAS an FPU: a code hook over the chunk's text traps every FPU instruction as the DN2 does.
+    chr_get's wish_get is a stub answering the chorus TYPE asked (JUNO 1, STOCK no field) for the playing kit."""
+
+    CHR_KIT = 0x42C5B9AC                        # fxp.c CHR_KIT: the kit the sequencer plays (wish.h WISH_KIT_PLAYING)
+    STACK, RET, SCRATCH = 0x46A00000, 0x46A00F00, 0x46A01000
+
+    def __init__(self, image: bytes | None = None):
+        from unicorn import UC_ARCH_M68K, UC_HOOK_CODE, UC_MODE_BIG_ENDIAN, Uc
+        from unicorn.m68k_const import UC_CPU_M68K_CFV4E
+        spec = __import__("json").loads((ROOT / "src/dnfw/mods/waverider_code.json").read_text())
+        self.sym, lay = spec["c_text_symbols"], spec["layout"]
+        self.wish_edits = lay["wish_edits"]
+        load = spec["c_chunk"]["load"]
+        self.uc = Uc(UC_ARCH_M68K, UC_MODE_BIG_ENDIAN)
+        self.uc.ctl_set_cpu_model(UC_CPU_M68K_CFV4E)
+        self.uc.mem_map(0x40000000, 0x08000000)                     # the DDR, zeroed
+        self.uc.mem_write(load, image if image is not None else bytes.fromhex(spec["c_chunk"]["code"]))
+        self.uc.mem_write(self.RET, bytes.fromhex("4e71"))          # nop: the return address, never run
+        self.fault = None
+        self.uc.hook_add(UC_HOOK_CODE, self._fline, begin=load, end=lay["c_text_end"] - 1)
+        self.juno(False)
+
+    def _fline(self, uc, address, size, user):
+        if uc.mem_read(address, 1)[0] in (0xF2, 0xF3):
+            self.fault = address
+            uc.emu_stop()
+
+    def juno(self, on: bool):
+        """the playing kit's chorus TYPE: wish_get(kit, tag, out, max) -> 1 with *out = 1 (JUNO), or -1 (no field)"""
+        stub = "206f000c10bc00017001" if on else "70ff"             # movea.l 12(sp),a0; move.b #1,(a0); moveq #1,d0
+        at = self.sym["wish_get"]
+        self.uc.mem_write(at, bytes.fromhex(stub + "4e75"))
+        self.uc.ctl_remove_cache(at, at + 16)      # (Unicorn would run the stub it translated before)
+        self.uc.mem_write(self.CHR_KIT, struct.pack(">I", 0x40800000))
+        edits = struct.unpack(">I", self.uc.mem_read(self.wish_edits, 4))[0]
+        self.uc.mem_write(self.wish_edits, struct.pack(">I", edits + 1))   # a record changed: chr_get reads it again
+
+    def call(self, name: str, *args: int) -> int:
+        from unicorn.m68k_const import UC_M68K_REG_A7, UC_M68K_REG_D0
+        frame = struct.pack(">I", self.RET) + b"".join(struct.pack(">I", a & 0xFFFFFFFF) for a in args)
+        self.uc.mem_write(self.STACK, frame)
+        self.uc.reg_write(UC_M68K_REG_A7, self.STACK)
+        self.uc.emu_start(self.sym[name], self.RET, count=2_000_000)
+        if self.fault is not None:
+            raise LineF(f"{self.fault:#010x}: FPU instruction (EXCEPTION V0B on the DN2), in {name}")
+        return self.uc.reg_read(UC_M68K_REG_D0)
+
+    def words(self, knobs) -> list[int]:
+        """fxp_set_record with the seven knobs (d1..d4 of the Delay page, r0..r2 of the Reverb page), fxp_active,
+        then fxp_words: [active, w0..w11]"""
+        f = bytearray(16)
+        f[1:5], f[8:11] = bytes(knobs[:4]), bytes(knobs[4:])
+        self.uc.mem_write(self.SCRATCH, bytes(f))
+        self.call("fxp_set_record", self.SCRATCH)
+        active = self.call("fxp_active")
+        self.call("fxp_words", self.SCRATCH + 0x40)
+        return [active] + list(struct.unpack(">12I", self.uc.mem_read(self.SCRATCH + 0x40, 48)))
+
+
+def _coldfire(image: bytes | None = None) -> ColdFire:
+    pytest.importorskip("unicorn")
+    return ColdFire(image)
+
+
+def test_the_coldfire_code_gives_the_designs_bits_for_every_knob():
+    """the committed ColdFire code itself (not a host build): every knob 0..127 of the seven, STOCK and JUNO, gives
+    the design's words, w11 the TYPE, fxp_active 1 off the defaults or with JUNO; no FPU instruction runs (v1.0 ran
+    one here at the first call: EXCEPTION V0B on the DN2 with JUNO or any page-2 value changed)"""
+    cf = _coldfire()
+    dflt = (XD.SL_DEF, XD.KN_DEF, XD.WD_DEF, XD.IN_DEF, FD.DF_DEF, FD.WD_DEF, FD.FZ_DEF)
+    cases = [dflt] + [(k,) * 7 for k in range(128)]
+    for i in range(1, 7):
+        cases += [dflt[:i] + (k,) + dflt[i + 1:] for k in range(128)]
+    for juno in (False, True):
+        cf.juno(juno)
+        for c in cases:
+            got = cf.words(c)
+            assert got[2:7] == [fbits(x) for x in XD.derive(*c[:4])], (juno, c)
+            assert got[8:12] == [fbits(x) for x in FD.derive(*c[4:])], (juno, c)
+            assert got[12] == int(juno), (juno, c)
+            assert got[0] == int(juno or c != dflt), (juno, c)
+
+
+def test_the_line_f_trap_catches_an_fpu_instruction():
+    """the negative control: v1.0's first FPU instruction (fmovem.d %fp2,(%sp), at fxp_words + 2 there) planted at
+    fxp_words' entry is caught, with JUNO, as the DN2 caught it"""
+    spec = __import__("json").loads((ROOT / "src/dnfw/mods/waverider_code.json").read_text())
+    image = bytearray.fromhex(spec["c_chunk"]["code"])
+    at = spec["c_text_symbols"]["fxp_words"] - spec["c_chunk"]["load"]
+    image[at:at + 4] = bytes.fromhex("f217f020")
+    cf = _coldfire(bytes(image))
+    cf.juno(True)
+    dflt = (XD.SL_DEF, XD.KN_DEF, XD.WD_DEF, XD.IN_DEF, FD.DF_DEF, FD.WD_DEF, FD.FZ_DEF)
+    with pytest.raises(LineF, match=f"{spec['c_text_symbols']['fxp_words']:#010x}"):
+        cf.words(dflt)
+
+
+def test_fxp_has_no_float():
+    """the DN2's ColdFire has no FPU: no float or double in the send pages' C (fxp.c, its headers)"""
+    import re
+    for p in (ROOT / "csrc" / "fxpage").glob("*.[ch]"):
+        code = re.sub(r"/\*.*?\*/|//[^\n]*", "", p.read_text(), flags=re.S)
+        assert not re.search(r"\b(float|double)\b|\d\.\d*f?\b|0x1\.[0-9a-f]+p", code), p.name
+
+
 TAP = r"""
 /* cv_fill lives in csrc/waverider/page.c (the firmware's one rectangle fill, 2026-11-17); the page's drawing is
  * never run here, so a stand-in only links it (as test_inserts_c) */
 void cv_fill(void *cv, int x0, int y0, int x1, int y1, int on) { (void)cv; (void)x0; (void)y0; (void)x1; (void)y1; (void)on; }
+/* csrc/waverider/dots.c: the page dots' column (the send pages add one dot) */
+int wr_dots_read(void *c, int *at) { (void)c; *at = 0; return 3; }
+void wr_dots_draw(void *c, int n, int at) { (void)c; (void)n; (void)at; }
+/* (2026-12-05) one copy in the chunk outside fxp.c (room): waverider/md_page.c's wg_label; the page is never drawn here,
+ * so a stand-in only links it (as test_inserts_c, 19b67659) */
+void wg_label(void *c, int s, const char *name) { (void)c; (void)s; (void)name; }
 
 #include <stdio.h>
 typedef unsigned int u32;
@@ -335,6 +524,12 @@ ACTIVE = r"""
 /* cv_fill lives in csrc/waverider/page.c (the firmware's one rectangle fill, 2026-11-17); the page's drawing is
  * never run here, so a stand-in only links it (as test_inserts_c) */
 void cv_fill(void *cv, int x0, int y0, int x1, int y1, int on) { (void)cv; (void)x0; (void)y0; (void)x1; (void)y1; (void)on; }
+/* csrc/waverider/dots.c: the page dots' column (the send pages add one dot) */
+int wr_dots_read(void *c, int *at) { (void)c; *at = 0; return 3; }
+void wr_dots_draw(void *c, int n, int at) { (void)c; (void)n; (void)at; }
+/* (2026-12-05) one copy in the chunk outside fxp.c (room): waverider/md_page.c's wg_label; the page is never drawn here,
+ * so a stand-in only links it (as test_inserts_c, 19b67659) */
+void wg_label(void *c, int s, const char *name) { (void)c; (void)s; (void)name; }
 
 #include <stdio.h>
 typedef unsigned int u32;

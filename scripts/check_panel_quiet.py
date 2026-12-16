@@ -16,6 +16,7 @@ write, one in a comment, an assembly one; each must be judged as stated), so a s
 
 from __future__ import annotations
 
+import os
 import pathlib
 import re
 import sys
@@ -103,7 +104,7 @@ def check_text(name: str, text: str) -> list[str]:
 def scan(root: pathlib.Path) -> tuple[list[str], list[str]]:
     """-> (the accesses found, as file:line; the problems)"""
     found, bad = [], []
-    for p in sorted((root / "csrc").rglob("*")):
+    for p in sorted(pathlib.Path(d, n) for d, _, ns in os.walk(root / "csrc", followlinks=True) for n in ns):   # (follows the kit symlinks into third_party/multitone)
         if p.suffix not in SUFFIXES or not p.is_file():
             continue
         text = p.read_text(errors="replace")

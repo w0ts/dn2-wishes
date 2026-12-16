@@ -43,10 +43,12 @@ KB_ON = 0x42432A9C                      # KEYBOARD on (emu_coupled_stocknote.py)
 TAP_TICKS, AFTER_TICKS, SETTLE_TICKS = 8, 30, 90
 OURS = ("AMP", "FX", "FLTR")            # the keys with pages of ours: their steps' glass compared with the key's
 # the build's pages, each key (2026-11-22: FLTR 3, FILTER 2's page after stock's two: csrc/filter2/f2.c; 2026-11-25
-# FILTER 2 like filter 1: FLTR 4, its 3/4 and 4/4 after stock's two)
+# FILTER 2 like filter 1: FLTR 4, its 3/4 and 4/4 after stock's two; 2026-12-11: only with a FILTER 2 type, set by main)
 # (2026-11-28: FX 2, FX 1/2 stock's and 2/2 INSERT 1: INSERT 2 gone with the FX 1/3 swaps, csrc/inserts/ins.c PAGES)
 PAGES = {"TRIG": 2, "SYN": 3, "FLTR": 4, "MOD": 3, "AMP": 2, "FX": 2, "SEND": 3}
 TITLE_ROWS = 10
+TEMPO_X = 103                           # the title bar's right end (stock's tempo): x from here, rows above TITLE_ROWS
+UI_TRACK = 0x42432A6C                   # the UI's track byte (low 4 bits; emu_f2_page.py)
 
 
 def key_of(code: int) -> tuple[int, int]:
@@ -248,11 +250,17 @@ def measure(r: Rig, rep: dict, names) -> Pages:
 def sets(r: Rig, rep: dict, pg: Pages) -> None:
     """the two sets of pages never mixed (the User, 2026-11-20: "stays within the FUNC / no-FUNC pages: no mixing of
     groups"): on a page 2 (the FUNC tap) the arrows step among the page 2s only.
-    The send pages with Delay XDLY and Reverb FDN8 (their TYPE knobs G turned left): titles tell the pages (page 1
-    carries the 1/2 tag). The track FX pages with FUZZ in INSERT 1 (ins_sel written: the page's structure only): the
+    The send pages with Delay XDLY and Reverb FDN8 (their TYPE knobs G turned left): the glass under the title bar tells
+    the pages (page 1 has the extra, unlit dot, page 2 lights it: csrc/fxpage/fxp.c). The track FX pages with FUZZ in INSERT 1 (ins_sel written: the page's structure only): the
     glass tells the insert's page 2 ("PG 2" at A); since 2026-11-28 (FX 1/3's swaps) INSERT 1 is the only insert page,
     so the arrows on its page 2 stay there"""
     res: dict = {}
+
+    def sid() -> int:                           # a send page's identity: the glass under the title bar, left of the tempo
+        # (the title bar shows the project's name and stock's tempo; since 2026-12-12 no tag tells the pages apart)
+        import zlib
+        px = sorted((x, y) for x, y in r.P.lit(r.settled()) if x < TEMPO_X and y >= TITLE_ROWS)
+        return zlib.crc32(repr(px).encode())
 
     def delay() -> None:                        # FUNC + FX, then UP to the first send page (stock stops there)
         enter(r, "SEND")
@@ -263,32 +271,44 @@ def sets(r: Rig, rep: dict, pg: Pages) -> None:
             r.turn(6, 20)
         r.p.run_ticks(250)
     delay()
+    gs = r.settled()                            # (the Delay's page 1 with stock's TYPE: the pixels the tempo is stock's)
     type_ours()
     r.tap(DOWN)
     type_ours()
     res["types"] = [r.m.long(r.lay["dlt_seen"]), r.m.long(r.lay["rvt_seen"])]
     delay()                                     # (the titles as the pages are entered: the turns left TYPE's name)
-    d1 = pg.id(r.title())
+    d1 = sid()
+    g_p1 = r.settled()
     r.tap(FUNC)
-    d2 = pg.id(r.title())
+    d2 = sid()
+    g_p2 = r.settled()
+    r.png(gs, "send_delay_stock")
+    r.png(g_p1, "send_delay_xdly_p1")
+    r.png(g_p2, "send_delay_xdly_p2")
+    from emu_pagedots import dots as column     # the dots' column as emu_pagedots reads it: (row, filled) a dot
+    tempo = {(x, y) for x, y in r.P.lit(gs) if x >= TEMPO_X and y < TITLE_ROWS} ^ \
+            {(x, y) for x, y in r.P.lit(g_p1) if x >= TEMPO_X and y < TITLE_ROWS}
+    col_s, col_1, col_2 = (column(set(r.P.lit(g)))[0] for g in (gs, g_p1, g_p2))
+    res["tempo_diff"] = sorted(tempo)[:8]
+    res["dots"] = {"stock": col_s, "p1": col_1, "p2": col_2}
     delay()
     r.tap(DOWN)
-    r1 = pg.id(r.title())
+    r1 = sid()
     r.tap(FUNC)
-    r2 = pg.id(r.title())
+    r2 = sid()
     res["send_pages"] = {"d1": d1, "d2": d2, "r1": r1, "r2": r2}
     delay()
     r.tap(FUNC)
-    seq = [pg.id(r.title())]
+    seq = [sid()]
     for code in (DOWN, DOWN, UP, UP):
         r.tap(code)
-        seq.append(pg.id(r.title()))
+        seq.append(sid())
     res["send_p2"] = seq
     r.tap(FUNC)                                 # back to page 1: stock's arrows
-    seq = [pg.id(r.title())]
+    seq = [sid()]
     for code in (DOWN, UP):
         r.tap(code)
-        seq.append(pg.id(r.title()))
+        seq.append(sid())
     res["send_p1"] = seq
     t = r.m.read(EM.UI_TRACK, 1)[0] & 15
     sel = r.lay["ins_sel"] + 2 * t
@@ -323,6 +343,14 @@ def sets_checks(rep: dict) -> None:
     p = res["send_pages"]
     EM.check("send pages: Delay XDLY and Reverb FDN8 / LONG set, four pages told apart", res["types"][0] == 0 and res["types"][1] in (0, 2)
              and len({p["d1"], p["d2"], p["r1"], p["r2"]}) == 4, f"{res['types']} {p}")
+    EM.check("send page 1 with XDLY: the title bar's right end (the tempo, x 103..127) is stock's pixels, no tag over it",
+             not res["tempo_diff"], f"{res['tempo_diff']}")
+    ds = res["dots"]
+    def lit(col: list) -> list:
+        return [i for i, (_, f) in enumerate(col) if f]
+    EM.check("send page 1 with XDLY: stock's dots and one more, page 2's, unlit; page 2: the same count, the last lit",
+             len(ds["p1"]) == len(ds["stock"]) + 1 and lit(ds["p1"]) == lit(ds["stock"])
+             and len(ds["p2"]) == len(ds["p1"]) and lit(ds["p2"]) == [len(ds["p2"]) - 1], f"{ds}")
     EM.check("send page 2s: DOWN Delay 2 -> Reverb 2, stays (the Chorus has none); UP back to Delay 2, stays",
              res["send_p2"] == [p["d2"], p["r2"], p["r2"], p["d2"], p["d2"]], f"{res['send_p2']}")
     EM.check("send pages 1: stock's steps (Delay -> Reverb -> Delay), no page 2", res["send_p1"] == [p["d1"], p["r1"], p["d1"]],
@@ -390,6 +418,9 @@ def main() -> int:
         a.json = str(pathlib.Path(a.work) / "updown.json")
     r = Rig(a)
     rep: dict = {"build": a.build or "snapshot as it is", "pages": {}}
+    if r.built:                                 # (2026-12-11) FILTER 2 OFF = stock's 2 FLTR pages (emu_f2_page.py, emu_pagedots.py
+        from emu_encoder_trace import guest     # check that): here the UI track gets TYPE 1, so FLTR's four are walked
+        guest(r.m, r.lay["f2_sel_pick"], r.m.read(UI_TRACK, 1)[0] & 15, 1)
     pg = measure(r, rep, ("TRIG", "SYN", "FLTR", "MOD", "AMP", "FX", "SEND"))
     rep["titles"] = pg.titles
     for i, t in enumerate(pg.titles):

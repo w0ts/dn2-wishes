@@ -1,4 +1,16 @@
-# ERASE MOD DATA (v0.39)
+# ERASE MOD DATA (v0.39); ERASE THIS FIRMWARE'S DATA since 2026-12-10
+
+**2026-12-10, the User (applying the rule of 2026-11-27, `docs/design/multitone/erase-split.md`: a firmware erases
+only its own data):** the item is **ERASE THIS FIRMWARE'S DATA**. It erases Wishes' records only; never the shared
+sample library (`DN2L`, `DN2X`, `DN2F`: since 2026-11-28 only Multitone's ERASE SAMPLES, from the web manager, names
+it), never another firmware's data, never a slot. It now also erases the microtuning (`DN2T`, `0x6E0400..0x6E04FF`)
+and PERFORM (`DN2P`, `0x6E0500..0x6E05FF`) records, which it had missed: the same Wishes data the root's ERASE DATA
+(`csrc/multitone/s1erase.c`, op 2 for Wishes) erases, less the inserts' move mark (`0x5FF102`) and the unregistered
+sectors of Wishes' line, which this item leaves (a mark erased would let a move run again). On the DN2: the +DRIVE
+menu's first row **ERASE DATA**, title ERASE THIS FIRMWARE'S DATA, first question **ERASE WISHES' DATA? / +DRIVE
+SAMPLES AND OTHER / FIRMWARES STAY**, then ARE YOU SURE? as before. Checks: `scripts/emu_erase.py` (the regions against
+the registry; the library byte for byte), `test/test_erase_regions.py` (erase.c's jobs against both). The text below
+is the history; where it says the library is erased, that ended on 2026-11-28.
 
 The owner approved an on-device action that removes everything the mod keeps on the
 +Drive, so a unit can go back to stock firmware clean. **Erase on the mod first, then
@@ -19,7 +31,7 @@ Wishes' own formats and sections only. So:
 
 Code: `csrc/sampler/erase.c` (the erase, the verify, the write latch); the keys in
 `csrc/sampler/rec.c`, the screens in `csrc/sampler/smp_page.c`, link commands 28/29 in
-`csrc/sampler/link.c`, the button in `site/index.html` (section 7). Check:
+`csrc/sampler/link.c`, the button in the Manager's System tab (Multitone's `site/parts/samples.html`). Check:
 `scripts/emu_erase.py`, the ship gate's step **`erase`**.
 
 ## Using it

@@ -1669,6 +1669,8 @@ static int lib_actions(int on_folder, signed char *out)
         out[n++] = 5;                           /* MOVE SELECTED */
     out[n++] = 2;                               /* DELETE */
     out[n++] = 7;                               /* CREATE FOLDER */
+    if (!on_folder)
+        out[n++] = 10;                          /* 2026-12-10: USED IN (ident.c: the projects' sidecars) */
     out[n++] = 9;                               /* v0.80: AUTO-PREVIEW, last as the DT2's */
     return n;
 }
@@ -1684,7 +1686,7 @@ int smp_fb_nactions(int on_folder)
 /* the action at place A of the SAMPLE ACTION menu: 0 LOAD TO TRK, 1 RENAME, 2 DELETE (in
  * PROJECT RAM: UNLOAD), 3 SELECT ALL, 4 LOAD TO PROJECT (v0.31: +DRIVE), 5 MOVE SELECTED,
  * 6 MOVE HERE, 7 CREATE FOLDER (v0.33: +DRIVE), 8 SELECT UNUSED (v0.45: PROJECT RAM),
- * 9 AUTO-PREVIEW (v0.80: both) */
+ * 9 AUTO-PREVIEW (v0.80: both), 10 USED IN (2026-12-10: +DRIVE, a sample; at most 8 rows) */
 int smp_fb_action(int on_folder, int a)
 {
     static const signed char ram_s[6] = {0, 1, 2, 3, 8, 9}, ram_f[4] = {3, 2, 8, 9};   /* v0.45: 8 SELECT UNUSED, last: DELETE keeps its place; v0.80: 9 AUTO-PREVIEW, last */
@@ -1708,12 +1710,45 @@ static void hex6(char *o, u32 v)
     o[6] = 0;
 }
 
+#include "../mtdata/services.h"
+/* 2026-12-10: USED IN (ident.c): the projects whose sidecar lists the sample, four rows from smp_uin_top; while it
+ * searches, how far; a sample with no identity yet says so. -> 1 if drawn */
+int smp_uin_top __attribute__((section(".data"))) = 0;
+static int used_in_draw(void *c)
+{
+    extern struct mt_ids *smp_uin_ids(void);
+    extern int smp_uin_slot(int i);
+    extern const char *smp_uin_name(int slot);
+    const struct mt_ids *u = smp_uin_ids();
+    if (!u || !u->uin_state)
+        return 0;
+    TEXT(c, FONT, 68, 46, 0, "%s", "USED IN");
+    if (u->uin_state == 3) {
+        TEXT(c, FONT, 68, 32, 0, "%s", "NOT HASHED");
+        TEXT(c, FONT, 68, 23, 0, "%s", "YET: LATER");
+        return 1;
+    }
+    if (u->uin_state == 1) {
+        TEXT(c, FONT, 68, 32, 0, "SEARCH %d%%", u->uin_at * 100 / 128);
+        return 1;
+    }
+    if (!u->uin_found)
+        TEXT(c, FONT, 68, 37, 0, "%s", "NO PROJECT");
+    for (int r = 0; r < 4 && smp_uin_top + r < u->uin_found; r++) {
+        int sl = smp_uin_slot(smp_uin_top + r);
+        TEXT(c, FONT, 68, 37 - 9 * r, 0, "%d %.8s", sl + 1, smp_uin_name(sl));
+    }
+    if (u->uin_unknown)
+        TEXT(c, FONT, 68, 1, 0, "%d UNKNOWN", u->uin_unknown);
+    return 1;
+}
+
 static int er_draw(void *c)
 {
     extern int smp_er_shown(void), smp_er_err, smp_er_can_resume(void), smp_er_mode, smp_er_pick;
     extern u32 smp_er_percent(void), smp_er_sector, smp_er_fw, smp_er_slot;
     extern const char *smp_er_fw_name(void);
-    static const char *const title[3] = {"ERASE MOD DATA", "ERASE ALL MOD DATA", "REMOVE FIRMWARE"};
+    static const char *const title[3] = {"ERASE THIS FIRMWARE'S DATA", "ERASE ALL MOD DATA", "REMOVE FIRMWARE"};   /* (2026-12-10: the first, the User's name) */
     int es = smp_er_shown();
     if (smp_fb_menu < 4 && !es)
         return 0;
@@ -1738,7 +1773,7 @@ static int er_draw(void *c)
         LABEL(c, 64, 12, "%s", "YES / NO: CLOSE");
     } else if (es == 4) {
         /* v0.40: what failed, where, and what to do: a failure a new try may get past carries
-         * on when asked again (the samples are already gone: their headers went first) */
+         * on when asked again (each part's header went first: what is erased already reads as empty) */
         static const char *const why[11] = {"", "REFUSED", "CARD ERASE FAILED", "CARD READ FAILED", "NOT ERASED",
                                             "+DRIVE NOT READY", "CARD STAYED BUSY", "NO MULTITONE HERE",
                                             "NOT A FIRMWARE SLOT", "IT IS RUNNING NOW", "FORGET FAILED"};
@@ -1758,9 +1793,12 @@ static int er_draw(void *c)
         TEXT(c, FONT, 64, 30, CENTRED, "%s?", smp_er_fw_name());
         LABEL(c, 64, 14, "%s", "YES / NO");
     } else if (smp_fb_menu == 4) {
-        TEXT(c, FONT, 64, 40, CENTRED, "%s", "ERASE ALL SAMPLES");
-        TEXT(c, FONT, 64, 30, CENTRED, "%s", "AND MOD DATA?");
-        LABEL(c, 64, 14, "%s", "YES / NO");
+        /* 2026-12-10 (the User): this firmware's data only (PROJECT RAM's pool with it); the +Drive library (the
+         * shared samples), the other firmwares and their data, the slots: never (erase.c) */
+        TEXT(c, FONT, 64, 44, CENTRED, "%s", "ERASE WISHES' DATA?");
+        TEXT(c, FONT, 64, 34, CENTRED, "%s", "+DRIVE SAMPLES AND OTHER");
+        TEXT(c, FONT, 64, 24, CENTRED, "%s", "FIRMWARES STAY");
+        LABEL(c, 64, 12, "%s", "YES / NO");
     } else {
         TEXT(c, FONT, 64, 40, CENTRED, "%s", "ARE YOU SURE?");
         TEXT(c, FONT, 64, 30, CENTRED, "%s", "IT CANNOT BE UNDONE");
@@ -1946,7 +1984,7 @@ void smp_fb_draw(void *c, int sw)              /* v0.65: SW, the track's SAMP wo
     if (smp_fb_store == -1 && !smp_fb_menu)     /* v0.39: the mod's version under the two stores */
         LABEL(c, 64, 3, "%s", "MOD v" MOD_VERSION);
 #endif
-    if (smp_fb_menu == 3) {                     /* v0.39: +DRIVE's own menu (the top): ERASE MOD DATA */
+    if (smp_fb_menu == 3) {                     /* v0.39: +DRIVE's own menu (the top): ERASE THIS FIRMWARE'S DATA */
         for (int y = 0; y <= 54; y++)
             for (int x = 65; x <= 124; x++)
                 SET_PIXEL(c, x, y, 0);
@@ -1955,7 +1993,7 @@ void smp_fb_draw(void *c, int sw)              /* v0.65: SW, the track's SAMP wo
         extern int smp_er_pick;
         extern u32 smp_er_fw;
         extern const char *smp_er_fw_name(void);
-        static const char *const rows[3] = {"ERASE MOD", "ERASE ALL", "REMOVE FW"};
+        static const char *const rows[3] = {"ERASE DATA", "ERASE ALL", "REMOVE FW"};   /* (2026-12-10: the first was ERASE MOD) */
         for (int r = 0; r < 3; r++)
             TEXT(c, FONT, 68, 46 - 10 * r, 0, "%s", rows[r]);
         if (smp_er_pick == 2) {
@@ -1984,6 +2022,8 @@ void smp_fb_draw(void *c, int sw)              /* v0.65: SW, the track's SAMP wo
             LABEL(c, 95, 24, "%s", "YES / NO");
             return;
         }
+        if (smp_fb_menu == 1 && used_in_draw(c))
+            return;
         int all = on_folder ? smp_fb_folder_full(f) : smp_fb_here_full();   /* v0.40: a list: its own */
         /* v0.80: six rows show; the cursor past them scrolls the list (+DRIVE's sample menu has seven) */
         int na = smp_fb_nactions(on_folder), top = smp_fb_mcur > 5 ? smp_fb_mcur - 5 : 0;
@@ -2005,6 +2045,8 @@ void smp_fb_draw(void *c, int sw)              /* v0.65: SW, the track's SAMP wo
                 TEXT(c, FONT, 68, y, 0, "%s", "NEW FOLDER");
             else if (act == 8)
                 TEXT(c, FONT, 68, y, 0, "%s", "SEL UNUSED");
+            else if (act == 10)
+                TEXT(c, FONT, 68, y, 0, "%s", "USED IN");
             else if (act == 9) {                /* v0.80: the DT2's "AUTO-PREVIEW", its tick box stock's glyph */
                 extern int smp_fb_auto;                 /* (rec.c: ours, the one setting) */
                 TEXT(c, FONT, 68, y, 0, "AUTO-PREVIEW %c", smp_fb_auto ? 0x16 : 0x15);

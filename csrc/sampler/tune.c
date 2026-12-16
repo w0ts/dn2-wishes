@@ -118,7 +118,11 @@ static u32 dirty_at D = 0;
 static u32 seen_loads D = 0, seen_news D = 0;
 static u32 owner_seq D = 0;                     /* the owner's newest record's sequence */
 static int owner_copy D = 1;                    /* and its copy */
+#ifdef WR_SEC_TUNE                                  /* stock's block read fills it by DMA: outside the C chunk (pages.py DMA_SEC, 2026-12-12) */
+static u8 *const rec = (u8 *)WR_SEC_TUNE;
+#else
 static u8 rec[512] D = {0};
+#endif
 
 static int clamp(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 
@@ -209,8 +213,8 @@ static u32 csum(const u8 *p, u32 n)
     return b << 16 ^ a;
 }
 
-static u32 be32(const u8 *p) { return (u32)p[0] << 24 | (u32)p[1] << 16 | (u32)p[2] << 8 | p[3]; }
-static void put32(u8 *p, u32 v) { p[0] = (u8)(v >> 24); p[1] = (u8)(v >> 16); p[2] = (u8)(v >> 8); p[3] = (u8)v; }
+void put32(u8 *p, u32 v);                       /* one copy in the chunk (room, 2026-12-05): sampler/link.c */
+u32 get32(const u8 *p);
 
 static u32 sector_of(int p, int c) { return TN_AT + 2u * (u32)p + (u32)c; }
 
@@ -224,9 +228,9 @@ static u32 copy_read(int p, int c)
     if (!ready() || s < TN_AT || s >= TN_END || BLK_READ(s, 512u, rec))
         return 0;
     tn_reads++;
-    if (be32(rec) != TN_MAGIC || be32(rec + 4) != TN_VERSION || be32(rec + 8) != (u32)p
-        || be32(rec + TN_CHECK_AT) != (csum(rec, TN_CHECK_AT) ^ 0x54554E45u)) {
-        if (be32(rec) == TN_MAGIC)
+    if (get32(rec) != TN_MAGIC || get32(rec + 4) != TN_VERSION || get32(rec + 8) != (u32)p
+        || get32(rec + TN_CHECK_AT) != (csum(rec, TN_CHECK_AT) ^ 0x54554E45u)) {
+        if (get32(rec) == TN_MAGIC)
             tn_bad++;
         return 0;
     }
@@ -237,7 +241,7 @@ static u32 copy_read(int p, int c)
         if (v < -999 || v > 999)
             return 0;
     }
-    return be32(rec + 12);
+    return get32(rec + 12);
 }
 
 /* project P's newest record: applied if APPLY (else only its sequence and copy noted) -> 1 found */

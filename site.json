@@ -7,7 +7,8 @@
     {"href": "help.html", "label": "Manual"},
     {"href": "presets.html", "label": "Presets"},
     {"href": "controller.html", "label": "Ableton Link + Launchpad X", "match": ["controller*.html"]},
-    {"href": "cue.html", "label": "Cue"}
+    {"href": "cue.html", "label": "Cue"},
+    {"href": "glitches.html", "label": "No Glitches"}
   ],
   "checks": [
     {"run": "python3 scripts/web_bundle.py --check-site wishes", "preview": "skip",
@@ -22,12 +23,15 @@
     {"run": "python3 scripts/make_manager.py \"$OUT/manager.html\"",
      "why": "Multitone's manager page in Wishes' header, Wishes' own Sample import as its Samples tab"},
     {"copy": ["site/samples.html", "site/help.html", "site/presets.html", "site/cue.html"]},
+    {"copy": "site/img/", "to": "img/", "why": "the pages' photos (the Jank Dac Mini on the cue page)"},
     {"run": "python3 scripts/make_controller.py \"$OUT\"", "why": "the Controller pages (site/controller/)"},
     {"run": "python3 scripts/presets_zip.py \"$OUT/presets\" >/dev/null", "why": "one zip of each presets/ folder, reproducible"},
     {"copy": "site/manifest.webmanifest"},
     {"copy": "docs/img/icons/*.png", "to": "about-icons/"},
     {"run": "python3 scripts/make_about.py site/about.md \"$OUT/about.html\" about-icons/",
      "why": "the About page from site/about.md (the front page: index.html is a copy)"},
+    {"run": "python3 scripts/make_about.py --tab \"No Glitches\" site/glitches.md \"$OUT/glitches.html\" about-icons/",
+     "why": "the No Glitches tab (playing without glitches: the recipes) from site/glitches.md, in the About page's layout"},
     {"copy": "site/icons/wishes-*.png", "to": "icons/"},
     {"copy": ["LICENSE", "THIRD-PARTY.md"]},
     {"copy": "wishes/", "to": "wishes/", "optional": "preview",

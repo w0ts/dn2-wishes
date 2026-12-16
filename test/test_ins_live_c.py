@@ -8,64 +8,19 @@ modulation of each track's 14 knobs. ins.c compiled for the host and driven thro
   their group at once and make the packet due in the same block;
 - the routes' offsets (ins_moff, the matrix's) add to SET on the knobs the slot's type routes (ROUTE_OK), clamped;
 - MIX 0 = OFF only when no MIX route or lock keeps the slot running (ins_keep);
-- TAPE's PGAIN has its own change word (ins_tpg_gen): a knob turned elsewhere does not move it."""
+- TAPE's PGAIN has its own change word (ins_tpg_gen): a knob turned elsewhere does not move it;
+- (2026-12-14) stock's stop-all (a double STOP): XDLY's FDBK and MIX 0, FDN8's SIZE 0 and MIX x 127/128 a frame, the
+  kit's values at PLAY; a plain STOP changes nothing."""
 
 from __future__ import annotations
 
 import ctypes
-import pathlib
 import shutil
-import subprocess
 
 import pytest
 
 from dnfw.inserts import design as D
-
-ROOT = pathlib.Path(__file__).resolve().parent.parent
-SRC = ROOT / "csrc" / "inserts" / "ins.c"
-HARNESS = r"""
-typedef unsigned int u32;
-typedef unsigned char u8;
-unsigned char host_track = 0;
-unsigned int host_frames = 0;
-void cv_fill(void *cv, int x0, int y0, int x1, int y1, int on) { (void)cv; (void)x0; (void)y0; (void)x1; (void)y1; (void)on; }
-void *wr_screen_obj = 0;
-int smp_overlay_dirty = 0;
-/* (2026-11-28, fx1-swap) the swaps' neighbours */
-unsigned char fxs_pick[16][3];
-int fxs_migrate(int t, int y, int k1) { (void)t; (void)y; (void)k1; return 0; }
-int f2_title_type(void) { return 0; }
-const char *mu_ins(int type, int knob, int k) { (void)type; (void)knob; (void)k; return 0; }
-int smp_values_held(void) { return 0; }
-/* (2026-11-21, fx-icons) the FX icons' neighbours (csrc/msel/msel.c): no icon, INSERT SEL never up here */
-const unsigned char *msel_icon_of(int kind, int type) { (void)kind; (void)type; return 0; }
-const unsigned char *msel_fx_icon(int type) { (void)type; return 0; }
-int isel_up(void) { return 0; }
-void isel_draw(void *c) { (void)c; }
-int ovw_fx_held(void) { return 0; }
-unsigned int ovw_pass = 0;
-void wpop_offer_mv(int slot, const char *label, int n, int cur, const char *(*name)(int, int), const char *(*tag)(int, int),
-                   int arg, void (*move)(int, int)) { (void)slot; (void)label; (void)n; (void)cur; (void)name; (void)tag;
-                   (void)arg; (void)move; }
-const unsigned char *(*wpop_icons)(int, int);   /* (2026-11-30: the popup's next icons, popup.c) */
-const char *const amp_title1 = "ENV1/AMP";
-unsigned int sl_ins_held(unsigned int k, unsigned int j) { (void)k; (void)j; return 0x10000u; }
-int sl_ins_set(unsigned int k, unsigned int j, unsigned int v) { (void)k; (void)j; (void)v; return 0; }
-unsigned int host_routes[16];
-unsigned int mx_ins_routes(unsigned int t) { return host_routes[t & 15]; }
-unsigned char host_pool[258 * 80];
-int host_pool_on = 0;
-unsigned char *sl_ui_pool(void) { return host_pool_on ? host_pool : 0; }
-const unsigned char *sl_ins_record(const unsigned char *tb, unsigned int t, unsigned int k)
-{
-    for (int i = 0; i < 80; i++)
-        if (tb[258 * i] == 0x5B + k && tb[258 * i + 1] == (0x20 | t))
-            return tb + 258 * i;
-    return 0;
-}
-void mv_own_knob(void *c, int x, int y, int w, unsigned int key, unsigned int slot) { (void)c; (void)x; (void)y; (void)w;
-                 (void)key; (void)slot; }
-"""
+from dnfw.inserts.host_c import build_lib
 
 
 @pytest.fixture(scope="module")
@@ -73,21 +28,7 @@ def lib(tmp_path_factory):
     cc = shutil.which("cc") or shutil.which("clang") or shutil.which("gcc")
     if not cc:
         pytest.skip("no host C compiler")
-    d = tmp_path_factory.mktemp("inslive")
-    src = SRC.read_text()
-    line = "#define UI_TRACK  (*(volatile u8 *)0x42432A6Cu)"
-    assert line in src
-    (d / "ins_host.c").write_text(src.replace(line, "extern unsigned char host_track;\nextern unsigned int host_frames;\n#define UI_TRACK host_track"))
-    (d / "h.c").write_text(HARNESS)
-    out = d / "libinslive.so"
-    r = subprocess.run([cc, "-shared", "-fPIC", "-O1", "-w", "-Dsection(x)=aligned(4)", "-DINS_FRAMES=host_frames", "-DINS_CELL_HOST",
-                        "-I", str(ROOT / "csrc" / "inserts"), "-o", str(out), str(d / "h.c"), str(d / "ins_host.c")],
-                       capture_output=True, text=True)
-    if r.returncode:
-        pytest.fail(r.stderr[-3000:])
-    L = ctypes.CDLL(str(out))
-    L.ins_take.restype = ctypes.POINTER(ctypes.c_uint32)
-    return L
+    return build_lib(tmp_path_factory.mktemp("inslive"), cc)
 
 
 def u32(L, name):
@@ -338,3 +279,108 @@ def test_constant_work_one_group_a_block(lib):
         seen.append(u32(lib, "ins_rr").value)
         block(lib)
     assert seen == [(seen[0] + k) % 8 for k in range(24)]
+
+
+# ---- 2026-12-14 (the User: on a double STOP "let's do as the stock does"): stock's stop-all on our inserts ----------
+# Stock 1.12's double STOP sets the stop-all word (0x4058f550) and its audio interrupt then holds its send delay at
+# FEEDBACK 0, VOL 0 and its send reverb at DECAY 0, VOL x 127/128 a frame, until the next trig clears the word; nothing
+# cleared, no message to the DSP. Our inserts do the same to theirs: XDLY FDBK (K3) 0 and MIX 0, FDN8 SIZE (K2) 0 and
+# MIX x 127/128 a frame; every other type as it was; the type and instance kept (a MIX 0 here is dry, never OFF: the
+# lines are kept). At PLAY (the word 0 again) the kit's values.
+
+def stop_recs():
+    recs = recs_plain()
+    recs[0] = [D.XDLY, 127, 20, 30, 100, 40, 90, 0]            # track 1's INSERT 1: XDLY, FDBK 100
+    recs[2] = [D.FDN8, 127, 10, 100, 30, 64, 0, 127]           # track 2's: FDN8, SIZE 100
+    recs[4] = [D.CHOR, 100, 50, 50, 40, 64, 100, 90]           # track 3's: CHOR, its FDBK left alone
+    recs[6] = [D.FUZZ, 100, 64, 90, 0, 30, 0, 100]             # track 4's: FUZZ
+    return recs
+
+
+def rec_of(p, t):
+    q = D.rec(t, 0)
+    return D.unpack(p[2:])[8 * q:8 * q + 8]
+
+
+def stock_fade(n):
+    """stock's VOL x 127/128 a frame, in ins.c's Q15 (ins_stopg) after N frames"""
+    g = 0x8000
+    for _ in range(n):
+        g = g * 127 >> 7
+    return g
+
+
+def test_stop_all_mutes_the_delays_and_fades_the_reverbs_as_stock_its_send_fx(lib):
+    stop = ctypes.c_uint32.in_dll(lib, "host_stop_all")
+    stop.value = 0
+    recs = stop_recs()
+    load(lib, recs)
+    pk = [p for p in (block(lib) for _ in range(24)) if p]
+    base = pk[-1]
+    x0, f0 = rec_of(base, 0), rec_of(base, 1)
+    assert x0[0] & 0xF == D.XDLY and x0[1] == 127 and x0[4] == 100
+    assert f0[0] & 0xF == D.FDN8 and f0[1] == 127 and f0[3] == 100
+    stop.value = 2                                              # the double STOP (stock: 2, then 1 after its first frame)
+    got = []
+    for n in range(1, 41):
+        if n == 2:
+            stop.value = 1
+        p = block(lib)
+        if p:
+            got.append((n, p))
+    first = got[0]
+    assert first[0] <= 4, "the stop reaches the DSP within 4 blocks (every group packed at once, 2 more a block)"
+    for n, p in got:
+        x, f = rec_of(p, 0), rec_of(p, 1)
+        if n < 4:
+            continue
+        assert x[0] == x0[0] and x[1] == 0 and x[4] == 0, (n, x)          # XDLY: MIX 0, FDBK 0, type + instance kept
+        assert x[2:4] == x0[2:4] and x[5:] == x0[5:]                     # its other knobs as they were
+        assert f[0] == f0[0] and f[3] == 0, (n, f)                        # FDN8: SIZE 0, type + instance kept
+        assert f[2] == f0[2] and f[4:] == f0[4:]
+        assert rec_of(p, 2) == rec_of(base, 2) and rec_of(p, 3) == rec_of(base, 3)   # CHOR, FUZZ untouched
+    mixes = [(n, rec_of(p, 1)[1]) for n, p in got]
+    assert all(b <= a for (_, a), (_, b) in zip(mixes, mixes[1:])), mixes
+    assert mixes[-1][1] < mixes[0][1] - 10, mixes
+    # FDN8's MIX: 127 x stock's fade at the frame its group was packed (within the 8 frames before the packet)
+    for n, m in mixes:
+        assert 127 * stock_fade(n) >> 15 <= m <= 127 * stock_fade(max(n - 9, 0)) >> 15, (n, m)
+    stop.value = 0                                              # PLAY: the kit's values again
+    back = [p for p in (block(lib) for _ in range(4)) if p]
+    assert back and back[-1][2:] == base[2:]
+    pk = [p for p in (block(lib) for _ in range(16)) if p]
+    assert all(p[2:] == base[2:] for p in pk)
+
+
+def test_a_plain_stop_changes_nothing(lib):
+    """the control: the word 0 (a single STOP), every packet the kit's values"""
+    stop = ctypes.c_uint32.in_dll(lib, "host_stop_all")
+    stop.value = 0
+    load(lib, stop_recs())
+    pk = [p for p in (block(lib) for _ in range(24)) if p]
+    base = pk[-1]
+    pk = [p for p in (block(lib) for _ in range(64)) if p]
+    assert len(pk) == 8 and all(p[2:] == base[2:] for p in pk)
+
+
+def test_stop_all_with_locks_and_routes_held(lib):
+    """a lock or a route on XDLY's FDBK / MIX or FDN8's SIZE is held at 0 too while stopped; back after"""
+    stop = ctypes.c_uint32.in_dll(lib, "host_stop_all")
+    stop.value = 0
+    load(lib, stop_recs())
+    for _ in range(20):
+        block(lib)
+    lib.ins_trig(0, lk_words({2: 120, 6: 110}))                 # XDLY: FDBK locked 120, MIX 110
+    off = arr(lib, "ins_moff", ctypes.c_int16, 16 * 14)
+    off[14 + 1] = 0x1000                                        # FDN8's SIZE routed +16
+    pk = [p for p in (block(lib) for _ in range(16)) if p]
+    base = pk[-1]
+    assert rec_of(base, 0)[4] == 120 and rec_of(base, 0)[1] == 110 and rec_of(base, 1)[3] == 116
+    stop.value = 1
+    pk = [p for p in (block(lib) for _ in range(16)) if p]
+    assert rec_of(pk[-1], 0)[1] == 0 and rec_of(pk[-1], 0)[4] == 0 and rec_of(pk[-1], 1)[3] == 0
+    stop.value = 0
+    pk = [p for p in (block(lib) for _ in range(16)) if p]
+    assert pk[-1][2:] == base[2:]
+    off[14 + 1] = 0
+    lib.ins_trig(0, None)

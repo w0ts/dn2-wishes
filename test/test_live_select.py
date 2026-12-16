@@ -49,9 +49,18 @@ def test_default_on_and_the_sector_keeps_other_flags():
     assert "return !set_flag(SET_LIVE_OFF);" in LIVE_C                       # a flag that turns it OFF
     assert "#define SET_LIVE_OFF 4u" in LIVE_C                              # bit 2: bit 1 is REMOTE CONTROL's
     assert "#define SET_OWN (SET_JUMP | SET_REMOTE_OFF)" in JUMP_C
-    assert JUMP_C.count("set_bits = sector[2] & ~SET_OWN;") == 2               # read (FACTORY RESET or not): kept
-    assert ("sector[2] = (set_bits & ~SET_OWN) | (jmp_on ? SET_JUMP : 0) | (set_remote ? 0 : SET_REMOTE_OFF);"
-            in JUMP_C)                                                         # written back with jump's and remote's
+    # 41881342 (2026-11-25, one sector one owner): Wishes' flags live in WSET (read as `ours`), DIRECT JUMP's bit in
+    # DN2S; the other settings' flags are kept as read and written back with REMOTE CONTROL's (this test still asserted
+    # the single-sector code from before that move)
+    assert "set_bits = ours & ~SET_OWN;" in JUMP_C                              # read: kept
+    assert JUMP_C.count("set_bits = (ours & ~SET_OWN & ~set_changed) | (set_bits & set_changed);") == 2   # FACTORY RESET,
+    assert ("sector[2] = (set_bits & SET_WISHES_W & ~SET_OWN) | (set_remote ? 0 : SET_REMOTE_OFF);"     # or a put first
+            in JUMP_C)                                                         # WSET written back with remote's
+    assert "sector[2] = dn2s_rest | (jmp_on ? SET_JUMP : 0);" in JUMP_C       # DN2S: jump's, upstream's rest kept
+    live_off = 4
+    wishes = int(re.search(r"#define SET_WISHES (0x[0-9A-Fa-f]+)u", JUMP_C).group(1), 16)
+    wishes_w = int(re.search(r"#define SET_WISHES_W (0x[0-9A-Fa-f]+)u", JUMP_C).group(1), 16)
+    assert wishes & live_off and wishes_w & live_off                           # moved from DN2S once, kept in WSET
 
 
 def test_no_restores_the_whole_sound_after_the_types():
@@ -60,6 +69,15 @@ def test_no_restores_the_whole_sound_after_the_types():
     assert body.index("MACHINE_COMMIT(model, ls_track, ls_type, 1, 1)") < body.index("ls_copy(ls_at, ls_sound)")
     assert body.index("FILTER_COMMIT(model, ls_track, ls_filter, 1, 1)") < body.index("ls_copy(ls_at, ls_sound)")
     assert "#define SOUND_LEN   1163" in MSEL_C and "#define REST_MS     250" in MSEL_C and "#define TICK_HZ     120" in MSEL_C
+
+
+def test_no_restores_the_sounds_wishes_record_too():
+    """1.0.1: the record (the VOICES rec.c kept, every other field) saved with the sound and put back after the types"""
+    save = re.search(r"static void ls_save\(.*?\n}\n", MSEL_C, re.S).group(0)
+    body = re.search(r"static void ls_revert\(.*?\n}\n", MSEL_C, re.S).group(0)
+    assert "wish_copy((u32)ls_sound, (u32)ls_at);" in save
+    assert body.index("MACHINE_COMMIT(model, ls_track, ls_type, 1, 1)") < body.index("wish_copy((u32)ls_at, (u32)ls_sound);")
+    assert body.index("wish_copy((u32)ls_at, (u32)ls_sound);") < body.index("vc_set_track_voices(")
 
 
 def test_the_checks_find_the_state():

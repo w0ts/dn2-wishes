@@ -1,6 +1,6 @@
-"""Proof of dnfw.perc.outline's text (2026-11-28): the outlined build's PERC objects are the base's, instruction for
-instruction, once every outlined call is expanded; I12 is dead where each call returns; and from PERC's exit every
-path writes I12 before reading it.
+"""Proof of dnfw.perc.outline's text (2026-11-28; 2026-12-11: the render pass's calls in perc.asm, `_sub_olr*`, too):
+the outlined build's PERC objects are the base's, instruction for instruction, once every outlined call is expanded
+(in both); I12 is dead where each call returns; and from PERC's exit every path writes I12 before reading it.
 
     python scripts/perc_outline_check.py BASE_REF        (a git ref, e.g. main, or a folder holding the base's three .asm files)
 
@@ -53,7 +53,7 @@ def expand(lines: list[str]) -> list[str]:
     cur = None
     rest: list[str] = []
     for ln in lines:
-        m = re.match(r"^(wr_\w+_sub_ol\d+)\.:$", ln.strip())
+        m = re.match(r"^(wr_\w+_sub_olr?\d+)\.:$", ln.strip())
         if m:
             cur = m.group(1)
             subs[cur] = []
@@ -69,9 +69,9 @@ def expand(lines: list[str]) -> list[str]:
     k = 0
     while k < len(rest):
         ln = rest[k]
-        m = re.search(r"return address - 1: (wr_\w+_ret_o\d+)\.", ln)
+        m = re.search(r"return address - 1: (wr_\w+_ret_or?\d+)\.", ln)
         if m and k + 1 < len(rest):
-            call = re.search(r"-> (wr_\w+_sub_ol\d+)\.", rest[k + 1])
+            call = re.search(r"-> (wr_\w+_sub_olr?\d+)\.", rest[k + 1])
             if not call:
                 raise SystemExit(f"a return-address load of {m.group(1)} is not followed by its JUMP")
             out += subs[call.group(1)]
@@ -92,7 +92,7 @@ def check_expansion(base_ref: str) -> bool:
             base = subprocess.run(["git", "show", f"{base_ref}:{SHARC}{name}.asm"], cwd=ROOT, capture_output=True,
                                   text=True, check=True).stdout.splitlines()
         new = (ROOT / SHARC / f"{name}.asm").read_text().splitlines()
-        a, b = instrs(base), instrs(expand(new) if name != "perc" else new)
+        a, b = instrs(expand(base)), instrs(expand(new))   # (2026-12-11: both expanded: the base has calls too)
         same = a == b
         print(f"{'PASS' if same else 'FAIL'}: {name}: {len(a)} base instructions, {len(b)} after expanding the calls")
         if not same:
@@ -154,7 +154,7 @@ def check_returns(objs) -> bool:
     for name in OUT_NAMES:
         lines += (ROOT / SHARC / f"{name}.asm").read_text().splitlines()
     flow = Flow(lines)
-    sites = [k for k, ln in enumerate(lines) if re.match(r"^wr_\w+_ret_o\d+\.:$", ln.strip())]
+    sites = [k for k, ln in enumerate(lines) if re.match(r"^wr_\w+_ret_or?\d+\.:$", ln.strip())]
     bad = 0
     for k in sites:
         nxt = next(i for i, x in enumerate(flow.ins) if x > k)

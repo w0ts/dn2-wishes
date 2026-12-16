@@ -186,10 +186,11 @@ def relatch(p: Prog, L: Layout) -> None:
                         p.r[1] = (p.r[1] - p.r[7]) & 0xFFFFFFFF
                     p.iop(0, 0, "OR", 1)
 
-                    def again():
-                        p.iconst(0, 1)
-                        p.st(C["trig"], 0)
-                        remember()
+                    def again():                 # v1.01 (Q-D-23): the note again, but its window stays
+                        p.iconst(0, 1)           # the first note's: an LFO on SLCE moved it every block and
+                        p.st(C["trig"], 0)       # each move restarted the window, so the note restarted
+                        p.sti(0, 5, 6)           # for as long as the LFO ran
+                        p.sti(1, 5, 7)
                     p.ifz(0, "NE", again)
                 p.ifz(0, "NE", on)
             p.ifz(1, "NE", sliced)
@@ -336,6 +337,65 @@ def voice(p: Prog, L: Layout, t: int | None = None) -> None:
             p._branch(lambda: p.r[0] == p.r[12], "EQ", lambda: render_stretch(p, L), lambda: render(p, L))
         p._branch(lambda: p.r[0] == p.r[12], "EQ", lambda: render(p, L), not_werp)
     p.loop(C["lp"], 2, a_pass)
+
+
+def out_guard(p: Prog, L: Layout) -> None:
+    """v1.05 (Q-D-28: after a sample preview or a sample load, every track hissing and "8-bit"
+    until a reboot; the handoff of 2026-12-15, M1): the sample voices had no output guard. A
+    float32 slot, or an int16 slot whose format word reads 0 for a moment while the link
+    rewrites its entry, plays its words as float32, and some int16 pairs are NaN or 1e30 as
+    float bits. Unguarded, one such block reaches stock's delay, reverb and master chain, whose
+    feedback keeps it until the DSP is reloaded. As PERC's (dnfw.perc.program.out_guard): every
+    sample of the slot's block held to +-OUT_LIMIT; a non-finite one zeroes the block, ends the
+    voice (its next note starts it fresh) and is recorded in the guard's BLOWN words. A clean
+    block is unchanged, bit for bit. Uses R0, R5..R7, R9, R11..R15, F0, I1, I2, I4."""
+    from ..perc import guard as G
+    C = L.C
+    buffer(p, L)
+    p.iconst(7, 0xFF)
+    p.fconst(5, PP.OUT_LIMIT)
+    p.fconst(6, -PP.OUT_LIMIT)
+    p.iconst(14, 0)
+
+    def sample():
+        p.ldi(0, 0, 4)
+        p.lsh(12, 0, -23)
+        p.iop(12, 12, "AND", 7)
+        p.iop(14, 14, "MAX", 12)
+        p.fop(0, 0, "MIN", 5)
+        p.fop(0, 0, "MAX", 6)
+        p.stpost(4, 0)
+    p.loop_r(15, 32, sample)
+
+    def blown():
+        p.ld(0, G.BLOWN_COUNT)
+        p.iconst(12, 1)
+        p.iop(0, 12, "+", 0)
+        p.st(G.BLOWN_COUNT, 0)
+        p.ld(0, C["type"])
+        p.lsh(0, 0, 8)
+        p.ld(12, C["t"])
+        p.iop(0, 0, "OR", 12)
+        p.st(G.BLOWN_INFO, 0)
+        p.iconst(0, 1)
+        p.ld(12, C["t"])
+        PP._shift_by(p, 0, 12)
+        p.ld(12, G.BLOWN_MASK)
+        p.iop(0, 0, "OR", 12)
+        p.st(G.BLOWN_MASK, 0)
+        p.iconst(0, G.WHERE_SMP)
+        p.st(G.BLOWN_WHERE, 0)
+        buffer(p, L)
+        p.iconst(6, 0)
+        p.loop_r(15, 32, lambda: p.stpost(4, 6))
+        p.ld(9, C["t"])
+        p.lsh(12, 9, 7)
+        p.iconst(11, L.state)
+        p.iop(12, 11, "+", 12)
+        p.seti(2, 12)
+        p.iconst(0, 0)
+        vs(p, "on", 0)
+    p.if_(14, "EQ", 7, blown, kind="i")
 
 
 def out(p: Prog, L: Layout, x: int) -> None:
@@ -2288,16 +2348,53 @@ def recorder(p: Prog, L: Layout) -> None:
             p.ld(5, cmd + 8)
 
             def of_slot():
+                # v1.04 (Q-D-28, audit F26): the ColdFire sends a slot of any bank (bank x 128 + slot:
+                # fb_preview, the slice editor). v0.65..v1.03 clamped it to 127 and read bank A's
+                # page, so banks B..D previewed bank A's slot 127, and the entry went to the mixer
+                # unchecked. Now the slot's own bank page (its magic checked, as bank_count does)
+                # and entry_check: a stale, half-written or garbage entry previews nothing instead
+                # of reading DDR at an arbitrary address
                 p.iconst(12, 0)
                 p.iop(5, 5, "MAX", 12)
-                p.iconst(12, SM.POOL_SLOTS - 1)
+                p.iconst(12, 4 * SM.POOL_SLOTS - 1)
                 p.iop(5, 5, "MIN", 12)
+                p.lsh(4, 5, -7)               # the bank, 0..3
+                p.iconst(12, SM.POOL_SLOTS - 1)
+                p.iop(5, 5, "AND", 12)        # the slot in it
                 p.lsh(5, 5, 4)
-                p.iconst(13, L.pool + 8)
+                p.iconst(12, 0)
+                p.st(C["tmp"], 12)            # the page's offset into the pool: 0, bank A's
+
+                def other_bank():
+                    p.iconst(12, -1)
+                    p.iop(4, 12, "+", 4)
+                    p.lsh(4, 4, 17)           # x 128 KB (SM.BANK_PAGE)
+                    p.iconst(12, SM.BANK_AREA)
+                    p.iop(4, 12, "+", 4)
+                    p.st(C["tmp"], 4)
+                p.ifz(4, "NE", other_bank)
+                p.ld(4, C["tmp"])
+                p.iconst(13, L.pool)
+                p.iop(13, 13, "+", 4)
+                p.seti(1, 13)
+                p.ldi(12, 0, 1)               # the page's first word: banks B..D, their magic
+                p.iconst(4, SM.BANK_MAGIC)
+                p.iop(9, 12, "-", 4)          # R9: 0 when the page is a bank's (ours has no pvpos: R9 holds it)
                 p.iop(5, 13, "+", 5)
+                p.iconst(12, 8)
+                p.iop(5, 12, "+", 5)          # the entry: pool + page + 8 + 16 x slot
                 p.seti(1, 5)
-                p.ldi(6, 0, 1)                # the frames' address
-                p.ldi(7, 1, 1)                # their count
+                p.ldi(8, 3, 1)                # its format word
+                p.ldi(6, 1, 1)                # its frames
+                p.ldi(5, 0, 1)                # their address
+                p.ld(4, C["tmp"])
+
+                def other_magic():
+                    p.ifz(9, "NE", lambda: p.iconst(6, 0))    # no page: no frames (entry_check: bad)
+                p.ifz(4, "NE", other_magic)
+                entry_check(p, L)             # bad: base, frames and format all 0
+                p.ipass(7, 6)                 # their count (0 when the entry is not trusted)
+                p.ipass(6, 5)                 # their address (ours previews word by word: no rate, no pvstep)
                 p.ld(8, cmd + 12)             # first
                 p.ld(9, cmd + 16)             # end
 
@@ -2364,42 +2461,51 @@ def recorder(p: Prog, L: Layout) -> None:
         p.iop(9, 12, "+", 10)
     p.if_(8, "GE", 12, track, kind="i")
     p.st(C["a"], 9)
-    # 2026-11-12 (opt-samples): the frames through running pointers and a register count, every
-    # block; the same words staged, the same peak, and the loop's words left as loop() left them
-    p.seti(1, 9)
-    p.iconst(12, SM.REC_STAGE)
-    p.seti(4, 12)
+    # 2026-12-09 (the upstream v0.89 IDLE merge; their v0.87 recorder loop, measured lower than our opt-samples loop):
+    # what the 32 frames share is settled once a block, not each frame: the two reads' places (CHAN: L and R, L twice
+    # or R twice) and the factors, each the old step's constant or 1.0 where the old step was skipped (x 1.0 is exact):
+    # a track's 1 / TRK_GAIN (F13), GAIN's word (F14), a track's unity (F7), and the stored frame's 1 / TAKE_HEAD
+    # (v0.54.3: a TRK take with GAIN is stored 1 / TAKE_HEAD of its level, the peak taken at the full level; F11).
+    # The same sums and products in the same order; the loop's words left as loop() left them.
     p.ld(8, C["rchan"])
-    p.ld(10, C["rsrc"])
-    p.ld(5, C["rpk"])                         # the block's peak (0 above)
-    # v0.52 merge: the GAIN index (v0.50) once, in R7 (only settings() writes it): R8 holds rchan for every frame
-    p.ld(7, SM.REC_GAIN)
-    # 2026-11-15 (v0.54.3): a TRK take with GAIN is stored 1 / TAKE_HEAD of its level (R13), the peak (meter, THRES)
-    # taken at the full level as before
+    p.ipass(10, 9)                            # the first read: L, or R for CHAN 2
+    p.iconst(12, 0x80)
+    p.iop(11, 12, "+", 9)                     # the second: R, or L for CHAN 1
+    p.iconst(12, 2)
+    p.if_(8, "EQ", 12, lambda: p.ipass(10, 11), kind="i")
+    p.iconst(12, 1)
+    p.if_(8, "EQ", 12, lambda: p.ipass(11, 9), kind="i")
+    p.seti(1, 10)
+    p.seti(2, 11)
     p.fconst(13, 1.0)
-    p.ifz(7, "NE", lambda: (p.iconst(12, 2), p.if_(10, "GE", 12, lambda: p.fconst(13, 1.0 / SM.TAKE_HEAD), kind="i")))
+    p.fconst(14, 1.0)
+    p.fconst(7, 1.0)
+    p.fconst(11, 1.0)
+    p.ld(8, C["rsrc"])
+    p.iconst(12, 2)
+    p.if_(8, "GE", 12, lambda: p.fconst(13, 1.0 / SM.TRK_GAIN), kind="i")   # a track's slot carries it x TRK_GAIN
+
+    def gained():                             # v0.50: a FLEX take's GAIN (settings()), and a track's
+        p.ld(14, SM.REC_GAIN + 4)             # unity: x TRK_UNITY, the sample voice's -21.9 dB at its defaults made up
+        p.ld(8, C["rsrc"])
+        p.iconst(12, 2)
+        p.if_(8, "GE", 12, lambda: (p.fconst(7, SM.TRK_UNITY), p.fconst(11, 1.0 / SM.TAKE_HEAD)), kind="i")
+    p.ld(8, SM.REC_GAIN)
+    p.ifz(8, "NE", gained)
+    p.iconst(12, SM.REC_STAGE)
+    p.seti(4, 12)                             # I4, not I3: I0, I3 and I5 are used pre-modified only
+    p.fconst(5, 0.0)                          # the block's peak (0 above)
 
     def frame():
-        p.ldi(4, 32, 1)                       # R
         p.ldpost(3, 1)                        # L
-        p.iconst(12, 1)
-        p.if_(8, "EQ", 12, lambda: p.fpass(4, 3), kind="i")
-        p.iconst(12, 2)
-        p.if_(8, "EQ", 12, lambda: p.fpass(3, 4), kind="i")
+        p.ldpost(4, 2)                        # R
         p.fop(3, 3, "+", 4)
         p.fconst(12, 0.5)
         p.fop(3, 3, "*", 12)                  # mono
-        p.iconst(12, 2)
-        p.if_(10, "GE", 12, lambda: (p.fconst(12, 1.0 / SM.TRK_GAIN), p.fop(3, 3, "*", 12)),
-              kind="i")                       # a track's slot carries it x TRK_GAIN
-
-        def gained():                         # v0.50: a FLEX take's GAIN (settings()), and a track's
-            p.ld(12, SM.REC_GAIN + 4)         # unity: x TRK_UNITY, the sample voice's -21.9 dB
-            p.fop(3, 3, "*", 12)              # at its defaults made up
-            p.iconst(12, 2)                   # (the source in R10, loaded above: R8 stays rchan)
-            p.if_(10, "GE", 12, lambda: (p.fconst(12, SM.TRK_UNITY), p.fop(3, 3, "*", 12)), kind="i")
-        p.ifz(7, "NE", gained)
-        p.fop(9, 3, "*", 13)                  # v0.54.3: the stored frame (R13: 1 or 1 / TAKE_HEAD)
+        p.fop(3, 3, "*", 13)
+        p.fop(3, 3, "*", 14)
+        p.fop(3, 3, "*", 7)
+        p.fop(9, 3, "*", 11)                  # v0.54.3: the stored frame (F11: 1 or 1 / TAKE_HEAD)
         p.fconst(12, 0.999969)
         p.fop(3, 3, "MIN", 12)
         p.fop(9, 9, "MIN", 12)
@@ -2411,7 +2517,7 @@ def recorder(p: Prog, L: Layout) -> None:
         p.fop(6, 6, "MAX", 3)
         p.fop(5, 5, "MAX", 6)
         p.stpost(4, 9)                        # staged as floats
-    p.loop_r(11, 32, frame)
+    p.loop_r(2, 32, frame, one=12)
     p.st(C["rpk"], 5)
     p.iconst(6, 32)
     p.st(C["x"], 6)
@@ -3525,7 +3631,7 @@ def status(p: Prog, L: Layout) -> None:
 def run_recorder(L: Layout, mem):
     """the block's front, as the DSP runs it before the voices: the fast link in, the
     recorder (and its status), the fast link out"""
-    p = Prog("run", mem=mem)
+    p = Prog("run", mem=mem, fast=True)
     tdm_rx(p, L)
     verify_step(p, L)
     recorder(p, L)
@@ -3598,8 +3704,8 @@ def program(L: Layout, next_sw: int, prefix: str = "sm") -> str:
         p.seti(2, 12)
         p.iconst(0, 0)
         vs(p, "on", 0)
-    G.around(p, L.C["t"], G.COST_SMP, PP.BUFFERS, lambda: voice(p, L),   # v0.27: if it fits in the frame
-             struck=G.STRUCK, stop=stop)
+    G.around(p, L.C["t"], G.COST_SMP, PP.BUFFERS, lambda: (voice(p, L), out_guard(p, L)),   # v0.27: if it fits in the frame; v1.05 guarded
+             struck=G.STRUCK, stop=stop, floor=G.SMP_FLOOR)   # v0.91: its own floor
     p.jump("", nxt)
     if any(ty not in ours for ty in SM.TYPES):
         p.place(mute)
@@ -3633,10 +3739,11 @@ def program(L: Layout, next_sw: int, prefix: str = "sm") -> str:
 def run_voice(L: Layout, read, t: int, mtype: int, mem=None):
     from ..perc.dsl import Mem
     mem = mem or Mem(read)
-    p = Prog("run", mem=mem)
+    p = Prog("run", mem=mem, fast=True)
     p.iconst(0, mtype)
     p.st(L.C["type"], 0)
     voice(p, L, t)
+    out_guard(p, L)                          # v1.05: as the program runs it, after the voice
     return p, mem
 
 
@@ -3981,7 +4088,7 @@ def _loop16(p: Prog, C, body, n: int = 16) -> None:
 def pvmix_program(L: Layout, prefix: str = "pv") -> str:
     """pvmix.asm: the driver's JUMP at PVMIX_SITE_SW comes here; on to the stock call."""
     C = L.C
-    p = Prog("emit", prefix=prefix)
+    p = Prog("emit", prefix=prefix, fast=True)
     p.raw("// pvmix.asm -- the recorder's preview, added to the main mix after the engine")
     p.raw("// (docs/design/sampling/sampler.md, v0.25). GENERATED by scripts/gen_smp_asm.py from")
     p.raw("// dnfw.sampler.program.pvmix; do not edit by hand.")
@@ -4015,6 +4122,6 @@ def pvmix_program(L: Layout, prefix: str = "pv") -> str:
 
 
 def pvmix_run(L: Layout, mem) -> Prog:
-    p = Prog("run", mem=mem)
+    p = Prog("run", mem=mem, fast=True)
     pvmix(p, L)
     return p

@@ -2029,6 +2029,7 @@ def popglass_rig(a, sym, what):
 MOVE_RUN = 8_000_000                    # a move's run, instructions (at least: the popup's update for it is waited for)
 MOVE_CHUNK = 500_000
 MOVE_BOUND = 40_000_000
+STRIP_BOUND = 3 * MOVE_BOUND              # (2026-12-11) the title strip's slide out, every position's redraw drawn
 IDENTITY_RUN = 20_000_000              # a forced full redraw's run (at least: until it is presented)
 IDENTITY_BOUND = 80_000_000
 
@@ -2065,8 +2066,9 @@ def strip_rest(rig):
     at rest: since upstream v0.80 it is drawn over our pages and slides on them, so a forced full redraw while it moves
     draws it further on than the glass (measured at the popup's open: the page name sliding out, 9 -> 4)"""
     m, scr = rig.m, rig.screen
-    for _ in range(MOVE_BOUND // MOVE_CHUNK + 1):
-        node, c = (m.long(scr + 28) if scr else 0), 0
+    c = None
+    for _ in range(STRIP_BOUND // MOVE_CHUNK + 1):     # (2026-12-11: the slide out took 82 chunks on 1.1.0 rc1, one
+        node, c = (m.long(scr + 28) if scr else 0), 0  # past MOVE_BOUND: the last position's redraw was still due)
         for _ in range(32):
             if not node or node == scr + 20:
                 break
@@ -2079,6 +2081,8 @@ def strip_rest(rig):
         rig.panel.settle(MOVE_CHUNK)            # (2026-12-04, measured: stock sets the dirty byte at every slide
                                                 # position down to 0; compared before that frame, the glass still
                                                 # held position 1's row)
+    check("popglass: stock's title strip came to rest before the glass is compared", False,
+          f"slide {c}, dirty byte {m.read(scr + 32, 1).hex() if scr else '-'} after {STRIP_BOUND:,} instructions")
 
 
 def identity(rig, tag, shots):

@@ -1,7 +1,7 @@
 # DN2 WISHES
 
 > ## [→ w0ts.github.io/dn2-wishes](https://w0ts.github.io/dn2-wishes/)
-> **What the mod is, the builder that makes and flashes it, help, presets and sample import: on the site.**
+> **What the mod is, the builder that makes it and installs it into a Multitone slot, help, presets and sample import: on the site.**
 > This README is for developers.
 
 ## What this repository is
@@ -40,13 +40,18 @@ for in folders beside the checkout (`src/dnfw/*/rom.py` say where).
 
 ## The safety rule
 
-A build is flashed only after `scripts/ship_gate.py` has printed `CLEARED TO FLASH` on that exact file:
+From 1.1.0 on, Wishes is never flashed as the OS: it is a Multitone guest, installed into a +Drive slot (the web
+manager, or `scripts/mt_cli.py install`) on a DN2 whose flash holds Multitone stage 1. Its size is bounded by what
+stage 1 stages (the unpacked MAIN OS up to 4 MiB, the container up to 3 MiB - 64 KiB), not by the 2 MiB of stock's USB OS upgrade
+(`docs/research/os-file/usb-upgrade-limit.md`); the preflight checks those limits.
+
+A build goes to a DN2 only after `scripts/ship_gate.py` has printed `CLEARED TO FLASH` on that exact file:
 
     python3 scripts/ship_gate.py STOCK_OS.syx BUILD.syx      # --list prints the steps
 
 It checks that the parts that bring a unit back (bootstrap, updater) are stock byte for byte, then boots and plays
 the build in emulators of both processors (the ColdFire and the SHARC DSP), compares stock's audio bit for bit,
-watches every RAM write, and refuses instructions the real chips refuse. A failing check means no flash.
+watches every RAM write, and refuses instructions the real chips refuse. A failing check means no install (and no flash).
 `docs/guides/process/SAFETY.md` lists each risk and what stops it. Elektron's own DSP code changes only where the output stays
 bit-identical to stock (the `stockout` step).
 

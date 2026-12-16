@@ -4,7 +4,7 @@
 # reads Elektron's files: the page builds in the user's browser from their own. What it publishes is
 # wishes/ on the branch it runs on (scripts/web_bundle.py --wishes writes it locally: wishes.json, one
 # build per release with its code zip and its published gate record), plus the page's own files, and the sample
-# import page beside it (site/index.html published as samples.html, with its manifest and icons), the help, the
+# Manager (Multitone's, samples.html sending to its Samples tab; the manifest and icons), the help, the
 # presets page (site/presets.html) with the zips of presets/ (scripts/presets_zip.py), the Multitone manager
 # (third_party/multitone), the controller pages and the About page (site.json, laid out by the shared w0ts site
 # builder, builder/w0ts_site.py of w0ts/w0ts.github.io; scripts/make_site.sh calls it for a local preview).

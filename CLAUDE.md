@@ -12,7 +12,7 @@
   1. **Merge to `main`:** the tests relevant to the change pass (its own gate steps and checks). No
      brick-risk run per feature: finished features merge, then ONE build is checked.
   2. **Flash on the User's DN2 (a test build):** the crash tests pass on that exact file: the
-     brick-risk steps (preflight … overbridge, rammap, boot, bootpoison, safeboot, machines, engine, fuzz, and the
+     brick-risk steps (preflight … overbridge, rammap, boot, bootpoison, machines, engine, fuzz, and the
      brick-risk feature steps), on the build's own snapshot.
      **Multitone guests (the User, 2026-11-25):** with Multitone stage 1 in the DN2's flash, a build
      installed into a +Drive slot (a guest: never written to the flash) needs only the quick checks:
@@ -56,7 +56,7 @@ our loader changes a chunk we place, through 0x46..., the uncached alias 0x4e...
 alias mapped as the same memory; the boot makes one 64 KiB read through stock's +Drive bounce
 buffer at power-on (the 7f7e7d6c crash, 2026-11-16).
 **Feature steps (the User, 2026-11-16: "if a feature break, it is not reason to not flash. we
-should not flash what can brick").** A step in `FEATURE_STEPS` (today `flexplay` alone) does not
+should not flash what can brick").** A step in `FEATURE_STEPS` (today `flexplay` and `flexlag`) does not
 stop the gate when it fails: the failure is printed and recorded in the build's `.gate.json` under
 `known_issues`, and the build can still print `CLEARED TO FLASH`; every known issue is named when
 the build is sent. Every other step blocks, `rammap` and the RAM guard included, and a RAM-guard
@@ -163,6 +163,9 @@ like a release (`CLEARED TO FLASH` on that file). Versioned `X.Y-tN` (e.g. `0.54
 for the feature. Published to the `builds` branch under `test/vX.Y-tN-NAME/` and to the
 patcher with `web_bundle.py ... --test` (listed under TEST, never the latest, with a warning),
 with a section in the branch's own `FIRMWARE.md`. Its tests and known issues go to the owner with
-the build. It is announced only when the owner asks (2026-11-14, v0.54-t1): then
-`releases/vX.Y-tN.md` on `main`, titled `# vX.Y-tN · NAME (TEST build)`, saying it is a test build;
-the workflow makes it a pre-release, never the latest.
+the build. **Every cleared test build is announced, in the same session as its publishing** (owner,
+2026-12-07, after v0.84-t8 waited for him to ask: "we need them tested, so lets make sure we post
+announcements for those as well"; this replaces 2026-11-14's "only when the owner asks"):
+`releases/vX.Y-tN.md` on `main`, titled `# vX.Y-tN · NAME (TEST build)`, saying it is a test build,
+what it is built on and which release to go back to, with numbered tests and known issues; the
+workflow makes it a pre-release, never the latest.

@@ -11,6 +11,12 @@ played by Python (each call logged; the sectors then read as zeros until written
   slot      SLOT 5 with its plan id (2.6.2: 87752d36): DONE; TRIM calls exactly cover 0x4EC000..0x4EFFFF in 2,048s; the
             result MTEZ (DONE, 16,384 of 16,384, 64 of 64 checks, its CRC), the request cleared
   samples   SAMPLES (629d6310): DONE; the calls cover exactly DN2X, DN2F and DN2L to the ceiling; the pool kept
+  samplestop SAMPLES with a library extent END-0x1FFF..END (2026-12-12, the registry's top ranges): phase 0 erases
+            END-0x1FFF..END-0x1800 alone; Overtone's, DigiRust's and RIFT's ranges (END-0x17FF..END, their settings
+            OVSS, DRSS, RSET) kept byte for byte; an extent inside RIFT's range erases nothing
+  data4, data5, data6  DATA(4) RIFT (edb1dcfd), DATA(5) Overtone (8ce3e89d), DATA(6) DigiRust (ead5c5b9), no slot
+            identified, the web manager's planErase ids (multitone ec41c57): DONE; the calls cover exactly the plan
+            (its top range resolved at END; RIFT's: + upstream's formats it implements); the others' top ranges kept
   data3     DATA(3), no slot identified (02326120): DONE; the calls cover the design's six spans; DN2V kept
   resume    SLOT 5 with a checkpoint (job 0, next 0x4EE000, 8,192 done): only 0x4EE000..0x4EFFFF erased, DONE 16,384
   changed   SLOT 5 with a wrong plan id: CHANGED, no TRIM, the request cleared
@@ -50,6 +56,7 @@ DRV_BASE, PART = 0x4D8000, 0x4000
 REQ, CKA, CKB, RES = 0x4D80F0, 0x4D80F1, 0x4D80F2, 0x4D80F3
 DEV = 48_340_992
 CEIL = ((DEV - 0x200000) // 0x800) * 0x800
+END = DEV - 1
 WORD = {1: b"SMPL", 2: b"DATA", 3: b"SLOT", 4: b"EVRY"}
 SLOT5 = (DRV_BASE + 5 * PART, DRV_BASE + 6 * PART - 1)
 PLANS = {   # 2.6.2's worked examples (48,340,992 sectors)
@@ -58,12 +65,21 @@ PLANS = {   # 2.6.2's worked examples (48,340,992 sectors)
     "samples": (1, 0, 0x629D6310, [(0x6F0000, 0x6F0700), (0x6FF800, 0x6FF804), (0x700000, CEIL - 1)]),
     "data3": (2, 3, 0x02326120, [(0x5EE800, 0x5FFBFF), (0x5FFC01, 0x6C8000), (0x6D0000, 0x6D0001),
                                  (0x6D0100, 0x6E02FF), (0x6E0400, 0x6EEDFF), (0x6F0800, 0x6FF000)]),
+    # 2026-12-12: the registry's lines 4..6 (multitone ec41c57; ids from site/multitone-fw.js planErase)
+    "data4": (2, 4, 0xEDB1DCFD, [(0x600000, 0x6C8000), (0x6D0000, 0x6D0001), (0x6D0100, 0x6E02FF),
+                                 (0x6E0400, 0x6E04FF), (0x6FF000, 0x6FF000), (END - 0x7FF, END)]),
+    "data5": (2, 5, 0x8CE3E89D, [(END - 0x17FF, END - 0x1000)]),
+    "data6": (2, 6, 0xEAD5C5B9, [(END - 0xFFF, END - 0x800)]),
 }
-CASES = ("slot", "samples", "data3", "resume", "changed", "refused", "inuse", "stop", "gone", "slotpick", "everything")
+PLANS["samplestop"] = PLANS["samples"]
+CASES = ("slot", "samples", "data3", "resume", "changed", "refused", "inuse", "stop", "gone", "slotpick", "everything",
+         "samplestop", "data4", "data5", "data6")
+TOP = {"OVSS": END - 0x17FF, "DRSS": END - 0xFFF, "RSET": END - 0x7FF}     # the members' settings (formats 24..26)
 STOCK_MORE = (2, 0x801, 0x1000, 0x58000, 0x200000, 0x457FFF, 0x458000, 0x4D0000)   # stock's store, FS, factory buffer
 FILLER = (0, 1, 0x7FF, 0x800, 0x4D7FFF, DRV_BASE + 5 * PART - 1, DRV_BASE + 5 * PART, DRV_BASE + 5 * PART + 1,
           DRV_BASE + 5 * PART + 0x2000, DRV_BASE + 6 * PART - 1, DRV_BASE + 6 * PART, 0x5EE800, 0x5FFBFF, 0x5FFC00,
-          0x5FFC01, 0x600000, 0x6C8001, 0x6F0000, 0x700000, 0x700002, CEIL - 1, CEIL + 0x50, CEIL + 0x800, DEV - 1)
+          0x5FFC01, 0x600000, 0x6C8001, 0x6F0000, 0x700000, 0x700002, CEIL - 1, CEIL + 0x50, CEIL + 0x800, DEV - 1,
+          END - 0x1FFF, END - 0x1800, END - 0x17FF, END - 0x1000, END - 0xFFF, END - 0x800, END - 0x7FF, END - 0x10)
 
 CELLS = 0x5D8000
 # DATA(3)'s cells (4.2 rule 6): (spelling, section numbers) -> erased when every section is 3's
@@ -87,6 +103,9 @@ def cell(spelling: int, numbers: tuple) -> bytes:
 # below it (the bulk's), one whose check fails (never named)
 ENTRIES = [(CEIL - 0x10, 0x20, True), (CEIL + 0x100, 0x300, True), (0x800000, 0x40, True), (CEIL + 0x800, 0x10, False)]
 ABOVE = [(CEIL, CEIL + 0xF), (CEIL + 0x100, CEIL + 0x3FF)]
+# samplestop: one extent END-0x1FFF..END over the registry's top ranges (END-0x17FF..END), one inside RIFT's
+ENTRIES_TOP = [(END - 0x1FFF, 0x2000, True), (END - 0x7FF, 0x100, True)]
+ABOVE_TOP = [(END - 0x1FFF, END - 0x1800)]
 
 
 def lib_entry(first: int, sectors: int, good: bool) -> bytes:
@@ -150,8 +169,8 @@ def make_card(path: pathlib.Path, case: str) -> tuple:
     if case == "gone":
         body = struct.pack(">7I", 0x4D54524F, 1, 0, 0, 0, 0, 2)          # pick 0, flags MT1_ROOT_GONE
         sectors[DRV_BASE] = (body + struct.pack(">I", zlib.crc32(body))).ljust(512, b"\0")
-    if case == "samples":
-        sectors[0x700001] = b"".join(lib_entry(*x) for x in ENTRIES).ljust(512, b"\0")
+    if case in ("samples", "samplestop"):
+        sectors[0x700001] = b"".join(lib_entry(*x) for x in (ENTRIES if case == "samples" else ENTRIES_TOP)).ljust(512, b"\0")
     if case == "data3":
         for k, (sp, nums) in enumerate(CELL_SET):
             sectors[CELLS + k] = cell(sp, nums)
@@ -370,7 +389,7 @@ def main() -> int:
             check(f"stock's sector {s_:#x} as it was", False)
     outside = [s for s in written if not any(x <= s <= y for x, y in allowed)]
     cells = covered([(CELLS + k, 1, 0) for k in CELL_GONE]) if case == "data3" else list(ABOVE) if case == "samples" \
-        else []
+        else list(ABOVE_TOP) if case == "samplestop" else []
     outside += [s for s, n, _ in trims if not any(x <= s and s + n - 1 <= y for x, y in plan_spans + cells)]
     check("every write and TRIM inside the plan's spans or the four MTER sectors; nothing below 0x4D8000",
           not outside, f"{[hex(s) for s in outside[:5]]}")
@@ -427,7 +446,17 @@ def main() -> int:
                   "were; the result says 3 erased, 3 kept", (ce, ck) == (3, 3)
                   and all(sector(CELLS + k) == (bytes(512) if k in CELL_GONE else before[CELLS + k])
                           for k in range(len(CELL_SET))), f"erased {ce} kept {ck}")
-        kept = [s for s in FILLER if not any(x <= s <= y for x, y in spans) and s not in (0, DRV_BASE)
+        if case == "samplestop":
+            gone_top = [s for s in FILLER if END - 0x1FFF <= s <= END - 0x1800 and sector(s) != bytes(512)]
+            check("samplestop: the extent's sectors outside the registered ranges erased (END-0x1FFF..END-0x1800); "
+                  "RSET, DRSS and OVSS (END-0x7FF, END-0xFFF, END-0x17FF) and the rest of END-0x17FF..END as they were",
+                  not gone_top and all(sector(s) == before[s] for s in FILLER if s >= END - 0x17FF),
+                  f"{[hex(s) for s in gone_top]}; " + ", ".join(f"{k} {'kept' if sector(v) == before[v] else 'CHANGED'}"
+                                                               for k, v in TOP.items()))
+        if case in ("data4", "data5", "data6"):
+            check(f"{case}: the other members' settings kept (" + ", ".join(TOP) + " outside the plan as they were)",
+                  all(sector(v) == before[v] for v in TOP.values() if not any(x <= v <= y for x, y in spans)))
+        kept = [s for s in FILLER if not any(x <= s <= y for x, y in spans + cells) and s not in (0, DRV_BASE)
                 and sector(s) != before.get(s, bytes(512))]
         check("every filler sector outside the plan as it was (the pool, the library, DN2V, the neighbours)",
               not kept, f"{[hex(s) for s in kept[:5]]}")

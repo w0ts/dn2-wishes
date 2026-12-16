@@ -1,5 +1,8 @@
 """v0.39, ERASE MOD DATA under digikit's ColdFire emulator (csrc/sampler/erase.c,
-docs/design/system/erase-mod-data.md): the gate's check.
+docs/design/system/erase-mod-data.md): the gate's check. Since 2026-12-10 the item is ERASE THIS FIRMWARE'S DATA (the
+User's rule of 2026-11-27: a firmware erases only its own data): the regions are Wishes' records as the registry
+(dnfw.multitone.mtfw) names them, the microtuning and PERFORM records among them; every sector of the sample
+library (DN2L, DN2X, DN2F) stays byte for byte.
 
     DT2_SECTIONS=../sec111 DT2_MAIN_IMG=../sec111/section_3_MAIN_OS.bin \\
     DNFW_EMU_FLAGS='{"weakptr": false}' ../digikit/.venv/bin/python -u scripts/emu_erase.py \\
@@ -50,6 +53,7 @@ from __future__ import annotations
 
 import argparse
 import bisect
+import importlib
 import json
 import os
 import pathlib
@@ -59,11 +63,13 @@ import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parent / "src"))
 
 from emulib.image import differences                           # noqa: E402
 from emulib import bounded                                      # noqa: E402
 from emulib.cpu import kept                                       # noqa: E402
 from emulib.machine import Machine                             # noqa: E402
+mtfw = importlib.import_module("dnfw.multitone.mtfw")             # the registry (2026-12-10; src on the path above)
 
 BLK_READ, BLK_WRITE, BLK_TRIM = 0x4012C87A, 0x4012CA60, 0x4012C792
 BLK_READY, BLK_SECTORS = 0x4461C68C, 0x4461C6B0
@@ -88,6 +94,16 @@ BLA, BLA_END = 0x6E0600, 0x6E0600 + 2 * 64 * 464   # v0.65: the bank lists, proj
 BLB, BLB_END = 0x6F0800, 0x6F0800 + 2 * 64 * 464   # .. and 64..127
 DM = 0x5FFC00                                  # v0.69.2: the move record (dmove.c), never erased
 WSET = 0x5FFD00                                # 2026-11-25: Wishes' own settings (jump.c), one sector
+TUNE, TUNE_END = 0x6E0400, 0x6E0500            # 2026-12-10: the microtuning records (DN2T, tune.c), erased since
+PERF, PERF_END = 0x6E0500, 0x6E0600            # 2026-12-10: the PERFORM records (DN2P, perf.c), erased since
+INS_MARK = INS_END                             # the inserts' move mark (DN2M), never erased (as the move record DM)
+# 2026-12-10, from the registry (dnfw.multitone.mtfw): what ERASE THIS FIRMWARE'S DATA must not name
+SAMPLES = ("DN2L", "DN2X", "DN2F")             # the shared sample library: only Multitone's root erases it
+KERNEL = ("MTRO", "MTWS", "MTSL")              # Multitone's root, stamps, slots
+MARKS = ("DN2V", "DN2M")                       # the move record and the inserts' move mark: a move would run again
+SHARED = ("DN2H", "MTSP")                      # the samples' identities and sidecars: kept, as the samples they describe
+                                               # (docs/design/sampling/sample-identity.md: "ERASE MOD DATA leaves it";
+                                               # sample-sidecar.md item 7: unchanged unless the User decides otherwise)
 
 
 def ceil(dev):
@@ -118,14 +134,74 @@ def ins_move(k, s, n):
 
 def regions(dev):
     # 2026-11-28: not the library (DN2L, its extension DN2X, its folders DN2F): shared, the samples
+    # 2026-12-10: + the microtuning and PERFORM records (DN2T, DN2P)
     return [(POOL0, POOL_END), (PL0, PL_END), (SB, SB + 1), (INS0, INS_END), (DN7C, DN7C_END), (WS, WS_END),
-            (S7, S7_END), (BLA, BLA_END), (BLB, BLB_END), (SET, SET + 1), (WSET, WSET + 1)]
+            (S7, S7_END), (BLA, BLA_END), (BLB, BLB_END), (SET, SET + 1), (WSET, WSET + 1), (TUNE, TUNE_END),
+            (PERF, PERF_END)]
+
+
+def registry_formats():
+    """2026-12-10: the registry's +Drive formats -> {id: (owner, [(first, end excluded)])} (absolute ranges only; the
+    library's CEIL-relative end read as the device's end, it only bounds what must never be named)"""
+    reg = mtfw.registry()
+    return reg, {m.id: (m.owner, [(r.lo.offset if not r.lo.base else 1 << 40,
+                                   r.hi.offset + 1 if not r.hi.base else 1 << 40) for r in m.drive])
+                 for m in reg.formats}
+
+
+def registry_problems(regs=None):
+    """2026-12-10, the User: ERASE THIS FIRMWARE'S DATA erases Wishes' records only. REGS (the regions) against the
+    registry: every format Wishes owns or implements is inside them, but the samples (SAMPLES), their identities and
+    sidecars (SHARED), Multitone's kernel (KERNEL) and the move marks (MARKS); none of those is touched; and nothing lies in another line's own range.
+    -> the problems, [] when none"""
+    regs = regions(DEVICE) if regs is None else regs
+    reg, fmts = registry_formats()
+    line = reg.firmware(mtfw.WISHES)
+    ours = {k for k, (owner, _) in fmts.items() if owner == mtfw.WISHES} | set(line.formats)
+    out = []
+
+    def inside(a, b):
+        return any(x <= a and b <= y for x, y in regs)
+
+    def touches(a, b):
+        return any(a < y and x < b for x, y in regs)
+    for k, (owner, spans) in sorted(fmts.items()):
+        for a, b in spans:
+            if k in SAMPLES or k in SHARED or k in KERNEL or k in MARKS:
+                if touches(a, b):
+                    out.append(f"{k} {a:#x}..{b - 1:#x} is named, and must never be")
+            elif k == "DN2W" or k in ours:
+                if not inside(a, b):
+                    out.append(f"{k} {a:#x}..{b - 1:#x} (Wishes' records) is not erased")
+            elif touches(a, b):
+                out.append(f"{k} {a:#x}..{b - 1:#x} (line {owner}'s own) is named")
+    # nothing outside Wishes' own line span and the formats it implements (the lists' superblock-to-lists gap,
+    # 0x6D0002..0x6D00FF, is pools.c's own region, inside DN2J..DN2K's reach)
+    allowed = [(r.lo.offset, r.hi.offset + 1) for r in line.drive if not r.lo.base and not r.hi.base]
+    allowed += [ab for k in ours | {"DN2W"} if k not in SAMPLES + SHARED + KERNEL + MARKS for ab in fmts[k][1]]
+    allowed += [(0x6D0002, 0x6D0100)]
+    for a, b in regs:
+        s = a
+        while s < b:
+            nxt = [y for x, y in allowed if x <= s < y]
+            if not nxt:
+                out.append(f"{s:#x} (in {a:#x}..{b - 1:#x}) is not Wishes'")
+                break
+            s = max(nxt)
+    return out
 
 
 def library(s, n, dev):
     """2026-11-28: the library (DN2X, DN2F, DN2L to its ceiling): no longer erased, still Wishes' to read and write at
     power-on (lib.c makes a fresh one where none checks)"""
     return any(a <= s and s + n <= b for a, b in ((XA, XA_END), (HI, HI_END), (LIB0, ceil(dev))))
+
+
+def identities_read(k, s, n):
+    """2026-12-13 (MT_SV_OWN, the batch build): Wishes' own sample identity engine (mtdata/ids.c) reads the samples'
+    identities (DN2H, the registry's span) at power-on, as stage 1's did for it. A READ only: DN2H stays SHARED, a
+    write there at power-on is still outside"""
+    return k == "R" and any(a <= s and s + n <= b for a, b in registry_formats()[1]["DN2H"][1])
 
 
 def joined(regs):
@@ -331,11 +407,11 @@ def fill(disk, rng):
     def junk():
         return bytes(rng.randrange(1, 255) for _ in range(512))
     mod = [POOL0, POOL0 + 1, POOL0 + 2, POOL0 + 777, 0x6C8000, PL0, PL0 + 1, PL0 + 2, 0x6D00FF, 0x6D0100, 0x6D0101,
-           0x6D0100 + 256 * 7, 0x6D0100 + 256 * 257, 0x6E02FF, SB, INS0, INS0 + 1, INS0 + 256, INS_END - 1, DN7C, DN7C + 1, DN7C_END - 1, WS, WS + 1, WS + 0x7777, WS_END - 1, S7, S7 + 1, S7 + 1176, S7_END - 1, BLA, BLA + 1, BLA + 464, BLA_END - 1, BLB, BLB + 465, BLB_END - 1, SET]
+           0x6D0100 + 256 * 7, 0x6D0100 + 256 * 257, 0x6E02FF, SB, INS0, INS0 + 1, INS0 + 256, INS_END - 1, DN7C, DN7C + 1, DN7C_END - 1, WS, WS + 1, WS + 0x7777, WS_END - 1, S7, S7 + 1, S7 + 1176, S7_END - 1, BLA, BLA + 1, BLA + 464, BLA_END - 1, BLB, BLB + 465, BLB_END - 1, SET,
+           TUNE, TUNE + 1, TUNE + 129, TUNE_END - 1, PERF, PERF + 1, PERF + 77, PERF_END - 1]   # (2026-12-10: + DN2T, DN2P)
     mod += [rng.randrange(POOL0, POOL_END) for _ in range(60)]
     other = [0x0, 0x800, 0x1000, 0x2000, 0x58000, 0x457FFF, 0x458000, 0x500000, 0x5D7FFF, S7_END, 0x5EFFFF, 0x5F0000, 0x5FE7FF, INS0 - 1,
-             INS_END, DN7C - 1, DN7C_END, SB - 1, SB + 1, DM, 0x5FFFFF, 0x6C8001, 0x6CFFFF, 0x6E0300, 0x6E03FF, 0x6E0400, 0x6E04FF,
-             0x6E0500, BLA - 1, BLA_END, 0x6EFFFF, 0x6F0701, 0x6F07FF, 0x6FF001, 0x6FF7FF, 0x6FF805, 0x6FFFFF]
+             INS_END, DN7C - 1, DN7C_END, SB - 1, SB + 1, DM, 0x5FFFFF, 0x6C8001, 0x6CFFFF, 0x6E0300, 0x6E03FF, BLA_END, 0x6EFFFF, 0x6F0701, 0x6F07FF, 0x6FF001, 0x6FF7FF, 0x6FF805, 0x6FFFFF]
     # 2026-11-28: the library stays (shared: the samples), headers, extension, folders and frames
     other += [XA, XA + 1, XA + 1792, HI, HI + 4, LIB0, LIB0 + 1, LIB0 + 256, 0x700104, LIB_DATA, LIB_DATA + 1,
               ceil(disk.dev) - 1] + [s for s in (0x800000, 0x1000000) if s < ceil(disk.dev)]
@@ -468,7 +544,7 @@ def run_ui(a, lay, SMx):
 
     # the erase, with the +Drive kept after selected TRIM calls (the boot scenario's)
     keep = {1: "after the pool's header", 12: "inside the lists", 34: "after the lists",
-            36: "after every header", 39: "after the inserts' records",     # 39: 2026-11-11
+            38: "after every header", 41: "after the inserts' records",     # 2026-12-10: + 2 (the tunings, PERFORM)
             200: "inside the pool's frames", 2000: "inside the library's frames"}
     kept = {}
 
@@ -517,14 +593,16 @@ def run_ui(a, lay, SMx):
           merged == joined(want), f"{[[hex(x) if isinstance(x, int) else x for x in m] for m in merged]}")
     order = [s for s, _ in trims[:36]]
     nws = (WS_END - WS + 2047) // 2048                  # v0.69.2: the wishes record's calls (45 for 92,160 cells)
-    check("headers first: the pool's, the lists' region, the settings, the inserts' records, "
-          "the DSP program's copy, the wishes record's cells (2026-11-11), then the frames (2026-11-28: no library)",
-          order[0] == POOL0 and order[1] == PL0 and SET in order[:36]
-          and trims[35] == (INS0, INS_END - INS0)
-          and trims[36] == (DN7C, 2048) and trims[37] == (DN7C + 2048, DN7C_END - DN7C - 2048)
-          and [s for s, _ in trims[38:38 + nws]] == list(range(WS, WS_END, 2048))
-          and [s for s, _ in trims[38 + nws:38 + nws + 29]] == list(range(BLA, BLA_END, 2048))
-          and [s for s, _ in trims[67 + nws:96 + nws]] == list(range(BLB, BLB_END, 2048)) and trims[96 + nws][0] == POOL0 + 1,
+    check("headers first: the pool's, the lists' region, the settings, the tunings and PERFORM (2026-12-10), the "
+          "inserts' records, the DSP program's copy, the wishes record's cells (2026-11-11), then the frames "
+          "(2026-11-28: no library)",
+          len(trims) > 98 + nws and order[0] == POOL0 and order[1] == PL0 and SET in order[:36]
+          and trims[35] == (TUNE, TUNE_END - TUNE) and trims[36] == (PERF, PERF_END - PERF)
+          and trims[37] == (INS0, INS_END - INS0)
+          and trims[38] == (DN7C, 2048) and trims[39] == (DN7C + 2048, DN7C_END - DN7C - 2048)
+          and [s for s, _ in trims[40:40 + nws]] == list(range(WS, WS_END, 2048))
+          and [s for s, _ in trims[40 + nws:40 + nws + 29]] == list(range(BLA, BLA_END, 2048))
+          and [s for s, _ in trims[69 + nws:98 + nws]] == list(range(BLB, BLB_END, 2048)) and trims[98 + nws][0] == POOL0 + 1,
           str([hex(x) for x in order[:3]]))
     check("not one write from the first TRIM on", first_t is not None and not [x for x in log[first_t:] if x[0] == "W"],
           f"{len(writes)} write(s) in all")
@@ -534,6 +612,20 @@ def run_ui(a, lay, SMx):
           f"{len(other)} sectors: the stock store, the factory buffer, the gaps")
     bad = [hex(s) for s in mod if disk.get(s) != bytes(512)]
     check("every written sector of the regions reads erased", not bad, f"{len(mod)} sectors, {bad[:4]}")
+    # 2026-12-10 (the User: ERASE THIS FIRMWARE'S DATA, never the samples): the library's every sector as it was, not
+    # one command in it; Wishes' records, as the registry names them, all erased
+    lib = [s for s in other if library(s, 1, DEVICE)]
+    in_lib = [(k, hex(s0), n0) for k, s0, n0 in log if k != "R" and any(a_ < b_ and s0 < b_ and a_ < s0 + n0 for a_, b_ in
+                                                                        ((XA, XA_END), (HI, HI_END), (LIB0, ceil(DEVICE))))]
+    check("the sample library (DN2L, DN2X, DN2F) byte for byte as it was: not one TRIM or write in it",
+          len(lib) >= 30 and all(disk.get(s) == before[s] for s in lib) and not in_lib,
+          f"{len(lib)} library sectors compared, {len(in_lib)} command(s) in it {in_lib[:2]}")
+    probs = registry_problems()
+    tunes = [hex(s) for s in mod if (TUNE <= s < PERF_END) and disk.get(s) != bytes(512)]
+    check("Wishes' records as the registry names them all erased (the microtuning and PERFORM records among them, "
+          "2026-12-10); the samples, Multitone's root, stamps and slots, the move marks never named",
+          not probs and not tunes and disk.get(DM) == before[DM] and disk.get(INS_MARK) == before[INS_MARK],
+          f"{probs[:3]}, tunings/PERFORM left {tunes[:3]}")
     check("the commands: CMD35, CMD36, CMD38(1) for each TRIM",
           report["commands"]["cmd35"] == len(trims) == report["commands"]["cmd38"]
           and all(arg == 1 for c, arg in disk.cmds if c == 38))
@@ -766,7 +858,8 @@ def boot_once(a, lay, disk):
            "errors": st.get("errors"),
            "writes": [(s, n, disk.get(s).hex()[:16]) for k, s, n in log if k == "W"],
            "outside": [(k, hex(s), n) for k, s, n in log if not in_regions(s, n, disk.dev) and s >= FLOOR
-                       and not ins_move(k, s, n) and not library(s, n, disk.dev)],
+                       and not ins_move(k, s, n) and not library(s, n, disk.dev)
+                       and not identities_read(k, s, n)],
            "low_writes": [(k, hex(s), n) for k, s, n in log if k != "R" and s < FLOOR]}
     return res
 

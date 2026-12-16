@@ -20,6 +20,7 @@ static void rec_label(int s, const char *t);
 static void wg_choice(void *c, int s, const char *t) {}
 static void wg_knob(void *c, int s, int v) { rec_knob(s, v); }
 static void wg_label(void *c, int s, const char *t) { rec_label(s, t); }
+int ram_ok(unsigned int a) { (void)a; return 0; }   /* (2026-12-05) sampler/rec.c's, outside ins.c: no RAM walked here */
 /* (2026-11-21, fx-icons) the choice popup's icon draws through widgets.h's places and stock's rectangle and text: the
  * places as widgets.h has them (wg_x, wg_y below), the drawing a stand-in (never run here) */
 static void WG_RECT(void *c, int x0, int y0, int x1, int y1, int on) {}

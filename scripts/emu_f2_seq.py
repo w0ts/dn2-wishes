@@ -257,12 +257,12 @@ def main() -> int:
     ok, vs_off = rotates(off)
     check("FILTER 2 OFF: consecutive trigs take different voices (stock's rotation)", ok, str(vs_off))
 
+    c.call(lay["f2_sel_pick"], A, LADDER)       # (2026-12-11: FILTER 2 OFF has no 3/4 and 4/4, so picked first)
+    c.periods(10)
     for _ in range(3):
         tap(K_FLTR)
         c.periods(30)
     check("FILTER 2's page FLTR 3/4 up", u32("f2_up") == 3)
-    c.call(lay["f2_sel_pick"], A, LADDER)
-    c.periods(10)
     rep["setup"].append(("ANALOG LADR", "direct: f2_sel_pick (FILTER 2 SEL's pick)"))
     turn(E_FREQ, -20)
     base = tcell(A)

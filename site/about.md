@@ -3,10 +3,13 @@
 - 1.12 support.
 - Installs as a Multitone guest into a +Drive slot (never flashed), following the [Multitone protocol](https://w0ts.github.io/multitone/protocol.html).
 - Paraphonic mode on ANALOG and JUNO (VOICE page, knob B): a chord through one filter.
+- Insert effects.
 - Modulation matrix.
+- Two envelopes: ENV2, on its own page, beside stock's AMP envelope (ENV1); both are sources in the modulation matrix.
+- Knobs: a slow turn stops on the 0 of a bipolar value (snap to 0); FUNC + turn steps a plain control by 4 and a route's depth by 10 %, with 0 always a stop.
 - Voice budget: new notes take the voice of an old one before the DSP runs out of time.
 - Seven new LFO waveforms (from dn2mk2).
-- Mixer meters, and !CLIP whenever anything clips.
+- Mixer meters.
 - Oscilloscope (hold [TRIG]).
 - Overviews of all 16 tracks (hold SYN, FLTR, AMP, FX, MOD or VOICE).
 - Over 190 tagged presets for every added machine.
@@ -29,15 +32,17 @@ Ours are machine types 50 to 56 in MACHINE SEL; the others come from dn2mk2, gro
 
 ### From the Monomachine
 
+A track switched to one of these starts on VOICES 1; raise it for chords.
+
 <table>
-<tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-sid-6581-dark.png"><img src="docs/img/icons/machine-sid-6581.png" width="54" height="42" alt="SID 6581"></picture></td><td><b>SID 6581</b></td><td>The Commodore 64's sound chip. From dn2mk2, ported from the Monomachine's own firmware (SFX-6/60 OS 1.32B), polyphonic.</td></tr>
-<tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-dpro-wave-dark.png"><img src="docs/img/icons/machine-dpro-wave.png" width="54" height="42" alt="DPRO WAVE"></picture></td><td><b>DPRO WAVE</b></td><td>DigiPRO wavetables. From dn2mk2, ported from the Monomachine's own firmware (SFX-6/60 OS 1.32B), polyphonic.</td></tr>
-<tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-dpro-ddrw-dark.png"><img src="docs/img/icons/machine-dpro-ddrw.png" width="54" height="42" alt="DPRO DDRW"></picture></td><td><b>DPRO DDRW</b></td><td>DigiPRO DDRW. From dn2mk2, ported from the Monomachine's own firmware (SFX-6/60 OS 1.32B), polyphonic.</td></tr>
-<tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-dpro-dens-dark.png"><img src="docs/img/icons/machine-dpro-dens.png" width="54" height="42" alt="DPRO DENS"></picture></td><td><b>DPRO DENS</b></td><td>DigiPRO DENS. From dn2mk2, ported from the Monomachine's own firmware (SFX-6/60 OS 1.32B), polyphonic.</td></tr>
-<tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-vo-6-voice-dark.png"><img src="docs/img/icons/machine-vo-6-voice.png" width="54" height="42" alt="VO-6"></picture></td><td><b>VO-6</b></td><td>Speech synthesis. From dn2mk2, ported from the Monomachine's own firmware (SFX-6/60 OS 1.32B), polyphonic.</td></tr>
-<tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-fmplus-stat-dark.png"><img src="docs/img/icons/machine-fmplus-stat.png" width="54" height="42" alt="FM+ STAT"></picture></td><td><b>FM+ STAT</b></td><td>Two operators, self feedback. From dn2mk2, ported from the Monomachine's own firmware (SFX-6/60 OS 1.32B), polyphonic.</td></tr>
-<tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-fmplus-par-dark.png"><img src="docs/img/icons/machine-fmplus-par.png" width="54" height="42" alt="FM+ PAR"></picture></td><td><b>FM+ PAR</b></td><td>Three operators in parallel, each with its own decay. From dn2mk2, ported from the Monomachine's own firmware (SFX-6/60 OS 1.32B), polyphonic.</td></tr>
-<tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-fmplus-dyn-dark.png"><img src="docs/img/icons/machine-fmplus-dyn.png" width="54" height="42" alt="FM+ DYN"></picture></td><td><b>FM+ DYN</b></td><td>Two operators with pitch and volume envelopes. From dn2mk2, ported from the Monomachine's own firmware (SFX-6/60 OS 1.32B), polyphonic.</td></tr>
+<tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-sid-6581-dark.png"><img src="docs/img/icons/machine-sid-6581.png" width="54" height="42" alt="SID 6581"></picture></td><td><b>SID 6581</b></td><td>The Commodore 64's sound chip. From dn2mk2, ported from the Monomachine's own firmware (SFX-6/60 OS 1.32B).</td></tr>
+<tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-dpro-wave-dark.png"><img src="docs/img/icons/machine-dpro-wave.png" width="54" height="42" alt="DPRO WAVE"></picture></td><td><b>DPRO WAVE</b></td><td>DigiPRO wavetables. From dn2mk2, ported from the Monomachine's own firmware (SFX-6/60 OS 1.32B).</td></tr>
+<tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-dpro-ddrw-dark.png"><img src="docs/img/icons/machine-dpro-ddrw.png" width="54" height="42" alt="DPRO DDRW"></picture></td><td><b>DPRO DDRW</b></td><td>DigiPRO DDRW. From dn2mk2, ported from the Monomachine's own firmware (SFX-6/60 OS 1.32B).</td></tr>
+<tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-dpro-dens-dark.png"><img src="docs/img/icons/machine-dpro-dens.png" width="54" height="42" alt="DPRO DENS"></picture></td><td><b>DPRO DENS</b></td><td>DigiPRO DENS. From dn2mk2, ported from the Monomachine's own firmware (SFX-6/60 OS 1.32B).</td></tr>
+<tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-vo-6-voice-dark.png"><img src="docs/img/icons/machine-vo-6-voice.png" width="54" height="42" alt="VO-6"></picture></td><td><b>VO-6</b></td><td>Speech synthesis. From dn2mk2, ported from the Monomachine's own firmware (SFX-6/60 OS 1.32B).</td></tr>
+<tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-fmplus-stat-dark.png"><img src="docs/img/icons/machine-fmplus-stat.png" width="54" height="42" alt="FM+ STAT"></picture></td><td><b>FM+ STAT</b></td><td>Two operators, self feedback. From dn2mk2, ported from the Monomachine's own firmware (SFX-6/60 OS 1.32B).</td></tr>
+<tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-fmplus-par-dark.png"><img src="docs/img/icons/machine-fmplus-par.png" width="54" height="42" alt="FM+ PAR"></picture></td><td><b>FM+ PAR</b></td><td>Three operators in parallel, each with its own decay. From dn2mk2, ported from the Monomachine's own firmware (SFX-6/60 OS 1.32B).</td></tr>
+<tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-fmplus-dyn-dark.png"><img src="docs/img/icons/machine-fmplus-dyn.png" width="54" height="42" alt="FM+ DYN"></picture></td><td><b>FM+ DYN</b></td><td>Two operators with pitch and volume envelopes. From dn2mk2, ported from the Monomachine's own firmware (SFX-6/60 OS 1.32B).</td></tr>
 </table>
 
 ### From the Machinedrum
@@ -104,7 +109,7 @@ FILTER SEL: the stock filters and five analog models (ANALOG 2, from Optimist), 
 
 ## Under the hood
 
-- Every build passes a safety gate before it can be flashed: emulators of both processors (the ColdFire and the
+- Every build passes a safety gate before it can be installed: emulators of both processors (the ColdFire and the
   SHARC DSP) boot it, play it and compare stock's audio bit for bit; a RAM guard watches every write; a check
   refuses instructions the real chips refuse.
 - Our DSP code is assembly generated from Python models, and proven bit-exact against them.
@@ -118,7 +123,7 @@ FILTER SEL: the stock filters and five analog models (ANALOG 2, from Optimist), 
   [docs/guides/cpu-speed.md](docs/guides/cpu-speed.md).
 - The paraphonic engines play a whole chord in one voice.
 - The [builder page](https://w0ts.github.io/dn2-wishes/) builds the firmware in your browser from your own
-  Elektron files, and can flash it over USB.
+  Elektron files, and installs it over USB into a Multitone slot (never as the OS).
 
 ## Recovery
 
@@ -126,7 +131,7 @@ Back to stock: send Elektron's `Digitone_II_OS1.12.syx` with Transfer. If it doe
 hold [FUNC] while powering on, press [TRIG 4], and send the stock OS with Transfer's
 *Legacy OS upgrade mode* over a 5-pin DIN MIDI cable. See `docs/guides/process/SAFETY.md`.
 
-Not made or supported by Elektron. Flash at your own risk. Back up your +Drive first.
+Not made or supported by Elektron. Install at your own risk. Back up your +Drive first.
 
 ## Changelog
 

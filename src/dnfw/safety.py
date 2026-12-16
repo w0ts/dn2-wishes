@@ -25,6 +25,14 @@ So, as rules:
    most 1 MiB, unpacked size at most 1 MiB less the one-byte header the uploader
    writes first (read from `0x400cf34c`; see SHARC_MAX_UNPACKED).
 5. The build verifies: checksums, padding, Elektron's limits, the HMAC.
+6. The image fits the way it reaches the instrument. A flashed OS (stock, upstream's mods, Multitone stage 1)
+   goes through stock's USB OS upgrade: at most the 2 MiB of its receive buffer (USB_UPGRADE_BUFFER). A
+   Multitone guest (a build carrying a registry line other than 0 in its MTFW descriptor: Wishes from 1.1.0,
+   the User 2026-12-12) is never flashed: it is installed into a +Drive slot, so what binds it is what the
+   kit's installer sends and stage 1 takes (dnfw.multitone.guestfit): stage 1's staging split, the unpacked
+   MAIN OS up to MT1_IMG_MAX and the container's bytes up to MT1_CONT_MAX, and what mt1_slot2_room checks on
+   the ranges the installer sends, read from csrc/multitone/mt.h and s1.h; its 2 MiB figure is printed as
+   information only.
 
 Nothing here reads an instrument or sends anything. It is a gate on bytes.
 """
@@ -36,6 +44,7 @@ import hashlib
 
 from .firmware.load import load
 from .firmware.verify import verify
+from .multitone import guestfit
 
 PRODUCT = 52                 # Digitone II
 VERSION = "1.12"
@@ -134,8 +143,9 @@ def stock_checks(stock) -> list[Check]:
     return out
 
 
-def build_checks(stock, built_bytes: bytes) -> list[Check]:
-    """Rules 2-5, comparing a build with the stock image it was made from."""
+def build_checks(stock, built_bytes: bytes, target: str | None = None) -> list[Check]:
+    """Rules 2-6, comparing a build with the stock image it was made from. TARGET (rule 6): guestfit.GUEST or
+    guestfit.OS; None: the build's own MTFW descriptor decides (guestfit.target)."""
     built = load(built_bytes)
     b, s = built.container, stock.container
     out = [Check("build keeps product, version and build string",
@@ -144,11 +154,7 @@ def build_checks(stock, built_bytes: bytes) -> list[Check]:
     ids = tuple(x.id for x in b.sections)
     out.append(Check("build has stock's sections, in stock's order",
                      ids == tuple(x.id for x in s.sections), f"{ids}"))
-    n = usb_upgrade_bytes(built_bytes) if built_bytes[:1] == b"\xf0" else None
-    out.append(Check("image fits the 2 MiB USB upgrade buffer (no bound in the receiver)",
-                     n is not None and 0 < n <= USB_UPGRADE_BUFFER,
-                     "not a SysEx image: cannot check" if n is None else
-                     f"{n:,} of {USB_UPGRADE_BUFFER:,} bytes, {USB_UPGRADE_BUFFER - n:+,}"))
+    out += size_checks(built_bytes, target)
     stock_by_id = {x.id: x for x in s.sections}
     for x in b.sections:
         if x.id in MAY_CHANGE:
@@ -172,8 +178,85 @@ def build_checks(stock, built_bytes: bytes) -> list[Check]:
     return out
 
 
-def preflight(stock, built_bytes: bytes) -> list[Check]:
-    return stock_checks(stock) + build_checks(stock, built_bytes)
+def _usb_check(built_bytes: bytes, binding: bool) -> Check:
+    """the 2 MiB USB upgrade buffer: binding for a flashed OS, information only for a Multitone guest"""
+    n = usb_upgrade_bytes(built_bytes) if built_bytes[:1] == b"\xf0" else None
+    if binding:
+        return Check("image fits the 2 MiB USB upgrade buffer (no bound in the receiver)",
+                     n is not None and 0 < n <= USB_UPGRADE_BUFFER,
+                     "not a SysEx image: cannot check" if n is None else
+                     f"{n:,} of {USB_UPGRADE_BUFFER:,} bytes, {USB_UPGRADE_BUFFER - n:+,}")
+    return Check("information: the 2 MiB USB upgrade buffer binds a flashed OS only, not a Multitone guest", True,
+                 "not a SysEx image" if n is None else
+                 f"{n:,} of {USB_UPGRADE_BUFFER:,} bytes, {USB_UPGRADE_BUFFER - n:+,}")
+
+
+def guest_checks(built_bytes: bytes) -> list[Check]:
+    """a Multitone guest: the kit's limits are stage 1's (the headers), its MAIN OS unpacks within stage 1's bounds,
+    the container fits a slot as the kit sends it, and the ranges the installer sends pass mt1_slot2_room"""
+    try:
+        L = guestfit.limits()
+        drift = guestfit.kit_drift()
+    except (guestfit.LimitsError, OSError) as e:
+        return [Check("guest limits readable (csrc/multitone/mt.h, s1.h; scripts/mt_slot.py)", False, str(e))]
+    bad = drift + guestfit.window_errors(L)
+    out = [Check("guest: stage 1's staging split (csrc/multitone/mt.h, s1.h), and the kit's limits "
+                 "(scripts/mt_slot.py) equal to it", not bad,
+                 "; ".join(bad) if bad else
+                 f"MAIN OS at {L['MT1_IMG_AT']:#x} up to {L['MT1_IMG_MAX']:,} B (at least {L['MT_IMG_MIN']:,}); "
+                 f"container at {L['MT1_CONT_AT']:#x} up to {L['MT1_CONT_MAX']:,} B (ranges {L['MT1_V2_ROOM']:,} B, "
+                 f"{L['MT_RANGES']} at most); window {L['MT_WIN']:#x}..{L['MT_WIN_END']:#x}")]
+    try:
+        f = guestfit.measure(built_bytes)
+    except ValueError as e:
+        return out + [Check("guest: the kit reads the build's OS container", False, str(e))]
+    return out + fit_checks(f, L)
+
+
+def fit_checks(f: guestfit.Fit, L: dict[str, int]) -> list[Check]:
+    """a measured slot (guestfit.Fit) against stage 1's limits L (guestfit.limits())"""
+    out = []
+    lo, hi = L["MT_IMG_MIN"], L["MT1_IMG_MAX"]
+    out.append(Check("guest: MAIN OS unpacked as stage 1 unpacks it (depack.S) fits its part, MT1_IMG_MAX "
+                     "(and at least MT_IMG_MIN)",
+                     f.img_len is not None and lo <= f.img_len <= hi,
+                     f"does not unpack within {hi:,} B (no MAIN OS stage 1 takes, or larger)" if f.img_len is None
+                     else f"{f.img_len:,} of {hi:,} B, {hi - f.img_len:+,} (at least {lo:,})"))
+    room = L["MT1_CONT_MAX"] - 512
+    out.append(Check("guest: the OS container fits its part as the kit's installer sends it (MT1_CONT_MAX - 512)",
+                     f.container_len <= room, f"{f.container_len:,} of {room:,} B, {room - f.container_len:+,}"))
+    span, v2 = L["MT_CONT_HI"] - L["MT_CONT_LO"], L["MT1_V2_ROOM"]
+    end = max((o + n for o, n, _ in f.ranges), default=0)
+    out.append(Check("guest: the installer's ranges (mt_slot.slot_v2) pass mt1_slot2_room (staged within "
+                     "MT1_V2_ROOM = MT1_CONT_MAX - 512; offsets inside MT_CONT_HI - MT_CONT_LO)",
+                     not f.error and f.staged > 0,
+                     f.error or ("mt1_slot2_room refuses them" if not f.staged else
+                                 ", ".join(f"{o:#x}+{n:,}" for o, n, _ in f.ranges)
+                                 + f"; staged {f.staged:,} of {v2:,} B, {v2 - f.staged:+,}; last end {end:#x} "
+                                 f"of {span:#x}; slot payload {f.payload_len:,} B")))
+    return out
+
+
+def size_checks(built_bytes: bytes, target: str | None = None) -> list[Check]:
+    """rule 6: the 2 MiB USB bound for a flashed OS; stage 1's and the installer's bounds for a Multitone guest"""
+    if target not in (None, guestfit.GUEST, guestfit.OS):
+        raise ValueError(f"target {target!r}: {guestfit.GUEST!r}, {guestfit.OS!r} or None")
+    try:
+        ident = guestfit.identity(built_bytes)
+    except ValueError:
+        ident = None
+    if target is None:
+        target = guestfit.GUEST if ident is not None and ident.number != 0 else guestfit.OS
+    if target == guestfit.OS:
+        return [_usb_check(built_bytes, True)]
+    who = (f"its MTFW descriptor: line {ident.number}, {ident.brand} {ident.name}" if ident is not None
+           else "named by the caller")
+    return ([Check("build is a Multitone guest: installed into a +Drive slot, never flashed", True, who)]
+            + guest_checks(built_bytes) + [_usb_check(built_bytes, False)])
+
+
+def preflight(stock, built_bytes: bytes, target: str | None = None) -> list[Check]:
+    return stock_checks(stock) + build_checks(stock, built_bytes, target)
 
 
 def report(checks: list[Check]) -> tuple[bool, str]:

@@ -6,9 +6,10 @@
  * show nothing), and a note is shown only when the settled state differs from the one last said:
  *   live control  off / jank / jank with a Launchpad (live.c lc_on: 0, LC_DAC or on without the note push, LC_NOTES)
  *                 -> "JANK OFF" / "JANK ON" / "LAUNCHPAD"; off settles in 2 s (jank asks again at once when the lease lapses)
- *   the USB mode  usbfs.c's automatic switch (usbfs_saved != 0: a full-speed host made mode 5 out of 6 or 2)
- *                 -> "USB AUDIO+MIDI"; back (usbfs_saved 0 and the mode word is the saved one again) -> "USB OVERBRIDGE" /
- *                 "USB MIDI"; a mode the menu chose says nothing (the menu shows it)
+ *   the USB mode  usbfs.c's automatic switch (usbfs_saved != 0: a full-speed host made USB CUE out of 6, 2 or 5; since
+ *                 2026-12-05 "USB CUE", was "USB AUDIO+MIDI") -> "USB CUE"; back (usbfs_saved 0 and the mode word is the
+ *                 saved one again) -> "USB OVERBRIDGE" / "USB MIDI" / "USB AUDIO/MIDI"; a mode the menu chose says
+ *                 nothing new (the menu shows it)
  *   USB clock     MIDI clock (0xF8) coming in over USB: the USB MIDI parser 0x4011f3c0 puts every real-time byte in a ring of
  *                 256 four-byte slots at 0x4664c404, its next index at 0x445090a4 (0x4011f2ca) [R]; a clock byte within the
  *                 last 0.25 s = clock in -> "USB CLOCK IN" when it starts after 2 s without; its end says nothing (jank
@@ -37,9 +38,9 @@ typedef unsigned char u8;
 
 extern void lc_msg_local(const char *text, u32 dur_100ms);  /* csrc/livectl/msg.c: our message box */
 
-enum { UN_NONE, UN_JANK_ON, UN_LAUNCHPAD, UN_JANK_OFF, UN_AUDIO, UN_BACK_OB, UN_BACK_MIDI, UN_CLOCK, UN_KINDS };
-static const char *const TEXT[UN_KINDS] = {"", "JANK ON", "LAUNCHPAD", "JANK OFF", "USB AUDIO+MIDI", "USB OVERBRIDGE",
-                                           "USB MIDI", "USB CLOCK IN"};
+enum { UN_NONE, UN_JANK_ON, UN_LAUNCHPAD, UN_JANK_OFF, UN_AUDIO, UN_BACK_OB, UN_BACK_MIDI, UN_CLOCK, UN_BACK_AM, UN_KINDS };
+static const char *const TEXT[UN_KINDS] = {"", "JANK ON", "LAUNCHPAD", "JANK OFF", "USB CUE", "USB OVERBRIDGE",
+                                           "USB MIDI", "USB CLOCK IN", "USB AUDIO/MIDI"};
 
 struct watch { u8 cand, said; u32 since; };
 
@@ -109,8 +110,9 @@ void un_poll(int dialog)
         if (settle(&w_mode, now, st, SETTLE)) {
             if (st)
                 due = UN_AUDIO;
-            else if (MODE == saved_mode && (saved_mode == 6u || saved_mode == 2u))
-                due = saved_mode == 6u ? UN_BACK_OB : UN_BACK_MIDI; /* (the menu's own choice: nothing said) */
+            else if (MODE == saved_mode && (saved_mode == 6u || saved_mode == 2u || saved_mode == 5u))
+                due = saved_mode == 6u ? UN_BACK_OB : saved_mode == 2u ? UN_BACK_MIDI : UN_BACK_AM; /* (the menu's own
+                                                                                                      * choice: nothing said) */
         }
     }
     st = clock_state(now);                                  /* (the ring is read every pass) */

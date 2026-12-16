@@ -151,7 +151,7 @@ bit 15 MUST, bit 14 tied to the stock part. Cells `DN2W` at `0x5D8000`, 92,160, 
   takes the head word, so a v1 and a v2 link of the same hash differ).
 - **A v2 record** = TLV whose top-level tags are **firmware numbers** (bit 15 MUST, bit 14 tied to the stock part,
   low 14 bits the number), each value that firmware's own TLV. Section 1 = the kernel's (stamp, 5.1); section 3 =
-  Wishes' (today's tags 0x0010..0x0015 inside it).
+  Wishes' (today's tags 0x0010..0x0018 inside it; `csrc/wishes/wish.h`).
 - **A v1 record is read as section 3** (the User's decision).
 - **Spelling (rule 5 of `docs/design/system/wishes-record.md`, a record not edited is never re-spelt):** a record whose only
   section is 3 is **written as v1** (same bytes, same hash as today: older builds keep reading every sound, kit,

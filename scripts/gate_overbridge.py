@@ -38,6 +38,7 @@ import pathlib
 import re
 import subprocess
 import sys
+import tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -61,6 +62,7 @@ STOCKLINK_ROOTS = {"skl_fill": (0x400CFA62, 0x400CFAB4), "skl_rcopy": (0x4013477
                    "usbfs_unplug_hook": (),        # 2026-11-30: the bottom half's suspend/disconnect branch (not walked from the roots)
                    "usbfs_in_reset": (), "usbfs_in_slot": (), "usbfs_in_rate": (), "usbfs_cb_mask": (), "usbfs_out_tok": (),
                    "usbfs_out_slot": (), "usbfs_out_len": (), "usbfs_fb_value": (), "usbfs_fb_tok": (), "usbfs_fb_len": (), "usbfs_out_rd": (), "usbfs_in_start": (0x40003B32,),
+                   "usbfs_silent": (0x4013419C, 0x40003D00),   # 2026-12-05: the silent frame's clear and fill (USB CUE's 4 channels)
                      # 2026-11-29 stage 2: the audio path (usbfs.S)
                    "obf_build_pair": (0x40134770, 0x400032AE), "obf_in_loop": (0x40134770, 0x400034A4)}   # csrc/obfast: stock's memcpy (and the builder after its sample loop)
 
@@ -68,12 +70,16 @@ LINE = re.compile(r"^\s*([0-9a-f]+):\s+((?:[0-9a-f]{4} )+)\s*(\S+)\s*(.*)$")
 ABS = re.compile(r"^(?:0x)?([0-9a-f]+)(?:\s|$|<)")
 
 
-def disassemble(image: bytes, tmp: pathlib.Path) -> dict[int, tuple[int, str, str]]:
-    """-> {va: (length, mnemonic, operands)} for the whole section (linear sweep)."""
-    f = tmp / "ob_stock.bin"
-    f.write_bytes(image)
-    r = subprocess.run(["m68k-linux-gnu-objdump", "-D", "-b", "binary", "-m", "m68k:cfv4e",
-                        f"--adjust-vma={BASE:#x}", str(f)], capture_output=True, text=True)
+def disassemble(image: bytes) -> dict[int, tuple[int, str, str]]:
+    """-> {va: (length, mnemonic, operands)} for the whole section (linear sweep).
+    2026-12-13: objdump's copy of the image goes in a temporary folder of its own, never in the tree (it was written
+    beside --json or in the working directory: ship_gate's overbridge_control, run without --json, left
+    ob_stock.bin in the tree's root, whose listing the coupled steps read, so their passes were not reused)"""
+    with tempfile.TemporaryDirectory(prefix="gate_ob_") as tmp:
+        f = pathlib.Path(tmp) / "ob_stock.bin"
+        f.write_bytes(image)
+        r = subprocess.run(["m68k-linux-gnu-objdump", "-D", "-b", "binary", "-m", "m68k:cfv4e",
+                            f"--adjust-vma={BASE:#x}", str(f)], capture_output=True, text=True)
     if r.returncode != 0:
         raise SystemExit(f"objdump failed: {r.stderr[:200]}")
     out = {}
@@ -148,8 +154,7 @@ def main() -> int:
     a = p.parse_args()
     stock = pathlib.Path(a.stock).read_bytes()
     build = pathlib.Path(a.build).read_bytes()
-    tmp = pathlib.Path(a.json).parent if a.json else pathlib.Path(".")
-    code = disassemble(stock, tmp)
+    code = disassemble(stock)
     changed: set[int] = set()
     for va, blob in differences(stock, build):
         if va + len(blob) <= BASE + len(stock):

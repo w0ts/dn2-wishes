@@ -205,8 +205,8 @@ def main() -> int:
             if st != want:
                 fails.append(f"{what}: status {st}, not {want}")
         st, d = rx(44, bytes([1, 1]))
-        if st != 0 or d[0] != 16 or len(d) != 131:
-            fails.append(f"LIVE ON: status {st}, protocol {d[:1].hex()} (16 expected), {len(d)} bytes (131 expected)")
+        if st != 0 or d[0] != 17 or len(d) != 131:
+            fails.append(f"LIVE ON: status {st}, protocol {d[:1].hex()} (17 expected), {len(d)} bytes (131 expected)")
         for bad in (bytes([16, 1, 60, 0]), bytes([0, 4, 60, 0]), bytes([0, 1, 128, 0]), bytes([0, 1, 255, 0]),
                     bytes([0, 1, 60, 128]), bytes([0, 2, 60]), bytes([254, 0, 60, 0])):
             st, _ = rx(53, bad)

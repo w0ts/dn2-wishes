@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from ..engines.analog2.filters import models as M
 from ..engines.analog2.filters import program as AP
+from ..perc import guard as G
 from ..perc.dsl import Mem, Prog
 from . import design as D
 
@@ -174,6 +175,16 @@ def _mix(p: Prog) -> None:
         p.fop(6, 6, "-", 0)
         p.fop(6, 6, "*", 4)
         p.fop(0, 0, "+", 6)
+        # 2026-12-10 (the User's DN2: one block of NaN on a track, then the whole unit silent: the send FX keep a NaN
+        # for ever): a word that is not finite (x - x not 0: NaN or an infinity) leaves as 0.0, so nothing FILTER 2
+        # writes reaches the sends as one. A finite word is untouched (x - x is 0.0, equal to itself; a NaN is not)
+        p.fop(7, 0, "-", 0)
+        p.e("COMP(F7, F7);")
+        if p.run:
+            if p.F(7) != p.F(7):                 # (a NaN: unequal to itself, as the SHARC's COMP leaves it)
+                p.r[0] = 0
+        else:
+            p.e("IF NE R0 = R0 XOR R0;", "not finite: 0.0")
         p.stpost(1, 0)
     p.loop_r(11, 2 * M.N, word)
 
@@ -390,8 +401,7 @@ def _slots(p: Prog, X: M.Ctx, slots: int, slot_sw) -> None:
             p.st(C["bufb"], 8)
 
             def typed():
-                ST.floats(p)
-                _typed(p, X, slot_sw)
+                _admit(p, lambda: (ST.floats(p), _typed(p, X, slot_sw)))
             p.iconst(12, D.N_TYPES - 1)
             p.if_(5, "LE", 12, lambda: p.ifz(5, "NE", typed), kind="i")
         p.ifz(2, "NE", on)
@@ -402,11 +412,91 @@ def _slots(p: Prog, X: M.Ctx, slots: int, slot_sw) -> None:
     M.mloop(p, C["cnt"], each)
 
 
+def _add_back(p: Prog) -> None:
+    """2026-12-11 (the User's DN2: two FILTER 2s lit !DSP at D 72 %, 1,395,370 blocks left dry since power-on; FILTER 2 off, no
+    !DSP): INS_DEADLINE leaves room for the WHOLE stock tail (TAIL: everything after our voices but the inserts, FILTER 2 itself
+    included), but FILTER 2 runs inside that tail, at ampsw's hook A, so the part already done was counted twice and two slots were
+    refused at moderate load. As dnfw.perc.guard ins_start does for the inserts since 2026-11-11: R10 += the stock's time done since
+    our voices (EMUCLK - OURS_END - INS_ACC), held to 0 .. TAIL - REST_OUT (the output stage is always to come). OURS_END not in
+    this frame (before MARK0): no add-back. R6: EMUCLK, read once by _admit (the runner's clock moves on at every read). Clobbers
+    R8, R11, R12."""
+    nab = p.label("f2nab")
+    p.ld(11, G.OURS_END)
+    p.ld(12, G.MARK0)
+    p.e("R8 = R11 - R12;", "our voices' end, into the frame")
+    p.jump("LT", nab)
+    p.e("R8 = R6 - R11;", "since our voices ..")
+    p.ld(11, G.INS_ACC)
+    p.e("R8 = R8 - R11;", ".. the stock's time done (not the inserts')")
+    p.ld(11, G.REST_OUT)
+    p.e("R8 = R8 + R11;")
+    p.ld(11, G.TAIL)
+    p.iop(8, 8, "MIN", 11)
+    p.ld(11, G.REST_OUT)
+    p.e("R8 = R8 - R11;", "held to TAIL - REST_OUT")
+    p.iconst(11, 0)
+    p.iop(8, 8, "MAX", 11)
+    p.e("R10 = R10 + R8;", "no longer to come")
+    p.place(nab)
+
+
+def _admit(p: Prog, run) -> None:
+    """2026-12-06 (issue #7; the User's DN2: FILTER 2 DIOD on 8 notes took D from 74 to 96 %, on 16 notes to 100 %, while a2f's and
+    the inserts' passes, which had a deadline, were stripped to make room for it): RUN() for an ON slot expected to end before the
+    frame's deadline (INS_DEADLINE plus the stock's time already done, _add_back: EMUCLK - MARK0 + the slot's bound, F2_BOUND_*), or no deadline known (the runner, a frame not
+    measured: as before); else the slot is left as it came (INS_SKIPS + 1) and its hold set to F2_HOLD. A slot with a hold left
+    that fits waits one block more (D.HOLD, the slot state's word 0), so a slot does not flip from block to block. The worst
+    case decides, never the idle one: the bound is the slot's cost on the unit, not what it cost last. Clobbers R6..R12, I2."""
+    if p.run:
+        run()
+        return
+    fit, skip, go, done = p.label("f2fit"), p.label("f2skip"), p.label("f2go"), p.label("f2dn")
+    p.ld(8, C["sp"])
+    p.seti(2, 8)
+    p.ldi(9, D.HOLD, 2)                          # R9: the slot's hold
+    p.ld(10, G.INS_DEADLINE)                     # the whole frame's deadline, 0 when none is known
+    p.e("R10 = PASS R10;")
+    p.jump("EQ", fit)
+    p.e("R8 = EMUCLK;", "now, read once (into R8: f2dsp's clock is fed there, M._after_emuclk)")
+    p.e("R6 = PASS R8;")
+    _add_back(p)                                 # R10 += the stock's time already done (2026-12-11)
+    p.e("R8 = PASS R6;")
+    p.ld(12, G.MARK0)
+    p.e("R8 = R8 - R12;", "into the frame")
+    p.ld(11, C["typ"])
+    p.iconst(12, 7)
+    p.iconst(7, D.F2_BOUND_STOCK)
+    p.iconst(6, D.F2_BOUND_ANALOG)
+    p.e("COMP(R11, R12);")
+    p.e("IF GE R7 = PASS R6;", "an ANALOG type's bound")
+    p.e("R8 = R8 + R7;", "and this slot's bound")
+    p.e("COMP(R8, R10);")
+    p.jump("LE", fit)
+    p.iconst(9, D.F2_HOLD)
+    p.sti(D.HOLD, 2, 9)
+    p.jump("", skip)
+    p.place(fit)
+    p.e("R9 = PASS R9;")
+    p.jump("EQ", go)
+    p.iconst(12, 1)
+    p.e("R9 = R9 - R12;")
+    p.sti(D.HOLD, 2, 9)
+    p.place(skip)
+    p.ld(8, G.INS_SKIPS)
+    p.iconst(9, 1)
+    p.e("R8 = R8 + R9;")
+    p.st(G.INS_SKIPS, 8)
+    p.jump("", done)
+    p.place(go)
+    run()
+    p.place(done)
+
+
 def _typed(p: Prog, X: M.Ctx, slot_sw) -> None:
     """an ON slot of TYPE 1..11 (its record floats made): its base-width band's setup (_band_setup), X = the input
     (SER: the block x (1 + DRIV) x the type's input gain; PAR: F2_IN x the type's PAR gain x (1 + DRIV)), the band on X
     when BW.RT is PRE, the type's filter on X (1..6 stock's, dnfw.filter2.stock, emit mode only; 7..11 filter 1's ANALOG
-    machine, _analog), the band when BW.RT is POST, then the crossfade (none while a comb ring is cleared: the slot dry).
+    machine, _analog), the band when BW.RT is POST, then the crossfade.
     2026-11-26 (the DSP upload's room): the input and the crossfade one copy for every type"""
     from . import stock as ST
     _band_setup(p)
@@ -418,10 +508,9 @@ def _typed(p: Prog, X: M.Ctx, slot_sw) -> None:
     p.ld(1, C["w1"])
     _input(p, 11)
     _band_render(p, post=False)
-    dry = p.label("f2dry")
     p.ld(5, C["typ"])
     p.iconst(12, 7)
-    p.if_(5, "GE", 12, lambda: _analog(p, X, slot_sw), lambda: ST.run(p, dry), kind="i")
+    p.if_(5, "GE", 12, lambda: _analog(p, X, slot_sw), lambda: ST.run(p), kind="i")
     if p.run and p.mem.get(C["typ"]) < 7:
         return                                   # (run mode: stock's filters are not modelled; the slot as it is)
     if not p.run:
@@ -429,8 +518,6 @@ def _typed(p: Prog, X: M.Ctx, slot_sw) -> None:
         p.place(PREMIX_A2)
     _band_render(p, post=True)
     _mix(p)
-    if not p.run:
-        p.place(dry)
 
 
 # 2026-11-26 (the User: BASE / WDTH / BW.RT on FILTER 2, the same as filter 1's): stock's base-width band, its own

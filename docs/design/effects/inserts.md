@@ -845,7 +845,7 @@ x 8 values), so, as the per-project pools, they keep their own per project slot 
 | LOAD of slot p (pools' hooks) | record p's values (none: every slot OFF), then record 128 written |
 | NEW (into slot q) | every slot OFF, written as record 128 (and q's) |
 | - | an edit by the knobs: record 128 written 2 s after the last |
-| power-on (stock's temp slot) | record 128 |
+| power-on (stock's working state) | record 128 if it was written for the project stock came back with, else that project's record, else every slot OFF |
 
 Record p (0..127 the projects, 128 the working copy, as stock's temp slot): sectors `0x5ff000 + 2 p + c`
 (v0.69.1; `0x6e0400 + 2 p + c` until v0.68.1, copied once at power-on: `store.c` `move_once`, its mark
@@ -858,6 +858,20 @@ hook's site is checked byte for byte (`4fefffcc48d77c1c`, then `246f0040286f0038
 lands inside its 8 bytes (objdump of 1.12's section 3: the references are the calls at `0x400402ba`,
 `0x4004034a`, `0x40042ec0` and the branch at `0x40040294`, all to its entry). ERASE MOD DATA does not erase
 these sectors yet.
+
+**Record 128 belongs to one project (2026-12-05).** On the DN2, TAPE on T2-T5 came back on a 16 FM TONE project that
+never had them. Stock's power-on restores its working state from its own banks (sectors `0x40000` / `0x48000`,
+`docs/research/storage/project-pools-research.md` "The temp slot (128)"), not from the temp slot, and that state can
+be another project than the one record 128 was last written for: a crash before stock wrote its state, a LOAD in
+stock 1.12 or a Multitone guest. So every record carries the project it was written for, word `W_FXP + 6`:
+`'OWN'` and `ACTIVE_PROJECT`'s byte (`0x405ce899`, -1 for an unsaved project; older builds wrote 0 there and ignore
+it). At power-on record 128 is loaded only when its owner is the project stock came back with; otherwise that
+project's own record (its SAVEd inserts), otherwise every slot stays OFF. PERFORM (`perf.c`) and the pools
+(`pools.c` `smp_pl_boot`) key on the same byte. A record 128 written before (no owner) is refused once. Writing
+record 128 only when stock writes its temp slot was weighed and rejected: stock's unsaved edits survive a power
+cycle (LFO4, 2026-09-26), so the inserts' unsaved edits would be lost at every power-off while stock's stay. Not
+told apart: the same slot with other contents (two unsaved NEW projects; stock's state older than our unsaved edits
+of the same project). Gate step `insowner` (`scripts/emu_ins_owner.py`).
 
 ## The guard: the inserts never cost a voice
 

@@ -26,7 +26,10 @@
 
 #define BASE_TIME (*(volatile u32 *)0x42C4F900u)          /* the sequencer's time base the tick adds its offsets to */
 #define TICK_UNITS 900000                                   /* stock's multiplier of the tick count */
-#define MSG_ALLOC ((u32 * (*)(void))0x40025E0Au)           /* the audio ISR's message ring (32 x 20 bytes, no free) */
+#define MSG_ALLOC ((u32 (*)(void))0x40025E0Au)             /* the audio ISR's message ring (32 x 20 bytes, no free) */
+/* (v0.93's symbols check, 2026-12-10) it returns the message's address in d0; a0 holds only its offset in the ring
+ * (20 x the index: lea (a1,d0.l*4),a0; move.l a0,d0; addi.l #0x4058f560,d0), and gcc reads a returned pointer from
+ * a0, so it is declared as returning u32 and cast */
 #define MSG_LO 0x4058F560u
 #define MSG_N 32u
 #define MSG_SIZE 20u
@@ -208,7 +211,7 @@ NOJT void lc_rt_isr(u32 list, u32 now)
         moved += release(now);
     lc_irq_on(sr);
     if (moved && !list) {                                   /* stock posts nothing now: our own message, as stock's */
-        u32 *m = MSG_ALLOC();
+        u32 *m = (u32 *)MSG_ALLOC();
         m[0] = 1;
         m[1] = MSG_W4;
         m[2] = now;

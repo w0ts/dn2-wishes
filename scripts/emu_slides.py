@@ -37,6 +37,8 @@ from emulib import bounded                                      # noqa: E402
 from emulib.cpu import kept                                       # noqa: E402
 from emulib.machine import Machine                             # noqa: E402
 import slides_stock as SS                                        # noqa: E402
+from dnfw.sampler.machines import MIRROR as _MIRROR             # noqa: E402
+SL_V = _MIRROR + 0x440000            # v0.93: sl_v lives in the mirror (csrc/slides/slide.c), not in the layout
 
 ISR, ISR_RTE = 0x40025E36, 0x40027BC6
 STATE, SRC, OUT = 0x8000DE60, 0x80003AF0, 0x800068E4
@@ -273,6 +275,15 @@ def main() -> int:
         machine.flush()
         lay = json.loads(pathlib.Path(a.layout).read_text())["layout"]
         print(f"  installed {len(runs)} run(s) from {a.build}")
+        # v0.93: sl_v and sl_cap live in the mirror, which nothing clears at power-on: start them as garbage
+        # (as a real power-on may), so any read before a write shows (the control: with the smoother's sl_on
+        # guard taken out, a voice that never slid plays this garbage as a slide and the checks fail)
+        try:
+            uc.mem_map(SL_V & ~0xFFF, 0x8000)
+        except UcError:
+            pass                                              # (already mapped)
+        machine.write(SL_V, b"\xA5" * 0x8000)
+        machine.flush()
     else:
         print("  stock: nothing installed (the control)")
     build = not a.stock
@@ -492,7 +503,24 @@ def main() -> int:
         report["ms_at_tempo"] = round(expect_frames / 1.5, 2)
         trig(4, f0 + 300)
         check("a slide began", machine.long(lay["sl_started"]) == start + 1)
+        # v0.93: sl_v is in the mirror, not cleared at power-on. Plant the one dangerous kind of garbage on a
+        # voice that never slid (W): a slide whose target equals the voice's source, so it would be applied.
+        # The smoother must leave W alone (its sl_on bit is clear); the control (the guard taken out) moves it.
+        W = 5
+        sw = SL_V + 518 * W                     # struct slide: n, units, prog, mul, slot[101], from[101], to[101]
+        tw = u16(SRC + 2 * idx(W, FREQ))
+        put16(sw, 1); put16(sw + 2, 0xFFFF); put32(sw + 4, 0); put32(sw + 8, 1)   # (long: never done in the run)
+        machine.write(sw + 12, bytes([FREQ])); put16(sw + 114, tw ^ 0x4000); put16(sw + 316, tw)
+        put32(STATE + 4 * idx(W, FREQ), tw << 16)   # (at its source: stock's smoother leaves it there)
+        machine.flush()                         # (the harness's writes reach the CPU at a flush)
+        st_w = machine.long(STATE + 4 * idx(W, FREQ))
+        raw_w = machine.read(sw, 518)
         rows = run(expect_frames + 20, "on trig 4")
+        check("v0.93: a voice that never slid is not touched by garbage in its sl_v (the mirror is not cleared): "
+              "the smoother neither reads it into the sound nor writes it",
+              machine.long(STATE + 4 * idx(W, FREQ)) == st_w and machine.read(sw, 518) == raw_w,
+              f"state {machine.long(STATE + 4 * idx(W, FREQ)):#x}, was {st_w:#x}; "
+              f"record {'unchanged' if machine.read(sw, 518) == raw_w else 'written'}")
         for slot, frm, to in ((FREQ, 0x1000, 0x6000), (FDBK, 0x0800, 0x7000)):
             want = ramp(frm, to, expect_frames + 20)
             got = [r["state"][slot] >> 16 for r in rows]
@@ -576,7 +604,7 @@ def main() -> int:
         other = kit + 52 + SOUND_STRIDE * 1
         call(SYNC, other, V)
         run(3, "newsound after")
-        n = struct.unpack(">H", machine.read(lay["sl_v"], 2))[0]
+        n = struct.unpack(">H", machine.read(SL_V, 2))[0]
         check("a new sound on the voice mid-slide: the slide ends", n == 0, f"n {n}")
 
         # ---- 8. retrig: the same list applied again later re-slides from where it is -------
@@ -778,7 +806,7 @@ def main() -> int:
             run(10, f"nxt {name} 0")
             put32(lay["sl_nxt_last"], 0)
             trig(at, f0 + 1560)
-            units_now = struct.unpack(">H", machine.read(lay["sl_v"] + 2, 2))[0]
+            units_now = struct.unpack(">H", machine.read(SL_V + 2, 2))[0]
             u = want_units if want_units is not None else 24 * want_steps
             rows = run(40, f"nxt {name}")
             prog, want = 0, []
@@ -868,6 +896,17 @@ def main() -> int:
         vtrig(0, f0 + 2800)
         frame(), frame()
         w_new = vel_word()
+        # 2026-12-09 (velfix; the unit: DRUM, type 56, every note at full level): our high block (51..57 since
+        # 2026-11-18) gets the word too, each type its own note and velocity; the type test was `< 32` and only
+        # PERC's 5 was checked here
+        PP = __import__("importlib").import_module("dnfw.perc.program")   # (src is on the path since step 6s)
+        w_high = {}
+        for k, ty in enumerate(PP.OURS_HIGH):
+            machine.write(type_at, bytes([ty]))
+            put16(vel_cell, (21 + 13 * k) << 8)
+            vtrig(0, f0 + 2900 + 100 * k)
+            frame(), frame()
+            w_high[ty] = vel_word() >> 8
         machine.write(type_at, type_was)
         put32(VSOUND + 4 * V, vs_was)
         check("velocity: a stock (FM TONE) voice's frame slot 62 is the smoother's, untouched",
@@ -875,7 +914,11 @@ def main() -> int:
         check("velocity: our voice's frame slot 62 is the note's velocity (the voice's cell, not its track's), latched at the note",
               w_ours == 80 << 8 and w_kept == 80 << 8 and w_new == 20 << 8,
               f"{w_ours:#x}, kept {w_kept:#x}, next note {w_new:#x}")
+        check("velocity: every type of ours in the high block gets its note's velocity in frame slot 62 (DRUM 56 too)",
+              bool(w_high) and all(w == 21 + 13 * k for k, w in enumerate(w_high.values())),
+              f"{w_high}")
         report["velocity_words"] = [w_stock, w_ours, w_kept, w_new]
+        report["velocity_high"] = w_high
 
     # ---- the TRIG page, driven as a person would (the build only, last: it changes the UI) ---
     if build and a.png_dir:

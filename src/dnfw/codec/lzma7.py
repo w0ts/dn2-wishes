@@ -29,9 +29,16 @@ class Lzma7Error(ValueError):
     pass
 
 
-def _filters(lc: int, lp: int, pb: int) -> list[dict]:
-    return [{"id": lzma.FILTER_LZMA1, "preset": 9 | lzma.PRESET_EXTREME, "dict_size": 1 << 22,
-             "lc": lc, "lp": lp, "pb": pb}]
+def _filters(lc: int, lp: int, pb: int, search: bool = False) -> list[dict]:
+    f = {"id": lzma.FILTER_LZMA1, "preset": 9 | lzma.PRESET_EXTREME, "dict_size": 1 << 22,
+         "lc": lc, "lp": lp, "pb": pb}
+    if search:
+        # 2026-12-09 (the upstream v0.91 merge, USB image 315 B over): the encoder's match search is not part of the
+        # stream, any decoder reads the result. Measured on this tree's section 7 (1,047,990 B) over mf BT2..BT4 / HC3 /
+        # HC4, nice_len 8..273, depth 0..1000, and three (lc, lp, pb): BT2, nice_len 48, depth 0 gave 550,819 B against
+        # preset 9e's 554,723 (-3,904 B); the best of 825 runs, the next 550,903
+        f.update(mf=lzma.MF_BT2, nice_len=48, depth=0)
+    return [f]
 
 
 def is_lzma7(stream: bytes) -> bool:
@@ -42,7 +49,7 @@ def pack(content: bytes) -> bytes:
     """-> header + raw LZMA1 stream for CONTENT."""
     if not 0 < len(content) <= MAX:
         raise Lzma7Error(f"{len(content):,} B: the uploader takes 1..{MAX:,}")
-    body = lzma.compress(content, format=lzma.FORMAT_RAW, filters=_filters(LC, LP, PB))
+    body = lzma.compress(content, format=lzma.FORMAT_RAW, filters=_filters(LC, LP, PB, search=True))
     props = (PB * 5 + LP) * 9 + LC
     head = MAGIC + struct.pack(">IB3xI", len(content), props, zlib.crc32(content))
     out = head + body

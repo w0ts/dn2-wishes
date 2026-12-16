@@ -26,6 +26,7 @@ import math
 from . import plk as K
 from ...perc.dsl import Prog, bits, f32
 from ...perc import machines as PM
+from .plaits_drumkit import EXP2_F15
 
 MODEL = "STRG"
 N_STR = 3
@@ -73,11 +74,13 @@ ATAN_POLY = (0.9999999403953552, -0.33331498503685, 0.19935134053230286, -0.1349
 # -- helpers ---------------------------------------------------------------------------------
 def exp2(p: Prog, d: int, x: int) -> None:
     """Fd = 2^Fx (plk.exp2p as a subroutine, shared by the physical models). Clobbers R0, R1,
-    R12-R15, I12."""
-    p.fpass(14, x)
-    p.call("plphy_exp2", lambda: K.exp2p(p, 15, 14))
-    if d != 15:
-        p.fpass(d, 15)
+    R12-R15, I12. 2026-12-11 (stage 2a, the DSP upload's room): the drum kit's copy (plaits_drumkit.EXP2_F15, the
+    same text with F15 in and F14 out) instead of a copy of its own with F14 in and F15 out: the same instructions
+    at each call (a move in, the call, a move out), its body once (-106 B)."""
+    p.fpass(15, x)
+    p.call(EXP2_F15, lambda: K.exp2p(p, 14, 15))
+    if d != 14:
+        p.fpass(d, 14)
 
 
 def recip(p: Prog, d: int, x: int) -> None:

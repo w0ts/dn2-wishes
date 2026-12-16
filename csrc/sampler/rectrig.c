@@ -9,8 +9,8 @@
  *
  * - A recorder trig is a value on a step in the lock store's third record (slide.c: SL_RAM_REC,
  *   stored id 202, so it is saved, copied, pasted and undone with the pattern): 1 a recorder
- *   trig, 2 a one-shot (armed), 3 a one-shot that has fired (spent; YES YES on the BOUNCE
- *   RECORDER arms them again). Placed from the RECORDER page of a BOUNCE track with the
+ *   trig, 2 a one-shot (v0.86: armed or spent is the track's, rt_os_spent, as on the
+ *   Octatrack; 3, an older build's spent one-shot, reads as 2; YES YES arms them again). Placed from the RECORDER page of a BOUNCE track with the
  *   [TRIG] keys (rec.c), the Octatrack's way; never a p-lock on a knob.
  * - It fires from the sequencer's own step: rt_frame (the audio interrupt, every frame)
  *   watches each BOUNCE track's step (TRACK_CUR, as Direct Jump and the slides read it) and,
@@ -75,7 +75,18 @@ typedef unsigned char u8;
 #define RT_NONE 0xFFFFu                                  /* a step with no recorder trig */
 #define RT_TRIG 1u
 #define RT_ONESHOT 2u
-#define RT_SPENT 3u
+#define RT_SPENT 3u                              /* (stored before v0.86; read as RT_ONESHOT) */
+
+/* v0.86 (owner, 2026-12-04: "the rec trigs work like normal rec trigs on the octatrack"): a
+ * one-shot's armed or spent state is the track's, as the Octatrack's (its manual, 12.4.5: when
+ * one one-shot of a track fires, every one-shot of that track is disarmed, in every pattern;
+ * re-armed by YES in REC SETUP, a project change or a power cycle). One bit a track, in RAM:
+ * set when a one-shot of the track starts its take; the store keeps RT_ONESHOT on the step
+ * (v0.44..v0.85 wrote RT_SPENT into the pattern, so a saved pattern stayed spent after a power
+ * cycle, and another pattern's one-shots of the same track still fired). One byte a track
+ * (QA, 2026-12-05): the audio interrupt sets a track's, the UI clears one; with one bit a
+ * track the UI's read-modify-write could put back a bit the interrupt had just set */
+u8 rt_os_spent[16] D = {0};
 
 extern int rec_state;
 extern int smp_dir_ok;
@@ -307,17 +318,23 @@ int rt_trig(u32 track, u32 step, u32 b)         /* -> 1: the take started */
         refuse(track, !rt_on ? 1 : 2);
         return 0;
     }
-    /* v0.49 FLEX: one buffer, recorded where it plays (half 0); a take already running is
-     * never cut by a trig: refused (BUSY), unless it is this buffer's own, ending now (a trig
-     * every pass with R.LEN the pattern's length meets its last take's end) */
-    if (rt_cur >= 0 && (int)(now - rt_cur_end) < 0
-        && !(rt_cur == (int)b && (int)(rt_cur_end - now) <= 6)) {
-        refuse(track, 4);
-        return 0;
-    }
+    /* v0.49 FLEX: one buffer, recorded where it plays (half 0). v0.86 (the Octatrack's way: a
+     * recorder trig starts its recorder again, the buffer's take overwritten): a trig into the
+     * buffer whose take is running starts that take again, from here, in the same place. A trig
+     * into another buffer while one records is refused (BUSY): the DSP has one recorder */
     int half = 0;
     int ix = HALF_IX(b, half), slot = HALF_SLOT(b, half);
     u32 place = rt_nx_place[b], room = rt_nx_room[b];
+    int running = rt_cur >= 0 && (int)(now - rt_cur_end) < 0;
+    if (running && rt_cur != (int)b) {
+        refuse(track, 4);
+        return 0;
+    }
+    u32 need = rt_nx_need[b];
+    if (running && room == 0 && rt_rbytes[ix]) {   /* not planned again yet: its own place, its own size */
+        place = rt_rplace[ix];                  /* (QA, 2026-12-05: the plan is left alone; raising */
+        need = room = rt_rbytes[ix];            /* rt_nx_need kept a size clear at another address) */
+    }
     u32 steps = rlen_of(track);
     u32 frames = steps * frames_a_step();
     if (frames > REC_FRAMES_MAX)
@@ -325,7 +342,7 @@ int rt_trig(u32 track, u32 step, u32 b)         /* -> 1: the take started */
     /* never longer than the room planned for it (rt_poll: rt_nx_need, kept clear of every
      * other take and plan): a tempo slowed, or R.LEN raised, since the last plan (it is made
      * again every 150 ms) gives a take a little short, never one over the next */
-    u32 cap = rt_nx_need[b] < room ? rt_nx_need[b] : room;
+    u32 cap = need < room ? need : room;
     if (frames > cap / 2u)
         frames = (cap / 2u) & ~31u;
     if (frames < 4800u || clash(ix, place, frames * 2u)) {   /* under a tenth of a second, or no room */
@@ -391,6 +408,16 @@ int rt_clear(u32 b)
     return 1;
 }
 
+/* v0.87 (the coupled restart check, 2026-12-05): whether a buffer take this side started is still
+ * running (rec.c). The DSP's status echoes the last command it took, of any kind: once the link
+ * sends another (sample, preview, table) while a buffer take records, the echo loses the buffer
+ * bit (rec_rt_take), and the take read as a manual one -- refusing every trig as "a manual take's
+ * turn" and, at its end, saved over the last manual recording's slot */
+int rt_buf_live(void)
+{
+    return rt_cur >= 0 && (int)(FRAMES - rt_cur_end) < 0;
+}
+
 /* a manual take starts (rec.c, or a QREC take at its boundary): the recorder is its, so a
  * buffer take still running ends here; one waiting for QPLAY, cut short, is dropped (the
  * buffer plays what it played); one heard live (QPLAY OFF) keeps what it got */
@@ -440,7 +467,7 @@ static u8 *pat_table(void)
  * measurements leave over: in frames (1,500 a second, 32 samples each) */
 #define LATE_LESS 3u
 static u32 rt_dl_at[16] D;                      /* when each track's waiting trig starts its take */
-static u8 rt_dl_step[16] D, rt_dl_v[16] D;
+static u8 rt_dl_step[16] D, rt_dl_v[16] D, rt_dl_buf[16] D;   /* the buffer latched with the step (QA C) */
 static u16 rt_dl_on D = 0;                      /* bit t: track t's trig waits for its tick */
 u32 rt_late(void)
 {
@@ -479,9 +506,14 @@ void rt_frame(void)
         if (!table || cur > 127 || !rt_is_bounce(t) || !fx_get(t, FX_ARM))   /* v0.51: the track's ARM */
             continue;
         u32 v = sl_lock_get(table, t, cur, 2);
+        if (v == RT_SPENT)
+            v = RT_ONESHOT;                     /* v0.86: the track's state, not the step's */
+        if (v == RT_ONESHOT && rt_os_spent[t])
+            continue;                           /* the track's one-shots have fired: until re-armed */
         if (v == RT_TRIG || v == RT_ONESHOT) {  /* v0.76: started one tick on (rt_late) */
             rt_dl_step[t] = cur;
             rt_dl_v[t] = (u8)v;
+            rt_dl_buf[t] = (u8)rt_buf_of(t);
             /* ...except PLAY's own first step: its notes go out at once, not a tick after the
              * change (measured in emu_coupled_flexlag, 2026-11-26: delayed there, the take began
              * 0.9 tick after the notes and played that much early) */
@@ -494,9 +526,12 @@ void rt_frame(void)
             continue;
         rt_dl_on &= (u16)~(1u << t);
         u32 st = rt_dl_step[t];
-        int took = rt_trig(t, st, rt_buf_of(t));
-        if (rt_dl_v[t] == RT_ONESHOT && took && table)   /* recorded once: spent until YES YES (a refusal keeps it armed) */
-            sl_lock_set(table, t, st, 2, RT_SPENT);
+        if (rt_dl_v[t] == RT_ONESHOT && rt_os_spent[t])
+            continue;                           /* another of the track's one-shots took it first */
+        int took = rt_trig(t, st, rt_dl_buf[t]);
+        if (rt_dl_v[t] == RT_ONESHOT && took)  /* v0.86: every one-shot of the track spent, every
+                                                 * pattern, until YES YES (a refusal keeps them armed) */
+            rt_os_spent[t] = 1;
     }
     int p = master_pos();
     if (p < 0 || p == rt_pos)
@@ -594,6 +629,8 @@ void rt_poll(void)
         for (int b = 0; b < BUF_N; b++)
             rt_play[b] = rt_pend[b] = 0;
         rt_cur = -1;
+        for (int t = 0; t < 16; t++)
+            rt_os_spent[t] = 0;                 /* v0.86: a project change re-arms (the Octatrack's) */
         rt_dirty = 1;
     }
     /* v0.49: the buffers are usable once the directory is read, or once start-up is over with
@@ -606,6 +643,11 @@ void rt_poll(void)
     int on = smp_dir_ok != 0 || (smp_booted == 2 && smp_hi == 0);
     if (on != rt_on) {
         rt_on = on;
+        rt_dirty = 1;
+    }
+    static u32 pat_seen D = 0;                  /* QA B: a pattern change plans again at once */
+    if (SEQ_PATTERN != pat_seen) {
+        pat_seen = SEQ_PATTERN;
         rt_dirty = 1;
     }
     if (rt_cur >= 0 && (int)(FRAMES - rt_cur_end) >= 0)
@@ -630,18 +672,24 @@ void rt_poll(void)
             need[b] = n;
     }
     for (int b = 0; b < BUF_N; b++) {
-        rt_nx_need[b] = 0;                      /* (its own reservation does not count) */
         if (!rt_used[b]) {
+            rt_nx_need[b] = 0;
             rt_nx_room[b] = 0;
             continue;
         }
         u32 n = need[b] > REC_FRAMES_MAX ? REC_FRAMES_MAX : need[b];
         n = (n * 2u + 511u) & ~511u;
+        /* QA D (2026-12-05): planned into locals with the old plan standing (rt_regions skips
+         * the buffer's own reservation), then stored need = 0, place, room, need: an audio
+         * interrupt between can see the plan only whole or with no size (a refusal, never a take
+         * at a new place with an old size); before, a trig during the directory walk read need 0
+         * and was refused NO ROOM */
         u32 room;
         u32 place = smp_rec_place(HALF_SLOT(b, 0), &room);   /* v0.49: where it plays (one buffer) */
-        rt_nx_place[b] = place;
-        rt_nx_room[b] = room;
-        rt_nx_need[b] = room < n ? room : n;    /* kept clear for it */
+        ((volatile u32 *)rt_nx_need)[b] = 0;
+        ((volatile u32 *)rt_nx_place)[b] = place;
+        ((volatile u32 *)rt_nx_room)[b] = room;
+        ((volatile u32 *)rt_nx_need)[b] = room < n ? room : n;   /* kept clear for it */
     }
 }
 
@@ -864,7 +912,9 @@ const char *rt_qname(int q)
 u32 rt_trig_get(const u8 *table, u32 t, u32 step)
 {
     u32 v = sl_lock_get(table, t, step, 2);
-    return v == RT_TRIG || v == RT_ONESHOT || v == RT_SPENT ? v : RT_NONE;
+    if (v == RT_ONESHOT || v == RT_SPENT)       /* v0.86: armed or spent is the track's */
+        return t < 16 && rt_os_spent[t] ? RT_SPENT : RT_ONESHOT;
+    return v == RT_TRIG ? v : RT_NONE;
 }
 
 /* [TRIG]: none -> a recorder trig -> none; FUNC + [TRIG]: none -> a one-shot (armed) -> none;
@@ -876,16 +926,23 @@ u32 rt_trig_toggle(u8 *table, u32 t, u32 step, int oneshot)
     u32 nv = (v == want || (oneshot && v == RT_SPENT)) ? RT_NONE : want;
     if (!sl_lock_set(table, t, step, 2, nv))
         return v;                               /* no record free: unchanged */
-    return nv;
+    return nv == RT_NONE ? nv : rt_trig_get(table, t, step);   /* v0.86: a one-shot as the track stands */
 }
 
-/* YES YES: every spent one-shot of the track armed again; -> how many */
+/* YES YES: the track's one-shots armed again (v0.86: the track's state; a step an older build
+ * stored spent is written armed); -> how many one-shots the pattern has on the track */
 u32 rt_rearm(u8 *table, u32 t)
 {
     u32 n = 0;
-    for (u32 s = 0; s < 128; s++)
-        if (sl_lock_get(table, t, s, 2) == RT_SPENT && sl_lock_set(table, t, s, 2, RT_ONESHOT))
+    if (t < 16)
+        rt_os_spent[t] = 0;
+    for (u32 s = 0; s < 128; s++) {
+        u32 v = sl_lock_get(table, t, s, 2);
+        if (v == RT_SPENT)
+            sl_lock_set(table, t, s, 2, RT_ONESHOT);
+        if (v == RT_SPENT || v == RT_ONESHOT)
             n++;
+    }
     return n;
 }
 
@@ -894,7 +951,7 @@ u32 rt_count(const u8 *table, u32 t, u32 *trigs, u32 *oneshots, u32 *spent)
 {
     u32 a = 0, b = 0, c = 0;
     for (u32 s = 0; s < 128; s++) {
-        u32 v = sl_lock_get(table, t, s, 2);
+        u32 v = rt_trig_get(table, t, s);       /* v0.86: a one-shot's state the track's */
         if (v == RT_TRIG) a++;
         else if (v == RT_ONESHOT) b++;
         else if (v == RT_SPENT) c++;

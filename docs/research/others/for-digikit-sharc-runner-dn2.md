@@ -346,3 +346,26 @@ path. The active render paths (a non-null pointer) all run and match a reference
 bit for bit, so this is only the degenerate silence path; we prove silence
 instead with a triggered all-zero sample, which renders exact zero. Worth a look
 at where the zero-fill count is meant to come from; **not a PR yet**.
+
+# Part 6: a shift by a register (2026-12-10, G18)
+
+## 22. LSHIFT / ASHIFT / OR LSHIFT by Ry read only Ry's low byte (PR candidate: a one-line fix each)
+
+`compute_shift.py`'s `shift_logical`, `shift_arithmetic` and `shift_logical_or` (SHIFTOP `0x00`, `0x04`, `0x20`) take
+the amount as `_signed(right.value & 0xFF, 8)`. The manual gives the register form all of Ry: "Logically shifts the
+fixed-point operand in register Rx by the 32-bit value in register Ry or by the 8-bit immediate value in the
+instruction ... The shift values are two's-complement numbers" (SHARC Processor Programming Reference rev 2.4,
+pp. 11-58..11-61, the same text for ASHIFT and the OR forms; only `<data8>` is 8 bits). A Ry outside -128..127 is an
+off-scale shift: LSHIFT 0, ASHIFT 0 to the left and the sign to the right.
+
+**Seen on the User's DN2** (2026-12-10): our hook A shifted 1 by a word holding two slots' machine types and tracks
+(the even slot's in the low half, e.g. `0x00380018`). The runner read `0x18` and bypassed the even slot's AMP; the
+DN2 did not (its even voices played through stock's AMP and VOL).
+
+**Kept as stock in the runner:** FEXT / FDEP by Ry (bit6 = Ry bits 5:0, len6 = bits 11:6, the rest ignored: PGR
+Figure 3-5) are not run by it at all (none in our code); BSET / BCLR / BTGL / BTST already take Ry's 32 bits (no bit
+out of 0..31); FLOAT / FIX / SCALB BY Ry already add Ry's 32-bit integer.
+
+**The fix:** `amount = _signed32(right.value)` in the three handlers (the existing `>= 32` / `<= -32` branches then
+give the off-scale results). `scripts/sharc_dn2_fixups.py` G18 does the same from outside: a Ry outside -128..127 is
+handed to the handler as +127 or -128, and the step is noted (`G18_SITES`; `DNFW_G18_REPORT=1` prints them).

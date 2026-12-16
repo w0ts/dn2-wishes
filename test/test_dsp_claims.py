@@ -31,6 +31,8 @@ CLAIMS = [
     # L2, below; 0x31A000..0x31B000 free)
     # 2026-11-28 (four slots): the inserts' per-record state; 2026-11-29 (swap-fast): a slot's block in L1 and PRE_TAB
     ("the inserts' state, a slot's block, PRE_TAB", 0x31A000, 0x31A8C0, ("dnfw.inserts.program",), True),
+    # 2026-12-07 (fix5auto): a fresh instance's first pass: a copy of the block (32 floats)
+    ("the inserts' fresh-pass scratch, XBUF", 0x31A8C0, 0x31A940, ("dnfw.inserts.program",), True),
     ("FILTER 2's data", 0x31B000, 0x31C000, ("dnfw.filter2.design", "dnfw.filter2.program"), True),
     # L1 block 1, REGION
     ("a2f state", 0x2DD600, 0x2DDE00, ("dnfw.engines.analog2.filters.program", "dnfw.waverider.dsp.A2F_STATE_DM"), True),
@@ -44,7 +46,9 @@ CLAIMS = [
       "dnfw.waverider.mbx.SAVE_R9", "dnfw.waverider.mbx.SAVE_R10", "dnfw.waverider.mbx.SAVE_I0", "dnfw.waverider.mbx.SAVE_I1",
       "dnfw.waverider.mbx.SAVE_R11", "dnfw.waverider.mbx.LAST"), True),
     ("PERC state", 0x2DE180, 0x2DEA00, ("dnfw.waverider.dsp.PERC_STATE_DM",), True),
-    ("idle_load code", 0x2DEA00, 0x2DEC00, ("dnfw.waverider.dsp.IDLE_DM",), True),
+    ("idle_load code", 0x2DEA00, 0x2DEB80, ("dnfw.waverider.dsp.IDLE_DM",), True),
+    # 1.1.1 (upstream v1.05, audit F28): page_slip.asm in idle_load's old padding (upstream's 0x2ded80 is entry_mark's)
+    ("page_slip code", 0x2DEB80, 0x2DEC00, ("dnfw.waverider.dsp.SLIP_DM",), True),
     ("block_count code", 0x2DEC00, 0x2DED00, ("dnfw.waverider.dsp.COUNT_DM",), True),
     ("entry_mark code", 0x2DED00, 0x2DEE00, ("dnfw.waverider.dsp.EMARK_DM",), True),
     ("machine lookup", 0x2DEE00, 0x2DEF00, ("dnfw.waverider.dsp.LOOKUP16_DM",), True),
@@ -61,7 +65,10 @@ CLAIMS = [
     ("SLICE / GRID relatch", 0x2E0100, 0x2E0200, ("dnfw.sampler.program", "dnfw.waverider.dsp.W2_RND_DM"), False),
     # 2026-11-28 (the debug monitor's DSP peek): L1's unclaimed 768 B before ping.asm
     ("mbx.asm (the debug monitor's DSP peek)", 0x2E0200, 0x2E0500,
-     ("dnfw.waverider.mbx", "dnfw.waverider.dsp.MBX_DM"), True),
+     ("dnfw.waverider.mbx", "dnfw.waverider.dsp.MBX_DM",
+      # 2026-12-12: the answer's units, DUE and register staging, out of the link's receive buffer (sampler.machines)
+      "dnfw.waverider.dsp.MBX_DATA_DM", "dnfw.sampler.machines.MBX_UNITS", "dnfw.sampler.machines.MBX_DUE",
+      "dnfw.sampler.machines.MBX_RAW"), True),
     ("ping code (the shared tail) + its 128 B", 0x2E0500, 0x2E0640, ("dnfw.waverider.dsp.PING_CODE_DM",), True),
     ("F1: opt-synths' PERC exp2 copy", 0x2E0640, 0x2E0E44, ("dnfw.waverider.dsp.PERC_EXP2_DM",), True),
     ("F1: ANALOG 2's PARA chords (plaits16; main, the arbiter, 2026-11-15; one voice, F1's tail, 2026-11-16)",
@@ -127,8 +134,8 @@ CLAIMS = [
     # 2026-11-20 (claude/drum-ampsw): the gap after PI-RS's table (unclaimed until then)
     ("ampsw.asm (AMP ON/OFF's hooks)", 0x200A9C90, 0x200AA000,
      ("dnfw.waverider.ampsw", "dnfw.waverider.dsp.AMPSW_L2_LOAD"), True),
-    ("fdn8.asm", 0x200AA000, 0x200AD800, ("dnfw.waverider.dsp.FDN8_L2_LOAD",), True),   # (2026-11-22: + XDLY's old span)
-    ("inserts.asm", 0x200AD800, 0x200AFE90, ("dnfw.waverider.dsp.INS_L2_LOAD",), True),
+    ("fdn8.asm", 0x200AA000, 0x200AD600, ("dnfw.waverider.dsp.FDN8_L2_LOAD",), True),   # (2026-11-22: + XDLY's old span)
+    ("inserts.asm", 0x200AD600, 0x200AFE90, ("dnfw.waverider.dsp.INS_L2_LOAD",), True),
     ("inspost.asm", 0x200AFE90, 0x200B1B00, ("dnfw.waverider.dsp.POST_L2_LOAD",), True),
     # DRONE's BEAT and ANALOG 2's WDTH write the slot's side block (one machine a slot at a time)
     ("the side blocks (DRONE's BEAT, ANALOG 2's WDTH)", 0x200B1B00, 0x200B2400,
@@ -137,9 +144,9 @@ CLAIMS = [
     ("xdly.asm (2026-11-22: A2F's free tail)", 0x200B3E00, 0x200B5800, ("dnfw.waverider.dsp.XDLY_L2_LOAD",), True),
     ("opt-md: the P-I modes' curve table (copied at power-on)", 0x200B5800, 0x200B6000,
      ("dnfw.waverider.dsp.PI_CURVE_L2",), False),
-    ("smp.asm and pvmix", 0x200B6000, 0x200BC000,
+    ("smp.asm and pvmix", 0x200B6000, 0x200BC300,
      ("dnfw.waverider.dsp.SMP_L2_LOAD", "dnfw.waverider.dsp.PVMIX_L2_LOAD"), True),
-    ("insbus.asm", 0x200BC000, 0x200BD180, ("dnfw.waverider.dsp.INSBUS_L2_LOAD",), True),
+    ("insbus.asm", 0x200BC300, 0x200BD180, ("dnfw.waverider.dsp.INSBUS_L2_LOAD",), True),
     ("the bus inserts' state", 0x200BD180, 0x200BE100, ("dnfw.inserts", "dnfw.waverider.dsp.INSBUS_STATE_L2"), True),
     ("perc.asm", dsp.PERC_L2_LOAD, dsp.PERC_L2_LOAD + dsp.PERC_L2_SPAN, ("dnfw.waverider.dsp.PERC_L2_LOAD",), True),
     # 2026-11-16 (the User's Q5: "16 KB pool in L2 (Recommended)"): PARA as one voice's shadow pool, from the User's 64 KB reserve
@@ -178,6 +185,7 @@ NOT_AREAS = {
     "dnfw.sampler.machines.REC_FRAMES": "a count: 66 s of frames",
     "dnfw.mods.platform.STOCK_LENGTH": "a length: MAIN OS's bytes",
     "dnfw.safemode.STOCK_LEN": "a length: stock 1.12's MAIN OS bytes (SAFE MODE's restore table), a ColdFire size",
+    "dnfw.mods.multitone.STOCK_LEN": "a length: stock 1.12's MAIN OS bytes, unpacked (Multitone's stock-base check), a ColdFire size",
 }
 HARNESS = ("dnfw.md.bench", "dnfw.mnm.bench")      # the model's bench layouts, not the DSP's
 

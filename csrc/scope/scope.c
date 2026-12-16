@@ -296,7 +296,9 @@ static void settings_changed(void)
     save_at = FRAMES_NOW + SAVE_HOLD;
 }
 
-extern int env2_turn(u32 knob, int step);       /* csrc/matrix/env2_page.c: a knob on ENV2's page */
+extern int env2_turn(u32 knob, int step);       /* csrc/matrix/env2_page.c: a knob on ENV2's page, or LFO 4's (MOD 4/4) */
+extern int env2_visible(void);                  /* ENV2's page, or LFO 4's page, is up */
+extern int l4m_visible(void);                   /* csrc/matrix/l4mod.c: MOD (4/4) is up */
 
 /* UP / DOWN on the AMP pages (2026-11-20, the User: "UP/DOWN should page through the pages of AMP and FX ... like any
  * other pages"): stock's rule on its own pages, as csrc/inserts/ins.c fx_arrow (measured in the 1.12 emulator,
@@ -321,7 +323,7 @@ int scope_pop(u8 *it)
     u32 code = (u32)it[4] << 24 | (u32)it[5] << 16 | (u32)it[6] << 8 | it[7];
     u32 flags = (u32)it[8] << 24 | (u32)it[9] << 16 | (u32)it[10] << 8 | it[11];
     int press = (flags & 1u) && !(flags & 0x10u);
-    if (amp_sub != AMP_STOCK && it[0] == IT_KEY && code >= 41 && code <= 48)
+    if (it[0] == IT_KEY && code >= 41 && code <= 48 && (amp_sub != AMP_STOCK || l4m_visible()))
         return 1;                               /* an encoder's push: ours while up */
     if (it[0] == IT_KEY && press && (code == K_UP || code == K_DOWN) && !scope_up)
         return amp_arrow(code);                 /* (a repeat too, as stock's pages step on it) */
@@ -353,9 +355,14 @@ int scope_pop(u8 *it)
             smp_overlay_dirty = 1;
             return code == K_NO;
         }
+        if (code == K_NO && l4m_visible()) {    /* (2026-12-10) NO on MOD (4/4), LFO 4's page: back to LFO3's under it */
+            extern void l4m_back(void);
+            l4m_back();
+            return 1;
+        }
         return 0;
     }
-    if (amp_sub == AMP_ENV2 && it[0] == IT_KNOB && code >= 1 && code <= 8) {   /* (2026-11-19, the User) G: ENV2's DEST
+    if (env2_visible() && it[0] == IT_KNOB && code >= 1 && code <= 8) {   /* (2026-11-19, the User) G: ENV2's DEST
                                                  * (the DEST popup opens on it first, dest_pop.c ldp_pop), H: its DEP
                                                  * (attenuverter); PAN and VOL stay on AMP 1/3 */
         if (env2_turn(code - 1, (s8)it[8]))

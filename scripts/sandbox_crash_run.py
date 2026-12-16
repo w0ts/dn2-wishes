@@ -2,7 +2,7 @@
 """The crash tests (the brick-risk steps, CLAUDE.md rule 2) side by side on a Linux server: the server's half of
 scripts/sandbox_crash.sh (2026-11-25). Runs ON the server, with its own python3 (standard library only).
 
-    sandbox_crash_run.py RUN [--units a,b,...] [--mem-gb G] [--cpus N] [--safeboot-jobs N]
+    sandbox_crash_run.py RUN [--units a,b,...] [--mem-gb G] [--cpus N]
 
 RUN holds tree/ (the tree, as on the Mac), build.syx, snap/ (stock 1.12's boot400M.snap and ui1200M.snap; the
 build's own ui800M-v014.snap is made here first unless it is there already). Each unit is ONE `ship_gate.py --only
@@ -39,8 +39,8 @@ SN = "/root/dn2-snapshots/Digitone_II_OS1.11"
 PREFLIGHT = "preflight,code-fresh,rebuild,dsp-identity,hwrules,symbols,coldfire,overbridge,safeboot-table"
 # unit -> (ship_gate steps, needs the build's own snapshot, measured seconds and container peak GiB on the server,
 # CPUs). The peaks and times: 2026-11-25 on the server, v0.72.1-vb2 (7af7c25d), the whole crash run at once (wall
-# 1336 s), each unit in its own container (cgroup memory.peak in GiB, page cache included). safeboot: its 13 parts side by side (--safeboot-jobs), the parts'
-# measured peaks (gate_times.json "parts") at once kept under its peak here (ship_gate --mem-gb), its cap twice that.
+# 1336 s), each unit in its own container (cgroup memory.peak in GiB, page cache included). (safeboot left the crash
+# steps on 2026-12-05, the User's cut of SAFE MODE's normal-boot half.)
 UNITS = {
     "preflight": (PREFLIGHT, False, 110, 0.55, 1),
     "rammap": ("rammap", False, 15, 0.15, 1),
@@ -49,7 +49,6 @@ UNITS = {
     "bootpoison": ("bootpoison", False, 70, 0.46, 1),   # 2026-12-02 brick-risk (the User); time/peak taken from boot, not measured here
     "machines": ("machines", False, 240, 3.18, 1),
     "engine": ("engine", False, 45, 0.31, 1),
-    "safeboot": ("safeboot", False, 1330, 5.40, 13),
     "fuzz": ("fuzz", True, 1129, 2.49, 1),
     "paravoice": ("paravoice", True, 25, 1.96, 1),
     "dronehold": ("dronehold", True, 25, 1.96, 1),
@@ -74,6 +73,8 @@ EXTRA = {
     "usbstall": ("usbstall", True, 77, 2.04, 1),
     # FX page 1 custom FX (claude/fx1-swap): a UI step like drumamp; time/peak from gate_times.json (600 s, 4.5 GiB)
     "fx1swap": ("fx1swap", True, 600, 4.5, 1),
+    # the slice keys in order (v0.90, the upstream merge 2026-12-09): ColdFire emulator, gate_times.json 600 s, 4.0 GiB
+    "slices-fold": ("slices-fold", True, 1200, 4.0, 1),
     # the lists in two columns at stock's SETTINGS rate (claude/lists2col): its own step and the list steps it touches,
     # times and peaks from gate_times.json (lists: 2026-11-30 on the Mac, 8 s and 2.0 GiB against the stock snapshot)
     "lists": ("lists", True, 120, 4.5, 1),
@@ -91,8 +92,13 @@ EXTRA = {
     "matrix": ("matrix", True, 1106, 17.1, 1),
     "destpop": ("destpop", True, 500, 6.5, 1),
     "setuprows": ("setuprows", True, 600, 6.5, 1),
+    "lfo4page": ("lfo4page", True, 900, 4.5, 1),
+    "updown": ("updown", True, 600, 4.5, 1),
+    "knobnotch": ("knobnotch", True, 600, 4.5, 1),
+    "mixmeter": ("mixmeter", True, 600, 4.5, 1),
     "meter": ("meter", True, 40, 4.5, 1),
     "longkeys": ("longkeys", True, 600, 4.5, 1),
+    "preset2x": ("preset2x", True, 600, 4.5, 1),
     "noexits": ("noexits", True, 600, 4.5, 1),
     # CUE to USB and the play mode dim on PTN / SONG (claude/modeled, 2026-12-02): on the stock-booted ui1200M (two
     # Rigs one after the other in emu_modeled.py); not measured here yet: 1200 s, 4.5 GiB
@@ -160,10 +166,8 @@ class Unit:
         self.scope = ""
 
 
-def gate_cmd(steps: str, jobs: int, mem: float, split: bool = True) -> str:
-    extra = f" --jobs {jobs} --mem-gb {mem:g}" if steps == "safeboot" and jobs > 1 and split else ""
-    return (f"python scripts/ship_gate.py {STOCK} /gf/build.syx --venv $(command -v python) --only '{steps}'"
-            + extra)
+def gate_cmd(steps: str) -> str:
+    return f"python scripts/ship_gate.py {STOCK} /gf/build.syx --venv $(command -v python) --only '{steps}'"
 
 
 def snap_cmd() -> str:
@@ -180,7 +184,6 @@ def main() -> int:
     p.add_argument("--units", default=",".join(UNITS), help="the units to run (default: every crash step; EXTRA ones only by name)")
     p.add_argument("--mem-gb", type=float, default=0.0, help="our caps together (default: half of MemAvailable)")
     p.add_argument("--cpus", type=int, default=0, help="our CPUs together (default: half of the free CPUs)")
-    p.add_argument("--safeboot-jobs", type=int, default=13, help="safeboot's parts side by side")
     a = p.parse_args()
     run = a.run.resolve()
     tag = re.sub(r"[^A-Za-z0-9_-]", "-", run.name)[:40]
@@ -203,7 +206,6 @@ def main() -> int:
     unknown = [u for u in wanted if u not in KNOWN]
     if unknown:
         raise SystemExit(f"no unit {unknown} (known: {', '.join(KNOWN)})")
-    sb_jobs = max(1, min(a.safeboot_jobs, cpu_budget))
     pending: list[Unit] = []
     have_snap = (run / "snap" / "ui800M-v014.snap").is_file()
     if not have_snap and any(KNOWN[u][1] for u in wanted):
@@ -211,18 +213,10 @@ def main() -> int:
         pending.append(Unit(name, snap_cmd(), expect, peak, cpus, False))
     for u in wanted:
         steps, needs, expect, peak, cpus = KNOWN[u]
-        if u == "safeboot":
-            cpus = sb_jobs
         pending.append(Unit(u, "", expect, peak, cpus, needs))
-    # a tree whose ship_gate.py runs safeboot in one process (before 2026-11-25): its parts one after another, about
-    # 6,300 s here (5,876 s for emu_safeboot.py in one process on vb2), its peak the STOP harness's (5.7 GB)
-    split = "SAFEBOOT_PARTS" in (run / "tree" / "scripts" / "ship_gate.py").read_text()
     for u in pending:
-        if u.name == "safeboot" and not split:
-            u.cpus, u.expect = 1, 6300
-            say("this tree's ship_gate.py runs safeboot's parts in one process: about 1 h 45 here")
         if u.name != "snapshot":
-            u.cmd = gate_cmd(KNOWN[u.name][0], sb_jobs, u.peak, split)
+            u.cmd = gate_cmd(KNOWN[u.name][0])
     too_big = [u.name for u in pending if u.cap > (a.mem_gb or total / 2) or u.cpus > cpu_budget]
     if too_big:
         say(f"no room on the server for {', '.join(too_big)} ({total / 2:.0f} GiB at most, {cpu_budget} CPUs): "

@@ -72,7 +72,8 @@ static int list_n(u32 id)
     return n;
 }
 
-static const char *stock_name(int i, int id)
+/* (also LFO 4's WAVE and MODE lists, csrc/matrix/env2_page.c: LFO1's records' names) */
+const char *wpop_stock_name(int i, int id)
 {
     static char b[32] __attribute__((section(".data")));
     b[0] = 0;
@@ -108,7 +109,7 @@ void wpop_stock_cell(void *view, int x0, int y0, u32 id, int ours)
     unsigned char flag;
     int cur = (GET_VALUE(view, id, &flag) - RECORD(id)[2]) / 0x100;
     pop_view = view;
-    wpop_offer_stock(wpop_slot_of(x0, y0), NAME_SHORT(id), n, cur, stock_name, (int)id, stock_move);
+    wpop_offer_stock(wpop_slot_of(x0, y0), NAME_SHORT(id), n, cur, wpop_stock_name, (int)id, stock_move);
 #else
     (void)view; (void)x0; (void)y0; (void)id; (void)ours;
 #endif

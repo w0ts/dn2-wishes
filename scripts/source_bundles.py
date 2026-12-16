@@ -14,6 +14,9 @@ nothing is built and there is no sha256 to clear. It zips, from the branch's com
 src/dnfw/** (as dnfw/...), csrc/** (as _root/csrc/..., which builder-worker.js copies beside the code, where the tree
 has it), tools/patcher/dn2patch.py and scripts/noboot.py: everything the tree's own build reads, as
 scripts/wishes_bundle.py's traced zip holds a part of. A branch without those files (e.g. `builds`) is left out.
+csrc's links into the Multitone kit (csrc/multitone, mtdata, devtest and four headers, into third_party/multitone;
+2026-12-13) are followed: the zip holds their files, read at the submodule commit the branch pins, under the links'
+paths. A link that leads elsewhere, or a pin the submodule cannot give, leaves the branch out.
 
 OUTDIR/src/sources.json (main first, then the branches, newest commit first), one row each:
 
@@ -31,6 +34,7 @@ import hashlib
 import io
 import json
 import pathlib
+import posixpath
 import re
 import subprocess
 import sys
@@ -54,8 +58,8 @@ VERSION_RE = re.compile(r"^[0-9A-Za-z.+-]{1,32}$")
 BRANCH_RE = re.compile(r"^[\x21-\x7e]{1,200}$")       # printable ASCII, no space (git refs may hold no space)
 
 
-def git(*args: str, data: bytes | None = None) -> bytes:
-    r = subprocess.run(["git", "-C", str(ROOT), *args], input=data, capture_output=True, check=False)
+def git(*args: str, data: bytes | None = None, repo: pathlib.Path = ROOT) -> bytes:
+    r = subprocess.run(["git", "-C", str(repo), *args], input=data, capture_output=True, check=False)
     if r.returncode != 0:
         raise RuntimeError(f"git {' '.join(args[:3])}: {r.stderr.decode(errors='replace').strip()}")
     return r.stdout
@@ -81,25 +85,23 @@ def named_refs(refs: list[str], remote: str) -> dict[str, str]:
     return out
 
 
-def tree_files(commit: str) -> dict[str, bytes]:
-    """the commit's files under PREFIXES and FILES (regular files only: no link, no submodule) -> {tree path: bytes}"""
-    paths = list(PREFIXES) + list(FILES) + ["VERSION"]
-    listing = git("ls-tree", "-r", "-z", "--full-tree", commit, "--", *[p.rstrip("/") for p in paths])
-    wanted: list[tuple[str, str]] = []
+def _ls(commit: str, paths: list[str], repo: pathlib.Path = ROOT) -> list[tuple[str, str, str]]:
+    """the commit's entries under PATHS, recursively -> [(mode, sha, path)]"""
+    listing = git("ls-tree", "-r", "-z", "--full-tree", commit, "--", *paths, repo=repo)
+    out = []
     for entry in listing.decode("utf-8", errors="surrogateescape").split("\0"):
-        if not entry:
-            continue
-        meta, path = entry.split("\t", 1)
-        mode, kind, sha = meta.split()
-        if kind != "blob" or mode not in ("100644", "100755"):
-            continue
-        if "__pycache__" in path.split("/") or path.endswith(".pyc"):
-            continue
-        wanted.append((path, sha))
+        if entry:
+            meta, path = entry.split("\t", 1)
+            mode, _kind, sha = meta.split()
+            out.append((mode, sha, path))
+    return out
+
+
+def _blobs(wanted: list[tuple[str, str]], repo: pathlib.Path = ROOT) -> dict[str, bytes]:
+    """[(path, blob sha)] -> {path: bytes}, one `git cat-file --batch` ("<sha> blob <size>\\n<bytes>\\n" each)"""
     if not wanted:
         return {}
-    # one `git cat-file --batch` for every blob: "<sha> blob <size>\n<bytes>\n" each
-    raw = git("cat-file", "--batch", data="".join(f"{sha}\n" for _, sha in wanted).encode())
+    raw = git("cat-file", "--batch", data="".join(f"{sha}\n" for _, sha in wanted).encode(), repo=repo)
     files, at = {}, 0
     for path, sha in wanted:
         nl = raw.index(b"\n", at)
@@ -109,6 +111,76 @@ def tree_files(commit: str) -> dict[str, bytes]:
         size = int(head[2])
         files[path] = raw[nl + 1:nl + 1 + size]
         at = nl + 1 + size + 1
+    return files
+
+
+def _kept(path: str) -> bool:
+    return "__pycache__" not in path.split("/") and not path.endswith(".pyc")
+
+
+def _submodule_repo(sub: str, sha: str) -> pathlib.Path:
+    """the checkout of the submodule at SUB, holding its commit SHA (fetched from its remote if it lacks it, as the
+    pages workflow's shallow checkout does for a branch with another pin)"""
+    repo = ROOT / sub
+    if not (repo / ".git").exists():
+        raise RuntimeError(f"{sub}: the submodule is not checked out (git submodule update --init {sub})")
+    try:
+        git("cat-file", "-e", f"{sha}^{{commit}}", repo=repo)
+    except RuntimeError:
+        git("fetch", "--no-tags", "--depth=1", "origin", sha, repo=repo)
+        git("cat-file", "-e", f"{sha}^{{commit}}", repo=repo)
+    return repo
+
+
+def _linked(commit: str, links: list[tuple[str, str]]) -> dict[str, bytes]:
+    """2026-12-13 (the Multitone kit, b66d4af3): csrc's links (csrc/multitone, mtdata, devtest; four headers) point into
+    the submodule third_party/multitone. Each link's files, read at the submodule commit THIS commit pins, under the
+    link's own path (as the tree's build reads them through the link). A link that leads anywhere but into a pinned
+    submodule, a link inside the kit, or a commit the submodule cannot give: the branch is left out (never zipped
+    without the kit's C)"""
+    if not links:
+        return {}
+    pins = {path: sha for mode, sha, path in _ls(commit, ["third_party"]) if mode == "160000"}
+    targets = _blobs(links)
+    files: dict[str, bytes] = {}
+    for link, _sha in links:
+        to = posixpath.normpath(posixpath.join(posixpath.dirname(link), targets[link].decode()))
+        sub = next((s for s in pins if to.startswith(s + "/")), None)
+        if sub is None or to.startswith("../"):
+            raise RuntimeError(f"{link} -> {to}: a link that does not lead into a pinned submodule")
+        repo = _submodule_repo(sub, pins[sub])
+        inner = to[len(sub) + 1:]
+        entries = _ls(pins[sub], [inner], repo=repo)
+        if not entries:
+            raise RuntimeError(f"{link} -> {to}: nothing there at {sub} {pins[sub][:12]}")
+        wanted = []
+        for mode, sha, path in entries:
+            if mode not in ("100644", "100755"):
+                raise RuntimeError(f"{link}: {sub}/{path} is not a plain file ({mode})")
+            if _kept(path):
+                wanted.append((link + path[len(inner):], sha))
+        files.update(_blobs(wanted, repo=repo))
+    return files
+
+
+def tree_files(commit: str) -> dict[str, bytes]:
+    """the commit's files under PREFIXES and FILES -> {tree path: bytes}: regular files, and (2026-12-13) what csrc's
+    links into the Multitone kit lead to (_linked); no submodule otherwise"""
+    paths = list(PREFIXES) + list(FILES) + ["VERSION"]
+    wanted: list[tuple[str, str]] = []
+    links: list[tuple[str, str]] = []
+    for mode, sha, path in _ls(commit, [p.rstrip("/") for p in paths]):
+        if mode == "120000" and path.startswith("csrc/"):
+            links.append((path, sha))
+        elif mode in ("100644", "100755") and _kept(path):
+            wanted.append((path, sha))
+    if not wanted:
+        return {}
+    files = _blobs(wanted)
+    for path, data in _linked(commit, links).items():
+        if path in files:
+            raise RuntimeError(f"{path}: both a file of the tree and a file through a link")
+        files[path] = data
     return files
 
 

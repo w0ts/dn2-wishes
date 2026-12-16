@@ -215,6 +215,51 @@ def main() -> int:
           "place keeps clear of it", rt_on == 1 and nxn > 0 and (p_m + 2 * 0 >= nxp + nxn or p_m + r_m <= nxp)
           and r_m > 0, f"rt_on {rt_on}, plan {nxp:#x}+{nxn:#x}, recording {p_m:#x}+{r_m:#x}")
 
+    # ---- QA D (2026-12-05): while rt_poll plans a buffer again (its walk of the directory,
+    # smp_rec_place), the buffer's old plan stands, so a trig in that stretch is not refused NO ROOM.
+    # v0.49..v0.86 zeroed rt_nx_need first: the walk saw (and an interrupt there read) need 0 ----
+    from unicorn import UC_HOOK_CODE                   # noqa: PLC0415
+    seen_need = []
+    hk = uc.hook_add(UC_HOOK_CODE, lambda u, ad, sz, _: seen_need.append(machine.long(lay["rt_nx_need"])),
+                     begin=lay["smp_rec_place"], end=lay["smp_rec_place"])
+    put32(FRAMES, machine.long(FRAMES) + 200)
+    call(lay["rt_poll"])
+    uc.hook_del(hk)
+    check("rt_poll plans buffer 1 again with its old plan standing (an interrupt's trig there is not "
+          "refused NO ROOM)", bool(seen_need) and seen_need[0] == nxn and machine.long(lay["rt_nx_need"]) == nxn,
+          f"need during the walk {[hex(x) for x in seen_need[:2]]}, plan {nxn:#x}")
+
+    # ---- QA C: a trig waiting its tick (rt_late) fires into the buffer its track named on its step,
+    # not the one named when it fires (a pattern change between: the new kit's BUF) ----
+    late = call(lay["rt_late"])[0]
+    machine.write(lay["rt_last_step"], b"\xff" * 16)
+    put32(SEQ_PLAYING, 1)
+    machine.write(TRACK_CUR + T, bytes([3]))
+    frame()                                            # step 3: no trig (PLAY's first step seen)
+    f_c = L("rt_fired")
+    machine.write(TRACK_CUR + T, bytes([4]))
+    put32(FRAMES, machine.long(FRAMES) + 1)
+    frame()                                            # step 4's trig: waits its tick
+    waited = L("rt_fired") == f_c
+    ctl_put(T, SLOT_BUF, 127)                          # the track now names the last buffer
+    named = call(lay["rt_buf_of"], T)[0]
+    fr = []
+    for _ in range(8):                                 # past its tick, as the passes below step time
+        put32(FRAMES, machine.long(FRAMES) + late + 2)
+        fr.append(machine.long(FRAMES))
+        frame()
+        if L("rt_fired") != f_c:
+            break
+    cur_c = struct.unpack(">i", machine.read(lay["rt_cur"], 4))[0]
+    ctl_put(T, SLOT_BUF, 0)
+    put32(SEQ_PLAYING, 0)
+    put32(FRAMES, machine.long(FRAMES) + 400)          # past the take's end
+    call(lay["rt_poll"])
+    check("a trig waiting its tick records into the buffer named on its step (buffer 1), not the one "
+          "named when it fires", late > 0 and waited and named != 0 and L("rt_fired") == f_c + 1 and cur_c == 0,
+          f"tick {late} frames, frames {fr[:3]}, named then {named + 1}, waited {waited}, fired +{L('rt_fired') - f_c}, into buffer {cur_c + 1} "
+          f"(refused {L('rt_refused')}, why {L('rt_why')})")
+
     # ---- the sequencer plays over the recorder trigs: the trig every pass, the one-shot once -----
     SAMP_SLOT, VOICE_SOUND, MIRROR = 43, 0x800052A8, 0x800068E4
     snd0 = kit + 52 + SOUND_STRIDE * T
@@ -247,8 +292,10 @@ def main() -> int:
     check("two passes over the recorder trigs: the trig fires every pass and the one-shot once (3 takes), "
           "each sent to the DSP", fired == 3 and L("rt_gen") - gen0 == 3,
           f"fired {fired}, rt_gen +{L('rt_gen') - gen0}, refused {L('rt_refused')} (why {L('rt_why')})")
-    check(".. the one-shot is spent, the trig kept", [rec_lock(table, 4), rec_lock(table, 8)] == [1, 3],
-          f"{[rec_lock(table, 4), rec_lock(table, 8)]}")
+    tg = lambda st: call(lay["rt_trig_get"], table, T, st)[0] & 0xFFFF
+    check(".. the one-shot is spent (v0.86: the track's state, rt_trig_get 3; the step keeps 2), the trig kept",
+          [rec_lock(table, 4), rec_lock(table, 8), tg(4), tg(8)] == [1, 2, 1, 3],
+          f"{[rec_lock(table, 4), rec_lock(table, 8), tg(4), tg(8)]}")
     check(".. and the FLEX voice hears buffer 1 (SAMP 129) once it has a take", heard and heard[0] in (0, 129)
           and heard[-1] == 129, f"{sorted(set(heard))}")
     call(lay["fx_set"], T, 5, 0)                       # v0.51: the track's ARM (FX_ARM) OFF
@@ -256,6 +303,60 @@ def main() -> int:
     passes(1)
     check("ARM OFF: a pass fires nothing", L("rt_fired") == fired1, f"fired +{L('rt_fired') - fired1}")
     call(lay["fx_set"], T, 5, 1)
+
+    # ---- v0.86: the Octatrack's one-shots (its manual, 12.4.5): one fires, every one-shot of the
+    # track is spent, in every pattern; YES YES and a project change arm them again; a step an
+    # older build stored spent (3) is an armed one-shot. And its recorder trigs: a trig into the
+    # buffer whose take runs starts it again; one into another buffer while it runs: BUSY ----
+    call(lay["sl_lock_set"], table, T, 4, 2, 0xFFFF)   # the ordinary trig off
+    call(lay["rt_rearm"], table, T)
+    call(lay["sl_lock_set"], table, T, 12, 2, 3)       # a second one-shot, stored spent by v0.85
+    check("YES YES arms the track; an older build's spent step reads as an armed one-shot",
+          [tg(8), tg(12)] == [2, 2], f"{[tg(8), tg(12)]}")
+    other = machine.alloc(TABLE_BYTES)                 # another pattern's table, one-shot on step 3
+    machine.write(other, b"\xff" * (REC * RECS))
+    machine.write(other + INDEX, b"\xff" * (16 * 101))
+    call(lay["sl_lock_set"], other, T, 3, 2, 2)
+    f_a = L("rt_fired")
+    passes(2)
+    check("two passes over two one-shots of the track: one take only (the first to fire spends both)",
+          L("rt_fired") - f_a == 1 and [tg(8), tg(12)] == [3, 3], f"fired +{L('rt_fired') - f_a}, {[tg(8), tg(12)]}")
+    check(".. and the track's one-shot in another pattern is spent too",
+          call(lay["rt_trig_get"], other, T, 3)[0] & 0xFFFF == 3, "")
+    n_arm = call(lay["rt_rearm"], table, T)[0]
+    check("YES YES: armed again (2 one-shots), the older step written 2",
+          n_arm == 2 and [tg(8), tg(12)] == [2, 2] and rec_lock(table, 12) == 2, f"{n_arm}, {[tg(8), tg(12)]}")
+    passes(1)
+    blank = machine.long(lay["smp_blank_req"])
+    put32(lay["smp_blank_req"], blank + 1)             # another project
+    call(lay["rt_poll"])
+    check("a project change arms the track's one-shots again", tg(8) == 2, f"{tg(8)}")
+    call(lay["sl_lock_set"], table, T, 8, 2, 0xFFFF)
+    call(lay["sl_lock_set"], table, T, 12, 2, 0xFFFF)
+    call(lay["rt_poll"])
+    put32(lay["smp_dir_ok"], 1)
+    call(lay["fx_set"], T, 2, 8)                       # R.LEN 8 steps, trigs on steps 0 and 4
+    put32(FRAMES, machine.long(FRAMES) + 400)
+    call(lay["rt_poll"])
+    call(lay["sl_lock_set"], table, T, 0, 2, 1)
+    call(lay["sl_lock_set"], table, T, 4, 2, 1)
+    machine.write(lay["rt_last_step"], b"\xff" * 16)
+    put32(SEQ_PLAYING, 1)
+    f_r, ref_r = L("rt_fired"), L("rt_refused")
+    starts = []
+    for st in range(8):                                # a step is 40 frames here: the take runs on
+        machine.write(TRACK_CUR + T, bytes([st]))
+        for _ in range(40):
+            put32(FRAMES, machine.long(FRAMES) + 1)
+            frame()
+        if L("rt_fired") != f_r + len(starts):
+            starts.append(machine.long(lay["rt_cur_end"]))
+    put32(SEQ_PLAYING, 0)
+    check("R.LEN 8, trigs on steps 1 and 5: the second starts the running take again, its end later",
+          L("rt_fired") - f_r == 2 and L("rt_refused") == ref_r and len(starts) == 2 and starts[1] > starts[0],
+          f"fired +{L('rt_fired') - f_r}, refused +{L('rt_refused') - ref_r} (why {L('rt_why')}), ends {starts}")
+    call(lay["sl_lock_set"], table, T, 0, 2, 0xFFFF)
+    call(lay["sl_lock_set"], table, T, 4, 2, 0xFFFF)
     put32(VOICE_SOUND + 4 * 0, 0)
     put32(FRAMES, frames0)                             # the clock back where the UI left it
 

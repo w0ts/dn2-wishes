@@ -34,17 +34,7 @@
 extern volatile u8 lc_on;
 extern void cv_fill(void *cv, int x0, int y0, int x1, int y1, int on);
 
-/* the width of each character 0x21..0x7e in the font, in pixels ([M]: each drawn alone); the next starts one column
- * after it, a space is 2 columns */
-static const u8 GLYPH_W[94] = {
-    1, 3, 5, 5, 3, 3, 1, 2, 2, 3, 3, 2, 3, 1, 3,             /* ! " # $ % & ' ( ) * + , - . / */
-    3, 3, 3, 3, 3, 3, 3, 3, 3, 3,                            /* 0..9 */
-    1, 2, 3, 3, 3, 3, 5,                                     /* : ; < = > ? @ */
-    3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3,   /* A..Z */
-    2, 3, 2, 3, 3, 2,                                        /* [ \ ] ^ _ ` */
-    3, 3, 3, 3, 3, 2, 3, 3, 1, 2, 3, 1, 3, 3, 3, 3, 3, 3, 3, 2, 3, 3, 3, 3, 3, 3,   /* a..z */
-    3, 1, 3, 4,                                              /* { | } ~ */
-};
+#include "glyphw.h"                                         /* GLYPH_W: each character's width in the font */
 
 static char next_text[MSG_MAX + 1] D;                       /* written by the MIDI task (masked) */
 static u32 next_dur D = 0;

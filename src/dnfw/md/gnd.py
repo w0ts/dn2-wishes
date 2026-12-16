@@ -15,9 +15,10 @@ from .core import inp, s, ss, w, ws
 from ..perc.dsl import Prog
 
 
-def out_loop(p: Prog, L: K.Layout, body) -> None:
+def out_loop(p: Prog, L: K.Layout, body, reg: bool = False) -> None:
     """for each of the block's 32 samples: body() leaves the sample in F4, stored at
-    OUT0 + i (I5 walks it). The loop takes R0 and R12 each time round."""
+    OUT0 + i (I5 walks it). The loop takes R0 and R12 each time round. REG (opt16-drum, 2026-12-14): the count in R0
+    (dsl.loop0, two instructions and two accesses a sample fewer), for a body that leaves R0 alone (loop0 checks)."""
     p.ld(0, L.C["mdb"])
     p.iconst(12, 4 * K.OUT0)
     p.iop(0, 12, "+", 0)
@@ -26,7 +27,10 @@ def out_loop(p: Prog, L: K.Layout, body) -> None:
     def one():
         body()
         p.stpost(5, 4)
-    p.loop(L.C["n1"], 32, one)
+    if reg:
+        p.loop0(32, one)
+    else:
+        p.loop(L.C["n1"], 32, one)
 
 
 def pitch_word(p: Prog, L: K.Layout, d: int, x: int, extra: int = 0) -> None:

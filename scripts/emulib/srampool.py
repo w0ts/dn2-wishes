@@ -98,6 +98,7 @@ def install_process(path: str) -> None:
     nviol = [0]
     started: set = set()
     st = {"isr": False, "dirty": set()}
+    injected: list = []                                         # emulator-pushed frames on K still open (k_stack)
     mk = {"ours": set(), "dirty": {h: False for h in HOMES}}      # (round 2 B) the homes' bytes ours, the homes dirty
 
     def bump(k: str, n: int = 1) -> None:
@@ -133,7 +134,19 @@ def install_process(path: str) -> None:
                 st["dirty"].update(range(addr, addr + size))
             return True
         bump(f"K {rw} stack" + ("" if pc else " emulator"))
-        if rw == "w":
+        # (2026-12-15) an exception frame the emulator pushes on K (pc 0: digikit's raise_vector, which takes no
+        # account of the interrupt mask: it delivered the panel's level-3 vector 154 under order 4's mask 7) opens a
+        # handler on top of order 4; the handler is over once the SP is back above its frame (its rte). Its bytes
+        # are counted apart ("K irq depth"): K_ROOM is the room kept for the handlers that can come on top, so
+        # "K depth" is order 4's own stack alone, as emu_srampool.py's rule reads it
+        injected[:] = [f for f in injected if sp <= f]
+        if rw == "w" and not pc and addr not in injected:
+            injected.append(addr)
+        if rw == "w" and injected:
+            if addr < counts.get("K irq low", KSTK[1]):
+                counts["K irq low"] = addr
+                counts["K irq depth"] = KSTK[1] - addr
+        elif rw == "w":
             if addr < counts.get("K low", KSTK[1]):
                 counts["K low"] = addr
                 counts["K depth"] = KSTK[1] - addr

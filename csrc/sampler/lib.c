@@ -107,8 +107,8 @@ _Static_assert(0x100000u + 0x24000u + 0x10000u <= 0x500000u, "inside the mirror'
 int smp_lib_state __attribute__((section(".data"))) = 0;   /* 0 not read, 1 none (no superblock), 2 ready, -1 the device refused */
 u32 smp_lib_writes __attribute__((section(".data"))) = 0;  /* sectors written, for the gate */
 
-static u32 lget(const u8 *p) { return p[0] | p[1] << 8 | (u32)p[2] << 16 | (u32)p[3] << 24; }
-static void lput(u8 *p, u32 v) { p[0] = v; p[1] = v >> 8; p[2] = v >> 16; p[3] = v >> 24; }
+u32 le32(const u8 *p);                          /* one copy in the chunk (room, 2026-12-05): sampler/link.c */
+void put_le32(u8 *p, u32 v);
 
 static u32 adler(const u8 *p, u32 n, u32 s)
 {
@@ -175,7 +175,11 @@ static u32 entry_check(const u8 *e) { return adler(e, 60, 1u) ^ 0x4C494245u; }
 
 /* which entries hold a sample, worked out once when the index is read or changes (the
  * browser asks thousands of times a frame: the check itself is far too slow for that) */
-static u32 used_bits[LIB_CAP / 32] __attribute__((section(".data")));
+/* v0.92: in our RAM (the mirror, between the editor's frames, ending at 0x7D200, and LOAD TO PROJECT's
+ * queue at 0x7E000), not 2 KB of zeros in the page renderer's image: used_all fills it whole before
+ * smp_lib_state is 2, and nothing reads it before (smp_lib_used) */
+#define used_bits ((u32 *)(SMP_MIRROR + 0x7D400u))
+_Static_assert(0x7D400u + LIB_CAP / 8u <= 0x7E000u, "the library's used bits lie below LOAD TO PROJECT's queue");
 static u16 fold_n[LIB_FOLDERS] __attribute__((section(".data")));   /* samples in each folder */
 /* v0.40: each folder's parent as the browser takes it (-1: the top), and its depth (1: top) */
 signed char smp_lib_fpar[LIB_FOLDERS] __attribute__((section(".data")));
@@ -220,7 +224,7 @@ static void used_set(int k)
 {
     const u8 *e = E(k);
     u32 b = 1u << (k & 31);
-    if (lget(e) >= LIB_DATA && lget(e + 60) == entry_check(e) && e[13] < LIB_FOLDERS)
+    if (le32(e) >= LIB_DATA && le32(e + 60) == entry_check(e) && e[13] < LIB_FOLDERS)
         used_bits[k >> 5] |= b;
     else
         used_bits[k >> 5] &= ~b;
@@ -251,7 +255,11 @@ int smp_lib_used(int k)                         /* entry K holds a sample */
 }
 
 /* v0.43: folders 64..127 (LIB_HI_AT): their header, read at boot; none there until it checks */
+#ifdef WR_SEC_LIB_HI                                  /* stock's block read fills it by DMA: outside the C chunk (pages.py DMA_SEC, 2026-12-12) */
+static u32 *const hi_sec = (u32 *)WR_SEC_LIB_HI;
+#else
 static u32 hi_sec[128] __attribute__((section(".data"), aligned(16)));
+#endif
 int smp_lib_hi __attribute__((section(".data"))) = 0;        /* 1: the header checks (records read) */
 static u32 hi_check(void) { return ~hi_sec[0] ^ hi_sec[1] ^ hi_sec[2] ^ 0x3CC35AA5u; }
 
@@ -303,7 +311,11 @@ static int sb_write(void)
 }
 
 /* v0.45: the extension (entries 2,048..16,383) -- its header, read at boot; none there until it checks */
+#ifdef WR_SEC_LIB_X                                  /* stock's block read fills it by DMA: outside the C chunk (pages.py DMA_SEC, 2026-12-12) */
+static u32 *const x_sec = (u32 *)WR_SEC_LIB_X;
+#else
 static u32 x_sec[128] __attribute__((section(".data"), aligned(16)));
+#endif
 int smp_lib_x __attribute__((section(".data"))) = 0;         /* 1: the header checks (entries read) */
 static u32 x_check(void) { return ~x_sec[0] ^ x_sec[1] ^ x_sec[2] ^ 0xA55AC33Cu; }
 
@@ -450,7 +462,7 @@ const char *smp_lib_folder_name(int f)
 
 int smp_lib_folder_of(int k) { return smp_lib_used(k) ? E(k)[13] : -1; }
 const char *smp_lib_name(int k) { return smp_lib_used(k) ? (const char *)(E(k) + 24) : ""; }
-u32 smp_lib_frames(int k) { return smp_lib_used(k) ? lget(E(k) + 4) : 0; }
+u32 smp_lib_frames(int k) { return smp_lib_used(k) ? le32(E(k) + 4) : 0; }
 
 /* the first free sector run of SECTORS from LIB_DATA among the entries' extents -> its
  * first sector, 0: none. v0.45: the extents sorted by their start (a shell sort in the
@@ -462,8 +474,8 @@ static u32 lib_room(u32 sectors)
     u32 n = 0;
     for (int k = 0; k < LIB_CAP; k++)
         if (smp_lib_used(k)) {
-            EXT[2 * n] = lget(E(k));
-            EXT[2 * n + 1] = lget(E(k)) + lget(E(k) + 20);
+            EXT[2 * n] = le32(E(k));
+            EXT[2 * n + 1] = le32(E(k)) + le32(E(k) + 20);
             n++;
         }
     for (u32 gap = n / 2; gap > 0; gap = gap == 2 ? 1 : gap * 5 / 11) {
@@ -498,6 +510,11 @@ static u32 w_sum __attribute__((section(".data"))) = 1;
 static u32 w_block __attribute__((section(".data"))) = 0xFFFFFFFFu;
 static u8 w_entry[64] __attribute__((section(".data")));
 static int w_own __attribute__((section(".data"))) = 0;      /* v0.46: 0 a send from the computer, 1 a recording (link.c) */
+/* 2026-12-10: the sample's identity (the Multitone standard, ident.c), computed as its frames pass: int16 only */
+#include "../mtdata/services.h"                   /* (through Multitone's services: svstub.c; none: no identity) */
+static struct mt_l3 w_l3 __attribute__((section(".data")));
+static u32 w_id_on __attribute__((section(".data"))) = 0, w_id_carry __attribute__((section(".data"))) = 0;
+extern void smp_id_lib_put(int k, u32 hash);
 
 /* v0.46: the send's three steps as functions, so a recording (link.c's rs_poll) goes into the
  * library by the very path a send takes: BEGIN finds the entry and its room, PUT writes the
@@ -521,12 +538,12 @@ static int w_begin(u32 frames, u32 fmt, u32 folder, u32 rate, const u8 *name, u3
         return 2;                               /* no room, or nothing to keep */
     for (u32 b = 0; b < 64; b++)
         w_entry[b] = 0;
-    lput(w_entry, at);
-    lput(w_entry + 4, frames);
-    lput(w_entry + 8, rate);
+    put_le32(w_entry, at);
+    put_le32(w_entry + 4, frames);
+    put_le32(w_entry + 8, rate);
     w_entry[12] = (u8)fmt;
     w_entry[13] = (u8)folder;
-    lput(w_entry + 20, sectors);
+    put_le32(w_entry + 20, sectors);
     for (u32 c = 0; c < LIB_NAME - 1 && c < nlen && name[c]; c++)
         w_entry[24 + c] = name[c];
     w_idx = k;
@@ -536,6 +553,8 @@ static int w_begin(u32 frames, u32 fmt, u32 folder, u32 rate, const u8 *name, u3
     w_at = 0;
     w_sum = 1;
     w_block = 0xFFFFFFFFu;
+    w_id_on = fmt == 1u && !mt_sid_begin(&w_l3, 1u, bytes, 0, 0, MT_SID_LOOP_NONE);
+    w_id_carry = 0;
     return 0;
 }
 
@@ -558,6 +577,8 @@ static int w_put(const u8 *p, u32 m)            /* -> 0, 1 not in order or too m
         w_at = a + 1;
     }
     w_sum = adler(p, m, w_sum);
+    if (w_id_on)
+        mt_sid_feed_le(&w_l3, p, m, &w_id_carry);
     return 0;
 }
 
@@ -567,8 +588,8 @@ static int w_end(void)                          /* -> 0 (the entry written), 1, 
         w_idx = -1;
         return 1;
     }
-    lput(w_entry + 16, w_sum);
-    lput(w_entry + 60, entry_check(w_entry));
+    put_le32(w_entry + 16, w_sum);
+    put_le32(w_entry + 60, entry_check(w_entry));
     for (u32 b = 0; b < 64; b++)
         E(w_idx)[b] = w_entry[b];
     int r = 0;
@@ -578,6 +599,9 @@ static int w_end(void)                          /* -> 0 (the entry written), 1, 
             E(w_idx)[b] = 0;
     }
     used_all();
+    if (!r && w_id_on)
+        smp_id_lib_put(w_idx, mt_sid_end(&w_l3));   /* 2026-12-10: its identity, after the entry (ident.c) */
+    w_id_on = 0;
     return r;
 }
 
@@ -679,19 +703,18 @@ static int folder_path(const u8 *path, u32 n, int *capped)
 
 /* the SysEx commands 16..23 (link.c's smp_rx: RQ, its N bytes; the reply's data from RP + R)
  * -> the reply's length; *ST its status (0 ok) */
-static void put32(u8 *p, u32 v) { p[0] = v; p[1] = v >> 8; p[2] = v >> 16; p[3] = v >> 24; }
 
 u32 smp_lib_rx(u32 cmd, const u8 *rq, u32 n, u8 *rp, u32 r, u8 *st)
 {
     if (smp_lib_state == 0)
         smp_lib_boot();
     if (cmd == 16) {                            /* INFO */
-        put32(rp + r, (u32)smp_lib_state); r += 4;
-        put32(rp + r, LIB_CAP); r += 4;
-        put32(rp + r, smp_lib_state == 2 ? (u32)smp_lib_count() : 0); r += 4;
-        put32(rp + r, smp_lib_ceil()); r += 4;  /* 2026-11-25: the library's end, the ceiling (was the device's end) */
-        put32(rp + r, LIB_DATA); r += 4;
-        put32(rp + r, LIB_FOLDERS); r += 4;     /* v0.43: the folders it holds (64 before) */
+        put_le32(rp + r, (u32)smp_lib_state); r += 4;
+        put_le32(rp + r, LIB_CAP); r += 4;
+        put_le32(rp + r, smp_lib_state == 2 ? (u32)smp_lib_count() : 0); r += 4;
+        put_le32(rp + r, smp_lib_ceil()); r += 4;  /* 2026-11-25: the library's end, the ceiling (was the device's end) */
+        put_le32(rp + r, LIB_DATA); r += 4;
+        put_le32(rp + r, LIB_FOLDERS); r += 4;     /* v0.43: the folders it holds (64 before) */
         return r;
     }
     if (cmd == 17) {                            /* FOLDER name -> its index (made if new); */
@@ -734,20 +757,20 @@ u32 smp_lib_rx(u32 cmd, const u8 *rq, u32 n, u8 *rp, u32 r, u8 *st)
         return r;
     }
     if (cmd == 18) {                            /* BEGIN frames, fmt, folder, rate bits, name */
-        int e = n < 3 + 10 ? 1 : w_begin(lget(rq + 3), rq[7], rq[8], lget(rq + 9), rq + 13, n - 13, 0);
+        int e = n < 3 + 10 ? 1 : w_begin(le32(rq + 3), rq[7], rq[8], le32(rq + 9), rq + 13, n - 13, 0);
         if (e) {
             *st = (u8)(e == 4 ? 2 : e == 2 ? 2 : 1);   /* busy (a recording going in) reads as no room now */
             return r;
         }
-        put32(rp + r, (u32)w_idx); r += 4;
-        put32(rp + r, w_start); r += 4;
+        put_le32(rp + r, (u32)w_idx); r += 4;
+        put_le32(rp + r, w_start); r += 4;
         return r;
     }
     if (cmd == 19) {                            /* WRITE offset, data: in order */
-        u32 at = n >= 7 ? lget(rq + 3) : 0xFFFFFFFFu, m = n >= 7 ? n - 7 : 0;
+        u32 at = n >= 7 ? le32(rq + 3) : 0xFFFFFFFFu, m = n >= 7 ? n - 7 : 0;
         if (w_idx < 0 || w_own != 0 || at != w_at || m > w_bytes - w_at) {
             *st = 1;
-            put32(rp + r, w_at); r += 4;        /* where it wants the next */
+            put_le32(rp + r, w_at); r += 4;        /* where it wants the next */
             return r;
         }
         int e = w_put(rq + 7, m);
@@ -755,11 +778,11 @@ u32 smp_lib_rx(u32 cmd, const u8 *rq, u32 n, u8 *rp, u32 r, u8 *st)
             *st = (u8)e;
             return r;
         }
-        put32(rp + r, w_at); r += 4;
+        put_le32(rp + r, w_at); r += 4;
         return r;
     }
     if (cmd == 20) {                            /* END check: the entry, last */
-        u32 want = n >= 7 ? lget(rq + 3) : 0;
+        u32 want = n >= 7 ? le32(rq + 3) : 0;
         if (w_idx < 0 || w_own != 0 || w_at != w_bytes || want != w_sum) {
             *st = 1;
             if (w_own == 0)
@@ -769,21 +792,39 @@ u32 smp_lib_rx(u32 cmd, const u8 *rq, u32 n, u8 *rp, u32 r, u8 *st)
         int k = w_idx, e = w_end();
         if (e)
             *st = (u8)e;
-        put32(rp + r, (u32)k); r += 4;
+        put_le32(rp + r, (u32)k); r += 4;
         w_idx = -1;
         return r;
     }
     if (cmd == 21) {                            /* LIST from K: four entries */
         u32 k = n >= 5 ? (u32)(rq[3] | rq[4] << 8) : 0;
-        put32(rp + r, smp_lib_state == 2 ? (u32)smp_lib_count() : 0); r += 4;
+        put_le32(rp + r, smp_lib_state == 2 ? (u32)smp_lib_count() : 0); r += 4;
         for (int j = 0; j < 4; j++, k++) {
             int used = k < LIB_CAP && smp_lib_used((int)k);
             rp[r++] = (u8)k; rp[r++] = (u8)(k >> 8);
-            put32(rp + r, used ? lget(E(k) + 4) : 0); r += 4;
+            put_le32(rp + r, used ? le32(E(k) + 4) : 0); r += 4;
             rp[r++] = used ? E(k)[13] : 0xFF;
             for (u32 c = 0; c < 24; c++)
                 rp[r++] = used ? E(k)[24 + c] : 0;
         }
+        return r;
+    }
+    if (cmd == 81) {                            /* up085 (link 10; upstream v0.82's 34): the names' ends from K, four entries */
+        u32 k = n >= 5 ? (u32)(rq[3] | rq[4] << 8) : 0;
+        put_le32(rp + r, smp_lib_state == 2 ? (u32)smp_lib_count() : 0); r += 4;
+        for (int j = 0; j < 4; j++, k++) {      /* LIST sends a name's first 24 of its 35 letters */
+            int used = k < LIB_CAP && smp_lib_used((int)k);
+            rp[r++] = (u8)k; rp[r++] = (u8)(k >> 8);
+            for (u32 c = 24; c < LIB_NAME; c++)
+                rp[r++] = used ? E(k)[24 + c] : 0;
+        }
+        return r;
+    }
+    if (cmd == 82) {                            /* up085 (upstream v0.82's 35): the folders' names' ends from F, four */
+        u32 f = n >= 4 ? rq[3] : 0;              /* FOLDERS sends 24 of a name's 30 or 31 letters */
+        for (int j = 0; j < 4; j++, f++)
+            for (u32 c = 24; c < LIB_FOLDER_BYTES - 1u; c++)
+                rp[r++] = f < LIB_FOLDERS && smp_lib_state == 2 ? FOLD[LIB_FOLDER_BYTES * f + c] : 0;
         return r;
     }
     if (cmd == 22) {                            /* DELETE K */
@@ -856,7 +897,7 @@ int smp_lib_move(int k, int f)
     if (e[13] == (u8)f)
         return 0;
     e[13] = (u8)f;
-    lput(e + 60, entry_check(e));
+    put_le32(e + 60, entry_check(e));
     used_all();
     return index_sector_write(k);
 }
@@ -965,7 +1006,7 @@ int smp_lib_rename(int k, const char *name)
         e[24 + c] = (u8)name[c];
     for (; c < LIB_NAME; c++)
         e[24 + c] = 0;
-    lput(e + 60, entry_check(e));
+    put_le32(e + 60, entry_check(e));
     used_all();
     return index_sector_write(k);
 }
@@ -973,14 +1014,16 @@ int smp_lib_rename(int k, const char *name)
 /* read N bytes of entry K's frames from byte OFF (512-aligned) into BUF */
 int smp_lib_read(int k, u32 off, u32 bytes, void *buf)
 {
-    if (!smp_lib_used(k) || (off & 511u) || ((off + bytes + 511u) & ~511u) > lget(E(k) + 20) * 512u)
+    if (!smp_lib_used(k) || (off & 511u) || ((off + bytes + 511u) & ~511u) > le32(E(k) + 20) * 512u)
         return -1;
-    return lib_rd(lget(E(k)) + off / 512u, (bytes + 511u) & ~511u, buf);
+    return lib_rd(le32(E(k)) + off / 512u, (bytes + 511u) & ~511u, buf);
 }
 
-u32 smp_lib_rate(int k) { return smp_lib_used(k) ? lget(E(k) + 8) : 0; }
+u32 smp_lib_rate(int k) { return smp_lib_used(k) ? le32(E(k) + 8) : 0; }
 /* v0.39: the adler-32 of entry K's frames (its +16, checked at END): what it is, wherever it lies */
-u32 smp_lib_sum(int k) { return smp_lib_used(k) ? lget(E(k) + 16) : 0; }
+u32 smp_lib_sum(int k) { return smp_lib_used(k) ? le32(E(k) + 16) : 0; }
+u32 smp_lib_first(int k) { return smp_lib_used(k) ? le32(E(k)) : 0; }   /* 2026-12-10: its first sector (ident.c's tie) */
+int smp_lib_cap(void) { return LIB_CAP; }       /* v0.92: link.c's samples coming back look through every entry */
 int smp_lib_fmt(int k) { return smp_lib_used(k) ? E(k)[12] : 0; }
 
 /* v0.46: a recording into +DRIVE > RECORDED (folder 1), for link.c's rs_poll. BEGIN -> 0 started,

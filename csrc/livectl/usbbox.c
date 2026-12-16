@@ -203,10 +203,7 @@ void ubx_sent(u32 cmd, u32 len)
     ubx_replies++;
 }
 
-static void put32(u8 *p, u32 v)
-{
-    p[0] = (u8)(v >> 24); p[1] = (u8)(v >> 16); p[2] = (u8)(v >> 8); p[3] = (u8)v;
-}
+void put32(u8 *p, u32 v);                       /* one copy in the chunk (room, 2026-12-05): sampler/link.c */
 
 static void put16(u8 *p, u32 v)
 {

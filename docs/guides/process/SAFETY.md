@@ -90,6 +90,12 @@ byte for byte 1.11's (`docs/design/system/os112-port.md`, measured on Elektron's
 
 ## Every flash
 
+**From Wishes 1.1.0 on (the User, 2026-12-12), a Wishes build is never flashed:** it is a Multitone guest,
+installed into a +Drive slot (the web manager, `scripts/mt_cli.py install`) on a DN2 whose flash holds Multitone
+stage 1, and the steps below apply to it with "install into a slot" for step 5. What is flashed is stock, upstream's
+mods and Multitone stage 1 (its own gate: `ship_gate.py --profile stage1`). The preflight bounds a guest by stage 1's
+staging split (MAIN OS up to 4 MiB, container up to 3 MiB - 64 KiB) instead of the 2 MiB USB upgrade buffer (`docs/research/os-file/usb-upgrade-limit.md`).
+
 1. **Build** with `dnfw mods apply` (it runs the preflight and refuses on any
    failure).
 2. **`scripts/ship_gate.py` prints `CLEARED TO FLASH` on this exact file.** It

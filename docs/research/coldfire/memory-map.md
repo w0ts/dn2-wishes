@@ -282,7 +282,9 @@ each region checked against its bounds before the stock block driver (`0x4012c59
 | **ours, below `0x600000` (where upstream names nothing)** | | |
 | `0x5D8000` .. `0x5EE7FF` | the wishes record (`csrc/wishes/store.c`, `docs/design/system/wishes-record.md`); since 2026-11-25 Multitone's shared records (format `DN2W`, owner the kernel, registry line 1; Wishes implements it) | 92,160 cells of one sector (`DN2W`), each a record filed under its hash (byte 19: 2 for an envelope); v0.69.2: here (59,392 at `0x6F0800` until v0.69.1, filed again once by `csrc/sampler/dmove.c`) |
 | `0x5EE800` .. `0x5EF000` | stock 1.12's DSP program for SAFE MODE (`csrc/safemode/stock7.h`, `docs/design/system/safe-mode-stock-dsp.md`; claude/dualboot) | header (`DN7S`, written last), then stock's section 7 as Elektron stores it (602,076 B, 1,176 sectors); 1 + 2,048 sectors reserved. Never assigned before (old bank lists A end at `0x5EE7FF`) |
-| `0x5EF001` .. `0x5FEFFF` | free | (the old bank lists B `0x5F0000..0x5FE7FF` until v0.69.1, read once by the move: keep clear until every unit has moved) |
+| `0x5EF001` .. `0x5EF0FF` | free | |
+| `0x5EF100` .. `0x5EF1FF` | the library's sample identities (`DN2H`, registry formats line 23; `csrc/sampler/ident.c`, `docs/design/sampling/sample-identity.md`; 2026-12-10, claude/sidecar2) | 16,384 hashes (`0x5EF100`..`0x5EF17F`), then their ties (`0x5EF180`..`0x5EF1FF`), big-endian u32, one per `DN2L` entry; the hash's sector written first, the tie's last |
+| `0x5EF200` .. `0x5FEFFF` | free | (the old bank lists B `0x5F0000..0x5FE7FF` until v0.69.1, read once by the move: keep clear until every unit has moved) |
 | `0x5FF000` .. `0x5FF101` | the inserts (`csrc/inserts/store.c`, `docs/design/effects/inserts.md`; here since v0.69.1) | 129 records x 2 copies (`DN2I`) |
 | `0x5FF102` | the inserts' move (v0.69.1) | the mark (`DN2M`): the records were copied from `0x6E0400..0x6E0501` once; never erased |
 | `0x5FF200` .. `0x5FFA00` | the DSP program's copy (`csrc/waverider/lzma7cache.c`, `docs/design/system/lzma7.md`; here since v0.69.2) | header (`DN7C`, written last), then the program decoded from section 7 (up to 1 MiB); moved from `0x6E8000` at the first boot (the upload) |
@@ -294,15 +296,15 @@ each region checked against its bounds before the stock block driver (`0x4012c59
 | `0x600001` .. `0x6C8000` | the sample link | the pool image (400 MB, `POOL_BYTES`) |
 | `0x6D0000`, `0x6D0001` | the per-project sample pools (`csrc/sampler/pools.c`, `docs/design/sampling/project-pools.md`) | the superblock (`DN2J`), two copies: owner, generation, a switch's intent |
 | `0x6D0100` .. `0x6E02FF` | the per-project sample pools | 129 lists (128 projects + the legacy list) x 2 copies x 256 sectors (`DN2K` header, sums, directory page, meta block, slice area) |
-| `0x6E0400` .. `0x6E04FF` | microtuning (`csrc/sampler/tune.c`, `docs/design/ui/microtuning.md`), upstream's place | 128 records x 2 copies (`DN2T`); v0.69.2: here (ours at `0x6E0600` until v0.69.1, copied once); not erased by ERASE MOD DATA |
-| `0x6E0500` .. `0x6E05FF` | PERFORM (`csrc/sampler/perf.c`, v0.69), upstream's place | 128 records x 2 copies |
+| `0x6E0400` .. `0x6E04FF` | microtuning (`csrc/sampler/tune.c`, `docs/design/ui/microtuning.md`), upstream's place | 128 records x 2 copies (`DN2T`); v0.69.2: here (ours at `0x6E0600` until v0.69.1, copied once); erased by ERASE THIS FIRMWARE'S DATA since 2026-12-10 |
+| `0x6E0500` .. `0x6E05FF` | PERFORM (`csrc/sampler/perf.c`, v0.69), upstream's place | 128 records x 2 copies (`DN2P`); erased by ERASE THIS FIRMWARE'S DATA since 2026-12-10 |
 | `0x6E0600` .. `0x6EEDFF` | PROJECT RAM banks (`csrc/sampler/pools.c`, v0.65, `docs/design/system/banks.md`), upstream's place | projects 0..63's bank lists (B..D), 2 copies x 464 sectors (`DN2B` header last); v0.69.2: here again (at `0x5E0000` v0.65.1..v0.69.1, copied once) |
 | `0x6F0000` .. `0x6F0700` | the +Drive library's extension (`csrc/sampler/lib.c` `LIB_X_AT`) | entries 2,048..16,383 |
 | `0x6F0800` .. `0x6FEFFF` | PROJECT RAM banks, upstream's place | projects 64..127's bank lists; v0.69.2: here again (at `0x5F0000` until v0.69.1, copied once) |
 | `0x6FF000` | DIRECT JUMP (`csrc/jump/jump.c`, `docs/design/ui/jump.md`) | upstream's settings sector (`DN2S`, version, flags, check); bit 0: DIRECT JUMP; bit 1 upstream v0.80's AUTO-PREVIEW (not read here: ours is WSET's bit 11); bits 11.. kept as read. Since 2026-11-25 Wishes' bits 1..10 live in `WSET` (`0x5FFD00`); a `DN2S` written by an earlier Wishes may still carry them, read once (the move) |
 | `0x700000` .. the ceiling | the +Drive library (`csrc/sampler/lib.c`) | superblock (`DN2L`), index, folders, then the samples' frames; new samples only below the **ceiling** (2026-11-25, `smp_lib_ceil`: the device's sectors less 1 GiB, rounded down to 1 MiB; `0x2C1A000` on a 48,340,992-sector unit). The top above it: Multitone's registered ranges, from the end down |
 
-Free between them: `0x5EF001..0x5FEFFF`, `0x5FF103..0x5FF1FF`, `0x5FFA01..0x5FFAFF`, `0x5FFB01..0x5FFBFF`,
+Free between them: `0x5EF001..0x5EF0FF`, `0x5EF200..0x5FEFFF`, `0x5FF103..0x5FF1FF`, `0x5FFA01..0x5FFAFF`, `0x5FFB01..0x5FFBFF`,
 `0x5FFC01..0x5FFCFF`, `0x5FFD01..0x5FFFFF` (ours to take); `0x6C8001..0x6CFFFF`, `0x6D0002..0x6D00FF`, `0x6E0300..0x6E03FF`,
 `0x6EEE00..0x6EFFFF`, `0x6F0701..0x6F07FF` (gaps between upstream's: not ours). A new region of ours takes a range
 below `0x600000`, adds its row here and a `_Static_assert` against its neighbours in its C.
@@ -326,10 +328,13 @@ the old place's whole records (a stale upstream record at the new place with not
 its bit in the move record, and never writes an old place. Gate steps `drivemove`, `insmove`, `safeboot` (part m) and
 `test_lzma7cache.py`.
 
-**v0.39, ERASE MOD DATA** (`csrc/sampler/erase.c`, `docs/design/system/erase-mod-data.md`) TRIMs the mod's regions in the table
-above (v0.69.2: the pool image, the lists, the settings sector, the library, its extension and folders, the inserts'
-records, the DSP program's copy, the wishes record, the bank lists, SAFE MODE's record, stock's DSP program for SAFE MODE; not the tunings, PERFORM, the
-marks or the move record) and nothing below `0x5D8000` (`ER_FLOOR`). A new region must be added to its job table and
+**v0.39, ERASE MOD DATA; since 2026-12-10 ERASE THIS FIRMWARE'S DATA** (`csrc/sampler/erase.c`,
+`docs/design/system/erase-mod-data.md`) TRIMs Wishes' records in the table above: the pool image, the lists, the
+settings sectors (`DN2S`, `WSET`), the tunings and PERFORM (2026-12-10), the inserts' records, the DSP program's copy,
+the wishes record's cells (kept when one holds another firmware's section), the bank lists, SAFE MODE's record, stock's
+DSP program for SAFE MODE. Never the sample library, its extension and folders (`DN2L`, `DN2X`, `DN2F`: shared; since
+2026-11-28 only Multitone's ERASE SAMPLES names them), the inserts' mark or the move record, and nothing below
+`0x5D8000` (`ER_FLOOR`). `test/test_erase_regions.py` ties its jobs to the registry. A new region must be added to its job table and
 `er_inside`, or it survives an erase.
 
 ## The DSP (SHARC): where its map lives, and recent claims
@@ -407,6 +412,8 @@ listed (`scratch/juno-engine/l1consts.py`) and F1, F2 re-checked against them (R
 | L1 block 2 `0x31B000..0x31B8A0` | 2,208 | FILTER 2 (claude/f2full, 2026-11-26) | `dnfw.filter2.design` STATE..DATA_END: 16 slots x 12 words (envelope, TYPE tag, comb clear count), X, scratch, the save area, then (2026-11-26) the ANALOG types' state, 16 x 64 B (`A2_STATE`, a2f's slot layout) and the slot's record floats (`REC_SH`, record +0x1c8..+0x208); zeros at boot (a fill block); inside `0x31B000..0x31BC2C`, what ran on units (`design.RUN_END`) | - | built |
 | L2 `0x200B1800..0x200B2400` | 3,072 | todo-items (2026-11-16) | inspost.asm's span grows `0x1C00 -> 0x1F00` (to `0x200B1B00`; 7,034 of 7,040 B were used); the side blocks (DRONE's BEAT, ANALOG 2's WDTH, 0x900 B) move up from `0x200B1800` to `0x200B1B00..0x200B2400` (the free `0x200B2100..0x200B2400` ate the move; they now end at a2f.asm's start) | (room, not a saving) | allotted (claude/post-room) |
 | L2 `0x200AD800..0x200ADA00` | 512 | fx-opt2 (main, 2026-11-21) | inserts.asm's span grows `0x2300 -> 0x2500` downward (`dsp.INS_L2_LOAD` 0x200ADA00 -> 0x200AD800, `INS_SW` 0xBD6C00, `design.INS_ONE_SW` 0xBD6C03), taken from the end of XDLY's span (now `0x200AC400..0x200AD800`, 5,120 B: xdly.asm 4,882 B, 238 B over its code, 110 B over the 128-B tail `dsp.L2_TAIL`) | (room for TAPE / the shapers' multifunction loops) | used (claude/fx-opt2) |
+| L1 block 2 `0x31A8C0..0x31A940` | 128 | fix5auto (2026-12-07) | the inserts' fresh-pass scratch (`dnfw.inserts.program.XBUF`, 32 floats): a fresh instance's first block runs once over a copy first; runtime scratch, not in the upload, after PRE_TAB, inside the free `0x31A000..0x31B000` | (room, not a saving) | claude/fix5auto, not in a build on a unit |
+| L2 `0x200AD600..0x200AD800` | 512 | fix5auto (2026-12-07) | inserts.asm's span grows `0x2690 -> 0x2890` downward (`dsp.INS_L2_LOAD` 0x200AD800 -> 0x200AD600, `INS_SW` 0xBD6B00, `design.INS_ONE_SW` 0xBD6B03 + 9), taken from the end of FDN8's span (now `0x200AA000..0x200AD600`, 13,824 B: fdn8.asm 10,316 B, 3,508 B over its code): a fresh instance's first pass | (room, not a saving) | claude/fix5auto, not in a build on a unit |
 | L2 `0x200EE000..0x200F5000` | 28,672 | fx-fast (the User, 2026-11-21: "use 28 KB of the reserve") | the bus FDN8 instances 1..7's diffusers, a 1,024-word ring each (`fdn8.program.DIFF_BUSK_L2`, instance k at + 4 KB (k - 1)), as lever 5's for the send and instance 0: **persistent** delay state, zeroed by the engine's switch when an instance starts | bus FDN8 instances 1..7 each about -1.4k a block (lever 5's measure; this session's in docs/design/dsp-load/dsp-perf.md) | used (claude/fx-fast) |
 | L2 128 KB, place open | 131,072 | opt-md | DSP2's sine table (no exact smaller form: no symmetry) | EFM-CY -2.5k a voice, FM / TRX | **decision**: no 128 KB contiguous anywhere today; see below |
 

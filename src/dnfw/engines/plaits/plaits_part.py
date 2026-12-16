@@ -672,8 +672,8 @@ def _stages(p: Prog, L: C.Layout, masked: bool) -> None:
         _moving_masked(p, L, AP4, False, True, 43.0, 400.0)
         _moving_masked(p, L, DEL, True, False, 340.0, 3070.0)
     else:
-        _moving(p, L, AP4, False, True, 43.0, 400.0, 396, 446)
-        _moving(p, L, DEL, True, False, 340.0, 3070.0, 3040, 3440)
+        _moving(p, L, AP4, False, True, 43.0, 400.0, *MOVING_LOHI[0])
+        _moving(p, L, DEL, True, False, 340.0, 3070.0, *MOVING_LOHI[1])
     # c.Lp(lp_decay_, 0.75), sample by sample
     _acc_row(p, L)
     K.ld(p, 6, LP)
@@ -711,6 +711,7 @@ def _stages(p: Prog, L: C.Layout, masked: bool) -> None:
 # a line a half.
 YOUNG = 3456
 MOVING = ((AP4, 43.0, 400.0), (DEL, 340.0, 3070.0))   # _moving's lines: their offset = add + mul x the LFO
+MOVING_LOHI = ((396, 446), (3040, 3440))               # _moving's read bounds (its fast walk's window, per line)
 
 
 def _jitz_body(p: Prog) -> None:
@@ -790,6 +791,19 @@ def _jit(p: Prog, L: C.Layout) -> None:
             p.iconst(12, -16)                  # zeros stored, _moving's stale loop instead (its x is +0)
             p.iop(5, 12, "+", 1)
             p.if_(5, "LT", 9, lambda: p.iconst(4, 0), kind="i")
+            # 2026-12-08 (plaitsfix): _moving runs the masked walk, which reads the words themselves (no stale loop),
+            # when the half's read window wraps round the buffer's end (_moving's own test): such a half must have
+            # its words zeroed like any other, so no flag (a PART voice's first ~3,400 samples read stale words
+            # there: NaN on the unit, a wipe of the voice)
+            lo, hi = MOVING_LOHI[k]
+            p.iconst(12, b + lo)
+            p.iop(5, 12, "+", 11)
+            p.iconst(12, MASK)
+            p.iop(5, 5, "AND", 12)
+            p.iconst(12, 15)
+            p.if_(5, "LT", 12, lambda: p.iconst(4, 0), kind="i")
+            p.iconst(12, MASK - (hi - lo) - 1)
+            p.if_(5, "GT", 12, lambda: p.iconst(4, 0), kind="i")
             p.st(L.YB + 4 * (MV_FLAG + k), 4)
             p.iconst(0, 0)                     # (no zero row for AP4 / DEL)
             p.iconst(2, b)

@@ -175,3 +175,55 @@ int wish_put(u32 sound, u32 tag, const u8 *v, u32 vlen)
     wish_edits++;
     return 0;
 }
+
+/* 2026-12-10: tag 0x0015 was two fields of the sound's record: MOD SETUP's marks (csrc/matrix/setup.c, 2026-11-21) and
+ * FILTER 2's (WT_FLT2, 2026-11-22). A put of one replaced the other, and each read the other's bytes as its own. The
+ * marks are WT_MX_SETUP (0x0018) now; FILTER 2 keeps 0x0015. A 0x0015 field saved before is what its bytes are:
+ *   - MOD SETUP's marks: whole marks (4 bytes each, at most 24), each {list << 2 | place} below 24 and named once, its
+ *     slot not 0 (setup.c writes no other), and not FILTER 2's 20-byte field (its VERSION byte 19 = 2, TYPE < 12,
+ *     RSET 0 or 1; marks match that only with a fifth depth whose low byte is 2 and a fourth's 0 or 1);
+ *   - else FILTER 2's (10, 16 or 20 bytes; 10 is never marks). A 16-byte FILTER 2 field (2026-11-25..26 test builds
+ *     only) reads as marks only with MODL ENV FREQ-hi SUS all below 24 and different, MODE MIX FREQ-lo REL not 0.
+ * Nothing is written when a record is read: the marks move to WT_MX_SETUP when either feature next writes its field
+ * (wish_marks_out). -> 1 when V (N bytes) is MOD SETUP's marks */
+int wish_old_marks(const u8 *v, int n)
+{
+    u32 seen = 0;
+    int i;
+
+    if (n < 4 || n > 96 || (n & 3) || (n == 20 && v[19] == 2u && v[0] < 12u && v[15] <= 1u))
+        return 0;
+    for (i = 0; i < n; i += 4) {
+        if (v[i] >= 24u || !v[i + 1] || (seen >> v[i] & 1u))
+            return 0;
+        seen |= 1u << v[i];
+    }
+    return 1;
+}
+
+/* SOUND's MOD SETUP marks into OUT (MAX bytes, at least 96) -> their length, -1 none: WT_MX_SETUP's, else a 0x0015
+ * field saved before 2026-12-10 that is marks */
+int wish_marks_get(u32 sound, u8 *out, u32 max)
+{
+    int n = wish_get(sound, WT_MX_SETUP, out, max);
+
+    if (n >= 0)
+        return n;
+    n = wish_get(sound, WT_FLT2, out, max);
+    return n > 0 && n <= (int)max && wish_old_marks(out, n) ? n : -1;
+}
+
+/* a 0x0015 field that is MOD SETUP's marks: moved to WT_MX_SETUP (unless that holds marks already, written since),
+ * then removed from 0x0015. Called before FILTER 2 or the marks write theirs. -> 0, < 0 wish_put's (nothing lost:
+ * 0x0015 is removed only once the marks are in WT_MX_SETUP) */
+int wish_marks_out(u32 sound)
+{
+    u8 v[96];
+    int n = wish_get(sound, WT_FLT2, v, sizeof v), r;
+
+    if (n <= 0 || n > (int)sizeof v || !wish_old_marks(v, n))
+        return 0;
+    if (wish_get(sound, WT_MX_SETUP, v, 0) < 0 && (r = wish_put(sound, WT_MX_SETUP, v, (u32)n)) < 0)
+        return r;
+    return wish_put(sound, WT_FLT2, v, 0);
+}

@@ -19,6 +19,12 @@ SOURCE = pathlib.Path(__file__).resolve().parents[3] / "csrc" / "waverider" / "p
 ENTRY = "wr_page_draw"
 POLL = "wr_poll"                        # the UI loop's redraw test (coldfire.POLL_SITE)
 OVERLAY = "wr_cell"                     # after each stock cell widget: parameter slides' marks
+# 2026-12-13 (the User: a Wishes flashed without Multitone keeps the sample record on SAVE and USED IN): Wishes links its
+# own copy of the sample identity engine (the kit's csrc/mtdata sidecar.c, ids.c, lookup3_dt2.c; MT_SV_OWN: svstub.S builds
+# no forwarders, guestrx.c always offers SIDECAR, ident.c needs no service). Stage 1's services stay what they were for
+# stage 1; Wishes still reads their guest-size limits (MT_SV_LIMITS, svstub.c) when stage 1 is there. False: the services
+# route of 2026-12-10 (bdf33921), with svneed.c's messages
+SV_OWN = True
 # v0.14: the sample link (csrc/sampler), linked into the same chunk
 LINK_SOURCES = [SOURCE.parents[1] / "sampler" / "link.c", SOURCE.parents[1] / "sampler" / "hooks.S",
                 SOURCE.parents[1] / "sampler" / "smp_page.c", SOURCE.parents[1] / "sampler" / "rec.c",
@@ -26,6 +32,14 @@ LINK_SOURCES = [SOURCE.parents[1] / "sampler" / "link.c", SOURCE.parents[1] / "s
                 SOURCE.parents[1] / "sampler" / "fmt.c", SOURCE.parent / "md_page.c",
                 SOURCE.parents[1] / "sampler" / "slice.c",
                 SOURCE.parents[1] / "sampler" / "lib.c",
+                SOURCE.parents[1] / "sampler" / "ident.c",            # the sample identity, the sidecar, USED IN (2026-12-10)
+                SOURCE.parents[1] / "mtdata" / "svstub.c",            # ... stage 1's services: the check, its limits (MT_SV_LIMITS)
+                SOURCE.parents[1] / "mtdata" / "svstub.S",            # ... its forwarders, 8 bytes each (none with SV_OWN)
+                *((SOURCE.parents[1] / "mtdata" / "sidecar.c",        # 2026-12-13 (SV_OWN): Wishes' own copy of the services'
+                   SOURCE.parents[1] / "mtdata" / "ids.c",            # code, from the Multitone kit (third_party/multitone/kit):
+                   SOURCE.parents[1] / "mtdata" / "lookup3_dt2.c")    # the identity and the sidecar without stage 1
+                  if SV_OWN else
+                  (SOURCE.parents[1] / "multitone" / "svneed.c",)),   # ... else what the User is told without the services
                 SOURCE.parents[1] / "sampler" / "pools.c",          # v0.38: per-project pools
                 SOURCE.parents[1] / "sampler" / "linkread.c",       # link 8: reading back (backup), a list put back
                 SOURCE.parents[1] / "sampler" / "erase.c",          # v0.39: ERASE MOD DATA
@@ -37,7 +51,6 @@ LINK_SOURCES = [SOURCE.parents[1] / "sampler" / "link.c", SOURCE.parents[1] / "s
                 SOURCE.parent / "lzma7.c",                          # 2026-11-11: section 7 as LZMA (docs/design/system/lzma7.md)
                 SOURCE.parent / "lzma7cache.c", SOURCE.parent / "lzma7late.S",   # ... decoded once, kept on the +Drive
                 SOURCE.parents[1] / "safemode" / "normal.c",           # 2026-11-21: SAFE MODE's normal-boot half (docs/design/system/safe-mode.md)
-                SOURCE.parents[1] / "safemode" / "stock7rx.c",         # 2026-11-22: stock's DSP program for SAFE MODE, its way in (7D 02)
                 SOURCE.parents[1] / "multitone" / "guestrx.c",         # 2026-11-25: Multitone's guest receiver (7D 03), healthy report
                 SOURCE.parents[1] / "multitone" / "msg.c",             # 2026-11-25: Multitone's progress bar, the guest's half
                 SOURCE.parents[1] / "multitone" / "guestbar.c",        # 2026-11-26: ... its steps, no logo on a guest boot, the build's name
@@ -98,6 +111,8 @@ LINK_SOURCES = [SOURCE.parents[1] / "sampler" / "link.c", SOURCE.parents[1] / "s
                 SOURCE.parents[1] / "livectl" / "chg.c",              # stage 12: change signals, LIVE STATUS protocol 11 (2026-11-30)
                 SOURCE.parents[1] / "livectl" / "preset.c",           # stage 13: PRESET (72), Load in current track (2026-11-30)
                 SOURCE.parents[1] / "livectl" / "usbbox.c",           # the USB black box (docs/research/coldfire/usb-stall.md, 2026-11-26)
+                SOURCE.parents[1] / "sampler" / "recclear.S",          # v0.96: live recording's step clear in one call (PR #6)
+                SOURCE.parents[1] / "livectl" / "dbglog.c",           # 100 DEBUG LOG: a host's lines and ours, in RAM, read over USB (2026-12-11)
                 SOURCE.parents[1] / "livectl" / "usbrx.c",            # ... stock's USB MIDI receive parser: three faults closed
                 SOURCE.parents[1] / "livectl" / "usbrx.S",
                 SOURCE.parents[1] / "wishes" / "table.c",             # the wishes record (docs/design/system/wishes-record.md)
@@ -121,6 +136,7 @@ LINK_SOURCES = [SOURCE.parents[1] / "sampler" / "link.c", SOURCE.parents[1] / "s
                 SOURCE.parents[1] / "sampler" / "eraseall.c",         # ERASE ALL MOD DATA, REMOVE FIRMWARE (2026-11-26)
                 SOURCE.parents[1] / "matrix" / "matrix.c",          # the matrix's routes (docs/design/modulation/matrix.md)
                 SOURCE.parents[1] / "matrix" / "env2_page.c",       # ... AMP's ENV2 page
+                SOURCE.parents[1] / "matrix" / "l4mod.c",           # ... LFO 4 as the MOD key's 4th page (2026-12-08)
                 SOURCE.parents[1] / "matrix" / "routes_pop.c",      # ... the routes popup (FUNC + push)
                 SOURCE.parents[1] / "matrix" / "dest_pop.c",        # ... the DEST popup (an LFO's routes)
                 SOURCE.parents[1] / "matrix" / "routes.c",          # ... an LFO's routes as the popups edit them
@@ -169,10 +185,10 @@ HOT = cbuild.HotLayout(
           "*_modulation_cascade.o(.data .data.*)", "*_inserts_ins.o(.data .data.*)", "*_fxswap_fxs.o(.data .data.*)",
           "*_filter2_f2.o(.data .data.*)", "*_slides_slide.o(.data .data.*)", "*_para_one.o(.data .data.*)"))
 
-LINK_ENTRIES = ["pf_ui", "pf_sel", "pf_col", "pf_mute", "pf_opens", "pf_frames", "pf_writes", "pf_reads", "pf_bad", "pf_owner", "pf", "pf_set", "pf_tab", "pf_tsel", "pf_dbg", "pf_poll", "pf_publish", "pf_apply", "pf_mark", "vc_track_voices", "vc_cfg_seen", "vc_one_voice", "smp_rx_hook", "smp_lfo_hook", "smp_lfo_fix", "smp_bank_live", "smp_bank_count", "smp_bank_blocked", "smp_lp_bank", "smp_row_step", "smp_word_row", "smp_row_word", "smp_name", "smp_discard", "smp_set_samp_word", "smp_samp_word", "kb_rec_hook", "smp_hi", "smp_walk", "smp_booted", "smp_key", "smp_cmds", "smp_quant_hook", "fx_type_hook", "smp_tdm_hook", "smp_tdm_sent", "smp_tdm_heard", "smp_retries", "smp_saved", "smp_boot", "smp_save_recording", "smp_save_mark", "smp_load", "smp_lstate", "smp_ui_pop", "wr_screen", "rec_combo", "wr_lfo_mask", "rec_overlay", "rec_src", "rec_dest", "smp_ram", "rec_phase", "trim_slot", "trim_n", "trim_s", "trim_e", "nm_cur", "nm_text", "slc_state", "slc_page_seen", "smp_analyse", "smp_analysis", "smp_onsets", "smp_slices_set", "smp_slices_get", "slc_keynotes", "slc_nfr", "slc_sl", "slc_ns", "slc_cur", "slc_grid_n", "smp_pos", "smp_pos_at", "smp_periods", "smp_mod_apply", "smp_dir_ok", "smp_meta_ok", "smp_lst_open", "smp_fb_open", "smp_fb_folder", "smp_fb_cur", "rec_pv_on", "smp_func_held", "smp_question_up", "sl_readouts", "sn_opens", "sn_results", "sn_up", "smp_machine_commit", "smp_fb_store", "smp_lib_refresh", "smp_lib_pending", "smp_lp_queued", "smp_lib_load", "smp_lib_slot_of", "smp_lib_preview", "smp_lib_preview_stop", "smp_fb_rowtext", "smp_mq_off", "smp_fb_mcur", "smp_lp_done", "smp_lp_full", "smp_fb_auto", "smp_fb_auto_starts", "smp_lp_skipped", "smp_lib_state", "smp_lib_writes", "smp_held_lo", "smp_held_hi", "smp_knob_d", "smp_knob_at", "smp_dsp_load", "smp_load_peak", "smp_load_seen", "smp_load_at", "rec_state", "rec_heard", "slc_kb_c", "slc_alloc_n", "smp_tables", "smp_pv_state", "trim_zoom", "trim_head_x", "sl_ui_table_now", "smp_push_slot", "sl_rec_knob", "sl_rec_held", "sl_rec_table", "rec_view", "rec_rlen", "rec_link", "rec_room", "as_done", "rec_saved_slot", "rec_rstrt", "rec_thres", "rec_src", "rec_chan", "sl_rec_page", "smp_rec_place", "smp_slot_empty", "smp_pl_dirp", "rec_combo", "rec_overlay", "rt_on", "rt_play", "rt_rplace", "rt_rbytes", "rt_pend", "rt_cur", "rt_manual", "rt_qrec", "rt_qplay", "rt_pos", "rt_steps", "rt_nx_place", "rt_nx_room", "rt_nx_need", "rt_w", "rt_gen", "q_gen", "q_fire", "q_cancel", "rt_fired", "rt_refused", "rt_swaps", "rt_qfired", "rt_why", "rt_trig", "rt_cur_end", "rt_bounce_samp", "rt_is_bounce", "rt_buf_of", "rt_trig_get", "rt_trig_toggle", "rt_rearm", "rt_count", "rt_take_handover", "rt_regions", "rt_rsteps", "rt_last_step", "rt_used", "rt_fired_at", "rt_fired_trk", "rt_why_trk", "rt_last_key", "rt_late", "bn_page", "bn_yes_at", "bn_active", "bn_led_walk", "bn_led_poll", "bn_led_claims", "bn_open", "bn_save", "bn_pages", "bn_said_at", "bn_said_n", "bn_nothing_at", "rt_frame", "rt_poll", "rt_cut", "smp_rt_sent", "rec_rt_take", "rt_q_set", "rt_q_waiting", "rt_knob", "rt_state", "rt_arm", "rt_req", "bn_sub", "rt_flex_req", "rt_req_waiting", "rt_buf_value", "rt_buf_code", "rt_samp_buf", "smp_samp_direct", "rec_gain", "sl_knob_push", "rt_clear", "bn_clear_ask", "bn_cleared", "bn_cleared_at", "fx_get", "fx_set", "fx_valid", "ms_frame", "ms_mask", "ms_frames", "ms_playing_mask", "ms_play_force", "rt_mute_knob", "bn_mute", "rec_peak", "rec_mon", "rec_sent_chan", "slc_view0", "slc_fv_n", "slc_fv_lo", "slc_fv_hi", "slc_fine_views", "slc_live_sends", "slc_grid_jumps", "smp_save_keep", "smp_save_head", "kh_on", "kh_close", "kh_set", "slc_follows", "slc_snaps", "smp_fine_reads", "smp_frames_read", "tn_retune", "tn_poll", "tn_pop", "tn_draw", "tn_kb_draw", "tn_kb_up", "tn_visible", "tn_set", "tn_offset", "tn_publish", "tn_cur", "tn_root", "tn_mask", "tn_ui", "tn_user", "tn_snap", "tn_sel", "tn_frames", "tn_writes", "tn_reads", "tn_bad", "tn_owner", "tn_opens", "tn_note", "tn_from",
+LINK_ENTRIES = ["rc_batch", "rc_batched", "rc_native", "pf_ui", "pf_off", "pf_sel", "pf_col", "pf_mute", "pf_opens", "pf_frames", "pf_writes", "pf_reads", "pf_bad", "pf_owner", "pf", "pf_set", "pf_tab", "pf_tsel", "pf_dbg", "pf_poll", "pf_publish", "pf_apply", "pf_mark", "vc_track_voices", "vc_cfg_seen", "vc_one_voice", "vc_keep", "vc_was", "smp_rx_hook", "smp_lfo_hook", "smp_lfo_fix", "smp_bank_live", "smp_bank_count", "smp_bank_blocked", "smp_lp_bank", "smp_row_step", "smp_word_row", "smp_row_word", "smp_name", "smp_discard", "smp_set_samp_word", "smp_samp_word", "kb_rec_hook", "smp_hi", "smp_walk", "smp_booted", "smp_key", "smp_cmds", "smp_quant_hook", "fx_type_hook", "smp_tdm_hook", "smp_tdm_sent", "smp_tdm_heard", "smp_retries", "smp_saved", "smp_boot", "smp_save_recording", "smp_save_mark", "smp_load", "smp_lstate", "smp_ui_pop", "wr_screen", "rec_combo", "wr_lfo_mask", "rec_overlay", "rec_src", "rec_dest", "smp_ram", "rec_phase", "trim_slot", "trim_n", "trim_s", "trim_e", "nm_cur", "nm_text", "slc_state", "slc_page_seen", "smp_analyse", "smp_analysis", "smp_onsets", "smp_slices_set", "smp_slices_get", "slc_keynotes", "slc_nfr", "slc_sl", "slc_ns", "slc_cur", "slc_grid_n", "smp_pos", "smp_pos_at", "smp_periods", "smp_mod_apply", "smp_dir_ok", "smp_meta_ok", "smp_lst_open", "smp_fb_open", "smp_fb_folder", "smp_fb_cur", "rec_pv_on", "smp_func_held", "smp_question_up", "sl_readouts", "sn_opens", "sn_results", "sn_up", "smp_machine_commit", "smp_fb_store", "smp_lib_refresh", "smp_lib_pending", "smp_lp_queued", "smp_lib_load", "smp_fb_load_project", "smp_fb_load_poll", "smp_fb_mark", "smp_lib_slot_of", "smp_lib_preview", "smp_lib_preview_stop", "smp_fb_rowtext", "smp_mq_off", "smp_fb_mcur", "smp_lp_done", "smp_lp_full", "smp_fb_auto", "smp_fb_auto_starts", "smp_lp_skipped", "smp_lib_state", "smp_lib_writes", "smp_held_lo", "smp_held_hi", "smp_knob_d", "smp_knob_at", "smp_dsp_load", "smp_load_peak", "smp_load_seen", "smp_load_at", "rec_state", "rec_heard", "slc_kb_c", "slc_fold_n", "slc_alloc_n", "smp_tables", "smp_pv_state", "trim_zoom", "trim_head_x", "sl_ui_table_now", "smp_push_slot", "sl_rec_knob", "sl_rec_held", "sl_rec_table", "rec_view", "rec_rlen", "rec_link", "rec_room", "as_done", "rec_saved_slot", "rec_rstrt", "rec_thres", "rec_src", "rec_chan", "sl_rec_page", "smp_rec_place", "smp_pl_reload", "smp_pl_soft", "smp_pl_soft_used", "smp_pool_room", "smp_pl_res_soft", "smp_bk_queued", "smp_bk_back", "smp_bk_lost", "smp_bk_told", "smp_bk_busy", "smp_pl_res_count", "smp_bk_why", "smp_pl_again", "smp_slot_empty", "smp_pl_dirp", "rec_combo", "rec_overlay", "rt_on", "rt_play", "rt_rplace", "rt_rbytes", "rt_pend", "rt_cur", "rt_manual", "rt_qrec", "rt_qplay", "rt_pos", "rt_steps", "rt_nx_place", "rt_nx_room", "rt_nx_need", "rt_w", "rt_gen", "q_gen", "q_fire", "q_cancel", "rt_fired", "rt_refused", "rt_swaps", "rt_qfired", "rt_why", "rt_trig", "rt_cur_end", "rt_bounce_samp", "rt_is_bounce", "rt_buf_of", "rt_trig_get", "rt_trig_toggle", "rt_rearm", "rt_count", "rt_take_handover", "rt_regions", "rt_rsteps", "rt_last_step", "rt_used", "rt_fired_at", "rt_fired_trk", "rt_why_trk", "rt_last_key", "rt_late", "bn_page", "bn_yes_at", "bn_active", "bn_led_walk", "bn_led_poll", "bn_led_claims", "bn_open", "bn_save", "bn_pages", "bn_said_at", "bn_said_n", "bn_nothing_at", "rt_frame", "rt_poll", "rt_cut", "smp_rt_sent", "rec_rt_take", "rt_q_set", "rt_q_waiting", "rt_knob", "rt_state", "rt_arm", "rt_req", "bn_sub", "rt_flex_req", "rt_req_waiting", "rt_buf_value", "rt_buf_code", "rt_samp_buf", "smp_samp_direct", "rec_gain", "sl_knob_push", "rt_clear", "bn_clear_ask", "bn_cleared", "bn_cleared_at", "fx_get", "fx_set", "fx_valid", "ms_frame", "ms_mask", "ms_frames", "ms_playing_mask", "ms_play_force", "rt_mute_knob", "bn_mute", "rec_peak", "rec_mon", "rec_sent_chan", "slc_view0", "slc_fv_n", "slc_fv_lo", "slc_fv_hi", "slc_fine_views", "slc_live_sends", "slc_grid_jumps", "smp_save_keep", "smp_save_head", "kh_on", "kh_close", "kh_set", "slc_follows", "slc_snaps", "smp_fine_reads", "smp_frames_read", "tn_retune", "tn_poll", "tn_pop", "tn_draw", "tn_kb_draw", "tn_kb_up", "tn_visible", "tn_set", "tn_offset", "tn_publish", "tn_cur", "tn_root", "tn_mask", "tn_ui", "tn_user", "tn_snap", "tn_sel", "tn_frames", "tn_writes", "tn_reads", "tn_bad", "tn_owner", "tn_opens", "tn_note", "tn_from",
                 # DIRECT JUMP (csrc/jump, docs/design/ui/jump.md)
                 "jmp_cue", "jmp_tick", "jmp_arm", "jmp_switch", "jmp_tracks", "jmp_key", "jmp_poll",
-                "jmp_on", "jmp_armed", "jmp_pending", "jmp_count", "jmp_last", "jmp_loaded", "jmp_dirty",
+                "jmp_on", "jmp_armed", "jmp_pending", "jmp_count", "jmp_last", "jmp_loaded", "jmp_dirty", "boot_rec", "boot_shown", "smp_lp_told", "smp_lp_left",
                 "jmp_reads", "jmp_writes", "jmp_to", "jmp_from",
                 "set_move", "set_moves",   # 2026-11-25: the WSET move (jump.c; gate: jump)
                 # v0.38: per-project pools (pools.c, hooks.S)
@@ -196,7 +212,7 @@ LINK_ENTRIES = ["pf_ui", "pf_sel", "pf_col", "pf_mute", "pf_opens", "pf_frames",
                  "scope_up", "scope_taps", "scope_ring", "scope_pos", "smp_rx_sh", "scope_draw", "scope_poll", "scope_end", "scope_frames", "scope_alone", "scope_dropped", "scope_gain", "scope_auto", "scope_zoom", "scope_set_taken"]
 # parameter slides (csrc/slides, dnfw.slides): the hooks and the state the checks read
 SLIDE_ENTRIES = ["sl_ui_table", "sl_cell", "sl_knob", "sl_screen", "sl_page_up", "sl_page_seen", "sl_pre_hook", "sl_pre", "sl_apply", "sl_smooth", "sl_build", "sl_clear", "sl_load", "sl_save",
-                 "sl_lock_get", "sl_lock_set", "sl_v", "sl_on", "sl_cap", "sl_started", "sl_nxt_last", "sl_ticks"]
+                 "sl_lock_get", "sl_lock_set", "sl_on", "sl_started", "sl_nxt_last", "sl_ticks"]
 # the system meter (csrc/meter, docs/design/ui/meter.md): its three hooks and the figures the checks read
 METER_ENTRIES = ["mtr_isr_out", "mtr_switch", "mtr_poll", "mtr_draw"]
 # FDN8 (csrc/fdn8, docs/design/effects/fdn8.md): its poll and the state the checks read
@@ -228,7 +244,7 @@ PARA_ENTRIES = ["vm_seen_hook", "vm_begin", "vm_draw", "vm_pop", "vm_seen", "vm_
 DEVTEST_ENTRIES = ["dt_rx", "dt_poll", "dt_sw", "smp_bulk_at", "prof_isr", "prof_audio", "dt_fault_hook",
                    "dt_glass", "dt_present", "dt_inv",   # the test channel (csrc/devtest)
                    "dt_usb_rebuild", "dt_usb_items", "dt_usb_changes", "set_remote", "set_reset_seen",
-                   "dt_usb_audio_label"]       # 2026-12-02: USB AUDIO/MIDI's label says the automatic switch
+                   "dt_usb_draw_ob", "dt_usb_draw_midi", "dt_usb_draw_am", "dt_usb_cue_label"]       # 2026-12-05: USB CUE (the rows' ticks, its label)
 LZMA7_ENTRIES = ["dn_depack7", "dn7_status", "dn7_length", "dn7_late", "dn7c_state", "dn7c_why"]    # 2026-11-11 (docs/design/system/lzma7.md)
 MOD_ENTRIES = ["mod_mask_hook", "mod_lfo_mask", "mod_eval", "mod_eval_pre", "mod_wb", "mod_wb_cell", "sm_fast", "sm_snap", "lfo_fast", "mods_fast", "sp_kbad",   # csrc/modulation
                "mv_begin", "mv_cell", "mv_cell_span", "mv_knob", "mv_poll", "mv_end"]
@@ -259,7 +275,7 @@ WISH_ENTRIES = ["wish_memcpy_stub", "wish_voice_copy", "wish_post_copy", "wish_m
                 "ldp_turns", "ldp_keys", "ldp_erased", "ldp_full", "ldp_alone", "ldp_dropped", "ldp_built",
                 "ldp_routes_drawn", "ldp_valid", "ldp_checks", "ldp_detents",                  # the DEST popup (csrc/matrix/dest_pop.c)
                 "wish_rx", "wish_put_wait", "wish_puts",                         # travel (store.c: PUT, GET)
-                "mx_eow", "mx_m_of", "mx_atab", "mx_lay_first", "mxa_convert", "mxa_compat", "mxa_converted", "mxa_changed",
+                "mx_eow", "mx_l4b", "mx_m_of", "mx_atab", "mx_lay_first", "mxa_convert", "mxa_compat", "mxa_converted", "mxa_changed",
                 "mxa_saved", "mx_loaded", "mx_route_level", "wish_drop", "mxa_stored", "wish_att_head", "wish_att_lost",
                 "kn_cur", "kn_tcb", "kn_d", "kn_items", "kn_seen", "kn_catches", "kn_held", "kn_passes", "kn_releases", "kn_locks",
                 "kn_item", "kn_value", "kn_units", "kn_lock_snd", "kn_lock_kit",
@@ -295,7 +311,7 @@ LIVE_ENTRIES = ["live_menu_hook", "live_label", "live_box", "live_yes", "live_de
 LOAD_ENTRIES = ["load_alloc_hook", "load_poll", "load_voice", "load_stock", "load_fx", "load_off", "load_checks",
                 "load_over", "load_keyups", "load_sp_min", "load_last_sum", "load_last_need", "load_rows",
                 # 2026-11-13: the budget by the DSP's room, the release tails (the checks set and read them)
-                "load_meas", "load_busins", "load_pend", "load_pend_at", "load_tails", "load_by_room", "load_last_free",
+                "load_meas", "load_extra", "load_busins", "load_pend", "load_pend_at", "load_tails", "load_by_room", "load_last_free",
                 "load_last_vfree", "smp_ins_tail",  # 2026-11-25: the voices' own room (voicefix)
                 "smp_tlm_cost", "smp_room_now", "smp_room_at", "smp_periods",
                 "smp_lk", "smp_lk_at", "smp_lk_n"]         # 2026-11-26 (link-wd): the DSP's link packet
@@ -307,7 +323,9 @@ OBFAST_ENTRIES = ["obf_build_pair", "obf_in_loop", "obf_clr"]   # (only with DN2
 # the record the monitor's PEEK reads
 USBFS_ENTRIES = ["usbfs_speed_hook", "usbfs_speed", "usbfs_setup", "usbfs_entry", "usbfs_rec", "usbfs_on",
                  "usbfs_in_reset", "usbfs_in_slot", "usbfs_in_rate", "usbfs_in_start", "usbfs_in_prime", "usbfs_cb_mask",
-                 "usbfs_out_tok", "usbfs_out_slot", "usbfs_out_len", "usbfs_fb_value", "usbfs_fb_tok", "usbfs_fb_len", "usbfs_out_rd", "usbfs_note"]      # stage 2: the audio path
+                 "usbfs_out_tok", "usbfs_out_slot", "usbfs_out_len", "usbfs_fb_value", "usbfs_fb_tok", "usbfs_fb_len", "usbfs_out_rd", "usbfs_note",      # stage 2: the audio path
+                 "usbfs_hand_hook", "usbfs_hand", "usbcue_hands", "usbcue_on", "usbcue_chosen", "usbcue_choose",   # USB CUE (2026-12-05)
+                 "usbcue4", "usbcue_out4", "usbfs_silent"]                                              # ... its 4 channels
 # live control (csrc/livectl, docs/design/live-control/live-control.md): the sequencer's two hooks, the requests, the state the checks read
 LC_ENTRIES = ["lc_tick", "lc_start", "lc_note", "lc_poll", "lc_ins", "lc_isr", "lc_mout", "lc_built", "lc_due",
               "lc_rt_isr", "lc_rt_mout", "lc_rt_rdy", "lc_rt_seen", "lc_rt_posts", "lc_rt_late", "lc_rt_age_max",
@@ -373,6 +391,9 @@ def compile_page(header: str, *, base: int) -> tuple[bytes, dict[str, int], int]
         from .. import modversion as _mv              # 2026-11-28: layout 2, the build date (the slot's MTID shows it)
         defines["MT_FW_DESC"] = _mtfw.c_initializer(_mtfw.descriptor(date=_mv.mod_date()))
         defines["MT_ERASE_ALL"] = _mtfw.erase_all_initializer()   # 2026-11-26: ERASE ALL MOD DATA's spans (eraseall.c)
+        defines["MT112_SIDECAR"] = 1                  # 2026-12-10: boot112.c notes each slot written for the sidecar (ident.c)
+        if SV_OWN:
+            defines["MT_SV_OWN"] = 1                  # 2026-12-13: Wishes' own identity engine (SV_OWN above)
         defines["MOD_RAM"] = hex(PG.MOD_RAM) + "u"    # csrc/modulation's state (2026-11-11)
         defines["MOD_RAM_A"] = hex(PG.MOD_RAM)        # the same for the assembler (2026-11-21: hooks.S's mod_wb_cell, inline)
         defines["MOD_CASCADE_BYTES"] = PG.MOD_CASCADE_BYTES
@@ -383,6 +404,8 @@ def compile_page(header: str, *, base: int) -> tuple[bytes, dict[str, int], int]
         defines["FR_N"] = PG.FR_N
         defines["FR_ENTRY"] = PG.FR_ENTRY
         defines["PROF_BYTES"] = hex(PG.PROF_BYTES)
+        for name, va in PG.DMA_SEC.items():       # 2026-12-12: the +Drive sectors stock's DMA fills, outside the chunk
+            defines["WR_SEC_" + name] = hex(va) + "u"
         defines["WPOP_OURS"] = int(POPUP_OURS)        # the list popup's two parts (csrc/waverider/popup.c)
         defines["WPOP_STOCK"] = int(POPUP_STOCK)
         defines["WPOP_MIN"] = int(POPUP_MIN)

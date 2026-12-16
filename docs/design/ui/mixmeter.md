@@ -38,7 +38,21 @@ Overbridge channel lights nothing (2026-11-20, the User: "only when it matters",
 whenever Overbridge is connected (its packet builder copies every channel each frame, no channel mask seen), so it
 cannot tell which ones the plugin streams. Their meters still show their levels.
 
-## A voice's own clips (2026-11-20, clip-inner)
+## The rule (2026-12-08, the User; replaces the 2026-11-20 ruling below)
+
+The User, 2026-12-08, after CLIP stayed lit on tracks 1 and 2 at mixer volume 0 (track 1: FUZZ 63 + DIST 70, whose
+output stops at exactly 1.0): "what reach an output AND will clip at that OUTPUT". The CLIP label and a track's "!" light
+only for audio that reaches an output and clips AT that output: the DSP's clip word (bits 19 Overbridge main, 20 analog
+outputs, 21 input, 22 recorder, and the tracks' and returns' own channels where those are in use), judged after the
+track volume and the mix. A track at volume 0 never lights it. A flat top inside a voice or an insert (the table below)
+no longer stamps anything: `mix_inner_in` only counts the packet (`mix_inner_n`) and keeps its slots and tracks
+(`mix_inner_last`: slots << 16 | tracks) for diagnosis (scratch/clip-root/watch.py). The DSP still sends the clip
+packets (its code and the runner's `clipinner` step are unchanged). Measured on the DN2, 2026-12-08: the #5 recording of
+track 1 never passed 1.0 but had 132 / 846 / 812 samples exactly at 1.0 in 3 runs. Checks: test_mixmeter
+(`test_a_voices_own_clip_stamps_nothing`, with its control that bit 20 still lights the label) and the emulator's
+`mixmeter` step (`inner`).
+
+## A voice's own clips (2026-11-20, clip-inner; SUPERSEDED 2026-12-08: the packets are sent, nothing is stamped)
 
 The User, after DRONE on track 5 sounded distorted with no alert: "NO DIGITAL CLIPPING. how clear can i make that?",
 "a synth with no effect on should not digitally clip and if it does, i want the alert". So a stage inside a voice that

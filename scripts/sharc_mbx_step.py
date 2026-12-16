@@ -22,6 +22,11 @@ block named):
   R6  b1: seq 6, the registers                                   PCSTKP, PCSTK, I6, I7, I12 as the hook's runner has them
   R7  b1: seq 7, 3 words; b4: seq 9, 2 other words             served once (no packet in blocks 2, 3), then again (a packet in block 4)
   R8  as R1, and LK_DUE forced to 1 before block 3              the LK packet still comes out in block 3
+  RX  no request; a receive packet decoded in block 1             no answer packet (2026-12-12: the ColdFire sends one most blocks;
+                                                                  its units 4..251 past its words hold the TX page's stale halves)
+  R9  as R1, with that receive packet in block 1                  block 1's packet holds seq 1 and the words (2026-12-12: with the
+                                                                  answer in LINK_BUF's units 208..224 the packet's decode overwrote
+                                                                  it; measured on the DN2: never an answer, junk MBX packets)
 
 PASS when, every block of every run: it returns (no halt); and
   1. each answer packet is as above: tagged, unit 0 the magic, unit 1 the seq, units 2.. the halves of the words, unit 63 the check; MBX_DUE
@@ -79,7 +84,7 @@ def main() -> int:
     sound, machines = M.m4.init_sound(a.image)
     cell = mbx.pool_ddr()
     own = {mbx.SAVE_R9, mbx.SAVE_R10, mbx.SAVE_R11, mbx.SAVE_I0, mbx.SAVE_I1, mbx.LAST}
-    own |= {SM.MBX_UNITS + 4 * k for k in range(15)} | {SM.MBX_DUE} | {SM.LINK_BUF + 0x390 + 4 * k for k in range(mbx.RAW_WORDS)}
+    own |= {SM.MBX_UNITS + 4 * k for k in range(15)} | {SM.MBX_DUE} | {getattr(SM, "MBX_RAW", SM.LINK_BUF + 0x390) + 4 * k for k in range(mbx.RAW_WORDS)}   # (main before 2026-12-12: LINK_BUF + 0x390)
     own |= {SM.LINK_BUF + 4 * k for k in range(64)}                  # the packet buffer
     TX_PAGES = (SM.TDM_TX, SM.TDM_TX + 0x800)
 
@@ -97,11 +102,26 @@ def main() -> int:
         return f.to_bytes()
 
     names = ("R4", "R8", "R9", "R10", "R11", "R12", "I0", "I1", "I4", "I7")
-    cur = {"b": 0, "rq": {}, "lk": (), "info": {}, "seen": []}
+    cur = {"b": 0, "rq": {}, "lk": (), "rx": (), "info": {}, "seen": []}
+
+    def rx_packet(r):
+        """a whole receive packet in both TDM receive pages, as link.c writes one (TAG << 16 | unit): one word, 0 to LV_WANT_OFF
+        (its value at boot: no levels asked), and in units 4..251 past it 0xBEEF, as the ColdFire's page holds an earlier
+        packet's halves there"""
+        off, n = SM.LV_WANT_OFF // 4, 1
+        units = [SM.RX_MAGIC, 0x77, off & 0xFFFF, off >> 16] + [0, 0] + [0xBEEF] * (2 * (SM.RX_WORDS - n))
+        units += [n, 0, 0]
+        units.append((SM.LINK_SEED + sum(units)) & 0xFFFF)
+        assert len(units) == SM.RX_UNITS
+        for pg in (SM.TDM_RX, SM.TDM_RX + 0x800):
+            for i, u in enumerate(units):
+                m2.poke(r.state, pg + 4 * (16 * (i >> 3) + 8 + (i & 7)), SM.TDM_TAG << 16 | u)
 
     def at_emark(r):
         """the call site, as in the unit: wr_emark (the hook: the request served in it), back at the per-block call. The requests are poked here"""
         b = cur["b"]
+        if b in cur["rx"]:
+            rx_packet(r)
         if b in cur["lk"]:
             m2.poke(r.state, FRESH.LK_DUE, 1)
         if b in cur["rq"]:
@@ -135,10 +155,10 @@ def main() -> int:
                 out.append((units, ok))
         return out
 
-    def run(rq, lk=()):
+    def run(rq, lk=(), rx=()):
         init = M.init_on(snap, m2mach, M.Image(dk, img.stream), warm=True)
         m2.poke(init.state, dsp.TWIN_FLAG_DM, dsp.TWIN_MAGIC)          # the twin tables' first-pass copy is not under test
-        cur.update(b=0, rq=rq, lk=lk, info={}, seen=[])
+        cur.update(b=0, rq=rq, lk=lk, rx=rx, info={}, seen=[])
         state, out = init, {"mains": [], "bufs": [], "pages": [], "pkts": [], "due": [], "halt": None}
         for b in range(a.blocks):
             cur["b"] = b
@@ -166,10 +186,11 @@ def main() -> int:
     spec = {"Q": ({}, ()), "R0": ({}, (3,)), "R1": ({1: (1 << 16 | 3, TABLE)}, ()), "R2": ({1: (2 << 16 | 7, FRAME_COPY)}, ()),
             "R3": ({1: (3 << 16, TABLE)}, ()), "R4": ({1: (4 << 16 | 0xF, TABLE)}, ()),
             "R5": ({1: (5 << 16 | 1 << 8 | 7, 0)}, ()), "R6": ({1: (6 << 16 | 2 << 8 | 7, 0)}, ()),
-            "R7": ({1: (7 << 16 | 3, TABLE), 4: (9 << 16 | 2, TABLE + 0x40)}, ()), "R8": ({1: (1 << 16 | 3, TABLE)}, (3,))}
+            "R7": ({1: (7 << 16 | 3, TABLE), 4: (9 << 16 | 2, TABLE + 0x40)}, ()), "R8": ({1: (1 << 16 | 3, TABLE)}, (3,)),
+            "RX": ({}, (), (1,)), "R9": ({1: (1 << 16 | 3, TABLE)}, (), (1,))}
     with tempfile.TemporaryDirectory(dir=M.OUT) as tmp:
         snap, m2mach = M.snapshot_path(dk, stock, pathlib.Path(tmp))
-        runs = {name: run(rq, lk) for name, (rq, lk) in spec.items()}
+        runs = {name: run(*sp) for name, sp in spec.items()}
     for name, r in runs.items():
         checks[f"5. {name}: every block returns"] = r["blocks"] == a.blocks and r["halt"] is None
         numbers[name] = {"blocks": r["blocks"], "halt": r["halt"]}
@@ -209,6 +230,14 @@ def main() -> int:
             one(r7, 1, 7, r7["info"][1]["words"]) and one(r7, 4, 9, r7["info"][4]["words"]) and none_else(r7, {1, 4}))
         checks["1. R8: with LK_DUE forced in block 3 the answer is still block 1's only, and block 3's page is R0's (the LK packet)"] = (
             one(r8, 1, 1, r8["info"][1]["words"]) and r8["pages"][3] == r0["pages"][3] and none_else(r8, {1}))
+        rx, r9 = runs["RX"], runs["R9"]
+        checks["1. RX: a receive packet decoded in block 1 (stale halves in its units past its words): no answer packet in any block"] = (
+            all(not pk for pk in rx["pkts"]))
+        checks["1. R9: the request served in block 1 with a receive packet decoded in the same block: block 1's packet holds seq 1 and "
+               "the 3 words, whole, DUE cleared; no other block has one"] = (
+            one(r9, 1, 1, r9["info"][1]["words"]) and none_else(r9, {1}))
+        numbers["RX, R9 packets"] = {n: [(b, [hex(u) for u in pk[0][0][:4]]) for b, pk in enumerate(runs[n]["pkts"]) if pk]
+                                     for n in ("RX", "R9")}
         lkruns = ("R0", "R8")
         same_pages = {n: [b for b in range(a.blocks) if runs[n]["pages"][b] != (r0 if n in lkruns and b == 3 else rq)["pages"][b] and not runs[n]["pkts"][b]]
                       for n in ("R0", "R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8")}

@@ -11,7 +11,17 @@
  *     then record 128 is written (stock wrote its temp slot before the LOAD's success);
  *   - a NEW: the defaults (every slot OFF), written as record 128 and, for a NEW into a slot, that slot's;
  *   - an edit by the knobs: record 128 (the working copy, as stock's temp slot) written 2 s after the last;
- *   - power-on: record 128, the working copy stock's temp slot also is.
+ *   - power-on: record 128, if it was written for the project stock came back with (its owner word, below, is
+ *     ACTIVE_PROJECT); else the record of that project's slot (its SAVEd inserts); else every slot OFF.
+ *
+ * 2026-12-05 (the DN2: TAPE on T2-T5 came back on a 16 FM TONE project that never had them): stock's power-on
+ * restores its working state (the banks at sectors 0x40000 / 0x48000, docs/research/storage/project-pools-research.md
+ * "The temp slot (128)"), which can be another project than the one record 128 was last written for (a crash before
+ * stock's own write, a LOAD in stock 1.12 or a Multitone guest). So each record carries the project it was written for
+ * (W_OWN: 'OWN' and ACTIVE_PROJECT's byte, -1 an unsaved project) and record 128 is loaded only when that is the
+ * project stock restored, as PERFORM (perf.c) and the pools (pools.c smp_pl_boot) key on it. A record 128 written
+ * before this (no owner word) is refused once. The same slot with other contents (two unsaved NEW projects) is not
+ * told apart.
  *
  *   0x5FF000 + 2 p + c   record p (0..127 the projects, 128 the working copy), copy c (0, 1): one sector,
  *                        'DN2I', version, p, sequence, the 32 records (type, MIX, the type's K1..K6),
@@ -35,6 +45,7 @@ typedef unsigned char u8;
 #define BLK_WRITE ((int (*)(u32, u32, const void *))0x4012CA60u)
 #define BLK_READY (*(volatile u32 *)0x4461C68Cu)
 #define BLK_SECTORS (*(volatile u32 *)0x4461C6B0u)
+#define ACTIVE_PROJECT (*(volatile signed char *)0x405CE899u)  /* pools.c's: restored with stock's working state */
 
 #define INS_BASE 0x5FF000u
 #define INS_N 129
@@ -69,6 +80,8 @@ extern void fxp_set_record(const u8 *f);
 extern void fxp_defaults(void);
 #define FXP_MAGIC 0x46585032u
 #define W_FXP (W_CHECK + 1u)                    /* magic, 4 words of values, check */
+#define W_OWN (W_FXP + 6u)                      /* 2026-12-05: the project the record was written for */
+#define OWN_TAG 0x4F574E00u                     /* 'OWN', then ACTIVE_PROJECT's byte */
 static u32 fxp_check(const u32 *w)
 {
     return (w[W_FXP + 1] + 3u * w[W_FXP + 2] + 5u * w[W_FXP + 3] + 7u * w[W_FXP + 4]) ^ CHECK_XOR;
@@ -146,14 +159,21 @@ static void move_once(void)
         ins_st_fails++;
 }
 
-/* record p into the inserts: 1, or 0 (none whole: nothing changed) */
-static int load(int p)
+static u32 owner(void)
+{
+    return OWN_TAG | (u8)ACTIVE_PROJECT;
+}
+
+/* record p into the inserts: 1, or 0 (none whole, or OWN given and not its owner: nothing changed) */
+static int load(int p, u32 own)
 {
     u32 a = read_copy(p, 0), b = read_copy(p, 1);
     if (!a && !b)
         return 0;
     if (a > b && read_copy(p, 0) != a)
         return 0;                               /* (sec holds copy 1: copy 0 read again) */
+    if (own && sec[W_OWN] != own)
+        return 0;                               /* written for another project than stock's */
     const u8 *r = (const u8 *)(sec + W_REC);
     for (int t = 0; t < 16; t++)
         for (int j = 0; j < 2; j++)
@@ -189,6 +209,7 @@ static void save(int p)
     sec[W_FXP] = FXP_MAGIC;
     fxp_record((u8 *)(sec + W_FXP + 1));
     sec[W_FXP + 5] = fxp_check(sec);
+    sec[W_OWN] = owner();
     if (BLK_WRITE(INS_BASE + 2u * (u32)p + (u32)c, 512u, sec) == 0)
         ins_st_writes++;
     else
@@ -213,7 +234,9 @@ void ins_store_poll(void)
         ins_st_booted = 1;
         ins_st_moved = 0;
         move_once();                            /* 2026-11-22: the records' old place, once */
-        load(INS_WORK);
+        int act = ACTIVE_PROJECT;               /* the project stock came back with */
+        if (!load(INS_WORK, owner()) && act >= 0)
+            load(act, 0);                       /* (none: the boot's own, every slot OFF) */
         seen_loads = seen_news = 0;             /* a LOAD the OS did already: below */
         wr_tail = ins_wr_head;
         edits_seen = ins_edits;
@@ -232,7 +255,7 @@ void ins_store_poll(void)
                 save(smp_pj_newslot);
         } else {
             int s = smp_pj_slot;
-            if (!(s >= 0 && s < 128 && load(s))) {
+            if (!(s >= 0 && s < 128 && load(s, 0))) {
                 ins_defaults();                 /* a project saved before this build: every slot OFF */
                 fxp_defaults();
                 ins_loaded();

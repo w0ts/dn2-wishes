@@ -1,7 +1,8 @@
 """The optimal-parse packer (v0.65, docs/design/system/packer.md): apopt.c chooses the tokens, aplibpack's
 own `_Writer` writes them.
 
-v0.64's image was 291 bytes under the 2 MiB USB limit (`docs/research/os-file/usb-upgrade-limit.md`), packed by
+v0.64's image was 291 bytes under the 2 MiB USB limit (`docs/research/os-file/usb-upgrade-limit.md`; Wishes' bound
+until 1.1.0, a Multitone guest since, bounded by stage 1's slot limits: `dnfw.multitone.guestfit`), packed by
 `aplibpack.pack` (greedy, one step of lookahead). The same sections parsed optimally come out
 about 87 KB smaller (MAIN OS -72 KB, the DSP program -15 KB), inside the same limits, and the
 instrument's own depacker (the bootstrap's 0x80000432, run in the emulator by the gate's
@@ -33,7 +34,7 @@ import tempfile
 
 from .aplibpack import _Writer
 
-DEPTH = 1024                      # the chain depth: candidates looked at a position
+DEPTH = 2048                      # the chain depth: candidates looked at a position (1,024 until 2026-12-10)
 HERE = pathlib.Path(__file__).resolve().parent
 SOURCE = HERE / "apopt.c"
 WASM = HERE / "apopt.wasm"

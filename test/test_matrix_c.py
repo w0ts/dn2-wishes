@@ -39,10 +39,11 @@ struct mx_e { s32 cell, d1, src; };
 #endif
 struct mx_env { s32 level; u32 hold; u8 stage, on, off, pad; };
 struct mx_tab { struct mx_e e[16]; u8 env2[8]; u16 e2w[8]; s32 nx1[3]; };   /* 16 slots (2026-11-30) */
+struct mx_l4 { u32 st[10]; u16 p[8]; s32 out; u32 pad; };   /* (lfo4) a voice's 4th LFO */
 struct mx_state { u32 magic, edits, kit, compiles, frames, ons, offs, sound[16], live[16]; struct mx_env env[16][2];
                   u8 e2_lock[16][7]; s32 e2_hm[16]; u16 e2_locked;
                   struct mx_tab tab[16][2]; struct mx_tab none;
-                  u16 iroute[16]; };
+                  u16 iroute[16]; struct mx_l4 l4[16] __attribute__((aligned(16))); };
 struct mx_state mx_host_state;
 s32 mx_host_eo[16 * 8] __attribute__((aligned(16)));  /* (2026-12-02, sram-p0) env_out and the live tables: SRAM on the DN2 */
 struct mx_tab mx_host_tl[16];
@@ -275,6 +276,18 @@ def test_lay_of_env2s_knobs(m):
     assert lay.env2 == (127, 127, 0, 0, 0, 1, 1, 0)
     lay(m, b"", b"")                                                # no field: stock's AMP defaults
     assert lay.env2 == (8, 127, 32, 96, 24, 1, 1, 0)
+
+
+def test_lay_of_an_off_track_keeps_lfo4s_bytes(m):
+    """(lfo4) byte 6 = 2 is OFF (LFO 4): kept as 2, MODE not collapsed to 0 / 1 (LFO 4's MODE 0..4), the others clamped
+    as ENV2's; DEP (byte 7) as H, 127 - the knob"""
+    lay(m, b"", bytes([90, 5, 64, 2, 30, 3, 2, 27]))
+    assert lay.env2 == (90, 5, 64, 2, 30, 3, 2, 0)
+    assert lay.e2w[7] == (127 - 27) << 8
+    lay(m, b"", bytes([200, 30, 0, 13, 0, 4, 2, 0]))                # out of range clamped to 127, as ENV2's
+    assert lay.env2 == (127, 30, 0, 13, 0, 4, 2, 0)
+    lay(m, b"", bytes([90, 5, 64, 2, 30, 3, 1, 27]))                # RSET on: ENV2, MODE collapsed again
+    assert lay.env2[5:7] == (1, 1)
 
 
 def test_the_committed_time_table_is_the_generators():

@@ -288,8 +288,15 @@ static int quant_core(u8 *s, int slot, int value, u32 id)
         return value;
     int fk = func_kind(s, slot, id);
     int old0 = *(volatile u16 *)(s + SOUND_VALUES + 2 * slot);
-    if (fk == F_NONE)
-        return old0;
+    if (fk == F_NONE) {                         /* (2026-12-10, the User: "as stock") a plain control: FUNC + turn jumps
+                                                 * to its default, as stock SYN's plain knobs (knob.h KN_REC_DEF) */
+        if (!kn_funcing())
+            return value;                       /* (a CC or a load: as it comes, never stepped) */
+        const int *rw = (const int *)(REC_BASE + 60u * id);
+        int o = old0 >> 8;
+        int x = kn_func_rec(KN_REC_DEF, o, o, rw[2] >> 8, rw[3] >> 8, rw[4] >> 8);
+        return x == o ? old0 : x << 8;
+    }
     if (fk == F_TUNE)
         return mnm_tune_step(old0, smp_knob_d > 0 ? 1 : -1);
     if (fk == F_FRQ) {                          /* v0.66: FM+ DYN's 1FRQ / 2FRQ */

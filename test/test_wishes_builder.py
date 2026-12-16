@@ -122,6 +122,28 @@ WB_ROW_KEYS = ("release", "mod_version", "os", "file", "sha256", "gate", "zip", 
                "dn2_sha256", "budgets")
 
 
+def test_the_zip_carries_the_files_the_build_reads_beside_the_package(WB):
+    """1.1.0 (2026-12-13): the preflight's guest check (dnfw.multitone.guestfit) loads the kit's scripts/mt_slot.py
+    and reads csrc/multitone's headers. The zip held csrc/ only, so the zip alone (the browser's build) stopped at
+    the preflight. Every file read under csrc/ or scripts/ goes under _root/; nothing else, no __pycache__."""
+    root = WB.ROOT
+    touched = {str(root / "csrc" / "multitone" / "mt.h"), str(root / "scripts" / "mt_slot.py"),
+               str(root / "scripts" / "__pycache__" / "mt_slot.cpython-315.pyc"), str(root / "src" / "dnfw" / "x.py"),
+               str(root.parent / "elsewhere.py"), str(root / "csrc")}
+    names = WB.beside_package(touched, is_file=lambda p: p.suffix in (".h", ".py", ".pyc"))
+    assert names == {"_root/csrc/multitone/mt.h": root / "csrc" / "multitone" / "mt.h",
+                     "_root/scripts/mt_slot.py": root / "scripts" / "mt_slot.py"}
+
+
+def test_the_guest_checks_files_are_zipped(WB):
+    """what guestfit reads outside the package (the kit, the headers) is what beside_package keeps"""
+    sys.path.insert(0, str(ROOT / "src"))
+    from dnfw.multitone import guestfit
+    wanted = [guestfit.KIT, *guestfit.HEADERS]
+    names = WB.beside_package({str(p) for p in wanted}, is_file=lambda p: True)
+    assert sorted(names.values()) == sorted(wanted)
+
+
 def test_the_row_format_is_the_bundlers(WB):
     assert tuple(WB.ROW_KEYS) == WB_ROW_KEYS
 
@@ -171,14 +193,14 @@ def test_the_page_saves_only_the_cleared_file():
     assert ok["save"] is True
     differs = _verdict(f"V.verdict({pre}, {rec}, {json.dumps(OTHER)})")
     assert differs["save"] is False and differs["got"] == OTHER and differs["want"] == SHA
-    assert differs["text"].startswith("Not the cleared file; do not flash")
+    assert differs["text"].startswith("Not the cleared file; do not install")
     # no record ("gate": null: an --uncleared-test bundle), or one that does not clear: no Save, whatever the build gives
     for row, record in ((json.dumps({"sha256": SHA, "gate": None}), "null"),
                         (pre, json.dumps(_record(OTHER))),
                         (pre, json.dumps(_record(SHA, unit="FAIL: 1 failed"))),
                         (pre, json.dumps({**_record(SHA), "gates": {}}))):
         v = _verdict(f"V.verdict({row}, {record}, {json.dumps(SHA)})")
-        assert v["save"] is False and "do not flash" in v["text"], (row, record)
+        assert v["save"] is False and "do not install" in v["text"], (row, record)
     # 2026-11-20: a feature step's KNOWN ISSUE, named in the published known_issues, clears; unnamed, it does not
     known = {**_record(SHA, slides="KNOWN"), "known_issues": ["slides"]}
     assert _verdict(f"V.verdict({pre}, {json.dumps(known)}, {json.dumps(SHA)})")["save"] is True

@@ -268,8 +268,8 @@ def main() -> int:
                 fails.append(f"{what}: status {st}, not {want}")
         st, d = rx(44, bytes([1, 1]))
         lease["at"] = c.long(FRAMES)
-        if st != 0 or d[0] != 16 or len(d) != 131 or d[72] != 0:
-            fails.append(f"LIVE ON: status {st}, protocol {d[:1].hex()} (16 expected), {len(d)} bytes (131 expected), "
+        if st != 0 or d[0] != 17 or len(d) != 131 or d[72] != 0:
+            fails.append(f"LIVE ON: status {st}, protocol {d[:1].hex()} (17 expected), {len(d)} bytes (131 expected), "
                          f"record byte {d[72:73].hex()} (0 expected)")
         for bad in (b"", bytes([2]), bytes([254])):
             st, _ = rx(58, bad)

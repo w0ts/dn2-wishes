@@ -19,8 +19,10 @@ class Set:
 
 SETS = (
     Set("AN2", "ANALOG 2", (51,), ("AN2",), "ANALOG 2 (type 51): an INIT and sounds after Optimist's factory presets; AN2 25..32: Optimist's eight JUNO "
-        "presets remade on ANALOG 2 (JUNO, type 50, was retired on 2026-11-30)"),
+        "presets remade on ANALOG 2 while JUNO was out (2026-11-30 .. 2026-12-04)"),
     Set("DRN", "DRONE", (52,), ("DRN",), "DRONE (type 52): an INIT and sounds after Optimist's factory presets"),
+    Set("JUN", "JUNO", (57,), ("JUN",),
+        "JUNO (type 57 since 2026-12-04; 50 is retired): the Juno-106 voice, an INIT and sounds after Optimist's JUNO presets"),
     Set("SPH", "SOPHIE", (53,), ("SPH",),
         "SOPHIE (type 53): an INIT and drum sounds after Schwung Sophie's factory kit"),
     Set("303", "TB-303", (54,), ("303",), "TB-303 (type 54): an INIT and acid sounds after Optimist's ACID presets"),

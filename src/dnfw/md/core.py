@@ -529,13 +529,13 @@ def table_sum() -> int:
 
 
 def _shift_r(p: Prog, d: int, a: int, s: int, arith: bool = False) -> None:
-    """Rd = (A|L)SHIFT Ra BY Rs, Rs's low byte a signed count in -31..31."""
+    """Rd = (A|L)SHIFT Ra BY Rs, Rs a signed count in -31..31: all 32 bits of it, as the DSP reads a shift by a
+    register (2026-12-10, dspaudit: PGR pp. 11-58..11-61, the DN2's hook A; never its low byte alone)."""
     p.e(f"R{d} = {'ASHIFT' if arith else 'LSHIFT'} R{a} BY R{s};")
     if p.run:
         from ..perc.dsl import s32
-        n = p.r[s] & 0xFF
-        n = n - 256 if n & 0x80 else n
-        assert -31 <= n <= 31, n
+        n = s32(p.r[s])
+        assert -31 <= n <= 31, hex(p.r[s] & 0xFFFFFFFF)
         x = s32(p.r[a]) if arith else p.r[a] & 0xFFFFFFFF
         p.setR(d, (x << n) if n >= 0 else (x >> -n))
 

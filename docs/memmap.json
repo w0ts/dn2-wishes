@@ -1,0 +1,547 @@
+{
+ "about": "Words meant to be shared between owners (stock and our objects), each with why. scripts/sharc_memmap.py reports any overlap outside these as a clash. Reviewed 2026-12-10 from the first pass (rec, mainrec, pvmix, plate). Every entry names the owners allowed; a different owner on the same words is still a clash. Second pass (voice, guard, mnm, smp, chords, 2026-12-10): no overlap with stock outside the entries above; the rest are our objects' designed shares, named here. Third pass (Wishes 1.1.0, 2026-12-15): the objects added since v0.99 (a2f, ampsw, inserts, inspost, insbus, jsend, f2, f2cap, trackbuf, fdn8, xdly, perc2a, perc2b, entry_mark, mbx), each entry from the design note or the code that says so. perc2a and perc2b are PERC's own event code in their own L2 spans (scripts/gen_perc_asm.py writes all three from one program), so PERC's areas name all three.",
+ "shared": [
+  {
+   "lo": "0x268438",
+   "hi": "0x268538",
+   "name": "the main mix (sampler.machines.MIX_BUF): the preview adds to it, stock's master mix makes and reads it",
+   "owners": [
+    "pvmix",
+    "stock"
+   ]
+  },
+  {
+   "lo": "0x2c08e8",
+   "hi": "0x2c18e8",
+   "name": "the fast link's transmit ring (sampler.machines.TDM_TX, v0.16): ours writes slots 14..15 of each frame, stock's link reads the ring",
+   "owners": [
+    "smp",
+    "stock"
+   ]
+  },
+  {
+   "lo": "0x804acf90",
+   "hi": "0x804ad790",
+   "name": "the 16 track buffers in DDR (0x804acf90 + 0x80 t, docs/waverider-dsp-silence.md; until trackbuf.asm moves them to L1): our machines write their slot's block, the per-track inserts (inserts.design.BUFFERS), ANALOG 2's filter machines (a2f) and FILTER 2 (f2, filter2.design.BUFFERS) work on it in place after stock's filter, trackbuf.asm copies it once, stock's chain and mix read and write it",
+   "owners": [
+    "a2f",
+    "f2",
+    "inserts",
+    "perc",
+    "smp",
+    "stock",
+    "trackbuf"
+   ]
+  },
+  {
+   "lo": "0x800587f8",
+   "hi": "0x800588f8",
+   "name": "the stock FX function's mix-stage input (docs/plate-reverb.md): the plate writes the 64 samples in the stock reverb core's place",
+   "owners": [
+    "plate",
+    "stock"
+   ]
+  },
+  {
+   "lo": "0x2de000",
+   "hi": "0x2de140",
+   "name": "the output guard's words (perc.guard: LIMIT..MARK0): PERC keeps them, the sample machines read and charge their costs; block_count keeps BLOCKS and MARK in the same words (the guard's clock); page_slip keeps SLIPS (+0x34, upstream v1.05), the audio task's skipped passes",
+   "owners": [
+    "block_count",
+    "page_slip",
+    "perc",
+    "smp"
+   ]
+  },
+  {
+   "lo": "0x2dde00",
+   "hi": "0x2dde70",
+   "name": "the save area (perc.program.SAVE): PERC saves the registers there, the shared tail (ping.asm, wr_ping since v0.45) restores them",
+   "owners": [
+    "perc",
+    "ping"
+   ]
+  },
+  {
+   "lo": "0x2def00",
+   "hi": "0x2df700",
+   "name": "the sample voices' state, 16 x 128 bytes (dsp.SMP_STATE_DM): the sample machines keep it, PERC reads each slot's first word (the reserve against PERC's time, v0.91)",
+   "owners": [
+    "perc",
+    "smp"
+   ]
+  },
+  {
+   "lo": "0x200a4000",
+   "hi": "0x200a8000",
+   "name": "the Monomachine scratch, keys, costs and voice order (dsp.MNM_SCRATCH_L2): PERC keeps it, the sample machines read the costs (v0.91's reserve)",
+   "owners": [
+    "perc",
+    "smp"
+   ]
+  },
+  {
+   "lo": "0x2df700",
+   "hi": "0x2df800",
+   "name": "the sample machines' scratch words (dsp.SMP_SCRATCH_DM, program.SC_WORDS): the sample machines keep them, the preview mix (pvmix, part of the sample machines' own code span) reads and writes its pv* words there",
+   "owners": [
+    "smp",
+    "pvmix"
+   ]
+  },
+  {
+   "lo": "0x2e0080",
+   "hi": "0x2e00a4",
+   "name": "the recorder's GAIN, MON and the stepped preview's words (sampler.machines.REC_GAIN, REC_MON, PV_DM): the sample machines write them, the preview mix reads them",
+   "owners": [
+    "smp",
+    "pvmix"
+   ]
+  },
+  {
+   "lo": "0x200a9000",
+   "hi": "0x200a9200",
+   "name": "the MAIN tap (sampler.machines.MAIN_TAP): the preview mix copies the main mix there, the recorder's MAIN source reads it",
+   "owners": [
+    "smp",
+    "pvmix"
+   ]
+  },
+  {
+   "lo": "0x84000000",
+   "hi": "0x9d000000",
+   "name": "the sample pool (dsp.SMP_POOL_DDR, POOL_BYTES): the recorder writes a take's frames, the voices and the preview mix read them",
+   "owners": [
+    "smp",
+    "pvmix"
+   ]
+  },
+  {
+   "lo": "0x254a60",
+   "hi": "0x254aa4",
+   "name": "the voice slots' buffer pointers, 16 + the extra block's (perc.program.BUFFERS; trackbuf.asm writes them once, 17th pointer included; ampsw.asm points a drum slot with AMP OFF at its DUMMY and puts it back): stock's chain, PERC, the sample machines, the inserts, a2f and FILTER 2 read them",
+   "owners": [
+    "a2f",
+    "ampsw",
+    "f2",
+    "inserts",
+    "perc",
+    "smp",
+    "stock",
+    "trackbuf"
+   ]
+  },
+  {
+   "lo": "0x257ea8",
+   "hi": "0x257ee8",
+   "name": "the pointers' copy (trackbuf.asm: engine init copies it, the output stage reads it): trackbuf.asm writes it, ampsw.asm restores the table from it, stock reads it",
+   "owners": [
+    "ampsw",
+    "stock",
+    "trackbuf"
+   ]
+  },
+  {
+   "lo": "0x2e1c00",
+   "hi": "0x2e2500",
+   "name": "the track buffers and the extra block in L1 (dsp.TRACKAUX_DM, TRACKBUF_DM; trackbuf.asm): trackbuf.asm copies them from DDR once, before the first block; stock's chain then uses them",
+   "owners": [
+    "stock",
+    "trackbuf"
+   ]
+  },
+  {
+   "lo": "0x257ee8",
+   "hi": "0x258ee8",
+   "name": "each voice slot's stereo block after the pan (inserts.design.STEREO, docs/design/effects/inserts.md \"After the pan\"): stock's chain writes it, the post inserts (CHOR, WIDE) work on it in place before the sends read it",
+   "owners": [
+    "inspost",
+    "stock"
+   ]
+  },
+  {
+   "lo": "0x258f68",
+   "hi": "0x259f68",
+   "name": "the routing's per-track blocks (inserts.design.BUS_BLOCKS, docs/research/sharc/link-research.md 5): stock sums the voices into them, the bus inserts (insbus, running FDN8 instances) work on them in place, the recorder's TRK sources and level meters read them (sampler.program LV_TRK_A)",
+   "owners": [
+    "fdn8",
+    "insbus",
+    "smp",
+    "stock"
+   ]
+  },
+  {
+   "lo": "0x25b068",
+   "hi": "0x25b268",
+   "name": "the delay send's return blocks (link-research.md: channels 34..35; sampler.program LV_RET_B): the stock delay or XDLY in its slot writes the bus's output pair (docs/design/effects/xdly.md), the bus and the recorder's meters read it",
+   "owners": [
+    "smp",
+    "stock",
+    "xdly"
+   ]
+  },
+  {
+   "lo": "0x25b368",
+   "hi": "0x25b568",
+   "name": "the reverb send's return blocks (link-research.md: channels 36..37): the stock reverb or FDN8 in its slot writes the bus's output pair (docs/design/effects/fdn8.md), the bus and the recorder's meters read it",
+   "owners": [
+    "fdn8",
+    "smp",
+    "stock"
+   ]
+  },
+  {
+   "lo": "0x25b668",
+   "hi": "0x25b868",
+   "name": "the chorus send's return blocks (link-research.md: channels 38..39): the stock chorus or JUNO in its slot (jsend, running post.juno's code in inspost.asm: docs/design/effects/inserts.md \"The chorus send\") writes the bus's output pair, the bus and the recorder's meters read it",
+   "owners": [
+    "inspost",
+    "jsend",
+    "smp",
+    "stock"
+   ]
+  },
+  {
+   "lo": "0x25c4ac",
+   "hi": "0x25c4b0",
+   "name": "the frame copy's note-on word (perc.fresh TRIG_WORD): the frame guard clears our slots' repeated note-ons in it before every reader of ours (perc.fresh docstring); stock's slots are left as they are",
+   "owners": [
+    "a2f",
+    "perc",
+    "smp",
+    "stock"
+   ]
+  },
+  {
+   "lo": "0x25c540",
+   "hi": "0x25c560",
+   "name": "the frame copy's FILTER headers (waverider.ownfilter FILTER_HDR, docs/design/machines/own-filter.md): a2f.asm rewrites a stock filter to 6 for TB-303 / JUNO / ANALOG 2 slots; stock's unpack, PERC's guard and a2f read them",
+   "owners": [
+    "a2f",
+    "perc",
+    "stock"
+   ]
+  },
+  {
+   "lo": "0x2c08e8",
+   "hi": "0x2c18e8",
+   "name": "the fast link's transmit pages, slots 0 / 1 (Overbridge main L / R; docs/design/sampling/sampler.md \"The preview over Overbridge\"): stock fills them, the preview mix adds the preview to them",
+   "owners": [
+    "pvmix",
+    "stock"
+   ]
+  },
+  {
+   "lo": "0x80000050",
+   "hi": "0x80010050",
+   "name": "the stock reverb's pre-delay buffer (fdn8.ref STOCK_BUFS[0]): FDN8 clears it, wet silent, on a switch back to the stock reverb (docs/design/effects/fdn8.md \"TYPE changed\"); the stock reverb runs only when TYPE is not FDN8",
+   "owners": [
+    "fdn8",
+    "stock"
+   ]
+  },
+  {
+   "lo": "0x80010230",
+   "hi": "0x80018230",
+   "name": "the stock reverb's diffusers (fdn8.ref STOCK_BUFS[1]): cleared by FDN8 on the switch back, as above",
+   "owners": [
+    "fdn8",
+    "stock"
+   ]
+  },
+  {
+   "lo": "0x80018300",
+   "hi": "0x80038300",
+   "name": "the stock reverb's first tank set (fdn8.ref STOCK_BUFS[2]): cleared by FDN8 on the switch back, as above",
+   "owners": [
+    "fdn8",
+    "stock"
+   ]
+  },
+  {
+   "lo": "0x800385a0",
+   "hi": "0x800585a0",
+   "name": "the stock reverb's second tank set (fdn8.ref STOCK_BUFS[3]): cleared by FDN8 on the switch back, as above",
+   "owners": [
+    "fdn8",
+    "stock"
+   ]
+  },
+  {
+   "lo": "0x80059130",
+   "hi": "0x80459130",
+   "name": "the stock delay's 4 MB sample area (xdly.design STOCK_AREA, docs/design/effects/xdly.md): XDLY's two lines while TYPE is XDLY (the stock delay is not called then); a switch back clears it, wet silent, 256 blocks, before the stock delay runs again",
+   "owners": [
+    "stock",
+    "xdly"
+   ]
+  },
+  {
+   "lo": "0x8045938c",
+   "hi": "0x8045a670",
+   "name": "the stock chorus's ring and filter states (base 0x80459388 + 4 .. + 0x12e8; docs/design/effects/inserts.md \"The chorus send\", stock_fresh): jsend zeroes them in the first JUNO block, while the stock chorus does not run, so back on STOCK it starts from silence",
+   "owners": [
+    "jsend",
+    "stock"
+   ]
+  },
+  {
+   "lo": "0x200779f8",
+   "hi": "0x2008823c",
+   "name": "the int16 twin table B (entry_mark.asm, docs/design/dsp-load/dsp-room.md): the build ships A only, entry_mark.asm copies A over B once before the per-block routine's first call; stock's WaveTone reads it",
+   "owners": [
+    "entry_mark",
+    "stock"
+   ]
+  },
+  {
+   "lo": "0x2dde80",
+   "hi": "0x2ddfe8",
+   "name": "PERC's scratch (dsp.PERC_SCRATCH_DM, 90 words): one machine's code in three spans",
+   "owners": [
+    "perc",
+    "perc2a",
+    "perc2b"
+   ]
+  },
+  {
+   "lo": "0x2ddfe8",
+   "hi": "0x2de100",
+   "name": "the clip, insert-pass and guard words (perc.guard CLIPTRK, INS_LO..INS_LO_END, GUARD..END): every pass of ours charges its time and clips there (guard.ins_start, CLIP_HIT, CLIPTRK), the sample machines' idle packet reads and clears them, block_count keeps BLOCKS and MARK",
+   "owners": [
+    "a2f",
+    "block_count",
+    "insbus",
+    "inserts",
+    "inspost",
+    "perc",
+    "perc2a",
+    "smp",
+    "xdly"
+   ]
+  },
+  {
+   "lo": "0x2de13c",
+   "hi": "0x2de140",
+   "name": "MARK0 (perc.guard MARK0): entry_mark.asm stores EMUCLK as the handler calls the per-block routine; every pass of ours measures its deadline from it",
+   "owners": [
+    "a2f",
+    "entry_mark",
+    "insbus",
+    "inserts",
+    "inspost",
+    "perc",
+    "smp"
+   ]
+  },
+  {
+   "lo": "0x2dda8c",
+   "hi": "0x2dda90",
+   "name": "a2f's pass counter (a2f.asm, after each slot's admit): a2f counts, the sample machines' idle packet reads it for the ColdFire (smp.asm)",
+   "owners": [
+    "a2f",
+    "smp"
+   ]
+  },
+  {
+   "lo": "0x2df954",
+   "hi": "0x2df980",
+   "name": "the preview's peak words (pvmix.asm 0x2df958, 0x2df978): the preview mix writes them, the sample machines' packet reads them",
+   "owners": [
+    "pvmix",
+    "smp"
+   ]
+  },
+  {
+   "lo": "0x2e0e44",
+   "hi": "0x2e0e84",
+   "name": "ANALOG 2's PARA roles, a word a slot (engines.analog2.para ROLE, dsp.PARA_DM): PERC's prepass writes them, the pre and post inserts read them (inserts.program: a member's insert left out)",
+   "owners": [
+    "inserts",
+    "inspost",
+    "perc"
+   ]
+  },
+  {
+   "lo": "0x2e1740",
+   "hi": "0x2e1750",
+   "name": "each insert pass's least room (perc.guard INS_ROOM, k 0 a2f, 1 pre, 2 post, 3 bus): each pass keeps its word, the sample machines' idle packet reads and resets them",
+   "owners": [
+    "a2f",
+    "insbus",
+    "inserts",
+    "inspost",
+    "smp"
+   ]
+  },
+  {
+   "lo": "0x2e3000",
+   "hi": "0x2e3a40",
+   "name": "the per-track inserts' records and pass words (dsp.INS_STATE_DM, to POST's state): the pre pass (inserts) writes them, the post and bus passes read their records and flags (inserts.design)",
+   "owners": [
+    "insbus",
+    "inserts",
+    "inspost"
+   ]
+  },
+  {
+   "lo": "0x2e3a40",
+   "hi": "0x2e4044",
+   "name": "the post pass's state and scratch (inserts.post.STATE): jsend runs post.juno's code (inspost.asm wr_ip_juno) with the post pass's scratch, after that pass has ended (docs/design/effects/inserts.md \"The chorus send\")",
+   "owners": [
+    "inspost",
+    "jsend"
+   ]
+  },
+  {
+   "lo": "0x2e4c70",
+   "hi": "0x2e5400",
+   "name": "FDN8's block buffers X S F (fdn8.program BUF_L1..BUF_L1_END): XDLY uses them while it runs (xdly.program: \"FDN8's block buffers: free while XDLY runs\")",
+   "owners": [
+    "fdn8",
+    "xdly"
+   ]
+  },
+  {
+   "lo": "0x2e5400",
+   "hi": "0x2e6100",
+   "name": "the Monomachine render scratch (dsp.MNM_RENDER_DM, dsp.regions): PERC's voices rewrite it every render and keep nothing there; after the voices the post pass's taps line (inserts.post.LINE), the bus pass's unit scratch (inserts.bus.UNIT_L1: the FDN8 / XDLY instances' descriptor, input and wet) and its own words (inserts.bus.WORDS_L1) use it, each written before it is read in the same block",
+   "owners": [
+    "fdn8",
+    "insbus",
+    "inspost",
+    "perc",
+    "perc2a",
+    "perc2b",
+    "xdly"
+   ]
+  },
+  {
+   "lo": "0x2e6400",
+   "hi": "0x2e6e00",
+   "name": "FDN8's words (dsp.FDN8_STATE_DM): the bus pass swaps each FDN8 instance's words in and the send's back (docs/design/effects/fdn8.md, the bus inserts)",
+   "owners": [
+    "fdn8",
+    "insbus"
+   ]
+  },
+  {
+   "lo": "0x2e6e00",
+   "hi": "0x2e7000",
+   "name": "XDLY's words (dsp.XDLY_STATE_DM): the bus pass swaps each XDLY instance's words in and the send's back (docs/design/effects/xdly.md \"Also the per-track XDLY inserts' engine\")",
+   "owners": [
+    "insbus",
+    "xdly"
+   ]
+  },
+  {
+   "lo": "0x2e7000",
+   "hi": "0x2eb000",
+   "name": "the voices' slots (dsp.MD_STATE_DM): PERC's state, one machine's code in three spans",
+   "owners": [
+    "perc",
+    "perc2a",
+    "perc2b"
+   ]
+  },
+  {
+   "lo": "0x302000",
+   "hi": "0x31a000",
+   "name": "the Machinedrum P-I delay lines in L1 block 2 (dsp.MD_DELAY_L1): PERC's, one machine's code in three spans (stock is NOT an owner)",
+   "owners": [
+    "perc",
+    "perc2a",
+    "perc2b"
+   ]
+  },
+  {
+   "lo": "0x31b388",
+   "hi": "0x31b38c",
+   "name": "FILTER 2's PAR input word (f2cap.asm, dnfw.filter2.program): f2cap writes it, FILTER 2 reads and clears it",
+   "owners": [
+    "f2",
+    "f2cap"
+   ]
+  },
+  {
+   "lo": "0x200a4000",
+   "hi": "0x200a8000",
+   "name": "the Monomachine scratch, keys, costs and voice order (dsp.MNM_SCRATCH_L2): PERC's, one machine's code in three spans; the sample machines read the costs",
+   "owners": [
+    "perc",
+    "perc2a",
+    "perc2b",
+    "smp"
+   ]
+  },
+  {
+   "lo": "0x200a7200",
+   "hi": "0x200a7324",
+   "name": "the frame guard's words (perc.fresh HEAD..FRESH_END): PERC's guard keeps them; FILTER 2's exit fades the released slots (FADE_MASK, IN_MASK, FADE_G: perc.fresh.fade), the sample machines' link packet and the debug monitor read and clear LK_DUE (dnfw.sampler.program tdm_tx, mbx.asm)",
+   "owners": [
+    "f2",
+    "mbx",
+    "perc",
+    "smp"
+   ]
+  },
+  {
+   "lo": "0x200b1b00",
+   "hi": "0x200b2400",
+   "name": "DRONE's BEAT side, a block a slot (inserts.post SIDE_L2): the machine (PERC) writes it, the post pass mixes it after the pan",
+   "owners": [
+    "inspost",
+    "perc"
+   ]
+  },
+  {
+   "lo": "0x200ea000",
+   "hi": "0x200ee000",
+   "name": "PARA's shadow pool (dsp.PARA_POOL_L2): PERC's, one machine's code in three spans",
+   "owners": [
+    "perc",
+    "perc2a",
+    "perc2b"
+   ]
+  },
+  {
+   "lo": "0x82000000",
+   "hi": "0x82002000",
+   "name": "the head of PERC's DDR tables (dsp.MD_TABLES_DDR): PERC's, one machine's code in three spans",
+   "owners": [
+    "perc",
+    "perc2a",
+    "perc2b"
+   ]
+  },
+  {
+   "lo": "0x82550000",
+   "hi": "0x82551050",
+   "name": "the JUNO send's words and ring (inserts.design JS_STATE..JS_END): jsend keeps them, through post.juno's code in inspost.asm (docs/design/effects/inserts.md \"The chorus send\")",
+   "owners": [
+    "inspost",
+    "jsend"
+   ]
+  },
+  {
+   "lo": "0x83f00000",
+   "hi": "0x83f00600",
+   "name": "the SHARC runner steps' own I/O buffers (scripts/sharc_fdn8_step.py, sharc_xdly_step.py BUF: \"used by nothing\"); never used on the unit",
+   "owners": [
+    "fdn8",
+    "xdly"
+   ]
+  },
+  {
+   "lo": "0x268a38",
+   "hi": "0x268a3c",
+   "name": "stock's output page word DM(0x268a38) (upstream v1.05, audit F28): page_slip.asm flips it on a skipped pass of the audio task's loop, as a block that ran would; stock's block flips and reads it; the sample machines (smp.asm) and the recorder's preview (pvmix.asm) read it to find the page they write",
+   "owners": [
+    "page_slip",
+    "pvmix",
+    "smp",
+    "stock"
+   ]
+  }
+ ]
+}

@@ -102,4 +102,9 @@ def test_voice_key_and_labels_are_the_models():
     for label in ("PAR", "UNI", "MON", "PLY", "DYN", "VOICE SETUP"):
         assert f'"{label}' in DRAW, label
     body = re.search(r"static int voice_item\(.*?\n\}", OVW, re.S).group(0)
-    assert "return 1" not in body and "return drop" in body    # only a hold that showed the overview drops its release
+    # 2026-12-15 (preset2x, b7319ff9): the one press that is ours is PRESET's second press within PDTAP_TICKS, the
+    # list opened at the next UI pass; outside that branch, only a hold that showed the overview drops its release
+    second = re.search(r"if \(second\) \{.*?\n            \}", body, re.S)
+    assert second and "preset_open_due = 1;" in second.group(0) and second.group(0).count("return 1") == 1
+    rest = body.replace(second.group(0), "")
+    assert "return 1" not in rest and "return drop" in rest

@@ -119,9 +119,9 @@ def main() -> int:
                     vkinds[k] = vkinds.get(k, 0) + n
                 viol += r["violations"]
                 for k, n in r["counts"].items():
-                    if k == "K depth":                  # (the deepest of the processes, not a sum)
+                    if k in ("K depth", "K irq depth"):     # (the deepest of the processes, not a sum)
                         counts[k] = max(counts.get(k, 0), n)
-                    elif k == "K low":
+                    elif k in ("K low", "K irq low"):
                         counts[k] = min(counts.get(k, n), n)
                     else:
                         counts[k] = counts.get(k, 0) + n
@@ -151,6 +151,9 @@ def main() -> int:
             elif counts["K depth"] > K_BYTES - K_GUARD - K_ROOM:
                 rep["fail"].append(f"{name}: order 4's stack {counts['K depth']} B deep: under {K_ROOM} B left above "
                                    f"K's guard for a level-6/7 handler")
+            if counts.get("K irq depth", 0) > K_BYTES - K_GUARD:   # (2026-12-15) order 4 + an injected handler
+                rep["fail"].append(f"{name}: order 4 with an emulator-injected handler on top reached "
+                                   f"{counts['K irq depth']} B: into K's guard")
     if a.json:
         a.json.write_text(json.dumps(rep, indent=1) + "\n")
     if rep["fail"]:
@@ -161,9 +164,10 @@ def main() -> int:
     tot = {k: sum(r["counts"].get(k, 0) for r in rep["runs"].values()) for k in ("O r ours", "O w ours", "P0 r ours",
                                                                                    "P0 w ours")}
     kd = rep["runs"].get("fuzz", {}).get("counts", {}).get("K depth", 0)
+    kq = rep["runs"].get("fuzz", {}).get("counts", {}).get("K irq depth", 0)
     print(f"PASS O and P0 ours alone: static checks; boot, the UI fuzz at the real interrupt rate and the matrix's "
           f"routes with no access by stock or DMA; ours {tot}; order 4's stack in K {kd} B deep of "
-          f"{K_BYTES - K_GUARD} ({K_ROOM} kept for a level-6/7 handler)")
+          f"{K_BYTES - K_GUARD} ({K_ROOM} kept for a level-6/7 handler; with an emulator-injected handler on top {kq} B)")
     return 0
 
 

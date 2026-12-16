@@ -68,7 +68,7 @@ FRAME_TYPES = 0x25C48C + 148                    # the frame copy's machine types
 CODE_L2_LOAD, CODE_SPAN = 0x200A9C90, 0x200AA000 - 0x200A9C90
 CODE_SW = 0xB80000 + (CODE_L2_LOAD - 0x20000000) // 2
 DATA_DM = 0x2E1B40
-SV = DATA_DM                                    # 4 words: hook A's saved registers
+SV = DATA_DM                                    # 4 words, 4 apart: hook A's saved R3 R5 I0 I1 (DM(k, I5): I5 + 4 k)
 SV_B = DATA_DM + 0x10                           # 3 words: hook B's
 SV_ASTAT = DATA_DM + 0x20
 SV_X = DATA_DM + 0x24                           # 6 words, 4 apart (+0x24..+0x38): hook A's other saved registers (R0 R4 R6 R7 R13 I4; 2026-12-04)
@@ -187,8 +187,10 @@ def asm_text() -> str:
          f"      I5 = {SV:#x};",
          "      DM(0, I5) = R3;",
          "      DM(1, I5) = R5;",
-         f"      DM({SV + 2:#x}) = I0;",           # (absolute: a DAG1 register is never stored through I5, DAG1 too:
-         f"      DM({SV + 3:#x}) = I1;",           #  PRM types 3/15, hwrules DAG-SAME)
+         f"      DM({SV + 4 * 2:#x}) = I0;",       # (absolute: a DAG1 register is never stored through I5, DAG1 too:
+         f"      DM({SV + 4 * 3:#x}) = I1;",       #  PRM types 3/15, hwrules DAG-SAME). 2026-12-10 (dspaudit): byte
+                                                 # addresses, the words DM(2, I5) / DM(3, I5) reload (I5 + 8, + 12);
+                                                 # SV + 2 / + 3 were unaligned, over R3's and R5's words
          f"      DM({SV_X + 4 * 0:#x}) = R0;",
          f"      DM({SV_X + 4 * 1:#x}) = R4;",
          f"      DM({SV_X + 4 * 2:#x}) = R6;",
@@ -215,20 +217,31 @@ def asm_text() -> str:
          ".GLOBAL wr_asw_pair.;",
          "wr_asw_pair.:",
          "      R4 = DM(I4, M6);                  // two slots' machine types",
-         "      R1 = DM(I0, M6);                  // two slots' tracks: the shift takes the low 8 bits"]
+         "      R1 = DM(I0, M6);                  // two slots' tracks (the even slot's in the low half)"]
     for half in (0, 1):
+        # 2026-12-10 (velpar; the User's DN2: DRUM on voices 8..15, the even voices played through stock's AMP and VOL,
+        # the odd ones bypassed): a shift by a register is given only the slot's own value. The even slot's type and
+        # track are taken out of the low half (FEXT) first: the odd slot's half above them made the shift's amount
+        # 32 or more on the DN2, so its drum was never bypassed (the SHARC runner reads only Ry's low byte, where both
+        # slots were). test_amp_switch.py runs this loop under both readings.
         if half:
             o += ["      R1 = LSHIFT R1 BY -16;",
                   "      R4 = LSHIFT R4 BY -16;"]
+            ty, tr = "R4", "R1"
+        else:
+            o += ["      R2 = FEXT R4 BY 0:16;             // the even slot's type alone"]
+            ty, tr = "R2", "R2"
         # 2026-12-04: bypassed only when the slot itself plays a drum machine (a stock voice MACHINE SEL left on the
         # track kept its stock type: its AMP stays stock's). A shift by 32 or more, or a negative one, leaves 1 -> 0.
-        o += ["      R0 = LSHIFT R5 BY R4;",
+        o += [f"      R0 = LSHIFT R5 BY {ty};",
               "      R0 = R0 AND R6;                   // a drum type under 32",
-              "      R2 = R4 - R13;",
+              f"      R2 = {ty} - R13;",
               "      R2 = LSHIFT R5 BY R2;",
               "      R2 = R2 AND R7;                   // a drum type from 32",
-              "      R0 = R0 OR R2;",
-              "      R2 = LSHIFT R5 BY R1;",
+              "      R0 = R0 OR R2;"]
+        if not half:
+            o += ["      R2 = FEXT R1 BY 0:16;             // the even slot's track alone"]
+        o += [f"      R2 = LSHIFT R5 BY {tr};",
               "      R2 = R2 AND R14;                  // the track's bit",
               "      IF NE R2 = PASS R0;               // and the slot's type a drum's",
               "      R2 = DM(0, I1);",

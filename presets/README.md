@@ -8,8 +8,9 @@ take single files from the folders below.
 <!-- sets: presets_sync.py writes this table -->
 | folder | sounds | what |
 |---|---|---|
-| [`AN2/`](AN2/) | 33 | ANALOG 2 (type 51): an INIT and sounds after Optimist's factory presets; AN2 25..32: Optimist's eight JUNO presets remade on ANALOG 2 (JUNO, type 50, was retired on 2026-11-30) |
+| [`AN2/`](AN2/) | 33 | ANALOG 2 (type 51): an INIT and sounds after Optimist's factory presets; AN2 25..32: Optimist's eight JUNO presets remade on ANALOG 2 while JUNO was out (2026-11-30 .. 2026-12-04) |
 | [`DRN/`](DRN/) | 10 | DRONE (type 52): an INIT and sounds after Optimist's factory presets |
+| [`JUN/`](JUN/) | 8 | JUNO (type 57 since 2026-12-04; 50 is retired): the Juno-106 voice, an INIT and sounds after Optimist's JUNO presets |
 | [`SPH/`](SPH/) | 15 | SOPHIE (type 53): an INIT and drum sounds after Schwung Sophie's factory kit |
 | [`303/`](303/) | 5 | TB-303 (type 54): an INIT and acid sounds after Optimist's ACID presets |
 | [`PLT/`](PLT/) | 7 | PLAITS (type 55): an INIT and sounds after Optimist's PLAITS presets |
@@ -21,17 +22,17 @@ take single files from the folders below.
 
 ## Which firmware they need
 
-Our machines are machine types 51 and up (ANALOG 2 51, DRONE 52, SOPHIE 53, TB-303 54, PLAITS 55, DRUM 56;
+Our machines are machine types 51 and up (ANALOG 2 51, DRONE 52, SOPHIE 53, TB-303 54, PLAITS 55, DRUM 56, JUNO 57;
 `docs/design/machines/machine-types.md`), plus MACHINEDRUM (5) and MONOMACHINE (6). A sound stores its machine by
-that number, so these presets need a Wishes build made since our machines moved to 50..55 (2026-11-18): the release
-on the [builder page](https://w0ts.github.io/dn2-wishes/) (v0.62.2 or later). On an older build, or on stock
-firmware, a sound of one of our machines loads as another machine or as a silent one. The INIT set's sounds are for
+that number. On stock firmware, a sound of one of our machines loads as another machine or as a silent one. The INIT set's sounds are for
 machines that are not ours (Elektron's and upstream's); they are made for this firmware too and tested only on it.
 
-JUNO (type 50) was retired on 2026-11-30: a JUNO sound loads silent. Its eight sounds are now ANALOG 2 sounds
-(AN2 25..32 in the ANALOG 2 set, `docs/design/machines/juno-to-a2-study.md`); six of them (AN2 26..31) play the
-Juno's filter and its envelope on the FLTR page as the A2 OTA filter machine, so they need a build with the
-builder's A2 OTA part (on by default).
+JUNO is back, on machine type 57 (2026-12-04). Its old type 50 stays retired: a sound saved on 50 loads silent
+(no conversion). The JUNO set (`JUN/`) holds Optimist's eight JUNO presets again, stored on type 57: they need a
+Wishes build made since 2026-12-04 with the builder's JUNO part. Between 2026-11-30 and 2026-12-04 these eight were
+remade as ANALOG 2 sounds; those stay in the ANALOG 2 set (AN2 25..32, `docs/design/machines/juno-to-a2-study.md`),
+and six of them (AN2 26..31) play the Juno's filter and its envelope on the FLTR page as the A2 OTA filter machine,
+so they need a build with the builder's A2 OTA part (on by default).
 
 ## How to load them
 

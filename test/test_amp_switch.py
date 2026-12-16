@@ -114,3 +114,124 @@ def test_the_gate_steps():
     assert "drumamp" in times["steps"] and "ampdsp" in times["steps"]
     so = (ROOT / "scripts/sharc_stockout_step.py").read_text()
     assert "AMP ON/OFF" in so and "sharc_ampsw_step.py" in so
+
+
+# -- hook A's pair loop under either reading of a shift by a register (2026-12-10, velpar) ------------------------------
+# The User's DN2 (2026-12-10): DRUM KICK on a track whose voices are 8..15, each note on the next voice: the notes on
+# even voices played through stock's AMP and VOL (velocity applied again, -2.3 dB at 127, ~-31 dB more at 30), the odd
+# ones bypassed. Hook A reads two slots a word (the low half the even slot's) and shifted 1 by the even slot's type and
+# track with the odd slot's half still above them; the SHARC runner reads a shift's magnitude from Ry's signed low byte
+# (digikit compute_shift.py), so there both slots were bypassed. Whatever the hardware takes from Ry, the loop must
+# give the same table: here it runs under both readings, the low byte and all 32 bits (saturating at 32).
+
+def _shift(x: int, by: int, reading: str) -> int:
+    n = by & 0xFF if reading == "low byte" else by & 0xFFFFFFFF
+    n = n - (1 << 8) if reading == "low byte" and n & 0x80 else n - (1 << 32) if n & 0x80000000 else n
+    if n >= 32 or n <= -32:
+        return 0
+    return (x << n) & 0xFFFFFFFF if n >= 0 else (x & 0xFFFFFFFF) >> -n
+
+
+def _pair_loop(types: list[int], tracks: list[int], word: int, reading: str) -> list[int]:
+    """wr_asw_pair. as generated (AS.asm_text), run over 16 slots: -> each slot's buffer-table entry (0: left, else
+    DUMMY). Each form the loop holds, nothing more: a form it does not know fails the test"""
+    text = AS.asm_text()
+    lines = [ln.split("//")[0].strip() for ln in text.splitlines()]
+    body = lines[lines.index("wr_asw_pair.:") + 1:]
+    body = body[:next(k for k, ln in enumerate(body) if ln.startswith("R15 = R15 - 1"))]
+    lo, hi = AS.type_masks()
+    mem = {}
+    for k in range(8):                                  # two slots a word, the even slot's in the low half
+        mem[AS.FRAME_TYPES + 4 * k] = types[2 * k] | types[2 * k + 1] << 16
+        mem[AS.ROUTE + 4 * k] = (tracks[2 * k] & 0xFFFF) | (tracks[2 * k + 1] & 0xFFFF) << 16
+    TABLE = 0x10000
+    for s in range(16):
+        mem[TABLE + 4 * s] = 0
+    R = {3: AS.DUMMY, 5: 1, 6: lo, 7: hi, 13: 0x20, 14: word & 0xFFFF}
+    I = {4: AS.FRAME_TYPES, 0: AS.ROUTE, 1: TABLE}
+    zero = False
+    for _pair in range(8):
+        for ln in body:
+            m = re.fullmatch(r"R(\d+) = DM\(I(\d+), M6\);", ln)
+            if m:
+                R[int(m[1])] = mem[I[int(m[2])]]
+                I[int(m[2])] += 4
+                continue
+            m = re.fullmatch(r"R(\d+) = DM\(0, I(\d+)\);", ln)
+            if m:
+                R[int(m[1])] = mem[I[int(m[2])]]
+                continue
+            m = re.fullmatch(r"DM\(I(\d+), M6\) = R(\d+);", ln)
+            if m:
+                mem[I[int(m[1])]] = R[int(m[2])]
+                I[int(m[1])] += 4
+                continue
+            m = re.fullmatch(r"(IF NE )?R(\d+) = (.+);", ln)
+            assert m, ln
+            if m[1] and zero:
+                continue
+            ex = m[3]
+            if mm := re.fullmatch(r"LSHIFT R(\d+) BY R(\d+)", ex):
+                v = _shift(R[int(mm[1])], R[int(mm[2])], reading)
+            elif mm := re.fullmatch(r"LSHIFT R(\d+) BY (-?\d+)", ex):
+                v = _shift(R[int(mm[1])], int(mm[2]) & 0xFF, "low byte")
+            elif mm := re.fullmatch(r"FEXT R(\d+) BY (\d+):(\d+)", ex):
+                v = R[int(mm[1])] >> int(mm[2]) & ((1 << int(mm[3])) - 1)
+            elif mm := re.fullmatch(r"R(\d+) (AND|OR|-) R(\d+)", ex):
+                a, b = R[int(mm[1])], R[int(mm[3])]
+                v = (a & b if mm[2] == "AND" else a | b if mm[2] == "OR" else a - b) & 0xFFFFFFFF
+            elif mm := re.fullmatch(r"PASS R(\d+)", ex):
+                v = R[int(mm[1])]
+            else:
+                raise AssertionError(f"a form the model does not know: {ln}")
+            R[int(m[2])] = v
+            zero = v == 0
+    return [mem[TABLE + 4 * s] for s in range(16)]
+
+
+def test_the_pair_loop_under_either_shift_reading():
+    drum = max(AS.drum_types())                          # DRUM (56) in a build with it, else the highest drum type
+    cases = [
+        # the DN2's case: one drum track (4) on voices 8..15, stock machines on 0..7
+        ([1] * 8 + [drum] * 8, [0, 1, 2, 3, 5, 6, 7, 8] + [4] * 8),
+        # a drum next to a stock voice of the same track (MACHINE SEL with no note) and of another track, both orders
+        ([drum, 1, 1, drum, drum, drum, 1, 1, drum, 3, 3, drum, AS.PERC_TYPE, drum, drum, 0],
+         [4, 4, 4, 4, 4, 9, 9, 4, 4, 2, 2, 4, 4, 4, -1, 4]),
+    ]
+    for types, tracks in cases:
+        word = AS.MAGIC | 1 << 4
+        want = [AS.DUMMY if tracks[s] == 4 and types[s] in AS.slot_types() else 0 for s in range(16)]
+        for reading in ("low byte", "32 bits"):
+            assert _pair_loop(types, tracks, word, reading) == want, (reading, types, tracks)
+
+
+# -- hook A's saved registers come back from where they were saved (2026-12-10, dspaudit) -------------------------------
+# Hook A saved I0 and I1 at absolute 0x2e1b42 / 0x2e1b43 (word offsets 2 and 3 added to a byte address) and reloaded them
+# with DM(2, I5) / DM(3, I5), which in L1's byte space are I5 + 8 and I5 + 12 (a normal word's offset is scaled by 4:
+# SHARC+ PRM Table 6-2; stock's own DM(I6 - 24) is 96 bytes down). The two stores were not 4-aligned and wrote over R3's
+# and R5's words; the reloads read words nothing had written. Every register hook A saves must come back from its own
+# aligned word.
+
+def _hook_a_slots() -> tuple[dict[str, int], dict[str, int]]:
+    """{register: byte address} of hook A's saves and of its restores (absolute, or k through I5: I5 + 4 k)"""
+    text = AS.asm_text()
+    a = text[text.index("wr_asw_a.:"):text.index("JUMP", text.index("wr_asw_aout.:"))]
+    i5 = int(re.search(r"I5 = (0x[0-9a-f]+);", a)[1], 16)
+
+    def addr(where: str) -> int:
+        m = re.fullmatch(r"(-?\d+), I5", where)
+        return i5 + 4 * int(m[1]) if m else int(where, 16)
+    slot = r"(0x2e1[0-9a-f]{3}|-?\d+, I5)"                          # hook A's own words (L1), absolute or through I5
+    saves = {m[2]: addr(m[1]) for m in re.finditer(r"DM\(%s\) = (R\d+|I\d+);" % slot, a)}
+    loads = {m[1]: addr(m[2]) for m in re.finditer(r"(R\d+|I\d+) = DM\(%s\);" % slot, a)}
+    return saves, loads
+
+
+def test_hook_a_restores_what_it_saved():
+    saves, loads = _hook_a_slots()
+    assert {"R3", "R5", "I0", "I1", "R0", "R4", "R6", "R7", "R13", "I4"} <= set(saves)
+    for reg, at in saves.items():
+        assert at % 4 == 0, (reg, hex(at))                              # a normal word: 4-aligned
+        assert loads.get(reg) == at, (reg, hex(at), hex(loads.get(reg, 0)))
+    assert len(set(saves.values())) == len(saves)                      # one word each
+    assert all(AS.SV <= at < AS.SV_B or AS.SV_X <= at < AS.SV_X + 0x18 for at in saves.values())

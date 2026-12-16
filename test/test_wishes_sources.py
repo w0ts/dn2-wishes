@@ -158,3 +158,57 @@ def test_the_page_in_chrome_lists_and_warns(SB, tmp_path):
     assert SB.check(out / "wishes") == 0
     with served(out) as base:
         run_check("web_builder_sources_check.mjs", base)
+
+
+def _git(*args: str, env: dict | None = None, repo: pathlib.Path = ROOT, data: bytes | None = None) -> str:
+    import os
+    return subprocess.run(["git", "-C", str(repo), *args], input=data, capture_output=True, check=True,
+                          env={**os.environ, **(env or {})}).stdout.decode().strip()
+
+
+def test_the_kits_c_comes_through_the_links(SB, tmp_path):
+    """2026-12-13 (the Multitone kit, b66d4af3): csrc/multitone, mtdata, devtest and four headers are links into
+    third_party/multitone; the zip holds what they lead to, at the submodule commit the tree pins, under the links'
+    own paths (git ls-tree used to skip links: the kit's C was missing)"""
+    rows = _make(SB, tmp_path, "HEAD")
+    z = zipfile.ZipFile(tmp_path / rows[0]["zip"])
+    names = set(z.namelist())
+    pin = _git("rev-parse", "HEAD:third_party/multitone")
+    sub = ROOT / "third_party" / "multitone"
+    links = [ln.split("\t") for ln in _git("ls-tree", "-r", "HEAD", "--", "csrc").splitlines() if ln.startswith("120000")]
+    assert {p for _m, p in links} >= {"csrc/multitone", "csrc/mtdata", "csrc/devtest", "csrc/livectl/glyphw.h"}
+    for meta, path in links:
+        to = _git("cat-file", "-p", meta.split()[2])
+        inner = str(pathlib.PurePosixPath("kit/csrc") / path[len("csrc/"):]) if "kit/csrc" in to else None
+        assert inner is not None, (path, to)
+        kit = [ln.split("\t")[1] for ln in _git("ls-tree", "-r", pin, "--", inner, repo=sub).splitlines()]
+        assert kit, path
+        for f in kit:
+            name = "_root/" + path + f[len(inner):]
+            assert name in names, name
+            assert z.read(name) == subprocess.run(["git", "-C", str(sub), "show", f"{pin}:{f}"], capture_output=True,
+                                                  check=True).stdout, name
+    assert "_root/csrc/mtdata/ids.c" in names and "_root/csrc/multitone/guestrx.c" in names
+
+
+def _commit_with(entries: list[tuple[str, str, str]], tmp_path: pathlib.Path) -> str:
+    """HEAD's tree with ENTRIES (mode, object, path) put in, as a commit object (the work tree and the index untouched)"""
+    env = {"GIT_INDEX_FILE": str(tmp_path / "index")}
+    _git("read-tree", "HEAD", env=env)
+    for mode, obj, path in entries:
+        _git("update-index", "--add", "--cacheinfo", f"{mode},{obj},{path}", env=env)
+    tree = _git("write-tree", env=env)
+    return _git("commit-tree", tree, "-p", "HEAD", "-m", "test: a link control (never a branch)", env=env)
+
+
+def test_a_link_that_leads_out_of_the_kit_leaves_the_branch_out(SB, tmp_path):
+    """the controls: a link out of any pinned submodule, and a pin the submodule cannot give: never a zip without the
+    files (the branch is left out, its reason said)"""
+    out_link = _git("hash-object", "-w", "--stdin", data=b"../../VERSION")
+    c = _commit_with([("120000", out_link, "csrc/waverider/out.h")], tmp_path)
+    with pytest.raises(RuntimeError, match="does not lead into a pinned submodule"):
+        SB.tree_files(c)
+    c = _commit_with([("160000", "0123456789abcdef0123456789abcdef01234567", "third_party/multitone")], tmp_path)
+    with pytest.raises(RuntimeError):
+        SB.tree_files(c)
+    assert _make(SB, tmp_path / "out", c) == []                                 # left out, not zipped without the kit

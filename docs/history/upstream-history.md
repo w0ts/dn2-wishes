@@ -2,6 +2,277 @@
 
 One section per upstream version, newest first: its date, tag or source commit, the published firmware's sha256 (FIRMWARE.md), the room it leaves in the OS's 2 MiB USB upgrade buffer (measured on the published `.syx` with that tag's `dnfw.safety.usb_upgrade_bytes`), what it brought (FIRMWARE.md's table, its own words), and what it changed for our series. Each new upstream release adds its section here.
 
+## v1.05 · PAGEFLIP
+
+- **Released:** 2026-12-15
+- **Commit:** tag `v1.05` = `f6b09b40` (source `e542d8e7`, branch `stab/pirun`)
+- **Firmware:** `DN2mod_v1.05_PAGEFLIP_OS1.11.syx`, sha256 `d96eebb7dd8f7e3bc33e928da04f98ca6837a694cd51e9cabcb7479929ae1a1a` (FIRMWARE.md's)
+- **USB upgrade buffer:** not measured (the published file not fetched)
+- **What it brought:**
+  - Page flip (audit F28): stock's audio task, on a skipped pass, never flipped its output page word (DM 0x268a38), so every later block wrote the page being played until a power cycle. `page_slip.asm` (at sw 0x16f6c0) flips it on the skipped pass and counts it in SLIPS (guard + 0x34); the SHARC runner's `pageslip` step (`scripts/sharc_page_slip.py`) checks stock slips and the build does not
+  - The sample voices' output guard (`sampler.program.out_guard`, Q-D-28): every sample held to +-OUT_LIMIT, a non-finite one zeroes the block, ends the voice and is recorded in BLOWN
+  - The load guard ignores a frame length that is not a normal block's (audit F30); a voice's peak cost starts at FLOOR at a machine change, not 0 (audit F27)
+- **Release note** (`releases/v1.05.md`)
+- **For us:** Merged in up105, for Wishes 1.1.1. `page_slip.asm` moved to 0x2deb80 (sw 0x16f5c0, in idle_load.asm's padding): upstream's 0x2ded80 is inside our entry_mark.asm (144 B, to 0x2ded90) and no 64 B of NOPs would follow it before the lookup; SLIPS stays at guard + 0x34 (free in ours); its span, objects and section-7 patch joined our `dsp.py`; `pageslip` added to our `gate_sharc.py` parts and the m5 runner's steps. out_guard, F27 and F30 auto-merged (F27 under our GKEYS/GPEAKS names).
+
+## v1.04 · PREVIEW
+
+- **Released:** 2026-12-15
+- **Commit:** tag `v1.04` = `5a2e7a9a` (source `cf43c3c9`, branch `stab/q28`)
+- **Firmware:** `DN2mod_v1.04_PREVIEW_OS1.11.syx`, sha256 `98d3d9dbff4fb91a9a2f4131958eac72fac3a82d6d84e40de54505b363010db8` (FIRMWARE.md's)
+- **USB upgrade buffer:** not measured (the published file not fetched)
+- **What it brought:**
+  - Sample preview from banks B, C and D (Q-D-28, audit F26): the recorder's preview read bank A's slot 127 for any slot past 127; now the slot's own bank page (its magic checked) and `entry_check`, so a bad entry previews nothing
+- **Release note** (`releases/v1.04.md`)
+- **For us:** Merged in up105. Our preview has no rate (upstream's `pvstep`/`pvpos` words are not in ours): the page's magic is held in R9 instead of `pvpos`, the rest as upstream; `test_sampler.py`'s v1.04 case comes in.
+
+## v1.03 · OWEDLIFE
+
+- **Released:** 2026-12-14
+- **Commit:** tag `v1.03` = `12909417` (source `decfc194`, branch `stab/f24`)
+- **Firmware:** sha256 `e261c372d15794a84f2724a761e2c1c79ca2192ee2d0deb1c42c3c81bb957c7e` (FIRMWARE.md's)
+- **USB upgrade buffer:** not measured (the published file not fetched)
+- **What it brought:**
+  - A carried note (v1.02) waits at most OWED_LIFE = 8 blocks (about 5 ms), then is dropped as before v1.02 (audit F24; OWED_AGES, a word a slot)
+- **Release note** (`releases/v1.03.md`)
+- **For us:** Merged in up105, with v1.02's words (below).
+
+## v1.02 · OWED
+
+- **Released:** 2026-12-14
+- **Commit:** tag `v1.02` = `238a6692` (source `be5f6f37`, branch `stab/f21`)
+- **Firmware:** sha256 `87d794ac544a84a13004af295ee799eace73f58a353355a871394c94039c2bb3` (FIRMWARE.md's)
+- **USB upgrade buffer:** not measured (the published file not fetched)
+- **What it brought:**
+  - A PERC or Monomachine note left out on its strike block is owed to the next block (audit F21): TRIG_EFF = the frame's trigger word | OWED, built at PERC's entry; `guard.around` sets OWED for a voice it leaves out on a block its trigger is set
+  - PERFORM switched off (`perf.c` PF_ON 0, `pf_off`): [MOD] + [FX] opens nothing of ours, no macro offset reaches a sound; the macros records are still read and written. The gate's perform and performrec steps check the off state
+  - GUARDW: a window heard in the same period reads age 0, not 0xFFFFFFFF (audit F22, `link.c`)
+- **Release note** (`releases/v1.02.md`)
+- **For us:** Merged in up105. Upstream's TRIG_EFF, OWED and OWED_AGES words (0x32D0..0x3320 of the Monomachine scratch) fall inside our frame guard's words (`perc.fresh`): ours are at 0x2E90, 0x2E94 and 0x2EA0..0x2EE0, the free head between GKEY_NOW and LASTS. TRIG_EFF is built by `perc.program.trig_eff`, mnm_ages' first act (upstream builds it in `program()`), so every model that runs mnm_ages builds it once. Besides upstream's readers, our `pairs.py` partner check reads TRIG_EFF (an owed note is a trigger); PARA's prepass keeps the frame's word. **PERFORM off is taken as upstream's** (the User has not ruled; our MACROS does not use PERFORM); `pf_off` joined our link entries and symbols. The GUARDW fix is not taken (no GUARDW in ours); upstream's fastpaths control is not taken (`test_interrupt_fastpaths.py` stays deleted since v0.79.1).
+
+## v1.01 · RELATCH
+
+- **Released:** 2026-12-14
+- **Commit:** tag `v1.01` = `455c52bd` (source `99ecc6e4`, branch `stab/qd23`)
+- **Firmware:** `DN2mod_v1.01_RELATCH_OS1.11.syx`, sha256 `cefb2fc1640e5c9661a65775c250ecf2fc8112fabfa47d9213fd574b7b9a7902` (FIRMWARE.md's)
+- **USB upgrade buffer:** not measured (the published file not fetched)
+- **What it brought:**
+  - GRID and SLICE (Q-D-23): a change of SLICE SELECT in a note's first 24 blocks still takes the note again (a step lock arriving a block late plays the locked slice), but the window stays the note's first: an LFO on SLICE SELECT no longer restarts the note every block for as long as it runs (`sampler/program.py` `relatch`; `test_sampler_relatch.py`'s modulated-SLCE case)
+  - GUARDW (`dn2diag.py guard`): the reply copies a window again if the audio interrupt refreshed it during the copy (`link.c`, audit pass 4)
+  - `scripts/audit_reserve.py`: `--tracks heavy`, `--tracks sweep` and the `storm` scene, overruns and recovery reported (audit F12)
+- **Release note** (`releases/v1.01.md`)
+- **For us:** Merged in up101. The re-latch fix auto-merged into our `relatch` (same structure as upstream's); `smp.asm`/`smp.json`, `sharc_code.json` and `waverider_code.json` regenerated with our generators (`DNFW_MOD_DATE=2026-12-14`). **The GUARDW copy fix is not taken:** our `link.c` has no GUARDW (`smp_gwin`, not taken in v0.97), so it has nothing to apply to. `audit_reserve.py` comes in as is. VERSION and FIRMWARE.md stay ours.
+
+## v1.00 · HARDENING
+
+- **Released:** 2026-12-13
+- **Commit:** tag `v1.00` = `dc6946ba` (source `e16353c7`, branch `stab/f17`)
+- **Firmware:** `DN2mod_v1.00_HARDENING_OS1.11.syx`, sha256 `e4f543da30c3fd19281a255b3d23e1ce1117db95475655225134038789721f0d` (FIRMWARE.md's)
+- **USB upgrade buffer:** not measured (the published file not fetched)
+- **What it brought:**
+  - DPRO-WAVE, DPRO-DDRW and DPRO-DENS (stability audit F17): a wavetable-build cursor whose sample index is inside v0.98's range check but past its own pass's length (N = 1024 >> max(l - 1, 0)) restarts the build, so the build never writes outside its table; bit-exact to v0.99 from a clean start. `test_dpro_cursor.py` gains the in-range sweep
+  - Unit test `test/test_zero_at_load.py` (audit F18) in the gate: every DSP word the firmware assumes is 0 at power-on lies in a span the DSP image loads, as zeros (the DIGIPRO cursor, the table fill, the guard's words, the slots' rests/strikes/fades/peaks, the fast link's packet)
+  - `guard.around`'s note (audit pass 5): a call with the per-slot keys must also give rests or struck; `tools/dn2diag.py guard` asks a window again when its age reads 0xFFFFFFFF (audit F22)
+- **Release note** (`releases/v1.00.md`)
+- **For us:** Merged in up099; arrives in the next Wishes release (after 1.1.0). The DIGIPRO bound auto-merged as is (PERC's DSP objects regenerated). `test_zero_at_load.py` ported to our layout and kept in the unit step (blocking): our Monomachine-scratch tables are not in upstream's order (LASTS/AT/RUN at +0x2F00, GKEYS/GPEAKS/GKEY_NOW at +0x2E00), so each is listed by its own size; it also checks the words our own code documents as zero at load (PARA's area with INIT and FREE, PERC's block clock and the hats' choke words, the velocity attenuations, the recorder's GAIN words, the inserts' skip counts, the debug monitor's staging block). `guard.around`'s note is written with our names (`gkeys`; our `keys` stays PLAITS' start bounds). `dn2diag.py`'s retry comes in, but `dn2diag.py guard` still does not work on Wishes (GUARDW not taken, v0.97). VERSION stays ours.
+
+## v0.99 · CHORDS
+
+- **Released:** 2026-12-13
+- **Commit:** tag `v0.99` = `24a79357` (source `9e8a3d21`, branch `stab/f3`)
+- **Firmware:** `DN2mod_v0.99_CHORDS_OS1.11.syx`, sha256 `e816672c04a88b568a11f0839284baf79e65b11ceeb67cc34b524aa3696fec8d` (FIRMWARE.md's)
+- **USB upgrade buffer:** not measured (the published file not fetched)
+- **What it brought:**
+  - The frame guard plans each voice at its own cost (stability audit F3, F19): a PERC or Monomachine voice is expected at the most its machine has cost in that slot x 1.25 (at least 12,000; FLOOR while the slot's peak is unknown or a note brings another machine), not a flat 60,000; the slot's peak falls by 1/1024 a block it runs and by a quarter a block it is left out. A sample voice struck while it still rings reserves x 2.125 of its last cost, a ringing one x 1.25 at most SMP_FLOOR. In upstream's chord test the dropped voices fell from about 8 every 8 blocks to under 0.5
+  - New SHARC part `slotedge`: every machine-page slot at its edge words (0, 0x7F00, 0x8000, 0xFFFF), as MIDI CCs can leave them: finite, bounded, clean after the defaults, and every word past a slot's top plays as the top
+  - `scripts/audit_reserve.py` (the guard's reserve over a long scene, `--poke` for F19's forced peak); the memory map's footprint grows by the guard's new words
+- **Release note** (`releases/v0.99.md`)
+- **For us:** Merged in up099; arrives in the next Wishes release (after 1.1.0). Upstream's per-slot machine key and peak (GKEYS, GPEAKS, the key now) sit at +0x3240..+0x32C4 of the Monomachine L2 scratch, inside our frame guard's words (`perc.fresh`, +0x3200..+0x3324): here at +0x2E00..+0x2E84, in the free head under LASTS. `guard.around` keeps both behaviours: its `keys` stays PLAITS' start bounds (ours), upstream's arguments are named `gkeys`, `gpeaks`, `gkey_word`. A slot whose start bound is 0 (PERC) takes upstream's expected floor; every Monomachine-style machine keeps our PLAITS path (1.25 x its measured cost, at least PLAITS_FLOOR, the start bound in a note's first blocks: vo6poly, 2026-12-06), which already planned those voices at their own cost. The slot's key and peak are written for every slot, as upstream's. The sample voices' x 2.125 / at most SMP_FLOOR merged as is. `slotedge` joins our SHARC parts.
+
+## v0.98 · CURSOR
+
+- **Released:** 2026-12-12
+- **Commit:** tag `v0.98` = `31b46a32` (source `165147fa`, branch `stab/f15`)
+- **Firmware:** `DN2mod_v0.98_CURSOR_OS1.11.syx`, sha256 `aca63f5183f2553e059a8c4218566d777e4f3ebbd1d8d6dd2b0e9c298dff6594` (FIRMWARE.md's)
+- **USB upgrade buffer:** not measured (the published file not fetched)
+- **What it brought:**
+  - DPRO-WAVE, DPRO-DDRW and DPRO-DENS: a wavetable-build cursor that makes no sense (wave past 0..32, pass past 0..9, sample past 0..2047, copy flag not 0/1) restarts the build from the beginning, and the machines play only at exactly "done" (stability audit F15; `dnfw.mnm.dpro.build`/`ready`)
+  - Unit test `test/test_dpro_cursor.py` (a cursor of all ones rebuilds inside the bank, to the same words); the runner's `persist` gains controls (`DNFW_PERSIST_ONLYSTOCK`, track 0 silent during the load)
+  - v0.99's note corrects it: on a unit the DSP load clears the cursor at every power-on, so no earlier version wrote outside its table at power-on
+- **Release note** (`releases/v0.98.md`)
+- **For us:** Merged in up099; arrives in the next Wishes release (after 1.1.0) as is (`dpro.py` auto-merged); `test_dpro_cursor.py` joins the gate's unit tests.
+
+## v0.97 · GUARDW
+
+- **Released:** 2026-12-12
+- **Commit:** tag `v0.97` = `c6d23acf` (source `68ff9510`, branch `stab/guardw`)
+- **Firmware:** `DN2mod_v0.97_GUARDW_OS1.11.syx`, sha256 `0548ba57df2b44f33558d09e3ef1389d29cb1e1ad11d19ab3589248cf744edb9` (FIRMWARE.md's)
+- **USB upgrade buffer:** not measured (the published file not fetched)
+- **What it brought:**
+  - A read-only load readout: the DSP sends its frame guard's 80 words in five windows of 16 in the idle packet's units 23..55, the ColdFire keeps the latest and answers SysEx 37 GUARDW (link 11); `tools/dn2diag.py guard` reads it (`tools/anymidi.py`: macOS and Linux)
+  - Gate step `memmap`: every SHARC part runs under `scripts/sharc_memmap.py`, a recorder of DSP data accesses; the build fails if our code shares memory with stock outside `docs/memmap.json`'s reviewed shares, or an object touches memory outside its spans in `docs/memmap-footprint.json`
+  - The runner's `persist` measured at each voice's own output; `costsweep` (each machine's cost over knob settings, a measurement)
+- **Release note** (`releases/v0.97.md`)
+- **For us:** Merged in up099; arrives in the next Wishes release (after 1.1.0). **GUARDW not taken** (main's decision, 2026-12-13): on our line the idle packet's units 23..62 already carry our telemetry (insert skips, each slot's cost, the A2 filter counts, the inserts' skips, steals, insert room, TAIL), SysEx 37 lies in our test channel (33..43), and the link has no free word. `tools/dn2diag.py` comes in unchanged, but **`dn2diag.py guard` does not work on Wishes**: SysEx 32 (our telemetry frame) gives the same data (each slot's cost, TAIL, the steals). link.c, the sampler's idle packet, `cpage.py` and `sampler/live.py` stay ours; the runner's `tdm` GUARDW check is left out. **`memmap` taken as a blocking step**: every SHARC part writes its record (`out/memmap/`, also in `--only` and `gate_parallel.py` runs, which copy each passed part's record back to the tree); the step merges them outside the runner's block, so a full run whose parts were reused still checks them, and refuses a record not made on this tree's DSP objects (`--same-code`, `sharc_code.json`'s sha256). `docs/memmap*.json` are the step's inputs only (a part records without reading them). Upstream's footprint reviews only its six objects: ours is to be written from the batch's per-step records (`sharc_memmap.py --merge ... --draft DIR`: the draft footprint and every NEW range and clash for review) and committed before the batch's one full gate.
+
+## v0.96 · RECCLEAR
+
+- **Released:** 2026-12-11
+- **Commit:** tag `v0.96` = `5a0ecbc4`
+- **Firmware:** `DN2mod_v0.96_RECCLEAR_OS1.11.syx`, sha256 `d33c2b106fb23c5a296ec052e0968ae0e1abffe589fbcdfe9534a6fc0f8c25ff` (FIRMWARE.md's)
+- **USB upgrade buffer:** not measured (the published file not fetched)
+- **What it brought:**
+  - The Monomachine machines (SID 6581, DPRO-WAVE/DDRW/DENS, VO-6, FM+STAT/PAR/DYN) follow SETTINGS > SYSTEM > MASTER TUNE like the Digitone's own (PERC's program; runner steps `mtune`, `tunewords`, `persist`)
+  - Live recording clears each recorded step with one call to stock's flag setter instead of five (Ericxgao, PR #6 item 1; `csrc/sampler/recclear.S`, `docs/record-clear.md`); gate step `recclear`, the same live take with and without it compared byte for byte
+  - Gate step `fastpaths`: PR #6's compiled checks of v0.79's lock scan and PERFORM / tuning idle paths; `scripts/sharc_memmap.py`, a trace of which DSP words stock and upstream's code touch
+- **Release note** (`releases/v0.96.md`)
+- **For us:** Merged into series 1.1.0 (cuebus, 2026-12-11). The step clear's stock sites are where 1.12 holds the same bytes (`port_os112.py`: 15 same); `emu_recclear.py`'s RAM window covers 1.12's patterns (+0x1000). MASTER TUNE taken with the DSP objects regenerated; `mtune` in our runner's steps. `fastpaths` and its test not taken: PERFORM's and tuning's idle paths were dropped in our v0.79.1 merge (the User's rule: only the worst-case frame counts).
+
+## v0.95 · SPEED
+
+- **Released:** 2026-12-10
+- **Commit:** tag `v0.95` = `6565976a`
+- **Firmware:** `DN2mod_v0.95_SPEED_OS1.11.syx`, sha256 `b0586f57f9c3bc51ae829b2a7e08816de682e422c92e54852664eb7a8a12b1ea` (FIRMWARE.md's)
+- **USB upgrade buffer:** not measured (the published file not fetched)
+- **What it brought:**
+  - The same sound in fewer DSP steps (after kittito's v0.649 notes): loop counts stepped down with the ALU's decrement (`Prog(fast=True)`, PERC's and the sampler's programs), the Monomachine voice ranking's counts in registers with a conditional increment (`if_inc`), the output guard's constants in registers and one exponent test a block, a leaf subroutine's return address straight into I12 (one instruction a call; RIFT v0.54); every sound bit-identical to v0.94
+  - Gate: `heaptrap`, the heap trap's negative control (`scripts/emu_heaptrap_control.py`: stock's free on the allocator's own state must fail its process); the `symbols` check reads each C file with its whitespace folded, any address name, and refuses a typedef of a pointer-returning function pointer
+  - `scripts/emu_cushion.py`, a measurement of the frame guard's cushion on a moving clock (not a gate step)
+- **Release note** (`releases/v0.95.md`)
+- **For us:** Merged into series 1.1.0 (up095). Our loops already counted down with DEC since 2026-11-10, and our Monomachine ranking (six slots a pass, 2026-11-12) and output guard (the NaN test as a sum, four samples a pass, 2026-11-12) were already shorter than v0.95's: ours kept, `fast` accepted and unused, `dec(d, a=None)` serving both spellings, `inc`/`if_inc` added. The leaf call's direct I12 merged in, for every program `dnfw.perc.dsl` writes: PERC's (perc, perc2a), the sampler's, and our effects' (fdn8, inserts, inspost, insbus, jsend, xdly), all regenerated (cz, gran and rings are not shipped and their generators no longer run). The typedef rule refused our popups' name and icon callbacks (`wpop_name_fn`, `msel_icon_fn`, ...), which hold only our own gcc-built functions: the check now refuses such a typedef where a stock routine can reach it (a cast to its name, or a variable of it set to an address; `ptr_tdef_use`).
+
+## v0.94 · FADEIN
+
+- **Released:** 2026-12-09
+- **Commit:** tag `v0.94` = `6dde1f3f`
+- **Firmware:** `DN2mod_v0.94_FADEIN_OS1.11.syx`, sha256 `32fa19c59cc47cbb196592433530980be3b524d264b5fb243407a4d5aa10a968` (FIRMWARE.md's)
+- **USB upgrade buffer:** not measured (the published file not fetched)
+- **What it brought:**
+  - A PERC voice the frame guard left out for a block (since v0.91 it fades out) fades back in over its next block, `(j + 1) / 32` a sample, when no note was struck there; a note struck on that block keeps its attack (`perc/guard.py` `_fade_in`, `around(trig=)`; `program.py` passes `TRIG_WORD`)
+  - Gate: the SHARC runner's guard case checks blocks 4 and 6 of the ALT case are the model's block faded in, exactly (`sharc_waverider_m5.py` keeps `model_out`)
+- **Release note** (`releases/v0.94.md`)
+- **For us:** Merged into series 1.0.1 (up094, with v0.92 and v0.93). Taken whole; `_fade_in` beside our insert-pass helpers in `guard.py`, `around()` keeps our `keys`/`admit`/`reserve` and gains `trig`. The fade in put section 7 87 B over the uploader's 1,048,575 B: `perc/outline.py` MIN_GAIN 50 -> 35 (more outlining in PERC's event code only; margin +121 B). PERC is not Elektron's code: `stockout` is unaffected by design.
+
+## v0.93 · ROOM
+
+- **Released:** 2026-12-09
+- **Commit:** tag `v0.93` = `bb859515`
+- **Firmware:** `DN2mod_v0.93_ROOM_OS1.11.syx`, sha256 `26ba82906a48dced2b0d99cfdced1f8d7b5f2a1390b7f24155804186b2d43b34` (FIRMWARE.md's)
+- **USB upgrade buffer:** not measured (the published file not fetched)
+- **What it brought:**
+  - The parameter slides' working memory (`sl_v`, `sl_cap`, 11.5 KB of zeros in the page renderer's image) moved to the pool's mirror RAM at +0x440000 / +0x444000; the mirror is not cleared at power-on, so the smoother reads a voice's slide only while its `sl_on` flag is set and `sl_cap` only after `capture()` (`csrc/slides/slide.c`); 1,440 -> 13,056 bytes free in the renderer
+  - Two gate checks against the USB MULTI power-on crash's kind: `symbols` refuses a stock routine cast to a function returning a pointer (stock returns in d0, gcc reads a0); every emulator step runs under `emulib/heaptrap.py` (a free inside the allocator's state, a double free, an unaligned free fail the step); `dn2_memset`/`dn2_memcpy` return void; `test/test_heaptrap.py`
+  - `emu_slides.py`: sl_v/sl_cap start as garbage, a planted dangerous slide on a voice that never slid must stay untouched; `emu_waverider_menu.py` maps the mirror whole
+- **Release note** (`releases/v0.93.md`)
+- **For us:** Taken. Our `sl_on` is a byte a voice (sram-r2a), not upstream's bit mask: kept, with v0.93's move of `sl_v`/`sl_cap`; our velocity fix (`sl_smooth`'s type test 5..`SL_TYPES_LAST`) kept. Mirror +0x440000..+0x448000 holds nothing else of ours (every `SMP_MIRROR + ...` in csrc checked; the `rammap` step). `heaptrap.py` is written in 1.11's addresses through upstream's `dnfw.osport`, which this tree does not have: ported to 1.12 (`0x4012049A` malloc's rts, `0x401204CE` free, state `0x4029F0E0..0x4029F100`; read in 1.12's image). The new `symbols` check found one of ours: live control's `MSG_ALLOC` (`csrc/livectl/rt.c`, stock `0x40025E0A`) read the message's address from a0, which holds only its offset in the ring (the old build wrote its own MIDI-out message at 20 x the index, near address 0); now u32 and cast, the build reads d0.
+
+## v0.92 · POOL
+
+- **Released:** 2026-12-08 (tag) / 2026-12-09 (FIRMWARE.md)
+- **Commit:** tag `v0.92` = `79a750e3`
+- **Firmware:** `DN2mod_v0.92_POOL_OS1.11.syx`, sha256 `c7934bcb5d8eec2a96edc30ea4d68693af6eacae9205e3d7135733649794e189` (FIRMWARE.md's)
+- **USB upgrade buffer:** not measured (the published file not fetched)
+- **What it brought:**
+  - POOL FULL in a new project fixed: only when the pool is otherwise full, a load may take the room of another project's samples that the +Drive library still holds (recordings and samples with no library copy keep theirs); that project's samples come back from the library when it opens (SAMPLES COMING BACK; a slot stays silent until its sample is back) (`pools.c`, `link.c`, `lib.c` `smp_lib_cap`)
+  - Every slot that fails its sum is read a second time before it counts as changed
+  - LOAD TO PROJECT's queue and the library's used bits moved from the renderer's image to the mirror (+0x7E000, +0x7D400)
+  - Gate: `emu_pools.py` facts 14, 14a, 14b, 14c
+- **Release note** (`releases/v0.92.md`)
+- **For us:** Taken. One conflict each in `lib.c` (our `le32`, upstream's `smp_lib_cap`) and `link.c` (our queue comment, upstream's queue in the mirror); the export lists gained the 13 `smp_pl_*`/`smp_bk_*` symbols. The SAMPLES COMING BACK notice goes in our MESSAGE box (`lc_msg_local`, the User's ruling of 2026-12-02/03) instead of upstream's title-bar pop-up at 1.11's `0x446478c8` (1.12: `0x446488c8`); the box holds 20 letters, so the count is left out. Not taken (v0.92..v0.94): `VERSION`, `FIRMWARE.md` (upstream's numbering; ours is series 1.0.1).
+
+## v0.88 · RECFIX
+
+- **Released:** 2026-12-07
+- **Commit:** `a3d0b619` (upstream; tag not checked)
+- **Firmware:** `DN2mod_v0.88_RECFIX_OS1.11.syx` (FIRMWARE.md's row; sha256 not fetched)
+- **USB upgrade buffer:** not measured (the published file not fetched)
+- **What it brought:**
+  - The recorder's area (about 31 MB) belongs to the project that is open: a new, empty project no longer says NO ROOM (`link.c` `smp_rec_place` no longer keeps the other projects' takes' room, v0.38..v0.87)
+  - A project loaded again finds its own takes unless another project recorded over them; that take stays silent (NOT LOADED, `pools.c` `area_entry`, an unknown sum nothing meets), never another project's audio
+  - NO ROOM's second line says what holds the space (FLEX BUFS or UNLOAD ONE); NO FREE SLOT only when no slot is free (`smp_rec_held`, `rec_any_empty`)
+  - Gate: `pools` step extended (`emu_pools.py` fact 13: another project's take over the whole area holds none of this project's room)
+- **Release note** (`releases/v0.88.md`, not kept here)
+- **For us:** Merged into series 1.0.1 (up088). Taken: `link.c` (`smp_rec_place`, `smp_rec_held`, `rec_any_empty`), `pools.c` (`area_entry`, `AREA_UNKNOWN`, on our one shared `le32`/`put_le32` from `link.c`), `emu_pools.py` fact 13, the three symbols in `coldfire.py`'s export list. The recorder screen text went where our screen lives: upstream edited the old RECORDER box in `smp_page.c`; ours draws the DT2's box in `rec_dt2.c`, so the same rule (NO SLOT / FREE only when no slot is free, else NO ROOM and a second line for what holds the space) is there, shortened to FLEX / UNLOAD (the box is 32 px wide). `waverider_code.json` regenerated. Not taken: `VERSION`, `FIRMWARE.md`, `releases/v0.88.md`, `releases/v0.84-t7.md` (upstream's process and numbering; ours is series 1.0.1).
+
+## v0.87 · FLEXFIX
+
+- **Released:** 2026-12-06
+- **Commit:** tag `v0.87` = `84b6dd65`
+- **Firmware:** `DN2mod_v0.87_FLEXFIX_OS1.11.syx`, sha256 `122c428148063790711a777b501fa3f549b28ca1bc1bd9b7cfa4b54e59f91cd4` (FIRMWARE.md's)
+- **USB upgrade buffer:** not measured (the published file not fetched)
+- **What it brought:**
+  - A recorder trig into its own running take starts it again (v0.86 announced it but turned every such trig away: another command's echo made the take look like a manual recording; `rt_buf_live`)
+  - A manual recording is saved once (`rec_taken` cleared after the save: a later FLEX take's end could save again into that slot, since v0.41)
+  - A rec trig no longer refused NO ROOM while the buffers' room is worked out (since v0.49); a pattern change works out the room at once
+  - One-shots: YES YES on one track could re-arm another track's fired one-shot; a trig on a pattern's last step that fired a tick into the next pattern recorded into the next pattern's buffer
+  - Gate: `flexrestart` (coupled emulator: the restart, the DSP recording on through it, the take the input from the restart)
+- **Release note** (`releases/v0.87.md`)
+- **For us:** Merged into series 1.0.1 (up087) with v0.86. All of it taken: `csrc/sampler/rec.c`, `rectrig.c` merged without a conflict, our link, protocol and command ids untouched; the ColdFire chunks regenerated (`gen_waverider_code.py`: every address after `rec.c` moves). Step `flexrestart` taken into `ship_gate.py` (and `emu_coupled_flex.py --restart`); `emulib/panel.py`'s `EMU_EXACT=1` diagnostic taken. Not taken: `CLAUDE.md`, `VERSION`, `FIRMWARE.md`, `releases/v0.86.md`, `releases/v0.87.md`, `site/` (upstream's process and numbering; ours is series 1.0.1).
+
+## v0.86 · LEAN
+
+- **Released:** 2026-12-05
+- **Commit:** tag `v0.86` = `661938e8`
+- **Firmware:** `DN2mod_v0.86_LEAN_OS1.11.syx`, sha256 `280b03a9ce09aacc4a0dd6ba77398ab366a7d865ac498e070a179c6b864f60e8` (FIRMWARE.md's)
+- **USB upgrade buffer:** not measured (the published file not fetched)
+- **What it brought:**
+  - Lighter sample voices: the DT2 reader's polyphase tables (6,164 B) move from DDR to L2 (`SMP_TABLES_L2`); ONESHOT, WERP, REPITCH, GRID, SLICE about 40 % cheaper per voice and block (DDR accesses 1,253 -> 131, estimate 16.6k -> 9.9k cycles); sound bit for bit the same
+  - Gate: step `smpcost` holds the cost (DDR accesses and estimated cycles a block per sample machine)
+  - FLEX one-shot recorder trigs belong to the track (one bit a track in RAM, `rt_os_spent`: one take spends every one-shot of the track in every pattern; YES YES on FLEX REC and a project change re-arm; 0 at power-on); a recorder trig while its own buffer records starts the take again (the Octatrack's way; a trig for another buffer still BUSY); `docs/flex-design.md` section v0.86
+  - Gate: `flexcore` extended for both
+- **Release note** (`releases/v0.86.md`)
+- **For us:** Merged into series 1.0.1 (up087). **The L2 tables NOT taken: ours already has them, better (ours wins)**: since 2026-11-12 (opt-samples) the interpolator's 256 x 6 rows lie in L2 at `SMP_TABLES_L2 = 0x200A0000` (the room the Machinedrum slots left), and the decimator's four and the gain in L1 (`SMP_DTAB_DM`, `SMP_LINE_DM`), so upstream's address (0x200A9400, after the main tap) and its `smp.asm`/`smp.json`, `dsp.py`, `live.py`, `sharc_code.json`, `test_waverider_dsp.py` changes were left out; our DSP is unchanged by this merge (section 7 stays 1,048,446 B, 129 B under `lzma7.MAX`, measured on the merged build). Our 2026-11-12 numbers are the same kind of saving. **`smpcost` taken and adapted**: the step is in the runner (`step_smpcost`, `step_cost(only=)`) and `gate_sharc.py`, but with bounds measured on our tree (see CHANGELOG), because our cost includes the STRETCH machine, our guard and TRK_HW_DB arrangement, and the tables are already in L2. FLEX recorder trigs taken whole (rec.c, rectrig.c merged without conflict); `flexcore` taken; our link/protocol and command ids kept.
+
+## v0.85 · TRUEPITCH
+
+- **Released:** 2026-12-04
+- **Commit:** tag `v0.85` = `1192de5e` (firmware from `dc2584b0`)
+- **Firmware:** `DN2mod_v0.85_TRUEPITCH_OS1.11.syx`, sha256 `2a6626fc4c5aedfd7cd10ce84ac1ccefc55b9314dc99c8d370122a5816136b64` (FIRMWARE.md's)
+- **USB upgrade buffer:** not measured (the published file not fetched)
+- **What it brought:**
+  - Previews (+DRIVE browser, slice editor) at the sample's own rate: a sample not at 48 kHz steps through its frames as a ONESHOT track does, linearly between frames (upstream's `dnfw.sampler.program` `stepped`, the step word from `link.c` `pv_rate_word`); 48 kHz as before
+  - A quicker +DRIVE browser: `smp_lib_slot_of` a third cheaper per redraw
+  - Gate: the SHARC runner's preview step plays 44.1, 96 and 22.05 kHz samples; `autopv` waits for each key's result
+- **Release note** (`releases/v0.85.md`)
+- **For us:** Merged into series 1.0.1 (up085). The browser speedup taken. **The stepped preview NOT taken (ours wins: it does not fit)**: the DSP program goes to the instrument through our uploader, which takes at most 1,048,575 B unpacked (`dnfw.codec.lzma7.MAX`); main's section 7 is 1,048,446 B (129 B left), and the stepped mixer with its command (pvmix 1,544 -> 2,314 B, smp.asm +134 B) made it 1,049,366 B, measured on the merged tree, so the build refused it. Merged and fitted, it kept our level (int16 / 262144) and our Overbridge add, its words at DM 0x2e6300 and pvmix in PERC's L2 span's tail; that work is in the merge's history if room is found for it. Its ColdFire half (`pv_rate_word`) left out with it: CMD_PREVIEW's last word stays 0 (bit 0 the loop), as before. A +Drive or slice-editor preview of a sample not at 48 kHz still plays word for word (a 44.1 kHz sample about a semitone and a half sharp; on a track it plays at its pitch). Upstream's `autopv` timing rework not taken (ours is a different step).
+
+## v0.84 · LOADALL
+
+- **Released:** 2026-12-04
+- **Commit:** tag `v0.84` = `bac23fba` (firmware from `f857324`)
+- **Firmware:** `DN2mod_v0.84_LOADALL_OS1.11.syx`, sha256 `78ec89f470b78df4b393fcd1f6d407ecac15bc39bf463b2ee352c52bf533ae8c` (FIRMWARE.md's)
+- **USB upgrade buffer:** not measured (the published file not fetched)
+- **What it brought:**
+  - LOAD TO PROJECT loads every ticked sample (the queue 512, was 16), a folder's LOAD TO PROJ everything in it
+  - POOL FULL: n NOT LOADED in the title bar when the pool has no free slot or room
+- **Release note** (`releases/v0.84.md`)
+- **For us:** Merged into series 1.0.1. Our queue was 128 (every user slot); it is upstream's 512 now. POOL FULL shown in our message box (`lc_msg_local`, the User's popup ruling) as "FULL: n NOT LOADED" (20 characters at most), not on stock's pop-up; its clock read at the 1.12 address.
+
+## v0.83 · EXPORT (v0.82 NAMES folded in)
+
+- **Released:** 2026-12-03
+- **Commit:** tag `v0.83` = `bec515b1` (firmware from `ac6a4d0`)
+- **Firmware:** `DN2mod_v0.83_EXPORT_OS1.11.syx`, sha256 `f965a78f72f6822611c3bc1232f0ea768affe5d5569132ca5106fd5b46cf325b` (FIRMWARE.md's)
+- **USB upgrade buffer:** not measured (the published file not fetched)
+- **What it brought:**
+  - Link: TAILS (34) and FTAILS (35), the rest of a sample's 35-letter and a folder's 30-letter name (v0.82); PEEK (36), the +Drive's pool image read back 112 bytes at a time (link 10 upstream)
+  - Upstream's Sample Import page: save a project's samples as a .zip and put them back; whole long names
+- **Release note** (`releases/v0.83.md`)
+- **For us:** Merged into series 1.0.1. The three commands are ours at 81 TAILS, 82 FTAILS, 83 PEEK (upstream's 34..36 are our test channel's); our link becomes 10 (`PROTO 10`; Multitone's manager checks the protocol with >=). Upstream's Sample Import page is not in this repository (its site files did not change f43540e2..v0.85); our manager lives in Multitone and has its own zip, backup and read-back.
+
+## v0.81 · BOOTCHECK
+
+- **Released:** 2026-12-03
+- **Commit:** tag `v0.81` = `bf9a0d9d` (firmware from `5dd1450`)
+- **Firmware:** `DN2mod_v0.81_BOOTCHECK_OS1.11.syx`, sha256 `6daf3069d7ee671974bff706e5d3adb00ce1aeabd2678120cfa9c597942b152f` (FIRMWARE.md's)
+- **USB upgrade buffer:** not measured (the published file not fetched)
+- **What it brought:**
+  - The power-on record: hold PTN, then FUNC + NO, "BOOT B F R H K" in the title bar, read-only (`csrc/jump/jump.c` `boot_rec`)
+  - Gate step `mirror` (`scripts/emu_mirror.py`): every machine type through stock's own save and restore of the working project, and a MACHINE SEL change reaching it; DIRECT JUMP's `boot` run
+  - `docs/poweron-restore.md` (here `docs/research/storage/poweron-restore.md`)
+- **Release note** (`releases/v0.81.md`)
+- **For us:** Merged into series 1.0.1. Every 1.11 address ported to 1.12 with `port_os112.py` and checked by reference counts (`0x40287520`->`0x40287a60`, `0x40295b0c`->`0x4029604c`, `0x405cd858`->`0x405ce858`, `0x405cd96c`->`0x405ce96c`, `0x42431d44`->`0x42432d44`, `0x446478c8`->`0x446488c8`). The read-out stays on stock's pop-up (a Name=value read-out, the popup ruling's exception). The coupled jump runner holds a button group's keys as a chord.
+
 ## v0.80 · PREVIEW
 
 - **Released:** 2026-12-02

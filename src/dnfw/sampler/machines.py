@@ -449,10 +449,17 @@ LK_VERSION = 1                                # (not sent: the room; the units' 
 # place of one idle packet when MBX_DUE (set by mbx.asm, once a block, with MBX_UNITS filled: the seq, then 7 words as low and high
 # halves) says so: smp.asm's first instruction of the idle / link choice is a JUMP to mbx.asm's wr_mbx_pkt, which builds the packet
 # (units 1..15) and clears MBX_DUE, or does the displaced load and comes back. In the link buffer's spare end, above the status's
-# staged halves (LINK_BUF + 0x300 .. 0x340). csrc/sampler/link.c hands the packet to the monitor (mbx_in).
+# staged halves (LINK_BUF + 0x300 .. 0x340) until 2026-12-12 (below). csrc/sampler/link.c hands the packet to the monitor (mbx_in).
 MBX_MAGIC = 0x5A38
-MBX_UNITS = LINK_BUF + 0x340                  # 15 words: the seq, then the 7 words as low / high halves
-MBX_DUE = LINK_BUF + 0x380                    # 1: the next idle packet is the answer
+# 2026-12-12 (measured on the DN2: the peek never answered, the monitor's rep[] held a stranger's halves): MBX_UNITS and
+# MBX_DUE were at LINK_BUF + 0x340 / + 0x380, INSIDE the receive packet's 256 decoded units (LINK_BUF + 4 u, u = 0..255:
+# units 208..224); every packet the ColdFire sends overwrote them with its units (pool words 102..110: the TX page's stale
+# halves) before the idle choice ran: the answer was gone and a nonzero unit 224 sent junk MBX packets. The SHARC runner's
+# mbxdsp step fed no receive packet, so it never saw it (its runs RX and R9 now do). Now in mbx.asm's own block, after its
+# code (dnfw.waverider.dsp.MBX_DATA_DM: MBX_DM + 0x280 .. + 0x2E0, zeros at load), which nothing else writes.
+MBX_UNITS = 0x2E0480                          # 15 words: the seq, then the 7 words as low / high halves
+MBX_DUE = MBX_UNITS + 0x3C                    # 1: the next idle packet is the answer
+MBX_RAW = MBX_UNITS + 0x40                    # 7 words: kind 2's registers, staged
 MBX_WORDS = 7
 LV_CH = 25                                  # 0..15 tracks, 16..18 the returns (Overbridge scale), 19 / 20 the analog
                                             # outputs L / R, 21 the input, 22 / 23 Overbridge / USB main L / R (TX

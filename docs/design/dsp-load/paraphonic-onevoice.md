@@ -295,7 +295,8 @@ The runner and the model always had the row in place before the note-on, so they
 
 **The change** (the User: "shouldnt voice just one dsp voice if one exist already?"): the row travels with the voice.
 - The ColdFire (`csrc/para/one.c` `pv_out`, called every frame from `sl_smooth` after the smoother, as the velocity
-  is) writes each ANALOG 2 or JUNO voice's row into its own frame words: halfword i in frame slot 50 + i (50..61).
+  is; since 2026-12-14 from the end of `mod_eval`, after the LFOs, the matrix's routes and the slides, so nothing writes
+  those words after it: `scripts/emu_pararow.py`, gate step `pararow`) writes each ANALOG 2 or JUNO voice's row into its own frame words: halfword i in frame slot 50 + i (50..61).
   These are FM TONE's records (SYN group); none of our machines reads them (ours: 25..49 and the velocity's 62).
   Stock voices are not written (the v0.14..v0.19 lesson above: only our machine types' voices).
 - The DSP's pass copies a looked-at slot's frame words into its row (`_row_from_frame`) and reads the row as before.

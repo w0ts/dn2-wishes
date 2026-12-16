@@ -76,6 +76,31 @@ def norm_cmd(cmd, work: pathlib.Path) -> list[str]:
     return [_norm(str(c), work).replace(w + os.sep, "@WORK" + os.sep) for c in cmd]
 
 
+# 2026-12-15: an option whose value is a file the step WRITES. ship_gate hashed every .py/.json on a step's command
+# line as an input, the SHARC parts' --out record (out/memmap/part_X.json) too; a pass made where that file did
+# not exist yet (gate_parallel's own copy of the tree) then never matched in the merged tree, and the 1.1.0 full
+# run ran 46 passed parts again, one after another (about 23 h)
+OUTPUT_FLAGS = ("--out",)
+
+
+def argv_inputs(cmds, root: pathlib.Path, work: pathlib.Path) -> dict[str, str]:
+    """the .py/.json files named on CMDS' command lines that the step reads: under ROOT, not under WORK, and
+    not the value of an OUTPUT_FLAGS option -> {resolved path: 'f:' + sha256}"""
+    out: dict[str, str] = {}
+    work_r = pathlib.Path(work).resolve()
+    for c in cmds:
+        args = list(c) if isinstance(c, (list, tuple)) else [c]
+        for i, x in enumerate(args):
+            if i and isinstance(args[i - 1], str) and args[i - 1] in OUTPUT_FLAGS:
+                continue
+            if isinstance(x, (str, pathlib.Path)) and str(x).endswith((".py", ".json")):
+                f = pathlib.Path(x)
+                f = (f if f.is_absolute() else root / f).resolve()
+                if f.is_file() and f.is_relative_to(root) and not f.is_relative_to(work_r):
+                    out[str(f)] = "f:" + hashlib.sha256(f.read_bytes()).hexdigest()
+    return out
+
+
 def _under(path: str, roots) -> bool:
     return any(path == r or path.startswith(r.rstrip(os.sep) + os.sep) for r in roots)
 
@@ -221,6 +246,7 @@ def inputs(trace_dir: pathlib.Path, work: pathlib.Path, logs: pathlib.Path) -> d
     """The traces under TRACE_DIR -> {path (normalised): 'f:sha' | 'd:sha' | 'x:sha'}."""
     reads, written, dirs, progs, pys = set(), set(), set(), set(), set()
     x_items, scratch, gcc_reads, gfail, natives, dlopened = [], [], [], [], {}, set()
+    moved: list = []
     for t in trace_dir.glob("trace-*.jsonl"):
         for line in t.read_text().splitlines():
             try:
@@ -250,6 +276,17 @@ def inputs(trace_dir: pathlib.Path, work: pathlib.Path, logs: pathlib.Path) -> d
                 natives[item] = None
             elif kind == "dl":
                 dlopened.add(item)
+            elif kind == "mv":
+                moved.append(item)
+    # 2026-12-13: a file moved onto its name (os.rename, os.replace) was written by the step when the step wrote what
+    # was moved (NAME.tmp written, then moved onto NAME); a move of anything else writes nothing (its reads stay in)
+    grew = True
+    while grew:
+        grew = False
+        for src, dst in moved:
+            if src in written and dst not in written:
+                written.add(dst)
+                grew = True
     # 2026-11-16: the step's own temporary folder (ship_gate.run: made empty for the step, TMPDIR) is left out
     # only when every program the step ran is accounted for (_program_inputs: what they read is in the record);
     # what is there was then made by the step, from its inputs. Otherwise it stays in, as before

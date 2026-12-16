@@ -224,8 +224,8 @@ def main() -> int:
         if st != 4:
             fails.append(f"ERASE before LIVE ON: status {st}, not 4")
         st, d = rx(44, bytes([1, 1]))
-        if st != 0 or d[0] != 16 or len(d) != 131:
-            fails.append(f"LIVE ON: status {st}, protocol {d[:1].hex()} (16 expected), {len(d)} bytes (131 expected)")
+        if st != 0 or d[0] != 17 or len(d) != 131:
+            fails.append(f"LIVE ON: status {st}, protocol {d[:1].hex()} (17 expected), {len(d)} bytes (131 expected)")
         # (op 3 ADD and 4 REMOVE are STEP ops since stage 14, 29cba126; 5 / 6 are STEP MUTE's queue ops, which STEP refuses)
         for bad in (bytes([16, 0, 1, 0, 0, 0]), bytes([0, 0, 5, 0, 1, 1]), bytes([0, 0, 2, 128, 1, 1]),
                     bytes([0, 0, 2, 60, 0, 1]), bytes([0, 0, 2])):

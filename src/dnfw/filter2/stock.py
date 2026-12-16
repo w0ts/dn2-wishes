@@ -17,7 +17,8 @@ step, as 0x1c2b56..0x1c2b73).
 FILTER 2 makes the same floats from its 7-bit knobs (k << 8; FREQ its 15-bit word), its envelope's level (design.ELVL,
 stock's law bit for bit: the f2env step), the same law, the same arm, the same functions, on its own state in DDR
 (design.STOCK_DDR): initialised by the type's own init as stock's boot does it when the slot takes the type (a comb:
-its ring cleared first, a chunk a block, then the init without its clear), then stock's reset, as stock does it on a
+the init without its ring clear: the rings are zero from the DSP image's load, as stock's boot clears its own,
+and never cleared again, 2026-12-10), then stock's reset, as stock does it on a
 change of type. LEGACY renders into design.LEG_SCR, then stock's crossfade into X. Proof: the f2stock step holds
 FILTER 2's filtered block and state to filter 1's, bit for bit, with the same values and input.
 """
@@ -47,8 +48,7 @@ TYPES = {
 }
 BUILT = (1, 2, 3, 4, 5, 6)                      # the types this build runs (the rest: the slot left dry)
 assert max(t["stride"] for t in TYPES.values()) <= D.STOCK_STRIDE and TYPES[5]["stride"] <= D.LEG_XF
-COMB_UPDATE = 0xB80E82                          # the comb's init after its ring clear (b80575: (state, FS))
-CLR_STEPS = D.RING_WORDS // D.CLR_CHUNK         # a comb ring's chunks (one a block)
+COMB_UPDATE = 0xB80E82                          # the comb's init after its ring clear in stock's (b80575: (state, FS))
 LEG_K_FRAME = -21                               # the chain's frame word whose pointer holds LEGACY's ramp factor (the
                                                 # arm's F14 = DM(DM(I6 - 21)), 0x1c981b)
 
@@ -172,8 +172,10 @@ def _comb_arm(p: Prog) -> None:
     p.fconst(12, 0.0)
     p.fop(12, 6, "MAX", 12)
     p.fconst(5, 1.0)
-    p.fop(12, 12, "MIN", 5)
-    p.st(C["gout"], 12)                          # (the fdbk, kept a moment)
+    p.fop(12, 12, "MIN", 5)                      # R12: the fdbk, untouched until the setup's call
+    # 2026-12-10 (the User's DN2: FILTER 2 COMB - / COMB + exactly -180 dBFS on FM TONE, every note): the fdbk was kept
+    # in C[gout] a moment, the output gain _mix reads after the filter: the comb's output was X x FDBK, 0.0 at FDBK 0
+    # (scripts/sharc_f2switch_step.py, slots 7 and 8). Kept in R12, which nothing below writes
     p.ld(15, C["xn"])
     p.iconst(8, COMB_INV)
     p.fop(8, 15, "*", 8)
@@ -194,7 +196,6 @@ def _comb_arm(p: Prog) -> None:
     p.fop(2, 2, "MAX", 11)
     p.fconst(13, 1.0)
     p.fop(8, 2, "MIN", 13)
-    p.ld(12, C["gout"])
     p.ld(4, C["st"])
     p.ld(1, C["lvl"])                            # the sign
     p.ld(3, C["gv"])
@@ -335,8 +336,8 @@ def _init(p: Prog, t: int) -> None:
 
 
 def _comb_init(p: Prog) -> None:
-    """the comb's init 0xb80575 on C[st] without its ring clear (0xb80546's loop: our ring is cleared before, a chunk a
-    block, _comb_clear), FS the engine's first word: its ring (word 16) ours, words 10 12 14 0, 11 = 2000.0, then
+    """the comb's init 0xb80575 on C[st] without its ring clear (0xb80546's loop: our rings are zero from the DSP
+    image's load, dsp._f2_rings, and keep what the voice's comb last wrote, as stock's do), FS the engine's first word: its ring (word 16) ours, words 10 12 14 0, 11 = 2000.0, then
     b80e82(state, FS), then 5 = 0, 3 = 4 = word 10, 7 = 8 = 32, 6 = 0.995, 9 = 1/32. (0xb80546 also zeroes the word
     68 words on, past the comb's 18: in our slot's 0x130 B, unused, left out.)"""
     p.ld(4, C["st"])
@@ -370,50 +371,6 @@ def _comb_init(p: Prog) -> None:
     p.sti(9, 1, 0)
 
 
-def _comb_clear(p: Prog, dry: str) -> None:
-    """a COMB type (4, 6) whose ring is not clear yet (CLR > 0, set on taking the type): CLR > 1, the next chunk of
-    CLR_CHUNK words cleared and the slot left dry (a jump to DRY); CLR = 1, the comb's init (_comb_init) and its reset
-    this block. R5: the type"""
-    p.iconst(12, 2)
-    p.iop(0, 5, "OR", 12)
-
-    def comb():
-        p.ld(8, C["sp"])
-        p.seti(2, 8)
-        p.ldi(0, D.CLR, 2)
-
-        def pending():
-            def chunk():
-                p.iconst(12, -1)
-                p.iop(8, 12, "+", 0)
-                p.sti(D.CLR, 2, 8)
-                p.iconst(12, CLR_STEPS + 1)      # the chunk's index: CLR_STEPS + 1 - CLR
-                p.iop(1, 12, "-", 0)
-                p.lsh(1, 1, 2 + (D.CLR_CHUNK.bit_length() - 1))
-                p.ld(0, C["s"])
-                p.lsh(0, 0, 15)
-                p.iconst(12, D.RING_DDR)
-                p.iop(0, 12, "+", 0)
-                p.ipass(8, 0)
-                p.iop(8, 8, "+", 1)
-                p.seti(3, 8)
-                p.iconst(0, 0)
-                p.loop_hw(D.CLR_CHUNK // 2, lambda: (p.stpost(3, 0), p.stpost(3, 0)))
-                p.jump("", dry)
-
-            def last():
-                p.iconst(0, 0)
-                p.sti(D.CLR, 2, 0)
-                _comb_init(p)
-                p.iconst(0, 1)
-                p.st(C["hcnt"], 0)
-            p.iconst(12, 1)
-            p.if_(0, "GT", 12, chunk, last, kind="i")
-        p.ifz(0, "NE", pending)
-    p.iconst(12, 6)
-    p.if_(0, "EQ", 12, comb, kind="i")
-
-
 def _tcall(p: Prog, key: str, pushes=(), reserve: bool = False) -> None:
     """_ccall of the slot's type's function KEY (reset, render): the arguments pushed once, then per BUILT type a
     test and a direct CJUMP returning right after itself, then a jump on (the runner pairs every return with its
@@ -439,11 +396,11 @@ def _tcall(p: Prog, key: str, pushes=(), reserve: bool = False) -> None:
         p.raw("      R0 = DM(I7, M6);")
 
 
-def run(p: Prog, dry: str) -> bool:
+def run(p: Prog) -> bool:
     """the slot's stock filter (TYPE 1..6 in C[typ]; the record floats made, stock.floats) over design.X (its input
     there already): emit mode only (-> True); run mode leaves the slot (-> False). A jump to DRY leaves the slot as it
-    is (a comb ring still being cleared). The slot's state at STOCK_DDR + 0x130 s, then one path: on a new type its
-    init (a comb: its ring's clear first, a chunk a block), the setup arm, on a new type or a block after a note stock's
+    is. The slot's state at STOCK_DDR + 0x130 s, then one path: on a new type its init (a comb: without its ring's clear,
+    the rings zero from the DSP image's load), the setup arm, on a new type or a block after a note stock's
     reset, the render (LEGACY: into LEG_SCR, then its crossfade into X)"""
     if p.run:
         return False
@@ -456,11 +413,11 @@ def run(p: Prog, dry: str) -> bool:
     p.iconst(12, D.STOCK_DDR)
     p.iop(1, 12, "+", 8)
     p.st(C["st"], 1)
-    _go(p, dry)
+    _go(p)
     return True
 
 
-def _go(p: Prog, dry: str) -> None:
+def _go(p: Prog) -> None:
     _law(p)
     p.iconst(0, 0)
     p.st(C["hcnt"], 0)
@@ -469,8 +426,18 @@ def _go(p: Prog, dry: str) -> None:
     p.ldi(9, D.TTAG, 2)
     p.ld(12, C["typ"])
 
-    def changed():                               # a new type: its state initialised as stock's boot does it (a comb:
-        p.sti(D.TTAG, 2, 12)                     # its ring cleared first, _comb_clear)
+    def changed():                               # a new type: its state initialised as stock's boot does it
+        p.sti(D.TTAG, 2, 12)
+        # 2026-12-10 (the User's DN2: the whole unit silent after FILTER 2 SEL's preview passed LEGACY LP/HP): stock's
+        # inits write only some of a type's words and its render reads others its boot left zero (LEGACY's crossfade
+        # start words, LEG_XF + 4 and + 0x20; a comb's, word 13 among them, not pinned word by word). Here they held
+        # whatever the slot's DDR held (another type's words, or the unit's memory): one NaN there, one block of NaN
+        # on the track, and the send FX kept it. The slot's whole state is zeroed first, as stock's is when its boot
+        # inits it (scripts/sharc_f2switch_step.py)
+        p.ld(8, C["st"])
+        p.seti(3, 8)
+        p.iconst(0, 0)
+        p.loop_r(11, D.STOCK_STRIDE // 4, lambda: p.stpost(3, 0))
         p.iconst(0, 1)
         p.st(C["hcnt"], 0)
         p.ld(5, C["typ"])
@@ -480,17 +447,13 @@ def _go(p: Prog, dry: str) -> None:
             p.ld(5, C["typ"])
         p.iconst(12, 2)
         p.iop(0, 5, "OR", 12)
-
-        def comb():
-            p.ld(8, C["sp"])
-            p.seti(2, 8)
-            p.iconst(0, CLR_STEPS + 1)
-            p.sti(D.CLR, 2, 0)
+        # 2026-12-10 (the User's DN2: FILTER 2 COMB - / + clicked on each voice's first note after the type was taken:
+        # the slot was left dry 16 blocks, 10.7 ms, while its ring was cleared, then the comb cut in). As stock: its
+        # rings are zero from the DSP image's load at power-on (dsp.ddr_spans) and are never cleared again; a voice
+        # taking a comb type runs the comb's init (without the clear) at once
         p.iconst(12, 6)
-        p.if_(0, "EQ", 12, comb, kind="i")
+        p.if_(0, "EQ", 12, lambda: _comb_init(p), kind="i")
     p.if_(9, "NE", 12, changed, kind="i")
-    p.ld(5, C["typ"])
-    _comb_clear(p, dry)
     p.ld(0, C["tn"])                             # a note on the slot a block ago: stock reset its filters (0x1c9642)
     p.ld(1, C["s"])
     p.iconst(12, 0)

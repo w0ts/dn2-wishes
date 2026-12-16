@@ -7,23 +7,27 @@ is its word usbfs_saved (and the mode word) set by hand, the USB clock is 0xF8 w
 at each un_poll, and a stock dialog is un_poll's argument forced to 1.
 
     role       LIVE ON {1, 2} (protocol 15, jank as the DAC): status 0, LIVE STATUS protocol 15 with byte 1 = 2, a MIXER request
-               answered (not status 4: live control on without a Launchpad), no note push; {1, 8}: status 2; {1, 0}: off
+               answered (not status 4: live control on without a Launchpad), no note push; {1, 16}: status 2 (bit 4 is no role; bit 3 is
+               LC_DACVOL since protocol 17); {1, 0}: off
                as before (an older jank)
     jank       each transition shows its text once in live control's MESSAGE box (msg.c lc_msg_local called with it, and
                the box on the glass: its frame, the text's columns its width in the font, centred; one screen of each
                text, usbnote_box_*): JANK ON, LAUNCHPAD (LIVE ON 1), JANK ON again (LIVE ON 2), JANK OFF (LIVE OFF,
                after 2 s); none again while nothing changes
     debounce   LIVE OFF then LIVE ON within 0.2 s: nothing; the switch word set, cleared and set again within 0.1 s: one
-    audio      the automatic switch: USB AUDIO+MIDI once; back to the saved mode: USB OVERBRIDGE (6) / USB MIDI (2) once;
-               the menu's own choice afterwards: nothing
+    audio      the automatic switch: USB CUE once; back to the saved mode: USB OVERBRIDGE (6) / USB MIDI (2) once;
+               the menu's own choice afterwards: nothing; switched from a saved USB AUDIO/MIDI (5, the mode word kept):
+               USB CUE once, back: USB AUDIO/MIDI once
     clock      clock bytes coming in over USB: USB CLOCK IN once, none while it goes on, none when it stops, once again
                when it starts after 2 s; active sensing (0xFE) alone: nothing
     dialog     a stock dialog up: a change waits (no note); the dialog gone: shown once
-    menu       SETTINGS > SYSTEM > USB CONFIG (csrc/devtest/usbcfg.S dt_usb_audio_label): the switch off, USB AUDIO/MIDI's
-               label is stock's ("USB AUDIO/MIDI"); on, "AUDIO+MIDI (JANK)", ending 2 px or more before its box; only that
-               label's pixels change, the boxes (the saved setting) stay, the setting and the switch are never written
-               by the menu; off again, the screen as before; the switch's note box over the open list. Screens
-               usbnote_menu_off / _note / _switched / _back (out/coupled)
+    menu       SETTINGS > SYSTEM > USB CONFIG (2026-12-05, USB CUE; csrc/devtest/usbcfg.c): the build's own rebuild makes
+               five rows (OVERBRIDGE, USB MIDI, USB AUDIO/MIDI, USB CUE, REMOTE CONTROL); in each state the labels and
+               the ONE ticked box (the active row, read on the glass): saved MIDI / OVERBRIDGE / AUDIO/MIDI tick their
+               row; USB CUE chosen (setting 2 + WSET bit 12) ticks USB CUE; the automatic switch (from 6, and from 5)
+               ticks "USB CUE (AUTO)" and writes nothing; the host gone, the saved row again; the switch's note box over
+               the open list; hook S (stock's setter, as a row's YES calls it) forgets the switch and clears bit 12;
+               USB CUE's own choice (usbcue_choose) sets 2 + bit 12. Screens usbnote_menu_* (out/coupled)
 
 Usage (bench): python -u scripts/emu_usb_notice.py --build X.syx --stock-image STOCK.syx --snapshot S [--json OUT]"""
 
@@ -45,14 +49,17 @@ L9 = importlib.import_module("emu_live_ctl9")          # its SETTINGS walk (keys
 
 MODE = 0x4058F2A8                                       # stock's USB mode word
 RT_NEXT, RT_RING = 0x445090A4, 0x4664C404               # the USB MIDI parser's real-time ring: next slot, 256 x 4 bytes
-KINDS = ("", "JANK ON", "LAUNCHPAD", "JANK OFF", "USB AUDIO+MIDI", "USB OVERBRIDGE", "USB MIDI", "USB CLOCK IN")
+KINDS = ("", "JANK ON", "LAUNCHPAD", "JANK OFF", "USB CUE", "USB OVERBRIDGE", "USB MIDI", "USB CLOCK IN", "USB AUDIO/MIDI")
 STR_CTOR = 0x401CEAB8                                   # std::string(s, alloc): the labels build theirs with it
 STOCK_LABELS = (0x40104782, 0x401047FA)                 # USB CONFIG's three label invokers (OVERBRIDGE, USB MIDI, USB AUDIO/MIDI)
 SETTING_GET = 0x400BB798                                # USB CONFIG's saved setting: 0 MIDI, 1 OVERBRIDGE, 2 AUDIO/MIDI
+SETTING_PUT = 0x400BB7BA                                # its setter (the rows' YES / turn; hook S at its entry)
+SETTING_BYTE = 0x405CE898                               # the saved byte itself
+SET_USBCUE = 0x1000                                     # WSET bit 12: USB CUE (jump.c set_bits)
 USB_REBUILD = 0x40104F42                                # UsbConfigMenuView::rebuild (view): its items made again
 OB_DRAW = 0x40104C88                                    # OVERBRIDGE's box draw (functor, item, bitmap, x, y): **functor = the view
-ROW3 = (26, 37)                                         # USB AUDIO/MIDI's row on the glass (y), its label from x 42, its box
-LABEL_X, BOX_X = 40, 111                                           # from x 111 (measured 2026-12-02: the box's pixels 112..118)
+ROW_H = 13                                              # USB CONFIG's rows on the glass: row k y 13k .. 13k + 12, its box
+BOX_X = 111                                             # from x 111 (measured 2026-12-02: the box's frame x 112..118)
 
 
 def box_on_glass(c, lay, mk, text):
@@ -77,17 +84,18 @@ class MenuKeys(L9.Rig):
 
 
 def menu_part(r, check, report) -> None:
-    """SETTINGS > SYSTEM > USB CONFIG: USB AUDIO/MIDI's label with the automatic switch off, on, off again"""
+    """SETTINGS > SYSTEM > USB CONFIG (2026-12-05, USB CUE): the five rows, the tick on the ACTIVE row in each state, the
+    labels, hook S (a row chosen by hand) and USB CUE's own choice"""
     c, lay = r.c, r.lay
     mk = MenuKeys(r)
-    ours = lay["dt_usb_audio_label"]
+    cue_label = lay["dt_usb_cue_label"]
     made: list[str] = []
 
     def on_ctor(uc_, address, size, user):
-        """the strings USB CONFIG's labels are built from (the caller one of the three, or ours)"""
+        """the strings USB CONFIG's labels are built from (the caller one of stock's three, or USB CUE's)"""
         sp = uc_.reg_read(r.K.UC_M68K_REG_A7)
         ret, _dest, s = struct.unpack(">3I", bytes(uc_.mem_read(sp, 12)))
-        if STOCK_LABELS[0] <= ret < STOCK_LABELS[1] or ours <= ret < ours + 0x40:
+        if STOCK_LABELS[0] <= ret < STOCK_LABELS[1] or cue_label <= ret < cue_label + 0x40:
             made.append(bytes(uc_.mem_read(s, 32)).split(b"\0")[0].decode("latin-1"))
     from unicorn import UC_HOOK_CODE
     c.uc.hook_add(UC_HOOK_CODE, on_ctor, begin=STR_CTOR, end=STR_CTOR)
@@ -98,7 +106,8 @@ def menu_part(r, check, report) -> None:
         sp = uc_.reg_read(r.K.UC_M68K_REG_A7)
         store = struct.unpack(">I", bytes(uc_.mem_read(sp + 4, 4)))[0]
         view["at"] = c.long(c.long(store))
-    c.uc.hook_add(UC_HOOK_CODE, on_draw, begin=OB_DRAW, end=OB_DRAW)
+    for va in (OB_DRAW, lay["dt_usb_draw_ob"]):        # stock's (the snapshot's items), then ours
+        c.uc.hook_add(UC_HOOK_CODE, on_draw, begin=va, end=va)
     c.machine.flush()
 
     def labels():
@@ -106,24 +115,57 @@ def menu_part(r, check, report) -> None:
         made.clear()
         return out
 
-    def drawn(ls, want):                                # every draw of the list (DOWN and UP draw it once each)
-        return bool(ls) and len(ls) % 3 == 0 and all(ls[k:k + 3] == want for k in range(0, len(ls), 3))
+    def drawn(ls, want):                                # every draw of the list (each key draws it once)
+        n = len(want)
+        return bool(ls) and len(ls) % n == 0 and all(ls[k:k + n] == want for k in range(0, len(ls), n))
 
-    def row(g, y0, y1):
-        return {(x, y) for x, y in g if y0 <= y <= y1}
-
-    def redraw():                                       # DOWN then UP: the cursor where it was, every row drawn again
-        mk.tap(L9.K_DOWN, 16)
+    def redraw():                                       # UP then DOWN: the cursor back on USB CUE, every row drawn
         mk.tap(L9.K_UP, 16)
+        mk.tap(L9.K_DOWN, 16)
         c.periods(60)
+
+    def ticks():
+        """the boxes of rows 0..3 (measured on the stage-1 screens, the list unscrolled with the cursor on row 3: the frame
+        x 112..118, y 13k + 2 .. 13k + 8; the cursor's row inverted, x 110 lit): the pixels inside the frame (x 113..117,
+        y 13k + 3 .. 13k + 7) that differ from the row's ground: none in an empty box, its tick in a ticked one"""
+        g = mk.glass()
+        n = []
+        for k in range(4):
+            inv = (BOX_X - 1, ROW_H * k + 5) in g
+            n.append(sum(1 for x in range(BOX_X + 2, BOX_X + 7) for y in range(ROW_H * k + 3, ROW_H * k + 8)
+                         if ((x, y) in g) != inv))
+        return [k for k in range(4) if n[k]], n
 
     def setting():
         return c.call(SETTING_GET)[0] & 0xFF
 
+    def put(saved=None, mode=None, byte=None, bit=None):
+        if saved is not None:
+            c.poke(lay["usbfs_saved"], struct.pack(">I", saved))
+        if mode is not None:
+            c.poke(MODE, struct.pack(">I", mode))
+        if byte is not None:
+            c.poke(SETTING_BYTE, bytes([byte]))
+        if bit is not None:
+            b = c.long(lay["set_bits"])
+            c.poke(lay["set_bits"], struct.pack(">I", b | SET_USBCUE if bit else b & ~SET_USBCUE))
+        c.machine.flush()
+
+    def state(name, want_labels, want_tick, what):
+        r.run(4200)                                     # a switch note (0.5 s settled, 2 s shown) up and gone
+        labels()
+        redraw()
+        ls = labels()
+        tk, n = ticks()
+        png = r.c.panel.screen("usbnote_menu_" + name)
+        report["menu_" + name] = {"labels": ls[:4], "ticked": tk, "box_pixels": n, "png": png}
+        check(f"menu: {what}: labels {want_labels}, the tick on row {want_tick} alone",
+              drawn(ls, want_labels) and tk == [want_tick], f"labels {ls[:4]}, ticked {tk}, box pixels {n}")
+
     r.rx(44, bytes([2]))                                # live control off, its JANK OFF note come and gone first (2 + 2 s)
     r.run(6600)
-    m0 = struct.unpack(">I", c.read(MODE, 4))[0]
-    saved = m0 if m0 in (2, 6) else 6
+    m0 = c.long(MODE)
+    set0, bits0 = setting(), c.long(lay["set_bits"])
     fails: list = []
     if not L9.open_settings(mk, fails):
         check("menu: SETTINGS opened", False, str(fails))
@@ -137,64 +179,68 @@ def menu_part(r, check, report) -> None:
     labels()
     mk.tap(L9.K_YES, 16)                                # USB CONFIG
     c.periods(200)
-    # the snapshot was booted by stock: USB CONFIG's items (their label functions) are stock's; the build's own rebuild
-    # makes them at boot on the unit, so it is asked once here, the list open (as emu_live_ctl9 asks SETTINGS')
-    cur = c.call(c.long(c.long(view["at"]) + 0x24), view["at"])[0] & 0xFFFFFFFF if view["at"] else None
+    # the snapshot was booted by stock: USB CONFIG's items are stock's; the build's own rebuild makes them at boot on the
+    # unit, so it is asked once here, the list open (as emu_live_ctl9 asks SETTINGS')
     if view["at"]:
         c.call(USB_REBUILD, view["at"])
     c.periods(60)
-    cur1 = c.call(c.long(c.long(view["at"]) + 0x24), view["at"])[0] & 0xFFFFFFFF if view["at"] else None
-    check("menu: USB CONFIG's own rebuild asked (the build's items), the cursor kept, no fault",
-          bool(view["at"]) and cur == cur1 and not c.faults(), f"view {view['at']:#x}, cursor {cur} -> {cur1}")
-    labels()
-    redraw()
-    off_labels, set0 = labels(), setting()
-    g_off = mk.glass()
-    r.c.panel.screen("usbnote_menu_off")
-    check("menu: USB CONFIG drawn, switch off: stock's three labels", drawn(off_labels, ["OVERBRIDGE", "USB MIDI", "USB AUDIO/MIDI"]),
-          f"labels {off_labels}, setting {set0}, mode {m0}")
-    # the switch on (as usbfs.c makes it: the saved mode kept, the mode word 5); its note comes and goes first
-    c.poke(lay["usbfs_saved"], struct.pack(">I", saved))
-    c.poke(MODE, struct.pack(">I", 5))
-    c.machine.flush()
+    check("menu: USB CONFIG's own rebuild asked (the build's five items), no fault",
+          bool(view["at"]) and c.long(lay["dt_usb_items"]) >= 2 and not c.faults(),
+          f"view {view['at']:#x}, items added {c.long(lay['dt_usb_items'])}")
+    for _ in range(5):
+        mk.tap(L9.K_UP, 16)                             # the top row, then down to USB CUE (row 3: the list unscrolled)
+    for _ in range(3):
+        mk.tap(L9.K_DOWN, 16)
+    c.periods(60)
+    stock4 = ["OVERBRIDGE", "USB MIDI", "USB AUDIO/MIDI", "USB CUE"]
+    auto4 = ["OVERBRIDGE", "USB MIDI", "USB AUDIO/MIDI", "USB CUE (AUTO)"]
+    put(saved=0, mode=2, byte=0, bit=False)
+    state("midi", stock4, 1, "saved USB MIDI (setting 0)")
+    put(mode=6, byte=1)
+    state("off", stock4, 0, "saved OVERBRIDGE (setting 1)")
+    put(mode=5, byte=2)
+    state("audio", stock4, 2, "saved USB AUDIO/MIDI (setting 2, WSET bit 12 off)")
+    put(bit=True)
+    state("cue", stock4, 3, "USB CUE chosen (setting 2 + WSET bit 12)")
+    put(bit=False, byte=1, mode=5, saved=6)
     r.run(1200)                                         # its note: 0.5 s settled, then 2 s in the box, over the list
-    note_ok, note_how = box_on_glass(c, lay, mk, "USB AUDIO+MIDI")
+    note_ok, note_how = box_on_glass(c, lay, mk, "USB CUE")
     r.c.panel.screen("usbnote_menu_note")
-    check("menu: the switch's note box drawn over the open USB CONFIG list", note_ok, note_how)
-    r.run(3000)
-    report["menu_redrawn_by_itself"] = labels()
-    check("menu: switched while the list is open: redrawn by itself (the note's box up and gone), the label says it",
-          "AUDIO+MIDI (JANK)" in report["menu_redrawn_by_itself"], f"labels drawn {report['menu_redrawn_by_itself']}")
-    redraw()
-    on_labels = labels()
-    g_on = mk.glass()
-    r.c.panel.screen("usbnote_menu_switched")
-    check("menu: switched: USB AUDIO/MIDI's label says AUDIO+MIDI (JANK), the others stock's",
-          drawn(on_labels, ["OVERBRIDGE", "USB MIDI", "AUDIO+MIDI (JANK)"]), f"labels {on_labels}")
-    xs = sorted(x for x, y in row(g_on, *ROW3) if LABEL_X <= x < BOX_X)
-    report["menu_label_cols"] = [xs[0], xs[-1]] if xs else None
-    check("menu: the switched label fits its row (ends 2 px or more before the box)", bool(xs) and xs[-1] <= BOX_X - 2,
-          f"columns {report['menu_label_cols']}, box from {BOX_X}")
-    changed = g_on ^ g_off
-    outside = {(x, y) for x, y in changed if not (ROW3[0] <= y <= ROW3[1] and LABEL_X <= x < BOX_X)}
-    check("menu: only that label's pixels changed (the boxes, the saved setting's, as before)", bool(changed) and not outside,
-          f"{len(changed)} pixels differ, {len(outside)} outside the label")
+    check("menu: the switch's note box (USB CUE) drawn over the open USB CONFIG list", note_ok, note_how)
+    state("switched", auto4, 3, "the automatic switch on, saved OVERBRIDGE (mode 5, usbfs_saved 6): USB CUE (AUTO)")
     check("menu: the menu wrote neither the setting nor the switch",
-          setting() == set0 and c.long(lay["usbfs_saved"]) == saved and c.long(MODE) == 5,
-          f"setting {setting()} (was {set0}), saved {c.long(lay['usbfs_saved'])}, mode {c.long(MODE)}")
-    # off again: the saved mode back (as usbfs_unplug does)
-    c.poke(lay["usbfs_saved"], bytes(4))
-    c.poke(MODE, struct.pack(">I", m0))
+          setting() == 1 and c.long(lay["usbfs_saved"]) == 6 and c.long(MODE) == 5,
+          f"setting {setting()}, saved {c.long(lay['usbfs_saved'])}, mode {c.long(MODE)}")
+    put(saved=0, mode=6)
+    state("back", stock4, 0, "the host gone (usbfs_saved 0, mode 6): OVERBRIDGE again")
+    put(byte=2, mode=5, saved=5)
+    state("switched5", auto4, 3, "the automatic switch on a saved USB AUDIO/MIDI (usbfs_saved 5)")
+    # hook S: stock's setter (as the rows' YES / turn call it) forgets the switch and clears the bit; the mode word is not
+    # touched by the setter itself (the YES's own mode switch follows it in stock's code)
+    hands0 = c.long(lay["usbcue_hands"])
+    put(bit=True)
+    c.call(SETTING_PUT, 1)
+    c.periods(20)
+    check("menu: hook S: stock's setter (a row by hand, OVERBRIDGE) -> setting 1, the switch forgotten, WSET bit 12 off",
+          setting() == 1 and c.long(lay["usbfs_saved"]) == 0 and not c.long(lay["set_bits"]) & SET_USBCUE and
+          c.long(lay["usbcue_hands"]) == hands0 + 1,
+          f"setting {setting()} saved {c.long(lay['usbfs_saved'])} bits {c.long(lay['set_bits']):#x} hands "
+          f"{c.long(lay['usbcue_hands']) - hands0}")
+    # USB CUE's own choice (its YES): stock's setter 2 (hook S), the bit, mode 5: with the mode already 5 stock's switch
+    # does nothing (no new enumeration), so it is called here directly
+    put(mode=5, saved=6)
+    c.call(lay["usbcue_choose"])
+    c.periods(20)
+    check("menu: USB CUE's YES (usbcue_choose, mode 5 already) -> setting 2, WSET bit 12 on, the switch forgotten, mode 5",
+          setting() == 2 and c.long(lay["set_bits"]) & SET_USBCUE and c.long(lay["usbfs_saved"]) == 0 and c.long(MODE) == 5
+          and not c.faults(), f"setting {setting()} bits {c.long(lay['set_bits']):#x} saved {c.long(lay['usbfs_saved'])} "
+          f"mode {c.long(MODE)}")
+    state("chosen", stock4, 3, "after USB CUE's YES")
+    # back as the snapshot was
+    put(saved=0, mode=m0, byte=set0)
+    c.poke(lay["set_bits"], struct.pack(">I", bits0))
     c.machine.flush()
-    r.run(4200)
-    labels()
-    redraw()
-    back_labels = labels()
-    g_back = mk.glass()
-    r.c.panel.screen("usbnote_menu_back")
-    check("menu: switch off again: stock's label, the screen as before",
-          drawn(back_labels, ["OVERBRIDGE", "USB MIDI", "USB AUDIO/MIDI"]) and g_back == g_off,
-          f"labels {back_labels}, {len(g_back ^ g_off)} pixels differ")
+
 
 
 def main() -> int:  # noqa: C901, PLR0915
@@ -209,7 +255,7 @@ def main() -> int:  # noqa: C901, PLR0915
     c, uc = r.c, r.uc
     from unicorn import UC_HOOK_CODE
     lay = r.lay
-    need = [n for n in ("un_poll", "un_count", "un_last", "usbfs_saved", "lc_on", "lc_rx", "dt_usb_audio_label")
+    need = [n for n in ("un_poll", "un_count", "un_last", "usbfs_saved", "lc_on", "lc_rx", "dt_usb_cue_label", "usbcue_choose", "usbcue_hands", "set_bits")
             if n not in lay]
     if need:
         print(f"FAIL: not in the layout: {need}")
@@ -271,7 +317,7 @@ def main() -> int:  # noqa: C901, PLR0915
         drawn, how = box(KINDS[kind]) if kind else (True, "")
         if kind and kind not in pictured:
             pictured.add(kind)
-            c.panel.screen("usbnote_box_" + KINDS[kind].lower().replace(" ", "_").replace("+", "_"))
+            c.panel.screen("usbnote_box_" + KINDS[kind].lower().replace(" ", "_").replace("+", "_").replace("/", "_"))
         check(what, ok and drawn, f"counts {after[1:]} (wanted {want[1:]}), notes {texts}" + (f"; {how}" if kind else ""))
 
     # -- role: LIVE ON's bit 1 (protocol 15)
@@ -287,8 +333,9 @@ def main() -> int:  # noqa: C901, PLR0915
     check("role: no note push with the DAC role alone", rd32(lay["lc_head"]) == rd32(lay["lc_tail"]),
           f"head {rd32(lay['lc_head'])} (was {head0}), tail {rd32(lay['lc_tail'])}")
     step("jank: nothing more while nothing changes", 2000, 0)
-    s, _ = r.rx(44, bytes([1, 8]))
-    check("role: LIVE ON {1, 8} refused (status 2: bit 3 is no role)", s == 2, f"status {s}")
+    s, _ = r.rx(44, bytes([1, 16]))
+    check("role: LIVE ON {1, 16} refused (status 2: bit 4 is no role; bit 3 is LC_DACVOL since protocol 17)", s == 2,
+          f"status {s}")
     s, _ = r.rx(44, bytes([1, 1]))
     step("jank: LAUNCHPAD once (LIVE ON 1)", 1100, 2)
     s, _ = r.rx(44, bytes([1, 2]))
@@ -310,7 +357,7 @@ def main() -> int:  # noqa: C901, PLR0915
     report["mode0"] = m0
     c.poke(lay["usbfs_saved"], struct.pack(">I", saved))
     c.machine.flush()
-    step(f"audio: USB AUDIO+MIDI once (switched from mode {saved})", 1100, 4)
+    step(f"audio: USB CUE once (switched from mode {saved})", 1100, 4)
     c.poke(lay["usbfs_saved"], bytes(4))
     run(100)
     c.poke(lay["usbfs_saved"], struct.pack(">I", saved))
@@ -320,10 +367,16 @@ def main() -> int:  # noqa: C901, PLR0915
     back = 5 if saved == 6 else 6
     step(f"audio: back to mode {saved}: {KINDS[back]} once", 1100, back)
     c.poke(lay["usbfs_saved"], struct.pack(">I", saved))
-    step("audio: switched again: USB AUDIO+MIDI once more", 1100, 4)
+    step("audio: switched again: USB CUE once more", 1100, 4)
     c.poke(MODE, struct.pack(">I", 2 if saved == 6 else 6))
     c.poke(lay["usbfs_saved"], bytes(4))
     step("audio: the menu's own choice: nothing", 1100, 0)
+    # (2026-12-05) a saved USB AUDIO/MIDI made USB CUE (AUTO) too: the mode word stays 5; back says USB AUDIO/MIDI
+    c.poke(MODE, struct.pack(">I", 5))
+    c.poke(lay["usbfs_saved"], struct.pack(">I", 5))
+    step("audio: USB CUE once (switched from a saved USB AUDIO/MIDI, mode 5 kept)", 1100, 4)
+    c.poke(lay["usbfs_saved"], bytes(4))
+    step(f"audio: back to the saved USB AUDIO/MIDI: {KINDS[8]} once", 1100, 8)
     c.poke(MODE, struct.pack(">I", m0))
 
     # -- clock

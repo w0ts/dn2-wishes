@@ -134,24 +134,28 @@ def a2f() -> dict:
 
 # 2026-11-26 (the User: FILTER 2 = filter 1's filter types + OFF): FILTER 2 runs stock's own filter code a second time
 # per voice slot (Elektron's six) or filter 1's ANALOG machine's slot work (7..11), so its cost is no longer a Python
-# model's: measured in the SHARC runner on the build's DSP (sharc_cost's method, slot 0 ON SER against no FILTER 2
-# words; worktrees/f2full-scratch cost_f2.py, STATE.md "Cost"). FIXED: what FILTER 2 ON adds once (the 16 envelopes,
-# the words' decode, the input and the mix); a type's row is what one voice slot of it adds on top. LEGACY LP/HP is not
-# measured yet: the dearest stock type's (COMB) until it is. The ANALOG types cost filter 1's ANALOG machine's
-# (gen_load_table takes the "A2 ..." rows).
-F2_RUNNER_FIXED = 3_543
-F2_RUNNER = {"MULTI-MODE": 2_570, "LOWPASS 4": 3_007, "EQUALIZER": 2_439, "COMB -": 3_965, "LEGACY LP/HP": 3_965,
-             "COMB +": 3_965}
+# model's: measured in the SHARC runner on the build's DSP.
+# 2026-12-09 (issue #7): every TYPE measured as FILTER 2 itself (scripts/sharc_f2_cost.py, main b1d90b02's DSP: slots
+# 0..3 WaveTone, PAR, RES 127, DRIV 127, ENV 127, MIX 64; 4 slots ON against none ON, the words' MAGIC in both; 1 slot
+# ON splits off the part FILTER 2 ON adds once). By TYPE: (steady, trig) a voice slot, its once-a-block part out.
+# The same on a slot with no note (DIOD 9,302 against 9,301 sounding: wr_f2 runs every ON slot). Until then: the stock
+# types from a SER one-slot run (2,439..3,965, the ON part 3,543), the ANALOG types filter 1's ANALOG machine's model
+# rows (5,702..7,256 with the margin): 1.4..2.6 x under.
+F2_RUNNER_FIXED = 584
+F2_RUNNER = {1: (5_367, 5_785), 2: (5_808, 6_376), 3: (5_236, 5_913), 4: (6_770, 6_917), 5: (5_337, 5_821),
+             6: (6_777, 6_930), 7: (12_436, 12_816), 8: (8_643, 8_712), 9: (8_840, 8_941), 10: (9_155, 9_188),
+             11: (8_194, 8_292)}
 F2_NONE_ON = 1_709          # FILTER 2's pass with no slot ON: its 16 envelopes, in the fixed part (2026-11-29, the SHARC
                             # runner on main b55f0c12: wr_f2's span 1,820 with MAGIC and no ON bit, 111 with no words;
                             # 1,432 was the 2026-11-25 model's)
 
 
 def f2() -> dict:
-    """FILTER 2's rows: "(F2 pass, none ON)" (the fixed part's), "(F2 ON fixed)" and "F2 <stock type>" a voice slot"""
+    """FILTER 2's rows: "(F2 pass, none ON)" (the fixed part's), "(F2 ON fixed)" and "F2 TYPE <t>" a voice slot (the
+    dearer of its steady and its note block, as an engine's voice)"""
     out = {"(F2 pass, none ON)": {"idle": F2_NONE_ON}, "(F2 ON fixed)": {"fixed": F2_RUNNER_FIXED}}
-    for name, c in F2_RUNNER.items():
-        out["F2 " + name] = {"per_voice": c}
+    for t, (steady, trig) in F2_RUNNER.items():
+        out[f"F2 TYPE {t}"] = {"per_voice": max(steady, trig), "steady": steady, "trig": trig}
     return out
 
 

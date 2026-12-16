@@ -22,7 +22,7 @@ wr_mbx.:
       DM(0x2de164) = R9;
       DM(0x2de15c) = I0;
       DM(0x2de160) = I1;
-      R10 = 0x2dfcc0;
+      R10 = 0x2e0480;
       I1 = R10;
       R10 = LSHIFT R9 BY -16;
       DM(I1, M6) = R10;
@@ -57,27 +57,27 @@ wr_mbx_loop.:
 .GLOBAL wr_mbx_regs.;
 wr_mbx_regs.:
       R10 = PCSTKP;
-      DM(0x2dfd10) = R10;
+      DM(0x2e04c0) = R10;
       R10 = PCSTK;
-      DM(0x2dfd14) = R10;
+      DM(0x2e04c4) = R10;
       R10 = I6;
-      DM(0x2dfd18) = R10;
+      DM(0x2e04c8) = R10;
       R10 = I7;
-      DM(0x2dfd1c) = R10;
+      DM(0x2e04cc) = R10;
       R10 = I12;
-      DM(0x2dfd20) = R10;
+      DM(0x2e04d0) = R10;
       R10 = LADDR;
-      DM(0x2dfd24) = R10;
+      DM(0x2e04d4) = R10;
       R10 = CURLCNTR;
-      DM(0x2dfd28) = R10;
-      R10 = 0x2dfd10;
+      DM(0x2e04d8) = R10;
+      R10 = 0x2e04c0;
       I0 = R10;
       R11 = 7;
       JUMP 0x170146;                  // -> wr_mbx_loop.
 .GLOBAL wr_mbx_due.;
 wr_mbx_due.:
       R10 = 1;
-      DM(0x2dfd00) = R10;
+      DM(0x2e04bc) = R10;
       I0 = DM(0x2de15c);
       I1 = DM(0x2de160);
 .GLOBAL wr_mbx_out.;
@@ -88,12 +88,12 @@ wr_mbx_out.:
       JUMP 0x1c9fbc;
 .GLOBAL wr_mbx_pkt.;
 wr_mbx_pkt.:
-      R0 = DM(0x2dfd00);
+      R0 = DM(0x2e04bc);
       R0 = PASS R0;
       IF EQ JUMP 0x1701c1;                  // -> wr_mbx_lk.
       R6 = 0x5a38;
       DM(0x2df980) = R6;
-      R6 = 0x2dfcc0;
+      R6 = 0x2e0480;
       I1 = R6;
       R6 = 0x2df984;
       I4 = R6;
@@ -104,10 +104,10 @@ wr_mbx_ploop.:
       DM(I4, M6) = R6;
       R11 = R11 - 1;
       IF NE JUMP 0x1701b5;                  // -> wr_mbx_ploop.
-      DM(0x2dfd00) = R11;
-      JUMP 0xbdbf28;
+      DM(0x2e04bc) = R11;
+      JUMP 0xbdbfbb;
 .GLOBAL wr_mbx_lk.;
 wr_mbx_lk.:
       R0 = DM(0x200a7320);
-      JUMP 0xbdbdaf;
+      JUMP 0xbdbe42;
 .wr_mbx..end:

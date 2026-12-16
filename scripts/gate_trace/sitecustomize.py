@@ -136,6 +136,16 @@ if _dir:
                 writes = (mode is not None and any(c in str(mode) for c in "wax+")) or \
                     (flags is not None and flags & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC))
                 _note("w" if writes else "r", path)
+            elif event == "os.rename":           # 2026-12-13: os.rename and os.replace (shutil.move too) ->
+                pair = []                         # ["mv", [src, dst]]; gate_cache counts DST as written by the
+                for p in args[:2]:                # step only when the step wrote SRC (a cache made as NAME.tmp,
+                    if isinstance(p, int):        # then moved onto NAME: mnm/dpro.py's digibank). Before, a later
+                        return                    # process's read of NAME was an input, in the step's own
+                    if isinstance(p, bytes):      # temporary folder, gone once the step ended: never reused
+                        p = os.fsdecode(p)
+                    pair.append(os.path.abspath(str(p)))
+                if len(pair) == 2 and not _mine(pair[1]):
+                    _note("mv", pair)
             elif event in ("os.listdir", "os.scandir"):
                 path = args[0] if args else "."
                 if isinstance(path, int):

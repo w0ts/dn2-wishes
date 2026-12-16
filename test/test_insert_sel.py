@@ -50,7 +50,9 @@ def test_one_drawing_for_the_three_lists():
     assert MSEL.count("sel_draw(c, msel_") == 4
     assert "static void cell(" in MSEL and MSEL.count("static void cell(") == 1
     assert "msel_fx_icon(" in INS and "msel_fx_icon(" in DRAW
-    assert not re.search(r"\{\s*\d+\s*,\s*\d+\s*,\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\}", DRAW)   # no icon bytes there
+    # no second icon table there: an icon table is msel's form, `char NAME[N][5]` (5 rows of 7 pixels); a plain
+    # 5-number array such as the OUTPUTS overview's GRP_X x positions (ab5e970e) is not one
+    assert not re.search(r"char\s+\w+\s*\[[^\]]*\]\s*\[\s*5\s*\]", DRAW)
 
 
 def test_overview_cells_show_icons():

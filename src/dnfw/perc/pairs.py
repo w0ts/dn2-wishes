@@ -243,7 +243,7 @@ def _find(p, L) -> None:
         p.ifz(0, "EQ", dirty)
 
     def no_trig(then):
-        p.ld(0, P.TRIG_WORD)
+        p.ld(0, L.mnm.scratch + P.TRIG_EFF_OFF)   # upstream v1.02 (audit F21): a note owed is a trigger too
         p.lsh(0, 0, -16)
         p.iconst(1, 1)
         p.ld(9, _w(L, U))

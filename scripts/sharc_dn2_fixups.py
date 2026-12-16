@@ -128,6 +128,27 @@ post-fix), or replaces the step outright:
       the warm snapshot is rebuilt (INIT_REV). Runner step 4k (trkbuf)
       checks the clear: two blocks' markers, only the last one's in the
       buffers.
+  G18 (2026-12-10, dspaudit) a shift by a register (`Rn = LSHIFT|ASHIFT Rx BY
+      Ry`, `Rn = Rn OR LSHIFT Rx BY Ry`; SHIFTOP 0x00, 0x04, 0x20) takes its
+      amount from Ry's signed low byte (`_signed(Ry & 0xFF, 8)`). The manual
+      gives it all of Ry: "shifts the fixed-point operand in register Rx by
+      the 32-bit value in register Ry or by the 8-bit immediate value in the
+      instruction ... The shift values are two's-complement numbers" (SHARC
+      Processor Programming Reference rev 2.4, pp. 11-58..11-61; only the
+      immediate is 8 bits). So a Ry outside -128..127 shifts off-scale: LSHIFT
+      gives 0, ASHIFT 0 (left) or the sign (right). The User's DN2 agreed
+      (2026-12-10, velpar): hook A shifted 1 by a word holding two slots'
+      machine types (0x00380038, DRUM on both), the runner read 0x38 and
+      bypassed the even slot, the DN2 did not. Run here with Ry's 32 bits:
+      a Ry outside the byte's range is handed to the runner's own handler as
+      +127 or -128 (the same off-scale result and flags), and every such step
+      is noted ("shift by Ry outside -128..127 (G18)", its pc), so a step or
+      a test can see where our code relies on the low byte (DNFW_G18_REPORT=1
+      prints them at exit, DNFW_G18_REPORT=FILE appends them to FILE).
+      FEXT/FDEP by a register (bit6 = Ry bits 5:0, len6 = bits 11:6, the rest
+      ignored, PGR Figure 3-5) and BSET/BCLR/BTGL/BTST (the 32-bit position,
+      none set out of 0..31) the runner already reads as the manual says, or
+      does not run at all (FEXT/FDEP/ROT by Ry: none in our code).
 
 Two accelerations, each measured against the emulated code it replaces:
 
@@ -172,6 +193,60 @@ def bind(tools_dir: str) -> None:
     ACCESS_WIDTHS, UREG_CODES = _aw, _uc
     _dm_read, _dm_write, _simd_active = _r, _w, _sa
     Const, _signed = _c, _s
+    if "G18" not in OFF:
+        from sharc_core import compute_shift as _cs  # noqa: PLC0415
+        shift_by_register_32(_cs.SHIFT_OPS)
+        if os.environ.get("DNFW_G18_REPORT") and not _G18.get("report"):
+            import atexit  # noqa: PLC0415
+            _G18["report"] = True
+            atexit.register(g18_report, os.environ["DNFW_G18_REPORT"])
+
+
+# -- G18 --------------------------------------------------------------------------------
+
+SHIFT_BY_RY = {0x00: "lshift", 0x04: "ashift", 0x20: "or lshift"}   # the runner's SHIFTOPs reading Ry's low byte
+G18_NOTE = "shift by Ry outside -128..127 (G18)"
+G18_SITES: collections.Counter = collections.Counter()    # pc -> steps whose Ry was outside -128..127
+_G18 = {"pc": None, "fix": None}                          # the step being run (run() sets it)
+
+
+def g18_report(where: str) -> None:
+    """at exit (DNFW_G18_REPORT): one line `G18_SITES pc:steps ...` (or `none`), to stderr when WHERE is 1, else appended
+    to the file WHERE (a gate step's output stays its own: its verdict is its last line)"""
+    line = "G18_SITES %s %s" % (" ".join(sys.argv[:2]), " ".join(
+        f"{'?' if pc is None else hex(pc)}:{n}" for pc, n in sorted(
+            G18_SITES.items(), key=lambda kv: -1 if kv[0] is None else kv[0])) or "none")
+    if where == "1":
+        print(line, file=sys.stderr, flush=True)
+    else:
+        with open(where, "a") as f:
+            f.write(line + "\n")
+
+
+def g18_amount(ry: int) -> int:
+    """the register handed to the runner's handler for Ry (32 bits): Ry itself inside -128..127, else +127 or -128,
+    which the handler (signed low byte) reads as the same off-scale shift the 32-bit amount is"""
+    n = ry - (1 << 32) if ry & 0x80000000 else ry
+    return ry if -128 <= n <= 127 else (0x7F if n > 0 else 0x80)
+
+
+def shift_by_register_32(ops: dict) -> None:
+    """G18: OPS' register shifts (SHIFT_BY_RY) read all 32 bits of Ry (wrapped once; the dict is the runner's own)"""
+    for code in SHIFT_BY_RY:
+        handler = ops.get(code)
+        if handler is None or getattr(handler, "g18", False):
+            continue
+
+        def wrapped(rn, rx, ry, left, right, values, special, approx_recips, _h=handler):
+            if isinstance(right, Const) and g18_amount(right.value & 0xFFFFFFFF) != right.value & 0xFFFFFFFF:
+                pc = _G18["pc"]
+                G18_SITES[pc] += 1
+                if _G18["fix"] is not None:
+                    _G18["fix"].note(G18_NOTE, pc)
+                right = Const(g18_amount(right.value & 0xFFFFFFFF))
+            return _h(rn, rx, ry, left, right, values, special, approx_recips)
+        wrapped.g18 = True
+        ops[code] = wrapped
 
 
 def F(f, name):
@@ -582,11 +657,13 @@ def run(runner, max_steps: int, fix: Fixups, stop_at=()):
     """Step RUNNER with FIX. -> ("stop", pc, n) | ("halt", Halt, n) | ("max", pc, n)."""
     stop_at = set(stop_at)
     n = 0
+    _G18["fix"] = fix
     while n < max_steps:
         pc = runner.state.pc_sw
         if pc in stop_at and n:
             return ("stop", pc, n)
         fix.last.append(pc)
+        _G18["pc"] = pc
         if pc in fix.skips:
             runner.state.pc_sw = fix.skips[pc]
             fix.note("skip", pc)

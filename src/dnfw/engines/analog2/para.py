@@ -83,7 +83,8 @@ P_SOUND, P_USED = 0x200, 0x400
 # voice's own frame words, frame slots ROW_SLOT .. ROW_SLOT + 11 (halfword i in slot ROW_SLOT + i), so the DSP never
 # sees the voice without its pitches. FM TONE's records (SYN group, frame slots 25..64): none of ours reads 50..61
 # (PARAMS, FX_PARAMS, P3_RECS, TYPE_REC: 25..49; VEL_SLOT 62). The ColdFire writes them every frame on a voice whose
-# sound is ANALOG 2 or JUNO (csrc/para/one.c pv_out, after the smoother, as the velocity); the pass copies a looked-at
+# sound is ANALOG 2 or JUNO (csrc/para/one.c pv_out; since 2026-12-14 at the end of mod_eval, after the LFOs, the routes
+# and the slides, so nothing else writes them: scripts/emu_pararow.py); the pass copies a looked-at
 # slot's into its row (DDR) and reads the row as before
 ROW_SLOT = 50
 C_VALID, C_AWAIT = 1 << 4, 1 << 5

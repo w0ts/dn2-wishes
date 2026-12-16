@@ -36,6 +36,7 @@ TOOLCHAIN = "selache selas -proc ADSP-21569 (js216/selache 2b26d3b, GPL-3.0, WSL
 ENTRY_LINE = f"JUMP {dsp.COUNT_SW:#x};"           # the block counter, which goes on to PERC
 IDLE_LINE = f"JUMP {dsp.IDLE_SW:#x};"
 EMARK_LINE = f"JUMP {dsp.EMARK_SW:#x};"
+SLIP_LINE = f"IF NOT SZ JUMP {dsp.SLIP_SW:#x};"   # v1.06 (audit F28): the audio task's skip, via the page flip
 LOOKUP_LINE = f"I5 = {dsp.LOOKUP16_DM:#x};"
 INSBUS_LINE = f"JUMP {dsp.INSBUS_SW:#x};"         # 2026-11-11: the routing, after its per-track loop (the bus inserts)
 AMPSW_B_LINE = f"JUMP {dsp.AMPSW_SW:#x};"       # 2026-11-20: AMP ON/OFF's hooks (dnfw.waverider.ampsw): B the object's
@@ -104,6 +105,8 @@ def main(argv=None) -> int:
             idle = assemble("idle_load", dsp.IDLE_SW, work)
             count = assemble("block_count", dsp.COUNT_SW, work)
             emark = assemble("entry_mark", dsp.EMARK_SW, work)
+            slip = assemble("page_slip", dsp.SLIP_SW, work)
+            sjump = one_jump(SLIP_LINE, dsp.SLIP_SITE_SW, work)
             ping = assemble("ping", dsp.PING_SW, work)
             trackbuf = assemble("trackbuf", dsp.TRACKBUF_SW, work)
             pvmix = assemble("pvmix", dsp.PVMIX_SW, work)
@@ -132,6 +135,8 @@ def main(argv=None) -> int:
             idle = committed("idle_load")
             count = committed("block_count")
             emark = committed("entry_mark")
+            slip = committed("page_slip")
+            sjump = old["slip_jump"]
             ping = committed("ping")
             trackbuf = committed("trackbuf")
             pvmix = committed("pvmix")
@@ -167,6 +172,8 @@ def main(argv=None) -> int:
             "block_count": {k: v for k, v in count.items() if k != "instruction_offsets"},
             "entry_mark": {k: v for k, v in emark.items() if k != "instruction_offsets"},
             "emark_jump": ejump,
+            "page_slip": {k: v for k, v in slip.items() if k != "instruction_offsets"},
+            "slip_jump": sjump,
             "lookup_ptr": lptr,
             "ping": {k: v for k, v in ping.items() if k != "instruction_offsets"},
             "trackbuf": {k: v for k, v in trackbuf.items() if k != "instruction_offsets"},

@@ -191,3 +191,39 @@ make up for it clipped the take, because GAIN is applied before the recorder's i
   frames the source's (not boosted), each playing x 10^(MAIN_PLAY_DB / 20) (v0.68.1: x 15.85) its unmarked self within 0.1 % on both
   readers; negative controls: a TRK take and a plain recording of MAIN unmarked, as themselves.
 - Known: a MAIN or IN take **saved** as a sample loses the mark, so it plays MAIN_PLAY_DB (v0.68.1: 24 dB) under the live take.
+
+## v0.86: recorder trigs as on the Octatrack
+
+Owner, 2026-12-04: "the rec trigs work like normal rec trigs on the octatrack, and behaves very tight
+and smoothly the way it does on the octatrack". Checked against the Octatrack's manual (OS 1.40A:
+9.2.2 recorder trig sampling, 12.4.5 one shot trigs); two differences were ours, not the Octatrack's.
+
+- **One-shots are the track's.** On the Octatrack, when one one-shot trig of a track fires, every
+  one-shot of that track is disarmed, in every pattern, until re-armed (YES in REC SETUP; a project
+  change; a power cycle). v0.44..v0.85 spent the one step that fired and wrote that into the pattern:
+  a second one-shot on the same track fired again in the same pass, another pattern's fired again,
+  and a saved pattern stayed spent after a power cycle. Now one bit a track in RAM
+  (`rectrig.c rt_os_spent`): set when a one-shot of the track starts its take; YES YES on FLEX REC
+  and a project change clear it; it is 0 at power-on. The step keeps RT_ONESHOT (2); a step an
+  older build stored spent (3) reads as a one-shot. The grid, the LEDs and the status line show the
+  track's state (`rt_trig_get`).
+- **A recorder trig starts its recorder again.** On the Octatrack each recorder trig starts sampling,
+  the buffer overwritten. v0.49..v0.85 refused a trig while the buffer's own take ran (BUSY, unless it
+  was within 4 ms of the end). Now a trig into the buffer whose take is running starts that take
+  again from its step, in the same place (R.LEN 32 with a trig every 16 steps keeps the latest 16
+  steps' start; a trig every pass with R.LEN the pattern's length is the same case, with no 4 ms
+  window). The DSP's recorder already started a NOW at once in any state. A trig into another
+  buffer while one records is still refused (BUSY): the DSP has one recorder, the Octatrack eight.
+- Unchanged and already as the Octatrack: [TRIG] places an ordinary trig, FUNC + [TRIG] a one-shot;
+  R.LEN in 16ths at the tempo, whatever the track's scale; Q.REC for manual takes only.
+- Gate: `flexcore` (two one-shots and another pattern's spent by one take; YES YES and a project
+  change re-arm; an old spent step reads armed; a trig on step 5 restarting a take of R.LEN 8 from
+  step 1, nothing refused).
+- Not done (next): playing while recording (a note on the trig's step hears the take as it arrives,
+  the Octatrack with SRC3 "-"); the Octatrack's STOP STOP re-arm.
+
+**Decided (owner, 2026-12-05): no double buffering by default.** FLEX keeps one buffer per slot. Double
+buffering only as an option that, left at its default, works exactly as now and takes no extra memory (a
+second region claimed only when it is switched on). A note on the step of a
+recorder trig plays what the buffer holds as the take starts over it (with the rt_late delay, the old take's
+data at the head), as close to the Octatrack's internal-source case as one buffer allows.

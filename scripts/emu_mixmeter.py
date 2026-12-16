@@ -682,10 +682,10 @@ def main() -> int:
     for k in range(BITS):
         r.wlong(sym["mix_clip_at"] + 4 * k, 0)
 
-    # 2026-11-20 (clip-inner; the User: "NO DIGITAL CLIPPING ... if it does, i want the alert"): a voice's own clip
-    # (a clip packet, mix_inner_in with its slots, as link.c calls it), still in Overbridge mode, where the track's own
-    # channel lights nothing: the slot's track (stock's voice owner table) gets its "!" and the label lights; a packet
-    # with no slot lights nothing
+    # 2026-12-08 (clip-inner; the User: "what reach an output AND will clip at that OUTPUT"; replaces 2026-11-20's
+    # "a voice's own clip lights its track's '!' and the label"): a clip packet (mix_inner_in with its slots, as link.c
+    # calls it), in Overbridge mode, stamps nothing: no '!', no label (the clip is judged where it reaches an output,
+    # the DSP's clip word, above)
     r.goto(1)
     for k in range(BITS):
         r.wlong(sym["mix_clip_at"] + 4 * k, 0)
@@ -695,18 +695,16 @@ def main() -> int:
     saved = [m.long(OWNER + 4 * v) for v in range(16)]
     for v in range(16):
         r.wlong(OWNER + 4 * v, (v + 4) % 16)                      # slot 0 plays T5 (track 4)
-    EM.guest(m, sym["mix_inner_in"], 0, 0, 0)
+    n0 = r.long("mix_inner_n", 0)
+    EM.guest(m, sym["mix_inner_in"], 1 << 0, 1 << 4, 1 << 1)
     r.ticks(UPDATE_TICKS)
-    inner = {"an empty packet: nothing": not any(r.long("mix_clip_at", k) for k in range(BITS)) and bar_now() == bare1}
-    EM.guest(m, sym["mix_inner_in"], 1 << 0, 0, 0)
-    r.ticks(UPDATE_TICKS)
-    inner["slot 0's clip: T5 stamped"] = r.long("mix_clip_at", 4) != 0
-    inner["T5's '!' on 2/5"] = latched(25, 40)
-    inner["no other track's '!' (TRK3)"] = not latched()
-    inner["the label"] = bar_now() != bare1
+    inner = {"the packet was taken (mix_inner_n +1)": r.long("mix_inner_n", 0) == n0 + 1,
+             "no stamp": not any(r.long("mix_clip_at", k) for k in range(BITS)),
+             "no '!' on 2/5 (T5)": not latched(25, 40),
+             "no label": bar_now() == bare1}
     shot("inner_t5")
     rep["inner"] = inner
-    EM.check("a voice's own clip (clip packet): its track's '!' and the CLIP label, in Overbridge mode too",
+    EM.check("a voice's own clip (clip packet) lights nothing: no '!', no CLIP label (2026-12-08)",
              all(inner.values()), json.dumps(inner))
     for v in range(16):
         r.wlong(OWNER + 4 * v, saved[v])

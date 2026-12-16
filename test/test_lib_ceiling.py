@@ -39,6 +39,13 @@ def test_new_samples_and_writes_stop_at_the_ceiling():
     assert "return lib_in_to(sector, bytes, BLK_SECTORS);" in C      # reads: to the device's end
 
 
-def test_erase_stops_at_the_ceiling():
-    assert "u32 end = smp_lib_ceil();" in E
-    assert "if (s >= LIB_SECTOR && s + n <= smp_lib_ceil())" in E
+def test_erase_never_names_the_library():
+    # 2026-11-28, and the User's rule of 2026-12-10 (ERASE THIS FIRMWARE'S DATA): the library is the shared samples,
+    # only Multitone's root erases it; erase.c's own bounds name no library range (test_erase_regions.py: every job)
+    jobs = E[E.index("static void er_job("):E.index("static int er_inside(")]
+    inside = E[E.index("static int er_inside("):E.index("/* -- the cells' look")]
+    for part in (jobs, inside):                 # no job and no bound names the library or its ceiling
+        assert "LIB_" not in part and "smp_lib_ceil" not in part
+    # the ceiling still bounds what uses it: ERASE ALL MOD DATA's library span ends at it (eraseall.c, base 1)
+    A = (pathlib.Path(__file__).resolve().parents[1] / "csrc" / "sampler" / "eraseall.c").read_text()
+    assert "base == 1u ? smp_lib_ceil()" in A

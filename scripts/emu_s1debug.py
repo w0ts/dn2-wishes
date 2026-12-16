@@ -13,7 +13,7 @@ MIDI receive callback, the MIDI task, the SysEx router, the hook); replies are c
 loop does not run in the snapshot, so the UI loop's poll is called as mt1_poll calls it (mt1_dbg_poll), with the panel
 tick running (Panel.tick_clock).
 
-  1  the build's debug chunk is multitone_code.json's; its head (MTDB, version 2, the three entries inside the chunk: rx, poll, the header recorder hlog)
+  1  the build's debug chunk is multitone_code.json's; its head (MTDB, version 3, the four entries inside the chunk: rx, poll, the header recorder hlog, the install box's screen)
   2  BUILDINFO: protocol 1, OS 1.12, label mt-stage1, PEEK SCREEN ARM KEY STATE COUNTERS TRACE, no PROFILE / MONITOR;
      the identity (the chunk's CRC, computed by the UI loop's poll in slices) = zlib's CRC of the chunk's bytes
   3  PEEK: mt112_state, mt112_asked, mt1_mem and the boot flags word equal the machine's bytes; a peripheral register
@@ -129,10 +129,11 @@ def main() -> int:
           and d.image[:len(dspec["code"]) // 2] == bytes.fromhex(dspec["code"]), f"at 0x{dspec['load']:08x}")
     if d is None:
         return finish(a, out)
-    magic, ver, rx, poll_fn, hlog = struct.unpack(">5I", d.image[:20])
-    check("1 its head: MTDB, version 2 (2026-11-30: the header recorder), its three entries inside the chunk",
-          magic == 0x4D544442 and ver == 2 and all(d.load <= x < dspec["end"] for x in (rx, poll_fn, hlog)),
-          f"rx 0x{rx:08x}, poll 0x{poll_fn:08x}, hlog 0x{hlog:08x}")
+    magic, ver, rx, poll_fn, hlog, screen = struct.unpack(">6I", d.image[:24])
+    check("1 its head: MTDB, version 3 (2026-11-30: the header recorder; 2026-12-05, 1.0.1: the install box's screen), "
+          "its four entries inside the chunk",
+          magic == 0x4D544442 and ver == 3 and all(d.load <= x < dspec["end"] for x in (rx, poll_fn, hlog, screen)),
+          f"rx 0x{rx:08x}, poll 0x{poll_fn:08x}, hlog 0x{hlog:08x}, screen 0x{screen:08x}")
 
     machine = Machine(a.snapshot)
     for va, stock, what in ((RX_SITE, RX_STOCK, "the SysEx router's lea"), (POLL_SITE, POLL_STOCK, "the UI loop's test")):

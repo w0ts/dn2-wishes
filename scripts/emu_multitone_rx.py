@@ -396,6 +396,10 @@ def main() -> int:
           "; ".join(bad[:5]))
     check("END: status 0, the CRC read back = the payload's, reason 0 (the install checks passed)",
           r.get("status") == 0 and words(r, 2) == [zlib.crc32(pay), 0], f"{r.get('status')} {words(r, 2)}")
+    dsym = M.SPEC["dbg"]["symbols"]                                 # (1.0.1: the install's box, s1ipbox.c)
+    ip = [machine.long(dsym[k]) for k in ("ip_phase", "ip_slot", "ip_starts", "ip_ends")]
+    check(f"the install's box phases set around the receiver (s1ipbox.c): INSTALLED (3), slot {slot}, one start, one "
+          "end", ip == [3, slot, 1, 1], f"{ip}")
 
     # 5 slot, pick, forget
     r = mt(SLOT, struct.pack(">I", slot))
@@ -733,8 +737,9 @@ def route_guest(a, out: dict) -> None:
     bad = [k for k, c in r.get("checks", {}).items() if not c["ok"]]
     check("the guest's ROUTE (emu_mt_route.py): the jump taken only under an early stage 1 (ba801720's build id, "
           "MT_HEAD_EARLY); status 5 under f2c324b1, with no kernel, not booted; and in each of the five cases the "
-          "header recorder (hlrec.h, 2026-11-30): a FORGET recorded with who 2 or 3, number 3, the head's build id; LOG",
-          p.returncode == 0 and r.get("ok") is True and len(r.get("checks", {})) == 10,
+          "header recorder (hlrec.h, 2026-11-30): a FORGET recorded with who 2 or 3, number 3, the head's build id; LOG; "
+          "then BEGIN2 against the booting stage 1's guest-size limits (services MT_SV_LIMITS, else the compiled ones)",
+          p.returncode == 0 and r.get("ok") is True and len(r.get("checks", {})) == 17,
           "; ".join(bad) or p.stdout.strip()[-300:])
 
 

@@ -65,3 +65,22 @@ gives v0.65's tokens exactly (checked on lists2col's C chunk and MAIN OS).
 for MAIN OS (was 9 s). The format, the limits and the depacker are unchanged: the gate's `depack`
 step still runs the bootstrap's own routine on the section. `apopt.wasm` rebuilt from it (Homebrew
 clang 23 + wasm-ld 22; `--check` compares bytes, so it holds only under that toolchain).
+
+## A 2,048-deep chain (2026-12-10)
+
+**Why.** The Multitone services (claude/sidecar2) left the image 214 bytes over the 2 MiB USB
+upgrade buffer. The User: no feature dropped; find the bytes without changing behaviour.
+
+**What.** `aplibopt.DEPTH` 1,024 -> 2,048: the chain offers each position more earlier matches. The
+format, the cost model, the limits, `ARRIVALS` and `apopt.wasm` are unchanged (the depth is an
+argument, so the wasm is not rebuilt).
+
+| claude/sidecar2 bdf33921's MAIN OS (3,842,348 B) | depth 1,024 | 2,048 | 4,096 |
+|---|---|---|---|
+| section 3 stream | 1,393,841 | 1,392,428 | 1,391,639 |
+| native time (this Mac, loaded) | 12.5 s | 17.5 s | 24.4 s |
+| USB bytes free | -214 | **+1,200** | |
+
+Checked: section 3's content is byte for byte the same; native and wasm (node) give the same
+1,853,614 tokens on it; `test/test_apopt.py` and `test/test_aplib.py` pass; the gate's `depack`
+step runs the bootstrap's own routine on the new stream.

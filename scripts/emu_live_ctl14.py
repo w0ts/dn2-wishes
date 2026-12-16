@@ -7,7 +7,7 @@ that serves stored sounds made here by stock's own SAVE (0x400dd80a) from a trac
 0x4012f422 and its stored-to-live conversion 0x400dd34e, then the kit's set-sound 0x40031ba4 (the call the SysEx "Received PRESET" path
 makes: library load, then the kit's vtable + 120). The expected result of a LOAD is that stock path called directly (the reference).
 
-    controls     before LIVE ON: status 4; bad arguments: status 2; STATE with nothing pending: state 0 (STATE needs live control on: status 4 else); LIVE STATUS protocol 16, 131 bytes
+    controls     before LIVE ON: status 4; bad arguments: status 2; STATE with nothing pending: state 0 (STATE needs live control on: status 4 else); LIVE STATUS protocol 17, 131 bytes
     LOAD         A:001 into the active track (track byte 255): the track's 1,163 bytes equal the reference's; STATE pending, the track, the name
     DISCARD      the track's 1,163 bytes equal the ones before the LOAD, byte for byte, and the kit's too; STATE 0, how 2; DISCARD again: status 0
     KEEP         LOAD then KEEP: the sound stays, state 0, how 1; KEEP with nothing pending: status 0, was 0
@@ -155,7 +155,7 @@ def main() -> int:  # noqa: C901, PLR0915
     expect("LOAD before LIVE ON: status 4 (or 7)", st in (4, 7), f"status {st}")
     st, d = r.rx(44, bytes([1, 1]))
     r.lease = c.long(FRAMES)
-    expect("LIVE ON: protocol 16, 131 bytes", st == 0 and d[0] == 16 and len(d) == 131, f"status {st}, protocol {d[:1].hex()}, {len(d)} bytes")
+    expect("LIVE ON: protocol 17, 131 bytes", st == 0 and d[0] == 17 and len(d) == 131, f"status {st}, protocol {d[:1].hex()}, {len(d)} bytes")
     c.periods(20)
     for label, args in (("bank 8", bytes([0, 8, 0, 1, 255])), ("slot 0", bytes([0, 0, 0, 0, 255])), ("slot 257", bytes([0, 0, 1, 1, 255])),
                         ("track 16", bytes([0, 0, 0, 1, 16])), ("short", bytes([0, 0, 0])), ("op 9", bytes([9]))):
@@ -332,7 +332,7 @@ def main() -> int:  # noqa: C901, PLR0915
         settle()
     expect("smp_rx: the original back", live(T) == orig)
     st, d = r.rx(44, bytes([0]))
-    expect("LIVE STATUS: protocol 16, 131 bytes", st == 0 and d[0] == 16 and len(d) == 131, f"{d[:1].hex()}, {len(d)}")
+    expect("LIVE STATUS: protocol 17, 131 bytes", st == 0 and d[0] == 17 and len(d) == 131, f"{d[:1].hex()}, {len(d)}")
 
     rep = {"rows": rows, "fails": fails}
     if a.json:

@@ -23,10 +23,10 @@
   function verdict(release, record, got) {
     const want = release && release.sha256;
     const no = (text) => ({ save: false, text, got, want: want || null });
-    if (!HEX.test(String(got))) return no("The build gave no file; do not flash.");
-    if (!release || !release.gate || !record) return no("Not the cleared file; do not flash. No gate record clears this release yet.");
-    if (!cleared(record, want) || record.scope) return no("Not the cleared file; do not flash. The gate record does not clear this release's file.");
-    if (got !== want) return no("Not the cleared file; do not flash. Your build differs from the cleared file.");
+    if (!HEX.test(String(got))) return no("The build gave no file; do not install.");
+    if (!release || !release.gate || !record) return no("Not the cleared file; do not install. No gate record clears this release yet.");
+    if (!cleared(record, want) || record.scope) return no("Not the cleared file; do not install. The gate record does not clear this release's file.");
+    if (got !== want) return no("Not the cleared file; do not install. Your build differs from the cleared file.");
     return { save: true, text: "The cleared file, byte for byte.", got, want };
   }
   // LOCAL TEST SWITCH (2026-11-21): lets a TEST build that passed only the brick-risk steps through the same
@@ -57,10 +57,10 @@
   function verdictTest(release, record, got) {
     const want = release && release.sha256;
     const no = (text) => ({ save: false, text, got, want: want || null });
-    if (!release || release.test !== true) return no("Not a test entry; do not flash.");
-    if (!HEX.test(String(got))) return no("The build gave no file; do not flash.");
-    if (!record || record.scope !== "brick-risk" || !cleared(record, want)) return no("No brick-risk record clears this TEST file; do not flash.");
-    if (got !== want) return no("Not the TEST file; do not flash. Your build differs from it.");
+    if (!release || release.test !== true) return no("Not a test entry; do not install.");
+    if (!HEX.test(String(got))) return no("The build gave no file; do not install.");
+    if (!record || record.scope !== "brick-risk" || !cleared(record, want)) return no("No brick-risk record clears this TEST file; do not install.");
+    if (got !== want) return no("Not the TEST file; do not install. Your build differs from it.");
     return { save: true, test: true, got, want,
       text: "TEST BUILD, byte for byte the file that passed the brick-risk steps (not a release; for testing)." };
   }
@@ -76,8 +76,8 @@
   }
   function verdictSource(row, got) {
     const no = (text) => ({ save: false, install: false, got, want: null, text });
-    if (!isSource(row)) return no("Not a source entry; do not flash.");
-    if (!HEX.test(String(got))) return no("The build gave no file; do not flash.");
+    if (!isSource(row)) return no("Not a source entry; do not install.");
+    if (!HEX.test(String(got))) return no("The build gave no file; do not install.");
     return { save: false, install: true, source: true, got, want: null,
       text: `Built from ${row.branch} ${row.commit.slice(0, 12)}, NOT CLEARED: no gate ran on this file. Install it into a Multitone slot; do not flash it.` };
   }

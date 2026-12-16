@@ -1,5 +1,7 @@
 # SAFE MODE with Elektron's stock DSP program: a study (not built)
 
+**2026-12-05 (the User's cut, for room in the image): SAFE MODE's normal-boot half is gone from Wishes.** `csrc/safemode/normal.c` keeps only Multitone's boot probe, the guest's bar and its healthy report; the boot record, STOP held alone at power-on, the crash-loop SAFE reset and `stock7rx.c` (the 7D 02 receiver) were removed, and the `safeboot` gate step with them. Multitone replaced SAFE MODE: a guest keeps stage 1's STOP at power-on and its failed-boot counter; a Wishes flashed directly as the OS has no STOP recovery of its own. The kernel chunk (`dnfw.mods.safemode`, `safeboot-table`) still ships, but nothing can enter it. The text below is the design as it was.
+
 The User, 2026-11-22: in SAFE MODE, make the unit run Elektron's **stock** DSP program (a "dual boot": stock's DSP
 image instead of ours when SAFE MODE is entered). This note says whether it can be done, where the image would come
 from, what the ColdFire side needs, and the risk. Nothing here is built.

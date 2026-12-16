@@ -28,6 +28,7 @@ from . import cymbal as CY
 from . import kick as KI
 from . import ref as R
 from . import snare as SN
+from . import svfs as SV
 from . import tom as TO
 
 NAME, ID = "DRUM", 70
@@ -221,6 +222,7 @@ def half(p: Prog, L: C.Layout) -> None:
 
         def hat():
             HA.half(p, L)
+            SV.point(p)                          # opt16-drum: I0 for the Svfs' schedules (dnfw.engines.drum.svfs)
             M.kt_loop(p, L, "hat", lambda q: HA.sample(q, L))
 
         def tom():
@@ -229,6 +231,7 @@ def half(p: Prog, L: C.Layout) -> None:
 
         def cym():
             CY.half(p, L)
+            SV.point(p)
             M.kt_loop(p, L, "cym", lambda q: CY.sample(q, L))
         on_type(snare, hat, tom, lambda: M.kt_loop(p, L, "kick", lambda q: KI.sample(q, L)),
                 lambda: M.kt_loop(p, L, "clap", lambda q: CL.sample(q, L)), cym)

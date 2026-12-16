@@ -20,10 +20,13 @@
   repository, and nothing is uploaded.
 - **Only the cleared file can be saved.** The page runs the project's Python build (Pyodide) and
   offers Save only when the result is byte for byte the file the project's gate cleared for that
-  release. Anything else: "do not flash".
-- **Flashing:** back up the +Drive and your projects with Elektron Transfer, send the saved .syx
-  with Transfer, switch the Digitone II off and on once. Back to stock: send Elektron's own
-  Digitone II OS 1.12 file the same way (ERASE MOD DATA first removes what the mod stored).
+  release. Anything else: "do not install".
+- **Installing, never flashing** (from 1.1.0, Wishes is a Multitone guest only): the page installs the
+  build into a +Drive slot through Multitone and picks it; a DN2 without Multitone gets Multitone stage 1
+  flashed first, once (the page offers it). The saved .syx is for a slot (the page, or the kit's
+  `mt_cli.py install`), never for Elektron Transfer's OS upgrade. Back to stock: hold STOP at power-on
+  (1.12 + Multitone starts; ERASE THIS FIRMWARE'S DATA first removes what Wishes
+  stored; the +Drive samples stay, the web manager's ERASE SAMPLES removes them).
 
 ## How to reach the new functions
 

@@ -496,7 +496,8 @@ void fxs_draw(void *c)
             continue;
         u32 v = *(volatile u16 *)(SOUND(t) + 0x14u + 2u * fxs_cell[k]) >> 8;
         int step = (int)((v > 127u ? 127u : v) * (FXS_ICON_STEPS - 1) + 63u) / 127;
-        const unsigned int *col = FXS_ICON[r - 1][step];
+        const unsigned short *col = FXS_ICON[r - 1][step];
+        u32 top = FXS_ICON_TOP[r - 1][step];    /* row 16, the columns' bit 16 */
         u32 sh = 31u - (u32)(ICON_Y_TOP & 31);  /* row 0's bit; row r's: sh + r */
         u32 box = ((1u << FXS_ICON_W) - 1u) << sh;
         for (int x = -1; x <= FXS_ICON_W; x++) {   /* stock's drawing cleared one column wider each side */
@@ -504,7 +505,7 @@ void fxs_draw(void *c)
             if (cx < 0 || cx >= w)
                 continue;
             u32 *p = bits + cx * stride + (ICON_Y_TOP >> 5);
-            u32 m = x >= 0 && x < FXS_ICON_W ? col[x] << sh : 0u;
+            u32 m = x >= 0 && x < FXS_ICON_W ? (col[x] | (top >> x & 1u) << 16) << sh : 0u;
             *p = (*p & ~box) | m;
         }
     }

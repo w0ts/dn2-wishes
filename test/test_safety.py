@@ -50,7 +50,20 @@ def test_waverider_passes(stock):
     out = ROOT / "out/safety/waverider.syx"
     out.parent.mkdir(parents=True, exist_ok=True)
     assert main.main(["mods", "apply", str(STOCK), "--mod", "waverider", "-o", str(out)]) == 0
-    assert _ok(safety.preflight(stock, out.read_bytes()))
+    checks = safety.preflight(stock, out.read_bytes())
+    assert _ok(checks)
+    # Wishes is a Multitone guest from 1.1.0 (the User, 2026-12-12): its own descriptor (line 3) puts it under
+    # stage 1's limits; the 2 MiB USB buffer is information only (test/test_guestfit.py)
+    names = [c.name for c in checks]
+    assert any(n.startswith("build is a Multitone guest") for n in names)
+    assert any("MT1_IMG_MAX" in n for n in names) and any("mt1_slot2_room" in n for n in names)
+    assert "image fits the 2 MiB USB upgrade buffer (no bound in the receiver)" not in names
+
+
+def test_stock_keeps_the_2_mib_bound(stock):
+    names = [c.name for c in safety.preflight(stock, read_image(STOCK))]
+    assert "image fits the 2 MiB USB upgrade buffer (no bound in the receiver)" in names
+    assert not any(n.startswith("build is a Multitone guest") for n in names)
 
 
 def test_a_changed_bootstrap_is_refused(stock):

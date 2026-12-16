@@ -101,7 +101,10 @@ struct wish {
 #define WT_MX_LFO 0x0013u              /* LFO1-3 {u16 DEP as saved, u16 the first route's depth} (csrc/matrix/atten.c) */
 #define WT_AMP_SW 0x0014u              /* AMP ON/OFF on the drum machines: 1 byte, 1 = ON; no field = OFF (csrc/msel/ampsw.c) */
 #define WT_FX1 0x0016u                 /* FX 1/3's swaps: 3 bytes, BR OVER SRR, 0 stock or the insert type picked (csrc/fxswap/fxs.c); no field = all stock */
+#define WT_VOICES_WAS 0x0017u          /* (1.0.1) the track's VOICES before the one-voice rule set 1: 2 bytes, track, VOICES (0 DYN); no field = none kept (csrc/sampler/rec.c) */
 #define WT_FLT2 0x0015u                /* FILTER 2: 20 bytes since 2026-11-26 (csrc/filter2/f2.h V_*: TYPE G DRIV KEY.T ENV MIX PAR RES FREQ(u16, x 256) ATK DEC SUS REL DEL RSET BASE WDTH BW.RT VERSION; 10 and 16 converted once); no field = OFF */
+#define WT_MX_SETUP 0x0018u            /* MOD SETUP's muted entries' marks, {list << 2 | place, slot, depth(s16)} 4 bytes each (csrc/matrix/setup.c).
+                                         * 0x0015 until 2026-12-10, a tag FILTER 2's field had too (wish_marks_get, tlv.c) */
 
 /* table.c */
 extern u8 wish_busy;
@@ -143,6 +146,10 @@ u32 wish_tlv_drop_machine(u8 *rec, u32 len);
 int wish_get(u32 sound, u32 tag, u8 *out, u32 max);                   /* -> the value's bytes, or -1 */
 int wish_put(u32 sound, u32 tag, const u8 *v, u32 vlen);              /* vlen 0 removes; -> 0, or < 0 */
 int wish_known(u32 tag);
+/* (2026-12-10) a 0x0015 field saved before MOD SETUP's marks left that tag: what its bytes are (tlv.c) */
+int wish_old_marks(const u8 *v, int n);                               /* -> 1: MOD SETUP's marks, 0: FILTER 2's */
+int wish_marks_get(u32 sound, u8 *out, u32 max);                      /* WT_MX_SETUP, else marks at 0x0015 -> len, -1 */
+int wish_marks_out(u32 sound);                                        /* marks at 0x0015 moved to WT_MX_SETUP -> 0, < 0 */
 
 /* item.c: kits and patterns, keyed by their live object's address as sounds are (docs/design/system/wishes-record.md, "Every
  * item type"). An entry's `pad` is its item type (0: a sound, as phase 1 makes it); the cell's kind byte too. */

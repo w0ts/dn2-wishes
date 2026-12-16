@@ -79,7 +79,8 @@ typedef signed char s8;
 #define BOOT_FACTORY_RESET 2u
 #define SET_OWN (SET_JUMP | SET_REMOTE_OFF)                     /* the flags this file keeps itself */
 /* the other flags (bit 2 up) are other settings' (set_flag, set_flag_put): bit 2 LIVE SELECT off (csrc/msel/live.c),
- * bit 3 VOICE BUDGET off (csrc/load/load.c), bit 11 AUTO-PREVIEW on (csrc/sampler/rec.c, 2026-12-02: WSET only) */
+ * bit 3 VOICE BUDGET off (csrc/load/load.c), bit 11 AUTO-PREVIEW on (csrc/sampler/rec.c, 2026-12-02: WSET only), bit 12
+ * USB CUE (csrc/devtest/usbcfg.c, 2026-12-05: WSET only) */
 _Static_assert(SET_SECTOR >= POOL_STORE_END && SET_SECTOR < LIB_SECTOR && SET_SECTOR >= STOCK_STORE_END,
                "the settings sector lies in our region, between the pool's image and the library");
 /* 2026-11-25, one sector one owner (Multitone's spec/data-rule.md 1.5): DN2S is upstream's (DIRECT JUMP's bit 0);
@@ -92,9 +93,11 @@ _Static_assert(SET_SECTOR >= POOL_STORE_END && SET_SECTOR < LIB_SECTOR && SET_SE
 #define WSET_VERSION 1u
 #define SET_WISHES 0x7FEu                       /* Wishes' bits 1..10 (1..3 above; 4..10 the scope's gain and span,
                                                  * csrc/scope/scope.c), in DN2S until the move */
-#define SET_WISHES_W 0xFFEu                     /* WSET's bits: those, and bit 11 AUTO-PREVIEW (2026-12-02, the browser's;
+#define SET_WISHES_W 0x1FFEu                    /* WSET's bits: those, bit 11 AUTO-PREVIEW (2026-12-02, the browser's;
                                                  * never in DN2S: upstream's v0.80 keeps its own AUTO-PREVIEW in DN2S's
-                                                 * bit 1, which an earlier Wishes wrote as REMOTE CONTROL OFF) */
+                                                 * bit 1, which an earlier Wishes wrote as REMOTE CONTROL OFF) and bit 12
+                                                 * USB CUE (2026-12-05, csrc/devtest/usbcfg.c: the row chosen, with stock's
+                                                 * USB setting 2; WSET only) */
 _Static_assert(WSET_SECTOR > 0x5FFC00u && WSET_SECTOR < 0x600000u,
                "WSET: Wishes' range, after the move record (0x5FFC00), below upstream's 0x600000");
 
@@ -116,7 +119,11 @@ u32 jmp_writes __attribute__((section(".data"))) = 0;
  * turns it OFF. The sector keeps it inverted (bit 1 set = OFF), so a sector written before it, or none, reads ON */
 u8 set_remote __attribute__((section(".data"))) = 1;
 u8 set_reset_seen __attribute__((section(".data"))) = 0;   /* this boot was a FACTORY RESET (and it was applied) */
+#ifdef WR_SEC_JUMP                                  /* stock's block read fills it by DMA: outside the C chunk (pages.py DMA_SEC, 2026-12-12) */
+static u32 *const sector = (u32 *)WR_SEC_JUMP;
+#else
 static u32 sector[128] __attribute__((section(".data")));
+#endif
 u32 set_bits __attribute__((section(".data"))) = 0;      /* the flags as read, kept when written */
 static u32 dn2s_rest __attribute__((section(".data"))) = 0;   /* DN2S's bits 4.. as read: not ours, kept */
 u8 set_move __attribute__((section(".data"))) = 0;       /* 2026-11-25: our bits found in DN2S: move them to WSET */
@@ -273,9 +280,50 @@ void jmp_hold_say(u32 on)
         say(on ? "KB HOLD ON" : "KB HOLD OFF");
 }
 
+/* v0.81 (QA 2026-12-02, docs/research/storage/poweron-restore.md): the power-on restore's record, read-only.
+ * Power-on restores the working project from the mirror image a power-fail routine dumped to
+ * one of two eMMC banks, never from the +Drive. Taken once, at the first rec_poll after boot
+ * (the restore has run; nothing of ours touches it): stock's boot flags, the bank it read, its
+ * "restore failed" and "header rejected" words, and how many of the mirror's 129 kit records
+ * hold any machine but FM TONE (0 when every kit came back as stock's default). Shown with PTN held + FUNC + NO as stock's own
+ * pop-up. Nothing here writes anything but these words.
+ * OS 1.12 (up085): upstream's 1.11 addresses ported with port_os112.py (0x40287520 and 0x40295b0c
+ * +0x540 with their code region, the BSS words +0x1000; each 1.12 word has as many absolute users in
+ * 1.12 as the 1.11 word in 1.11). A read-out on request, not a notice: stock's pop-up as upstream's,
+ * as smp_page.c's Name=value read-outs (our notices go in msg.c's box). */
+#define BOOT_FLAGS (*(volatile u32 *)0x40287A60u)
+#define BOOT_BANK (*(volatile u32 *)0x4029604Cu)
+#define BOOT_FAILED (*(volatile u32 *)0x405CE858u)
+#define BOOT_REJECTED (*(volatile u32 *)0x42432D44u)
+#define MIRROR_KITS ((const volatile u8 *)(0x405CE96Cu + 0xAE0200u))
+#define POPUP_SHOW ((void (*)(u32, const char *, ...))0x400562E6u)
+#define POPUP_HOLDER (*(volatile u32 *)0x446488C8u)
+u32 boot_rec[6] __attribute__((section(".data"))) = {0, 0, 0, 0, 0, 0};  /* taken, flags, bank, failed, rejected, kits not all FM TONE */
+u32 boot_shown __attribute__((section(".data"))) = 0;                    /* (for the gate) */
+
+void boot_rec_take(void)
+{
+    if (boot_rec[0])
+        return;
+    u32 fm = 0;
+    for (u32 k = 0; k < 129u; k++) {
+        const volatile u8 *kit = MIRROR_KITS + 0x2A00u * k;
+        u32 t = 0;
+        while (t < 16u && kit[0x3Cu + 0x167u * t + 244u] == 0)
+            t++;
+        fm += t != 16u;
+    }
+    boot_rec[1] = BOOT_FLAGS;
+    boot_rec[2] = BOOT_BANK;
+    boot_rec[3] = BOOT_FAILED;
+    boot_rec[4] = BOOT_REJECTED;
+    boot_rec[5] = fm;
+    boot_rec[0] = 1;
+}
+
 /* the PTN view's key handler (its vtable slot 0x40200cdc points here): PTN held, a fresh
  * YES or NO without FUNC sets DIRECT JUMP on or off (stock: either closes the PTN view);
- * everything else is stock's */
+ * v0.81: PTN held, FUNC + NO shows the power-on record; everything else is stock's */
 int jmp_key(void *view, void *ev)
 {
     u32 code = *(u32 *)((u8 *)ev + 12);
@@ -288,6 +336,15 @@ int jmp_key(void *view, void *ev)
         jmp_on = code == K_YES;
         jmp_dirty = 1;
         say(jmp_on ? "DIRECT JUMP ON" : "DIRECT JUMP OFF");
+        return 1;
+    }
+    if (code == K_NO && EV_PRESSED(ev) && KEY_HELD(K_FUNC) && KEY_HELD(K_PTN) && boot_rec[0]) {
+        u32 p = POPUP_HOLDER;
+        if (p) {
+            POPUP_SHOW(p, "BOOT B%d F%x R%d H%d K%d", (int)boot_rec[2], boot_rec[1],
+                       (int)(boot_rec[3] != 0), (int)(boot_rec[4] != 0), (int)boot_rec[5]);
+            boot_shown++;
+        }
         return 1;
     }
     return PTN_VIEW_KEY(view, ev);

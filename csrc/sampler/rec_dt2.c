@@ -133,8 +133,10 @@ static void rec_box(void *c, int heard)
         a = "NO DSP";
         b = !heard ? "STATUS" : "LINK";
     } else if (rec_room < 0x10000u) {
-        a = smp_slot_empty(rec_dest < 0 ? 0 : rec_dest) ? "NO ROOM" : "NO SLOT";
-        b = "FREE";
+        extern int smp_rec_held(void), rec_any_empty(void);
+        int full = !rec_any_empty();            /* v0.88: no empty slot now, not the page's first choice */
+        a = full ? "NO SLOT" : "NO ROOM";
+        b = full ? "FREE" : smp_rec_held() ? "FLEX" : "UNLOAD";   /* what holds the space (the box is 32 px: short) */
     }
     if (a) {                                    /* two lines inside the box, clear of its dots */
         D_TEXT(c, F_VAL, 80, 40, 2, "%s", a);

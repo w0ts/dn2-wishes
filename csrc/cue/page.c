@@ -1,12 +1,13 @@
 /* The cue screen (v1.0.1, the User 2026-12-04: "when we double tap funct: the screen should swich to a screen with two
  * knobs. Knob A: main/cue mix for the usb out ... Knob B: usb volume out"; docs/design/sampling/cue-usb.md section 10).
  *
- * Shown while cue mode is held (cue.c: FUNC clicked, then pressed and held, only with jank / the FM-1 as the DAC), over
+ * Shown while cue mode is held (cue.c: FUNC clicked, then pressed and held, only in USB CUE), over
  * whatever page is up; stock's page is back when FUNC is let go. Drawn by page.c wr_screen as our other full pages
  * (PERFORM, the JANK page): the canvas cleared, a title bar as stock's (its text, the bar inverted round it), and the
  * two knobs in stock's own cell widgets and places (widgets.h, as the send pages' second page, csrc/fxpage):
- *   A (place 0)  MIX  cue_bal 0..127: 0 main alone, 127 the cue alone (with nothing cued: the USB pair silent)
- *   B (place 1)  VOL  cue_vol 0..127: the USB out volume the host applies
+ *   A (place 0)  MIX  cue_bal 0..127: 0 main alone, 127 the cue alone, both full at 63 / 64 (1.1.0; cue.c the law;
+ *                with nothing cued at 127: the USB pair silent)
+ *   B (place 1)  VOL  cue_vol 0..127: the USB out volume (cue.c applies it, or the host's DAC with LIVE ON's LC_DACVOL)
  * each over its label, its value under it. The title's right end names the cued track (T1..T16) or "--". */
 typedef unsigned int u32;
 typedef unsigned char u8;

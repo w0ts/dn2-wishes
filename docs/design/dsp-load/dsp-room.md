@@ -368,3 +368,66 @@ and trig) take 0..+36 more: TRX-BD start 4,149 -> 4,161, TRX-CB 4,793 -> 4,805, 
 No outlined code is in an init, a trig body, DRUM, PLAITS, TB303 or SOPHIE; the dearest frames of the upload (TB303 ~49,700,
 FM+ ~44,000, DPRO WAVE ~54,700) are untouched, so the worst frame and the guard's weights (PERC 45,035; its 60,000 floor
 and 1.5 x expected cost) do not move.
+
+## Render code's repeats as leaf calls, and one exp2 fewer (2026-12-12, branch claude/fx-room; stage 2a, room for the insert effects)
+
+On main fd7c96f5 (Wishes 1.1.0) the upload had **223 B** left (section 7 unpacked 1,048,352 B, `dsp.section7`); the
+insert effects planned next (WIDE's all-pass mode, RECT, an EQ type with EQ3 + FILT, a FLNG mode on CHOR: ~1.9 KB
+estimated) need about 2 KB. Each step measured with the real builder on a regenerated tree:
+
+| change | bytes | section 7 left |
+|---|---:|---:|
+| **render code's repeats outlined** (`dnfw.perc.outline`'s second pass, over perc.asm): a site only where it runs at most twice a voice and a block (`RENDER_MAX_RUNS`), runs of 20+ instructions freeing 400+ B (estimated): 5 runs, 19 sites: PLAITS' unrolled 16-sample filter (89 instructions, 5 sites; only PART's cost moves, so PART runs them), a 25-instruction run of SID / DPRO / VO-6 / FM+ (7), PI-CC / PI-HH (118, 2) and PI-RC / PI-CC (109, 2), EFM-BD / XT / CP (48, 3); perc.asm 172,212 -> 168,464 B | -3,748 | 3,971 B |
+| **STRING / MODAL's exp2 through the drum kit's copy** (`plaits_string.exp2` calls `pldk_exp2`, F15 in, F14 out, as the drum kit, ANALOG 2 and DRONE do; its own `plphy_exp2` with F14 in, F15 out is gone): the same instructions at each of its 9 call sites | -104 | **4,075 B** |
+| **total** (section 7 1,048,352 -> 1,044,500 B) | **-3,852** | |
+
+**How a site's runs are counted** (`outline._runs_per_block`): the program's control flow (a leaf call goes on after
+the call; a dispatch, `JUMP (M14, I12); NOP;` and its table, to every machine of the table; an out-of-line block back to
+where it returns), and for every jump back to a loop's top the loop's natural body (what reaches the back jump without
+passing the top). Its count is read from the DSL's own shapes (`loop`: `R0 = N; DM(c) = R0;` before the top and the
+counter's decrement before the jump; `loop_r` / `loop0`: `Rc = N;`), the top reached by that jump alone; a loop whose count
+the text does not state (P-I's `pic_cnt`, a count in a register) blocks every site inside it. The voice and slot loops
+(`pvloop`, `slot`) are a block's own pace and are left out. So no site in a sample loop is outlined: PLAITS' filter sits
+in its engine's two-pass loop (2 runs a block), every other site runs once.
+
+**Proof.** `scripts/perc_outline_check.py main` on the outline commit: perc.asm, perc2a.asm and perc2b.asm expand back to
+main's instruction for instruction (both sides expanded now: main has the event pass's calls); I12 dead at all 111 return
+labels (92 event, 19 render); nothing after PERC's exit reads I12. The exp2 change: with every constant-pool load read as
+the value it loads (the pool's word order follows the new counts), perc2a and perc2b are unchanged and perc.asm differs
+only at the 9 call sites (`F14` <-> `F15` in the move in and the move out, the JUMP's target) and by the deleted 33
+instructions; the model (run mode) before and after, `scripts/engines_golden.py PLAITS`: 28 of 28 cases identical (every
+engine, STRG and MDAL included), the same step counts. test/test_perc_outline.py: the loop counts, a loop without a stated
+count, an out-of-line block, a dispatch table, the render pass's limits. On the build of 0d9ef525 (sha256 5a7992cd..., the
+sandbox): the preflight group (preflight, code-fresh, rebuild, dsp-identity, hwrules + mfcheck, symbols, coldfire,
+overbridge) and the SHARC runner's stockout, mnm-ma+frame, mnm-mb, mnm-plaits, decode+map+voice+guard, partstale,
+mnm-drone and mnm-a2, each alone (`gate_parallel --steps ... --no-full`): every one PASS (every model bit-exact to the DSP,
+types 0-4 bit-identical to stock, stockout's stock output bit for bit).
+
+**DSP time, measured** (`scripts/sharc_cost.py --steps cost`, the cost metric of dsp-cost.md, main vs this branch, the same
+frames; a voice's worst of steady, start and trig):
+
+| engine | worst block, main -> this branch |
+|---|---|
+| PLAITS PART | 18,698 -> 18,724 (+26 steady, +30 start / trig: its filter's calls, twice a block) |
+| PI-CC | 12,392 -> 12,398 (+6: two runs) |
+| SID 6581, DPRO-DDRW, DPRO-DENS, VO-6, FM+STAT / PAR / DYN, EFM-BD / XT / CP, PI-RC, PI-HH | +3 (one call) |
+| DPRO-WAVE, the other 11 PLAITS engines (STRG and MDAL: the exp2 change costs nothing) | identical |
+| controls TRX-BD, PI-SD (no outlined code) | identical |
+
+The most a voice-block gains is 30 (PART); 16 PART voices in a frame: +480 in the cost metric. The metric does not count a
+jump's pipeline refill (two non-delayed jumps a call). The frame guard measures each voice's real cost every block
+(EMUCLK) and reserves its last cost x 1.5, at least FLOOR 60,000, so its reserve follows by itself; of the dearest frames of
+the upload, FM+ gains +3 a voice-block, DPRO WAVE nothing, and TB303 holds no site (not measured).
+
+**The insert passes' L2 spans** (code and the 128-B tail that must stay free; nothing here changes them):
+
+| pass | span | code | room above the tail | next to it |
+|---|---|---:|---:|---|
+| pre (inserts.asm) | 0x200AD600, 0x2890 | 9,850 | 406 B | below: FDN8's span (0x200AA000..0x200AD600, fdn8.asm 10,204 B: 3,492 B free above its tail; the pre span has moved down into it twice) |
+| post (inspost.asm) | 0x200AFE90, 0x1C70 | 7,100 | **52 B** | below: the pre span; above: DRONE's BEAT side blocks (`post.SIDE_L2` 0x200B1B00, 0x900 B, to A2F at 0x200B2400) |
+| bus (insbus.asm) | 0x200BC300, 0xE80 (1.1.1: 0x300 to smp.asm; 0x200BC000, 0x1180 before) | 3,458 | 254 B | below: smp.asm's span (to 0x200BC300); above: the bus head's state 0x200BD180..0x200BD600, then 3,072 B free to PERC (0x200BE200) |
+
+A span's payload is its code and the tail, so a larger span costs section 7 nothing; it costs only the neighbour's room.
+The post span cannot take a new effect as it is: it can grow only downward, through the pre span, which can move down
+into FDN8's free tail (together ~3.3 KB). The bus span can grow if its head's state moves up into the free 3 KB before
+PERC. Not done here: the ports stage decides.

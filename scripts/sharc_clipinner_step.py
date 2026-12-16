@@ -2,6 +2,10 @@
 that?", "a synth with no effect on should not digitally clip and if it does, i want the alert"; test/test_clipinner.py
 for the parts, docs/design/ui/mixmeter.md).
 
+2026-12-08 (the User: "what reach an output AND will clip at that OUTPUT"): the DSP's packets are unchanged and still checked
+here; the ColdFire's mix_inner_in no longer stamps the label or the "!" from them (they are for diagnosis), so these
+checks guard the packets, not the label.
+
 A voice's own clip on the DSP's real code: track 0 on DRONE, note 60 at block 1, blocks run with the engine's own
 output stage at work (sharc_waverider_m5.run_blocks), and after each block the guard's CLIPMASK and the packet tdm_tx
 left in TDM slots 14..15 (unit 0, unit 1).

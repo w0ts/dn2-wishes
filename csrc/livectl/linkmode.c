@@ -110,13 +110,7 @@ static void irq_on(u32 sr)
     __asm__ volatile("move.w %0,%%sr" : : "d"(sr) : "cc", "memory");
 }
 
-static u32 transport(void)                                  /* 0 stopped, 1 playing, 2 paused (seq.c's) */
-{
-    u32 a = SEQ_PLAYING, b = SEQ_STARTED;
-    if ((a | b) == 1u)
-        return 1;
-    return a == 2u || b == 2u ? 2 : 0;
-}
+u32 transport(void);                                        /* one copy in the chunk (room, 2026-12-05): livectl/seq.c */
 
 static void request(u32 op, u32 flags, u32 st)
 {

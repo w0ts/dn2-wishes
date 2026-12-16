@@ -157,7 +157,9 @@ def test_perc_folds_and_stays_one_program():
     p = P._emit(PL.layout(), dsp.SMP_SW, "pk")
     base = {"perc": p.text(), **p.span_texts()}
     folded, n = FLOW.fold({k: v.splitlines() for k, v in base.items()})
-    assert n["call"] > 400 and n["ireg"] > 40 and n["zero"] > 100 and n["pass"] >= 3
+    # (v0.95 merge, 2026-12-11: the leaf call now writes its return address straight into I12 (dnfw.perc.dsl), so
+    # no call is left for the fold; before, over 400 were)
+    assert n["call"] == 0 and n["ireg"] > 40 and n["zero"] > 100 and n["pass"] >= 3
     for name, text in base.items():
         a = [ln for ln in text.splitlines()]
         b = folded[name]

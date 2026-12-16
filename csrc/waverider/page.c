@@ -296,15 +296,16 @@ static void flt_names(void)
 }
 
 /* their MODE (record 38) and MOD2 (44) cells as the mode's name, a dot a choice under it: record ID's value V (record
- * units) in filter set SET */
-static void flt_mode_draw(void *canvas, int x0, int y0, u32 id, int v, int set)
+ * units) in filter set SET. -> the list popup's place (2026-12-10, the User: the two-column list "everywhere there is a
+ * list of items"): at << 12 | n << 8 | set * FLT_TEXT_IDS + ti, or -1 (not a mode cell) */
+static int flt_mode_draw(void *canvas, int x0, int y0, u32 id, int v, int set)
 {
     int ti = -1;
     for (int k = 0; k < FLT_TEXT_IDS; k++)
         if (id == flt_text_ids[k])
             ti = k;
     if (ti < 0 || set < 0 || !flt_type_count[set][ti])
-        return;
+        return -1;
     for (int x = x0; x < x0 + 24; x++)
         for (int y = y0 + 8; y < y0 + 24; y++)
             SET_PIXEL(canvas, x, y, 0);
@@ -324,14 +325,54 @@ static void flt_mode_draw(void *canvas, int x0, int y0, u32 id, int v, int set)
             px(canvas, cx + 1, y0 + 11);
         }
     }
+    return at << 12 | n << 8 | (set * FLT_TEXT_IDS + ti);
+}
+
+/* the mode list's names (ARG & 0xFF: set * FLT_TEXT_IDS + ti, flt_mode_draw's) */
+const char *wr_flt_mode_name(int i, int arg)
+{
+    arg &= 0xFF;
+    return flt_type_text[arg / FLT_TEXT_IDS][arg % FLT_TEXT_IDS][i];
+}
+
+/* record value V (record units) of the mode list ARG moved D entries, to the middle of that entry's band (the DSP's
+ * trunc(v / span * n), as drawn), the ends kept */
+int wr_flt_mode_step(int arg, int v, int d)
+{
+    arg &= 0xFF;
+    const int *r = RECORD(flt_text_ids[arg % FLT_TEXT_IDS]);
+    int n = flt_type_count[arg / FLT_TEXT_IDS][arg % FLT_TEXT_IDS], span = r[3] - r[2];
+    if (span <= 0 || n <= 0)
+        return v;
+    int at = (v - r[2]) * n / span + d;
+    at = at < 0 ? 0 : at >= n ? n - 1 : at;
+    return r[2] + ((span * (2 * at + 1) / (2 * n)) & ~0xFF);
+}
+
+typedef void (*wpop_move_fn)(int d, int arg);
+extern void wpop_offer_mv(int slot, const char *label, int n, int cur, wpop_name_fn name, wpop_name_fn tag, int arg,
+                          wpop_move_fn move);
+extern int smp_param_put(u32 id, int value, int click);   /* rec.c */
+static void *flt_pop_view __attribute__((section(".data"))) = 0;
+
+static void flt_pop_move(int d, int arg)        /* filter 1's MODE / MOD2: the record, as its knob writes it */
+{
+    u8 flag;
+    u32 id = flt_text_ids[(arg & 0xFF) % FLT_TEXT_IDS];
+    if (flt_pop_view)
+        smp_param_put(id, wr_flt_mode_step(arg, GET_VALUE(flt_pop_view, id, &flag), d), 0);
 }
 
 static void flt_cell(void *view, void *canvas, int x0, int y0, u32 id)
 {
     u8 flag;
     int set = flt_active();
-    if (set >= 0)
-        flt_mode_draw(canvas, x0, y0, id, GET_VALUE(view, id, &flag), set);
+    int a = set >= 0 ? flt_mode_draw(canvas, x0, y0, id, GET_VALUE(view, id, &flag), set) : -1;
+    if (a < 0)
+        return;
+    flt_pop_view = view;
+    wpop_offer_mv(wpop_slot_of(x0, y0), NAME_SHORT(id), a >> 8 & 15, a >> 12, wr_flt_mode_name, 0, a & 0xFF,
+                  flt_pop_move);
 }
 
 /* csrc/filter2/f2_page.c: the names and texts as filter type FTYPE's while FILTER 2's page draws (-2: back) */
@@ -341,10 +382,11 @@ void wr_flt_as(int ftype)
     flt_names();
 }
 
-/* ... an ANALOG FILTER 2's MODE (38) or MOD2 (44) cell, value V (record units), as its filter type FTYPE's */
-void wr_flt_mode(void *canvas, int x0, int y0, u32 id, int v, int ftype)
+/* ... an ANALOG FILTER 2's MODE (38) or MOD2 (44) cell, value V (record units), as its filter type FTYPE's; -> its list
+ * popup's place (flt_mode_draw's), offered by FILTER 2's page with its own move */
+int wr_flt_mode(void *canvas, int x0, int y0, u32 id, int v, int ftype)
 {
-    flt_mode_draw(canvas, x0, y0, id, v, flt_set_of(ftype));
+    return flt_mode_draw(canvas, x0, y0, id, v, flt_set_of(ftype));
 }
 #else
 void wr_flt_as(int ftype)
@@ -352,9 +394,22 @@ void wr_flt_as(int ftype)
     (void)ftype;
 }
 
-void wr_flt_mode(void *canvas, int x0, int y0, u32 id, int v, int ftype)
+int wr_flt_mode(void *canvas, int x0, int y0, u32 id, int v, int ftype)
 {
     (void)canvas, (void)x0, (void)y0, (void)id, (void)v, (void)ftype;
+    return -1;
+}
+
+const char *wr_flt_mode_name(int i, int arg)
+{
+    (void)i, (void)arg;
+    return "";
+}
+
+int wr_flt_mode_step(int arg, int v, int d)
+{
+    (void)arg, (void)d;
+    return v;
 }
 #endif
 
@@ -575,7 +630,6 @@ void wr_screen(void *screen, void *canvas)
             if (ttl_icon && !wpop_shown() && !mxp_visible() && !ldp_visible())
                 ins_title_icon(canvas);
         }
-        { extern void fxp_tag_again(void *canvas); fxp_tag_again(canvas); }   /* the send pages' 1/2 tag (csrc/fxpage) */
     }
     extern void mtr_draw(void *canvas);
     mtr_draw(canvas);                           /* the system meter's box (and the load labels), over everything */
@@ -628,39 +682,7 @@ int wr_env2_covers(void)
            && !msel_visible() && !ins_visible() && !scope_visible() && env2_visible();
 }
 
-/* cv_fill (2026-11-17, the User's CPU with notes held: our pages' clears were one stock SET_PIXEL call a pixel, 6,912 for
- * a page): a rectangle of stock's canvas set (ON bit 0 set) or cleared, a column word at a time. The canvas as stock's
- * SET_PIXEL 0x40113e70 reads it: +4 width, +8 height, +12 longs a column, +16 the bits; pixel (x, y) is bit
- * 31 - (y & 31) of long x * stride + (y >> 5). Clipped exactly as SET_PIXEL clips a pixel (0 <= x < width,
- * 0 <= y < height): the same pixels as calling it for every (x, y) of the rectangle, in any order. */
-void cv_fill(void *cv, int x0, int y0, int x1, int y1, int on)
-{
-    const int *h = (const int *)cv;
-    int w = h[1], ht = h[2], stride = h[3];
-    u32 *bits = (u32 *)h[4];
-    if (x0 < 0)
-        x0 = 0;
-    if (y0 < 0)
-        y0 = 0;
-    if (x1 >= w)
-        x1 = w - 1;
-    if (y1 >= ht)
-        y1 = ht - 1;
-    if (x0 > x1 || y0 > y1)
-        return;
-    int k0 = y0 >> 5, k1 = y1 >> 5;
-    for (int k = k0; k <= k1; k++) {
-        u32 lo = k == k0 ? (u32)(y0 & 31) : 0u, hi = k == k1 ? (u32)(y1 & 31) : 31u;
-        u32 m = (0xFFFFFFFFu >> lo) & ~(hi == 31u ? 0u : 0xFFFFFFFFu >> (hi + 1u));
-        u32 *p = bits + x0 * stride + k;
-        if (on & 1)
-            for (int x = x0; x <= x1; x++, p += stride)
-                *p |= m;
-        else
-            for (int x = x0; x <= x1; x++, p += stride)
-                *p &= ~m;
-    }
-}
+#include "cvfill.h"                         /* cv_fill: a rectangle of stock's canvas set or cleared */
 
 /* Knob turns drawn together (2026-11-18, the User: "High cpu is bad. Ui lags like crazy"; scratch/unit-now/cpu-spikes.md).
  * Stock's UI loop takes one queue item at a time, and every knob item asks for a full redraw; the redraw comes with
@@ -793,6 +815,7 @@ int wr_poll(void *screen)
     { extern void as_poll(void); as_poll(); }       /* 2026-11-20: AMP ON/OFF's mask for the DSP (csrc/msel/ampsw.c) */
     { extern void fxs_poll(void); fxs_poll(); }     /* 2026-11-28: FX 1/3's swaps: picks, slots, labels (csrc/fxswap) */
     { extern void f2_poll(void); f2_poll(); }       /* 2026-11-22: FILTER 2's knobs, each track's (csrc/filter2) */
+    { extern void l4m_poll(void); l4m_poll(); }     /* 2026-12-08: LFO 4 as the MOD key's 4th page (csrc/matrix/l4mod.c) */
     if (!dlg) { extern void mac_poll(void *screen); mac_poll(screen); }   /* 2026-12-01: MACROS opened (csrc/macros) */
     { extern void hold_poll(void); hold_poll(); }   /* DRONE's HOLD latch (csrc/hold) */
     { extern int dt_poll(void); if (dt_poll()) SET_DIRTY(screen); }   /* the test channel's keys; a redraw turns the glass (csrc/devtest) */
@@ -1140,7 +1163,11 @@ void wr_cell(void *view, void *canvas, int x0, int y0, u32 id)
     flt_cell(view, canvas, x0, y0, id);         /* the A2 filter machines' MODE, MOD2 (2026-11-10) */
 #endif
     extern void wpop_stock_cell(void *view, int x0, int y0, u32 id, int ours);
-    wpop_stock_cell(view, x0, y0, id, id == 122u || id == 131u);   /* a stock list: the popup (popup_stock.c) */
+    extern int env2_field_drawn(u32 id);        /* (lfo4) ENV2's / LFO 4's own knobs (csrc/matrix/env2_page.c): their
+                                                 * values are the track's record, not the stock record drawn (LFO 4's
+                                                 * WAVE and MODE are LFO1's lists 79, 82: no popup moving LFO1's) */
+    wpop_stock_cell(view, x0, y0, id, id == 122u || id == 131u || env2_field_drawn(id));   /* a stock list: the popup
+                                                                                     * (popup_stock.c) */
     extern void mxp_cell(int x0, int y0, u32 id);
     mxp_cell(x0, y0, id);                       /* the routes popup: which parameter each knob turns (csrc/matrix) */
     extern void ldp_cell(int x0, int y0, u32 id);
@@ -1174,7 +1201,15 @@ static const char *perc_tag(int i, int arg)
     extern const char *load_tag_md(int i);      /* 2026-11-12: "N VOICES" when fewer than 16 fit (csrc/load) */
     const char *v = load_tag_md(i);
     (void)arg;
-    return v ? v : perc_what_upper[i];
+    if (v)
+        return v;
+    static char up[12] __attribute__((section(".data")));   /* (2026-12-08, room) the description in capitals, made here
+                                                             * (the popup draws each tag before it asks for the next) */
+    for (int k = 0; k < 11; k++) {
+        char ch = perc_what[i][k];
+        up[k] = ch >= 'a' && ch <= 'z' ? (char)(ch - 32) : ch;
+    }
+    return up;
 }
 
 void wr_page_draw(void *view, void *canvas)

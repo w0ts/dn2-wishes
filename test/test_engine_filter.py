@@ -79,7 +79,9 @@ def test_the_rows_are_machine_sels_engines_without_midi():
     assert types[:4] == [0, 2, 1, 3]                                          # FM TONE, FM DRUM, WAVETONE, SWARMER
     names = M.machine_names()
     assert [names[t] for t in types[:4]] == ["FM TONE", "FM DRUM", "WAVETONE", "SWARMER"]
-    assert all(0 <= t < 32 for t in types)                                    # one mask bit per type
+    # one mask bit per ROW, not per type (engfilt.c: eng_mask >> r; since e45d7242 ours are types 50..57), and
+    # eng_types is a byte table
+    assert len(types) <= 32 and all(0 <= t < 256 for t in types)
     assert all(len(names[t]) <= E.LABEL_MAX for t in types)
 
 

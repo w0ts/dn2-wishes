@@ -431,18 +431,22 @@ extern u32 smp_machine_commit(u32 model, u32 track, u32 type, u32 a, u32 b);   /
 #define V_TRACK     128
 #define V_MODEL     132
 
+extern int vc_track_voices(u32 t);             /* rec.c: the track's VOICES (-1 without a pattern) */
+extern void vc_set_track_voices(u32 t, int n);  /* ... set through the VOICE SETUP page's setter */
 extern int live_on(void);                       /* live.c */
 extern int f2_save(int t, u8 *out);             /* csrc/filter2/f2.c: track T's FILTER 2 field (-> its length, -1 none) */
 extern void f2_restore(int t, const u8 *v, int n);
 extern int f2_sel_row(int t);                   /* ... track T's FILTER 2 SEL row (0 OFF) */
 extern int f2_sel_pick(int t, int row);         /* ... set to TYPE ROW -> 1 when it changed */
 extern int f2_visible(void);                    /* ... FILTER 2's pages up */
+extern void wish_copy(u32 dst, u32 src);        /* csrc/wishes/table.c: DST's wishes record made SRC's (none: none) */
 
 static u8 ls_sound[SOUND_LEN] __attribute__((section(".data")));
 static u8 *ls_at __attribute__((section(".data"))) = 0;     /* the saved track's sound (0: none saved) */
 static int ls_type __attribute__((section(".data"))) = 0;    /* its machine and filter when saved */
 static int ls_filter __attribute__((section(".data"))) = 0;
 static int ls_track __attribute__((section(".data"))) = 0;
+static int ls_voices __attribute__((section(".data"))) = -1;  /* v0.79: its track's VOICES when saved (-1 none) */
 static u32 ls_model __attribute__((section(".data"))) = 0;   /* the saved track's model (the view's +132 when saved) */
 static int ls_dirty __attribute__((section(".data"))) = 0;   /* a LIVE SELECT commit since the save: a close reverts */
 static int ls_again __attribute__((section(".data"))) = 0;   /* YES pressed: saved again on the next pass if still up */
@@ -485,8 +489,10 @@ static void ls_save(int track, u32 model)
     ls_at = ls_sound_of(track);
     ls_copy(ls_sound, ls_at);
     ls_type = ls_at[0xDE];
+    ls_voices = vc_track_voices((u32)track);
     ls_filter = FILTER_GET(model, track);
     ls_f2n = f2_save(track, ls_f2);
+    wish_copy((u32)ls_sound, (u32)ls_at);      /* 1.0.1: its whole wishes record, keyed by our copy's address */
     ls_due = 0;
 }
 
@@ -508,6 +514,10 @@ static void ls_revert(u32 model, u32 view)
         FILTER_COMMIT(model, ls_track, ls_filter, 1, 1);
     }
     ls_copy(ls_at, ls_sound);
+    wish_copy((u32)ls_at, (u32)ls_sound);      /* 1.0.1: and its record as it was (the VOICES kept by rec.c vc_keep,
+                                                * what a preview's commit reset or dropped) */
+    if (ls_voices >= 0)                        /* v0.79: VOICES as they were (a preview on PERC set 1; stock's commit does not undo it) */
+        vc_set_track_voices((u32)ls_track, ls_voices);
     f2_restore(ls_track, ls_f2, ls_f2n);       /* FILTER 2 as it was (its own record field, not the sound's bytes) */
     ls_reverts++;
 }
@@ -687,6 +697,11 @@ static void fp_close(int how)
         flt_commit(fp_model(), fp_track(), type, 1, 1);
     fp_open = 0;
     wpop_modal(0, 0, 0, 0, 0, 0);
+}
+
+int msel_fp_open(void)                          /* the FLT1 / FLT2 list is up (f2_page.c: FILTER 2's pages close after it) */
+{
+    return fp_open;
 }
 
 /* msel_poll, every UI pass: a resting cursor's type committed (LIVE SELECT) */

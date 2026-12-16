@@ -45,6 +45,14 @@ scripts/emu_safemode_question.py), the +Drive played the same way:
      For a Wishes build the saver step is skipped (its question opens at its first chance, page.c sets the byte).
      The real first UI pass after a power-on is not reachable here (from reset the emulator never reaches the UI
      loop): the saver stands in for "another view over the main page".
+  k  (2026-12-10, the DN2: Wishes -> RIFT by PICK + RESTART, no power-off write; RIFT opened Wishes' project as stock's
+     own) the working stamp kept across a restart (csrc/mtdata/boot.c, the sector's two halves): the first half
+     another firmware's claim tied to bank B (its next bank, never written), the second half that firmware's stamp of
+     bank A, carried by the claim -> held as i. The second half zero (what a build before the change writes): a
+     normal boot, as h's "tie".
+  r  (the same day) on the UI snapshot, u's steps held on another firmware's project in bank B, YES (NEW): two
+     seconds later the claim's first half is this build tied to bank A (the one its power-off fills), its second half
+     the other firmware's stamp of bank B, carried. (From RIFT's mt-port/checks/emu_rift_keep.py, 63c38bf7.)
 """
 
 from __future__ import annotations
@@ -275,7 +283,7 @@ def part_i(b, image, limit):
 # part h's six hostile cases, each one boot from reset; --h-cases picks some (the gate runs each in its own process,
 # 2026-11-26), every one by default. Key -> (its stamp sector, the sector whose read fails or None, its check)
 H_CASES = ("crc", "tie", "erased", "length", "stampread", "bankread")
-PARTS = ("c", "o", "i", "h", "u", "s", "d", "q")        # (the order)
+PARTS = ("c", "o", "i", "h", "k", "u", "s", "d", "q", "r")   # (the order; 2026-12-10 k, r: the kept stamp)
 DEFAULT_PARTS = PARTS                                   # (Wishes' gate: every part; 2026-11-29 q too, wquest.c)
 
 
@@ -799,6 +807,74 @@ def part_q(b, image, limit, png_dir):
           f"{undrawn_all} draws with stock's dirty byte clear")
 
 
+WS_HALF = 256                                      # (csrc/mtdata/boot.h MT_WS_HALF: the stamp sector's two halves)
+
+
+def keep_sector(tie_next: int, tie_current: int | None) -> bytes:
+    """another firmware's claim tied to TIE_NEXT in the first half; its stamp of TIE_CURRENT in the second (zeros: None)"""
+    first = stamp_sector(OTHER, tie_next)[:WS_HALF]
+    second = stamp_sector(OTHER, tie_current)[:WS_HALF] if tie_current is not None else bytes(WS_HALF)
+    return first + second
+
+
+def stamp_in(half: bytes):
+    """(tie, LAST) of a valid stamp in HALF, or None"""
+    n = struct.unpack_from(">H", half, 6)[0]
+    if half[:4] != b"MTWS" or n > WS_HALF - 16 or struct.unpack_from(">I", half, 12 + n)[0] != zlib.crc32(half[:12 + n]):
+        return None
+    return struct.unpack_from(">I", half, 8)[0], half[16:56]
+
+
+def part_k(b, image, limit):
+    """a restart's claim over the kept stamp: held; the claim alone (an older writer): a normal boot"""
+    disk = disk_with(image, {STAMP_WS: keep_sector(BANK_B, BANK_A)})
+    before = {s: v for s, v in disk.items() if BANK_A <= s < BANKS_END}
+    r = boot(b, disk, limit=limit)
+    after = {s: v for s, v in disk.items() if BANK_A <= s < BANKS_END}
+    check("k keep: another firmware's claim on B over its kept stamp of A (a restart): held, never read, never "
+          "overwritten", r["fault"] is None and r["mt112_state"] == 2 and r["mt112_armed"] == 1
+          and r["mt112_verdict"] == 1 and r["flags"] & 1 and r["read_working"] == 0 and r["empty_project"] >= 1
+          and not r["mram_set"] and r["next_bank"] == -1 and not r["bank_writes"] and before == after
+          and r["ui"] > 0, show(r))
+    r = boot(b, disk_with(image, {STAMP_WS: keep_sector(BANK_B, None)}), limit=limit)
+    check("k claim: the claim alone (a build before the kept stamp wrote it): a normal boot, as before", normal(r),
+          show(r))
+
+
+def part_r(b, image, limit, png_dir):
+    """held on another firmware's project in bank B, YES (NEW): the claim carries the other firmware's stamp of B"""
+    from emulib.panel import YES
+    m, panel, disk, io = ui_machine(b, png_dir)
+    s = b.sym
+    # (the UI snapshot's stock state has B current, so stock's pick at the release gives A, as on the unit)
+    disk.update({BANK_B: header_with(m.read(IMAGE, 512), 0), STAMP_WS: stamp_sector(OTHER, BANK_B)})
+    m.write(s["mt112_asked"], bytes(4))
+    m.write(MRAM_FLAG, bytes(4))
+    guest(m, s["mt112_boot"])
+    guest(m, s["mt112_next"])
+    m.write(s["mt112_mram_held"], struct.pack(">I", 1))
+    m.write(s["mt112_mram_d0"], struct.pack(">I", 1))
+    m.flush()
+    held = (m.long(s["mt112_state"]), m.long(s["mt112_bank"]))
+    until_asked(m, panel, s)
+    w0 = len(io["writes"])
+    panel.tap(YES)
+    panel.settle(60_000_000)
+    nb = struct.unpack(">i", m.read(NEXT_BANK, 4))[0]
+    m.write(FRAMES, struct.pack(">I", (m.long(FRAMES) + 4000) & 0xFFFFFFFF))
+    m.flush()
+    panel.settle(60_000_000)
+    ws = [w for w in io["writes"][w0:] if w[0] == STAMP_WS]
+    sec = disk.get(STAMP_WS, bytes(512))
+    first, second = stamp_in(sec[:WS_HALF]), stamp_in(sec[WS_HALF:])
+    want = BANK_B if nb == 1 else BANK_A
+    check("r carry: held on bank B, YES (NEW), then the claim: first half this build tied to bank A (the one it will "
+          "write), second half the other firmware's stamp of bank B, carried", held == (2, BANK_B) and len(ws) == 1
+          and first == (want, b.me) and want == BANK_A and second == (BANK_B, OTHER) and not io["faults"],
+          f"held {held}, writes {ws}, next {nb}, first {first and hex(first[0])}, second {second and hex(second[0])}, "
+          f"faults {io['faults']}")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("stock", type=pathlib.Path)
@@ -825,14 +901,14 @@ def main() -> int:
     b.member = a.member
     check("the build carries the three hooks (0x400bb4a0, 0x4002f170, 0x40040282)", b.wired)
     print(f"identity {b.me.hex()}", flush=True)
-    image = snapshot_image() if set(a.parts.split(",")) & {"c", "o", "i", "h"} else b""
+    image = snapshot_image() if set(a.parts.split(",")) & {"c", "o", "i", "h", "k"} else b""
     for p in a.parts.split(","):
-        if p in ("u", "s", "d", "q"):
-            {"u": part_u, "s": part_s, "d": part_d, "q": part_q}[p](b, image, a.limit, a.png_dir)
+        if p in ("u", "s", "d", "q", "r"):
+            {"u": part_u, "s": part_s, "d": part_d, "q": part_q, "r": part_r}[p](b, image, a.limit, a.png_dir)
         elif p == "h":
             part_h(b, image, a.limit, h_keys)
         else:
-            {"c": part_c, "o": part_o, "i": part_i}[p](b, image, a.limit)
+            {"c": part_c, "o": part_o, "i": part_i, "k": part_k}[p](b, image, a.limit)
     print(f"{'PASS' if not failures else 'FAIL'}: {len(failures)} failure(s)")
     if a.json:
         a.json.write_text(json.dumps({"failures": failures}, indent=1))

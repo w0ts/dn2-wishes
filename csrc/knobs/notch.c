@@ -36,6 +36,11 @@ u32 kn_host_frames;                                     /* the host tests (test/
 #define CUR_TCB 0u
 #endif
 #define IT_KNOB 1
+#ifdef __m68k__
+extern int smp_func_held;                               /* rec.c: FUNC held (every FUNC press and release item) */
+#else
+int smp_func_held;                                      /* the host tests set it */
+#endif
 
 struct kn {
     u32 key;                    /* the value caught on its notch (0 none) */
@@ -90,8 +95,9 @@ void kn_item(const u8 *it)
 
 s32 kn_value(u32 key, s32 old, s32 now, s32 n)
 {
-    if (!kn_cur || n < 0 || CUR_TCB != kn_tcb)
-        return now;                                     /* no knob item handled, or another task's write */
+    if (!kn_cur || n < 0 || CUR_TCB != kn_tcb || smp_func_held)
+        return now;                                     /* no knob item handled, or another task's write; FUNC held:
+                                                         * the turn's jumps are kn_func_rec's (no hold) */
     struct kn *k = &ks[kn_cur - 1u];
     kn_seen++;
     if (k->key != key)
@@ -116,6 +122,12 @@ s32 kn_value(u32 key, s32 old, s32 now, s32 n)
     k->at = FRAMES;
     kn_catches++;
     return n;
+}
+
+/* a knob-driven write with FUNC held: the knob item's own task, FUNC down */
+int kn_funcing(void)
+{
+    return kn_cur && CUR_TCB == kn_tcb && smp_func_held;
 }
 
 int kn_units(int d)
@@ -195,6 +207,54 @@ static int kl_step(int d)
 }
 #endif
 
+static void kl_sync(void)                               /* stock's knob ticks since the last use (the rests refill) */
+{
+    u32 n = (FRAMES - kl_at) / KN_LIST_TICK;
+    kl_at += n * KN_LIST_TICK;
+    kl_ticks(n > KN_LIST_REST ? KN_LIST_REST : n);      /* (past that the rests are full) */
+}
+
+/* (2026-12-10, the User: "i want our pages to work as stock!") FUNC + turn as stock's pages do it (measured in the stock
+ * 1.12 emulator, scripts/emu_func_turn.py, emu_func_trace.py; docs/design/ui/knob-notch.md): stock's page knob handler
+ * (0x4006750c..) runs its knob step 0x4011364e with the record's own table (its kind, 0x4243425C + 68 x id: +16) and,
+ * with FUNC held, hands each step to the kind's jump (+64, called on +52 with the value, the step, the record's min, max
+ * and default, units of 1/256): to the default, to min / centre / max in the turn's way, 0 / 100 / 127, by 12, by 40,
+ * one choice ... So ours: the value of stock record ID's kind (the place's own stock record, or the stock record of the
+ * same kind), with our LO, HI and DEF (whole knob units): its jump from OLD at each of stock's steps (the knob's rest:
+ * KL_STEP on our state, its encoder the knob's), OLD between them. Not FUNC held (or no knob item): NOW as it is */
+#ifdef __m68k__
+#define FDESC(id) (0x4243425Cu + 68u * (id))            /* stock's 0x400c257c: record ID's kind (ids 0..320) */
+typedef s32 (*fjump_fn)(u32, s32, s32, s32, s32, s32);
+#endif
+u32 kn_jumps D_ = 0;                                    /* (the checks) jumps made */
+
+s32 kn_func_rec(u32 id, s32 old, s32 now, s32 lo, s32 hi, s32 def)
+{
+    if (!kn_funcing() || id > 320u || id == 44u)
+        return now;                                     /* (44, DEL: stock's handler turns it as ever with FUNC) */
+#ifdef __m68k__
+    u32 d = FDESC(id);
+    kl_sync();
+    int u = KL_STEP(kl_state, (int)(kn_cur - 1u), kn_d, *(const void *const *)(d + 16u), 0);
+    if (!u)
+        return old;
+    s32 v = (*(fjump_fn *)(d + 64u))(d + 52u, old << 8, u, lo << 8, hi << 8, def << 8) >> 8;
+    kn_jumps++;
+    return v < lo ? lo : v > hi ? hi : v;
+#else
+    (void)lo; (void)hi; (void)def;
+    return old;                                         /* (the host has no stock kinds: no move) */
+#endif
+}
+
+s32 kn_func_dep(s32 old, s32 now)
+{
+    if (!kn_funcing())
+        return now;
+    s32 o = old >> 8, j = kn_func_rec(KN_REC_DEP, o, o, 0, 127, 64);
+    return j == o ? old : j >= 127 ? KN_DEP_TOP : j << 8;
+}
+
 void kn_list_open(void)
 {
 #ifdef __m68k__
@@ -209,9 +269,7 @@ void kn_list_open(void)
 
 int kn_list_rows(int d)
 {
-    u32 n = (FRAMES - kl_at) / KN_LIST_TICK;
-    kl_at += n * KN_LIST_TICK;
-    kl_ticks(n > KN_LIST_REST ? KN_LIST_REST : n);      /* (past that the rest is full) */
+    kl_sync();
     return d ? kl_step(d) : 0;
 }
 

@@ -1,5 +1,9 @@
 # Flashing, and getting back
 
+> **2026-12-12:** from Wishes 1.1.0 on, Wishes is never flashed: it is a Multitone guest, installed into a +Drive
+> slot (the User, 2026-12-12). What this page flashes is stock, upstream's builds and Multitone stage 1; the way
+> back below stays the way back for all of them.
+
 **Step 1 is done: the way back is proven.** The rest of the procedure was
 written before it was needed, which is the point of it. Results are recorded
 here as they happen, with dates.

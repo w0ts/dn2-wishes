@@ -53,6 +53,7 @@ import subprocess
 import sys
 import tempfile
 import zipfile
+from collections.abc import Callable
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
@@ -99,6 +100,25 @@ def _zip(files: dict[str, bytes]) -> bytes:
     return buf.getvalue()
 
 
+# the tree's folders whose files the build reads beside the package: csrc/ (2026-11-22, PERC's constant pool
+# perc_pool.json, read by dnfw.waverider.dsp; 1.1.0: csrc/multitone's headers) and scripts/ (1.1.0, 2026-12-13: the
+# preflight's guest check, dnfw.multitone.guestfit, loads the kit's scripts/mt_slot.py; without it the zip alone
+# stopped at the preflight)
+BESIDE = ("csrc", "scripts")
+
+
+def beside_package(touched: set[str], is_file: Callable[[pathlib.Path], bool] = pathlib.Path.is_file
+                   ) -> dict[str, pathlib.Path]:
+    """the files the build read under BESIDE -> their names in the zip (_root/..., which the worker and ISOLATED
+    copy to the code's parent, where the tree has them); never a __pycache__ file"""
+    out = {}
+    for p in map(pathlib.Path, touched):
+        top = next((d for d in BESIDE if str(p).startswith(str(ROOT / d) + os.sep)), None)
+        if top is not None and "__pycache__" not in p.parts and is_file(p):
+            out["_root/" + p.relative_to(ROOT).as_posix()] = p
+    return out
+
+
 def traced_build(paths: dict[str, pathlib.Path], work: pathlib.Path) -> tuple[str, dict[str, bytes], bool]:
     """The browser's route here, in this process -> (sha256, the zip's files, reads the Monomachine OS?)"""
     for k in BUILD_ENV:
@@ -119,10 +139,7 @@ def traced_build(paths: dict[str, pathlib.Path], work: pathlib.Path) -> tuple[st
              if k.split(".")[0] == "dnfw" and getattr(m, "__file__", None)}
     files |= {pathlib.Path(p) for p in touched if p.startswith(str(SRC / "dnfw")) and "__pycache__" not in pathlib.Path(p).parts}
     out = {str(f.relative_to(SRC)): f.read_bytes() for f in files}
-    # 2026-11-22: files the build reads beside the package (csrc/..., e.g. PERC's constant pool perc_pool.json, read by
-    # dnfw.waverider.dsp at the tree's root): zipped under _root/, which the worker (and ISOLATED) copy to the code's parent
-    extra = {pathlib.Path(p) for p in touched if p.startswith(str(ROOT / "csrc") + os.sep) and pathlib.Path(p).is_file()}
-    out |= {"_root/" + str(f.relative_to(ROOT)): f.read_bytes() for f in extra}
+    out |= {name: f.read_bytes() for name, f in beside_package(touched).items()}
     out["dn2patch.py"] = (ROOT / "tools" / "patcher" / "dn2patch.py").read_bytes()
     out["noboot.py"] = (ROOT / "scripts" / "noboot.py").read_bytes()
     return sha, out, tables.mnm_os_on()
@@ -165,12 +182,19 @@ def isolated_rebuild(zbytes: bytes, mod_version: str, paths: dict[str, pathlib.P
 
 
 def budgets(built: bytes) -> dict:
-    """the file's measured room: the DSP upload (section 7 unpacked) and the USB image"""
+    """the file's measured room: the DSP upload (section 7 unpacked) and, Wishes being a Multitone guest from 1.1.0
+    (the User, 2026-12-12), what binds it in a slot (dnfw.multitone.guestfit, stage 1's limits from the C headers):
+    the MAIN OS unpacked (guest_image) and the ranges the installer stages (guest_ranges). usb, the 2 MiB USB upgrade
+    buffer, binds a flashed OS only: kept as information (the page draws it only for a row without guest figures)."""
     sys.path.insert(0, str(SRC))
     from dnfw import safety
     from dnfw.firmware.load import load
+    from dnfw.multitone import guestfit
     dsp = load(built).container.find(7)
+    lim, fit = guestfit.limits(), guestfit.measure(built)
     return {"dsp_upload": {"used": len(dsp.unpack()), "limit": safety.SHARC_MAX_UNPACKED},
+            "guest_image": {"used": fit.img_len, "limit": lim["MT1_IMG_MAX"]},
+            "guest_ranges": {"used": fit.staged, "limit": lim["MT1_V2_ROOM"]},
             "usb": {"used": safety.usb_upgrade_bytes(built), "limit": safety.USB_UPGRADE_BUFFER}}
 
 

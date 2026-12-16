@@ -16,6 +16,14 @@ f2stock step holds FILTER 2's ANALOG output to filter 1's on the DSP itself.)
 2026-11-25: every slot's envelope (FILTER 2's own, stepped for every slot whatever its ON bit) is part of the model too:
 its state after wr_f2 == the model's, every slot, every block (the trigger at block 1 starts slots 0 and 1).
 
+  R5  (2026-12-06, issue #7) all 16 slots sounding and ON (DIOD), the clock fed: EMUCLK inside wr_f2 reads T0 + 20,000 a slot,
+      the frame's deadline (INS_DEADLINE) admits 5 slots a block for 3 blocks, then every slot: only slots 0..4 are filtered,
+      the rest leave as they came; the refused slots then wait D.F2_HOLD blocks of fitting before they run again (TAIL 0: no
+      stock time to add back)
+  R6  (2026-12-11, two FILTER 2s lit !DSP at D 72 % on the User's DN2) the add-back: OURS_END 0, the deadline the bound + 1,000
+      cycles, the stock's time done since our voices (EMUCLK) added back but held to TAIL, T0 + 4 steps for 3 blocks, then
+      1e9: the same plan as R5 (slots 0..4, the hold, then every slot)
+
 PASS when, every block:
   1. R0, R3: every slot's buffer leaves wr_f2 as it reached it (sw 0x1c99b4 -> 0x1c99b8), and the main mix == R0's;
   2. R1, R2: slot 0's buffer after wr_f2 == the model (dnfw.filter2.program run on the DSP's memory at wr_f2's entry),
@@ -98,6 +106,18 @@ def main() -> int:
                 f.trigger(s, masks=(34, 38))
         return f.to_bytes()
 
+    def frame_all(b):                           # (2026-12-06) every slot sounds: slot s plays track s on WaveTone, its own note
+        f = M.base_frame(sound, machines, t0=4, trigger=False)
+        for s in range(16):
+            f.put(ROUTE_FRAME + 2 * s, s)
+            f.header(FR.MACHINE, s, 1)
+            for i, w in machines.get(1, {}).items():
+                f.param(s, i, w)
+            f.header(FR.NOTE, s, 0x3000 + 0x200 * s)
+            if b == 1:
+                f.trigger(s, masks=(34, 38))
+        return f.to_bytes()
+
     def words(on, par, slots, magic=True):
         out = [(D.MAGIC if magic else 0) | 1, (on & 0xFFFF) | (par & 0xFFFF) << 16]
         for s in range(16):
@@ -129,7 +149,7 @@ def main() -> int:
                            int(meta["load_sw"], 16) if isinstance(meta["load_sw"], str) else meta["load_sw"],
                            P.BW_RET[post]): post for post in (False, True)}
 
-    def run(ws, band=None):
+    def run(ws, band=None, guard=None):
         """one case; BAND (2026-11-26): the base-width band's (X in, X out) per block and (slot, POST), as a first run
         of the same case had the DSP run it (stock's own band: the model takes its output, and checks its input)"""
         init = M.init_on(snap, m2mach, M.Image(dk, img.stream), warm=True)
@@ -157,6 +177,12 @@ def main() -> int:
 
         def at_f2(r):
             cur["pre"] = bufs_of(r.state)
+            if guard is not None:                # (2026-12-06, issue #7) the deadline test's inputs, as the frame's guard leaves them
+                from dnfw.perc import guard as G
+                for adr, w in ((G.MARK0, 0), (G.OURS_END, 0), (G.INS_ACC, 0), (G.REST_OUT, 0), (G.TAIL, guard["tail"](cur["b"])),
+                               (G.INS_DEADLINE, guard["deadline"](cur["b"]))):
+                    m2.poke(r.state, adr, w)
+                cur["reads"] = 0
 
             def fn(mem):
                 prog = P.run(mem, pkt, D.slots_ddr(), band_io=band[cur["b"]] if band else None)
@@ -173,13 +199,20 @@ def main() -> int:
             cur["env_dsp"] = envs(lambda adr: m2.word(r.state, adr) or 0)
             cur["regs_out"] = regs(r, KEEP_R + KEEP_I)
 
+        def clock(r):                            # the k-th read of EMUCLK inside wr_f2 (one per ON slot's admission): T0 + STEP x k
+            k = cur.get("reads", 0)
+            cur["reads"] = k + 1
+            r.state.uregs[fx.UREG_CODES["R8"]] = fx.Const(guard["t0"] + guard["step"] * k)
+
         state, halt = init, None
         hooks = {D.CAP_SW: at_cap, D.F2_SW: at_f2, D.RESUME_SW: at_resume, P.BW_RENDER: at_bw}
         hooks.update({adr: at_bw_ret(post) for adr, post in bw_ret.items()})
-        for b in range(a.blocks):
+        if guard is not None:
+            hooks.update({adr: clock for adr in M._after_emuclk("f2")})
+        for b in range(guard["blocks"] if guard is not None else a.blocks):
             cur.clear()
             cur["b"] = b
-            res = M.run_blocks(state, lambda _b, b=b: frame(b), 1, extra_hooks=hooks)
+            res = M.run_blocks(state, lambda _b, b=b: (frame_all if guard is not None else frame)(b), 1, extra_hooks=hooks)
             if not res.get("ok") or "post" not in cur or "pre" not in cur:
                 halt = f"block {b}: {res.get('halt') or 'a hook not reached'}"
                 break
@@ -194,6 +227,20 @@ def main() -> int:
         rec["halt"] = halt
         return rec
 
+    def check5(runs, checks, numbers, name="R5"):
+        r5 = runs[name]
+        n5 = len(r5["post"])
+        acts5 = [[s_ for s_ in range(16) if r5["post"][b][s_] != r5["pre"][b][s_]] for b in range(n5)]
+        want = [list(range(k_ok)) if b < 3 + D.F2_HOLD else list(range(16)) for b in range(n5)]
+        bad5 = [b for b in range(n5) if acts5[b] != want[b]]
+        what = "the deadline" if name == "R5" else "the add-back held to TAIL"
+        checks[f"5. {name} (16 slots DIOD, {what} admits 5 a block): only slots 0..4 are filtered, the rest as they came"] = \
+            all(acts5[b] == want[b] for b in range(3))
+        checks[f"5. {name}: {what} relaxed, the refused slots wait F2_HOLD blocks, then run again"] = \
+            all(acts5[b] == want[b] for b in range(3, n5))
+        numbers[f"{name} filtered slots a block"] = acts5
+        numbers[f"{name} off-plan blocks"] = bad5
+
     # 2026-11-26: TYPE 7..11 = filter 1's ANALOG machine (a2f.asm's slot work): G = MODE (32 LP24, 64 BP), FRQ2 RES2
     # in SUS's and REL's places, MOD2 in DEL's (its own sweep against filter 1: the f2stock step)
     ser = {0: dict(freq=60.0, res=90, typ=10, g=32, env=100, key=64, drive=20, mix=127, sus=110, rel=30, dly=0)}
@@ -206,8 +253,19 @@ def main() -> int:
         def twice(ws):                           # (2026-11-26: the band's output from a first run, then the run)
             first = run(ws)
             return run(ws, first["band"]) if first["halt"] is None else first
-        runs = {"R0": run(None), "R1": twice(words(1, 0, ser)), "R2": twice(words(1, 1, par)),
-                "R3": run(words(1, 1, ser, magic=False)), "R4": twice(words(0xFFFF, 0, worst))}
+        step, k_ok = 20_000, 5                  # (2026-12-06, issue #7) R5: the deadline admits k_ok slots a block, then all, after 3 blocks
+        tight = (k_ok - 1) * step + D.F2_BOUND_ANALOG + 1000
+        relaxed = 16 * step + D.F2_BOUND_ANALOG + 1000
+        g5 = {"t0": 300_000, "step": step, "blocks": 3 + D.F2_HOLD + 3,
+              "deadline": lambda b: 300_000 + (tight if b < 3 else relaxed), "tail": lambda b: 0}
+        g6 = dict(g5, deadline=lambda b: D.F2_BOUND_ANALOG + 1000,      # (2026-12-11) R6: the add-back, held to TAIL
+                  tail=lambda b: 300_000 + (k_ok - 1) * step if b < 3 else 1_000_000_000)
+        only5 = os.environ.get("F2DSP_ONLY") == "R5"     # (a development run of the deadline test alone)
+        runs = {} if only5 else {"R0": run(None), "R1": twice(words(1, 0, ser)), "R2": twice(words(1, 1, par)),
+                "R3": run(words(1, 1, ser, magic=False)), "R4": twice(words(0xFFFF, 0, worst)),
+                "R5": None}
+        runs["R5"] = run(words(0xFFFF, 0, worst), guard=g5)
+        runs["R6"] = run(words(0xFFFF, 0, worst), guard=g6)
     if a.dump:
         import hashlib
         dig = {name: {k: [hashlib.sha256(repr(b).encode()).hexdigest()[:16] for b in r[k]] for k in ("post", "main")}
@@ -216,7 +274,10 @@ def main() -> int:
     for name, r in runs.items():
         checks[f"4. {name}: every block returns"] = r["halt"] is None
         numbers[name] = {"halt": r["halt"], "blocks": len(r["post"]), "instructions": r["instr"]}
-    if all(r["halt"] is None for r in runs.values()):
+    if only5 and runs["R5"]["halt"] is None and runs["R6"]["halt"] is None:
+        check5(runs, checks, numbers)
+        check5(runs, checks, numbers, "R6")
+    elif all(r["halt"] is None for r in runs.values()):
         r0, r1, r2, r3, r4 = (runs[n] for n in ("R0", "R1", "R2", "R3", "R4"))
         n = len(r0["post"])
         for name, r in (("R0", r0), ("R3", r3)):
@@ -266,6 +327,8 @@ def main() -> int:
         peak = max((abs(_f(w)) for b in range(n) for t in range(16) for w in r4["post"][b][t]
                     if math.isfinite(_f(w))), default=0.0)
         numbers.update({"R4 non-finite": nonfinite[:8], "R4 peak": peak})
+        check5(runs, checks, numbers)
+        check5(runs, checks, numbers, "R6")
         if all(r["instr"][0] is not None for r in (r0, r4)):
             numbers["R4 - R0 instructions a block (mean)"] = (sum(r4["instr"]) - sum(r0["instr"])) / n
     for c, ok in checks.items():

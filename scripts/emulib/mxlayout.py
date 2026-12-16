@@ -37,6 +37,7 @@ class Layout(NamedTuple):
     e2row: int
     iroute: int
     size: int
+    l4: int = -1                    # (2026-12-06, lfo4) the voices' 4th LFOs (16 x 64 B, aligned 16), -1: an older build
 
 
 EO_SRAM = 0x80001010                # (2026-12-02, sram-p0) env_out in on-chip SRAM (csrc/include/sram_pool.h SP_EO)
@@ -57,7 +58,10 @@ def tlive_at(t: int) -> int:
     return TAB_O + 228 * t if t < 9 else TAB_P0 + 228 * (t - 9)
 
 
-def layout(entry: int, lfo_w: int) -> Layout:
+L4_B = 16 * 64                      # (2026-12-06, csrc/matrix/matrix.c struct mx_l4 l4[16]: 64 bytes a voice)
+
+
+def layout(entry: int, lfo_w: int, l4: bool = True) -> Layout:
     """LFO_W 0: (2026-12-02, sram-p0) env_out (SRAM, EO_SRAM; rows of 8 words), the scratch row and the knob rows
     (SRAM, KROW_SRAM: the frame's scratch, KROW_CELLS cells a voice) not in struct mx_state: L.env_out, L.scratch,
     L.e2row -1"""
@@ -75,15 +79,20 @@ def layout(entry: int, lfo_w: int) -> Layout:
     size = iroute + 32
     if lfo_w == 8:
         size = (size + 15) & ~15
+    l4_at = -1
+    if l4:                          # (2026-12-06) l4[16] aligned 16 after iroute: the struct's size a multiple of 16
+        l4_at = (size + 15) & ~15
+        size = l4_at + L4_B
     return Layout(entry, lfo_w, tab_b, SLOTS * entry, SLOTS * entry + 8, SLOTS * entry + 24, HEAD, none, env_out,
-                  scratch, e2row, iroute, size)
+                  scratch, e2row, iroute, size, l4_at)
 
 
-ALL = {lay.size: lay for lay in (layout(e, w) for e in (12, 8) for w in (0, 8, 30, 40))}
-assert len(ALL) == 8, "every switch pair a different size"
+ALL = {lay.size: lay for lay in (layout(e, w, k) for e in (12, 8) for w in (0, 8, 30, 40) for k in (True, False))}
+assert len(ALL) == 16, "every switch pair (with and without the 4th LFOs' block) a different size"
 assert layout(12, 30).env_out == 0x2034 and layout(12, 30).nx1 == 216, "the 12-byte layout (16 slots; 23: 0x2B08, 300)"
-assert layout(12, 8).env_out == 0x2040 and layout(12, 8).size == 15264, "the packed rows (host test: 15264 B)"
-assert layout(12, 0).size == 8276 and layout(12, 0).iroute == 8244, "sram-p0: env_out, the rows in SRAM (8276 B)"
+assert layout(12, 8, False).env_out == 0x2040 and layout(12, 8, False).size == 15264, "the packed rows (15264 B)"
+assert layout(12, 0, False).size == 8276 and layout(12, 0).iroute == 8244, "sram-p0: env_out, the rows in SRAM (8276 B)"
+assert layout(12, 0).size == 9312 and layout(12, 0).l4 == 8288, "lfo4: l4[16] at 8288 (the build of 2026-12-10: 9312 B)"
 
 
 def of_size(size: int) -> Layout:

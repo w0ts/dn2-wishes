@@ -1,4 +1,5 @@
-"""site/index.html (v0.22): the browser import tool's core, run under node, builds
+"""The manager's Samples tab core (Multitone's site/parts/samples.html, through the submodule; it was
+site/index.html until 2026-12-11), run under node, builds
 the same image and the same SysEx as tools/dn2samples.py and dnfw.sampler.live."""
 from __future__ import annotations
 
@@ -21,7 +22,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 
 
 def _core() -> str:
-    html = (ROOT / "site/index.html").read_text()
+    html = (ROOT / "third_party/multitone/site/parts/samples.html").read_text()
     return re.search(r'<script id="core">(.*?)</script>', html, re.S).group(1)
 
 

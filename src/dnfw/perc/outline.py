@@ -33,7 +33,20 @@ from . import flow as F
 
 EVENT_SPANS = ("perc2a", "perc2b")
 MIN_RUN = 3                 # instructions
-MIN_GAIN = 80              # bytes a pick must free (estimated): fewer, longer runs = fewer calls an event
+MIN_GAIN = 35              # bytes a pick must free (estimated): fewer, longer runs = fewer calls an event.
+# 2026-12-09: 80 -> 50 (the upstream v0.91 merge needed 237 B of DSP upload room: -364 B in perc2a; each extra call
+# costs an event 3 instructions and a jump, steady work is untouched. Lower (20: -822 B) made the stored copy larger)
+# 2026-12-10: 50 -> 35 (the upstream v0.92-v0.94 merge: v0.94's PERC fade in put section 7 87 B over the uploader's
+# 1,048,575; measured on that tree: 50 -87, 45 -39, 40 +49, 35 +121, 30 +153 B of margin; stored 550,690 at 50,
+# 550,718 at 35, 550,799 at 30)
+# 2026-12-11 (stage 2a, room for the insert effects): a second pass over PERC's main span (render code), where a call
+# costs every block it runs in, not only events. A site there is outlined only if it runs at most RENDER_MAX_RUNS times a
+# voice and a block (`_runs_per_block`: the counted loops around it, by the control flow; a loop whose count the text
+# does not state blocks it), and a pick must free RENDER_MIN_GAIN bytes (estimated): few, long runs, few calls a block.
+RENDER_SPANS = ("perc",)
+RENDER_MAX_RUNS = 2
+RENDER_MIN_GAIN = 400
+RENDER_MIN_LEN = 20         # instructions: a call (3 instructions and a jump) on a long run only
 CALL_BYTES = 12             # `I12 = <addr>;` and `JUMP <abs>;`: two 48-bit instructions
 RET_BYTES = 4               # `JUMP (M14, I12);`
 MAX_LEN = 600               # the longest run looked at
@@ -43,6 +56,14 @@ _DO = re.compile(r"\bDO ([A-Za-z_]\w*)\. UNTIL\b")
 _SIMD_ON = re.compile(r"BIT SET MODE1")
 _SIMD_OFF = re.compile(r"BIT CLR MODE1")
 _LABEL = re.compile(r"^\s*([A-Za-z_]\w*)\.:\s*$")
+_NOTE_TARGET = re.compile(r"//\s*->\s*([A-Za-z_]\w*)\.")
+_VOICE_LOOP = re.compile(r"_(?:pvloop|slot)_\d+$")    # once a voice (a slot): the block's own pace
+_NOT_LOOP = re.compile(r"_(?:ret|sub|md_\w+_end)_")    # a jump back to a call's return or a dispatch's end: no loop
+_SUB_CALL = re.compile(r"_sub_\w+$")
+_COUNT = re.compile(r"^R(\d+) = (0x[0-9a-fA-F]+|\d+);$")
+_DEC = re.compile(r"^R(\d+) = R(\d+) - 1;$")
+_ST = re.compile(r"^DM\((0x[0-9a-fA-F]+)\) = R0;$")
+_LD = re.compile(r"^R0 = DM\((0x[0-9a-fA-F]+)\);$")
 _IMM = re.compile(r"=\s*(-?0x[0-9a-fA-F]+);")
 _DM = re.compile(r"DM\((-?\d+), (I\d+)\)")
 _ALU = re.compile(r"^([RF]\d+) = ([RF]\d+) (?:[-+*]|AND|OR) ([RF]\d+)(?: \(\w+\))?;$")
@@ -169,7 +190,118 @@ class _Text:
                 bad[i] = True
             if _SIMD_OFF.search(b):
                 simd = False
+        if self._max_runs is not None:
+            runs = _runs_per_block(self)
+            for i, r in enumerate(runs):
+                if r is None or r > self._max_runs:
+                    bad[i] = True
         return bad
+
+    _max_runs: int | None = None
+    _min_len: int = MIN_RUN
+
+
+def _target(text: _Text, i: int) -> int | None:
+    """the instruction a jump's note names (`// -> label.`), if the label is in the program"""
+    m = _NOTE_TARGET.search(text.lines[text.ins[i]])
+    return text.flow.at.get(m.group(1)) if m else None
+
+
+def _succ(text: _Text, i: int) -> list[int]:
+    """where control goes after instruction I, for the loop analysis: a leaf call (`I12 = ..; JUMP <a _sub_ label>`)
+    goes on after the call; a dispatch (`JUMP (M14, I12); NOP;` then a table of JUMPs) to every entry of its table; a
+    return, an indirect or an absolute jump (the exit) nowhere; a mode change or a SIMD region on to the next"""
+    b, n = text.body[i], len(text.ins)
+    if "RTS" in b or "RTI" in b:
+        return []
+    if "JUMP (" in b:
+        if i + 1 < n and text.body[i + 1] == "NOP;":
+            out, k = [], i + 2
+            while k < n and text.body[k].startswith("JUMP 0x") and _target(text, k) is not None:
+                out.append(k)
+                k += 1
+            return out
+        return []
+    if "JUMP" in b:
+        m = _NOTE_TARGET.search(text.lines[text.ins[i]])
+        t = text.flow.at.get(m.group(1)) if m else None
+        if t is None:
+            return []
+        if _SUB_CALL.search(m.group(1)) and i and text.body[i - 1].startswith("I12 = "):
+            return [i + 1]
+        return [t, i + 1] if b.startswith("IF ") else [t]
+    out = [i + 1] if i + 1 < n else []
+    if i in text.flow.loop_top:
+        out.append(text.flow.loop_top[i])
+    return out
+
+
+def _loop_count(text: _Text, top: int, back: int, labels_at: dict[int, list[str]], entries: dict[str, int]) -> int | None:
+    """the iteration count of the loop from TOP to its back jump BACK, when the text states it: the DSL's `loop`
+    (`R0 = N; DM(c) = R0;` before the top, `R0 = DM(c); R0 = R0 - 1; DM(c) = R0; IF NE JUMP top`) or `loop_r` /
+    `loop0` (`Rc = N;` before the top, `Rc = Rc - 1; IF NE JUMP top`), the top's one label reached by that back jump
+    alone; else None"""
+    names = labels_at.get(top, [])
+    if len(names) != 1 or entries.get(names[0], 0) != 1 or top < 1 or back < 2:
+        return None
+    b = text.body
+    if not b[back].startswith("IF NE JUMP"):
+        return None
+    dec = _DEC.match(b[back - 1])
+    if dec and dec.group(1) == dec.group(2):
+        k = _COUNT.match(b[top - 1])
+        if k and k.group(1) == dec.group(1):
+            return int(k.group(2), 0)
+        return None
+    if top < 2 or back < 3:
+        return None
+    st, dec0, ld = _ST.match(b[back - 1]), _DEC.match(b[back - 2]), _LD.match(b[back - 3])
+    if st and dec0 and ld and dec0.group(1) == dec0.group(2) == "0" and st.group(1) == ld.group(1):
+        st0, k = _ST.match(b[top - 1]), _COUNT.match(b[top - 2])
+        if st0 and k and st0.group(1) == st.group(1) and k.group(1) == "0":
+            return int(k.group(2), 0)
+    return None
+
+
+def _runs_per_block(text: _Text) -> list[int | None]:
+    """how many times each instruction runs for one voice and one block: the product of the counts of the loops whose
+    body holds it (each loop's natural body: what reaches its back jump without passing its top, by `_succ`), the
+    voice and slot loops left out; None where a loop around it has no count the text states"""
+    n = len(text.ins)
+    pred: list[list[int]] = [[] for _ in range(n)]
+    for i in range(n):
+        for j in _succ(text, i):
+            if j < n:
+                pred[j].append(i)
+    labels_at: dict[int, list[str]] = defaultdict(list)
+    for name, i in text.flow.at.items():
+        labels_at[i].append(name)
+    entries: dict[str, int] = defaultdict(int)
+    backs: list[tuple[int, int, str]] = []
+    for i in range(n):
+        if "JUMP" not in text.body[i] or "JUMP (" in text.body[i]:
+            continue
+        m = _NOTE_TARGET.search(text.lines[text.ins[i]])
+        if not m or m.group(1) not in text.flow.at:
+            continue
+        entries[m.group(1)] += 1
+        t = text.flow.at[m.group(1)]
+        if t <= i and not _NOT_LOOP.search(m.group(1)) and not _VOICE_LOOP.search(m.group(1)):
+            backs.append((t, i, m.group(1)))
+    runs: list[int | None] = [1] * n
+    for top, back, _name in backs:
+        count = _loop_count(text, top, back, labels_at, entries)
+        body, todo = {top}, [back]
+        while todo:
+            k = todo.pop()
+            if k in body:
+                continue
+            body.add(k)
+            todo.extend(pred[k])
+        for k in body:
+            r = runs[k]
+            runs[k] = None if r is None or count is None else r * count
+    return runs
 
 
 def _plan(text: _Text, min_gain: int) -> list[tuple[int, list[int]]]:
@@ -196,6 +328,8 @@ def _plan(text: _Text, min_gain: int) -> list[tuple[int, list[int]]]:
     while True:
         best = None
         for length, _count, starts in _runs(tokens):
+            if length < text._min_len:
+                continue
             chosen, last = [], -1
             for s in sorted(starts):
                 if s > last:
@@ -218,11 +352,17 @@ def _plan(text: _Text, min_gain: int) -> list[tuple[int, list[int]]]:
 
 
 def apply(spans: dict[str, list[str]], event: tuple[str, ...] = EVENT_SPANS, prefix: str = "pk",
-          min_gain: int = MIN_GAIN, exit_sw: int = 0) -> tuple[dict[str, list[str]], dict]:
+          min_gain: int = MIN_GAIN, exit_sw: int = 0, max_runs: int | None = None,
+          tag: str = "", min_len: int = MIN_RUN) -> tuple[dict[str, list[str]], dict]:
     """SPANS (name -> its lines, every span of one program) with the repeated straight-line runs of the EVENT spans
-    outlined; and a report: {'runs': [(length, sites, bytes_each)], 'sites': n}"""
+    outlined; and a report: {'runs': [(length, sites, bytes_each)], 'sites': n}. MAX_RUNS: a site may run at most that
+    many times a voice and a block (`_runs_per_block`; None: no limit, the event spans); MIN_LEN: the shortest run, in
+    instructions. TAG: in the subs' and the
+    return labels' names (`wr_pk_sub_ol<TAG><n>`, `wr_pk_ret_o<TAG><n>`), one per pass"""
     text = _Text(spans, exit_sw)
     text._event = set(event)
+    text._max_runs = max_runs
+    text._min_len = min_len
     picks = _plan(text, min_gain)
     new_of: dict[int, list[str]] = {}               # first line of a replaced run -> the call's lines
     drop: set[int] = set()
@@ -230,12 +370,12 @@ def apply(spans: dict[str, list[str]], event: tuple[str, ...] = EVENT_SPANS, pre
     report = []
     n_site = 0
     for p, (length, starts) in enumerate(picks):
-        sub = f"wr_{prefix}_sub_ol{p}"
+        sub = f"wr_{prefix}_sub_ol{tag}{p}"
         first = text.ins[starts[0]]
         body_lines = [text.lines[text.ins[j]] for j in range(starts[0], starts[0] + length)]
         subs[text.span_of[first]] += [f".GLOBAL {sub}.;", f"{sub}.:", *body_lines, "      JUMP (M14, I12);"]
         for s in starts:
-            ret = f"wr_{prefix}_ret_o{n_site}"
+            ret = f"wr_{prefix}_ret_o{tag}{n_site}"
             n_site += 1
             k0, k1 = text.ins[s], text.ins[s + length - 1]
             new_of[k0] = ["      I12 = 0x0;".ljust(40) + f"// return address - 1: {ret}. - 1",

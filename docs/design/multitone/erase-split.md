@@ -23,7 +23,7 @@ Marks: **[D]** read in our code today, **[S]** proposed.
 
 | action | where | erases |
 |---|---|---|
-| ERASE MOD DATA (mode 0, `csrc/sampler/erase.c`, link 28) | Wishes' browser (+DRIVE, ▶) | Wishes' regions **and the sample library** (to its ceiling); shared cells kept when they hold another firmware's section |
+| ERASE MOD DATA (mode 0, `csrc/sampler/erase.c`, link 28) | Wishes' browser (+DRIVE, ▶) | Wishes' regions **and the sample library** (to its ceiling); shared cells kept when they hold another firmware's section. **2026-11-28: no longer the library. 2026-12-10: renamed ERASE THIS FIRMWARE'S DATA; + the tunings and PERFORM (`erase-mod-data.md`)** |
 | ERASE ALL MOD DATA (mode 1, `eraseall.c`, link 70) | Wishes (web manager) | every registered range but stock's, samples included; never Multitone's root, stamps or slots |
 | REMOVE FIRMWARE n (mode 2, `eraseall.c`, link 71) | Wishes (web manager) | slot n's 16,384 sectors (FORGET first); its data kept |
 

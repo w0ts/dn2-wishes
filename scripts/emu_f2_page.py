@@ -63,6 +63,16 @@ MAGIC = 0x4634                                  # 'F4' (dnfw.filter2.design.MAGI
 SLOTS = {66: 1, 67: 90, 68: 40, 69: 90, 70: 10, 71: 30, 72: 50, 73: 70, 74: 40, 75: 1, 76: 20, 77: 100, 78: 1, 79: 50}
 
 
+# FILTER 2's defaults (csrc/filter2/f2.c DEF): TYPE 0 = OFF; DEF_ON: the same with TYPE 1, so the pages are there
+DEF = bytes([0, 0, 0, 0, 64, 127, 0, 0, 127, 0, 0, 64, 0, 64, 0, 0, 0, 127, 0, 2])
+DEF_ON = bytes([1]) + DEF[1:]
+
+
+def dots(lit: set, x0: int = 124) -> int:
+    """lit pixels in the page dots' column (x 124..127, under the title bar)"""
+    return sum(1 for x, y in lit if x >= x0 and y >= U.TITLE_ROWS)
+
+
 def field(ty: int) -> bytes:
     """FILTER 2's 20 bytes (f2.h V_*) for TYPE TY with SLOTS' values"""
     s = SLOTS
@@ -140,7 +150,39 @@ def main() -> int:
         return n, out[:max(n, 0)]
 
     gen0 = u32("f2_gen")
-    # 1. [FLTR] walks 1/4 -> 2/4 -> 3/4 -> 4/4 -> 1/4
+    # 0. (2026-12-11, the User: "can we have only 2 pages when filter 2 is off ?") FILTER 2 OFF: stock's FLTR alone,
+    # 1/2 -> 2/2 -> 1/2, DOWN on 2/2 does nothing of ours, stock's two dots only
+    t0 = track()
+    rc0 = put(t0, DEF)
+    r.tap(U.KEYS["TRIG"])
+    r.tap(U.KEYS["FLTR"])
+    s = step("0_off_1")
+    off1 = s["sub"] == 0 and s["f2_up"] == 0
+    r.tap(U.KEYS["FLTR"])
+    r.p.run_ticks(120)
+    s = step("0_off_2")
+    off2 = s["sub"] == 1 and s["f2_up"] == 0
+    dots_off = dots(set(r.P.lit(r.glass())))
+    r.tap(U.KEYS["FLTR"])
+    r.p.run_ticks(120)
+    s = step("0_off_back1")
+    off3 = s["sub"] == 0 and s["f2_up"] == 0
+    r.tap(U.KEYS["FLTR"])
+    r.p.run_ticks(120)
+    r.tap(U.DOWN)
+    s = step("0_off_down")
+    off4 = s["sub"] == 1 and s["f2_up"] == 0 and s32("f2_up") == 0
+    rc0b = put(t0, DEF_ON)                      # a FILTER 2 type: the four pages from here on
+    r.tap(U.KEYS["TRIG"])
+    r.tap(U.KEYS["FLTR"])
+    r.tap(U.KEYS["FLTR"])
+    r.p.run_ticks(120)
+    s = step("0_on_2")
+    dots_on = dots(set(r.P.lit(r.glass())))
+    check("0: FILTER 2 OFF: [FLTR] 1/2 -> 2/2 -> 1/2 (stock's), DOWN on 2/2 opens nothing; two dots, four with a type",
+          rc0 == 0 and rc0b == 0 and off1 and off2 and off3 and off4 and s["sub"] == 1 and 0 < dots_off < dots_on,
+          f"put {rc0} {rc0b}, walk {off1} {off2} {off3} {off4}, dots off {dots_off} on {dots_on}")
+    # 1. [FLTR] walks 1/4 -> 2/4 -> 3/4 -> 4/4 -> 1/4 (FILTER 2 TYPE 1)
     r.tap(U.KEYS["TRIG"])
     r.tap(U.KEYS["FLTR"])
     s = step("1_fltr1")
@@ -240,15 +282,17 @@ def main() -> int:
     r.down(U.FUNC, 4)
     r.turn(6, 1)                                # (the first turn opens it)
     r.turn(6, 9)                                # (2026-11-30: stock's SETTINGS rate: the knob's rest eats 9 counts,
-    r.turn(6, 6)                                # then 6 counts a row) its second row: MULTI-MODE
+    r.turn(6, 6)                                # then 6 counts a row) the row after the current: from MULTI-MODE (TYPE 1,
+                                                # section 0's DEF_ON: FILTER 2 OFF has no 3/4 since 2026-12-11) LOWPASS 4
     s = step("6_flt2")
     r.up(U.FUNC, 4)
     r.p.run_ticks(120)
     row = guest(m, lay["f2_sel_row"], t) & 0xFFFFFFFF   # (the UI's registers and PC kept: it runs on after)
     s = step("6_picked")
     rep["flt2_row"] = row
-    check("6: FUNC + G on 3/4: FLT2 list, FUNC let go: MULTI-MODE (TYPE 1) picked",
-          row == 1 and kn("TYPE") == 1 and m.read(lay["f2_type"] + t, 1)[0] == 1 and (u32("f2_on") >> t) & 1 == 1)
+    check("6: FUNC + G on 3/4: FLT2 list, FUNC let go: the next row, LOWPASS 4 (TYPE 2), picked",
+          row == 2 and kn("TYPE") == 2 and m.read(lay["f2_type"] + t, 1)[0] == 2 and (u32("f2_on") >> t) & 1 == 1,
+          f"row {row} TYPE {kn('TYPE')}")
     check("6: the pick keeps the other values (ATK, FREQ, MIX, DEL as turned)",
           all(kn(n) == v for n, v in keep.items()), str(keep))
     fa0 = {n: kn(n) for n in K}                 # FUNC held on 3/4: A is DEL (as stock's FLTR 1/2)
@@ -268,7 +312,8 @@ def main() -> int:
     r.tap(U.KEYS["TRIG"])
     s = step("7_trig")
     check("7: TRIG closes ours (TRIG's page)", s["f2_up"] == 0)
-    # 8. the words
+    # 8. the words (MULTI-MODE again, as before 2026-12-11: FILTER 2 SEL's pick, direct)
+    guest(m, lay["f2_sel_pick"], t, 1)
     r.p.run_ticks(60)
     k0 = kit()
     rep["frames_packed"] = u32("f2_packs")
@@ -383,6 +428,21 @@ def main() -> int:
               rc11 == 0 and seen[page]["up"] == page and any(f2s) and not any(f1s), str(seen[page]))
     r.tap(U.KEYS["TRIG"])
     rep["icon"] = seen
+    # 12. (2026-12-11) FILTER 2 set OFF while FLTR 3/4 is up (as the FLT2 list's OFF does): ours closes, stock's 2/2
+    rc12 = put(t, field(1))
+    r.tap(U.KEYS["FLTR"])
+    r.p.run_ticks(120)
+    r.tap(U.KEYS["FLTR"])
+    r.p.run_ticks(120)
+    r.tap(U.DOWN)
+    r.p.run_ticks(120)
+    up12 = s32("f2_up")
+    rc12b = put(t, DEF)
+    s = step("12_off_closes")
+    check("12: FILTER 2 set OFF on FLTR 3/4: ours closes, stock's FLTR 2/2 under it",
+          rc12 == 0 and rc12b == 0 and up12 == 3 and s["f2_up"] == 0 and s["sub"] == 1,
+          f"put {rc12} {rc12b}, up before {up12}, after {s}")
+    r.tap(U.KEYS["TRIG"])
     rep["fails"] = fails
     pathlib.Path(a.json).write_text(json.dumps(rep, indent=1))
     print("FILTER 2 OK" if not fails else f"FILTER 2 FAIL: {len(fails)}")

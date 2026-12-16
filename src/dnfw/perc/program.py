@@ -201,9 +201,16 @@ assert TYPES_OFF + 4 * 16 <= CLOCK_OFF
 # note's start costs about a steady block now (the heaviest engine's ~25,000 on the memory clock),
 # and sixteen notes started together must fit the frame at it (16 x 60,000 cannot: only six
 # started a block and the rest were refused). A fresh voice's start (its reset) is FRESH-handled.
-MNM_START = {"PLAITS": 30_000}
-assert MNM_START["PLAITS"] <= MNM_COST["PLAITS"]
-STEAL_STRIKES = 2
+# 2026-12-06 (vo6poly, the User's DN2: VO-6 at VOICES 4 played ONE voice of three or four held keys, the other held slots
+# never rendered): the guard expected every Monomachine voice but PLAITS' at max(1.5 x its last cost, FLOOR 60,000), so at
+# the project's idle D 0.84 the second VO-6 voice (14,500 cycles in the model, ~30,000 on the unit) was refused and stolen
+# for want of a 60,000 room that no voice of ours needs: the Monomachine machines' steady blocks cost 8,000 .. 21,000
+# (dnfw.load's table), the range PLAITS' fix (poly16) took the same bound for. Every Monomachine-style machine now takes
+# PLAITS' guard path (the slot's bound is nonzero): a measured voice is expected at 1.25 x its cost (at least
+# PLAITS_FLOOR), a start at the bound = min(MNM_START_BOUND, the machine's MNM_COST) (mnm_ages: the cost it just
+# stored; MONOMACHINE's own engine's). PERC and the sample machines keep bound 0: the guard decides as before.
+MNM_START_BOUND = 30_000
+assert MNM_START_BOUND <= MNM_COST["PLAITS"]
 # 2026-11-12 (opt-host): mnm_ages' type tests, a bit a type: ours (PERC, the Monomachine machines, the sample
 # machines), and the Monomachine machines
 from ..sampler import machines as _smx_types   # noqa: E402
@@ -229,6 +236,24 @@ def in_ours_range(p: Prog, t: int, then) -> None:
     p.iop(13, t, "-", 12)
     p.iconst(12, hi - lo)
     p.if_(13, "LE", 12, lambda: p.ifz(13, "GE", then), kind="i")
+# v0.91 (a tester's report, QA's items 3 and 4): the third strike, not the second, and only within
+# FORGIVE blocks run in a row (perc.guard); each block left out fades from the voice's last sample
+STEAL_STRIKES = 3
+# perc.guard's LASTS, AT (+0x40), RUN (+0x80): 0xC0 bytes in the scratch's free head (0..0x2FC0; upstream put
+# them at 0x3180, where our BOUNDS_OFF and SLOT_N are)
+LASTS_OFF = 0x2F00
+assert LASTS_OFF + 0xC0 <= CUM_OFF
+# upstream v0.99 (audit F3/F19): each slot's machine key and the most it has cost with it (perc.guard.around's
+# GKEYS, GPEAKS), and this slot's key now. Upstream has them at 0x3240..0x32C4, inside our frame guard's words
+# (perc.fresh, 0x3200..0x3324): here in the free head under LASTS, past FDN8's diffuser allotment (..0x2550)
+GKEYS_OFF, GPEAKS_OFF, GKEY_NOW_OFF = 0x2E00, 0x2E40, 0x2E80
+assert GKEY_NOW_OFF + 4 <= LASTS_OFF
+# upstream v1.02/v1.03 (audit F21, F24): this block's trigger word | the notes owed (TRIG_EFF), the notes left out on
+# their strike block (OWED, bit 16 + t), owed to the next, and each slot's owed note's age (OWED_AGES, 16 words).
+# Upstream has them at 0x32D0, 0x32D4, 0x32E0..0x3320, inside our frame guard's words (perc.fresh): here in the free
+# head between GKEY_NOW and LASTS
+TRIG_EFF_OFF, OWED_OFF, OWED_AGES_OFF = 0x2E90, 0x2E94, 0x2EA0
+assert GKEY_NOW_OFF + 4 <= TRIG_EFF_OFF and OWED_AGES_OFF + 4 * 16 <= LASTS_OFF
 MNM_QUIET_LEVEL = 2.0 ** -16                # -96 dB: an AMP envelope's tail and a filter's are under it
 MNM_QUIET_BLOCKS = 64                      # 43 ms
 MNM_SCRATCH = 0x200A4000                   # dsp.MNM_SCRATCH_L2 (v0.32: L2; test_waverider_dsp holds them equal)
@@ -246,6 +271,55 @@ def t146(p: Prog, d: int, t: int) -> None:
     p.iop(12, 12, "+", 13)
     p.lsh(13, t, 1)
     p.iop(d, 12, "+", 13)
+
+
+# v0.96 (Q-D-5): SETTINGS > SYSTEM > MASTER TUNE reaches the DSP as the frame's word at 2648 (track 0's entry
+# of the a3@(2648) array), in tenths of a hertz: 440.0 = 4400 (measured in the ColdFire emulator: 439.9 = 4399,
+# 439.7 = 4397; stock's unpack turns it into a float 440.0 in every track record). 0, as in the runner's frames,
+# leaves the pitch alone.
+MASTER_TUNE_WORD = M.FRAME + 2648        # its low half (the offset is a multiple of 4)
+MASTER_TUNE_REF = 4400
+MASTER_TUNE_RANGE = (3800, 5000)         # clamped to 380..500 Hz (+-2.6 semitones): the series below stays exact
+_LN_TERMS = 12
+
+
+def master_tune_semitones(w: int) -> float:
+    """The offset MASTER_TUNE adds, in semitones (the model's reference for the gate step)"""
+    if not w:
+        return 0.0
+    w = max(MASTER_TUNE_RANGE[0], min(MASTER_TUNE_RANGE[1], w))
+    return 12.0 * math.log2(w / MASTER_TUNE_REF)
+
+
+def master_tune(p: Prog, d: int) -> None:
+    """Fd += 12 log2(w / 4400), w the master tune word (nothing when it is 0). ln(1 + x), x = (w - 4400)/4400 in
+    [-0.137, 0.137], by its series to x^12 (the next term is under 1e-11). Clobbers R10..R13."""
+    p.ld(10, MASTER_TUNE_WORD)
+    p.iconst(12, 0xFFFF)
+    p.iop(10, 10, "AND", 12)
+
+    def apply():
+        p.iconst(12, MASTER_TUNE_RANGE[0])
+        p.iop(10, 10, "MAX", 12)
+        p.iconst(12, MASTER_TUNE_RANGE[1])
+        p.iop(10, 10, "MIN", 12)
+        p.iconst(12, MASTER_TUNE_REF)
+        p.iop(10, 10, "-", 12)
+        p.iconst(13, 0)
+        p.float_(10, 10, 13)                       # w - 4400, exact
+        p.fconst(12, 1.0 / MASTER_TUNE_REF)
+        p.fop(10, 10, "*", 12)                     # x
+        k = _LN_TERMS
+        p.fconst(11, (-1) ** (k + 1) / k)
+        for k in range(_LN_TERMS - 1, 0, -1):      # Horner: s = c_k + x s
+            p.fop(11, 11, "*", 10)
+            p.fconst(12, (-1) ** (k + 1) / k)
+            p.fop(11, 11, "+", 12)
+        p.fop(11, 11, "*", 10)                     # ln(1 + x)
+        p.fconst(12, 12.0 / math.log(2.0))
+        p.fop(11, 11, "*", 12)
+        p.fop(d, d, "+", 11)
+    p.ifz(10, "NE", apply)
 
 
 def half(p: Prog, d: int, off: int, k146: int) -> None:
@@ -415,6 +489,19 @@ def type_moved(p: Prog, L: M.Layout) -> None:
     p.if_(0, "NE", 2, moved, kind="i")
 
 
+def trig_eff(p: Prog, L: M.Layout) -> None:
+    """upstream v1.02 (audit F21): this block's triggers and the notes owed from voices left out on their strike
+    block (TRIG_EFF = the frame's trigger word | OWED), then OWED cleared. Upstream builds it in program() before
+    mnm_ages; here it is mnm_ages' first act, so every model of PERC's entry that runs mnm_ages (the runner's,
+    dsp_cost's, the tests') builds it too, once a block. Clobbers R0, R1."""
+    p.ld(0, TRIG_WORD)
+    p.ld(1, L.md.mnm.scratch + OWED_OFF)
+    p.iop(0, 0, "OR", 1)
+    p.st(L.md.mnm.scratch + TRIG_EFF_OFF, 0)
+    p.iconst(1, 0)
+    p.st(L.md.mnm.scratch + OWED_OFF, 1)
+
+
 def mnm_ages(p: Prog, L: M.Layout) -> None:
     """v0.29: every slot's key and Monomachine cost for this block (MNM_KEYS_OFF), and the
     slots in key order (ORDER_OFF), and (2026-11-12) the budget sums (CUM_OFF). Clobbers R0-R15, I0-I2."""
@@ -426,7 +513,8 @@ def mnm_ages(p: Prog, L: M.Layout) -> None:
         p.iconst(12, 1)
         p.iop(0, 12, "+", 0)
         p.st(L.md.mnm.scratch + CLOCK_OFF, 0)
-    p.ld(3, TRIG_WORD)
+    trig_eff(p, L)
+    p.ld(3, L.md.mnm.scratch + TRIG_EFF_OFF)   # upstream v1.02 (audit F21): the frame's triggers and the notes owed
     p.lsh(3, 3, -16)                           # the slots' note triggers (bit 0: this slot's, shifted on)
     # 2026-11-10 (poly16): one pass of a loop a slot (until then the 16 slots unrolled: about 1,900
     # instructions, 10 KB of the DSP upload); the same operations in the same order, slot u in the
@@ -499,11 +587,10 @@ def mnm_ages(p: Prog, L: M.Layout) -> None:
             p.iconst(12, MNM.MONO_TYPE)
             p.if_(2, "EQ", 12, mono_cost, kind="i")
         p.sti(MNM_COSTS_OFF // 4, 5, 4)
-        p.iconst(4, 0)                         # 2026-11-09: the slot's start bound (MNM_START)
-        for typ, k in MNM_TYPES.items():
-            if MNM.NAMES[k] in MNM_START:
-                p.iconst(12, typ)
-                p.if_(2, "EQ", 12, lambda c=MNM_START[MNM.NAMES[k]]: p.iconst(4, c), kind="i")
+        # 2026-11-09 (PLAITS), 2026-12-06 (every Monomachine machine): the slot's start bound, MIN(its cost, the bound);
+        # R4 holds the cost just stored (0 for a slot that is not a Monomachine machine: its bound 0)
+        p.iconst(12, MNM_START_BOUND)
+        p.iop(4, 4, "MIN", 12)
         p.sti(BOUNDS_OFF // 4, 5, 4)
 
         def mnm():
@@ -527,7 +614,11 @@ def mnm_ages(p: Prog, L: M.Layout) -> None:
                 MDV.peak32(p, 1, counter=5)
                 p.ldi(0, RESTS_OFF // 4, 5)
                 p.fconst(12, MNM_QUIET_LEVEL)
-                p.if_(7, "LT", 12, lambda: (p.iconst(12, 1), p.iop(0, 12, "+", 0)), lambda: p.iconst(0, 0))
+                def loud():                    # sounding: not resting, unless stolen (v0.91: the steal's own block may be
+                    p.ldi(12, STRIKES_OFF // 4, 5)     # a fade, perc.guard._fade; a voice at STEAL_STRIKES rests until its note)
+                    p.iconst(13, STEAL_STRIKES)
+                    p.if_(12, "LT", 13, lambda: p.iconst(0, 0), kind="i")
+                p.if_(7, "LT", 12, lambda: (p.iconst(12, 1), p.iop(0, 12, "+", 0)), loud)
                 PARA.quiet_as_leader(p, L.md.mnm.scratch, RESTS_OFF)   # 2026-11-15: a PARA member's silence is not its sound
                 p.sti(RESTS_OFF // 4, 5, 0)
             p.ifz(12, "NE", struck, listen)
@@ -663,8 +754,8 @@ def voice(p: Prog, L: M.Layout, t: int | None = None) -> None:
     p.iop(12, 11, "+", 12)
     p.seti(2, 12, "this slot's state")
     p.st(C["sbase"], 12)
-    # the trigger
-    p.ld(0, TRIG_WORD)
+    # the trigger (v1.02, audit F21: and a note owed from a block it was left out on)
+    p.ld(0, MNM_SCRATCH + TRIG_EFF_OFF)
     p.lsh(0, 0, -16)
     p.iconst(1, 1)
     p.ld(9, C["t"])
@@ -792,6 +883,7 @@ def voice(p: Prog, L: M.Layout, t: int | None = None) -> None:
         p.iconst(13, 0xFF)
         p.iop(12, 12, "AND", 13)
         p.if_(12, "EQ", 13, lambda: p.iconst(8, 0), kind="i")    # NaN, infinite: 0
+        master_tune(p, 8)
         p.ifz(8, "LT", lambda: p.iconst(8, 0))                    # negative: 0
         MNC.vws(p, "pitch", 8)
     p.ifz(0, "NE", mnm_note)
@@ -1315,11 +1407,12 @@ def fx(p: Prog, L: M.Layout) -> None:
 
 
 def _shift_by(p: Prog, d: int, s: int) -> None:
-    """Rd = LSHIFT Rd BY Rs."""
+    """Rd = LSHIFT Rd BY Rs, Rs a count in 0..31: all 32 bits of it, as the DSP reads a shift by a register
+    (2026-12-10, dspaudit: never its low byte alone)."""
     p.e(f"R{d} = LSHIFT R{d} BY R{s};")
     if p.run:
-        n = p.r[s] & 0xFF
-        assert n < 32
+        n = p.r[s] & 0xFFFFFFFF
+        assert n < 32, hex(n)
         p.setR(d, p.r[d] << n)
 
 
@@ -1356,6 +1449,11 @@ def program_spans(L: M.Layout, rings_sw: int, prefix: str = "pk", pool: list | N
     # 2026-11-28 (DSP room for the debug monitor): then the event code's repeated runs as leaf subroutines
     from . import outline as OL
     folded, _report = OL.apply(folded, prefix=prefix, exit_sw=rings_sw)
+    # 2026-12-11 (stage 2a, room for the insert effects): then the main span's repeats that run at most twice a voice
+    # and a block (dnfw.perc.outline RENDER_*): a call's cost each block they run in, measured (docs/design/dsp-load/dsp-room.md)
+    folded, _report = OL.apply(folded, event=OL.RENDER_SPANS, prefix=prefix, min_gain=OL.RENDER_MIN_GAIN,
+                               exit_sw=rings_sw, max_runs=OL.RENDER_MAX_RUNS, tag="r",
+                               min_len=OL.RENDER_MIN_LEN)
     if pool is not None:
         pool[:] = words
     texts = {name: "\n".join(lines) + "\n" for name, lines in folded.items()}
@@ -1424,13 +1522,32 @@ def _emit(L: M.Layout, rings_sw: int, prefix: str) -> Prog:
     p.iconst(12, MDK.Z_N)                     # ColdFire at power-on) are decoded
     p.e("COMP(R0, R12);")
     p.jump("LT", other)
+    # audit proposal (F3): this slot's machine as a key, the frame's type word and PERC's TYPE
+    p.ld(9, L.C["t"])
+    raw_type(p, 8)
+    p.lsh(8, 8, 8)
+    p.st(L.md.mnm.scratch + GKEY_NOW_OFF, 8)
+    p.ld(9, L.C["t"])
+    t146(p, 10, 9)
+    half(p, 4, M.frame_offset(M.TYPE_REC[1]), 10)
+    p.lsh(4, 4, -8)
+    p.ld(8, L.md.mnm.scratch + GKEY_NOW_OFF)
+    p.iop(8, 8, "+", 4)
+    p.st(L.md.mnm.scratch + GKEY_NOW_OFF, 8)
     G.around(p, L.C["t"], G.COST_PERC, BUFFERS, lambda: voice(p, L),   # v0.27: if it fits in the frame
-             rests=L.md.mnm.scratch + RESTS_OFF, rest_blocks=MNM_QUIET_BLOCKS,   # v0.36: else, the second
+             rests=L.md.mnm.scratch + RESTS_OFF, rest_blocks=MNM_QUIET_BLOCKS,   # v0.36: else, the third (v0.91)
              strikes=L.md.mnm.scratch + STRIKES_OFF, steal_at=STEAL_STRIKES,       # time in a note, stolen
              limit=G.LIMIT_PERC,                                                    # v0.49: after the samples' share
              keys=L.md.mnm.scratch + MNM_KEYS_OFF,     # 2026-11-09: PLAITS' start bound, its trig block no strike
              admit=(lambda ok: PAIRS.admit(p, L.md, L.C["t"], ok)) if PAIRS.enabled() else None,
-             reserve=lambda: PARA.reserve(p, L.C["t"], G.COST_PERC, G.FLOOR))   # 2026-11-15: a member, its leader's room
+             reserve=lambda: PARA.reserve(p, L.C["t"], G.COST_PERC, G.FLOOR),   # 2026-11-15: a member, its leader's room
+             lasts=L.md.mnm.scratch + LASTS_OFF,                                    # v0.91: a left-out block fades
+             trig=L.md.mnm.scratch + TRIG_EFF_OFF,                                  # v0.94: and fades back in
+             owed=L.md.mnm.scratch + OWED_OFF,                                      # upstream v1.02 (audit F21): a note left out is owed
+             owed_ages=L.md.mnm.scratch + OWED_AGES_OFF, frame_trig=TRIG_WORD,      # upstream v1.03 (audit F24): for OWED_LIFE blocks
+             idle_floor=G.PERC_IDLE_FLOOR,                                          # v0.99 audit F3 (PERC slots:
+             gkeys=L.md.mnm.scratch + GKEYS_OFF, gpeaks=L.md.mnm.scratch + GPEAKS_OFF,   # the Monomachine ones keep
+             gkey_word=L.md.mnm.scratch + GKEY_NOW_OFF)                             # PLAITS' path, guard.around)
     p.jump("", nxt)
     # not PERC: its voice is silenced, so a track that comes back to PERC starts clean
     # (v0.12: v0.11 resumed what it had left ringing)
@@ -1464,7 +1581,7 @@ def run_voice(L: M.Layout, read, t: int, mem=None):
     across blocks). -> (Prog, its memory)."""
     from .dsl import Mem
     mem = mem or Mem(read)
-    p = Prog("run", mem=mem)
+    p = Prog("run", mem=mem, fast=True)
     p.spill = L.md.C["ash"]
     voice(p, L, t)
     return p, mem
