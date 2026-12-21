@@ -2,6 +2,20 @@
 
 One section per upstream version, newest first: its date, tag or source commit, the published firmware's sha256 (FIRMWARE.md), the room it leaves in the OS's 2 MiB USB upgrade buffer (measured on the published `.syx` with that tag's `dnfw.safety.usb_upgrade_bytes`), what it brought (FIRMWARE.md's table, its own words), and what it changed for our series. Each new upstream release adds its section here.
 
+## v1.06 · OWNCOST
+
+- **Released:** 2026-12-16
+- **Commit:** tag `v1.06` = `08c1af9c` (source `1df2edcd`, branch `stab/ownrecord`)
+- **Firmware:** `DN2mod_v1.06_OWNCOST_OS1.11.syx`, sha256 `4f2b98ce1470dad3f3447b59b5d954bb01ae1ac0c9ff075c256e1bdf024b4db7` (FIRMWARE.md's)
+- **USB upgrade buffer:** not measured (the published file not fetched)
+- **What it brought:**
+  - Each PERC and Monomachine machine's worst block, measured in the emulator (`dnfw.perc.costs`, 160 words at DDR 0x81218000: PERC by its TYPE knob, a Monomachine machine at 128 + its type), as the floor of the load guard's expectation from a machine's first note (audit F27, F29); a block bringing another machine is expected at its worst x 1.25 + RESET_COST (36,000)
+  - Each slot's own record of what its machine cost (audit F31, trial B), falling 1/64 a block: the table is the first guess, not a ceiling, so a heavy machine (TRX-CY, DPRO-DENS, VO-6) beside ringing samples is not locked out
+  - A machine change left out keeps its key with PENDING and an eased expectation, so a PERC/Monomachine track whose machine changed while 6+ ONESHOT voices ring plays again within a few blocks (audit F29)
+  - Gate parts `lockout` (F29/F31) and `lateguard` (F30); the audit scripts `audit_locked_out.py`, `audit_late_guard.py`; an `announce.yml` workflow for non-release posts
+- **Release note** (`releases/v1.06.md`)
+- **For us:** Merged in up106, for Wishes 1.1.1 (first built as the test build 1.1.2; the release is 1.1.1). The guard's v1.06 floor went into our `_expect_floor` (GKEYS/GPEAKS/GKEY_NOW names); in Wishes only PERC slots read it: our Monomachine-style machines (the MONOMACHINE type, FM+, ANALOG 2, DRONE, SOPHIE, TB303, PLAITS, DRUM, JUNO) keep PLAITS' start-bound path, which never reads the table. The record (GRECS) sits at +0x2DC0 of the Monomachine scratch, under GKEYS (`guard.RECS_OFF` -0x40; upstream's +0x100 is our TYPES_OFF). The table at upstream's DDR address (free here since 2026-11-12) as a DDR span; `costs.table` gives our own machines and the types past it FLOOR, as before (one MONOMACHINE type carries SID, the DIGIPROs and VO-6 by ENGN: its word is SID's). `lockout` and `lateguard` joined `gate_sharc.py` and the m5 runner. It takes 1,112 B of the DSP upload (2,183 B left; 458 B of it PERC's code). `announce.yml` runs only in De-Pattern/dn2mk2-firmware, as `discord-release.yml`. Upstream's FIRMWARE.md and VERSION not taken.
+
 ## v1.05 · PAGEFLIP
 
 - **Released:** 2026-12-15
@@ -48,7 +62,7 @@ One section per upstream version, newest first: its date, tag or source commit, 
   - PERFORM switched off (`perf.c` PF_ON 0, `pf_off`): [MOD] + [FX] opens nothing of ours, no macro offset reaches a sound; the macros records are still read and written. The gate's perform and performrec steps check the off state
   - GUARDW: a window heard in the same period reads age 0, not 0xFFFFFFFF (audit F22, `link.c`)
 - **Release note** (`releases/v1.02.md`)
-- **For us:** Merged in up105. Upstream's TRIG_EFF, OWED and OWED_AGES words (0x32D0..0x3320 of the Monomachine scratch) fall inside our frame guard's words (`perc.fresh`): ours are at 0x2E90, 0x2E94 and 0x2EA0..0x2EE0, the free head between GKEY_NOW and LASTS. TRIG_EFF is built by `perc.program.trig_eff`, mnm_ages' first act (upstream builds it in `program()`), so every model that runs mnm_ages builds it once. Besides upstream's readers, our `pairs.py` partner check reads TRIG_EFF (an owed note is a trigger); PARA's prepass keeps the frame's word. **PERFORM off is taken as upstream's** (the User has not ruled; our MACROS does not use PERFORM); `pf_off` joined our link entries and symbols. The GUARDW fix is not taken (no GUARDW in ours); upstream's fastpaths control is not taken (`test_interrupt_fastpaths.py` stays deleted since v0.79.1).
+- **For us:** Merged in up105. Upstream's TRIG_EFF, OWED and OWED_AGES words (0x32D0..0x3320 of the Monomachine scratch) fall inside our frame guard's words (`perc.fresh`): ours are at 0x2E90, 0x2E94 and 0x2EA0..0x2EE0, the free head between GKEY_NOW and LASTS. TRIG_EFF is built by `perc.program.trig_eff`, mnm_ages' first act (upstream builds it in `program()`), so every model that runs mnm_ages builds it once. Besides upstream's readers, our `pairs.py` partner check reads TRIG_EFF (an owed note is a trigger); PARA's prepass keeps the frame's word. **PERFORM off is taken as upstream's** (the User's ruling, 2026-12-18; our MACROS does not use PERFORM); `pf_off` joined our link entries and symbols. The GUARDW fix is not taken (no GUARDW in ours); upstream's fastpaths control is not taken (`test_interrupt_fastpaths.py` stays deleted since v0.79.1).
 
 ## v1.01 · RELATCH
 

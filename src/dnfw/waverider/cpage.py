@@ -120,6 +120,7 @@ LINK_SOURCES = [SOURCE.parents[1] / "sampler" / "link.c", SOURCE.parents[1] / "s
                 SOURCE.parents[1] / "wishes" / "store.c",
                 SOURCE.parents[1] / "wishes" / "hooks.S",
                 SOURCE.parents[1] / "wishes" / "item.c",              # ... on kits and patterns (2026-11-12)
+                SOURCE.parents[1] / "wishes" / "init.c",              # ... a sound cleared or INIT (2026-12-18)
                 SOURCE.parents[1] / "wishes" / "items.S",
                 SOURCE.parents[1] / "mtdata" / "record.c",            # Multitone's shared record (2026-11-25)
                 SOURCE.parents[1] / "mtdata" / "stamp.c",             # ... the project stamp and its check
@@ -171,7 +172,8 @@ LINK_SOURCES = [SOURCE.parents[1] / "sampler" / "link.c", SOURCE.parents[1] / "s
 # runs, a new hot routine goes in at its weight.
 HOT = cbuild.HotLayout(
     text=("*(.text.mx_eval)", "*_modulation_hooks.o(.text)", "*(.text.smp_tdm)", "*_stocklink_hooks.o(.text)",
-          "*(.text.pv_final)", "*_wishes_hooks.o(.text)", "*(.text.pack_group)", "*(.text.f2_prep)",
+          "*(.text.pv_final)", ". = __hot_start + 0x477c;",   # 2026-12-18: pv_final became 84 B shorter, what follows stays
+          "*_wishes_hooks.o(.text)", "*(.text.pack_group)", "*(.text.f2_prep)",
           "*(.text.f2_frame)", "*(.text.ms_frame)", "*(.text.places_out)", "*(.text.smp_mod_apply)",
           "*(.text.sl_smooth)", "*(.text.pv_out)", "*_sampler_hooks.o(.text)", "*(.text.skc_packet)",
           "*(.text.rt_frame)", "*(.text.ins_period)", "*(.text.lh_args)", "*(.text.lh_lists)",
@@ -237,12 +239,12 @@ HOLD_ENTRIES = ["hold_note_hook", "hold_final_hook", "hold_final", "hold_len", "
 MAC_ENTRIES = ["mac_pop", "mac_poll", "mac_draw", "mac_src", "mac_up", "mac_pend", "mac_opens", "mac_doubles",
                "mac_moves", "mac_draws"]
 PARA_ENTRIES = ["vm_seen_hook", "vm_begin", "vm_draw", "vm_pop", "vm_seen", "vm_sets",
-                "pv_rel_hook", "pv_pre", "pv_post", "pv_rel", "pv_final", "pv_row", "pv_leaders", "pv_ch", "pv_live", "pv_cur",
+                "pv_rel_hook", "pv_stop_hook", "pv_pre", "pv_post", "pv_rel", "pv_final", "pv_row", "pv_leaders", "pv_ch", "pv_live", "pv_cur",
                 "pv_kept", "pv_ends", "pv_now", "pv_joins", "pv_starts", "pv_rels", "pv_lens", "pv_nets", "pv_drops",
                 "pv_lost", "pv_hidden", "pv_taken", "pv_grp", "pv_copies", "pv_cjoins", "pv_pool_steals", "pv_pool_drops", "pv_pool_used",   # (2026-11-25: UNISON copies, the pool)
                 "pu_voice_led", "pu_led_poll", "pu_led_sets", "pu_led_marks", "pu_led_state"]   # PARA as one voice (csrc/para/one.c, 2026-11-16)   # PARA on the VOICE menu (csrc/para)
 DEVTEST_ENTRIES = ["dt_rx", "dt_poll", "dt_sw", "smp_bulk_at", "prof_isr", "prof_audio", "dt_fault_hook",
-                   "dt_glass", "dt_present", "dt_inv",   # the test channel (csrc/devtest)
+                   "dt_glass", "dt_present", "dt_inv", "dt_knob",   # the test channel (csrc/devtest; dt_knob 2026-12-17)
                    "dt_usb_rebuild", "dt_usb_items", "dt_usb_changes", "set_remote", "set_reset_seen",
                    "dt_usb_draw_ob", "dt_usb_draw_midi", "dt_usb_draw_am", "dt_usb_cue_label"]       # 2026-12-05: USB CUE (the rows' ticks, its label)
 LZMA7_ENTRIES = ["dn_depack7", "dn7_status", "dn7_length", "dn7_late", "dn7c_state", "dn7c_why"]    # 2026-11-11 (docs/design/system/lzma7.md)
@@ -255,7 +257,9 @@ WISH_ENTRIES = ["wish_memcpy_stub", "wish_voice_copy", "wish_post_copy", "wish_m
                 "wish_clears", "wish_cells_written", "wish_cells_found", "wish_cells_read", "wish_resolved",
                 "wish_missing", "wish_pend_head", "wish_pend_tail", "wish_pend_lost", "wish_io_fails",
                 "wish_get", "wish_put", "wish_find", "wish_edits",
-                "wish_item", "wish_kit_load_stub", "wish_kit_save_stub", "wish_pat_load_stub", "wish_pat_save_stub",
+                "wish_save_busy", "wish_save_lost", "wish_save_stale", "wish_wseq", "mx_take_fails",   # 2026-12-17: the lock (lanezero)
+                "wish_item", "wish_new_stub", "wish_new_end", "wish_newing", "wish_sound_init", "wish_kit_init", "wish_pat_init",
+                "wish_kit_load_stub", "wish_kit_save_stub", "wish_pat_load_stub", "wish_pat_save_stub",
                 "wish_song_load_stub", "wish_song_save_stub", "wish_ps_load_stub", "wish_ps_save_stub",
                 "wish_item_loads", "wish_item_saves", "wish_item_nolane", "wish_item_dropped",
                 "mx_poll", "mx_eval", "mx_lay", "mx_compiles", "mx_env_on", "mx_env_off",

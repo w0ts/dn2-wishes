@@ -51,14 +51,16 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from dnfw.patch.cbuild import FPU_OP, SCALE8, find_toolchain    # noqa: E402
+from dnfw.patch.cbuild import FPU_OP, SCALE8, TAS_OP, find_toolchain    # noqa: E402
 
 AT = re.compile(r"^\s*([0-9a-f]+):")
 
 
 def offenders(image: pathlib.Path, base: int, tool, fpu: bool = True):
     """-> {address: the disassembled line} using a scale the ColdFire has not, or (FPU) an FPU instruction
-    (2026-12-05: the DN2's MCF5441x has no FPU; Wishes 1.0's fxp_words trapped on one, EXCEPTION V0B).
+    (2026-12-05: the DN2's MCF5441x has no FPU; Wishes 1.0's fxp_words trapped on one, EXCEPTION V0B) or a tas
+    (2026-12-17, lanezero: on DDR it bypasses the copyback data cache, so a lock taken with it is never seen freed;
+    docs/design/system/wishes-lock.md).
 
     The FPU check is for code: a scan of a code range (the gate's, of each CODE chunk's recorded code). Against a
     baseline (--against, a whole MAIN OS section, mostly data) it is off: F-line words are common in data, e.g. our
@@ -75,7 +77,7 @@ def offenders(image: pathlib.Path, base: int, tool, fpu: bool = True):
         raise SystemExit(f"  objdump failed: {r.stderr.strip()[:200]}")
     found = {}
     for line in r.stdout.splitlines():
-        if not (SCALE8.search(line) or (fpu and FPU_OP.match(line))):
+        if not (SCALE8.search(line) or (fpu and (FPU_OP.match(line) or TAS_OP.match(line)))):
             continue
         m = AT.match(line)
         if m:
@@ -105,7 +107,7 @@ def main() -> int:
         print(f"  {shared} shared with {args.against.name} -- those are its data, "
               f"not this build's code.")
     if not bad:
-        what = "no scale-8 addressing" if args.against else "no scale-8 addressing, no FPU instruction"
+        what = "no scale-8 addressing" if args.against else "no scale-8 addressing, no FPU instruction, no tas"
         print(f"  {args.image.name}: {what}. Safe on this.")
         return 0
     print(f"  {len(bad)} instruction(s) the ColdFire V4e cannot execute:\n")
@@ -117,6 +119,8 @@ def main() -> int:
           "  instrument and nowhere else -- see csrc/lfo4/carry.c.\n"
           "  An FPU instruction (0xF2xx / 0xF3xx) traps on the DN2's MCF5441x, which\n"
           "  has no FPU (EXCEPTION V0B, Line-F): use integers -- see csrc/fxpage/fxp.c.\n"
+          "  A tas on DDR bypasses the DN2's copyback data cache while plain accesses do\n"
+          "  not: a lock taken with it stays taken -- see csrc/wishes/table.c try_take.\n"
           "  If an address is past the end of stock MAIN OS it is in the appended\n"
           "  area, which is data the loader copies and nothing executes.")
     return 1

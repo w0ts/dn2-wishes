@@ -161,6 +161,11 @@ ORDER_OFF, RANK_U, RANK_N, PERC_I, SMP_I = 0x3080, 0x30C0, 0x30C4, 0x30C8, 0x30C
 # its last block as the chain left it, after AMP (measured in the runner); QUIET_BLOCKS
 # blocks under QUIET_LEVEL there, no note, and the voice rests: no cost, silent, until its
 # next note. QUIET counts each slot's blocks at RESTS_OFF.
+# 2026-12-19 (the User's DN2: a held note died when its track was silent for 43 ms: VOL at 0, an LFO on it): a quiet
+# track is not a finished note. A quiet block counts only when the note is over (_over): MNM_OVER when stock's AMP
+# envelope of the slot has closed, or when a drum's own sound has ended; 1 when another voice's own sound is under the
+# level (it may come back: a knob, an LFO): 1.37 s. Else the track is only turned down: the count starts again
+# (docs/design/dsp-load/rest-rule.md).
 RESTS_OFF = 0x3100
 # v0.36: the frame guard's strikes against each slot since its note: a voice left out a second
 # time in one note is stolen (rests until its next note); once is a one-block gap (a note's
@@ -254,8 +259,17 @@ assert GKEY_NOW_OFF + 4 <= LASTS_OFF
 # head between GKEY_NOW and LASTS
 TRIG_EFF_OFF, OWED_OFF, OWED_AGES_OFF = 0x2E90, 0x2E94, 0x2EA0
 assert GKEY_NOW_OFF + 4 <= TRIG_EFF_OFF and OWED_AGES_OFF + 4 * 16 <= LASTS_OFF
+# upstream v1.06 (audit F31, trial B): each slot's own record of what its machine costs (perc.guard's GRECS, read through
+# GKEYS[t]'s pointer at guard.RECS_OFF). Upstream has them at 0x3340..0x3380 (KEYS + 0x100), our TYPES_OFF: here the
+# 16 words under GKEYS, in the free head past FDN8's (..0x2000)
+GRECS_OFF = 0x2DC0
+assert GRECS_OFF + 4 * 16 <= GKEYS_OFF
 MNM_QUIET_LEVEL = 2.0 ** -16                # -96 dB: an AMP envelope's tail and a filter's are under it
-MNM_QUIET_BLOCKS = 64                      # 43 ms
+MNM_QUIET_BLOCKS = 64                      # 43 ms: the blocks from a note's end to its voice's rest
+MNM_OVER = 32                              # what such a block counts; a block of a voice silent under an open envelope: 1
+MNM_REST_AT = MNM_QUIET_BLOCKS * MNM_OVER  # a slot's count (RESTS_OFF) at its rest, where it stops
+AMP_LEVEL, AMP_STRIDE = 0x2547C8, 0x2C     # stock's AMP envelope's level of each voice slot, negated (0 .. -1.0), before
+                                           # VOL; every machine type has it, AMP OFF's drums too (waverider.ampsw)
 MNM_SCRATCH = 0x200A4000                   # dsp.MNM_SCRATCH_L2 (v0.32: L2; test_waverider_dsp holds them equal)
 ORDER = MNM_SCRATCH + ORDER_OFF
 MNM_AGE_TOP = (1 << 26) - 1
@@ -405,7 +419,7 @@ def mono_engine(p: Prog, d: int, s: int, k146: int) -> None:
 
 def _rest_clear(p: Prog, L: M.Layout) -> None:
     """2026-11-15 (B, main; the User: VO-6 retriggers as the Monomachine): a note on a slot that was resting (RESTS at
-    MNM_QUIET_BLOCKS or more: its sound died away after the DN2's AMP) whose machine lists REST_CLEAR (VO-6: its AMP
+    MNM_REST_AT: its sound died away after the DN2's AMP) whose machine lists REST_CLEAR (VO-6: its AMP
     level) starts those state words at 0, as a Monomachine voice's level after its release, before its trig reads
     them. The machine is the one the voice still plays (its 'mach' word, MDV.N + its NAMES index, as mono_cost reads
     it): a note that changes machine runs its init anyway. In mnm_ages' slot pass: I0 the slot, I5 its scratch words.
@@ -416,7 +430,7 @@ def _rest_clear(p: Prog, L: M.Layout) -> None:
     if not clears:
         return
     p.ldi(0, RESTS_OFF // 4, 5)
-    p.iconst(12, MNM_QUIET_BLOCKS)
+    p.iconst(12, MNM_REST_AT)
 
     def rested():
         p.geti(13, 0)
@@ -446,7 +460,7 @@ def para_prepass(p: Prog, L: M.Layout) -> None:
     """2026-11-15: ANALOG 2's PARA (dnfw.engines.analog2.para): the held slots, the chords and each slot's role, after
     mnm_ages (its ORDER). Clobbers R0-R15, I0-I2."""
     PARA.prepass(p, TRIG_WORD, PARA.types(), L.md.mnm.scratch + ORDER_OFF, L.md.mnm.scratch + MNM_KEYS_OFF,
-                 rests=(L.md.mnm.scratch + RESTS_OFF, MNM_QUIET_BLOCKS))   # 2026-11-18: a resting leader's shadows go
+                 rests=(L.md.mnm.scratch + RESTS_OFF, MNM_REST_AT))   # 2026-11-18: a resting leader's shadows go
 
 
 def type_moved(p: Prog, L: M.Layout) -> None:
@@ -500,6 +514,43 @@ def trig_eff(p: Prog, L: M.Layout) -> None:
     p.st(L.md.mnm.scratch + TRIG_EFF_OFF, 0)
     p.iconst(1, 0)
     p.st(L.md.mnm.scratch + OWED_OFF, 1)
+
+
+def _over(p: Prog, L: M.Layout) -> None:
+    """2026-12-19: R14 = what a quiet block of slot u (I0) counts towards its voice's rest: MNM_OVER with stock's AMP
+    envelope closed, or a drum whose own sound has ended; 1 for another voice silent itself; 0: the track is only turned
+    down. In mnm_ages' slot pass: the slot's machine type in R2, MNM_QUIET_LEVEL in F12. Clobbers R7, R11..R14, I1."""
+    from ..waverider.ampsw import drum_types
+    p.geti(13, 0)
+    p.lsh(14, 13, 5)                           # AMP_STRIDE u: 32 u + 8 u + 4 u
+    p.lsh(11, 13, 3)
+    p.iop(14, 14, "+", 11)
+    p.lsh(11, 13, 2)
+    p.iop(14, 14, "+", 11)
+    assert AMP_STRIDE == 32 + 8 + 4
+    p.iconst(11, AMP_LEVEL)
+    p.iop(14, 14, "+", 11)
+    p.seti(1, 14)
+    p.ldi(7, 0, 1)                             # the negated level
+    p.fop(7, 7, "+", 12)
+    p.iconst(14, MNM_OVER)
+    p.fconst(11, 0.0)
+
+    def is_open():
+        p.lsh(11, 13, 10)
+        p.iconst(13, L.md.state + 4 * MDK.VW["peak"])
+        p.iop(11, 13, "+", 11)
+        p.seti(1, 11)
+        p.ldi(7, 0, 1)                         # the voice's own last block (md.voice)
+        p.iconst(14, 0)
+
+        def ended():
+            p.iconst(14, 1)
+            for typ in drum_types():
+                p.iconst(12, typ)
+                p.if_(2, "EQ", 12, lambda: p.iconst(14, MNM_OVER), kind="i")
+        p.if_(7, "LT", 12, ended)
+    p.if_(7, "LE", 11, is_open)
 
 
 def mnm_ages(p: Prog, L: M.Layout) -> None:
@@ -618,12 +669,19 @@ def mnm_ages(p: Prog, L: M.Layout) -> None:
                     p.ldi(12, STRIKES_OFF // 4, 5)     # a fade, perc.guard._fade; a voice at STEAL_STRIKES rests until its note)
                     p.iconst(13, STEAL_STRIKES)
                     p.if_(12, "LT", 13, lambda: p.iconst(0, 0), kind="i")
-                p.if_(7, "LT", 12, lambda: (p.iconst(12, 1), p.iop(0, 12, "+", 0)), loud)
+                p.iconst(14, 0)                # 2026-12-19: what this block counts (0: sounding, or only turned down)
+                p.if_(7, "LT", 12, lambda: _over(p, L))
+
+                def count():                   # (an idle slot's count stops at the rest: it would overflow in 12 hours)
+                    p.iop(0, 14, "+", 0)
+                    p.iconst(12, MNM_REST_AT)
+                    p.iop(0, 0, "MIN", 12)
+                p.ifz(14, "NE", count, loud)
                 PARA.quiet_as_leader(p, L.md.mnm.scratch, RESTS_OFF)   # 2026-11-15: a PARA member's silence is not its sound
                 p.sti(RESTS_OFF // 4, 5, 0)
             p.ifz(12, "NE", struck, listen)
             p.ldi(0, RESTS_OFF // 4, 5)
-            p.iconst(12, MNM_QUIET_BLOCKS)
+            p.iconst(12, MNM_REST_AT)
             p.if_(0, "GE", 12, lambda: (p.iconst(4, 0), p.sti(MNM_COSTS_OFF // 4, 5, 4)), kind="i")   # resting: free
             p.ldi(13, MNM_KEYS_OFF // 4, 5)
             p.lsh(13, 13, -4)                  # its age last block
@@ -902,7 +960,7 @@ def voice(p: Prog, L: M.Layout, t: int | None = None) -> None:
         p.seti(1, 12)
         p.ldi(8, (CUM_OFF - MNM_KEYS_OFF) // 4, 1)    # 2026-11-12: their costs and its own, summed by mnm_ages
         p.ldi(5, (RESTS_OFF - MNM_KEYS_OFF) // 4, 1)    # v0.29: resting (its sound died away)
-        p.iconst(12, MNM_QUIET_BLOCKS)
+        p.iconst(12, MNM_REST_AT)
         p.if_(5, "GE", 12, lambda: p.iconst(8, MNM_BUDGET + 1), kind="i")
         p.iconst(12, MNM_BUDGET)
         p.if_(8, "GT", 12, lambda: (p.iconst(0, 1), p.st(C["mskip"], 0)),
@@ -919,7 +977,7 @@ def voice(p: Prog, L: M.Layout, t: int | None = None) -> None:
         p.iop(12, 11, "+", 12)
         p.seti(1, 12)
         p.ldi(5, 0, 1)
-        p.iconst(12, MNM_QUIET_BLOCKS)
+        p.iconst(12, MNM_REST_AT)
         p.if_(5, "GE", 12, lambda: (p.iconst(0, 1), p.st(C["mskip"], 0)), kind="i")
     p.ld(0, C["mnm"])
     p.ifz(0, "EQ", md_rest)
@@ -1535,7 +1593,7 @@ def _emit(L: M.Layout, rings_sw: int, prefix: str) -> Prog:
     p.iop(8, 8, "+", 4)
     p.st(L.md.mnm.scratch + GKEY_NOW_OFF, 8)
     G.around(p, L.C["t"], G.COST_PERC, BUFFERS, lambda: voice(p, L),   # v0.27: if it fits in the frame
-             rests=L.md.mnm.scratch + RESTS_OFF, rest_blocks=MNM_QUIET_BLOCKS,   # v0.36: else, the third (v0.91)
+             rests=L.md.mnm.scratch + RESTS_OFF, rest_blocks=MNM_REST_AT,   # v0.36: else, the third (v0.91)
              strikes=L.md.mnm.scratch + STRIKES_OFF, steal_at=STEAL_STRIKES,       # time in a note, stolen
              limit=G.LIMIT_PERC,                                                    # v0.49: after the samples' share
              keys=L.md.mnm.scratch + MNM_KEYS_OFF,     # 2026-11-09: PLAITS' start bound, its trig block no strike

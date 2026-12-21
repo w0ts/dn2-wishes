@@ -1,6 +1,7 @@
 """The glass inverted while the test channel is armed (csrc/devtest/devtest.c dt_glass, dt_present; glass.S):
 the two OS 1.12 entries jmp to the C, and glass.S replays exactly the stock instructions each jmp replaced
-before going on where it was (2026-11-11, the User: "this way i known when you operate it")."""
+before going on where it was (2026-11-11, the User: "this way i known when you operate it"). The knob step's entry
+the same way (2026-12-17, dt_knob: remote turns past stock's knob rest; scripts/emu_remote_turn.py)."""
 
 from __future__ import annotations
 
@@ -16,6 +17,7 @@ GLASS_S = (ROOT / "csrc/devtest/glass.S").read_text()
 SITES = {
     0x40131F04: ("4feffff048d7041c", "dt_glass", "dt_glass_stock"),        # the 8-byte group sender
     0x40131FD2: ("4fefffd848d71c7c", "dt_present", "dt_diff_stock"),       # panel_diff
+    0x4011364E: ("4fefffd048d77cfc", "dt_knob", "dt_knob_stock"),          # the knob step (2026-12-17)
 }
 
 
@@ -37,6 +39,7 @@ def test_the_replays_are_the_stock_instructions_and_go_on_after_the_jmp():
     replays = {
         "dt_glass_stock": ["lea     -16(%sp), %sp", "movem.l %d2-%d4/%a2, (%sp)"],    # 4fef fff0 ; 48d7 041c
         "dt_diff_stock": ["lea     -40(%sp), %sp", "movem.l %d2-%d6/%a2-%a4, (%sp)"],  # 4fef ffd8 ; 48d7 1c7c
+        "dt_knob_stock": ["lea     -48(%sp), %sp", "movem.l %d2-%d7/%a2-%a6, (%sp)"],  # 4fef ffd0 ; 48d7 7cfc
     }
     for va, (_stock, _entry, replay) in SITES.items():
         m = re.search(rf"^{replay}:\n((?:\s+.+\n)+?)\s+jmp\s+(0x[0-9A-F]+)", GLASS_S, re.M)
@@ -52,3 +55,4 @@ def test_no_other_edit_touches_the_glass_routines():
         if e["va"] in SITES:
             continue
         assert hi <= 0x40131EEC or lo >= 0x401320E8, hex(e["va"])        # 0x40131eec..panel_diff's clear
+        assert hi <= 0x40113594 or lo >= 0x401137AC, hex(e["va"])        # the knob tick and step (0x40113594..)

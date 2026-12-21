@@ -42,7 +42,9 @@ def _words() -> dict[str, int]:
                          # ours
                          ("CLOCK", PP.CLOCK_OFF, 4), ("CHOKE", PP.CHOKE_OFF, 0x40), ("VEL", PP.VEL_OFF, 0x40),
                          # upstream v1.02 (audit F21), v1.03 (F24)
-                         ("TRIG_EFF/OWED", PP.TRIG_EFF_OFF, 8), ("OWED_AGES", PP.OWED_AGES_OFF, 0x40)):
+                         ("TRIG_EFF/OWED", PP.TRIG_EFF_OFF, 8), ("OWED_AGES", PP.OWED_AGES_OFF, 0x40),
+                         # upstream v1.06 (audit F31): each slot's own record
+                         ("GRECS", PP.GRECS_OFF, 0x40)):
         _table(w, name, s + off, n)
     _table(w, "LINK", dsp.SMP_LINK_DM, 0x500)                           # the fast link's scratch and packet
     # ours

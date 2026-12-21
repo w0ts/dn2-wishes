@@ -80,6 +80,7 @@ void host_zero(void)                /* every counter, between tests */
     wish_cells_written = wish_cells_found = wish_cells_read = wish_resolved = wish_missing = 0;
     wish_pend_lost = wish_io_fails = 0;
     wish_queued = wish_q_max = 0;
+    wish_save_busy = wish_save_lost = wish_save_stale = 0;
     host_reads = host_writes = 0;
     ins_wr_head = 0;
 }
@@ -524,6 +525,108 @@ def test_negative_control_the_build_before_drops_the_copy(tmp_path_factory):
     L.wish_on_memcpy(0x3000 + SOUND, 0x3000, SOUND)
     L.wish_give()
     assert get(L, 0x3000 + SOUND, 1) is None and u32(L, "wish_reentered") == 1
+
+
+# (2026-12-17, lanezero, docs/design/system/wishes-lock.md) a save or a load that finds the lock taken. The holder is a
+# caller the save interrupted and cannot run until it returns: the save links from the table as it stands when no
+# change is under way (wish_wseq even), queues what it would have changed for the holder (Q_SETTLE), and a load is
+# queued (Q_LOAD). Before, both gave up: the stored sound's lane empty, the loaded sound without its record.
+
+def test_a_save_that_finds_the_lock_taken_links_as_a_free_save(w):
+    put(w, 0x6000, 7, b"routes")
+    free = save(w, 0x6000)                                       # clean and on its way to the +Drive now
+    held(w)
+    busy = save(w, 0x6000)
+    w.wish_give()
+    assert busy == free and read_link(w, busy) is not None
+    assert u32(w, "wish_save_busy") == 1 and u32(w, "wish_save_lost") == 0
+
+
+def test_a_busy_save_of_an_edited_record_is_settled_by_the_holder(w):
+    put(w, 0x6200, 7, b"routes")
+    held(w)
+    stored = save(w, 0x6200)                                     # edited, never hashed: hashed here, not filed
+    e = entry(w, 0x6200)
+    assert e[3] & W_DIRTY and u32(w, "wish_queued") == 1
+    h0, h1, n = read_link(w, stored)
+    assert (h0, h1) == (xxh32(e[4], 0x57495348), xxh32(e[4], 0x4E324D58)) and n == len(e[4])
+    w.wish_give()                                                # the holder: hashed, filed for the +Drive
+    e = entry(w, 0x6200)
+    assert (e[0], e[1]) == (h0, h1) and e[3] & W_DISK and not e[3] & W_DIRTY
+    settle(w)
+    disk = w.host_disk()
+    assert bytes(disk[512 * (h0 % CELLS):512 * (h0 % CELLS) + 512]) == cell_bytes(e[4])
+    assert u32(w, "wish_save_stale") == 0
+
+
+def test_a_record_edited_again_before_the_holder_settles_is_counted_stale(w):
+    put(w, 0x6300, 7, b"routes")
+    held(w)
+    save(w, 0x6300)
+    put(w, 0x6300, 7, b"other")                                  # (wish_put edits without the lock)
+    w.wish_give()
+    assert u32(w, "wish_save_stale") == 1
+
+
+def test_a_save_while_the_index_is_mid_change_is_not_linked_and_counted(w):
+    put(w, 0x6400, 7, b"routes")
+    save(w, 0x6400)
+    held(w)
+    seq = ctypes.c_uint32.in_dll(w, "wish_wseq")
+    seq.value |= 1                                               # a holder inside add / remove_run / a carry
+    stored = save(w, 0x6400)
+    seq.value += 1
+    w.wish_give()
+    assert read_link(w, stored) is None and u32(w, "wish_save_lost") == 1
+
+
+def test_a_sound_without_a_record_saved_while_busy_has_no_link_and_loses_nothing(w):
+    held(w)
+    stored = save(w, 0x6500)
+    w.wish_give()
+    assert read_link(w, stored) is None and u32(w, "wish_save_lost") == 0
+
+
+def test_every_held_change_is_bracketed(w):
+    """the index changes (add, drop, copy, carry, clear, load, save) leave wish_wseq even, each moving it by 2"""
+    seq = ctypes.c_uint32.in_dll(w, "wish_wseq")
+    s0 = seq.value
+    put(w, 0x7000, 7, b"a")                                      # wish_add
+    w.wish_on_memcpy(0x7000 + SOUND, 0x7000, SOUND)              # copy
+    w.wish_on_memcpy(0x20000, 0x7000 - 0x100, 4 * SOUND)         # carry
+    w.wish_on_memset(0x7000 + SOUND, 0, SOUND)                   # clear
+    stored = save(w, 0x7000)                                     # save
+    load(w, 0x9000, stored)                                      # load
+    w.wish_drop(ctypes.c_uint32(0x9000))                         # drop
+    assert seq.value % 2 == 0 and seq.value - s0 == 2 * 7
+
+
+def test_a_load_that_finds_the_lock_taken_is_done_by_the_holder(w):
+    put(w, 0x6600, 7, b"routes")
+    stored = save(w, 0x6600)
+    held(w)
+    load(w, 0x6800, stored)
+    assert entry(w, 0x6800) is None and u32(w, "wish_queued") == 1   # waiting: the holder is mid-edit
+    w.wish_give()
+    assert get(w, 0x6800, 7) == b"routes"
+
+
+def test_negative_control_the_build_before_stores_an_empty_lane(tmp_path_factory):
+    """the same busy save on the table as it was (-DWISH_NO_BUSY_SAVE): no link, so the checks above can fail"""
+    r, out = _build(tmp_path_factory, "wishes-nobusysave", ("-DWISH_NO_BUSY_SAVE",))
+    assert r.returncode == 0, r.stderr
+    L = ctypes.CDLL(str(out))
+    L.wish_find.restype = ctypes.c_void_p
+    L.wish_add.restype = ctypes.c_void_p
+    L.host_erase()
+    L.host_reboot()
+    L.host_zero()
+    put(L, 0x6000, 7, b"routes")
+    save(L, 0x6000)
+    held(L)
+    busy = save(L, 0x6000)
+    L.wish_give()
+    assert read_link(L, busy) is None and u32(L, "wish_reentered") == 1
 
 
 # -- load, save, the +Drive -----------------------------------------------------------------------------------

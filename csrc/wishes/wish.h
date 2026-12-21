@@ -113,6 +113,24 @@ extern u32 wish_q_head, wish_q_tail, wish_queued, wish_q_max;   /* (2026-11-21) 
 extern u32 wish_wants;
 extern u32 wish_loads, wish_links_in, wish_saves, wish_links_out, wish_copies, wish_carries, wish_clears;
 extern volatile u32 wish_edits;        /* any entry's record changed (made, copied, cleared, put, read): the matrix re-reads */
+extern volatile u32 wish_newing;       /* (2026-12-18) 1 while stock's NEW writes the live project: no sound is converted */
+/* (2026-12-17, lanezero) a save that found the lock taken: linked anyway from the whole table (wish_save_busy), not
+ * linked (wish_save_lost: the table mid-change, or the record had to change), its link named a record edited again
+ * before the holder filed it (wish_save_stale). docs/design/system/wishes-lock.md */
+extern u32 wish_save_busy, wish_save_lost, wish_save_stale;
+/* odd while a lock holder changes the index or moves an entry (wish_mut_on / wish_mut_off, never nested): a save that
+ * finds the lock taken reads the table only when it is even (the holder, interrupted, cannot change it meanwhile) */
+extern volatile u32 wish_wseq;
+static inline void wish_mut_on(void)
+{
+    wish_wseq++;
+    __asm__ volatile ("" : : : "memory");
+}
+static inline void wish_mut_off(void)
+{
+    __asm__ volatile ("" : : : "memory");
+    wish_wseq++;
+}
 void wish_init(void);
 int wish_take(void);
 void wish_give(void);
@@ -129,6 +147,7 @@ struct wish *wish_cache_get(u32 h0, u32 h1);
 void wish_load(u32 live, const u8 *stored);
 void wish_save(u8 *stored, u32 live);
 void mxa_save(struct wish *w, u8 *stored, u32 live);                  /* csrc/matrix/atten.c */
+int mxa_save_ro(const struct wish *w, u8 *stored, u32 live);          /* the same, W left as it is: -> 1 if it had to change */
 int wish_link_read(const u8 *stored, u32 *h0, u32 *h1, u32 *len);    /* -> the link's version (1, 2), 0: none */
 void wish_link_write(u8 *stored, u32 h0, u32 h1, u32 len, u32 version);
 

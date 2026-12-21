@@ -23,6 +23,11 @@
  * before this (no owner word) is refused once. The same slot with other contents (two unsaved NEW projects) is not
  * told apart.
  *
+ * 2026-12-19 (the DN2: FUZZ, TAPE and DIST on T1-T3 of a project begun with START NEW): two unsaved projects of two
+ * firmwares have the same owner, -1. While the other firmware's project is held (mt112_armed, csrc/mtdata/boot112.c)
+ * the live project is stock's empty one: every slot OFF, record 128 not loaded and not written (it goes with the held
+ * project); START NEW, or a LOAD or NEW of the user's, writes it.
+ *
  *   0x5FF000 + 2 p + c   record p (0..127 the projects, 128 the working copy), copy c (0, 1): one sector,
  *                        'DN2I', version, p, sequence, the 32 records (type, MIX, the type's K1..K6),
  *                        its check; written into the older copy, the newer whole copy is read
@@ -66,6 +71,7 @@ _Static_assert(INS_BASE >= 0x5F0000u + 2u * 64u * 464u && INS_MARK < 0x600000u,
 
 extern volatile u32 smp_pj_loads, smp_pj_news, smp_pj_begins, smp_pj_ends, smp_pj_last, smp_periods;
 extern volatile int smp_pj_slot, smp_pj_newslot;
+extern volatile u32 mt112_armed;               /* boot112.c: another firmware's working project is held */
 extern int smp_er_lock;
 extern u32 ins_edits;
 extern void ins_record(int t, int j, u8 *f);
@@ -96,6 +102,7 @@ u32 ins_st_moved D_ = 0, ins_st_copied D_ = 0;  /* the move: 1 done (2: found do
  * +0x40000), one 512-byte slot each: SAFE MODE's record +0x3F000, the DSP copy's header +0x3F200, the inserts +0x3F400 */
 #define sec ((u32 *)(BANK_RAM + 0x80000u + 0x3F400u))
 int ins_st_booted D_ = 0;                       /* (the gate's power cycle sets it to 0) */
+static u32 held D_ = 0;                         /* record 128 is the held project's: not ours to load or write */
 static u32 wr_tail D_ = 0, seen_loads D_ = 0, seen_news D_ = 0, edits_seen D_ = 0, edits_at D_ = 0;
 
 static int ok(void)
@@ -235,7 +242,8 @@ void ins_store_poll(void)
         ins_st_moved = 0;
         move_once();                            /* 2026-11-22: the records' old place, once */
         int act = ACTIVE_PROJECT;               /* the project stock came back with */
-        if (!load(INS_WORK, owner()) && act >= 0)
+        held = mt112_armed;
+        if (!held && !load(INS_WORK, owner()) && act >= 0)
             load(act, 0);                       /* (none: the boot's own, every slot OFF) */
         seen_loads = seen_news = 0;             /* a LOAD the OS did already: below */
         wr_tail = ins_wr_head;
@@ -262,6 +270,7 @@ void ins_store_poll(void)
             }
         }
         save(INS_WORK);
+        held = 0;
         wr_tail = ins_wr_head;                  /* stock's writes during it: covered */
         edits_seen = ins_edits;
         return;
@@ -273,6 +282,14 @@ void ins_store_poll(void)
             save((int)s);
         if (s == INS_WORK)
             edits_seen = ins_edits;
+    }
+    if (held) {
+        if (mt112_armed)
+            return;                             /* (an edit waits for the answer) */
+        held = 0;                               /* START NEW: the empty project is the working one */
+        edits_seen = ins_edits;
+        save(INS_WORK);
+        return;
     }
     if (ins_edits != edits_seen) {              /* an edit: the working copy once the knobs settle */
         static u32 last D_ = 0;

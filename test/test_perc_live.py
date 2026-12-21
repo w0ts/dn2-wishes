@@ -474,3 +474,31 @@ def test_vo6_retrig_waits_while_sounding_and_starts_at_once_after_a_rest(monkeyp
     monkeypatch.delattr(vo6, "REST_CLEAR")
     kept = _vo6_blocks(plan, rest=True)
     assert max(kept[n + 80:n + 144]) < 1e-3 * on, "the control: without the clear, the level found full waits"
+
+
+def test_v106_every_machine_has_its_worst_block():
+    # audit F27, F29: the guard's worst-block table covers every PERC TYPE knob value and every Monomachine type,
+    # each at its machine's own figure, and every other index is FLOOR (as a machine with no known cost was before).
+    # Wishes: our own Monomachine-style machines have no audit figure and keep FLOOR; the table's last word (where a
+    # type past it is clamped: ours from OURS_RANGE) stays FLOOR; GRECS lies where guard.RECS_OFF points
+    from dnfw.mnm import machines as MM
+    from dnfw.perc import costs as C
+    from dnfw.perc import guard as G
+    from dnfw.perc import machines as PM
+    from dnfw.perc import program as PP
+    t = C.table()
+    assert len(t) == C.WORDS and C.UNKNOWN == G.FLOOR
+    assert set(C.HEAVIEST) <= set(PM.NAMES) | set(MM.NAMES) and set(PM.NAMES) <= set(C.HEAVIEST)
+    assert all(C.MNM_BASE + typ >= C.WORDS - 1 for typ in PP.MNM_TYPES if typ >= PP.OURS_RANGE[0])   # ours: FLOOR
+    for knob in range(128):
+        assert t[knob] == C.HEAVIEST[PM.NAMES[min((knob * len(PM.NAMES)) >> 7, len(PM.NAMES) - 1)]]
+    theirs = {typ: k for typ, k in PP.MNM_TYPES.items() if MM.NAMES[k] in C.HEAVIEST}
+    # (ours: one MONOMACHINE type carries SID, the DIGIPROs and VO-6 by its ENGN, so the type holds its first engine's
+    # figure, SID's; a Monomachine-style slot never reads it: PLAITS' bound path, perc.guard.around)
+    assert theirs and {MM.NAMES[k] for k in theirs.values()} <= set(C.HEAVIEST) - set(PM.NAMES)
+    for typ, k in theirs.items():
+        assert t[C.MNM_BASE + typ] == C.HEAVIEST[MM.NAMES[k]]
+    known = set(range(128)) | {C.MNM_BASE + typ for typ in theirs}
+    assert all(t[i] == C.UNKNOWN for i in range(C.WORDS) if i not in known)
+    assert C.MNM_BASE + max(theirs) < C.WORDS - 1 and t[C.WORDS - 1] == C.UNKNOWN
+    assert PP.GKEYS_OFF + G.RECS_OFF == PP.GRECS_OFF

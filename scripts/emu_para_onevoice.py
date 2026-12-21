@@ -51,6 +51,51 @@ cpu"): a join that would need more steals, never leaves a copy without a note:
     takes track 1's chord (its slot released as the VOICE BUDGET releases a voice); every copy then holds all 8;
     with track 1's own key already up (its note-off kept back), the steal sends that note-off
 25  a releasing chord (track 2) is taken before a held one (track 1)
+2026-12-18 (the DN2, 1.1.0 and 1.1.1: hold C, hold E, release C, press C again, release C, release E: the note hung; a
+double STOP ended the sound and left the track silent until PARA OFF and ON), on ANALOG 2 and on JUNO:
+26  the chord's first note pressed again once its own key is up: it ends by its key-up (every order of the key-ups, again
+    and again, twice without a key-up between, two other notes, UNISON 3), the chord's note-off goes out, the next note
+    starts a new chord
+27  the same frame: the first note's key up and down again (or its gate over and its next trig) between two frames: the
+    new press is held, and ends by its own key-up (or its own gate)
+28  timed and held mixed on the first note: a trig on it after its key ends by its own gate length; a trig over the
+    running gate ends by the later of the two; a key on top of a gate holds to the key-up; a gate on top of a held key
+    holds to the key-up
+29  the first note dropped for a ninth, then pressed again: it sounds from a place of its own (the DSP never brings a
+    dropped place 0 back), eight sound, its key-up ends it
+30  the ARP's net ends a first note pressed again as any joined note
+31  the chord's slot taken, lost and given up for the pool after the first note was pressed again: nothing stuck
+32  stop-all as stock does it (its own 0x4002580a(2), what a double STOP calls, then the interrupt's own reset at
+    0x400273fe..0x40027420) with a chord held, its keys down or up: every chord let go, its row left for the release
+    tail, and the next note starts a new chord on a slot of its own; PARA OFF or the slot lost in that frame: cut
+33  every sequence of up to RANDOM steps of key presses, key-ups, trigs and frames on three notes (seeded) against a
+    model of which notes are held: the chord holds exactly those, each once, and its
+    note-off goes out when there is none, never before
+One STOP (2026-12-18). Stock ends every note the sequencer plays at once, whatever its length (its ISR pass at
+0x40026fd6, the notes whose slot's record says source 1; one that starts in that frame goes on), and the ARP's (the STOP
+key empties its key lists); a held key's goes on. Until then PARA's joined notes ignored it: a long one played its whole
+gate, an INF one for ever. On ANALOG 2 and JUNO, with stock's pass run as stock runs it, then the build's hook in it:
+34  a chord of sequenced notes (short, long, INF; UNISON; the first note's next trig in it): nothing held after the STOP,
+    the note-off out, the next note a new chord
+35  keys and sequenced notes in one chord, the same note from both: the keys' go on, the sequenced ones end; a joined
+    note-on in the STOP's own frame goes on, and the next STOP ends it
+36  the ARP's notes end, their gates running or not
+The chord's number (2026-12-18, the DN2: every 16th chord played its first note alone), on ANALOG 2 and JUNO:
+37  chords in a row, 18 a slot (stock gives each the next free slot), each ended before the next (alone and UNISON 3):
+    each row live with a number of 1..15 (0 is the DSP's "no chord", dnfw.engines.analog2.para CSEQ), never the last
+    chord's; every one of the 15 used; the joined note's number another one each time, all 16 used
+A note let go stops while the others go on (2026-12-18, the User; until then it sounded until the last key-up), on ANALOG 2
+and JUNO, alone and with UNISON 3:
+38  C, E, G, let go one after the other in every order: each sounds 64..79 frames more (43..53 ms), then its SOUND goes in
+    every copy, the first note's too; the others stay held and sounding, no note-off; the last one keeps its SOUND for the
+    chord's release tail
+39  the three keys let go within 30 ms, in every order: the chord is let go with all three sounding, and they stay so
+40  a note pressed again while it waits, and after it has gone (the first note too: it then takes a joined place): it sounds
+    once, held, for as long as its key is down
+41  a sequenced chord of three different lengths (the first note the shortest, the middle, the longest): each ends by its own
+    gate, then goes alone, the last in the chord's tail
+42  eight held, one let go, a ninth pressed: the note let go makes room, never a held one; once it has gone nothing is dropped
+43  one STOP, and the ARP's empty list, with other notes held: those notes go alone, the keys' play on
 Exit 0 when every check passes.
 """
 
@@ -71,11 +116,16 @@ REL_TYPE = 0                                    # an event type that is not a no
 KEYS = 0x4059D868                               # each track's keys held (stock's 0x4002a3a6 reads it)
 PER_NOTE = 0x4059DA00
 OWNER = 0x80005308                              # each slot's track (the ISR's slot -> track words)
-STOP_ALL = 0x4058E550
+STOP_ALL = 0x4058F550                           # stock 1.12's stop-all word (until 2026-12-18 1.11's 0x4058E550 here and in
+                                                # one.c, which 1.12 never writes: the check could not see it)
+STOP_ONE = 0x4058F55C                           # stock's word for one STOP (its STOP key's handler 0x40025594 sets it)
+SOURCE = 0x40288308                             # each slot's record, +4: its note's source (0x4002b256; 20 bytes a slot)
+STOP_ALL_SET = 0x4002580A                       # stock's own setter (its double STOP, 0x400d9932, calls it with 2)
 CTX, EVENT = LB.SCRATCH + 0x800, LB.SCRATCH + 0x900
 A2_TYPE, MOD_AT, ARP_AT = 51, 20 + 2 * 37, 351   # ANALOG 2: 51 (22 until 2026-11-18)
 SPANS = LB.SPANS + [(PER_NOTE, 16), (KEYS, 64), (LB.DUE, 4)]   # (the tick copy due: a join leaves it due, as a muted note)
 PV_USED, PV_HELD, PV_SOUND, PV_TIMED = 1, 2, 4, 8
+WAIT = (64, 79)                                 # frames a note let go sounds on before it goes alone (one.h PV_WAIT_TURNS)
 PLACES = 10
 HEAD, LEN_AT = 4, 8 + 4 * PLACES                # one.h (2026-11-30): live track seq pad, ages, then each place's
 CHORD = 8 + 16 * PLACES                         # note flags seq pitch, its len, age, born (arrays of 10)
@@ -90,6 +140,7 @@ class Rig:
     def __init__(self, e, sym):
         self.e, self.sym = e, sym
         self.kit = e.r32(LB.KIT_PTR)
+        self.engine = A2_TYPE                       # track 0's machine type (26..36 run on JUNO too)
 
     # -- the ISR's calls -----------------------------------------------------------------------------------------
     def _call(self, fn, args, t, n, length):
@@ -109,22 +160,23 @@ class Rig:
         e.uc.reg_write(UC_M68K_REG_D2, (n & 0x7F) << 16)   # the ISR's pitch << 16 at the call (no transpose: the note)
         return e.call(fn, *args, a6=frame)
 
-    def on(self, t, n, length=None, hook=True, new_tick=True):
-        """a note-on (LEN byte LENGTH; None: a live note's, no timer): -> (slots given, older voices)"""
+    def on(self, t, n, length=None, hook=True, new_tick=True, source=0):
+        """a note-on (LEN byte LENGTH; None: a live note's, no timer; SOURCE the allocator's sixth argument, kept in the slot's
+        record: 1 the sequencer, 2 a key): -> (slots given, older voices)"""
         if length is None:
             length = self.live
         if new_tick:
             self.e.w32(LB.DUE, 1)
-        args = (t, n, 1, 0xF, LB.SCRATCH, 0, 0, 0, self.kit + 52 + 1163 * t)
+        args = (t, n, 1, 0xF, LB.SCRATCH, source, 0, 0, self.kit + 52 + 1163 * t)
         d0, d1 = self._call(self.sym["load_alloc_hook"] if hook else LB.ALLOC, args, t, n, length)
         for s in range(16):                         # (2026-11-25) each slot given -> its track, as the ISR writes it
             if d1 >> s & 1:                         # (0x40026a00..: 0x80005308[k]; the rig had left every slot 0's)
                 self.e.w32(OWNER + 4 * s, t)
         return d1, d0
 
-    def off(self, t, n, hook=True):
+    def off(self, t, n, hook=True, source=0):
         """a key-up (the ISR's second allocator call): -> (slots released, d0)"""
-        args = (t, n, REL_TYPE, 0xF, 0, 0, 0, 0, 0)
+        args = (t, n, REL_TYPE, 0xF, 0, source, 0, 0, 0)
         d0, d1 = self._call(self.sym["pv_rel_hook"] if hook else LB.ALLOC, args, t, n, 0)
         return d1, d0
 
@@ -141,7 +193,7 @@ class Rig:
         e, sym = self.e, self.sym
         LB.Kit(e, sym, [8000] * 16, reserve=reserve)
         snd = self.kit + 52
-        e.write(snd + 0xDE, bytes([A2_TYPE]))
+        e.write(snd + 0xDE, bytes([self.engine]))
         e.write(snd + MOD_AT, struct.pack(">H", para << 8))
         e.write(sym["pv_ch"], bytes(16 * CHORD))
         if "pv_live" in sym:                            # (2026-12-02: the packed live flags, one.c pv_live)
@@ -644,6 +696,704 @@ def pool_scenarios(r: Rig, res: dict) -> None:
           f"{r.chord(slot_of(l1))['live']}, steals {r.count('pv_pool_steals')}")
 
 
+# -- 2026-12-18: the chord's first note pressed again; stop-all ----------------------------------------------------------
+
+GATE = 0x80005220                               # stock's gate timer a slot (0x40025f18)
+RANDOM, SEEDS = 24, 60                          # 33: steps a sequence, sequences an engine
+
+
+class Play:
+    """keys, trigs and frames on track 0 as the ISR brings them: stock's releases (key-ups and gates) of one frame go
+    into the note-off word the frame hook gets, the gates counted as 0x40025f18 counts them"""
+
+    def __init__(self, r: Rig):
+        self.r, self.e = r, r.e
+        self.off = 0                                # this frame's note-offs so far (the ISR's fp-164)
+        self.sent = 0                               # every note-off that went out
+        self.new = 0                                # the slots with a note-on in this frame (the ISR's fp-172)
+        self.step = r.e.r32(0x402A132C)
+
+    def gate_of(self, length):
+        return struct.unpack(">i", self.e.read(0x401D8CE4 + 4 + 4 * length, 4))[0]
+
+    def on(self, n, length=None, source=0):
+        got, _ = self.r.on(0, n, length=length, source=source)
+        self.new |= got
+        for s in copies_of(got):                    # the ISR's gate timer of a slot given (0x40026b04)
+            self.e.w32(GATE + 4 * s, max(0, self.gate_of(length)) if length is not None else 0)
+        self.off &= ~got
+        return got
+
+    def up(self, n, source=0):
+        rel, _ = self.r.off(0, n, source=source)
+        for s in copies_of(rel):                    # (0x40026df4.. : a released slot's gate is over)
+            self.e.w32(GATE + 4 * s, 0)
+        self.off |= rel
+        return rel
+
+    def gates(self):
+        """the next ISR's first part: stock's gate timers (0x40025f18..0x40025f54), before its note events"""
+        for s in range(16):
+            left = struct.unpack(">i", self.e.read(GATE + 4 * s, 4))[0]
+            if left > 0:
+                self.e.w32(GATE + 4 * s, (left - self.step) & 0xFFFFFFFF)
+                if left - self.step <= 0:
+                    self.e.call(LB.KEY_UP, s)
+                    self.off |= 1 << s
+
+    def frame(self):
+        o36, o40 = self.r.frame(off36=self.off, w40=self.off)
+        self.off = self.new = 0
+        self.sent |= o36
+        self.gates()                                # (the next ISR's, so a trig after frame() comes after them)
+        return o36
+
+    def stop(self):
+        """the ISR's pass for one STOP (0x40026fd6, the word 0x4058f55c): every slot whose note the sequencer played and
+        that has no note-on in this frame is released; then the instruction that clears the word (0x40027064) as the build
+        has it: stock's own, or the build's call there"""
+        for s in range(16):
+            if self.e.read(SOURCE + 20 * s, 1)[0] == 1 and not self.new >> s & 1:
+                self.e.w32(GATE + 4 * s, 0)
+                self.e.call(LB.KEY_UP, s)
+                self.off |= 1 << s
+        self.e.w32(STOP_ONE, 1)
+        if "pv_stop_hook" in self.r.sym:
+            self.e.call(self.r.sym["pv_stop_hook"])
+            assert self.e.r32(STOP_ONE) == 0, "the hook leaves the STOP word set: the pass would run every frame"
+        self.e.w32(STOP_ONE, 0)
+
+    def live(self):
+        return [s for s in range(16) if self.r.chord(s)["live"] == 1]
+
+    def held(self):
+        """the notes each copy of the current chord holds (one list: every copy the same), [] no chord holds one"""
+        each = [sorted(set(self.r.held(s))) for s in self.live()]
+        return each[0] if each and all(x == each[0] for x in each) else (each if each else [])
+
+
+def ended(p: Play, lead: int) -> bool:
+    """nothing held any more: the note-off of every slot of LEAD went out, and the next note starts a new chord"""
+    r = p.r
+    starts = r.count("pv_starts")
+    quiet = not p.live() and p.sent & lead == lead and not r.count("pv_kept")
+    got = p.on(72)
+    return quiet and bool(got) and r.count("pv_starts") == starts + 1
+
+
+def stop_one(r: Rig, res: dict, name: str) -> None:
+    """34..36, one STOP (stock: a sequenced note ends at once whatever its length, an ARP's too, a held key's goes on)"""
+    e = r.e
+    C, E, G = 60, 64, 67
+    SEQ, KEY, INF, LONG = 1, 2, 127, 100
+
+    def after(p):
+        """the frame of the STOP and two more: what is held at its end, in both"""
+        p.frame()
+        h = p.held()
+        p.frame()
+        p.frame()
+        return h if h == p.held() else [h, p.held()]
+    # 34: every note sequenced
+    out = {}
+    for what, lens in (("short", (14, 14, 14)), ("long", (LONG,) * 3), ("INF", (INF,) * 3), ("mixed", (3, INF, LONG))):
+        for uni in (None, 3):
+            for twice in (False, True):                     # (the first note's next trig while the chord holds)
+                r.reset(unison=uni)
+                p = Play(r)
+                lead = p.on(C, length=lens[0], source=SEQ)
+                for n, ln in zip((E, G), lens[1:]):
+                    p.on(n, length=ln, source=SEQ)
+                for _ in range(2):
+                    p.frame()
+                if twice:
+                    p.on(C, length=lens[1], source=SEQ)
+                    p.frame()
+                down = p.held()
+                p.sent = 0
+                p.stop()
+                left = after(p)
+                out[f"{what}{', UNISON 3' if uni else ''}{', C again' if twice else ''}"] = (
+                    down == [C, E, G] and left == [] and p.sent & lead == lead and ended(p, lead)) or f"{down} then {left}"
+    res[f"one_stop_{name}"] = out
+    check(f"34 {name}: one STOP ends every sequenced note of a chord at once, as stock's own (short, long, INF, the first "
+          "note's next trig), its note-off goes out, the next note starts a new chord",
+          all(v is True for v in out.values()), "; ".join(f"{k}: {v}" for k, v in out.items() if v is not True)[:300])
+    # 35: keys and sequenced notes mixed; a note-on in the STOP's own frame
+    out = {}
+    for what, notes, want in (("keys alone", ((C, KEY), (E, KEY)), [C, E]),
+                              ("a key joined a trig", ((C, SEQ), (E, KEY)), [E]),
+                              ("a trig joined a key", ((C, KEY), (E, SEQ)), [C]),
+                              ("the key's note pressed by a trig too", ((C, KEY), (E, KEY), (C, SEQ)), [C, E]),
+                              ("the trig's note pressed by a key too", ((C, SEQ), (E, SEQ), (C, KEY)), [C]),
+                              ("a joined trig's note pressed by a key too", ((C, SEQ), (E, SEQ), (E, KEY)), [E]),
+                              ("a joined key's note pressed by a trig too", ((C, KEY), (E, KEY), (E, SEQ)), [C, E]),
+                              ("a trig, a key, a trig on the first note", ((C, SEQ), (E, KEY), (C, KEY), (C, SEQ)), [C, E])):
+        for uni in (None, 3):
+            r.reset(unison=uni)
+            p = Play(r)
+            lead = 0
+            for n, src in notes:
+                lead |= p.on(n, length=INF, source=src)
+                p.frame()
+            p.sent = 0
+            p.stop()
+            left = after(p)
+            early = p.sent & lead
+            starts, joins = r.count("pv_starts"), r.count("pv_joins")
+            p.on(G, length=INF, source=KEY)                 # a key more joins the chord that goes on
+            p.frame()
+            goes = r.count("pv_starts") == starts and r.count("pv_joins") == joins + 1 and p.held() == sorted(want + [G])
+            for n in want + [G]:
+                p.up(n, source=KEY)
+            p.frame()
+            out[f"{what}{', UNISON 3' if uni else ''}"] = (left == want and not early and goes and ended(p, lead)
+                                                           ) or f"held {left}, not {want}; note-off {early:#x}"
+    r.reset()
+    p = Play(r)
+    lead = p.on(C, length=INF, source=SEQ)
+    p.on(E, length=INF, source=SEQ)
+    p.frame()
+    p.on(G, length=INF, source=SEQ)                         # its note-on in the STOP's frame: stock lets such a note go on
+    p.stop()
+    left = after(p)
+    out["a joined note-on in the STOP's own frame goes on, as stock's"] = left == [G] or f"held {left}"
+    p.stop()
+    left = after(p)
+    out["... and the next STOP ends it"] = (left == [] and ended(p, lead)) or f"held {left}"
+    res[f"one_stop_keys_{name}"] = out
+    check(f"35 {name}: one STOP with keys held: their notes go on, the sequenced ones end", all(v is True for v in out.values()),
+          "; ".join(f"{k}: {v}" for k, v in out.items() if v is not True)[:400])
+    # 36: the ARP's notes (timed, whoever holds its keys): the STOP key empties stock's key lists, stock lets its slots go
+    out = {}
+    for what, src, keys, want in (("its keys held, STOP", KEY, 0, []), ("from a trig, STOP", SEQ, 0, []),
+                                  ("a STOP that left its list", KEY, 1, [C, E])):
+        r.reset()
+        e.write(r.kit + 52 + ARP_AT, bytes([1]))
+        e.w32(KEYS, 1)
+        p = Play(r)
+        lead = p.on(C, length=14, source=src)
+        p.on(E, length=LONG, source=src)
+        p.frame()
+        e.w32(KEYS, keys)
+        if not keys:                                        # (stock's own pass over its ARP slots, 0x40026f68)
+            e.call(LB.KEY_UP, slot_of(lead))
+            p.off |= lead
+        p.stop()
+        left = after(p)
+        e.w32(KEYS, 0)
+        e.write(r.kit + 52 + ARP_AT, bytes([0]))
+        out[what] = left == want or f"held {left}, not {want}"
+        if not want:
+            out[what] = (out[what] is True and ended(p, lead)) or f"{out[what]}; not ended"
+    res[f"one_stop_arp_{name}"] = out
+    check(f"36 {name}: one STOP ends the ARP's notes, their gates running or not", all(v is True for v in out.values()),
+          "; ".join(f"{k}: {v}" for k, v in out.items() if v is not True)[:300])
+
+
+def numbers_in_a_row(r: Rig, res: dict, name: str) -> None:
+    """37: the chord's number and its places', 18 chords a slot"""
+    e, row = r.e, LB.SCRATCH + 0x780
+    for uni in (None, 3):
+        r.reset(unison=uni)
+        last: dict = {}
+        bad, nos, joined = [], set(), set()
+        chords = 18 * 16 // (uni or 1)
+        for i in range(chords):
+            got, _ = r.on(0, 60)
+            r.on(0, 64)
+            r.frame()
+            for s in (s for s in range(16) if got >> s & 1):
+                e.call(r.sym["pv_row"], s, row)
+                w = struct.unpack(">12H", e.read(row, 24))          # (pv_row's words: halfword 2 j low, 2 j + 1 high)
+                h0, h2 = w[1], w[3]
+                head, place = h0 >> 8 & 15, h2 >> 12
+                was = last.get(s)
+                if not h0 & 0x8000 or not head or (was and (was[0] == head or was[1] == place)):
+                    bad.append((i + 1, s, hex(h0), hex(h2), was))
+                last[s] = (head, place)
+                nos.add(head)
+                joined.add(place)
+            for n in (60, 64):
+                rel, _ = r.off(0, n)
+                r.frame(off36=rel, w40=rel)
+            for s in (s for s in range(16) if got >> s & 1):        # (the chord over: as the DSP's quiet reports end it)
+                e.write(r.sym["pv_ch"] + CHORD * s, b"\0")
+                e.write(r.sym["pv_live"] + s, b"\0")
+                for k in range(PLACES):
+                    e.write(r.sym["pv_ch"] + CHORD * s + 9 + HEAD * k, b"\0")
+        res[f"numbers_{name}_{uni or 1}"] = {"bad": bad[:4], "chord": sorted(nos), "joined": sorted(joined)}
+        check(f"37 {name}{', UNISON 3' if uni else ''}: {chords} chords in a row: each row's number 1..15, never the last one's",
+              not bad and len(last) == 16 and nos == set(range(1, 16)) and joined == set(range(16)),
+              f"slots {sorted(last)}, chord numbers {sorted(nos)}, joined {sorted(joined)}, wrong {len(bad)}: {bad[:2]}")
+
+
+def let_go_alone(r: Rig, res: dict, name: str) -> None:
+    """38..43: a note let go while others hold stops alone"""
+    import itertools
+    e = r.e
+    C, E, G = 60, 64, 67
+    SEQ, KEY, INF = 1, 2, 127
+
+    def begin(notes, unison=None, lens=None, source=0, wait=1):
+        r.reset(unison=unison)
+        e.write(GATE, bytes(64))
+        p = Play(r)
+        lead = p.on(notes[0], length=lens[0] if lens else None, source=source)
+        for i, n in enumerate(notes[1:], 1):
+            p.on(n, length=lens[i] if lens else None, source=source)
+        for _ in range(wait):
+            p.frame()
+        return p, lead, copies_of(lead)
+
+    def snd(slots):
+        return [sorted(r.sounding(s)) for s in slots]
+
+    def goes(p, slots, gone, stay, lead):
+        """frames on until GONE sounds in no copy: ({slot: frames}, what went wrong with the others)"""
+        at, wrong = {}, ""
+        for n in range(1, 3 * WAIT[1]):
+            o = p.frame()
+            for s in slots:
+                x = r.sounding(s)
+                if gone not in x and s not in at:
+                    at[s] = n
+                if sorted(y for y in x if y != gone) != stay or sorted(r.held(s)) != stay or o & lead:
+                    wrong = wrong or f"frame {n}, slot {s}: sounding {x}, held {r.held(s)}, note-off {o & lead:#x}"
+            if len(at) == len(slots):
+                break
+        return at, wrong
+
+    def in_time(at, slots):
+        return len(at) == len(slots) and all(WAIT[0] < n <= WAIT[1] + 1 for n in at.values())   # (its key-up's frame is 1)
+    # 38
+    bad, seen = [], set()
+    for uni in (None, 3):
+        for i, order in enumerate(itertools.permutations((C, E, G))):
+            p, lead, slots = begin((C, E, G), uni, wait=1 + 5 * i)       # (another phase of the chord's turn each time)
+            p.sent = 0
+            stay = [C, E, G]
+            for x in order[:2]:
+                p.up(x)
+                stay.remove(x)
+                at, wrong = goes(p, slots, x, stay, lead)
+                seen |= set(at.values())
+                if wrong or not in_time(at, slots):
+                    bad.append(f"UNISON {uni or 1}, up {order}, {x}: {at} {wrong}")
+            p.up(order[2])
+            p.frame()
+            off = p.sent & lead == lead
+            for _ in range(2 * WAIT[1]):
+                p.frame()
+            if not off or p.live() or snd(slots) != [[order[2]]] * len(slots):
+                bad.append(f"UNISON {uni or 1}, up {order}, the last: note-off {off}, sounding {snd(slots)}")
+    res[f"alone_{name}"] = {"frames": sorted(seen), "bad": bad[:4]}
+    check(f"38 {name}: C, E, G let go one by one in every order: each stops alone {WAIT[0]}..{WAIT[1]} frames later in every copy, "
+          "the last in the chord's tail", not bad, f"gone in frames {min(seen, default=0)}..{max(seen, default=0)} (1: the "
+          f"key-up's); {len(bad)} wrong: {bad[:2]}")
+    # 39
+    bad, n_lifts = [], 0
+    for uni, phases in ((None, range(0, 16, 3)), (3, (0, 7))):
+        for order in itertools.permutations((C, E, G)):
+            for gaps in ((0, 0), (0, 15), (15, 15), (22, 23), (45, 0), (0, 45)):        # (45 frames: 30 ms)
+                for phase in phases:
+                    p, lead, slots = begin((C, E, G), uni, wait=1 + phase)
+                    p.sent = 0
+                    for x, gap in zip(order, (*gaps, 1)):
+                        p.up(x)
+                        for _ in range(gap):
+                            p.frame()
+                    first = (p.sent & lead, p.live(), snd(slots))
+                    for _ in range(WAIT[1] + 20):
+                        p.frame()
+                    n_lifts += 1
+                    if first != (lead, [], [[C, E, G]] * len(slots)) or snd(slots) != [[C, E, G]] * len(slots):
+                        bad.append(f"UNISON {uni or 1}, up {order} {gaps} frames apart: {first}, later {snd(slots)}")
+    check(f"39 {name}: the keys let go within 30 ms: every note in the chord's release tail ({n_lifts} lifts)", not bad,
+          f"{len(bad)} wrong: {bad[:2]}")
+    # 40
+    out = {}
+    for x in (C, E):
+        for what, n in (("while it waits", 20), ("as its wait ends", WAIT[0]), ("after it has gone", 2 * WAIT[1])):
+            for uni in (None, 3):
+                p, lead, slots = begin((C, E, G), uni)
+                p.sent = 0
+                p.up(x)
+                for _ in range(n):
+                    p.frame()
+                was = [x in r.sounding(s) for s in slots]
+                p.on(x)
+                for _ in range(3 * WAIT[1]):
+                    p.frame()
+                on = snd(slots) == [[C, E, G]] * len(slots) and p.held() == [C, E, G] and not p.sent & lead
+                at = [[k for k, y in enumerate(r.chord(s)["places"]) if y["note"] == x and y["flags"] & PV_SOUND] for s in slots]
+                own = all(k == [0] for k in at) if x == C and n <= WAIT[0] else all(len(k) == 1 and k[0] > 0 for k in at)
+                p.up(x)
+                a, wrong = goes(p, slots, x, sorted({C, E, G} - {x}), lead)
+                for y in {C, E, G} - {x}:
+                    p.up(y)
+                p.frame()
+                out[f"{x} {what}, UNISON {uni or 1}"] = (
+                    was == [n <= WAIT[0]] * len(slots) and on and own and in_time(a, slots) and not wrong and ended(p, lead)
+                ) or f"before {was}, sounds on {on}, places {at}, then {a} {wrong}"
+    check(f"40 {name}: a note let go and pressed again, in its wait and after it: it sounds once, held to its key-up",
+          all(v is True for v in out.values()), "; ".join(f"{k}: {v}" for k, v in out.items() if v is not True)[:400])
+    # 41
+    bad = []
+    for uni in (None, 3):
+        for lens in ((3, 12, 30), (12, 30, 3), (30, 3, 12), (30, 12, 3)):
+            p, lead, slots = begin((C, E, G), uni, lens=lens, source=SEQ, wait=0)
+            p.sent = 0
+            want = {n: -(-p.gate_of(ln) // p.step) for n, ln in zip((C, E, G), lens)}
+            end: dict = {n: {} for n in (C, E, G)}
+            gone: dict = {n: {} for n in (C, E, G)}
+            for f in range(max(want.values()) + 2 * WAIT[1]):               # (frame 0: the note-ons')
+                p.frame()
+                for s in slots:
+                    h, x = r.held(s), r.sounding(s)
+                    for n in (C, E, G):
+                        if n not in h:
+                            end[n].setdefault(s, f)
+                        if n not in x:
+                            gone[n].setdefault(s, f)
+            last = max(want, key=lambda n: want[n])
+            for n in (C, E, G):
+                each = [(end[n].get(s, -1), gone[n].get(s)) for s in slots]
+                good = all(abs(a - want[n]) <= 1 and (b is None if n == last else b is not None and WAIT[0] <= b - a <= WAIT[1])
+                           for a, b in each)
+                if not good:
+                    bad.append(f"UNISON {uni or 1}, LEN {lens}, {n}: (held to, sounding to) {each}, its gate {want[n]}")
+            if p.sent & lead != lead or p.live():
+                bad.append(f"UNISON {uni or 1}, LEN {lens}: not let go")
+    check(f"41 {name}: a sequenced chord of three lengths: each note ends by its own gate and goes alone, the last in the tail",
+          not bad, f"{len(bad)} wrong: {bad[:2]}")
+    # 42
+    eight = (60, 62, 64, 65, 67, 69, 71, 72)
+    out = {}
+    for x in (60, 67, 72):
+        for what, n in (("in its wait", 10), ("gone", 2 * WAIT[1])):
+            p, lead, slots = begin(eight)
+            p.up(x)
+            for _ in range(n):
+                p.frame()
+            p.on(74)
+            p.frame()
+            want = sorted({*eight, 74} - {x})
+            drops = r.count("pv_drops")
+            out[f"{x} {what}"] = (snd(slots) == [want] and p.held() == want and drops == (n == 10)
+                                  ) or f"sounding {snd(slots)}, held {p.held()}, dropped {drops}"
+    check(f"42 {name}: eight held, one let go, a ninth pressed: the note let go makes room, no held note dropped",
+          all(v is True for v in out.values()), "; ".join(f"{k}: {v}" for k, v in out.items() if v is not True)[:400])
+    # 43
+    out = {}
+    for what, first, rest in (("the first note the sequencer's", SEQ, KEY), ("the first note a key's", KEY, SEQ)):
+        for uni in (None, 3):
+            r.reset(unison=uni)
+            e.write(GATE, bytes(64))
+            p = Play(r)
+            lead = p.on(C, length=INF, source=first)
+            slots = copies_of(lead)
+            p.on(E, length=INF, source=rest)
+            p.frame()
+            p.frame()
+            p.sent = 0
+            x, stay = (C, [E]) if first == SEQ else (E, [C])
+            p.stop()
+            at, wrong = goes(p, slots, x, stay, lead)
+            out[f"STOP, {what}, UNISON {uni or 1}"] = (in_time(at, slots) and not wrong) or f"{at} {wrong}"
+    p, lead, slots = begin((C, E))
+    e.write(r.kit + 52 + ARP_AT, bytes([1]))                # (the ARP on, its list empty: the joined note's net)
+    at, wrong = goes(p, slots, E, [C], lead)
+    e.write(r.kit + 52 + ARP_AT, bytes([0]))
+    out["the ARP's list empty"] = (in_time(at, slots) and not wrong) or f"{at} {wrong}"
+    check(f"43 {name}: one STOP, the ARP's empty list: the notes they end go alone, the others play on",
+          all(v is True for v in out.values()), "; ".join(f"{k}: {v}" for k, v in out.items() if v is not True)[:400])
+
+
+def again_scenarios(r: Rig, res: dict, name: str) -> None:
+    """26..36 on the Rig's engine"""
+    e = r.e
+    C, E, G = 60, 64, 67
+
+    def begin(*notes, unison=None, length=None):
+        r.reset(unison=unison)
+        e.write(GATE, bytes(64))
+        p = Play(r)
+        lead = p.on(notes[0], length=length)
+        for n in notes[1:]:
+            p.on(n)
+        p.frame()
+        return p, lead
+
+    def run(p, *steps):
+        for x in steps:
+            (p.on if x > 0 else p.up)(abs(x))
+            p.frame()
+    # 26
+    orders = {"C up, C, C up, E up": ((C, E), (-C, C, -C, -E)), "C up, C, E up, C up": ((C, E), (-C, C, -E, -C)),
+              "C again four times": ((C, E), (-C, C, -C, C, -C, C, -C, C, -C, -E)),
+              "C twice, no key-up between": ((C, E), (-C, C, C, -C, -E)),
+              "C twice from the start": ((C, E), (C, -C, -E)), "E again": ((C, E), (-E, E, -E, -C)),
+              "E twice, no key-up between": ((C, E), (E, -E, -C)),
+              "C and E again": ((C, E), (-C, C, -E, E, -C, -E)),
+              "three notes, C again, up in the order E G C": ((C, E, G), (-C, C, -E, -G, -C)),
+              "three notes, C again, up in the order G C E": ((C, E, G), (-C, C, -G, -C, -E)),
+              "UNISON 3": ((C, E), (-C, C, -C, -E))}
+    bad, hung = [], []
+    for what, (first, steps) in orders.items():
+        p, lead = begin(*first, unison=3 if what == "UNISON 3" else None)
+        down = set(first)
+        for x in steps:
+            run(p, x)
+            down = down | {x} if x > 0 else down - {-x}
+            if p.held() != sorted(down):
+                bad.append(f"{what}: after {x:+d} held {p.held()}, the keys {sorted(down)}")
+        if not ended(p, lead):
+            hung.append(what)
+    check(f"26 {name}: the first note pressed again: held by its key, ended by its key-up, the chord ends and the next "
+          f"note starts a new one ({len(orders)} orders)", not bad and not hung, "; ".join(
+              ([f"HANGS: {hung}"] if hung else []) + bad[:3]))
+    # 27
+    p, lead = begin(C, E)
+    p.up(C), p.on(C)                                        # both in one frame
+    p.frame()
+    h1 = p.held()
+    run(p, -E)
+    h2, sent = p.held(), p.sent & lead
+    run(p, -C)
+    ok = h1 == [C, E] and h2 == [C] and not sent and ended(p, lead)
+    p, lead = begin(C)                                      # alone: the key up and down in one frame
+    p.up(C), p.on(C)
+    p.frame()
+    h3 = p.held()
+    run(p, -C)
+    ok3 = h3 == [C] and ended(p, lead)
+    check(f"27 {name}: the first note's key up and down in one frame: the new press held to its own key-up", ok and ok3,
+          f"with E held {h1} then {h2}; alone {h3}")
+    p, lead = begin(C, length=3)
+    gate = p.gate_of(3)
+    frames = -(-gate // p.step)
+    for _ in range(frames - 1):
+        p.frame()
+    over = bool(p.off & lead)                               # its gate ended in this ISR's first part ...
+    p.on(C, length=3)                                       # ... and its next trig comes in the same one
+    p.frame()
+    h1 = p.held()
+    n = 1
+    while p.held() and n < 10 * frames:
+        p.frame()
+        n += 1
+    res[f"same_frame_gate_{name}"] = {"frames": n, "gate": frames}
+    check(f"27 {name}: its gate over and its next trig in one frame: the trig plays its own gate", over and h1 == [C]
+          and abs(n - frames) <= 1 and ended(p, lead), f"held {h1}, {n} frames, a gate is {frames}")
+    # 28
+    out = {}
+
+    def length_of(p, limit):
+        k = 0
+        while C in (p.held() or []) and k < limit:
+            p.frame()
+            k += 1
+        return k
+    p, lead = begin(C, E)
+    run(p, -C)
+    p.on(C, length=3)                                       # a trig on the released first note
+    out["trig after the key"] = length_of(p, 10 * frames)
+    run(p, -E)
+    ok = abs(out["trig after the key"] - frames) <= 1 and ended(p, lead)
+    p, lead = begin(C, E, length=3)
+    for _ in range(frames // 2):
+        p.frame()
+    p.on(C, length=3)                                       # a trig over the running gate
+    out["trig over a gate"] = length_of(p, 10 * frames)
+    run(p, -E)
+    ok &= abs(out["trig over a gate"] - frames) <= 1 and ended(p, lead)
+    p, lead = begin(C, E, length=3)
+    p.on(C)                                                 # a key on top of the gate
+    for _ in range(2 * frames):
+        p.frame()
+    out["key over a gate"] = p.held()
+    run(p, -C, -E)
+    ok &= out["key over a gate"] == [C, E] and ended(p, lead)
+    p, lead = begin(C, E)
+    p.on(C, length=3)                                       # a trig on top of the held key
+    for _ in range(2 * frames):
+        p.frame()
+    out["trig over a key"] = p.held()
+    run(p, -C, -E)
+    ok &= out["trig over a key"] == [C, E] and ended(p, lead)
+    res[f"mixed_{name}"] = out
+    check(f"28 {name}: gates and keys mixed on the first note", ok, f"{out}, a gate is {frames} frames")
+    # 29
+    p, lead = begin(C, 62, 64, 65, 67, 69, 71, 72)
+    run(p, 74)                                              # the ninth: C dropped
+    dropped = C not in r.sounding(slot_of(lead))
+    run(p, -C, C)
+    c = r.chord(slot_of(lead))
+    own = [k for k, x in enumerate(c["places"]) if x["note"] == C and x["flags"] & PV_SOUND]
+    snd = len(r.sounding(slot_of(lead)))
+    run(p, -C, -62, -64, -65, -67, -69, -71, -72, -74)
+    check(f"29 {name}: the dropped first note pressed again: a joined place of its own, eight sound, it all ends",
+          dropped and own and own[0] > 0 and snd == 8 and ended(p, lead), f"dropped {dropped}, C at place {own}, {snd} sound")
+    # 30
+    p, lead = begin(C, E)
+    run(p, -C, C)
+    e.write(r.kit + 52 + ARP_AT, bytes([1]))
+    e.w32(KEYS, 1)
+    p.frame()
+    h1 = p.held()
+    e.w32(KEYS, 0)
+    p.frame()
+    h2 = p.held()
+    e.write(r.kit + 52 + ARP_AT, bytes([0]))
+    check(f"30 {name}: the ARP's net: the first note pressed again held while its key list holds a key, then ended",
+          h1 == [C, E] and h2 == [] and ended(p, lead), f"held {h1} then {h2}")
+    # 31
+    p, lead = begin(C, E)
+    run(p, -C, C)
+    L = slot_of(lead)
+    e.w32(OWNER + 4 * L, 5)                                 # the slot another track's
+    p.frame()
+    lost = not r.chord(L)["live"] and not p.held()
+    e.w32(OWNER + 4 * L, 0)
+    r.reset(reserve={0: 0x0001})
+    p = Play(r)
+    lead = p.on(C)
+    p.on(E)
+    p.frame()
+    run(p, -C, C)
+    e.write(r.kit + 52 + MOD_AT, struct.pack(">H", 0))      # (PARA OFF: the note cannot join, its one slot is the chord's)
+    t0 = r.count("pv_taken")
+    got = p.on(36)
+    taken = got == lead and r.count("pv_taken") == t0 + 1 and not r.chord(slot_of(lead))["live"]
+    r.reset(unison=4)
+    snd = r.kit + 52 + 1163                                 # track 1 too: an 8-note chord, its first note pressed again
+    e.write(snd + 0xDE, bytes([r.engine]))
+    e.write(snd + MOD_AT, struct.pack(">H", 3 << 8))
+    e.write(snd + ARP_AT, bytes([0]))
+    l1, _ = r.on(1, 40)
+    for n in (41, 43, 45, 47, 48, 50, 52):
+        r.on(1, n)
+    rel, _ = r.off(1, 40)
+    r.frame(rel, rel)
+    r.on(1, 40)
+    r.frame()
+    for n in (60, 62, 64, 65, 67, 69, 71, 72):
+        r.on(0, n)
+    given = not r.chord(slot_of(l1))["live"] and e.r32(LB.SCRATCH + 0x400 - 164) & l1 and not r.count("pv_kept") & l1
+    check(f"31 {name}: the chord's slot lost, taken, given up for the pool, the first note pressed again: nothing stuck",
+          lost and taken and given, f"lost {bool(lost)}, taken {bool(taken)}, for the pool {bool(given)}")
+    # 32
+    out = {}
+    for what, steps in (("keys down", ()), ("C's key up", (-C,)), ("C pressed again", (-C, C)),
+                        ("C again and up", (-C, C, -C))):
+        for uni in (None, 3):
+            p, lead = begin(C, E, unison=uni)
+            run(p, *steps)
+            row = LB.SCRATCH + 0x780
+            e.call(r.sym["pv_row"], slot_of(lead), row)
+            was = e.read(row, 24)
+            e.call(STOP_ALL_SET, 2)                         # stock's double STOP: the word ...
+            word = e.r32(STOP_ALL)
+            o36 = p.frame()
+            e.call(LB.RESET)                                # ... and what the interrupt does with it after the hook
+            e.w32(STOP_ALL, 1)                              # (0x40027402 the allocator's reset, 0x40027420 the word 1)
+            e.call(r.sym["pv_row"], slot_of(lead), row)
+            now = e.read(row, 24)
+            old, new = ([x & ~0x0100 for x in struct.unpack(">12H", b)] for b in (was, now))   # (all but the held bits)
+            tail = old == new and any(old)
+            rest = [s for s in range(16) if r.chord(s)["live"] == 1]
+            starts = r.count("pv_starts")
+            p.frame()
+            got = p.on(E)                                   # E's key: pressed again, its old press still down or not
+            p.frame()
+            new = bool(got) and r.count("pv_starts") == starts + 1 and p.held() == [E]
+            p.up(E)
+            p.sent = 0
+            p.frame()
+            out[f"{what}{', UNISON 3' if uni else ''}"] = bool(word == 2 and not rest and o36 & lead == (lead if steps
+                                                               and steps[0] == -C else 0) and tail and new
+                                                               and not p.held() and p.sent & got == got)
+    for what in ("PARA OFF", "the slot lost"):              # (a kit or project load: both in the stop-all's frame)
+        p, lead = begin(C, E)
+        s = slot_of(lead)
+        if what == "PARA OFF":
+            e.write(r.kit + 52 + MOD_AT, struct.pack(">H", 0))
+        else:
+            e.w32(OWNER + 4 * s, 5)
+        e.call(STOP_ALL_SET, 2)
+        p.frame()
+        out[f"{what} in the same frame: cut"] = r.chord(s)["live"] == 0 and not p.held()
+        e.w32(OWNER + 4 * s, 0)
+    e.w32(STOP_ALL, 0)
+    res[f"stop_{name}"] = out
+    check(f"32 {name}: a double STOP with a chord held: let go with its tail, the next note a new chord on its own slot",
+          all(out.values()), ", ".join(f"{k}: {'ok' if v else 'SILENT / STUCK'}" for k, v in out.items()))
+    # 34, 35, 36 (2026-12-18): one STOP
+    stop_one(r, res, name)
+    # 33
+    import random
+    bad = []
+    for seed in range(SEEDS):
+        rnd = random.Random(seed)
+        uni = 3 if seed % 5 == 4 else None
+        r.reset(unison=uni)
+        e.write(GATE, bytes(64))
+        p = Play(r)
+        keys: set = set()
+        log = []
+        lead = 0                                            # the current chord's slots, their note-off not out yet
+        left: dict = {}                                     # each note let go while others hold: its frames since
+        wrong = ""
+        for _ in range(RANDOM):
+            n = rnd.choice((C, E, G))
+            act = rnd.choice(("on", "on", "up", "up", "frame", "frame"))
+            rest = rnd.choice((1, 1, 1, 17, 40, 90))        # (2026-12-18: waits begun, pressed into and over)
+            if act == "on":                                 # (its key down already: MIDI may send a note-on twice)
+                got = p.on(n)
+                if got:
+                    lead, p.sent, left = got, 0, {}
+                keys.add(n)
+                left.pop(n, None)
+            elif act == "up" and n in keys:
+                p.up(n)
+                keys.discard(n)
+                left[n] = 0
+            else:
+                act = "frame"
+            log.append(f"{rest} frames" if act == "frame" else f"{act} {n}")
+            for _f in range(rest if act == "frame" else 0):
+                p.frame()
+                left = {k: v + 1 for k, v in left.items()}
+                for s in p.live():                          # each held note sounds; one let go for its wait, then no more
+                    x = r.sounding(s)
+                    off = [k for k in keys if k not in x] + [k for k, v in left.items()
+                                                             if (v <= WAIT[0] and k not in x) or (v > WAIT[1] and k in x)]
+                    if off or len(x) != len(set(x)):
+                        wrong = f"slot {s} sounds {x}, the keys {sorted(keys)}, let go {left}"
+                twice = any(len(set(r.held(s))) != len(r.held(s)) for s in p.live())
+                if p.held() != sorted(keys) or twice:
+                    wrong = f"held {p.held()}, the keys {sorted(keys)}{', one twice' if twice else ''}"
+                elif not wrong and p.sent & lead != (0 if keys else lead):
+                    wrong = f"the note-off {p.sent & lead:#x} of {lead:#x} out with the keys {sorted(keys)}"
+                lead = lead if keys else 0
+                if wrong:
+                    break
+            if wrong:
+                break
+        if not wrong:
+            for n in sorted(keys):
+                p.up(n)
+            p.frame()
+            if p.live() or r.count("pv_kept") or p.sent & lead != lead:
+                wrong = f"every key up: chords {p.live()}, the note-off {p.sent & lead:#x} of {lead:#x}"
+        if wrong:
+            bad.append(f"seed {seed}: {', '.join(log)}: {wrong}")
+    res[f"random_{name}"] = {"bad": len(bad), "first": bad[:1]}
+    check(f"33 {name}: {SEEDS} random key sequences: the chord holds exactly the keys held, its note-off goes out with the last and never before",
+          not bad, f"{len(bad)} wrong; {bad[0] if bad else ''}"[:400])
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--snapshot", default=LB.SNAP)
@@ -657,6 +1407,10 @@ def main() -> int:
     scenarios(rig, res)
     unison_scenarios(rig, res)
     pool_scenarios(rig, res)
+    for rig.engine, name in ((A2_TYPE, "ANALOG 2"), (LB.JUNO_TYPE, "JUNO")):
+        again_scenarios(rig, res, name)
+        numbers_in_a_row(rig, res, name)
+        let_go_alone(rig, res, name)
     res["pass"] = all(OK)
     print(("PASS" if all(OK) else "FAIL") + f": {sum(OK)} of {len(OK)} checks")
     if a.json:

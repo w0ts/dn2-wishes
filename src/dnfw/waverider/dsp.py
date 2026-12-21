@@ -124,6 +124,9 @@ STOCK_SINE_DM, STOCK_SINE_N = 0x25D980, 257
 # 2026-11-12 (perf, opt-synths; the arbiter's claim): TB303's constants table (dnfw.engines.tb303.tb303_sched KTAB_AT, 128
 # words) after the Monomachine render scratch's real end (0x2E5400 + core.RENDER_BYTES 3,280 = 0x2E60D0)
 TB303_KTAB_DM = 0x2E6100                     # .. 0x2E6300
+# upstream v1.06 (audit F27, F29): each PERC and Monomachine machine's worst block (dnfw.perc.costs), 160 words read
+# by perc.guard.worst_of. At upstream's address: free here since the DT2 reader's coefficients left it (2026-11-12)
+WORST_DDR = 0x81218000
 # the Machinedrum machines (v0.17, docs/design/md-mnm/md.md): their tables (the sine, which the DSP fills
 # itself, then the host's and DSP2's tables, read from the owner's MD firmware at build
 # time), and 16 slots x 1 KB of words
@@ -814,6 +817,11 @@ def _f2_rings() -> list[tuple[str, int, bytes]]:
              bytes(16 * F2.RING_STRIDE))]
 
 
+def _worst() -> bytes:
+    from ..perc import costs
+    return costs.table_bytes()
+
+
 def ddr_spans() -> list[tuple[str, int, bytes]]:
     """(what, load address, payload) of each DDR span (load address = address): the
     machines' and filters' state (zeros, so fill blocks) and tables."""
@@ -830,6 +838,8 @@ def ddr_spans() -> list[tuple[str, int, bytes]]:
         # 2026-11-20 (DRUM's room): PERC's DDR exp2 (2,052 B) is no longer loaded: the program and the sample machines
         # read its L1 copy (PERC_EXP2_DM) since 2026-11-12, and no code of ours names 0x81216000..0x81216804
         # (dnfw.perc.live.table_words holds no words there either)
+        ("each PERC and Monomachine machine's worst block, cycles (upstream v1.06; dnfw.perc.costs)", WORST_DDR,
+         _worst()),
         ("Machinedrum sine and tables (zeros: the DSP decodes them; v0.24)", MD_TABLES_DDR,
          bytes(_md_core().TABLE_LAYOUT[_md_core().SHIPPED][0])),
         # v0.26: what ships (the host's pitch table and zpack) comes over the fast link from

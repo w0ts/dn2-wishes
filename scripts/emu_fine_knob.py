@@ -29,6 +29,7 @@ import sys
 HERE = pathlib.Path(__file__).resolve().parent
 MIN_SHARED = 0.6
 LEADS = tuple(52_000 * k for k in range(24))   # the FREQ references: 0 .. 23/24 of the wheel's 4-tick flush (1.25 M instructions)
+TLEADS = LEADS[::4]                            # the target's runs: 0, 1/6 .. 5/6 of that flush (2026-12-17)
 
 
 # name: (target slot, encoder, plan, gap, held key or None); the reference is FREQ (FLTR,
@@ -87,6 +88,22 @@ def _unused(steps, sets, values, v0):
     return out
 
 
+def end_bad(name, tend):
+    """what is wrong with a target run that ended at TEND (the value's bounds, fractions and whole steps)"""
+    bad = []
+    if not 0 <= tend <= TOP:
+        bad.append(f"ended outside 0..120.00: {tend:#06x}")
+    if name == "strt-low" and tend != 0:
+        bad.append(f"down from 0.00 ended at {tend:#06x}, not 0")
+    if name == "len-top" and tend != TOP:
+        bad.append(f"up at 120.00 ended at {tend:#06x}, not 0x7800")
+    if name in ("strt", "loop", "strt-fast") and not (tend > 0 and tend % 256):
+        bad.append(f"ended at {tend:#06x}: not a fraction above 0")
+    if name == "strt-push" and tend % 256:
+        bad.append(f"push + turn ended at {tend:#06x}: not whole steps")
+    return bad
+
+
 def one(a, work, name):
     slot, enc, plan, gap, hold = CASES[name]
     common = ["--detents", plan, "--gap", str(gap)] + (["--hold", str(hold if hold != 45 else 41 + 4)] if hold else [])
@@ -104,9 +121,16 @@ def one(a, work, name):
     fd = refs[0][0]
     fch = [x for _, fs_, fo_ in refs for x in zip(fs_, fo_)]
     hold_t = (["--hold", str(41 + enc)] if hold == 45 else (["--hold", str(hold)] if hold else []))
-    td, ts, to = run(a.build, a.snapshot, work / f"{name}.json",
-                    ["--slot", str(slot), "--page", "0,1", "--enc", str(enc), "--detents", plan, "--gap", str(gap)] + hold_t)
-    tch = list(zip(ts, to))
+    # 2026-12-17 (the 1.1.1 batch, build e208d16c): the target too at several phases (TLEADS). The target's lead-0 run
+    # alone can land where the wheel bundles its first 3 counts, which no FREQ phase does (STRT 3,4,4,5,4,4: 2 of 6
+    # twins), while STRT at 52,000 .. 936,000 had 6 of 6 and no step anywhere made another change than FREQ's. So
+    # every target run's every twin must ask FREQ's change (more steps compared than before), every run must end in
+    # bounds, and most target steps of all the runs together must have a twin.
+    truns = [run(a.build, a.snapshot, work / f"{name}{'' if ld == 0 else f'-{ld}'}.json",
+                 ["--slot", str(slot), "--page", "0,1", "--enc", str(enc), "--detents", plan, "--gap", str(gap),
+                  "--lead", str(ld)] + hold_t) for ld in TLEADS]
+    td = truns[0][0]
+    tch = [x for _, ts_, to_ in truns for x in zip(ts_, to_)]
     if a.brk == "offby1":                     # the negative control: every target change one more
         tch = [(st, dv + 1) for st, dv in tch]
     shared, bad = 0, []
@@ -123,16 +147,8 @@ def one(a, work, name):
             ok = dv in fmap[inputs(st)]
             if not ok:
                 bad.append(f"step {k} {st}: {dv:+d}, FREQ made {sorted(fmap[inputs(st)])}")
-    if not 0 <= tend <= TOP:
-        bad.append(f"ended outside 0..120.00: {tend:#06x}")
-    if name == "strt-low" and tend != 0:
-        bad.append(f"down from 0.00 ended at {tend:#06x}, not 0")
-    if name == "len-top" and tend != TOP:
-        bad.append(f"up at 120.00 ended at {tend:#06x}, not 0x7800")
-    if name in ("strt", "loop", "strt-fast") and not (tend > 0 and tend % 256):
-        bad.append(f"ended at {tend:#06x}: not a fraction above 0")
-    if name == "strt-push" and tend % 256:
-        bad.append(f"push + turn ended at {tend:#06x}: not whole steps")
+    for ld, (d_, _s, _o) in zip(TLEADS, truns):
+        bad += [f"lead {ld}: {b}" for b in end_bad(name, d_["end"]["value"])]
     rec = td.get("records_after", {})
     r, r36 = rec.get(str({26: 239, 45: 258, 44: 257}[slot]), {}), rec.get("36", {})
     if (r.get("type"), r.get("fmt"), r.get("flag")) != (r36.get("type"), r36.get("fmt"), r36.get("flag")):

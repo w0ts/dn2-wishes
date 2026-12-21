@@ -198,7 +198,8 @@ The audit's open point. Three measurements (session 2026-11-20):
   stealing among sounding release tails, each with every track's AMP at stock's default and fully open: the same
   slots and the allocator's memory byte for byte. A released voice is free to stock's allocator at its key-up; the
   budget steals sounding release tails first. A voice is never held back from a new note by its AMP.
-- **The DSP's rest** (PERC: a voice rests after 64 blocks under -96 dB with no note, `dnfw.perc.program`): with the
+- **The DSP's rest** (PERC: a drum voice rests after 64 blocks under -96 dB, its own sound under it too with the AMP
+  open, `dnfw.perc.program`, [rest-rule.md](../dsp-load/rest-rule.md)): with the
   AMP open only the machine's own decay ends a voice (`scripts/drumamp_rest.py`, the run-mode model, one hit, at
   most 12 s). See the table below.
 - What a voice that never rests costs: it renders (and is heard) until its slot gets another note, as a stock

@@ -77,6 +77,17 @@ assert all(w % 16 == 0 and CLEAR_BLOCKS * w >= e + 15
 STOCK_STATE = 0x80000018
 STOCK_BUFS = ((0x38, 0x10038), (0x10218, 0x18218), (0x182E8, 0x382E8), (0x38588, 0x58588))
 STOCK_WORDS = sum(b - a for a, b in STOCK_BUFS) // 4
+# 2026-12-17 (fdn8clear): the stock reverb's other words that hold sound, outside the four buffers: (offset from
+# STOCK_STATE, words). Measured in the runner's fdn8 step: after the same calls with sound and with silence, these words
+# (and no others outside the buffers) differ, and are 0 after silence; their neighbours (coefficients, lengths, pointers,
+# counters) are the same either way and are never touched. Two L/R pairs (filter states), and the block buffers
+# 128 + 32 + 256 words at the state's end. Cleared in the to-stock clear's last block, with PEy's S9: the stock reverb
+# (sw 0xb83093) loads R9 with a long-word load in SIMD mode, which leaves S9 as its last call left it, so S9 carried
+# the last stock block before the switch into the first one after it (one block of the old sound, -23 dB, measured).
+# Buffers cleared alone: that block, then a -80..-100 dB residue; with these words and S9: exact zeros, bit for bit the
+# output of a stock reverb that had only silence.
+STOCK_SOUND = ((0x10050, 2), (0x38358, 2), (0x585F8, 2), (0x58760, 128), (0x58AE0, 32), (0x58CE0, 256))
+assert all(not lo <= o < hi and not lo < o + 4 * n <= hi for o, n in STOCK_SOUND for lo, hi in STOCK_BUFS)
 
 
 def bits(x) -> int:
@@ -189,7 +200,11 @@ class Ref:
         self.dq = self.g1 = self.g2 = self.gh = self.ah = self.al = F(0)
         self.pd = 0
         self.sd, self.f, self.wdl, self.wdr = F(1.0), F(0.0), F(1.0), F(0.0)
-        self.cleared: list[tuple[int, int]] = []      # (DDR address, words) the stock clears asked for
+        self.cleared: list[tuple[int, int]] = []      # (word of the four buffers, words) the stock clears asked for
+        # 2026-12-17 (fdn8clear): (DDR address, words) of STOCK_SOUND cleared, and how many times S9 was zeroed, by the
+        # stock clear's last block
+        self.sound_cleared: list[tuple[int, int]] = []
+        self.s9_zeroed = 0
 
     # -- the parameters, when one changed --------------------------------------------------
     def params(self, par) -> None:
@@ -407,6 +422,9 @@ class Ref:
                 self.ring[self.pos:self.pos + n] = 0
             else:
                 self.cleared.append((self.pos, n))
+                if self.clr == n:                    # the last block: the sound outside the buffers, and S9
+                    self.sound_cleared += [(STOCK_STATE + o, k) for o, k in STOCK_SOUND]
+                    self.s9_zeroed += 1
             self.pos += n
             self.clr -= n
             return [F(0)] * D.BLOCK, [F(0)] * D.BLOCK

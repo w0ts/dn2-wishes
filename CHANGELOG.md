@@ -1,5 +1,94 @@
 # DN2 WISHES — CHANGELOG — Digitone II (all builds are based on OS 1.12)
 
+## Wishes 1.1.1 (19 Dec 2026, 2f165c79, the third release: a Multitone guest only; cleared, the User's go for the release is open, not published)
+
+- **File:** DN2wishes_v1.1.1.syx (SHA-256 2f165c79a3ae11db61c4e83db0b8e8ca51cee9057ee6328af975c3b6d5f7a332), built as
+  DN2wishes_v1.1.1_12-19_389ce72f.syx from 389ce72f (claude/up106), `DNFW_MOD_DATE=2026-12-19`. On the builder page as
+  wishes/v1.1.1 (code zip 32216ade; the zip alone rebuilds this file, checked). It replaces the files 6d8539d9 (f752d90a) and
+  0fa651a7 (bb68d02d), both cleared and never published.
+- **Its clearing:** the full `ship_gate.py` on this exact file, 2026-12-19T11:19 UTC: **CLEARED TO FLASH**, 183 gates
+  (206 passes reused, each with every input unchanged). **One known issue**, as in 1.1.0 (the feature step `flexlag`,
+  the User's OK): a FLEX take plays back about 5 ms early.
+- **The step `drumamp` failed once, by the check's own fault:** it calls the machine change from outside, and one call landed
+  while a stock task was inside free(), which broke the memory list. The earlier build b4d8913f stops at the same place when its
+  calls land there. With changes made by keys the UI task waited for stock's memory lock in 95 of 95 cases and then finished
+  (emulator). The check now waits until no task holds the lock; two builds broken on purpose still fail it.
+- **On the DN2 (19 Dec, this file, slot 28):** started healthy; a held note with VOL at 0 for 1.2 s comes back on MONOMACHINE,
+  FM+ STAT/PAR/DYN, PLAITS, TB-303, DRONE, ANALOG and JUNO, after 4 s on MONOMACHINE and on JUNO with PARA; JUNO with PARA 56
+  chords, no note missing, a released note stops and can be pressed again; START NEW after 2.0 left a project with an insert: the insert is off.
+- **On the DN2 (18 and 19 Dec, the file before it, 0fa651a7):** ANALOG 2 with PARA 18 chords, also with UNISON 3; one STOP and a double STOP;
+  163 machine changes by keys, 162 of them with the sequencer running, no hang; NEW PROJECT starts empty; INIT, CLEAR PATTERN and CLEAR KIT remove
+  a route, UNDO brings it back; SAVE AS and LOAD bring the route, insert and settings back.
+- **The Wishes link is saved again.** From 1.1.0 on, the wishes table's lock stayed taken from boot on the DN2: the
+  CPU's copyback cache and the tas.b instruction did not see the same memory. Every save then stored the sound without
+  its Wishes link, so matrix routes were lost and a converted LFO's DEP was saved as A. Matrix edits did not go live
+  either. The emulator has no data cache, so it never showed this. Fixed: the lock is taken with interrupts masked and
+  no tas (the gate now refuses any tas in our code). A save that finds the lock busy still stores the link, read safely
+  without the lock, or counts a lost save instead of storing an empty lane. A load that finds it busy is queued
+  instead of dropped (claude/lanezero; gate steps `lockcache` and `lanezero`; `docs/design/system/wishes-lock.md`).
+- **NEW PROJECT and the clears start empty:** a new project, and a sound, kit or pattern you cleared or set to INIT, kept the
+  old routes, ENV2 and first LFO depths. This was so since 1.0. A project made before this build keeps them until you clear
+  its sounds, kits or patterns again (`docs/design/system/wishes-record.md`; gate steps `newclean` and `clears`).
+- **A held note comes back when you turn the volume up again:** a custom voice rested after 43 ms in which its track was silent
+  after the AMP and VOL, whatever its key did, so a note held at VOL 0 (or an LFO on VOL) stayed silent until the next note.
+  1.1.0 has this too. A voice now rests when stock's AMP envelope has closed, or when its own sound has died away
+  (`docs/design/dsp-load/rest-rule.md`; gate step `heldnote`).
+- **START NEW at boot starts with the inserts off:** after another firmware had left an unsaved project, START NEW kept that project's inserts.
+- **FDN8 back to the stock reverb is clean:** the switch left one block of FDN8's old sound (-23 dB) and a faint
+  residue (-80..-100 dB). The last clearing block now also zeroes the stock reverb's 422 state words outside its
+  buffers and the register that carried the last block over (claude/fdn8clear).
+- **The double PRESET press:** two presses of PRESET open the preset list, as PRESET then YES (the User's request of
+  15 Dec). NO, and YES after loading the preset, go straight back to the screen before (claude/preset2x, preset2xno,
+  preset2xyes; gate step `preset2x`).
+- **The working-project question at boot** is a two-row list: LOAD A PROJECT / START NEW, UP/DOWN and YES; NO does
+  nothing (claude/mtpopup, the guest and Multitone's stage 1).
+- **Remote knob turns move the knob** (the test channel, `dn2ui turn`): stock's knob step keeps a rest per encoder and
+  ate a remote turn after a pause. The channel empties the rest of an encoder it turned within 1.5 s, only while armed;
+  a turn by hand is as before (claude/remoteturn; gate step `remoteturn`).
+- **From upstream, v1.02 to v1.06** (details in docs/history/upstream-history.md): a PERC or Monomachine note the
+  load guard leaves out plays on the next block instead of being lost (at most 8 blocks, about 5 ms); the guard plans a
+  PERC machine at its measured worst from its first note, then at the slot's own measured cost, so a changed machine is
+  not locked out beside many ringing samples; FUNC + YES previews the slot's own bank (B, C, D previewed bank A's slot
+  127); a skipped audio pass no longer leaves the output "8-bit" until a power cycle; the sample voices' output guard.
+  **PERFORM is off, as upstream** ([MOD] + [FX] opens nothing; the macros stay saved; the User's ruling, 2026-12-18).
+- **PARA (ANALOG 2, JUNO): a note you let go stops while the others go on** (the User's decision of 18 Dec). Until now it
+  sounded until the chord's last key went up. It now sounds about 50 ms more, then fades in 2 ms; the other notes keep their
+  level. The last note keeps the chord's release, and keys lifted together (within about 40 ms) all ring out in it. The same
+  holds for notes the sequencer and the ARP end, so a sequenced note sounds about 50 ms past its length while others hold.
+  WDTH belongs to the chord's first note: when that note stops, the chord has no width until a new chord starts
+  (`docs/design/dsp-load/paraphonic-onevoice.md` section 16).
+- **PARA, fixed:** the first note pressed again hung, and the track stayed silent after a double STOP; one STOP did not end the
+  sequencer's joined notes; in every 16th chord only the first note sounded. All three are older than 1.1.1:
+  1.1.0 has them too (the same document, sections 13 to 15).
+- **Lighter:** the Machinedrum EFM/TRX loops tightened, bit for bit the same (claude/opt16-drum).
+- The test builds "1.1.1" of 16 Dec (3e214e31) and "1.1.2" (f5f534ed) below are both inside this release; VERSION went
+  back to 1.1.1 (4ce22e30).
+- **Samples with a changed second send page:** a project with values on page 2 of the send FX could come up without its samples:
+  that page was sent again before the DSP's check of the first page, so every try failed. Seen in the emulator, not looked for on the DN2.
+- **Known issues:** a FLEX take plays back about 5 ms early; VOICES follows the one-voice rule only through MACHINE SEL; an Overbridge
+  Total Recall does not bring back the inserts, send page 2, the tuning and the sample list, and a SAVE over the project's own slot
+  after it files the wrong ones there (2.0 recalls all of it).
+
+## Wishes 1.1.2 test build: upstream v1.06 OWNCOST (16 Dec 2026; branch claude/up106, not merged into main yet; not tested on the DN2; not fully gated)
+
+- **File:** DN2wishes_v1.1.2_12-16_f5f534ed_TEST.syx (SHA-256 1fccda8be014fbab7e4517fbc8af3f71e7216dca4f48b761202cf2f8d90b150b),
+  built from f5f534ed (claude/up106: main 8b33cd9e + upstream v1.06), `DNFW_MOD_DATE=2026-12-16`.
+- **Taken from upstream:** the load guard plans a PERC note at what its machine costs at worst (a table in the build,
+  `dnfw.perc.costs`) instead of one figure for all (60,000 cycles), from the first note and at a machine change, so a
+  changed machine is no longer left out beside many ringing samples. Each slot's own measured cost then takes over. The
+  two new SHARC parts `lockout` and `lateguard`.
+- **Our machines:** the table holds upstream's figures (measured on their DSP program, not again on ours). Our
+  Monomachine-style machines and the sample machines never read it: the guard plans them as in 1.1.1.
+- **Moved for our layout:** the table to DDR 0x81218000; each slot's record to 0x2DC0 of the PERC scratch (upstream's
+  place holds our type words). The DSP upload grows 1,112 B (2,183 B left).
+- **Not taken:** upstream's VERSION, FIRMWARE.md. Its announce workflow runs only in upstream's own repository.
+- **Checks on this file (relevant steps only, no full gate), all pass:** preflight, code-fresh, rebuild, dsp-identity,
+  hwrules, symbols, coldfire, overbridge, safeboot-table, rammap; boot, bootpoison, machines, engine, fuzz, stress,
+  wsguard, preset2x; SHARC: stockout (nothing new declared), chords, guard (with decode, map, voice), drum-guard,
+  mnm-plaits, mnm-ma, mnm-mb, smp, smpcost, reserve, pageslip, lockout, lateguard. Unit tests: 598 pass, 1 fails on
+  main too (`test_dsp_regions.py` asks for MV_RING, which went with INSERT 2 on 28 Nov; not a gate test). **Not run:** the
+  `memmap` step (`docs/memmap-footprint.json` was edited by hand for the three new areas, not traced again).
+
 ## Wishes 1.1.1 test build: upstream v1.02 to v1.05 (16 Dec 2026; merged into main b7295af7; installed in slot 3, not tested on the DN2 yet; not fully gated)
 
 - **File:** DN2wishes_v1.1.1_12-16_3e214e31_TEST.syx (SHA-256 75af1d5b168eb421f4d9189da5f3d868bb76ed900b6e5fcecb48a1ed00f714df),

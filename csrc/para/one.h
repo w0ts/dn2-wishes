@@ -15,6 +15,15 @@ _Static_assert(PV_ROW_WORDS == 6 && 1 + PV_PLACES <= 2 * PV_ROW_WORDS, "the row 
 #define PV_HELD  0x02u                  /* its note is held (its key, or its gate timer running) */
 #define PV_SOUND 0x04u                  /* it sounds (not dropped for a newer note) */
 #define PV_TIMED 0x08u                  /* a sequenced note: it ends by its gate timer, not a key-up */
+/* (2026-12-18) place 0 only. Its first hold is stock's (its slot's key-up and gate: the frame's note-off word). Pressed
+ * again while the chord is held it joins, and stock knows nothing of that press: its hold is ours, as a joined note's */
+#define PV_AGAIN 0x10u                  /* a later press of it holds it: it ends by pv_rel, its gate or the ARP's net */
+#define PV_STOCK 0x20u                  /* with PV_AGAIN: stock's own hold of it runs too */
+#define PV_SEQ   0x40u                  /* the sequencer played it (a joined note, or place 0's later press): one STOP ends it */
+#define PV_WAIT  0x80u                  /* (2026-12-18) let go while other notes hold, its wait running (its len counts the
+                                         * chord's turns left): then it alone fades out (one.c turn) */
+#define PV_WAIT_TURNS 4                 /* a chord's turn comes every 16 frames: 4 after the one that finds the note let go,
+                                         * 64..79 frames, 43..53 ms */
 
 #define PV_LIVE      1                  /* pv_chord.live: a note of the chord held (joins go to it) */
 #define PV_RELEASING 2                  /* nothing held, its note-off sent: its row stays live for the DSP's release

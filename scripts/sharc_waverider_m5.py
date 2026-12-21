@@ -196,6 +196,18 @@ def base_frame(sound, machines, *, t0=5, others=None, overrides=None, note=0x3C0
     return f
 
 
+REST_OFF, REST_CLOSE = 3, 4                      # 2026-12-19: a rest run's note-off; the blocks REL 0 takes to close
+
+
+def let_go(frame: bytes, b: int, off: bool = True, t: int = 0) -> bytes:
+    """a rest run's frame: track T's AMP release at 0, its note-off at block REST_OFF (OFF)"""
+    f = FR.Frame(bytearray(frame))
+    f.param(t, 85, 0)
+    if off and b == REST_OFF:
+        f.trigger(t, masks=(36, 40))
+    return f.to_bytes()
+
+
 def swap16(data: bytes) -> bytes:
     out = bytearray(data)
     out[0::2], out[1::2] = data[1::2], data[0::2]
@@ -598,7 +610,7 @@ def main(argv=None):
     p.add_argument("--frame-be", help="a frame as the ColdFire holds it at 0x80005e60 (16-bit BE)")
     p.add_argument("--frames", help="a glob of per-block frames (DSP order), sorted")
     p.add_argument("--no-selmap", action="store_true", help="skip selmap (no WSL)")
-    p.add_argument("--steps", default="decode,map,voice,guard,stress,chords,smpcost,garbage,wipe,smp,link,rec,flexlevel,mainmark,mainrec,recwhole,pvmix,dacover,levels,clipinner,fdn8,xdly,jsend,sendfx,inserts,insall,a2f,inspost,insbus,insstop,pitrack,mainmix,insorder,tdm,twin,stock,stockout,cuemain,trkbuf,tableready,mnm-ma,mnm-mb,mnm-drone,mnm-a2,mnm-para-a2,mnm-para-juno,mnm-plaits,drum-kick,drum-snare,drum-hats,drum-tom-clap,drum-cym,drum-retrig,drum-guard,drum-choke,ghost-z,ghost-d,ghost-h,partstale,frame,reserve,mtune,slotedge,pageslip")   # v0.99: slotedge (every machine-page slot at its edge words)   # v0.96: mtune (the Monomachine machines follow MASTER TUNE)   # 2026-11-16: mnm in its parts (MNM_PARTS); "mnm" runs it whole   # v0.27: shft, gran removed; v0.45: ping removed   # voice: PERC
+    p.add_argument("--steps", default="decode,map,voice,guard,stress,chords,smpcost,garbage,wipe,smp,link,rec,flexlevel,mainmark,mainrec,recwhole,pvmix,dacover,levels,clipinner,fdn8,xdly,jsend,sendfx,inserts,insall,a2f,inspost,insbus,insstop,pitrack,mainmix,insorder,tdm,twin,stock,stockout,cuemain,trkbuf,tableready,mnm-ma,mnm-mb,mnm-drone,mnm-a2,mnm-para-a2,mnm-para-juno,mnm-plaits,drum-kick,drum-snare,drum-hats,drum-tom-clap,drum-cym,drum-retrig,drum-guard,drum-choke,ghost-z,ghost-d,ghost-h,partstale,frame,reserve,mtune,slotedge,pageslip,lockout,lateguard,heldnote")   # 2026-12-19: heldnote (sharc_heldnote_step)   # v0.99: slotedge (every machine-page slot at its edge words)   # v0.96: mtune (the Monomachine machines follow MASTER TUNE)   # 2026-11-16: mnm in its parts (MNM_PARTS); "mnm" runs it whole   # v0.27: shft, gran removed; v0.45: ping removed   # voice: PERC
     p.add_argument("--tag", default="", help="names this run's frame WAVs and report: m5_frame_TAG_*.wav, m5_report_TAG.json")
     a = p.parse_args(argv)
     if a.seconds < 2:
@@ -763,6 +775,20 @@ def main(argv=None):
             print("\nstep 3w: each machine's cost over knob settings (December plan, week 1)")
             results["3w_costsweep"] = step_costsweep(warm(), sound, machines)
             show(results["3w_costsweep"])
+
+        if "lateguard" in steps:
+            print("\nstep 3d: a late block does not raise the guard's limit (audit F30)")
+            results["3d_lateguard"] = step_lateguard(dk, snap, m2mach, stock, sound, machines)
+            print(json.dumps(results["3d_lateguard"]["numbers"]))
+            show(results["3d_lateguard"])
+            gc.collect()
+
+        if "lockout" in steps:
+            print("\nstep 3l: a changed machine is not locked out by ringing samples (audit F29)")
+            results["3l_lockout"] = step_lockout(dk, snap, m2mach, stock, sound, machines)
+            print(json.dumps(results["3l_lockout"]["numbers"]))
+            show(results["3l_lockout"])
+            gc.collect()
 
         if "pageslip" in steps:
             print("\nstep 4p: a skipped block flips the output page too (audit F28)")
@@ -1056,6 +1082,13 @@ def main(argv=None):
                 gc.collect()
                 show(results[f"8d_{part}"])
 
+        if "heldnote" in steps:
+            print("\nstep 8h: a held note turned down plays on, a finished one rests (2026-12-19, scripts/sharc_heldnote_step.py)",
+                  flush=True)
+            results["8h_heldnote"] = importlib.import_module("sharc_heldnote_step").step(sys.modules[__name__], warm(), sound, machines)
+            gc.collect()
+            show(results["8h_heldnote"])
+
         if "mnm" in steps:
             print("\nstep 8: the Monomachine machines (v0.26)")
             results["8_mnm"] = step_mnm(warm(), sound, machines, a.blocks)
@@ -1264,7 +1297,10 @@ def step_perc(init, sound, machines, blocks, cold=None) -> dict:
     # PP.MNM_QUIET_BLOCKS blocks (as the Monomachine's, v0.29), and its next note wakes it.
     # GND-SN with every control at its top never decays; the chain's silence is made right
     # after track 0's amp, as in step_mnm's rest run. The control: the same without it.
-    rest_at = PP.MNM_QUIET_BLOCKS + 4
+    # 2026-12-19 (the rest rule, docs/design/dsp-load/rest-rule.md): a silent track alone no longer rests a voice: its
+    # note must be over, so the note is let go at REST_OFF with REL 0 (stock's own envelope closes). A second
+    # control, the same silence with the note held: the voice must render on
+    rest_at = REST_OFF + REST_CLOSE + PP.MNM_QUIET_BLOCKS + 4
     sn = PM.NAMES.index("GND-SN")
     hushed = {"on": True}
 
@@ -1274,8 +1310,12 @@ def step_perc(init, sound, machines, blocks, cold=None) -> dict:
             for k in range(BLOCK):
                 m2.poke(r.state, buf + 4 * k, 0)
     r_seen = []
-    runs["rest"] = _slim(run_blocks(init, frames(sn, trig=(1, rest_at), params=[1.0] * 8), rest_at + 3,
+    sn_frame = frames(sn, trig=(1, rest_at), params=[1.0] * 8)
+    runs["rest"] = _slim(run_blocks(init, lambda b: let_go(sn_frame(b), b), rest_at + 3,
                                     extra_hooks={dsp.SMP_SW: lambda r: r_seen.append(1), AMP_RETURN: hush}))
+    r_seen.clear()
+    runs["rest_held"] = _slim(run_blocks(init, lambda b: let_go(sn_frame(b), b, off=False), rest_at,
+                                         extra_hooks={dsp.SMP_SW: lambda r: r_seen.append(1), AMP_RETURN: hush}))
     hushed["on"] = False
     runs["rest_ctl"] = _slim(run_blocks(init, frames(sn, trig=(1,), params=[1.0] * 8), rest_at + 3))
     ok_runs = all(r["ok"] for r in runs.values())
@@ -1317,6 +1357,7 @@ def step_perc(init, sound, machines, blocks, cold=None) -> dict:
         return V.peak(r["perc"][b][0]["out"]) if r["ok"] and b < len(r["perc"]) and 0 in r["perc"][b] else None
     rest_quiet = rest_pk("rest", rest_at - 2)
     rest_ctl = rest_pk("rest_ctl", rest_at - 2)
+    rest_held = rest_pk("rest_held", rest_at - 2)
     rest_wake = max((rest_pk("rest", b) or 0.0) for b in (rest_at, rest_at + 1))
     lv = runs["leave"]
     back = [x for b, blk in enumerate(lv["perc"]) if b >= LEAVE[1] and 0 in blk for x in blk[0]["out"]] if lv["ok"] else []
@@ -1366,6 +1407,7 @@ def step_perc(init, sound, machines, blocks, cold=None) -> dict:
         "v0.31: a Machinedrum voice whose sound has died away after the chain rests (renders nothing), "
         "its next note wakes it; the control, never hushed, still renders":
             rest_quiet == 0.0 and rest_ctl is not None and rest_ctl > 0.005 and rest_wake > 0.005,
+        "2026-12-19: ... and under a held note the same silence does not rest it": rest_held is not None and rest_held > 0.005,
         "v0.12: a track that leaves PERC while it rings is silent when it comes back with no note":
             bool(before) and V.peak(before) > 0.005 and len(back) >= BLOCK * 2
             and all(x == 0.0 for x in back),
@@ -1505,7 +1547,7 @@ def step_guard(init, sound, machines, blocks) -> dict:
     checks["v0.94: ... while a block after one it ran is the model's own, untouched (block 2)"] = (
         al["ok"] and len(a1) == ALT_BLOCKS and a1[2] == am[2])
     checks["v0.91: ... stolen at the third strike, and silent after it (the steal's fade does not undo it)"] = (
-        al["ok"] and a_strk == PPg.STEAL_STRIKES and (a_rest or 0) >= PPg.MNM_QUIET_BLOCKS
+        al["ok"] and a_strk == PPg.STEAL_STRIKES and (a_rest or 0) >= PPg.MNM_REST_AT
         and all(all(x == 0.0 for x in a1[b]) for b in range(max(ALT) + 1, ALT_BLOCKS)))
     # v0.29: the voices newest first. TRX-SD on slots 0, 1, 2, each struck in turn (blocks 1,
     # 3, 5: dynamic allocation), the clock fed so that only the first voice a block fits:
@@ -2315,6 +2357,104 @@ def step_pageslip(snap, m2mach, m5, stock_img) -> dict:
               "the build never slips (8 scenes)": not any(b.startswith("build") for b in bad),
               "one skipped pass flips the page word and counts SLIPS": not any(b.startswith("one") for b in bad)}
     return {"ok": not bad, "checks": checks, "bad": bad, "stock": got["stock"], "build": got["build"]}
+
+
+def step_lockout(dk, snap, m2mach, stock, sound, machines, change=12, blocks=36) -> dict:
+    """v1.06 (stability audit F29, F27): six ONESHOT voices ringing, four PERC tracks struck every 8 blocks, their
+    machine changed from TRX-BD to TRX-SD at block CHANGE (the auditor's scripts/audit_locked_out.py). With each
+    machine's worst block as the floor of its expected cost (dnfw.perc.costs), every PERC track runs within 8 blocks
+    of the change and on at least a quarter of the blocks after. The control: the same build with every word of the
+    table at FLOOR fails that (v1.05 never ran the tracks again, as the audit found; with the pending change they
+    run about one block in twenty-four)."""
+    import audit_locked_out as LO
+    import audit_reserve as A
+    from dnfw.perc import costs as PC
+    A.MNM_T = ()
+    perc = LO.PERC
+    counts, undo = _count_memory()
+    got, real = {}, PC.table_bytes
+    try:
+        for label, table in (("build", real()),):
+            PC.table_bytes = lambda table=table: table
+            try:
+                img = Image(dk, dsp.section7(stock))
+            finally:
+                PC.table_bytes = real
+            init = init_on(snap, m2mach, img, warm=True)
+            init._cache = {}
+            # v1.06b (audit F31): a heavy machine too (TRX-CY): v1.06 expected every block of it at its table worst
+            # x 1.25 for good and never ran it beside six ringing samples
+            for after_m in (("TRX-SD", "TRX-CY") if label == "build" else ()):
+                rows = A.run(init, LO.frames(sound, machines, 6, change, "TRX-BD", after_m), blocks, counts, 0)
+                ran = {t: [x["b"] for i, x in enumerate(rows)
+                           if not i or x["cost"][t] != rows[i - 1]["cost"][t] - (rows[i - 1]["cost"][t] >> 2)] for t in perc}
+                got[label if after_m == "TRX-SD" else "heavy"] = {t + 1: [b for b in ran[t] if b >= change] for t in perc}
+            del init, img
+            gc.collect()
+    finally:
+        undo()
+    after = blocks - change
+    def plays(runs, share=4):
+        return all(r and r[0] < change + 8 and share * len(r) >= after for r in runs.values())
+    # v1.06b (audit F31): the slot's own record replaced v1.05's FLOOR and v1.06's table worst as the floor of what a
+    # voice is expected to cost, so the old in-step control (the table at FLOOR) no longer locks a track out. The
+    # negative control is the v1.06 build (stab/tablefloor 59642e30): there the heavy change runs once, on its
+    # reset block, and never again (1 block on every track, 2026-12-15, notes/WORKLOG-2026-12-15.md).
+    light_ok = plays(got["build"])
+    heavy_ok = plays(got["heavy"], 6)
+    checks = {"six samples ringing: every changed PERC track runs within 8 blocks, a quarter of the blocks after": light_ok,
+              "a heavy machine (TRX-CY): every track runs within 8 blocks and one block in six after (v1.06: never)": heavy_ok}
+    return {"ok": light_ok and heavy_ok, "checks": checks,
+            "numbers": {k: {t: (len(r), r[0] if r else None) for t, r in v.items()} for k, v in got.items()}}
+
+
+def step_lateguard(dk, snap, m2mach, stock, sound, machines, hit=1.6, blocks=20) -> dict:
+    """v1.05 (stability audit F30; the auditor's scripts/audit_late_guard.py): sixteen TRX-CY voices, the runner's
+    clock with real start times, one block made HIT frames long at block 12. The guard must not raise LIMIT on the
+    block after (a late frame is not a longer frame: PERIOD_MIN..PERIOD_MAX), and no frame may be lost. The control:
+    the same build with the band as it was before v1.05 (300,000..3,000,000, patched into the PERC object) raises
+    LIMIT after the long block, as the audit measured."""
+    import pathlib as _pl
+    import tempfile as _tf
+    import audit_late_guard as LG
+    import sharc_waverider_m3 as m3
+    from dnfw.image import sharc_object
+    work = _pl.Path(_tf.mkdtemp(dir=OUT))
+
+    def enc(v):
+        return sharc_object.load_bytes(m3._selas_line(f"R10 = {v:#x};", work)[0])
+    real = dsp.objects
+    swap = {enc(600_000): enc(300_000), enc(733_000): enc(3_000_000)}
+    counts, undo = _count_memory()
+    got = {}
+    try:
+        for label in ("build", "control"):
+            if label == "control":
+                def patched():
+                    o = dict(real())
+                    for a, b in swap.items():
+                        assert o["perc"].count(a) == 1, "the band's constants are not in the PERC object once each"
+                        o["perc"] = o["perc"].replace(a, b)
+                    return o
+                dsp.objects = patched
+            try:
+                img = Image(dk, dsp.section7(stock))
+            finally:
+                dsp.objects = real
+            init = init_on(snap, m2mach, img, warm=True)
+            init._cache = {}
+            rows = LG.run(init, LG.frames(sound, machines, 16), blocks, counts, hit, False)
+            at = LG.HIT_AT
+            got[label] = {"limit_at_hit": rows[at]["limit"], "limit_after": rows[at + 1]["limit"],
+                          "lost": rows[-1]["lost"], "period_after": round(rows[at + 1]["period"], 3)}
+            del init, img
+            gc.collect()
+    finally:
+        undo()
+    b, c = got["build"], got["control"]
+    checks = {f"one block of {hit} frames: LIMIT not raised after it, no frame lost": b["limit_after"] <= b["limit_at_hit"] and b["lost"] == 0,
+              "the control (the band before v1.05) raises LIMIT after the long block": c["limit_after"] > c["limit_at_hit"]}
+    return {"ok": all(checks.values()), "checks": checks, "numbers": got}
 
 
 def step_mtune(init, sound, machines, blocks=6) -> dict:
@@ -5608,12 +5748,15 @@ def step_mnm(init, sound, machines, blocks, units=None) -> dict:
     # (its buffer zeroed there, as an AMP envelope that has closed would leave it, which is
     # what PERC's entry reads next block); the voice's own render, taken at the sample
     # machines' entry, is what the check reads after the wake
-    REST_AT = PP.MNM_QUIET_BLOCKS + 4
+    # 2026-12-19 (the rest rule, docs/design/dsp-load/rest-rule.md): and the note let go at REST_OFF with REL 0, so
+    # stock's envelope closes: a silent track alone no longer rests a voice. The control, the same silence with the
+    # note held: the voice keeps its cost
+    REST_AT = REST_OFF + REST_CLOSE + PP.MNM_QUIET_BLOCKS + 4
     seen_cost = {}
 
-    def rest_frame(b):
-        return base_frame(sound, machines, t0=types[sid], overrides=mnm_words(sid),
-                          trigger=b in (1, REST_AT)).to_bytes()
+    def rest_frame(b, off=True):
+        return let_go(base_frame(sound, machines, t0=types[sid], overrides=mnm_words(sid),
+                                 trigger=b in (1, REST_AT)).to_bytes(), b, off)
 
     def rest_hook(r):
         seen_cost[len(seen_cost)] = m2.word(r.state, PERC_L.md.mnm.scratch + PP.MNM_COSTS_OFF) or 0
@@ -5629,6 +5772,11 @@ def step_mnm(init, sound, machines, blocks, units=None) -> dict:
             if rr["ok"] and all(0 in rr["perc"][b] for b in (REST_AT, REST_AT + 1, REST_AT + 2)) else 0.0
         rest_ok = rr["ok"] and seen_cost.get(REST_AT - 2) == 0 and seen_cost.get(2, 0) > 0 and rest_peak_after > 0.01
         rr.pop("state", None)
+        rest_costs = dict(seen_cost)
+        seen_cost.clear()
+        rh = run_blocks(init, lambda b: rest_frame(b, off=False), REST_AT, extra_hooks={dsp.SMP_SW: rest_hook, AMP_RETURN: hush})
+        held_ok = rh["ok"] and seen_cost.get(REST_AT - 2, 0) == rest_costs.get(2) and rest_costs.get(2, 0) > 0
+        rh.pop("state", None)
     ok_runs = all(r["ok"] for r in runs.values())
     exact = {k: perc_exact(r) for k, r in runs.items() if r["ok"]}
     names = [name for name in MM.NAMES if name in runs]          # the machines this call ran (all, UNITS None)
@@ -5749,7 +5897,8 @@ def step_mnm(init, sound, machines, blocks, units=None) -> dict:
         n["dynamic_newest_peaks"], n["dynamic_last_peaks"] = newest, last
     if want("rest"):
         checks["v0.29: a voice whose sound has died away rests (no cost) and its next note wakes it"] = rest_ok
-        n["rest_costs"] = {k: seen_cost.get(k) for k in (2, REST_AT - 2, REST_AT + 1)}
+        checks["2026-12-19: ... the control: the same silence under a held note, and it does not rest"] = held_ok
+        n["rest_costs"] = {k: rest_costs.get(k) for k in (2, REST_AT - 2, REST_AT + 1)}
         n["rest_peak_after"] = rest_peak_after
     if budget is not None:
         n["budget_peaks"] = budget

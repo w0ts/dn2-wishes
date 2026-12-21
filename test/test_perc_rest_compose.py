@@ -2,7 +2,7 @@
 come from two lines of work, and they must compose in one order:
 
 1. v0.91's third strike (perc.program.STEAL_STRIKES, perc.guard.FORGIVE): a quiet block counts up the rest counter;
-   a sounding block clears it, unless the slot is at STEAL_STRIKES strikes (stolen: it rests until its next note,
+   a sounding block (2026-12-19: or one only turned down, _over) clears it, unless the slot is at STEAL_STRIKES strikes (stolen: it rests until its next note,
    the steal's own block may be a fade);
 2. ours: PARA.quiet_as_leader may turn a quiet member's counter into its leader's (a no-op since 2026-11-16, the
    hook is kept), applied before the counter is stored.
@@ -26,7 +26,7 @@ def test_the_steal_point_is_one_number():
 
 
 def test_loud_then_the_para_hook_then_the_store():
-    i_if = SRC.index('p.if_(7, "LT", 12, lambda: (p.iconst(12, 1), p.iop(0, 12, "+", 0)), loud)')
+    i_if = SRC.index('p.ifz(14, "NE", count, loud)')
     i_def = SRC.index("def loud():")
     i_hook = SRC.index("PARA.quiet_as_leader(p, L.md.mnm.scratch, RESTS_OFF)")
     i_store = SRC.index("p.sti(RESTS_OFF // 4, 5, 0)", i_hook)

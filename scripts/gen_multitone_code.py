@@ -63,7 +63,7 @@ SYMBOLS = ENTRIES + ["mt_state", "mt1_state", "mt_tramp", "mt1_list", "mt_crc_in
                      "mt1_member_late", "mt112_slot_written", "mt_ro_bits", "mt_sc_state", "mt_sc_checks",
                      "mt_sc_skips", "mt_slotchk_poll", "mt1_switches", "mt112_loads", "mt112_mram_d0",
                      "mt112_mram_held", "mt112_bank", "mt112_next_held", "mt_sc_line", "mt_sc_why", "mt_sc_asks",
-                     "mt_sc_yes", "mt_sc_no", "mt_sc_loads", "mt_ro_refusals", "mt112_unsaved",
+                     "mt_sc_yes", "mt_sc_no", "mt_sc_loads", "mt_ro_refusals", "mt112_unsaved", "mt112_q_vt", "mt112_q_nos",
                      "mt1_q_dirty", "mt1_q_idle", "mt1_q_late", "mt1_fg", "mt1_fg_guard",
            "rx_next", "rx_why", "mt1_early", "mt1_early_st", "mt1_io_early", "mt1_decide", "mt1_dfr", "e_mmc_st",
            "e_keys_st", "e_panel_st", "e_before", "e_after", "mt1_early_leave", "mt_boot_staged", "mt1_rx_any", "mt1_dbg_poll",
@@ -112,7 +112,7 @@ DBG_SYMBOLS = ["s1dbg_head", "s1dbg_rx", "s1dbg_poll", "s1dbg_hlog", "dt_rx", "d
                "s1ip_rx", "s1ip_poll", "s1ip_screen", "ip_phase", "ip_last", "ip_slot", "ip_starts", "ip_ends", "ip_key",
                "ip_dirty", "ip_draws", "ip_text", "ip_set", "s1sp_state", "s1sp_writes", "s1sp_fails", "s1sp_cmds",
                "s1sp_written", "s1sp_tail", "s1sp_boot"]
-DBG_KERNEL = {"S1T_MEMBER": "mt1_mem", "S1T_ASKED": "mt112_asked",
+DBG_KERNEL = {"S1T_MEMBER": "mt1_mem", "S1T_ASKED": "mt112_asked", "S1T_QVT": "mt112_q_vt",
               # (2026-12-05, 1.0.1) the install's box (s1ipbox.c): the kernel's receiver, run from the chunk, and its
               # state, read there (guestrx.c's statics: each name defined once in the kernel's sources), and the
               # kernel's two windows the box never covers

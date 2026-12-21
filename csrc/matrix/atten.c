@@ -178,17 +178,16 @@ int mxa_is_converted(u32 sound)
     return w && (w->flags & W_ATT) && !(w->flags & (W_WANT | W_LOCKED));
 }
 
-/* table.c wish_save, before the record is hashed (W, its entry, held under the table's lock): a converted sound is
- * stored as stock reads it, DEP = C (its first route as heard), the field's A the attenuverter now */
-void mxa_save(struct wish *w, u8 *stored, u32 live)
+/* a converted sound's stored DEPs, C (its first route as heard), written into STORED; NF gets the field {A the
+ * attenuverter now, D} and AT its place in W's record -> 1 when the field must change, 0 when not, -1 when W is not a
+ * converted sound (nothing written) */
+static int stored_deps(const struct wish *w, u8 *stored, u32 live, u8 *nf, u32 *at)
 {
-    u32 at, n;
-    if (!(w->flags & W_ATT) || (w->flags & (W_WANT | W_LOCKED)) || !wish_rec_find(w, WT_MX_LFO, &at, &n)
-        || n < 12u)
-        return;
-    u8 nf[12];
+    u32 n;
+    if (!(w->flags & W_ATT) || (w->flags & (W_WANT | W_LOCKED)) || !wish_rec_find(w, WT_MX_LFO, at, &n) || n < 12u)
+        return -1;
     for (u32 k = 0; k < 12u; k++)
-        nf[k] = w->rec[at + k];
+        nf[k] = w->rec[*at + k];
     for (u32 l = 0; l < 3u; l++) {
         u32 slot = (u32)RECORD(mxr_dep_rec[l])[1];
         u32 a = *(const u16 *)(live + 20u + 2u * slot), c = mxa_compat(be16(nf + 4u * l + 2u), a);
@@ -200,8 +199,20 @@ void mxa_save(struct wish *w, u8 *stored, u32 live)
     }
     int same = 1;
     for (u32 k = 0; k < 12u; k++)
-        same &= nf[k] == w->rec[at + k];
-    if (!same) {
+        same &= nf[k] == w->rec[*at + k];
+    return !same;
+}
+
+/* table.c wish_save, before the record is hashed (W, its entry, held under the table's lock): a converted sound is
+ * stored as stock reads it, DEP = C (its first route as heard), the field's A the attenuverter now */
+void mxa_save(struct wish *w, u8 *stored, u32 live)
+{
+    u8 nf[12];
+    u32 at;
+    int r = stored_deps(w, stored, live, nf, &at);
+    if (r < 0)
+        return;
+    if (r > 0) {
         int len = wish_rec_put(w, MT_SEC_WISHES, WT_MX_LFO, nf, sizeof nf);   /* our section; others kept */
         if (len > 0) {
             w->flags |= W_DIRTY;
@@ -210,6 +221,18 @@ void mxa_save(struct wish *w, u8 *stored, u32 live)
         }
     }
     mxa_saved++;
+}
+
+/* (2026-12-17, lanezero) table.c save_busy: the same stored DEPs with the table's lock held by another caller, W left
+ * as it is -> 1 when its field had to change (the save cannot be linked then), 0 when not or not converted */
+int mxa_save_ro(const struct wish *w, u8 *stored, u32 live)
+{
+    u8 nf[12];
+    u32 at;
+    int r = stored_deps(w, stored, live, nf, &at);
+    if (r >= 0)
+        mxa_saved++;
+    return r > 0;
 }
 
 /* (2026-11-19) a converted sound copied anywhere but the playing kit (stock's copies: into the pool, a clipboard, a

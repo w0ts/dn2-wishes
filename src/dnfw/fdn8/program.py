@@ -894,6 +894,8 @@ def clearing(p: Prog) -> None:
         p.ifz(12, "NE", lambda: p.iconst(14, R.WIN[3]))
 
     def stock():                                 # the stock buffers: chunk pos / CHUNK's address
+        p.iconst(12, R.STOCK_WORDS - R.CHUNK)    # 2026-12-17: the last chunk's block also clears what holds sound
+        p.if_(0, "EQ", 12, lambda: stock_sound(p), kind="i")     # outside the buffers (ref.STOCK_SOUND) and S9
         p.lsh(2, 0, -12)                         # (CHUNK is 2^12)
         p.lsh(2, 2, 2)
         p.iconst(12, CTAB)
@@ -926,6 +928,32 @@ def clearing(p: Prog) -> None:
 
 
 assert R.CHUNK == 1 << 12
+
+
+def stock_sound(p: Prog) -> None:
+    """2026-12-17 (fdn8clear): the stock reverb's words that hold sound outside its four buffers (ref.STOCK_SOUND: two
+    L/R filter pairs and its block buffers), and PEy's S9 (the stock reverb's long-word load of R9 in SIMD mode leaves
+    S9 as its last call left it: the old sound for one block). Run in the to-stock clear's last block; the stock reverb
+    writes S0-S14 itself, so the bus keeps nothing in S9 across this call. Keeps R0 (pos); uses R2, R9, R11, R12, I4"""
+    p.fconst(2, 0.0)
+
+    def sixteen():
+        for _ in range(16):
+            p.stpost(4, 2)
+    for off, n in R.STOCK_SOUND:
+        p.iconst(12, STOCK_STATE + off)
+        p.seti(4, 12)
+        if n % 16:
+            for _ in range(n):
+                p.stpost(4, 2)
+        elif n == 16:
+            sixteen()
+        else:
+            p.loop_hw(n // 16, sixteen, cnt=11)
+    p.simd(lambda: p.xor1(9, 9, 9))             # S9 = 0 (R9 too: the exit restores it)
+
+
+assert all(n % 16 == 0 or n <= 4 for _o, n in R.STOCK_SOUND)
 
 
 def switch(p: Prog) -> None:

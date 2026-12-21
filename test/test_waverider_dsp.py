@@ -213,7 +213,8 @@ def test_ddr_spans_are_clear_of_the_stock_image_and_the_engine():
     # 2026-11-10 (shrink): AMD's sine (v0.31) ships over the link now, with PERC's tan
     # 2026-11-12: the DT2 reader's coefficients (v0.18) went to L2 and L1
     # 2026-11-20 (DRUM's room): PERC's DDR exp2 went (the program and the sample machines read its L1 copy)
-    assert [a for _, a, _ in ddr] == [dsp.MD_TABLES_DDR,
+    # upstream v1.06 (audit F27, F29): the machines' worst blocks, first
+    assert [a for _, a, _ in ddr] == [dsp.WORST_DDR, dsp.MD_TABLES_DDR,
                                       dsp.MD_DELAY_DDR,                         # v0.32: P-I's lines, zeroed
                                       dsp.FDN8_RING_DDR,                        # FDN8's ring, zeroed
                                       0x82560000,                               # the inserts' TAPE rings, zeroed (2026-11-28: 64)
@@ -224,14 +225,18 @@ def test_ddr_spans_are_clear_of_the_stock_image_and_the_engine():
     # v0.45: PING's tables went: every index one lower than b4's; 2026-11-10: the sine's, one more;
     # 2026-11-12: the DT2 reader's coefficients, one more
     # 2026-11-20: PERC's exp2, one more
-    assert not any(ddr[2][2]) and len(ddr[2][2]) == dsp.FDN8_RING_BYTES       # FDN8: zeros at power-on
-    assert dsp.MD_DELAY_DDR + len(ddr[1][2]) <= dsp.FDN8_RING_DDR
+    assert not any(ddr[3][2]) and len(ddr[3][2]) == dsp.FDN8_RING_BYTES       # FDN8: zeros at power-on
+    assert dsp.MD_DELAY_DDR + len(ddr[2][2]) <= dsp.FDN8_RING_DDR
     assert dsp.FDN8_RING_DDR + 0x80000 <= 0x82500000                         # (FDN8 LONG's 512 KB too)
-    assert not any(ddr[3][2]) and 0x82560000 + len(ddr[3][2]) <= 0x82600000     # (64 x 2 KB, to PLAITS' big buffers)
+    assert not any(ddr[4][2]) and 0x82560000 + len(ddr[4][2]) <= 0x82600000     # (64 x 2 KB, to PLAITS' big buffers)
     from dnfw.engines.plaits import plk                                              # PLAITS' per-voice DDR
-    assert not any(ddr[4][2]) and 0x82510000 + len(ddr[4][2]) <= plk.BIG_DDR <= dsp.SMP_POOL_DDR
-    assert not any(ddr[0][2]) and not any(ddr[1][2])      # the MD's tables (the DSP fills them), P-I's lines
-    assert dsp.MD_TABLES_DDR + len(ddr[0][2]) <= dsp.MD_DELAY_DDR
+    assert not any(ddr[5][2]) and 0x82510000 + len(ddr[5][2]) <= plk.BIG_DDR <= dsp.SMP_POOL_DDR
+    assert not any(ddr[1][2]) and not any(ddr[2][2])      # the MD's tables (the DSP fills them), P-I's lines
+    assert dsp.MD_TABLES_DDR + len(ddr[1][2]) <= dsp.MD_DELAY_DDR
+    # upstream v1.06 (audit F27, F29): the worst-block table, clear of the MD's tables and of the reader's old
+    # coefficients' place it took
+    from dnfw.perc import costs as PC
+    assert ddr[0][2] == PC.table_bytes() and dsp.WORST_DDR + 4 * PC.WORDS <= dsp.MD_TABLES_DDR
     # v0.32: the voices' working state in L2 (zeros), inside the room proven on units
     from dnfw.perc import live as PL
     L = PL.layout()

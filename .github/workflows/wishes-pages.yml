@@ -45,7 +45,7 @@ jobs:
     if: github.repository == 'w0ts/dn2-wishes' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url || steps.deployment2.outputs.page_url || steps.deployment3.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -75,5 +75,20 @@ jobs:
       - uses: actions/upload-pages-artifact@v5
         with:
           path: _site
+      # 2026-12-16: deploy-pages often failed on GitHub's side right after the upload ("Fetching artifact metadata
+      # failed ... No artifacts named github-pages"); a rerun of the run fails differently (two artifacts). So the
+      # deploy is tried up to three times in the same run, a pause between, and only the last try fails the job
       - id: deployment
+        uses: actions/deploy-pages@v5
+        continue-on-error: true
+      - if: steps.deployment.outcome == 'failure'
+        run: sleep 30
+      - id: deployment2
+        if: steps.deployment.outcome == 'failure'
+        uses: actions/deploy-pages@v5
+        continue-on-error: true
+      - if: steps.deployment2.outcome == 'failure'
+        run: sleep 90
+      - id: deployment3
+        if: steps.deployment2.outcome == 'failure'
         uses: actions/deploy-pages@v5

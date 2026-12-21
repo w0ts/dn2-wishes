@@ -14,6 +14,7 @@
  *   - pv_post (after the allocator): the masks back; each slot given starts a new chord (a copy); a held chord
  *     whose slot was taken all the same (TRACK steal, or every slot a held leader) ends;
  *   - pv_rel (pv_rel_hook, the key-up's allocator call 0x40026d86): a joined note's key-up (stock finds no slot);
+ *   - pv_stop (pv_stop_hook, the ISR's one-STOP pass, 0x40027064): the joined notes the sequencer played end;
  *   - pv_final (hold_final, once a frame, the note-off words): the joined notes' gate timers (as 0x40025f18 counts a
  *     slot's), the ARP's safety net (below), stop-all, PARA turned off; the leader's own note-off kept back while its
  *     chord holds a note, and sent when none is held; then the chord RELEASES (its row still live: the DSP renders
@@ -45,7 +46,22 @@
  * frame words, its own shadows on the DSP). pv_grp[t] holds the track's current copies: a joining note joins every copy
  * still held, a key-up reaches every chord of the track (pv_rel, as before), and each copy ends, releases and is taken
  * on its own, as a slot does. The DSP renders each copy's shadows at its own slot's pitch (stock's note cell, the copy's
- * detune in it) into its own slot's buffer (stock's SPREAD after it): docs/design/dsp-load/paraphonic-onevoice.md section 12. */
+ * detune in it) into its own slot's buffer (stock's SPREAD after it): docs/design/dsp-load/paraphonic-onevoice.md section 12.
+ *
+ * 2026-12-18 (the DN2, 1.1.0 and 1.1.1: hold C, hold E, release C, press C again, release C, release E: the note hung; a
+ * double STOP ended it and left the track silent until PARA OFF and ON; scripts/emu_para_onevoice.py 26..33):
+ *   - the chord's first note pressed again joined its own place 0, whose end was left to stock: stock gives a joined note
+ *     nothing, so no key-up, gate or net ever ended it. That press's hold is now ours (one.h PV_AGAIN), beside stock's
+ *     own hold of the first one while that still runs (PV_STOCK); the note is held while either is;
+ *   - STOP_ALL was 1.11's address: 1.12 never writes it, so no stop-all ever ended a chord, and stock's reset of every
+ *     voice left a held chord that the track's next notes joined, silent;
+ *   - stop-all lets a chord go as its last key-up does (its tail plays on, as stock's notes'), not cut.
+ *
+ * 2026-12-18 (the User: a note let go stops while the chord's others go on; until then it sounded for as long as any other
+ * note was held): a note whose hold is over (its key, its gate, one STOP, the ARP's net; place 0 too) while the chord holds
+ * another waits 43..53 ms, then its SOUND goes as a dropped note's does: the DSP fades that note alone out over 2 ms. The
+ * wait is for a chord lifted by hand, its key-ups 10..30 ms apart: the last one lets the whole chord go, and every note
+ * still waiting then plays the chord's own release tail (turn). */
 typedef unsigned int u32;
 typedef unsigned short u16;
 typedef unsigned char u8;
@@ -64,7 +80,10 @@ typedef signed char s8;
 #define TICK_COPY   ((void (*)(void))0x4002A414u)
 #define OWNER       ((volatile u32 *)0x80005308u)                      /* each slot's track */
 #define PERIOD      (*(volatile u32 *)0x402A132Cu)                     /* a gate timer's step a period (0x40025f1c) */
-#define STOP_ALL    (*(volatile u32 *)0x4058E550u)                     /* 2: stop-all (docs/research/coldfire/mute-research.md) */
+#define STOP_ALL    (*(volatile u32 *)0x4058F550u)                     /* 2: stop-all, for one frame: the ISR (0x400273fe) resets
+                                                                        * the allocator after hold_final and makes it 1 */
+#define SOURCE_SEQ  1u                                                 /* the allocator's 6th argument, a note's source (the slot's
+                                                                        * record keeps it, +4): 1 the sequencer, 2 a key */
 #define KEYS_HELD   ((int (*)(int))0x4002A3A6u)                        /* the ARP's key list of track t not empty */
 #define SOUND_ARP   351                                                /* the sound's ARP on (0x40029cd4 tstb 351(a1)) */
 #define LEN_TRACK   0x40288044u                                        /* the gate length tables (0x40026a56..a82) */
@@ -115,6 +134,8 @@ u32 pv_joins D = 0, pv_starts D = 0, pv_rels D = 0, pv_lens D = 0, pv_nets D = 0
 u32 pv_hidden D = 0, pv_taken D = 0;                    /* the emulator reads them */
 static u32 hid_pool D = 0, hid_mask D = 0;
 static int hid_t D = -1;
+static u32 pv_again D = 0;                              /* (2026-12-18) the slots whose chord's first note was pressed again: set
+                                                         * by join, looked at and cleared by again_frame (a bit may be stale) */
 
 static int pv_on(int t)
 {
@@ -175,14 +196,25 @@ static int len_of(const u8 *ev, const u8 *ctx)
     return (int)tbl[1 + d];
 }
 
-/* the oldest of the chord's sounding notes, its place (-1 none) */
-static int oldest(const pv_chord *c)
+/* the chord's note to drop, its place from K on (-1 none): a note let go that still sounds (2026-12-18) before a held one,
+ * of those the oldest */
+static int oldest_from(const pv_chord *c, int k)
 {
     int best = -1;
-    for (int k = 0; k < PV_PLACES; k++)
-        if ((c->e[k].flags & PV_SOUND) && (best < 0 || (int)(c->age[k] - c->age[best]) < 0))
+    u32 bh = 0;
+    for (; k < PV_PLACES; k++) {
+        u32 f = c->e[k].flags, h = f & PV_HELD;
+        if ((f & PV_SOUND) && (best < 0 || h < bh || (h == bh && (int)(c->age[k] - c->age[best]) < 0))) {
             best = k;
+            bh = h;
+        }
+    }
     return best;
+}
+
+static int oldest(const pv_chord *c)
+{
+    return oldest_from(c, 0);
 }
 
 static int sounding(const pv_chord *c)
@@ -209,22 +241,42 @@ static int free_place(const pv_chord *c)
     return best;
 }
 
+/* the place of chord C that NOTE plays already (the same note again restarts it), -1 none. Place 0 only while it sounds
+ * (2026-12-18): dropped, its slot's own render has faded out for the rest of the chord (dnfw.engines.analog2.para
+ * _chord_of), so the note takes a joined place. The walk ends at the first place not in use: the places in use are always the
+ * first ones (free_place gives the first one never used; PV_USED goes only with the whole chord, chord_end) */
+static int place_of(const pv_chord *c, int note)
+{
+    const pv_head *e = c->e, *end = e + PV_PLACES;
+    if (!(e->flags & PV_SOUND))
+        e++;
+    do {
+        if (!(e->flags & PV_USED))
+            break;
+        if (e->note == note)
+            return (int)(e - c->e);
+    } while (++e < end);
+    return -1;
+}
+
+/* place 0's later press over (2026-12-18): flags F without it; held on only by stock's own hold, if that still runs */
+static inline __attribute__((always_inline)) u32 again_over(u32 f)
+{
+    return f & ~(f & PV_STOCK ? PV_AGAIN | PV_STOCK | PV_TIMED : PV_AGAIN | PV_HELD);
+}
+
 /* a note joins chord S (track T): the same note again restarts its place; else a free place, the chord's oldest
- * sounding note dropped when PARA_NOTES sound already (2026-11-15, the User: "Drop the oldest") */
-static void join(int s, int note, int len)
+ * sounding note dropped when PARA_NOTES sound already (2026-11-15, the User: "Drop the oldest"). SEQ: PV_SEQ for a note
+ * the sequencer plays, else 0 */
+static void join(int s, int note, int len, u32 seq)
 {
     pv_chord *c = &pv_ch[s];
-    int k = -1;
-    for (int j = 0; j < PV_PLACES; j++)
-        if ((c->e[j].flags & PV_USED) && c->e[j].note == note) {
-            k = j;
-            break;
-        }
+    int k = place_of(c, note);
     if (k < 0) {
         if (sounding(c) >= PARA_NOTES) {
             int o = oldest(c);
             if (o >= 0) {
-                c->e[o].flags &= ~(PV_SOUND | PV_HELD);
+                c->e[o].flags &= ~(PV_SOUND | PV_HELD | PV_AGAIN | PV_STOCK);
                 pv_drops++;
             }
         }
@@ -237,9 +289,16 @@ static void join(int s, int note, int len)
         }
     }
     pv_head *e = &c->e[k];
+    u32 was = e->note == (u8)note ? e->flags : 0;       /* (the place's own note again, else another's: nothing) */
     e->note = (u8)note;
     e->pitch = (u8)((pv_pitch >> 16) & 0x7Fu);
-    e->flags = PV_USED | PV_HELD | PV_SOUND | (len > 0 ? PV_TIMED : 0);
+    /* a trig on a note a key of ours holds: still the key's (stock keeps a key's slot from the sequencer too) */
+    u32 own = (was & PV_HELD) && !(was & PV_SEQ) && (k > 0 || (was & PV_AGAIN)) ? 0 : seq;
+    if (k == 0) {                                       /* the first note again: ours to end, stock's hold of it kept */
+        own |= PV_AGAIN | (was & PV_AGAIN ? was & PV_STOCK : was & PV_HELD ? PV_STOCK : 0);
+        pv_again |= 1u << s;
+    }
+    e->flags = (u8)(PV_USED | PV_HELD | PV_SOUND | (len > 0 ? PV_TIMED : 0) | own);
     e->seq = (u8)((e->seq + 1u) & 15u);
     c->len[k] = len;
     c->age[k] = ++c->ages;
@@ -296,9 +355,9 @@ static int pool_used(void)
  * when the place it drops (8 sounding) is a joined one; else one */
 static int join_need(const pv_chord *c, int note)
 {
-    for (int j = 0; j < PV_PLACES; j++)
-        if ((c->e[j].flags & PV_USED) && c->e[j].note == note)
-            return j > 0 && !(c->e[j].flags & PV_SOUND);
+    int j = place_of(c, note);
+    if (j >= 0)
+        return j > 0 && !(c->e[j].flags & PV_SOUND);
     if (sounding(c) >= PARA_NOTES) {
         int o = oldest(c);
         return o <= 0;
@@ -306,14 +365,10 @@ static int join_need(const pv_chord *c, int note)
     return 1;
 }
 
-/* the oldest sounding joined note of chord C (place 1..; -1 none) */
+/* the joined note of chord C to drop (place 1..; -1 none) */
 static int oldest_joined(const pv_chord *c)
 {
-    int best = -1;
-    for (int k = 1; k < PV_PLACES; k++)
-        if ((c->e[k].flags & PV_SOUND) && (best < 0 || (int)(c->age[k] - c->age[best]) < 0))
-            best = k;
-    return best;
+    return oldest_from(c, 1);
 }
 
 /* chord S given up for the pool: a held one's slot released as the VOICE BUDGET releases a voice (load.c load_post) */
@@ -401,6 +456,7 @@ int pv_pre(const u32 *a, const u8 *ev, const u8 *fp)
         u32 g = copies_held(t);
         if (g) {                                        /* (2026-11-25) every UNISON copy of the chord takes the note */
             int len = len_of(ev, ctx), first = 1, need = 0;
+            u32 seq = a[5] == SOURCE_SEQ ? PV_SEQ : 0;
             for (int s = 0; s < 16; s++)
                 if (g & (1u << s))
                     need += join_need(&pv_ch[s], (int)(s8)a[1]);
@@ -408,7 +464,7 @@ int pv_pre(const u32 *a, const u8 *ev, const u8 *fp)
                 pool_room(g, need, fp);                 /* (the pool: steals until the note fits in every copy) */
             for (int s = 0; s < 16; s++)
                 if (g & (1u << s)) {
-                    join(s, (int)(s8)a[1], len);
+                    join(s, (int)(s8)a[1], len, seq);
                     pv_cjoins += (u32)!first;
                     first = 0;
                 }
@@ -475,7 +531,11 @@ static void start(int s, int t, int note)
     PV_ORDER();
     c->live = PV_LIVE;
     c->track = (u8)t;
-    c->seq = (u8)((c->seq + 1u) & 15u);
+    /* 1..15, never 0 (2026-12-18, the DN2: every 16th chord played its first note alone): once a chord has ended (its row
+     * 0) the DSP has no chord on the slot, CSEQ 0, and after a note-on it waits for a row whose seq is not the one it had
+     * (dnfw.engines.analog2.para _chord_of, AWAIT): a chord of seq 0 was taken for the one before and never played */
+    u32 q = (c->seq + 1u) & 15u;
+    c->seq = (u8)(q ? q : 1u);
     c->ages = 0;
     for (int k = 0; k < PV_PLACES; k++)
         c->e[k].flags = 0;
@@ -528,6 +588,19 @@ void pv_post(u32 taken, const u32 *a, const u8 *ev, const u8 *fp)
     (void)ev;
 }
 
+/* pv_rel for a first note pressed again (2026-12-18): track T's chords whose first note is NOTE. Stock's own hold of it, if
+ * it still runs, ends by the note-off word of this frame */
+static __attribute__((noinline)) void again_rel(int t, int note)
+{
+    for (int s = 0; s < 16; s++) {
+        pv_chord *c = &pv_ch[s];
+        if (c->live == PV_LIVE && c->track == t && (c->e[0].flags & PV_AGAIN) && c->e[0].note == note) {
+            c->e[0].flags = (u8)again_over(c->e[0].flags);
+            pv_rels++;
+        }
+    }
+}
+
 /* pv_rel_hook: the key-up's allocator call (0x40026d86), before stock: A its arguments (track, note, type not 1).
  * A joined note of the track's held chords no longer held (stock then finds no slot for it and gives back nothing) */
 void pv_rel(const u32 *a)
@@ -545,6 +618,36 @@ void pv_rel(const u32 *a)
                 pv_rels++;
             }
     }
+    if (pv_again)
+        again_rel(t, note);
+}
+
+/* pv_stop_hook (hooks.S), in the audio ISR's pass for one STOP (0x40026fd6..0x40027064), before this frame's pv_final.
+ * 2026-12-18: that pass ends every slot whose note the sequencer played, whatever its length, unless its note-on is in
+ * this very frame; a joined note has no slot, so it played on (an INF one for ever). The same rule for the joined notes
+ * and for place 0's later press; pv_final then ends the chord when nothing is held any more, as by its last key-up. The
+ * ARP's notes end too, whoever holds its keys: the STOP key empties its key lists (0x40029c72), and stock releases its
+ * slots on an empty list (0x40026f68), their gates running or not. A held key's note goes on. (pv_now not counted yet
+ * in this frame: born == pv_now is this frame's) */
+void pv_stop(void)
+{
+    for (int s = 0; s < 16; s++) {
+        pv_chord *c = &pv_ch[s];
+        if (c->live != PV_LIVE)
+            continue;
+        const u8 *snd = para_sound(c->track);
+        int net = snd && snd[SOUND_ARP] && !KEYS_HELD(c->track);
+        for (int k = 0; k < PV_PLACES; k++) {
+            u32 f = c->e[k].flags;
+            if (!(f & PV_HELD) || !(net || ((f & PV_SEQ) && c->born[k] != pv_now)))
+                continue;
+            if (k > 0)
+                f &= ~PV_HELD;
+            else if (f & PV_AGAIN)
+                f = again_over(f);                      /* (its first press: stock's pass) */
+            c->e[k].flags = (u8)f;
+        }
+    }
 }
 
 /* a releasing chord's slot: one more quiet report in a row (PV_QUIET_N of them: the chord's tail is over), or a busy
@@ -561,20 +664,139 @@ static inline __attribute__((always_inline)) int tail_over(int s)
     return ++pv_quiet[s] >= PV_QUIET_N;
 }
 
+/* chord_end for the frame's paths (a chord ends once: a call there, the loop's code stays the size it was) */
+static __attribute__((noinline)) void chord_over(int s)
+{
+    chord_end(s);
+}
+
+/* chord S holds nothing any more and RELEASES: its row as it is, the DSP plays the release tail */
+static inline __attribute__((always_inline)) void let_go(int s)
+{
+    pv_ch[s].live = PV_RELEASING;
+    pv_relat[s] = smp_periods;
+    pv_quiet[s] = 0;
+}
+
+/* (2026-12-18) before pv_final's 16 chords: the first notes pressed again (PV_AGAIN, their chords in pv_again). That press
+ * ends as a joined note's does, by its gate or the ARP's net. While it holds, stock's note-off of the slot is kept back
+ * here, so the loop finds the note held; once over, the loop ends it as any first note. -> the new +36.
+ * (apart from the loop, whose worst frame is 16 held chords: it costs them nothing) */
+static __attribute__((noinline)) u32 again_frame(u32 off36, u32 *w40)
+{
+    for (int s = 0; s < 16; s++) {
+        u32 b = 1u << s;
+        if (!(pv_again & b))
+            continue;
+        pv_chord *c = &pv_ch[s];
+        u32 f = c->e[0].flags;
+        if (c->live != PV_LIVE || !(f & PV_AGAIN)) {
+            pv_again &= ~b;
+            continue;
+        }
+        if (off36 & b)                                  /* stock's hold of the first press ended */
+            f &= ~PV_STOCK;
+        int over;
+        if (f & PV_TIMED) {
+            over = c->born[0] != pv_now - 1u && (c->len[0] -= (int)PERIOD) <= 0;
+            pv_lens += (u32)over;
+        } else {
+            const u8 *snd = para_sound(c->track);
+            over = snd && snd[SOUND_ARP] && !KEYS_HELD(c->track);
+            pv_nets += (u32)over;
+        }
+        if (over) {
+            f = again_over(f);
+        } else if (off36 & b) {
+            pv_kept |= b;
+            off36 &= ~b;
+            *w40 &= ~b;
+        }
+        c->e[0].flags = (u8)f;
+    }
+    return off36;
+}
+
+/* (2026-12-18) pv_final's frame on a stop-all: every chord let go as by its last key-up; one whose sound is not PARA any
+ * more or whose slot is lost (a kit or project load stops all in the frame it changes them) ends, its row zero */
+static __attribute__((noinline)) u32 stop_frame(u32 off36, u32 *w40)
+{
+    off36 |= pv_kept;
+    *w40 |= pv_kept;
+    pv_kept = 0;
+    for (int s = 0; s < 16; s++) {
+        pv_chord *c = &pv_ch[s];
+        if (c->live != PV_LIVE)
+            continue;
+        for (int k = 0; k < PV_PLACES; k++)
+            c->e[k].flags &= ~(PV_HELD | PV_AGAIN | PV_STOCK);
+        if (pv_on(c->track) && OWNER[s] == c->track)
+            let_go(s);
+        else
+            chord_over(s);
+    }
+    for (int t = 0; t < 16; t++) {                      /* (no further joins: the next note starts a chord) */
+        pv_cur[t] = 0;
+        pv_grp[t] = 0;
+    }
+    return off36;
+}
+
+/* (2026-12-18) one chord a frame, slot pv_now & 15's, after pv_final's loop: its notes let go while it holds another. The
+ * first turn that finds one starts its wait, the PV_WAIT_TURNS'th after it takes its SOUND: the DSP fades it out, as a
+ * dropped note. Its last key-up in between lets the chord go (PV_RELEASING: no turns), the waiting notes in its tail; the
+ * note pressed again sounds on (join writes its flags anew). One chord a frame: the same small work however many notes are
+ * let go at once */
+static __attribute__((noinline)) void turn(pv_chord *c)
+{
+    if (c->live != PV_LIVE)
+        return;                                         /* (its release tail) */
+    for (int k = 0; k < PV_PLACES; k++) {
+        u32 f = c->e[k].flags;
+        if ((f & (PV_HELD | PV_SOUND)) != PV_SOUND)
+            continue;                                   /* (held, dropped or faded, or never used) */
+        if (!(f & PV_WAIT)) {
+            f |= PV_WAIT;
+            c->len[k] = PV_WAIT_TURNS;
+        } else if (--c->len[k] <= 0) {
+            f &= ~(PV_SOUND | PV_WAIT);
+        }
+        c->e[k].flags = (u8)f;
+    }
+}
+
+/* pv_final and its loop: one piece of the audio frame's hot code (dnfw.waverider.cpage HOT), pv_final first */
+#define HOT_FINAL noinline, no_reorder, section(".text.pv_final")
+__attribute__((HOT_FINAL)) u32 pv_final(u32 off36, u32 *w40);               /* (declared first: the compiler's order) */
+static __attribute__((HOT_FINAL)) u32 chords_frame(u32 off36, u32 *w40);
+
 /* hold_final, once a frame: OFF36 the frame's note-off word (+36), W40 the filter's (+40). -> the new +36 */
-u32 pv_final(u32 off36, u32 *w40)
+__attribute__((HOT_FINAL)) u32 pv_final(u32 off36, u32 *w40)
 {
     pv_now++;
-    int stop = STOP_ALL == 2;
+    if (STOP_ALL == 2)
+        return stop_frame(off36, w40);
+    if (pv_again)
+        off36 = again_frame(off36, w40);
+    off36 = chords_frame(off36, w40);
+    u32 s = pv_now & 15u;
+    if (pv_live[s])                                     /* (the packed flag: no chord, its line unread) */
+        turn(&pv_ch[s]);
+    return off36;
+}
+
+/* pv_final's 16 slots (apart from the two rare cases above, so they take none of its registers) */
+static __attribute__((HOT_FINAL)) u32 chords_frame(u32 off36, u32 *w40)
+{
+    const u32 came = pv_now - 1u;                       /* (2026-12-18) read once a frame, not once a timed note: what */
+    const int step = (int)PERIOD;                       /* turn costs is won back here */
     for (int s = 0; s < 16; s++) {
         if (!pv_live[s])                                /* (2026-12-02) the packed flag: no chord, its line unread */
             continue;
         pv_chord *c = &pv_ch[s];
-        if (!c->live)
-            continue;
         if (c->live != PV_LIVE) {                       /* releasing: it ends when the DSP says its slot is quiet */
-            if (tail_over(s)) {
-                chord_end(s);
+            if (c->live && tail_over(s)) {
+                chord_over(s);
                 pv_ends++;
             }
             continue;
@@ -585,7 +807,7 @@ u32 pv_final(u32 off36, u32 *w40)
         int on = snd && para_engine((s8)snd[PARA_SOUND_TYPE])
                  && *(const u16 *)(snd + PARA_SOUND_VALUES + 2u * PARA_SLOT) >> 8;
         u32 held = 0;
-        int gone = stop || !on || OWNER[s] != (u32)t;   /* stop-all, PARA off, the machine changed, the slot lost */
+        int gone = !on || OWNER[s] != (u32)t;           /* PARA off, the machine changed, the slot lost */
         if (gone) {
             for (int k = 0; k < PV_PLACES; k++)
                 c->e[k].flags &= ~PV_HELD;
@@ -602,8 +824,8 @@ u32 pv_final(u32 off36, u32 *w40)
                 if (!(f & PV_HELD))
                     continue;
                 if (f & PV_TIMED) {                     /* a sequenced note: its gate timer (0x40025f18's step) */
-                    if (c->born[k] != pv_now - 1u) {    /* (counted from the next frame on, as a slot's) */
-                        c->len[k] -= (int)PERIOD;
+                    if (c->born[k] != came) {           /* (counted from the next frame on, as a slot's) */
+                        c->len[k] -= step;
                         if (c->len[k] <= 0) {
                             f &= ~PV_HELD;
                             pv_lens++;
@@ -633,11 +855,9 @@ u32 pv_final(u32 off36, u32 *w40)
             pv_kept &= ~b;
         }
         if (gone) {
-            chord_end(s);                               /* (its row zero: the DSP's shadows fade out) */
+            chord_over(s);                               /* (its row zero: the DSP's shadows fade out) */
         } else {
-            c->live = PV_RELEASING;                     /* its row as it is: the DSP plays the release tail */
-            pv_relat[s] = smp_periods;
-            pv_quiet[s] = 0;
+            let_go(s);
         }
     }
     return off36;

@@ -42,7 +42,8 @@ filter-off accumulator, fp-136 / fp-132 gate-timer expiries, fp-152 LFO-trig (CF
     frame+36 = (fp-136 & ~fp-172) | fp-164             note off (amp gate off) [D]
     frame+38 = fp-160                                  filter-env trigger [D]
     frame+40 = (fp-132 & ~fp-160) | fp-168             filter-env gate off [D]
-  Stop-all (0x4058e550 == 2, from 0x40027bdc on kit/project load etc.): +36 = 0xffff,
+  Stop-all (OS 1.12: 0x4058f550, 1.11's 0x4058e550 until 2026-12-18 here; == 2, from 0x40027bdc on kit/project load
+  etc. and from a double STOP, 0x4002580a): +36 = 0xffff,
   +40 = 0xffff, +34 = +38 = 0, and the FX block fades (the "mute gate" at 0x40027468). [D]
 - trig flag bits 9/10 = filter trig / LFO trig (DN2 TRIG page FLT.T / LFO.T) [G]
 

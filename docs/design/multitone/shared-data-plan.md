@@ -469,13 +469,18 @@ Measured in stock 1.12's MAIN OS (the objdump listing):
 - **The hold** (an incompatible working project): boot flag bit 0 (EMPTY RESET), and BOTH 0x400bb4a0 (the MRAM
   request) and 0x4002f170 (the bank pick) held back until the answer; holding 0x400bb4a0 alone would not stop the
   empty project being written over the other firmware's at power-off.
-- **The question** on stock's ConfirmWindow: "MADE WITH <NAME> <M.m>" / "NEW PROJECT? NO: LOAD". YES (NEW) releases
-  the hold (stock's empty project is the working one from then on); NO (LOAD) closes the window and keeps the hold
-  until stock's own LOAD PROJECT or NEW PROJECT succeeds (Wishes: the counts in `csrc/sampler/hooks.S`). Opening the
-  LOAD list from our code (ProjectMenuView's action 0x401ab704 with MainScreenView as its parent) hung the UI task in
-  the emulator, so the user opens it from stock's PROJECT menu. Saving first is not possible at power-on (this
-  firmware cannot open the other's project); it stays untouched on the +Drive while held (power off: still there for
-  its own firmware to save). While held after NO, work on the empty project is not written at power-off.
+- **The question** (since 2026-12-16, the User: "a popup, with two options, and select up down and yes") is a list:
+  stock's MultiChoiceWindow (`0x40118492`, SYSEX SEND's "SELECT INTERFACE" window) in its vertical form, its vtable a
+  copy in our chunk (`mt112_q_vt`) whose key entry drops NO (stock's NO would close it with no answer). Title
+  "<NAME> <M.m> PROJECT:", rows LOAD A PROJECT (lit first) and START NEW (DROPS IT); UP / DOWN move, YES takes the lit
+  row, NO does nothing. START NEW releases the hold (stock's empty project is the working one from then on); LOAD A
+  PROJECT closes the window and keeps the hold until stock's own LOAD PROJECT or NEW PROJECT succeeds (Wishes: the
+  counts in `csrc/sampler/hooks.S`). Opening the LOAD list from our code (ProjectMenuView's action 0x401ab704 with
+  MainScreenView as its parent) hung the UI task in the emulator, so the user opens it from stock's PROJECT menu.
+  Saving first is not possible at power-on (this firmware cannot open the other's project); it stays untouched on
+  the +Drive while held (power off: still there for its own firmware to save). While held after LOAD A PROJECT, work
+  on the empty project is not written at power-off. (Until 2026-12-16: stock's ConfirmWindow, "MADE WITH <NAME>
+  <M.m>" / "NEW PROJECT? NO: LOAD", YES = NEW, NO = LOAD; the User found it confusing.)
 - **A slot's stamp** after stock's slot write 0x40040190 returns true (its one exit 0x40040282), tie = the CRC-32 of
   the slot's first sector read back (A2's rule).
 - Code: `csrc/mtdata/boot.c` (plain), `boot112.c`/`boot112.S` (stock 1.12 glue, Wishes and stage 1), Wishes' side
@@ -489,8 +494,8 @@ Measured in stock 1.12's MAIN OS (the objdump listing):
     empty project 0x400bb464.
   - Emulator, wsguard part d: SAVE clears it through 0x4003ebe2. A knob turned on the UI snapshot never reached the
     listener, so "an edit sets it" is read from the listing only.
-  - At power-on the held project's header byte picks the window: "<NAME> <M.m>: UNSAVED" / "NEW LOSES IT. NO:LOAD".
-    YES and NO do the same as when saved.
+  - At power-on the held project's header byte picks the title: "<NAME> <M.m> LEFT AN" / "UNSAVED PROJECT:" (two
+    lines; until 2026-12-16 "<NAME> <M.m>: UNSAVED" / "NEW LOSES IT. NO:LOAD"). The rows do the same as when saved.
 
 ### 14.2 Stage 1's stock 1.12 as a member (2026-11-26, `claude/shared-s1`)
 

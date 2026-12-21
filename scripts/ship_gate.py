@@ -298,6 +298,22 @@ def sm_control(image: bytes, va: int, work: pathlib.Path, logs) -> tuple[bool, s
     ok = rc == 1 and at in hits
     return ok, (f"a scale-8 store planted at the kernel's init {at:#x} is caught" if ok
                 else f"the planted instruction at {at:#x} was NOT caught (rc {rc}, hits {[hex(h) for h in hits]})")
+TAS_PLANT = bytes.fromhex("4e71" "4af946ac282c" "56c0" "49c0" "4e75")   # nop; 1.1.1's try_take: tas.b wish_busy; sne; extb.l; rts
+
+
+def tas_control(work: pathlib.Path, logs) -> tuple[bool, str]:
+    """(2026-12-17, lanezero) the negative control for the tas check: 1.1.1's try_take bytes (TAS_PLANT, its tas at +2)
+    scanned as code must FAIL check_coldfire, the hit at the tas (docs/design/system/wishes-lock.md)"""
+    base = 0x46A00000
+    f = work / "code_tas_control.bin"
+    f.write_bytes(TAS_PLANT)
+    rc, out = run("coldfire_tas_control", [sys.executable, "scripts/check_coldfire.py", f, "--base", hex(base)], logs)
+    hits = [int(h, 16) for h in HIT.findall(out)]
+    ok = rc == 1 and hits == [base + 2]
+    return ok, (f"the tas planted at {base + 2:#x} is caught" if ok
+                else f"the planted tas was NOT caught alone (rc {rc}, hits {[hex(h) for h in hits]})")
+
+
 # v0.40 (owner, 2026-11-05): the one build the missing Monomachine golden runs may be excepted
 # for -- its DSP image (section 7) and the MnM code and test as they were at v0.39 (dbbe804).
 # Any change to these ends the exception: the golden runs must exist again.
@@ -327,6 +343,7 @@ TESTS = ["test/test_safety.py", "test/test_mods_list.py", "test/test_mods_platfo
          "test/test_md.py", "test/test_md_table_mem.py",    # the Machinedrum machines against its own output; their tables per layout
          "test/test_sampler_relatch.py", "test/test_pools.py", "test/test_linkread.py",
          "test/test_gate_cache_foreign.py",                 # v0.48: the cache's cross-worktree guard and its control
+         "test/test_gate_known_failure.py",                 # 2026-12-19: a feature step's known failure, reused and its controls
          "test/test_gate_cache_scratch.py",                 # 2026-11-16: a step's own temporary folder, its controls
          "test/test_gate_overbridge_tmp.py",                # 2026-12-13: the overbridge step writes nothing in the tree
          "test/test_slides.py",
@@ -406,6 +423,8 @@ EMU = (("boot", "boot from reset"),
        ("overviews", "SYN, FLTR, MOD, AMP, VOICE held a second: their overviews; taps, value views and the VOICE menu as stock (ColdFire)"),
        ("updown", "UP / DOWN page through AMP's and FX's pages as stock's own pages; stock's pages unchanged (ColdFire)"),
        ("newproj", "new project (ColdFire)"),
+       ("newclean", "a NEW project starts with no Wishes record (ColdFire)"),
+       ("clears", "a cleared or INIT sound, kit, pattern keep no Wishes record; UNDO (ColdFire)"),
        ("keepsamp", "SAMP kept across sample machines (ColdFire)"),
        ("voices1", "PERC, SLICE and Monomachine tracks start on one voice, and leave it again (ColdFire)"),
        ("functurn", "FUNC + turn (ColdFire)"),
@@ -496,7 +515,8 @@ EMU = (("boot", "boot from reset"),
        ("mixmeter", "the MIXER pages' meters over stock's pixels, alone updates, latches and the CLIP label (ColdFire)"),
        ("noexits", "NO exits every page and overlay of ours, the stock page under it as before; stock's NO there changes nothing (ColdFire)"),
        ("longkeys", "[TEMPO] tapped twice: the meter on/off (NO off, keys and knobs dropped while up); held 1 s: the meter while held, 6 s: the USB black box; [PRESET] held 1 s: the sample browser; taps and FUNC combos as stock (ColdFire)"),
-       ("preset2x", "[PRESET] pressed twice (the second within 0.3 s of the first tap's release) opens the preset list, whatever the menu's cursor; one tap and two far apart are stock's menu (ColdFire)"),
+       ("preset2x", "[PRESET] pressed twice (the second within 0.3 s of the first tap's release) opens the preset list, its NO and its YES (the preset loaded) the screen before; one tap, two far apart and PRESET, YES, NO or YES are stock's (ColdFire)"),
+       ("remoteturn", "remote turns through the test channel move the knob: dn2tools' own turns after a pause, as SysEx through the link's receive path, never eaten by stock's knob rest (TURN in BUILDINFO); the rest emptied by the harness the control (ColdFire)"),
        ("mixovw", "the OUTPUTS overview: FUNC + [MOD] held a second, every fixed-point output and its clip marks, live; a tap still opens stock's MIXER; let go, the screen of before (ColdFire)"),
        ("dialogs", "our screens never over stock's system dialogs: an OS upgrade arriving (receiving screen, UPGRADE OS NOW?) with the scope, the overviews, the big meter or the browser up shows stock's screens pixel for pixel; those overlays close (ColdFire)"),
        ("saver", "nothing of ours over stock's screen saver: on FLTR's, AMP's and FX's page dots and with the scope up, the glass black while the saver is up, and back at a key (ColdFire)"),
@@ -515,6 +535,8 @@ EMU = (("boot", "boot from reset"),
        ("slotchk", "a slot project from a firmware not compatible asked about before it loads, read-only after YES; ERASE ALL MOD DATA; REMOVE FIRMWARE (ColdFire)"),
        ("lock", "LOCK: stock 1.12's protection setters, sector 0x800 alone (ColdFire)"),
        ("wishes", "the wishes record through stock's SAVE, LOAD, memcpy, memset (ColdFire)"),
+       ("lockcache", "the wishes table's lock on the DN2's copyback cache (a tas modelled): no take refused after an edit, every kit read's lane linked; control: 1.1.1's try_take stuck under the model (ColdFire)"),
+       ("lanezero", "a save with the table's lock held: the free save's bytes (link, DEP = C), the holder settles it; a load queued for the holder; the kit SAVE -> LOAD keeps routes and DEP (ColdFire)"),
        ("wishitems", "the wishes record on kits, patterns, songs and the project settings (ColdFire)"),
        ("matrix", "the matrix's routes heard as stock's route 1, at a constant cost (ColdFire)"),
        ("srampool", "the on-chip SRAM the frame borrows from stock: ours alone, the frame's scratch never seen (ColdFire)"),
@@ -554,6 +576,12 @@ EMU_NAMES = dict(EMU)
 # fault, no corruption.)
 FEATURE_STEPS = ("flexplay", "flexlag")
 assert all(f in dict(EMU) for f in FEATURE_STEPS) and not set(FEATURE_STEPS) & set(BRICK_EMU)
+FAILED_AS = " (a feature step's known failure)"     # the record's name of such a failure (cached); never a pass's
+
+
+def feature_only(detail: str) -> bool:
+    """a feature step's failure that does not block: not one of the RAM guard's, the code guard's or a wild read"""
+    return not any(t in detail for t in ("CODEGUARD FAIL", "LOWTRAP FAIL", "the RAM guard", "a read below 0x40000000"))
 
 
 def sharc_ids() -> dict[str, list[str]]:
@@ -914,7 +942,7 @@ def main() -> int:
     known: dict[str, str] = {}                 # FEATURE_STEPS that failed: recorded, printed, not blocking
 
     def gate(name, ok, detail, feature=False):
-        if not ok and feature and not any(t in detail for t in ("CODEGUARD FAIL", "LOWTRAP FAIL", "the RAM guard")):
+        if not ok and feature and feature_only(detail):
             results[name] = "KNOWN ISSUE (a feature step: does not block): " + detail
             known[name] = detail
             print(f"[KNOWN ISSUE] {name}: {detail}\n  (a feature step, FEATURE_STEPS: recorded, does not block)\n",
@@ -928,11 +956,13 @@ def main() -> int:
     reused: dict[str, str] = {}
     setup_mods: set[str] = set()                # the repository's modules once the setup is done
 
-    def cached(name, cmds, body, own=None):
+    def cached(name, cmds, body, own=None, feature=False):
         """A long step: reused if a pass with these commands read nothing that has changed
         since (gate_cache); else BODY(trace) -> (ok, detail), and a pass is kept. OWN: the
         files the step's verdict reads (v0.28, the SHARC runner's: gate_sharc.py), else
-        all of this script's own inputs."""
+        all of this script's own inputs. FEATURE (2026-12-19): a feature step that failed, recorded as a known
+        issue, is the same failure while nothing it read has changed: it is reported again from its record
+        (gate_cache, under FAILED_AS), never as a pass, and runs again as soon as one input differs."""
         # v0.91: the scripts a step's commands run are its inputs too. The tracer starts inside the interpreter,
         # after it has opened the script it was given, so a step's own script (the SHARC runner's
         # sharc_waverider_m5.py among them) was never traced: an edit to it reused the old pass. The marker in
@@ -947,6 +977,13 @@ def main() -> int:
             print(f"  (reused: the pass of {rec['date']}, build {rec['build'][:12]}; its "
                   f"{len(rec['inputs'])} inputs are byte-identical now)", flush=True)
             return True, rec["detail"] + " [reused: no input changed]"
+        if feature:
+            bad = gate_cache.lookup(ROOT, name + FAILED_AS, key, work)
+            if bad and not any(bad["inputs"].get(k) != v for k, v in argv_files.items()):
+                reused[name + FAILED_AS] = bad["date"]
+                print(f"  (the same failure as {bad['date']}, build {bad['build'][:12]}; its "
+                      f"{len(bad['inputs'])} inputs are byte-identical now)", flush=True)
+                return False, bad["detail"] + " [the recorded failure: no input changed]"
         tdir = work / "traces" / "".join(c if c.isalnum() else "_" for c in name)
         LOWTRAP.pop(threading.get_ident(), None)
         ok, detail = body(tdir)
@@ -957,7 +994,7 @@ def main() -> int:
                                  "our loader to a chunk the build placed in RAM (emulib/ramguard.py), or a bad free "
                                  "(the USB MULTI crash's kind, emulib/heaptrap.py): "
                                  + "; ".join(wild))
-        if ok:
+        if ok or (feature and feature_only(detail)):
             # v0.38: this script's own inputs are the same in a full run and an --only run: the
             # whole setup runs in both, and nothing after it may import a module of ours
             late = repo_modules() - setup_mods
@@ -967,7 +1004,7 @@ def main() -> int:
             ins = gate_cache.inputs(tdir, work, logs)
             ins.update(own_inputs(own))
             ins.update(argv_files)
-            gate_cache.store(ROOT, name, key, ins, detail, sha)
+            gate_cache.store(ROOT, name if ok else name + FAILED_AS, key, ins, detail, sha)
         shutil.rmtree(tdir / gate_cache.PYCACHE, ignore_errors=True)   # the step's own byte-code and temporary
         shutil.rmtree(SCRATCH.pop(str(tdir), ""), ignore_errors=True)  # files (run()), after its inputs are hashed
         return ok, detail
@@ -1239,7 +1276,7 @@ def main() -> int:
                 f.write_bytes(image[lo - va:hi - va])
                 rc, out = run(f"coldfire_{lo:08x}", [sys.executable, "scripts/check_coldfire.py",
                                                      f, "--base", hex(lo)], logs)
-                gate(f"ColdFire: code {lo:#x}..{hi:#x}", rc == 0, "no scale-8 addressing, no FPU instruction"
+                gate(f"ColdFire: code {lo:#x}..{hi:#x}", rc == 0, "no scale-8 addressing, no FPU instruction, no tas"
                      if rc == 0 else out[-800:])
             if va == safemode_code()[0]:
                 end = va + len(image)
@@ -1266,6 +1303,8 @@ def main() -> int:
             gate("ColdFire: MAIN OS", not bad,
                  f"{len(hits)} hit(s), all in appended data that never executes" if not bad
                  else f"{len(bad)} in executed code, first at {bad[0]:#x}")
+            ok, detail = tas_control(work, logs)
+            gate("ColdFire: tas control (1.1.1's try_take, planted, is caught)", ok, detail)
 
         # 4b. v0.41 (docs/plans/ROADMAP.md 1b, docs/design/system/overbridge.md): no byte the build changes lies in an
         # instruction Overbridge's audio path can run (scripts/gate_overbridge.py: from the mode-6
@@ -1747,6 +1786,35 @@ def main() -> int:
             later("wishes", "the wishes record through stock's SAVE, LOAD, memcpy, memset (ColdFire)",
                   "the wishes record through stock's SAVE, LOAD, memcpy, memset (ColdFire)",
                   [wi_cmd, sorted(EMU_ENV.items())], wi_body)
+
+        # 6w1. 2026-12-17 (lanezero, docs/design/system/wishes-lock.md; scripts/emu_lanezero.py): the table's lock on the
+        # DN2's cache (lockcache: 1.1.0..2.0's tas.b left it taken in DDR from boot) and saves/loads that find it taken
+        for lz_part, lz_min, lz_title, lz_ok in (
+                ("lockcache", 4, "the wishes table's lock on the DN2's copyback cache (a tas modelled): no take refused "
+                 "after an edit, every kit read's lane linked; control: 1.1.1's try_take stuck under the model (ColdFire)",
+                 "no tas on the lock; a route edit and 60 M instructions of UI without a refused take; three kit reads "
+                 "with 16 lanes linked; the model's control (1.1.1's try_take) stuck"),
+                ("lanezero", 9, "a save with the table's lock held: the free save's bytes (link, DEP = C), the holder "
+                 "settles it; a load queued for the holder; the kit SAVE -> LOAD keeps routes and DEP (ColdFire)",
+                 "sound and kit saved with the lock held byte for byte as free, counted; mid-change not linked and "
+                 "counted; a held load queued and done at the release; kit LOAD: routes and DEP kept")):
+            if "wish_save_busy" not in lay:
+                break
+            lz_js = work / f"{lz_part}.json"
+            lz_cmd = [a.venv, "-u", "scripts/emu_lanezero.py", a.build, snap, "--part", lz_part, "--json", lz_js]
+
+            def lz_body(tdir, lz_part=lz_part, lz_js=lz_js, lz_cmd=lz_cmd, lz_min=lz_min, lz_ok=lz_ok):
+                rc, out = run(lz_part, lz_cmd, logs, env=EMU_ENV, trace=tdir)
+                why, good = out[-800:], False
+                if rc == 0 and lz_js.exists():
+                    r = json.loads(lz_js.read_text())
+                    checks = r.get("checks", {})
+                    good = bool(r.get("ok")) and len(checks) >= lz_min and all(c["ok"] for c in checks.values())
+                    why = json.dumps({k: c for k, c in checks.items() if not c["ok"]})[:800] or out[-800:]
+                    if good:
+                        why = f"{lz_ok}; {len(checks)} checks"[:800]
+                return good, why
+            later(lz_part, lz_title, lz_title, [lz_cmd, sorted(EMU_ENV.items())], lz_body)
 
         # 6w2. 2026-11-12: the wishes record on kits, patterns, songs and the project settings (csrc/wishes/item.c,
         # items.S; scripts/emu_wishes_items.py)
@@ -4024,6 +4092,43 @@ def main() -> int:
                               if good else why)
             later("newproj", "new project (ColdFire)", "new project (ColdFire)", [n_cmd, sorted(EMU_ENV.items())], n_body)
 
+        # 6n3. 2026-12-18: a NEW project kept the old one's wishes records (stock's project initialiser writes a sound's
+        # fields one by one and copies the kit 128 times, our records with it: the routes, ENV2, the first routes' depths
+        # and the kit's values went on, after a SAVE and a power-off too). Through the panel with stock's own tasks and the
+        # whole UI pass (scripts/emu_newproject.py): route, ENV2, insert, tuning, PERFORM, kit value set; a LOAD of an
+        # untouched project (the control), CREATE NEW, 5 s, SAVE AS, LOAD, a power-off without a SAVE
+        if "wish_new_stub" in lay:
+            nc_js = work / "newclean" / "newproject.json"
+            nc_cmd = [a.venv, "-u", "scripts/emu_newproject.py", "--build", bdir, "--snapshot", snap.parent / "ui1200M.snap",
+                      "--layout", ROOT / "src/dnfw/mods/waverider_code.json", "--out", work / "newclean"]
+
+            def nc_body(tdir):
+                rc, out = run("newclean", nc_cmd, logs, env=EMU_ENV, trace=tdir)
+                facts = json.loads(nc_js.read_text())["facts"] if nc_js.exists() else {}
+                good = rc == 0 and len(facts) >= 9 and all(facts.values())
+                return good, (f"a NEW project has none of the old one's values, shown or played: after 5 s, a SAVE, a LOAD, a "
+                              f"power-off; {len(facts)} facts" if good else out[-800:])
+            later("newclean", "a NEW project starts with no Wishes record (ColdFire)", "a NEW project starts empty (ColdFire)",
+                  [nc_cmd, sorted(EMU_ENV.items())], nc_body)
+
+        # 6n4. 2026-12-18: the same for every clear and INIT (stock's initialisers of a sound, a kit and a pattern write
+        # field by field: ours stayed, shown and played), through the panel (scripts/emu_clears.py): INIT of a sound, a
+        # pattern's and a kit's CLEAR, a fresh sound pasted, stock's UNDO of each (ours back with its own), SAVE and LOAD,
+        # the stored clears; the sequence's CLEAR keeps the kit and ours
+        if "wish_sound_init" in lay:
+            cl_js = work / "clears" / "clears.json"
+            cl_cmd = [a.venv, "-u", "scripts/emu_clears.py", "--build", bdir, "--snapshot", snap.parent / "ui1200M.snap",
+                      "--layout", ROOT / "src/dnfw/mods/waverider_code.json", "--out", work / "clears"]
+
+            def cl_body(tdir):
+                rc, out = run("clears", cl_cmd, logs, env=EMU_ENV, trace=tdir)
+                facts = json.loads(cl_js.read_text())["facts"] if cl_js.exists() else {}
+                good = rc == 0 and len(facts) >= 26 and all(facts.values())
+                return good, (f"a cleared or INIT sound, kit and pattern keep nothing of ours, shown or played, stock's UNDO brings "
+                              f"it back, SAVE and LOAD the same; {len(facts)} facts" if good else out[-800:])
+            later("clears", "a cleared or INIT sound, kit, pattern keep no Wishes record; UNDO (ColdFire)",
+                  "clears and INIT leave none of ours (ColdFire)", [cl_cmd, sorted(EMU_ENV.items())], cl_body)
+
         # 6o. v0.33: MACHINE SEL to a Monomachine machine gives it its own start (dnfw.mnm's
         # DEFAULTS: SID on PULS, PW at the middle), not the shared records' defaults. A real
         # MACHINE SEL first (6k's: ONESHOT to the next sample machine; its commit's arguments
@@ -6286,7 +6391,7 @@ def main() -> int:
                     return False, f"the harness did not finish (rc {rc})"
                 r = json.loads(res.read_text())
                 bad = [k for k, v in r.get("facts", {}).items() if not v]
-                return (bool(r.get("ok")) and len(r.get("facts", {})) >= 8 and not bad), (
+                return (bool(r.get("ok")) and len(r.get("facts", {})) >= 11 and not bad), (
                     f"{len(r.get('facts', {}))} facts" if not bad else f"failed: {bad} notes={r.get('notes')}")
             later("insowner", "the inserts' working copy comes back only with the project stock restored (ColdFire)",
                   "the inserts' working copy comes back only with the project stock restored (ColdFire)",
@@ -6839,7 +6944,8 @@ def main() -> int:
         # 6m2d3a. 2026-12-15 (the User: "a double press on the PRESET key opens the preset list directly"): csrc/inserts/ovw.c.
         # scripts/emu_preset_double.py: one tap the stock menu; two taps within 0.3 s the preset list (stock's own LOAD of the
         # menu), pixel for pixel stock's menu + YES, whatever item the menu's cursor is on; two taps far apart the menu opened
-        # and closed; stock 1.12 the control
+        # and closed; 2026-12-16: the list's NO after a double press the screen before, after PRESET and YES the menu; 2026-12-17: its YES
+        # loads the preset as stock's YES and, after a double press, leaves the screen before too; stock 1.12 the control
         if "ovw_preset_dbl" in lay:
             pd_work = work / "preset2x"
             pd_cmd = [a.venv, "-u", "scripts/emu_preset_double.py", "--build", a.build, "--snapshot", snap,
@@ -6851,8 +6957,30 @@ def main() -> int:
                 return good, ("[PRESET] twice: the preset list as the menu's LOAD; once or far apart: stock's menu" if good else
                               "\n".join(l for l in out.splitlines() if "BAD" in l)[-900:] or out[-900:])
             pd_what = ("[PRESET] pressed twice (the second within 0.3 s of the first tap's release) opens the preset list, "
-                       "whatever the menu's cursor; one tap and two far apart are stock's menu (ColdFire)")
+                       "its NO and its YES (the preset loaded) the screen before; one tap, two far apart and PRESET, YES, "
+                       "NO or YES are stock's (ColdFire)")
             later("preset2x", pd_what, pd_what, [pd_cmd, sorted(EMU_ENV.items())], pd_body)
+
+        # 6m2d3a2. 2026-12-17 (the User: "fix it once for all. this problem comes back every 2 days"): remote turns. Stock's knob
+        # step keeps a rest that eats the first ~8 counts after a pause; a remote turn is one or two records, so `dn2ui turn B +5`
+        # moved nothing on the DN2 (2026-11-14, 12-14, 12-15, 12-17). csrc/devtest dt_knob empties it for the channel's own
+        # records. scripts/emu_remote_turn.py drives dn2tools' own Keys through smp_rx (the stock-booted ui1200M, the build
+        # installed): every turn after a pause moves ATK / LEVEL, no record eaten, BUILDINFO's TURN set; the control empties the
+        # rest itself (a failure is the rest's doing). Main 8b33cd9e, before the fix: every turn eaten (its negative control)
+        if "smp_rx" in lay:
+            rt_cmd = [a.venv, "-u", "scripts/emu_remote_turn.py", "--build", a.build, "--stock-image", a.stock,
+                      "--snapshot", snap.parent / "ui1200M.snap", "--json", work / "remoteturn.json"]
+
+            def rt_body(tdir):
+                rc, out = run("remoteturn", rt_cmd, logs, env=EMU_ENV, trace=tdir)
+                good = rc == 0 and out.rstrip().endswith("PASS")
+                return good, ("remote turns after a pause move ATK and LEVEL, no record eaten by the knob's rest; TURN in "
+                              "BUILDINFO; the control moves" if good else
+                              "\n".join(l for l in out.splitlines() if l.startswith("FAIL"))[-900:] or out[-900:])
+            rt_what = ("remote turns through the test channel move the knob: dn2tools' own turns after a pause, as SysEx "
+                       "through the link's receive path, never eaten by stock's knob rest (TURN in BUILDINFO); the rest "
+                       "emptied by the harness the control (ColdFire)")
+            later("remoteturn", rt_what, rt_what, [rt_cmd, sorted(EMU_ENV.items())], rt_body)
 
         # 6m2d3b. 2026-12-01 (the User: "All our own pages/overlays: NO always exits"): scripts/emu_no_exits.py: each page
         # or overlay of ours opened from its stock page, NO tapped: closed, the stock page under it exactly as before;
@@ -7034,7 +7162,7 @@ def main() -> int:
         # in each worker. Before the SHARC runner starts, so they have both cores)
         tests = [t for t in TESTS if (ROOT / t).exists()]
         py_cmd = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-m", "not slow",
-                  "-n", "2", "--dist", "load", *tests]
+                  "-n", os.environ.get("DNFW_GATE_UNIT_JOBS", "2"), "--dist", "load", *tests]
 
         def py_body(tdir):
             import importlib.util               # noqa: PLC0415
@@ -7129,7 +7257,8 @@ def main() -> int:
             if sid in plan and wanted(sid) and sid not in ran:
                 gname, cname, cmds, body = plan[sid]
                 sharc_failed()
-                gate(gname, *cached(cname, cmds, body), feature=sid in FEATURE_STEPS)
+                feat = sid in FEATURE_STEPS
+                gate(gname, *cached(cname, cmds, body, feature=feat), feature=feat)
                 ran.add(sid)
                 sharc_failed()
 

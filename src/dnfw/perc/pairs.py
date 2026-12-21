@@ -258,7 +258,7 @@ def _find(p, L) -> None:
         p.iop(12, 13, "+", 12)
         p.seti(1, 12)
         p.ldi(0, 0, 1)
-        p.iconst(12, P.MNM_QUIET_BLOCKS)
+        p.iconst(12, P.MNM_REST_AT)
         p.if_(0, "LT", 12, then, kind="i")
 
     def no_chord(then):                          # 2026-11-15 (PARA, dnfw.engines.analog2.para): a slot with a chord

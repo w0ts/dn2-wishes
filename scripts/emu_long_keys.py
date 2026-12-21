@@ -57,6 +57,7 @@ FUNC, SYN, FLTR, TEMPO, PRESET = (2, 0), (0, 1), (0, 2), (1, 0), (0, 6)
 YES, PUSH_C = (1, 1), (5, 2)            # codes 10 and 43 (C's push): channel (code - 1) >> 3, bit (code - 1) & 7
 KIT_PTR, UI_TRACK = 0x800052A0, 0x42432A6C
 HOLD, HALF, SETTLE = 160, 60, 1000      # panel ticks (121 a second)
+FUNC_SETTLE = 100                       # ticks after FUNC's release: stock's title message has stopped sliding
 BOX_HOLD = 760                          # past ovw.c's BOX_TICKS (726, 6 s)
 DTAP_GAP, SLOW_GAP = 10, 70             # ticks from the first release (an 8-tick press) to the second press: ours counts a
                                         # double within 48 ticks (0.4 s) of the first release (ovw.c DTAP_TICKS); stock's
@@ -133,14 +134,18 @@ def stock_like_steps(r, tag) -> dict:
         tap(r, key, 60)
         r.ticks(SETTLE)
         out[f"{name}_h05_closed"] = r.shot(f"{tag}_{name}_h05_closed")
+    # the FUNC shots wait for stock's message ("Tap tempo", "Perform Kit=ON") to finish sliding into the title bar:
+    # measured 2026-12-17 (stock 1.12 and two builds, the title traced tick by tick), the slide ends about 50 ticks
+    # after the key's press and its frames on the way depend on the tick the key lands on (stock itself draws other
+    # frames with the key one tick later), so a shot inside the slide compared the tick phase, not the screen
     r.p.press_for(FUNC, 10)
     tap(r, TEMPO, 20)
-    r.p.release_for(FUNC, 20)
+    r.p.release_for(FUNC, FUNC_SETTLE)
     out["func_tempo"] = r.shot(f"{tag}_func_tempo")
     to_syn(r)
     r.p.press_for(FUNC, 10)
     tap(r, PRESET, 20)
-    r.p.release_for(FUNC, 20)
+    r.p.release_for(FUNC, FUNC_SETTLE)
     out["func_preset"] = r.shot(f"{tag}_func_preset")
     r.p.press_for(FUNC, 10)
     tap(r, PRESET, 20)

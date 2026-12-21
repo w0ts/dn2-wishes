@@ -101,7 +101,16 @@ register it uses, then:
   meanwhile. For FDN8 that is its ring, 16 blocks (11 ms). For the stock reverb it is its four
   sample buffers (pre-delay, diffusers, the two tank sets: Digiwerk T3.4 §3.3, checked by the
   runner), 22 blocks (15 ms). So an old tail never comes back (the stock init, 30
-  instructions, clears no buffer);
+  instructions, clears no buffer). 2026-12-17 (the fdn8 step had compared its own marker until then, so
+  it never heard this): the buffers alone left one block of the old sound (-23 dB, the level of the last
+  stock block before the switch) and then a -80..-100 dB residue. The last of the 22 blocks also clears
+  the stock reverb's 422 other words that hold sound (`ref.STOCK_SOUND`: two L/R filter pairs and its
+  block buffers, 128 + 32 + 256 words; measured as the words that differ after the same calls with
+  sound and with silence, all 0 after silence; their neighbours are never touched) and zeroes PEy's S9:
+  the stock reverb loads R9 with a long-word load in SIMD mode (sw 0xb83093), which leaves S9 as its
+  last call left it, and that one register carried the old block. After the clear the stock reverb's
+  output on silence is bit for bit a reverb's that had only silence. The stock reverb writes S0-S14
+  itself, so the bus keeps nothing in S9 across the call;
   2026-11-21 (fx-fast, `ref.WINDOW_CLEAR`): FDN8 and LONG clear only the ring's window a fresh engine reads before
   it writes. Every access is at p + off with 0 <= off < RB_END, and p counts down, so a word enters the window at
   offset 0, where it is written first, unless it already lay in [p, p + RB_END) at the start. The same 32 silent
@@ -194,7 +203,8 @@ DN2 a taken back jump costs more than one instruction, so the saving there may b
   - **TYPE FDN8**: 230 blocks, every output word bit-exact to the reference and the ring word
     for word. Every register the bus left is back.
   - **Switches**: FDN8 to stock gives 22 silent blocks, then the stock reverb on silence gives
-    exactly a fresh stock reverb's output (0). Stock to FDN8 gives 16 silent blocks, then
+    exactly a fresh stock reverb's output (0); the clear changes no word of the stock reverb's state
+    but its buffers and `ref.STOCK_SOUND`. Stock to FDN8 gives 16 silent blocks, then
     exact zeros on silence.
 - Reference renders: `dn2mk2-scratch/wav/fdn8/` (pluck and snare, SIZE 40..126, DAMP 30/90,
   MOD 0/64/127).

@@ -34,6 +34,7 @@ Every flash, every version:
 
 | version | date | adds | download | gated |
 |---|---|---|---|---|
+| v1.1.1 | 2026-12-19 | **Wishes 1.1.1** (a Multitone guest on OS 1.12: the Wishes link saved again, so matrix routes and a converted LFO's DEP survive a save; PARA's hanging, missing and released notes; NEW PROJECT and the clears start empty; a held note comes back after VOL 0; FDN8 back to the stock reverb clean; the double PRESET press; the boot project question as a list; upstream to v1.06, PERFORM off as upstream; known issue: a FLEX take plays about 5 ms early; tested on the DN2) | `builds/v1.1.1/` | yes |
 | v1.1.0 | 2026-12-16 | **Wishes 1.1.0** (a Multitone guest on OS 1.12, never flashed as the OS: the send-FX crash fix, double STOP mutes our inserts, FILTER 2 and sample-identity fixes, upstream to v1.01; known issue: a FLEX take plays about 5 ms early; pending DN2 test) | `builds/v1.1.0/` | yes |
 | v0.85 | 2026-12-04 | **Truepitch** (previews in the +DRIVE browser and the slice editor at the sample's own pitch, not a little sharp for 44.1 kHz samples; a quicker +DRIVE browser) | `builds/v0.85-TRUEPITCH/` | yes |
 | v0.84 | 2026-12-04 | **Load all** (LOAD TO PROJECT loads every ticked sample, not just 16; POOL FULL said when the pool can't take more) | `builds/v0.84-LOADALL/` | yes |
@@ -125,6 +126,66 @@ Every flash, every version:
 | v0.3 | 2026-10-11 | Waverider W2: all page-1 controls, built-in scanner, its names in the LFO lists | `builds/v0.3-Waverider-W2/` | yes |
 | v0.2 | 2026-10-11 | Waverider W5: 11 tables, POS glide, display that follows the sound | none (superseded) | before the gate |
 | v0.1 | 2026-10-06 | Waverider: a wavetable machine in MACHINE SEL | none (superseded) | before the gate |
+
+---
+
+## v1.1.1 — Wishes 1.1.1 (a Multitone guest on OS 1.12)
+
+`DN2mod_v1.1.1_OS1.12.syx` (the gated file `DN2wishes_v1.1.1_12-19_389ce72f.syx`, renamed: the sha256 is unchanged)
+sha256 `2f165c79a3ae11db61c4e83db0b8e8ca51cee9057ee6328af975c3b6d5f7a332`
+Gate: CLEARED TO FLASH, 2026-12-19 (11:19 UTC), the full `ship_gate.py` on this exact file, 183 gates (206 passes
+reused, every input unchanged).
+Source: build commit 389ce72f (claude/up106).
+Builder page: `wishes/v1.1.1` (code zip 32216ade; the zip alone rebuilds this file).
+
+A Multitone guest on OS 1.12, as 1.1.0: never flashed as the OS. Install it into a +Drive slot from the builder page or
+the Multitone Manager's Firmwares tab. If it fails to boot twice, stock boots; STOP held at power-on always gives stock.
+The flash steps at the top of this file do not apply.
+
+Adds, since 1.1.0: **the Wishes link is saved again** (the wishes table's lock stayed taken from boot on the DN2: the
+CPU's copyback cache and tas.b did not see the same memory, so every save stored the sound without its link; matrix
+routes were lost, a converted LFO's DEP was saved as A, and matrix edits did not go live; the lock is now taken with
+interrupts masked and no tas, a busy save still stores the link or counts a lost save, a busy load is queued;
+`docs/design/system/wishes-lock.md`); FDN8 back to the stock reverb leaves no block of the old sound; a double PRESET
+opens the preset list, NO and YES go straight back; the boot project question as a two-row list (LOAD A PROJECT /
+START NEW); remote knob turns from the test channel move the knob; the Machinedrum EFM/TRX loops lighter, bit-exact;
+upstream v1.02 to v1.06 (owed notes, a machine's measured cost in the load guard, the bank B/C/D preview fix, no
+lasting "8-bit" output after a skipped audio pass, the sample voices' output guard); PARA on ANALOG 2 and JUNO: a first
+note pressed again no longer hangs, one STOP ends the sequencer's chord, every 16th chord is complete, and a note let go
+stops while the others go on; NEW PROJECT, INIT and the clears leave no old routes, ENV2 or LFO depths; samples load with
+a changed second send page; a held note comes back after its volume was at 0; START NEW at boot starts with the inserts off. **PERFORM is off**, as upstream
+([MOD] + [FX] opens nothing; the macros stay saved). Full list: `CHANGELOG.md`, `releases/v1.1.1.md`.
+
+**Tests**
+1. Install into a slot and pick it: it boots healthy, your project plays.
+2. **The lock fix:** a project with a sound that has matrix routes, and an LFO from a 1.0 project whose DEP was
+   converted to a route (DEP not A): SAVE PROJECT, load another project, load this one back: the routes and the DEP
+   are as saved. Again after a power cycle.
+3. Change a matrix route's depth while the track plays: the change is heard at once.
+4. FDN8 as the reverb with a long tail, notes ringing into it: switch back to the stock reverb: no blip of FDN8's
+   sound, no faint residue; the stock reverb sounds as usual.
+5. Double PRESET: the preset list opens. NO: straight back to the screen before. Double PRESET again, pick a preset,
+   YES: it loads and the screen before is back (no menu left open). PRESET then YES still works as stock.
+6. Power on with an unsaved working project: the question is a two-row list; UP/DOWN moves, YES takes it, NO does
+   nothing.
+7. Remote knob turns (Claude, the test channel armed): `dn2ui turn` on a parameter page after a few seconds' pause
+   moves the value. By hand, knobs behave as before.
+8. Upstream v1.02 to v1.06: a PERC track on TRX-CY beside 6+ ringing ONESHOT notes: change its machine, it plays
+   within a few blocks; FUNC + YES on a sample in bank B, C or D previews that sample (not bank A's slot 127); a busy
+   kit for a while: no lasting "8-bit" sound; [MOD] + [FX] opens nothing (PERFORM off).
+
+9. JUNO or ANALOG 2, PARA ON: hold a three-note chord and let one note go: it stops after about 50 ms, the others go on.
+   Press it again: it is back. Double STOP, then play: the track sounds. A sequenced chord ends at one STOP.
+10. A sound with matrix routes and ENV2, then NEW PROJECT: no routes in the new project; SAVE and load it: still none. The
+   same after CLEAR KIT, CLEAR PATTERN and INIT.
+11. Hold a note on DRONE, turn AMP VOL to 0, wait two seconds, turn it up: the note is there again.
+
+**Known issues**
+- Feature step `flexlag` (known issue, the User's OK): a FLEX take plays back about 5 ms early (the take is heard,
+  only its start is early).
+- VOICES follows the one-voice rule only through MACHINE SEL.
+- An Overbridge Total Recall does not bring back the inserts, send page 2, the tuning and the sample list: do not SAVE over
+  the project's own slot after one; LOAD the project on the DN2 instead.
 
 ---
 

@@ -26,7 +26,8 @@ several times an instruction.
 3. **The load meter** (`guard.meter`, unit 18 of the idle packet; `link.c` smp_dsp_load):
    1000 - 1000 x idle/elapsed since the last packet, the half second's peak, shown in percent
    in the tempo's place on the PERC and Monomachine pages while FUNC is held.
-4. **Machinedrum voices rest** (v0.31) once their sound has died away after the AMP.
+4. **Machinedrum voices rest** (v0.31) once their sound has died away after the AMP. Since 2026-12-19 a voice rests
+   only when its note is over, not when its track is turned down: [rest-rule.md](rest-rule.md).
 
 ## Checked
 

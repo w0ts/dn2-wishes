@@ -491,6 +491,11 @@ GLASS_SEND_STOCK = bytes.fromhex("4feffff048d7041c")
 PANEL_DIFF_SITE = 0x40131FD2            # lea -40(%sp),%sp ; movem.l %d2-%d6/%a2-%a4,(%sp)
 PANEL_DIFF_STOCK = bytes.fromhex("4fefffd848d71c7c")
 GLASS_WHOLE_SITE = 0x40131F54           # the whole-frame send dt_present calls (lea -28(%sp),%sp ; movem.l ...)
+# 2026-12-17: remote turns past stock's knob rest (csrc/devtest/devtest.c dt_knob, glass.S dt_knob_stock): the knob step
+# (state, encoder, counts, table, pushed) entered by a jmp to C, which empties the rest of an encoder the test channel
+# just turned and replays stock's first two instructions (scripts/emu_remote_turn.py)
+KNOB_STEP_SITE = 0x4011364E             # lea -48(%sp),%sp ; movem.l %d2-%d7/%a2-%a6,(%sp)
+KNOB_STEP_STOCK = bytes.fromhex("4fefffd048d77cfc")
 # 2026-11-28: the fault record (csrc/devtest/fault.S, docs/design/system/debug-monitor.md): stock 1.12's exception reporter
 # (0x4011ed4a; OS 1.11's is 0x4011ea6a), its first three instructions replaced by a jmp to dt_fault_hook, which keeps what the
 # reporter was handed in RAM and replays them
@@ -529,6 +534,10 @@ LOAD_ALLOC_STOCK = bytes.fromhex("4eb94002a6a2")
 # arguments pushed just before (move.l %d3,-(%sp): the track), then lea 36(%sp),%sp
 PV_REL_SITE = 0x40026D86
 PV_REL_STOCK = bytes.fromhex("4eb94002a6a2")
+# 2026-12-18: the end of the ISR's pass for one STOP (0x40026fd6: every slot the sequencer played is released), run only
+# when the STOP key was pressed: clr.l 0x4058f55c
+PV_STOP_SITE = 0x40027064
+PV_STOP_STOCK = bytes.fromhex("42b94058f55c")
 LIVE_MENU_SITE = 0x400987A2             # PersonalizeMenuView's constructor ends: movem.l 24(%sp),%d2-%d6/%a2-%a6
 LIVE_MENU_STOCK = bytes.fromhex("4cef7c7c0018")
 LINK_RX_SITE = 0x4012197A               # lea 0x40207f9e,%a3: F0 00 20 3C, before the compare
@@ -1063,6 +1072,13 @@ PJ_END_SITE = 0x40042EE6                # move.b %d4,%d0 ; movem.l (%sp),%d2-%d5
 PJ_END_STOCK = bytes.fromhex("10044cd7043c4fef0024")
 PJ_NEW_SITE = 0x40042AF0                # move.l 12(%fp),(%sp) ; move.l %a2,-(%sp) ; jsr 0x4003eb62
 PJ_NEW_STOCK = bytes.fromhex("2eae000c2f0a4ebac06a")
+# 2026-12-18: NEW's jsr 0x400e7aa4(project), the live project's fields written anew: our records in it go first (csrc/wishes/items.S)
+PJ_INIT_SITE, PJ_INIT_STOCK = 0x40042968, bytes.fromhex("4eb9400e7aa4")
+# 2026-12-18: stock's initialisers of a sound, a kit and a pattern, where every clear and INIT ends (csrc/wishes/items.S):
+# their prologues, lea -n(%sp),%sp ; (the kit's: clr.l %d0 ;) movem.l
+ITEM_INITS = ((0x400E7EB0, "wish_sound_init", bytes.fromhex("4fefffd848d77c0c"), "a sound cleared or INIT"),
+              (0x400E71A8, "wish_kit_init", bytes.fromhex("4fefffe0428048d77c1c"), "a kit cleared"),
+              (0x400E78A4, "wish_pat_init", bytes.fromhex("4fefffe848d70c3c"), "a pattern cleared"))
 # 2026-11-10: the inserts saved with the project (csrc/inserts/store.c): stock's write of a project slot
 # 0x40040190(project, slot, cb) (SAVE, SAVE AS, and the temp slot 128 at LOAD, NEW and autosave)
 PJ_WRITE_SITE = 0x40040190              # lea -52(%sp),%sp ; movem.l %d2-%d4/%a2-%fp,(%sp)
@@ -1565,9 +1581,15 @@ def compose(stock: bytes, assemble, compile_c) -> dict:
          PJ_LOADED_STOCK)
     edit(PJ_END_SITE, bytes.fromhex("4ef9") + _long(csyms["smp_pj_end_hook"]) + bytes.fromhex("4e714e71"),
          "the project LOAD's exit: counted (a LOAD that failed gives the pool back)", PJ_END_STOCK)
-    edit(PJ_NEW_SITE, bytes.fromhex("4ef9") + _long(csyms["smp_pj_new_hook"]) + bytes.fromhex("4e714e71"),
-         "NEW project: the slot set as stock, then noted (an empty pool, the owner's decision 1)",
+    edit(PJ_NEW_SITE, bytes.fromhex("4ef9") + _long(csyms["wish_new_end"]) + bytes.fromhex("4e714e71"),
+         "NEW project: whole (wish_new_end), the slot set as stock, then noted (an empty pool, the owner's decision 1)",
          PJ_NEW_STOCK)
+    edit(PJ_INIT_SITE, bytes.fromhex("4eb9") + _long(csyms["wish_new_stub"]),
+         "NEW project: the old project's wishes records gone before stock's initialiser writes and copies the new one's",
+         PJ_INIT_STOCK)
+    for site, sym, stock_bytes, what in ITEM_INITS:
+        edit(site, bytes.fromhex("4ef9") + _long(csyms[sym]) + bytes.fromhex("4e71" * (len(stock_bytes) // 2 - 3)),
+             f"{what}: stock's initialiser, then no wishes record left in it", stock_bytes)
     _need(content, PJ_WRITE_SITE + 8, bytes.fromhex("246f0040286f0038262f003c"),
           "the project write goes on: movea.l 64(%sp),%a2 ; movea.l 56(%sp),%a4 ; move.l 60(%sp),%d3 (the slot)")
     edit(PJ_WRITE_SITE, bytes.fromhex("4ef9") + _long(csyms["ins_pj_write_hook"]) + bytes.fromhex("4e71"),
@@ -1616,6 +1638,11 @@ def compose(stock: bytes, assemble, compile_c) -> dict:
     edit(PANEL_DIFF_SITE, bytes.fromhex("4ef9") + _long(csyms["dt_present"]) + bytes.fromhex("4e71"),
          "panel_diff: the whole frame once when the armed state turns, else stock's diff (dt_present)",
          PANEL_DIFF_STOCK)
+    # 2026-12-17: remote turns past stock's knob rest (csrc/devtest)
+    _need(content, KNOB_STEP_SITE + 8, bytes.fromhex("142f0047"), "the knob step goes on: move.b 71(%sp),%d2 (pushed)")
+    edit(KNOB_STEP_SITE, bytes.fromhex("4ef9") + _long(csyms["dt_knob"]) + bytes.fromhex("4e71"),
+         "the knob step: a record the test channel turned starts with its encoder's rest at 0 while armed (dt_knob)",
+         KNOB_STEP_STOCK)
 
     # 2026-11-28: the fault record (csrc/devtest/fault.S)
     _need(content, FAULT_SITE + 12, bytes.fromhex("4283"), "the reporter goes on: clr.l %d3")
@@ -1650,6 +1677,10 @@ def compose(stock: bytes, assemble, compile_c) -> dict:
     _need(content, PV_REL_SITE + 6, bytes.fromhex("4fef0024"), "... after it: lea 36(%sp),%sp")
     edit(PV_REL_SITE, bytes.fromhex("4eb9") + _long(csyms["pv_rel_hook"]),
          "the audio ISR's key-up of a note (the allocator's release): PARA's joined notes first (pv_rel)", PV_REL_STOCK)
+    _need(content, PV_STOP_SITE - 4, bytes.fromhex("85aeff58"), "the STOP pass's last note-off word: or.l %d2,-168(%fp)")
+    _need(content, PV_STOP_SITE + 6, bytes.fromhex("262eff54"), "... after it: move.l -172(%fp),%d3")
+    edit(PV_STOP_SITE, bytes.fromhex("4eb9") + _long(csyms["pv_stop_hook"]),
+         "the audio ISR's pass for one STOP: PARA's joined notes the sequencer played end too (pv_stop)", PV_STOP_STOCK)
     _need(content, LIVE_MENU_SITE - 10, bytes.fromhex("4e932f054e932f044e93"), "PERSONALIZE's last row's functions destroyed")
     _need(content, LIVE_MENU_SITE + 6, bytes.fromhex("4fef00804e75"), "... then lea 128(%sp),%sp ; rts")
     edit(LIVE_MENU_SITE, bytes.fromhex("4ef9") + _long(csyms["live_menu_hook"]),
@@ -1915,7 +1946,8 @@ def compose(stock: bytes, assemble, compile_c) -> dict:
                  "wish_loads", "wish_links_in", "wish_saves", "wish_links_out", "wish_reentered", "wish_full",
                  "wish_copies", "wish_carries", "wish_clears", "wish_get", "wish_put", "wish_find",
                  "wish_pend_head", "wish_pend_tail", "wish_cells_written", "wish_resolved", "wish_missing",
-                 "wish_wants", "wish_io_fails", "wish_edits", "wish_put_wait", "wish_puts", "wish_rx"):
+                 "wish_wants", "wish_io_fails", "wish_edits", "wish_newing", "wish_new_stub", "wish_new_end",
+                 "wish_sound_init", "wish_kit_init", "wish_pat_init", "wish_put_wait", "wish_puts", "wish_rx"):
         layout[name] = csyms[name]              # 2026-11-11: the wishes record (csrc/wishes): the checks read them
     for name in ("wish_item", "wish_item_loads", "wish_item_saves", "wish_item_nolane", "wish_item_dropped"):
         layout[name] = csyms[name]              # 2026-11-12: kits and patterns (csrc/wishes/item.c)
@@ -1956,6 +1988,10 @@ def compose(stock: bytes, assemble, compile_c) -> dict:
     for name in ("wish_busy", "wish_give", "wish_queued", "wish_q_max", "mxa_commit"):
         layout[name] = csyms[name]              # 2026-11-21: the table's queue for its lock's holder (csrc/wishes/table.c)
                                                 # and the conversion's commit (atten.c): the checks
+    for name in ("wish_save_busy", "wish_save_lost", "wish_save_stale", "wish_wseq", "wish_q_head", "wish_q_tail",
+                 "mx_take_fails"):
+        layout[name] = csyms[name]              # 2026-12-17 (lanezero): the lock's counters, read by the checks (lockcache,
+                                                # lanezero) and on the DN2 (docs/design/system/wishes-lock.md)
     for name in ("kn_cur", "kn_tcb", "kn_d", "kn_items", "kn_seen", "kn_catches", "kn_held", "kn_passes", "kn_releases", "kn_locks",
                  "kn_item", "kn_value", "kn_units", "kn_lock_snd", "kn_lock_kit", "smp_quant_hook"):
         layout[name] = csyms[name]              # 2026-11-19: knob notches (csrc/knobs): the checks read them
@@ -2040,7 +2076,8 @@ def compose(stock: bytes, assemble, compile_c) -> dict:
                  "mt112_armed", "mt112_state", "mt112_asked", "mt112_mram_d0", "mt112_verdict", "mt112_bank", "mt112_unsaved", "mt112_mram_held",
                  "mt112_next_held", "mt112_loads", "mt112_ws_writes", "mt112_slot_writes", "mt112_fails",
                  "mt112_ws_last", "mt112_boot", "mt112_poll", "mt112_slot_written", "mt112_mram_store",
-                 "mt112_next", "mt112_slot_tail"):   # (2026-11-22: the +Drive moves; gates: insmove, drivemove)
+                 "mt112_next", "mt112_slot_tail",
+                 "mt112_q_vt", "mt112_q_nos"):   # 2026-12-16: the question's list (its class, NOs dropped); (2026-11-22: the +Drive moves; gates: insmove, drivemove)
         layout[name] = csyms[name]
     for name in ("wr_q_idle", "wr_q_passes", "wr_q_up", "wr_q_dirty", "wr_q_late"):
         layout[name] = csyms[name]              # 2026-11-29: the LOAD / NEW question's wait and redraws (csrc/waverider/wquest.c; wsguard q)
@@ -2060,7 +2097,7 @@ def compose(stock: bytes, assemble, compile_c) -> dict:
                  "mix_clip_n", "mix_why", "mix_draws", "mix_live_bits", "skc_packet", "skc_figures", "skc_notes", "skc_cuts", "skc_wipes", "skc_type", "skc_a2", "skc_a2_blocks", "skc_ins_blocks", "skc_rebase", "skc_packets", "load_stock_steals", "load_over", "load_keyups",
                  "mix_clip_forget", "mix_inner_in", "mix_inner_n", "mix_inner_last", "mix_dirty", "mix_held", "mix_let", "mix_thr_off", "smp_input_seq", "mtr_start_done", "mtr_start_at", "mtr_start_polls", "mtr_starting",
                  "mix_ovw_get", "mix_ovw_takes", "ovw_mix_taps", "ovw_mix_k", "mix_ov_clip_at", "mix_ov_live",
-                 "ovw_tempo_opens", "ovw_preset_opens", "ovw_preset_dbl", "smp_fb_browse", "smp_fb_nactions", "smp_fb_action", "wr_dialog_draws"):   # 2026-11-20: the mixer meters (csrc/meter/mixer.c; gate: mixmeter); 2026-11-21: the OUTPUTS overview (mixovw), the start-up's quiet (startup.c)
+                 "ovw_tempo_opens", "ovw_preset_opens", "ovw_preset_dbl", "ovw_preset_back", "ovw_preset_yes", "smp_fb_browse", "smp_fb_nactions", "smp_fb_action", "wr_dialog_draws"):   # 2026-11-20: the mixer meters (csrc/meter/mixer.c; gate: mixmeter); 2026-11-21: the OUTPUTS overview (mixovw), the start-up's quiet (startup.c)
         layout[name] = csyms[name]
     for name in ("ins_period", "ins_take", "ins_trig", "ins_ui_poll", "ins_knob_now", "ins_route_dest", "ins_pkt",
                  "ins_chg", "ins_pkts", "ins_urgents", "ins_trigs", "ins_lk", "ins_moff", "ins_keep",

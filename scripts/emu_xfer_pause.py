@@ -182,6 +182,21 @@ def install_payload() -> tuple[bytes, bytes]:
     return args, payload
 
 
+def paused_after(r, calls) -> None:
+    """run until the pause is on and the meter has passed once under it (at most 24 ticks; past that the checks that follow fail).
+    2026-12-17 (the 1.1.1 batch, f752d90a): the UI passes come about every 3.5 ticks here, so a fixed 4 ticks could end just
+    before the pass that applies the message (ps_on 0 at tick 3, 1 at tick 4; 21042747: 1 at tick 3, the same pass rate).
+    2026-12-19 (389ce72f): the install case still had the fixed 4 ticks and failed the same way"""
+    at = meter = None
+    for k in range(24):
+        r.p.run_ticks(1)
+        if at is None and r.long("ps_on") == 1:
+            at, meter = k + 1, calls.snap()["mtr_poll"]
+        elif at is not None and calls.snap()["mtr_poll"] > meter:
+            break
+    print(f"      the pause on {'never, in 24 ticks' if at is None else f'after {at} ticks'}", flush=True)
+
+
 def install_case(r, lay, calls, pre, play0, drive) -> None:
     """5. the install pause (the docstring's)"""
     rep = Replies(r.m)
@@ -201,7 +216,7 @@ def install_case(r, lay, calls, pre, play0, drive) -> None:
     i0, d0, s0 = r.long("ip_starts"), r.long("ps_draws"), r.long("ps_starts")
     mt(8, args)
     b = rep.last(8)
-    r.p.run_ticks(4)
+    paused_after(r, calls)
     c0 = calls.snap()
     fact("install: BEGIN2 without the bit taken (status 0), the pause on (phase 1, started once)",
          b is not None and b[2] == 0 and r.long("ip_phase") == 1 and r.long("ip_starts") == i0 + 1
@@ -231,7 +246,7 @@ def install_case(r, lay, calls, pre, play0, drive) -> None:
          at9 == 1 and r.long("ps_on") == 0 and r.long("ps_ends") == e0 + 1 and MO.diff(quiet, pre) == 0,
          f"at 9 s {at9}, now {r.long('ps_on')}, {MO.diff(quiet, pre)} px")
     writes(half, half + 512)
-    r.p.run_ticks(4)
+    paused_after(r, calls)
     fact("... the next WRITE of the same install takes it again (nothing latched)",
          r.long("ps_on") == 1 and r.long("ip_phase") == 1)
     writes(half + 512, len(payload))
@@ -304,7 +319,7 @@ def main() -> int:
         # 2. a pool send's WRITEs
         d0 = r.long("ps_draws")
         send(r, buf, msg(0x8200, 2, struct.pack(">I", 0) + bytes(64)))
-        r.p.run_ticks(4)                    # the next UI pass applies it, its draw follows
+        paused_after(r, calls)                          # the next UI pass applies it, its draw follows
         c2 = calls.snap()
         w0 = r.m.long(lay["mtr_ram"] + 4 * 12)         # MTR_W_AT: the CPU window's start
         feed(r, buf, [(2, struct.pack(">I", 0) + bytes(64))], 3)

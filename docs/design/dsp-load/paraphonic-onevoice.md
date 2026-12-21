@@ -110,7 +110,8 @@ At the frame's end the masks become frame +34 (note on), +36 (note off), +38 / +
 - A sequenced joined note: its own timer in the chord list, counted down 14,400 a period in HOLD's per-frame hook
   (`hold_final`), as stock's 0x40025f18 does for slots.
 - The leader's own note ending: L keeps playing the chord (its note fades out, as today's drop of a leader's note);
-  L's note-off is held back by HOLD (`para_final`, as today) until the list is empty.
+  L's note-off is held back by HOLD (`para_final`, as today) until the list is empty. (As built 2026-11-16 every note whose
+  hold had ended sounded on until the chord's last key-up; since 2026-12-18 it stops alone: section 16.)
 - A 9th note: the list keeps the newest 8; the oldest fades over 6 halves (today's FADE) and its state slot is reused
   after the fade (so 9 states a chord).
 - A note already in the chord, played again: that note restarts (no new entry).
@@ -383,7 +384,8 @@ ended).
 
 **Fix** (`dnfw.engines.analog2.para` `_shadow_kept_one`, the per-block pass): a shadow that no longer plays and whose
 leader rests is freed at once (the leader's sound has died away after its AMP: nothing of it can be heard); else it
-fades as before. The pass reads the leader's rest count (`program.py` passes `RESTS_OFF`, `MNM_QUIET_BLOCKS`). Cost: a
+fades as before. The pass reads the leader's rest count (`program.py` passes `RESTS_OFF` and the rest's count, since 2026-12-19
+`MNM_REST_AT`: [rest-rule.md](rest-rule.md)). Cost: a
 test and a branch per fading shadow per block in the pass, nothing in a voice's render.
 
 **Check**: `test/test_a2_para.py::test_chord_after_chord_each_released_to_rest_renders_every_member` (both engines, the
@@ -475,3 +477,143 @@ leader's slot did not always hold its one note (JUNO's note-65 band read 0.00057
 other runs), so the check passed or failed by run. On pu2 with the kit stored: JUNO and ANALOG 2 every note 30 x or
 more over the leader alone. A coupled run needs the stock ui1200M.snap beside the build's snapshot (emu_coupled.py
 stores the kit at the resume from it); without it, ANALOG 2's sound was not the kit's and its band 65 read only 2.9 x.
+
+## 13. The first note pressed again, and stop-all (2026-12-18)
+
+The User, on the DN2, 1.1.0 and 1.1.1: ANALOG 2, PARA ON; hold C, hold E, release C, press C again, release C, release E:
+the note hangs. One STOP leaves it sounding; a double STOP ends it, then every later note on the track is silent until
+PARA is switched OFF and ON. Two faults, both in `csrc/para/one.c`:
+
+1. **The first note's later press had no end.** The same note again takes its own place. For the chord's first note that
+   is place 0, whose hold was stock's alone (its slot's key-up and gate, in the frame's note-off word). A joined note is
+   nothing to stock, so once the first press had ended, no key-up (`pv_rel` looked at places 1..9), gate timer or ARP net
+   (`pv_final`, places 1..9) reached place 0: held for ever, every later note joining that chord. The same fault lost a
+   press in the frame of the key-up before it, and cut a trig that came over the running gate at the first one's end.
+2. **Stop-all was never seen.** `STOP_ALL` was 0x4058E550, 1.11's word; the 1.12 image never refers to it and uses
+   0x4058F550 [D]. The emulator checks wrote the same wrong address, so they passed. On a double STOP stock's interrupt
+   resets the allocator and lets every voice go (0x400273fe..0x40027420); a chord held at that moment lived on in
+   `pv_ch`, and the track's notes joined it on a slot whose envelope was over. With fault 1 the chord was always held.
+
+**The fix.** Place 0 pressed again carries `PV_AGAIN`: that press is ours, and ends by its key-up, its gate or the net as
+a joined note's does. `PV_STOCK` beside it says stock's own hold of the first press still runs; the note is held while
+either is (a trig on top of a held key lasts to the key-up, as before). A first note dropped for a ninth and pressed again
+takes a joined place: the DSP never brings a dropped place 0 back (`_chord_of`'s fade). Stop-all lets a chord go as its
+last key-up does, its row left for the release tail: stock's notes ring out there too. PARA OFF or the slot lost in that
+same frame (a kit or project load): the chord is cut, as without a stop-all.
+
+A chord whose first note is not pressed again has the same flags, row and note-offs as before: old and new code compared
+over 400 random sequences, 76,084 frames (keys, gates, the ARP, PARA OFF, UNISON, dropped notes), identical [M].
+
+**Cost** (instructions in the allocator emulator, old -> new; not CPU percent, and caches are not modelled) [M]: a frame with
+no chord 228 -> 225, 16 held chords of 10 notes 3,780 -> 3,649, the same with gates running 4,788 -> 4,801; a note joining
+1,178 -> 1,142, the ninth 1,567 -> 1,623, a joined note again 610 -> 672. The two rare cases are routines of their own, so
+the frame's loop does not pay for them; the loop stays in `pv_final`'s place in the hot code and the hot routines after it
+keep their addresses (`dnfw.waverider.cpage` HOT).
+
+**Checks.** `emu_para_onevoice.py` 26..33 (step `paravoice`), on ANALOG 2 and JUNO, with random key sequences against a
+model of the held keys; `emu_coupled_paralive.py` F and G (step `paralive`), with the panel's keys and the STOP key.
+
+## 14. One STOP and the sequencer's notes (2026-12-18)
+
+**What stock does at one STOP** [D][M, the STOP key in the emulator]. The key's handler (0x40025594) empties every ARP key
+list (0x40029c72) and sets the word 0x4058F55C. The next audio interrupt, after its note events:
+- releases the ARP's slots of every track with an empty list (0x40026f68), their gates running or not;
+- with the word set (0x40026fd6..0x40027064, where it clears it), releases every slot whose note came from the sequencer
+  (the allocator's 6th argument, kept in the slot's record at +4: 1 the sequencer, 2 a key), whatever its length. A slot
+  with a note-on in that same frame goes on.
+So a trig of LEN 14, 100 or INF ends at once, with PARA OFF and for a chord's first note alike; a held key's note goes on.
+
+**The fault.** A joined note has no slot, so the pass never reached it: it played the rest of its length, an INF one for ever,
+every later note joining that chord. The same for the first note's next trig in a held chord, and for an ARP's joined note.
+
+**The fix.** `join` marks a note the sequencer plays `PV_SEQ`, but not one a key holds already: stock keeps a held key's slot
+from a trig [M], so that note goes on. The pass's last instruction (the `clr.l` of the word,
+0x40027064, `PV_STOP_SITE`) calls `pv_stop_hook`: it clears the word and runs `pv_stop`, which applies stock's rule to the
+joined notes and to the first note's later press. `pv_final`, later in the same frame, ends a chord that holds nothing any
+more, as by its last key-up. The hook runs on a STOP alone: no frame without one executes anything new.
+
+**Cost** (instructions in the allocator emulator, old -> new) [M]: every frame the same (no chord 225, 16 held chords of 10
+notes 3,649, their gates running 4,801); a note joining 1,142 -> 1,115, the ninth 1,623 -> 1,582, a note again 780 -> 776; the
+frame of a STOP 159 with no chord, 3,759 with 16 chords of 10 notes. The hot routines keep their addresses. 80 random
+sequences without a single STOP (keys, trigs, the ARP, UNISON, stop-all): the same state after every step, but the mark [M].
+
+**Checks.** `emu_para_onevoice.py` 34..36 and `emu_coupled_paralive.py` H (real trigs, PLAY and STOP, PARA OFF as the control).
+
+## 15. Every 16th chord played its first note alone (2026-12-18)
+
+The DN2, 1.1.1 (f752d90a and a8ed6707), recorded over USB: C and E held together on a PARA track; in the 16th and the 32nd
+chord after a restart E is missing for the chord's whole length. C is normal.
+
+**The fault.** A chord's number in its row's halfword 0 (bits 8..11) ran 0..15. The DSP adopts a row whose number is not the
+one it holds (`_chord_of`). Once a chord has ended, its row is 0 and the slot's `CSEQ` is 0: no chord. The next note-on keeps
+the number held before, which then reads 0, and waits (`C_AWAIT`) for a row with another number. A chord numbered 0 was
+taken for the one before: never adopted, no shadow taken, its first note alone (the slot's own render). The chord before has
+to be over: while it still releases, `CSEQ` holds its number (15) and 0 is adopted [M]. That is why a chord soon after
+another was not hit, and why the repeats of a note in a chord do not count (they raise the place's number, not the chord's).
+
+The number 0..15, the wait for another number and 0 for "no chord" are all from 2026-11-16; chords end by the DSP's report
+since 2026-11-18 (section 10). So every build since can show it, when a chord is over before the next note-on. 1.1.0
+(d550ce40) does, on ANALOG 2 and JUNO [M, both processors together: chords 14 and 15 whole, the one numbered 0 without its
+joined note].
+
+**The fix.** `start` gives a chord 1..15, never 0. The DSP is as before. A place's number still runs 0..15: a shadow compares
+it only within a chord it already plays, its block in use (`M_USE`) [M, every value].
+
+**Cost** (instructions in the allocator emulator, old -> new) [M]: a chord's first note 2,336 -> 2,339 (2,340 when the number
+wraps), with UNISON 3 3,262 -> 3,267 (3,270), with UNISON 16 7,524 -> 7,542 (7,558); a joining note and every frame the same;
+the hot routines keep their addresses.
+
+**Why no check saw it.** `parachord` and `paraunison` play one chord a run, so its number was 1; the rows the DSP-only checks
+write by hand had the number 1 too; `paravoice` and `paralive` play more chords but never looked at the DSP's side.
+
+**Checks.** `emu_para_onevoice.py` 37 (the numbers, 18 chords a slot, UNISON 3); `emu_coupled_paralive.py` I (40 chords in a
+row and four more rows of 18, on both engines: every frame the ColdFire writes goes through the DSP's own PARA pass, each
+joined note must have its shadow); `emu_coupled_para.py` (`parachord`, `paraunison`) plays the chord after number 15 on both
+processors; `test_a2_para.py` the DSP's side through every number.
+
+## 16. A note let go stops while the others go on (2026-12-18)
+
+The User: a released note of a chord stops while the other notes go on, in 1.1.1 already. Until then a note whose hold had
+ended sounded until the chord's last key-up: only its `HELD` went, never its `SOUND`, and the DSP reads `SOUND` alone.
+
+**The rule.** When a note's hold ends (its key-up, its gate, one STOP, the ARP's net) while another note of the chord is held,
+it sounds 64..79 frames more (43..53 ms), then fades alone over 2 ms, as a dropped note does (`FADE_HALVES`). The others go on
+at their level. It holds for the chord's first note (place 0, the slot's own render) as for a joined one, in every copy of a
+UNISON chord.
+- **The last held note keeps the chord's release tail.** Its key-up lets the chord go as before. The notes still in their
+  wait stay in that tail, so a chord lifted by hand, its keys 10..30 ms apart, keeps its whole tail. Only a note let go more
+  than 43 ms before the last one has no part in it.
+- **Every end of a hold waits, the sequencer's and the ARP's too.** Each note of a trig has its own LEN and micro timing in
+  stock's note pool (`docs/research/coldfire/lp-research.md` Q3). A chord recorded live ends note by note, often one step of LEN
+  apart (11.6 ms for short notes), and a gate that faded at once would cut its tail. Notes with the same LEN and timing end in
+  the same frame. So a sequenced note sounds up to 53 ms into the next one.
+- **UNISON:** each copy has its own turn, so a note's copies fade up to 15 frames (10 ms) apart.
+- **Pressed again** in its wait the note goes on, held; after it, it sounds anew. The first note then takes a joined place (the
+  DSP never brings place 0 back in a chord).
+- **A ninth note** drops a note that is let go and still sounding before a held one. A note that has gone does not count.
+- **ANALOG 2's width goes with the first note.** The stereo side (SWRM's copies spread by WDTH) is the first note's alone. It
+  fades with that note, and the chord then has no width until a new chord starts, also when the first note is pressed again.
+- **Nine keys, the first note dropped for the ninth:** stock still holds that key's slot, so the chord is not let go before
+  that key is up, whatever the other keys do. As before this change.
+
+**How.** `pv_final` looks at one chord a frame (slot `pv_now & 15`, `turn`): the first turn that finds a note let go and still
+sounding marks it `PV_WAIT`, the fourth after it takes its `SOUND`. A chord being released has no turns. On the DSP a note that
+has no `SOUND` was already faded; new is that place 0's fade takes the side with it (`analog2._own_side`).
+
+**Cost on the ColdFire** (instructions in the allocator emulator, old -> new) [M]: a frame with no chord 225 -> 239; 16 held
+chords of 10 notes 3,649 -> 3,817; the same with gates running, the dearest frame, 4,801 -> 4,681 (the frame number and the period
+are read once a frame now); the ninth note 1,582 -> 1,665; a key-up 763 and a note again 746 as before. The hot routines keep
+their addresses.
+
+**Cost on the DSP** (the model's instructions a block, 8 notes on one slot, ANALOG 2 with WDTH up / without / JUNO) [M]: the
+dearest block, the chord's note-on, 53,023 / 34,171 / 25,647 as before, and every block with all notes held as before. The
+first note's fade, 2 ms: 43,410 -> 43,620 / 23,912 -> 23,916 / 17,701 as before; with a ninth note joining in that block
+49,027 -> 49,237 with WDTH up. Once it is out, 43,242 -> 42,500 a block with WDTH up.
+
+**The same as before** [M, old and new code compared]: 116 cases on the ColdFire (a single note, a chord lifted together or within
+30 ms, equal gates, one STOP, nine notes, UNISON 3, both engines), every row and note-off word of every frame; on the DSP a
+single note and a chord let go together, with WDTH up and without, every output and side word.
+
+**Checks.** `emu_para_onevoice.py` 38..43, and 33's random key sequences now check which notes sound; `emu_coupled_paralive.py` J
+(the panel's keys, the rows through the DSP's own PARA pass); `test_a2_para.py` (each note's level when one goes, the side's
+fade).

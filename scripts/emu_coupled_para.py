@@ -32,6 +32,9 @@ UNISON of one note) for the reference. Checks:
 - each copy panned as stock pans it (SPREAD): the track's stereo block (0x259f68 + 0x100 t, L, R; stock's output stage
   0x1c244d sums each voice's mono buffer into it, panned) fitted as gains x each copy's mono buffer: each copy's (L, R)
   gains the PARA OFF copy's of the same rank within 2 % (whether stock's own copies sit apart is reported).
+The chord is the one after a chord numbered 15 (2026-12-18, the DN2: every 16th chord played its first note alone): every
+slot's chord and places are set to number 15 before the keys, so their next numbers are the wrapped ones; the DSP has no
+chord on the slot (a chord that has ended). Until then every run played a slot's chord number 1.
 Usage (bench):
   python -u scripts/emu_coupled_para.py --build X.syx --stock 1.12.syx --snapshot S [--engine 23] [--unison U]
       [--json OUT]"""
@@ -57,6 +60,7 @@ MOD_AT = 20 + 2 * 37                         # the sound's MOD (PARA) value (emu
 KEYS = (SN.NOTE_KEY, SN.NOTE_KEY + 2, SN.NOTE_KEY + 4)       # three trig keys of the KEYBOARD
 APART, HOLD, SKIP = 4, 112, 24               # periods between key presses, held periods, periods left out first
 RATE = 48000
+CHORD, SEQ_AT, PLACE_SEQS = 168, 2, [8 + 4 * k + 2 for k in range(10)]      # one.h pv_chord: the chord's number, its places'
 # stock 1.12's VOICE SETUP (emu_voice_overview.py; 0x40029252 clamps the amount to 1..15, the allocator's count is
 # amount + 1 when UNISON is on, 0x4002a600..0x4002a612)
 UI_OWNER, VS_HOLDER, VS_OBJ = 0x4018AC5A, 0x4003E41A, 0x40030AF8
@@ -119,6 +123,13 @@ def set_unison(c, unison: int) -> dict:
     return {"per_note": c.read(PER_NOTE + TRACK, 1)[0], "spread": c.read(0x4059DAD8 + TRACK, 1)[0]}
 
 
+def wrap_numbers(c, lay: dict) -> None:
+    """every slot's chord number and place numbers at 15: the next ones wrap"""
+    for v in range(16):
+        for at in (SEQ_AT, *PLACE_SEQS):
+            c.poke(lay["pv_ch"] + CHORD * v + at, b"\x0f")
+
+
 def play(a, para: int, keys=KEYS, unison: int = 0) -> dict:
     """one run: ENGINE on track 3, PARA PARA, KEYS pressed APART periods apart and held HOLD periods -> the track's
     voices, each voice's render over the held periods, the leader's row; with UNISON, the track's UNISON set first and
@@ -161,6 +172,7 @@ def play(a, para: int, keys=KEYS, unison: int = 0) -> dict:
     if not c.read(SN.KB_ON, 1)[0]:
         held(SN.KEYBOARD, True)
         held(SN.KEYBOARD, False)
+    wrap_numbers(c, lay)
     renders: dict[int, list[float]] = {}
     stereo: list[tuple[list[float], list[float]]] = []
     down: dict[int, int] = {}                # each key pressed and left held: the group's held keys passed along
@@ -190,7 +202,7 @@ def play(a, para: int, keys=KEYS, unison: int = 0) -> dict:
         w = [c.dsp_word(pool + SM.PV_TABLE + 4 * (SM.PV_ROW_WORDS * s + j)) for j in range(SM.PV_ROW_WORDS)]
         h = [x for v in w for x in (v & 0xFFFF, v >> 16)]
         if h[0] & 0x8000:
-            rows[s] = {"lead": h[0] & 0x7F, "places": [((p & 0xFF) ^ 0x80) - 0x80 for p in h[1:11]
+            rows[s] = {"lead": h[0] & 0x7F, "number": h[0] >> 8 & 15, "places": [((p & 0xFF) ^ 0x80) - 0x80 for p in h[1:11]
                                                        if p & 0x400 and p & 0x200]}
     print(f"    link: smp_tables {struct.unpack('>i', c.read(lay['smp_tables'], 4))[0]}, pv_ends "
           f"{c.long(lay['pv_ends'])}; the rows' first words {[hex(c.dsp_word(pool + SM.PV_TABLE + 4 * j)) for j in range(12)]}",
@@ -232,7 +244,8 @@ def unison_main(a) -> int:
     ok = say(not on["halt"] and on["unison"].get("per_note") == U and on["unison"].get("spread") == SPREAD,
              f"stock's per-note count and SPREAD {on['unison']} (want {U}, {SPREAD})")
     copies = on["voices"]
-    ok &= say(len(copies) == U and all(v in on["rows"] and len(on["rows"][v]["places"]) == len(KEYS) for v in copies),
+    ok &= say(len(copies) == U and all(v in on["rows"] and len(on["rows"][v]["places"]) == len(KEYS)
+                                       and on["rows"][v]["number"] == 1 for v in copies),        # (the number after 15)
               f"{len(copies)} voice slots (want {U}), each a row of the {len(KEYS)} notes: "
               f"{ {v: on['rows'].get(v) for v in copies} }")
     if not ok:
@@ -315,7 +328,7 @@ def main() -> int:
     ok = not on["halt"] and len(on["voices"]) == 1 and on["voices"][0] in on["rows"]
     lead_slot = on["voices"][0] if on["voices"] else None
     row = on["rows"].get(lead_slot) if lead_slot is not None else None
-    ok &= bool(row) and len(row["places"]) == len(KEYS)
+    ok &= bool(row) and len(row["places"]) == len(KEYS) and row["number"] == 1      # (the number after 15)
     print(("  ok    " if ok else "  FAIL  ") + f"one voice slot, its row holds the {len(KEYS)} notes "
           f"(slot {lead_slot}, row {row})", flush=True)
     if ok:

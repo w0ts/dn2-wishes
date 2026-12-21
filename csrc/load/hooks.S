@@ -63,6 +63,19 @@ pv_rel_hook:
         addq.l  #4, %sp
         jmp     0x4002A6A2
 
+| 2026-12-18 (PARA as one voice): the end of the ISR's pass for one STOP, 0x40027064 (was: clr.l 0x4058f55c, the word the
+| STOP key's handler 0x40025594 sets; the pass runs only with it set): the word cleared as stock does, then pv_stop()
+| ends the joined notes the sequencer played. d0/d1/a0/a1 as they came.
+        .globl  pv_stop_hook
+pv_stop_hook:
+        clr.l   0x4058F55C
+        lea     -16(%sp), %sp
+        movem.l %d0-%d1/%a0-%a1, (%sp)
+        jsr     pv_stop
+        movem.l (%sp), %d0-%d1/%a0-%a1
+        lea     16(%sp), %sp
+        rts
+
 | VOICE BUDGET's row (load.c load_row), as LIVE SELECT's (csrc/msel/live.S): the label invoker, a0 the std::string
         .globl  load_label
 load_label:

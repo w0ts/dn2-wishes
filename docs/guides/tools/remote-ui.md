@@ -306,9 +306,19 @@ unit, switch effects on sound, the audio thresholds.
 - **Encoders: the UI accelerates.** The handler adds the injected count to the encoder's pending turn and the panel's
   timer posts it (clamped to ±30) as one event; the UI turns that into a value change that grows faster than the
   count: one −1 a step changes nothing, two −10 moved PROB by 3 %, two −30 by 30 %. A turn of ≥ 300 counts reaches
-  any end (HOLD ON, GLID 10 s). The first turn after a pause, or on a popup list, only shows the parameter. Our
-  INSERT page's M.SEL takes the counts about 1:1. Exact values need a closed loop (turn, read the screen, turn).
-  The encoder's push makes the handler ignore turns for 39 ticks (a debounce).
+  any end (HOLD ON, GLID 10 s). Our INSERT page's M.SEL takes the counts about 1:1. Exact values need a closed
+  loop (turn, read the screen, turn). The encoder's push makes the handler ignore turns for 39 ticks (a debounce).
+- **Turns and stock's knob rest (fixed 2026-12-17; it had come back every few days since 2026-11-14).** Stock's knob
+  step `0x4011364e` keeps a rest per encoder, on every page (parameter pages, menus, lists): its tick adds 1 up to 48;
+  while it is above 24 a record only takes 3 × its counts off it and moves nothing. A hand turn (about 15 records a
+  second) gets past it; a remote turn after a pause is one or two records, so it was eaten whole: `turn B +5`,
+  `turn LEVEL +3` and `--hand` turns of a few counts moved nothing while keys worked. Builds with **TURN** in
+  BUILDINFO (`csrc/devtest/devtest.c` `dt_knob`, a jmp at the knob step's entry) empty the rest for the channel's own
+  records while armed, so every remote turn moves; the panel's turns keep stock's guard. `dn2ui` checks TURN at the
+  first turn and prints a WARNING on a build without it (there the first ~8 counts after a pause are lost). The gate
+  step `remoteturn` (`scripts/emu_remote_turn.py`) drives `dn2tools`' own turns through the receive path and fails if
+  a record is eaten. A `pip install` of `tools/dn2tools` is a copy: reinstall it after the tool changes (or install
+  it editable from the checkout you use).
 - **Bug found and fixed in `remoteui-2`:** the tick wraps at 4,096 (Time, above).
 - **Host:** a `dn2ui` call once hung for 2 minutes after its last reply; ports now close with a 2 s limit, and a
   KEY that finds the queue full waits and retries.

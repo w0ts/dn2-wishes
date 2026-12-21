@@ -16,6 +16,11 @@ the gate's `drumamp` step, on the ColdFire emulator with the build installed ove
   6. the link: as_sent (the word last sent to the DSP) == as_mask once the link has sent (reported when it never runs);
   7. no fault.
 
+A pick is called from outside, as if the interrupted task made it. On the DN2 the UI's task makes it, and a task inside
+stock's heap code holds the heap's lock: the UI's task waits. Called from outside while the interrupted task is that
+holder, the pick walks in (the lock lets its holder in again) and breaks the heap (2026-12-18, the 1.1.1 gate: the 18th
+pick landed in free(), the 19th never came back). So the DN2 runs on before a pick until no task holds that lock.
+
 Every check prints PASS or FAIL; the last line is PASS or FAIL.
 Usage: emu_amp_switch.py --build BUILD.syx --snapshot SNAP [--json OUT]
 """
@@ -44,6 +49,8 @@ AMP_SLOTS = (80, 81, 82, 83, 84, 85, 91, 92)           # DEL ATK HOLD DEC SUS RE
 VOL_SLOT = 90
 A0 = (0x0300, 0x0A40, 0x4000, 0x2A00, 0x5500, 0x3300, 0x0000, 0x0000)
 VOL0 = 0x5300
+HEAP_LOCK = 0x445E2E40                                 # stock's heap lock (csrc/meter/meter.c HEAP_MTX); + 4 its holder, 0 none
+LOCK_STEP, LOCK_STEPS = 1_000, 5_000                   # instructions a look, and the most looks before a pick
 WAVETONE, SWARMER, FMTONE, FMDRUM, ONESHOT, MONO = 1, 3, 0, 2, 8, 6
 
 
@@ -127,7 +134,20 @@ def main() -> int:
     def is_drum(t):
         return AS.is_drum(mtype(t), word(t, pl[1]) if pl else 0)
 
+    waited: list[int] = []                             # looks each pick had to wait for
+
+    def heap_unlocked():
+        looks = 0
+        while holder := m.long(HEAP_LOCK + 4):
+            if looks == LOCK_STEPS:
+                raise RuntimeError(f"pick {len(waited) + 1}: task {holder:#x} still holds the heap's lock after "
+                                   f"{LOCK_STEPS * LOCK_STEP:,} instructions")
+            panel.settle(LOCK_STEP)
+            looks += 1
+        waited.append(looks)
+
     def commit(t, ty):
+        heap_unlocked()
         owner = guest(m, OWNER_FN)
         guest(m, lay["smp_machine_commit"], owner + 0xF4, t, ty, 1, 1)
         panel.settle(3_000_000)
@@ -272,6 +292,9 @@ def main() -> int:
         print(f"NOTE 6. the link has not sent the mask here (as_sent {sent:#x}, mask {msk:#x}): the emulator's TDM "
               "link may not run; the DSP side is the ampdsp step", flush=True)
 
+    report["heap lock waits"] = [w for w in waited if w]
+    print(f"the heap's lock: {len(waited)} picks, {len(report['heap lock waits'])} had to wait for it "
+          f"(looks of {LOCK_STEP:,} instructions: {report['heap lock waits']})", flush=True)
     faults = getattr(m.m, "faults", [])
     check("7. no fault", not faults, str(faults[:3]))
     failed = [n for n, ok in results if not ok]

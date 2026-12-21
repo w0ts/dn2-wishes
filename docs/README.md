@@ -157,6 +157,7 @@ Our features: what was asked, how it was designed, how it was built. One folder 
 - [paraphonic-onevoice.md](design/dsp-load/paraphonic-onevoice.md): PARA as one bigger voice (2026-11-16)
 - [paraphonic-study.md](design/dsp-load/paraphonic-study.md): A paraphonic mode for our synths: feasibility study (2026-11-14, opt-md)
 - [paraphonic.md](design/dsp-load/paraphonic.md): PARA: paraphonic mode for ANALOG 2 (pilot) and JUNO (2026-11-15)
+- [rest-rule.md](design/dsp-load/rest-rule.md): When a voice rests: the note is over, not the track silent (2026-12-19)
 - [voice-pairs.md](design/dsp-load/voice-pairs.md): SIMD voice pairs: two voices of one track rendered at once (2026-11-12)
 
 ### Effects and filters (`design/effects/`)

@@ -42,6 +42,10 @@ What it checks, in order (each a key of the result's "facts"):
     library lacks, or no sum, and it keeps its room; (b) a loaded project's sample whose room another
     took comes back from the library into the pool's own room, whole, and plays (section 9 is the
     control, the give-back off: silent, emptied).
+15. (2026-12-18) a project with values on the send pages' second page (csrc/fxpage: twelve words in the pool's first
+    page) loads its samples, by a LOAD and at power-on, every block right the first time, and the DSP ends with those
+    words; a project with the page at its defaults is the control. Until that day the words were sent again before the
+    page's check, so each check failed and the load was given up after seven tries.
 """
 
 from __future__ import annotations
@@ -55,6 +59,7 @@ STUB_OPEN, STUB_TEMP = 0x40042B92, 0x40040190      # the load's +Drive read, its
 NEW_SITE, NEW_AFTER = 0x40042AF0, 0x40042AFA
 STORE_SECTOR = 0x600000
 PL_SB, PL_LISTS, PL_SPAN, PL_END = 0x6D0000, 0x6D0100, 256, 0x6D0100 + 2 * 129 * 256
+PAGE2 = 0xED0                           # the send pages' second page in the pool's first page (link.c FXP_OFFSET), 12 words
 INS0, INS_END = 0x5FF000, 0x5FF102      # 2026-11-11: the inserts' records (inserts/store.c): written with each project
                                         # write stock makes (its own record per slot, record 128 at power-on): this check predates them
 BL_RANGES = ((0x6E0600, 0x6E0600 + 2 * 64 * 464), (0x6F0800, 0x6F0800 + 2 * 64 * 464))   # v0.65: the bank lists (v0.69.2: upstream's places)
@@ -354,6 +359,43 @@ def run(cx):
         watch["cur"], watch["prev"] = target_from(image_dir()), None
         return i32("smp_pl_boot_case")
 
+    def page2_record(p, values):
+        """project P's inserts' records (csrc/inserts/store.c, both copies): every insert OFF, send page 2 at VALUES"""
+        for c in (0, 1):
+            w = [0x444E3249, 1, p, 100 + c] + [0] * 124
+            w[68] = csum(struct.pack(">68I", *w[:68])) ^ 0x494E5331
+            v = struct.unpack(">4I", bytes(values))
+            w[69:75] = [0x46585032, *v, (v[0] + 3 * v[1] + 5 * v[2] + 7 * v[3]) & 0xFFFFFFFF ^ 0x494E5331]
+            disk[INS0 + 2 * p + c] = struct.pack(">128I", *w)
+
+    def page2():
+        """15. a load of a project whose send pages' second page holds values, and the same with the page untouched"""
+        watch["where"] = "15"
+        page2_record(21, [(99 + k) & 0x7F for k in range(16)])       # (20 has no record: the page's defaults)
+        r15 = {}
+        for p, what in ((20, "defaults"), (21, "values")):
+            for how, go in (("LOAD", lambda p_: switch(os_load, p_)), ("power-on", power_cycle)):
+                before, sent = long("smp_retries"), dsp["cmds"].count(SM.CMD_VERIFY)
+                go(p)
+                step(50)
+                d = image_dir()
+                odd = [k for k in range(0, SM.CMD_OFFSET, 4) if not PAGE2 <= k < PAGE2 + 48
+                       and pool.get(k // 4, 0) != struct.unpack_from("<I", d, k)[0]]
+                r15[f"{what}, {how}"] = {
+                    "state": i32("smp_lstate"), "tries again": long("smp_retries") - before,
+                    "checks": dsp["cmds"].count(SM.CMD_VERIFY) - sent, "samples": dsp_pool(), "image": pool_names(d),
+                    "directory words wrong": len(odd), "page 2": [pool.get(PAGE2 // 4 + k, 0) for k in range(12)]}
+        notes["15"] = r15
+
+        def whole(r):
+            return (r["state"] == 4 and r["tries again"] == 0 and r["checks"] > 0 and r["samples"] == r["image"] != {}
+                    and r["directory words wrong"] == 0)
+        facts["15 control: a project with the send pages' second page at its defaults loads its samples, no block twice"] = all(
+            whole(r15[f"defaults, {how}"]) for how in ("LOAD", "power-on"))
+        facts["15 a project with values on the send pages' second page loads its samples, no block twice, and the DSP has the values"] = all(
+            whole(r) and r["page 2"][0] == r["page 2"][6] != 0 and r["page 2"][1:6] != r15["defaults, power-on"]["page 2"][1:6]
+            for r in (r15["values, LOAD"], r15["values, power-on"]))
+
     watch["where"] = "1"
     # 1. migration -------------------------------------------------------------------------
     m.write(ACTIVE, struct.pack(">b", 4))
@@ -371,6 +413,9 @@ def run(cx):
     leg = list_dir(128)
     facts["1b the legacy list's sums known after the power-on load"] = leg is not None and all(leg[1][k] for k in range(3))
 
+    if os.environ.get("POOLS_PAGE2"):                   # (debugging: sections 1 and 15 only)
+        page2()
+        return {"facts": facts, "notes": notes, "ok": False, "stopped": "15"}
     if stop < 2:
         return {"facts": facts, "notes": notes, "ok": False, "stopped": 2}
     watch["where"] = "2"
@@ -882,6 +927,7 @@ def run(cx):
         and r14c.get("queued") == 0 and r14c.get("moved") is False and r14c.get("plays") is True)
     settle()
 
+    page2()
     facts["the DSP never held another project's sample, nor one half sent"] = not watch["bad"] and watch["checked"] > 0
     notes["dsp_watch"] = {"checked": watch["checked"], "bad": watch["bad"], "edit_lag": watch.get("edit_lag", 0)}
     io.pop("log", None)

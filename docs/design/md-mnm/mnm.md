@@ -122,8 +122,8 @@ kinds (is_wr: the type - 4) and the DSP's type lookup follow that one table.)
   render). So on the 11 consonants whose trig reads it (CONS rows 1 2 3 4 7 11 14 16 17 18 20,
   `vo6.AMP_ROWS`), a retrig on a sounding note fades and waits y37 = 0x89 x level blocks, as
   the Monomachine: at full level a fade of about 48 ms, then about 47 ms of silence
-  (test_perc_live). A voice that rested (its sound died away after the DN2's AMP: 64 blocks
-  under -96 dB) starts its next note at level 0, at once (`vo6.REST_CLEAR`,
+  (test_perc_live). A voice that rested (its note over and 64 blocks under -96 dB after the
+  DN2's AMP: [rest-rule.md](../dsp-load/rest-rule.md)) starts its next note at level 0, at once (`vo6.REST_CLEAR`,
   `perc.program._rest_clear`).
   **Known limit:** the level is VO-6's own stand-in, not the DN2's amp envelope. A note during
   the DN2 AMP's audible release (before the voice rests) finds the level full and gets the

@@ -45,6 +45,7 @@ default ../Digitone_II_OS1.12.syx) and DN2_STOCK_DIR (searched for the Digitakt 
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import io
 import json
 import os
@@ -107,12 +108,20 @@ def _zip(files: dict[str, bytes]) -> bytes:
 BESIDE = ("csrc", "scripts")
 
 
+def _source_of(p: pathlib.Path) -> pathlib.Path:
+    """a __pycache__/X.cpython-NNN.pyc -> its X.py; any other path as it is"""
+    if p.parent.name == "__pycache__" and p.suffix == ".pyc":
+        return pathlib.Path(importlib.util.source_from_cache(str(p)))
+    return p
+
+
 def beside_package(touched: set[str], is_file: Callable[[pathlib.Path], bool] = pathlib.Path.is_file
                    ) -> dict[str, pathlib.Path]:
     """the files the build read under BESIDE -> their names in the zip (_root/..., which the worker and ISOLATED
-    copy to the code's parent, where the tree has them); never a __pycache__ file"""
+    copy to the code's parent, where the tree has them); never a __pycache__ file: one stands for its source, the
+    only file Python opens when an earlier run left the cache (1.1.1, 2026-12-19: the zip missed scripts/mt_slot.py)"""
     out = {}
-    for p in map(pathlib.Path, touched):
+    for p in (_source_of(pathlib.Path(t)) for t in touched):
         top = next((d for d in BESIDE if str(p).startswith(str(ROOT / d) + os.sep)), None)
         if top is not None and "__pycache__" not in p.parts and is_file(p):
             out["_root/" + p.relative_to(ROOT).as_posix()] = p

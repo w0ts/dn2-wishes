@@ -9,12 +9,15 @@ rows, since 2026-11-17 in the voice's own frame words as csrc/para/one.c pv_out 
 - PARA off, and a chord of one, play as today, bit for bit; no shadow, no role.
 - A dropped place fades out over FADE_HALVES halves and its block is freed; a new note on the slot (a new chord)
   frees the old chord's blocks and waits for a new row (the row still showing the old chord is not taken again).
+- A note let go while others hold (2026-12-18) is a dropped one to the DSP: it stops alone, the first note's stereo side
+  with it, the others keep their level.
 - More places than the pool holds: the rest are left out (LOST), nothing else changes.
 - The first block after a DSP load zeroes the rows (DDR keeps an earlier boot's).
 """
 
 from __future__ import annotations
 
+import math
 import pathlib
 
 import pytest
@@ -275,6 +278,69 @@ def test_the_leaders_own_note_dropped_fades_and_the_chord_plays_on(engine):
     assert max(abs(flt(w)) for w in out[-1][0][LEAD]) > 0.05
 
 
+def _levels(out, notes, first):
+    """each of NOTES' level in the leader's render from block FIRST on (Hann-windowed, at its fundamental)"""
+    x = [flt(w) for o, _r in out[first:] for w in o[LEAD]]
+    n = len(x)
+    got = {}
+    for m in notes:
+        w = 2 * math.pi * 440.0 * 2 ** ((m - 69) / 12) / 48000
+        re, im = (sum(v * (0.5 - 0.5 * math.cos(2 * math.pi * k / (n - 1))) * f(w * k) for k, v in enumerate(x))
+                  for f in (math.cos, math.sin))
+        got[m] = math.hypot(re, im) / n
+    return got
+
+
+@pytest.mark.parametrize("gone", [0, 1, 2])
+@pytest.mark.parametrize("engine", ENGINES)
+def test_a_note_let_go_stops_alone_and_the_others_keep_their_level(engine, gone):
+    # 2026-12-18 (the User: a note let go stops while the others go on): csrc/para/one.c takes its SOUND, as a dropped
+    # note's; C, E, G with each in turn gone, the first note (the leader's own) too
+    three = {0: (0, True, 1), 1: (4, True, 1), 2: (7, True, 1)}
+    less = {**three, gone: (three[gone][0], False, 1)}
+    notes = [60 + off for off, _s, _q in three.values()]
+    _h, held = chord_run(engine, 90, rows={0: three})
+    _h, out = chord_run(engine, 90, rows={0: three, 10: less})
+    a, b = _levels(held, notes, 24), _levels(out, notes, 24)
+    for k, m in enumerate(notes):
+        assert b[m] < 0.05 * a[m] if k == gone else 0.7 * a[m] < b[m] < 1.5 * a[m], (m, a, b)
+
+
+def test_the_first_notes_side_goes_with_it():
+    # 2026-12-18: ANALOG 2's stereo side (SWRM's copies spread by WDTH) is the first note's alone and does not go through
+    # its fade: let go, it would have played on beside the chord. It fades over the same 6 halves, then there is none
+    # (its flag 0: dnfw.inserts.post.beat adds nothing). Every 12th block renders nothing (the engine's stream is 44.1 kHz:
+    # blocks 1, 13): the row changes at 14
+    from dnfw.perc import live as PL
+    p2 = list(A2.DEFAULTS2)
+    p2[0] = 127                                                          # SWRM: six copies
+
+    def run(drop):
+        h = setup([LEAD], para=3, page2=p2)
+        h.t = LEAD
+        h._half(PM.frame_offset(PM.TYPE_REC[1]), PL.knob_word(127, 127, 0))     # WDTH
+        h.t = 0
+        ready(h)
+        base = A2.SIDE_L2 + A2.SIDE_STRIDE * LEAD
+        sides = []
+        for b in range(24):
+            if b in (0, 14):
+                write_row(h, LEAD, {**CHORD, 0: (0, not (b and drop), 1)})
+            h.mem.put(base + 4 * 33, bits(0.0))                          # (the post-pan pass clears the flag each block)
+            block(h, [LEAD], {LEAD: 60.0}, on=(1 << LEAD) if b == 0 else 0)
+            sides.append((flt(h.mem.get(base + 4 * 33)), [flt(h.mem.get(base + 4 * k)) for k in range(32)]))
+        return sides
+    held, gone = run(False), run(True)
+    assert all(f == 1.0 and max(map(abs, s)) > 0.01 for b, (f, s) in enumerate(held) if b > 1 and b % 12 != 1)
+    assert gone[:14] == held[:14]
+    n = 16 * PARA.FADE_HALVES
+    for b in range(14, 14 + PARA.FADE_HALVES // 2):
+        assert gone[b][0] == 1.0
+        for k, (x, y) in enumerate(zip(gone[b][1], held[b][1])):
+            assert x == pytest.approx(y * (1 - (32 * (b - 14) + k + 1) / n), abs=1e-5), (b, k)
+    assert all(f == 0.0 for f, _s in gone[14 + PARA.FADE_HALVES // 2:])
+
+
 @pytest.mark.parametrize("engine", ENGINES)
 def test_a_new_note_on_the_slot_waits_for_a_new_chord(engine):
     slots = [LEAD]
@@ -337,14 +403,15 @@ def test_chord_after_chord_each_released_to_rest_renders_every_member(engine):
         own = h.mem.get(PARA.OWN + 4 * u)
         block(h, slots, notes, off=1 << u, closed=slots)                  # let go; the AMP closes
         quiet = 0
-        while h.mem.get(rests) < PP.MNM_QUIET_BLOCKS + 2 and quiet < 4 * PP.MNM_QUIET_BLOCKS:
+        while h.mem.get(rests) < PP.MNM_REST_AT and quiet < 4 * PP.MNM_QUIET_BLOCKS:
             block(h, slots, notes, closed=slots)
             quiet += 1
+        block(h, slots, notes, closed=slots)                              # (resting)
         write_row(h, u, {}, live=False)                                   # the ColdFire ends the chord: its row zero
         for _ in range(12):
             block(h, slots, notes, closed=slots)
         seen.append((u, n, bin(own).count("1"), h.mem.get(rests), h.mem.get(PARA.FREE)))
-    assert all(r >= PP.MNM_QUIET_BLOCKS for *_x, r, _f in seen), f"the voice rests between chords: {seen}"
+    assert all(r >= PP.MNM_REST_AT for *_x, r, _f in seen), f"the voice rests between chords: {seen}"
     assert all(o == n - 1 for _u, n, o, _r, _f in seen), f"every member a shadow (slot, notes, shadows, rests, free): {seen}"
     assert all(f == full for *_x, f in seen) and h.mem.get(PARA.LOST) == lost0, f"the pool whole: {seen}"
 
@@ -363,3 +430,52 @@ def test_the_words_fit_the_area(name):
     at = getattr(PARA, name)
     assert PARA.AREA <= at < PARA.AREA + 4 * PARA.WORDS
     assert PARA.WATCH + 4 == PARA.AREA + 4 * PARA.WORDS
+
+
+@pytest.mark.parametrize("ended", [True, False])
+@pytest.mark.parametrize("engine", ENGINES)
+def test_chords_numbered_as_the_coldfire_does_each_get_their_joined_note(engine, ended):
+    # 2026-12-18 (the DN2: in every 16th chord the joined note was missing for its whole length): the chord's number went
+    # 0..15, and once a chord has ended (its row 0) the DSP's CSEQ is 0: a chord numbered 0 after the next note-on was
+    # taken for the one before, never adopted. csrc/para/one.c start() gives 1..15 (emu_para_onevoice.py 37 checks that;
+    # this is the DSP's side); here 34 chords with those numbers, the joined note's through all 16, each ended before the
+    # next or still live at it
+    h = setup([LEAD], para=3, engine=engine)
+    ready(h)
+    for i in range(34):
+        chord, place = i % 15 + 1, i & 15
+        write_row(h, LEAD, {0: (0, True, place)}, seq=chord)
+        block(h, [LEAD], {LEAD: 60.0}, on=1 << LEAD)
+        write_row(h, LEAD, {0: (0, True, place), 1: (4, True, place)}, seq=chord)
+        block(h, [LEAD], {LEAD: 60.0})
+        assert h.mem.get(PARA.CSEQ + 4 * LEAD) == PARA.C_VALID | chord, i
+        playing = [m for m in (h.mem.get(PARA.block_at(b) + 4 * PARA.META) for b in range(PARA.POOL_N))
+                   if m & PARA.M_USE and not m >> PARA.M_FADE & 7]
+        assert len(playing) == 1, (i, [hex(m) for m in playing])
+        assert (playing[0] >> PARA.M_CSEQ & 15, playing[0] >> PARA.M_PSEQ & 15) == (chord, place)
+        if ended:
+            write_row(h, LEAD, {}, seq=0, live=False, lead_note=0)
+            block(h, [LEAD], {LEAD: 60.0})
+            assert h.mem.get(PARA.CSEQ + 4 * LEAD) == 0
+    assert h.mem.get(PARA.LOST) == 0
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+def test_a_held_chord_turned_down_keeps_playing_with_its_first_note_let_go(engine):
+    """2026-12-19 (the rest rule, docs/design/dsp-load/rest-rule.md): VOL at 0 under a held chord whose first note has been
+    let go. The leader's own note is out, its chord is not: its voice's peak is the chord's (the members are added before
+    its filter), so the slot never counts towards a rest, and the chord is there when VOL comes back"""
+    h = setup([LEAD], para=3, engine=engine)
+    ready(h)
+    peak = h.L.md.state + 1024 * LEAD + 4 * MDK.VW["peak"]
+    count = h.L.md.mnm.scratch + PP.RESTS_OFF + 4 * LEAD
+    let_go = {0: (0, False, 1), **{k: v for k, v in CHORD.items() if k}}
+    for b in range(120):
+        if b in (0, 10):
+            write_row(h, LEAD, CHORD if b == 0 else let_go)
+        h.mem.put(PP.AMP_LEVEL + PP.AMP_STRIDE * LEAD, bits(-1.0))       # its AMP envelope open all along
+        down = b >= 12
+        out, _roles = block(h, [LEAD], {LEAD: 60.0}, on=(1 << LEAD) if b == 0 else 0, closed=[LEAD] if down else ())
+        if b > 20:
+            assert h.mem.get(count) == 0 and flt(h.mem.get(peak)) > PP.MNM_QUIET_LEVEL, b
+    assert max(abs(flt(x)) for x in out[LEAD]) > 1e-3

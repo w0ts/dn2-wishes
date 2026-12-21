@@ -466,3 +466,44 @@ def test_a_hand_turn_is_small_records_apart():
     assert [e.value for e in plain] == [-10]              # a plain turn stays one record
     pushed, _ = K.turn_events(0, 9, push=True, hand=True)
     assert pushed[0].kind == P.PRESS and [e.value for e in pushed[1:]] == [4, 4, 1]
+
+
+# --- remote turns past stock's knob rest (devtest.c dt_knob, 2026-12-17) ------------------------------
+
+def test_a_turn_is_encoded_as_the_firmware_takes_it():
+    """one record per ENC_STEP counts, the firmware's own limit (devtest.c ENC_MAX), encoder codes 0..8"""
+    text = DEVTEST.read_text()
+    assert int(re.search(r"#define ENC_MAX (\d+)", text).group(1)) == K.ENC_STEP
+    ev, total = K.turn_events(K.encoder_of("B"), +5)
+    assert [(e.kind, e.code, e.at_ms, e.value) for e in ev] == [(P.ENCODER, 1, 0, 5)] and total == K.ENC_GAP_MS
+    assert P.args_key(ev).hex() == "01" + "0201" + "0000" + "0005"               # KEY: 1 event, ENCODER B, at 0, +5
+    assert P.args_key([P.Event(P.ENCODER, 8, 0, -3)]).hex() == "01" + "0208" + "0000" + "fffd"   # LEVEL -3
+    big, _ = K.turn_events(0, 70)
+    assert [e.value for e in big] == [30, 30, 10] and [e.at_ms for e in big] == [0, K.ENC_GAP_MS, 2 * K.ENC_GAP_MS]
+    assert K.encoder_of("LEVEL") == 8 and int(re.search(r"code > (\d+) \|\|", text).group(1)) == 8
+
+
+def test_the_turn_capability_is_the_knob_steps_jump_to_dt_knob():
+    """CAP_TURN is set at run time, only when the knob step's entry (0x4011364e) holds `jmp dt_knob`; the knob step's
+    LEVEL encoders 8 and 9 are both marked"""
+    text = DEVTEST.read_text()
+    assert re.search(r"#define KNOB_STEP_AT 0x4011364Eu", text)
+    caps = re.search(r"static u32 caps_now\(void\).*?\n\}", text, re.S).group(0)
+    assert "e[0] == 0x4Eu && e[1] == 0xF9u && to == (u32)dt_knob ? CAP_TURN" in caps
+    assert "put32(rp + r, caps_now());" in text
+    mark = re.search(r"static void turn_mark\(u32 code\).*?\n\}", text, re.S).group(0)
+    assert "turn_at[code < 8u ? code : 8u] = now;" in mark and "turn_at[9] = now;" in mark
+
+
+def test_a_turn_warns_once_on_a_build_without_turn():
+    said: list[str] = []
+    k = K.Keys(chan(faults=("no_turn",)), log=None, warn=said.append)
+    k.arm()
+    k.turn("A", +5)
+    k.turn("A", -5)
+    assert said == [K.NO_TURN_WARNING]
+    quiet: list[str] = []
+    k2 = K.Keys(chan(), log=None, warn=quiet.append)
+    k2.arm()
+    k2.turn("A", +5)
+    assert quiet == [] and k2.turns_move()

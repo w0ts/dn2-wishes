@@ -418,7 +418,7 @@ def scenario_para(a, report, sym):
     m = setup(a.build, a.snapshot)
     kit = m.long(MO.KIT)
     owner = 0x80005308
-    stop_all, period_at = 0x4058E550, 0x402A132C           # (csrc/para/one.c STOP_ALL, PERIOD)
+    stop_all, period_at = 0x4058F550, 0x402A132C           # (csrc/para/one.c STOP_ALL, PERIOD)
     held_, used, sound_, timed = 0x02, 0x01, 0x04, 0x08    # one.h PV_HELD, PV_USED, PV_SOUND, PV_TIMED
     places = 10
     chord_size = 8 + places * 16                       # one.h pv_chord: heads at 8 + 4 k; len, age, born at 48, 88, 128 + 4 k

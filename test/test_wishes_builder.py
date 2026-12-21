@@ -135,6 +135,16 @@ def test_the_zip_carries_the_files_the_build_reads_beside_the_package(WB):
                      "_root/scripts/mt_slot.py": root / "scripts" / "mt_slot.py"}
 
 
+def test_a_file_read_from_its_bytecode_cache_is_zipped(WB):
+    """1.1.1, 2026-12-19: with scripts/__pycache__ filled by an earlier run Python opens only mt_slot's .pyc, and the zip
+    came without mt_slot.py. The cached file stands for its source; a .pyc whose source is gone gives nothing."""
+    root = WB.ROOT
+    cache = root / "scripts" / "__pycache__"
+    names = WB.beside_package({str(cache / "mt_slot.cpython-315.pyc"), str(cache / "gone.cpython-315.pyc")},
+                              is_file=lambda p: p.name in ("mt_slot.py", "mt_slot.cpython-315.pyc"))
+    assert names == {"_root/scripts/mt_slot.py": root / "scripts" / "mt_slot.py"}
+
+
 def test_the_guest_checks_files_are_zipped(WB):
     """what guestfit reads outside the package (the kit, the headers) is what beside_package keeps"""
     sys.path.insert(0, str(ROOT / "src"))

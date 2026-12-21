@@ -12,7 +12,9 @@ return at 0x1c1d18, run on the stock section 7 and on the build, block after blo
    access alike).
 3. The switches: FDN8 -> stock clears the stock reverb's buffers (22 blocks, silent), after
    which the stock reverb on silence gives exactly what a stock reverb that never had input
-   gives; stock -> FDN8 again clears the ring, after which FDN8 on silence gives exact zeros.
+   gives (2026-12-17: the last clearing block also clears its other words that hold sound and S9,
+   dnfw.fdn8.ref.STOCK_SOUND), and the clear changes no other word of its state; stock -> FDN8 again
+   clears the ring, after which FDN8 on silence gives exact zeros.
 4. TYPE = LONG (2, the longer lines): from FDN8 (the ring cleared, its table copied), each
    block's output is the reference's, bit for bit, and the ring word for word.
 """
@@ -35,7 +37,18 @@ PAR, IO = 0x257918, 0x257E6C
 BUF = 0x83F00000                 # the test's own buffers (DDR, used by nothing)
 INL, INR, OUTL, OUTR, PAIRI, PAIRO = (BUF + k * 0x100 for k in range(6))
 MARK = 0x7FC00001                # a NaN marker: every output word must be written
+ALIAS = 0x28000000
+# (2026-12-17, family 6) the stock reverb stores its output pair through modified pointers, which the emulator puts at the
+# byte-scaled alias (alias() below, as the stock delay's: sharc_xdly_step.alias). Until then call() read only OUTL / OUTR:
+# every "stock reverb" word it compared was the marker itself. STOCK_FILL: the pair before a stock call (as the delay's)
+STOCK_FILL = 0
 REGS = {f"R{k}": (0x01010101 * (k + 3)) & 0xFFFFFFFF for k in range(16)}
+
+
+def alias(a: int) -> int:
+    """where the emulator puts what the stock reverb stores at A (measured 2026-12-17: 32 words at 0x37c00800 for OUTL
+    0x83f00200, at 0x37c00c00 for OUTR; on the unit both are the one place)"""
+    return (ALIAS + 4 * a) & 0xFFFFFFFF
 
 
 def fb(x) -> int:
@@ -68,15 +81,16 @@ def script(n_stock=40, n_fdn=230, seed=7):
     return out
 
 
-def call(M5, r0, tw, inl, inr, par, pokes=None):
+def call(M5, r0, tw, inl, inr, par, pokes=None, fill=MARK):
     m2, fx = M5.m2, M5.fx
     r = r0.fresh_call(SITE, regs={**REGS, "R4": FR.STOCK_STATE, "R8": PAR, "R12": IO})
     m2.poke(r.state, FP.TYPE_WORD, tw & 0xFFFFFFFF)
     for k in range(32):
         m2.poke(r.state, INL + 4 * k, fb(inl[k]))
         m2.poke(r.state, INR + 4 * k, fb(inr[k]))
-        m2.poke(r.state, OUTL + 4 * k, MARK)
-        m2.poke(r.state, OUTR + 4 * k, MARK)
+        for base in (OUTL, OUTR):
+            m2.poke(r.state, base + 4 * k, fill)
+            m2.poke(r.state, alias(base) + 4 * k, fill)
     for a, v in ((IO, 32), (IO + 4, PAIRI), (IO + 12, PAIRO), (PAIRI, INL), (PAIRI + 4, INR),
                  (PAIRO, OUTL), (PAIRO + 4, OUTR)):
         m2.poke(r.state, a, v)
@@ -88,8 +102,14 @@ def call(M5, r0, tw, inl, inr, par, pokes=None):
     entry = dict(r.state.uregs)
     before = dict(r.state.overlay)
     how = fx.run(r, 3_000_000, fx.Fixups(), stop_at=[BACK])
-    out = ([m2.word(r.state, OUTL + 4 * k) or 0 for k in range(32)],
-           [m2.word(r.state, OUTR + 4 * k) or 0 for k in range(32)])
+
+    def word(base, k):
+        w = m2.word(r.state, base + 4 * k) or 0
+        if w != fill:
+            return w
+        v = m2.word(r.state, alias(base) + 4 * k)       # (0 is a value written there: never `or MARK`)
+        return fill if v is None else v
+    out = ([word(OUTL, k) for k in range(32)], [word(OUTR, k) for k in range(32)])
     wrote = {a for a in r.state.overlay if r.state.overlay.get(a) != before.get(a)}
     return r, how, out, entry, wrote
 
@@ -113,12 +133,13 @@ def run(M5, snap, m2mach, m5img, stock_img) -> dict:
     # 1. TYPE = stock: build vs stock image
     rs, rb = M5.init_on(snap, m2mach, stock_img), M5.init_on(snap, m2mach, m5img)
     same_out = same_regs = no_stray = ok = True
-    stock_ddr, stray = set(), set()
+    stock_ddr, stray, stock_ear = set(), set(), F32.Ear()
     cost_stock = []
     for b in range(n_stock):
         tw, inl, inr, par = seq[b]
-        rs, hs, os_, _, ws = call(M5, rs, tw, inl, inr, par)
-        rb, hb, ob, _, wb = call(M5, rb, tw, inl, inr, par)
+        rs, hs, os_, _, ws = call(M5, rs, tw, inl, inr, par, fill=STOCK_FILL)
+        rb, hb, ob, _, wb = call(M5, rb, tw, inl, inr, par, fill=STOCK_FILL)
+        stock_ear.hear(os_[0] + os_[1])
         ok &= hs[0] == "stop" and hb[0] == "stop"
         same_out &= os_ == ob
         same_regs &= rs.state.uregs == rb.state.uregs
@@ -134,6 +155,8 @@ def run(M5, snap, m2mach, m5img, stock_img) -> dict:
     outside = sorted(o for o in stock_ddr if not any(lo <= o < hi for lo, hi in FR.STOCK_BUFS))
     checks["TYPE stock: both images make the call and come back to the bus"] = ok
     checks["TYPE stock: every output word as the stock reverb's (40 blocks: noise, an impulse, knobs moved)"] = same_out
+    checks["TYPE stock: the stock reverb is heard (over 200 words not 0), finite"] = stock_ear.ok(200)
+    numbers["TYPE stock: the stock reverb's words"] = repr(stock_ear)
     checks["TYPE stock: every register at the return as stock's"] = same_regs
     checks["TYPE stock: every word written as stock's, but FDN8's own state words"] = no_stray
     numbers["stock: instructions per block (stock image, build): min, max"] = (
@@ -230,25 +253,39 @@ def run(M5, snap, m2mach, m5img, stock_img) -> dict:
     # 3. the switches, on silence
     z = [0.0] * 32
     par = seq[-1][3]
-    peak_after, clear_blocks = 0.0, 0
+    after, fresh, clear_blocks, cost_sw, stray_sw = [], [], 0, [], set()
+    S0 = FR.STOCK_STATE
+    STOCK_END = 0x8005912C                       # (the stock delay's state starts there: dnfw.xdly.design.STOCK_STATE)
+    allowed = [(S0 + lo, S0 + hi) for lo, hi in FR.STOCK_BUFS] + [(S0 + o, S0 + o + 4 * n) for o, n in FR.STOCK_SOUND]
     for b in range(60):
-        rb, hb, ob, _, _ = call(M5, rb, 0x100, z, z, par)
-        want = ref.block(0x100, z, z, [np.float32(x) for x in par])
+        want = ref.block(0x100, z, z, [np.float32(x) for x in par])     # (the model first: which fill)
+        rb, hb, ob, _, wb = call(M5, rb, 0x100, z, z, par, fill=MARK if want != "stock" else STOCK_FILL)
         if want != "stock":
             clear_blocks += 1
+            cost_sw.append(hb[2])
+            # 2026-12-17 (fdn8clear): the clear changes no word of the stock reverb's state but its buffers and the
+            # words that hold sound (ref.STOCK_SOUND): never a coefficient, length or pointer
+            stray_sw |= {a & ~3 for a in wb if S0 <= a < STOCK_END and not any(lo <= a < hi for lo, hi in allowed)}
             checks.setdefault("switch to stock: silent while its buffers clear", True)
             checks["switch to stock: silent while its buffers clear"] &= all(w == 0 for w in ob[0] + ob[1])
         else:
-            peak_after = max([peak_after] + [abs(bf(w)) for w in ob[0] + ob[1]])
+            after.extend(bf(w) for w in ob[0] + ob[1])
     rf = M5.init_on(snap, m2mach, stock_img)
-    fresh_peak = 0.0
     for b in range(60 - clear_blocks):
-        rf, hf, of, _, _ = call(M5, rf, 0x100, z, z, par)
-        fresh_peak = max([fresh_peak] + [abs(bf(w)) for w in of[0] + of[1]])
+        rf, hf, of, _, _ = call(M5, rf, 0x100, z, z, par, fill=STOCK_FILL)
+        fresh.extend(bf(w) for w in of[0] + of[1])
+    # NaN in either run fails (M5.V.peak is NaN on any non-finite sample; NaN <= x is False)
+    peak_after, fresh_peak = M5.V.peak(after), M5.V.peak(fresh)
     numbers["switch to stock: clearing blocks; then the stock reverb's peak on silence (build, a stock "
             "reverb that never had input)"] = (clear_blocks, peak_after, fresh_peak)
     checks["switch to stock: 22 clearing blocks, then no old tail (the peak on silence as a fresh stock "
            "reverb's)"] = clear_blocks == FR.STOCK_WORDS // FR.CHUNK and peak_after <= fresh_peak
+    checks["switch to stock: the clear changes only the stock reverb's buffers and its words that hold sound"] = (
+        not stray_sw)
+    numbers["switch to stock: stock state words the clear changed outside those (first 8)"] = sorted(map(hex, stray_sw))[:8]
+    numbers["switch to stock: instructions per clearing block: min, max, the last (it clears STOCK_SOUND and S9)"] = (
+        min(cost_sw), max(cost_sw), cost_sw[-1])
+    numbers["switch to stock: the reference's sound clears, S9 zeroed"] = (len(ref.sound_cleared), ref.s9_zeroed)
     zeros = True
     for b in range(40):
         rb, hb, ob, _, _ = call(M5, rb, 0, z, z, par)

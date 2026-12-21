@@ -260,3 +260,19 @@ line compared, text and details, part by part; s2 against s2a + s2b + s2c, b's l
   process) after 9 checks; the split step FAILs with the RAM guard's message (a part's trap is the step's), and
   each part, a process of its own, reports its own failures and its own guard trap: a and b EQUAL, e's lines begin
   with the one process's two and go on. No part passed in the split; the split shows more failures, never fewer.
+
+## 2026-12-19: the final run repeats nothing it already knows
+
+1.1.1's first gate (bb68d02d) took about 8 hours: every step alone, then a final run of about 4 hours of its own. Two
+steps made up 3.7 hours of that final run, both repeated although nothing they read had changed:
+
+- **`flexlag`, a feature step with a known failure (10,313 s).** Only passes were kept, so a known failure ran again.
+  `ship_gate.cached` now keeps a feature step's failure under its own name (`FAILED_AS`). While every input is
+  byte-identical the final run reports that same failure again, as a known issue. It is never reported as a pass, and
+  the step runs again when one input differs. A failure of the RAM guard, the code guard or a wild read is never kept
+  and always blocks; until now a wild read in a feature step did not block.
+- **The unit tests (3,144 s).** They run programs the trace cannot account for (clang, node, sh), so their temporary
+  folder stays in the record, which never matches: they run in both. They used two workers;
+  `$DNFW_GATE_UNIT_JOBS` sets the number (default 2). It is part of the reuse key.
+
+The controls are in `test/test_gate_known_failure.py`.

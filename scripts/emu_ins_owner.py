@@ -24,6 +24,10 @@ play): ACTIVE_PROJECT is its result. What it checks (each a key of the result's 
    5 and 128 written, both owner 5; LOAD 3 then LOAD 5: the saved edit; a power-on with 5: the saved edit;
 7. NEW (slot -1): every slot OFF, record 128 written once, owner -1; a power-on with -1: OFF (record 128); a power-on
    with 5: 5's saved record (a load counted each time: OFF is also the boot's own);
+9. (2026-12-19, the DN2: FUZZ, TAPE and DIST on T1-T3 after START NEW) another firmware's unsaved project held
+   (mt112_armed 1) and record 128 its inserts, owner -1 like the live empty project: every slot OFF, an edit while
+   held not written, record 128 byte for byte as it was; held to the next power-on: the same; START NEW (armed 0):
+   record 128 written once, the live inserts; a power-on with -1: those; held again and LOAD 5: 5's, written once;
 8. no more +Drive writes than before (LOAD 1, edit 1, SAVE 2, NEW 1, power-on 0) and every one in the records.
 """
 
@@ -168,9 +172,10 @@ def run(cx):
         put("smp_periods", i32("smp_periods") + SETTLE + 10)
         poll()
 
-    def power_on(active):
+    def power_on(active, armed=0):
         """what our first UI pass meets after stock's boot restored project ACTIVE"""
         m.write(ACTIVE, struct.pack(">b", active))
+        put("mt112_armed", armed)
         m.write(syms["ins_sel"], bytes(32))
         m.write(syms["ins_mod"], bytes(32))
         for name in ("smp_pj_loads", "smp_pj_news", "smp_pj_begins", "smp_pj_ends"):
@@ -276,6 +281,41 @@ def run(cx):
     facts["7 NEW: every slot OFF, record 128 written once, owner -1; a power-on with -1: OFF; with 5: 5's saved"] = (
         an == -1 and in_new == want({}) and len(w7) == 1 and owner_of(WORK) == own(-1) and in_newp == want({})
         and not w7b and l7 == 1 and in_5 == want(edited))
+
+    # 9. another firmware's unsaved project held at power-on
+    def work():
+        return tuple(disk.get(BASE + 2 * WORK + c) for c in range(2))
+
+    disk[BASE + 2 * WORK], disk[BASE + 2 * WORK + 1] = record(WORK, 90, tape, -1), record(WORK, 89, tape, -1)
+    theirs = work()
+    w9 = power_on(-1, armed=1)
+    in_held = inserts()
+    n = len(wlog)
+    mine = {(0, 0): (3, 77, 10, 20, 30, 40, 50, 60)}
+    edit(mine)
+    w9e, in_edit = writes_since(n), inserts()
+    again = power_on(-1, armed=1)
+    kept = work() == theirs
+    edit(mine)
+    n = len(wlog)
+    put("mt112_armed", 0)                                      # START NEW (boot112.c release)
+    poll()
+    w9n, in_start = writes_since(n), inserts()
+    w9p = power_on(-1)
+    in_after = inserts()
+    disk[BASE + 2 * WORK], disk[BASE + 2 * WORK + 1] = theirs
+    power_on(-1, armed=1)
+    n = len(wlog)
+    os_load(5)
+    put("mt112_armed", 0)                                      # (the release, after stock's LOAD)
+    poll()
+    w9l, in_load = writes_since(n), inserts()
+    notes["9"] = {"held": {t: v for t, v in in_held.items() if v[0]}, "writes": [w9, w9e, again, w9n, w9p, w9l], "kept": kept}
+    facts["9 another firmware's unsaved project held: every slot OFF, its record 128 neither loaded nor written"] = (
+        in_held == want({}) and in_edit == want(mine) and not (w9 or w9e or again) and kept)
+    facts["9 START NEW: record 128 written once with the live inserts; they are back at the next power-on"] = (
+        len(w9n) == 1 and in_start == want(mine) and in_after == want(mine) and not w9p)
+    facts["9 LOAD 5 instead: 5's inserts, record 128 written once"] = in_load == want(edited) and len(w9l) == 1
 
     # 8. where it wrote
     out = [hex(s) for s, _ in wlog if not BASE <= s < MARK]

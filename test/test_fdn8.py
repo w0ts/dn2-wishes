@@ -206,3 +206,44 @@ def test_model_is_the_reference_mapped_size():
         size = (88 + (b % 40)) / 127.0 if b >= 44 else 0.5
         par = [np.float32(x) for x in (0.0, min(size, 1.0), 0.3, 0.5, 0.0, 1.0)]
         assert call(m, tw, inl, list(inl), par) == as_bits(r.block(tw, inl, list(inl), par)), f"block {b}"
+
+
+def test_switch_to_stock_clears_its_sound():
+    """2026-12-17 (fdn8clear): FDN8 -> stock clears the four buffers (22 blocks, silent) and, in the last block only,
+    the stock reverb's words that hold sound outside them (ref.STOCK_SOUND) and PEy's S9; every neighbour of those
+    words (coefficients, lengths, pointers) keeps its value; the reference records the same clear"""
+    m, r = mem0(), R.Ref()
+    S, mark = P.STOCK_STATE, 0x3F123456
+    sound = {S + o + 4 * k for o, n in R.STOCK_SOUND for k in range(n)}
+    near = {S + o - 4 for o, _n in R.STOCK_SOUND} | {S + o + 4 * n for o, n in R.STOCK_SOUND}
+    assert not near & sound
+    bufs = [S + a + 4 * k for a, b in R.STOCK_BUFS for k in (0, (b - a) // 8, (b - a) // 4 - 1)]
+    for a in sound | near | set(bufs):
+        m.put(a, mark)
+    z, par = [0.0] * 32, [np.float32(x) for x in (0.1, 0.6, 0.3, 0.5, 0.0, 1.0)]
+    for _ in range(40):                              # FDN8 (its ring cleared, then playing silence)
+        assert not isinstance(call(m, 0, z, z, par), str)
+    n_clear = 0
+    while True:
+        m.put(P.TYPE_WORD, 0x100)
+        for k in range(32):
+            m.put(INL + 4 * k, 0)
+            m.put(INR + 4 * k, 0)
+        m.put(P.C["went"], 0)
+        went, p = P.run(m, {4: P.STOCK_STATE, 8: PAR, 12: IO})
+        if went == "stock":
+            break
+        n_clear += 1
+        last = m.get(P.C["clr"]) == 0
+        assert all(m.get(a) == (0 if last else mark) for a in sound), f"block {n_clear}"
+        if last:
+            assert p.s[9] == 0
+    assert n_clear == R.STOCK_WORDS // R.CHUNK == 22
+    assert all(m.get(a) == 0 for a in bufs) and all(m.get(a) == mark for a in near)
+    # the reference: the same switch asks for the same words, once
+    for _ in range(3):
+        r.block(0, z, z, par)
+    for _ in range(n_clear):
+        assert r.block(0x100, z, z, par) != "stock"
+    assert r.block(0x100, z, z, par) == "stock"
+    assert r.sound_cleared == [(S + o, n) for o, n in R.STOCK_SOUND] and r.s9_zeroed == 1

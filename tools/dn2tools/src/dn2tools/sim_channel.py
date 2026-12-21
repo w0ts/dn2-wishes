@@ -212,7 +212,7 @@ class ChannelSim:
                 self.id_asked_at = self.clock()
             ready = self.clock() - self.id_asked_at >= 0.2
             crc = zlib.crc32(SIM_CODE) if ready else 0
-            return P.OK, (b"DTB1" + struct.pack(">HBBIBBBB", 1, 0x01, 0x12, 0x1FFF | (0 if "no_mon" in self.faults else 0x2000), len(SWITCHES), 128, 64, 8)
+            return P.OK, (b"DTB1" + struct.pack(">HBBIBBBB", 1, 0x01, 0x12, 0x1FFF | (0 if "no_mon" in self.faults else 0x2000) | (0 if "no_turn" in self.faults else 0x4000), len(SWITCHES), 128, 64, 8)
                           + b"sim".ljust(16, b"\0") + struct.pack(">IB", 1000, self.remote) + SIM_VERSION.ljust(8, b"\0")
                           + struct.pack(">IIIBII", SIM_CODE_LO, len(SIM_CODE), crc, ready, 26_400, 3_300))
         if cmd == P.SWITCH:

@@ -88,6 +88,27 @@
  * the page stays after the release (dropped: no TEMPO screen); NO, a page key or a double tap turn both off. With the
  * meter off the 1 s and 6 s holds are as above.
  *
+ * 2026-12-15 (the User: a double press on [PRESET] opens the preset list): the first tap opens stock's PRESET / KIT
+ * menu (stock acts on the release); a second press within PDTAP_TICKS (0.3 s) of that tap's release calls the menu's
+ * own LOAD (what its YES does on LOAD), which opens the list "LOAD PRESET > TRACK n" over the menu. 2026-12-16 (the
+ * User: "double preset: NO should not go back one level, but go directly back to the previous screen"): NO in a list
+ * opened this way closes the menu too, so the screen is the one before the first press. Stock 1.12, measured in the
+ * emulator: the list is a view of its own over the menu's; its NO closes the list alone (View::close 0x4011cb3e, from
+ * 0x40117b5e) and the menu is up again; the menu's NO closes the menu (View::close, from 0x4008c966) and the screen
+ * before is back; the screen drops closed views once it has handled a key. So on the list's NO, ovw_key calls the same
+ * View::close on the menu and lets the NO go on to stock: the one key closes both. A list opened the stock way (PRESET,
+ * then YES) is stock's: its NO goes back to the menu.
+ * 2026-12-17 (the User: "preset button double press: yes should also go back to previous screen (like no)"): YES in a
+ * list opened this way loads the preset exactly as stock's YES does, and then the screen before the first press is
+ * back too. Stock 1.12, measured in the emulator: YES's press only plays the row's preset (a C4 note while held); the
+ * load is on YES's release (0x400a7f0a, from the list's key handler), which pushes stock's notice "LOADED 'NAME'" (a
+ * view of its own, about 2 s) and closes the list (View::close from 0x400a82c2); the screen drops the list at the end
+ * of that key and the menu is under the notice. Other ends of that release leave the list up with a message ("N/A ON
+ * THIS TRACK", "NO MIDI PRESETS IN POOL", 0x400a806c / 0x400a7f70); FUNC + YES loads nothing (measured). So ovw_key
+ * notes a YES let go on such a list with FUNC up, and ovw_poll, once the list has left the screen, closes the menu and
+ * has the screen drop it (its own 0x4011dce0) in the same UI pass, before the next draw: the notice over the screen
+ * before. A YES that leaves the list up, and any other key first, change nothing. PRESET, YES, YES is stock's: the menu.
+ *
  * rec.c smp_ui_pop calls ovw_key before its own "key we took" bookkeeping (FX's release must reach us); page.c wr_poll
  * calls ovw_poll, wr_screen ovw_draw over everything of ours (the system meter's corner, FUNC held, comes after). */
 typedef unsigned int u32;
@@ -133,6 +154,14 @@ typedef unsigned char u8;
 #define PRESET_LOAD   ((void (*)(u32))0x4008AF7Au)                /* (menu view): what the menu's YES does on LOAD (its key
                                                                    * handler 0x4008c78e, cursor view+88 = 0; the jump table's
                                                                    * first entry, 0x4008c914) -> opens "LOAD PRESET > TRACK n" */
+#define PRESET_LIST_VT 0x401EE154u                                /* that list's view's vtable (measured, stock 1.12) */
+#define VIEW_CLOSE    ((void (*)(u32))0x4011CB3Eu)                /* View::close(view): what the menu's own NO calls (0x4008c966);
+                                                                   * the screen drops the view afterwards */
+#define K_NO          12u
+#define K_YES         10u
+#define SCREEN_DROP   ((void (*)(void *))0x4011DCE0u)             /* (screen): the screen drops its closed views (what it calls
+                                                                   * after a key that closed one, 0x4011ddda, and in its own
+                                                                   * update when a view closed itself, 0x4011e2fa) */
 #define REDRAW_TICKS  30u                                         /* the overview drawn again: FUL, the loads (4 a s) */
 #define MIX_REDRAW_TICKS 12u                                      /* the MIXER overview: 10 a second (its levels' rate) */
 #define REPLAY_TICKS  60u                                         /* a played tap not seen in half a second: given up */
@@ -187,6 +216,11 @@ static int preset_tapped D = 0;          /* the last [PRESET] item was a plain t
 static u32 preset_rel_at D = 0;          /* ... its release, in ticks */
 static int preset_open_due D = 0;        /* a double press: the list is opened at the next UI pass (ovw_poll) */
 u32 ovw_preset_dbl D = 0;                /* (the checks) double presses that opened the preset list */
+static u32 dbl_menu D = 0;               /* (2026-12-16) the menu under a list a double press opened, ... */
+static u32 dbl_list D = 0;               /* ... that list's view */
+u32 ovw_preset_back D = 0;               /* (the checks) NOs on such a list that closed the menu too */
+static int dbl_yes D = 0;                /* (2026-12-17) YES let go on such a list, FUNC not held: stock loads on that release */
+u32 ovw_preset_yes D = 0;                /* (the checks) YESes on such a list that loaded, the menu closed too */
 u32 ovw_tempo_opens D = 0, ovw_preset_opens D = 0;   /* (the checks) long [TEMPO], long [PRESET] */                  /* (the checks) FUNC + MOD taps played */
 
 static u32 ticks_since(u32 at)
@@ -303,18 +337,90 @@ static void tempo_release(int drop)
     tempo_second = 0;
 }
 
-/* the screen's top view when it is the PRESET / KIT menu, else 0 (the same walk as tune.c's tn_kb_up) */
-static u32 preset_menu(void)
+static int ram_ptr(u32 p)
+{
+    return p >= 0x44000000u && p < 0x48000000u && !(p & 1u);
+}
+
+/* the screen's top view, else 0 (the same walk as tune.c's tn_kb_up) */
+static u32 top_view(void)
 {
     extern void *wr_screen_obj;
     u32 s = (u32)wr_screen_obj;
-    if (s < 0x44000000u || s >= 0x48000000u || (s & 1u))
+    if (!ram_ptr(s))
         return 0;
     u32 node = *(volatile u32 *)(s + 28);
-    if (node < 0x44000000u || node >= 0x48000000u || (node & 1u) || node == s + 20)
+    if (!ram_ptr(node) || node == s + 20)
         return 0;
     u32 v = *(volatile u32 *)(node + 8);
-    return v >= 0x44000000u && v < 0x48000000u && !(v & 1u) && *(volatile u32 *)v == PRESET_MENU_VT ? v : 0;
+    return ram_ptr(v) ? v : 0;
+}
+
+/* the top view when its vtable is VT, else 0 */
+static u32 top_of(u32 vt)
+{
+    u32 v = top_view();
+    return v && *(volatile u32 *)v == vt ? v : 0;
+}
+
+/* the top view when it is the PRESET / KIT menu, else 0 */
+static u32 preset_menu(void)
+{
+    return top_of(PRESET_MENU_VT);
+}
+
+/* view V is in the screen's list of views (measured, stock 1.12: from the node at screen + 24 through each node's +4,
+ * the top view first, to the head at screen + 20; the view at node + 8) */
+static int on_screen(u32 v)
+{
+    extern void *wr_screen_obj;
+    u32 s = (u32)wr_screen_obj;
+    if (!ram_ptr(s))
+        return 0;
+    u32 node = *(volatile u32 *)(s + 24);
+    for (int n = 0; n < 32 && ram_ptr(node) && node != s + 20; n++, node = *(volatile u32 *)(node + 4))
+        if (*(volatile u32 *)(node + 8) == v)
+            return 1;
+    return 0;
+}
+
+/* (2026-12-16) ovw_key, NO pressed on a list a double press opened (the list the top view): the menu under it is
+ * closed (View::close, as the menu's own NO) before the NO goes on to stock, which closes the list. The screen drops
+ * closed views after it has handled a key (measured: a View::close from ovw_poll left the menu up, closed, until the
+ * next key), so both go with this NO and the screen before the double press is back */
+static void preset_back(void)
+{
+    if (top_view() == dbl_list && on_screen(dbl_menu) && *(volatile u32 *)dbl_menu == PRESET_MENU_VT) {
+        VIEW_CLOSE(dbl_menu);
+        ovw_preset_back++;
+    }
+    dbl_menu = dbl_list = 0;
+}
+
+/* (2026-12-17) ovw_poll, after a YES let go on a list a double press opened (dbl_yes): once the list has left (stock's
+ * load on that release closes it, and the screen drops it at the end of that key), the menu under it is closed and
+ * dropped at once, so the screen before the double press is drawn next, with stock's "LOADED" notice over it. While the
+ * list is still on the screen nothing happens: the load runs UI passes of its own before it closes the list, and a YES
+ * that leaves the list up (stock's message on it) keeps the menu. Any new key press ends the wait (ovw_key) */
+static void preset_yes_back(void *screen)
+{
+    if (!dbl_yes || !dbl_list || on_screen(dbl_list))
+        return;
+    dbl_yes = 0;
+    if (on_screen(dbl_menu) && *(volatile u32 *)dbl_menu == PRESET_MENU_VT) {
+        VIEW_CLOSE(dbl_menu);
+        SCREEN_DROP(screen);
+        dirty();
+        ovw_preset_yes++;
+    }
+    dbl_menu = dbl_list = 0;
+}
+
+/* ovw_poll: the list gone another way (a page key, ...): forgotten */
+static void preset_forget(void)
+{
+    if (dbl_list && !on_screen(dbl_list))
+        dbl_menu = dbl_list = 0;
 }
 
 /* VOICE, PRESET, TEMPO (stock's: every item goes on but the release of a hold that showed the overview, the big
@@ -464,6 +570,13 @@ int ovw_key(const u8 *it, u32 code, u32 flags)
         tempo_tapped = 0;                /* another key or a knob between two [TEMPO] taps: not a double tap */
     if (it[0] == IT_KNOB || (it[0] == IT_KEY && down && !(flags & F_REPEAT) && code != K_PRESET))
         preset_tapped = 0;               /* ... and between two [PRESET] taps */
+    if (it[0] == IT_KEY && down && !(flags & F_REPEAT))
+        dbl_yes = 0;                     /* (2026-12-17) a new press: no YES's load to wait for */
+    if (dbl_list && it[0] == IT_KEY && code == K_NO && down && !(flags & F_REPEAT))
+        preset_back();                   /* (2026-12-16) NO on a list a double press opened: the menu closed too */
+    if (dbl_list && it[0] == IT_KEY && code == K_YES && (flags & F_RELEASE) && top_view() == dbl_list
+        && !KEY_HELD(K_FUNC))
+        dbl_yes = 1;                     /* (2026-12-17) ... YES let go there: stock loads; ovw_poll closes the menu after */
     if (it[0] == IT_KEY && code == K_MOD) {
         extern int smp_question_up(void);
         if (replay && code == rk) {       /* a FUNC + MOD tap we play: stock's (its MIXER) */
@@ -563,8 +676,12 @@ void ovw_poll(void *screen)
             PRESET_LOAD(v);
             dirty();
             ovw_preset_dbl++;
+            dbl_list = top_of(PRESET_LIST_VT);   /* (2026-12-16) the list LOAD opened over the menu: its NO closes both */
+            dbl_menu = dbl_list ? v : 0;
         }
     }
+    preset_yes_back(screen);
+    preset_forget();
     if (tap_due) {
         tap_due = 0;
         if (!(PANEL_LAST[PAGE_CH] >> BIT_OF(hk) & 1u)) {   /* (down again on the panel: that press is the user's) */

@@ -56,6 +56,12 @@ SCALE8 = re.compile(r":[lw]:8\)")
 # -mcpu stays 5475 and -msoft-float is NOT used: measured 2026-12-05 it changes integer code as well (the Wishes C
 # chunk got a scale-8 instruction, Multitone's stage-1 kernel grew 16 bytes past its MBHO mark). No float in the C.
 FPU_OP = re.compile(r"^\s*[0-9a-f]+:\s+f[23][0-9a-f]{2}\b", re.M)
+# 2026-12-17 (lanezero, docs/design/system/wishes-lock.md): TAS_OP, a tas instruction anywhere in the link is a build
+# failure. On the DN2's MCF5441x "a TAS data access that does not hit in the RAMBAR is non-cacheable and precise"
+# (MCF54418RM, the MMU chapter) and stock's ACR0 makes DDR copyback: tas reads and sets DDR while plain accesses to the
+# same byte go to the cache line, so a lock taken with tas and freed with a plain store stays taken in DDR (the wishes
+# table's lock, stuck from boot on 1.1.0..2.0). The emulator has no cache: only this guard and the gate's see it.
+TAS_OP = re.compile(r"^\s*[0-9a-f]+:\s+4a[c-f][0-9a-f]\b.*\ttas\b", re.M)
 SOFT_FLOAT = re.compile(r"^__(?:\w+[sdxt]f[23]?|fix(?:uns)?[sdxt]f[sdt]i)$")   # __mulsf3, __floatsisf, __fixdfsi ...
 
 CFLAGS = (
@@ -241,6 +247,13 @@ def _refuse_unrunnable(tool: CToolchain, elf: Path) -> None:
             "Split the 8-byte-strided array into parallel arrays, or index it "
             "through an explicit pointer (csrc/lfo4/carry.c has the worked case)."
             % (len(bad), ("\n    ").join(bad[:8])))
+    tas = [ln.strip() for ln in r.stdout.splitlines() if TAS_OP.match(ln)]
+    if tas:
+        raise AssemblyError(
+            "this build contains %d tas instruction(s); on the DN2 a tas on DDR bypasses the data cache (copyback) "
+            "while plain accesses to the byte do not, so a lock taken with it is never seen freed:\n    %s\n"
+            "Test and set with every interrupt masked (csrc/wishes/table.c try_take has the worked case)."
+            % (len(tas), ("\n    ").join(tas[:8])))
     fpu = fpu_lines(r.stdout)
     if fpu:
         raise AssemblyError(

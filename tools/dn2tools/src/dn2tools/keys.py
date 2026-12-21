@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import sys
 import time
 from typing import Callable
 
@@ -57,14 +58,19 @@ TAP_MS = 80             # a tap: well inside the UI's hold threshold
 GAP_MS = 60             # between a modifier going down and the next key
 ENC_STEP = 30           # the firmware flushes at most +-30 detents at once
 ENC_GAP_MS = 25
-# A turn as a hand gives it (2026-12-15): stock's menu and list knobs (VOICE SETUP, the TYPE list, SETTINGS: the knob
-# step 0x4011364e) keep a rest of 48 per knob that a record eats while it is above 24 (3 per count), refilled by
-# 1 a tenth of a second. A turn sent as one record after a pause is eaten whole and moves nothing; the panel's own
-# records (about 15 a second, one per flush of the timer wheel) eat the rest first and then move. So: records of
-# HAND_STEP counts, HAND_GAP_MS apart (more than one flush, so none merge); the first ~8 counts are the rest's.
-# Parameter pages have no rest: a hand turn there moves by the whole delta, as any turn does.
+# Stock's knob step 0x4011364e keeps a REST per encoder, on EVERY page (parameter pages, menus, lists): +1 a knob tick
+# up to 48; while it is above 24 a record only takes 3 x its counts off it and moves nothing. A hand's turn (about 15
+# records a second) gets past it; a remote turn after a pause is one or two records, so it was eaten whole: `turn B +5`
+# moved nothing (2026-11-14, 12-14, 12-15, 12-17; scripts/emu_remote_turn.py measures it through this very code).
+# A build whose BUILDINFO has TURN (devtest.c dt_knob, 2026-12-17) empties the rest for the channel's own records, so
+# every turn moves; on a build without it Keys.turn warns (the first ~8 counts after a pause are lost there).
+# A hand turn (2026-12-15): records of HAND_STEP counts, HAND_GAP_MS apart (more than one flush, so none merge), as the
+# panel sends them; a list moves a row every 6 counts (the knob step's divisor), the leftover dropped.
 HAND_STEP = 4
 HAND_GAP_MS = 80
+NO_TURN_WARNING = ("this build has no TURN capability: stock's knob rest eats the first ~8 counts of a remote turn after "
+                   "a pause (a short turn moves nothing). Flash or install a test build with remote turns (devtest dt_knob, "
+                   "2026-12-17), or turn by more than 8 counts")
 
 
 class Blocked(Exception):
@@ -149,12 +155,24 @@ def turn_events(encoder: int, delta: int, push: bool = False, start_ms: int = 0,
 
 class Keys:
     def __init__(self, channel: TestChannel, allow_destructive: bool = False,
-                 log: str | pathlib.Path | None = "dn2ui-events.jsonl", gap_s: float = 0.03):
+                 log: str | pathlib.Path | None = "dn2ui-events.jsonl", gap_s: float = 0.03,
+                 warn: Callable[[str], None] | None = None):
         self.ch = channel
         self.allow_destructive = allow_destructive
         self.log = pathlib.Path(log) if log else None
         self.gap_s = gap_s
         self._last = 0.0
+        self._warn = warn if warn is not None else (lambda s: print(f"dn2ui: WARNING: {s}", file=sys.stderr))
+        self._turn_checked = False
+
+    def turns_move(self) -> bool:
+        """-> whether the build empties stock's knob rest for remote turns (BUILDINFO's TURN); warns once if not"""
+        ok = self.ch.info().has("TURN")
+        if not ok and not self._turn_checked:
+            self._warn(NO_TURN_WARNING)
+            self._record("warning", text=NO_TURN_WARNING)
+        self._turn_checked = True
+        return ok
 
     def _record(self, what: str, **kw) -> None:
         if self.log is None:
@@ -209,6 +227,8 @@ class Keys:
 
     def turn(self, encoder: str | int, delta: int, push: bool = False, wait: bool = True, hand: bool = False) -> None:
         events, total = turn_events(encoder_of(encoder), delta, push, hand=hand)
+        if events:
+            self.turns_move()
         self._send(events, f"turn {encoder} {delta:+d}{' push' if push else ''}{' hand' if hand else ''}", total, wait)
 
     def sequence(self, steps: list[str], pause_s: float = 0.25, out_dir: str | pathlib.Path = ".") -> list[str]:

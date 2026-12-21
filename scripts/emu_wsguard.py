@@ -23,12 +23,18 @@ on a +Drive dict for the WHOLE run (bank A = the working image of the stock UI s
 On stock 1.12's UI snapshot with the build installed over it (from reset the UI loop is never reached, see
 scripts/emu_safemode_question.py), the +Drive played the same way:
   u  mt112_boot run on an incompatible stamp (held), the two held-back steps as start-up leaves them: the question
-     opens by itself (stock's ConfirmWindow from our chunk, last on MainScreenView's screen); YES (NEW): the hold
-     released (0x405ce858 replayed, 0x40296048 picked), the window gone, no fault; two seconds later the working stamp
-     written once, tied to the picked bank, LAST = this build. Held again, NO (LOAD): the window gone, still held;
-     then stock's own LOAD succeeding (its count, csrc/sampler/hooks.S) releases it.
-     2026-11-26 (the User): the same with the held project's header saying "unsaved changes" (its byte 0x3E):
-     the window reads "OTHER 1.0: UNSAVED" / "NEW LOSES IT. NO:LOAD"; YES releases, NO keeps the hold, as above.
+     opens by itself (2026-12-16, the User: "a popup, with two options, and select up down and yes": stock's
+     MultiChoiceWindow 0x40118492 as a vertical list, built from our chunk, its vtable our copy, last on
+     MainScreenView's screen), its title "OTHER 1.0 PROJECT:", its rows LOAD A PROJECT (lit) and START NEW (DROPS IT);
+     NO: nothing (the window stays, the first row lit, still held); DOWN: START NEW lit; YES: the hold released
+     (0x405ce858 replayed, 0x40296048 picked), the window gone, no fault; two seconds later the working stamp written
+     once, tied to the picked bank, LAST = this build. Held again, DOWN, UP (the first row lit again), YES on LOAD A
+     PROJECT: the window gone, still held; then stock's own LOAD succeeding (its count, csrc/sampler/hooks.S)
+     releases it.
+     2026-11-26 (the User): the same with the held project's header saying "unsaved changes" (its byte 0x3E): the
+     title reads "OTHER 1.0 LEFT AN" / "UNSAVED PROJECT:"; START NEW releases, LOAD A PROJECT keeps the hold.
+     (2026-12-16, the User: "why extra spaces between lines ?") the lines closer than stock's 13 px: title lines 7 px
+     apart, 10 px to the first row, rows 9 px apart, the box's height their span + 22 (boot112.c tighten).
   d  stock's "unsaved changes" byte (0x405ce89a, the image's 0x3E, inside the header's sum): set, stock's project
      save 0x400402d8 clears it through stock's setter 0x4003ebe2 (a knob turn is tried and printed, not checked: in
      the emulator it never reaches stock's change listener 0x4005e0fe, the only path that sets it).
@@ -40,8 +46,10 @@ scripts/emu_safemode_question.py), the +Drive played the same way:
      with the byte clear pushes an UNDRAWN buffer to the glass (what stage 1's mt1_poll did on every pass while the
      window was up, measured on main 7b35e30f: 38 such draws in this part). Stage 1: held with the screen saver over
      the main page, the question waits; the saver gone, it opens on the quiet main page (s1quest.c), marked dirty
-     once; up and idle: no undrawn draw, the glass steady and equal to a full redraw; NO: the window gone, still held,
-     one more mark; FLTR, AMP, SYN each change the page; held again, YES: released, FLTR and AMP change the page.
+     once; up and idle: no undrawn draw, the glass steady and equal to a full redraw; NO: nothing (the list up, the
+     glass unchanged, no mark); YES on the lit first row, LOAD A PROJECT: the window gone, still held, one more mark;
+     FLTR, AMP, SYN each change the page; held again, DOWN: START NEW lit (stock's own redraw), YES: released, FLTR and
+     AMP change the page.
      For a Wishes build the saver step is skipped (its question opens at its first chance, page.c sets the byte).
      The real first UI pass after a power-on is not reachable here (from reset the emulator never reaches the UI
      loop): the saver stands in for "another view over the main page".
@@ -50,7 +58,7 @@ scripts/emu_safemode_question.py), the +Drive played the same way:
      another firmware's claim tied to bank B (its next bank, never written), the second half that firmware's stamp of
      bank A, carried by the claim -> held as i. The second half zero (what a build before the change writes): a
      normal boot, as h's "tie".
-  r  (the same day) on the UI snapshot, u's steps held on another firmware's project in bank B, YES (NEW): two
+  r  (the same day) on the UI snapshot, u's steps held on another firmware's project in bank B, START NEW: two
      seconds later the claim's first half is this build tied to bank A (the one its power-off fills), its second half
      the other firmware's stamp of bank B, carried. (From RIFT's mt-port/checks/emu_rift_keep.py, 63c38bf7.)
 """
@@ -86,7 +94,9 @@ READ_WORKING, EMPTY_PROJECT = 0x400F21E4, 0x400BB44C
 MRAM_FLAG, NEXT_BANK = 0x405CE858, 0x40296048
 NEXT_SITE, PICK_NEXT = 0x4002F170, 0x400F2008
 SLOT_WRITE, CURRENT_PROJECT = 0x40040190, 0x4018AC5A
-QUESTION_CTOR, QUESTION_CLASS, MAIN_VIEW = 0x40112D0E, 0x4020671C, 0x44648980
+QUESTION_CTOR, QUESTION_CLASS, MAIN_VIEW = 0x40112D0E, 0x4020671C, 0x44648980   # (ConfirmWindow: the slot check's)
+LIST_CTOR, LIST_ROW = 0x40118492, 156             # MultiChoiceWindow(this, &rows, &title, &fn, vertical); its lit row
+ROWS = ("LOAD A PROJECT", "START NEW (DROPS IT)")  # the question's rows (boot112.c, 2026-12-16)
 LOAD_ACTION, LOAD_LIST, VIEW_PUSH = 0x401AB704, 0x401AB67A, 0x4011BABA       # ProjectMenuView's LOAD, its list, push
 UNSAVED_AT, UNSAVED_RAM = 0x3E, 0x405CE89A        # stock's "unsaved changes" byte: in the image's header, in RAM
 SAVE_PROJECT = 0x400402D8                          # stock's project save (project, slot or -1: the current, cb)
@@ -359,6 +369,16 @@ def ui_machine(b: Build, png_dir: pathlib.Path):
         io["texts"].append(tuple(cstr(u, be32(u, be32(u, sp + off))) for off in (8, 12)))
     io["texts"] = []
     uc.hook_add(UC_HOOK_CODE, at_ctor, begin=QUESTION_CTOR, end=QUESTION_CTOR)
+
+    def at_list(u, ad, sz, us):                       # MultiChoiceWindow(this, &rows, &title, &fn, vertical)
+        sp = u.reg_read(K.UC_M68K_REG_A7)
+        io["list_from"].append(be32(u, sp))
+        vec = be32(u, sp + 8)
+        beg, end = be32(u, vec), be32(u, vec + 4)
+        rows = tuple(cstr(u, be32(u, a)) for a in range(beg, min(end, beg + 32), 4))
+        io["lists"].append((cstr(u, be32(u, be32(u, sp + 12))), rows, be32(u, sp + 20) & 0xFF))
+    io["lists"], io["list_from"] = [], []
+    uc.hook_add(UC_HOOK_CODE, at_list, begin=LIST_CTOR, end=LIST_CTOR)
     io["hits"] = {}
     for va in (LOAD_ACTION, LOAD_LIST, VIEW_PUSH, b.sym["mt112_poll"], 0x4002E464):
         uc.hook_add(UC_HOOK_CODE, lambda u, ad, sz, us: io["hits"].__setitem__(hex(ad), io["hits"].get(hex(ad), 0) + 1),
@@ -398,7 +418,8 @@ def guest(m, fn: int, *args: int) -> int:
         return uc.reg_read(K.UC_M68K_REG_D0)
 
 
-def views(m) -> list[int]:
+def views(m, objects: bool = False) -> list[int]:
+    """the classes (vtables) of the views on MainScreenView's screen, in its list's order; OBJECTS: the views"""
     def ram(a):
         return 0x40000000 <= a < 0x48000000 and not a & 3
     mv = m.long(MAIN_VIEW)
@@ -410,9 +431,41 @@ def views(m) -> list[int]:
         if node == s + 20 or not ram(node):
             break
         v = m.long(node + 8)
-        out.append(m.long(v) if ram(v) else 0)
+        out.append(v if objects else m.long(v) if ram(v) else 0)
         node = m.long(node)
     return out
+
+
+def qclass(b: Build) -> int:
+    """the question window's class: boot112.c's copy of stock's MultiChoiceWindow vtable (mt112_q_vt + 2 words)"""
+    return b.sym["mt112_q_vt"] + 8
+
+
+def lit_row(m) -> int:
+    """the top view's lit row (MultiChoiceWindow +156), -1 without a view"""
+    v = views(m, objects=True)
+    return m.long(v[-1] + LIST_ROW) if v else -1
+
+
+def list_lines(m) -> tuple[list[int], int]:
+    """the top view's lines' y (MultiChoiceWindow +180, 8 words) and its height (+84)"""
+    v = views(m, objects=True)
+    if not v:
+        return [], -1
+    return [m.long(v[-1] + 180 + 4 * k) for k in range(8)], m.long(v[-1] + 84)
+
+
+def tight(m, title_lines: int) -> bool:
+    """the lines as boot112.c's tighten lays them out: title 7 apart, 10 to the rows, rows 9 apart, height span + 22"""
+    ys, height = list_lines(m)
+    steps = [ys[k] - ys[k + 1] for k in range(title_lines + 1)]
+    want = [7] * (title_lines - 1) + [10, 9]
+    return steps == want and height == sum(want) + 22
+
+
+def list_fits(t) -> bool:
+    """every line of a recorded list (title lines, rows) within stock's 21 characters"""
+    return bool(t) and all(len(x) <= 21 for x in t[0].split("\n") + list(t[1]))
 
 
 def hold(b: Build, m, disk: dict, unsaved: int = 0) -> None:
@@ -440,33 +493,54 @@ def until_asked(m, panel, s, least=40_000_000, most=400_000_000):
 
 
 def part_u(b, image, limit, png_dir):
-    from emulib.panel import NO, YES
+    from emulib.panel import DOWN, NO, UP, YES
     from unicorn import m68k_const as K
     m, panel, disk, io = ui_machine(b, png_dir)
-    s = b.sym
+    s, qc = b.sym, qclass(b)
     del image, limit
     hold(b, m, disk)
     armed0, next0 = m.long(s["mt112_armed"]), m.long(NEXT_BANK)
     until_asked(m, panel, s)
-    v1, a1 = views(m), m.long(s["mt112_asked"])
+    v1, a1, r1 = views(m), m.long(s["mt112_asked"]), lit_row(m)
     shot_q = panel.screen("ws-question")
-    ours = [f for f in io["ctor_from"] if abs(f - s["mt112_poll"]) < 0x2000]
-    check("u: held, the question opens by itself (ConfirmWindow from our chunk, last on MainScreenView's screen)",
-          armed0 == 1 and next0 == 0xFFFFFFFF and a1 == 1 and ours and v1[-1:] == [QUESTION_CLASS],
-          f"armed {armed0}, 0x40296048 {next0:#x}, asked {a1}, ctor from {[hex(f) for f in io['ctor_from']]}, "
-          f"views {[hex(v) for v in v1]}, png {shot_q}")
-    check("u: saved (its header's byte 0): the window's two lines as built",
-          m.long(s["mt112_unsaved"]) == 0 and io["texts"][-1:] == [("MADE WITH OTHER 1.0", "NEW PROJECT? NO: LOAD")],
-          f"unsaved {m.long(s['mt112_unsaved'])}, texts {io['texts']}")
+    ours = [f for f in io["list_from"] if abs(f - s["mt112_poll"]) < 0x2000]
+    check("u: held, the question opens by itself (stock's MultiChoiceWindow with our vtable, from our chunk, last on "
+          "MainScreenView's screen), its first row lit",
+          armed0 == 1 and next0 == 0xFFFFFFFF and a1 == 1 and ours and v1[-1:] == [qc] and r1 == 0,
+          f"armed {armed0}, 0x40296048 {next0:#x}, asked {a1}, list from {[hex(f) for f in io['list_from']]}, "
+          f"views {[hex(v) for v in v1]} (ours {qc:#x}), lit {r1}, png {shot_q}")
+    lists = io["lists"][-1:]
+    check("u: saved (its header's byte 0): the title and the two rows as built, a vertical list, each line within 21 "
+          "characters, the lines closer than stock's (7 / 10 / 9 px)",
+          m.long(s["mt112_unsaved"]) == 0 and lists == [("OTHER 1.0 PROJECT:", ROWS, 1)] and list_fits(lists[0])
+          and tight(m, 1),
+          f"unsaved {m.long(s['mt112_unsaved'])}, lists {io['lists']}, lines {list_lines(m)}")
+    nos0 = m.long(s["mt112_q_nos"])
+    panel.tap(NO)
+    panel.settle(30_000_000)
+    v_no = views(m)
+    check("u: NO does nothing: the window stays, its first row lit, still held (nothing picked, nothing replayed)",
+          v_no == v1 and lit_row(m) == 0 and m.long(s["mt112_asked"]) == 1 and m.long(s["mt112_armed"]) == 1
+          and m.long(NEXT_BANK) == 0xFFFFFFFF and m.long(MRAM_FLAG) == 0 and m.long(s["mt112_q_nos"]) > nos0
+          and not io["faults"],
+          f"views {[hex(v) for v in v_no]}, lit {lit_row(m)}, asked {m.long(s['mt112_asked'])}, "
+          f"armed {m.long(s['mt112_armed'])}, NOs dropped {m.long(s['mt112_q_nos']) - nos0}, faults {io['faults']}")
+    panel.tap(DOWN)
+    panel.settle(20_000_000)
+    r_down = lit_row(m)
+    shot_d = panel.screen("ws-down")
+    check("u: DOWN lights START NEW (row 1); the window stays, nothing answered",
+          r_down == 1 and views(m) == v1 and m.long(s["mt112_asked"]) == 1 and m.long(s["mt112_armed"]) == 1,
+          f"lit {r_down}, asked {m.long(s['mt112_asked'])}, png {shot_d}")
     w0 = len(io["writes"])
     panel.tap(YES)
     panel.settle(60_000_000)
     v2 = views(m)
     shot_y = panel.screen("ws-yes-new")
     nb = struct.unpack(">i", m.read(NEXT_BANK, 4))[0]
-    check("u: YES (NEW): released (0x405ce858 replayed, 0x40296048 picked), the window gone, the UI goes on",
+    check("u: YES on START NEW: released (0x405ce858 replayed, 0x40296048 picked), the window gone, the UI goes on",
           m.long(s["mt112_asked"]) == 2 and m.long(s["mt112_armed"]) == 0 and m.long(MRAM_FLAG) == 1
-          and nb in (0, 1) and QUESTION_CLASS not in v2 and v2 == v1[:-1] and not io["faults"]
+          and nb in (0, 1) and qc not in v2 and v2 == v1[:-1] and not io["faults"]
           and io["hits"].get(hex(s["mt112_poll"]), 0) > 0,
           f"asked {m.long(s['mt112_asked'])}, armed {m.long(s['mt112_armed'])}, MRAM {m.long(MRAM_FLAG)}, next {nb}, "
           f"views {[hex(v) for v in v2]}, faults {io['faults']}, png {shot_y}, hits {io['hits']}, "
@@ -483,22 +557,28 @@ def part_u(b, image, limit, png_dir):
           and sec[12:16] == struct.pack(">HH", 3, 40) and sec[16:56] == b.me
           and struct.unpack_from(">I", sec, 12 + n)[0] == crc(sec[:12 + n]),
           f"writes {ws}, sector {sec[:24].hex()}, tie want {want_tie:#x}")
-    # NO: held until stock's own LOAD (or NEW) succeeds
+    # LOAD A PROJECT: held until stock's own LOAD (or NEW) succeeds
     hold(b, m, disk)
     m.write(s["mt112_loads"], bytes(4))
     m.flush()
     until_asked(m, panel, s)
     v3 = views(m)
-    panel.tap(NO)
+    panel.tap(DOWN)
+    panel.tap(UP)
+    panel.settle(20_000_000)
+    r_up = lit_row(m)
+    panel.tap(YES)
     panel.settle(60_000_000)
     v4 = views(m)
-    shot_n = panel.screen("ws-no-load")
+    shot_n = panel.screen("ws-load")
     held = (m.long(s["mt112_asked"]) == 3 and m.long(s["mt112_armed"]) == 1 and m.long(NEXT_BANK) == 0xFFFFFFFF
             and m.long(MRAM_FLAG) == 0)
-    check("u: held again, NO (LOAD): the window gone, still held (nothing picked, nothing replayed)",
-          v3[-1:] == [QUESTION_CLASS] and QUESTION_CLASS not in v4 and held and not io["faults"],
-          f"views {[hex(v) for v in v3]} -> {[hex(v) for v in v4]}, asked {m.long(s['mt112_asked'])}, "
-          f"armed {m.long(s['mt112_armed'])}, next {m.long(NEXT_BANK):#x}, faults {io['faults']}, png {shot_n}")
+    check("u: held again, DOWN then UP (the first row lit again), YES on LOAD A PROJECT: the window gone, still held "
+          "(nothing picked, nothing replayed)",
+          v3[-1:] == [qc] and r_up == 0 and qc not in v4 and held and not io["faults"],
+          f"views {[hex(v) for v in v3]} -> {[hex(v) for v in v4]}, lit after UP {r_up}, "
+          f"asked {m.long(s['mt112_asked'])}, armed {m.long(s['mt112_armed'])}, next {m.long(NEXT_BANK):#x}, "
+          f"faults {io['faults']}, png {shot_n}")
     sw = s[b.switched]
     m.write(sw, struct.pack(">I", (m.long(sw) + 1) & 0xFFFFFFFF))   # stock's LOAD done (the count mt112_switched reads)
     m.flush()
@@ -506,32 +586,35 @@ def part_u(b, image, limit, png_dir):
     nb = struct.unpack(">i", m.read(NEXT_BANK, 4))[0]
     check("u: stock's own LOAD succeeded: the hold released (0x405ce858 replayed, 0x40296048 picked), no question",
           m.long(s["mt112_armed"]) == 0 and m.long(s["mt112_loads"]) == 1 and nb in (0, 1) and m.long(MRAM_FLAG) == 1
-          and QUESTION_CLASS not in views(m) and not io["faults"],
+          and qc not in views(m) and not io["faults"],
           f"armed {m.long(s['mt112_armed'])}, releases {m.long(s['mt112_loads'])}, next {nb}, MRAM {m.long(MRAM_FLAG)}")
-    # 2026-11-26 (the User): the held project with unsaved changes: the window says so; YES and NO as before
-    for answer, name in ((YES, "YES"), (NO, "NO")):
+    # 2026-11-26 (the User): the held project with unsaved changes: the title says so; the rows as before
+    for new, name in ((True, "START NEW"), (False, "LOAD A PROJECT")):
         hold(b, m, disk, unsaved=1)
         m.flush()
         until_asked(m, panel, s)
         v5 = views(m)
-        shot = panel.screen(f"ws-unsaved-{name.lower()}")
-        texts = io["texts"][-1:]
-        check(f"u: unsaved (its header's byte 1): the window says so, fitted to its 21 characters ({name} next)",
-              m.long(s["mt112_unsaved"]) == 1 and v5[-1:] == [QUESTION_CLASS]
-              and texts == [("OTHER 1.0: UNSAVED", "NEW LOSES IT. NO:LOAD")]
-              and all(len(t) <= 21 for t in texts[0]),
-              f"unsaved {m.long(s['mt112_unsaved'])}, texts {texts}, views {[hex(v) for v in v5]}, png {shot}")
-        panel.tap(answer)
+        shot = panel.screen(f"ws-unsaved-{'new' if new else 'load'}")
+        lists = io["lists"][-1:]
+        check(f"u: unsaved (its header's byte 1): the title says so on two lines, each within 21 characters "
+              f"({name} next)",
+              m.long(s["mt112_unsaved"]) == 1 and v5[-1:] == [qc]
+              and lists == [("OTHER 1.0 LEFT AN\nUNSAVED PROJECT:", ROWS, 1)] and list_fits(lists[0]) and tight(m, 2),
+              f"unsaved {m.long(s['mt112_unsaved'])}, lists {lists}, lines {list_lines(m)}, views {[hex(v) for v in v5]}, png {shot}")
+        if new:
+            panel.tap(DOWN)
+        panel.tap(YES)
         panel.settle(60_000_000)
         armed = m.long(s["mt112_armed"])
-        check(f"u: unsaved, {name}: as when saved ({'released' if answer == YES else 'still held'}), the window gone",
-              QUESTION_CLASS not in views(m) and armed == (0 if answer == YES else 1) and not io["faults"]
-              and m.long(s["mt112_asked"]) == (2 if answer == YES else 3),
+        check(f"u: unsaved, {name}: as when saved ({'released' if new else 'still held'}), the window gone",
+              qc not in views(m) and armed == (0 if new else 1) and not io["faults"]
+              and m.long(s["mt112_asked"]) == (2 if new else 3),
               f"armed {armed}, asked {m.long(s['mt112_asked'])}, faults {io['faults']}")
     sw = s[b.switched]
     m.write(sw, struct.pack(">I", (m.long(sw) + 1) & 0xFFFFFFFF))
     m.flush()
     panel.settle(40_000_000)
+
 
 
 def part_d(b, image, limit, png_dir):
@@ -621,11 +704,12 @@ def part_q(b, image, limit, png_dir):
     dirty on every pass while the question was up, a full redraw each pass): the question waits while another view
     (the screen saver) covers the main page, and opens once the main page is alone and quiet; it marks the screen
     dirty once when it opens and once when it closes, so stock draws nothing more while it is up and idle."""
-    from emulib.panel import NO, UP, YES
+    from emulib.panel import DOWN, NO, UP, YES
     from unicorn import UC_HOOK_CODE
     from unicorn import m68k_const as K
     m, panel, disk, io = ui_machine(b, png_dir)
     s, stage1 = b.sym, bool(b.member)
+    QUESTION_CLASS = qclass(b)                       # (the list's class: our copy of stock's vtable, 2026-12-16)
     pre = "mt1_q_" if stage1 else "wr_q_"           # the quiet-page counters: s1quest.c's or wquest.c's
     quiet = pre + "dirty" in s                       # (a build without them: the old Wishes path, checked as before)
     del image, limit
@@ -693,7 +777,7 @@ def part_q(b, image, limit, png_dir):
         undrawn_all += u2[0]
     a2, v2 = m.long(s["mt112_asked"]), views(m)
     shot_open = panel.screen("q-open")
-    check("q: the question opens on the main page (ConfirmWindow on top of the main page's views as at rest)"
+    check("q: the question opens on the main page (the list on top of the main page's views as at rest)"
           + (", by a quiet main page, not by the late fallback" if quiet else ""),
           a2 == 1 and v2[-1:] == [QUESTION_CLASS] and v2[:-1] == rest and SAVER_CLASS not in v2
           and (not quiet or qv("late") == 0),
@@ -762,13 +846,23 @@ def part_q(b, image, limit, png_dir):
     panel.tap(FLTR)                                  # (modal: the window keeps it, as stock's own questions do)
     blocked = last() == ref and m.long(s["mt112_asked"]) == 1
     print(f"  (FLTR with the question up: the window kept it {blocked})", flush=True)
-    # 3. NO (LOAD): the window gone, still held; the page keys reach stock again
+    # 3. NO: nothing (the list stays, as on the glass); YES on the lit first row, LOAD A PROJECT: the window gone,
+    #    still held; the page keys reach stock again
     panel.tap(NO)
+    u_no = run(20_000_000)
+    undrawn_all += u_no[0]
+    check("q: NO: nothing, the list still up and the glass as it was, no undrawn push, no redraw marked",
+          m.long(s["mt112_asked"]) == 1 and m.long(s["mt112_armed"]) == 1 and views(m)[-1:] == [QUESTION_CLASS]
+          and last() == ref and u_no[0] == 0 and (not quiet or dirt() == dirt_open) and not io["faults"],
+          f"asked {m.long(s['mt112_asked'])}, views {[hex(v) for v in views(m)]}, glass unchanged {last() == ref}, "
+          f"draws {u_no[1]} ({u_no[0]} undrawn), dirty marks {dirt()}, faults {io['faults']}")
+    panel.tap(YES)
     u4 = run(30_000_000)
     after_no = last()
     undrawn_all += u4[0]
     v4 = views(m)
-    check("q: NO (LOAD): the window gone, still held, no undrawn push" + (", one redraw marked" if quiet else ""),
+    check("q: YES on LOAD A PROJECT: the window gone, still held, no undrawn push"
+          + (", one redraw marked" if quiet else ""),
           m.long(s["mt112_asked"]) == 3 and m.long(s["mt112_armed"]) == 1 and QUESTION_CLASS not in v4
           and u4[0] == 0 and after_no != ref and (not quiet or dirt() == dirt_open + 1) and not io["faults"],
           f"asked {m.long(s['mt112_asked'])}, armed {m.long(s['mt112_armed'])}, views {[hex(v) for v in v4]}, "
@@ -779,17 +873,27 @@ def part_q(b, image, limit, png_dir):
         u = run(15_000_000)
         undrawn_all += u[0]
         frames.append(last())
-    shot_keys = panel.screen("q-after-no-keys")
-    check("q: after NO every key works: FLTR, AMP, SYN each change the page",
+    shot_keys = panel.screen("q-after-load-keys")
+    check("q: after LOAD A PROJECT every key works: FLTR, AMP, SYN each change the page",
           all(frames[k] != frames[k + 1] for k in range(3)) and QUESTION_CLASS not in views(m),
           f"changed {[frames[k] != frames[k + 1] for k in range(3)]}, png {shot_keys}")
-    # 4. held again, YES (NEW): released, the window gone, the page keys reach stock
+    # 4. held again, DOWN (START NEW lit: stock's own redraw), YES: released, the window gone, the page keys reach
+    #    stock
     hold(b, m, disk)
     u5 = run(60_000_000)
     a5 = m.long(s["mt112_asked"])
+    before_down = last()
+    panel.tap(DOWN)
+    u_down = run(20_000_000)
+    lit, after_down = lit_row(m), last()
+    shot_down = panel.screen("q-down")
+    check("q: held again, the list up, DOWN: START NEW lit and on the glass (stock's redraw), no undrawn push",
+          a5 == 1 and lit == 1 and after_down != before_down and u_down[0] == 0 and m.long(s["mt112_asked"]) == 1,
+          f"asked {a5}, lit {lit}, glass changed {after_down != before_down}, draws {u_down[1]} ({u_down[0]} "
+          f"undrawn), png {shot_down}")
     panel.tap(YES)
     u6 = run(30_000_000)
-    undrawn_all += u5[0] + u6[0]
+    undrawn_all += u5[0] + u6[0] + u_down[0]
     frames = [last()]
     for key in (FLTR, AMP):
         panel.tap(key)
@@ -797,7 +901,7 @@ def part_q(b, image, limit, png_dir):
         undrawn_all += u[0]
         frames.append(last())
     shot_yes = panel.screen("q-after-yes-keys")
-    check("q: held again, the question up, YES (NEW): released, the window gone, FLTR and AMP change the page",
+    check("q: then YES on START NEW: released, the window gone, FLTR and AMP change the page",
           a5 == 1 and m.long(s["mt112_asked"]) == 2 and m.long(s["mt112_armed"]) == 0
           and QUESTION_CLASS not in views(m) and frames[0] != frames[1] and frames[1] != frames[2]
           and not io["faults"],
@@ -842,8 +946,8 @@ def part_k(b, image, limit):
 
 
 def part_r(b, image, limit, png_dir):
-    """held on another firmware's project in bank B, YES (NEW): the claim carries the other firmware's stamp of B"""
-    from emulib.panel import YES
+    """held on another firmware's project in bank B, START NEW: the claim carries the other firmware's stamp of B"""
+    from emulib.panel import DOWN, YES
     m, panel, disk, io = ui_machine(b, png_dir)
     s = b.sym
     # (the UI snapshot's stock state has B current, so stock's pick at the release gives A, as on the unit)
@@ -858,6 +962,7 @@ def part_r(b, image, limit, png_dir):
     held = (m.long(s["mt112_state"]), m.long(s["mt112_bank"]))
     until_asked(m, panel, s)
     w0 = len(io["writes"])
+    panel.tap(DOWN)                                  # (START NEW, the list's second row)
     panel.tap(YES)
     panel.settle(60_000_000)
     nb = struct.unpack(">i", m.read(NEXT_BANK, 4))[0]
@@ -868,7 +973,7 @@ def part_r(b, image, limit, png_dir):
     sec = disk.get(STAMP_WS, bytes(512))
     first, second = stamp_in(sec[:WS_HALF]), stamp_in(sec[WS_HALF:])
     want = BANK_B if nb == 1 else BANK_A
-    check("r carry: held on bank B, YES (NEW), then the claim: first half this build tied to bank A (the one it will "
+    check("r carry: held on bank B, START NEW, then the claim: first half this build tied to bank A (the one it will "
           "write), second half the other firmware's stamp of bank B, carried", held == (2, BANK_B) and len(ws) == 1
           and first == (want, b.me) and want == BANK_A and second == (BANK_B, OTHER) and not io["faults"],
           f"held {held}, writes {ws}, next {nb}, first {first and hex(first[0])}, second {second and hex(second[0])}, "

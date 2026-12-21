@@ -1600,9 +1600,16 @@ static void job_start(const u8 *data, u32 off, u32 bytes)
     job_base = off / 4u;
     job_n = bytes / 4u;
     job_fast_next = 0;
-    if (off < FXP_OFFSET + 4u * FXP_WORDS && off + bytes > FXP_OFFSET)
-        fxp_pending = 1;                        /* a page job over the second page's words: send them again after it */
     job_data = data;
+}
+
+/* (2026-12-18) a block's check is over (or given up): a page that went over the send pages' second page: their words again.
+ * Until this day they went as soon as the page was out, so before its check: they were in the DSP's sums and not in ours,
+ * every try failed, and a project with a value there had its samples' load given up after seven */
+static void block_over(u32 off, u32 bytes)
+{
+    if (off < FXP_OFFSET + 4u * FXP_WORDS && off + bytes > FXP_OFFSET)
+        fxp_pending = 1;
 }
 
 static int job_sent(void)
@@ -1886,6 +1893,7 @@ static void load_poll(void)
             u32 a, b;
             sums(STAGE(0), l_chunk_bytes / 4u, &a, &b);
             if ((st[10] | (u32)st[11] << 16) == a && (st[12] | (u32)st[13] << 16) == b) {
+                block_over(l_chunk_off, l_chunk_bytes);
                 if (l_kind == K_FRAMES)
                     smp_walk += l_chunk_bytes;
                 if (l_kind == K_FRAMES && l_entry >= 0) {   /* v0.38: the slot's sum runs on */
@@ -1910,6 +1918,7 @@ static void load_poll(void)
         smp_retries++;                                      /* wrong, or no answer: again */
         if (++l_tries > 6) {
             fast_on = 0;                                    /* nothing gets through: stop */
+            block_over(l_chunk_off, l_chunk_bytes);
             if (l_kind == K_PREVIEW && pv_k == lpv_k && smp_pv_state >= 2)
                 pv_k = -1;                                  /* v0.33: and no preview of half of it */
             if (l_kind == K_PREVIEW)

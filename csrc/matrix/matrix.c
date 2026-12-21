@@ -303,6 +303,7 @@ u32 mx_dmask[4][16] D_ = {{ONES16}, {ONES16}, {ONES16}, {0}};
 #endif
 static u8 mx_mslot[3][16] D_;                           /* the slot each mark names (0: no mark) */
 static u32 mx_nmarks D_ = 0;                            /* marks laid out: the UI pass looks at their DESTs */
+u32 mx_take_fails D_ = 0;                                /* (2026-12-17) mx_poll found the table locked (a track waits) */
 static u32 mx_laid D_ = 0;                              /* the masks laid out since the code was loaded (MX_RAM's
                                                          * tables can outlive a load: these, the code's data, not) */
 #define DEST_SLOT(l) (4u + 8u * (l))                    /* LFO l's DEST cell (the sound's: + 20 + 2 slot, high byte) */
@@ -740,8 +741,8 @@ void mx_poll(void)
     edits = wish_edits;
     if (kit && mx_nmarks && kit == MX->kit)
         mask_marks(kit);                /* every pass while a mark is laid out: a DEST moved from outside is seen */
-    if (!kit || (edits == MX->edits && kit == MX->kit && mx_laid))
-        return;
+    if (!kit || wish_newing || (edits == MX->edits && kit == MX->kit && mx_laid))
+        return;                         /* (wish_newing: the sounds are half written, 2026-12-18) */
     mx_laid = 1;
     MX->edits = edits;                  /* first: a change meanwhile is seen at the next pass */
     MX->kit = kit;
@@ -786,6 +787,7 @@ void mx_poll(void)
          * lfo_fast works it out at the LFO's turn (a held half-rate output would keep the old DEP's scale for a frame).
          * The lock held elsewhere (a copy in another task): this track waits for the next pass, as it was */
         if (!wish_take()) {
+            mx_take_fails++;            /* (2026-12-17, lanezero) its own count (wish_reentered counts every caller) */
             mx_laid = 0;                /* every track laid out again at the next pass */
             continue;
         }

@@ -1458,6 +1458,31 @@ def _side_out(p: Prog, L: C.Layout) -> None:
     p.sti(32, 5, 1)
 
 
+def _own_side(p: Prog, L: C.Layout) -> tuple:
+    """2026-12-18 (PARA: the chord's first note let go or dropped while others hold): the side is that note's alone (a
+    shadow has none), so it goes with it: (this half's side through its fade, PARA._ramp, FADE in R13; once it is out no
+    side: none this half, its flag 0, so the post-pan pass adds none of the block). Nothing without a side. Clobber R0,
+    F1, F2, R12, R15, I0, I1; R0, R12-R14, I5."""
+    def on(then):
+        _ld(p, 0, D_WID)
+        p.fconst(12, 0.0)
+        p.if_(0, "NE", 12, then)
+
+    def fading():
+        _side_tmp(p, L, 0)
+        p.seti(0, 0)
+        PARA._ramp(p, 13, add=False)
+
+    def out():
+        p.fconst(0, 0.0)
+        _sv(p, D_WID, 0)
+        _side_base(p, L, 0)
+        p.seti(5, 0)
+        p.fconst(0, 0.0)
+        p.sti(33, 5, 0)
+    return lambda: on(fading), lambda: on(out)
+
+
 def half(p: Prog, L: C.Layout) -> None:
     """16 samples at I4 (I3 and I4 kept)."""
     W = L.W
@@ -1506,4 +1531,4 @@ def half(p: Prog, L: C.Layout) -> None:
         _ld(p, 0, D_WID)
         p.fconst(12, 0.0)
         p.if_(0, "NE", 12, lambda: _side_out(p, L))
-    PARA.stage(p, L, rest, bv_word=L.W[WN["bv"]])
+    PARA.stage(p, L, rest, bv_word=L.W[WN["bv"]], side=_own_side(p, L))

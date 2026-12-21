@@ -57,7 +57,8 @@ def off_ok(cmd: int, sub: int) -> bool:
 
 # capability bits (BUILDINFO)
 CAPS = {"TLM": 0, "BUILDINFO": 1, "SWITCH": 2, "PEEK": 3, "COUNTERS": 4, "TRACE": 5, "STATE": 6, "SCREEN": 7,
-        "ARM": 8, "KEY": 9, "PROFILE": 10, "INVERT": 11, "USBCFG": 12, "MON": 13}
+        "ARM": 8, "KEY": 9, "PROFILE": 10, "INVERT": 11, "USBCFG": 12, "MON": 13,
+        "TURN": 14}                # 2026-12-17: remote turns past stock's knob rest (devtest.c dt_knob; keys.Keys.turn)
 
 # KEY event kinds
 PRESS, ENCODER, RELEASE = 1, 2, 3

@@ -379,6 +379,7 @@ def advance(p: Prog, L: K.Layout) -> None:
         p.seti(1, 1)                           # (2026-11-12: I1, not I5: a load rides on a compute)
         p.fconst(7, 0.0)
         peak32(p, 1)
+        K.vws(p, "peak", 7)                  # 2026-12-19: for PERC's rest rule (perc.program mnm_ages)
         K.vw(p, 0, "quiet")
         p.fconst(12, QUIET_LEVEL)
         p.if_(7, "LT", 12, lambda: (p.iconst(12, 1), p.iop(0, 12, "+", 0)),

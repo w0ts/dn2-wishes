@@ -857,9 +857,11 @@ def _fade_on(p: Prog, word: int, at: int) -> None:
     p.sti(0, 1, word)
 
 
-def _own_fade(p: Prog, L, bv_word: int) -> None:
-    """2026-11-15 ("Drop the oldest"): a LEADER whose own note is fading or out (its FADE): this half's own part at b
-    faded (_ramp) or zeroed, before its members are added. Clobbers F0..F2, R11..R15, I0, I1."""
+def _own_fade(p: Prog, L, bv_word: int, side: tuple | None = None) -> None:
+    """2026-11-15 ("Drop the oldest"; since 2026-12-18 a first note let go too): a LEADER whose own note is fading or out
+    (its FADE): this half's own part at b faded (_ramp) or zeroed, before its members are added. SIDE: the engine's two
+    steps for what of its own note does not go through b (ANALOG 2's stereo side): while it fades (FADE in R13; R11, R13,
+    R14 kept), and once it is out. Clobbers F0..F2, R11..R15, I0, I1 (and SIDE's)."""
     p.ld(14, L.perc.C["t"])
     p.lsh(14, 14, 2)
     p.iconst(12, ROLE)
@@ -877,21 +879,25 @@ def _own_fade(p: Prog, L, bv_word: int) -> None:
         def out():
             p.fconst(0, 0.0)
             p.loop_r(15, 16, lambda: p.stpost(0, 0))
+            if side is not None:
+                side[1]()
 
         def fading():
             _ramp(p, 13, add=False)
+            if side is not None:
+                side[0]()
             _fade_on(p, 11, 14)
         p.iconst(12, FADE_OUT)
         p.if_(13, "EQ", 12, out, fading, kind="i")
     p.ifz(13, "NE", faded)
 
 
-def add_places(p: Prog, L, bv_word: int) -> None:
+def add_places(p: Prog, L, bv_word: int, side: tuple | None = None) -> None:
     """a LEADER, each half: its own note's fade (_own_fade), then each of its shadows' post-drive half (the same place
     in its stream: the block's words as the leader's are in its own) added to this half's block b (its address in
     the word BV_WORD), a fading one through its fade (_ramp, its META's FADE moved on a half). L: the Monomachine
-    layout. Clobbers F0..F2, R4, R8..R15, I0, I1."""
-    _own_fade(p, L, bv_word)
+    layout; SIDE: _own_fade's. Clobbers F0..F2, R4, R8..R15, I0, I1 (and SIDE's)."""
+    _own_fade(p, L, bv_word, side)
     p.ld(10, L.perc.C["t"])
     p.iconst(9, POOL)                            # the block
     p.iconst(8, 0)                               # its offset in the stream: bv - the leader's words
@@ -952,14 +958,14 @@ def add_places(p: Prog, L, bv_word: int) -> None:
     p.loop_r(4, POOL_N, one)
 
 
-def stage(p: Prog, L, body, bv_word: int | None = None) -> None:
+def stage(p: Prog, L, body, bv_word: int | None = None, side: tuple | None = None) -> None:
     """an engine's shared stage BODY (its filter and what follows), unless a shadow renders (its per-note half stays in
     its stream for its leader); with BV_WORD a LEADER first adds its shadows' halves (add_places). Any other render:
-    BODY, as before. L: the Monomachine layout. Clobbers R0, R1, R12, R13, I1 (and add_places' for a leader)."""
+    BODY, as before. L: the Monomachine layout; SIDE: _own_fade's. Clobbers R0, R1, R12, R13, I1 (and add_places' for a leader)."""
     p.ld(0, RROLE)
     if bv_word is not None:
         p.iconst(12, LEADER)
-        p.if_(0, "EQ", 12, lambda: add_places(p, L, bv_word), kind="i")
+        p.if_(0, "EQ", 12, lambda: add_places(p, L, bv_word, side), kind="i")
         p.ld(0, RROLE)
     p.iconst(12, MEMBER)
     p.if_(0, "NE", 12, body, kind="i")

@@ -144,3 +144,78 @@ wish_ps_save_stub:
         move.l  %d0, (%a2)
         moveq   #1, %d0
         jmp     PS_SAVE + 6
+
+| 2026-12-18 A NEW PROJECT starts with no record of ours. Stock's NEW (0x400428c0: CREATE NEW, INIT NEW) has its project
+| initialiser 0x400e7aa4(project) write a kit's, its sounds', a pattern's, the songs' and the settings' fields one by one
+| over the live project (no memset of a whole sound: hooks.S's stub never saw one), then copy that kit and that pattern
+| 128 times through memcpy, our records with them: the old project's routes, ENV2, first routes' depths and kit values
+| went on in every kit of the new one. wish_new_stub is entered by the jsr at 0x40042968 in the initialiser's place: every
+| entry inside the live project goes first, so the copies carry nothing. wish_new_end is entered where NEW has set its
+| slot, on its way to smp_pj_new_hook (sampler/hooks.S). In between wish_newing is 1: NEW runs in stock's lowest task, so
+| the UI pass comes in between, and it must not convert a sound (matrix.c mx_poll) whose fields are only half written.
+| Here and not in hooks.S: that file's place in the instruction cache is the audio interrupt's (cpage.HOT).
+#define LIVE_BYTES 18977747
+#define PROJECT_INIT 0x400E7AA4
+        .globl  wish_new_stub
+wish_new_stub:
+        moveq   #1, %d0
+        move.l  %d0, wish_newing
+        move.l  #LIVE_BYTES, -(%sp)
+        move.l  8(%sp), -(%sp)          | the project
+        jsr     wish_clear
+        addq.l  #8, %sp
+        jmp     PROJECT_INIT
+
+        .globl  wish_new_end
+wish_new_end:
+        clr.l   wish_newing
+        jmp     smp_pj_new_hook
+
+| 2026-12-18 A CLEARED or INIT item keeps no record of ours. Stock's three initialisers write an item's fields one by one
+| (no memset: hooks.S's stub never sees them); every clear ends in them, in the live object (TRK + PLAY, CLEAR KIT, CLEAR
+| PATTERN) or in heap memory then saved (CLEAR PRESET and the kit and pattern managers' clears: an older object's record
+| may still be filed under that address). Entered by a jmp in place of their prologues, which the *_body routines replay:
+| stock's work first, then our records go, so the UI pass never finds a half-written sound with no record (it would
+| convert it: matrix.c mx_poll). Stock's UNDO copies the old object back through memcpy, our record with it.
+|   sound    0x400e7eb0(sound, name, type, filter)   init.c wish_sound_init (what an INIT keeps)
+|   kit      0x400e71a8(kit)                         its 16 sounds' too
+|   pattern  0x400e78a4(pattern, x)
+#define SOUND_INIT 0x400E7EB0
+#define KIT_INIT 0x400E71A8
+#define PAT_INIT 0x400E78A4
+        .globl  wish_sound_body
+wish_sound_body:
+        lea     -40(%sp), %sp
+        movem.l %d2-%d3/%a2-%fp, (%sp)
+        jmp     SOUND_INIT + 8
+
+        .globl  wish_kit_init
+wish_kit_init:
+        move.l  4(%sp), -(%sp)
+        jsr     kit_body
+        move.l  #23921, (%sp)           | (the argument's place taken by the length)
+        move.l  8(%sp), -(%sp)
+        jsr     wish_clear
+        addq.l  #8, %sp
+        rts
+kit_body:
+        lea     -32(%sp), %sp
+        clr.l   %d0
+        movem.l %d2-%d4/%a2-%fp, (%sp)
+        jmp     KIT_INIT + 10
+
+        .globl  wish_pat_init
+wish_pat_init:
+        move.l  8(%sp), -(%sp)
+        move.l  8(%sp), -(%sp)
+        jsr     pat_body
+        move.l  #122478, %d0            | (the arguments' places taken: the pattern, the length)
+        move.l  %d0, 4(%sp)
+        move.l  12(%sp), (%sp)
+        jsr     wish_clear
+        addq.l  #8, %sp
+        rts
+pat_body:
+        lea     -24(%sp), %sp
+        movem.l %d2-%d5/%a2-%a3, (%sp)
+        jmp     PAT_INIT + 8

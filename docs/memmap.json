@@ -268,6 +268,60 @@
    ]
   },
   {
+   "lo": "0x80010068",
+   "hi": "0x80010070",
+   "name": "the stock reverb's words that hold sound outside its four buffers (fdn8.ref STOCK_SOUND, 2026-12-17: a filter's L/R pair, after the pre-delay): FDN8 clears them in the last block of a switch back to the stock reverb, wet silent; the stock reverb runs only when TYPE is not FDN8",
+   "owners": [
+    "fdn8",
+    "stock"
+   ]
+  },
+  {
+   "lo": "0x80038370",
+   "hi": "0x80038378",
+   "name": "the stock reverb's words that hold sound (fdn8.ref STOCK_SOUND: a filter's L/R pair, after the first tank set): cleared by FDN8 on the switch back, as above",
+   "owners": [
+    "fdn8",
+    "stock"
+   ]
+  },
+  {
+   "lo": "0x80058610",
+   "hi": "0x80058618",
+   "name": "the stock reverb's words that hold sound (fdn8.ref STOCK_SOUND: a filter's L/R pair, after the second tank set): cleared by FDN8 on the switch back, as above",
+   "owners": [
+    "fdn8",
+    "stock"
+   ]
+  },
+  {
+   "lo": "0x80058778",
+   "hi": "0x80058978",
+   "name": "the stock reverb's block buffer, 128 words (fdn8.ref STOCK_SOUND; its mix-stage input inside it): cleared by FDN8 on the switch back, as above",
+   "owners": [
+    "fdn8",
+    "stock"
+   ]
+  },
+  {
+   "lo": "0x80058af8",
+   "hi": "0x80058b78",
+   "name": "the stock reverb's block buffer, 32 words (fdn8.ref STOCK_SOUND): cleared by FDN8 on the switch back, as above",
+   "owners": [
+    "fdn8",
+    "stock"
+   ]
+  },
+  {
+   "lo": "0x80058cf8",
+   "hi": "0x800590f8",
+   "name": "the stock reverb's block buffers, 256 words (fdn8.ref STOCK_SOUND): cleared by FDN8 on the switch back, as above",
+   "owners": [
+    "fdn8",
+    "stock"
+   ]
+  },
+  {
    "lo": "0x80059130",
    "hi": "0x80459130",
    "name": "the stock delay's 4 MB sample area (xdly.design STOCK_AREA, docs/design/effects/xdly.md): XDLY's two lines while TYPE is XDLY (the stock delay is not called then); a switch back clears it, wet silent, 256 blocks, before the stock delay runs again",

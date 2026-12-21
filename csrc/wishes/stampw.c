@@ -126,7 +126,9 @@ void wish_stamp_settings(u32 live)
     }
     if (wish_take()) {                          /* (wish_add takes the lock itself, so it is taken after) */
         w = wish_find(live);
+        wish_mut_on();                          /* (2026-12-17) an entry's record changed: wish.h wish_wseq */
         done = w && stamp_entry(w, live, &me);
+        wish_mut_off();
         wish_give();
     }
     if (done) {

@@ -57,7 +57,10 @@ GROUPS = (("wipe",), ("fdn8",), ("xdly",), ("jsend",), ("sendfx",), ("inserts",)
           ("dacover", "levels"),   # 2026-11-20: the analog outputs' overs, the mixer meters' peaks and clip bits
           ("clipinner",),          # 2026-11-20 (clip-inner): a voice's own clips and limiters
           ("slotedge",),           # v0.99: every machine-page slot at its edge words, as MIDI CCs can leave them (Q-D-17)
-          ("pageslip",))           # upstream v1.05: a skipped block flips the output page too (audit F28)
+          ("pageslip",),           # upstream v1.05: a skipped block flips the output page too (audit F28)
+          ("lockout",),            # upstream v1.06: a changed machine is not locked out by ringing samples (audit F29)
+          ("heldnote",),           # 2026-12-19: a held note turned down plays on, a finished one rests (sharc_heldnote_step)
+          ("lateguard",))          # upstream v1.06: a late block does not raise the guard's limit (audit F30)
 
 
 def parts() -> list[list[str]]:

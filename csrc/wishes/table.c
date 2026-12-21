@@ -32,13 +32,16 @@
 
 u32 wish_n D_ = 0;                      /* keys in the index (hooks.S tests it: 0 = nothing to carry) */
 u32 wish_ready D_ = 0;                  /* wish_init has run since power-on (.data is reloaded at boot) */
-u8 wish_busy D_ = 0;                    /* the lock: tas.b, one instruction to test and take */
+u8 wish_busy D_ = 0;                    /* the lock: tested and set with every interrupt masked (try_take; never tas.b) */
 static u32 nfree D_ = 0;
 u32 wish_reentered D_ = 0, wish_full D_ = 0;
 u32 wish_loads D_ = 0, wish_links_in D_ = 0, wish_saves D_ = 0, wish_links_out D_ = 0;
 u32 wish_wants D_ = 0;                  /* entries made from a link alone since store.c last looked */
 u32 wish_copies D_ = 0, wish_carries D_ = 0, wish_clears D_ = 0;
 volatile u32 wish_edits D_ = 0;
+volatile u32 wish_newing D_ = 0;        /* (2026-12-18) stock's NEW is writing the live project (items.S wish_new_stub) */
+u32 wish_save_busy D_ = 0, wish_save_lost D_ = 0, wish_save_stale D_ = 0;   /* (2026-12-17) wish.h */
+volatile u32 wish_wseq D_ = 0;          /* odd while a holder changes the index or moves an entry (wish.h) */
 
 void wish_init(void)
 {
@@ -121,30 +124,6 @@ static void clear_entry(struct wish *w)
     wish_edits++;
 }
 
-/* -> 1 with the lock, 0 (counted) when another caller holds it: an interrupt's copy, or a task this one interrupted */
-static int try_take(void)                /* -> 1 with the lock; 0 (not counted) when it is held */
-{
-    int was;
-
-    wish_init();
-#ifdef __m68k__
-    __asm__ volatile ("tas.b %1\n\tsne %0\n\textb.l %0" : "=d"(was), "+m"(wish_busy) : : "cc");
-#else
-    was = wish_busy;
-    wish_busy = 0x80;
-#endif
-    return !was;
-}
-
-int wish_take(void)
-{
-    if (!try_take()) {
-        wish_reentered++;
-        return 0;
-    }
-    return 1;
-}
-
 /* (2026-11-21) every interrupt masked around the queue's few words (the producer may be an interrupt, the holder a
  * task): the holder's last look at the queue and its release are one step, so nothing queued is left behind. Task
  * code here runs in supervisor mode (csrc/devtest/devtest.c irq_off, the same instructions) */
@@ -165,15 +144,47 @@ static inline u32 irq_off(void) { return 0; }
 static inline void irq_restore(u32 sr) { (void)sr; }
 #endif
 
+/* -> 1 with the lock, 0 (counted) when another caller holds it: an interrupt's copy, or a task this one interrupted.
+ * (2026-12-17, lanezero) Not tas.b: on the DN2's MCF5441x "a TAS data access that does not hit in the RAMBAR is
+ * non-cacheable and precise" (MCF54418RM, the MMU chapter), and "valid cache entries that match during cache-inhibited
+ * accesses are neither pushed nor invalidated" (the cache chapter), while stock's ACR0 makes all of DDR copyback. So
+ * tas.b set the byte in DDR and wish_give's 0 went to the cache line: the lock stayed taken in DDR until that line was
+ * pushed, while every plain read (op_locked, a PEEK) saw it free. Measured on the DN2 (1.1.1 and 2.0): wish_busy read
+ * 0 while wish_reentered rose ~400 a second from boot (mx_poll, 16 tracks a UI pass) and every save stored an empty
+ * lane. The test and the set are now two plain accesses with every interrupt masked: one core, so nothing runs between
+ * them, and every access to wish_busy goes through the same cache line (docs/design/system/wishes-lock.md) */
+static int try_take(void)                /* -> 1 with the lock; 0 (not counted) when it is held */
+{
+    u32 sr;
+    int was;
+
+    wish_init();
+    sr = irq_off();
+    was = wish_busy;
+    wish_busy = 0x80;
+    irq_restore(sr);
+    return !was;
+}
+
+int wish_take(void)
+{
+    if (!try_take()) {
+        wish_reentered++;
+        return 0;
+    }
+    return 1;
+}
+
 /* the queue of copies, carries and clears that found the lock taken (see the top): the holder's to do */
-enum { Q_COPY = 1, Q_CARRY, Q_CLEAR };
+enum { Q_COPY = 1, Q_CARRY, Q_CLEAR, Q_SETTLE, Q_LOAD };   /* (2026-12-17) Q_SETTLE: a save made while the lock was
+                                                             * taken (save_busy); Q_LOAD: a load that found it taken */
 #define WISH_Q 16u
-static u32 q_a[WISH_Q] D_, q_b[WISH_Q] D_, q_n[WISH_Q] D_;
+static u32 q_a[WISH_Q] D_, q_b[WISH_Q] D_, q_n[WISH_Q] D_, q_c[WISH_Q] D_;
 static u8 q_op[WISH_Q] D_;
 u32 wish_q_head D_ = 0, wish_q_tail D_ = 0;
 u32 wish_queued D_ = 0, wish_q_max D_ = 0;   /* the checks: ops queued, the deepest the queue got */
 
-static void run_op(u32 op, u32 a, u32 b, u32 n);
+static void run_op(u32 op, u32 a, u32 b, u32 n, u32 c);
 
 void wish_give(void)
 {
@@ -185,18 +196,18 @@ void wish_give(void)
             return;
         }
         u32 k = wish_q_tail % WISH_Q;
-        u32 op = q_op[k], a = q_a[k], b = q_b[k], n = q_n[k];
+        u32 op = q_op[k], a = q_a[k], b = q_b[k], n = q_n[k], c = q_c[k];
         wish_q_tail++;
         irq_restore(sr);
-        run_op(op, a, b, n);            /* under the lock, still held */
+        run_op(op, a, b, n, c);         /* under the lock, still held */
     }
 }
 
 /* OP now with the lock, or queued for its holder */
-static void op_locked(u32 op, u32 a, u32 b, u32 n)
+static void op_locked(u32 op, u32 a, u32 b, u32 n, u32 c)
 {
     if (try_take()) {
-        run_op(op, a, b, n);
+        run_op(op, a, b, n, c);
         wish_give();
         return;
     }
@@ -208,7 +219,7 @@ static void op_locked(u32 op, u32 a, u32 b, u32 n)
     if (!wish_busy) {                   /* let go between the two looks: ours now */
         wish_busy = 0x80;
         irq_restore(sr);
-        run_op(op, a, b, n);
+        run_op(op, a, b, n, c);
         wish_give();
         return;
     }
@@ -222,6 +233,7 @@ static void op_locked(u32 op, u32 a, u32 b, u32 n)
     q_a[k] = a;
     q_b[k] = b;
     q_n[k] = n;
+    q_c[k] = c;
     wish_q_head++;
     wish_queued++;
     if (wish_q_head - wish_q_tail > wish_q_max)
@@ -295,7 +307,9 @@ struct wish *wish_add(u32 sound)
 
     if (!sound || !take())
         return 0;
+    wish_mut_on();
     w = add(sound);
+    wish_mut_off();
     give();
     return w;
 }
@@ -304,7 +318,9 @@ void wish_drop(u32 sound)
 {
     if (!wish_n || !take())
         return;
+    wish_mut_on();
     drop(sound);
+    wish_mut_off();
     give();
 }
 
@@ -346,7 +362,7 @@ void wish_copy(u32 dst, u32 src)
 {
     if (!wish_n || dst == src)
         return;
-    op_locked(Q_COPY, dst, src, 0);
+    op_locked(Q_COPY, dst, src, 0, 0);
 }
 
 /* a block of N bytes copied from SRC to DST: every tracked sound that starts inside the source is now also at the
@@ -385,7 +401,7 @@ void wish_carry(u32 dst, u32 src, u32 n)
 {
     if (!wish_n || dst == src || !n)
         return;
-    op_locked(Q_CARRY, dst, src, n);
+    op_locked(Q_CARRY, dst, src, n, 0);
 }
 
 /* N bytes overwritten at AT: no tracked sound starts inside them any more */
@@ -404,19 +420,49 @@ void wish_clear(u32 at, u32 n)
 {
     if (!wish_n || !n)
         return;
-    op_locked(Q_CLEAR, at, 0, n);
+    op_locked(Q_CLEAR, at, 0, n, 0);
 }
 
-static void run_op(u32 op, u32 a, u32 b, u32 n)
+/* (2026-12-17) a save made while the lock was taken (save_busy) linked LIVE's record by H0:H1; the holder finishes it
+ * as a save under the lock would have: re-hashed if edited, filed for the +Drive, put in the hash cache. Edited again
+ * in between (another hash now): the link names a record no entry holds, counted */
+static void settle_held(u32 live, u32 h0, u32 h1)
 {
-    if (!wish_n)                        /* (queued: the table may have emptied meanwhile) */
+    struct wish *w = find(live);
+
+    if (!w)
         return;
+    if ((w->flags & W_DIRTY) && w->len) {
+        wish_hash(w->rec, w->len, &w->h0, &w->h1);
+        w->flags &= (u8)~(W_DIRTY | W_DISK);
+    }
+    if (w->h0 != h0 || w->h1 != h1) {
+        wish_save_stale++;
+        return;
+    }
+    if (!(w->flags & (W_DISK | W_WANT)) && wish_enqueue(w) == 0)
+        w->flags |= W_DISK;
+    wish_cache_put(w);
+}
+
+static void load_held(u32 live, u32 h0, u32 h1, u32 len, u32 version);
+
+static void run_op(u32 op, u32 a, u32 b, u32 n, u32 c)
+{
+    if (!wish_n && op != Q_LOAD)        /* (queued: the table may have emptied meanwhile; a load makes it) */
+        return;
+    wish_mut_on();
     if (op == Q_COPY)
         copy_held(a, b);
     else if (op == Q_CARRY)
         carry_held(a, b, n);
+    else if (op == Q_SETTLE)
+        settle_held(a, b, n);
+    else if (op == Q_LOAD)
+        load_held(a, b, n, c & 0xFFFFu, c >> 16);
     else
         clear_held(a, n);
+    wish_mut_off();
 }
 
 /* hooks.S: stock's memcpy(dst, src, n) and memset(dst, fill, n), only when n >= a sound and wish_n != 0 */
@@ -498,13 +544,36 @@ void wish_link_write(u8 *stored, u32 h0, u32 h1, u32 len, u32 version)
     put16(stored, WL_ID_CHECK, mt_link_check(head, h0, h1, len));
 }
 
-/* hooks.S, at the end of stock's stored -> live (0x400dd34e): the loaded sound has the stored sound's record */
+/* LIVE gets the record H0:H1 (LEN bytes, link VERSION), under the lock */
+static void load_held(u32 live, u32 h0, u32 h1, u32 len, u32 version)
+{
+    struct wish *w = add(live);
+    const struct wish *have;
+
+    if (!w)
+        return;
+    have = wish_cache_get(h0, h1);
+    if (have && have != w)
+        copy_entry(w, have);
+    else if (have != w) {
+        clear_entry(w);
+        w->h0 = h0;
+        w->h1 = h1;
+        w->len = (u16)len;
+        w->flags = (u8)(W_WANT | W_DISK | (version == 2 ? W_V2 : 0));   /* store.c reads the cell */
+        wish_wants++;
+    }
+    w->flags &= (u8)~W_ATT;                     /* (2026-11-19) a loaded sound is stored: its DEP is C until it is
+                                                 * converted (csrc/matrix/atten.c) */
+}
+
+/* hooks.S, at the end of stock's stored -> live (0x400dd34e): the loaded sound has the stored sound's record.
+ * (2026-12-17) The lock taken: queued for its holder, as a copy is (op_locked), never dropped: the link's words are
+ * read now, the stored sound may be gone when the holder lets go */
 void wish_load(u32 live, const u8 *stored)
 {
     u32 h0, h1, len;
     int version;
-    struct wish *w;
-    const struct wish *have;
 
     wish_loads++;
     wish_edits++;                               /* (2026-11-19) a sound loaded: the matrix lays its track out again (its
@@ -514,36 +583,71 @@ void wish_load(u32 live, const u8 *stored)
         return;
     }
     wish_links_in++;
-    if (!take())
-        return;
-    w = add(live);
-    if (w) {
-        have = wish_cache_get(h0, h1);
-        if (have && have != w)
-            copy_entry(w, have);
-        else if (have != w) {
-            clear_entry(w);
-            w->h0 = h0;
-            w->h1 = h1;
-            w->len = (u16)len;
-            w->flags = (u8)(W_WANT | W_DISK | (version == 2 ? W_V2 : 0));   /* store.c reads the cell */
-            wish_wants++;
-        }
-        w->flags &= (u8)~W_ATT;                 /* (2026-11-19) a loaded sound is stored: its DEP is C until it is
-                                                 * converted (csrc/matrix/atten.c) */
-    }
-    give();
+    op_locked(Q_LOAD, live, h0, h1, (len & 0xFFFFu) | (u32)version << 16);
 }
 
 /* hooks.S, at the end of stock's live -> stored (0x400dd80a): stock has written the lane as zeros; a sound with a
  * record gets its link, and the record goes to the +Drive if it is not there yet */
+/* (2026-12-17, lanezero) wish_save with the lock taken. Its holder is a caller this save interrupted (a task it
+ * preempted, the code under an interrupt): it cannot run again until this returns, so waiting for it would never end
+ * (and no stock delay call is known here). Every change to the index or move of an entry is bracketed by wish_wseq
+ * (wish.h): even, the table is whole, and stays so until this returns. The link is then written from it without
+ * changing anything; what a save under the lock would change (the hash of a record edited since, the +Drive's queue)
+ * is queued for the holder (Q_SETTLE). A converted sound whose record must take a new DEP (mxa_save_ro) cannot be
+ * linked without that change: its stored DEP is still C, as a stock unit reads it, and it is counted (wish_save_lost) */
+static void save_busy(u8 *stored, u32 live)
+{
+    u32 seq = wish_wseq, h0, h1;
+    struct wish *w;
+
+    wish_save_busy++;
+    if (seq & 1u) {
+        wish_save_lost++;                       /* the holder is mid-change: nothing can be read */
+        return;
+    }
+    w = find(live);
+    if (!w)
+        return;                                 /* no record: the zero lane is the answer */
+#ifndef WISH_HOST
+    if (mxa_save_ro(w, stored, live) > 0) {
+        wish_save_lost++;
+        return;
+    }
+#endif
+    if (w->flags & W_DIRTY) {
+        if (!w->len)
+            return;                             /* emptied: a save under the lock drops it, no link either */
+        wish_hash(w->rec, w->len, &h0, &h1);
+    } else {
+        h0 = w->h0;
+        h1 = w->h1;
+    }
+    if (wish_wseq != seq) {
+        wish_save_lost++;
+        return;
+    }
+    wish_link_write(stored, h0, h1, w->len, (w->flags & W_V2) ? 2u : 1u);
+    wish_links_out++;
+    if ((w->flags & W_DIRTY) || !(w->flags & (W_DISK | W_WANT)))
+        op_locked(Q_SETTLE, live, h0, h1, 0);
+}
+
 void wish_save(u8 *stored, u32 live)
 {
     struct wish *w;
 
     wish_saves++;
-    if (!wish_n || !take())
+    if (!wish_n)
         return;
+    if (!take()) {
+#ifdef WISH_NO_BUSY_SAVE                        /* (the host tests' negative control: the build before, no link) */
+        (void)save_busy;
+#else
+        save_busy(stored, live);
+#endif
+        return;
+    }
+    wish_mut_on();
     w = find(live);
 #ifndef WISH_HOST
     if (w)
@@ -565,5 +669,6 @@ void wish_save(u8 *stored, u32 live)
             w->flags |= W_DISK;
         wish_cache_put(w);
     }
+    wish_mut_off();
     give();
 }

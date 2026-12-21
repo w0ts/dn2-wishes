@@ -2081,6 +2081,9 @@ static u32 after_pop(u8 *it, u32 code, u32 flags)
  * class alone). It is put up and drawn once BEFORE OsUpgradeState's +4 is written 1 (the same run: the draw first), so
  * the state alone (csrc/meter/quiet.c) is seen one draw late: that draw had the scope on top (the User's report) */
 #define UPGRADE_VTABLE 0x402042E4u
+/* 2026-12-16: Multitone's LOAD / NEW question is a list (stock's MultiChoiceWindow) whose vtable is a copy in our
+ * chunk (csrc/mtdata/boot112.c: its keys ours, NO dropped); while it is up every key is stock's, as for a question */
+extern u32 mt112_q_vt[];
 int ram_ok(u32 a)                               /* one copy in the chunk (room, 2026-12-05): used by others */
 {
     return a >= 0x40000000u && a < 0x48000000u && !(a & 3);
@@ -2101,7 +2104,8 @@ u32 smp_view_of(u32 want)
             if (want ? cls == want
                 : (cls == QUESTION_VTABLE || cls == PROGRESS_VTABLE || cls == MESSAGE_VTABLE
                    || cls == SN_VIEW_VT         /* v0.54: the stock NAME screen */
-                   || cls == UPGRADE_VTABLE))   /* 2026-11-22: the OS upgrade's screens */
+                   || cls == UPGRADE_VTABLE     /* 2026-11-22: the OS upgrade's screens */
+                   || cls == (u32)(mt112_q_vt + 2)))   /* 2026-12-16: Multitone's LOAD / NEW list (boot112.c) */
                 return v;
         }
         node = *(volatile u32 *)node;

@@ -1,7 +1,8 @@
 /* Wishes' side of Multitone's LOAD / NEW question on stock 1.12's screen (2026-11-29, the User: "the project by other
  * project popup, we need to fix also in wishes").
  *
- * The question itself is boot112.c's (shared with stage 1, byte for byte): mt112_poll opens stock's ConfirmWindow over
+ * The question itself is boot112.c's (shared with stage 1, byte for byte): mt112_poll opens its window (stock's
+ * MultiChoiceWindow as a two-row list since 2026-12-16, UP / DOWN redraw it by themselves; ConfirmWindow before) over
  * MainScreenView and returns 1 on every pass while it is up. wr_poll turned that 1 into stock's dirty byte (SET_DIRTY)
  * on every pass, so stock redrew the whole screen on every UI pass for as long as the question was up (the CPU, and a
  * window that could open over a page still being built or over the screen saver).
@@ -12,8 +13,8 @@
  *     for IDLE_TICKS panel ticks in a row over at least IDLE_PASSES passes; if that never happens, it still opens
  *     after LATE_TICKS of passes with MainScreenView this screen's (a hold with no question would leave only stock's
  *     own PROJECT menu to release it);
- *   - the screen is marked dirty ONCE when the window opens (mt112_asked 0 -> 1) and once when it closes (1 -> 2 YES
- *     or 3 NO), never on the passes in between: stock's own isDirty decides then, as for its own questions.
+ *   - the screen is marked dirty ONCE when the window opens (mt112_asked 0 -> 1) and once when it closes (1 -> 2
+ *     START NEW or 3 LOAD A PROJECT), never on the passes in between: stock's own isDirty decides then, as for its own questions.
  * mt112_poll still runs every pass once the question may open (the hold's release by stock's LOAD / NEW, the stamps),
  * and on every pass when nothing is held. */
 #include "../mtdata/boot.h"
