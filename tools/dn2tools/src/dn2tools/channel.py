@@ -289,7 +289,8 @@ class TestChannel:
     def dsp_peek(self, address: int, words: int = 1, *, kind: int = 0, timeout_s: float = 1.0) -> list[int]:
         """the read-only DSP mailbox: the DSP copies WORDS (1..7) of its memory at ADDRESS (DSP address) into the reply;
         shows the DSP only if it reaches its service point (the DSP's link counters say whether it does). StatusError 2
-        when this build has no mailbox."""
+        when this build has no mailbox; StatusError 5 (BUSY) when no answer came in TIMEOUT_S (on builds before 2026-12-12's
+        monitor fix, every peek while the 2.0 loader runs: its page replaced the answer before READ)."""
         self.require("MON")
         self.unit.call(P.MONITOR, P.args_mon_dsp(1, kind, address, words))
         waited = 0.0

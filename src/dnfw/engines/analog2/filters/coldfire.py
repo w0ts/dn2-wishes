@@ -104,7 +104,7 @@ GUARDS = (
     (0x400DC50A, "202f0004b2806514", "long names: d0 = filter; unsigned bound in d1"),
     (0x400DC530, "202f0004b2806514", "short names: the same"),
     (0x400DD41C, "b48152c1", "LOAD: cmp.l %d1,%d2 ; shi %d1, the filter's bound test"),
-    (0x400DD424, "c0811540", "... and keeps the type or makes it 0"),
+    (0x400DD424, "c081", "... and keeps the type or makes it 0 (written by dnfw.waverider.coldfire WISH_TYPE_LOAD_SITE's stub)"),
     (0x400DD43E, "154000df", "... into sound+0xDF"),
     (0x400DC1EE, "41f942c65d18", "slot_to_id's machine-slot table (resolved before)"),
     (0x400DC208, "41f942c65cd0", "slot_to_id's filter-slot table, rows of three"),

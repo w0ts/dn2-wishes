@@ -136,7 +136,16 @@ class Prog:
         # 2026-11-18 (the v0.59 merge): name -> the I registers' biases (seti BIAS) at its calls, each distinct set
         # once: its body's offsets are emitted against them (run mode runs the body at the call, under those biases)
         self.sub_bias: dict[str, list[dict[int, int]]] = {}
+        # (2.0 stage 4, the md lamp) the span each emitted line goes into (None: the main one), and the spans each
+        # subroutine is called or tail-jumped from: emit_subs(own=) puts a subroutine only one unit's code reaches in that
+        # unit (dnfw.waverider.mdgenie)
+        self.cur_span: str | None = None
+        self.sub_callers: dict[str, set[str | None]] = {}
+        self.md_stubs: list[tuple[str, str, str]] = []   # (2.0 stage 4) MACHINEDRUM's stubs: (step, label, its end)
         self.in_sub = False
+        # (2.0 stage 3 item 2) emit mode: name -> the label a leaf call jumps to (None: the subroutine's own copy); the
+        # insert genies' units call the base's leaves through its ABI table (dnfw.inserts.program.genie_call)
+        self.call_via = None
         self.spill: int | None = None           # a DM word `ash` may use (see ash)
         self.known: dict[int, int] = {}         # emit mode: register -> the constant it holds
         self.ibias: dict[int, int] = {}         # 2026-11-10 (shrink): Ii -> its bias in words (seti)
@@ -267,14 +276,16 @@ class Prog:
         if self.run or name is None:
             yield
             return
-        main = self.lines
+        main, outer = self.lines, self.cur_span
         self.lines = self.spans.setdefault(name, [])
+        self.cur_span = name
         self._mg = self._mv = None
         self.known.clear()
         try:
             yield
         finally:
             self.lines = main
+            self.cur_span = outer
             self._mg = self._mv = None
             self.known.clear()
 
@@ -1057,6 +1068,7 @@ class Prog:
             self.in_sub = False
             return
         self.subs.setdefault(name, body)
+        self.sub_callers.setdefault(name, set()).add(self.cur_span)
         # 2026-11-18 (the v0.59 merge, FM+'s carrier read VW i1 through I3 at offset 250, not 250 - I3_BIAS: its body
         # was emitted at the program's end, under the biases left there, while run mode ran it at the call, under
         # I3_BIAS; sharc:mnm-mb, FM+ not bit-exact): the body is emitted under the biases its calls have (emit_subs:
@@ -1071,7 +1083,7 @@ class Prog:
         # calls do: one instruction a call, and R12 kept (a leaf never read R12 before writing it: run mode, which
         # the DSP equals, never set it)
         self.lines.append("      I12 = 0x0;".ljust(40) + f"// return address - 1: {ret}. - 1")
-        self.jump("", f"wr_{self.prefix}_sub_{name}")
+        self.jump("", (self.call_via and self.call_via(name)) or f"wr_{self.prefix}_sub_{name}")
         self.place(ret)
 
     def tail(self, name: str, body) -> None:
@@ -1083,6 +1095,7 @@ class Prog:
             body()
             return
         self.subs.setdefault(name, body)
+        self.sub_callers.setdefault(name, set()).add(self.cur_span)
         bias = dict(self.ibias)
         seen = self.sub_bias.setdefault(name, [])
         if bias not in seen:
@@ -1098,17 +1111,31 @@ class Prog:
         self._mg = self._mv = None
         self.lines.append(f"      R{d} = 0x0;".ljust(40) + f"// return address - 1: {label}. - 1")
 
-    def emit_subs(self, spans: dict[str, str] | None = None) -> None:
+    def emit_subs(self, spans: dict[str, str] | None = None, own=None) -> None:
         """every subroutine called, once; SPANS: subroutine -> the span() it goes in (else the main one). 2026-11-20: a
-        subroutine first named by a tail jump in another's body is emitted too (the loop runs until none is new)"""
+        subroutine first named by a tail jump in another's body is emitted too (the loop runs until none is new).
+        (2.0 stage 4) OWN: span name -> True for a unit's span (a lamp's code, placed by the loader): a subroutine called
+        only from one such span goes in it; one called from anywhere else stays where SPANS puts it, and the units jump
+        to it. Checked once every body is out: no code outside a unit reaches a subroutine placed in it"""
         done: set[str] = set()
+        placed: dict[str, str | None] = {}
         while len(done) < len(self.subs):
-            self._emit_subs_once(spans, done)
+            self._emit_subs_once(spans, done, own, placed)
+        for name, where in placed.items():
+            if where is not None and own and own(where):
+                assert self.sub_callers[name] == {where}, \
+                    f"{name} went into unit {where} but is reached from {sorted(map(str, self.sub_callers[name]))}"
 
-    def _emit_subs_once(self, spans, done: set) -> None:
+    def _emit_subs_once(self, spans, done: set, own=None, placed: dict | None = None) -> None:
         for name, body in [(n, b) for n, b in self.subs.items() if n not in done]:
             done.add(name)
-            with self.span((spans or {}).get(name)):
+            callers = self.sub_callers.get(name, set())
+            where = (spans or {}).get(name)
+            if own and len(callers) == 1 and next(iter(callers)) is not None and own(next(iter(callers))):
+                where = next(iter(callers))
+            if placed is not None:
+                placed[name] = where
+            with self.span(where):
                 self.place(f"wr_{self.prefix}_sub_{name}")
                 self.in_sub = True
                 at = len(self.lines)

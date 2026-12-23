@@ -147,7 +147,8 @@ def _program() -> list[tuple[str | None, str, str | None]]:
         ("wr_mbx_out", f"R9 = DM({SAVE_R9:#x});", None),
         (None, f"R10 = DM({SAVE_R10:#x});", None),
         (None, f"R11 = DM({SAVE_R11:#x});", None),
-        (None, f"JUMP {RETURN_SW:#x};", None),                              # the per-block call, as entry_mark's last JUMP did
+        _exit(),                                                            # the per-block call, as entry_mark's last JUMP did
+                                                                            # (2.0 probe: through the load gate, ldprobe)
         # smp.asm's idle / link choice, in place of its load of LK_DUE: R0, R6, R11, I1, I4 are free there (link_packet uses them)
         ("wr_mbx_pkt", f"R0 = DM({SM.MBX_DUE:#x});", None),
         (None, "R0 = PASS R0;", None),
@@ -169,6 +170,22 @@ def _program() -> list[tuple[str | None, str, str | None]]:
         (None, "JUMP {s1};", None),                                         # smp.asm: the idle / link choice goes on
     ]
     return prog
+
+
+PARK = True                          # upstream v1.12 (audit F48): park.asm runs between this and the loader
+
+
+def after_park() -> int:
+    """where the chain goes on after park.asm (and after this, with no park): the per-block call; with the 2.0 load probe
+    built, its gate (ldprobe.LDB_SW); with the 2.0 loader, wr_ld (loader.LDR_SW). Each jumps on to the call"""
+    from . import ldprobe, loader          # (2.0 loader, stage 2: to wr_ld, which jumps there)
+    return ldprobe.LDB_SW if ldprobe.ENABLED else loader.LDR_SW if loader.ENABLED else RETURN_SW
+
+
+def _exit() -> tuple[str | None, str, str | None]:
+    """the JUMP on: to park.asm (dsp.PARK_SW, upstream v1.12), which jumps to after_park(); with no park, there directly"""
+    from . import dsp
+    return (None, f"JUMP {(dsp.PARK_SW if PARK else after_park()):#x};", None)
 
 
 def labels() -> dict[str, int]:

@@ -10,9 +10,10 @@ OUT_png/); the checks (FILTER 2 OK ends a pass):
   2. The arrows: on 2/2 DOWN: 3/4; DOWN: 4/4; DOWN: still 4/4 (the end); UP: 3/4; UP: closed, stock's 2/2.
   3. FLTR 3/4's knobs into their kinds (f2_tcell, the UI pass's cells from the record): A ATK, B DEC, C SUS, D REL,
      E FREQ, F RESO, G (the type's third knob), H ENV.
-  4. FLTR 4/4's: A DEL, B MIX, C DRIV, D KEY.T (top 100), E BASE and F WDTH (f2_tbw), G BW.RT right POST (f2_bwrt),
-     H RSET right ON (f2_rset). B pushed: PAR (f2_par, f2_toggles), its label changes; pushed again: SER.
-  5. Pushes: B on 4/4 opens no routes popup (its push is SER / PAR); A on 3/4 opens it (mxp_opens), A again closes it.
+  4. FLTR 4/4's: A DEL, B empty (2026-12-20), C DRIV, D KEY.T (top 100), E BASE and F WDTH (f2_tbw), G BW.RT right POST
+     (f2_bwrt), H RSET right ON (f2_rset). Stock's FLTR 2/4 with FILTER 2 on (2026-12-20, the User): B (ROUT) right:
+     PARALLEL (f2_par, f2_toggles), its SER / PAR box changes, no routes popup; left: SERIAL; C (MIX) down: FILTER 2's MIX.
+  5. A on 3/4 opens the routes popup (mxp_opens), A again closes it.
   6. FUNC + turn G on 3/4: the FLT2 list; FUNC let go: picked (LIVE SELECT): its second row, MULTI-MODE (TYPE 1;
      f2_sel_row, f2_type, f2_on has the track); the other values kept. FUNC held + A on 3/4 turns DEL.
   7. NO closes ours; TRIG closes ours.
@@ -24,11 +25,14 @@ OUT_png/); the checks (FILTER 2 OK ends a pass):
      the sound's value slots 70 DEL .. 75 RSET, direct): TYPE 6 + MODL, G the mode's middle, KEY.T min(100, round(200 k
      / 127)), ENV 64 + round((e - 64) 128 / 126), FREQ RES DRIV MIX PAR ATK DEC RSET kept, FRQ2 127 RES2 0 MOD2 0,
      BASE 0 WDTH 127 BW.RT 0.
+ 9b. (2026-12-20, the User: "Reset DEL to 0 on load") a version 2 field of an ANALOG type: DEL 0, version 3, written once;
+     of another type: kept. Filter 1 on an ANALOG type without WT_A1F: its DEL set 0 once, the mark written; with it: kept.
  10. Filter 1's page, pixel for pixel (the User: "knob for knob, same labels, same value texts, stock's envelope drawing,
      the same response curve"): for each of filter 1's types (MULTI-MODE, LOWPASS 4, EQUALIZER, COMB -, LEGACY LP/HP,
      COMB + and an ANALOG one), filter 1 set to it and FILTER 2 to the same type with the sound's filter values (direct),
      FLTR 3/4 equals stock's FLTR 1/4 and FLTR 4/4 equals stock's 2/4 below the title bar (x 18..121), but for 4/4's B
-     and C (FILTER 2's own MIX and DRIV, stock's empty places).
+     and C (stock's empty places: on stock's 2/4 FILTER 2's ROUT and MIX, on 4/4 empty and DRIV, 2026-12-20) and, on the
+     ANALOG type, 3/4's C D (2026-12-20, the User: one ANALOG filter; its second filter's FRQ2 RES2 places are empty).
  11. The title bar's icon on FLTR 3/4 and 4/4 is FILTER 2's type's (2026-11-26, the User): filter 1 MULTI-MODE,
      FILTER 2 COMB +: COMB +'s icon while the page's name is up, never MULTI-MODE's.
 """
@@ -55,6 +59,8 @@ SUB = 0x90
 N_C, N_K = 14, 13                               # f2.h: a voice's cells, its kinds
 K = dict(TYPE=0, G=1, DRIV=2, KEYT=3, FREQ=4, RES=5, ENV=6, MIX=7, ATK=8, DEC=9, SUS=10, REL=11, DEL=12)
 WT_FLT2 = 0x15
+WT_A1F = 0x1B                                   # (2026-12-20) csrc/wishes/wish.h: filter 1's ANALOG type is this build's
+F2_VERSION = 3                                  # f2.h (3 since 2026-12-20: an ANALOG type's DEL is its envelope's delay)
 V_N = 20                                        # f2.h: the field's bytes (2026-11-26)
 PUSH = 41                                       # encoder A's push; the eight 41..48
 MAGIC = 0x4634                                  # 'F4' (dnfw.filter2.design.MAGIC >> 16)
@@ -64,7 +70,7 @@ SLOTS = {66: 1, 67: 90, 68: 40, 69: 90, 70: 10, 71: 30, 72: 50, 73: 70, 74: 40, 
 
 
 # FILTER 2's defaults (csrc/filter2/f2.c DEF): TYPE 0 = OFF; DEF_ON: the same with TYPE 1, so the pages are there
-DEF = bytes([0, 0, 0, 0, 64, 127, 0, 0, 127, 0, 0, 64, 0, 64, 0, 0, 0, 127, 0, 2])
+DEF = bytes([0, 0, 0, 0, 64, 127, 0, 0, 127, 0, 0, 64, 0, 64, 0, 0, 0, 127, 0, F2_VERSION])
 DEF_ON = bytes([1]) + DEF[1:]
 
 
@@ -77,7 +83,7 @@ def field(ty: int) -> bytes:
     """FILTER 2's 20 bytes (f2.h V_*) for TYPE TY with SLOTS' values"""
     s = SLOTS
     return bytes([ty, s[66], 0, s[79], s[69], 127, 0, s[68], s[67], 0, s[71], s[72], s[73], s[74], s[70], s[75], s[76],
-                  s[77], s[78], 2])
+                  s[77], s[78], F2_VERSION])
 
 
 def main() -> int:
@@ -142,8 +148,15 @@ def main() -> int:
         m.write(scratch, bytes(2 * N_C))
         return rc
 
-    def get(t: int) -> tuple[int, bytes]:
-        n = guest(m, lay["wish_get"], kit() + 52 + 1163 * t, WT_FLT2, scratch, 2 * N_C) & 0xFFFFFFFF
+    def mark1(t: int) -> int:
+        """track T's sound marked as this build's ANALOG filter 1 (WT_A1F: its DEL never reset as an old one's)"""
+        m.write(scratch, bytes([1]))
+        rc = guest(m, lay["wish_put"], kit() + 52 + 1163 * t, WT_A1F, scratch, 1) & 0xFFFFFFFF
+        m.write(scratch, bytes(2 * N_C))
+        return rc
+
+    def get(t: int, tag: int = WT_FLT2) -> tuple[int, bytes]:
+        n = guest(m, lay["wish_get"], kit() + 52 + 1163 * t, tag, scratch, 2 * N_C) & 0xFFFFFFFF
         out = bytes(m.read(scratch, 2 * N_C))
         m.write(scratch, bytes(2 * N_C))
         n = n - (1 << 32) if n & 0x80000000 else n
@@ -247,28 +260,40 @@ def main() -> int:
     a4 = {n: kn(n) for n in K}
     bw1 = bytes(m.read(lay["f2_tbw"] + 2 * t, 2))
     rep["page4"] = {"before": b4, "after": a4, "bw": [list(bw0), list(bw1)]}
-    check("4: FLTR 4/4: A DEL up, B MIX down, C DRIV up, D KEY.T up to its top 100",
-          a4["DEL"] > b4["DEL"] and a4["MIX"] < b4["MIX"] and a4["DRIV"] > b4["DRIV"] and a4["KEYT"] == 100)
+    check("4: FLTR 4/4: A DEL up, B empty (MIX untouched), C DRIV up, D KEY.T up to its top 100",
+          a4["DEL"] > b4["DEL"] and a4["MIX"] == b4["MIX"] and a4["DRIV"] > b4["DRIV"] and a4["KEYT"] == 100)
     check("4: E BASE up, F WDTH down (the track's, f2_tbw)", bw1[0] > bw0[0] and bw1[1] < bw0[1], f"{bw0} -> {bw1}")
     r.turn(6, 1)
     r.turn(7, 1)
     s = step("4_bwrt_rset")
     check("4: G (BW.RT) right: POST (f2_bwrt); H (RSET) right: ON (f2_rset)",
           (u32("f2_bwrt") >> t) & 1 == 1 and (u32("f2_rset") >> t) & 1 == 1)
-    ser = r.glass()
-    tog0, ref0, opens0 = u32("f2_toggles"), u32("mxp_refusals"), u32("mxp_opens")
-    r.tap(PUSH + 1)
-    s = step("4_push_b")
-    par = r.glass()
-    label = lambda g: {(x, y) for x, y in r.P.lit(g) if 48 <= x <= 76 and 29 <= y <= 37}   # noqa: E731 B's label
-    check("4/5: B pushed: PAR (f2_par, f2_toggles), its label changes, no routes popup",
-          (u32("f2_par") >> t) & 1 == 1 and u32("f2_toggles") == tog0 + 1 and label(ser) != label(par)
-          and u32("mxp_opens") == opens0 and not popup_up(), f"refusals {ref0} -> {u32('mxp_refusals')}")
-    r.tap(PUSH + 1)
-    s = step("4_push_b2")
-    check("4: B pushed again: SER", (u32("f2_par") >> t) & 1 == 0 and label(r.glass()) == label(ser))
-    # 5. A on 3/4: the routes popup
+    # (2026-12-20, the User) ROUT and MIX on stock's FLTR 2/4, B and C, while FILTER 2 is on
     r.tap(U.UP)
+    r.tap(U.UP)
+    r.p.run_ticks(60)
+    ser = r.glass()
+    tog0, ref0, opens0, mix0 = u32("f2_toggles"), u32("mxp_refusals"), u32("mxp_opens"), kn("MIX")
+    r.turn(1, 1)
+    r.p.run_ticks(60)
+    s = step("4_2of4_rout_par")
+    par = r.glass()
+    def label(g):                                       # B's cell (the SER / PAR box and its label)
+        return {(x, y) for x, y in r.P.lit(g) if 48 <= x <= 76 and y <= 37}
+
+    check("4/5: stock's FLTR 2/4 (FILTER 2 on), B (ROUT) right: PARALLEL (f2_par, f2_toggles), its cell changes, "
+          "no routes popup",
+          sub() == 1 and s32("f2_up") == 0 and (u32("f2_par") >> t) & 1 == 1 and u32("f2_toggles") == tog0 + 1
+          and label(ser) != label(par) and u32("mxp_opens") == opens0 and not popup_up(),
+          f"refusals {ref0} -> {u32('mxp_refusals')}")
+    r.turn(1, -1)
+    r.turn(2, -9)
+    r.p.run_ticks(60)
+    s = step("4_2of4_rout_ser_mix")
+    check("4: B left: SERIAL; C (MIX) down, FILTER 2's MIX",
+          (u32("f2_par") >> t) & 1 == 0 and kn("MIX") < mix0, f"MIX {mix0} -> {kn('MIX')}")
+    # 5. A on 3/4: the routes popup
+    r.tap(U.DOWN)
     opens0 = u32("mxp_opens")
     r.tap(PUSH + 0)
     r.p.run_ticks(60)
@@ -355,14 +380,43 @@ def main() -> int:
     rep["convert"] = {"put": rc, "16": [got16[0], list(got16[1])], "10": [got10[0], list(got10[1])],
                       "converts": u32("f2_converts") - conv0}
     want16 = bytes([10, 64, 10, min(100, round(200 * 64 / 127)), 64 + round(36 * 128 / 126), 90, 1, 30, 70, 0, 20, 40,
-                    127, 0, 0, 1, 0, 127, 0, 2])
+                    127, 0, 0, 1, 0, 127, 0, F2_VERSION])
     want10 = bytes([8, 89, 11, 100, 64 + round(-64 * 128 / 126) if 64 + round(-64 * 128 / 126) >= 0 else 0, 100, 0, 31,
-                    90, 0, 40, 50, 127, 0, 0, 1, 0, 127, 0, 2])
+                    90, 0, 40, 50, 127, 0, 0, 1, 0, 127, 0, F2_VERSION])
     check("9: a 16-byte field (DIODE BP): written once as 20 bytes, TYPE 10, G 64, KEY.T 101 -> 100, ENV 100 -> 101, "
           "FRQ2 127 RES2 0 MOD2 0, the rest kept", rc[0] == 0 and got16 == (20, want16), f"{list(got16[1])}")
     check("9: a 10-byte field (LADDER HP): its envelope filter 1's, written once as 20 bytes, TYPE 8, G 89, "
           "KEY.T 100, ENV 0", rc[1] == 0 and got10 == (20, want10), f"{list(got10[1])}")
     check("9: f2_converts counted both", u32("f2_converts") == conv0 + 2)
+    # 9b. (2026-12-20, the User: "Reset DEL to 0 on load") a version 2 field (20 bytes) of an ANALOG type: DEL 0, version
+    # 3, written once; of another type: its DEL kept. Filter 1 on an ANALOG type without WT_A1F (an older build's sound):
+    # its DEL (record 44, slot 70) set 0 once and the mark written; with the mark: kept
+    ta, tb, tc, td = (t + 7) & 15, (t + 8) & 15, (t + 9) & 15, (t + 10) & 15
+    v2a = bytes([9, 64, 0, 0, 64, 127, 0, 0, 127, 0, 0, 64, 0, 64, 9, 0, 0, 127, 0, 2])      # OTA, DEL 9, version 2
+    v2b = bytes([1]) + v2a[1:]                                                                # MULTI-MODE, DEL 9
+    conv1, dels0 = u32("f2_converts"), u32("f2_a1f_dels")
+    sc, sd = k0 + 52 + 1163 * tc, k0 + 52 + 1163 * td
+    f1c, f1d = m.read(sc + 0xDF, 1), m.read(sd + 0xDF, 1)
+    for snd_x in (sc, sd):
+        m.write(snd_x + 0xDF, bytes([9]))                                                     # filter 1 OTA
+        m.write(snd_x + 0x14 + 2 * 70, struct.pack(">H", 20 << 8))                           # DEL 20
+    rc9b = (put(ta, v2a), put(tb, v2b), mark1(td))
+    r.p.run_ticks(240)
+    gota, gotb = get(ta), get(tb)
+    delc, deld = (struct.unpack(">H", bytes(m.read(x + 0x14 + 2 * 70, 2)))[0] >> 8 for x in (sc, sd))
+    markc = get(tc, WT_A1F)
+    rep["v2"] = {"put": rc9b, "a": [gota[0], list(gota[1])], "b": [gotb[0], list(gotb[1])], "del_c": delc,
+                 "del_d": deld, "mark_c": [markc[0], list(markc[1])], "dels": u32("f2_a1f_dels") - dels0}
+    check("9b: a version 2 ANALOG field (OTA, DEL 9): written once as version 3, DEL 0, the rest kept",
+          rc9b[0] == 0 and gota == (20, v2a[:14] + bytes([0]) + v2a[15:19] + bytes([F2_VERSION]))
+          and u32("f2_converts") == conv1 + 1, f"{list(gota[1])}")
+    check("9b: a version 2 field of another type (MULTI-MODE, DEL 9): not written, its DEL kept",
+          rc9b[1] == 0 and gotb == (20, v2b), f"{list(gotb[1])}")
+    check("9b: filter 1 OTA without WT_A1F (an older build's sound): DEL 20 -> 0 once, marked (version 1), counted; "
+          "with the mark: DEL 20 kept", delc == 0 and markc == (1, bytes([1])) and deld == 20
+          and u32("f2_a1f_dels") == dels0 + 1, f"DEL {delc} / {deld}, mark {markc}")
+    m.write(sc + 0xDF, bytes(f1c))
+    m.write(sd + 0xDF, bytes(f1d))
     # 10. filter 1's pages, pixel for pixel
     snd = k0 + 52 + 1163 * t
     for slot, k in SLOTS.items():
@@ -370,6 +424,8 @@ def main() -> int:
     pix = {}
     for ty, f1 in ((1, 0), (2, 1), (3, 2), (4, 3), (5, 4), (6, 5), (8, 8)):
         m.write(snd + 0xDF, bytes([f1]))
+        if f1 >= 7:
+            mark1(t)                             # (2026-12-20) this build's ANALOG filter 1: its DEL (10) kept
         rcp = put(t, field(ty))
         r.tap(U.KEYS["TRIG"])
         r.tap(U.KEYS["FLTR"])
@@ -390,11 +446,16 @@ def main() -> int:
                         (f"10_t{ty}_f2_4", four)):
             r.png(g, name)
         below = lambda g: {(x, y) for x, y in r.P.lit(g) if 18 <= x <= 121 and y >= U.TITLE_ROWS}    # noqa: E731
-        d3 = below(one) ^ below(three)
-        d4 = {(x, y) for x, y in below(two) ^ below(four) if not (48 <= x <= 101 and y <= 37)}   # (B, C: ours)
+        # (2026-12-20, the User: one ANALOG filter) an ANALOG type's second filter's FRQ2 RES2 places, 3/4's C and D, are
+        # empty on FILTER 2's pages; stock's FLTR page keeps its SUS REL there (MOD2's place is DEL on both)
+        an = ty >= 7
+        d3 = {(x, y) for x, y in below(one) ^ below(three) if not (an and 74 <= x <= 121 and y <= 37)}   # (C, D)
+        d4 = {(x, y) for x, y in below(two) ^ below(four) if not (48 <= x <= 101 and y <= 37)}
+        # (B, C: stock's FLTR 2/4 shows ROUT and MIX there while FILTER 2 is on; 4/4 has B empty, C DRIV)
         pix[ty] = {"filter1": f1, "put": rcp, "up": [up3, up4], "differ3": len(d3), "differ4": len(d4),
                    "lit": [len(below(one)), len(below(two))], "box3": [min(d3), max(d3)] if d3 else None}
-        check(f"10: TYPE {ty} (filter 1's type {f1}): FLTR 3/4 is stock's FLTR 1/4, 4/4 is 2/4 but for B and C",
+        check(f"10: TYPE {ty} (filter 1's type {f1}): FLTR 3/4 is stock's FLTR 1/4, 4/4 is 2/4 but for B and C"
+              + (" (ANALOG: 3/4's C D empty, the second filter's places)" if an else ""),
               rcp == 0 and up3 == 3 and up4 == 4 and len(below(one)) > 150 and not d3 and not d4,
               f"{len(d3)} and {len(d4)} pixels differ, {pix[ty]['box3']}")
         r.tap(U.KEYS["TRIG"])

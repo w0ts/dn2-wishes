@@ -52,8 +52,12 @@ L2_W, DDR_W = 4, 10
 
 
 def region(a: int) -> int:
-    """0 L1, 1 L2, 2 DDR (byte addresses as the program uses them)"""
+    """0 L1, 1 L2, 2 DDR (byte addresses as the program uses them; 2026-12-18: FDN8's diffusers stand at their link
+    address, an L2 area of its lamp)"""
+    from dnfw.fdn8 import program as FP
     a &= 0xFFFFFFFF
+    if FP.DIFF_BUSK_L2 <= a < FP.DIFF_BUSK_END:
+        return 1
     return 2 if a >= 0x80000000 else 1 if 0x20000000 <= a < 0x20200000 else 0
 
 
@@ -471,22 +475,14 @@ def _sophie_models():
     return PG._choices(M)["MODL"], PMx.PARAMS[SO.MODL_K], "knob"
 
 
-def _analog2_filters():
-    from dnfw.mnm import machines as MM
-    from dnfw.engines.analog2 import analog2 as A2
-    from dnfw.perc import machines as PMx
-    from dnfw.waverider import pages as PG
-    M = MM.MACHINES[MM.NAMES.index("ANALOG2")]
-    return PG._choices(M)["FLT2"], PMx.FX_PARAMS[A2.PNAMES2.index("FLT2")], "frac"
-
-
-VARIANTS = {"SOPHIE": _sophie_models, "ANALOG2": _analog2_filters}   # name -> () -> (choice names, record, kind)
+# name -> () -> (choice names, record, kind). (ANALOG2's FLT2 until 2026-12-20: its own filter is gone, one case)
+VARIANTS = {"SOPHIE": _sophie_models}
 
 
 def choice_word(rec, n: int, c: int, kind: str = "knob") -> tuple[int, int]:
     """(frame slot, word) of record REC = (rid, slot, lo, top) choosing choice C of N as the DSP reads it: "knob"
     (dnfw.mnm.core.knob: trunc(v / top x 128) x N >> 7: PLAITS', SOPHIE's MODL, the page's choice) or "frac"
-    (ANALOG 2's page-2 choices: min(N - 1, trunc(v / top x N))); the record value in the middle of C's range, away
+    (a Monomachine page-2 choice: min(N - 1, trunc(v / top x N))); the record value in the middle of C's range, away
     from float edges"""
     _rid, slot, lo, top = rec
     if kind == "knob":
@@ -563,11 +559,16 @@ def sampler_cases():
             yield name, SM.TYPE_OF[name]
 
 
-def run_sampler(mtype: int) -> dict:
+# (2026-12-21) the sample voices' two readers since v1.13's fast PCM reader: note 60 on the test sounds (mono int16, at their
+# own rate) is an exact step, the fast reader; any other step (GENERAL_NOTE) the general one. gen_load_table takes the dearer
+EXACT_NOTE, GENERAL_NOTE = 60.0, 61.0
+
+
+def run_sampler(mtype: int, note: float = EXACT_NOTE) -> dict:
     from dnfw.sampler import live as SL
     h = SL.Harness()
     h.defaults()
-    return schedule(lambda trig: _first_prog(lambda: h.block(mtype, note=60, trig=trig)))
+    return schedule(lambda trig: _first_prog(lambda: h.block(mtype, note=note, trig=trig)))
 
 
 def split(counts: dict) -> dict:

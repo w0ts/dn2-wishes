@@ -55,15 +55,37 @@ def eligible(lines: list[str]) -> list[tuple[int, int]]:
     return out
 
 
-def choose(texts: dict[str, list[str]]) -> list[int]:
-    """the pool: the POOL_WORDS most frequent eligible values (ties by value), padded with zeros"""
+def pins() -> dict[int, int]:
+    """(2026-12-22, the lamp ABI 1.0) the pool's words a released lamp reads (DM(k, I6) -> its value): lamp_abi.json's last
+    1.x entry's "pool". They stay where they are in every 1.x build (dnfw.waverider.lamp.abi_problems checks it)"""
+    import json
+    import pathlib
+    rec = pathlib.Path(__file__).resolve().parents[1] / "waverider" / "lamp_abi.json"
+    vs = [e for e in json.loads(rec.read_text(encoding="utf-8"))["versions"] if "pool" in e]
+    return {int(k): int(v) for k, v in vs[-1]["pool"]} if vs else {}
+
+
+def choose(texts: dict[str, list[str]], pinned: dict[int, int] | None = None) -> list[int]:
+    """the pool: the POOL_WORDS most frequent eligible values (ties by value), padded with zeros. PINNED (default: pins()):
+    offset k -> value, placed at k first (lamps read them there); the others fill the remaining words in the same order"""
+    pinned = pins() if pinned is None else pinned
     count = collections.Counter(v for lines in texts.values() for _k, v in eligible(lines))
-    words = sorted(count, key=lambda v: (-count[v], v))[:POOL_WORDS]
-    return words + [0] * (POOL_WORDS - len(words))
+    words = [v for v in sorted(count, key=lambda v: (-count[v], v)) if v not in pinned.values()]
+    out: list[int | None] = [None] * POOL_WORDS
+    for k, v in pinned.items():
+        assert -(POOL_WORDS // 2) <= k < POOL_WORDS // 2 and out[k + POOL_WORDS // 2] is None, (k, v)
+        out[k + POOL_WORDS // 2] = v
+    free = [j for j, v in enumerate(out) if v is None]
+    for j, v in zip(free, words):
+        out[j] = v
+    return [0 if v is None else v for v in out]
 
 
-def apply(texts: dict[str, list[str]]) -> tuple[dict[str, list[str]], list[int], int]:
-    """(the texts with the pool's loads, the pool's words, how many loads moved to the pool)"""
+def apply(texts: dict[str, list[str]], keep=None) -> tuple[dict[str, list[str]], list[int], int]:
+    """(the texts with the pool's loads, the pool's words, how many loads moved to the pool). KEEP(name, value), when given:
+    True leaves that load as it is (2026-12-22, the lamp ABI 1.0: a unit's load of a base address stays an immediate, so
+    lamps.c can write this build's address into it; dnfw.waverider.imports). The pool is chosen as before, every load
+    counted, so the base's spans do not change"""
     words = choose(texts)
     at = {}
     for j, v in enumerate(words):
@@ -72,7 +94,7 @@ def apply(texts: dict[str, list[str]]) -> tuple[dict[str, list[str]], list[int],
     for name, lines in texts.items():
         new = list(lines)
         for k, v in eligible(lines):
-            if v in at:                      # (any word that holds v serves; the padding zeros too)
+            if v in at and not (keep and keep(name, v)):                      # (any word that holds v serves; the padding zeros too)
                 m = LOAD.match(lines[k])
                 note = f"   // {m.group(3)} (the pool)"
                 new[k] = f"{m.group(1)}DM({at[v]}, I6);".ljust(40) + note

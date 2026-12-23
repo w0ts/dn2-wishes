@@ -15,11 +15,18 @@
  * Launchpad" (protocol 15), bit 2 the step push (protocol 16: 79 STEP PUSH, each track's playhead as it moves), bit 3 the
  * host's DAC follows the cue's VOL (protocol 17, 2026-12-11, the User: "we have on the cue screen on the dn2 a cue volume,
  * why not send that to set the dac volume ??"): VOL is then left out of the USB gains here (cue.c cue_frame) and the host
- * sets its DAC from LIVE STATUS byte 129 */
+ * sets its DAC from LIVE STATUS byte 129; bit 4 the host is the User's own app (protocol 18, 2026-12-17, the User: "No
+ * popup for the app"): usbnote.c shows no note for live control while it is set, neither on nor off, whatever other bits
+ * come with it; everything else as any live control (the writes need live control on, the lease); bit 5 the cue pair on
+ * Overbridge (protocol 21, 2026-12-20, the User, for the Fades DJ app: "only when the host asks"): while it is held, in
+ * Overbridge mode, channels 40 / 41 (the INPUT pair) carry the cued track raw, or zeros with no cue (csrc/obfast obf_cue);
+ * without it (clear, the lease lapsed, live control off) they are stock's input bytes */
 #define LC_NOTES  0x01u
 #define LC_DAC    0x02u
 #define LC_STEPS  0x04u
 #define LC_DACVOL 0x08u
+#define LC_APP    0x10u
+#define LC_OBCUE  0x20u
 
 #define LC_RING 128u                                        /* the notes ready to go: a power of two */
 #define LC_PER_MSG 16u

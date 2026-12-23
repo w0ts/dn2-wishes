@@ -26,6 +26,9 @@ are records of D counts (the panel's encoder sums), each in its own UI item.
      patterns on (the middle of its band), its cell lit;
   7. an A2 filter's MODE (filter 1 ANALOG SVF, record 38: LP12 LP24 BP HP NTCH on a 0..127 record): FLTR 1/4, G +1: the
      MODE list popup; G +30, +12: two rows, the lit cell two on;
+  7b. (2.0, 2026-12-12) FUNC + G on FLTR 1/4: the FLT1 list in FILTER SEL's two columns (the dotted line, the lamps
+     left with WISHES inverted, ANALOG SVF's entry inverted, the title bar); FUNC + UP into DN2's lamp (DN2 inverted, its
+     last filter lit); NO: closed, the filter as it was;
   8. FILTER 2 ANALOG (its own byte G, FLTR 3/4's G): the same list, FILTER 2's byte moved two modes (filter 1's kept);
   9. no fault.
 
@@ -217,6 +220,13 @@ def main() -> int:
     panel.tap(NO, after=20_000_000)
 
     # 4. INSERT SEL: LEVEL/DATA, then A
+    import struct
+    from dnfw.inserts import design as _D                                # (ins.c TYPES: len(design.NAMES), 17)
+    if _D.GATER in _D.GENIE and "smp_lamps_desc" in lay:                 # (2.0 stage 4) the moved inserts are genies, listed
+        from dnfw.waverider import lampdesc as _LDS                      # only with their lamp: its presence descriptions in,
+        pres = [y for y in _D.GENIE if y not in _D.GDESC]                # as lamps.c takes wish-ins' and wish-fx's (family 6:
+        m.write(lay["smp_lamps_desc"], b"".join(_LDS.pack(_LDS.PRESENCE[y]) for y in pres))     # all of them, the list was
+        m.write(lay["smp_lamps_ndesc"], struct.pack(">I", len(pres)))    # its OFF row alone without this)
     panel.tap(FX_KEY, after=10_000_000)
     panel.tap(FX_KEY, after=30_000_000)
     panel.tap(PUSH_A, after=20_000_000)
@@ -283,7 +293,6 @@ def main() -> int:
     else:
         check("5. the tunings' list: no tune.c in this build", False)
 
-    import struct
     track = m.read(0x42432A6C, 1)[0] & 15
     kit = struct.unpack(">I", bytes(m.read(0x800052A0, 4)))[0]
     snd = kit + 52 + 1163 * track
@@ -293,7 +302,7 @@ def main() -> int:
     if "ins_isel_pick" in fn and "ins_kv" in lay:
         panel.tap(TRIG_KEY, after=20_000_000)
         guest(m, fn["ins_isel_pick"], 0, 11)
-        kv = lay["ins_kv"] + ((track * 2 + 0) * 14 + 11) * 6 + 1        # ins_kv[t][slot 0][GATER][PATN]
+        kv = lay["ins_kv"] + ((track * 2 + 0) * len(_D.NAMES) + 11) * 6 + 1   # ins_kv[t][slot 0][GATER][PATN]
         m.write(kv, bytes([4]))                                          # 16TH, the middle of its band
         panel.tap(FX_KEY, after=10_000_000)
         panel.tap(FX_KEY, after=30_000_000)
@@ -335,6 +344,51 @@ def main() -> int:
           at8 is not None and lit_cell(g8b) == at8 + 2 * sg, f"lit {at8} -> {lit_cell(g8b)}")
     panel.tap(NO, after=20_000_000)
 
+    # 7b. (2.0, 2026-12-12: plugins.md 7, "FUNC + G's filter popup") the FLT1 list in FILTER SEL's two columns: FUNC held,
+    # G turned on FLTR 1/4 (filter 1 ANALOG SVF, WISHES' lamp); FUNC + UP moves a row, into DN2's lamp; NO puts it back
+    if "msel_fp_draw" in fn:
+        from dnfw.waverider import msel as MS
+        frows, flamps = MS.filter_rows(), MS.filter_lamps()
+        at0 = frows.index(7)
+        sc0 = MS.lamp_screen(frows, flamps, at0)
+        ups = sum(1 for k in range(at0) if MS._lamp_of(flamps, frows[k]) == sc0["lit"]) + 1   # to DN2's last row
+        sc1 = MS.lamp_screen(frows, flamps, at0 - ups)
+
+        def lamp_lit(g, sc):
+            """the lit lamp's bar on glass G (mlamp.c bar: LX0 - 1 .. LX1, y - 2 .. y + 5), and only it"""
+            ys = dict(sc["lamps"])
+            on = [l_ for l_, y in sc["lamps"] if all((MS.LAMP_X[1], y + r) in g for r in range(-1, 5))]
+            return on == [sc["lit"]] and sc["lit"] in ys
+
+        def entry_lit(g, sc, at):
+            y = dict(sc["entries"]).get(at)
+            return y is not None and all((MS.ENTRY_X[1], y + r) in g for r in range(-1, 5))
+
+        panel.hold(FUNC_KEY, 3_000_000)
+        turn(KNOB_G, 1)
+        g7c = glass()
+        shot("flt1_list_open")
+        op = guest(m, fn["msel_fp_open"]) & 0xFFFFFFFF
+        check("7b. FUNC + G on FLTR 1/4: the FLT1 list up, drawn in two columns: the dotted line at x 36",
+              op == 1 and sum(1 for y in range(10, 60, 2) if (36, y) in g7c) >= 20, f"fp_open {op}")
+        check("7b. the lamps left, the cursor's (WISHES, ANALOG SVF's) inverted; its entry inverted on the right",
+              lamp_lit(g7c, sc0) and entry_lit(g7c, sc0, at0), f"lit lamp {sc0['lit']}, entry row {at0}")
+        check("7b. the title bar inverted (FLT1 and the place)", sum(1 for x in range(128) if (x, 0) in g7c) > 100)
+        for _ in range(ups):
+            panel.tap((1, 2), after=10_000_000)                          # UP (FUNC still held): one row
+        g7d = glass()
+        shot("flt1_list_dn2")
+        check(f"7b. FUNC + UP x{ups}: into DN2's lamp, its last filter lit, DN2 inverted on the left",
+              sc1["lit"] != sc0["lit"] and lamp_lit(g7d, sc1) and entry_lit(g7d, sc1, at0 - ups),
+              f"lit lamp {sc1['lit']}, entry row {at0 - ups}")
+        panel.tap(NO, after=20_000_000)
+        panel.let_go(FUNC_KEY, after=20_000_000)
+        check("7b. NO closes it, the filter as it was (ANALOG SVF)",
+              (guest(m, fn["msel_fp_open"]) & 0xFFFFFFFF) == 0 and m.read(snd + 0xDF, 1)[0] == 7,
+              f"filter {m.read(snd + 0xDF, 1)[0]}")
+    else:
+        check("7b. the FUNC + G list in two columns: no msel_fp_draw in this build", False)
+
     # 8. FILTER 2 ANALOG: its own byte (csrc/filter2/f2_page.c list_move)
     scratch = lay["f2_tcell"] + 2 * 14 * 16
     f2 = bytes([7, 0, 0, 64, 64, 127, 0, 0, 100, 0, 0, 0, 127, 0, 0, 1, 0, 127, 0, 2])   # ANALOG, G (MODE) 0
@@ -373,7 +427,7 @@ def main() -> int:
     print(("FAIL: " + "; ".join(failed[:6])) if failed else
           "PASS: the lists in two columns at stock's SETTINGS rate: the popup's grid, its knob and LEVEL/DATA, "
           "MACHINE SEL, FILTER 2 SEL, INSERT SEL, the tunings (KB SETUP's H, TUNING's A), GATER's PATN, the A2 filters' "
-          "MODE (filter 1 and FILTER 2)", flush=True)
+          "MODE (filter 1 and FILTER 2), FUNC + G's list in two columns", flush=True)
     return 1 if failed else 0
 
 

@@ -46,6 +46,8 @@ sys.path.insert(0, str(HERE.parent / "src"))
 
 MT_HEAD = bytes([0xF0, 0x00, 0x20, 0x3C, 0x7D, 0x03])
 WRITE, END, BEGIN2 = 3, 4, 8
+RX_BLOCKS = 400_000_000                            # a message's block limit (END reads the install back: the count a
+                                                  # sector depends on where the CRC loop lies, emu_s1_dma_secs.py)
 SYSEX_SEND = 0x401236D2                           # stock's SysEx sender: the receiver's replies (MT_SEND)
 BLK_READ = 0x4012C87A                             # stock's +Drive block read (emu_wsguard.py stubs it)
 FRAMES = 0x4058F8D4
@@ -187,7 +189,7 @@ def run(a) -> dict:
         m.write(buf, msg)
         m.flush()
         n0 = len(replies)
-        took = W.guest(m, sym["mt1_rx_any"], buf, len(msg), 2) & 0xFF
+        took = W.guest(m, sym["mt1_rx_any"], buf, len(msg), 2, limit=RX_BLOCKS) & 0xFF
         got = [mt_decode(r) for r in replies[n0:]]
         r = got[0] if len(got) == 1 and got[0] else {}
         if not took or len(got) != 1 or r.get("seq") != seq[0] or r.get("cmd") != cmd | 0x80:

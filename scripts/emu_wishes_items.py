@@ -20,6 +20,8 @@ stored 89,088 B):
 6. the pattern's link moves to another unused lock record when its record gets a lock (the body stock writes);
    with all 80 lock records in use, the one with the fewest locked steps gives way to it (the User, 2026-11-12);
 7. ERASE's lock up: nothing written; no fault; the lock never found taken.
+8. a song whose stored row count is above 99 (or negative) loads as an empty song and writes nothing past itself; stock
+   copied that many rows over what follows (2026-12-18, items.S wish_song_load_stub; a project with 21,503, 2026-09-26).
 
 The project's settings (2026-11-25, csrc/wishes/stampw.c) are stamped at every SAVE: their record is Multitone's
 envelope (link version 2) from the first save, the kernel's section (PID, MADE, LAST, USES) with or without a record of
@@ -48,6 +50,10 @@ PAT_LOAD, PAT_SAVE = 0x400DE77A, 0x400DE90C
 SONG_LOAD, SONG_SAVE = 0x400DEBCE, 0x400DECC6
 PS_LOAD, PS_SAVE = 0x400DF050, 0x400DF6DE
 SONG0, SONG_BYTES, SONG_STORED, SONG_LANE = 0x423FE67D, 3694, 3072, 2900
+# rows a song holds; its count stored (u16: 1.12's loader reads 0xB4B, mvs.w at 0x400DEC26, after 20 + 99 x 29 bytes of rows;
+# 1.11's stored songs had it at 0x147) and live (u32)
+SONG_ROWS, SONG_COUNT, SONG_LIVE_COUNT = 99, 0xB4B, 3679
+assert SONG_COUNT == 20 + 29 * SONG_ROWS
 PS, PS_BYTES, PS_STORED, PS_LANE = 0x42432A61, 738, 1024, 544
 KIT0, KIT_BYTES, KIT_STORED, KIT_LANE = 0x4210D08C, 23921, 10752, 10416
 PAT0, PAT_BYTES, PAT_STORED, LOCKS, RECS, REC = 0x4121998C, 122478, 89088, 68148, 80, 258
@@ -250,8 +256,28 @@ def main() -> int:
                           PAT_STORED, PAT_SAVE, PAT_LOAD, pat_lane)
     report["pattern lane (stored offset)"] = lane
 
-    round_trip("song", WI_SONG, item(WI_SONG, 1), item(WI_SONG, 16), SONG_BYTES, SONG_STORED, SONG_SAVE,
-               SONG_LOAD, lambda s: SONG_LANE)
+    s_song, _lane = round_trip("song", WI_SONG, item(WI_SONG, 1), item(WI_SONG, 16), SONG_BYTES, SONG_STORED, SONG_SAVE,
+                               SONG_LOAD, lambda s: SONG_LANE)
+    # 8. (2026-12-18) a damaged song's row count: never past the live song (items.S; docs/research/coldfire/old-project-load.md)
+    one = item(WI_SONG, 1)
+    around = mem(one, 4 * SONG_BYTES)
+    marks = random.Random(8).randbytes(3 * SONG_BYTES)
+    loads = {}
+    for n in (0, 1, SONG_ROWS, SONG_ROWS + 1, 120, 21503, 0x7FFF, 0x8000, 0xFFFF):
+        stored = bytearray(s_song)
+        stored[SONG_COUNT:SONG_COUNT + 2] = struct.pack(">H", n)
+        uc.mem_write(bufs[2], bytes(stored))
+        uc.mem_write(one, bytes(SONG_BYTES) + marks)
+        call(SONG_LOAD, one, bufs[2], 0)
+        loads[n] = mem(one, SONG_BYTES)
+        want = n if n <= SONG_ROWS else 0
+        check(f"song: {n} rows stored: {want} in the live song, the bytes after it untouched",
+              struct.unpack(">I", loads[n][SONG_LIVE_COUNT:SONG_LIVE_COUNT + 4])[0] == want
+              and mem(one + SONG_BYTES, 3 * SONG_BYTES) == marks, "")
+        if n > SONG_ROWS:
+            check(f"... as a song of 0 rows loads, byte for byte ({n})", loads[n] == loads[0])
+    check("song: 99 rows load more than 0 rows do", loads[SONG_ROWS] != loads[0])
+    uc.mem_write(one, around)
     # one live project's settings: the second item is the same object, saved without, then loaded with the link
     ps_live = item(WI_PROJECT, 0)
     check("wish_item names the project's settings", ps_live == PS)

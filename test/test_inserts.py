@@ -256,7 +256,7 @@ def test_a_refused_insert_stays_out_and_switches_without_a_step():
     m, got = play(True)
     _, want = play(False)
     back = 30 + G.INS_HOLD                       # fits from 31: back at 30 + 64
-    assert m.get(G.INS_SKIPS) == back - 20
+    assert m.get(G.INS_SKIPS) == 1  # (2026-12-12, fx-ports) the refusal alone: held-out blocks no longer count
     assert got[:20] == want[:20]
     for b in range(21, back):                    # out: the dry
         ph = [2 * math.pi * 220 * (32 * b + j) / D.FS for j in range(32)]
@@ -409,7 +409,7 @@ def test_a_held_out_pre_insert_comes_back_from_silence():
         got = call(m, par_of({0: TAPE_REC}), bufs)
         if b >= back:
             assert not any(got[0]), (b, "the state of block 19 came back")
-    assert m.get(G.INS_SKIPS) == G.INS_HOLD
+    assert m.get(G.INS_SKIPS) == 1  # (2026-12-12, fx-ports) the refusal alone: held-out blocks no longer count
 
 
 def _hat(n: int, peak: float, seed: int) -> list[float]:

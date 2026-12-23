@@ -12,7 +12,10 @@ def ins(path):
             out.append((re.sub(r"0x[0-9a-f]{5,}", "A", code.strip()), code.strip(), note.strip()))
     return out
 tot = {"pooled": 0, "added": 0}
-for name in ("perc", "perc2a", "perc2b"):
+import os
+for name in ("perc", "perc2a", "perc2b", "u_mdr", "u_mde"):    # (2.0 stage 4: perc2a's code may live in perc2b / u_mde)
+    if not all(os.path.exists(f"{t}/csrc/waverider/sharc/{name}.asm") for t in (base, new)):
+        continue
     a = ins(f"{base}/csrc/waverider/sharc/{name}.asm"); b = ins(f"{new}/csrc/waverider/sharc/{name}.asm")
     i = j = 0; pooled = added = 0
     while i < len(a) or j < len(b):

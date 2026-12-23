@@ -175,6 +175,7 @@ FLOOR = 60_000                   # what a voice is expected to cost at least
 # v1.06 (audit F27, F29): a block that brings another machine also resets the voice: about 35,500 cycles whatever
 # the machine (the audit, pass 10). Expected on such a block: its worst block x 1.25 + RESET_COST
 RESET_COST = 36_000
+CHANGE_COST = 4_000              # upstream v1.09, audit trial D (F32): a change with no delay lines to clear (measured: 2,300 for TRX-BD to TRX-SD)
 # audit trial B: each slot's own record, bytes from GKEYS[t]. Upstream: +0x100 (0x3340..0x3380, where our TYPES_OFF
 # is); ours: -0x40, GRECS at +0x2DC0..+0x2E00 of the Monomachine scratch, under GKEYS (perc.program.GRECS_OFF)
 RECS_OFF = -0x40
@@ -387,6 +388,11 @@ def perc_limit(p, smp_types, smp_state: int, smp_stride: int, on_word: int, trig
     p.ld(3, trig_word)
     p.lsh(3, 3, -16)                           # R3: this block's note triggers, bit t
     p.ld(8, STRUCK)                            # a new note: no strikes
+    # audit trial E (F33): a strike is forgiven, as PERC's are: all of them every 64 blocks (43 ms)
+    p.ld(9, BLOCKS)
+    p.iconst(10, FORGIVE - 1)
+    p.iop(9, 9, "AND", 10)
+    p.ifz(9, "EQ", lambda: p.iconst(8, 0))
     p.iop(9, 8, "AND", 3)
     p.e("R8 = R8 - R9;")
     if p.run:
@@ -526,11 +532,13 @@ def _expect_floor(p, t_word: int, floor: int, trig: int | None, idle_floor: int 
         p.iop(10, 10, "MAX", 13)
 
     def other():
-        # another machine: this block also resets the voice (RESET_COST, whatever the machine)
+        # another machine: this block also resets the voice (upstream v1.09, audit trial D: change_cost, RESET_COST
+        # only when the machine it starts keeps delay lines, else CHANGE_COST; until 2026-12-18 the one it leaves)
+        change_cost(p, 11, gkey_word, 5)
+        worst_of(p, gkey_word, 10, 5)
         p.lsh(13, 10, -2)
         p.iop(10, 10, "+", 13)                 # x 1.25
-        p.iconst(13, RESET_COST)
-        p.iop(10, 10, "+", 13)
+        p.iop(10, 10, "+", 11)
 
     def pending():
         # audit F29: a machine change left out before: GKEYS[t] holds the key with PENDING set and GPEAKS[t] that
@@ -541,7 +549,7 @@ def _expect_floor(p, t_word: int, floor: int, trig: int | None, idle_floor: int 
         p.iconst(10, PENDING)
         p.iop(12, 12, "OR", 10)
         p.ldi(13, 0, 5)                        # the stored key again (R13 was compared)
-        p.if_(12, "EQ", 13, pending, lambda: (worst_of(p, gkey_word, 10, 5), other()), kind="i")
+        p.if_(12, "EQ", 13, pending, other, kind="i")   # I5: GKEYS[t] (other reads the key it leaves there)
     p.if_(12, "EQ", 13, same, not_same, kind="i")
     p.iconst(13, idle_floor)
     p.iop(10, 10, "MAX", 13)
@@ -549,7 +557,7 @@ def _expect_floor(p, t_word: int, floor: int, trig: int | None, idle_floor: int 
 
 OWED_LIFE = 8    # v1.03 (audit F24): blocks an owed note may wait (5 ms), then it is dropped as before v1.02
 
-def worst_of(p, key_word: int, d: int, ireg: int) -> None:
+def worst_of(p, key_word, d: int, ireg: int, raw: bool = False) -> None:
     """v1.06 (audit F27, F29): Rd = the worst block of the machine in KEY_WORD's key (dnfw.perc.costs). Uses R12,
     R13 and I<IREG>: never I4 before the voice runs (the PERC slot loop's I4 is the track's record, which the voice
     reads; the first build of this used I4 there and the voices read the table's address as their record). The key is (frame type << 8) + PERC's TYPE knob: PERC (MACHINE_TYPE) is indexed by the knob, any
@@ -576,16 +584,52 @@ def worst_of(p, key_word: int, d: int, ireg: int) -> None:
     p.iop(12, d, "+", 12)
     p.seti(ireg, 12)
     p.ldi(d, 0, ireg, "the machine's worst block")
+    if not raw:
+        p.iconst(12, C.LINES - 1)
+        p.iop(d, d, "AND", 12)
+
+
+def change_cost(p, d: int, key_word: int, ireg: int) -> None:
+    """audit trial D (F32): Rd = what a machine change adds to the note's block: RESET_COST when the machine the note
+    starts (the key in KEY_WORD) keeps delay lines, or nothing is known of it; else CHANGE_COST. 2026-12-18 (the DSP
+    room's option 3): a voice clears its lines when it enters such a machine (md.voice.clear_lines), so the charge follows
+    the machine started, no longer the one left. Uses R12, R13, I<IREG>"""
+    from . import costs as C
+    worst_of(p, key_word, d, ireg, raw=True)
+    p.iconst(12, C.LINES)
+    p.iop(12, d, "AND", 12)
+    p.iconst(d, CHANGE_COST)
+    p.ifz(12, "NE", lambda: p.iconst(d, RESET_COST))
+
+
+def struck_now(p, t_word: int, trig: int) -> None:
+    """the flags of the slot's bit 16 + t in the trigger word TRIG, at the sign: LT, its note is struck in this block. Emit only. Clobbers
+    R9, R11, R12"""
+    p.ld(9, t_word)
+    p.ld(11, trig)
+    p.iconst(12, 15)
+    p.iop(12, 12, "-", 9)
+    p.e("R11 = LSHIFT R11 BY R12;", "the slot's trigger (bit 16 + t) to the sign")
+    p.e("R11 = PASS R11;")
 
 
 def around(p, t_word: int, cost: int, buffers: int, voice, rests: int | None = None,
            rest_blocks: int = 0, strikes: int | None = None, steal_at: int = 1,
            limit: int = LIMIT, struck: int | None = None, stop=None, keys: int | None = None,
-           admit=None, reserve=None, floor: int = FLOOR,
+           admit=None, reserve=None, floor: int = FLOOR, floor_more=None,
            lasts: int | None = None, trig: int | None = None, idle_floor: int | None = None,
            gkeys: int | None = None, gpeaks: int | None = None, gkey_word: int | None = None,
-           owed: int | None = None, owed_ages: int | None = None, frame_trig: int | None = None) -> None:
-    """upstream v1.02 (audit F21): OWED given (with TRIG, the block's effective trigger word), a voice left out on a
+           owed: int | None = None, owed_ages: int | None = None, frame_trig: int | None = None,
+           owed_keys: int | None = None, owed_key=None, skip_a_note: bool = False) -> None:
+    """2026-12-19: SKIP_A_NOTE (the RIFT walk's; with STRIKES and TRIG): SKIPS counts a voice left out once a note, at its strike or the first
+    time later, not every block it is left out in (a held note had put thousands there).
+
+    upstream v1.11 (audit trial AA, F51): OWED_KEYS given (with OWED_KEY(), which leaves the slot's machine key in R8 from
+    the slot in R9), a note owed also keeps the machine it was owed on, at OWED_KEYS[t]; PERC's entry drops it if the
+    track's machine is another by the next block. Before, one owed bit carried no machine, so a sample note left out and
+    the track turned into PERC (or PERC into a Monomachine or sample machine) struck the new machine: a note nobody played.
+
+    upstream v1.02 (audit F21): OWED given (with TRIG, the block's effective trigger word), a voice left out on a
     block its trigger is set keeps the note owed: OWED's bit 16 + t is set, and the next block's TRIG has it again
     (perc.program.trig_eff builds TRIG = the frame's trigger word | OWED at PERC's entry, then clears OWED). Before,
     the trigger was in that one frame only, so a note whose strike block was left out never sounded. v1.03 (audit
@@ -604,7 +648,9 @@ def around(p, t_word: int, cost: int, buffers: int, voice, rests: int | None = N
     STOP (a sample voice): left out a second time in one note (STRUCK's bit t set by the
     first), STOP() ends the voice until its next note, instead of a crunchy flicker. 2026-11-15: RESERVE() adds to R8
     (how far into the frame plus the voice's expected cost) what must still fit after this voice (ANALOG 2's PARA: a
-    chord's member keeps its leader's room, dnfw.engines.analog2.para.reserve); it keeps R8 and I5. v0.91: LASTS
+    chord's member keeps its leader's room, dnfw.engines.analog2.para.reserve); it keeps R8 and I5. 2026-12-18:
+    FLOOR_MORE() (the RIFT walk's) may raise R10, the struck voice's floor, by the slot's machine; it keeps R8, R9 and I5
+    and may clobber R11..R13. v0.91: LASTS
     (with STRIKES) the slots' last samples, then AT and RUN: a block the voice runs keeps its last
     sample and counts the run, FORGIVE in a row clearing its strikes; a block left out fades from
     the last sample when the voice ran the block before. v0.94: TRIG (with LASTS) the block's trigger word: a
@@ -628,6 +674,8 @@ def around(p, t_word: int, cost: int, buffers: int, voice, rests: int | None = N
     p.iop(9, 9, "+", 10)                       # x 1.5
     if keys is None:
         p.iconst(10, floor)                    # v0.91: FLOOR, or a sample voice's SMP_FLOOR
+        if floor_more is not None:
+            floor_more()
         _expect_floor(p, t_word, floor, trig, idle_floor, gkeys, gpeaks, gkey_word)
         p.iop(9, 9, "MAX", 10)
     else:
@@ -739,7 +787,18 @@ def around(p, t_word: int, cost: int, buffers: int, voice, rests: int | None = N
         p.iop(9, 9, "MAX", 8)
         p.if_(12, "NE", 13, lambda: p.iconst(9, 0), kind="i")     # another machine: nothing known of it yet
         p.sti(RECS_OFF // 4, 5, 9)
-        p.if_(12, "NE", 13, lambda: worst_of(p, gkey_word, 10, 4), kind="i")   # I4: the voice has run; I5 is GKEYS[t]
+        def changed():                              # I4: the voice has run; I5 is GKEYS[t]
+            worst_of(p, gkey_word, 10, 4)
+            # audit trial D (F32): nor does the cost word keep the reset (x 1.5, it shut the note out for the next
+            # three blocks, and the third strike stole it)
+            p.ld(9, t_word)
+            p.lsh(9, 9, 2)
+            p.iconst(11, cost)
+            p.iop(9, 11, "+", 9)
+            p.seti(4, 9)
+            p.lsh(9, 10, -1)
+            p.sti(0, 4, 9)
+        p.if_(12, "NE", 13, changed, kind="i")
         p.sti((gpeaks - gkeys) // 4, 5, 10)
     if lasts is not None and strikes is not None:
         if trig is not None:
@@ -751,6 +810,7 @@ def around(p, t_word: int, cost: int, buffers: int, voice, rests: int | None = N
     p.comment("and its expected cost eased by a quarter, so it is tried again")
     if owed is not None and trig is not None:
         assert owed_ages is not None and frame_trig is not None
+        assert (owed_keys is None) == (owed_key is None)
         p.comment("v1.02 (audit F21): a note struck this block and left out is owed to the next")
         p.ld(9, t_word)
         p.iconst(10, 1 << 16)
@@ -785,6 +845,15 @@ def around(p, t_word: int, cost: int, buffers: int, voice, rests: int | None = N
                 p.ld(8, owed)
                 p.iop(8, 8, "OR", 10)
                 p.st(owed, 8)
+                if owed_keys is not None:      # audit trial AA (F51): and the machine it is owed on
+                    p.ld(9, t_word)
+                    owed_key()
+                    p.ld(9, t_word)
+                    p.lsh(9, 9, 2)
+                    p.iconst(10, owed_keys)
+                    p.iop(9, 10, "+", 9)
+                    p.seti(4, 9)
+                    p.sti(0, 4, 8)
 
             def drop():
                 p.iconst(9, 0)
@@ -810,12 +879,15 @@ def around(p, t_word: int, cost: int, buffers: int, voice, rests: int | None = N
         p.iop(12, 12, "OR", 13)
 
         def seed():
+            change_cost(p, 11, gkey_word, 5)
+            p.ld(12, gkey_word)
+            p.iconst(13, PENDING)
+            p.iop(12, 12, "OR", 13)
             p.sti(0, 4, 12)
             worst_of(p, gkey_word, 10, 5)
             p.lsh(13, 10, -2)
             p.iop(10, 10, "+", 13)
-            p.iconst(13, RESET_COST)
-            p.iop(10, 10, "+", 13)
+            p.iop(10, 10, "+", 11)
             p.sti((gpeaks - gkeys) // 4, 4, 10)
         p.ld(13, gkey_word)
         p.if_(11, "NE", 12, lambda: p.if_(11, "NE", 13, seed, kind="i"), kind="i")
@@ -889,10 +961,28 @@ def around(p, t_word: int, cost: int, buffers: int, voice, rests: int | None = N
     p.lsh(10, 9, -2)
     p.e("R9 = R9 - R10;")
     p.sti(0, 5, 9)
+    counted = p.label("gcounted")
+    if skip_a_note:
+        assert strikes is not None and trig is not None
+        fresh_note = p.label("gfreshn")
+        struck_now(p, t_word, trig)
+        p.jump("LT", fresh_note)
+        p.ld(9, t_word)
+        p.lsh(9, 9, 2)
+        p.iconst(10, strikes)
+        p.iop(9, 10, "+", 9)
+        p.seti(4, 9)
+        p.ldi(9, 0, 4)
+        p.iconst(10, 1)
+        p.e("COMP(R9, R10);")
+        p.jump("NE", counted)                  # (its strikes went up just above: 1 is the note's first)
+        p.place(fresh_note)
     p.ld(8, SKIPS)
     p.iconst(9, 1)
     p.iop(8, 8, "+", 9)
     p.st(SKIPS, 8)
+    if skip_a_note:
+        p.place(counted)
     nomask = p.label("gnomask")
     if keys is not None:
         p.comment("b6: the CPU flag only for a new note (its key's age under NEW_NOTE_BLOCKS)")
@@ -995,10 +1085,12 @@ def ins_gate(p, cost_at: int, aux_at: int, status_at: int, run, grace: bool = Fa
     instance by its bound (the word at COST_AT) against the pass's deadline, as ins_admit, but an instance once
     refused stays out until it has fitted INS_HOLD blocks in a row. Its out count is word 2 of its aux words (the
     address at AUX_AT). STATUS_AT gets 0 ran, 1 ran again after being out, 2 left out (just refused), 3 left out
-    (still); 2 and 3 count in INS_SKIPS. The model reads INS_TESTCLK for EMUCLK (0 deadline: every block fits, as
+    (still); 2 counts in INS_SKIPS (2026-12-12, fx-ports: 3 no longer: the meter takes INS_SKIPS less the types' counts for
+    the A2 filter voices left dry). The model reads INS_TESTCLK for EMUCLK (0 deadline: every block fits, as
     the runner). GRACE (the bus pass, opt-host's ins_fade): a refusal still within P/16 past the deadline is 4, RUN
     once more (the caller fades it out over that block), counted as left out. TYP_AT (opt-host's INS_TSKIP, 2026-11-12):
-    the word holding the type; a block just refused counts under it, a held-out one under 14, a faded one under 15.
+    the word holding the type; a block just refused or faded counts under min(type, 15), a held-out one under word 0
+    (2026-12-12, fx-ports: words 14 and 15 are types now, RECT and FLNG + FILT; until then 14 held out, 15 faded).
     Clobbers R0-R3, R8-R10, R12, I4 before RUN."""
     p.iconst(9, 1)                               # fits
     p.ld(10, INS_DLP)
@@ -1043,20 +1135,25 @@ def ins_gate(p, cost_at: int, aux_at: int, status_at: int, run, grace: bool = Fa
         p.sti(2, 4, 3)
     p.ifz(9, "NE", fits, refused)
     p.st(status_at, 0)
-    p.iconst(1, 2)
 
-    def out():
-        p.ld(8, INS_SKIPS)
+    def counted():                               # (2026-12-12, fx-ports) a refusal (2) and a fade (4): INS_SKIPS, and the
+        p.ld(8, INS_SKIPS)                       # type's word, min(type, 15)
         p.iconst(9, 1)
         p.iop(8, 8, "+", 9)
         p.st(INS_SKIPS, 8)
         if typ_at is not None and not p.run:
-            p.iconst(1, INS_TSKIP_WORDS - 2)     # 14: held out
-            p.iconst(2, 2)
-            p.if_(0, "EQ", 2, lambda: p.ld(1, typ_at), kind="i")
-            p.iconst(2, 4)
-            p.if_(0, "EQ", 2, lambda: p.iconst(1, INS_TSKIP_WORDS - 1), kind="i")   # 15: faded
+            p.ld(1, typ_at)
             count_skip_r(p, 1)
+
+    def held():                                  # (2026-12-12) a block held out (3): word 0 alone, not INS_SKIPS
+        if typ_at is not None and not p.run:
+            p.iconst(1, 0)
+            count_skip_r(p, 1)
+    p.iconst(1, 2)
+
+    def out():
+        p.iconst(1, 3)
+        p.if_(0, "EQ", 1, held, counted, kind="i")
     p.if_(0, "GE", 1, out, kind="i")
     p.ld(0, status_at)                           # RUN once in the code: 0, 1, and (GRACE) 4
     if grace:
@@ -1067,8 +1164,9 @@ def ins_gate(p, cost_at: int, aux_at: int, status_at: int, run, grace: bool = Fa
 
 
 # 2026-11-12 (round 13, main: which insert is refused): the blocks left out per insert type, 16 words in L1 (the memory
-# arbiter's allotment, F2's tail after opt-mnm's table; zeros at power-on, dnfw.waverider.dsp's span): words 0..13 the
-# types (dnfw.inserts.design), 14 and 15 kept for the inserts' own gate (opt-inserts: held out, faded). Cumulative; the
+# arbiter's allotment, F2's tail after opt-mnm's table; zeros at power-on, dnfw.waverider.dsp's span): words 1..15 the
+# types (dnfw.inserts.design; 15 FLNG and FILT together), word 0 the blocks held out (2026-12-12, fx-ports; until then
+# words 0..13 the types, 14 held out, 15 faded). Cumulative; the
 # idle packet's units 42..57 carry their low 16 bits to the ColdFire (link.c smp_ins_tskip, DIAG)
 INS_TSKIP = 0x2E1700
 INS_TSKIP_WORDS = 16
@@ -1083,7 +1181,7 @@ INS_TEL_END = INS_ROOM + 4 * INS_ROOM_PASSES
 
 
 def count_skip(p, typ: int | None = None, typ_at: int | None = None) -> None:
-    """INS_TSKIP[type] + 1: TYP the type, or TYP_AT the address of the word holding it (its low 4 bits). Emit only.
+    """INS_TSKIP[type] + 1: TYP the type, or TYP_AT the address of the word holding it (min(type, 15)). Emit only.
     Clobbers R8, R9, R12 (and I4 by TYP_AT)"""
     if p.run:
         return
@@ -1097,7 +1195,7 @@ def count_skip(p, typ: int | None = None, typ_at: int | None = None) -> None:
         return
     p.ld(9, typ_at)
     p.iconst(12, INS_TSKIP_WORDS - 1)
-    p.iop(9, 9, "AND", 12)
+    p.iop(9, 9, "MIN", 12)
     p.lsh(9, 9, 2)
     p.iconst(12, INS_TSKIP)
     p.iop(9, 12, "+", 9)
@@ -1109,13 +1207,13 @@ def count_skip(p, typ: int | None = None, typ_at: int | None = None) -> None:
 
 
 def count_skip_r(p, r: int) -> None:
-    """INS_TSKIP[R{r} & 15] + 1 (the inserts' own gate, opt-inserts: the type in a register). Emit only. Clobbers R8,
-    R9, R12, I4 (so R must not be one of R8, R9, R12)"""
+    """INS_TSKIP[min(R{r}, 15)] + 1 (the inserts' own gate, opt-inserts: the type in a register; 2026-12-12: min, not & 15,
+    FILT is 16). Emit only. Clobbers R8, R9, R12, I4 (so R must not be one of R8, R9, R12)"""
     assert r not in (8, 9, 12)
     if p.run:
         return
     p.iconst(12, INS_TSKIP_WORDS - 1)
-    p.iop(9, r, "AND", 12)
+    p.iop(9, r, "MIN", 12)
     p.lsh(9, 9, 2)
     p.iconst(12, INS_TSKIP)
     p.iop(9, 12, "+", 9)

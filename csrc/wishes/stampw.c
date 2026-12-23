@@ -29,11 +29,8 @@ const u8 wish_mt_desc[] = MT_FW_DESC;
 #ifndef WISH_FRAMES
 #define WISH_FRAMES (*(volatile u32 *)0x4058F8D4u)                     /* stock's frame clock, 1,500 a second */
 #endif
-#ifndef WISH_KIT0
-#define WISH_KIT0 0x4210D08Cu                   /* the live kits, KitActive's array (item.c KIT0) */
-#endif
-#define KIT_BYTES 23921u
-#define KITS 129u
+#define KIT_BYTES WISH_KIT_BYTES               /* the live kits, KitActive's array (wish.h WISH_KIT0) */
+#define KITS WISH_KITS
 #define KIT_SOUND0 52u                          /* a live kit's 16 sounds, 1,163 B each (csrc/sampler/smp_page.c) */
 #define SOUND_TYPE 0xDEu                        /* a live sound's machine type, signed */
 #define SETTINGS_BYTES 738u                     /* the live project settings (item.c PROJECT_SETTINGS) */
@@ -60,8 +57,8 @@ void wish_project_uses(struct mt_uses *u)
     mt_uses_clear(u);
     for (n = 0; n < KITS; n++)
         for (t = 0; t < 16u; t++) {
-            u32 ty = *WISH_MEM(WISH_KIT0 + KIT_BYTES * n + KIT_SOUND0 + 1163u * t + SOUND_TYPE);
-            if (ty < 0x80u)
+            u32 at = WISH_KIT0 + KIT_BYTES * n + KIT_SOUND0 + 1163u * t, ty = *WISH_MEM(at + SOUND_TYPE);
+            if (ty < WIDE_FIRST && !wish_wide(at))  /* (2026-12-18: a wide sound's is not a type of ours: WUSES) */
                 mt_uses_type(u, ty);                /* (a negative type is none) */
         }
     for (k = 0; k < wish_n; k++) {
@@ -102,6 +99,12 @@ static int stamp_entry(struct wish *w, u32 live, const struct mt_self *me)
     new_pid(pid, live);
     mt_hash(w->rec, w->len, &h0, &h1);
     len = mt_stamp(w->rec, w->len, &version, WISH_MAX, me->id, &u, pid);
+    if (len >= 0) {                             /* (2026-12-18) and the wide machines it uses (none: no field) */
+        struct mt_wuses wu;
+        wish_project_wuses(&wu);
+        int wl = mt_wuses_put(w->rec, (u32)len, &version, WISH_MAX, me->id, &wu);
+        len = wl < 0 ? len : wl;                /* (no room: the stamp without them) */
+    }
     if (len < 0)
         return 0;                               /* no room in the record: saved unstamped (never cut a field) */
     mt_hash(w->rec, (u32)len, &g0, &g1);

@@ -5,7 +5,9 @@
 
 OUTDIR gets:
   dn2-wishes-presets.zip           every set (dn2-wishes-presets/<SET>/<file>) and presets/README.md
-  dn2-wishes-presets-<SET>.zip     one set (dn2-wishes-presets-<SET>/<file>)
+  dn2-wishes-presets-<SET>.zip     one set (dn2-wishes-presets-<SET>/<file>), with its notices (presets_sets.py: a licence, a credit)
+  dn2-wishes-presets-bank-<B>.zip  one DN2 bank as presets_sets.BANKS lays it out (dn2-wishes-presets-bank-<B>/B001 NAME.dn2pst,
+                                   the numbers and names the DN2 shows), with the notices of the sets in it (notices/<SET>/)
   <SET>/<file>.dn2pst              each preset, as it is in presets/
   presets.json                     what presets.html lists: each zip's name, size, sha256 and presets
 
@@ -29,7 +31,7 @@ import zipfile
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from presets_sets import SETS  # noqa: E402
+from presets_sets import BANKS, SETS, Bank, Set, bank_file, layout  # noqa: E402
 
 STEM = "dn2-wishes-presets"
 SUFFIX = ".dn2pst"
@@ -50,7 +52,7 @@ def zip_bytes(entries: list[tuple[str, bytes]]) -> bytes:
     return buf.getvalue()
 
 
-def sets_of(src: pathlib.Path) -> list[tuple[object, list[pathlib.Path]]]:
+def sets_of(src: pathlib.Path) -> list[tuple[Set, list[pathlib.Path]]]:
     """-> [(set, its files)] in SETS' order, the sets with files only; a folder no set names is an error"""
     known = {s.folder for s in SETS}
     stray = sorted(d.name for d in src.iterdir() if d.is_dir() and d.name not in known)
@@ -69,6 +71,17 @@ def _entry(name: str, data: bytes, title: str, what: str, count: int, presets: l
             "sha256": hashlib.sha256(data).hexdigest(), "count": count, "presets": presets}
 
 
+def bank_entries(bank: Bank, src: pathlib.Path) -> tuple[list[tuple[str, bytes]], int]:
+    """-> (BANK's zip entries: each preset under its slot's file name, the notices of the sets it holds; its preset count)"""
+    stem = f"{STEM}-bank-{bank.letter}"
+    slots = [(slot, f, name) for slot, f, name in layout(bank, src) if f is not None]
+    entries = [(f"{stem}/{bank_file(bank, slot, name)}", f.read_bytes()) for slot, f, name in slots]
+    folders = {f.parent.name for _slot, f, _name in slots}
+    sets = [s for s in SETS if s.folder in folders]
+    entries += [(f"{stem}/notices/{s.folder}/{n}", (src / s.folder / n).read_bytes()) for s in sets for n in s.notices]
+    return entries, len(slots)
+
+
 def build(src: pathlib.Path, out: pathlib.Path) -> list[dict]:
     """write the zips, the single files and presets.json into OUT; -> the list"""
     sets = sets_of(src)
@@ -76,8 +89,9 @@ def build(src: pathlib.Path, out: pathlib.Path) -> list[dict]:
     listing, everything = [], [(f"{STEM}/README.md", (src / "README.md").read_bytes())]
     for s, files in sets:
         stem = f"{STEM}-{s.folder}"
-        entries = [(f"{stem}/{f.name}", f.read_bytes()) for f in files]
-        everything += [(f"{STEM}/{s.folder}/{f.name}", f.read_bytes()) for f in files]
+        notices = [src / s.folder / n for n in s.notices]
+        entries = [(f"{stem}/{f.name}", f.read_bytes()) for f in [*files, *notices]]
+        everything += [(f"{STEM}/{s.folder}/{f.name}", f.read_bytes()) for f in [*files, *notices]]
         presets = [{"name": f.stem, "file": f"{s.folder}/{f.name}", "bytes": f.stat().st_size} for f in files]
         data = zip_bytes(entries)
         (out / f"{stem}.zip").write_bytes(data)
@@ -85,9 +99,15 @@ def build(src: pathlib.Path, out: pathlib.Path) -> list[dict]:
         for f in files:
             shutil.copyfile(f, out / s.folder / f.name)
         listing.append(_entry(f"{stem}.zip", data, s.title, s.what, len(presets), presets))
+    for bank in BANKS:
+        entries, count = bank_entries(bank, src)
+        data = zip_bytes(entries)
+        name = f"{STEM}-bank-{bank.letter}.zip"
+        (out / name).write_bytes(data)
+        listing.append({**_entry(name, data, bank.title, bank.what, count, []), "bank": bank.letter})
     data = zip_bytes(everything)
     (out / f"{STEM}.zip").write_bytes(data)
-    total = sum(e["count"] for e in listing)
+    total = sum(e["count"] for e in listing if "bank" not in e)
     listing.insert(0, _entry(f"{STEM}.zip", data, "Every set", "every set in its own folder, with the README",
                                 total, []))
     (out / "presets.json").write_text(json.dumps(listing, indent=1) + "\n", encoding="utf-8")

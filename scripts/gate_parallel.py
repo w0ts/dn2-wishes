@@ -11,6 +11,8 @@
 2. If every step passed, each copy's reuse records (out/gate_cache) are merged into TREE's: every record kept once,
    newest last, gate_cache.KEEP a step. Nothing is judged here. (2026-12-13) Each passed SHARC part's memory record
    (out/memmap/*.json) is copied into TREE's out/memmap as the part ends, for the full run's memmap step.
+   (2026-12-19) When every SHARC part has passed, the memory map is checked at once (--only memmap, about a minute):
+   an address missing from the reviewed map is known then, not at the end of the full run, which checks it again.
 3. ONE full `ship_gate.py` run on TREE. It reuses a step's pass only when every input the step read re-hashes
    identical (gate_cache.lookup), runs every step it cannot reuse, and runs the never-reused steps itself. Only that
    run can print CLEARED TO FLASH, as always.
@@ -83,6 +85,17 @@ def tree_rss(pid: int, kids: dict[int, list[int]], rss: dict[int, int]) -> int:
     return total
 
 
+def container_pid(container: str | None, docker: str = "docker") -> int | None:
+    """the first process of CONTAINER (dockerd's child, not ours), None while it is not running"""
+    if not container:
+        return None
+    try:
+        r = subprocess.run([docker, "inspect", "-f", "{{.State.Pid}}", container], capture_output=True, text=True, timeout=20)
+        return (int(r.stdout.strip()) or None) if r.returncode == 0 else None
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+
+
 def safe_name(step_id: str) -> str:
     """the step's id as its copy, its log and the bench wrapper's container are named (A-Z a-z 0-9 - _, the rest _)"""
     return "".join(c if c.isascii() and (c.isalnum() or c in "-_") else "_" for c in step_id)
@@ -115,10 +128,29 @@ class Job:
         self.step = step
         self.proc: subprocess.Popen | None = None
         self.start = 0.0
-        self.peak = 0
+        self.peak = 0                                       # the most resident memory seen, bytes
+        self.now = 0                                        # ... and at the last look
+        self.container_pid: int | None = None               # its container's first process, once it runs
         self.rc: int | None = None
         self.copy: pathlib.Path | None = None
         self.killed = False
+
+
+def job_rss(job: Job, kids: dict[int, list[int]], rss: dict[int, int]) -> int:
+    """a step's resident memory: our child's processes and its container's"""
+    return sum(tree_rss(p, kids, rss) for p in (job.proc.pid, job.container_pid) if p)
+
+
+def still_to_grow(running: list[Job]) -> int:
+    """what the running steps may still take beyond what they hold now (bytes): the memory available is already less
+    by what they hold (2026-12-19: subtracted twice while a container's memory read 0)"""
+    return sum(max(0, int(j.step["mem_gb"] * GB) - j.now) for j in running)
+
+
+def memmap_due(steps: list[dict], done: list[Job]) -> bool:
+    """every SHARC part of this run has ended and passed: their memory records are complete"""
+    parts = {s["id"] for s in steps if s["id"].startswith("sharc:")}
+    return bool(parts) and parts <= {j.step["id"] for j in done if j.rc in (0, 3)}
 
 
 def list_steps(args, env) -> list[dict]:
@@ -213,7 +245,9 @@ def main() -> int:
         with open(run_dir / "gate_parallel.log", "a") as f:
             f.write(line + "\n")
 
-    steps = [s for s in list_steps(args, env) if s["reused"]]
+    listed = list_steps(args, env)
+    steps = [s for s in listed if s["reused"]]
+    memmap = None if args.steps else next((s for s in listed if s["id"] == "memmap"), None)   # (all parts run: once)
     if args.steps:
         want = set(args.steps.split(","))
         steps = [s for s in steps if s["id"] in want]
@@ -235,14 +269,15 @@ def main() -> int:
         avail = mem_available()
         if avail is None:
             return True
-        growth = sum(max(0, int(j.step["mem_gb"] * GB) - j.peak) for j in running)
-        return avail - growth >= (step["mem_gb"] + args.reserve_gb) * GB
+        return avail - still_to_grow(running) >= (step["mem_gb"] + args.reserve_gb) * GB
 
     while pending or running:
         table = proc_table() if running else ({}, {})
         for job in list(running):
             if job.proc.poll() is None:
-                job.peak = max(job.peak, tree_rss(job.proc.pid, *table))
+                job.container_pid = job.container_pid or container_pid(container_name(args.container, job.step["id"]))
+                job.now = job_rss(job, *table)
+                job.peak = max(job.peak, job.now)
                 if time.time() - job.start > job.step["limit_s"] and not job.killed:
                     job.killed = True
                     done_ = stop_step(job.proc, container_name(args.container, job.step["id"]))
@@ -273,6 +308,9 @@ def main() -> int:
                         shutil.copy2(r, args.tree / "out" / "memmap" / r.name)
                 shutil.rmtree(job.copy, ignore_errors=True)
                 shutil.rmtree(run_dir / "tmp" / job.copy.name, ignore_errors=True)
+        if memmap and memmap_due(steps, done):
+            pending.insert(0, memmap)
+            memmap = None
         limit = jobs_limit(run_dir, args.jobs, args.max_jobs)
         while pending and len(running) < limit:
             # the longest step that has room now (a big one waiting for memory does not hold up the rest)

@@ -85,9 +85,10 @@ def test_the_table_is_generated_and_fits_the_coldfires_words():
     assert f"#define LOAD_AVAIL {LD.OURS - (t['fixed'] - LD.FIXED) - LD.FIXED}u" in h and t["fixed"] > LD.FIXED
     assert len(t["f2"]) == 12 and t["f2"][0] == 0 and all(0 < v < 65536 for v in t["f2"][1:])
     assert f"#define LOAD_F2_ON {t['f2_on']}u" in h and 0 < t["f2_on"] < 65536
-    for k in ("md", "mnm", "plaits", "sophie", "a2flt", "mono"):
+    for k in ("md", "mnm", "plaits", "sophie", "mono"):
         assert t[k] and all(0 < v < 65536 for v in t[k] if v), k
-    assert len(t["md"]) == 34 and len(t["plaits"]) == 13 and len(t["sophie"]) == 7 and len(t["a2flt"]) == 25
+    assert len(t["md"]) == 34 and len(t["plaits"]) == 13 and len(t["sophie"]) == 7
+    assert "a2flt" not in t                              # 2026-12-20: ANALOG 2's own filter gone, its FLT2 list with it
     assert t["send"]["FDN8"] > t["send"]["XDLY"] > 0
 
 
@@ -182,7 +183,17 @@ def test_a_sample_voice_is_priced_at_its_steady_block_and_a_note_takes_its_block
     row = {"sampler": True, "steady": {"cost": 13241}, "trig": {"cost": 26928}}
     assert LD.per_voice(row) == 15837 and LD.trig_extra(row) == 15740
     assert LD.per_voice(dict(row, sampler=False)) == 31577             # an engine keeps the dearer of the two
-    assert t["type"]["8"] == 15837 and t["type_extra"]["8"] == 15740    # ONESHOT, the table's
+    # ONESHOT, the table's: 2026-12-21 re-measured after the v1.13 merge, its dearer reader (the general one, note 61):
+    # 7,368 a voice, 7,550 its note block over that (the merge read the decimator's coefficients from L1, DCOEF: the
+    # likely part of the drop from 15,837, not isolated)
+    # 2026-12-22 (case 22): ONESHOT and GRID at the unit's steady block (dnfw.load.UNIT_STEADY, the User's DN2: ~6,250
+    # and ~6,200 cycles above an idle slot), dearer than the model's: round((6,250 + 530) x 1.15) = 7,797 a voice, its
+    # note block scaled with it (8,012 over that, since the rest check of 2026-12-22); GRID 7,739 (+8,448)
+    assert t["type"]["8"] == 7797 and t["type_extra"]["8"] == 8012
+    assert t["type"]["12"] == 7739 and t["type_extra"]["12"] == 8448
+    model = {"sampler": True, "steady": {"cost": 5877}, "trig": {"cost": 12442}}
+    assert LD.per_voice(LD.unit_steady(model, 6250)) == 7797
+    assert LD.unit_steady(model, 5000) is model                          # a unit cheaper than the model: the model's
     assert set(t["type_extra"]) == {"8", "9", "10", "11", "12", "13"}   # the sample machines ONESHOT .. SLICE
     assert all(t["type"][k] + v <= 65535 for k, v in t["type_extra"].items())
     assert "load_type_extra[32]" in LD.c_header(t)

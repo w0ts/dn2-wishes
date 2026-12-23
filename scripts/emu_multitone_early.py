@@ -265,6 +265,8 @@ class Panel:
 #   e_arrows  UP and DOWN taps over 12 slots, the list scrolled both ways (as fm_move), then NO
 #   e_taps    quick taps of 50 ms after EARLY_PACE (the shortest the early menu sees for sure: it asks the panel every 20 ms and a
 #             level counts once stable 20 ms; taps of 4-6 ms are not seen since 6abc4b47, by design), then NO
+#   e_repeat  DOWN held to the last row, then UP held to the first (1.2.1: a held arrow repeats), each held on past the end
+#             (the repeats' count there is not checked: a redraw takes longer than their 67 ms), then NO
 #   e_rel     PLAY let go before the menu opens (the menu's own `60 01` sees it), DOWN, UP, UP, then NO
 #   e_noise   the DN2's stream (2026-11-29 read, in the `60 00` mode: 159 tag-3 reports, header 0x38 = channel 8): the model
 #             sends it only after a `60 00`. In the `60 01` mode the menu uses since 6abc4b47 the User turned encoders
@@ -278,6 +280,8 @@ E_CASES = {
                  "keys": FM.presses(["DOWN"] * 6 + ["UP"] * 9 + ["NO"], 600, every=400)},   # a scroll redraws ~660 ms
     "e_taps": {"slots": [1, 2, 5], "pick": 2, "end": "no", "keys": [(600, "UP", True), (625, "UP", False), (800, "UP", True), (825, "UP", False),
                         (1000, "DOWN", True), (1025, "DOWN", False)] + FM.press("NO", 1300)},
+    "e_repeat": {"slots": list(range(1, 9)), "pick": 3, "end": "no",
+                 "keys": FM.press("DOWN", 600, 3000) + FM.press("UP", 4000, 3500) + FM.press("NO", 7900)},
     "e_rel": {"slots": [1, 2, 5], "pick": 2, "end": "no", "release": None, "held_later": {}, "keys": FM.presses(["DOWN", "UP", "UP", "NO"], 300)},
     "e_noise": {"slots": [1, 2, 5], "pick": 2, "end": "no", "keys": FM.presses(["DOWN", "UP", "UP", "NO"], 600), "noise": NOISE},
 }

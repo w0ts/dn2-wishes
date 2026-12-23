@@ -185,7 +185,8 @@ def test_layout():
 
 
 class _CountMem(Mem):
-    """Mem counting accesses by region: L1, L2 (0x2000_0000..), DDR (0x8000_0000..)"""
+    """Mem counting accesses by region: L1, L2 (0x2000_0000..; FDN8's diffusers at their link address, an L2 area of its
+    lamp: 2026-12-18), DDR (0x8000_0000..)"""
 
     def __init__(self, base: Mem):
         super().__init__()
@@ -194,7 +195,8 @@ class _CountMem(Mem):
 
     def _count(self, a):
         a &= 0xFFFFFFFF
-        self.n[2 if a >= 0x80000000 else 1 if 0x20000000 <= a < 0x20200000 else 0] += 1
+        l2 = 0x20000000 <= a < 0x20200000 or FP.DIFF_BUSK_L2 <= a < FP.DIFF_BUSK_END
+        self.n[1 if l2 else 2 if a >= 0x80000000 else 0] += 1
 
     def get(self, a):
         self._count(a)
@@ -311,9 +313,9 @@ def test_a_refused_bus_insert_fades_out_stays_out_and_fades_back():
         assert got[b][0] == got[b][1], b          # out: the track's block as it came
     assert got[back][0] != got[back][1]           # back
     assert abs(float(got[back][0][0] - got[back][1][0])) < 0.1 * abs(float(always[back][0][0] - always[back][1][0])) + 1e-6
-    assert m.get(G.INS_SKIPS) == back - 20
+    assert m.get(G.INS_SKIPS) == 1  # (2026-12-12, fx-ports) the fade alone: held-out blocks no longer count
     m2, hard = play({20: 200_000})               # past the grace: out at once
-    assert hard[20][0] == hard[20][1] and m2.get(G.INS_SKIPS) == back - 20
+    assert hard[20][0] == hard[20][1] and m2.get(G.INS_SKIPS) == 1
 
 
 def test_a_held_out_bus_insert_comes_back_from_silence():
@@ -336,4 +338,4 @@ def test_a_held_out_bus_insert_comes_back_from_silence():
             assert any(lo[0]), "it played"
         if b >= back:
             assert not any(lo[0] + ro[0]), (b, "the frozen lines came back")
-    assert m.get(G.INS_SKIPS) == G.INS_HOLD
+    assert m.get(G.INS_SKIPS) == 1  # (2026-12-12, fx-ports) the refusal alone: held-out blocks no longer count

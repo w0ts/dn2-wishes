@@ -86,7 +86,10 @@ def main() -> int:
     fx.bind(str(a.digikit / "tools"))
     M.m4.IMAGE = a.image
     stock = M.m1.dn2_section7(a.image)
-    img = M.Image(dk, dsp.section7(stock))
+    # (2.0 stage 4 family 4) the A2 models are genies: their units LIVE as the loader leaves them (dnfw.waverider.loader
+    # preloaded, the wish-fx lamp installed), so FILTER 2's ANALOG types run them as before
+    from dnfw.waverider import loader as LD
+    img = M.Image(dk, LD.preloaded(dsp.section7(stock)))
     if "f2" not in dsp.objects():
         print("FAIL: this tree's DSP image has no f2.asm")
         return 1

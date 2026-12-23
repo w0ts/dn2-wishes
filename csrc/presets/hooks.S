@@ -71,3 +71,31 @@ eng_ctor_hook:
         move.b  %d1, 1413(%a2)
         clr.l   eng_mask
         rts
+
+| 2026-12-22, bank step (csrc/presets/bankstep.c): the preset view's key switch (0x400b009a), its LEFT (code 13,
+| 0x400b0334) and RIGHT (code 15, 0x400b0360) cases, both: move.b 1434(%a2),%d3 ; beq.w 0x400b03fe (the base handler).
+| a2 the view, d2 the key's event. In SEL BANK's mode (+1434 set) stock's own case goes on as it was. Outside it
+| bks_key(view, event, dir): 1 = ours (the handler returns 1, as stock's cases do: d3 = 1 at 0x400b058e), 0 = stock's
+| base handler, as before (plain LEFT opens SORTING). d0/d1/a0/a1 are free; bks_key keeps the others.
+        .globl  bks_left_hook
+bks_left_hook:
+        move.b  1434(%a2), %d3
+        bne.s   1f
+        pea     -1
+        bra.s   2f
+1:      jmp     0x400B033C
+        .globl  bks_right_hook
+bks_right_hook:
+        move.b  1434(%a2), %d3
+        bne.s   3f
+        pea     1
+2:      move.l  %d2, -(%sp)
+        move.l  %a2, -(%sp)
+        jsr     bks_key
+        lea     12(%sp), %sp
+        tst.l   %d0
+        beq.s   4f
+        moveq   #1, %d3
+        jmp     0x400B058E
+4:      jmp     0x400B03FE
+3:      jmp     0x400B0368

@@ -32,7 +32,12 @@ def engines() -> tuple[dict[str, int], dict[str, int]]:
         out[name] = LD.per_voice(DC.row(name, fam, DC.run_engine(setup)))
         print(f"  {name:16s} {out[name]:6,d}", flush=True)
     for name, ty in DC.sampler_cases():
-        r = DC.row(name, "SAMPLE", DC.run_sampler(ty), sampler=True)
+        # (2026-12-21) the dearer reader: the fast one (an exact step of a mono int16 sample, the test sounds at note 60)
+        # or the general one (note 61): measured, the general one is dearer for ONESHOT (7,368 against 6,021) and SLICE
+        rows = [DC.row(name, "SAMPLE", DC.run_sampler(ty, note), sampler=True) for note in (DC.EXACT_NOTE, DC.GENERAL_NOTE)]
+        r = max(rows, key=LD.per_voice)
+        # (2026-12-22) ... or the unit's steady block where it was measured dearer (dnfw.load.UNIT_STEADY)
+        r = LD.unit_steady(r, LD.UNIT_STEADY.get(name))
         out[name], extra[name] = LD.per_voice(r), LD.trig_extra(r)
         print(f"  {name:16s} {out[name]:6,d}  (+{extra[name]:,d} a note)", flush=True)
     return out, extra
@@ -82,10 +87,9 @@ def table(eng: dict, fxr: dict, extra: dict) -> dict:
     def choices(mach: str, ctl: str) -> tuple:
         return PG._choices(MM.MACHINES[MM.NAMES.index(mach)])[ctl]
     sophie = [eng[f"SOPHIE-{n}"] for n in choices("SOPHIE", "MODL")]
-    a2flt = [eng[f"ANALOG2-{n}"] for n in choices("ANALOG2", "FLT2")]
     plaits = [eng[f"PLAITS-{n or PLT.MODELS[0]}"] for n in PLT.MODELS]      # the retired choice plays WS
     mono = [eng[n] for n in MM.MONO_ENGINES]
-    var = {"SOPHIE": max(sophie), "ANALOG2": max(a2flt), "PLAITS": max(plaits)}
+    var = {"SOPHIE": max(sophie), "PLAITS": max(plaits)}       # (ANALOG2 by FLT2 until 2026-12-20: one case now)
     mnm = [place_cost(M, eng, var) for M in MM.CF_ALL]
     types = {t: m(LD.STOCK[t]) for t in LD.STOCK}
     types.update({ty: eng[n] for n, ty in SM.TYPE_OF.items() if n in eng})
@@ -99,7 +103,7 @@ def table(eng: dict, fxr: dict, extra: dict) -> dict:
         "fixed": LD.FIXED + m(fxr["(F2 pass, none ON)"]["idle"]), "ours": LD.OURS,
         "md": [eng[M.NAME] for M in MDV.MM.MACHINES],
         "mnm": mnm, "mnm_names": [M.NAME for M in MM.CF_ALL],
-        "plaits": plaits, "sophie": sophie, "a2flt": a2flt, "mono": mono,
+        "plaits": plaits, "sophie": sophie, "mono": mono,
         "type": {str(k): v for k, v in sorted(types.items())},
         "type_extra": {str(k): v for k, v in sorted(type_extra.items())},
         "filter": {str(t): m(fxr[f"A2 {n}"]["per_voice"]) for t, n in A2D.TYPES.items()},

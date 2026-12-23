@@ -344,6 +344,34 @@ def _peak(xs):
     return max(abs(v) for v in xs)
 
 
+def test_only_a_p_i_machine_touches_the_p_i_lines_and_it_starts_them_from_zeros():
+    """2026-12-18 (the DSP room, option 3): the lines are MACHINEDRUM's lamp's area, another lamp's memory while it is
+    not loaded: a voice on any other machine neither clears nor writes them (its reset, a machine change, a track change);
+    a P-I machine clears its slot's as it starts, whatever lay there"""
+    t = 3
+    h = PL.Harness(t)
+    L = h.L.md
+    delay = L.delay + L.delay_stride * t
+    other = [0x7FC00000 | (j * 7919 & 0xFFFF) for j in range(L.delay_words)]     # (NaNs, each its own)
+    for j, w in enumerate(other):
+        h.mem.put(delay + 4 * j, w)
+    fx = (0.0, 0.5, 0.5, 0.5, 0.5, 0.5, 0.3)
+    for name in ("TRX-SD", "TRX-CP", "EFM-BD"):
+        h.set_controls(PM.NAMES.index(name), PL.defaults(name), fx)
+        out = []
+        for b in range(4):
+            out += h.block(60.0, b == 0)
+        assert _peak(out) > 0.01
+        assert all(h.mem.get(delay + 4 * j) == w for j, w in enumerate(other)), name
+    for name in ("PI-BD", "PI-RS"):
+        h.set_controls(PM.NAMES.index(name), PL.defaults(name), fx)
+        out = []
+        for b in range(6):
+            out += h.block(60.0, b == 0)
+        assert _peak(out) > 0.01 and all(math.isfinite(v) for v in out), name
+        assert all((h.mem.get(delay + 4 * j) or 0) >> 23 & 0xFF != 0xFF for j in range(L.delay_words)), name
+
+
 @pytest.mark.parametrize("name,where", [("PI-BD", "delay"), ("PI-RS", "delay"), ("TRX-SD", "state")])
 def test_v034_the_output_guard_really_wipes_a_poisoned_voice(name, where):
     """v0.34 (the owner's O13: P-I machines silent on the same voices every time). A NaN in
@@ -387,13 +415,15 @@ def test_v034_the_output_guard_really_wipes_a_poisoned_voice(name, where):
     if where == "delay":
         assert h.mem.get(G.BLOWN_WORD) == 0x7FC00000
     assert all(h.mem.get(state + 4 * j) == 0 for j in range(32)), "the voice's state is zeros"
-    # the next block resets it (its words and delay lines cleared), and a new note sounds
+    # the next block resets it (its words cleared), and a new note sounds, its delay lines cleared as it starts (since
+    # 2026-12-18 there: dnfw.md.voice.clear_lines; the lines are another lamp's memory while MACHINEDRUM's is not loaded)
     h.block(60.0, False)
-    assert all(h.mem.get(delay + 4 * j) == 0 for j in range(L.delay_words))
     again = []
     for b in range(6):
         again += h.block(60.0, b == 0)
     assert _peak(again) > 0.01 and all(math.isfinite(v) for v in again)
+    if name.startswith("PI-"):
+        assert all((h.mem.get(delay + 4 * j) or 0) >> 23 & 0xFF != 0xFF for j in range(L.delay_words)), "the NaN is gone"
     assert h.mem.get(G.BLOWN_COUNT) == 1, "no second wipe: the voice is clean"
 
 
@@ -490,15 +520,105 @@ def test_v106_every_machine_has_its_worst_block():
     assert len(t) == C.WORDS and C.UNKNOWN == G.FLOOR
     assert set(C.HEAVIEST) <= set(PM.NAMES) | set(MM.NAMES) and set(PM.NAMES) <= set(C.HEAVIEST)
     assert all(C.MNM_BASE + typ >= C.WORDS - 1 for typ in PP.MNM_TYPES if typ >= PP.OURS_RANGE[0])   # ours: FLOOR
+    # audit trial D (F32): each word also carries LINES when the machine keeps delay lines (P-I, VO-6) or is unknown
     for knob in range(128):
-        assert t[knob] == C.HEAVIEST[PM.NAMES[min((knob * len(PM.NAMES)) >> 7, len(PM.NAMES) - 1)]]
+        name = PM.NAMES[min((knob * len(PM.NAMES)) >> 7, len(PM.NAMES) - 1)]
+        assert t[knob] == C.HEAVIEST[name] | C.lines(name)
     theirs = {typ: k for typ, k in PP.MNM_TYPES.items() if MM.NAMES[k] in C.HEAVIEST}
     # (ours: one MONOMACHINE type carries SID, the DIGIPROs and VO-6 by its ENGN, so the type holds its first engine's
-    # figure, SID's; a Monomachine-style slot never reads it: PLAITS' bound path, perc.guard.around)
+    # figure, SID's, and LINES for VO-6; a Monomachine-style slot never reads the figure: PLAITS' bound path,
+    # perc.guard.around; the flag is read only for a machine a PERC slot starts, guard.change_cost)
     assert theirs and {MM.NAMES[k] for k in theirs.values()} <= set(C.HEAVIEST) - set(PM.NAMES)
+    lined = {typ for n, typ in zip(MM.NAMES, MM.TYPES) if C.lines(n)}
     for typ, k in theirs.items():
-        assert t[C.MNM_BASE + typ] == C.HEAVIEST[MM.NAMES[k]]
+        assert t[C.MNM_BASE + typ] == C.HEAVIEST[MM.NAMES[k]] | C.lines(MM.NAMES[k]) | (C.LINES if typ in lined else 0)
+    assert any(t[i] & C.LINES for i in range(128)) and not all(t[i] & C.LINES for i in range(128))
+    assert all(C.HEAVIEST[n] < C.LINES for n in C.HEAVIEST)
     known = set(range(128)) | {C.MNM_BASE + typ for typ in theirs}
-    assert all(t[i] == C.UNKNOWN for i in range(C.WORDS) if i not in known)
-    assert C.MNM_BASE + max(theirs) < C.WORDS - 1 and t[C.WORDS - 1] == C.UNKNOWN
+    assert all(t[i] == C.UNKNOWN | C.LINES for i in range(C.WORDS) if i not in known)
+    assert C.MNM_BASE + max(theirs) < C.WORDS - 1 and t[C.WORDS - 1] == C.UNKNOWN | C.LINES
     assert PP.GKEYS_OFF + G.RECS_OFF == PP.GRECS_OFF
+
+
+def test_the_guard_charges_a_change_by_the_machine_it_starts():
+    """2026-12-18 (the DSP room's option 3): a voice clears its delay lines when it starts a P-I machine, not when it
+    leaves one, so that block is expected at the full reset and a change to any other machine at CHANGE_COST"""
+    from dnfw.perc import costs as C
+    from dnfw.perc import guard as G
+    from dnfw.perc import machines as PM
+    from dnfw.perc import program as PP
+    from dnfw.perc.dsl import Mem, Prog
+    from dnfw.waverider import dsp
+    key, mem = 0x2000, Mem()
+    for k, w in enumerate(C.table()):
+        mem.put(dsp.WORST_DDR + 4 * k, w)
+    n = len(PM.NAMES)
+    for name, want in (("PI-BD", G.RESET_COST), ("PI-HH", G.RESET_COST), ("TRX-BD", G.CHANGE_COST), ("EFM-CY", G.CHANGE_COST)):
+        knob = next(x for x in range(128) if PM.NAMES[min((x * n) >> 7, n - 1)] == name)
+        mem.put(key, PP.MACHINE_TYPE << 8 | knob)
+        p = Prog("run", mem=mem)
+        G.change_cost(p, 11, key, 5)
+        p.st(0x3000, 11)
+        assert mem.get(0x3000) == want, name
+
+
+def _rest_run(fx, blocks_on=40, blocks_rest=400):
+    """TRX-SD struck, its effects FX ringing; after BLOCKS_ON the slot is made to rest (its rests
+    count forced to MNM_REST_AT, as mnm_ages leaves it), so the voice's block is silenced and
+    only the effects' tails remain. -> (samples, steps of each resting block)"""
+    h = PL.Harness()
+    k = PM.NAMES.index("TRX-SD")
+    h.set_controls(k, PL.defaults("TRX-SD"), fx)
+    out, steps = [], []
+    rests = h.L.md.mnm.scratch + PP.RESTS_OFF + 4 * h.t
+    for b in range(blocks_on + blocks_rest):
+        if b >= blocks_on:
+            h.mem.put(rests, PP.MNM_REST_AT)
+        s0 = h.steps
+        out += h.block(60.0, b == 0)
+        if b >= blocks_on:
+            steps.append(h.steps - s0)
+    return out, steps
+
+
+RINGING = (0.0, 0.5, 0.5, 0.9, 0.3, 0.4, 0.95)      # AM off; EQ boosted, band filter on, high Q
+
+
+def test_v107_am_on_never_skips():
+    """AM's phase moves every block it runs, so with AM on a resting voice keeps its effects running."""
+    fx = (0.6, 0.5, 0.5, 0.5, 0.0, 1.0, 0.0)
+    _, steps = _rest_run(fx, blocks_rest=200)
+    assert min(steps) > steps[-1] - 50                 # no drop: never skipped
+
+
+def test_v107_the_fast_rest_is_the_full_block_bit_for_bit(monkeypatch):
+    """v1.07: a resting, unstruck PERC voice with its tails ended takes the fast rest (a block of zeros,
+    no other work). Its samples are those of the full block, bit for bit, with its effects off and with
+    them ringing down; and it costs a fraction of the full block."""
+    runs = {}
+    for fx in (None, (0.0, 0.5, 0.5, 0.9, 0.3, 0.4, 0.3)):
+        runs[fx, "fast"] = _rest_run(fx, blocks_rest=800)
+    real = PP.rest_fast
+
+    def never(p, L):
+        real(p, L)
+        p.iconst(0, 0)
+        p.st(L.C["tmp"], 0)
+    monkeypatch.setattr(PP, "rest_fast", never)
+    for fx in (None, (0.0, 0.5, 0.5, 0.9, 0.3, 0.4, 0.3)):
+        full, steps_full = _rest_run(fx, blocks_rest=800)
+        fast, steps_fast = runs[fx, "fast"]
+        assert max(abs(a - b) for a, b in zip(fast, full)) < 2.0 ** -100
+        if fx is None:
+            assert fast == full
+        assert steps_fast[-1] * 3 < steps_full[-1]
+
+
+def test_v107_the_fast_rest_test_sees_a_cut_tail(monkeypatch):
+    """the control: a fast rest that ignored the effects' tails (any resting voice) would cut them;
+    the comparison above sees it."""
+    fx = (0.0, 0.5, 0.5, 0.9, 0.3, 0.4, 0.3)
+    full, _ = _rest_run(fx, blocks_rest=40)
+    monkeypatch.setattr(PP, "TAIL_EXP", 255)           # every tail counts as ended
+    cut, _ = _rest_run(fx, blocks_rest=40)
+    assert max(abs(a - b) for a, b in zip(cut, full)) > 1e-3

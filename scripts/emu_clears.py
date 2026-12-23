@@ -17,6 +17,8 @@ Each part starts from an untouched project, SAVEd first (row 1 of the list) and 
   sequence  FUNC + PLAY: stock keeps the kit, so ours stays
   stored    a preset and a kit cleared in the +Drive: stock makes a fresh one in heap memory, where an older one's record
             may still be filed
+  wide      a lamp's machine (2.0): INIT keeps it, with its lamp in and without, UNDO, SAVE AS and LOAD; a pattern's CLEAR
+            leaves nothing of it
 """
 
 from __future__ import annotations
@@ -33,6 +35,7 @@ sys.path[:0] = [str(HERE), str(HERE.parent / "src")]
 import emu_matrix as MX
 import emu_modulation as MO
 import emu_newproject as NP
+import emu_recall_wide as EW
 
 LAMPS = "WT_GENIE" in (HERE.parent / "csrc/wishes/wish.h").read_text()     # (2.0: a lamp's name in the sound's record)
 AMP_TAG, WAS_TAG, GENIE_TAG, PATTERN_TAG = 0x0014, 0x0017, 0x0019, 0x0201      # (the last: a host's, of no one's here)
@@ -42,7 +45,8 @@ FIRST = 42                                                      # the slot LFO1'
 FRESH = "7ffe4000" * 3                                          # DEP 100 %, depth 0: a sound as stock starts it, converted
 INIT, COPY, PASTE = "+16 key20 wait10", "+16 key19 wait10", "+16 key21 wait10"
 TRACK1, TRACK2 = "+16 key25 -16 wait10", "+16 key26 -16 wait10"
-CLEAR_KIT_MENU = "no no no key8 up up up up down down yes wait10 up up up up {} yes wait10 up up up down yes wait20 yes wait20 no no no"
+# (the menu opens again in the CLEAR list it was left in, where "to the top, YES" is CLEAR PATTERN: the last keys leave that list)
+CLEAR_KIT_MENU = "no no no key8 up up up up down down yes wait10 up up up up {} yes wait10 up up up down yes wait20 yes wait20 no no no key8 no wait10 no no no"
 
 
 class Clears(NP.Unit):
@@ -141,19 +145,24 @@ def none_of_ours(x):
 
 def load(u, facts, row):
     """LOAD row ROW and close what it opened: 2.0 asks about lamps it does not have (the values' insert), YES keeps the
-    project, NO would load the one before. A name written over the live sound's must be gone: the LOAD ran"""
-    u.m.write(u.sound(0) + 4, b"NOT LOADED\0")
-    u.keys(NP.load_row(row) + " wait120 sec5")
-    for _ in range(8):
-        u.keys("yes" if "lm_visible" in u.lay and u.call("lm_visible") else "no")
-        u.seconds(1)
-    u.keys(TRACK1)
-    facts["every LOAD ran"] = facts.get("every LOAD ran", True) and u.m.read(u.sound(0) + 4, 10) != b"NOT LOADED"
+    project, NO would load the one before. The LOAD is proven by its effect (emu_newproject's Unit.load)"""
+    def close(yes):
+        ran, own = u.i32("smp_pj_loads"), u.m.read(NP.SLOT_HEADER + 1, 1)[0] == row
+        u.keys(yes + " wait120 sec5")
+        if u.i32("smp_pj_loads") == ran:                        # (a clear not saved: stock asks)
+            if not own:                                         # (SAVE BEFORE LOADING? not asked for the project in use itself)
+                u.keys("no wait10")
+            u.keys("yes wait120 sec5")                          # (ANY CHANGES WILL BE LOST. PROCEED WITH LOADING?)
+        for _ in range(8):
+            u.keys("yes" if "lm_visible" in u.lay and u.call("lm_visible") else "no")
+            u.seconds(1)
+        u.keys(TRACK1)
+    u.load(row, close, f"list_row{row}")
 
 
 def save_load(u, facts, row):
     """SAVE PROJECT AS row ROW, then LOAD it: what is there comes from the +Drive"""
-    u.keys(NP.save_as(row) + " wait60 sec4 no no no")
+    u.save(row, " wait60 sec4 no no no", f"save_row{row}")
     load(u, facts, row)
 
 
@@ -252,8 +261,62 @@ def part_stored(u, facts, _row):
         facts[f"stored: a cleared {what} has no link to an older one's record"] = got["control"] == got["after an older one"]
 
 
+def machine_of(u, t=0):
+    """track T's machine: (its type byte, the wide byte of its entry, its WTYPE), the last two None when there is none"""
+    s = u.sound(t)
+    at = u.call("wish_find", s)
+    n, _flags, pad = struct.unpack(">HBB", u.m.read(at + 8, 4)) if at else (0, 0, 0)
+    rec = u.m.read(at + 12, n) if n else b""
+    k = rec.find(bytes.fromhex("40060002"))
+    return u.m.read(s + TYPE_AT, 1)[0], pad or None, rec[k + 4:k + 6].hex() if k >= 0 else None
+
+
+def part_wide(u, facts, row):
+    """the number a lamp's machine plays on (66, then 64) is a DN2's own; what has to stay is its owner and its number"""
+    lamp, name = (0x80 | EW.LAMP >> 7, struct.pack(">H", (EW.LAMP & 0x7F) << 9 | 1).hex()), EW.slot(EW.FIRST_DN2, EW.LAMP, 1)
+    looks = {}
+
+    def look(what):
+        looks[what] = machine_of(u)
+        print(f"  wide: {what}:", looks[what], flush=True)
+        return looks[what]
+    EW.lamps(u.m, u.lay, EW.FIRST_DN2)
+    u.m.write(u.sound(0) + TYPE_AT, bytes([name]))
+    u.seconds(2)
+    before = u.see("wide: set")
+    facts["wide: the machine's identity is in the record, the values too"] = look("set") == (name, *lamp) and ours(before["track 1"])
+    u.let(INIT)
+    x = u.see("wide: INIT")
+    facts["wide: INIT leaves none of ours and keeps the lamp's machine and names"] = (
+        none_of_ours(x["track 1"]) and look("INIT") == (name, *lamp) and x["track 1"]["lamp name"] == before["track 1"]["lamp name"])
+    u.let(INIT)
+    facts["wide: UNDO brings ours back, on the same machine"] = (
+        ours(u.see("wide: UNDO")["track 1"]) and look("UNDO") == (name, *lamp))
+    EW.lamps(u.m, u.lay, ())                                    # (a DN2 without the lamp: the sound waits on the unknown machine)
+    u.m.write(u.sound(0) + TYPE_AT, bytes([EW.UNKNOWN]))
+    u.seconds(2)
+    u.let(INIT)
+    facts["wide: INIT without the lamp: which machine it is stays"] = (
+        none_of_ours(u.see("wide: INIT, no lamp")["track 1"]) and look("INIT, no lamp") == (EW.UNKNOWN, *lamp))
+    save_load(u, facts, row)
+    facts["wide: ... after SAVE and LOAD too"] = look("no lamp, SAVE, LOAD") == (EW.UNKNOWN, *lamp)
+    EW.lamps(u.m, u.lay, EW.OTHER_DN2)
+    u.seconds(2)
+    facts["wide: the lamp in again, on another number: the sound is on it"] = look("lamp in") == (EW.slot(EW.OTHER_DN2, EW.LAMP, 1), *lamp)
+    u.let("+23 +25 key20 wait10")
+    x = look("pattern CLEAR")
+    facts["wide: a pattern's CLEAR leaves nothing of the machine"] = x[0] < EW.WIDE_FIRST and x[0] != EW.UNKNOWN and x[1:] == (None, None)
+    u.let("+23 +25 key20 wait10")
+    u.keys(CLEAR_KIT_MENU.format("down"))
+    u.seconds(2)
+    x = look("CLEAR KIT")
+    facts["wide: CLEAR KIT leaves nothing of it"] = x[0] < EW.WIDE_FIRST and x[0] != EW.UNKNOWN and x[1:] == (None, None)
+    EW.lamps(u.m, u.lay, ())
+
+
 # (the parts that SAVE first: their rows follow one another in stock's list of projects)
-PARTS = {"sound": part_sound, "paste": part_paste, "pattern": part_pattern, "kit": part_kit, "sequence": part_sequence, "stored": part_stored}
+PARTS = {"sound": part_sound, "paste": part_paste, "pattern": part_pattern, "kit": part_kit, **({"wide": part_wide} if LAMPS else {}),
+         "sequence": part_sequence, "stored": part_stored}
 
 
 def main():
@@ -268,13 +331,16 @@ def main():
     lay = json.loads(a.layout.read_text())
     u = Clears(a, lay.get("layout", lay), name=a.part)
     u.seconds(16)
-    u.keys(NP.save_as(1) + " wait60 sec4 no no no")
+    u.save(1, " wait60 sec4 no no no")
     facts = {}
     for row, name in enumerate(PARTS if a.part == "all" else [a.part], 2):
         if row > 2:
             load(u, facts, 1)
         u.set_values()
         PARTS[name](u, facts, row)
+    facts["every SAVE is in the +Drive's bytes, every LOAD opened its project"] = all(ok for _, ok in u.proofs)
+    for f in NP.E.faults(u.m):
+        print("  fault:", repr(f)[:400], flush=True)
     facts["no fault, no exception"] = not NP.E.faults(u.m) and not NP.SC.report.get("exceptions")
     (a.out / "clears.json").write_text(json.dumps({"facts": facts}, indent=1))
     for k, ok in facts.items():

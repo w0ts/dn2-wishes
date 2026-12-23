@@ -2,7 +2,8 @@
  * and SRR (C, sample-rate reduction) each pick stock's effect or one of our cheap voice inserts.
  *
  *   - A long push (FXS_LONG, 0.5 s) on A, B or C with nothing else opens the list (2026-11-29: INSERT SEL's grid, msel.c
- *     msel_swap_list, "BR > TRACK t"): the stock effect first, then DIST FOLD FUZZ GATR HARM RING SUB TAPE. That knob's
+ *     msel_swap_list, "BR > TRACK t"): the stock effect first, then DIST FILT FLNG FOLD FUZZ GATR HARM RECT RING SUB TAPE
+ *     (2026-12-12: RECT FLNG FILT added; FILT picked sets the stock knob to 64, its dry: filt_dry). That knob's
  *     turns and LEVEL/DATA's (2026-11-30: stock's SETTINGS rate, knob.h kn_list_rows) and UP / DOWN move it (LEFT /
  *     RIGHT a column), YES or the knob's push picks; [FX]
  *     closes it and stays (fxs_fx_key), NO leaves it as it was; another knob or key closes it as
@@ -16,8 +17,9 @@
  *     read into fxs_vcell, then set to 0 (stock's "off", each record's default), so stock's DSP code gets 0.
  *   - Our effect runs in its own insert slot, the DSP's record 4 t + 1 + k (A, B, C after INSERT 1; ins.c swap_words), per
  *     voice before the filter (stock's place). Its amount knob (K1: FUZZ DRIV, TAPE DRIV, FOLD AMNT, HARM AMNT, DIST
- *     DRIV, RING FREQ, GATR DPTH, SUB LEV) is the stock cell's value as the track's last voice heard it (matrix.c
- *     mx_ins_group -> ins_swamt); its other knobs DEFAULT, MIX 127, AUTO off, TAPE's PGAIN 0 dB; at 0 the record is OFF.
+ *     DRIV, RING FREQ, GATR DPTH, SUB LEV, RECT RECT, FLNG DPTH, FILT FILT) is the stock cell's value as the track's last
+ *     voice heard it (matrix.c mx_ins_group -> ins_swamt); its other knobs as ins.c swap_knob, MIX 127 (0 at amount 0;
+ *     FILT 127 always), TAPE's PGAIN 0 dB.
  *   - The label: the record's short label, long name and value text follow the active track's pick (as fxp.c's chorus
  *     JUNO); stock's own pointers as constants, never saved at run time.
  *   - VOICE BUDGET: load.c adds each swap picked (fxs_pick) as an insert of its type.
@@ -57,9 +59,10 @@ typedef signed char s8;
 #define K_PUSH0    41                                      /* encoder A's push .. H's 48 */
 #define FXS_N      3                                       /* A BR, B OVER, C SRR */
 #define FXS_LONG   750u                                    /* 0.5 s of FRAMES */
-#define ROWS       9
+#define ROWS       12                                      /* (2026-12-12) stock + 11: INSERT SEL's 2 x 6 grid */
 #define LIST_COL   6                                       /* LEFT / RIGHT: a column of INSERT SEL's grid (msel.c ROWS) */
-#define TYPES      14
+#define TYPES      17                                      /* ins.c TYPES */
+#define T_FILT     16                                      /* (2026-12-12) FILT: its stock knob set to 64 at the pick */
 
 const u8 fxs_cell[FXS_N] = {95, 98, 96};                   /* the voice-row slots of records 301, 304, 302 */
 static const u16 rid_of[FXS_N] = {301, 304, 302};
@@ -69,13 +72,40 @@ static const u32 stock_ptr[FXS_N][3] = {{0x4021C59Fu, 0x4021C5ADu, 0x400E3B54u},
                                         {0x40210BFFu, 0x40220F57u, 0x400E3030u},
                                         {0x4021C5B0u, 0x4021C5C2u, 0x400E3030u}};
 /* the rows: 0 stock, then the voice inserts by their type number (dnfw.inserts.design) */
-/* (2026-11-29, the User: INSERT SEL's list) stock, then A-Z as INSERT SEL lists them: DIST FOLD FUZZ GATR HARM RING SUB TAPE;
- * the icons' order (dnfw.fxswap.icons ORDER) is by type (icon_row), not by this row */
-static const signed char row_type[ROWS] = {0, 10, 3, 1, 11, 6, 12, 9, 2};
+/* (2026-11-29, the User: INSERT SEL's list) stock, then A-Z as INSERT SEL lists them: DIST FILT FLNG FOLD FUZZ GATR HARM RECT
+ * RING SUB TAPE (2026-12-12: RECT 14, FLNG 15, FILT 16 added, fx-ports-plan.md); the icons' order (dnfw.fxswap.icons ORDER)
+ * is by type (icon_row), not by this row */
+static const signed char row_type[ROWS] = {0, 10, 16, 15, 3, 1, 11, 6, 14, 12, 9, 2};
 static const char *const tname[TYPES] = {"", "FUZZ", "TAPE", "FOLD", "", "", "HARM", "", "", "SUB", "DIST", "GATR",
-                                         "RING", ""};
+                                         "RING", "", "", "", ""};
 static const char *const tlong[TYPES] = {"", "Fuzz Drive", "Tape Drive", "Fold Amount", "", "", "Harm Amount", "", "",
-                                         "Sub Level", "Dist Drive", "Gater Depth", "Ring Freq", ""};
+                                         "Sub Level", "Dist Drive", "Gater Depth", "Ring Freq", "", "", "", ""};
+/* (2.0 stage 3 item 3) an insert genie (RECT; item 6 FLNG, FILT) has no names here: its lamp's description's name for both ("?" without a
+ * lamp), and the list offers it only with that description, or while it is the knob's pick (kept, sent as OFF: ins.c) */
+extern int ins_genie(int y);
+extern const u8 *ins_gdesc(int y);
+extern const char *ins_gname(int y);
+extern int ins_gfull(int y);
+/* (stage 4, presence only) a genie with its lamp keeps the base's names unless its description carries its data */
+static const char *short_of(int y)
+{
+    return ins_gfull(y) || (ins_genie(y) && !ins_gdesc(y)) ? ins_gname(y) : tname[y];
+}
+static const char *long_of(int y)
+{
+    return ins_gfull(y) || (ins_genie(y) && !ins_gdesc(y)) ? ins_gname(y) : tlong[y];
+}
+static signed char rows_now[ROWS] __attribute__((section(".data")));
+static int rows_n __attribute__((section(".data"))) = 0;
+static void rows_build(int held)                /* row_type without a genie that has no description, but HELD */
+{
+    rows_n = 0;
+    for (int r = 0; r < ROWS; r++) {
+        int y = row_type[r];
+        if (!ins_genie(y) || ins_gdesc(y) || y == held)
+            rows_now[rows_n++] = (signed char)y;
+    }
+}
 
 extern u8 ins_sel[16][2];                                  /* csrc/inserts/ins.c: the user's types */
 extern int ins_fx_page(void), ins_visible(void);
@@ -211,8 +241,8 @@ static void labels(void)
             REC_SHORT(id) = (const char *)stock_ptr[k][1];
             REC_FMT(id) = (void *)stock_ptr[k][2];
         } else {
-            REC_LONG(id) = tlong[y];
-            REC_SHORT(id) = tname[y];
+            REC_LONG(id) = long_of(y);
+            REC_SHORT(id) = short_of(y);
             REC_FMT(id) = (void *)PLAIN_FMT;
         }
         lbl_state[k] = want;
@@ -237,8 +267,9 @@ static void open_list(int k)
     fxs_open = k;
     fxs_at = 0;
     kn_list_open();
-    for (int r = 0; r < ROWS; r++)
-        if (row_type[r] == fxs_pick[t][k - 1])
+    rows_build(fxs_pick[t][k - 1]);
+    for (int r = 0; r < rows_n; r++)
+        if (rows_now[r] == fxs_pick[t][k - 1])
             fxs_at = r;
     mxp_cancel_plain();                         /* the routes popup does not open at this push's release */
     rel_k = k;
@@ -247,17 +278,72 @@ static void open_list(int k)
     show();
 }
 
+/* (2026-12-12, fx-ports, the User) FILT's knob is 64 for the dry (below a low-pass closing, above a high-pass opening), but
+ * the stock knob under a swap keeps stock's value, BR / OVER / SRR usually 0: a low-pass fully closed. FILT picked sets
+ * that knob to 64 through stock's own knob path (the UI's owner, the parameter's set on the track, setValue(set, id,
+ * value << 8, track, rec 0, midi 0, announce 1): as csrc/sampler/rec.c buf_turn and csrc/para/vmenu.c turn a record; undo,
+ * the kit and the frame all see it) */
+#define UI_OWNER  ((u32 (*)(void))0x4018AC5Au)
+#define PARAM_SET ((u32 (*)(u32, u32, u32))0x40041A40u)
+#define SET_VALUE ((u32 (*)(u32, u32, u32, u32, u32, u32, u32))0x40037326u)
+#define FILT_DRY  64u
+u32 fxs_filt_sets __attribute__((section(".data"))) = 0;   /* the checks: FILT picks that set the stock knob */
+static void filt_dry(int t, int k)
+{
+    u32 owner = UI_OWNER();
+    u32 ps = owner ? PARAM_SET(owner, rid_of[k], (u32)t) : 0;
+    if (!ps)
+        return;
+    SET_VALUE(ps, rid_of[k], FILT_DRY << 8, (u32)t, 0, 0, 1);
+    fxs_filt_sets++;
+}
+
 static void close_list(int pick)
 {
     if (pick && KIT) {
         int t = op_track, k = fxs_open - 1;
-        if (row_type[fxs_at] != fxs_pick[t][k]) {
-            fxs_set(SOUND(t), k, row_type[fxs_at]);
+        int y = fxs_at >= 0 && fxs_at < rows_n ? rows_now[fxs_at] : 0;
+        if (y != fxs_pick[t][k]) {
+            fxs_set(SOUND(t), k, y);
+            if (y == T_FILT)
+                filt_dry(t, k);
             fxs_picks++;
         }
     }
     fxs_open = 0;
     smp_overlay_dirty = 1;
+}
+
+/* 90 WISHES EDIT (csrc/livectl/wedit.c): the list's pick for track T, knob K (0..2), type Y (0 stock), as close_list makes
+ * it (FILT: the stock knob to 64) -> the reason (routes.h MXE_*: 0 done, 2 a type the list does not offer now, 9 / 10 /
+ * 11 wish_put's). The list's own track (fxs_list_track) is refused by the caller first */
+u32 fxs_host_pick(u32 t, u32 k, u32 y)
+{
+    if (!KIT || t > 15u || k >= (u32)FXS_N || y >= (u32)TYPES)
+        return 2u;
+    u8 now[FXS_N];
+    read_picks((int)t, now);
+    int ok = y == 0u;                           /* rows_build's offer, without touching the list's own rows */
+    for (int r = 1; r < ROWS; r++)
+        ok |= (u32)row_type[r] == y && (!ins_genie((int)y) || ins_gdesc((int)y) || y == now[k]);
+    if (!ok)
+        return 2u;
+    if (now[k] == y)
+        return 0u;
+    int r = fxs_set(SOUND(t), (int)k, (int)y);
+    if (r < 0)
+        return r == -2 ? 9u : r == -3 ? 10u : 11u;
+    if (y == T_FILT)
+        filt_dry((int)t, (int)k);
+    fxs_picks++;
+    smp_overlay_dirty = 1;
+    return 0u;
+}
+
+/* the swap list's track while it is up, else 0xFF (wedit.c: no host pick under it) */
+u32 fxs_list_track(void)
+{
+    return fxs_open ? (u32)op_track & 15u : 0xFFu;
 }
 
 /* (2026-11-29, fx-cost, the User: "far too sensitive, hard to stop on one FX"; 2026-11-30, the User: "the same speed as is
@@ -270,7 +356,7 @@ static void close_list(int pick)
 static void move(int d)
 {
     int to = fxs_at + d;
-    fxs_at = to < 0 ? 0 : to >= ROWS ? ROWS - 1 : to;
+    fxs_at = to < 0 ? 0 : to >= rows_n ? rows_n - 1 : to;
     show();
 }
 
@@ -466,9 +552,13 @@ void fxs_frame(void)
 #define ICON_Y_TOP 50                                      /* the canvas's y of the icon's row 0 */
 #define ICON_Y_LOW (ICON_Y_TOP - FXS_ICON_W + 1)
 u32 fxs_draws __attribute__((section(".data"))) = 0;      /* the checks: icons drawn */
-static const u8 icon_type[FXS_ICON_N] = {1, 3, 10, 2, 6, 12, 9, 11};   /* dnfw.fxswap.icons ORDER, by type */
-static int icon_row(int y)                      /* -> 1 + the drawing's index for type Y, 0 none */
+static const u8 icon_type[FXS_ICON_N] = {1, 3, 10, 2, 6, 12, 9, 11, 14, 15, 16};   /* dnfw.fxswap.icons ORDER, by type */
+_Static_assert(FXS_ICON_N == 11, "fxs_icons.h: one drawing a voice insert offered (icon_type)");
+static int icon_row(int y)                      /* -> 1 + the drawing's index for type Y, 0 none (a genie without its
+                                                 * lamp: none, stock's drawing stays) */
 {
+    if (ins_genie(y) && !ins_gdesc(y))
+        return 0;
     for (int r = 0; r < FXS_ICON_N; r++)
         if (icon_type[r] == y)
             return r + 1;
@@ -478,7 +568,7 @@ void fxs_draw(void *c)
 {
     if (fxs_open && ins_fx_page() && !ins_visible()) {   /* (2026-11-29) the list up: INSERT SEL's drawing */
         int t = op_track, k = fxs_open - 1;
-        msel_swap_list(c, stock_short[k], t, row_type, ROWS, fxs_at, fxs_pick[t][k], stock_short[k]);
+        msel_swap_list(c, stock_short[k], t, rows_now, rows_n, fxs_at, fxs_pick[t][k], stock_short[k]);
         fxs_draws++;
         return;
     }

@@ -60,6 +60,7 @@ import sharc_dn2_fixups as fx                                  # noqa: E402
 import sharc_waverider_m3 as m3                                # noqa: E402
 import sharc_waverider_render as m1                            # noqa: E402
 import sharc_waverider_voice as m2                             # noqa: E402
+from dnfw.waverider import dsp, mbx                            # noqa: E402
 from dnfw.cli.files import read_image                          # noqa: E402
 from dnfw.firmware.build import build as rebuild, replacement  # noqa: E402
 from dnfw.firmware.load import load                            # noqa: E402
@@ -75,6 +76,11 @@ RATE, BLOCK = 48000, 32
 
 UNPACK = 0x1C2712               # the per-block routine: frame unpack + dispatch + ...
 UNPACK_RETURN = 0x1C3156        # its final RETURN
+PARK = True                     # audit F48, trial AB: run park.asm before each call when the image has it
+PARK_BACK = mbx.after_park()    # where it jumps on to (2.0: the loader, then the handler's cjump; upstream: the cjump)
+PARK_LAST: dict = {}
+PARK_R12_BASE = dsp.PARK_R12_LO  # where its call puts the frame (m5 step_park moves it out of the ring once: nothing parks)
+PARK_WROTE: set = set()          # the R12 of every park call that changed the frame (step_park: both ring pages)
 UNPACK_CALLER = 0x1C9FC2        # where sw 0x1c9e76 resumes after it
 # the frame source R12 (a page of RX_STRIDE each), and the stack argument. 2026-11-14 (opt-host): RX_BASE was
 # 0x2C0478 + (page << 8), the codec DAC page (256 B): the 2,688-byte frame poked there ran over the ADC pages and the
@@ -222,6 +228,25 @@ def unpack_call(state_runner, frame: bytes, i7: int | None = None):
     if i7 is None:
         i7 = m2.word_reg(state_runner, "I7")
     rx = RX_BASE + idx * RX_STRIDE
+    if PARK and (m2.word(s, dsp.PARK_L2_LOAD) or 0):
+        # upstream v1.12 (audit F48, trial AB): the handler runs entry_mark, mbx, then park.asm, on the frame in R12 before
+        # the call; here park.asm alone, from its entry to its JUMP on (mbx.after_park), on the frame poked first. park.asm
+        # acts only on R12 in the SPI2 receive ring (dsp.PARK_R12_LO..HI, where the unit's frame is), so its call gets the
+        # frame there, a page per index as on the unit, and the call below gets what it left, at RX_BASE as before
+        prx = PARK_R12_BASE + (idx & 1) * RX_STRIDE
+        p = state_runner.fresh_call(dsp.PARK_SW, regs={"R4": 0, "R8": UNPACK_LOCAL, "R12": prx, "M6": 1},
+                                    return_address=UNPACK_CALLER)
+        for k in range(0, len(frame), 4):
+            m2.poke(p.state, prx + k, struct.unpack_from("<I", frame, k)[0])
+        res = fx.run(p, 200_000, fixups(), stop_at={PARK_BACK})
+        if res[0] != "stop":
+            raise RuntimeError(f"park.asm did not reach its JUMP on: {res[0]} {getattr(res[1], 'pc_sw', res[1])}")
+        PARK_LAST["instructions"] = res[2]
+        parked = b"".join(struct.pack("<I", m2.word(p.state, prx + k) or 0) for k in range(0, len(frame), 4))
+        if parked != frame:
+            PARK_WROTE.add(prx)
+        frame = parked
+        state_runner = p
     r = state_runner.fresh_call(UNPACK, regs={"R4": 0x268438, "R8": UNPACK_LOCAL, "R12": rx,
                                               "I6": i7, "I7": i7 - 16},
                                 return_address=UNPACK_CALLER)

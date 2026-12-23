@@ -236,7 +236,8 @@ int md_page_draw(void *view, void *c, int page, int type)
         if (locked(view, id))                           /* v0.27: p-locked, as stock lights it */
             wg_lit(c, s);
     }
-    left_panel(view, c, (const char *)mach + 4);
+    extern int mg_md_missing(void);                 /* (2.0 stage 4) csrc/msel/mgenie.c: no md lamp -> "?" */
+    left_panel(view, c, mg_md_missing() ? "?" : (const char *)mach + 4);
     return 1;
 }
 
@@ -319,6 +320,21 @@ static const char *unit_text_of(int kind, int curve, int k)
         return juno3[(k * 3) >> 7];
     if (kind == MU_ONOFF)                           /* 2026-11-12: the inserts' AUTO (design.AUTO_ON) */
         return k < 64 ? "OFF" : "ON";
+    if (kind == MU_WMODE)                           /* 2026-12-12: WIDE's MODE (the DSP: AP above 63) */
+        return k < 64 ? "HAAS" : "AP";
+    if (kind == MU_DJF) {                           /* 2026-12-12: FILT's DJ knob: 64 OFF (the dry), below a low-pass
+                                                       closing (LP1 .. LP64), above a high-pass opening (HP1 .. HP63) */
+        int d = k - 64, n = 2;
+        if (!d) {
+            ub[0] = 'O'; ub[1] = 'F'; ub[2] = 'F'; ub[3] = 0;
+            return ub;
+        }
+        ub[0] = d < 0 ? 'L' : 'H';
+        ub[1] = 'P';
+        n = ucat(ub, n, d < 0 ? -d : d);
+        ub[n] = 0;
+        return ub;
+    }
     if (kind == MU_BAL) {                           /* 2026-11-20: DRUM's balance knobs, -64 .. +63; C at the centre
                                                        (both parts 100 %), as stock's pan reads its centre */
         int d = k - 64, n = 0;
@@ -479,7 +495,7 @@ const char *mu_flt(int w, int k)
     return unit_text_of(flt_unit[w], flt_unit_curve[w], k > 127 ? 127 : k < 0 ? 0 : k);
 }
 
-/* the inserts' knobs (csrc/inserts/ins.c, SYN held): type 0..13, knob 0..5, 6 AUTO (FUZZ, TAPE), 7 the MIX, 8 TAPE's PGAIN;
+/* the inserts' knobs (csrc/inserts/ins.c, SYN held): type 0..16, knob 0..5, 6 AUTO (FUZZ, TAPE), 7 the MIX, 8 TAPE's PGAIN;
  * 0 a knob with no unit yet */
 /* the send pages' page 2 (csrc/fxpage/fxp.c): page 0 Delay, 1 Reverb, place 0..7; 0 a place with no unit */
 const char *mu_fxp(int page, int place, int k)

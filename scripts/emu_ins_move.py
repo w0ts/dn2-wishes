@@ -20,7 +20,9 @@ keeps its records at 0x6E0500..0x6E05FF, so ours moved to 0x5FF000 + 2 p + c, th
 4. a second power-on: the mark found, nothing copied again, nothing written but the working copy;
 5. the new records erased (as ERASE MOD DATA does; the mark kept) and a power-on: every slot OFF, the
    old records not brought back;
-6. every sector written lies in the new records or is the mark.
+6. every sector written lies in the new records or is the mark;
+7. (2.0 stage 3 item 3) no lamp on the +Drive: a project holding RECT (an insert genie) in INSERT 1 is kept by LOAD,
+   its working copy SAVEd byte for byte, and RECT sent to the DSP as OFF.
 """
 
 from __future__ import annotations
@@ -35,6 +37,7 @@ MARK = NEW + 2 * 129                             # INS_MARK
 MAGIC, CHECK_XOR = 0x444E3249, 0x494E5331
 W_REC, W_CHECK = 4, 4 + 64
 MACRO = 26                                       # perf.c's struct pf_macro (emu_perform.py)
+TYPES = 17                                       # ins.c TYPES (ins_kv[16][2][TYPES][6]; 2026-12-12: RECT FLNG FILT)
 
 
 def check(words):
@@ -77,12 +80,12 @@ def run(cx):
     def inserts():
         """(type, MIX, K1..K6 of its type) for every track's two slots"""
         sel, mod = m.read(syms["ins_sel"], 32), m.read(syms["ins_mod"], 32)
-        kv = m.read(syms["ins_kv"], 16 * 2 * 14 * 6)
+        kv = m.read(syms["ins_kv"], 16 * 2 * TYPES * 6)
         out = {}
         for t in range(16):
             for j in range(2):
                 y = sel[2 * t + j]
-                at = ((t * 2 + j) * 14 + y) * 6
+                at = ((t * 2 + j) * TYPES + y) * 6
                 out[(t, j)] = (y, mod[2 * t + j]) + tuple(kv[at:at + 6])
         return out
 
@@ -198,5 +201,24 @@ def run(cx):
     out = [hex(s) for s, _ in wlog if not NEW <= s <= MARK]
     notes["6"] = {"outside": out[:10]}
     facts["6 every sector written lies in the new records or is the mark"] = not out
+
+    # 7. (2.0 stage 3 item 3, the User 2026-12-13) a project whose INSERT 1 holds RECT (an insert genie) with no lamp (the
+    # snapshot's +Drive has none): LOAD keeps it, the working copy then SAVEd holds its record byte for byte (MIX's and a
+    # knob's bit 7 too), and the DSP gets it as OFF (all eight fields 0) though its MIX is 100
+    rect = (14, 0x80 | 100, 127, 0x80 | 19, 90, 64, 64, 127)
+    disk[NEW + 2 * 9] = record(9, 0, {(3, 0): rect})
+    n7 = len(wlog)
+    a9 = os_load(9)
+    saved = [d for s, d in wlog[n7:] if s in (NEW + 256, NEW + 257)]
+    at = 4 * W_REC + 8 * (2 * 3 + 0)
+    back = tuple(saved[-1][at:at + 8]) if saved else None
+    guest_call(syms["ins_words"], scratch)      # area 0: tracks 0..7, as the DSP gets them
+    words = list(struct.unpack(">58I", m.read(scratch, 4 * 58)))
+    from dnfw.inserts import design as _D
+    sent = _D.unpack(words[2:58] + [0] * 56)
+    r3 = sent[8 * _D.rec(3, 0):8 * _D.rec(3, 0) + 8]
+    notes["7"] = {"active": a9, "saved": back, "sent": r3, "sel": inserts()[(3, 0)][:2]}
+    facts["7 no lamp: a project's RECT kept by LOAD, saved back byte for byte, sent as OFF"] = (
+        a9 == 9 and back == rect and r3 == [0] * 8 and inserts()[(3, 0)][0] == 14)
     disk.clear()
     return {"facts": facts, "notes": notes, "ok": all(facts.values())}

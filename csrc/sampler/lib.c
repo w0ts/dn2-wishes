@@ -108,6 +108,7 @@ int smp_lib_state __attribute__((section(".data"))) = 0;   /* 0 not read, 1 none
 u32 smp_lib_writes __attribute__((section(".data"))) = 0;  /* sectors written, for the gate */
 
 u32 le32(const u8 *p);                          /* one copy in the chunk (room, 2026-12-05): sampler/link.c */
+int smp_lib_lamp_of(int k);
 void put_le32(u8 *p, u32 v);
 
 static u32 adler(const u8 *p, u32 n, u32 s)
@@ -220,11 +221,26 @@ static void folder_tree(void)
     }
 }
 
+/* 2.0 lamps (docs/design/dsp-load/plugins.md 3.2, csrc/sampler/lamps.c): an entry of format LIB_LAMP_FMT holds a lamp
+ * file, not a sample. It is no sample to anything here or outside (smp_lib_used 0: the pages, LOAD TO PROJECT, the
+ * Samples tab, LIST, backups), but its sectors are taken (lib_room) and it is listed in lamp_k for lamps.c. Its +4 is
+ * its length in bytes (one byte a "frame"), its +8 the order LAMP ORDER sets (the rate of a sample). A build before
+ * this one reads a lamp entry as a 16-bit sample in the LAMPS folder */
+#define LIB_LAMP_FMT 0x4Cu
+#define LIB_LAMPS_MAX 32
+static short lamp_k[LIB_LAMPS_MAX] __attribute__((section(".data")));
+static int lamp_n __attribute__((section(".data"))) = 0;
+
+static int entry_ok(const u8 *e)
+{
+    return le32(e) >= LIB_DATA && le32(e + 60) == entry_check(e) && e[13] < LIB_FOLDERS;
+}
+
 static void used_set(int k)
 {
     const u8 *e = E(k);
     u32 b = 1u << (k & 31);
-    if (le32(e) >= LIB_DATA && le32(e + 60) == entry_check(e) && e[13] < LIB_FOLDERS)
+    if (entry_ok(e) && e[12] != LIB_LAMP_FMT)
         used_bits[k >> 5] |= b;
     else
         used_bits[k >> 5] &= ~b;
@@ -237,8 +253,12 @@ static void used_all(void)
     smp_lib_rev++;
     for (int k = 0; k < LIB_CAP / 32; k++)
         used_bits[k] = 0;
-    for (int k = 0; k < LIB_CAP; k++)
+    lamp_n = 0;
+    for (int k = 0; k < LIB_CAP; k++) {
         used_set(k);
+        if (lamp_n < LIB_LAMPS_MAX && E(k)[12] == LIB_LAMP_FMT && entry_ok(E(k)))
+            lamp_k[lamp_n++] = (short)k;
+    }
     for (int f = 0; f < LIB_FOLDERS; f++)
         fold_n[f] = 0;
     for (int k = 0; k < LIB_CAP; k++)
@@ -478,6 +498,11 @@ static u32 lib_room(u32 sectors)
             EXT[2 * n + 1] = le32(E(k)) + le32(E(k) + 20);
             n++;
         }
+    for (int i = 0; i < lamp_n; i++) {          /* 2.0: the lamps' sectors are taken too */
+        EXT[2 * n] = le32(E(lamp_k[i]));
+        EXT[2 * n + 1] = le32(E(lamp_k[i])) + le32(E(lamp_k[i]) + 20);
+        n++;
+    }
     for (u32 gap = n / 2; gap > 0; gap = gap == 2 ? 1 : gap * 5 / 11) {
         for (u32 i = gap; i < n; i++) {
             u32 a = EXT[2 * i], z = EXT[2 * i + 1], j = i;
@@ -527,13 +552,14 @@ static int w_begin(u32 frames, u32 fmt, u32 folder, u32 rate, const u8 *name, u3
         return 4;                               /* the other one is writing */
     if (lib_format() != 0)
         return 1;
-    u32 bytes = frames * (fmt ? 2u : 4u);
+    u32 per = fmt == LIB_LAMP_FMT ? 1u : fmt ? 2u : 4u;     /* 2.0: a lamp's "frames" are its bytes */
+    u32 bytes = frames * per;
     int k = 0;
-    while (k < LIB_CAP && smp_lib_used(k))
+    while (k < LIB_CAP && (smp_lib_used(k) || (E(k)[12] == LIB_LAMP_FMT && entry_ok(E(k)))))
         k++;
     u32 sectors = (bytes + 511u) / 512u;
-    u32 at = frames && bytes / (fmt ? 2u : 4u) == frames && k < LIB_CAP && folder < LIB_FOLDERS
-             ? lib_room(sectors) : 0;
+    u32 at = frames && bytes / per == frames && k < LIB_CAP && folder < LIB_FOLDERS
+             && (fmt != LIB_LAMP_FMT || lamp_n < LIB_LAMPS_MAX) ? lib_room(sectors) : 0;
     if (!at)
         return 2;                               /* no room, or nothing to keep */
     for (u32 b = 0; b < 64; b++)
@@ -880,7 +906,7 @@ u32 smp_lib_rx(u32 cmd, const u8 *rq, u32 n, u8 *rp, u32 r, u8 *st)
 
 int smp_lib_delete(int k)
 {
-    if (!smp_lib_used(k))
+    if (!smp_lib_used(k) && smp_lib_lamp_of(k) < 0)  /* a sample, or (2.0) a lamp */
         return -1;
     for (u32 b = 0; b < 64; b++)
         E(k)[b] = 0;
@@ -1025,6 +1051,48 @@ u32 smp_lib_sum(int k) { return smp_lib_used(k) ? le32(E(k) + 16) : 0; }
 u32 smp_lib_first(int k) { return smp_lib_used(k) ? le32(E(k)) : 0; }   /* 2026-12-10: its first sector (ident.c's tie) */
 int smp_lib_cap(void) { return LIB_CAP; }       /* v0.92: link.c's samples coming back look through every entry */
 int smp_lib_fmt(int k) { return smp_lib_used(k) ? E(k)[12] : 0; }
+
+/* 2.0 lamps (lamps.c): the lamp entries, in index order; I counts 0 .. smp_lib_lamps() - 1 */
+int smp_lib_lamps(void) { return smp_lib_state == 2 ? lamp_n : 0; }
+int smp_lib_lamp_entry(int i) { return i >= 0 && i < smp_lib_lamps() ? lamp_k[i] : -1; }
+u32 smp_lib_lamp_bytes(int i) { int k = smp_lib_lamp_entry(i); return k < 0 ? 0 : le32(E(k) + 4); }
+u32 smp_lib_lamp_order(int i) { int k = smp_lib_lamp_entry(i); return k < 0 ? 0 : le32(E(k) + 8); }
+const char *smp_lib_lamp_name(int i) { int k = smp_lib_lamp_entry(i); return k < 0 ? "" : (const char *)(E(k) + 24); }
+
+int smp_lib_lamp_of(int k)                      /* entry K -> its lamp index I, or -1 */
+{
+    for (int i = 0; i < smp_lib_lamps(); i++)
+        if (lamp_k[i] == k)
+            return i;
+    return -1;
+}
+
+int smp_lib_lamp_read(int i, u32 off, u32 bytes, void *buf)    /* whole sectors from OFF (a multiple of 512) */
+{
+    int k = smp_lib_lamp_entry(i);
+    if (k < 0 || (off & 511u) || ((off + bytes + 511u) & ~511u) > le32(E(k) + 20) * 512u)
+        return -1;
+    return lib_rd(le32(E(k)) + off / 512u, (bytes + 511u) & ~511u, buf);
+}
+
+int smp_lib_lamp_set_order(int i, u32 order)   /* LAMP ORDER: the entry's +8, one index sector */
+{
+    int k = smp_lib_lamp_entry(i);
+    if (k < 0)
+        return -1;
+    u8 *e = E(k);
+    u32 was = le32(e + 8);
+    if (was == order)
+        return 0;
+    put_le32(e + 8, order);
+    put_le32(e + 60, entry_check(e));
+    if (index_sector_write(k) != 0) {
+        put_le32(e + 8, was);
+        put_le32(e + 60, entry_check(e));
+        return -1;
+    }
+    return 0;
+}
 
 /* v0.46: a recording into +DRIVE > RECORDED (folder 1), for link.c's rs_poll. BEGIN -> 0 started,
  * 1 no library/refused, 2 no room (the library full: the recording stays in the pool only),

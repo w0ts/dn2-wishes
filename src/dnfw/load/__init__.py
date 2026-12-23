@@ -33,6 +33,13 @@ TAIL = 2000 // 16                 # the DSP's per-slot cost telemetry (cycles / 
 # the machine less on MIDI), by machine type
 STOCK = {0: 14_626, 1: 9_980, 2: 10_998, 3: 5_228, 4: 0}
 STOCK_NAMES = {0: "FM TONE", 1: "WAVETONE", 2: "FM DRUM", 3: "SWARMER", 4: "MIDI"}
+# 2026-12-22 (case 22, the User's choice: the prices are the unit's): a sample voice's steady block measured on the
+# User's DN2 (the DSP's per-slot cycles, TLM; 8 voices, PLAY FWD LOOP; cycles above an idle slot): ONESHOT ~6,250 at
+# note 60 (~5,200 at note 61: on the unit note 60's reader is the dearer one, in the model note 61's), GRID ~6,200.
+# The model's v1.13 readers came out under them (ONESHOT's steady 5,877, GRID's 4,587). The table takes the dearer of
+# the model and the unit (unit_steady, gen_load_table): ONESHOT 7,797 a voice, GRID 7,739. No voice was ever left out
+# for want of DSP time in that measurement.
+UNIT_STEADY = {"ONESHOT": 6_250, "GRID": 6_200}
 
 
 def per_voice(row: dict) -> int:
@@ -49,6 +56,17 @@ def trig_extra(row: dict) -> int:
     csrc/load/load.c adds it to what a note takes of the DSP's rooms (load_pend) until the next packet shows it"""
     full = round((max(row["steady"]["cost"], row["trig"]["cost"]) + PER_VOICE) * (1 + MARGIN))
     return max(0, full - per_voice(row))
+
+
+def unit_steady(row: dict, unit: int | None) -> dict:
+    """a sample row -> the same row at the unit's steady block UNIT (UNIT_STEADY) when that is dearer than the model's;
+    its note block scaled by the same ratio (a note's block is the old and the new voice's blocks: it grows with the
+    steady one), so trig_extra follows. A new row; ROW is left as it is."""
+    st = row["steady"]["cost"]
+    if unit is None or unit <= st:
+        return row
+    trig = round(row["trig"]["cost"] * unit / st)
+    return dict(row, steady=dict(row["steady"], cost=unit), trig=dict(row["trig"], cost=trig))
 
 
 def load() -> dict:
@@ -75,7 +93,7 @@ def _guard_frame() -> int:
 
 def c_header(t: dict | None = None) -> str:
     """the ColdFire's tables, u16 cycles (every cost < 65,536): load_md[TYPE], load_mnm[MNM machine] (its defaults),
-    the choice tables by choice index (PLAITS MODL, SOPHIE MODL, ANALOG 2 FLT2, MONOMACHINE ENGN), the sample
+    the choice tables by choice index (PLAITS MODL, SOPHIE MODL, MONOMACHINE ENGN), the sample
     machines and stock machines by machine type, the filters by filter type, the inserts by insert type (a voice),
     the bus inserts and the send FX (an instance)"""
     t = t or load()
@@ -131,13 +149,11 @@ def c_header(t: dict | None = None) -> str:
              f"#define LOAD_MI_A2 {mi('ANALOG2')}",
              f"#define LOAD_J_PLAITS {j('PLAITS', 'MODL')}",
              f"#define LOAD_J_SOPHIE {j('SOPHIE', 'MODL')}",
-             f"#define LOAD_J_A2 {j('ANALOG2', 'FLT2')}",
              f"#define LOAD_BUS_MASK {sum(1 << b for b in ID.BUS)}u   /* insert types run once a bus, not a voice */",
              arr("load_md", t["md"]),
              arr("load_mnm", t["mnm"]),
              arr("load_plaits", t["plaits"]),
              arr("load_sophie", t["sophie"]),
-             arr("load_a2flt", t["a2flt"]),
              arr("load_mono", t["mono"]),
              arr("load_type", by_type(t["type"])),
              # 2026-12-07 (issue 6): a sample machine's note block over its voice's price (0 for the others): load_pend
@@ -145,7 +161,7 @@ def c_header(t: dict | None = None) -> str:
              arr("load_filter", by_type(t["filter"], 16)),
              arr("load_f2", t["f2"]),                       # 2026-11-22: FILTER 2 a voice, by its TYPE (0 OFF; 12)
              f"#define LOAD_F2_ON {t['f2_on']}u            /* 2026-11-26: FILTER 2 ON on a track: its fixed part, once */",
-             arr("load_ins", by_type(t["ins"], 16)),
+             arr("load_ins", by_type(t["ins"], len(ID.NAMES))),   # (2026-12-12: 17, FILT 16)
              arr("load_bus", by_type(t["bus"], 16)),
              f"#define LOAD_SEND_FDN8 {t['send']['FDN8']}u",
              f"#define LOAD_SEND_XDLY {t['send']['XDLY']}u",

@@ -26,6 +26,19 @@ usbfs_unplug_hook:
         clr.l   0x4058f288
         rts
 
+| Hook M (2026-12-18), at 0x40006c28 in stock's mode switch 0x40006c16, the one place the USB mode changes (was: move.l %d2,
+| 0x4058f2a8 -- 6 bytes, now a jsr): stock's USB CONFIG rows and every switch of ours come through it, past stock's test that the
+| mode is a new one. Replays the move; when the mode left is 6 (Overbridge), a DAW's hold on the clock ends (usbfs.c
+| usbfs_ob_left). d0, d1, a0, a1 are free here: stock's teardown was called just before, and the next instruction loads d0.
+        .globl  usbfs_mode_hook
+usbfs_mode_hook:
+        move.l  0x4058f2a8, %d0
+        move.l  %d2, 0x4058f2a8                 | first the mode: from here the audio interrupt takes no host sync message
+        subq.l  #6, %d0
+        bne.s   1f
+        jsr     usbfs_ob_left
+1:      rts
+
 | Hook S (2026-12-05, USB CUE), at 0x400bb7ba, the entry of stock's USB setting setter (was: link.w %fp,#-4 ; move.l 8(%fp),%d0 --
 | 8 bytes, now a jmp and a nop): its only callers are USB CONFIG's rows (usbfs.c usbfs_hand, given the setter's argument). Every
 | register as it came, then the two instructions replayed and stock's setter goes on after them.

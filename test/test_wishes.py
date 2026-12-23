@@ -54,15 +54,36 @@ def test_each_site_is_one_jump_over_its_stock_bytes():
 def test_each_stub_replays_what_it_displaced_and_goes_on_after_it():
     for name, (site, stock, stub, n) in SITES.items():
         at = LAYOUT[stub + "_displaced"]
-        want = stock if name == "save" else stock[:4] + bytes([0x74, CF.TYPES_LAST + 2])
+        want = stock if name == "save" else stock[:4] + bytes([0x74, CF.STORED_LAST + 2])
         assert code_at(at, len(want)) == want, name
         assert code_at(at + len(want), 6) == bytes.fromhex("4ef9") + struct.pack(">I", site + n), name
+
+
+def test_the_machines_byte_goes_through_our_stubs():
+    """2026-12-18, wide machine types: the LOAD's and the SAVE's write of the machine's byte, each one jump over its stock
+    bytes to a stub that comes back past them, WT_UNKNOWN a retired number of ours, silent and never listed"""
+    from dnfw.mnm import machines as MM
+    from dnfw.waverider import dsp as D
+    unknown = int(re.search(r"#define WT_UNKNOWN (\d+)", (ROOT / "csrc/wishes/wish.h").read_text()).group(1))
+    assert unknown in MM.RETIRED and unknown not in CF.LIST_NEW and CF.MACHINE_NAMES[unknown] == ("?", "?")
+    assert struct.unpack(f"<{1 + D.MACHINE_TYPES}I", D.lookup16())[1 + unknown] == D.MIDI_ENGINE_SLOT
+    for site, stock, stub, uses in (
+            (CF.WISH_TYPE_LOAD_SITE, CF.WISH_TYPE_LOAD_STOCK, "wish_type_load_stub", b"\x2f\x0a\x4e\xb9"),
+            # (move.l %a2,-(%sp); jsr wish_wide_now: its machine's slot, or WT_UNKNOWN. The widetype step runs both stubs)
+            (CF.WISH_TYPE_SAVE_SITE, CF.WISH_TYPE_SAVE_STOCK, "wish_type_save_stub", bytes([0x0C, 0, 0, unknown]))):  # cmpi.b
+        n = len(stock)
+        e, = edits_over(site, n)
+        assert e["va"] == site and bytes.fromhex(e["stock"]) == stock
+        assert bytes.fromhex(e["new"]) == b"\x4e\xf9" + struct.pack(">I", LAYOUT[stub]) + (b"\x4e\x71" if n == 8 else b"")
+        body = code_at(LAYOUT[stub], 64)
+        back = body.index(b"\x4e\xf9")
+        assert struct.unpack(">I", body[back + 2:back + 6])[0] == site + n and uses in body[:back]
 
 
 def test_the_load_bound_has_one_owner():
     assert CF.LOAD_BOUND == CF.WISH_LOAD_SITE + 4
     assert edits_over(CF.LOAD_BOUND, 2) == edits_over(CF.WISH_LOAD_SITE, 6)
-    assert CF.TYPES_LAST + 2 <= 127                                    # a moveq
+    assert CF.STORED_LAST + 2 <= 127                                   # a moveq
 
 
 def test_the_ram_the_c_names_is_declared():

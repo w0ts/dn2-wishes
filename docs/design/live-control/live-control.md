@@ -53,21 +53,25 @@ answers 55..61 with status 2, and its SCALE reply has the names right after the 
 stage 6 build (protocol 5) answers 58..61 with status 2; a stage 7 build (protocol 6) answers 59..61 with status 2; a
 stage 8 build (protocol 7) answers 62..65 with status 2 (62..66 were free too).
 
-**Command numbers in use or reserved (2026-11-26):** 1..32 the sample link; 33..43 the test channel; 39 USBBOX (the
+**Command numbers in use or reserved (2026-12-17):** 1..32 the sample link; 33..43 the test channel; 39 USBBOX (the
 USB black box, `docs/research/coldfire/usb-stall.md`); 44..66 and 67 live control (stages 1..10; 67 PAGES); **70 ERASE ALL and 71 REMOVE FIRMWARE
-belong to Multitone's shared data.** 68 and 69 are LOOP and LENGTH (stage 11), **72 is PRESET (stage 13)**, 73 GRID SPEED, 74 STEP NOTES, 75 STEP MUTE (stage 15), 76 is reserved for CUE SET, 77+ are free (a generic FM-1 Launchpad layer was dropped on
-2026-11-26: the FM-1 hosts the Launchpad itself).
+belong to Multitone's shared data.** 68 and 69 are LOOP and LENGTH (stage 11), **72 is PRESET (stage 13)**, 73 GRID SPEED, 74 STEP NOTES, 75 STEP MUTE (stage 15), 76 CUE SET; 77 MOVE and 78 MOVE FOLDER (link 9); 79 STEP PUSH (pushes only);
+80 the debug monitor (test channel); 81 TAILS and 82 FTAILS (the library); 83 PEEK (the +Drive's pool image); 84 LAMPS STATUS, 85 LAMP ORDER and
+86 STORE PROBE (2.0); **87 USB MODE** (a host's temporary USB mode, `docs/design/system/usb-temp-mode.md`); 88 MATRIX EDIT
+and 89 MATRIX NOTICE (a push; `docs/design/modulation/matrix-edit.md`); **90 WISHES EDIT and 91 WISHES NOTICE** (a push;
+LIVE STATUS protocol 19, `wishes-edit.md`); 92 KIT and 93 PRESET STORE (`csrc/kitcmd`); **94 TRACK FILL** (LIVE STATUS protocol 22, below); 100 DEBUG LOG (`csrc/livectl/dbglog.c`). 95..99 and 101+ are free; check every branch before taking one (a generic FM-1 Launchpad layer was
+dropped on 2026-11-26: the FM-1 hosts the Launchpad itself).
 
 ### 44 LIVE
 
 | sub | args | |
 |---|---|---|
 | 0 STATUS | `u8 0` | the status below (answers with REMOTE CONTROL OFF too) |
-| 1 ON | `u8 1, u8 what` | `what` bit 0 = push the notes; bit 1 jank is the DAC (protocol 15); bit 2 = push each track's playhead, 79 STEP PUSH (protocol 16); bit 3 = the host's DAC follows the cue's VOL, which the DN2 then leaves out of the USB gains (protocol 17, `docs/design/sampling/cue-usb.md` section 12); other bits: status 2. `what` 0 = off. Notes still queued from an earlier session are dropped first |
+| 1 ON | `u8 1, u8 what` | `what` bit 0 = push the notes; bit 1 jank is the DAC (protocol 15); bit 2 = push each track's playhead, 79 STEP PUSH (protocol 16); bit 3 = the host's DAC follows the cue's VOL, which the DN2 then leaves out of the USB gains (protocol 17, `docs/design/sampling/cue-usb.md` section 12); bit 4 = the host is the User's own app (protocol 18, 2026-12-17, the User: "No popup for the app"): the DN2 shows no USB note (`csrc/usbfs/usbnote.c`) for this live control, neither when it starts nor when it ends, whatever other bits come with it; everything else as any live control (the writes need it on, the lease); other bits: status 2. `what` 0 = off. Notes still queued from an earlier session are dropped first |
 | 2 OFF | `u8 2` | |
 
 Status data (31 bytes; more with each stage, below): `u8 live protocol (1; 2 with stage 2, 3 with stage 4, 4 with
-stage 5, 5 with stage 6, 6 with stage 7, 7 with stage 8), u8 push on (the what bits), u8 seconds of lease left, u8 ring size
+stage 5, 5 with stage 6, 6 with stage 7, 7 with stage 8; 19 with 90 WISHES EDIT; 20 today: a machine type may be 64..95, a lamp's machine on its runtime slot, which LAMPS STATUS op 4 names, the list in `csrc/livectl/live.c` LC_PROTO), u8 push on (the what bits, bit 4 the app since protocol 18), u8 seconds of lease left, u8 ring size
 (64; 128 since protocol 16), u8 most notes a push (16), u32 notes made (queued by the sequencer hook), u32 notes sent, u32 notes lost (the
 ring was full), u32 notes dropped (push turned off or USB down with notes queued), u32 push messages sent, u32 passes
 a push waited for room in USB's ring, u16 the next push's sequence number`.
@@ -715,8 +719,19 @@ over 127, fewer than 3 bytes.
 
 ### 57 MUTE SET
 
-`u8 which (0 mute, 1 solo), u16 mask (bit t = track t + 1)` → data `u8 which, u16 the mask asked`. Status 2: `which`
-over 1, fewer than 3 bytes.
+`u8 which (0 mute), u16 mask (bit t = track t + 1)` → data `u8 which, u16 the mask asked`. Status 2: `which` not 0,
+fewer than 3 bytes.
+
+- **SOLO removed (protocol 24, 2026-12-22; the User: "solo does not exist on the dn2 and we should drop that").** `which` 1
+  is refused with status 2, as an unknown `which`, in every state; stock's solo masks are not touched. Why: stock's solo
+  (project settings `+40`, copied to `0x8000521c`) makes the audio ISR drop the SEQUENCER's trigs of every track outside
+  it (`0x40025ed2`: the mask tested is `~solo` when a solo is set; `0x400264c2`: an event with `+20 == 1`, a sequencer
+  trig, takes the no-note path), while the keys' notes, which skip that test, still play. The DN2's panel can neither
+  show nor clear a solo (no key is named SOLO). On 2026-12-22 a Launchpad's mixer pads, which Fades turns into SOLO pads
+  while the DN2 reports no cue, sent twelve SOLO masks (read back from `set.c`'s queue in a RAM dump); the last left T9,
+  T13 and T14 soloed, and track 1's four trigs played nothing while its keys played, until a restart. A solo set by MIDI
+  CC 93 still reaches stock (stock's own path); MIXER (45) keeps reporting both masks, read only, so a host can see a
+  solo and warn about it. MUTE is unchanged.
 
 - **The path [M]:** [FUNC] + [TRIG n] calls `0x4004989a(app + 48, track, 1)`, stock's mute toggle, which calls
   **`0x40049746(app + 48, track, on, 1)`**: the project settings' mute mask (`+36`, `0x42432a85`) changed, the views told;
@@ -727,7 +742,9 @@ over 1, fewer than 3 bytes.
 - **[M] the check:** tracks 3 and 5 muted, track 3 unmuted, track 2 soloed, solo off, every mute off: after each the
   settings' masks and the ISR's copies equal to stock's after [FUNC] + [TRIG] on the same tracks; the solo against
   stock's solo setter called on the stock image (no panel path to solo was found on the DN2: none of its 54 keys is
-  named MUTE or SOLO) **[I]** for the solo's UI.
+  named MUTE or SOLO) **[I]** for the solo's UI. Since protocol 24 the check refuses SOLO twice (set, then off, around a
+  solo stock's own setter makes, as CC 93 does): status 2, every mask unchanged, MIXER reporting the solo
+  (`scripts/emu_live_ctl6.py`, the gate's `livectl-edit`).
 
 ### STEPS `playing` (46)
 
@@ -1634,8 +1651,8 @@ yet.
 
 ## 76 CUE SET, LIVE STATUS protocol 14 (2026-11-30, `csrc/cue/cue.c`; `scripts/emu_cue.py`)
 
-`u8 mode (0 off, 1 DIM, 2 BRIGHT), u16 mask (bit t = track t + 1, at most one bit; 0 = off) [, u8 A, u8 B (0..127)]` ->
-data `u8 cue mode, u8 mode, u16 mask, u8 A, u8 B`; no data reads. Status 2: a mode over 2, more than one bit, A or B
+`u8 mode (0 off, 1 DIM, 2 BRIGHT), u16 mask (bit t = track t + 1, any number of bits since 2026-12-22, multi-track cue (until then at most one); 0 = off) [, u8 A, u8 B (0..127)]` ->
+data `u8 cue mode, u8 mode, u16 mask, u8 A, u8 B`; no data reads. Status 2: a mode over 2, A or B
 over 127, another length. DIM and BRIGHT: cue only (TO MAIN off, its sends 0); since v1.0.1 (2026-12-04, the User:
 "audio goes to USB OR main out") DIM routes as BRIGHT, the two modes kept in the bytes for the hosts. While a track is
 cued the USB pair carries the headphone mix (main and the track by B); with none cued while jank is the DAC, main x
@@ -1656,7 +1673,7 @@ now be read. A host sends bit 1 only to a Digitone whose LIVE STATUS says protoc
 
 The USB link's notes (`csrc/usbfs/usbnote.c`, the same date): once a settled change, its text in live control's MESSAGE box
 (`msg.c` `lc_msg_local`: the same centred box over the finished frame as 54 MESSAGE and jank's Launchpad feedback, 2 s, a
-newer note or MESSAGE replacing it): JANK ON / LAUNCHPAD / JANK OFF (live control's state), USB CUE (was USB AUDIO+MIDI until 2026-12-05) and USB OVERBRIDGE /
+newer note or MESSAGE replacing it): HOST CONNECTED / LAUNCHPAD / HOST DISCONNECTED (live control's state), USB CUE (was USB AUDIO+MIDI until 2026-12-05) and USB OVERBRIDGE /
 USB MIDI / USB AUDIO/MIDI (the automatic full-speed switch and its way back), USB CLOCK IN (MIDI clock arriving over USB); debounced (0.5 s, 2 s
 for an end), never while a stock dialog is up. The first version used stock's title-bar pop-up (`popup_show` 0x400562e6): on
 the DN2 it showed only as stock's small strip for about 4 s, hidden by menus and our overlays (measured 2026-12-02). Gate step
@@ -1701,3 +1718,94 @@ a build without it answers 100 with status 2, as any command it does not know.
 **Checks (`emu_cue.py`, gate step `cue`):** through link.c, 100 kept and 77 left to MOVE; a line kept as sent with its number in the answer; no bytes and 41 bytes refused,
 40 kept; 30 lines at once all answered 0, kept + dropped = 30, at most 20 a second kept; with USB CUE active our line once
 a second (1,500..1,700 FRAMES apart), format 1, the USB mode word 5 last.
+
+## 94 TRACK FILL: per-track fill, LIVE STATUS protocol 22 (2026-12-21, `csrc/livectl/tfill.c`, `tfill.S`; `scripts/emu_tfill.py`, gate step `tfill`)
+
+The User, 2026-12-21: a MIDI CC switches FILL for one track only; the app and the Launchpad set the same thing. A track
+**fills** while stock's global fill is on (`0x4463fcb9`, [PAGE] held), or stock's own latched fill of that track is on
+(`0x4463fca9 + t`; in latched mode [PAGE] sets the pending byte `0x4463fc99 + t`, taken at the track's next loop), or our
+byte `tf_on[t]` is set. `tf_on` is ours (`.data` of the C chunk), live only, never saved. No new LIVE STATUS bytes; a build
+before protocol 22 answers 94 with status 2.
+
+- **MIDI CC 15** on a track's channel: value > 63 sets `tf_on[track]`, 0..63 clears it; on the AUTO channel it reaches the
+  active track (stock's own routing, `0x40120f38`); on the FX channel it is stock's. It is not passed on: stock 1.12 does
+  nothing with CC 15 on a track (measured, below).
+- **94 TRACK FILL** (REMOTE CONTROL ON; SET / ON / OFF need live control on, status 4 else): `u8 op [, u16 mask]`, bit t of
+  the mask = track t + 1, big-endian like 57 MUTE SET's.
+
+| op | request | does |
+|---|---|---|
+| 0 SET | `u8 0, u16 mask` | `tf_on` = the mask |
+| 1 ON | `u8 1, u16 mask` | the mask's tracks set |
+| 2 OFF | `u8 2, u16 mask` | the mask's tracks cleared |
+| 255 READ | `u8 255` | nothing changed |
+
+  Reply, every op (22 bytes): `u8 op, u16 ours, u16 stock latched, u16 stock pending, u8 stock global (1 while [PAGE] is
+  held), u16 filling (what the trig conditions see: ours | latched; 0xFFFF while global), u32 CC 15s taken, u32 STOP clears,
+  u32 pattern-switch clears`. Another op, or SET / ON / OFF without the whole mask: status 2.
+- **Cleared** where stock clears its latched and pending bytes: STOP (stock's `0x40136d00(0)`, called from both STOP
+  paths, `0x400d9908` in `0x400d97ca` and `0x400d8616` in `0x400d854e`) and a pattern switch while playing (the tick's
+  `0x40136c9e(0)` at `0x400da800`). The calls at `0x400d9908` and `0x400da800` are hooked; `0x40136d00`, `0x40136c9e`
+  themselves and `0x400d8616` are in Overbridge's path (`gate_overbridge.py` refused the first try), so the other STOP is
+  seen by `tf_poll` (once a UI pass from `lc_poll`: the sequencer ran at the last pass and does not now). [PAGE]'s release
+  (`0x40136d00(1)`, `0x4006c4a0`) clears stock's global and latched bytes and **keeps** ours. A pattern change while
+  stopped makes no clear in stock, so ours stays too. Live control going off leaves it.
+
+### Hook sites (OS 1.12) [R], `coldfire.py` `TF_SITES`, their guards `TF_GUARDS`
+
+| site | was | now |
+|---|---|---|
+| `0x401369ee`, `0x40136a0a` | `tst.b 0x4463fcb9` in the trig condition test `0x401369cc(track, step, cond, fill, prob, flag)` (fill 1 FILL, 0 !FILL), `bne.s` after | `jsr tf_tst`: Z clear when global or `tf_on[%d3]` (the track) |
+| `0x40136d84` | `move.b 0x4463fcb9,%d0` in the UI's fill state `0x40136d6a(t)` = (global \| latched) + 2 x pending | `jsr tf_ui`: %d0's low byte = global or `tf_on[t]` |
+| `0x40122f66` | `move.b #66,%d0 ; cmp.l %d3,%d0` in the track CC handler `0x40122eec` (%d2 track 0..16, %d3 CC, %d4 value) | `jsr tf_cc`: CC 15 on 0..15 sets / clears and leaves by `0x40123302`; else the pair replayed, its flags returned |
+| `0x400d9908` | `jsr 0x40136d00` (STOP `0x400d97ca` clears every fill, argument 0) | `jsr tf_stop`: `tf_on` cleared, then stock's |
+| `0x400da800` | `jsr 0x40136c9e` (the tick's pattern switch resets the trig conditions, argument 0) | `jsr tf_switch`: `tf_on` cleared, then stock's |
+
+Cost: 4 instructions more in the condition test, only for a trig with a FILL / !FILL condition (the test runs only then,
+fill >= 0); 4 in the UI's state; 2 more for every CC on a track; the clears 7 at STOP or a switch; `tf_poll` a few a UI pass.
+
+### CC 15 on stock 1.12 [M]
+
+The handler's switch takes CC 1, 2, 6, 33, 34, 38, 64, 66, 94, 98, 99, 110, 120, 121, 123 itself; every other CC goes to
+`0x4003f0ec(app, cc, value, track, flag)`, which tries the track's sound object and then its track object (vtable + 108).
+`emu_tfill.py --stock` calls it with CC 15 for every stock machine type (FM TONE, WAVETONE, FM DRUM, SWARMER, MIDI) on
+track 4: no write outside the call's stack, values 127, 0 and 64; a mapped CC is the control that the watch sees writes.
+CC 15 through the router for 60 periods leaves the kit and the fill bytes as they were.
+
+### What the gate checks (`tfill`: `emu_tfill.py` on the build, `--stock` on the stock image, same stock-booted ui1200M as livectl)
+
+The condition test for fill -1 / 0 / 1 x global x latched x ours (and ours on another track only); the UI state for
+each combination; CC 15 through the router (track 4, the 64 / 63 edges, 0, another track, AUTO, FX), CC 15 never reaching
+stock's dispatch, CC 16 reaching it and CC 94 muting as on the stock image; [PAGE] held and let go (stopped, playing), a
+pattern switch while playing (A01..A16 made 4 steps long, as stage 8), [STOP], the other STOP `0x400d854e` called while playing, a switch while stopped: our byte cleared exactly when stock called its clear or reset
+with 0, and stock's calls the same as on the stock image; 94 TRACK FILL's ops, reply and refusals, once through link.c.
+
+**Not checked on the DN2 yet:** a FILL trig on one track playing while the other tracks' do not, with CC 15 from a
+controller; the [PAGE] screen's fill marks with a track switched by CC.
+
+### The fill mode on [PAGE] (2026-12-21, the User; `csrc/livectl/pagefill.c`)
+
+The User's decisions: stock's [PAGE] held still plays the global fill; a **double tap of [PAGE], the second press held,**
+enters a per-track fill mode. While [PAGE] stays held in it the 16 [TRIG] LEDs are dim green (palette 22), bright green
+(33) where the track fills (`tf_on`); a [TRIG] press toggles that track's `tf_on` and does nothing else (its repeats and
+release are dropped too). Letting go of [PAGE] stops every fill of ours (`tf_on` cleared) and ends the mode. The selection
+(the `tf_on` mask after the last toggle, `pfl_sel`) is kept: the next double tap starts with it on, filling at once.
+
+Stock 1.12 [R]: the TransportView's key handler takes [PAGE]'s press at `0x4006c440` (YES held and the record object's
++701: the latched fill `0x40136d30`; else, outside GRID RECORDING `0x40055cca` (record object +617 and +624), the global
+fill `0x40136cf6`, the press noted at view + 136), its release at `0x4006c484` (`0x40136d00(1)` when it saw the press; in
+GRID RECORDING the page turns).
+
+How (rec.c `smp_ui_pop`, `pfl_key`): a [PAGE] press with no other key held (FUNC and YES included), no stock question or
+dialog up, outside GRID RECORDING, the RECORDER and FLEX REC closed, is held back. Let go within `PFL_HOLD_TICKS` (18 panel
+ticks, 0.15 s; stock's own hold reading, its first repeat, is 24 ticks): a tap, dropped with its release, so no fill
+blips. Still held then: the same press item goes on to stock from `pfl_due` (served before the UI queue's receive) and
+stock's global fill runs until the release, 0.15 s later than before. Another key pressed while it waits sends it on at
+once. A second press within `PFL_DTAP_TICKS` (36 ticks, 0.3 s) of a tap's release, no key or knob between, is the mode's;
+stock never sees that press or its release. Any other case is stock's, untouched: GRID RECORDING's page turn, YES + [PAGE]'s
+latched fill, FUNC + [PAGE]. `pfl_poll` (rt_poll) ends the mode if [PAGE] is up and its release never came, and asks a LED
+compose when the mode or `tf_on` changes; `pfl_led` claims the [TRIG] LEDs first in `bn_led_walk`.
+
+Gate: the `tfill` step's [PAGE] hold waits for the global fill and records the wait (build and stock). The mode itself is
+checked on the DN2 (the User, 2026-12-21: speed first, no emulator step for it).
+

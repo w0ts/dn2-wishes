@@ -23,6 +23,7 @@ builder reads their firmware from the user's own files.
   `controller/`; `about.md` is the About page's source).
 - `third_party/multitone/`: the Multitone manager and installer the site uses (a git submodule).
 - `presets/`: the presets the site offers.
+- `app/`: the Wishes app and plugin for macOS and Windows (Rust; `app/README.md`).
 - `docs/`: notes and findings; start with `docs/guides/process/SAFETY.md`.
 
 ## Build and test

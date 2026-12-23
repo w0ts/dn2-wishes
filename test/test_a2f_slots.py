@@ -97,3 +97,30 @@ def test_another_tracks_sound_on_the_slot_of_my_track_index_does_not_change_mine
     a = _render(_two_tracks(), {0: [0]}, blocks=24, slot=0)
     b = _render(_two_tracks(t9_rec=dict(T9_REC, freq=0.1, res=0.0, env=0.5)), {0: [0]}, blocks=24, slot=0)
     assert a == b, "T10's voice followed the record of slot 9 (a T9 voice)"
+
+
+
+# 2026-12-20 (the User: "analog filters should be one filter"): the second filter is gone; an old sound's FRQ2 and RES2
+# change nothing, bit for bit. MOD2's place is DEL's (the envelope's delay, stock's table: T_DEL, written here as
+# stock's 0, 32, 64 .. samples)
+def _one(**rec):
+    img = _image(slots=(3,))
+    for i in range(128):
+        img.mem.put(P.T_DEL + 4 * i, 32 * i)
+    img.record(3, **dict(REC, **rec))
+    return _render(img, {0: [3]}, blocks=16)
+
+
+def test_the_second_filters_places_are_unheard():
+    base = _one(mode2=0.0, frq2=0.0, res2=0.0)
+    for old in (dict(mode2=0.0, frq2=0.1, res2=1.0), dict(mode2=0.0, frq2=1.0, res2=0.0)):
+        assert _one(**old) == base, f"the old second filter's places {old} changed the sound"
+
+
+def test_del_delays_the_envelope():
+    """DEL 4/127 (128 samples: 8 steps of 16): the first 4 blocks as with ENV none, then the envelope's attack"""
+    flat = _one(mode2=0.0, env=0.5)
+    held = _one(mode2=4.5 / 127.0)
+    none = _one(mode2=0.0)
+    assert held[:4] == flat[:4], "the envelope moved the cutoff during DEL"
+    assert held[4:8] != flat[4:8] and held != none, "DEL never let the envelope start"

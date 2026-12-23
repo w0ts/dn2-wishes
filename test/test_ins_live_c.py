@@ -384,3 +384,38 @@ def test_stop_all_with_locks_and_routes_held(lib):
     assert pk[-1][2:] == base[2:]
     off[14 + 1] = 0
     lib.ins_trig(0, None)
+
+
+def test_the_state_read_says_full_for_a_genie_the_pool_has_no_room_for(lib):
+    """(2026-12-19) READ's byte 58 and the inserts overview: 0 OFF, 1 MIX 0, 2 runs, 3 FULL: no instance left, or POOL FULL
+    (csrc/sampler/lou.c lou_ins_refused). At MIX 0 the slot is sent as OFF: no room is needed, so it stays 1"""
+    refused = u32(lib, "host_ins_refused")
+    full = D.FDN8_INSTANCES
+    recs = [[0] * 8 for _ in range(SAVED)]
+    for t in range(full + 1):                               # the last one finds no instance
+        recs[2 * t] = [D.FDN8, 127, 1, 2, 3, 4, 5, 6]
+    recs[2 * (full + 1)] = [D.TAPE, 100, 1, 2, 3, 4, 5, 6]
+    load(lib, recs)
+
+    def state(t):
+        out, y = (ctypes.c_uint8 * 11)(), ctypes.c_int()
+        lib.ins_host_read(t, out)
+        assert lib.ins_slot_state(t, 0, ctypes.byref(y)) == out[1] and y.value == out[0]
+        return out[1]
+    try:
+        refused.value = 0
+        assert [state(t) for t in range(full + 3)] == [2] * full + [3, 2, 0]
+        before = words(lib)
+        refused.value = 1 << D.FDN8
+        assert [state(t) for t in range(full + 3)] == [3] * full + [3, 2, 0]
+        assert words(lib) == before                         # the packet is the same: the DSP passes it dry by itself
+        recs[0][1] = 0                                      # MIX 0
+        load(lib, recs)
+        keep = arr(lib, "ins_keep", ctypes.c_uint8, 16 * 2)
+        keep[0] = 0
+        assert state(0) == 1 and state(1) == 3
+        keep[0] = 1                                         # kept running for a MIX route or lock: it is sent, so FULL
+        assert state(0) == 3
+        keep[0] = 0
+    finally:
+        refused.value = 0

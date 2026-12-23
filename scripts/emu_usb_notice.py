@@ -8,12 +8,15 @@ at each un_poll, and a stock dialog is un_poll's argument forced to 1.
 
     role       LIVE ON {1, 2} (protocol 15, jank as the DAC): status 0, LIVE STATUS protocol 15 with byte 1 = 2, a MIXER request
                answered (not status 4: live control on without a Launchpad), no note push; {1, 16}: status 2 (bit 4 is no role; bit 3 is
-               LC_DACVOL since protocol 17); {1, 0}: off
+               LC_DACVOL since protocol 17); {1, 64}: status 2 (bit 6); {1, 0}: off
                as before (an older jank)
     jank       each transition shows its text once in live control's MESSAGE box (msg.c lc_msg_local called with it, and
                the box on the glass: its frame, the text's columns its width in the font, centred; one screen of each
-               text, usbnote_box_*): JANK ON, LAUNCHPAD (LIVE ON 1), JANK ON again (LIVE ON 2), JANK OFF (LIVE OFF,
+               text, usbnote_box_*): HOST CONNECTED, LAUNCHPAD (LIVE ON 1), HOST CONNECTED again (LIVE ON 2), HOST DISCONNECTED (LIVE OFF,
                after 2 s); none again while nothing changes
+    app        LIVE ON {1, 0x10} (LC_APP, protocol 18: the User's own app): status 0, protocol 18, byte 1 = 0x10, a write
+               (MUTE SET) allowed (status 4 before, live control off), no note push; no note when it comes, with other
+               bits beside it (0x11, 0x1E), nor when it ends (LIVE OFF)
     debounce   LIVE OFF then LIVE ON within 0.2 s: nothing; the switch word set, cleared and set again within 0.1 s: one
     audio      the automatic switch: USB CUE once; back to the saved mode: USB OVERBRIDGE (6) / USB MIDI (2) once;
                the menu's own choice afterwards: nothing; switched from a saved USB AUDIO/MIDI (5, the mode word kept):
@@ -49,7 +52,7 @@ L9 = importlib.import_module("emu_live_ctl9")          # its SETTINGS walk (keys
 
 MODE = 0x4058F2A8                                       # stock's USB mode word
 RT_NEXT, RT_RING = 0x445090A4, 0x4664C404               # the USB MIDI parser's real-time ring: next slot, 256 x 4 bytes
-KINDS = ("", "JANK ON", "LAUNCHPAD", "JANK OFF", "USB CUE", "USB OVERBRIDGE", "USB MIDI", "USB CLOCK IN", "USB AUDIO/MIDI")
+KINDS = ("", "HOST CONNECTED", "LAUNCHPAD", "HOST DISCONNECTED", "USB CUE", "USB OVERBRIDGE", "USB MIDI", "USB CLOCK IN", "USB AUDIO/MIDI")
 STR_CTOR = 0x401CEAB8                                   # std::string(s, alloc): the labels build theirs with it
 STOCK_LABELS = (0x40104782, 0x401047FA)                 # USB CONFIG's three label invokers (OVERBRIDGE, USB MIDI, USB AUDIO/MIDI)
 SETTING_GET = 0x400BB798                                # USB CONFIG's saved setting: 0 MIDI, 1 OVERBRIDGE, 2 AUDIO/MIDI
@@ -162,7 +165,7 @@ def menu_part(r, check, report) -> None:
         check(f"menu: {what}: labels {want_labels}, the tick on row {want_tick} alone",
               drawn(ls, want_labels) and tk == [want_tick], f"labels {ls[:4]}, ticked {tk}, box pixels {n}")
 
-    r.rx(44, bytes([2]))                                # live control off, its JANK OFF note come and gone first (2 + 2 s)
+    r.rx(44, bytes([2]))                                # live control off, its HOST DISCONNECTED note come and gone first (2 + 2 s)
     r.run(6600)
     m0 = c.long(MODE)
     set0, bits0 = setting(), c.long(lay["set_bits"])
@@ -329,27 +332,48 @@ def main() -> int:  # noqa: C901, PLR0915
     s2, _ = r.rx(45, b"")
     check("role: live control on without a Launchpad (MIXER answered)", s2 == 0, f"status {s2}")
     head0 = rd32(lay["lc_head"])
-    step("jank: JANK ON once", 1100, 1)
+    step("jank: HOST CONNECTED once", 1100, 1)
     check("role: no note push with the DAC role alone", rd32(lay["lc_head"]) == rd32(lay["lc_tail"]),
           f"head {rd32(lay['lc_head'])} (was {head0}), tail {rd32(lay['lc_tail'])}")
     step("jank: nothing more while nothing changes", 2000, 0)
-    s, _ = r.rx(44, bytes([1, 16]))
-    check("role: LIVE ON {1, 16} refused (status 2: bit 4 is no role; bit 3 is LC_DACVOL since protocol 17)", s == 2,
-          f"status {s}")
+    s, _ = r.rx(44, bytes([1, 64]))
+    check("role: LIVE ON {1, 64} refused (status 2: bit 6 is no role; bit 3 is LC_DACVOL since protocol 17, bit 4 LC_APP "
+          "since 18, bit 5 LC_OBCUE since 21)", s == 2, f"status {s}")
     s, _ = r.rx(44, bytes([1, 1]))
     step("jank: LAUNCHPAD once (LIVE ON 1)", 1100, 2)
     s, _ = r.rx(44, bytes([1, 2]))
-    step("jank: JANK ON again (LIVE ON 2, the Launchpad gone)", 1100, 1)
+    step("jank: HOST CONNECTED again (LIVE ON 2, the Launchpad gone)", 1100, 1)
     r.rx(44, bytes([2]))
     run(300)
     r.rx(44, bytes([1, 2]))
     step("debounce: LIVE OFF and LIVE ON again within 0.2 s: nothing", 3500, 0)
     r.rx(44, bytes([2]))
-    step("jank: JANK OFF once (2 s after LIVE OFF)", 3500, 3)
+    step("jank: HOST DISCONNECTED once (2 s after LIVE OFF)", 3500, 3)
     s, d = r.rx(44, bytes([1, 0]))
     check("role: LIVE ON {1, 0} (an older jank alone) leaves live control off", s == 0 and d[1] == 0 and
           c.read(lay["lc_on"], 1)[0] == 0, f"status {s}, byte 1 {d[1] if len(d) > 1 else None}")
     step("jank: nothing for it", 1100, 0)
+
+    # -- app: LIVE ON's bit 4 (LC_APP, protocol 18, 2026-12-17, the User: "No popup for the app")
+    s_off, _ = r.rx(57, bytes([0, 0, 0]))               # MUTE SET with live control off: refused (status 4)
+    s, d = r.rx(44, bytes([1, 0x10]))
+    check("app: LIVE ON {1, 0x10} accepted: status 0, LIVE STATUS protocol 24, byte 1 = 0x10",
+          s == 0 and len(d) >= 3 and d[0] == 24 and d[1] == 0x10, f"status {s}, {d[:3].hex()}")
+    s_w, _ = r.rx(57, bytes([0, 0, 0]))                 # MUTE SET {mute, mask 0}: a write, needs live control on
+    check("app: a write allowed with LC_APP alone (MUTE SET status 0; refused with live control off: status 4)",
+          s_off == 4 and s_w == 0, f"off {s_off}, on {s_w}")
+    step("app: no note when the app turns live control on", 1100, 0)
+    check("app: no note push with LC_APP alone", rd32(lay["lc_head"]) == rd32(lay["lc_tail"]),
+          f"head {rd32(lay['lc_head'])}, tail {rd32(lay['lc_tail'])}")
+    r.rx(44, bytes([1, 0x11]))
+    step("app: none with another bit beside it (LIVE ON 0x11: LC_APP + the note push)", 1100, 0)
+    r.rx(44, bytes([1, 0x1E]))
+    step("app: none with every other role bit beside it (LIVE ON 0x1E)", 1100, 0)
+    r.rx(44, bytes([2]))
+    step("app: no note when the app's live control ends (LIVE OFF, 2 s and more)", 3500, 0)
+    s, d = r.rx(44, bytes([0]))
+    check("app: live control off after it (LIVE STATUS byte 1 = 0)", s == 0 and len(d) > 1 and d[1] == 0,
+          f"status {s}, {d[:2].hex()}")
 
     # -- audio: the automatic switch's word
     m0 = rd32(MODE)
@@ -396,7 +420,7 @@ def main() -> int:  # noqa: C901, PLR0915
     r.rx(44, bytes([1, 2]))
     step("dialog: a stock dialog up: the change waits", 1500, 0)
     sim["dialog"] = False
-    step("dialog: gone: JANK ON once", 300, 1)
+    step("dialog: gone: HOST CONNECTED once", 300, 1)
 
     menu_part(r, check, report)
     report["counts"] = dict(zip(KINDS[1:], counts()[1:]))

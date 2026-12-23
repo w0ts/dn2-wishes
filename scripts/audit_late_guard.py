@@ -25,7 +25,7 @@ import tempfile
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import audit_reserve as A                                # noqa: E402
-from audit_reserve import EC, FR, G, P, R, dsp, fx, m1, m2, m4   # noqa: E402
+from audit_reserve import EC, FR, G, GC, P, R, dsp, fx, m1, m2, m4   # noqa: E402
 
 HIT_AT = 12
 
@@ -50,7 +50,7 @@ def frames(sound, machines, voices: int):
     return fb
 
 
-def run(init, fb, blocks: int, counts, hit: float, true_period: bool) -> list[dict]:
+def run(init, fb, blocks: int, counts, hit: float, true_period: bool, extra: int = 0) -> list[dict]:
     sites = EC.clock_sites()
     cur = {"start": 0.0, "extra": 0}
     after_total = [0]
@@ -81,7 +81,7 @@ def run(init, fb, blocks: int, counts, hit: float, true_period: bool) -> list[di
         while waiting > 1:                               # stock's loop: a count over 1 is taken and its block not run
             taken, waiting, lost = taken + 1, waiting - 1, lost + 1
         taken += 1
-        cur["start"], cur["extra"] = now, 0
+        cur["start"], cur["extra"] = now, extra      # (EXTRA: a heavier stock side before our voices)
         late = now / P - taken
         r = m4.unpack_call(state, fb(b), i7=i7)
         for k in ("L1", "L2", "DDR"):
@@ -91,7 +91,7 @@ def run(init, fb, blocks: int, counts, hit: float, true_period: bool) -> list[di
         counts["on"] = False
         if not (res[0] == "halt" and res[1].pc_sw == m4.UNPACK_RETURN):
             raise SystemExit(f"block {b}: the run stopped")
-        took = int(res[2] + EC.MEM_SCALE * (4 * counts["L2"] + 10 * counts["DDR"]))
+        took = int(res[2] + EC.MEM_SCALE * (4 * counts["L2"] + 10 * counts["DDR"])) + extra
 
         def w(a):
             return m2.word(r.state, a) or 0
@@ -101,9 +101,11 @@ def run(init, fb, blocks: int, counts, hit: float, true_period: bool) -> list[di
         else:
             after_total[0] += max(0, tail)
         rows.append({"b": b, "late": late, "took": took / P, "period": w(G.PERIOD) / P, "limit": w(G.LIMIT),
-                     "skips": w(G.SKIPS), "lost": lost})
+                     "skips": w(G.SKIPS), "lost": lost, "tail": w(G.TAIL),
+                     "ours_end": (w(G.OURS_END) - int(cur["start"])) & 0xFFFFFFFF})
         now += took
         state = r
+    GC.check_rows([x["ours_end"] for x in rows], [x["tail"] for x in rows], P)
     return rows
 
 
@@ -114,6 +116,7 @@ def main() -> None:
     ap.add_argument("--hit", default="1.3,1.5")
     ap.add_argument("--blocks", type=int, default=30)
     ap.add_argument("--voices", type=int, default=16)
+    ap.add_argument("--extra", type=int, default=0, help="cycles before our voices, every block")
     a = ap.parse_args()
     dk = m1.Digikit(a.digikit)
     fx.bind(str(a.digikit / "tools"))
@@ -129,7 +132,7 @@ def main() -> None:
             fb = frames(sound, machines, a.voices)
             for hit in (float(x) for x in a.hit.split(",")):
                 for true_period in (False, True):
-                    rows = run(init, fb, a.blocks, counts, hit, true_period)
+                    rows = run(init, fb, a.blocks, counts, hit, true_period, a.extra)
                     print(f"== one block of {hit} frames at block {HIT_AT}; the guard's frame length "
                           + ("held at the true one" if true_period else "as built"))
                     prev = rows[HIT_AT - 3]["skips"]

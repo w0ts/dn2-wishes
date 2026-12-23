@@ -75,7 +75,7 @@ def test_switch_defaults_match_the_words():
     text = WHITELIST.read_text()
     defs = [int(d) for d in re.findall(r'= \{"\w+",\s*\d+,\s*\d+,\s*(\d+)\}', text)]
     init = [int(v) for v in re.search(r"dt_sw\[DT_SW_N\][^=]*= \{([^}]*)\}", text).group(1).split(",")]
-    assert defs == init and len(defs) == 4
+    assert defs == init and len(defs) == 3                     # (2026-12-22: OBCACHE removed)
     from dn2tools.sim_channel import SWITCHES
     assert [s[3] for s in SWITCHES] == defs
 
@@ -89,7 +89,8 @@ def test_key_codes_match_the_firmware_wiring():
 
 
 def test_every_reply_fits_the_firmwares_buffer():
-    """link.c's rp is 160 bytes: 4 of header and the longest reply's data"""
+    """the test channel's replies stay within 160 bytes: 4 of header and the longest reply's data (link.c's rp, RP_MAX,
+    is 1,992 since 2026-12-20, for KIT / PRESET STORE's LIST pages; at least 160)"""
     assert 4 + 12 + 128 <= 160                                 # SCREEN
     assert 4 + 9 + 16 * 8 <= 160                               # TRACE
     assert 4 + 1 + 12 * 4 + 12 <= 160                          # COUNTERS
@@ -97,7 +98,8 @@ def test_every_reply_fits_the_firmwares_buffer():
     assert 4 + 4 + 128 <= 160                                  # PEEK
     assert 4 + 4 + 17 * 4 <= 160                               # PROFILE status
     assert 4 + 9 + P.PROF_PER_READ * P.PROF_RECORD <= 160      # PROFILE READ
-    assert "static u8 rp[160]" in (REPO / "csrc" / "sampler" / "link.c").read_text()
+    link = (REPO / "csrc" / "sampler" / "link.c").read_text()
+    assert "static u8 rp[RP_MAX]" in link and int(re.search(r"#define RP_MAX (\d+)u", link).group(1)) >= 160
 
 
 # --- reads -----------------------------------------------------------------------------------------
@@ -107,7 +109,7 @@ def test_info_switches_peek_counters_trace_state():
     i = ch.info()
     assert i.proto == 1 and i.has("SCREEN") and i.has("KEY") and (i.width, i.height, i.chunks) == (128, 64, 8)
     names = [s.name for s in ch.switches()]
-    assert names == ["HOLD", "LABELS", "ARMTIME", "OBCACHE"]
+    assert names == ["HOLD", "LABELS", "ARMTIME"]
     assert ch.set_switch("hold", 0) == 0
     assert ch.switch_values()[0] == 0
     with pytest.raises(ValueError):

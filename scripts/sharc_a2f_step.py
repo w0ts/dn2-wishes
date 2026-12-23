@@ -1,6 +1,7 @@
 """The SHARC runner's A2 filter machines step (dnfw.engines.analog2.filters, filter types 7..11): real blocks of the build
 (sw 0x1c2712 and the chain), tracks 1..3 PERC voices retriggered, each on one of the filter machines
-(FREQ, RES, MODE, FRQ2, RES2, MOD2, the envelope and key tracking set in the frame's sound fields);
+(FREQ, RES, MODE, the envelope and key tracking set in the frame's sound fields; FRQ2 RES2 MOD2, the second filter's
+places until 2026-12-20, set too: one filter since, read by neither the model nor the DSP);
 at the pass's entry (dnfw.waverider.dsp.A2F_SW) the pass's run-mode model (dnfw.engines.analog2.filters.live.run) runs on
 the DSP's own memory, and at PING's entry (where the pass hands on) every word the model wrote must be
 the DSP's, bit for bit (the slot buffers and the pass's state; its scratch words may differ).
@@ -54,7 +55,7 @@ def run(M5, snap, m2mach, m5img, sound, machines) -> dict:
                     f.param(t, k, v)
         return f.to_bytes()
 
-    def blocks(n, on=True):
+    def blocks(n, on=True, image=None):
         caps, cur = [], {}
 
         def at_a2f(r):
@@ -74,7 +75,7 @@ def run(M5, snap, m2mach, m5img, sound, machines) -> dict:
             cur["out"] = [[m2.word(r.state, cur["ptr"][s] + 4 * j) or 0 for j in range(32)] for s in range(16)]
             caps.append(dict(cur))
 
-        state = M5.init_on(snap, m2mach, m5img, warm=True)
+        state = M5.init_on(snap, m2mach, image or m5img, warm=True)
         info = []
         for b in range(n):
             out = M5.run_blocks(state, lambda _b, b=b: frames(b, on), 1,
@@ -119,6 +120,22 @@ def run(M5, snap, m2mach, m5img, sound, machines) -> dict:
         if part:
             numbers[f"filter machines: the DSP's instructions a block {name} (sum, mean)"] = (sum(part),
                                                                                              round(sum(part) / len(part)))
+
+    # (2.0 stage 4 family 4) the models are genies (dnfw.waverider.loader FILT_UNITS): with no lamp (a2f.asm's genie table as
+    # built, every entry to wr_a2f_gnone) a slot on a filter machine passes unfiltered, and nothing halts
+    from dnfw.waverider import loader as LD
+    if LD.FILT_UNITS:
+        import sharc_inserts_step as INS
+        # (the 2.0 + effects merge, 2026-12-17) only the filter lamp taken away: in 2.0 the slots' machines are genies too
+        # (tracks 2 and 3 on type 5, MACHINEDRUM's lamp), silent with every lamp gone (the check below failed so, b066d211's
+        # line had no MACHINEDRUM lamp)
+        caps, info = blocks(12, image=INS.bare_image(M5, m5img, [LD.unit_index(n) for n in LD.FILT_UNITS]))
+        checks["no lamp (a2f.asm's genie table as built): the three filter machine slots and every other slot pass "
+               "unfiltered, every buffer at PING's entry the buffer at the pass's entry (12 blocks)"] = (
+            len(caps) == 12 and all(c["out"] == c["in"] for c in caps))
+        checks["no lamp: the slots sound (the check above is not of silence)"] = any(
+            _sounds(c, s) for c in caps for s in range(3))
+        numbers["no lamp: run info"] = info if "halt" in info else {"blocks": len(caps)}
 
     caps, info = blocks(10, on=False)
     checks["stock filters: every buffer after the pass is the buffer before it (10 blocks)"] = (
@@ -220,7 +237,7 @@ def levels(M5, snap, m2mach, m5img, sound, machines) -> tuple[dict, dict]:
     rel = {name[t]: round(lv[1 + k] - ref, 2) for k, t in enumerate(built)} if not halt else {}
     low = {name[t]: round(lo[k] - lv[1 + k], 2) for k, t in enumerate(built)} if not halt else {}
     checks = {
-        f"levels: each A2 machine at a selection's defaults (FRQ2 127, RES2 0, MOD2 LP12), FREQ open, within "
+        f"levels: each A2 machine at a selection's defaults (one filter; SUS 127 REL 0 DLY 0 as set), FREQ open, within "
         f"{LEVEL_TOL_DB} dB of MULTI-MODE open on the same {LEVEL_VOICE} note": (
             halt is None and ref > -60 and all(abs(d) <= LEVEL_TOL_DB for d in rel.values())),
         f"levels: FREQ moves them (FREQ 32: at least {FREQ_DROP_DB} dB under FREQ open, each)": (

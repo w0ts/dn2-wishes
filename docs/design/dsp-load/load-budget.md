@@ -42,7 +42,7 @@ All 16 voice slots and every track's stock VOICES setting stay as they are.
 compares), and `dnfw.load.c_header()` turns it into the ColdFire's arrays in `wr_gen.h`. A voice's cost is the dearer
 of its steady and its note block from `scripts/dsp_cost.py` (docs/design/dsp-load/dsp-cost.md), + 530 (its guard and quiet test
 outside the voice), x 1.15. Every cost-changing choice is measured on its own: each MACHINEDRUM machine, each PLAITS
-and SOPHIE model, each MONOMACHINE engine, each of ANALOG 2's 25 FLT2 filters; the sample machines; the stock machines
+and SOPHIE model, each MONOMACHINE engine (ANALOG 2 one case since 2026-12-20: no filter of its own, its 25 FLT2 cases before); the sample machines; the stock machines
 (runner). `scripts/dsp_cost_fx.py` adds the A2 filter types and the inserts a voice, the bus inserts and the send FX an
 instance. The ColdFire reads each track's machine, choice, filter and inserts from the kit (`load_poll`, once a UI
 loop) with the DSP's own formulas for the choices.
@@ -185,3 +185,12 @@ one note (`para_chord(t, 1)`; `para_join_cost` and the member costs are gone). T
 chord of 1 steals beside a chord of 4; 15: a PARA note reaching the budget costs one note; 16: releases skip PARA's
 voices; 17: JUNO's own costs). Not covered: a joined note itself is never refused or made room for by the budget (it
 takes no slot); the frame guard remains the net for it.
+
+**2026-12-22, the sample machines at the unit's price** (case 22 failed after the v1.13 merge's re-measure, 4aed919b:
+the model's ONESHOT 7,368 and GRID 5,885 a voice, half the earlier 15,837 / 15,700). On the User's DN2 (the DSP's
+per-slot cycles, 8 voices, PLAY FWD LOOP) a voice cost ~6,250 cycles above an idle slot on ONESHOT (note 60; ~5,200
+at note 61) and ~6,200 on GRID, over the model's steady blocks (5,877, 4,587). The User chose the unit's: `dnfw.load
+.UNIT_STEADY`, and `gen_load_table` takes the dearer of the model's and the unit's steady block (`unit_steady`, the
+note block scaled with it): ONESHOT 7,797 a voice (+8,012 a note), GRID 7,739 (+8,448), by the same formula,
+round((steady + 530) x 1.15). `emu_load_budget.py` 31 of 31; 22 now expects 5 slots at the unit's idle rooms, 10 at
+80,000 / 150,000 and 12 at 200,000 / 300,000 (bus_asked: 7,797 + 3,898 + 6,000 = 17,695, 6,250 a held voice).

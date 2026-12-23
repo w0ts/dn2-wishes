@@ -125,7 +125,7 @@ void lc_msg_draw(void *canvas)
 /* 2026-12-02 (the User: "use the popup layout we use everywhere else"): a note of our own in this same box
  * (csrc/usbfs/usbnote.c: what the USB link switched to), handed over exactly as the MIDI task's MESSAGE: the next
  * lc_msg_poll takes it (not under a stock dialog), lc_msg_draw draws it, a newer one replaces it. Not tied to live
- * control (JANK OFF shows with it off). TEXT 1..20 characters 0x20..0x7e (cut at 20); DUR_100MS its time (0: 1 s) */
+ * control (HOST DISCONNECTED shows with it off). TEXT 1..20 characters 0x20..0x7e (cut at 20); DUR_100MS its time (0: 1 s) */
 void lc_msg_local(const char *text, u32 dur_100ms)
 {
     u32 sr = irq_off();
@@ -136,6 +136,28 @@ void lc_msg_local(const char *text, u32 dur_100ms)
     next_dur = dur_100ms ? dur_100ms : DEFAULT_100MS;
     next_seq++;
     irq_on(sr);
+}
+
+/* 2026-12-19 (csrc/sampler/lou.c note_true): the newest message's number, and message SEQ off the screen before its time,
+ * or never up if no pass has taken it yet; a newer one stays. UI task -> 1: it was there */
+u32 lc_msg_seq(void)
+{
+    return next_seq;
+}
+
+int lc_msg_end(u32 seq)
+{
+    u32 sr = irq_off();
+    int newest = next_seq == seq, taken = seen_seq == seq;
+    if (newest && !taken)
+        seen_seq = seq;
+    irq_on(sr);
+    if (newest && !taken)
+        return 1;
+    if (!taken || !lc_msg_up)
+        return 0;
+    until = FRAMES;                                         /* (lc_msg_poll's next pass: down, and a redraw) */
+    return 1;
 }
 
 /* 54 MESSAGE (the MIDI task) */

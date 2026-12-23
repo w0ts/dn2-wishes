@@ -1,0 +1,32 @@
+[package]
+name = "dn2ui"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-or-later OR GPL-3.0-or-later"
+description = "The Digitone II editor's screens (egui), shared by the app and the plugin"
+
+[features]
+# the app's command line and the offscreen page renderer
+cli = ["dep:egui_kittest", "dep:image"]
+
+[dependencies]
+# The version nice-plug-egui uses (the plugin's window): the app's and the plugin's egui must be the same crate.
+egui = { version = "0.37", features = ["default_fonts"] }
+egui_kittest = { version = "0.37", features = ["wgpu"], optional = true }
+image = { version = "0.25.10", default-features = false, features = ["png"], optional = true }
+obaudio = { path = "../obaudio" }
+obclient = { path = "../obclient" }
+obusb = { path = "../obusb" }
+dn2d = { path = "../dn2d" }
+serde_json = "1.0.157"
+wishmidi = { path = "../wishmidi" }
+
+[dev-dependencies]
+egui_kittest = { version = "0.37", features = ["wgpu"] }
+image = { version = "0.25.10", default-features = false, features = ["png"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+core-graphics = "0.23"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi"] }

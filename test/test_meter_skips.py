@@ -137,16 +137,16 @@ def test_the_three_figures(lib):
     k = Link(lib)
     k.packet()
     k.u[42] = 4                            # the guard cut 4 voices
-    k.u[42 + 8] = 2                        # XDLY dropped twice
-    k.u[42 + 14] = 500                     # 500 blocks held out after: not drops
-    k.u[42 + 15] = 1                       # a bus insert faded out: a drop
-    k.u[23] = 503
+    k.u[42 + 8] = 2                        # XDLY dropped twice (2026-12-12: a bus fade counts under its type too)
+    k.u[42 + 14] = 3                       # RECT refused 3 times (word 14 since 2026-12-12, no longer blocks held out)
+    k.u[42 + 15] = 1                       # FLNG or FILT refused (word 15 since 2026-12-12, no longer the bus fades)
+    k.u[23] = 6                            # (the blocks held out after a refusal: the DSP's word 0, not in INS_SKIPS)
     k.packet(mask=1)
     u32(lib, "load_over").value = 5        # VOICE BUDGET: 5 notes made to steal, 2 more voices released for them
     u32(lib, "load_keyups").value = 2
     u32(lib, "load_stock_steals").value = 3
-    assert k.figures() == [1, 4 + 5 + 2 + 3, 2 + 1]
-    assert u32(lib, "skc_a2").value == 0   # every block typed (2 + 500 + 1 = 503): no A2 run
+    assert k.figures() == [1, 4 + 5 + 2 + 3, 2 + 3 + 1]
+    assert u32(lib, "skc_a2").value == 0   # every block typed (2 + 3 + 1 = 6): no A2 run
 
 
 def test_the_guards_cut_count_and_its_unit():

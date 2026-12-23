@@ -89,7 +89,8 @@ static u8 clamp(int x, int top)
  * MODL 1..5 -> TYPE 6 + MODL; MODE m -> G the middle of ANALOG MODE's fifth m; KEY.T k (2 x k/127 x (note - 60)) ->
  * min(100, round(200 k / 127)) % (filter 1's law, clamped at its 1x); ENV e (+-6 octaves) -> 64 + round((e - 64) x
  * 128 / 126); FREQ RES DRIV MIX PAR ATK DEC RSET kept; an ANALOG type's second filter transparent: FRQ2 127, RES2 0,
- * MOD2 LP12 in SUS, REL, DEL's places (OFF keeps them); BASE WDTH BW.RT the defaults. A 10-byte field first takes
+ * MOD2 LP12 in SUS, REL, DEL's places (OFF keeps them; 2026-12-20: one ANALOG filter, SUS REL read by nothing on an
+ * ANALOG type, DEL its envelope's delay: 0); BASE WDTH BW.RT the defaults. A 10-byte field first takes
  * filter 1's envelope of the same sound (its value slots 70 DEL .. 75 RSET), as it was heard */
 static void convert(u32 s, u8 *v, int n)
 {
@@ -118,17 +119,35 @@ static void convert(u32 s, u8 *v, int n)
     v[V_VER] = F2_VERSION;
 }
 
+/* (2026-12-20, the User: "Reset DEL to 0 on load") a 20-byte field of version 2 or before: an ANALOG type's DEL was its
+ * second filter's MOD2 -> 0 (-> 1, the field to be written again: f2_poll); any other type keeps its DEL. Version 3 */
+static int got_old F2D = 0;                     /* get_len's last field was a version 2 ANALOG one, changed in V */
+
+static int upgrade(u8 *v)
+{
+    int analog = v[V_VER] < F2_VERSION && f2_type_of(v) >= T_ANALOG;
+    if (v[V_VER] < F2_VERSION) {
+        if (analog)
+            v[V_DEL] = 0;
+        v[V_VER] = F2_VERSION;
+    }
+    return analog;
+}
+
 /* sound S's field (-> its stored length: an old field converted in V), else the defaults (OFF) (-> 0) */
 static int get_len(u32 s, u8 *v)
 {
+    got_old = 0;
     u8 b[96];                                   /* (2026-12-10) the field whole: MOD SETUP's marks run to 96 bytes */
     int n = s ? wish_get(s, WT_FLT2, b, sizeof b) : -1;
     if (n > 0 && n <= (int)sizeof b && wish_old_marks(b, n))
         n = -1;                                 /* MOD SETUP's marks saved at the shared old tag: not FILTER 2's */
     for (int i = 0; i < V_N; i++)
         v[i] = b[i];
-    if (n >= V_N)
+    if (n >= V_N) {
+        got_old = upgrade(v);
         return n;                               /* (a longer field of a later build: its first 20 bytes) */
+    }
     if (n == V_OLD || n == V_OLD16) {
         convert(s, v, n);
         return n;
@@ -189,6 +208,61 @@ u32 f2_ui_sound(void)
     return KIT ? SOUND(UI_TRACK & 15u) : 0;
 }
 
+/* 2026-12-20 (the User: "Reset DEL to 0 on load"): an ANALOG filter type (SVF .. MS20, sound byte 0xDF 7..11) is ONE
+ * filter since 2026-12-20, and record 44, its second filter's MOD2 before, is its envelope's DEL. A sound whose filter 1
+ * is an ANALOG type and whose wishes record has no WT_A1F mark is one of an older build: its DEL is set 0 once (stock's
+ * setter, as msel.c flt_commit sets its defaults) and the mark written (a1f_poll: one track a UI pass, so a sound loaded
+ * at any time is seen). msel.c flt_commit marks a sound committed to an ANALOG type (its DEL is this build's from then
+ * on). Any other filter type: nothing read, nothing written. FILTER 2's own field: F2_VERSION 3 (get_len) */
+#define SND_FILTER(s) (*(volatile u8 *)((s) + 0xDFu))
+#define A1F_PARAM_SET ((u32 (*)(u32, u32, u32))0x40041A40u)          /* (msel.c A2D_*: measured in the 1.12 image) */
+#define A1F_SET_VALUE ((u32 (*)(u32, u32, u32, u32, u32, u32, u32))0x40037326u)
+#define A1F_UI_OWNER  ((u32 (*)(void))0x4018AC5Au)
+#define A1F_DEL_ID    44u
+#define A1F_DEL_SLOT  70
+#define A1F_VERSION   1u
+u32 f2_a1f_dels F2D = 0;                        /* (the checks) old sounds' DEL set 0 */
+static int a1f_t F2D = 0;
+
+static int a1f_analog(u32 s)
+{
+    u8 f = SND_FILTER(s);
+    return f >= T_ANALOG && f < N_TYPES;
+}
+
+static int a1f_marked(u32 s)
+{
+    u8 b[4];
+    return wish_get(s, WT_A1F, b, sizeof b) > 0;
+}
+
+void f2_a1f_mark(int track)
+{
+    static const u8 V[1] = {A1F_VERSION};
+    u32 s = KIT ? SOUND(track & 15) : 0;
+    if (s && a1f_analog(s) && !a1f_marked(s))
+        wish_put(s, WT_A1F, V, 1u);             /* (no room: marked on a later commit; until then it reads as old) */
+}
+
+static void a1f_poll(void)
+{
+    int t = a1f_t;
+    a1f_t = (t + 1) & 15;
+    u32 s = KIT ? SOUND(t) : 0;
+    if (!s || !a1f_analog(s) || a1f_marked(s))
+        return;
+    if (SOUND_SLOT(s, A1F_DEL_SLOT) != 0) {
+        u32 owner = A1F_UI_OWNER(), ps = owner ? A1F_PARAM_SET(owner, A1F_DEL_ID, (u32)t) : 0;
+        if (!ps)
+            return;                             /* (no owner yet: again on this track's next turn) */
+        A1F_SET_VALUE(ps, A1F_DEL_ID, 0u, (u32)t, 0, 0, 1);
+        if (SOUND_SLOT(s, A1F_DEL_SLOT) != 0)
+            return;
+        f2_a1f_dels++;
+    }
+    f2_a1f_mark(t);
+}
+
 /* page.c wr_poll, every UI pass: each track's knobs as cells, again when the kit or any record moved; an old field
  * written once as 20 bytes (convert) */
 void f2_poll(void)
@@ -197,6 +271,7 @@ void f2_poll(void)
         extern void f2_page_poll(void);
         f2_page_poll();                         /* FILTER 2 OFF: its pages close (f2_page.c, 2026-12-11) */
     }
+    a1f_poll();                                 /* (2026-12-20) an older build's ANALOG filter 1: DEL 0, once */
     u32 kit = KIT;
     if (!kit || (kit == seen_kit && wish_edits == seen_edits && !retry))
         return;
@@ -208,7 +283,7 @@ void f2_poll(void)
     for (int t = 0; t < 16; t++) {
         u8 v[V_N];
         int n = get_len(SOUND(t), v);
-        if (n == V_OLD || n == V_OLD16) {
+        if (n == V_OLD || n == V_OLD16 || got_old) {
             if (f2_put(SOUND(t), v) == 0)
                 f2_converts++;
             else
@@ -308,18 +383,28 @@ void f2_trig(u32 v, const u16 *lk)
     f2_vlocked = (u16)(any ? f2_vlocked | 1u << v : f2_vlocked & ~(1u << v));
 }
 
-/* matrix.c mx_eval, before its voice loop: each voice's SET (its track's knobs, its trig's locks over them) */
+/* matrix.c mx_eval, before its voice loop: each voice's SET (its track's knobs, its trig's locks over them).
+ * (2026-12-20, cpucut2: the same work, fewer instructions) each voice's sound read once a frame (it was read twice) and
+ * the lock bits once a frame (they were read once a voice): a write landing in the middle of this loop now counts from
+ * the next frame for the whole voice, where before part of it could see the old value and part the new. The track is
+ * found as before: the quotient of the offset by 1,163 (off x 3,607 >> 22, exact for 16 x 1,163 > off), kept only
+ * when the offset is that track's start (a quotient of 16 never is: the offset is below 16 x 1,163) */
 void f2_prep(u32 kit52)
 {
-    for (u32 v = 0; v < 16u; v++) {
-        u32 off = VSOUND[v] - kit52;
-        u32 t = off < 16u * 1163u && (off * 3607u) >> 22 < 16u ? (off * 3607u) >> 22 : 16u;
-        if (t < 16u && kit52 + 1163u * t != VSOUND[v])
-            t = 16u;                                /* (inside a sound, not its start: no sound of the kit) */
+    const u32 locked = f2_vlocked;
+    u16 *row = F2_VROW(0);
+    for (u32 v = 0; v < 16u; v++, row += SP_B_CELLS) {
+        const u32 off = VSOUND[v] - kit52;
+        u32 t = 16u;                                /* (no sound of the kit, or inside one, not its start) */
+        if (off < 16u * 1163u) {
+            const u32 q = (off * 3607u) >> 22;
+            if (off == 1163u * q)
+                t = q;
+        }
         f2_vtrack[v] = (u8)t;
         typedef u32 u32a __attribute__((may_alias));
         const u32a *src = (const u32a *)(const void *)f2_tcell[t];
-        u32a *dst = (u32a *)(void *)F2_VROW(v);
+        u32a *dst = (u32a *)(void *)row;
         dst[0] = src[0];
         dst[1] = src[1];
         dst[2] = src[2];
@@ -327,10 +412,10 @@ void f2_prep(u32 kit52)
         dst[4] = src[4];
         dst[5] = src[5];
         dst[6] = src[6];
-        if (f2_vlocked >> v & 1u)
+        if (locked >> v & 1u)
             for (int k = K_G; k < N_K; k++)
                 if (f2_vlk[v][k] != 0xFFu)
-                    F2_VROW(v)[k] = (u16)(f2_vlk[v][k] << 8);
+                    row[k] = (u16)(f2_vlk[v][k] << 8);
     }
 }
 
@@ -347,8 +432,8 @@ static u32 hi(u16 c, u32 top)                   /* a cell's knob, clamped to TOP
  * design.pack_slot:
  *   w0 = FREQ (15 bits) | RES << 15 | G << 22 | RSET << 29 | BW.RT << 30
  *   w1 = ENV | KEY.T << 7 | DRIV << 14 | MIX << 21 | TYPE << 28
- *   w2 = ATK | DEC << 7 | SUS << 14 | REL << 21      (ANALOG: ATK DEC FRQ2 RES2)
- *   w3 = DEL | BASE << 7 | WDTH << 14                (ANALOG: MOD2 in DEL's place) */
+ *   w2 = ATK | DEC << 7 | SUS << 14 | REL << 21      (ANALOG: ATK DEC; SUS REL unread, FRQ2 RES2 until 2026-12-20)
+ *   w3 = DEL | BASE << 7 | WDTH << 14                (ANALOG: DEL its delay, MOD2 until 2026-12-20) */
 void f2_frame(const u16 *krow)
 {
     phase ^= 1;
@@ -359,8 +444,9 @@ void f2_frame(const u16 *krow)
         f2_prep(kit + 52u);
     }
     u32 v0 = phase ? 8u : 0u, on = 0, par = 0, changed = 0;
-    for (u32 v = v0; v < v0 + 8u; v++) {
-        const u16 *c = F2_VROW(v);              /* (sram-p0) the knob row: the SET, the routes added if any */
+    const u16 *c = F2_VROW(v0);                 /* (sram-p0) the knob rows: the SET, the routes added if any;
+                                                 * (cpucut2) a pointer stepped, was a multiply a voice */
+    for (u32 v = v0; v < v0 + 8u; v++, c += SP_B_CELLS) {
         u32 t = f2_vtrack[v];
         u32 w0 = 0, w1 = 0, w2 = 0, w3 = 0;
         if (t < 16u) {

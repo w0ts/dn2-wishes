@@ -212,12 +212,13 @@ def play(a, para: int, keys=KEYS, unison: int = 0) -> dict:
         PA = importlib.import_module("dnfw.engines.analog2.para")   # shadow's (its block's "pitch" word, its owner, place)
         pitch = {v: c.dsp_floats(NOTE_CELLS + 4 * v, 1)[0] for v in range(16)}
         shadows = []
-        for b in range(PA.POOL_N):
-            meta = c.dsp_word(PA.block_at(b) + 4 * PA.META)
+        pool = c.dsp_word(PA.POOLP)          # (2026-12-18: an area of ANALOG 2's and JUNO's lamps; 0: neither LIVE)
+        for b in range(PA.POOL_N if pool else 0):
+            meta = c.dsp_word(pool + PA.BLOCK * b + 4 * PA.META)
             if meta & PA.M_USE:
                 off = (meta >> PA.M_OFF) & 0xFF
                 shadows.append({"slot": meta & 15, "off": off - 256 if off & 0x80 else off,
-                                "pitch": c.dsp_floats(PA.block_at(b) + 4 * VW_PITCH, 1)[0]})
+                                "pitch": c.dsp_floats(pool + PA.BLOCK * b + 4 * VW_PITCH, 1)[0]})
     for code in reversed(keys):
         ch, bit = key(code)
         down[ch] &= ~(1 << bit)

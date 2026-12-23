@@ -58,11 +58,14 @@ BUS0_RING = 0x82800000                            # the bus's FDN8 instance 0's 
 assert DIFF_HI - DIFF_LO + 1 <= DIFF_WORDS and D.RING_WORDS % DIFF_WORDS == 0
 assert DIFF_SEND_L2 % (4 * DIFF_WORDS) == 0 and DIFF_BUS0_L2 + 4 * DIFF_WORDS <= 0x200A6550   # aligned; the allotment
 # 2026-11-21 (fx-fast; the User: 28 KB of the reserve above PARA's pool): the bus instances 1..7's diffusers in L2 rings
-# of their own too, instance k at DIFF_BUSK_L2 + 4 KB (k - 1), 0x200EE000..0x200F5000 (20 KB of the reserve stay free)
-DIFF_BUSK_L2 = 0x200EE000
+# of their own too, instance k at DIFF_BUSK_L2 + 4 KB (k - 1). 2026-12-18 (the DSP room, option 4): an area of FDN8's own
+# lamp (dnfw.waverider.loader.unit_areas: area 0, cleared by the loader), so the code names it at its link address and the
+# loader moves the reference to the place it grants
+DIFF_BUSK_L2 = 0x90000000                         # (dnfw.waverider.reloc.area_link(0))
 BUS_RING_STRIDE, BUS_INSTANCES = 0x80000, 8      # (dnfw.inserts.design FDN8_RING_STRIDE, FDN8_INSTANCES)
 DIFF_BUSK_END = DIFF_BUSK_L2 + 4 * DIFF_WORDS * (BUS_INSTANCES - 1)
-assert DIFF_BUSK_L2 % (4 * DIFF_WORDS) == 0 and DIFF_BUSK_END <= 0x200F5000
+DIFF_BUSK_BYTES, DIFF_BUSK_ALIGN = DIFF_BUSK_END - DIFF_BUSK_L2, 12      # (4 KB: the mask and base around an access)
+assert 4 * DIFF_WORDS == 1 << DIFF_BUSK_ALIGN
 assert BUS_RING_STRIDE == 4 * DIFF_WORDS << 7    # (the instance's ring offset >> 7 is its 4 KB diffuser ring offset)
 
 # 2026-11-22 (HALF, the bus inserts' FDN8): the words an instance keeps from block to block first (PERSIST; the bus
@@ -103,7 +106,7 @@ assert VT3 + 4 * NV <= STATE + STATE_BYTES
 # FDN8 instances' stores (dnfw.inserts.bus.FD_L1, 8 x DYN_WORDS words from 0x2E4050), before 0x2E5400
 BUF_L1 = 0x2E4050 + 4 * 8 * DYN_WORDS
 BUF_L1 = (BUF_L1 + 15) & ~15
-BUF_L1_END = 0x2E5400
+BUF_L1_END = 0x2E5200                   # (0x2E5400 until 2026-12-18: dsp.WIDE_LOOKUP_DM)
 
 
 def variant_words(v: int) -> list[int]:
@@ -829,13 +832,15 @@ def diff_ring(p: Prog) -> None:
     p.st(C["dbase"], 1)
 
     def fdn():
-        def bus():                               # R2: k x 4 KB from the instance's ring
-            p.iconst(2, BUS0_RING)
+        def bus():                               # R2: (k - 1) x 4 KB from the instance's ring; instance 0: below 0
+            p.iconst(2, BUS0_RING + BUS_RING_STRIDE)
             p.iop(2, 1, "-", 2)
-            p.lsh(2, 2, -7)
-            p.iconst(12, DIFF_BUSK_L2 - 4 * DIFF_WORDS)
-            p.iop(0, 12, "+", 2)
-            p.ifz(2, "EQ", lambda: p.iconst(0, DIFF_BUS0_L2))
+
+            def busk():
+                p.lsh(2, 2, -7)
+                p.iconst(12, DIFF_BUSK_L2)
+                p.iop(0, 12, "+", 2)
+            p.ifz(2, "LT", lambda: p.iconst(0, DIFF_BUS0_L2), busk)
         p.iconst(2, RING)
         p.if_(1, "EQ", 2, lambda: p.iconst(0, DIFF_SEND_L2), bus, kind="i")
         p.st(C["dbase"], 0)
@@ -870,8 +875,9 @@ def silence(p: Prog) -> None:
     p.loop_hw(D.BLOCK, zero, cnt=11)
 
 
-def clearing(p: Prog) -> None:
-    """a block of the type switched to's clearing, then the wet silent: FDN8 / LONG ref.WIN[type] words of the ring's
+def clearing(p: Prog, stock_only: bool = False) -> None:
+    """(STOCK_ONLY: the stock buffers' alone, the type being stock: fdn8.asm's, family 6)
+    a block of the type switched to's clearing, then the wet silent: FDN8 / LONG ref.WIN[type] words of the ring's
     window (ref.WINDOW_CLEAR, 2026-11-21: from p rounded down to 16 words, C['pos'] on, each 16-word group's address
     masked, so it wraps round the ring's end; until then the whole ring from its start, CHUNK words a block), the stock
     buffers CHUNK words (pos / CHUNK's chunk). One store loop: R13 the base, R2 the offset (bytes), R9 its mask"""
@@ -905,7 +911,10 @@ def clearing(p: Prog) -> None:
         p.iconst(2, 0)
         p.iconst(9, -1)
         p.iconst(14, R.CHUNK)
-    p.ifz(1, "NE", fdn, stock)
+    if stock_only:
+        stock()
+    else:
+        p.ifz(1, "NE", fdn, stock)
     p.lsh(11, 14, -4)
     p.fconst(0, 0.0)
 
@@ -1055,6 +1064,22 @@ def ret(p: Prog) -> None:
     p.e("NOP;")
 
 
+def _go_stock(p: Prog) -> None:
+    restore(p)
+    if p.run:
+        p.mem.put(C["went"], 1)
+        return
+    p.jump_abs("", STOCK_REVERB, "the stock reverb, entered as the bus called it")
+
+
+def _to_pass(p: Prog) -> None:
+    restore(p)
+    if not p.run:
+        p.e("JUMP (M14, I12);", "back to the bus pass (dnfw.inserts.bus)")
+        p.e("NOP;", "(never run: the if's own jump follows, and BRANCH-WIN wants 3 parcels")
+        p.e("NOP;", " between two branches, scripts/gate_hwrules.py)")
+
+
 def send(p: Prog) -> None:
     """the bus's call (MODE 0): R8 and R12 as the bus passed them are in sv8 / sv12; the type asked for
     (a switch when it changed); the stock reverb, when it is the type and nothing is to be cleared"""
@@ -1072,16 +1097,9 @@ def send(p: Prog) -> None:
     p.ld(2, C["cur"])
     p.if_(1, "NE", 2, lambda: switch(p), kind="i")
 
-    def go_stock():
-        restore(p)
-        if p.run:
-            p.mem.put(C["went"], 1)
-            return
-        p.jump_abs("", STOCK_REVERB, "the stock reverb, entered as the bus called it")
-
     def no_clear():
         p.ld(1, C["cur"])
-        p.ifz(1, "EQ", go_stock)
+        p.ifz(1, "EQ", lambda: _go_stock(p))
     p.ld(0, C["clr"])
     p.ifz(0, "EQ", no_clear)
 
@@ -1108,17 +1126,102 @@ def entry(p: Prog) -> None:
     p.ld(0, C["clr"])
     p.ifz(0, "NE", lambda: clearing(p), lambda: fdn8_block(p))
     p.ld(0, C["im"])
+    p.ifz(0, "NE", lambda: _to_pass(p), lambda: ret(p))
 
-    def to_pass():
-        restore(p)
-        if not p.run:
-            p.e("JUMP (M14, I12);", "back to the bus pass (dnfw.inserts.bus)")
-            p.e("NOP;", "(never run: the if's own jump follows, and BRANCH-WIN wants 3 parcels")
-            p.e("NOP;", " between two branches, scripts/gate_hwrules.py)")
-    p.ifz(0, "NE", to_pass, lambda: ret(p))
+
+# -- 2.0 stage 4 family 6: FDN8 a genie (docs/design/dsp-load/plugins.md 10.4.6) ------------------------------------------
+# fdn8.asm keeps wr_fdn8's entry (every register saved), its genie table's one entry (wr_fdn_gt_fdn8_run, a 48-bit JUMP: to
+# wr_fdn_gnone as built, to the unit's entry once the loader made it LIVE) and wr_fdn_gnone (absent: the send plays the
+# stock reverb, the User's default). The unit (u_fdn8.asm, dnfw.waverider.loader BUS_UNITS) is the whole program after the
+# saves: the send's TYPE, the instances, the clearing, the block, the registers back, the way out. Both work on the same
+# words (STATE, in the base's L1), so a unit that comes or goes between two blocks finds the send's state as it stands
+GNONE = "wr_fdn_gnone"
+
+
+def absent(p: Prog) -> None:
+    """after save(), the unit not LIVE. The send (MODE 0): the stock reverb, whatever TYPE asks; our type still the send's
+    (the unit left, or never came back): as the switch to stock, its buffers cleared first (a clearing the unit began goes on
+    here). An instance (MODE 1; the bus pass does not call one while the unit is not LIVE, inserts.bus.live): straight back"""
+    if p.run:
+        p.mem.put(C["went"], 0)
+    p.ld(0, C["mode"])
+    p.iconst(1, 0)
+    p.st(C["mode"], 1)
+
+    def to_stock():
+        p.iconst(0, 0)
+        p.st(C["cur"], 0)
+        p.st(C["pos"], 0)
+        p.iconst(0, R.STOCK_WORDS)
+        p.st(C["clr"], 0)
+
+    def the_send():
+        p.ld(0, C["sv12"])
+        p.st(C["io"], 0)
+        p.ld(2, C["cur"])
+        p.ifz(2, "NE", to_stock)
+        p.ld(0, C["clr"])
+        p.ifz(0, "EQ", lambda: _go_stock(p))
+        if p.run and p.mem.get(C["went"]) == 1:
+            return
+        clearing(p, stock_only=True)
+        ret(p)
+    p.ifz(0, "NE", lambda: _to_pass(p), the_send)
+
+
+def host_program() -> str:
+    """fdn8.asm as FDN8's genie host: the entry, the genie table (reached by falling through), wr_fdn_gnone"""
+    from ..perc import flow as _FLOW
+    from ..waverider import loader as LD
+    p = Prog("emit", prefix="fdh")
+    p.raw("// fdn8.asm -- FDN8 in the stock reverb's slot: its entry and genie table (docs/design/effects/fdn8.md; the engine is")
+    p.raw("// the unit u_fdn8). GENERATED by scripts/gen_fdn8_asm.py from dnfw.fdn8.program; do not edit by hand.")
+    p.raw("")
+    p.raw(".SECTION/PM seg_pmco;")
+    p.raw("")
+    p.raw(".GLOBAL wr_fdn8.;")
+    p.raw("wr_fdn8.:")
+    save(p)
+    LD.fall_table(p, "fdn8", GNONE)
+    absent(p)
+    p.emit_subs()
+    p.raw(".wr_fdn8..end:")
+    p.raw("      .type wr_fdn8.,STT_FUNC;")
+    return _FLOW.fold_text(p.text())
+
+
+def unit_program() -> str:
+    """u_fdn8.asm: FDN8, entered from fdn8.asm's genie table with every register saved"""
+    from ..perc import flow as _FLOW
+    from ..waverider import loader as LD
+    name = LD.ins_entry_label("FDN8", "run")
+    p = Prog("emit", prefix="fd")
+    p.raw("// u_fdn8.asm -- FDN8 as a genie's unit (dnfw.waverider.loader BUS_UNITS). GENERATED by scripts/gen_fdn8_asm.py from")
+    p.raw("// dnfw.fdn8.program; do not edit by hand.")
+    p.raw("")
+    p.raw(".SECTION/PM seg_pmco;")
+    p.raw("")
+    p.raw(f".GLOBAL {name}.;")
+    p.raw(f"{name}.:")
+    entry(p)
+    p.emit_subs()
+    p.raw(f".{name}..end:")
+    p.raw(f"      .type {name}.,STT_FUNC;")
+    return _FLOW.fold_text(p.text())
+
+
+def run_absent(mem: Mem, regs: dict[int, int]) -> tuple[str, Prog]:
+    """the model of a call with the unit not LIVE -> ('stock' | 'ours': a clearing block, the Prog)"""
+    p = Prog("run", mem=mem)
+    for k, v in regs.items():
+        p.r[k] = v & 0xFFFFFFFF
+    save(p)
+    absent(p)
+    return ("stock" if mem.get(C["went"]) == 1 else "ours"), p
 
 
 def program(prefix: str = "fd") -> str:
+    """the built-in form: one object, the engine after its entry (no genie)"""
     p = Prog("emit", prefix=prefix)
     p.raw("// fdn8.asm -- FDN8 in the stock reverb's slot (docs/design/effects/fdn8.md). GENERATED by")
     p.raw("// scripts/gen_fdn8_asm.py from dnfw.fdn8.program; do not edit by hand.")

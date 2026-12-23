@@ -95,6 +95,7 @@ BLB, BLB_END = 0x6F0800, 0x6F0800 + 2 * 64 * 464   # .. and 64..127
 DM = 0x5FFC00                                  # v0.69.2: the move record (dmove.c), never erased
 WSET = 0x5FFD00                                # 2026-11-25: Wishes' own settings (jump.c), one sector
 TUNE, TUNE_END = 0x6E0400, 0x6E0500            # 2026-12-10: the microtuning records (DN2T, tune.c), erased since
+RCL, RCL_END = 0x5EF200, 0x5EFA02               # 2026-12-18: a recalled project in no slot (DN2R, recall/unsaved.c)
 PERF, PERF_END = 0x6E0500, 0x6E0600            # 2026-12-10: the PERFORM records (DN2P, perf.c), erased since
 INS_MARK = INS_END                             # the inserts' move mark (DN2M), never erased (as the move record DM)
 # 2026-12-10, from the registry (dnfw.multitone.mtfw): what ERASE THIS FIRMWARE'S DATA must not name
@@ -137,7 +138,7 @@ def regions(dev):
     # 2026-12-10: + the microtuning and PERFORM records (DN2T, DN2P)
     return [(POOL0, POOL_END), (PL0, PL_END), (SB, SB + 1), (INS0, INS_END), (DN7C, DN7C_END), (WS, WS_END),
             (S7, S7_END), (BLA, BLA_END), (BLB, BLB_END), (SET, SET + 1), (WSET, WSET + 1), (TUNE, TUNE_END),
-            (PERF, PERF_END)]
+            (PERF, PERF_END), (RCL, RCL_END)]
 
 
 def registry_formats():
@@ -408,9 +409,9 @@ def fill(disk, rng):
         return bytes(rng.randrange(1, 255) for _ in range(512))
     mod = [POOL0, POOL0 + 1, POOL0 + 2, POOL0 + 777, 0x6C8000, PL0, PL0 + 1, PL0 + 2, 0x6D00FF, 0x6D0100, 0x6D0101,
            0x6D0100 + 256 * 7, 0x6D0100 + 256 * 257, 0x6E02FF, SB, INS0, INS0 + 1, INS0 + 256, INS_END - 1, DN7C, DN7C + 1, DN7C_END - 1, WS, WS + 1, WS + 0x7777, WS_END - 1, S7, S7 + 1, S7 + 1176, S7_END - 1, BLA, BLA + 1, BLA + 464, BLA_END - 1, BLB, BLB + 465, BLB_END - 1, SET,
-           TUNE, TUNE + 1, TUNE + 129, TUNE_END - 1, PERF, PERF + 1, PERF + 77, PERF_END - 1]   # (2026-12-10: + DN2T, DN2P)
+           TUNE, TUNE + 1, TUNE + 129, TUNE_END - 1, PERF, PERF + 1, PERF + 77, PERF_END - 1, RCL, RCL + 1, RCL + 2, RCL_END - 1]   # (2026-12-10: + DN2T, DN2P)
     mod += [rng.randrange(POOL0, POOL_END) for _ in range(60)]
-    other = [0x0, 0x800, 0x1000, 0x2000, 0x58000, 0x457FFF, 0x458000, 0x500000, 0x5D7FFF, S7_END, 0x5EFFFF, 0x5F0000, 0x5FE7FF, INS0 - 1,
+    other = [0x0, 0x800, 0x1000, 0x2000, 0x58000, 0x457FFF, 0x458000, 0x500000, 0x5D7FFF, S7_END, RCL - 1, RCL_END, 0x5EFFFF, 0x5F0000, 0x5FE7FF, INS0 - 1,
              INS_END, DN7C - 1, DN7C_END, SB - 1, SB + 1, DM, 0x5FFFFF, 0x6C8001, 0x6CFFFF, 0x6E0300, 0x6E03FF, BLA_END, 0x6EFFFF, 0x6F0701, 0x6F07FF, 0x6FF001, 0x6FF7FF, 0x6FF805, 0x6FFFFF]
     # 2026-11-28: the library stays (shared: the samples), headers, extension, folders and frames
     other += [XA, XA + 1, XA + 1792, HI, HI + 4, LIB0, LIB0 + 1, LIB0 + 256, 0x700104, LIB_DATA, LIB_DATA + 1,

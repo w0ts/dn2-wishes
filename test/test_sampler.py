@@ -14,7 +14,7 @@ import pytest
 
 from dnfw.perc import machines as PM
 from dnfw.perc.dsl import flt
-from dnfw.perc.dsl import Mem
+from dnfw.perc.dsl import Mem, s32
 from dnfw.dt2 import reader as DR
 from dnfw.sampler import live as SL
 from dnfw.sampler import machines as SM
@@ -580,7 +580,7 @@ def test_verify_sums_a_word_range_and_reports_it():
     a = h.L.pool + SM.CMD_OFFSET
     for k, w in enumerate((4, SM.CMD_VERIFY, 0x5000, n, 0, 0)):
         h.mem.put(a + 4 * k, w)
-    for b in range(4):
+    for b in range(-(-n // SM.VERIFY_CHUNK) + 1):       # a chunk a block (audit F34: 256 words since v1.07)
         h.block(ONE, recorder=True)
     st = h.status()
     sa = sb = 0
@@ -610,9 +610,9 @@ def test_v034_scan_counts_the_non_finite_words_of_any_range():
         h.mem.put(a + 4 * k, w)
     h.block(ONE, recorder=True)
     st = h.status()
-    assert st[14] == 0, "not done after one block (1024 words a block)"
-    h.block(ONE, recorder=True)
-    h.block(ONE, recorder=True)
+    assert st[14] == 0, "not done after one block (VERIFY_CHUNK words a block)"
+    for _ in range(n // SM.VERIFY_CHUNK):
+        h.block(ONE, recorder=True)
     st = h.status()
     assert st[14] == 9, "done: the command's sequence"
     assert st[10] | st[11] << 16 == 3, "three non-finite words"
@@ -620,8 +620,8 @@ def test_v034_scan_counts_the_non_finite_words_of_any_range():
     # a clean range: none, the first index SCAN_NONE
     for k, w in enumerate((10, SM.CMD_SCAN, base, 512, 0, 0)):
         h.mem.put(a + 4 * k, w)
-    h.block(ONE, recorder=True)
-    h.block(ONE, recorder=True)
+    for _ in range(-(-512 // SM.VERIFY_CHUNK) + 1):
+        h.block(ONE, recorder=True)
     st = h.status()
     assert st[14] == 10 and st[10] | st[11] << 16 == 0 and st[12] | st[13] << 16 == SM.SCAN_NONE
 
@@ -915,7 +915,8 @@ def test_v023_slices_made_on_the_instrument_come_from_the_slice_area():
         nz = play(2 * (k + 1))
         assert abs(min(nz) - a / n) < 0.05 and abs(max(nz) - b / n) < 0.05, k
     assert SM.SLICE_AREA + SM.POOL_SLOTS * SM.SLICE_TABLE_BYTES <= SM.REC_END
-    assert SM.REC_OFFSET + SM.REC_BYTES == SM.BANK_AREA       # v0.65: then banks B..D's pages (docs/design/system/banks.md)
+    assert SM.REC_OFFSET + SM.REC_BYTES == SM.LIB_AREA        # 2026-12-20: then the lamps' store (plugins.md 3.7)
+    assert SM.LIB_AREA + SM.LIB_STORE == SM.BANK_AREA          # v0.65: then banks B..D's pages (docs/design/system/banks.md)
     assert SM.BANK_AREA + (SM.BANK_N - 1) * SM.BANK_PAGE == SM.TABLE_AREA   # v0.26: then the tables the ColdFire sends
     assert SM.TABLE_AREA + SM.TABLE_ROOM == SM.SLICE_AREA and SM.TABLE_AREA <= SM.TABLE_READY < SM.SLICE_AREA
 
@@ -1201,3 +1202,42 @@ def test_v105_a_sample_voice_never_puts_a_nonfinite_or_runaway_sample_out():
 
 
 from dnfw.perc.program import OUT_LIMIT as PP_OUT_LIMIT  # noqa: E402
+
+
+def test_the_decimator_coefficients_are_read_from_l1_on_this_line():
+    """upstream v1.13 copies the decimator's c0..c3 from the tables in L2 to L1 once a voice block (DCOEF, SMP_DCOEF_L1;
+    its test test_v114_decimator_coefficients_in_l1_play_the_same_samples). This line has kept the decimator table
+    itself in L1 since v0.52 (SMP_DTAB_DM), so the copy is not taken (the merge of v1.13, 2026-12-21): DCOEF is None
+    and the reader's 'decim' table is SMP_DTAB_DM, inside the L1 region"""
+    from dnfw.waverider import dsp
+    L = SL.layout()
+    assert L.DCOEF is None
+    assert L.T["decim"] == dsp.SMP_DTAB_DM
+    assert dsp.REGION[0] <= dsp.SMP_DTAB_DM < dsp.REGION[1]
+    assert not hasattr(dsp, "SMP_DCOEF_L1")
+
+
+def _grid_bounds(slce, grid=127, slen=0, samp=4):
+    h = SL.Harness(0)
+    h.defaults()
+    for r, v in {SM.SAMP_REC: samp, SM.GRID_REC: grid, SM.SLICE_REC: slce, SM.SLEN_REC: slen}.items():
+        h.set(r, v)
+    h.block(SM.TYPE_OF["GRID"], 60.0, False)
+    h.block(SM.TYPE_OF["GRID"], 60.0, True)
+    base = h.L.state + P.STATE_STRIDE * h.t
+    word = lambda n: s32(h.mem.get(base + 4 * P.V[n]))
+    return word("lo"), word("hi"), word("frames")
+
+
+def test_v114_grid_slce_127_plays_the_64th_cell_and_cells_meet_exactly():
+    """v1.14 (kittito's 0.648, shared): SLCE 127 is cell 64 (126 is 63); a cell's bounds are floor(k frames / n),
+    so each cell ends where the next starts and the last ends at the sample's end"""
+    lo63, hi63, fr = _grid_bounds(126)
+    lo64, hi64, _ = _grid_bounds(127)
+    assert (lo63, hi63) == (62 * fr // 64, 63 * fr // 64)
+    assert (lo64, hi64) == (63 * fr // 64, fr)
+    lo1, hi1, _ = _grid_bounds(2)
+    lo2, _, _ = _grid_bounds(4)
+    assert lo1 == 0 and hi1 == lo2 == fr // 64
+    lo, hi, _ = _grid_bounds(127, slen=126)          # LEN 64 from the last cell: held at the end
+    assert (lo, hi) == (63 * fr // 64, fr)

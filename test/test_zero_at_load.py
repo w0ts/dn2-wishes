@@ -5,7 +5,7 @@ whatever was there before.
 
 Wishes' port (upstream v1.00 merge): upstream's words at our addresses (our Monomachine-scratch offsets are not in
 upstream's order: LASTS/AT/RUN at +0x2F00, GKEYS/GPEAKS/GKEY_NOW at +0x2E00, so each table is listed by its own
-size), and the words our own code documents as zero at load or at power-on: PARA's area (INIT, the pool's FREE),
+size), and the words our own code documents as zero at load or at power-on: PARA's area (POOLP, the pool's FREE),
 PERC's block clock and the hats' choke words, the velocity attenuations, the recorder's GAIN words, the inserts'
 skip counts and the debug monitor's staging block."""
 from dnfw.engines.analog2 import para as PARA
@@ -48,7 +48,7 @@ def _words() -> dict[str, int]:
         _table(w, name, s + off, n)
     _table(w, "LINK", dsp.SMP_LINK_DM, 0x500)                           # the fast link's scratch and packet
     # ours
-    _table(w, "PARA", PARA.AREA, 4 * PARA.WORDS)                        # ROLE, CSEQ, OWN, RROLE, INIT, FREE, ...
+    _table(w, "PARA", PARA.AREA, 4 * PARA.WORDS)                        # ROLE, CSEQ, OWN, RROLE, POOLP, FREE, ...
     _table(w, "REC_GAIN", dsp.REC_GAIN_DM, 8)
     _table(w, "INS_TSKIP", G.INS_TSKIP, 4 * G.INS_TSKIP_WORDS)
     _table(w, "MBX_DATA", dsp.MBX_DATA_DM, dsp.MBX_DATA_BYTES)

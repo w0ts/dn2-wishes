@@ -52,15 +52,17 @@ def setup(c, stock):
     from unicorn import UC_HOOK_CODE, UC_HOOK_MEM_READ, UcError
     from unicorn import m68k_const as K
     disk: dict[int, bytes] = {}
+    c.drive = disk                                      # (2026-12-19) sector -> its 512 bytes, for a script that puts something on it
 
     def blk(uc_, address, size, user):
         sp = uc.reg_read(K.UC_M68K_REG_A7)
         sector, n, buf = struct.unpack(">3I", bytes(uc.mem_read(sp + 4, 12)))
-        if address == J.BLK_READ:
-            uc.mem_write(buf, b"".join(disk.get(sector + k, bytes(512)) for k in range(n // 512)))
+        held = [disk.get(sector + k, bytes(512)) for k in range(-(-n // 512))]      # (2026-12-19) the last sector in part, too: a
+        if address == J.BLK_READ:                                                   # project image ends 4 bytes into one, its end mark
+            uc.mem_write(buf, b"".join(held)[:n])
         else:
-            data = bytes(uc.mem_read(buf, n))
-            for k in range(n // 512):
+            data = bytes(uc.mem_read(buf, n)) + b"".join(held)[n:]
+            for k in range(len(held)):
                 disk[sector + k] = data[512 * k:512 * k + 512]
     for va in (J.BLK_READ, J.BLK_WRITE):
         m.write(va, bytes.fromhex("70004e75"))
@@ -224,8 +226,8 @@ def main() -> int:
         if st != 4:
             fails.append(f"ERASE before LIVE ON: status {st}, not 4")
         st, d = rx(44, bytes([1, 1]))
-        if st != 0 or d[0] != 17 or len(d) != 131:
-            fails.append(f"LIVE ON: status {st}, protocol {d[:1].hex()} (17 expected), {len(d)} bytes (131 expected)")
+        if st != 0 or d[0] != 24 or len(d) != 131:
+            fails.append(f"LIVE ON: status {st}, protocol {d[:1].hex()} (24 expected), {len(d)} bytes (131 expected)")
         # (op 3 ADD and 4 REMOVE are STEP ops since stage 14, 29cba126; 5 / 6 are STEP MUTE's queue ops, which STEP refuses)
         for bad in (bytes([16, 0, 1, 0, 0, 0]), bytes([0, 0, 5, 0, 1, 1]), bytes([0, 0, 2, 128, 1, 1]),
                     bytes([0, 0, 2, 60, 0, 1]), bytes([0, 0, 2])):

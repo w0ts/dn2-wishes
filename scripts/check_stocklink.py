@@ -24,8 +24,13 @@ instructions each side ran, and the uncached (DDR alias) loads and stores.
           after garbage in both halves (the service interrupt), the SSI init's clear; the halves after every frame
   obbuild the mode-6 packet builder 0x40003118 (csrc/obfast): random receive halves, records, packet state and
           USB controller registers, three frames a trial, overlapping areas too
+  obcue   (2026-12-20) the same builder with a track cued in Overbridge mode (cue_route, a random track a trial): ours =
+          stock's bytes with the cued track's pair copied raw over channels 40 / 41 of every sample stock's loop made
+          (when asked), then the track's own channel zeroed (2026-12-21, asked or not)
   obin    the Overbridge input 0x40003376 (csrc/obfast): random USB receive descriptor chains and buffers, the state,
           three frames a trial, a buffer over the transmit half too
+  obbad   (2026-12-18) the same routine given broken blocks by the host: byte 0 of 8..127 and 0x80..0xff, alone and several
+          in a row, between good ones: the same bytes as stock given byte 0 as 7 or as 0, nothing written below the half
   rxclr   mode 6's receive-half clear (0x400279e8 .. 0x40027a10, csrc/stocklink skl_rxclr): the half H (2 KB) and
           the 84 B at 0x800053c0, random halves, SRAM and H; every register, the flags, the arguments left pushed
           (obin also covers csrc/obfast obf_clr, the Overbridge input's transmit-half clear, 2026-11-21)
@@ -68,6 +73,7 @@ SNIP = SCRATCH + 0x100                   # MAC snippets
 PERIPH = ((0xEC000000, 0xEC100000), (0xFC000000, 0xFD000000))
 RAM = ((0x40000000, 0x48000000), (0x4E000000, 0x50000000), (0x80000000, 0x80010000))
 TX, RX = 0x4E6E8100, 0x4E6E7100
+STAGE_AT, STAGE_N = 0x80002510, 1374 * 4              # (cfcpu) the DSPI staging, 1,374 PUSHR longs
 CNT_AT = 0x80002510 + 4 * 21 + 2        # 2026-11-26 (link-wd): the frame counter, entry 21's data half (frame bytes 42..43)
 # 2026-12-02 (reply2x, csrc/stocklink 10.): the reply's two buffers. Stock: eDMA 28 fills RB0, the link call copies it
 # into RB1, every reader reads RB1. Ours may have them swapped (skl_rpub = RB0, skl_rdst = RB1). Every comparison then
@@ -316,13 +322,13 @@ def rbytes(rng, n):
 # ---- 1. the SPI frame routine --------------------------------------------------------------------------------
 def check_fill(p: Pair, rng, n, neg=False):
     bad, counts = 0, [0, 0, 0, 0, 0]
-    if neg:                                              # a fault: the last entry's command left as 0x8001
+    if neg is True:                                           # a fault: the last entry's command left as 0x8001
         o = p.m[1]
         at = o.sym("skl_fill")
         code = bytes(o.uc.mem_read(at, 0x400))           # (2026-11-26: the link record before the fill)
-        k = code.find(bytes.fromhex("303c0801"))         # move.w #0x0801,%d0
+        k = code.find(bytes.fromhex("30bc0801"))         # move.w #0x0801,(%a0) (2026-12-22, cfcpu: laid once)
         assert k >= 0, "skl_fill: the last entry's command not found"
-        o.put(at + k, bytes.fromhex("303c8001"))
+        o.put(at + k, bytes.fromhex("30bc8001"))
     o = p.m[1]
     has_rec = "skl_pushes" in o.code["layout"]          # (2026-11-26: skl_fill's link record, csrc/stocklink)
     pushes0 = struct.unpack(">I", bytes(o.uc.mem_read(o.sym("skl_pushes"), 4)))[0] if has_rec else 0
@@ -330,10 +336,22 @@ def check_fill(p: Pair, rng, n, neg=False):
     has_cnt = "skl_fcount" in o.code["layout"]          # (2026-11-26, link-wd: the frame counter)
     has_wd = "skl_wd_run" in o.code["layout"]           # (2026-11-26, link-wd: the push watchdog; check_wd holds it)
     counted = 0
+    has_cmds = "skl_cmds" in o.code["layout"]           # (2026-12-22, cfcpu: the command halves laid, data only after)
+    kept = 0
     for t in range(n):
         if has_wd:                                       # (each trial alone: a run of 16 skips is check_wd's)
             o.put(o.sym("skl_wd_run"), bytes(4))
+        # (cfcpu) the staging's only writer is the routine itself: in most trials the staging is kept as the last
+        # trial left it in ours (put into both, so they start the same) and ours' skl_cmds as it left it; else the
+        # whole SRAM is random and ours' flag 0, as at a load. Negative control 'stale': the SRAM random, the flag 1.
+        keep = has_cmds and neg != "stale" and t > 0 and rng.random() < 0.7
+        stage = bytes(o.uc.mem_read(STAGE_AT, STAGE_N)) if keep else b""
         p.put(0x80000000, rbytes(rng, 0x10000))          # the SRAM: frame, staging, reply buffers
+        if keep:
+            p.put(STAGE_AT, stage)
+            kept += bool(o.long(o.sym("skl_cmds")))
+        elif has_cmds:
+            o.put(o.sym("skl_cmds"), struct.pack(">I", 1 if neg == "stale" else 0))
         p.phase(rng)                                     # (2026-12-02, reply2x: ours' roles at random)
         boot = rng.choice([2748, 2748, 2748, 2800, 2900, 2688, 1000, 0, rng.randrange(0, 4000)])
         p.put(0x42441958, struct.pack(">I", boot))
@@ -389,10 +407,12 @@ def check_fill(p: Pair, rng, n, neg=False):
             print(f"  fill: skl_pushes counted the {got} pushes made (of {n} trials)")
     if has_cnt and not neg:
         print(f"  fill: the frame counter checked on {counted} fast pushes (entry 21's data half, the one exception)")
+    if has_cmds and not neg:
+        print(f"  fill: {kept} trials began with the staging kept and its command halves laid (skl_cmds 1)")
     return bad, counts
 
 
-CHECKS["fill"] = (check_fill, [True])
+CHECKS["fill"] = (check_fill, [True, "stale"])
 
 
 def check_rcopy(p: Pair, rng, n, neg=False):
@@ -687,6 +707,8 @@ def _usbwin_setup(sym, m, rng):
         m.put(0x4058EE74, struct.pack(">I", rng.getrandbits(32)))
     elif sym == "usbfs_in_rate":
         m.put(0x40287A84, struct.pack(">I", rng.getrandbits(32)))
+    elif sym == "usbfs_mode_hook":                       # (2026-12-18) the mode before: 6 with no host sync too (the words of
+        m.put(0x4058F2A8, struct.pack(">I", rng.choice([2, 5, 6, 6])))   # the hold are 0; the hold itself: emu_usb_tmp.py host)
     elif sym == "usbfs_silent":                          # (2026-12-05) the fill returns at once (no stream): the clear and the calls
         m.put(0x4058EEE8, bytes(4))
 
@@ -708,6 +730,10 @@ def check_usbwin(p: Pair, rng, n, neg=False):
             regs = [rng.getrandbits(32) for _ in range(15)]
             words = {a: rng.getrandbits(32) for a in (0x4058EED0, 0x40287A84, 0x40287A8C)}
             until = 0x40003B32 if sym == "usbfs_in_start" else va + ln
+            # hook M: on through stock's next instruction, which loads d0; d1, a0, a1 are free there (stock has just called its
+            # teardown, and goes on at 0x40006bc6, which reads none of them)
+            free = ("d1", "a0", "a1") if sym == "usbfs_mode_hook" else ()
+            until += 2 if free else 0
             for m in p.m:
                 m.begin()
                 for a, v in words.items():
@@ -717,7 +743,7 @@ def check_usbwin(p: Pair, rng, n, neg=False):
                 m.uc.reg_write(UC_M68K_REG_A7, STACK_TOP - 0x2000)
                 _usbwin_setup(sym, m, random.Random(t * 1000 + va))
                 m.run(va, until)
-            d = p.compare(f"usbwin {sym} trial {t}", sp_floor=STACK_TOP - 0x2000)
+            d = p.compare(f"usbwin {sym} trial {t}", regs_skip=free, sp_floor=STACK_TOP - 0x2000)
             if d:
                 bad += 1
                 if bad <= 5:
@@ -790,8 +816,8 @@ def ob_globals(p: Pair, rng):
         p.put(d + 7, bytes([0 if rng.random() < 0.9 else 0x80]))
         put(d + 48, buf)
         put(d + 52, 0x80009F00 + 64 * (i + 1) if i + 1 < n else 0)
-        p.put(buf, bytes([rng.randrange(1, 41), rng.randrange(256)]))
-        p.put(buf + 20, rbytes(rng, 40 * 32))
+        p.put(buf, bytes([rng.randrange(2 if i == 0 else 1, 8), rng.randrange(256)]))   # (1..7 frames: more or less than
+        p.put(buf + 20, rbytes(rng, 40 * 32))                # that is a broken block, check_obbad; the first's frames done below)
     put(0x40306264, 0x80009F00 if rng.random() < 0.95 else 0)
     put(0x40306260, 0x80009F00 + 64 * (n - 1))           # the chain's tail (0x40002eac appends there)
     put(0x40306294, rng.random() < 0.5)
@@ -801,6 +827,13 @@ def ob_globals(p: Pair, rng):
     put(0x40306014, 0 if rng.random() < 0.8 else rng.randrange(-2, 10))   # (> 0: frames skipped, no copy)
     put(0x40306254, rng.random() < 0.3)
     put(0x40306250, rng.randrange(0, 20))
+    if rng.random() < 0.12:                              # (2026-12-18) the first frame copied D = 2..30 B up, over itself,
+        done, buf = rng.randrange(0, 3), TX + rng.choice([0, 0x800])    # into the half's first slot; byte 0 before the
+        buf -= 32 + 32 * done + 2 * rng.randrange(1, 16)                 # half, so the copy leaves the block whole
+        p.put(buf, bytes([rng.randrange(done + 1, 8)]) + rbytes(rng, 255))
+        p.put(0x80009F00 + 7, b"\0")
+        for a, v in ((0x80009F00 + 48, buf), (0x40306264, 0x80009F00), (0x40306018, done), (0x40306014, 0), (0x40306274, 0)):
+            put(a, v)
     p.put(0xFC0B0140, rbytes(rng, 16 * 4))               # the USB controller's registers (0xfc0b0140..)
     p.put(0x80000000, bytes(0x800))                      # the endpoints' queue heads (0x401d0a4c: 0x80000000 + ..):
     if rng.random() < 0.3:                               # empty, or one queued transfer descriptor in our area
@@ -830,35 +863,19 @@ def ob_call(p: Pair, entry: int, args: tuple, tag: str, skip=()):
     return p.compare(tag, sp_floor=STACK_TOP - 0x2000, skip=skip)
 
 
-def check_obbuild(p: Pair, rng, n, neg=None, cache=False):
+def check_obbuild(p: Pair, rng, n, neg=None):
     """the mode-6 packet builder 0x40003118 (args: the receive half, the records, a header source or 0, the frames),
-    three frames a trial on the same state. CACHE (2026-11-29, check obcache): ours with the test channel's switch
-    OBCACHE on, the receive half's bytes also at its cached alias (the same DDR: Unicorn maps the two apart). What this
-    proves is the routine's logic and its bytes from the same DDR words; the cache's own behaviour (CPUSHL by physical
-    address, the line fills) is the hardware's, outside any emulator here: the DN2 A/B and its link_capture check it"""
+    three frames a trial on the same state. (The cached receive path, check obcache, was removed on 2026-12-22: on the
+    DN2 it cost more than it saved, 89.1 % busy against 86.0 %.)"""
     bad, counts = 0, [0, 0, 0, 0, 0]
     runs = ob_count(p.m[1], "obf_build_pair")
-    pushed = [0]
-    if cache:
-        at = p.m[1].sym("obf_build_pair")
-        code = bytes(p.m[1].uc.mem_read(at, 0x300))
-        t = code.find(bytes.fromhex("4ab9"))             # tst.l OBCACHE: the switch's word (dt_sw + 12)
-        p.m[1].put(struct.unpack(">I", code[t + 2:t + 6])[0], struct.pack(">I", 1))
-        k = code.find(bytes.fromhex("f468"))             # the cached loop's first cpushl
-        if k < 0:
-            raise SystemExit("obcache: no cpushl in obf_build_pair (a build without item 2?)")
-        p.m[1].hooks[at + k] = lambda m: pushed.__setitem__(0, pushed[0] + 1)
-        if neg == "data":                                # a fault: the cached loop's records' last long not copied
-            code = bytes(p.m[1].uc.mem_read(at, 0x300))
-            j = code.find(bytes.fromhex("48ec003e0078"), k)
-            p.m[1].put(at + j, bytes.fromhex("48ec001e0078"))
-            neg = None
     if neg == "data":                                    # a fault: the records' last long not copied (2026-11-29:
-        ob_patch(p.m[1], "obf_build_pair", "48ec003e0078", "48ec001e0078")   # the straight samples, no test)
+        ob_patch(p.m[1], "obf_build_pair", "48e8001f0078", "48e8000f0078")   # the straight samples, no test;
+        # 2026-12-22, cfcpu: movem.l %d0-%d4,120(%a0), the frame in one movem)
     elif neg == "data_tested":                           # the same in the samples tested one by one
         ob_patch(p.m[1], "obf_build_pair", "48e9003e0040", "48e9001e0040")
     elif neg == "overlap":                               # a fault: copy 1's overlap test never true
-        ob_patch(p.m[1], "obf_build_pair", "0c8100000038", "0c8100000000")
+        ob_patch(p.m[1], "obf_build_pair", "7838b284", "7800b284")
     elif neg == "range":                                 # a fault: (2026-11-29) the call's D1 test takes D1 >= 0 as
         ob_patch(p.m[1], "obf_build_pair", "7a38", "7a00")   # clear of copy 1 (moveq #56 -> #0)
     for t in range(n):
@@ -876,9 +893,6 @@ def check_obbuild(p: Pair, rng, n, neg=None, cache=False):
             if rng.random() < 0.1:                       # a receive frame over the packet buffer: copy 1 overlaps
                 rx = here + rng.randrange(-60, 60) * 2
             hdr = rng.choice([0, 0, 0x80006000])
-            if cache:                                    # the alias holds what the uncached window holds (a count over
-                for m in p.m:                            # 32 frames reads past the half: the transmit window too)
-                    m.put(RX - 0x08000000, bytes(m.uc.mem_read(RX, 0x2000)))
             d = ob_call(p, 0x40003118, (rx, rec, hdr, rng.choice([32, 32, 32, 7, 0, rng.randrange(0, 41)])),
                         f"obbuild trial {t} frame {f}")
             if d:
@@ -891,20 +905,148 @@ def check_obbuild(p: Pair, rng, n, neg=None, cache=False):
             counts[2] += 1
             counts[3] += p.m[0].unc_w + p.m[0].unc_r
             counts[4] += p.m[1].unc_w + p.m[1].unc_r
-    print(f"  (obf_build_pair ran {runs[0]} times in these trials" + (f", its cached loop {pushed[0]} samples)" if cache
-                                                                         else ")"), flush=True)
-    if cache and not neg and pushed[0] == 0:
-        print("  obcache: the cached loop never ran")
+    print(f"  (obf_build_pair ran {runs[0]} times in these trials)", flush=True)
+    return bad, counts
+
+
+OB_LOOP_TOP = 0x40003264                                 # stock's sample loop top in the builder (a4 the entry, d7 < d3)
+OB_LOOP_OUT = 0x400032AE                                 # where stock's sample loop leaves (obf_build_pair's exit too)
+
+
+def ob_cue_word(t: int) -> int:
+    """the model of obf_cue's offsets for track T: L offset << 16 | R offset in a 140-byte Overbridge sample"""
+    lo = 9 + 8 * t if t < 6 else 56 + 6 * (t - 6)
+    return lo << 16 | (lo + 4 if t < 6 else lo + 3)
+
+
+def ob_cue_model(m: Machine, entries: list, word, asked: bool = True) -> None:
+    """the cue output (2026-12-20, csrc/obfast obf_cue) applied to stock's result at the end of each sample loop (one
+    a packet; a later packet's copies may read what an earlier one wrote): in each sample entry that loop made, in order,
+    when ASKED bytes 134..136 (channel 40) = the 3 bytes at L's offset, 137..139 (41) = the 3 at R's, then (2026-12-21,
+    asked or not) the 3 bytes at L's and at R's offset zeroed: the cued track's own channel silent; WORD None (asked, no
+    track routed): zeros on 40 / 41"""
+    for e in entries:
+        if word is None:
+            m.put(e + 134, bytes(6))
+            for i in range(134, 140):
+                m.writes[e + i] = 1
+            continue
+        if asked:
+            m.put(e + 134, bytes(m.uc.mem_read(e + (word >> 16), 3)))
+            m.put(e + 137, bytes(m.uc.mem_read(e + (word & 0xFFFF), 3)))
+            for i in range(134, 140):
+                m.writes[e + i] = 1
+        for off in (word >> 16, word & 0xFFFF):
+            m.put(e + off, bytes(3))
+            for i in range(3):
+                m.writes[e + off + i] = 1
+
+
+def check_obcue(p: Pair, rng, n, neg=None):
+    """(2026-12-20) the builder in Overbridge mode with the cue output asked or not (LIVE ON's LC_OBCUE in ours' lc_on,
+    other bits at random) and a track routed or not (cue_route, a random track): not asked, ours' memory = stock's,
+    a route or not; asked (or, 2026-12-21, the cue screen's USB ON: cue_usbon, at random), stock's with the model applied to every entry stock's loop made (its loop top's a4 while
+    d7 < d3): 40 / 41 the routed track's pair raw, or zeros with no route; every other byte stock's. Random receive
+    halves, records, packet state and counts, overlaps included, as obbuild"""
+    bad, counts = 0, [0, 0, 0, 0, 0]
+    o = p.m[1]
+    if any(k not in o.code["layout"] for k in ("cue_route", "lc_on")) or "obf_cue" not in o.code.get("c_text_symbols", {}):
+        print("  obcue: no cue_route / lc_on / obf_cue in this build")
+        return 1, counts
+    runs = ob_count(o, "obf_cue")
+    entries: list = []
+    has_usbon = "cue_usbon" in o.code["layout"]
+
+    cur = {"word": False, "asked": True}
+
+    def top(m):
+        if m.uc.reg_read(DREG[7]) & 0xFFFFFFFF < m.uc.reg_read(DREG[3]) & 0xFFFFFFFF:
+            entries.append(m.uc.reg_read(AREG[4]) & 0xFFFFFFFF)
+
+    def out(m):                                          # the loop's end: each loop's entries as obf_cue, at its end
+        if cur["word"] is not False:
+            ob_cue_model(m, entries, cur["word"], cur["asked"])
+        seen.extend(entries)
+        entries.clear()
+    seen: list = []
+    p.m[0].hooks[OB_LOOP_TOP] = top
+    p.m[0].hooks[OB_LOOP_OUT] = out
+    if neg == "byte":                                    # a fault: R's last byte to 138, not 139
+        ob_patch(o, "obf_cue", "1544008b", "1544008a")
+    elif neg == "count":                                 # a fault: every other sample left out (280 B a step)
+        ob_patch(o, "obf_cue", "4bed008c04830000008c", "4bed008c048300000118")
+    elif neg == "zero":                                  # a fault: the zeros' long at 132, not 136
+        ob_patch(o, "obf_cue", "42aa0088", "42aa0084")
+    elif neg == "flag":                                  # a fault: the flag's bit 4 (LC_APP), not 5
+        ob_patch(o, "obf_cue", "08020005", "08020004")
+    elif neg == "chan":                                  # (2026-12-21) a fault: the track channel's first byte kept
+        ob_patch(o, "obf_cue", "4213422b0001", "4e71422b0001")
+    elif neg == "swap":                                  # a fault: R's first byte to 134 (over L's), 137 left
+        ob_patch(o, "obf_cue", "15440089", "15440086")
+    for t in range(n):
+        p.put(0x80000000, rbytes(rng, 0x10000))
+        p.put(RX, rbytes(rng, 0x1000))
+        ob_globals(p, rng)
+        tr = rng.randrange(-4, 16)                       # (below 0: no track routed)
+        asked = rng.random() < 0.75 if neg != "flag" else rng.random() < 0.5
+        bits = rng.choice([0, 0x01, 0x02, 0x08, 0x10, 0x1F]) & ~0x20
+        o.put(o.sym("lc_on"), bytes([bits | (0x20 if asked else 0)]))
+        o.put(o.sym("cue_route"), struct.pack(">I", 0x100 | tr if tr >= 0 else 0))
+        usbon = has_usbon and neg != "flag" and rng.random() < 0.3   # (2026-12-21) the cue screen's USB ON asks too
+        if has_usbon:
+            o.put(o.sym("cue_usbon"), bytes([1 if usbon else 0]))
+        on = asked or usbon                              # (2026-12-21: a routed track's channel zeroed asked or not)
+        word = (ob_cue_word(tr) if tr >= 0 else None) if on else (ob_cue_word(tr) if tr >= 0 else False)
+        if neg == "zero":
+            word = None if on else False
+            o.put(o.sym("cue_route"), bytes(4))
+        for f in range(3):
+            h = rng.randrange(2)
+            buf = p.m[0].long(0x40306020) or 0x80008C00
+            here = buf + 20 + 140 * p.m[0].long(0x40306024)
+            rec = 0x800053C0
+            if rng.random() < 0.15:
+                rec = here + 56 + rng.randrange(-100, 100) * 2
+            rx = RX + 0x800 * h
+            if rng.random() < 0.1:
+                rx = here + rng.randrange(-60, 60) * 2
+            hdr = rng.choice([0, 0, 0x80006000])
+            args = (rx, rec, hdr, rng.choice([32, 32, 32, 7, 0, rng.randrange(0, 41)]))
+            entries.clear()
+            seen.clear()
+            cur["word"] = word
+            cur["asked"] = on
+            sp = STACK_TOP - 0x2000
+            for m in p.m:
+                m.begin()
+                m.put(sp, struct.pack(">I" + "I" * len(args), HALT, *args))
+                for r in DREG + AREG[:7]:
+                    m.uc.reg_write(r, 0x55550000 + r)
+                m.uc.reg_write(UC_M68K_REG_SR, 0x2500)
+                m.uc.reg_write(UC_M68K_REG_A7, sp)
+                m.run(0x40003118, HALT)
+            d = p.compare(f"obcue trial {t} frame {f} (asked {asked}, usb {usbon}, track {tr + 1 if tr >= 0 else None}, "
+                          f"{len(seen)} samples)",
+                          sp_floor=STACK_TOP - 0x2000)
+            if d:
+                bad += 1
+                if bad <= 5:
+                    print("  " + "\n  ".join(d))
+                break
+            counts[0] += p.m[0].count
+            counts[1] += p.m[1].count
+            counts[2] += 1
+            counts[3] += p.m[0].unc_w + p.m[0].unc_r
+            counts[4] += p.m[1].unc_w + p.m[1].unc_r
+    print(f"  (obf_cue ran {runs[0]} times in these trials)", flush=True)
+    if not neg and runs[0] == 0:
+        print("  obcue: the cue output never ran")
         bad += 1
     return bad, counts
 
 
-def check_obcache(p: Pair, rng, n, neg=None):
-    return check_obbuild(p, rng, n, neg, cache=True)
-
-
 CHECKS["obbuild"] = (check_obbuild, ["data", "data_tested", "overlap", "range"])
-CHECKS["obcache"] = (check_obcache, ["data"])
+CHECKS["obcue"] = (check_obcue, ["byte", "count", "swap", "zero", "flag", "chan"])
 
 
 OB_RING, OB_RING_A = 0x80008C00, 0x80008C00 + 12 * 1012   # stock's packet buffers; (round 2 B) the 12th's end
@@ -991,7 +1133,12 @@ def check_obin(p: Pair, rng, n, neg=None):
     """the Overbridge input 0x40003376 (args: the transmit half, a status pointer or 0, a position pointer or 0, the
     frames), three frames a trial on the same state"""
     bad, counts = 0, [0, 0, 0, 0, 0]
-    runs = ob_count(p.m[1], "obf_in_loop")
+    runs, broken = ob_count(p.m[1], "obf_in_loop"), [0, 0]
+
+    def byte0(m):                                        # (2026-12-18) stock at its byte 0 - done (d0; d1 done): a block no
+        left, done = (m.uc.reg_read(r) & 0xFFFFFFFF for r in DREG[:2])      # host sends (a copy over the block's own byte 0,
+        broken[0] |= left >> 31 or left + done > 7       # the areas overlap): ours differs on purpose, judged by check_obbad
+    p.m[0].hooks[0x40003450] = byte0
     if neg == "data":                                    # a fault: a frame's last long not copied (the straight frames)
         ob_patch(p.m[1], "obf_in_loop", "48d50f0f", "48d5070f")
     elif neg == "data_tested":                           # the same in the frames tested one by one (the store after
@@ -1013,7 +1160,11 @@ def check_obin(p: Pair, rng, n, neg=None):
             h = rng.randrange(2)
             args = (TX + 0x800 * h, rng.choice([0, 0x80006100]), rng.choice([0, 0x80006200]),
                     rng.choice([32, 32, 32, 7, 0, rng.randrange(0, 41)]))
+            broken[0] = 0
             d = ob_call(p, 0x40003376, args, f"obin trial {t} frame {f}")
+            if broken[0]:
+                broken[1] += 1
+                break
             if d:
                 bad += 1
                 if bad <= 5:
@@ -1024,11 +1175,86 @@ def check_obin(p: Pair, rng, n, neg=None):
             counts[2] += 1
             counts[3] += p.m[0].unc_w + p.m[0].unc_r
             counts[4] += p.m[1].unc_w + p.m[1].unc_r
-    print(f"  (obf_in_loop ran {runs[0]} times in these trials)", flush=True)
+    print(f"  (obf_in_loop ran {runs[0]} times in these trials; {broken[1]} ended early, at a broken block)", flush=True)
+    if broken[1] > n // 10:
+        raise SystemExit(f"obin: {broken[1]} of {n} trials met a broken block: too few judged")
     return bad, counts
 
 
 CHECKS["obin"] = (check_obin, ["data", "data_tested", "overlap", "range", "clear"])
+
+
+def check_obbad(p: Pair, rng, n, neg=None):
+    """the Overbridge input given broken blocks (2026-12-18): stock's ring of 16 descriptors and 256 B blocks, twelve of them
+    filled, some with a byte 0 no block can have; ours gets them as they are, main (stock's loop) with byte 0 as 0 (0x80 and
+    above) or 7 (8..127). Four periods of 32 frames: every byte the same but the blocks' byte 0 itself (and d0 at the end,
+    the byte 0 read last: the only caller, 0x4002602a, does not read it), so the good blocks after a broken one arrive whole; and ours writes nothing in the 8 KB below the half"""
+    bad, counts = 0, [0, 0, 0, 0, 0]
+    if neg == "below":                                   # a fault: a count below 0 leaves the loop as in stock
+        ob_patch(p.m[1], "obf_bad", "78002007", "4e712007")
+    elif neg == "past":                                  # a fault: no block ever too long
+        at = p.m[1].sym("obf_in_loop")                   # (asr.l #8,%d0 ; bne.w: the branch never taken)
+        k = bytes(p.m[1].uc.mem_read(at, 0x60)).index(bytes.fromhex("e0806600"))
+        p.m[1].put(at + k + 2, bytes.fromhex("4e714e71"))
+    dtd, buf, filled = (lambda i: 0x80008800 + 64 * (i % 16)), (lambda i: 0x8000CB40 + 256 * (i % 16)), 12
+    heads = {buf(i) for i in range(16)}
+
+    def put(a, v):
+        p.put(a, struct.pack(">I", v & 0xFFFFFFFF))
+    for t in range(n):
+        p.put(0x80000000, rbytes(rng, 0x10000))
+        p.put(TX - 0x2000, rbytes(rng, 0x3000))
+        ob_globals(p, rng)
+        kinds = [rng.choice(["good", "good", "low", "high"]) for _ in range(filled)]
+        if t < 3 * 16:                                   # the named ones first: 0x80, 0xc0, 0xff, one to four in a row
+            run = t // 3 % 4 + 1
+            kinds = ["good"] + [(0x80, 0xC0, 0xFF)[t % 3]] * run + ["good"] * (filled - 1 - run)
+        for i, kind in enumerate(kinds):
+            raw = kind if isinstance(kind, int) else {"good": rng.randrange(1, 8), "low": rng.randrange(0x80, 0x100),
+                                                      "high": rng.randrange(8, 0x80)}[kind]
+            for m, b0 in ((p.m[0], 0 if raw > 127 else min(raw, 7)), (p.m[1], raw)):
+                m.put(buf(i), bytes([b0]))
+            p.put(buf(i) + 1, bytes([rng.choice([0xFF, rng.randrange(28)])]))
+            p.put(dtd(i) + 7, b"\0")
+            put(dtd(i) + 48, buf(i))
+            put(dtd(i) + 52, dtd(i + 1) if i + 1 < filled else 0)
+        for a, v in ((0x40306264, dtd(0)), (0x40306260, dtd(filled - 1)), (0x40306034, filled), (0x40306030, filled),
+                     (0x40306018, 0), (0x40306014, 0), (0x40306274, 0), (0x4030627C, 0), (0x40306294, 1)):
+            put(a, v)
+        held = None                                      # the writes of a period whose end ours' block waits past
+        for f in range(4):
+            args = (TX + 0x800 * (f & 1), 0x80006100, 0x80006200, 32)
+            d = ob_call(p, 0x40003376, args, f"obbad trial {t} period {f}", skip=heads)
+            last = [m.uc.reg_read(DREG[0]) & 0xFFFFFFFF for m in p.m]
+            if last[0] == 7 and 7 < last[1] < 0x80:      # (d0 at the end: a block of 8..127 the periods' end cut: its byte 0 as it came)
+                d = [x for x in d if ": d0 main 0x7 ours" not in x]
+            low = [a for a in p.m[1].writes if TX - 0x2000 <= a < TX]
+            if held:                                     # this period and the one before it as one
+                for m, (w, pw) in zip(p.m, held):
+                    m.writes.update(w)
+                    m.pwrites[:0] = pw
+                d = p.compare(f"obbad trial {t} periods {f - 1}, {f}", regs_skip=("d0", "d1", "a0", "a1"),
+                              sp_floor=STACK_TOP - 0x2000, skip=heads)
+                held = None
+            if [m.long(0x40306018) for m in p.m] == [0, 7] and f < 3:    # a block of 8..127, its 7th frame this
+                held = [(dict(m.writes), list(m.pwrites)) for m in p.m]  # period's last: ours ends it in the next
+                d = []
+            if low:
+                d.append(f"obbad trial {t} period {f}: {len(low)} bytes written below the half, from {min(low):#x}")
+            if d:
+                bad += 1
+                if bad <= 5:
+                    print("  " + "\n  ".join(d))
+                break
+            counts[0] += p.m[0].count
+            counts[1] += p.m[1].count
+            counts[2] += 1
+            counts[3] += p.m[0].unc_w + p.m[0].unc_r
+            counts[4] += p.m[1].unc_w + p.m[1].unc_r
+    return bad, counts
+
+
+CHECKS["obbad"] = (check_obbad, ["below", "past"])
 
 
 # ---- 8. mode 6's receive-half clear (skl_rxclr) ---------------------------------------------------------------
@@ -1656,10 +1882,10 @@ SITE_CHECKS = {"skl_fill": ("fill", "ring"), "skl_rcopy": ("fill", "rcopy", "rfl
                "skl_daddr": ("fill", "wd", "rflip", "rsites"), "skl_rlea": ("usbout", "rsites"), "skl_rlea16": ("rsites",),
                "skl_rpea": ("rsites",), "skl_rw11": ("rflip", "rsites"), "skl_mode5": ("tx",), "skl_modex": ("tx",),
                "skl_isr_install": ("tx",), "skl_usbout": ("usbout",),
-               "obf_build_pair": ("obbuild", "obcache"), "obf_in_loop": ("obin",), "skl_rxclr": ("rxclr",), "obf_clr": ("obin",),
-               "skl_wd": ("fill", "wd"), "usbfs_speed_hook": ("usbspeed",), "usbfs_unplug_hook": ("usbwin",),
+               "obf_build_pair": ("obbuild", "obcue"), "obf_in_loop": ("obin", "obbad"), "skl_rxclr": ("rxclr",), "obf_clr": ("obin",),
+               "skl_wd": ("fill", "wd"), "usbfs_speed_hook": ("usbspeed",), "usbfs_unplug_hook": ("usbwin",), "usbfs_mode_hook": ("usbwin",),
                **{s: ("usbwin",) for s in ("usbfs_in_reset", "usbfs_in_slot", "usbfs_in_rate", "usbfs_in_start", "usbfs_cb_mask", "usbfs_out_tok", "usbfs_out_slot", "usbfs_out_len", "usbfs_fb_value", "usbfs_fb_tok", "usbfs_fb_len", "usbfs_silent", "usbfs_out_rd")}}
-GATE_N = {"fill": 600, "rcopy": 2000, "tx": 4000, "usbout": 800, "obbuild": 1500, "obcache": 1500, "obin": 1500, "rxclr": 600,
+GATE_N = {"fill": 600, "rcopy": 2000, "tx": 4000, "usbout": 800, "obbuild": 1500, "obcue": 600, "obin": 1500, "obbad": 600, "rxclr": 600,
           "wd": 3000, "ring": 500, "rflip": 1500, "rsites": 1800, "usbspeed": 3000, "usbwin": 300, "obring": 1500}
 
 

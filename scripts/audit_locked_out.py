@@ -52,6 +52,7 @@ def main() -> None:
     ap.add_argument("--change", type=int, default=12)
     ap.add_argument("--before", default="TRX-BD")
     ap.add_argument("--after", default="TRX-SD")
+    ap.add_argument("--extra", type=int, default=0, help="cycles before our voices, every block (a heavier stock side)")
     a = ap.parse_args()
     A.MNM_T = ()
     dk = m1.Digikit(a.digikit)
@@ -66,7 +67,7 @@ def main() -> None:
             snap, mach = R.snapshot_path(dk, stock, pathlib.Path(tmp))
             init = R.init_on(snap, mach, img, warm=True)
             for n in (int(x) for x in a.samples.split(",")):
-                rows = A.run(init, frames(sound, machines, n, a.change, a.before, a.after), a.blocks, counts, 0)
+                rows = A.run(init, frames(sound, machines, n, a.change, a.before, a.after), a.blocks, counts, a.extra)
                 # a slot's cost word is the block's own cost when it ran, its last cost eased by a quarter when it did not
                 ran = {t: [x["b"] for i, x in enumerate(rows)
                            if not i or x["cost"][t] != rows[i - 1]["cost"][t] - (rows[i - 1]["cost"][t] >> 2)] for t in PERC}

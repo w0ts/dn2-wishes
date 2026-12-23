@@ -23,6 +23,9 @@ its state after wr_f2 == the model's, every slot, every block (the trigger at bl
   R6  (2026-12-11, two FILTER 2s lit !DSP at D 72 % on the User's DN2) the add-back: OURS_END 0, the deadline the bound + 1,000
       cycles, the stock's time done since our voices (EMUCLK) added back but held to TAIL, T0 + 4 steps for 3 blocks, then
       1e9: the same plan as R5 (slots 0..4, the hold, then every slot)
+  R7  (2.0 stage 4 family 5) FILTER 2's pass a genie (dnfw.waverider.loader F2_UNITS): every other run on the image the loader
+      leaves (loader.preloaded: its unit LIVE); R7 R1's words on the image with no lamp (loader.unloaded: f2.asm's genie
+      table as built): every slot leaves wr_f2 as it reached it, the main mix == R0's (check 7)
 
 PASS when, every block:
   1. R0, R3: every slot's buffer leaves wr_f2 as it reached it (sw 0x1c99b4 -> 0x1c99b8), and the main mix == R0's;
@@ -86,7 +89,10 @@ def main() -> int:
     fx.bind(str(a.digikit / "tools"))
     M.m4.IMAGE = a.image
     stock = M.m1.dn2_section7(a.image)
-    img = M.Image(dk, dsp.section7(stock))
+    # (2.0 stage 4 family 4) the A2 models are genies: their units LIVE as the loader leaves them (dnfw.waverider.loader
+    # preloaded, the wish-fx lamp installed), so FILTER 2's ANALOG types run them as before
+    from dnfw.waverider import loader as LD
+    img = M.Image(dk, LD.preloaded(dsp.section7(stock)))
     if "f2" not in dsp.objects():
         print("FAIL: this tree's DSP image has no f2.asm")
         return 1
@@ -144,15 +150,17 @@ def main() -> int:
 
     sharc = HERE.parent / "csrc" / "waverider" / "sharc"
     import gen_inserts_asm as GEN
-    meta = json.loads((sharc / "f2.json").read_text())
-    bw_ret = {GEN.label_sw((sharc / "f2.asm").read_text(), meta["instruction_offsets"],
-                           int(meta["load_sw"], 16) if isinstance(meta["load_sw"], str) else meta["load_sw"],
-                           P.BW_RET[post]): post for post in (False, True)}
+    # (stage 4 family 5) FILTER 2's pass is a unit (loader F2_UNITS): its labels where loader.preloaded runs it
+    f2span = LD.span_name(LD.F2_UNITS[0]) if LD.F2_UNITS else "f2"
+    meta = json.loads((sharc / f"{f2span}.json").read_text())
+    bw_ret = {LD.preloaded_sw(f2span, GEN.label_sw((sharc / f"{f2span}.asm").read_text(), meta["instruction_offsets"],
+                                                   int(meta["load_sw"], 16) if isinstance(meta["load_sw"], str)
+                                                   else meta["load_sw"], P.BW_RET[post])): post for post in (False, True)}
 
-    def run(ws, band=None, guard=None):
+    def run(ws, band=None, guard=None, stream=None):
         """one case; BAND (2026-11-26): the base-width band's (X in, X out) per block and (slot, POST), as a first run
         of the same case had the DSP run it (stock's own band: the model takes its output, and checks its input)"""
-        init = M.init_on(snap, m2mach, M.Image(dk, img.stream), warm=True)
+        init = M.init_on(snap, m2mach, M.Image(dk, stream or img.stream), warm=True)
         for k, w in enumerate(ws or []):         # (the header, then the slots' words in their own area)
             m2.poke(init.state, pkt + 4 * k if k < D.PKT_WORDS else D.slots_ddr() + 4 * (k - D.PKT_WORDS), w)
         rec = {"pre": [], "post": [], "model": [], "cap_dsp": [], "cap_model": [], "main": [], "regs_in": [],
@@ -208,7 +216,7 @@ def main() -> int:
         hooks = {D.CAP_SW: at_cap, D.F2_SW: at_f2, D.RESUME_SW: at_resume, P.BW_RENDER: at_bw}
         hooks.update({adr: at_bw_ret(post) for adr, post in bw_ret.items()})
         if guard is not None:
-            hooks.update({adr: clock for adr in M._after_emuclk("f2")})
+            hooks.update({LD.preloaded_sw(f2span, adr): clock for adr in M._after_emuclk(f2span)})
         for b in range(guard["blocks"] if guard is not None else a.blocks):
             cur.clear()
             cur["b"] = b
@@ -241,8 +249,8 @@ def main() -> int:
         numbers[f"{name} filtered slots a block"] = acts5
         numbers[f"{name} off-plan blocks"] = bad5
 
-    # 2026-11-26: TYPE 7..11 = filter 1's ANALOG machine (a2f.asm's slot work): G = MODE (32 LP24, 64 BP), FRQ2 RES2
-    # in SUS's and REL's places, MOD2 in DEL's (its own sweep against filter 1: the f2stock step)
+    # 2026-11-26: TYPE 7..11 = filter 1's ANALOG machine (a2f.asm's slot work): G = MODE (32 LP24, 64 BP); SUS REL DEL,
+    # FRQ2 RES2 MOD2 until 2026-12-20, read by nothing since (one filter; its own sweep against filter 1: f2stock)
     ser = {0: dict(freq=60.0, res=90, typ=10, g=32, env=100, key=64, drive=20, mix=127, sus=110, rel=30, dly=0)}
     par = {0: dict(freq=70.0, res=60, typ=7, g=64, env=90, key=0, drive=0, mix=64, sus=127, rel=0, dly=40)}
     worst = {s: dict(freq=40.0, res=127, typ=10, g=32, env=127, key=127, drive=127, mix=127, sus=60, rel=127)
@@ -266,6 +274,8 @@ def main() -> int:
                 "R5": None}
         runs["R5"] = run(words(0xFFFF, 0, worst), guard=g5)
         runs["R6"] = run(words(0xFFFF, 0, worst), guard=g6)
+        if LD.F2_UNITS and not only5:            # (stage 4 family 5) R7: no lamp (f2.asm's genie table as built), R1's words
+            runs["R7"] = run(words(1, 0, ser), stream=LD.unloaded(img.stream))
     if a.dump:
         import hashlib
         dig = {name: {k: [hashlib.sha256(repr(b).encode()).hexdigest()[:16] for b in r[k]] for k in ("post", "main")}
@@ -285,6 +295,12 @@ def main() -> int:
             checks[f"1. {name}: every slot leaves wr_f2 as it reached it, every block"] = not moved
             numbers[f"{name} moved blocks"] = moved
         checks["1. R3 (no MAGIC): the main mix == R0's, every block"] = r3["main"] == r0["main"]
+        if "R7" in runs:                         # (stage 4 family 5) no lamp: FILTER 2 does nothing, the chain is stock's
+            r7 = runs["R7"]
+            moved7 = [b for b in range(n) if r7["post"][b] != r7["pre"][b]]
+            checks["7. R7 (no lamp, slot 0 ON as R1): every slot leaves wr_f2 as it reached it, every block"] = not moved7
+            checks["7. R7: the main mix == R0's (no FILTER 2 at all), every block"] = r7["main"] == r0["main"]
+            numbers["R7 moved blocks"] = moved7
         for name, r in (("R1", r1), ("R2", r2)):
             off = [b for b in range(n) if r["post"][b][0] != r["model"][b][0]]
             checks[f"2. {name}: slot 0 after wr_f2 == the model, bit for bit, every block"] = not off

@@ -287,14 +287,15 @@ LEFT_OUT = {t: (MONO_NAME if t == MONO_TYPE else M.NAME)
             for M, t in zip(ALL_MODULES, ALL_TYPE_SLOTS) if t not in TYPES}
 from ..sampler import machines as _smp  # noqa: E402
 # 2026-11-18: the types between upstream's machines and our block (dnfw.engines.machines: 21..49 today),
-# no machine on them: reserved as a removed machine's (silent, "Removed", never listed), so every type up to ours has
+# and (2026-12-12) every free type up to the registry's last (REGISTRY_TOP, 62: another member's genie, a Wishes one
+# to come), no machine on them: reserved as a removed machine's (silent, "Removed", never listed), so every type up to ours has
 # its row (dnfw.waverider.coldfire) and a sound saved on one (our 21..23 before 2026-11-18) loads silent
-FREE = {t: "FREE" for t in range(MONO_TYPE, max(ALL_TYPE_SLOTS) + 1)
+FREE = {t: "FREE" for t in range(MONO_TYPE, _ours.REGISTRY_TOP + 1)
         if t not in ALL_TYPE_SLOTS and t not in RETIRED and t not in _smp.TYPES and t != _smp.BOUNCE_TYPE}
 RESERVED = {**LEFT_OUT, **RETIRED, **FREE}
 assert not set(RESERVED) & set(TYPES)
 assert all(TYPES.count(t) == 1 for t in MACHINE_TYPES if t != MONO_TYPE), "two machines of ours on one type"
-assert max(ALL_TYPE_SLOTS) <= _ours.TOP < 126, "the stored-sound LOAD's bound, TOP + 2, is a moveq (dnfw.waverider.coldfire)"
+assert max(ALL_TYPE_SLOTS) <= _ours.TOP <= _ours.REGISTRY_TOP < 126, "the stored-sound LOAD's bound, TOP + 2, is a moveq (dnfw.waverider.coldfire)"
 assert not set(_smp.TYPES) & (set(TYPES) | set(RESERVED)), "a machine type of ours is a sample machine's (v0.44 BOUNCE: 17)"
 # MACHINE SEL's names (long, short), as the DN2 lists its own
 LIST_NAMES = {"SOPHIE": ("Sophie", "SOP"), "PLAITS": ("Plaits", "PLT"), "TB303": ("TB-303", "303"),
@@ -303,7 +304,8 @@ LIST_NAMES = {"SOPHIE": ("Sophie", "SOP"), "PLAITS": ("Plaits", "PLT"), "TB303":
               MONO_NAME: ("Monomachine", "MNM"),
               # v0.59 (upstream's names)
               "FM+STAT": ("FM+ Stat", "FMS"), "FM+PAR": ("FM+ Par", "FMP"), "FM+DYN": ("FM+ Dyn", "FMD")}
-REMOVED_NAMES = ("Removed", "---")       # a reserved type's name (MACHINE SEL never lists it)
+REMOVED_NAMES = ("?", "?")               # a reserved type's name (MACHINE SEL never lists it; the track box
+                                         # shows it): a genie this build has not (2026-12-12; "Removed" before)
 
 
 class Removed:

@@ -31,6 +31,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "src"))
 
+import guard_clock as GC                           # noqa: E402
 import sharc_waverider_m5 as R                     # noqa: E402
 from sharc_waverider_m5 import fx, m1, m3, m4, m2, dsp, FR, SM   # noqa: E402
 from dnfw.perc import guard as G                   # noqa: E402
@@ -109,10 +110,16 @@ def frames_for(sound, machines, tracks: dict, every: int):
     return fb
 
 
+CLOCKED = ("block_count", "perc", "smp", "rift", "ping")     # the files of our per-block code that read the clock
+
+
 def clock_sites() -> list[tuple[int, str]]:
-    """every `Rn = EMUCLK;` in our per-block code: (the sw of the next instruction, Rn)"""
+    """every `Rn = EMUCLK;` in our per-block code: (the sw of the next instruction, Rn). 2026-12-19: RIFT's walk too: it holds
+    the end mark of all our voices (OURS_END) on the 2.0 line; without it the guard read a tail of 0 and LIMIT never moved
+    (scripts/guard_clock.py makes such a gap fail)"""
     out = []
-    for name in ("block_count", "perc", "smp", "ping"):
+    GC.check_files(CLOCKED, GC.end_mark_files(R.SHARC, G.OURS_END))
+    for name in CLOCKED:
         spec = json.loads((R.SHARC / f"{name}.json").read_text(encoding="utf-8"))
         src = [ln.split("//", 1)[0].strip() for ln in (R.SHARC / f"{name}.asm").read_text().splitlines()]
         src = [c for c in src if c and not c.startswith(".") and not c.endswith(":")]
@@ -175,6 +182,7 @@ def run(init, fb, blocks: int, counts) -> dict:
         rows.append({"b": b, "load": round(end / P, 4), "skips": w["skips"], "limit": w["limit"], "tail": w["tail"],
                      "ours_end": ((w["ours_end"] - base()) & 0xFFFFFFFF) / P})
         state = r
+    GC.check_rows([round(x["ours_end"] * P) for x in rows], [x["tail"] for x in rows], P)
     return {"ok": True, "rows": rows}
 
 

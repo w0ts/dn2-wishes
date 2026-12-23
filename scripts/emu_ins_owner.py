@@ -12,13 +12,14 @@ inserts), else every slot OFF.
 A power-on here is what stock leaves for our first UI pass: ACTIVE_PROJECT (0x405CE899) set to the project stock
 restored, the inserts' RAM as a boot leaves it (every slot OFF), the hooks' LOAD / NEW counters at 0 (the OS loaded
 nothing yet). Stock's own restore of its working state is not run (it reads its banks, which this harness does not
-play): ACTIVE_PROJECT is its result. What it checks (each a key of the result's "facts"):
+play): ACTIVE_PROJECT and the project's id (0x41219978) are its result; the id is drawn here, once for each LOAD and NEW. What it checks (each a key of the result's "facts"):
 
 1. LOAD 5 (TAPE on T2-T5): the inserts are 5's, record 128 written once, its owner 5;
 2. an edit by the knobs (no SAVE): record 128 written once after the two seconds, its owner 5;
 3. today's case: a power-on where stock came back with project 3 (FM TONE, saved with no inserts): 3's inserts,
    not TAPE (record 128 refused: written for 5);
-4. a power-on where stock came back with project 5: record 128, the unsaved edit, as before;
+4. a power-on where stock came back with project 5: record 128, the unsaved edit, as before; 4b. the same when the slot byte is
+   already the next project's (a recall or a LOAD cut within a second): the id decides;
 5. a record 128 written before this build (no owner word: the unit's today) and stock back with 3: refused, 3's;
 6. SAVE of 5 (stock's write of slot 5 then of the temp slot 128, through the real hook ins_pj_write_hook): records
    5 and 128 written, both owner 5; LOAD 3 then LOAD 5: the saved edit; a power-on with 5: the saved edit;
@@ -36,6 +37,7 @@ from __future__ import annotations
 import struct
 
 ACTIVE = 0x405CE899
+PROJECT_ID = 0x41219978                         # stock draws it at every LOAD and NEW; it lies in the working image too
 PJ_LOAD, PJ_GET_PROJECT = 0x40042E6E, 0x4018AC5A
 STUB_OPEN, STUB_TEMP = 0x40042B92, 0x40040190
 PJ_WRITE_BODY = 0x40040198                       # where ins_pj_write_hook goes back to stock's project write
@@ -82,6 +84,15 @@ def run(cx):
     def i32(name):
         return struct.unpack(">i", m.read(syms[name], 4))[0]
 
+    # (2.0 stage 4) type 3 (FOLD) is an insert genie now: its presence description in first, as lamps.c takes the wishes
+    # lamp's, so the build knows it (without it a slot keeps it but sends OFF: not this step's subject)
+    from dnfw.inserts import design as _D
+    from dnfw.waverider import lampdesc as _LDS
+    present = [y for y in _D.GENIE if y not in _D.GDESC]
+    if present:
+        m.write(syms["smp_lamps_desc"], b"".join(_LDS.pack(_LDS.PRESENCE[y]) for y in present))
+        m.write(syms["smp_lamps_ndesc"], struct.pack(">I", len(present)))
+
     def put(name, v):
         m.write(syms[name], struct.pack(">i", v))
 
@@ -117,6 +128,16 @@ def run(cx):
     def writes_since(n):
         return [s for s, _ in wlog[n:]]
 
+    ids = {}                                    # 2026-12-18: the id of the project last loaded from or made in each slot
+
+    def drawn(slot):
+        """stock's own draw of an id, which the cut-short LOAD and NEW here do not reach"""
+        ids[slot] = 0x51000000 + drawn.n
+        drawn.n += 1
+        m.write(PROJECT_ID, struct.pack(">I", ids[slot]))
+
+    drawn.n = 1
+
     def os_load(slot):
         old = (m.read(STUB_OPEN, 4), m.read(STUB_TEMP, 4))
         m.write(STUB_OPEN, bytes.fromhex("70014e75"))
@@ -128,6 +149,7 @@ def run(cx):
         m.write(STUB_OPEN, old[0])
         m.write(STUB_TEMP, old[1])
         m.flush()                               # (the stubs' translated code dropped: our hook's entry runs again)
+        drawn(slot)
         poll()
         return struct.unpack(">b", m.read(ACTIVE, 1))[0]
 
@@ -141,6 +163,7 @@ def run(cx):
         guest_call(stub, proj, slot & 0xFFFFFFFF, limit=2_000_000)
         m.write(NEW_AFTER, old)
         m.flush()
+        drawn(slot)
         poll()
         return struct.unpack(">b", m.read(ACTIVE, 1))[0]
 
@@ -172,9 +195,14 @@ def run(cx):
         put("smp_periods", i32("smp_periods") + SETTLE + 10)
         poll()
 
-    def power_on(active, armed=0):
-        """what our first UI pass meets after stock's boot restored project ACTIVE"""
+    def power_on(active, image=None, armed=0):
+        """what our first UI pass meets after stock's boot restored project ACTIVE (IMAGE: the slot whose project the working
+        image still was when the power went, when a LOAD or a recall had changed the slot byte already)"""
         m.write(ACTIVE, struct.pack(">b", active))
+        of = active if image is None else image
+        if of not in ids:
+            drawn(of)
+        m.write(PROJECT_ID, struct.pack(">I", ids[of]))
         put("mt112_armed", armed)
         m.write(syms["ins_sel"], bytes(32))
         m.write(syms["ins_mod"], bytes(32))
@@ -229,6 +257,13 @@ def run(cx):
     w4 = power_on(5)
     facts["4 a power-on where stock came back with project 5: record 128, the unsaved edit"] = (
         inserts() == want(edited) and not w4)
+
+    # 4b. the power went within the second after a recall (slot -1) or a LOAD of 3: the working image is still 5's
+    w4b = power_on(-1, image=5)
+    cut_recall = inserts()
+    w4c = power_on(3, image=5)
+    facts["4b a power-off before stock's working image followed a recall or a LOAD of 3: 5 is back, with its unsaved edit"] = (
+        cut_recall == want(edited) and inserts() == want(edited) and not w4b and not w4c)
 
     # 5. a record 128 from before this build (no owner word), stock back with 3
     saved128 = (disk.get(BASE + 2 * WORK), disk.get(BASE + 2 * WORK + 1))

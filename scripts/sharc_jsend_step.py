@@ -275,4 +275,32 @@ def run(M5, snap, m2mach, m5img, stock_img) -> dict:
     c, n = comeback(M5, snap, m2mach, m5img)
     checks.update(c)
     numbers.update(n)
+    c, n = no_lamp(M5, snap, m2mach, m5img, stock_img, seq[:20])
+    checks.update(c)
+    numbers.update(n)
     return {"ok": all(checks.values()), "checks": checks, "numbers": numbers}
+
+
+def no_lamp(M5, snap, m2mach, m5img, stock_img, seq) -> tuple[dict, dict]:
+    """(2.0 stage 4 family 2) JUNO a genie with no lamp (the post pass's genie table as built: loader.unloaded): TYPE JUNO
+    plays the stock chorus (the User's default, 2026-12-15): every output word and every register at the return as the
+    stock image's, every word written as its own but the send's own"""
+    from dnfw.waverider import loader as LD
+    if "JUNO" not in LD.POST_UNITS:
+        return {}, {}
+    import sharc_inserts_step as INS
+    rs, rb = M5.init_on(snap, m2mach, stock_img), M5.init_on(snap, m2mach, INS.bare_image(M5, m5img))
+    ok = same_out = same_regs = True
+    stray = set()
+    for _typ, dp, sp, inl, inr in seq:
+        rs, hs, os_, _, ws = call(M5, rs, D.JS_JUNO, dp, sp, inl, inr)
+        rb, hb, ob, _, wb = call(M5, rb, D.JS_JUNO, dp, sp, inl, inr)
+        ok &= hs[0] == "stop" and hb[0] == "stop"
+        same_out &= os_ == ob
+        same_regs &= rs.state.uregs == rb.state.uregs
+        stray |= {a for a in ws | wb if rs.state.overlay.get(a) != rb.state.overlay.get(a) and not own(a)}
+    checks = {f"TYPE JUNO, no lamp (JUNO's genie entry as built): the calls come back to the bus ({len(seq)} blocks)": ok,
+              "TYPE JUNO, no lamp: every output word as the stock chorus's": same_out,
+              "TYPE JUNO, no lamp: every register at the return as stock's": same_regs,
+              "TYPE JUNO, no lamp: every word written as stock's, but the send's own words": not stray}
+    return checks, {"no lamp: stray words (first 8)": [hex(a) for a in sorted(stray)[:8]]}

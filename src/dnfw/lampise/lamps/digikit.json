@@ -1,0 +1,199 @@
+{
+ "lamp": "digikit",
+ "final": true,
+ "note": "owner 0x2005 (Multitone's registry/lamps.txt) and machine numbers from 0: final, a stored sound names its machine by them",
+ "machines": [
+  {
+   "module": "fadedlimes/pd",
+   "owner": 8197,
+   "machine": 0,
+   "wide": "0x80400a00",
+   "name": "PD",
+   "short": "PD",
+   "pages": [
+    [
+     {
+      "label": "PD",
+      "name": "Distortion",
+      "default": 0,
+      "min": 0,
+      "max": 127,
+      "record": 241,
+      "values": []
+     },
+     {
+      "label": "CURV",
+      "name": "Curve",
+      "default": 0,
+      "min": 0,
+      "max": 127,
+      "record": 253,
+      "values": []
+     },
+     {
+      "label": "DET",
+      "name": "Detune",
+      "default": 40,
+      "min": 0,
+      "max": 127,
+      "record": 254,
+      "values": []
+     },
+     {
+      "label": "FOLD",
+      "name": "Fold",
+      "default": 0,
+      "min": 0,
+      "max": 127,
+      "record": 255,
+      "values": []
+     }
+    ]
+   ]
+  },
+  {
+   "module": "fadedlimes/analog",
+   "owner": 8197,
+   "machine": 1,
+   "wide": "0x80400a01",
+   "name": "ANALOG",
+   "short": "ANA",
+   "pages": [
+    [
+     {
+      "label": "DET",
+      "name": "Detune",
+      "default": 40,
+      "min": 0,
+      "max": 127,
+      "record": 241,
+      "values": []
+     },
+     {
+      "label": "WAVE",
+      "name": "Wave",
+      "default": 0,
+      "min": 0,
+      "max": 127,
+      "record": 253,
+      "values": []
+     },
+     {
+      "label": "SUB",
+      "name": "Sub",
+      "default": 0,
+      "min": 0,
+      "max": 127,
+      "record": 254,
+      "values": []
+     },
+     {
+      "label": "FOLD",
+      "name": "Fold",
+      "default": 0,
+      "min": 0,
+      "max": 127,
+      "record": 255,
+      "values": []
+     }
+    ]
+   ]
+  },
+  {
+   "module": "fadedlimes/bd",
+   "owner": 8197,
+   "machine": 2,
+   "wide": "0x80400a02",
+   "name": "BD",
+   "short": "BD",
+   "pages": [
+    [
+     {
+      "label": "BEND",
+      "name": "Bend",
+      "default": 64,
+      "min": 0,
+      "max": 127,
+      "record": 241,
+      "values": []
+     },
+     {
+      "label": "INDE",
+      "name": "FM Index",
+      "default": 32,
+      "min": 0,
+      "max": 127,
+      "record": 253,
+      "values": []
+     },
+     {
+      "label": "RATI",
+      "name": "Ratio",
+      "default": 0,
+      "min": 0,
+      "max": 127,
+      "record": 254,
+      "values": []
+     },
+     {
+      "label": "NOIS",
+      "name": "Noise",
+      "default": 0,
+      "min": 0,
+      "max": 127,
+      "record": 255,
+      "values": []
+     }
+    ]
+   ]
+  },
+  {
+   "module": "digikit/pluck",
+   "owner": 8197,
+   "machine": 3,
+   "wide": "0x80400a03",
+   "name": "PLUCK",
+   "short": "PLK",
+   "pages": [
+    [
+     {
+      "label": "DECA",
+      "name": "Decay",
+      "default": 64,
+      "min": 0,
+      "max": 127,
+      "record": 241,
+      "values": []
+     },
+     {
+      "label": "PICK",
+      "name": "Pick position",
+      "default": 32,
+      "min": 0,
+      "max": 127,
+      "record": 253,
+      "values": []
+     },
+     {
+      "label": "BRIG",
+      "name": "Brightness",
+      "default": 80,
+      "min": 0,
+      "max": 127,
+      "record": 254,
+      "values": []
+     },
+     {
+      "label": "COLO",
+      "name": "Excitation colour",
+      "default": 40,
+      "min": 0,
+      "max": 127,
+      "record": 255,
+      "values": []
+     }
+    ]
+   ]
+  }
+ ]
+}

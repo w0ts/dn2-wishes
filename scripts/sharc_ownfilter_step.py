@@ -55,7 +55,8 @@ def main() -> int:
     M.fx.bind(str(a.digikit / "tools"))
     M.m4.IMAGE = a.image
     stock = M.m1.dn2_section7(a.image)
-    img = M.Image(dk, dsp.section7(stock))
+    from dnfw.waverider import loader as LD
+    img = M.Image(dk, LD.preloaded(dsp.section7(stock)))   # (2.0 stage 4) the wishes lamp's engines LIVE (dnfw.waverider.loader)
     sound, machines = M.m4.init_sound(a.image)
     names = [n for n in OF.OWN_FILTER_NAMES if n in MM.NAMES]
     if not names or not OF.built_types():

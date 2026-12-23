@@ -3,7 +3,7 @@
     (in the dn2mk2-bench container, DNFW_DDR_ALIAS=1)
     python scripts/emu_multitone_s1.py STAGE1.syx GUEST.syx --card OUT.img
         [--case chain|chain2|stop|nopick|badcrc|badimg2|badhead2|fallback|play|play0|play1|play3|play62|playbad|
-                fm_move|fm_pick|fm_stock|fm_no|fm_timeout|fm_held|fm_deep|fm_bounce]
+                fm_move|fm_pick|fm_stock|fm_no|fm_timeout|fm_held|fm_deep|fm_bounce|fm_repeat]
         [--limit N] --json OUT
         [--use-card --pick N]    (chain: the card as it is, e.g. the one scripts/emu_multitone_rx.py's receiver wrote;
                                   N the root's pick on it)
@@ -30,7 +30,7 @@ holds exactly the valid slots in order with their labels (the root's pick marked
 mark), the menu shows them, stock goes on, nothing written. fm_move (DOWN, UP, the scroll), fm_pick (a firmware picked:
 the chain, at once), fm_stock (1.12 + MULTITONE picked: pick 0 written), fm_no (moves, then NO; stock run on to its UI),
 fm_timeout (no key: 60 s, then stock goes on, run on to its UI), fm_held (PLAY never let go: 60 s), fm_deep (62
-firmwares, scrolled to the last and to 1.12 + MULTITONE), fm_bounce (a bouncing DOWN makes one move). Every update the menu
+firmwares, scrolled to the last and to 1.12 + MULTITONE), fm_bounce (a bouncing DOWN makes one move), fm_repeat (a held DOWN and UP repeat). Every update the menu
 sends is checked on the glass against the frame the script must give. Every case also records, at the decision point,
 the interrupt mask, stock's key queue and the USB writes made before it (the risk reading, multitone-list.md section 9).
 The screen (csrc/multitone/msg.c), every case: what stage 1 sends to the panel through stock's group sender

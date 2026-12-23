@@ -127,3 +127,17 @@ instructions. One bit flipped in a register or the category of an inspost word: 
 
 XOR (asked the same day): stock 1.12 uses `Rn = Rx XOR Ry` 69 times (67 as the 16-bit short compute); selas writes
 all 69 as stock's bytes; selmap and digikit agree; digikit's emulator runs both forms (ALU 0x42, short 1110).
+
+## Register-indirect CALL: not usable (2026-12-12, the load probe)
+
+The runner's ISA decodes selas's bytes for these lines as follows [M]:
+
+- `CALL (M14, I12);` gives 0x087F303F, Type 9b with b=0 and a=1: `JUMP (M14, I12) (LA)`.
+- `JUMP (M14, I12) (LA);` gives 0x083F303F: the (LA) is dropped.
+- `.NOCOMPRESS` `CALL (M14, I12);` gives the 48-bit 08BE34000000, Type 9a with b=1, but j=1 (DB) and I8, not I12.
+
+On the DN2, probe 3's `CALL (M14, I12)` behaved as the JUMP (LA): the called code's RTS returned two levels up. It
+matches the runner. Our code calls through direct `CALL addr` only. `ldprobe.check_branches` refuses the indirect
+form in the probe. selas itself is not fixed; whether ADI's tools write a different word is not checked (stock has
+no such line to compare).
+

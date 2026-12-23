@@ -10,6 +10,9 @@ Assemble it with `scripts/gen_waverider_sharc.py --assemble`.
 
 2026-11-12 (perc-layout): also perc2a.asm and perc2b.asm, PERC's code that only events run, in its other L2
 spans (dnfw.waverider.dsp PERC_SPANS); the three are resolved together (they jump into each other).
+
+2026-12-12 (2.0 loader, stage 2 M1): and u_<machine>.asm, each unit of dnfw.waverider.loader.UNITS, resolved at its place
+in DDR's VISA window with the others (it jumps into them); it ships in the loader's library, never in the boot stream.
 """
 
 from __future__ import annotations
@@ -44,7 +47,8 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     pool: list = []
     texts = build(pool)
-    sws = {"perc": dsp.PERC_SW, **{name: sw for name, (_at, _span, sw) in dsp.PERC_SPANS.items()}}
+    from dnfw.waverider import loader as LD   # noqa: E402,PLC0415  (2.0 loader M1: the units, at their DDR places)
+    sws = {"perc": dsp.PERC_SW, **{name: sw for name, (_at, _span, sw) in dsp.PERC_SPANS.items()}, **LD.unit_spans()}
     if set(texts) - set(sws):
         raise SystemExit(f"spans with no place in dnfw.waverider.dsp: {sorted(set(texts) - set(sws))}")
     if not a.no_resolve:

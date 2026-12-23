@@ -37,6 +37,13 @@ source: the DMA's major loop, vector 170, the forced vector 191, the ISR's rte),
 preempts the mod's UI code at random points as on the unit, the firmware's clocks run, and
 a seed also fails on a CPU exception (on the unit: the EXCEPTION screen), on the interrupt
 no longer being delivered, or on more than one frame in twenty overrunning its budget.
+
+2.0 (--lamps, 2026-12-15): the units of emu_lou's test lamps put into lamps.c's table, wr_ld played by Python at the
+interrupt's real rate (emu_waverider_menu.py --lou-dsp, emulib/loudsp.py), and the seeds' actions gain machine genies on
+the tracks (TRX-SD's type 58, MACHINEDRUM's type 5: two parts) and insert genies in the insert slots and FX swaps, so
+csrc/sampler/lou.c loads and unloads them while the UI is driven. A seed then also fails on a slot overlapping another
+or outside the pool's blocks, on an op the DSP's x_key / x_inuse rules refuse (the plan must never ask for one), or on
+no genie ever going LIVE (the run would prove nothing).
 """
 from __future__ import annotations
 
@@ -166,7 +173,21 @@ def pool_steps(lay) -> list[str]:
     return st
 
 
-def seed_steps(lay, seed: int, n: int, real_isr: bool = False) -> list[str]:
+def lamp_steps(lay, rnd, sample_types) -> list[str]:
+    """(--lamps) one change of the genies wanted: a track's machine, an insert slot or an FX swap"""
+    from emulib import loudsp
+    t = rnd.randrange(16)
+    r = rnd.randrange(3)
+    if r == 0:
+        y = rnd.choice((loudsp.GENIE_TYPE, loudsp.MD_TYPE, rnd.choice(sample_types)))
+        return [f"poke:{KIT + 52 + SOUND * t + 0xDE:#x}:{y:02x}", f"poke:{lay['smp_overlay_dirty']:#x}:00000001"]
+    y = rnd.choice((0, 0, *loudsp.INSERTS))
+    if r == 1:
+        return [f"poke:{lay['ins_sel'] + 2 * t + rnd.randrange(2):#x}:{y:02x}"]
+    return [f"poke:{lay['fxs_pick'] + 3 * t + rnd.randrange(3):#x}:{y:02x}"]
+
+
+def seed_steps(lay, seed: int, n: int, real_isr: bool = False, lamps: bool = False) -> list[str]:
     from dnfw.sampler import machines as SMx
     rnd = random.Random(seed)
     types = [SMx.TYPE_OF[m] for m in ("ONESHOT", "WERP", "STRETCH", "REPITCH", "GRID", "SLICE")]
@@ -176,6 +197,9 @@ def seed_steps(lay, seed: int, n: int, real_isr: bool = False) -> list[str]:
     st += [f"poke:{KIT + 52 + SOUND * t + SLCE_AT:#x}:0000" for t in range(16)]      # v0.38: SLCE at NOTE
     st += pool_steps(lay) + ["wait:6", "tap:2", "wait:8", "alive:start"]
     st += lfo4_steps(lay, 0, True) + lfo4_steps(lay, 2, True)
+    if lamps:
+        from emulib import loudsp
+        st += loudsp.unit_pokes(lay)
 
     def turn():
         v = rnd.choice((0, 1, 2, 3, 4, 5, 9, 60, 127))
@@ -212,12 +236,16 @@ def seed_steps(lay, seed: int, n: int, real_isr: bool = False) -> list[str]:
         (4, lambda: lfo4_page_steps(rnd)),
         (1, lambda: lfo4_steps(lay, rnd.choice((0, 1, 2, 3)), bool(rnd.randrange(2)))),
     ]
+    if lamps:
+        acts.append((8, lambda: lamp_steps(lay, rnd, types)))
     weights = [w for w, _ in acts]
     for i in range(n):
         st += rnd.choices([f for _w, f in acts], weights)[0]()
         st.append(f"wait:{rnd.choice((1, 2, 3, 6))}")
         if i % 8 == 7:
             st.append(f"alive:a{i}")
+    if lamps:                                   # (lamp_facts reports them: what lou.c saw)
+        st += [f"mem:{lay[k]:#x}:4" for k in LOU_WORDS]
     # the last probe: out of whatever is up, then two page keys must each change the screen
     st += ["no", "wait:4", "no", "wait:4", "tap:3", "wait:8", "alive:p1", "png:p1", "tap:2", "wait:8", "alive:p2", "png:p2"]
     return st
@@ -268,6 +296,24 @@ def judge(r: dict, lay, baseline_pages: set, real_isr: bool = False) -> tuple[bo
                                  "isr": isr}
 
 
+LOU_WORDS = ("smp_tables", "smp_lamps_units", "lou_st", "lou_pages", "lou_reqs", "lou_req_n", "lou_live", "lou_done")
+
+
+def lamp_facts(r: dict, info: dict, lay: dict) -> bool:
+    """(--lamps) the DSP model's counts -> the seed's load-on-use facts (added to INFO's), all of them held"""
+    d = r.get("lou_dsp") or {}
+    mem = r.get("memory", {})
+    info["lou_dsp"] = d
+    info["lou_words"] = {k: mem.get(f"{lay[k]:#x}") for k in LOU_WORDS}
+    facts = {"lamps: no slot overlapping another, none outside the pool's blocks": d.get("overlap", 1) == 0
+             and d.get("outside", 1) == 0,
+             "lamps: no op the DSP's genie rules refuse (a later part before its first, a part freed under a later one)":
+             d.get("refused_key", 1) == 0 and d.get("refused_inuse", 1) == 0 and d.get("bad_unit", 1) == 0,
+             "lamps: genies went LIVE (requests served)": d.get("requests", 0) > 0 and d.get("ever_live", 0) != 0}
+    info["facts"].update(facts)
+    return all(facts.values())
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser()
     p.add_argument("build_dir", type=pathlib.Path)
@@ -280,6 +326,9 @@ def main(argv=None) -> int:
                    help="v0.34: the audio interrupt fires on its own every F instructions of the UI's "
                         "(emu_waverider_menu.py --isr-frame; the unit's ISR takes about 55 %% of a frame, "
                         "and runs about 40,000 instructions here, so 75,000). 0: the old way, `frame:` steps")
+    p.add_argument("--lamps", action="store_true",
+                   help="2.0: the test lamps' units in, genies picked by the seeds, wr_ld played by Python (needs the "
+                        "interrupt at its real rate)")
     p.add_argument("--no-scenario", action="store_true", help="v0.38: the seeds only, not the fixed arp scenario")
     a = p.parse_args(argv)
     from dnfw.mods import waverider as W
@@ -297,6 +346,8 @@ def main(argv=None) -> int:
                "--snapshot", a.snapshot, "--steps", ",".join(steps), "--png-dir", str(work / name), "--json", str(js)]
         if a.isr_frame:
             cmd += ["--isr-frame", str(a.isr_frame)]
+        if a.lamps:
+            cmd += ["--lou-dsp"]
         proc = subprocess.run(cmd, cwd=ROOT, env=env, capture_output=True, text=True)
         if proc.returncode != 0 or not js.exists():
             return None, proc.stdout[-1500:] + proc.stderr[-1500:]
@@ -328,12 +379,14 @@ def main(argv=None) -> int:
             bad.append("arpnote")
             (work / "arpnote.steps.txt").write_text(",".join(steps))
     for s in seeds:
-        steps = seed_steps(lay, s, a.steps, bool(a.isr_frame))
+        steps = seed_steps(lay, s, a.steps, bool(a.isr_frame), a.lamps)
         r, why = run(f"seed{s}", steps)
         if r is None:
             ok, info = False, {"crashed": why}
         else:
             ok, info = judge(r, lay, baseline_pages, bool(a.isr_frame))
+            if a.lamps:
+                ok = lamp_facts(r, info, lay) and ok
         report[s] = {"ok": ok, **info}
         print(f"seed {s}: {'PASS' if ok else 'FAIL'} {'' if ok else json.dumps(info)[:600]}", flush=True)
         if not ok:

@@ -35,9 +35,6 @@ def _protected(fam: str) -> set[int]:
     if fam == "SOPHIE":
         from dnfw.engines.sophie import sophie as SO
         return {PMx.PARAMS[SO.MODL_K][1]}
-    if fam == "ANALOG2":
-        from dnfw.engines.analog2 import analog2 as A2
-        return {PMx.FX_PARAMS[A2.PNAMES2.index("FLT2")][1]}
     if fam == "MONOMACHINE":
         return {PMx.PARAMS[7][1]}
     return set()

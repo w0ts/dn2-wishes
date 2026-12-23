@@ -284,8 +284,8 @@ def chain_runs(r: Rig, fails: list, rep: dict) -> None:
                 fails.append(f"{cmd} {args.hex()} before LIVE ON: status {s}, not 4")
         s, d = r.rx(44, bytes([1, 1]))
         r.lease = c.long(FRAMES)
-        if s != 0 or d[0] != 17 or len(d) != 131:
-            fails.append(f"LIVE ON: status {s}, protocol {d[:1].hex()} (17), {len(d)} bytes (131)")
+        if s != 0 or d[0] != 24 or len(d) != 131:
+            fails.append(f"LIVE ON: status {s}, protocol {d[:1].hex()} (24), {len(d)} bytes (131)")
     st("start")
     chain([2, 4, 1])
     st("stopped: CHAIN SET 2 4 1 / chain 3, 5, 2")

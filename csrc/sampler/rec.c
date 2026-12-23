@@ -446,6 +446,8 @@ static u32 bn_led_val(u32 k, u32 *mode)         /* step k of the page shown -> p
 
 void bn_led_walk(void *screen)
 {
+    extern void pfl_led(void);
+    pfl_led();                                  /* 2026-12-21: the fill mode on [PAGE]'s [TRIG] LEDs, before every other claim */
     extern void lk_led(void);
     lk_led();                                   /* 2026-11-25: LINK MODE's start pending, PLAY blinking (csrc/livectl/linkmode.c) */
     if (bn_active()) {
@@ -1140,6 +1142,22 @@ u32 smp_machine_commit(u32 model, u32 track, u32 type, u32 a, u32 b)
             u32 ps = PARAM_SET(owner, mnm_rid[j], track);
             if (ps && mnm_default[mi][j] != 0xFFFFu)   /* page 2: only a machine that has one */
                 SET_VALUE(ps, mnm_rid[j], (u32)mnm_default[mi][j], track, 0, 0, 1);
+        }
+    }
+    /* (RIFT's lamps) a class 3 machine starts as its description has it: each knob's record at its default
+     * (csrc/msel/mgenie.c mg_desc3, mg3_word) */
+    {
+        extern const unsigned char *mg_desc3(int t);
+        extern unsigned short mg3_word(int knob, int top);
+        const unsigned char *d3 = track < 16 && KIT && SOUND_TYPE(track) == (int)type && was != (int)type
+                                  ? mg_desc3((int)type) : 0;
+        u32 owner = d3 ? UI_OWNER() : 0;
+        for (u32 k = 0; owner && k < d3[7]; k++) {
+            const unsigned char *kn = d3 + 24u + 10u * k;
+            u32 rid = (u32)(kn[6] | kn[7] << 8);
+            u32 ps = PARAM_SET(owner, rid, track);
+            if (ps)
+                SET_VALUE(ps, rid, (u32)mg3_word(kn[5], kn[8]), track, 0, 0, 1);
         }
     }
     /* v0.78 (owner, 2026-11-28: "default all monomachine and PERC tracks to one voice, then allow
@@ -2189,8 +2207,12 @@ u32 smp_ui_pop(void *queue)                   /* -> the item, in d0 as the stock
     extern void kn_item(const u8 *it);          /* (2026-11-19) knob notches (csrc/knobs): no item is handled while */
     kn_item(0);                                 /* the loop waits (a CC or Overbridge write then is never a knob's) */
     u8 *it = kh_press;                          /* v0.64: the held-back item before stock's */
-    if (!kh_pend)
-        it = (u8 *)UI_POP(queue);
+    if (!kh_pend) {
+        extern u8 *pfl_due(void);               /* (2026-12-21) [PAGE]'s held-back press, once it is a hold (csrc/livectl/pagefill.c) */
+        it = pfl_due();
+        if (!it)
+            it = (u8 *)UI_POP(queue);
+    }
     u32 kh_serving = kh_pend;
     kh_pend = 0;
     if (!it)
@@ -2205,11 +2227,21 @@ u32 smp_ui_pop(void *queue)                   /* -> the item, in d0 as the stock
             it[0] = IT_DROP;
             return (u32)it;
         }
+        extern int lm_key(const u8 *it, void *screen);   /* (2.0) the missing-lamp dialog: its keys, every key and knob */
+        extern void *wr_screen_obj;             /* while it is up (csrc/msel/lmiss.c) */
+        if (lm_key(it, wr_screen_obj)) {
+            it[0] = IT_DROP;
+            return (u32)it;
+        }
         extern int mxp_seen(u8 *it);            /* the routes popup's plain push: cancelled by any other key or turn */
         if (mxp_seen(it)) {                     /* while it is held (csrc/matrix/routes_pop.c); its own knob's wobble */
             it[0] = IT_DROP;                    /* (under KN_PUSH_WOBBLE counts) held back: no one sees it, as if */
             return (u32)it;                     /* the knob had not moved (2026-11-20) */
         }
+    }
+    if (it[0] == IT_KNOB) {
+        extern void rift_steps(void);           /* (2026-12-19) the knobs' rate on a RIFT machine (csrc/rift/page.c) */
+        rift_steps();
     }
     kn_item(it);                                /* a knob's item: its writes are knob-driven until the loop waits again
                                                  * (after mtr_key and mxp_seen, which read the item; mxp_seen may drop it
@@ -2285,6 +2317,14 @@ u32 smp_ui_pop(void *queue)                   /* -> the item, in d0 as the stock
         *h = down ? *h | bit : *h & ~bit;
         if (down && code >= 25 && code <= 40)   /* v0.33: when each [TRIG] went down */
             smp_trig_at[code - 25] = *(volatile u32 *)0x4058F8D4u;
+    }
+    {   /* 2026-12-21: the fill mode on [PAGE] (csrc/livectl/pagefill.c): PAGE's press held back until it is a hold, a double
+         * tap held the mode (the [TRIG]s toggle each track's fill); before KEYBOARD HOLD, cue and every [TRIG] user */
+        extern int pfl_key(const u8 *it, u32 code, u32 flags, int allowed);
+        if (pfl_key(it, code, flags, !rec_overlay && !bn_active())) {
+            it[0] = IT_DROP;
+            return (u32)it;
+        }
     }
     /* v0.64 KEYBOARD HOLD: PTN held, a fresh KEYBOARD without FUNC turns it on or off (stock:
      * KEYBOARD's own toggle, taken before any view; dropped here), KB HOLD ON / OFF on the PTN

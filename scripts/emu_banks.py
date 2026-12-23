@@ -229,7 +229,7 @@ def run(ctx):
     boot()
     lo, hi = STORE_SECTOR + 1 + SM.BANK_AREA // 512, STORE_SECTOR + 1 + SM.TABLE_AREA // 512
     wrote = [s for s in disk if lo <= s < hi and disk[s] != w0.get(s)]
-    rec_end = (SM.BANK_AREA - 0x8000 + 2 * 40000 + 511) & ~511   # (the recording itself loads, as any)
+    rec_end = (SM.BANK_AREA - 0x8000 + 2 * 40000 + 511) & ~511   # (the recording starts in the lamps' store: not loaded since 2026-12-20)
     dsp_words = [k for k in pool if rec_end // 4 <= k < SM.TABLE_AREA // 4]
     facts["8 control: a recording where the pages go: banks B..D off, nothing written or sent there, rows skip them"] = (
         long("smp_bank_blocked") == 1 and ret("smp_bank_live", 1) == 0 and not wrote and not dsp_words

@@ -302,7 +302,7 @@ def put_marks(m, sym, ms):
 
 
 OLD_TAG = 0x0015                        # WT_FLT2; MOD SETUP's marks' too before 2026-12-10 (csrc/wishes/tlv.c)
-F2_SVF = bytes([7, 0, 0, 0, 64, 127, 0, 0, 100, 0, 0, 64, 0, 64, 0, 0, 0, 127, 0, 2])   # FILTER 2 on ANALOG SVF, 20 B
+F2_SVF = bytes([7, 0, 0, 0, 64, 127, 0, 0, 100, 0, 0, 64, 0, 64, 0, 0, 0, 127, 0, 3])   # FILTER 2 on ANALOG SVF, 20 B (version 3, 2026-12-20)
 
 
 def mark_of(m, sym, t, j, p):
@@ -363,7 +363,7 @@ def scenario_tags(a, report, sym):
     check("tags: old marks at 0x0015 mute their entry and FILTER 2 reads OFF", old[0] != 0 and old[1] == 0, f"{old}")
     check("tags: FILTER 2 picked on that sound: the marks move to 0x0018, both kept",
           rep["old_marks"][2] == old[0] and rep["old_marks"][3] == 7 and wish_raw(m, sym, snd, 0x0018) == mw_mark
-          and len(f2 := wish_raw(m, sym, snd, OLD_TAG) or b"") == 20 and f2[0] == 7 and f2[19] == 2,
+          and len(f2 := wish_raw(m, sym, snd, OLD_TAG) or b"") == 20 and f2[0] == 7 and f2[19] == 3,
           f"{rep['old_marks']}")
     del m
     gc.collect()

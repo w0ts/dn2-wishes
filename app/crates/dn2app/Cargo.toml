@@ -1,0 +1,18 @@
+[package]
+name = "dn2app"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+description = "Our own Digitone II app: the shared screens (dn2ui) in a window of their own, and the command line"
+
+[[bin]]
+name = "dn2app"
+path = "src/main.rs"
+
+[dependencies]
+dn2ui = { path = "../dn2ui", features = ["cli"] }
+# the same egui as the plugin's window (crates/dn2ui/Cargo.toml)
+eframe = "0.37"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console"] }

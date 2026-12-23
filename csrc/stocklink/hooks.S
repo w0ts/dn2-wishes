@@ -110,27 +110,40 @@ skl_fill:
         cmpi.l  #2748, %d1
         bne.w   9f
         lea     0x80002510, %a0
-        move.l  #0x80010000, %d0                | the command 0x8001 in the high half
-        moveq   #84, %d2                        | 1,344 entries: 84 x 16
-1:
-        .rept   16
-        move.w  (%a3)+, %d0
-        move.l  %d0, (%a0)+
-        .endr
+        tst.l   skl_cmds                        | (2026-12-22, cfcpu) the command halves already as this path lays them?
+        bne.s   10f
+| (2026-12-22, cfcpu, the User's CPU: the same bytes, half the work) the staging's only writer is this routine
+| (0x400cf922: this path and stock's below; the watchdog only reads it, the reset clears it, and no DMA writes it).
+| Its command halves are laid once: 0x8001 in entries 0..1,372, 0x0801 (CONT off, EOQ on) in 1,373, as the full fill
+| left them (stock's: the data entries' and the tail's commands, the last turned into 0x0801), and skl_cmds says so
+| until stock's path writes the staging again (9: below clears it; 0 at every load, .data). Each fill then writes
+| only the 1,344 data halves, one move a word (was two, with the commands): the same 5,496 bytes at the DMA start
+| (the tail's data halves 1,344..1,373 kept, as before). The DMA is not running here: SR bit 28 let the push through.
+        move.w  #0x8001, %d0
+        move.l  #1373, %d2
+13:     move.w  %d0, (%a0)
+        addq.l  #4, %a0
         subq.l  #1, %d2
-        bne.w   1b
-        move.w  #0x8001, %d0                    | entries 1,344..1,372: the command only (their data halves kept)
-        .irp    k, 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28
-        move.w  %d0, 4*\k(%a0)
+        bne.s   13b
+        move.w  #0x0801, (%a0)                  | entry 1,373
+        moveq   #1, %d0
+        move.l  %d0, skl_cmds
+        lea     0x80002510, %a0
+10:     moveq   #84, %d2                        | 1,344 data halves: 84 x 16
+12:
+        .irp    k, 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+        move.w  (%a3)+, 4*\k+2(%a0)
         .endr
-        move.w  #0x0801, %d0                    | entry 1,373, the last: CONT off, EOQ on
-        move.w  %d0, 4*29(%a0)
-        cmpa.l  #0x80005E60 + 2688, %a3         | 2026-11-26 (link-wd): the audio interrupt's frame (a3 past it): the
+        lea     64(%a0), %a0
+        subq.l  #1, %d2
+        bne.s   12b
+11:     cmpa.l  #0x80005E60 + 2688, %a3         | 2026-11-26 (link-wd): the audio interrupt's frame (a3 past it): the
         bne.s   7f                              | frame counter into entry 21's data half (the frame's bytes 42..43)
         move.l  skl_fcount, %d0
         move.w  %d0, 0x80002510 + 4*21 + 2
 7:      jmp     0x400CFAB4                      | the DMA start, as stock
-9:      move.l  %a2, %d0                        | any other length: stock's (the two instructions the jmp displaced)
+9:      clr.l   skl_cmds                        | (cfcpu) stock's fill below lays its own command halves
+        move.l  %a2, %d0                        | any other length: stock's (the two instructions the jmp displaced)
         cmpa.l  #2800, %a2
         jmp     0x400CFA62                      | (ble.s on these flags)
 
@@ -1144,6 +1157,8 @@ skl_wd_tcnt0:   .long   0                       | DSPI TCR at the last push
 skl_rpub:       .long   RB1                     | 10.: the published reply (stock's copy), power-on as stock
 skl_rdst:       .long   RB0                     | the buffer eDMA 28 fills
 #endif
+        .globl  skl_cmds
+skl_cmds:       .long   0                       | (cfcpu) 1: the staging's command halves are skl_fill's (its 1. above)
 skl_fr_ptr:     .long   0                       | the frame ring's next entry (0: not started since the load)
 skl_wd_fires:   .long   0                       | re-arms (cumulative)
 skl_wd_resumes: .long   0                       | ... of them resumes of a stopped frame

@@ -83,7 +83,21 @@ def our_objects() -> list[tuple[int, int, str]]:
         n = len(par) // 4                         # 16-bit parcels: one short word each
         if n:
             out.append((lo, lo + n, name))
-    return sorted(out)
+    return sorted(out + unit_objects())
+
+
+def unit_objects() -> list[tuple[int, int, str]]:
+    """(2.0 stage 4) every unit the runner's image holds LIVE (loader.preloaded: the insert genies, the lamps' engines),
+    each its own object u_<NAME> over its code in L2's pool where the loader places it, so its accesses are its own and
+    never counted as stock's (the main session, 2026-12-15)"""
+    from dnfw.waverider import loader as LD
+    if not (LD.ENABLED and LD.preload_units()):
+        return []
+    out = []
+    for k, place in LD.preload_places().items():
+        lo = 0xB80000 + (place - 0x20000000) // 2              # (L2's DM byte address -> its short-word code address)
+        out.append((lo, lo + 2 * LD.unit_record(k)[3], LD.span_name(LD.all_units()[k])))
+    return out
 
 
 _owner_cache: dict = {}

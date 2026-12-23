@@ -5,6 +5,12 @@ The ColdFire alone on the coupled emulator (emu_live_ctl8.Rig), from the stock-b
     none       keys that are not the cue's (FUNC tapped alone, [TRIG] alone, FUNC + FX, knob A outside cue mode): the cue
                never on, nothing of the cue's writes 0x80005374 or a send cell, cue_usb off; FUNC held + [TRIG 3] with no
                click before is stock's quick mute (mutes, unmutes)
+    host       (2026-12-22, the User: "only when someone is connected in overbridge mode (being in overbridge mode is not
+               enough)", a USB audio host too) cue mode only with a host's audio stream open (stock's stream words: the
+               emulator has no host, so the check sets them): USB CUE chosen, no stream: the click and a half refused;
+               the stream open: entered; the stream stopped while cue mode is held with a cue: still on at 0.2 s (the
+               second's grace), then left, the cue cleared, 0x80005374 back; the control: a stream in USB MIDI and in
+               plain USB AUDIO/MIDI is refused (the stream alone is not enough). Overbridge the same in `ob`
     jank       (2026-12-01, cue mode only with jank as the DAC: full-speed mode 5 with its IN stream, live control's
                host, no Launchpad) the click and a half refused with no live-control host, with no USB audio (usbfs_on
                0, and usbfs_on with the stream stopped): no cue mode, FUNC held + [TRIG] stock's quick mute; accepted
@@ -39,7 +45,7 @@ The ColdFire alone on the coupled emulator (emu_live_ctl8.Rig), from the stock-b
                blend, main + the track both full (1.1.0), B 32 / 96 one side faded, the sum saturated; BRIGHT B 64
                the same; the cue off: stock's USB OUT again; jank as the DAC, no cue: B 0 main
                exactly, B 64 main (full), B 96 main x 31 / 63, B 127 silence; DIM B 64 the blend; jank gone: stock's USB OUT
-    live       LIVE STATUS protocol 17 (LC_DACVOL, 2026-12-11; no new bytes), 131 bytes, 125..130 (cue mode, mode, mask, A, B); CUE SET 76 forms, refusals
+    live       LIVE STATUS protocol 24 (LC_DACVOL 17, 2026-12-11; LC_APP 18, 2026-12-17; LC_OBCUE 21, 2026-12-20; no new bytes), 131 bytes, 125..130 (cue mode, mode, mask, A, B); CUE SET 76 forms, refusals
     persist    (v1.0.1) the +Drive served here: power-on reads MIX / VOL back; a put made before it was ready (its
                sector count 0) is written once the sectors are read (WSET word 4, the flags kept, DN2S's words 4.. 0);
                turns in cue mode write nothing while FUNC is held and WSET + DN2S once when it is let go; no turn, no
@@ -47,6 +53,12 @@ The ColdFire alone on the coupled emulator (emu_live_ctl8.Rig), from the stock-b
     xfade      (v1.0.1) the switch's crossfade on the USB pair (mode 5, the known pattern): cue on, off, moved to
                another track, each frame's pair read: no step between two frames above 1/8 of the track's level
                (+ 4 LSB); the switch done in 17 frames (20 with the CUE SET's own latency)
+    ob         (2026-12-20) Overbridge (the mode word 6, USB CUE off): with no Overbridge stream cue mode unavailable and the
+               click and a half refused (2026-12-22); with the stream: cue mode entered, the cue off main and the sends,
+               cue_route the cued track (the builder copies its pair: T1..T6 the slot words, T7..T16 the
+               record pairs), MIX / VOL turned and reported, uncue and the mode left restore (the builder's copy
+               onto 40 / 41: check_stocklink obcue); the stream stopped with a cue and H = CUE: after the second cue mode
+               left, the cue cleared, the cue output's OFF queued
     cost       the instructions of cue_frame a frame (no cue, the no-cue fader, BRIGHT) and of cue_key an item
 
 Usage (bench): python -u scripts/emu_cue.py --build X.syx --stock-image STOCK.syx --snapshot S [--json OUT] [--png-dir D]"""
@@ -78,6 +90,7 @@ REC_OBJ, RO_GRID, GRID_SET = 0x446488C8, 624, 0x40055D48
 K_FUNC, K_FX, K_TRIG1, K_TRK = 17, 5, 25, 16
 UI_TRACK = 0x42432A6C                                   # the selected track (perf.c, cue.c)
 USB_MODE = 0x4058F2A8                                   # stock's USB mode word (5 USB AUDIO/MIDI, USB CUE underneath)
+OB_IN_ON, AM_IN_ON = 0x4030628C, 0x4058EEDC         # stock's stream words (SET_INTERFACE): Overbridge IN on, USB AUDIO IN on
 USB_SETTING = 0x405CE898                                # stock's saved USB setting byte (2 USB AUDIO/MIDI; USB CUE with WSET bit 12)
 LED_TRIG0 = 26
 BLK_READ, BLK_WRITE = 0x4012C87A, 0x4012CA60            # the +Drive's sector read / write (jump.c)
@@ -182,6 +195,200 @@ def debug_log(r, lay, rd32, check) -> None:
           f"cue_dac {rd32(lay['cue_dac']) >> 24}, ours {[(e[2], e[4].hex()) for e in ours]}, gaps {gaps}")
 
 
+def ob_offsets(t: int) -> int:
+    """obf_cue's source for track T (0..15) as L offset << 16 | R offset: the L and R byte offsets in a 140-byte Overbridge sample (T1..T6:
+    the low 3 bytes of the receive-slot words 2 + 2t, 3 + 2t; T7..T16: the reply record pair t - 6 at 56 + 6 (t - 6))"""
+    lo = 9 + 8 * t if t < 6 else 56 + 6 * (t - 6)
+    return lo << 16 | (lo + 4 if t < 6 else lo + 3)
+
+
+def overbridge(c, lay, report, h) -> None:
+    """(2026-12-20, the User: "bind cue output an overbridge output", for the Fades DJ app) the USB mode word 6
+    (Overbridge), USB CUE off: cue mode entered; a cue takes the track off main and its sends exactly as in USB CUE;
+    (no USB pair: skl_usbout runs in mode 5 only); cue_route names the track whose pair the builder copies onto 40 / 41 (csrc/obfast
+    obf_cue, proved by check_stocklink obcue); MIX / VOL turn and stay reported; uncue and the mode left restore.
+    LIVE ON's bit 5 (LC_OBCUE, protocol 21) taken and cleared. H: main's helpers (check, rd32, jank, enter, tap, leave,
+    cue, on, usbw, state, base, cells, knob, vol_bal, writes, rx)"""
+    check, rd32, cue, cells, base = h["check"], h["rd32"], h["cue"], h["cells"], h["base"]
+
+    def mode(m):
+        c.poke(USB_MODE, struct.pack(">I", m))
+        c.machine.flush()
+
+    def avail():
+        return c.read(lay["cue_avail"], 1)[0]
+
+    def ob():                                           # the offsets obf_cue copies from, by cue_route (0: none)
+        rt = rd32(lay["cue_route"])
+        return ob_offsets(rt & 15) if rt & 0x100 else 0
+
+    def cue_on(t):
+        h["enter"]()
+        h["tap"](t)
+        h["leave"]()
+        c.periods(30)
+
+    def ob_stream(on):                                  # an Overbridge client's stream (stock's IN-on word, held by cue_poll's hook)
+        h["sim"]["ob"] = bool(on)
+        c.poke(OB_IN_ON, struct.pack(">I", int(on)))
+        c.machine.flush()
+
+    h["jank"](chosen=False)
+    ob_stream(False)
+    mode(6)
+    c.periods(20)
+    n0 = rd32(lay["cue_refused"])
+    h["enter"]()
+    on_n = h["on"]()
+    h["leave"]()
+    check("ob: mode 6 with no Overbridge client (0x4030628c 0): cue mode unavailable (cue_avail 0), the click and a half "
+          "refused (2026-12-22, the User: \"being in overbridge mode is not enough\")",
+          avail() == 0 and on_n == 0 and rd32(lay["cue_refused"]) == n0 + 1,
+          f"avail {avail()} on {on_n} refused {n0}->{rd32(lay['cue_refused'])}")
+    c.periods(1600)                                     # (the refused hold's quick release armed a click: let it lapse)
+    ob_stream(True)
+    c.periods(20)
+    h["writes"].clear()
+    st0 = h["state"]()
+    check("ob: mode 6, an Overbridge client streaming, no cue: cue mode available (cue_avail 1), USB CUE not (cue_dac 0), no route (nothing copied), nothing of the "
+          "cue's written, 0x80005374 and the frame as before",
+          avail() == 1 and c.read(lay["cue_dac"], 1)[0] == 0 and ob() == 0 and not h["writes"]
+          and st0["isr"] == base["isr"] and st0["f2c"] == base["f2c"],
+          f"avail {avail()} dac {c.read(lay['cue_dac'], 1)[0]} ob {ob():#x} writes {h['writes'][:4]} {st0}")
+    snd3 = rd32(KIT_PTR) + 52 + 1163 * 2
+    vs_saved = {b: rd32(VOICE_SOUND + 4 * b) for b in (5, 6)}
+    for b in (5, 6):                                    # voice slots 5 and 6 made track 3's, as the DIM part
+        c.poke(VOICE_SOUND + 4 * b, struct.pack(">I", snd3))
+    c.periods(10)
+    h["enter"]()
+    entered = h["on"]()
+    h["tap"](2)
+    c.periods(30)
+    st = h["state"]()
+    check("ob: the click and a half in mode 6 -> cue mode; [TRIG 3] -> DIM on track 3", entered == 1 and
+          cue() == (1, 2), f"on {entered} cue {cue()}")
+    check("ob: track 3 off main: 0x80005374 = settings + 264 | bit 2, the frame's +0x2c too, the settings untouched",
+          st["isr"] == base["set"] | 4 and st["f2c"] == (base["f2c"] | 4) and st["set"] == base["set"], str(st))
+    check("ob: track 3's slots: cells 86..88 = 0; the others' = the target's", all(
+        cells(b, MIRROR) == [0, 0, 0] for b in (5, 6)) and all(cells(b, MIRROR) == cells(b, TARGET)
+                                                              for b in range(16) if b not in (5, 6)),
+          str([cells(b, MIRROR) for b in (5, 6)]))
+    check("ob: the route = track 3's pair (receive-slot words 6 / 7: offsets 25, 29)",
+          ob() == ob_offsets(2) == 25 << 16 | 29,
+          f"cue_usb {[hex(x) for x in h['usbw']()]} pair {ob():#x}")
+    vb = h["vol_bal"]()
+    h["knob"](0, -8)                                    # A: MIX
+    h["knob"](5, -4)                                    # F: VOL
+    check("ob: knobs A / F in cue mode turn MIX / VOL (LIVE STATUS 129 / 130 report them), the route unchanged",
+          h["vol_bal"]() == (max(vb[0] - 4, 0), max(vb[1] - 8, 0)) and ob() == ob_offsets(2),
+          f"{vb} -> {h['vol_bal']()} {h['usbw']()}")
+    # (2026-12-21) OUT = HP MIX in Overbridge: the cue output's CMD_CUEOUT queued once, again only after half a second;
+    # OUT = MAIN queues the OFF one (the DSP's blend: scripts/sharc_cueout_step.py)
+    outs0, cmds0 = rd32(lay["cue_outs"]), rd32(lay["smp_cmds"])
+    h["knob"](7, 4)                                     # H: the outputs -> CUE
+    c.periods(20)
+    outs1, cmds1 = rd32(lay["cue_outs"]), rd32(lay["smp_cmds"])
+    c.periods(200)
+    outs2 = rd32(lay["cue_outs"])
+    c.periods(600)
+    outs3 = rd32(lay["cue_outs"])
+    h["knob"](7, -4)
+    c.periods(20)
+    outs4 = rd32(lay["cue_outs"])
+    c.periods(800)
+    outs5 = rd32(lay["cue_outs"])
+    check("ob: knob H -> the outputs CUE in mode 6: one CMD_CUEOUT queued (cue_outs +1, smp_cmds +1), none more for 200 "
+          "frames, again within the half second; OUT back to MAIN: one more (the OFF), then none",
+          outs1 == outs0 + 1 and cmds1 >= cmds0 + 1 and outs2 == outs1 and outs3 >= outs2 + 1 and outs4 == outs3 + 1
+          and outs5 == outs4, f"cue_outs {outs0} {outs1} {outs2} {outs3} {outs4} {outs5} smp_cmds {cmds0} {cmds1}")
+    h["leave"]()
+    c.periods(10)
+    check("ob: FUNC let go -> cue mode off, the cue kept", h["on"]() == 0 and cue() == (1, 2),
+          f"on {h['on']()} cue {cue()}")
+    prev = 2
+    for t, want in ((5, 49 << 16 | 53), (6, 56 << 16 | 59), (15, 110 << 16 | 113)):
+        h["enter"]()                                    # (2026-12-22, several cued: the old one out, the new one in)
+        h["tap"](prev)
+        h["tap"](t)
+        h["leave"]()
+        c.periods(30)
+        prev = t
+        check(f"ob: the cue moved to track {t + 1} -> its pair {want:#x} (its pair in the 140-byte sample), off main "
+              f"(bit {t} only)", cue() == (1, t) and h["cuem"]() == 1 << t and ob() == ob_offsets(t) == want
+              and rd32(ISR_TO_MAIN) == base["set"] | 1 << t,
+              f"cue {cue()} pair {ob():#x} isr {rd32(ISR_TO_MAIN):#x}")
+    # (2026-12-22) multi-track cue in Overbridge: T6 and T10 join T16 -> the carrier T6 (the lowest): its pair is the one
+    # obf_cue copies (the DSP sums the others into its block), all three off main; then both out again: T16 alone
+    h["enter"]()
+    h["tap"](5)
+    h["tap"](9)
+    h["leave"]()
+    c.periods(30)
+    m3 = 1 << 5 | 1 << 9 | 1 << 15
+    ok3 = h["cuem"]() == m3 and cue() == (1, 5) and ob() == ob_offsets(5) and rd32(ISR_TO_MAIN) == base["set"] | m3
+    d3 = f"mask {h['cuem']():#x} cue {cue()} pair {ob():#x} isr {rd32(ISR_TO_MAIN):#x}"
+    h["enter"]()
+    h["tap"](5)
+    h["tap"](9)
+    h["leave"]()
+    c.periods(30)
+    check("ob: T6 and T10 join T16 -> mask 0x8220, the carrier T6's pair copied, all three off main; both out -> T16 "
+          "alone again (its pair, bit 15 only)", ok3 and h["cuem"]() == 1 << 15 and ob() == ob_offsets(15)
+          and rd32(ISR_TO_MAIN) == base["set"] | 1 << 15, f"{d3}; then mask {h['cuem']():#x} pair {ob():#x}")
+    cue_on(15)
+    st = h["state"]()
+    check("ob: [TRIG 16] again -> no cue; 0x80005374 and the frame's +0x2c back to the settings', no route (nothing "
+          "copied), the sends back", cue() == (0, 0) and st["isr"] == base["set"] and st["f2c"] == base["f2c"] and ob() == 0
+          and all(cells(b, MIRROR) == cells(b, TARGET) for b in range(16)), f"cue {cue()} {st} ob {ob()}")
+    # (2026-12-22) the Overbridge client goes (its stream stopped) with a cue and H = CUE: cue mode left after the
+    # second's grace, the cue cleared, the cue output's OFF queued (MAIN OUT and the headphones stock's)
+    h["enter"]()
+    h["tap"](2)
+    h["knob"](7, 4)                                     # H: CUE
+    c.periods(30)
+    held_o = (h["on"](), cue(), c.read(lay["cue_out"], 1)[0])
+    outs0, d0 = rd32(lay["cue_outs"]), rd32(lay["cue_drops"])
+    ob_stream(False)
+    c.periods(300)
+    grace = (h["on"](), cue(), avail())
+    c.periods(1300)
+    st = h["state"]()
+    lost = (h["on"](), cue(), avail(), rd32(lay["cue_drops"]))
+    outs1 = rd32(lay["cue_outs"])
+    h["leave"]()
+    c.periods(800)
+    outs2 = rd32(lay["cue_outs"])
+    check("ob: cue mode held, DIM on 3, H = CUE, the Overbridge client goes (0x4030628c 0): still on 0.2 s on (the "
+          "grace), then cue mode left, the cue cleared, track 3 back on main, no route, the cue output OFF (sent, then "
+          "no more half-second resends: it is off)", held_o == (1, (1, 2), 1) and grace == (1, (1, 2), 1)
+          and lost == (0, (0, 0), 0, d0 + 1) and st["isr"] == base["set"] and ob() == 0 and outs1 > outs0
+          and outs2 == outs1, f"held {held_o} grace {grace} lost {lost} {st} ob {ob():#x} outs {outs0}->{outs1}->{outs2}")
+    c.poke(lay["cue_out"], bytes([0]))                  # H back to NORMAL for what follows (the screen is not open)
+    ob_stream(True)
+    c.periods(20)
+    cue_on(2)
+    mode(2)                                             # Overbridge left (USB MIDI): the cue cleared, as USB CUE left
+    c.periods(30)
+    st = h["state"]()
+    check("ob: a cue set, then mode 6 left (USB MIDI) -> the cue cleared, cue mode unavailable, track 3 back on main, "
+          "no route (nothing copied)", cue() == (0, 0) and avail() == 0 and st["isr"] == base["set"] and ob() == 0,
+          f"cue {cue()} avail {avail()} {st} ob {ob()}")
+    # LIVE ON's bit 5 (LC_OBCUE, protocol 21): the host asks for the cue pair on 40 / 41 (the copy itself: obcue)
+    s_on, d_on = h["rx"](44, bytes([1, 0x20]))
+    on_on = c.read(lay["lc_on"], 1)[0]
+    s_off, _d = h["rx"](44, bytes([2]))
+    on_off = c.read(lay["lc_on"], 1)[0]
+    check("ob: LIVE ON {1, 0x20} (LC_OBCUE) taken: status 0, protocol 24, byte 1 = 0x20, lc_on 0x20; LIVE OFF clears it",
+          s_on == 0 and len(d_on) == 131 and d_on[0] == 24 and d_on[1] == 0x20 and on_on == 0x20 and s_off == 0
+          and on_off == 0, f"status {s_on} {d_on[:2].hex()} lc_on {on_on:#x}; off {s_off} lc_on {on_off:#x}")
+    for b, v in vs_saved.items():
+        c.poke(VOICE_SOUND + 4 * b, struct.pack(">I", v))
+    ob_stream(False)
+    mode(5)
+    c.periods(20)
+    report["ob"] = {"passed": True}
+
+
 def main() -> int:  # noqa: C901, PLR0915
     p = argparse.ArgumentParser()
     p.add_argument("--build", required=True)
@@ -195,7 +402,7 @@ def main() -> int:  # noqa: C901, PLR0915
     c, uc = r.c, r.uc
     from unicorn import UC_HOOK_CODE, UC_HOOK_MEM_WRITE
     lay = r.lay
-    need = [n for n in ("cue_key", "cue_frame", "cue_state", "cue_rx", "cue_led_claims") if n not in lay]
+    need = [n for n in ("cue_key", "cue_frame", "cue_state", "cue_rx", "cue_led_claims", "cue_md", "cue_setm", "cue_msks") if n not in lay]
     if need:
         print(f"FAIL: not in the layout: {need}")
         return 1
@@ -286,9 +493,16 @@ def main() -> int:  # noqa: C901, PLR0915
     # jank as the DAC, simulated (no USB host on the emulator): at each cue_poll the IN stream's packet counter moves
     # and the host's keepalive refreshes the lease
     IN_PKTS = lay["usbfs_rec"] + 0x64
-    sim = {"stream": False, "host": False}
+    sim = {"stream": False, "host": False, "am": False, "ob": False, "am_cleared": 0, "ob_cleared": 0}
 
     def on_poll(uc_, address, size, user):
+        # (2026-12-22) a host keeping its audio stream open: stock's stream word held at 1 at each cue_poll (the emulator
+        # has no host, and stock's own stream code may stop it there); each time it was found cleared is counted
+        for k, va in (("am", AM_IN_ON), ("ob", OB_IN_ON)):
+            if sim[k]:
+                if bytes(uc_.mem_read(va, 4)) == bytes(4):
+                    sim[k + "_cleared"] += 1
+                uc_.mem_write(va, struct.pack(">I", 1))
         if sim["stream"]:
             n = struct.unpack(">I", bytes(uc_.mem_read(IN_PKTS, 4)))[0]
             uc_.mem_write(IN_PKTS, struct.pack(">I", (n + 1) & 0xFFFFFFFF))
@@ -309,7 +523,8 @@ def main() -> int:  # noqa: C901, PLR0915
         """(2026-12-05, USB CUE) chosen: True USB CUE chosen in USB CONFIG (stock's setting byte 2, WSET bit 12, the mode
         word 5); False: the bit off (the setting and the mode word as they are). usbfs: 1 USB CUE by the automatic switch
         (the mode word 5, usbfs_saved 6, usbfs_on 1); 0: the switch gone (usbfs_saved 0, usbfs_on 0; the mode word as it
-        is: a saved USB AUDIO/MIDI). stream: the IN stream (no longer read by the cue); host: live control's keepalive
+        is: a saved USB AUDIO/MIDI). stream: the host's audio stream (stock's IN-on word 0x4058eedc, read by the cue since
+        2026-12-22; and the simulated IN packets); host: live control's keepalive
         (off: lc_at 0); live: LIVE ON's byte (0 jank alone, 1 with a Launchpad)"""
         if chosen is not None:
             bits = rd32(lay["set_bits"])
@@ -323,7 +538,8 @@ def main() -> int:  # noqa: C901, PLR0915
             if usbfs:
                 c.poke(USB_MODE, struct.pack(">I", 5))
         if stream is not None:
-            sim["stream"] = stream
+            sim["stream"] = sim["am"] = bool(stream)
+            c.poke(AM_IN_ON, struct.pack(">I", int(stream)))
         if host is not None:
             sim["host"] = host
             if not host:
@@ -337,8 +553,12 @@ def main() -> int:  # noqa: C901, PLR0915
         return c.read(lay["lc_on"], 1)[0]
 
     def cue():
-        st = rd16(lay["cue_state"])
-        return st >> 8 & 3, st & 15
+        """(mode, the carrier: the lowest cued track); (0, 0) with none (2026-12-22: cue_state is the mask)"""
+        m = rd16(lay["cue_state"])
+        return (c.read(lay["cue_md"], 1)[0], (m & -m).bit_length() - 1) if m else (0, 0)
+
+    def cuem():
+        return rd16(lay["cue_state"])
 
     def usb():
         return tuple(c.read(USB_BYTES, 4))
@@ -377,16 +597,34 @@ def main() -> int:  # noqa: C901, PLR0915
         return frozenset(p for p in g if x0 <= p[0] <= x1 and y0 <= p[1] <= y1)
 
     def screen_of(g):
-        """the cue screen's parts on the glass: the title bar (glass y 0..8, stock's bar inverted round the text), the two
-        knob cells (places 0 and 1: x 21..46, 47..72, glass y 10..53), and the rest below the bar"""
+        """the cue screen's parts on the glass (2026-12-21, the redesign: csrc/cue/page.c): the title bar (glass y 0..8,
+        stock's bar inverted round the text), the MIX slider (MAIN / CUE, the rail at glass y 22 from x 26 to 102, the
+        thumb, the cue's share 'CUE n%' under it, 2026-12-22: y 12..35), the bottom row's cells of knobs E..H (y 36..63; 2026-12-21, the User's layout):
+        E empty since 2026-12-22 (x 0..31, y 44..63: no pixel lit; the User: "remove the knob displayed on E"), F VOL (x 32..63), G USB (x 64..95), H the outputs CUE / NORMAL (x 96..127), and the
+        rest: the dark row under the bar (y 9..11)"""
         bar = region(g, 0, 127, 0, 8)
         return {"bar_lit": len(bar), "bar_text_dark": 9 * 29 - len(region(g, 2, 30, 0, 8)),
-                "cell_a": len(region(g, 21, 46, 10, 53)), "cell_b": len(region(g, 47, 72, 10, 53)),
-                "rest": len(region(g, 0, 20, 9, 63)) + len(region(g, 73, 127, 9, 63)) + len(region(g, 21, 72, 54, 63))}
+                "slider": len(region(g, 0, 127, 12, 35)), "rail": len(region(g, 26, 102, 22, 22)),
+                "mix": len(region(g, 0, 31, 44, 63)), "vol": len(region(g, 32, 63, 36, 63)),
+                "usb": len(region(g, 64, 95, 36, 63)), "main": len(region(g, 96, 127, 36, 63)),
+                "rest": len(region(g, 0, 127, 9, 11))}
 
     def screen_ok(sc):
-        return (sc["bar_lit"] >= 0.75 * 128 * 9 and sc["bar_text_dark"] >= 10 and sc["cell_a"] >= 20
-                and sc["cell_b"] >= 20 and sc["rest"] == 0)
+        return (sc["bar_lit"] >= 0.75 * 128 * 9 and sc["bar_text_dark"] >= 10 and sc["slider"] >= 40
+                and sc["rail"] >= 60 and sc["mix"] == 0 and sc["vol"] >= 20 and sc["main"] >= 20 and sc["usb"] >= 20
+                and sc["rest"] == 0)
+
+    def slider_area(g):                                 # the slider and E's MIX value
+        return region(g, 0, 127, 12, 35) | region(g, 0, 31, 36, 63)
+
+    def vol_area(g):                                    # F
+        return region(g, 32, 63, 36, 63)
+
+    def out_area(g):                                    # H: the outputs, CUE / NORMAL
+        return region(g, 96, 127, 36, 63)
+
+    def usb_area(g):                                    # G: USB
+        return region(g, 64, 95, 36, 63)
 
     def vol_bal():
         return c.read(lay["cue_vol"], 1)[0], c.read(lay["cue_bal"], 1)[0]
@@ -521,11 +759,42 @@ def main() -> int:  # noqa: C901, PLR0915
     c.periods(20)
     refused("WSET bit 12 alone, stock's setting OVERBRIDGE (another build chose it): not USB CUE", 3)
     jank(chosen=True, stream=False, host=False)
+    n0 = rd32(lay["cue_refused"])
     enter()
     on_m = on_()
     r.keys(K_FUNC, False, 30)
-    check("jank: USB CUE chosen in USB CONFIG (setting 2 + bit 12, mode 5), no host, no stream: the click and a half "
-          "enters cue mode", on_m == 1 and on_() == 0, f"cue mode {on_m} then {on_()}")
+    check("host: USB CUE chosen in USB CONFIG (setting 2 + bit 12, mode 5), no host streaming (0x4058eedc 0): cue mode "
+          "unavailable (cue_avail 0), the click and a half refused (2026-12-22)",
+          on_m == 0 and on_() == 0 and rd32(lay["cue_refused"]) == n0 + 1 and c.read(lay["cue_avail"], 1)[0] == 0,
+          f"cue mode {on_m} refused {n0}->{rd32(lay['cue_refused'])} avail {c.read(lay['cue_avail'], 1)[0]}")
+    c.periods(1600)                                     # (the refused hold's quick release armed a click: let it lapse)
+    jank(stream=True)
+    enter()
+    on_m = on_()
+    r.keys(K_FUNC, False, 30)
+    check("host: ... a host's audio stream open (0x4058eedc 1), no live control: cue mode available, the click and a "
+          "half enters cue mode", on_m == 1 and on_() == 0 and c.read(lay["cue_avail"], 1)[0] == 1,
+          f"cue mode {on_m} then {on_()} avail {c.read(lay['cue_avail'], 1)[0]}")
+    # the host lost while cue mode is held with a cue: the second's grace, then cue mode left and the cue cleared
+    enter()
+    tap(2)
+    c.periods(30)
+    held_h = (on_(), cue(), rd32(ISR_TO_MAIN))
+    d0 = rd32(lay["cue_drops"])
+    sim["am"] = False
+    c.poke(AM_IN_ON, struct.pack(">I", 0))
+    c.machine.flush()
+    c.periods(300)
+    grace = (on_(), cue(), c.read(lay["cue_avail"], 1)[0])
+    c.periods(1300)
+    lost = (on_(), cue(), c.read(lay["cue_avail"], 1)[0], rd32(lay["cue_drops"]))
+    r.keys(K_FUNC, False, 30)
+    check("host: cue mode held, DIM on 3 (off main), the host's stream stops: still in cue mode with the cue 0.2 s on "
+          "(the grace), then cue mode left, the cue cleared, track 3 back on main, cue_avail 0 (cue_drops +1)",
+          held_h[0] == 1 and held_h[1] == (1, 2) and held_h[2] == base["set"] | 4 and grace == (1, (1, 2), 1)
+          and lost == (0, (0, 0), 0, d0 + 1) and rd32(ISR_TO_MAIN) == base["set"],
+          f"held {held_h} grace {grace} lost {lost} isr {rd32(ISR_TO_MAIN):#x}")
+    jank(stream=True)
     # (2026-12-05, the User: the FM-1 with a Launchpad on its hub declares one, LIVE ON 1): a Launchpad declared no
     # longer refuses cue mode in USB CUE
     def entered(what):
@@ -621,8 +890,9 @@ def main() -> int:  # noqa: C901, PLR0915
     g_cue = glass()
     sc = screen_of(g_cue)
     report["screen_open"] = {**sc, "png": shot("cue_screen_open")}
-    check("screen: cue mode held -> the cue screen on the glass: the title bar lit (CUE dark in it), the two knob cells "
-          "drawn (MIX, VOL), everything else dark (stock's page covered)", on_() == 1 and screen_ok(sc), f"{sc}")
+    check("screen: cue mode held -> the cue screen on the glass: the title bar lit (CUE dark in it), the MIX slider "
+          "(its rail), VOL and OUT drawn, the row under the bar dark (stock's page covered)", on_() == 1 and
+          screen_ok(sc), f"{sc}")
     tap(2)
     c.periods(30)                                       # (v1.0.1: past the switch's 17-frame crossfade)
     st = snapshot_state()
@@ -660,25 +930,70 @@ def main() -> int:  # noqa: C901, PLR0915
     knob(0, -20)                                        # A: MIX (v1.0.1)
     c.periods(30)
     g1 = glass()
-    knob(1, -10)                                        # B: VOL
+    knob(5, -10)                                        # F: VOL (2026-12-22: F alone)
     c.periods(30)
     g2 = glass()
     report["screen_turned"] = {**screen_of(g2), "png": shot("cue_screen_mix107_vol117")}
     vb = vol_bal()
     d3, d4 = gains(vb[1])
     c.periods(4)
-    check("knobs: in cue mode A -20 -> MIX 107, B -10 -> VOL 117, the gains follow MIX",
+    check("knobs: in cue mode A -20 -> MIX 107, F -10 -> VOL 117, the gains follow MIX",
           vb == (117, 107) and usbw()[1:3] == [d3, d4], f"(vol, mix) {vb} {[hex(x) for x in usbw()]}")
-    check("screen: MIX's turn redraws knob A's cell only, VOL's knob B's only; still the cue screen",
-          region(g1, 21, 46, 10, 53) != region(g0, 21, 46, 10, 53) and region(g1, 47, 72, 10, 53) ==
-          region(g0, 47, 72, 10, 53) and region(g2, 47, 72, 10, 53) != region(g1, 47, 72, 10, 53) and
-          region(g2, 21, 46, 10, 53) == region(g1, 21, 46, 10, 53) and screen_ok(screen_of(g2)),
-          f"{screen_of(g0)} {screen_of(g1)} {screen_of(g2)}")
+    check("screen: MIX's turn redraws the slider only, VOL's the VOL part only; still the cue screen",
+          slider_area(g1) != slider_area(g0) and vol_area(g1) == vol_area(g0) and out_area(g1) == out_area(g0)
+          and vol_area(g2) != vol_area(g1) and slider_area(g2) == slider_area(g1) and out_area(g2) == out_area(g1)
+          and usb_area(g1) == usb_area(g0) and usb_area(g2) == usb_area(g1)
+          and screen_ok(screen_of(g2)), f"{screen_of(g0)} {screen_of(g1)} {screen_of(g2)}")
     vb_c = vol_bal()
-    knob(2, 7)                                          # C: covered by the cue screen, ours (dropped)
+    outs0 = rd32(lay["cue_outs"])
+    knob(7, 7)                                          # H: the outputs (2026-12-21) -> CUE (MAIN ON)
     c.periods(10)
-    check("screen: knob C in cue mode changes neither value and leaves the cue screen as it was "
-          "(no stock pop-up strip over it)", vol_bal() == vb_c and glass() == g2, f"{vb_c} -> {vol_bal()}")
+    g3 = glass()
+    out_c = c.read(lay["cue_out"], 1)[0]
+    outs1 = rd32(lay["cue_outs"])
+    report["screen_main_on"] = {**screen_of(g3), "png": shot("cue_screen_main_on")}
+    knob(6, 7)                                          # G: USB -> ON
+    c.periods(10)
+    g4 = glass()
+    usb_d = c.read(lay["cue_usbon"], 1)[0]
+    report["screen_main_usb_on"] = {**screen_of(g4), "png": shot("cue_screen_main_on_usb_on")}
+    knob(7, -7)                                         # and H back to NORMAL
+    c.periods(10)
+    g5 = glass()
+    outs2 = rd32(lay["cue_outs"])
+    report["screen_usb_on"] = {**screen_of(g5), "png": shot("cue_screen_usb_on")}
+    knob(6, -7)                                         # and USB back OFF
+    c.periods(10)
+    vb_e = vol_bal()
+    g_e0 = glass()
+    knob(4, -3)                                         # E and B: nothing (2026-12-22, the User: "B should not move vol",
+    knob(1, -2)                                         # "only keep the crossfader on A")
+    knob(2, 3)                                          # C and D: nothing, as before
+    knob(3, 3)
+    c.periods(10)
+    vb_eb = vol_bal()
+    g_e1 = glass()
+    knob(5, -2)                                         # the control: F turns VOL
+    c.periods(10)
+    vb_f = vol_bal()
+    knob(5, 2)
+    c.periods(10)
+    check("knobs: in cue mode E -3, B -2, C +3, D +3 change nothing (MIX, VOL, the toggles, the glass); the control: F -2 "
+          "-> VOL - 2, turned back", vb_eb == vb_e and g_e1 == g_e0 and c.read(lay["cue_out"], 1)[0] == 0
+          and c.read(lay["cue_usbon"], 1)[0] == 0 and vb_f == (vb_e[0] - 2, vb_e[1]) and vol_bal() == vb_e,
+          f"{vb_e} -> E/B/C/D {vb_eb} glass diff {len(g_e1 ^ g_e0)} -> F {vb_f} -> {vol_bal()}")
+    check("screen: knob H in cue mode turns the outputs (CUE, then NORMAL): H's cell redrawn only, MIX, VOL and USB "
+          "unchanged, no stock pop-up strip; in USB CUE too (2026-12-21): CUE queues one CMD_CUEOUT, NORMAL one more",
+          out_c == 1 and c.read(lay["cue_out"], 1)[0] == 0 and vol_bal() == vb_c and out_area(g3) != out_area(g2)
+          and slider_area(g3) == slider_area(g2) and vol_area(g3) == vol_area(g2) and usb_area(g3) == usb_area(g2)
+          and screen_ok(screen_of(g3)) and outs1 == outs0 + 1 and outs2 >= outs1 + 1,
+          f"out {out_c} -> {c.read(lay['cue_out'], 1)[0]} {vb_c} -> {vol_bal()} outs {outs0} {outs1} {outs2}")
+    check("screen: knob G in cue mode turns USB (ON, then OFF): G's cell redrawn only, MIX, VOL and the outputs "
+          "unchanged; both OFF again: the screen as before the toggles",
+          usb_d == 1 and c.read(lay["cue_usbon"], 1)[0] == 0 and usb_area(g4) != usb_area(g3)
+          and out_area(g4) == out_area(g3) and slider_area(g4) == slider_area(g3) and vol_area(g4) == vol_area(g3)
+          and usb_area(g5) == usb_area(g4) and out_area(g5) == out_area(g2) and screen_ok(screen_of(g4)),
+          f"usb {usb_d} -> {c.read(lay['cue_usbon'], 1)[0]}")
     lv = leds()
     check("bright: in cue mode [TRIG 3] (cued) bright magenta (2, 97), the other 15 dim magenta (2, 83)",
           trig_purple(lv, 2), str([lv[LED_TRIG0 + k] for k in range(16)]))
@@ -727,12 +1042,92 @@ def main() -> int:  # noqa: C901, PLR0915
           all(cells(b, MIRROR) == cells(b, TARGET) for b in (5, 6)), f"{cue()} {st} {[hex(x) for x in usbw()]}")
     for b, v in vs_saved.items():
         c.poke(VOICE_SOUND + 4 * b, struct.pack(">I", v))
-    # ---- moved
+    # ---- multi-track cue (2026-12-22, the User: "implement it but we will need to find some cpu savings"): 0, 1, 2 and
+    # 16 cued, each with a control (a track not cued keeps main and its sends)
+    kit = rd32(KIT_PTR)
+
+    def slot_track(b):                                   # the kit track a voice slot plays (16: none), as cue.c's voice_track
+        d = rd32(VOICE_SOUND + 4 * b) - kit - 52
+        return d // 1163 if 0 <= d < 16 * 1163 and d % 1163 == 0 else 16
+    vs_multi = {b: rd32(VOICE_SOUND + 4 * b) for b in (5, 6, 7)}
+    for b, t in ((5, 1), (6, 4), (7, 8)):               # voice slots 5 / 6 / 7 made tracks 2 / 5 / 9's
+        c.poke(VOICE_SOUND + 4 * b, struct.pack(">I", kit + 52 + 1163 * t))
+    c.periods(10)
+    msk0 = rd32(lay["cue_msks"])
     enter()
     tap(4)
+    c.periods(30)
+    one = (cuem(), cue(), rd32(lay["cue_msks"]))
     tap(1)
+    c.periods(30)
+    st = snapshot_state()
+    lv = leds()
+    report["screen_multi2"] = shot("cue_screen_multi_t2_t5")
+    leds2 = all(lv[LED_TRIG0 + k] == [2, LED_CUED if k in (1, 4) else LED_IDLE] for k in range(16))
     leave()
-    check("moved: DIM on 5, then a tap on 2 -> DIM on track 2 alone", cue() == (1, 1), str(cue()))
+    c.periods(10)
+    d3, d4 = gains(vol_bal()[1])
+    check("multi: DIM on 5 (mask 0x0010, one CMD_CUEMASK), then a tap on 2 -> both cued (mask 0x0012, DIM, the "
+          "carrier T2), one more CMD_CUEMASK",
+          one[0] == 0x10 and one[1] == (1, 4) and one[2] == msk0 + 1 and cuem() == 0x12 and cue() == (1, 1)
+          and rd32(lay["cue_msks"]) == msk0 + 2, f"one {one} now {cuem():#x} {cue()} msks {msk0}->{rd32(lay['cue_msks'])}")
+    check("multi: 2 cued -> 0x80005374 = settings | bits 1, 4 (frame +0x2c too); slots 5, 6 (T2, T5) sends 0; the "
+          "control: slot 7 (T9, not cued) keeps its sends, the other slots the target's",
+          st["isr"] == base["set"] | 0x12 and st["f2c"] == (base["f2c"] | 0x12) and st["set"] == base["set"]
+          and cells(5, MIRROR) == [0, 0, 0] and cells(6, MIRROR) == [0, 0, 0]
+          and all(cells(b, MIRROR) == cells(b, TARGET) for b in range(16) if b not in (5, 6) and slot_track(b) not in (1, 4)),
+          f"{st} {[cells(b, MIRROR) for b in (5, 6, 7)]} target7 {cells(7, TARGET)}")
+    check("multi: 2 cued -> the USB pair from the carrier T2 (channels 4 / 5: its block holds the DSP's sum), cue_route T2",
+          usbw() == [1, d3, d4, 4, 5] and rd32(lay["cue_route"]) == 0x101, f"{[hex(x) for x in usbw()]} "
+          f"route {rd32(lay['cue_route']):#x}")
+    check("multi: cue mode, 2 cued -> [TRIG 2] and [TRIG 5] bright magenta (2, 97), the other 14 dim (2, 83)", leds2,
+          str([lv[LED_TRIG0 + k] for k in range(16)]))
+    c.periods(800)
+    check("multi: CMD_CUEMASK sent again within the half second while cued (a DSP load zeroes its word)",
+          rd32(lay["cue_msks"]) >= msk0 + 3, str(rd32(lay["cue_msks"])))
+    c.call(lay["cue_setm"], 2, 0xFFFF)                  # 16 cued (CUE SET's path, the one setter)
+    c.periods(40)
+    st = snapshot_state()
+    enter()
+    c.periods(10)
+    lv = leds()
+    report["screen_multi16"] = shot("cue_screen_multi_all16")
+    leave()
+    c.periods(10)
+    sends16 = [b for b in range(16) if cells(b, MIRROR) != [0, 0, 0]
+               and (rd32(VOICE_SOUND + 4 * b) - kit - 52) % 1163 == 0 and 0 <= rd32(VOICE_SOUND + 4 * b) - kit - 52 < 16 * 1163]
+    check("multi: 16 cued (BRIGHT) -> 0x80005374 = settings | 0xffff, every voice slot on a kit track sends 0, the USB "
+          "pair from T1 (channels 2 / 3), all 16 [TRIG] bright in cue mode",
+          cuem() == 0xFFFF and cue() == (2, 0) and st["isr"] == base["set"] | 0xFFFF and not sends16
+          and usbw()[3:] == [2, 3] and all(lv[LED_TRIG0 + k] == [2, LED_CUED] for k in range(16)),
+          f"mask {cuem():#x} {cue()} {st} sends {sends16} usb {usbw()[3:]}")
+    c.call(lay["cue_setm"], 1, 0x12)                    # back to T2 + T5, then T5 out by its tap (DIM): T2 alone
+    c.periods(40)
+    enter()
+    tap(4)
+    leave()
+    c.periods(30)
+    st = snapshot_state()
+    check("multi: T5 tapped out (DIM) -> T2 alone: bit 1 only, slot 6 (T5) sends back, the control slot 7 untouched",
+          cuem() == 0x2 and cue() == (1, 1) and st["isr"] == base["set"] | 0x2 and cells(5, MIRROR) == [0, 0, 0]
+          and cells(6, MIRROR) == cells(6, TARGET) and cells(7, MIRROR) == cells(7, TARGET),
+          f"mask {cuem():#x} {cue()} {st}")
+    # overlapping presses (the User on the DN2, 2026-12-22: "pressing multiple track buttons does not work"): T3 down,
+    # T7 down, T3 up, T7 up -> both join; the control: T2 still cued, untouched
+    enter()
+    r.keys(K_TRIG1 + 2, True, 6)
+    r.keys(K_TRIG1 + 6, True, 6)
+    r.keys(K_TRIG1 + 2, False, 6)
+    r.keys(K_TRIG1 + 6, False, 10)
+    leave()
+    c.periods(30)
+    check("multi: overlapping presses T3 + T7 (the second down before the first up) -> both cued: mask 0x0046",
+          cuem() == 0x46, f"mask {cuem():#x} {cue()}")
+    c.call(lay["cue_setm"], 1, 0x2)
+    c.periods(20)
+    for b, v in vs_multi.items():
+        c.poke(VOICE_SOUND + 4 * b, struct.pack(">I", v))
+    c.periods(10)
     # ---- late: a second press 1,600 frames after the click is a plain FUNC: [TRIG 7] is stock's quick mute
     r.keys(K_FUNC, True, 4)
     r.keys(K_FUNC, False, 20)
@@ -751,6 +1146,8 @@ def main() -> int:  # noqa: C901, PLR0915
           cue() == (1, 1) and m1 == m0 | 0x40 and rd32(MUTE) == m0, f"{cue()} {m0:#x} {m1:#x}")
 
     # ---- drop: jank goes while cue mode is held
+    c.call(lay["cue_setm"], 0, 0)                       # (multi-track cue) T2 is still cued: a hold on 3 would add 3
+    c.periods(40)
     for b in (5, 6):
         c.poke(VOICE_SOUND + 4 * b, struct.pack(">I", snd3))
     c.periods(10)
@@ -888,7 +1285,7 @@ def main() -> int:  # noqa: C901, PLR0915
           and near(usbrows["no cue B64 vol0, dacvol"], exp_f64) and len(ans_dv) >= 6 and ans_dv[4] == 0,
           f"st {s_dv} lc_on {on_dv:#x} {hx(usbrows['dim B0 vol64, dacvol'])} want {hx(main_lr)}, "
           f"{hx(usbrows['no cue B64 vol0, dacvol'])} want {hx(exp_f64)}, answer {ans_dv.hex()}")
-    s_bad, _d = r.rx(44, bytes([1, 0x1A]))               # bit 4: not a role (protocol 17)
+    s_bad, _d = r.rx(44, bytes([1, 0x4A]))               # bit 6: not a role (bit 4 LC_APP since 18, bit 5 LC_OBCUE since 21)
     on_bad = c.read(lay["lc_on"], 1)[0]
     s_d, _d = r.rx(44, bytes([1, 0x02]))                 # LC_DAC alone again: VOL applied on the DN2
     r.lease = c.long(L8.FRAMES)
@@ -910,6 +1307,7 @@ def main() -> int:  # noqa: C901, PLR0915
     hfill = uc.hook_add(UC_HOOK_CODE, on_fill, begin=0x40003D00, end=0x40003D00)
     o4 = lay["usbcue_out4"]
     c.poke(lay["usbcue4"], struct.pack(">I", 1))
+    c.poke(lay["cue_usbon"], b"\x01")                   # (2026-12-21) the cue screen's USB ON: the cue on 3 / 4
     c.machine.flush()
 
     def quad(mode, bal):
@@ -924,6 +1322,13 @@ def main() -> int:  # noqa: C901, PLR0915
           str({k: (hx(lr), hx(q[0]), hx(q[31])) for k, (lr, q, _f) in q4.items()}))
     check("usb4: stock's IN fill is given the 4-channel buffer, 64 units, and never its 32-frame one",
           all(f and all(x == (o4, 64) for x in f) for _lr, _q, f in q4.values()), str({k: f[:2] for k, (_l, _q, f) in q4.items()}))
+    c.poke(lay["cue_usbon"], b"\x00")                   # USB OFF: 3 / 4 silent, 1 / 2 main as before
+    c.machine.flush()
+    q4off = {"no cue B64": quad(0, 64), "dim B64": quad(1, 64)}
+    check("usb4: USB OFF (cue_usbon 0): every frame main L R exactly (channels 0, 1), then zeros (channels 3 / 4)",
+          all(all(f == (s0[0], s0[1], 0, 0) for f in q) for _lr, q, _f in q4off.values())
+          and all(f and all(x == (o4, 64) for x in f) for _lr, _q, f in q4off.values()),
+          str({k: (hx(q[0]), hx(q[31])) for k, (_lr, q, _f) in q4off.items()}))
     c.poke(lay["usbcue4"], bytes(4))
     c.machine.flush()
     fills.clear()
@@ -995,21 +1400,24 @@ def main() -> int:  # noqa: C901, PLR0915
     r.rx(76, bytes([2, 0, 2, 90, 30]))
     c.periods(10)
     s, d = status()
-    check("live: LIVE STATUS protocol 17, 131 bytes, 125..130 = (0, BRIGHT, 0x0002, 90, 30)",
-          s == 0 and len(d) == 131 and d[0] == 17 and tuple(d[125:131]) == (0, 2, 0, 2, 90, 30),
+    check("live: LIVE STATUS protocol 24, 131 bytes, 125..130 = (0, BRIGHT, 0x0002, 90, 30)",
+          s == 0 and len(d) == 131 and d[0] == 24 and tuple(d[125:131]) == (0, 2, 0, 2, 90, 30),
           f"{s} {len(d)} {d[:1].hex()} {d[125:131].hex()}")
     mix = d[121] if len(d) > 121 else 0
-    for args, want in ((bytes([2, 0, 8]), (2, 3)), (bytes([1, 1, 0]), (1, 8)), (bytes([0, 0, 0]), (0, 0))):
+    for args, want in ((bytes([2, 0, 8]), (2, 0x0008)), (bytes([1, 1, 0]), (1, 0x0100)),
+                       (bytes([2, 0, 3]), (2, 0x0003)), (bytes([1, 0x80, 0x21]), (1, 0x8021)),   # (2026-12-22: several)
+                       (bytes([2, 0xFF, 0xFF]), (2, 0xFFFF)), (bytes([0, 0, 0]), (0, 0))):
         s, dd = r.rx(76, args)
         c.periods(14)
         _s, d = status()
-        ok = s == 0 and cue()[0] == want[0] and (want[0] == 0 or cue()[1] == want[1]) and d[121] != mix
+        ok = s == 0 and cue()[0] == want[0] and cuem() == want[1] and d[121] != mix \
+            and (d[127] << 8 | d[128]) == want[1]
         check(f"live: CUE SET {args.hex()} -> {want}, the answer and LIVE STATUS agree, the mix counter moved",
               ok and dd[:6] == d[125:131], f"st {s} cue {cue()} ans {dd.hex()} live {d[125:131].hex()} mix {mix}->{d[121]}")
         mix = d[121]
     s, dd = r.rx(76, b"")
     check("live: CUE SET read (no data) -> the state", s == 0 and dd[1:4] == bytes(3), f"{s} {dd.hex()}")
-    for bad in (bytes([2, 0, 3]), bytes([3, 0, 1]), bytes([2, 0]), bytes([1, 0, 1, 128, 0])):
+    for bad in (bytes([3, 0, 1]), bytes([2, 0]), bytes([1, 0, 1, 128, 0])):
         s, _ = r.rx(76, bad)
         check(f"live: CUE SET {bad.hex()} refused (status 2)", s == 2, str(s))
     jank(usbfs=0, stream=False, host=False)
@@ -1045,6 +1453,7 @@ def main() -> int:  # noqa: C901, PLR0915
         """the settings read again as at power-on (jmp_loaded 0), the cue's values at their defaults first"""
         c.poke(lay["cue_vol"], bytes([vol]))
         c.poke(lay["cue_bal"], bytes([mix]))
+        c.poke(lay["cue_out"], bytes([0]))
         c.poke(lay["jmp_loaded"], struct.pack(">I", 0))
         c.machine.flush()
         c.periods(60)
@@ -1069,7 +1478,7 @@ def main() -> int:  # noqa: C901, PLR0915
     enter()
     for _ in range(3):
         knob(0, -5)                                     # MIX 30 -> 15
-    knob(1, 6)                                          # VOL 90 -> 96
+    knob(5, 6)                                          # VOL 90 -> 96 (F)
     c.periods(60)
     held_writes = len(set_writes())
     leave()
@@ -1093,7 +1502,7 @@ def main() -> int:  # noqa: C901, PLR0915
     n0 = len(set_writes())
     enter()
     knob(0, -5)                                         # MIX 15 -> 10
-    knob(1, 4)                                          # VOL 96 -> 100
+    knob(5, 4)                                          # VOL 96 -> 100 (F)
     c.periods(60)
     held_writes = len(set_writes()) - n0
     leave()
@@ -1112,6 +1521,33 @@ def main() -> int:  # noqa: C901, PLR0915
           f"{io['writes'][-4:]}")
     power_on()
     check("persist: power-on -> VOL 100, MIX 10", vol_bal() == (100, 10), str(vol_bal()))
+    # 3b. (2026-12-21) OUT: knob C in cue mode -> HP MIX, saved in WSET word 4's bit 15 (VOL's byte bit 7), read back
+    n2 = len(set_writes())
+    enter()
+    knob(7, 4)                                          # H: CUE (MAIN ON)
+    knob(6, 4)                                          # G: USB ON
+    c.periods(30)
+    leave()
+    c.periods(60)
+    w = words(WSET_SECTOR)
+    out_saved = w[4]
+    power_on()
+    out_back = c.read(lay["cue_out"], 1)[0]
+    usb_back = c.read(lay["cue_usbon"], 1)[0]
+    check("persist: H to CUE and G to USB ON in cue mode -> WSET once, word 4 = 'CU' | (0x80 | 100) << 8 | 0x80 | 10 "
+          "(bit 15: CUE, bit 7: USB); power-on -> both ON, VOL 100, MIX 10 back",
+          len(set_writes()) - n2 == 2 and out_saved == CUE_TAG | (0x80 | 100) << 8 | 0x80 | 10
+          and w[5] == (~w[4] & 0xFFFFFFFF) and out_back == 1 and usb_back == 1 and vol_bal() == (100, 10),
+          f"writes {len(set_writes()) - n2} word {out_saved:#x} out {out_back} usb {usb_back} {vol_bal()}")
+    enter()
+    knob(7, -4)                                         # both back OFF, saved
+    knob(6, -4)
+    c.periods(30)
+    leave()
+    c.periods(60)
+    check("persist: both back OFF -> word 4 = 'CU' | 100 << 8 | 10 again", words(WSET_SECTOR)[4] ==
+          CUE_TAG | 100 << 8 | 10 and c.read(lay["cue_out"], 1)[0] == 0 and c.read(lay["cue_usbon"], 1)[0] == 0,
+          f"{words(WSET_SECTOR)[4]:#x}")
     # 4. a WSET an earlier build wrote (words 4.. 0): the defaults stay
     disk[WSET_SECTOR] = wset_sector(0x800, 0)
     gen0 = rd32(lay["set_cue_gen"])
@@ -1119,6 +1555,12 @@ def main() -> int:  # noqa: C901, PLR0915
     check("persist: an earlier build's WSET (no cue word) -> VOL and MIX at their defaults 127, nothing taken",
           vol_bal() == (127, 127) and rd32(lay["set_cue_gen"]) == gen0, f"{vol_bal()} gen {gen0}")
     jank(host=False, usbfs=0)
+    overbridge(c, lay, report, {"check": check, "rd32": rd32, "jank": jank, "enter": enter, "tap": tap, "leave": leave,
+                                "cue": cue, "cuem": cuem, "on": on_, "usbw": usbw, "state": snapshot_state, "base": base,
+                                "cells": cells, "knob": knob, "vol_bal": vol_bal, "writes": writes, "rx": r.rx,
+                                "sim": sim})
+    report["stream_words_cleared"] = {"am": sim["am_cleared"], "ob": sim["ob_cleared"]}
+    print(f"stream words found cleared at cue_poll while held open: {report['stream_words_cleared']}", flush=True)
 
     report["cost"] = {k: v for k, v in cost.items() if k not in ("cur", "kcur")}
     report["cost"]["fade_calls"], report["cost"]["fade_max"] = fade["calls"], fade["max"]

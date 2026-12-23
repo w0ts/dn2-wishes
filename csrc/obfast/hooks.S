@@ -21,7 +21,6 @@
 
 #if DN2_OB_FAST
 MEMCPY  = 0x40134770
-OBCACHE = dt_sw + 12                    | csrc/devtest whitelist.c: dt_sw[DT_SW_OBCACHE] (asserted there to be index 3)
 
         .text
 | ---- 1. the packet builder's samples ---------------------------------------------------------------------------
@@ -41,15 +40,16 @@ OBCACHE = dt_sw + 12                    | csrc/devtest whitelist.c: dt_sw[DT_SW_
 | Any other run: each sample tested as before. The same bytes and registers either way.
         .globl  obf_build_pair
 obf_build_pair:
-        lea     -28(%sp), %sp
-        movem.l %d2-%d5/%a2-%a3/%a5, (%sp)      | d3 (the count) at 4(%sp); the builder's 44(%sp) at 72(%sp)
+        lea     -32(%sp), %sp
+        movem.l %d2-%d5/%a2-%a5, (%sp)          | d3 (the count) at 4(%sp); the builder's 44(%sp) at 76(%sp); (2026-12-20)
+                                                | a4 at 24(%sp): this call's first entry, for the cue output (obf_cue)
         move.l  %d3, %d2                        | n - 1 samples after the first (none: out, as stock)
         sub.l   %d7, %d2
         ble.w   9f
         subq.l  #1, %d2
         move.l  %d7, %d0                        | the first receive frame
         lsl.l   #6, %d0
-        add.l   72(%sp), %d0
+        add.l   76(%sp), %d0
         move.l  %a4, %d1                        | D1, first and last
         sub.l   %d0, %d1
         moveq   #76, %d4
@@ -80,59 +80,41 @@ obf_build_pair:
         bgt.w   1f
 3:      movea.l %d0, %a0                        | no overlap anywhere: the frames (a0) and the records (a1) straight
         movea.l %d6, %a1
-        tst.l   OBCACHE                         | (item 2) the test channel's switch OBCACHE: the frames through the cache
-        beq.s   4f
-        move.l  %d0, %d1                        | only frames in the uncached alias 0x48000000..0x4fffffff
-        subi.l  #0x48000000, %d1
-        cmpi.l  #0x08000000, %d1
-        bcc.s   4f
-        suba.l  #0x08000000, %a0                | the same DDR through the cached alias
-        bra.w   5f
-4:      movem.l (%a0), %d1-%d5/%a2-%a3/%a5      | 56 bytes: 32 + 24
-        movem.l %d1-%d5/%a2-%a3/%a5, (%a4)
-        movem.l 32(%a0), %d1-%d5/%a2
-        movem.l %d1-%d5/%a2, 32(%a4)
-        movem.l (%a1), %d1-%d5/%a2-%a3/%a5      | 84 bytes to a4 + 56: 32 + 32 + 20
-        movem.l %d1-%d5/%a2-%a3/%a5, 56(%a4)
-        movem.l 32(%a1), %d1-%d5/%a2-%a3/%a5
-        movem.l %d1-%d5/%a2-%a3/%a5, 88(%a4)
-        movem.l 64(%a1), %d1-%d5
-        movem.l %d1-%d5, 120(%a4)
-        lea     64(%a0), %a0
+| (2026-12-22, cfcpu, the User's CPU: the same bytes) each frame's 56 bytes in ONE movem of 14 longs (was 32 + 24 in
+| two): the receive half is uncached DDR, and the DN2's profile (12-22, 3 tracks + Fades) put about as many samples
+| after the second movem (24 B) as after the first (32 B), so a movem there costs mostly its own access, not its
+| length. All 14 registers but a0 carry the data, so the loop's pointers live in five words below the frame while it
+| runs: 0 a6 (put back after), 4 the frame, 8 the entry, 12 the sample, 16 the records; the count is then 24(%sp).
+        lea     -20(%sp), %sp
+        move.l  %a6, (%sp)
+        move.l  %a4, 8(%sp)
+        move.l  %d7, 12(%sp)
+        move.l  %a1, 16(%sp)
+4:      move.l  %a0, 4(%sp)
+        movem.l (%a0), %d0-%d7/%a1-%a6          | 56 bytes: one movem
+        movea.l 8(%sp), %a0
+        movem.l %d0-%d7/%a1-%a6, (%a0)
+        movea.l 16(%sp), %a1                    | 84 bytes to the entry + 56: 32 + 32 + 20
+        movem.l (%a1), %d0-%d7
+        movem.l %d0-%d7, 56(%a0)
+        movem.l 32(%a1), %d0-%d7
+        movem.l %d0-%d7, 88(%a0)
+        movem.l 64(%a1), %d0-%d4
+        movem.l %d0-%d4, 120(%a0)
         lea     84(%a1), %a1
-        lea     140(%a4), %a4
+        move.l  %a1, 16(%sp)
+        lea     140(%a0), %a0
+        move.l  %a0, 8(%sp)
+        movea.l 4(%sp), %a0
+        lea     64(%a0), %a0
+        move.l  12(%sp), %d7
         addq.l  #1, %d7
-        cmp.l   4(%sp), %d7
+        move.l  %d7, 12(%sp)
+        cmp.l   24(%sp), %d7
         blt.s   4b
-        bra.s   6f
-| (2026-11-29, item 2, behind OBCACHE) the 56 B of each frame read through the cached alias: its four 16-byte lines
-| pushed out of the data cache first (CPUSHL: CACR 0xA50CE100 has SPA, the line found by its physical address, and DPI
-| clear, pushed and invalidated; no line of the receive half is ever modified, so the push writes nothing), then read
-| as four line fills (bursts) instead of fourteen precise uncached loads. The eDMA (ch 48) wrote the half a period
-| before; nothing writes it until the next period. The bytes read are the same DDR words.
-5:      cpushl  %dc, (%a0)
-        lea     16(%a0), %a2
-        cpushl  %dc, (%a2)
-        lea     32(%a0), %a2
-        cpushl  %dc, (%a2)
-        lea     48(%a0), %a2
-        cpushl  %dc, (%a2)
-        movem.l (%a0), %d1-%d5/%a2-%a3/%a5
-        movem.l %d1-%d5/%a2-%a3/%a5, (%a4)
-        movem.l 32(%a0), %d1-%d5/%a2
-        movem.l %d1-%d5/%a2, 32(%a4)
-        movem.l (%a1), %d1-%d5/%a2-%a3/%a5
-        movem.l %d1-%d5/%a2-%a3/%a5, 56(%a4)
-        movem.l 32(%a1), %d1-%d5/%a2-%a3/%a5
-        movem.l %d1-%d5/%a2-%a3/%a5, 88(%a4)
-        movem.l 64(%a1), %d1-%d5
-        movem.l %d1-%d5, 120(%a4)
-        lea     64(%a0), %a0
-        lea     84(%a1), %a1
-        lea     140(%a4), %a4
-        addq.l  #1, %d7
-        cmp.l   4(%sp), %d7
-        blt.s   5b
+        movea.l 8(%sp), %a4                     | the entry past the last, as before; a6 back
+        movea.l (%sp), %a6
+        lea     20(%sp), %sp
 6:      move.l  %a1, %d6                        | d6 += 84 a sample
         movea.l %a1, %a0                        | stock's memcpy after the last copy: a0 past the records' end, a1 past
         movea.l %a4, %a1                        | the entry's end, d1 16
@@ -142,19 +124,21 @@ obf_build_pair:
         bge.w   9f
         move.l  %d7, %d0                        | the receive frame
         lsl.l   #6, %d0
-        add.l   72(%sp), %d0
+        add.l   76(%sp), %d0
         move.l  %a4, %d1                        | an overlap of copy 1: |a4 - d0| < 56
         sub.l   %d0, %d1
         bpl.s   2f
         neg.l   %d1
-2:      cmpi.l  #56, %d1
+2:      moveq   #56, %d4                        | (2026-12-20: moveq + cmp, 2 bytes less than cmpi; the room obf_cue's
+        cmp.l   %d4, %d1                        | jsr takes in this pinned file; the same flags)
         bcs.w   8f
         move.l  %a4, %d1                        | of copy 2: |a4 + 56 - d6| < 84
-        addi.l  #56, %d1
+        add.l   %d4, %d1                        | (d4 56)
         sub.l   %d6, %d1
         bpl.s   3f
         neg.l   %d1
-3:      cmpi.l  #84, %d1
+3:      moveq   #84, %d4
+        cmp.l   %d4, %d1
         bcs.w   8f
         movea.l %d0, %a0                        | 56 bytes: 32 + 24
         movem.l (%a0), %d1-%d5/%a2-%a3/%a5
@@ -182,12 +166,15 @@ obf_build_pair:
         pea     56(%a4)
         jsr     MEMCPY
         lea     24(%sp), %sp
-7:      addi.l  #84, %d6                        | the iteration's own steps (0x40003286..0x40003290)
+7:      moveq   #84, %d2                        | the iteration's own steps (0x40003286..0x40003290)
+        add.l   %d2, %d6
         lea     140(%a4), %a4
         addq.l  #1, %d7
         bra.w   1b
-9:      movem.l (%sp), %d2-%d5/%a2-%a3/%a5
-        lea     28(%sp), %sp
+9:      jsr     obf_cue                         | (2026-12-20) a track cued in Overbridge mode: its pair onto 40 / 41
+        movem.l (%sp), %d2-%d5/%a2-%a3          | (a4 is the builder's own: not put back)
+        movea.l 28(%sp), %a5
+        lea     32(%sp), %sp
         move.l  %d7, %d0                        | as stock's loop top leaves d0
         lsl.l   #6, %d0
         add.l   44(%sp), %d0
@@ -204,25 +191,36 @@ obf_build_pair:
 | frame). Any other run: each frame tested, an overlap through stock's memcpy (as stock). Out at 0x400034a4 as stock
 | leaves the loop: d0 = d5 << 6 + d6, a1 = d5 << 5 + d7 (the top's own instructions, so X too); after a frame d1 16 and
 | a0 past the last source (stock's memcpy's, or what its call left); none: d1, a0 untouched.
+|
+| A host's broken block (2026-12-18). A block is 256 B: byte 0 its frames, 7 at most, the frames from + 32; a5 the block at
+| the entry, its frames done before = (d7 - a5) / 32 - 1. Stock trusts byte 0. 0x80 and above (signed) made the count
+| negative: no copy here, but stock added it to the place in the transmit half, and the next blocks were written below the
+| half, over the link's eDMA descriptors (0x4e6e7080) and the USB control buffer (0x4e6e7000). 8 to 127 copied what
+| follows the block. Now the first ends the block where it is and the second stops it at 7 frames: the count is put right
+| and byte 0 with it (stock ends a block when byte 0 is the frames done; the count alone would leave it there for ever).
+| A block of 8 to 127 whose 7th frame is the period's last is ended by the next period.
+| No cost for a good block: the first is on the branch a count of 0 or less takes already (an empty block: one
+| instruction more), the second's test takes the place of what added the entry's d5, always 0 (one instruction less,
+| the same bytes: this file is pinned, cpage.py HOT). Both are put right in obf_bad, after the pinned code.
         .globl  obf_in_loop
 obf_in_loop:
         cmp.l   %d5, %d4                        | the count <= the frame: out, as stock
-        ble.w   9f
+        ble.w   obf_bad
         lea     -24(%sp), %sp
         movem.l %d2-%d3/%a2-%a5, (%sp)
-        move.l  %d5, %d0                        | the first frame: a4 its source, a5 its slots
-        lsl.l   #5, %d0
-        movea.l %d7, %a4
-        adda.l  %d0, %a4
-        movea.l %d6, %a5
-        adda.l  %d0, %a5
-        adda.l  %d0, %a5
-        move.l  %a5, %d1                        | D, first and last (+ 32 (n - 1))
-        sub.l   %a4, %d1
-        move.l  %d4, %d2
-        sub.l   %d5, %d2
+        move.l  %d4, %d2                        | 32 (n - 1)
         subq.l  #1, %d2
         lsl.l   #5, %d2
+        move.l  %d2, %d0                        | the last frame's place in the block, + 224 at most
+        add.l   %d7, %d0
+        sub.l   %a5, %d0
+        asr.l   #8, %d0
+        bne.w   obf_bad_long                    | past the block
+obf_in_go:
+        movea.l %d7, %a4                        | the first frame: a4 its source, a5 its slots
+        movea.l %d6, %a5
+        move.l  %a5, %d1                        | D, first and last (+ 32 (n - 1))
+        sub.l   %a4, %d1
         add.l   %d1, %d2
         cmp.l   %d1, %d2
         blt.s   5f                              | wrapped: each frame tested
@@ -263,9 +261,11 @@ obf_in_loop:
         addq.l  #1, %d5
         cmp.l   %d5, %d4
         bgt.s   5b
+obf_in_end:
 8:      movem.l (%sp), %d2-%d3/%a2-%a5
         lea     24(%sp), %sp
-9:      move.l  %d5, %d0                        | the loop top's own values, as stock leaves the loop
+obf_in_out:
+        move.l  %d5, %d0                        | the loop top's own values, as stock leaves the loop
         movea.l %d7, %a1
         lsl.l   #5, %d0
         adda.l  %d0, %a1
@@ -273,6 +273,116 @@ obf_in_loop:
         lsl.l   #6, %d0
         add.l   %d6, %d0
         jmp     0x400034A4
+
+        .section .text.obf_bad, "ax"
+        .globl  obf_bad
+obf_bad:                                        | the count is 0 or less (the compare's flags)
+        beq.w   obf_in_out                      | an empty block: as stock
+        moveq   #0, %d4                         | below 0: no frame, and byte 0 the frames done: stock ends the block
+        move.l  %d7, %d0
+        sub.l   %a5, %d0
+        lsr.l   #5, %d0
+        subq.l  #1, %d0
+        move.b  %d0, (%a5)
+        bra.w   obf_in_out
+obf_bad_long:                                   | the count goes past the block (the registers saved)
+        move.l  %d7, %d0                        | the frames done + 1
+        sub.l   %a5, %d0
+        lsr.l   #5, %d0
+        moveq   #8, %d4                         | the count: up to frame 7, none when they are done
+        sub.l   %d0, %d4
+        bpl.s   1f
+        moveq   #0, %d4
+1:      add.l   %d4, %d0
+        subq.l  #1, %d0
+        move.b  %d0, (%a5)                      | byte 0: the frames done after these
+        move.l  %d4, %d2
+        beq.w   obf_in_end
+        subq.l  #1, %d2
+        lsl.l   #5, %d2
+        bra.w   obf_in_go
+
+| ---- 4. the cue output on Overbridge (2026-12-20, the User: "bind cue output an overbridge output"; csrc/cue/cue.c) ---
+| Called at the builder's loop end, every call (the builder runs in mode 6, Overbridge, only). While a track is routed
+| (cue_route), its own channel's 6 bytes (below) are zeroed in every sample, asked or not (2026-12-21, the User on the DN2:
+| "a cued track should not send its output over usb/overbridge", "i would say voice cuts"): it is heard only in the cue.
+| The copy onto 40 / 41 (before the zeroing): only when the cue screen's USB is ON (cue_usbon) or a host holds live control with LIVE ON's bit 5 (lc_on & LC_OBCUE, csrc/livectl live.h, protocol 21; the User, 2026-12-20: "only
+| when the host asks": the Wishes app uses 40 / 41 as the DN2's input): stock's input bytes then. With it, every sample
+| this call built (the entry a4 obf_build_pair saved at 24(%sp), 28(%sp) here, up to a4, 140 B each) gets, over the INPUT
+| pair's 24-bit words (bytes 134..139: reply record pair 13, channels 40 / 41), zeros while cue_route (csrc/cue cue.c:
+| 0x100 | the routed track, or 0) is 0, else the routed track t's 6 bytes: T1..T6 the low 3 bytes of its receive-slot words
+| 2 + 2t, 3 + 2t (L at 9 + 8t, R at 13 + 8t), T7..T16 its record pair t - 6 (L at 56 + 6 (t - 6) = 20 + 6t, R 3 after). Raw: no gain (the host mixes). Keeps d0, d1, d6, d7, a0, a1, a4 and every
+| register the builder restores after it (only d2-d5 / a2 / a3 / a5 used: saved by obf_build_pair, put back after);
+| the flags are set again by the builder's own tail before they are read. Its own section: not hot, not pinned.
+        .section .text.obf_cue, "ax"
+        .globl  obf_cue
+obf_cue:
+        move.l  %a4, %d3                        | the bytes built this call: 140 a sample
+        movea.l 28(%sp), %a2
+        sub.l   %a2, %d3
+        ble.w   9f
+        move.b  lc_on, %d2
+        btst    #5, %d2                         | LC_OBCUE
+        bne.s   5f
+        tst.b   cue_usbon                       | (2026-12-21) or the cue screen's USB ON (csrc/cue cue.c)
+5:      sne     %d2                             | d2.b: the cue output asked
+        move.l  cue_route, %d4
+        bne.s   3f
+        tst.b   %d2
+        beq.w   9f                              | no track routed, not asked: stock's bytes
+4:      clr.w   134(%a2)                        | no track routed: zeros on 40 / 41
+        clr.l   136(%a2)
+        lea     140(%a2), %a2
+        subi.l  #140, %d3
+        bgt.s   4b
+        rts
+3:      moveq   #15, %d5
+        and.l   %d5, %d4                        | t
+        moveq   #6, %d5
+        cmp.l   %d5, %d4
+        bcc.s   2f
+        lsl.l   #3, %d4                         | T1..T6: L 9 + 8t, R L + 4
+        lea     9(%a2,%d4.l), %a3
+        lea     4(%a3), %a5
+        bra.s   1f
+2:      move.l  %d4, %d5                        | T7..T16: L 20 + 6t, R L + 3
+        add.l   %d4, %d4
+        add.l   %d5, %d4
+        add.l   %d4, %d4
+        lea     20(%a2,%d4.l), %a3
+        lea     3(%a3), %a5
+1:      tst.b   %d2
+        beq.s   6f                              | not asked: 40 / 41 stock's
+        move.b  (%a3), %d4
+        move.b  %d4, 134(%a2)
+        move.b  1(%a3), %d4
+        move.b  %d4, 135(%a2)
+        move.b  2(%a3), %d4
+        move.b  %d4, 136(%a2)
+        move.b  (%a5), %d4
+        move.b  %d4, 137(%a2)
+        move.b  1(%a5), %d4
+        move.b  %d4, 138(%a2)
+        move.b  2(%a5), %d4
+        move.b  %d4, 139(%a2)
+6:      clr.b   (%a3)                           | (2026-12-21) the cued track's own channel silent, asked or not
+        clr.b   1(%a3)
+        clr.b   2(%a3)
+        clr.b   (%a5)
+        clr.b   1(%a5)
+        clr.b   2(%a5)
+        lea     140(%a2), %a2
+        lea     140(%a3), %a3
+        lea     140(%a5), %a5
+        subi.l  #140, %d3
+        bgt.s   1b
+        addq.l  #1, obf_cue_runs
+9:      rts
+
+        .section .data
+        .globl  obf_cue_runs
+obf_cue_runs:   .long   0                       | (the checks) calls that copied
+        .text
 
 | ---- 3. the Overbridge input's clear --------------------------------------------------------------------------
 | (2026-11-21, the User's CPU: stock's clear 0x4013419c took 2.4-2.8 % of the CPU on the unit in mode 6, Overbridge

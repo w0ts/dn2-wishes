@@ -37,6 +37,7 @@ from dnfw.inserts import design as D
 from dnfw.inserts import post as POST
 from dnfw.sampler import machines as SM
 from dnfw.waverider import dsp
+from dnfw.waverider import syngenie as SG
 import gen_inserts_asm as GEN                   # label_sw: JUNO's one copy's entry
 
 OUTPUT_CALL_SW = 0x1C307B
@@ -62,11 +63,13 @@ STOCK_AREAS = [
     ("DDR above DDR_FLOOR, below ours (0x80600000..0x81000000)", dsp.DDR_FLOOR, 0x81000000),
     ("L2 stock image", 0x20000000, dsp.L2_IMAGE_END),
     ("L2 below dsp.py floor (unclaimed)", dsp.L2_IMAGE_END, 0x2009B400),
-    ("L2 above the bus FDN8 diffusers (the User's reserve)", 0x200F5000, dsp.L2_NOCACHE),
+    ("L2 above the bus FDN8 diffusers (the User's reserve)", dsp.POOL_D[1], dsp.L2_NOCACHE),
     ("L2 non-cacheable window", dsp.L2_NOCACHE, 0x20100000),
     ("L1 block 2 (harness frame / P-I lines / PM cache)", 0x300000, 0x320000),
 ]
 
+# (2.0 stage 4) the wishes lamp's engine units (dnfw.waverider.syngenie): PERC's machines, run from the pool once LIVE
+_SYN = {SG.span(n) for n in SG.UNITS}
 # (area name prefix, owners): a write by anyone else is FOREIGN
 OWNERS = [
     ("FDN8's ring", {"fdn8"}),
@@ -76,21 +79,31 @@ OWNERS = [
     ("the post inserts' rings", {"inspost"}),
     ("the moved inserts' rings", {"insbus", "inserts", "inspost"}),
     ("the chorus send's JUNO", {"jsend"}),
-    ("Machinedrum P-I delay lines", {"perc", "perc2a", "perc2b"}),
-    ("PLAITS' big buffers", {"perc", "perc2a", "perc2b"}),
+    ("Machinedrum P-I delay lines", {"perc", "perc2a", "perc2b", "u_mdr", "u_mde"}),
+    ("PLAITS' big buffers", {"perc", "perc2a", "perc2b", "u_mdr", "u_mde", *_SYN}),
     ("stock reverb line", {"stock", "fdn8"}),
     ("stock delay state + sample area", {"stock", "xdly"}),
     ("stock FX/init words", {"stock", "jsend"}),
     ("XTRA FDN8 diffusers", {"fdn8"}),
-    ("the bus FDN8 instances 1..7's diffusers", {"fdn8", "insbus"}),   # (regions(), 2026-11-21)
-    ("XTRA P-I lines in L1", {"perc", "perc2a", "perc2b"}),
+    ("XTRA P-I lines in L1", {"perc", "perc2a", "perc2b", "u_mdr", "u_mde"}),
     ("the bus FDN8 instances' stores", {"fdn8", "insbus"}),
     ("the bus XDLY instances' stores", {"xdly", "insbus"}),
     ("the bus inserts' XDLY stores", {"xdly", "insbus"}),
     ("FDN8 state", {"fdn8", "insbus", "xdly"}),          # XDLY borrows FDN8's block buffers (claims 2026-11-14)
     ("XDLY state", {"xdly", "insbus", "fdn8"}),
-    ("PARA as one voice's shadow pool", {"perc", "perc2a", "perc2b"}),
+    # (2026-12-18: one region, the lamp pool's block D; before, the diffusers and the shadows were two)
+    ("the lamp pool's block D", {"perc", "perc2a", "perc2b", "u_mdr", "u_mde", "fdn8", "insbus", *_SYN}),
 ]
+
+
+def writers_hosts(w: str) -> set[str]:
+    """the names a writer answers to in OWNERS: its own and, for an effect's unit (2.0 stage 4: FDN8, XDLY, the inserts
+    moved out of their hosts' spans), its host's; JUNO's one unit runs for the post pass and for the chorus send"""
+    from dnfw.waverider import loader as LD
+    units = {LD.span_name(n): n for n in LD.TABLE_UNITS}
+    if w not in units:
+        return {w}
+    return {w, LD.host_of(units[w])} | ({"jsend"} if w == "u_juno" else set())
 
 
 def extra_areas() -> list[tuple[str, int, int]]:
@@ -147,6 +160,11 @@ class Watch:
         for what, at, payload in dsp._raw_spans():
             if ".asm" in what:
                 self.code.append((at // 2, (at + len(payload) + 64) // 2, what.split(".asm")[0].split()[-1]))
+        # (2.0 stage 4) the units the image runs LIVE from the pool (dnfw.waverider.loader.preloaded: m5's image), by name
+        from dnfw.waverider import loader as LD
+        for k, place in (LD.preload_places() if LD.ENABLED and LD.preload_units() else {}).items():
+            sw = 0xB80000 + (place - 0x20000000) // 2
+            self.code.append((sw, sw + 2 * LD.unit_record(k)[3], LD.span_name(LD.all_units()[k])))
         self.code.sort()
         self.code_lo = [c[0] for c in self.code]
         self.juno_lo, self.juno_hi = juno_copy_span(self.code)
@@ -212,7 +230,7 @@ class Watch:
         out = []
         for (area, w), n in self.counts.items():
             for pre, owners in OWNERS:
-                if area.startswith(pre) and w not in owners:
+                if area.startswith(pre) and not writers_hosts(w) & owners:
                     out.append((area, w, n, self.first[(area, w)]))
         return sorted(out)
 
@@ -309,7 +327,7 @@ def stale_fill(M5, st, seed: int) -> int:
     areas = [(plk.BIG_DDR, 16 * plk.BIG_STRIDE),
              (D.FDN8_RING_DDR, D.FDN8_INSTANCES * D.FDN8_RING_STRIDE),
              (D.XDLY_LINES_DDR, D.XDLY_INSTANCES * D.XDLY_LINES_STRIDE),
-             (dsp.PARA_POOL_L2, dsp.PARA_POOL_BYTES), (dsp.PARA_POOL2_L2, dsp.PARA_POOL2_BYTES)]
+             (dsp.POOL_D[0], dsp.POOL_D[1] - dsp.POOL_D[0])]      # (2026-12-18: PARA's shadows, FDN8's diffusers)
     # 2026-11-20, measured on the unit (SCAN, idle, 42 min after power-on): every other word of these areas is
     # non-finite (the bus FDN8 rings, the bus XDLY lines, PLAITS' big buffers: the odd words; the moved inserts'
     # rings: the even ones). So: odd words NaN (0xFFFFFFFF), even words noise

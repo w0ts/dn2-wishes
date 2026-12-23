@@ -176,24 +176,33 @@ def lit(buf) -> set:
             if (buf[(7 - (y // 8)) + 8 * x] >> (y % 8)) & 1}
 
 
-# v0.68.1 (the User, 2026-11-22, "A"): upstream v0.68 checks its icons in stock's left pane; our two-column MACHINE
-# SEL (csrc/msel/msel.c) covers that pane, and upstream's machines show the owner's icons in our 7 x 5 cells
-# (dnfw.waverider.msel OWNER_ICONS). Cell k of a screen of twelve: x 2 + 61 (k // 6), y 12 + 8 (k % 6) from the top;
-# its icon at x + 1.., y..; the cursor's cell is inverted (msel.c cell)
-CELLS, ROWS = 12, 6
+# v0.68.1 (the User, 2026-11-22, "A"): upstream v0.68 checks its icons in stock's left pane; our MACHINE SEL
+# (csrc/msel/msel.c) covers that pane, and upstream's machines show the owner's icons in our 7 x 5 cells
+# (dnfw.waverider.msel OWNER_ICONS). 2.0 M3 (csrc/msel/mlamp.c): two columns, the lamps left, the cursor lamp's entries
+# right; the cursor's entry at msel.lamp_screen's y, its icon at x ENTRY_X[0] + 1.., inverted (mlamp.c entry)
 
 
-def cell_icon(px: set, k: int) -> list:
-    """the 7 x 5 icon of cell K as rows, read inverted (the cursor's cell)"""
-    x, y = 2 + 61 * (k // ROWS) + 1, 12 + 8 * (k % ROWS)
+def _msel():
+    """dnfw.waverider.msel, from this tree's src"""
+    import importlib
+    sys.path.insert(0, str(HERE.parent / "src"))
+    return importlib.import_module("dnfw.waverider.msel")
+
+
+def cell_icon(px: set, t: int) -> list:
+    """the 7 x 5 icon of type T's entry as rows, read inverted (the cursor's entry)"""
+    m = _msel()
+    rows = m.machine_rows()
+    at = rows.index(t)
+    y = dict(m.lamp_screen(rows, m.machine_lamps(), at)["entries"])[at]
+    x = m.ENTRY_X[0] + 1
     return ["".join("." if (x + c, y + r) in px else "#" for c in range(7)) for r in range(5)]
 
 
 def want_icon(t):
     """v0.68.1: type t's cell icon as dnfw.waverider.msel draws it, and whether it is the owner's"""
-    sys.path.insert(0, str(HERE.parent / "src"))
-    from dnfw.waverider import msel              # noqa: PLC0415
-    icons, owner = msel.machine_icons(), msel.owner_icons()
+    m = _msel()
+    icons, owner = m.machine_icons(), m.owner_icons()
     return icons.get(t), t in owner
 
 
@@ -236,7 +245,7 @@ def sweep(a, stock, order) -> dict:
         r.tap(SRC)
         syn = r.frame()
         px = lit(menu) if menu else set()
-        pane = {"icon": want_icon(t), "cell": cell_icon(px, i % CELLS)}   # (the list's rows have no dividers: i is the cell)
+        pane = {"icon": want_icon(t), "cell": cell_icon(px, t)}
         row = {"i": i, "want": t, "got": got, "menu_closed": closed != menu,
                "fltr_drawn": fltr != closed, "syn_drawn": syn != fltr, "screen": shot}
         row["ok"] = got == t and row["menu_closed"] and row["fltr_drawn"] and row["syn_drawn"]

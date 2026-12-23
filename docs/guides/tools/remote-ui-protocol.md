@@ -58,7 +58,7 @@ args: none → data (36 bytes; 37 with the USBCFG capability; 66 from remoteui-6
 | 0 | 4 bytes | `DTB1` |
 | 4 | u16 | test channel protocol (1) |
 | 6 | 2 bytes | OS version, BCD (`01 12`) |
-| 8 | u32 | capability bits: 0 TLM, 1 BUILDINFO, 2 SWITCH, 3 PEEK, 4 COUNTERS, 5 TRACE, 6 STATE, 7 SCREEN, 8 ARM, 9 KEY, 10 PROFILE (remoteui-5), 11 INVERT (the glass inverted while armed; STATE byte 88), 12 USBCFG (REMOTE CONTROL in USB CONFIG; byte 36 here) |
+| 8 | u32 | capability bits: 0 TLM, 1 BUILDINFO, 2 SWITCH, 3 PEEK, 4 COUNTERS, 5 TRACE, 6 STATE, 7 SCREEN, 8 ARM, 9 KEY, 10 PROFILE (remoteui-5), 11 INVERT (the glass inverted while armed; STATE byte 88), 12 USBCFG (REMOTE CONTROL in USB CONFIG; byte 36 here), 13 MONITOR, 14 TURN, 15 RECALL (our records travel with a Total Recall: `docs/design/system/recall-records.md` section 6; 2026-12-18) |
 | 12 | u8 | number of switches |
 | 13 | u8, u8 | screen width, height (128, 64) |
 | 15 | u8 | screen chunks (8) |

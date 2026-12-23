@@ -17,7 +17,8 @@ import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SRC = ROOT / "csrc" / "wishes"
-SOURCES = [SRC / "table.c", SRC / "tlv.c", SRC / "store.c", ROOT / "csrc" / "mtdata" / "record.c"]
+SOURCES = [SRC / "table.c", SRC / "tlv.c", SRC / "store.c", SRC / "wide.c", ROOT / "csrc" / "mtdata" / "record.c",
+           ROOT / "csrc" / "mtdata" / "stamp.c", ROOT / "csrc" / "mtdata" / "wtype.c"]
 
 CELL0, CELLS = 0x5D8000, 92160   # v0.69.2 (csrc/include/dmove.h)
 SOUND = 1163
@@ -33,6 +34,15 @@ extern unsigned host_ready, host_sectors, host_frames;
 #define WISH_BLK_READY host_ready
 #define WISH_BLK_SECTORS host_sectors
 #define WISH_FRAMES host_frames
+extern unsigned char host_live_type(unsigned live);
+#define WISH_LIVE_TYPE(live) host_live_type(live)
+#define WIDE_FIRST 64u
+#define WIDE_N 32u
+extern void host_set_type(unsigned live, unsigned t), host_to_voices(unsigned live, unsigned t);
+extern unsigned host_wide_kit;
+#define KIT host_wide_kit
+#define SET_TYPE(live, t) host_set_type(live, t)
+#define TO_VOICES(live, t) host_to_voices(live, t)
 """
 
 HARNESS = r"""
@@ -46,6 +56,25 @@ unsigned host_reads = 0, host_writes = 0, host_fail = 0;
 u32 host_shift_moves = 0;
 void mt_prog_item(u32 saved) { (void)saved; }   /* item.c: Multitone's bar on a guest boot (guestbar.c): none here */
 static u8 disk[92160u * 512u];
+/* a live sound's machine type, by its address (a number here): what stock's setter writes and its memcpy carries */
+static u8 live_types[1u << 20];
+u8 host_live_type(u32 live) { return live_types[live & 0xFFFFFu]; }
+void host_set_type(u32 live, u32 t) { live_types[live & 0xFFFFFu] = (u8)t; }
+/* csrc/sampler/lamps.c's slots: the wide machines that are in, in the order their lamps were read (host_lamps) */
+u32 smp_wide[WIDE_N], smp_wide_n = 0, smp_wide_gen = 0;
+u32 smp_wide_word(u32 t) { return t - WIDE_FIRST < smp_wide_n ? smp_wide[t - WIDE_FIRST] : 0u; }
+u32 smp_wide_slot(u32 word)
+{
+    for (u32 k = 0; k < smp_wide_n; k++)
+        if (smp_wide[k] == word)
+            return WIDE_FIRST + k;
+    return 0;
+}
+void host_lamp(u32 owner, u32 machine) { smp_wide[smp_wide_n++] = WIDE_WORD(owner, machine); smp_wide_gen++; }
+void host_no_lamps(void) { smp_wide_n = 0; smp_wide_gen++; }
+unsigned host_wide_kit = 0, host_voiced = 0, host_said = 0;     /* the kit that plays; tracks put in their voices; messages */
+void host_to_voices(unsigned live, unsigned t) { (void)live; host_voiced |= 1u << t; }
+void lc_msg_local(const char *text, u32 d) { (void)text; (void)d; host_said++; }
 int host_blk_read(unsigned s, unsigned n, void *p)
 {
     if (host_fail) return -1;
@@ -81,6 +110,12 @@ void host_zero(void)                /* every counter, between tests */
     wish_pend_lost = wish_io_fails = 0;
     wish_queued = wish_q_max = 0;
     wish_save_busy = wish_save_lost = wish_save_stale = 0;
+    wish_wide_in = wish_wide_out = wish_wide_lost = wish_wide_set = 0;
+    smp_wide_n = 0;
+    host_wide_kit = 0;
+    wish_wide_poll();                   /* (what it has said before is said) */
+    host_voiced = host_said = 0;
+    memset(live_types, 0, sizeof live_types);
     host_reads = host_writes = 0;
     ins_wr_head = 0;
 }
@@ -164,6 +199,46 @@ def save(lib, sound, stored: bytearray | None = None) -> bytearray:
 def load(lib, sound, stored: bytearray) -> None:
     buf = (ctypes.c_uint8 * 359).from_buffer(stored)
     lib.wish_load(ctypes.c_uint32(sound), buf)
+
+
+def set_type(lib, sound, t):
+    lib.host_set_type(ctypes.c_uint32(sound), ctypes.c_uint32(t))
+
+
+def type_of(lib, sound):
+    return lib.host_live_type(ctypes.c_uint32(sound)) & 0xFF
+
+
+UNKNOWN, TYPE_AT = 50, 244                                       # wish.h WT_UNKNOWN, WISH_TYPE_STORED
+
+
+def load_sound(lib, sound, stored):
+    """stock's LOAD with our two hooks: the link (wish_load), then the machine's byte (hooks.S wish_type_load_stub)"""
+    load(lib, sound, stored)
+    b = stored[TYPE_AT]
+    set_type(lib, sound, lib.wish_wide_now(ctypes.c_uint32(sound)) if 0x80 <= b < 0xFF else b if b == 0xFF or b <= 62 else 0)
+
+
+def save_sound(lib, sound) -> bytearray:
+    """stock's SAVE with our two hooks: wish_save, then the machine's byte (hooks.S wish_type_save_stub). The buffer
+    starts with a wide byte of some other sound: stock's caller may hand over one it used before"""
+    stored = bytearray(359)
+    stored[TYPE_AT] = 0x91
+    save(lib, sound, stored)
+    t = type_of(lib, sound)
+    if t != UNKNOWN and not 64 <= t < 128:
+        stored[TYPE_AT] = t
+    elif not stored[TYPE_AT] & 0x80:
+        stored[TYPE_AT] = UNKNOWN                                   # (a runtime type is never stored)
+    return stored
+
+
+def copy_sound(lib, dst, src, n=SOUND):
+    """stock's memcpy of N bytes through our stub: the live types move with the bytes"""
+    types = [(dst + at, type_of(lib, src + at)) for at in range(n)]
+    lib.wish_on_memcpy(dst, src, n)
+    for at, t in types:
+        set_type(lib, at, t)
 
 
 def settle(lib, passes=64):
@@ -440,12 +515,15 @@ def test_a_copy_inside_one_block_moves_overlapping_sounds_whole(w):
     assert [get(w, base + SOUND * k, 1) for k in range(4)] == [b"\x01", b"\x01", b"\x02", b"\x03"]
 
 
+OTHERS = 8192 - 2467                                               # the entries any address may take (WISH_HOME_MAX)
+
+
 def test_the_table_full_is_counted_and_nothing_is_corrupted(w):
-    for k in range(8192):
+    for k in range(OTHERS):
         assert put(w, 0x10000 + 4 * k, 1, b"x") == 0
     assert put(w, 0x9000000, 1, b"y") == -1
     assert u32(w, "wish_full") >= 1
-    assert get(w, 0x10000, 1) == b"x" and get(w, 0x10000 + 4 * 8191, 1) == b"x"
+    assert get(w, 0x10000, 1) == b"x" and get(w, 0x10000 + 4 * (OTHERS - 1), 1) == b"x"
     w.wish_on_memset(0x10000, 0, 4 * 8192)
     assert u32(w, "wish_n") == 0
     assert put(w, 0x9000000, 1, b"y") == 0
@@ -1134,3 +1212,390 @@ def test_a_later_link_version_is_no_link(w):
     rec = spell({0x10: b"r"})
     stored = lane_link(rec, 3)
     assert read_link(w, stored) is None
+
+
+# -- wide machine types (2026-12-18; docs/design/dsp-load/wide-types-adoption.md) -------------------------------------
+# A stored byte 0x80..0xFE names a machine by its owner, WTYPE in the record the rest. This build plays none of them: the
+# sound is live on WT_UNKNOWN ("?", silent) and is saved as it was loaded, byte, link and record.
+
+def wide_parts(owner, machine, more=None) -> tuple[bytearray, bytes, bytes]:
+    """a wide sound as another firmware stores it -> (359 bytes, zeros but its link and its machine byte; its record; the
+    record's cell on the +Drive) (scripts/emu_widetype.py uses it too)"""
+    rec = envelope({1: spell({0x4006: ((owner & 0x7F) << 9 | machine).to_bytes(2, "big")}), **(more or {})})
+    stored = lane_link(rec, 2)
+    stored[TYPE_AT] = 0x80 | owner >> 7
+    cell = bytearray(cell_bytes(rec))
+    cell[19] = 2                                                    # the spelling: an envelope
+    a, b = 1, 0
+    for x in cell[:508]:
+        a += x
+        b += a
+    cell[508:] = ((((b << 16) ^ a) & 0xFFFFFFFF) ^ 0x57495348).to_bytes(4, "big")
+    return stored, rec, bytes(cell)
+
+
+def wide_sound(lib, owner, machine, more=None):
+    """-> (the stored sound, its record), the record on the +Drive"""
+    stored, rec, cell = wide_parts(owner, machine, more)
+    at = 512 * (xxh32(rec, 0x57495348) % CELLS)
+    ctypes.memmove(ctypes.addressof(lib.host_disk().contents) + at, cell, 512)
+    return stored, rec
+
+
+WIDE = [(0, 0), (7, 3), (0x1FFF, 511), (0x2000, 0), (0x2001, 63), (0x3F7F, 511)]
+
+
+@pytest.mark.parametrize("read", [False, True])
+def test_a_wide_sound_is_saved_as_it_was_loaded(w, read):
+    for k, (owner, machine) in enumerate(WIDE):
+        live = 0xB0000 + 0x800 * k
+        stored, rec = wide_sound(w, owner, machine, {3: spell({0x10: b"routes" + bytes([k])})})
+        load_sound(w, live, stored)
+        assert type_of(w, live) == UNKNOWN and w.wish_wide(ctypes.c_uint32(live)) == stored[TYPE_AT]
+        if read:
+            settle(w, 2)
+            assert entry(w, live)[4] == rec and not entry(w, live)[3] & W_LOCKED
+        assert save_sound(w, live) == stored                        # (before its record is read from the +Drive, too)
+    assert u32(w, "wish_wide_in") == u32(w, "wish_wide_out") == len(WIDE) and u32(w, "wish_wide_lost") == 0
+
+
+def test_a_wide_sound_without_its_link_keeps_its_byte(w):
+    stored = bytearray(359)
+    stored[TYPE_AT] = 0xC1
+    load_sound(w, 0xB0000, stored)
+    assert type_of(w, 0xB0000) == UNKNOWN and save_sound(w, 0xB0000) == stored
+    copy_sound(w, 0xB0800, 0xB0000)
+    settle(w)                                                       # nothing to read, nothing to file
+    assert save_sound(w, 0xB0800) == stored and u32(w, "wish_cells_written") == 0
+    put(w, 0xB0800, 0x10, b"routes")                                # a record of its own, then none again
+    assert read_link(w, save_sound(w, 0xB0800)) is not None
+    put(w, 0xB0800, 0x10, b"")
+    assert save_sound(w, 0xB0800) == save_sound(w, 0xB0800) == stored    # (its entry stays, with no record)
+
+
+def test_a_wide_sound_edited_keeps_its_machine(w):
+    stored, _rec = wide_sound(w, 0x2001, 5)
+    load_sound(w, 0xB0000, stored)
+    settle(w, 2)
+    put(w, 0xB0000, 0x10, b"routes")
+    out = save_sound(w, 0xB0000)
+    assert out[TYPE_AT] == stored[TYPE_AT] and read_link(w, out) != read_link(w, stored)
+    want = envelope({1: spell({0x4006: (1 << 9 | 5).to_bytes(2, "big")}), 3: spell({0x10: b"routes"})})
+    assert entry(w, 0xB0000)[4] == want
+    settle(w)
+    w.host_reboot()
+    load_sound(w, 0xB0800, out)
+    settle(w, 2)
+    assert entry(w, 0xB0800)[4] == want and save_sound(w, 0xB0800) == out
+
+
+def test_copies_of_wide_sounds_carry_their_bytes(w):
+    """two sounds with the same record and other owners (the byte is not the record's): the hash cache gives the record,
+    never the other sound's byte; a copy over a narrow sound, a kit moved whole, a clear"""
+    rec_owner = (0x2001, 0x2081)                                    # the same low 7 bits, so the same WTYPE and record
+    a, rec = wide_sound(w, rec_owner[0], 9)
+    b, rec_b = wide_sound(w, rec_owner[1], 9)
+    assert rec == rec_b and a[TYPE_AT] != b[TYPE_AT] and read_link(w, a) == read_link(w, b)
+    load_sound(w, 0xB0000, a)
+    settle(w, 2)
+    load_sound(w, 0xB0000 + SOUND, b)                               # (from the cache)
+    assert save_sound(w, 0xB0000) == a and save_sound(w, 0xB0000 + SOUND) == b
+    narrow = bytearray(a)
+    narrow[TYPE_AT] = 5                                             # the record again, the machine a narrow one
+    load_sound(w, 0xB0000 + 2 * SOUND, narrow)
+    assert w.wish_wide(ctypes.c_uint32(0xB0000 + 2 * SOUND)) == 0 and save_sound(w, 0xB0000 + 2 * SOUND) == narrow
+    copy_sound(w, 0xC0000, 0xB0000 - 52, 52 + 3 * SOUND)            # the kit
+    assert [save_sound(w, 0xC0000 + 52 + k * SOUND) for k in range(3)] == [a, b, narrow]
+    copy_sound(w, 0xC0000 + 52, 0xC0000 + 52 + 2 * SOUND)           # narrow over wide
+    copy_sound(w, 0xC0000 + 52 + 2 * SOUND, 0xC0000 + 52 + SOUND)   # wide over narrow
+    assert save_sound(w, 0xC0000 + 52) == narrow and save_sound(w, 0xC0000 + 52 + 2 * SOUND) == b
+
+
+def test_another_machine_chosen_on_a_wide_sound_and_the_first_one_back(w):
+    stored, _rec = wide_sound(w, 0x2010, 2)
+    load_sound(w, 0xB0000, stored)
+    settle(w, 2)
+    set_type(w, 0xB0000, 6)                                         # MACHINE SEL: MONOMACHINE
+    out = save_sound(w, 0xB0000)
+    assert out[TYPE_AT] == 6 and w.wish_wide(ctypes.c_uint32(0xB0000)) == 0
+    set_type(w, 0xB0000, UNKNOWN)                                   # NO, or the track swap undone
+    assert save_sound(w, 0xB0000) == stored
+    load_sound(w, 0xB0800, out)                                     # saved on 6 and loaded: the other machine is gone
+    put(w, 0xB0800, 0x10, b"routes")
+    again = save_sound(w, 0xB0800)
+    assert again[TYPE_AT] == 6 and entry(w, 0xB0800)[4] == spell({0x10: b"routes"})   # ... its WTYPE with it
+
+
+def test_a_wide_sounds_record_put_by_a_host_reaches_it(w):
+    """a preset moved from another DN2: its link here, its record by PUT (command 12), then its machine is named"""
+    stored, rec = wide_sound(w, 0x2001, 5, {3: spell({0x10: b"routes"})})
+    w.host_erase()                                                  # (its record is not on this +Drive)
+    load_sound(w, 0xB0000, stored)
+    settle(w, 2)
+    assert entry(w, 0xB0000)[3] & W_MISSING and save_sound(w, 0xB0000) == stored
+    assert rx(w, 12, len(rec).to_bytes(2, "big") + rec)[0] == 0
+    settle(w)
+    assert entry(w, 0xB0000)[3:] == (W_DISK | W_V2, rec) and save_sound(w, 0xB0000) == stored
+    w.host_reboot()
+    load_sound(w, 0xB0800, stored)
+    settle(w, 2)
+    assert entry(w, 0xB0800)[4] == rec and save_sound(w, 0xB0800) == stored
+
+
+def test_our_retired_number_is_no_wide_sound(w):
+    stored = bytearray(359)
+    stored[TYPE_AT] = UNKNOWN                                       # a project from before JUNO went
+    load_sound(w, 0xB0000, stored)
+    assert save_sound(w, 0xB0000) == stored and entry(w, 0xB0000) is None
+    none = bytearray(359)
+    none[TYPE_AT] = 0xFF                                            # stock's own "no machine"
+    load_sound(w, 0xB0000, none)
+    assert save_sound(w, 0xB0000) == none and u32(w, "wish_wide_in") == 0
+
+
+def test_wide_sounds_while_the_lock_is_taken(w):
+    stored, _rec = wide_sound(w, 0x2011, 7)
+    load_sound(w, 0xB0000, stored)
+    settle(w, 2)
+    held(w)
+    assert save_sound(w, 0xB0000) == stored                         # from the table, whole
+    bare = bytearray(359)
+    bare[TYPE_AT] = 0xC5
+    load_sound(w, 0xB0800, stored)                                  # queued for the holder
+    load_sound(w, 0xB1000, stored)
+    load_sound(w, 0xB1000, bare)                                    # ... and another over it
+    assert save_sound(w, 0xB0800) == stored and save_sound(w, 0xB1000) == bare   # saved before the holder took them in
+    w.wish_give()
+    assert save_sound(w, 0xB0800) == stored and save_sound(w, 0xB1000) == bare
+    assert u32(w, "wish_wide_lost") == 0 and u32(w, "wish_save_lost") == 0
+    held(w)
+    assert save_sound(w, 0xB1000) == bare                           # an entry with no record, the lock taken: no link
+    seq = ctypes.c_uint32.in_dll(w, "wish_wseq")
+    seq.value |= 1                                                  # the holder mid-change: nothing can be read
+    out = save_sound(w, 0xB0800)
+    seq.value += 1
+    w.wish_give()
+    assert out[TYPE_AT] == UNKNOWN and u32(w, "wish_wide_lost") == 1 == u32(w, "wish_save_lost")
+
+
+KIT0, KIT_BYTES, PAT0, PAT_BYTES = 0x4210D08C, 23921, 0x4121998C, 122478
+SONG0, SONG_BYTES, POOL0, SETTINGS = 0x423FE67D, 3694, 0x4240DBCB, 0x42432A61
+
+
+def project_objects():
+    """every live object of a project that may have a record (wish.h WISH_HOME_MAX)"""
+    sounds = [KIT0 + KIT_BYTES * n + 52 + SOUND * t for n in range(129) for t in range(16)]
+    return (sounds + [POOL0 + SOUND * k for k in range(128)] + [KIT0 + KIT_BYTES * n for n in range(129)]
+            + [PAT0 + PAT_BYTES * n for n in range(128)] + [SONG0 + SONG_BYTES * n for n in range(17)] + [SETTINGS])
+
+
+def fill_table(w):
+    """clipboards, undo and tasks' copies until the table refuses them"""
+    k = 0
+    while put(w, 0x100000 + 64 * k, 1, b"x") == 0:
+        k += 1
+    return k
+
+
+def test_a_table_full_of_other_copies_never_costs_the_project_a_record(w):
+    """(2026-12-18) the number of a wide machine is in its sound's record: the table keeps room for all the project's"""
+    home = project_objects()
+    assert len(set(home)) == 2467 and all(PAT0 <= a < SETTINGS + 738 for a in home)
+    assert PAT0 + 128 * PAT_BYTES == KIT0 and SONG0 + 17 * SONG_BYTES == POOL0
+    for a in home[:100]:
+        put(w, a, 1, b"h")
+    assert fill_table(w) == OTHERS
+    bare = bytearray(359)
+    bare[TYPE_AT] = 0xC5
+    full = u32(w, "wish_full")
+    for a in home[100:]:
+        load_sound(w, a, bare)
+    assert u32(w, "wish_full") == full and u32(w, "wish_n") == 8192
+    assert save_sound(w, home[100]) == bare == save_sound(w, home[2000]) and u32(w, "wish_wide_lost") == 0
+    w.wish_on_memcpy(KIT0, KIT0 + KIT_BYTES, KIT_BYTES)            # a kit over a kit, the table full: carried whole
+    assert u32(w, "wish_full") == full and all(get(w, KIT0 + 52 + SOUND * t, 1) == b"h" for t in range(16))
+    w.wish_on_memcpy(0x9000000, KIT0, KIT_BYTES)                   # ... to a clipboard: refused, counted
+    assert u32(w, "wish_full") > full
+
+
+def test_negative_control_the_build_before_turns_a_wide_sound_into_type_50(tmp_path_factory):
+    r, out = _build(tmp_path_factory, "wishes_no_room", ["-DWISH_NO_ROOM"])
+    assert r.returncode == 0, r.stderr
+    w = ctypes.CDLL(str(out))
+    w.wish_find.restype = w.wish_add.restype = ctypes.c_void_p
+    w.host_reboot()
+    assert fill_table(w) == 8192
+    bare = bytearray(359)
+    bare[TYPE_AT] = 0xC5
+    load_sound(w, KIT0 + 52, bare)
+    assert type_of(w, KIT0 + 52) == UNKNOWN and save_sound(w, KIT0 + 52)[TYPE_AT] == UNKNOWN
+
+
+# -- wide machines whose lamp is in: a runtime type, 64.. (csrc/wishes/wide.c; csrc/sampler/lamps.c gives them) ------------
+
+S0 = KIT0 + 52                                                      # kit 1's track 1
+S1, WT_GENIE = S0 + 1163, 0x0019                                   # ... track 2; wish.h WT_GENIE (21 bytes)
+
+
+def lamps(w, *machines):
+    w.host_no_lamps()
+    for owner, machine in machines:
+        w.host_lamp(ctypes.c_uint32(owner), ctypes.c_uint32(machine))
+
+
+def play(w, kit):
+    ctypes.c_uint32.in_dll(w, "host_wide_kit").value = kit
+
+
+def wtype(rec: bytes) -> bytes:
+    """WTYPE in a record that is an envelope"""
+    k = 0
+    while k < len(rec):
+        t, n = int.from_bytes(rec[k:k + 2], "big"), int.from_bytes(rec[k + 2:k + 4], "big")
+        if t == 1:
+            j = k + 4
+            while j < k + 4 + n:
+                tt, nn = int.from_bytes(rec[j:j + 2], "big"), int.from_bytes(rec[j + 2:j + 4], "big")
+                if tt == 0x4006:
+                    return rec[j + 4:j + 4 + nn]
+                j += 4 + nn
+        k += 4 + n
+    return b""
+
+
+def test_a_wide_sound_plays_on_its_lamps_slot_and_is_saved_by_its_number(w):
+    lamps(w, (0x3F7F, 1), (0x2005, 300))
+    a, rec = wide_sound(w, 0x2005, 300, {3: spell({0x10: b"routes"})})
+    play(w, KIT0)
+    load_sound(w, S0, a)
+    assert type_of(w, S0) == UNKNOWN                                # its record is still on the +Drive
+    settle(w, 3)
+    assert type_of(w, S0) == 65 and entry(w, S0)[4] == rec
+    assert ctypes.c_uint32.in_dll(w, "host_voiced").value == 1      # in the kit that plays: its voices told
+    assert save_sound(w, S0) == a                                   # the same bytes: the number, never 65
+    load_sound(w, S0 + SOUND, a)
+    assert type_of(w, S0 + SOUND) == 65                             # its record in RAM now: at once
+    w.wish_on_memcpy(S0 + 2 * SOUND, S0, SOUND)
+    set_type(w, S0 + 2 * SOUND, 65)                                 # (stock's copy of the sound's bytes)
+    assert save_sound(w, S0 + 2 * SOUND) == a
+    settle(w)
+    w.host_reboot()                                                 # the lamps in another order: another slot
+    lamps(w, (0x2005, 300), (0x3F7F, 1))
+    load_sound(w, S0, a)
+    settle(w, 3)
+    assert type_of(w, S0) == 64 and save_sound(w, S0) == a
+    assert u32(w, "wish_wide_lost") == 0 and ctypes.c_uint32.in_dll(w, "host_said").value == 0
+
+
+def test_a_wide_sound_loaded_before_the_lamps_are_read_is_put_on_its_slot(w):
+    a, _rec = wide_sound(w, 0x2005, 300)
+    pool = POOL0 + 5 * SOUND
+    for at in (S0, pool, 0x9000000):
+        load_sound(w, at, a)
+    settle(w, 3)
+    assert [type_of(w, at) for at in (S0, pool)] == [UNKNOWN] * 2
+    lamps(w, (0x2005, 300))
+    settle(w, 3)
+    assert [type_of(w, at) for at in (S0, pool)] == [64, 64]
+    assert type_of(w, 0x9000000) == UNKNOWN                         # a clipboard's bytes are never written
+    assert save_sound(w, 0x9000000) == a                            # ... and it keeps its number all the same
+    assert ctypes.c_uint32.in_dll(w, "host_voiced").value == 0      # not the kit that plays
+
+
+def test_no_lamp_for_it_stays_unknown(w):
+    lamps(w, (0x2005, 301))
+    a, _rec = wide_sound(w, 0x2005, 300)
+    load_sound(w, S0, a)
+    settle(w, 3)
+    assert type_of(w, S0) == UNKNOWN and save_sound(w, S0) == a
+
+
+def test_a_machine_picked_in_machine_sel_is_saved_by_its_number(w):
+    lamps(w, (0x2005, 300), (0x2006, 2))
+    set_type(w, S0, 64)                                             # a sound with no record, on the first one
+    out = save_sound(w, S0)
+    want, rec, _cell = wide_parts(0x2005, 300)
+    assert out == want and entry(w, S0)[4] == rec
+    put(w, S0, 0x10, b"routes")
+    set_type(w, S0, 65)
+    out = save_sound(w, S0)
+    assert out[TYPE_AT] == 0x80 | 0x2006 >> 7 and wtype(entry(w, S0)[4]) == ((0x2006 & 0x7F) << 9 | 2).to_bytes(2, "big")
+    set_type(w, S0, 6)                                              # a machine of ours again: no number left
+    out = save_sound(w, S0)
+    assert out[TYPE_AT] == 6
+    load_sound(w, S0, out)
+    put(w, S0, 0x11, b"env")
+    save_sound(w, S0)
+    assert wtype(entry(w, S0)[4]) == b""
+
+
+@pytest.mark.parametrize("busy", [False, True])
+def test_a_slot_no_machine_has_is_stored_as_the_unknown_one_and_said(w, busy):
+    set_type(w, S0, 90)
+    if busy:
+        held(w)
+    out = save_sound(w, S0)
+    if busy:
+        w.wish_give()
+    assert out[TYPE_AT] == UNKNOWN and u32(w, "wish_wide_lost") == 1
+
+
+def test_the_playing_kits_machines_have_their_numbers_before_any_save(w):
+    """a save that finds the lock taken may change nothing: the UI loop has put the number in the record already"""
+    lamps(w, (0x2005, 300))
+    play(w, KIT0)
+    set_type(w, S0 + 7 * SOUND, 64)
+    settle(w, 16)
+    held(w)
+    out = save_sound(w, S0 + 7 * SOUND)
+    set_type(w, S0 + 8 * SOUND, 64)                                 # picked just now: it has none yet
+    lost = save_sound(w, S0 + 8 * SOUND)
+    w.wish_give()
+    assert out == wide_parts(0x2005, 300)[0]
+    assert lost[TYPE_AT] == UNKNOWN and u32(w, "wish_wide_lost") == 1
+    settle(w, 16)
+    assert ctypes.c_uint32.in_dll(w, "host_said").value == 1        # said on the screen, once
+    assert save_sound(w, S0 + 8 * SOUND) == wide_parts(0x2005, 300)[0]
+
+
+def test_a_full_record_gives_its_names_up_for_the_number(w):
+    """a record with no room for WTYPE's 4 bytes: the names (WT_GENIE, 21 bytes) go, the number stays; with no names to
+    give up the save says it could not keep the machine (wish_wide_lost: the message)"""
+    lamps(w, (0x2005, 300))
+    for at, names in ((S0, True), (S1, False)):
+        if names:
+            assert put(w, at, WT_GENIE, b"g" * 21) == 0
+        n = next(n for n in range(480, 0, -1) if put(w, at, 0x10, b"r" * n) == 0)     # as many bytes as it takes
+        assert n > 300
+        set_type(w, at, 64)
+        out = save_sound(w, at)
+        assert get(w, at, 0x10) == b"r" * n and get(w, at, WT_GENIE) is None
+        assert out[TYPE_AT] == (0x80 | 0x2005 >> 7 if names else UNKNOWN)
+        assert u32(w, "wish_wide_lost") == (0 if names else 1)
+
+
+def test_a_slot_with_no_machine_is_never_stored(w):
+    set_type(w, S0, 70)
+    assert save_sound(w, S0)[TYPE_AT] == UNKNOWN
+
+
+def test_many_waiting_sounds_are_put_a_few_a_pass(w):
+    a, _rec = wide_sound(w, 0x2005, 300)
+    lamps(w, (0x2005, 300))
+    sounds = project_objects()[:500]
+    for at in sounds:
+        load_sound(w, at, a)
+    settle(w, 1 + (500 + 63) // 64 + 500)
+    assert {type_of(w, at) for at in sounds} == {64} and u32(w, "wish_wide_set") == 500
+
+
+def test_a_wide_sounds_cell_is_a_sounds(w):
+    bare = bytearray(359)
+    bare[TYPE_AT] = 0xC5
+    load_sound(w, 0xB0000, bare)
+    put(w, 0xB0000, 0x10, b"routes")
+    save_sound(w, 0xB0000)
+    settle(w)
+    h0 = entry(w, 0xB0000)[0]
+    disk = w.host_disk()
+    assert bytes(disk[512 * (h0 % CELLS):512 * (h0 % CELLS) + 512]) == cell_bytes(spell({0x10: b"routes"}))

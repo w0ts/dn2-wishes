@@ -241,7 +241,8 @@ def main(argv=None) -> int:
     R.m4.IMAGE = a.image
     stock = R.m1.dn2_section7(a.image)
     sound, machines = R.m4.init_sound(a.image)
-    img = R.Image(dk, R.dsp.section7(stock))
+    from dnfw.waverider import loader as LD
+    img = R.Image(dk, LD.preloaded(R.dsp.section7(stock)))   # (2.0 stage 4) the wishes lamp's engines LIVE (dnfw.waverider.loader)
     rep = {"section7_sha256": img.sha, "schedule": {"blocks": BLOCKS, "notes": NOTES, "start": START_B,
                                                     "steady": STEADY_B, "trig": TRIG_B},
            "rows": [], "stock": {}, "errors": []}

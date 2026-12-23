@@ -37,11 +37,13 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from dnfw.wishes import pst as P  # noqa: E402
+from dnfw.wishes import record as R  # noqa: E402
 from presets_sets import BY_PREFIX, SETS, Set  # noqa: E402
 
 DEST = ROOT / "presets"
 SUFFIX = ".dn2pst"
 MAX_BYTES = 64 * 1024
+WIDE_SECTION, WTYPE_TAG = (1).to_bytes(2, "big"), (0x4006).to_bytes(2, "big")   # the kernel's section, its WTYPE
 TYPE_AT = 5 + 244            # the body's prefix, then the stored sound's machine byte (docs/design/machines/machine-types.md)
 NAME_AT, NAME_LEN = 5 + 12, 16
 MANIFEST_KEYS = {"FormatVersion", "ProductType", "Payload", "FileType", "FirmwareVersion", "MetaInfo"}
@@ -81,8 +83,8 @@ def _manifest_problems(m: dict, names: list[str]) -> list[str]:
     if set(m) != MANIFEST_KEYS:
         bad.append(f"manifest keys {sorted(m)}")
     payload = m.get("Payload")
-    if names != ["manifest.json", payload]:
-        bad.append(f"ZIP entries {names} (only manifest.json and the payload)")
+    if names not in (["manifest.json", payload], ["manifest.json", payload, P.ENTRY]):
+        bad.append(f"ZIP entries {names} (only manifest.json, the payload and, for a wide machine, {P.ENTRY})")
     if m.get("FormatVersion") != "1.0" or m.get("ProductType") != [] or m.get("FileType") != "Sound":
         bad.append("manifest: not a DN2 sound (FormatVersion / ProductType / FileType)")
     if not re.fullmatch(r"\d+\.\d+[A-Z]?", str(m.get("FirmwareVersion"))):
@@ -117,6 +119,34 @@ def _payload_problems(pl: bytes, name: str) -> tuple[list[str], bytes | None]:
     return bad, body
 
 
+def _wide_problems(s: Set, prefix: str, z: zipfile.ZipFile, body: bytes | None) -> list[str]:
+    """a wide machine's preset: its wishes.bin holds one record, the one its link names, and that record is nothing but
+    the kernel's section with WTYPE (Multitone spec/envelope.md 3.1), naming the set's machine for this prefix; any other
+    set's preset carries no record"""
+    has = P.ENTRY in z.namelist()
+    want = {p: (o, m) for p, o, m in s.wide}
+    if prefix not in want:
+        return [f"{P.ENTRY} in a preset of a set with no wide machine"] if has else []
+    if not has or body is None:
+        return [f"a wide machine's preset without its record ({P.ENTRY})"]
+    try:
+        recs = P.decode_records(z.read(P.ENTRY))
+    except ValueError as e:
+        return [f"{P.ENTRY}: {e}"]
+    owner, machine = want[prefix]
+    wtype = ((owner & 0x7F) << 9 | machine).to_bytes(2, "big")
+    only = WIDE_SECTION + (6).to_bytes(2, "big") + WTYPE_TAG + (2).to_bytes(2, "big") + wtype
+    link = R.read_link(body[P.PREFIX:])
+    bad = []
+    if recs != [only]:
+        bad.append(f"{P.ENTRY}: not the one record of WTYPE {owner:#06x}:{machine} alone ({[r.hex() for r in recs]})")
+    if link is None or not link.matches(only):
+        bad.append("the sound's link does not name its record")
+    if body[TYPE_AT] != 0x80 | owner >> 7:
+        bad.append(f"machine byte {body[TYPE_AT]:#x}, not owner {owner:#06x}'s {0x80 | owner >> 7:#x}")
+    return bad
+
+
 def check_file(path: pathlib.Path) -> tuple[Info | None, list[str]]:
     """-> (what the preset is, every problem found); a preset with problems is never published"""
     raw = path.read_bytes()
@@ -138,6 +168,7 @@ def check_file(path: pathlib.Path) -> tuple[Info | None, list[str]]:
         return None, bad + [f"no set for the prefix {prefix!r} (a new machine: a row in SETS)"]
     if name.split(" ")[0] != prefix:
         bad.append(f"the sound's name {name!r} does not start with {prefix!r}")
+    bad += _wide_problems(s, prefix, z, body)
     machine = body[TYPE_AT] if body else -1
     if machine not in s.types:
         bad.append(f"machine type {machine}, not the set {s.folder}'s {s.types}")
@@ -228,7 +259,9 @@ def check(dest: pathlib.Path) -> int:
     for f, i in zip(files, infos):
         if f.parent.name != i.set.folder:
             problems.append(f"{f.relative_to(dest)}: belongs in {i.set.folder}/")
-    stray = [p for p in dest.rglob("*") if p.is_file() and p.suffix != SUFFIX and p != dest / "README.md"]
+    notices = {dest / s.folder / n for s in SETS for n in s.notices}
+    problems += [f"{p.relative_to(dest)}: missing, it goes with the set" for p in sorted(notices) if p.parent.is_dir() and not p.is_file()]
+    stray = [p for p in dest.rglob("*") if p.is_file() and p.suffix != SUFFIX and p != dest / "README.md" and p not in notices]
     problems += [f"{p.relative_to(dest)}: not a preset" for p in stray]
     readme = (dest / "README.md").read_text(encoding="utf-8")
     if with_table(readme, dest) != readme:

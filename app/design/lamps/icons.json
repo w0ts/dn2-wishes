@@ -1,0 +1,10 @@
+{
+ "note": "the lamp machines' 7 x 5 icons by module, as Wishes packs them into each lamp (src/dnfw/lampise/pack.py MODULE_ICONS, claude/tabroom b5b34d77); LAMPS STATUS does not report them",
+ "icons": {
+  "fadedlimes/pd": ["....#..", "...##..", "..#.#..", ".#..#..", "#...###"],
+  "fadedlimes/analog": [".#####.", "#.....#", "#..#..#", "#...#.#", "#######"],
+  "fadedlimes/bd": ["#......", ".#.....", "..#....", "...###.", "#######"],
+  "digikit/pluck": ["#.....#", ".#...#.", "..#.#..", "...#...", "...#..."],
+  "em/terreno": ["...#...", "..#.#..", ".#...#.", "#..#..#", "..#.#.."]
+ }
+}

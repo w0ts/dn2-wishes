@@ -50,6 +50,8 @@ WP, MMCFS = 0x4012D888, 0x4018E0A8
 PROJECT, SLOT_WRITE = 0x4018AC5A, 0x40040190                   # the live project; stock's slot writer
 SAVEALL_YES, WP_BRANCH = 0x4005EB56, 0x4005EB8C               # SAVE ALL's YES invoker; its pea "WRITE PROTECTED"
 QUESTION_CLASS, MAIN_VIEW = 0x4020671C, 0x44648980
+MT_TYPES, TYPES_AT = 3, 52                                  # mtdata.h: why it asks; stamp.c mt_desc_self: types_run in a descriptor
+UNDECLARED = 45                                             # RIFT's block, but no engine's: no build declares it
 STAMP0 = 0x4D8002                                               # MT_STAMP_SLOT(0)
 MT_PART0, MT_PART = 0x4D8000, 0x4000
 DEVICE = 0xA00000                                               # the ceiling at 0x800000 (emu_erase's link devices)
@@ -122,6 +124,67 @@ def watch_exceptions(machine):
         report.setdefault('exceptions', []).append([hex(w) for w in words])
         print('  EXCEPTION frame', [hex(w) for w in words], flush=True)
     uc.hook_add(UC_HOOK_CODE, at, begin=0x4011ED4A, end=0x4011ED4A)
+
+
+def mtfw_number():
+    from dnfw.multitone import mtfw
+    return mtfw.WISHES
+
+
+def lamp_types():
+    """the fixed types our lamps' machines have: declared by every build of ours, lamp in or not"""
+    from dnfw.engines.machines import FIXED_LAMP_TYPES
+    from dnfw.waverider import syngenie
+    return sorted({*FIXED_LAMP_TYPES, *syngenie.TYPES})
+
+
+def undeclare(m, at, types):
+    """the build's descriptor at AT made one that does not declare TYPES, as 1.1.1's -> its bytes before"""
+    now = bytes(m.read(at, struct.unpack(">H", m.read(at + 6, 2))[0]))
+    old = bytearray(now)
+    for t in types:
+        old[TYPES_AT + (t >> 3)] &= 0xFF ^ 0x80 >> (t & 7)
+    old[-4:] = struct.pack(">I", zlib.crc32(bytes(old[:-4])))
+    m.write(at, bytes(old))
+    return now
+
+
+def lamp_songs(machine, panel, disk, lay, wishes, load, began, i32):
+    """(2026-12-19) projects of this build whose tracks have a lamp's machine: the build declares those types, lamp in or not
+    (dnfw.multitone.mtfw types_run), so nothing is asked; a type nobody declares, and the same project on a build that does not
+    declare them (1.1.1's descriptor), are asked about"""
+    from emulib.panel import NO
+    from dnfw.engines.machines import RIFT_TYPES
+    lamps = lamp_types()
+    for n, nm, types in ((9, b"LAMPS", lamps), (10, b"TYPE45", (0, UNDECLARED)), (11, b"RIFT", sorted(RIFT_TYPES))):
+        disk.put(slot_sector(n), head(nm))
+        disk.put(STAMP0 + n, stamp(ksec(wishes, types), zlib.crc32(head(nm))))
+
+    def asked(slot):
+        """a LOAD of SLOT, the question answered with NO -> (the load began at once, why it asked, the question's line)"""
+        asks, ok = i32("mt_sc_asks"), load(slot)
+        why = i32("mt_sc_why") if i32("mt_sc_asks") > asks else 0
+        line = machine.read(lay["mt_sc_line"], 22).split(b"\0")[0].decode(errors="replace") if why else ""
+        if why:
+            panel.settle(6_000_000)
+            panel.tap(NO, after=8_000_000)
+        return ok, why, line
+
+    for n, types in ((9, lamps), (11, sorted(RIFT_TYPES))):
+        ok, why, line = asked(n)
+        check(f"a project of this build with lamps' machines (types {types}): it loads, nothing asked", ok and not why and began[-1][0] == n,
+              f"began {ok}, why {why}, line {line!r}")
+    made = "MADE WITH " + wishes[24:40].split(b"\0")[0].decode().upper()
+    ok, why, line = asked(10)
+    check(f"a project with type {UNDECLARED}, which no build declares: asked", not ok and why == MT_TYPES and line.startswith(made),
+          f"began {ok}, why {why}, line {line!r}")
+    at = lay["wish_mt_desc"]
+    now = undeclare(machine, at, lamps)
+    changed = bytes(machine.read(at, len(now))) != now
+    ok, why, line = asked(11)
+    machine.write(at, now)
+    check("the same RIFT project on a build that does not declare its machines (as 1.1.1): asked",
+          changed and not ok and why == MT_TYPES and line.startswith(made), f"began {ok}, why {why}, line {line!r}")
 
 
 def run_load(a, lay):
@@ -223,6 +286,8 @@ def run_load(a, lay):
     w5 = [x for x in disk.log[mark:] if x[0] == "W" and slot_sector(5) <= x[1] < slot_sector(5) + 0x8000]
     check("the slot writer over slot 5: refused (0), not one sector of slot 5 written",
           r5 & 0xFF == 0 and not w5, f"returned {r5 & 0xFF}, {len(w5)} writes")
+    if struct.unpack(">H", wishes[:2])[0] == mtfw_number():
+        lamp_songs(machine, panel, disk, lay, wishes, load, began, i32)
     report["screens"] = {"question": shot, "after": panel.screen("slotchk_after")}
     check("no fault", len(E.faults(machine)) == f0, str(len(E.faults(machine)) - f0))
 

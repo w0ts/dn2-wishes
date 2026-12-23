@@ -245,6 +245,7 @@ Our features: what was asked, how it was designed, how it was built. One folder 
 - [os112-port.md](design/system/os112-port.md): Port to stock Digitone II OS 1.12: scope and map
 - [overbridge.md](design/system/overbridge.md): Overbridge with the mod (v0.41)
 - [packer.md](design/system/packer.md): The optimal packer (v0.65)
+- [recall-records.md](design/system/recall-records.md): Our records at an Overbridge Total Recall (built, stages 1 to 6)
 - [safe-mode-stock-dsp.md](design/system/safe-mode-stock-dsp.md): SAFE MODE with Elektron's stock DSP program: a study (not built)
 - [safe-mode.md](design/system/safe-mode.md): SAFE MODE (2026-11-21)
 - [wishes-record.md](design/system/wishes-record.md): The wishes record: a record of ours beside every sound (OS 1.12)

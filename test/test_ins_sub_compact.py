@@ -10,6 +10,8 @@ import subprocess
 
 import pytest
 
+from test import ins_genies_host as G
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SRC = (ROOT / "csrc" / "inserts" / "ins.c").read_text()
 HARNESS = r"""
@@ -98,7 +100,7 @@ def out(tmp_path_factory):
     (d / "ins_host.c").write_text(src)
     (d / "h.c").write_text("typedef unsigned int u32; typedef unsigned char u8;\n" + HARNESS)
     exe = d / "h"
-    r = subprocess.run([cc, "-O0", "-w", "-Dsection(x)=aligned(4)", "-DINS_CELL_HOST", "-I", str(d), "-o", str(exe), str(d / "h.c")],
+    r = subprocess.run([cc, "-O0", "-w", "-Dsection(x)=aligned(4)", "-DINS_CELL_HOST", G.NO_STOP_ALL, *G.FLAGS, "-I", str(d), "-o", str(exe), str(d / "h.c"), *G.sources(d)],
                        capture_output=True, text=True)
     if r.returncode:
         pytest.fail(r.stderr[-3000:])

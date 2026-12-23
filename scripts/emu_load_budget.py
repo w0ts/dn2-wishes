@@ -39,8 +39,8 @@ stole, as every voice was released, and judged by a fixed LOAD_AVAIL the unit's 
 19. the same without the voices' room reported: the bus room decides as before, the later notes steal.
 2026-12-07 (issue 6: a sample track played one voice; its voice was priced at its retrigger block):
 22. 12 notes held in turn on one ONESHOT track (the table's price, a fresh DSP packet per note, each sounding voice
-    spent at the DSP's steady 13,241): the slots taken at the unit's idle rooms (bus 44,768, voices 134,800), at
-    120,000 / 200,000 and at 200,000 / 300,000: 2, 7 and 12; VOICE BUDGET OFF 12;
+    spent at the DSP's steady block, 2026-12-22 the unit's 6,250): the slots taken at the unit's idle rooms (bus 44,768,
+    voices 134,800), at 80,000 / 150,000 and at 200,000 / 300,000: 5, 10 and 12; VOICE BUDGET OFF 12;
 23. a tick of two notes on that track: the first takes the rooms by its note block (voice + load_extra, the retrigger
     price) in load_pend, so a second note of the tick is judged against a room less by that, not by a steady voice;
     the second, with nothing sounding to steal, takes a free slot and counts its block in load_pend too.
@@ -347,7 +347,11 @@ def room_checks(e: Emu, sym, res) -> None:
           over == 2 and got[0] == ref[0], f"hook {[hex(s) for s in got]}, stock {[hex(s) for s in ref]}, over {over}")
 
 
-ONESHOT_STEADY = 13241                              # the DSP's steady block of a ONESHOT voice (dsp_cost, measured 2026-12-06)
+# the DSP's steady block of a ONESHOT voice: 2026-12-22 the unit's (dnfw.load.UNIT_STEADY: ~6,250 cycles above an idle
+# slot, the User's DN2, TLM; until then the model's 13,241 of 2026-12-06), and its price by dnfw.load's formula,
+# round((6,250 + 530) x 1.15) = 7,797
+ONESHOT_STEADY = 6250
+ONESHOT_PRICE = 7797
 
 
 def sample_slots(e: Emu, sym, bus: int, voices: int, cost: int, extra: int, off: int = 0) -> tuple[int, int]:
@@ -377,20 +381,24 @@ def sample_checks(e: Emu, sym, res) -> None:
     t = LD.load()
     cost, extra = t["type"]["8"], t.get("type_extra", {}).get("8", 0)
     got = {}
-    for bus, voices, want in ((44768, 134800, 2), (120000, 200000, 7), (200000, 300000, 12)):
+    # 2026-12-22 (the unit's price, 7,797, steady 6,250): a note asks the bus room its price, half again and ROOM_MARGIN
+    # (load.c bus_asked: 7,797 + 3,898 + 6,000 = 17,695), each held voice spends 6,250 of it: (44,768 - 17,695) / 6,250
+    # = 4.3, five slots; (80,000 - 17,695) / 6,250 = 9.97, ten; 200,000 / 300,000 all twelve. (At 15,837 / 13,241 they
+    # were 2, 7 at 120,000 / 200,000, and 12.)
+    for bus, voices, want in ((44768, 134800, 5), (80000, 150000, 10), (200000, 300000, 12)):
         got[(bus, voices)] = sample_slots(e, sym, bus, voices, cost, extra)
     off = sample_slots(e, sym, 44768, 134800, cost, extra, off=1)
     res["sample_22"] = {f"{b}/{v}": {"slots": s, "steals": o} for (b, v), (s, o) in got.items()}
     res["sample_22"]["budget_off"] = {"slots": off[0], "steals": off[1]}
     res["sample_22"]["price"] = {"voice": cost, "note_extra": extra}
-    check("22 12 notes held in turn on a ONESHOT track: 2 slots at the unit's idle rooms, 7 at 120,000 / 200,000, "
+    check("22 12 notes held in turn on a ONESHOT track: 5 slots at the unit's idle rooms, 10 at 80,000 / 150,000, "
           "12 at 200,000 / 300,000, VOICE BUDGET OFF 12",
-          [got[k][0] for k in sorted(got)] == [2, 7, 12] and off[0] == 12 and cost == 15837,
+          [got[k][0] for k in sorted(got)] == [5, 10, 12] and off[0] == 12 and cost == ONESHOT_PRICE,
           f"price {cost} (+{extra} a note): " + ", ".join(f"{b:,}/{v:,}: {s} slots, {o} steals" for (b, v), (s, o) in got.items())
           + f"; budget off {off[0]}")
-    # 23: the rooms bus 50,000 / voices 200,000, nothing sounding. Note 1 asks 29,756 of the bus room and fits; a steady
-    # pend (15,837) would leave the second note of the tick 34,163, which fits; its block (31,577) leaves 18,423, which
-    # does not: it is not admitted by the room (it takes a free slot, no sounding voice to steal)
+    # 23: the rooms bus 50,000 / voices 200,000, nothing sounding. Note 1 asks the bus room 17,695 (2026-12-22, at the
+    # unit's price 7,797; 29,756 at 15,837 until then) and fits; it takes its block, 7,797 + 8,012 = 15,809, into
+    # load_pend, so the second note of the tick is judged against 34,191, not 50,000 less a steady voice
     snap = e.save(SPANS)
     k = Kit(e, sym, [cost] * 16)
     if "load_extra" in sym:
@@ -439,15 +447,17 @@ def burst(e: Emu, sym, bus: int, voices: int, price: int, extra: int, held0: int
 
 def burst_report(e: Emu, sym, res) -> None:
     """informational (no check): what N sample notes starting in one block do at the unit's idle rooms, with the old
-    price (31,577, no extra) and the new (15,837, +15,740 in load_pend). The cost against the room is arithmetic from the
-    model's rows (a fresh slot's note block ~13,640 = 1.03 x steady, a retrigger's 26,928: dsp_cost), the coupled frame
-    was not run"""
+    price (the retrigger block's, no extra) and the new (the steady block's, + its note block in load_pend: the table's).
+    The cost against the room is arithmetic (a fresh slot's note block ~1.03 x steady, a retrigger's the note block the
+    table's price was made of: dsp_cost's rows, 2026-12-22 scaled to the unit's steady block), the coupled frame was not
+    run"""
     from dnfw import load as LD
     t = LD.load()
     new, extra = t["type"]["8"], t.get("type_extra", {}).get("8", 0)
     old = new + extra                                  # (the old price: the retrigger block's)
+    trig = round(old / (1 + LD.MARGIN)) - LD.PER_VOICE  # (2026-12-22: the note block the table's price was made of)
     res["burst"] = {}
-    print("  worst frame: N notes of one ONESHOT track in one tick, bus room 44,768 (less 13,241 a sounding voice)")
+    print(f"  worst frame: N notes of one ONESHOT track in one tick, bus room 44,768 (less {ONESHOT_STEADY:,} a sounding voice)")
     for held0 in (0, 1, 2):
         for n in (1, 2, 3, 4):
             row = {}
@@ -456,8 +466,8 @@ def burst_report(e: Emu, sym, res) -> None:
             res["burst"][f"held{held0}_n{n}"] = row
             r = row["new"]
             fresh, retrig = n - r["retriggers"], r["retriggers"]
-            low = fresh * 13640 + retrig * (26928 - ONESHOT_STEADY)
-            high = n * 26928
+            low = fresh * round(1.03 * ONESHOT_STEADY) + retrig * (trig - ONESHOT_STEADY)
+            high = n * trig
             room = 44768 - ONESHOT_STEADY * held0
             print(f"    {held0} sounding, {n} notes: old steals {row['old']['steals']} retriggers {row['old']['retriggers']}; "
                   f"new steals {r['steals']} retriggers {retrig}; the notes' blocks {low:,}..{high:,} vs room {room:,} "

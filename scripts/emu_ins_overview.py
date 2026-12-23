@@ -31,6 +31,7 @@ Exit 0 and "OVERVIEW OK" when every fact holds; the facts are in WORK/overview.j
 from __future__ import annotations
 
 import argparse
+import importlib
 import json
 import os
 import pathlib
@@ -49,8 +50,24 @@ UI_TRACK, FRAMES = 0x42432A6C, 0x4058F8D4  # the track shown; the frame count (1
 DIST, FOLD, HARM, FUZZ, TAPE = 10, 3, 6, 1, 2
 AUTO_PICKS = (DIST, FOLD, FUZZ, HARM, TAPE)    # in M.SEL's order (ins.c ORDER), so each pick turns the knob right
 AUTO_K6 = (FOLD, HARM, DIST)                    # AUTO in field 5 (K6); FUZZ's and TAPE's in ins_fza
-TYPES = 14
-POS = {0: 0, 4: 1, 10: 2, 7: 3, 3: 4, 1: 5, 11: 6, 6: 7, 13: 8, 12: 9, 9: 10, 2: 11, 5: 12, 8: 13}   # ins.c POS
+TYPES = len(importlib.import_module("dnfw.inserts.design").NAMES)   # ins.c TYPES (2026-12-12: 17)
+# ins.c's M.SEL position (A-Z, the bands over the LISTED types): the snapshot's +Drive has no lamp, so the insert genies
+# (design.GENIE: RECT; 2.0 stage 3 item 6 FLNG and FILT) are not listed and hold no band. (2.0 stage 4) The moved voice
+# inserts (design.GENIE not in GDESC: FUZZ .. RING) are this step's subject: their presence descriptions are put in first
+# (lamp_pokes, as csrc/sampler/lamps.c takes them from the wishes lamp), so they are listed; RECT FLNG FILT stay out
+_D = importlib.import_module("dnfw.inserts.design")
+_PRESENT = tuple(y for y in _D.GENIE if y not in _D.GDESC)
+_GENIE = tuple(y for y in _D.GENIE if y not in _PRESENT)
+POS = {y: p for p, y in enumerate(y for y in importlib.import_module("dnfw.waverider.msel").fx_rows() if y not in _GENIE)}
+
+
+def lamp_pokes(lay) -> list[str]:
+    """(2.0 stage 4) the moved voice inserts' presence descriptions in smp_lamps_desc, their count in smp_lamps_ndesc"""
+    if not _PRESENT:
+        return []
+    lds = importlib.import_module("dnfw.waverider.lampdesc")
+    descs = b"".join(lds.pack(lds.PRESENCE[y]) for y in _PRESENT)
+    return [f"poke:{lay['smp_lamps_desc']:#x}:{descs.hex()}", f"poke:{lay['smp_lamps_ndesc']:#x}:{len(_PRESENT):08x}"]
 TICK = 1_100_000                        # emulator instructions a panel tick (docs: ~1.1 M, 121 ticks a second)
 HOLD = 30                               # ticks: past stock's first key repeat (24 ticks, 0.2 s on the unit: 0x4029f0c8),
                                         # the unit's own sequence of a short hold (the User's report on 95a560a2)
@@ -118,7 +135,7 @@ def steps(lay):
     # (main 01e1b641's own snapshot: the first frame at 88 M, none at 20 M -> "start" was "(no frame composed)");
     # the first frame's time depends on where the snapshot fell, so wait for it, bounded, as ship_gate's other menu
     # steps do (firstframe)
-    s = ["firstframe:300", "wait:10", "png:start",
+    s = ["firstframe:300", *lamp_pokes(lay), "wait:10", "png:start",
          f"press:{K_FX}", ticks(10), "png:t1_held", f"release:{K_FX}", ticks(20), "png:t1_fx",           # 1
          f"press:{K_FX}", ticks(HOLD), f"release:{K_FX}", ticks(20), "png:t1_hold"]
     s += [f"press:{K_FX}", ticks(30), "png:t2_values"]                                                # 2

@@ -222,7 +222,7 @@ def main() -> int:  # noqa: C901, PLR0915
                 if s != 0 or len(d) != 107 or d[4] != row["played"] or d[104] != mask:
                     fails.append(f"{label}: STEPS at raw step {row['raw']}: {row}, the builder played {row['played']}, mask {mask}")
                 s2, d2 = rx(44, bytes([0]))
-                if s2 != 0 or len(d2) != 131 or d2[0] != 17 or d2[116] != mask:
+                if s2 != 0 or len(d2) != 131 or d2[0] != 24 or d2[116] != mask:
                     fails.append(f"{label}: LIVE STATUS: {s2}, protocol {d2[:1].hex()}, {len(d2)} bytes, last byte "
                                  f"{d2[116:117].hex()}, mask {mask}")
             if n >= need + 4:
@@ -237,8 +237,8 @@ def main() -> int:  # noqa: C901, PLR0915
             fails.append(f"PAGES before LIVE ON: status {s}, not 4")
         s, d = rx(44, bytes([1, 1]))
         r.lease = c.long(FRAMES)
-        if s != 0 or d[0] != 17 or len(d) != 131:
-            fails.append(f"LIVE ON: status {s}, protocol {d[:1].hex()} (17), {len(d)} bytes (131)")
+        if s != 0 or d[0] != 24 or len(d) != 131:
+            fails.append(f"LIVE ON: status {s}, protocol {d[:1].hex()} (24), {len(d)} bytes (131)")
         s, d = rx(67, b"")
         if s != 2:
             fails.append(f"PAGES with no mask: status {s}, not 2")

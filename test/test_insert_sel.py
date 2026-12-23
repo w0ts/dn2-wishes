@@ -31,7 +31,8 @@ def test_every_type_has_a_name_and_an_icon():
 
 def test_names_and_order_are_the_insert_pages():
     names = [n.strip('"') for n in _c_list(INS, r"const char \*const NAME")]
-    assert names == [M.FX_NAMES[y] for y in range(len(names))]
+    # (2.0 stage 3 item 3) a genie's name is its lamp's description's (ins.c name_of): none in the base
+    assert names == ["" if y in design.GDESC else M.FX_NAMES[y] for y in range(len(names))]   # (stage 4) GDESC only
     order = [int(v) for v in _c_list(INS, r"static const u8 ORDER")]
     assert order == M.fx_rows()
     assert M.fx_rows()[0] == 0                                      # OFF first, then A-Z
@@ -41,13 +42,16 @@ def test_header_carries_the_insert_rows():
     h = M.c_header()
     assert f"#define MSEL_IROWS {len(design.NAMES)}" in h
     assert "msel_irows[MSEL_IROWS] = {" + ", ".join(map(str, M.fx_rows())) + "}" in h
-    assert "msel_iicon[14][5]" in h and "msel_iname[14]" in h
+    n = len(design.NAMES)
+    assert f"msel_iicon[{n}][5]" in h and f"msel_iname[{n}]" in h
 
 
 def test_one_drawing_for_the_three_lists():
     """MACHINE SEL, FILTER SEL and INSERT SEL (2026-11-25: and FILTER 2 SEL) go through the same sel_draw and cell; the
     overview and the M.SEL box read the icons through msel_fx_icon (no second table)"""
-    assert MSEL.count("sel_draw(c, msel_") == 4
+    assert MSEL.count("sel_draw(c, msel_") == 3 and "sel_draw(c, rows, msel_mrows_now(rows)" in MSEL
+    # 2.0 (mlamp.c): every list drawn with its lamps
+    assert all(f"&msel_{k}set)" in MSEL for k in ("m", "f", "i", "f2", "s"))
     assert "static void cell(" in MSEL and MSEL.count("static void cell(") == 1
     assert "msel_fx_icon(" in INS and "msel_fx_icon(" in DRAW
     # no second icon table there: an icon table is msel's form, `char NAME[N][5]` (5 rows of 7 pixels); a plain
@@ -83,3 +87,26 @@ def test_filter2_sel_rows():
         f = F2D.cf_type(t)
         assert name == msel.FILTER_NAMES[f] and icon == msel.FILTER_ICONS[f]
     assert all(len(n) <= msel.NAME_MAX and len(ic) == 5 and all(len(r) == 7 for r in ic) for _, n, ic in rows)
+
+
+def test_fx1_swap_list_is_insert_sel_s_voice_types():
+    """(2026-12-12, fx-ports) FX 1/3's swap list (csrc/fxswap/fxs.c row_type): stock, then the voice types in INSERT SEL's
+    A-Z order: DIST FILT FLNG FOLD FUZZ GATR HARM RECT RING SUB TAPE, exactly its 2 x 6 grid; each with its label, long
+    name and swap icon (dnfw.fxswap.icons ORDER = fxs.c icon_type, by type)"""
+    from dnfw.fxswap import icons as I
+    fxs = (ROOT / "csrc/fxswap/fxs.c").read_text()
+    rows = [int(v) for v in re.search(r"row_type\[ROWS\] = \{(.*?)\};", fxs, re.S).group(1).split(",")]
+    voice = [y for y in M.fx_rows()[1:] if y in design.BUILT]
+    assert rows == [0] + voice and len(rows) == 12
+    assert [M.FX_NAMES[y] for y in rows[1:]] == ["DIST", "FILT", "FLNG", "FOLD", "FUZZ", "GATR", "HARM", "RECT", "RING",
+                                                 "SUB", "TAPE"]
+    assert re.search(r"#define ROWS +12 ", fxs)
+    tname = re.findall(r'"([A-Z]*)"', re.search(r"tname\[TYPES\] = \{(.*?)\};", fxs, re.S).group(1))
+    tlong = re.findall(r'"([^"]*)"', re.search(r"tlong\[TYPES\] = \{(.*?)\};", fxs, re.S).group(1))
+    assert len(tname) == len(tlong) == len(design.NAMES)
+    # (2.0 stage 3 item 3) a genie's names are its lamp's description's (fxs.c short_of, long_of): none in the base
+    # (stage 4) only the genies whose description carries their data (design.GDESC); the others keep the base's names
+    assert all(tname[y] == tlong[y] == "" if y in design.GDESC else tname[y] == M.FX_NAMES[y] and tlong[y]
+               for y in rows[1:])
+    icon_type = [int(v) for v in re.search(r"icon_type\[FXS_ICON_N\] = \{(.*?)\};", fxs, re.S).group(1).split(",")]
+    assert [M.FX_NAMES[y] for y in icon_type] == list(I.ORDER) and sorted(icon_type) == sorted(rows[1:])

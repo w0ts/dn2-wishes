@@ -6,8 +6,10 @@
     {"href": "manager.html", "label": "Manager"},
     {"href": "help.html", "label": "Manual"},
     {"href": "presets.html", "label": "Presets"},
+    {"href": "overbridge.html", "label": "Overbridge"},
     {"href": "controller.html", "label": "Ableton Link + Launchpad X", "match": ["controller*.html"]},
     {"href": "cue.html", "label": "Cue"},
+    {"href": "overbridge.html", "label": "Overbridge"},
     {"href": "glitches.html", "label": "No Glitches"}
   ],
   "checks": [
@@ -15,7 +17,7 @@
      "why": "only cleared files: every listed build has a gate record that clears it, every zip is the one listed"}
   ],
   "build": [
-    {"copy": ["site/builder-worker.js", "site/wishes-verdict.js", "site/wishes.css", "site/builder.html"]},
+    {"copy": ["site/builder-worker.js", "site/wishes-verdict.js", "site/wishes-lamps.js", "site/wishes.css", "site/builder.html"]},
     {"use": "third_party/multitone", "group": "components", "to": "mt/",
      "why": "the Manager: Multitone's manager and flasher (with its DNX), as Multitone's own site lays them out"},
     {"copy": "third_party/multitone/site/multitone.json", "to": "mt/",
@@ -24,8 +26,8 @@
      "why": "the code zips multitone.json names (the installer fetched mt/stage1/code-*.zip: 404 until 2026-12-16)"},
     {"run": "python3 scripts/make_manager.py \"$OUT/manager.html\"",
      "why": "Multitone's manager page in Wishes' header, Wishes' own Sample import as its Samples tab"},
-    {"copy": ["site/samples.html", "site/help.html", "site/presets.html", "site/cue.html"]},
-    {"copy": "site/img/", "to": "img/", "why": "the pages' photos (the Jank Dac Mini on the cue page)"},
+    {"copy": ["site/samples.html", "site/help.html", "site/presets.html", "site/cue.html", "site/overbridge.html"]},
+    {"copy": "site/img/", "to": "img/", "why": "the pages' photos (the Jank Dac Mini on the cue page, the Wishes app on the Overbridge page)"},
     {"run": "python3 scripts/make_controller.py \"$OUT\"", "why": "the Controller pages (site/controller/)"},
     {"run": "python3 scripts/presets_zip.py \"$OUT/presets\" >/dev/null", "why": "one zip of each presets/ folder, reproducible"},
     {"copy": "site/manifest.webmanifest"},
@@ -34,6 +36,8 @@
      "why": "the About page from site/about.md (the front page: index.html is a copy)"},
     {"run": "python3 scripts/make_about.py --tab \"No Glitches\" site/glitches.md \"$OUT/glitches.html\" about-icons/",
      "why": "the No Glitches tab (playing without glitches: the recipes) from site/glitches.md, in the About page's layout"},
+    {"run": "python3 scripts/make_about.py --tab \"Overbridge\" site/overbridge.md \"$OUT/overbridge.html\" about-icons/",
+     "why": "the Overbridge tab: the Wishes app and plugin (app/), its pictures in site/img/, its downloads on the latest release"},
     {"copy": "site/icons/wishes-*.png", "to": "icons/"},
     {"copy": ["LICENSE", "THIRD-PARTY.md"]},
     {"copy": "wishes/", "to": "wishes/", "optional": "preview",

@@ -131,6 +131,39 @@ What is left in the host (after): the resampler 1,017 (31 a sample; multifunctio
 the stream's move 145 (35 words copied a block; a ring would change the voice's state layout), the output guard
 178, the voice's own set-up ~160. Not ours: the sample machines' loop (8,115 a block, the recorder and link).
 
+## The sample voices a block at a time (opt16-smp, taken into 2.0 on 2026-12-19, bit-identical)
+
+ONESHOT, REPITCH, GRID, SLICE and WERP made their 64 ticks one by one. Now a block whose reads all stay inside the sample's window is made
+at once (`dnfw.sampler.fastread`). 2.0 also has upstream's fast reader (v1.08), so two fast paths were compared, cycles a voice and block on the
+SHARC runner [M]: "a" the block path alone, "c" upstream's reader at the steps where it is the faster, else the block path. Built: c.
+
+| Step (samples a tick) | Before | a | c |
+|---|---:|---:|---:|
+| 1 (a 96 kHz sample at its own pitch) | 8,773 | 5,863 | 5,884 |
+| 1/2 | 7,000 | 5,607 | 5,226 |
+| 1/4 | 6,039 | 5,479 | 4,265 |
+| 1/8 | 5,730 | 5,415 | 3,956 |
+| 5 semitones down | 11,855 | 5,527 | 5,539 |
+| 19 semitones up | 12,389 | 6,103 | 6,115 |
+| reversed | 16,192 | 5,614 | 5,627 |
+| WERP, 1/2 | 16,495 | 5,919 | 5,932 |
+| WERP, 19 semitones up | 24,872 | 6,803 | 6,816 |
+| dearest block, WERP (a segment's edge) | 25,288 | 17,592 | 17,605 |
+| dearest block, SLICE | 16,290 | 15,023 | 15,036 |
+
+The guard must plan the dearest block, not the cheap one: a block at a segment's, a loop's or the sample's end is still made tick by tick.
+The sample code is 720 B smaller (24,134 to 23,414 B).
+
+**Where it cannot help: short loops.** Sixteen voices on one very short loop, 7 semitones up, all struck in one block: nearly every block has the
+loop's edge in it, so nearly every block is made tick by tick. A voice costs 22,372 cycles (22,785 in its first block); before, 23,905
+(24,321). The guard leaves 4 of the 16 out; before, 5. Twelve such voices all play (our voices done by 0.574 of the frame). This is
+a known limit, better than before in both numbers, and nothing of it is new.
+
+**The scratch.** The block path works in the Monomachine's render scratch, up to the wave bank's cursor (`mnm/core.py` DG_AT): DPRO-DDRW and
+DPRO-DENS keep those four words from block to block. The build stops if the reader's claim ever reaches them. The branch's first version did: from
+about 4.4 octaves up a sample voice wrote over the cursor. The runner's steps `scratch-1` to `scratch-4` fill everything below the cursor
+with garbage around every voice of mixed kits and compare every block.
+
 ## What each machine costs the DSP (v0.39 source, measured 2026-11-03; v0.33 table below it)
 
 One voice of each machine sounding, eight blocks after its note, in the SHARC runner

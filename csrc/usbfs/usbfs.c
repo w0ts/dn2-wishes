@@ -125,6 +125,34 @@ u32 usbcue_on(void)                                     /* USB CUE now: chosen, 
     return MODE == 5u && (usbfs_saved != 0u || usbcue_chosen());
 }
 
+/* Hook M (usbfs.S usbfs_mode_hook): the USB mode has just left 6 (Overbridge). Elektron's host sync (a DAW's clock and transport,
+ * 0x4013831c) is read, and its time-out counted (100 audio interrupts, 67 ms), only in mode 6: a host in charge at the switch
+ * stayed in charge for good, so in its states 2 (stop) and 3 (start) stock's test 0x400256b8 refused PLAY, PAUSE and STOP, and
+ * the tempo could not be set, until mode 6 came back. Here what stock's time-out does (0x40138346): the clock source's bit 2
+ * cleared, with stock's event for the UI, and the state 0. The pattern plays on, as after the time-out. Also dropped, as nothing
+ * takes them outside mode 6 and they would act on the next connection: the message kept for the next interrupt (0x4058f884),
+ * the two phase markers and the count. No host sync: all of them are 0 already, nothing changes. The mode word is written before
+ * this and both callers' levels (a task, the USB bottom half at 4) are below the audio interrupt's 5: no message comes between */
+#define HS_KEPT    (*(volatile u32 *)0x4058F884u)
+#define HS_LEFT    (*(volatile u32 *)0x4464167Cu)
+#define HS_STATE   (*(volatile u32 *)0x446416A8u)       /* 0 none, 1 follow, 2 stop, 3 start */
+#define HS_MARK_A  (*(volatile u32 *)0x446416ACu)
+#define HS_MARK_B  (*(volatile u32 *)0x446416BCu)
+#define CLOCK_BITS (*(volatile u32 *)0x402A1330u)       /* 1 internal, 2 MIDI clock, 4 the host */
+#define CLOCK_POST ((u32 (*)(void))0x4013747Au)         /* the queue the UI's event goes to */
+#define CLOCK_OFF  ((void (*)(u32, u32))0x4013740Eu)    /* (source, queue) */
+
+void usbfs_ob_left(void)
+{
+    HS_KEPT = 0u;
+    HS_MARK_A = 0u;
+    HS_MARK_B = 0u;
+    HS_LEFT = 0u;
+    if (CLOCK_BITS & 4u)
+        CLOCK_OFF(2u, CLOCK_POST());
+    HS_STATE = 0u;
+}
+
 /* hook S (usbfs.S usbfs_hand_hook), the entry of stock's setter 0x400bb7ba, whose only callers are USB CONFIG's three rows'
  * YES and turn (0x40104dc2 / dd8 / df0) and our USB CUE row (usbcue_choose): a row chosen by hand wins, the automatic
  * switch is forgotten (the saved mode is the one chosen now) and USB CUE's bit cleared (usbcue_choose sets it after) */
@@ -142,8 +170,10 @@ static void usbcue_again(void)
 
 void usbfs_hand(u32 setting)
 {
+    extern void ut_hand(void);
     usbcue_hands++;
     usbfs_saved = 0u;
+    ut_hand();                                          /* (2026-12-17) USB MODE's temporary mode ends too (usbtmp.c) */
     if (set_flag(SET_USBCUE))
         set_flag_put(SET_USBCUE, 0);
     if (usbcue4 && setting == 2u)                         /* USB CUE's 4 channels -> USB AUDIO/MIDI's 2, mode 5 still */
@@ -167,8 +197,9 @@ void usbcue_choose(void)
 /* usbfs.S usbfs_speed_hook: once a SETUP packet, before its request is dispatched */
 void usbfs_speed(void)
 {
+    extern u32 ut_mode;                                 /* (2026-12-17) USB MODE's temporary mode (usbtmp.c): never switched over */
     u32 sc = PORTSC, mode = MODE, cur = ENTRY, chose = CHOSE_NONE, c4 = 0u;
-    u32 fs = ((sc >> 26) & 3u) == 0u;
+    u32 fs = ((sc >> 26) & 3u) == 0u && !ut_mode;
     if (usbfs_saved && mode != 5u)
         usbfs_saved = 0u;                               /* the menu chose a mode meanwhile: it wins */
     if (usbfs_saved && !fs) {                           /* a high-speed host while switched: back to the saved mode */
@@ -234,6 +265,8 @@ void usbfs_unplug(void)
         SELECT_MODE(back);
     } else
         usbfs_saved = 0u;
+    extern void ut_unplug(void);
+    ut_unplug();                                        /* (2026-12-17) USB MODE's temporary mode ends with the host (usbtmp.c) */
 }
 
 /* usbfs.S usbfs_notew, with the C scratch registers saved: what the audio path did, in the record. KIND 0: an IN packet of V frames was queued;

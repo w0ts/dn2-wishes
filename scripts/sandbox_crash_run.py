@@ -25,6 +25,7 @@ ship_gate logs and reuse records under RUN/kept/UNIT/. Prints one line per unit,
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import pathlib
 import re
@@ -47,7 +48,7 @@ UNITS = {
     "linkfast": ("linkfast", False, 145, 0.36, 1),
     "boot": ("boot", False, 70, 0.46, 1),
     "bootpoison": ("bootpoison", False, 70, 0.46, 1),   # 2026-12-02 brick-risk (the User); time/peak taken from boot, not measured here
-    "machines": ("machines", False, 240, 3.18, 1),
+    "machines": ("machines", False, 240, 2.1, 1),
     "engine": ("engine", False, 45, 0.31, 1),
     "fuzz": ("fuzz", True, 1129, 2.49, 1),
     "paravoice": ("paravoice", True, 25, 1.96, 1),
@@ -97,19 +98,159 @@ EXTRA = {
     "knobnotch": ("knobnotch", True, 600, 4.5, 1),
     "mixmeter": ("mixmeter", True, 600, 4.5, 1),
     "meter": ("meter", True, 40, 4.5, 1),
-    "longkeys": ("longkeys", True, 600, 4.5, 1),
-    "preset2x": ("preset2x", True, 600, 4.5, 1),
+    "longkeys": ("longkeys", True, 950, 2.1, 1),   # (measured on the server 2026-12-16, as preset2x and link16)
+    "preset2x": ("preset2x", True, 1000, 2.2, 1),   # (2026-12-17: its YES part, gate_times.json)
+    "link16": ("link16", True, 1150, 2.0, 1),
+    "pvlamp": ("pvlamp", True, 840, 2.1, 1),   # (2026-12-16) the preset preview's genie (gate_times.json 420 s x 2)
+    "presetload": ("presetload", True, 600, 2.0, 1),   # (2026-12-22) a preset sets the whole track (gate_times.json 300 s x 2)
+    "meterkeys": ("meterkeys", True, 900, 2.5, 1),
+    "lineonly": ("lineonly", True, 1200, 4.5, 1),   # (2026-12-16) the system meter's rows on the glass (bigmeter)
     "noexits": ("noexits", True, 600, 4.5, 1),
     # CUE to USB and the play mode dim on PTN / SONG (claude/modeled, 2026-12-02): on the stock-booted ui1200M (two
     # Rigs one after the other in emu_modeled.py); not measured here yet: 1200 s, 4.5 GiB
     "cue": ("cue", False, 1200, 4.5, 1),
+    # the USB steps (2026-12-17, claude/usbtmp: 87 USB MODE): usbfs and usbtmp on the build's own snapshot (the usbfs rig),
+    # usbnote on the stock-booted ui1200M; measured here 2026-12-17 in this runner (build 1f5539dd, all PASS, seven units at once):
+    # usbfs 196 s 3.18 GiB, usbnote 1,766 s 1.97 GiB, usbtmp 78 s 3.18 GiB
+    "usbfs": ("usbfs", True, 196, 3.2, 1),
+    "usbnote": ("usbnote", False, 1766, 2.0, 1),
+    "usbtmp": ("usbtmp", True, 78, 3.2, 1),
     # (2026-12-02, sram-p0) the modulation step (gate_times.json: 191 s, 13.2 GB on the Mac) and the SRAM pool step
     # (boot, a 16-step UI fuzz at the interrupt's rate and three matrix scenarios under the SRAM watch: the matrix's peak)
     "modulation": ("modulation", True, 400, 13.2, 1),
     "srampool": ("srampool", True, 2400, 17.1, 1),
+    # (2.0 stage 4, claude/lamp-fx: the effects leave the base) the steps the moved effects touch: the lamp ABI, the
+    # loader and load on use, the insert pages and lists, and the SHARC runner's insert parts and stockout; times x 2 and
+    # peaks from gate_times.json (abi, insovw, insmove, insowner not listed there: 600 s, 4.5 GiB)
+    "abi": ("abi", False, 600, 4.5, 1),
+    # ("link16" is 2.0's entry above: it waits for the build's own snapshot, 4064a5e5; lamp-fx's own, False, 544 s, would
+    # have replaced it in this dict, the 2.0 + effects merge, 2026-12-17)
+    "louisr": ("louisr", True, 290, 3.5, 1),
+    "genietype": ("genietype", True, 48, 4.5, 1),
+    "widesel": ("widesel", True, 640, 2.6, 1),    # (2026-12-18)
+    "mselall": ("mselall", True, 1210, 2.6, 1),   # (2026-12-20: every lamp kind, MACHINE SEL up while they join)
+    "riftsel": ("riftsel", True, 600, 3.5, 1),    # (2026-12-18: RIFT's lamp in MACHINE SEL)
+    "riftpick": ("riftpick", True, 60, 2.5, 1),   # (2026-12-19: what picking a RIFT machine writes)
+    "obmachine": ("obmachine", True, 90, 2.5, 1),   # (2026-12-19: a machine change from the host)
+    "obrate": ("obrate", True, 210, 2.5, 1),      # (2026-12-20: the parameter reports at one rate)
+    "poolpage": ("poolpage", True, 120, 2.5, 1),  # (2026-12-19: NOT LOADED on a refused machine's page)
+    "riftvel": ("riftvel", True, 90, 4.0, 1),     # (2026-12-19: a RIFT knob on the velocity's slot)
+    "sharc-rift-light": ("sharc:rift-light", False, 4484, 4.2, 1),
+    "sharc-rift-heavy": ("sharc:rift-heavy", False, 6486, 3.6, 1),
+    "sharc-rift-guard": ("sharc:rift-guard", False, 2456, 2.5, 1),
+    "sharc-rift-fascia": ("sharc:rift-fascia", False, 1472, 2.5, 1),
+    "sharc-rift-beside": ("sharc:rift-beside", False, 2478, 2.5, 1),
+    "sharc-rift-turned": ("sharc:rift-turned", False, 1656, 2.5, 1),
+    "sharc-rift-frame": ("sharc:rift-frame", False, 4394, 3.3, 1),
+    "widetype": ("widetype", True, 120, 3.5, 1),   # (2026-12-18: measured there, the time x 2)
+    "wishes": ("wishes", True, 36, 4.5, 1),
+    "insovw": ("insovw", True, 600, 4.5, 1),
+    "insmove": ("insmove", True, 600, 4.5, 1),
+    "insowner": ("insowner", True, 600, 4.5, 1),
+    "fineswap": ("fineswap", True, 46, 4.5, 1),
+    "sharc-inserts": ("sharc:inserts", False, 5066, 3.12, 1),
+    "sharc-insall": ("sharc:insall", False, 1984, 2.77, 1),
+    "sharc-insstop": ("sharc:insstop", False, 2974, 2.63, 1),
+    "sharc-insorder": ("sharc:insorder", False, 777, 2.8, 1),
+    "sharc-stockout": ("sharc:stockout", False, 2191, 3.23, 1),
+    # (stage 4 family 2) the post pass's genies and the chorus send's JUNO (times x 2 from gate_times.json)
+    "sharc-inspost": ("sharc:inspost", False, 1434, 2.79, 1),
+    "sharc-jsend": ("sharc:jsend", False, 711, 3.35, 1),
+    "sharc-sendfx": ("sharc:sendfx", False, 2321, 2.91, 1),
+    "sharc-mnm-para-juno": ("sharc:mnm-para-juno", False, 2124, 2.28, 1),
+    # (stage 4 family 3, block C) XDLY moved below the side blocks: its send part and the bus inserts (x 2)
+    "sharc-xdly": ("sharc:xdly", False, 2698, 5.2, 1),
+    "sharc-insbus": ("sharc:insbus", False, 1446, 2.82, 1),
+    # (stage 4 family 4) the A2 models as genies (a2f.asm's genie table, FILTER 2 runs the same units): the filter machines'
+    # part, FILTER 2's runner steps and the A2 selection default (times x 2 and peaks from gate_times.json)
+    "sharc-a2f": ("sharc:a2f", False, 626, 3.59, 1),
+    "f2dsp": ("f2dsp", False, 1949, 2.71, 1),
+    "f2env": ("f2env", False, 2436, 2.4, 1),
+    "f2stock": ("f2stock", False, 283, 1.73, 1),
+    "f2switch": ("f2switch", False, 384, 1.73, 1),
+    "a2fdef": ("a2fdef", True, 1800, 4.5, 1),
+    # (stage 4 family 6) FDN8 and XDLY as genies: the reverb send's part and the bus inserts in the main mix (x 2, peaks [E])
+    "sharc-fdn8": ("sharc:fdn8", False, 1403, 5.53, 1),
+    "sharc-mainmix": ("sharc:mainmix", False, 1475, 2.47, 1),
+    # (the 2.0 + upstream v1.09 merge, 2026-12-17) the SHARC runner's guard, sample and Monomachine parts, upstream's new
+    # scenes part and the slice step: times x 2 and peaks from gate_times.json; lockout, lateguard, pageslip, reserve,
+    # smpcost and scenes are not listed there: 1200 s, 4.5 GiB
+    "sharc-guard": ("sharc:decode+map+voice+guard", False, 2002, 7.09, 1),
+    "sharc-lockout": ("sharc:lockout", False, 639, 1.93, 1),
+    "sharc-lateguard": ("sharc:lateguard", False, 389, 1.94, 1),
+    "sharc-pageslip": ("sharc:pageslip", False, 164, 1.91, 1),
+    "sharc-reserve": ("sharc:reserve", False, 180, 2.24, 1),
+    "sharc-scenes": ("sharc:scenes", False, 1200, 4.5, 1),
+    "sharc-smp": ("sharc:smp", False, 1054, 2.26, 1),
+    "sharc-smpcost": ("sharc:smpcost", False, 444, 2.25, 1),
+    "sharc-link": ("sharc:link+rec+mainrec+pvmix+tdm", False, 2454, 3.76, 1),
+    "sharc-drum-guard": ("sharc:drum-guard", False, 1521, 2.26, 1),
+    "sharc-mnm-ma": ("sharc:mnm-ma+frame", False, 689, 3.19, 1),
+    "sharc-mnm-mb": ("sharc:mnm-mb", False, 1421, 2.27, 1),
+    "sharc-mnm-drone": ("sharc:mnm-drone", False, 1720, 2.26, 1),
+    "sharc-mnm-a2": ("sharc:mnm-a2", False, 1291, 6.04, 1),
+    "sharc-mnm-para-a2": ("sharc:mnm-para-a2", False, 2039, 7.3, 1),
+    "sharc-mnm-plaits": ("sharc:mnm-plaits", False, 1496, 5.11, 1),
+    "slice": ("slice", True, 190, 4.5, 1),
+    # (claude/remoteturn, 2026-12-17) remote turns past stock's knob rest: the stock-booted ui1200M (gate_times.json: 473 s, 2.12 GB)
+    "remoteturn": ("remoteturn", False, 480, 2.2, 1),
+    # (2026-12-17, the v2-next batch: claude/mxedit and LC_APP) MATRIX EDIT's own step and the steps it and protocol 18 touch:
+    # mxedit, livectl-chg and presettrack on the stock-booted ui1200M (as livectl), spreadmod on the build's own; times x 2
+    # and peaks from gate_times.json (mxedit 120 s 2.6 GiB, livectl-chg 1,037 s 2.6 GiB; presettrack and spreadmod not
+    # listed there: its default, 600 s, 4.0 GiB)
+    "mxedit": ("mxedit", False, 240, 2.6, 1),
+    "livectl-chg": ("livectl-chg", False, 2074, 2.6, 1),
+    "presettrack": ("presettrack", False, 1200, 4.0, 1),
+    "spreadmod": ("spreadmod", True, 1200, 4.0, 1),
+    # (2026-12-17, claude/cpucut: the load-2.0 cuts) the sample pool's, identity's and planner's steps, on the build's
+    # own snapshot; times x 2 and peaks from gate_times.json (banks and wsidecar not listed there: 600 s, 4.0 GiB)
+    "pools": ("pools", True, 360, 4.5, 1),
+    "banks": ("banks", True, 600, 4.0, 1),
+    "linkread": ("linkread", True, 360, 4.5, 1),
+    "samplist": ("samplist", True, 92, 4.5, 1),
+    "keepsamp": ("keepsamp", True, 40, 4.5, 1),
+    "drive": ("drive", True, 268, 4.5, 1),
+    "wsidecar": ("wsidecar", False, 600, 4.0, 1),
+    "mgsel": ("mgsel", True, 30, 2.1, 1),
+    # (2026-12-17, claude/wedit) WISHES EDIT's own step, on the stock-booted ui1200M as mxedit; measured on the server
+    # (build c69c1a8d: 21 s, container peak 1.97 GiB), the time x 2
+    "wedit": ("wedit", False, 42, 2.0, 1),
+    # (2026-12-17, the lanezero port) the table lock's steps, on the build's own snapshot as wishes; times x 2 and peaks
+    # from gate_times.json (lockcache, lanezero: 25 s, 2.2 GB each, measured on the bench)
+    "lockcache": ("lockcache", True, 50, 2.2, 1),
+    "lanezero": ("lanezero", True, 50, 2.2, 1),
+    "lmiss": ("lmiss", False, 636, 2.0, 1),
+    # (2026-12-18, wide machine types) what their LOAD and SAVE touch; not listed in gate_times.json before: its default
+    "mirror": ("mirror", True, 98, 2.0, 1),
+    "wishitems": ("wishitems", True, 36, 4.5, 1),
+    # (2026-12-18, the 2.0 batch) PARA's live chords and the ghost audit's third part (times x 2, peaks from gate_times.json)
+    "paralive": ("paralive", True, 900, 3.3, 1),    # (2026-12-18, build 08c741ab)
+    "sharc-ghost-h": ("sharc:ghost-h", False, 5800, 4.0, 1),
+    # (2.0, LC_APP: protocol 18) the other live control steps, each LIVE ON / LIVE STATUS checks the protocol; times x 2
+    # and peaks from gate_times.json
+    "livectl-edit": ("livectl-edit", False, 1870, 2.6, 1),
+    "livectl-rec": ("livectl-rec", False, 1404, 2.6, 1),
+    "livectl-chain": ("livectl-chain", False, 1380, 2.6, 1),
+    "livectl-jank": ("livectl-jank", False, 1272, 2.6, 1),
+    "livectl-link": ("livectl-link", False, 3754, 2.6, 1),
+    "livectl-pages": ("livectl-pages", False, 12762, 2.6, 1),
+    "livectl-loops": ("livectl-loops", False, 4440, 2.6, 1),
+    "livectl-lp15": ("livectl-lp15", False, 3060, 2.6, 1),     # (2.0) the missing-lamp box, from the stock-booted ui1200M (as usbnote); not in gate_times.json
 }
+# (2026-12-17) the SHARC and FILTER 2 units' seconds and peaks: measured on the sandbox that day (run 081013, build
+# cddf0683 of claude/v2-next, each unit in its own capped container, its memory.peak)
 KNOWN = {**UNITS, **EXTRA}
 SNAP_UNIT = ("snapshot", 116, 1.82, 1)
+
+
+def known_units(tree: pathlib.Path) -> dict[str, tuple]:
+    """KNOWN, and every other emulator step of the tree's gate (the loader's cases, recall's, 2026-12-18) as a unit of its own:
+    one CPU, its time and peak from gate_times.json (its default for a step not in it), after the build's own snapshot unless
+    it is a SHARC runner step"""
+    times = json.loads((tree / "scripts/gate_times.json").read_text())
+    emu = re.findall(r'^       \("([\w-]+)", "', (tree / "scripts/ship_gate.py").read_text(), re.M)
+    steps = {**{n: times["default"] for n in emu}, **times["steps"]}
+    return {**{n: (n, not n.startswith(("loader-", "sharc:")), t["expect_s"], t["mem_gb"], 1) for n, t in steps.items()}, **KNOWN}
 
 
 def mem_info() -> tuple[float, float]:
@@ -202,21 +343,22 @@ def main() -> int:
         + (f", other runs of this bench capped at {others:.0f} GiB" if others else "")
         + f"; budget {mem_budget:.0f} GiB of caps, {cpu_budget} CPUs")
 
+    known = known_units(run / "tree")
     wanted = [u.strip() for u in a.units.split(",") if u.strip()]
-    unknown = [u for u in wanted if u not in KNOWN]
+    unknown = [u for u in wanted if u not in known]
     if unknown:
-        raise SystemExit(f"no unit {unknown} (known: {', '.join(KNOWN)})")
+        raise SystemExit(f"no unit {unknown} (known: {', '.join(known)})")
     pending: list[Unit] = []
     have_snap = (run / "snap" / "ui800M-v014.snap").is_file()
-    if not have_snap and any(KNOWN[u][1] for u in wanted):
+    if not have_snap and any(known[u][1] for u in wanted):
         name, expect, peak, cpus = SNAP_UNIT
         pending.append(Unit(name, snap_cmd(), expect, peak, cpus, False))
     for u in wanted:
-        steps, needs, expect, peak, cpus = KNOWN[u]
+        steps, needs, expect, peak, cpus = known[u]
         pending.append(Unit(u, "", expect, peak, cpus, needs))
     for u in pending:
         if u.name != "snapshot":
-            u.cmd = gate_cmd(KNOWN[u.name][0])
+            u.cmd = gate_cmd(known[u.name][0])
     too_big = [u.name for u in pending if u.cap > (a.mem_gb or total / 2) or u.cpus > cpu_budget]
     if too_big:
         say(f"no room on the server for {', '.join(too_big)} ({total / 2:.0f} GiB at most, {cpu_budget} CPUs): "
@@ -325,6 +467,9 @@ def finish(run: pathlib.Path, u: Unit) -> None:
     copy = run / "copies" / u.name
     for w in (copy / "out").glob("ship_gate_*/logs"):
         shutil.copytree(w, keep / "logs", dirs_exist_ok=True)
+    for png in (copy / "out").glob("ship_gate_*/*/*.png"):      # (2026-12-18) the step's screenshots, to look at
+        (keep / "png").mkdir(parents=True, exist_ok=True)
+        shutil.copy2(png, keep / "png" / png.name)
     if (copy / "out" / "gate_cache").is_dir():
         shutil.copytree(copy / "out" / "gate_cache", keep / "gate_cache", dirs_exist_ok=True)
     if u.rc == 0:

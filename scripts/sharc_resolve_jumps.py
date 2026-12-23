@@ -3,10 +3,15 @@
     python scripts/sharc_resolve_jumps.py SOURCE.asm LOAD_SW [--check]
 
 Our sources write every branch target as an absolute short-word address, with the
-target named in the comment after it, in one of two forms:
+target named in the comment after it, in one of these forms:
 
     IF NE JUMP 0x16ee14;              // -> wr_t5v_next.
     DM(I7, M7) = 0x16ee13;            // return address - 1: wr_t5v_next. - 1
+
+A unit with more relocations than the loader takes (dnfw.waverider.reloc RELOC_MAX) writes its jumps relative to
+themselves instead, the same 6 bytes and nothing to move (2026-12-19, RIFT's FASCIA):
+
+    IF NE JUMP (PC, 0x1c);            // -> wr_t5v_next.
 
 This assembles SOURCE with selas (WSL), reads where each named label lands (LOAD_SW
 plus its byte offset / 2), rewrites the literals, and repeats until the layout is
@@ -26,6 +31,7 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
 JUMP = re.compile(r"(JUMP\s+)(0x[0-9a-fA-F]+)(;\s*//\s*->\s*)([A-Za-z_][\w]*)\.")
+NEAR = re.compile(r"(JUMP\s+\(PC,\s*)(-?0x[0-9a-fA-F]+)(\);\s*//\s*->\s*)([A-Za-z_][\w]*)\.")
 RET = re.compile(r"(=\s*)(0x[0-9a-fA-F]+)(;\s*//\s*return address - 1:\s*)([A-Za-z_][\w]*)\.\s*-\s*1")
 
 
@@ -46,6 +52,27 @@ def labels(text: str) -> dict[str, int]:
     return out
 
 
+def near_jumps(src: str, load_sw: int, offs: list[int], addr: dict[str, int]) -> str:
+    """SRC with each `JUMP (PC, n)` to a label counted from its own place (short words)"""
+    if not NEAR.search(src):
+        return src
+    out, k = [], 0
+    for line in src.split("\n"):
+        t = line.split("//", 1)[0].strip()
+        if t and not t.startswith(".") and not t.endswith(":"):
+            here = load_sw + offs[k] // 2
+            k += 1
+
+            def fix(m, here=here):
+                if m.group(4) not in addr:
+                    raise SystemExit(f"no label {m.group(4)!r}")
+                d = addr[m.group(4)] - here
+                return f"{m.group(1)}{'-' if d < 0 else ''}{abs(d):#x}{m.group(3)}{m.group(4)}."
+            line = NEAR.sub(fix, line)
+        out.append(line)
+    return "\n".join(out)
+
+
 def resolve(src: str, load_sw: int, work: pathlib.Path) -> tuple[str, bytes, list[int]]:
     import sharc_waverider_m3 as m3  # noqa: PLC0415  (WSL + selas)
     lab = labels(src)
@@ -62,7 +89,7 @@ def resolve(src: str, load_sw: int, work: pathlib.Path) -> tuple[str, bytes, lis
             return f"{m.group(1)}{addr[name] - minus:#x}{m.group(3)}{tail}"
 
         new = JUMP.sub(lambda m: fix(m), src)
-        new = RET.sub(lambda m: fix(m, 1), new)
+        new = near_jumps(RET.sub(lambda m: fix(m, 1), new), load_sw, offs, addr)
         if new == src:
             return src, be, offs
         src = new
@@ -95,7 +122,7 @@ def resolve_many(srcs: dict[str, tuple[str, int]], work: pathlib.Path) -> dict[s
             return f"{m.group(1)}{addr[name] - minus:#x}{m.group(3)}{tail}"
         changed = False
         for name, (text, sw) in list(srcs.items()):
-            new = RET.sub(lambda m: fix(m, 1), JUMP.sub(lambda m: fix(m), text))
+            new = near_jumps(RET.sub(lambda m: fix(m, 1), JUMP.sub(lambda m: fix(m), text)), sw, built[name][1], addr)
             changed |= new != text
             srcs[name] = (new, sw)
         if not changed:

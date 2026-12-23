@@ -9,7 +9,8 @@ import struct
 from dnfw.filter2 import design as D
 from dnfw.filter2 import live as L
 
-# TYPE 10 (filter 1's ANALOG machine, DIOD): G 32 = MODE LP24, FREQ 40, FRQ2 (SUS's place) open, MOD2 0 (LP12), ENV none
+# TYPE 10 (filter 1's ANALOG machine, DIOD): G 32 = MODE LP24, FREQ 40, ENV none (SUS 127: FRQ2's place until 2026-12-20,
+# unread since: one filter)
 SLOT = dict(freq=40.0, res=30, typ=10, g=32, env=64, key=0, drive=0, mix=127, sus=127)
 
 
@@ -126,8 +127,9 @@ def test_the_record_floats_are_the_unpacks():
     img.buffer(0, noise(2))
     L.run(img.mem)
     rec = {off: img.mem.get(D.REC_SH + off - D.REC_LO) for off in range(D.REC_LO, D.REC_HI, 4)}
+    # (0x1F8 0x1FC, FRQ2 RES2's floats, unwritten since the second ANALOG filter went, 2026-12-20: SUS REL unread)
     want = {0x1C8: t(45), 0x1CC: u(int(77.5 * 256)), 0x1D0: u(91 << 8), 0x1EC: t(55), 0x1F0: t(11), 0x1F4: t(22),
-            0x1F8: t(33), 0x1FC: t(44), 0x204: u(100 << 8), 0x208: kt(73)}
+            0x204: u(100 << 8), 0x208: kt(73)}
     assert {k: rec[k] for k in want} == want
 
 

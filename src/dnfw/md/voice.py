@@ -25,14 +25,40 @@ from . import machines as MM
 from ..perc.dsl import Prog
 
 N = len(MM.MACHINES)                          # PERC's TYPE spans these
+from ..engines.machines import GENIE_TYPES as _GENIE_TYPES
+
+
+def _genie_step(unit: str, step: str):
+    """a genie slot's STEP: emitted, nothing (its table entry jumps to the step's end until the loader patches it to the
+    lamp's unit); run (the model: the lamp installed, as the SHARC runner's loader step plays it), the unit's machine's"""
+    def run(p: Prog, L: K.Layout) -> None:
+        if p.run:
+            getattr(MM.MACHINES[MM.NAMES.index(unit)], step)(p, L)
+    return staticmethod(run)
+
+
+def _genie_slot(t: int, unit: str):
+    """(2.0 stage 3 item 7) machine type T's place in the dispatch: four steps that do nothing until the loader patches
+    their table entries to the genie's unit (dnfw.waverider.loader MACHINE_GENIES: UNIT's code, from its lamp). Its
+    track plays on PERC's voice as a Monomachine-style machine (dnfw.perc.program VOICE_TYPES), its index after theirs"""
+    return type(f"Genie{t}", (), {"NAME": f"GENIE {t}", "ID": -1, "GENIE_TYPE": t, "UNIT": unit, "PNAMES": ("---",) * 8,
+                                  **{step: _genie_step(unit, step) for step in ("host", "init", "trig", "render")}})
+
+
+GENIES = tuple(_genie_slot(t, n) for t, n in sorted(_GENIE_TYPES.items()))
 try:                                          # v0.26: the Monomachine's synth machines, chosen by
     from ..mnm import machines as _MNM        # their machine type, after the Machinedrum's
-    ALL = MM.MACHINES + _MNM.MACHINES
+    ALL = MM.MACHINES + _MNM.MACHINES + GENIES   # (2.0 stage 3 item 7) the genie slots last: every index kept
 except ImportError:                           # pragma: no cover
     ALL = MM.MACHINES
 N_ALL = len(ALL)
+
+
+def genie_index(t: int) -> int:
+    """machine type T's genie slot -> its machine index (VW['mach'])"""
+    return [getattr(M, "GENIE_TYPE", None) for M in ALL].index(t)
 INIT_FIRST = [k for k, M in enumerate(MM.MACHINES) if getattr(M, "INIT_FIRST", False)]
-# v0.42: the machines whose voices use the slot's delay area (core.delay_base): P-I, VO-6
+# v0.42: the machines whose voices use the slot's delay area (core.delay_base): P-I; VO-6 its own ring (core.ring_base)
 _DLY = [k for k, M in enumerate(ALL) if M.NAME.startswith("PI-") or M.NAME == "VO-6"]
 DELAY_LO, DELAY_HI = min(k for k in _DLY if ALL[k].NAME.startswith("PI-")), max(k for k in _DLY if ALL[k].NAME.startswith("PI-"))
 assert [k for k in _DLY if ALL[k].NAME.startswith("PI-")] == list(range(DELAY_LO, DELAY_HI + 1))
@@ -86,6 +112,23 @@ _PROBE_L = K.Layout(0x100000, 0x80000, 0x200000)
 STEP_SPAN = {"host": "perc2a", "init": "perc2b"}
 
 
+def _step_span(step: str) -> str | None:
+    """the base span of STEP's bodies (STEP_SPAN; 2.0 stage 4, the md lamp: perc2a's span is the pool's, its host bodies
+    go into perc2b's)"""
+    from ..waverider import mdgenie as MG
+    s = STEP_SPAN.get(step)
+    return "perc2b" if MG.ENABLED and s == "perc2a" else s
+
+
+def _md_body_span(step: str, same: dict[int, int], b: int) -> str | None:
+    """where body B of STEP goes: (2.0 stage 4) MACHINEDRUM's unit for STEP when only MACHINEDRUM's machines use it, else
+    the base's span"""
+    from ..waverider import mdgenie as MG
+    if MG.ENABLED and all(MG.is_md(k) for k in same if same[k] == b):
+        return MG.SPAN[step]
+    return _step_span(step)
+
+
 def _each(p: Prog, L: K.Layout, step: str) -> None:
     """STEP of the machine whose index is in VW['mach'] (>= 0; an index past the last, or below 0,
     the last machine's, as the compare chain this replaces gave it): emit mode jumps through a
@@ -113,21 +156,139 @@ def _each(p: Prog, L: K.Layout, step: str) -> None:
     p.e("JUMP (M14, I12);")
     p.e("NOP;")                                # never runs: keeps the table's first JUMP out of this
     p.place(table)                             # JUMP's 48-bit window (hwrules BRANCH-WIN)
+    lamped = syn_owned(step, same)
+    from ..waverider import mdgenie as MG
+    stub = p.label(f"md_genie_{step}") if MG.ENABLED else ""
     for k, M in enumerate(ALL):
-        p.jump("", body[same[k]])
+        p.jump("", stub if MG.ENABLED and MG.is_md(k) else end if k in lamped else body[same[k]])   # (2.0 stage 4) the md lamp's stub; an engine's own body: the wishes lamp's
     bias3 = p.ibias.get(3)
+    if MG.ENABLED:
+        _md_genie(p, L, step, same, body, stub, end)
+    counted = _counted(step, same)
     for k, M in enumerate(ALL):
-        if same[k] == k:
-            with p.span(STEP_SPAN.get(step)):
+        if same[k] == k and k not in lamped:
+            with p.span(_md_body_span(step, same, k)):
                 p.comment(f"---- {M.NAME} {step} ----")
                 p.place(body[k])
+                if k in counted:                       # 2.0 loader M1's DN2 readout: the built-in's render count
+                    for line in counted[k]:
+                        p.e(line)
                 getattr(M, step)(p, L)
                 # 2026-11-11: each machine's code, emitted one after another, must end with I3 as it
                 # found it (the voice's biased slot: shrink's I3_BIAS), or the next one's offsets and
                 # the code after the dispatch are off by the bias
                 assert p.ibias.get(3) == bias3, f"{M.NAME} {step} leaves I3's bias {p.ibias.get(3)}, not {bias3}"
                 p.jump("", end)
+    _units(p, L, step, end, bias3)
+    _syn_units(p, L, step, end, bias3, lamped)
     p.place(end)
+
+
+def syn_owned(step: str, same: dict[int, int] | None = None) -> set[int]:
+    """(2.0 stage 4, the wishes lamp: dnfw.waverider.syngenie) the machine indices whose STEP body is an engine's own (no
+    other machine runs the same code): its table entry jumps to STEP's end until the engine's unit patches it, and the body
+    is emitted into the unit only. A body a machine outside the engine shares (the Monomachine-style host) stays the base's"""
+    from ..waverider import syngenie as SG
+    if not SG.ENABLED:
+        return set()
+    same = _same_code(step) if same is None else same
+    return {k for k, M in enumerate(ALL)
+            if SG.is_engine(M.NAME) and same[k] == k and [j for j in same if same[j] == k] == [k]}
+
+
+def _syn_units(p: Prog, L: K.Layout, step: str, end: str, bias3, lamped: set[int]) -> None:
+    """(2.0 stage 4) each engine of LAMPED's STEP body, into its own unit's span (dnfw.waverider.syngenie.span), entered from
+    the dispatch table once the loader patches the entry, leaving to STEP's end as the base's bodies do"""
+    from ..waverider import syngenie as SG
+    for k in sorted(lamped):
+        M = ALL[k]
+        with p.span(SG.span(M.NAME)):
+            p.comment(f"---- {M.NAME} {step} (the wishes lamp's unit) ----")
+            p.place(p.label(f"u_{SG.span(M.NAME)[2:]}_{step}"))
+            getattr(M, step)(p, L)
+            assert p.ibias.get(3) == bias3, f"{M.NAME} {step} (unit) leaves I3's bias {p.ibias.get(3)}, not {bias3}"
+            p.jump("", end)
+
+
+def _md_genie(p: Prog, L: K.Layout, step: str, same: dict[int, int], body: dict[int, str], stub: str, end: str) -> None:
+    """(2.0 stage 4, the md lamp: dnfw.waverider.mdgenie) STEP's stub in the base, a JUMP to STEP's end until MACHINEDRUM's
+    unit patches it into a JUMP to the unit's dispatcher; and that dispatcher in the unit's span: the machine index again
+    (VW['mach'], one of MACHINEDRUM's: the base's table sent it here), through the unit's own table of 48-bit JUMPs, one a
+    machine, to its body (in the unit, or the base's when a machine outside MACHINEDRUM shares it). Clobbers R0, R12, I12,
+    as the base's dispatch does before STEP's code"""
+    from ..waverider import loader as LD, mdgenie as MG
+    assert [k for k in range(N_ALL) if MG.is_md(k)] == list(range(MG.FIRST, MG.FIRST + MG.COUNT))
+    assert all(ALL[k].NAME.startswith(("TRX-", "EFM-", "GND-", "PI-")) for k in range(MG.FIRST, MG.FIRST + MG.COUNT))
+    p.md_stubs.append((step, stub, end))                  # emitted together by emit_md_stubs: one range for the loader's patches
+    unit = MG.unit_of_step(step)
+    table = p.label(f"u_{LD.slug(unit)}_{step}_table")
+    with p.span(MG.SPAN[step]):
+        p.comment(f"---- MACHINEDRUM {step} (unit {unit}) ----")
+        p.place(p.label(f"u_{LD.slug(unit)}_{step}"))
+        K.vw(p, 0, "mach")
+        if MG.FIRST:
+            p.iconst(12, MG.FIRST)
+            p.iop(0, 0, "-", 12)
+        p.lsh(12, 0, 1)
+        p.iop(0, 12, "+", 0)                   # 3 x the index: a JUMP is 3 short words
+        p.ret_addr(12, table)
+        p.iop(0, 12, "+", 0)
+        p.seti(12, 0)
+        p.e("JUMP (M14, I12);")
+        p.e("NOP;")
+        p.place(table)
+        for k in range(MG.FIRST, MG.FIRST + MG.COUNT):
+            p.jump("", body[same[k]])
+
+
+def emit_md_stubs(p: Prog) -> None:
+    """(2.0 stage 4) MACHINEDRUM's four stubs (dnfw.md.voice._md_genie), one after another in the main span, in the steps'
+    order (loader.STEPS): a 48-bit JUMP each to its step's end, one patch range for the DSP's loader (ldserve's
+    table_ranges cost ldr2's room a range)"""
+    from ..waverider import mdgenie as MG
+    if not MG.ENABLED or p.run:
+        return
+    from ..waverider import loader as LD
+    assert sorted(st for st, _s, _e in p.md_stubs) == sorted(LD.STEPS), p.md_stubs
+    for _st, stub, end in sorted(p.md_stubs, key=lambda x: LD.STEPS.index(x[0])):
+        p.place(stub)
+        p.jump("", end)
+
+
+def _counted(step: str, same: dict[int, int]) -> dict[int, list[str]]:
+    """2.0 loader M1 (loader.COUNT): machine index -> the lines that count its built-in render, for each machine of
+    loader.UNITS (whose render must be its own code, shared with no other machine, or the count would mix them)"""
+    from ..waverider import loader as LD
+    if step != "render" or not (LD.ENABLED and LD.COUNT):
+        return {}
+    names = [M.NAME for M in ALL]
+    out = {}
+    for name in LD.UNITS:
+        k = names.index(name)
+        assert same[k] == k and [j for j in same if same[j] == k] == [k], f"{name}'s render is shared: no count"
+        out[k] = LD.count_lines("builtin")
+    return out
+
+
+def _units(p: Prog, L: K.Layout, step: str, end: str, bias3) -> None:
+    """2.0 loader, stage 2 M1 (dnfw.waverider.loader): each machine of loader.UNITS emitted a second time, into its own
+    span (its unit, resolved at its place in DDR's VISA window): entered from the dispatch table once the loader patches
+    it, leaving to STEP's end like the built-in copy, which stays (the reference the runner holds the unit to)."""
+    from ..waverider import loader as LD
+    if not LD.ENABLED:
+        return
+    names = [M.NAME for M in ALL]
+    for name in LD.UNITS:
+        M = ALL[names.index(name)]
+        with p.span(LD.span_name(name)):
+            p.comment(f"---- {M.NAME} {step} (unit) ----")
+            p.place(p.label(f"u_{LD.slug(name)}_{step}"))
+            if step == "render" and LD.COUNT:          # M1's DN2 readout: the unit's render count
+                for line in LD.count_lines("unit"):
+                    p.e(line)
+            getattr(M, step)(p, L)
+            assert p.ibias.get(3) == bias3, f"{M.NAME} {step} (unit) leaves I3's bias {p.ibias.get(3)}, not {bias3}"
+            p.jump("", end)
 
 
 def _zeros(p: Prog, n: int, i: int = 5, z: int = 6, counter: int = 7) -> None:
@@ -168,11 +329,9 @@ def reset(p: Prog, L: K.Layout) -> None:
     p.seti(5, 0)
     p.iconst(6, 0)
     _zeros(p, K.MD_WORDS)
-    # v0.24: and its P-I delay lines (the Machinedrum's start as its emulator's: zeros)
-    K.delay_base(p, L, 0)
-    p.seti(5, 0)
-    p.iconst(6, 0)
-    _zeros(p, L.delay_words)
+    # (2026-12-18, the DSP room: its P-I delay lines are no longer cleared here, with no machine: they are MACHINEDRUM's
+    # lamp's memory, another lamp's while it is not loaded. A voice clears them when it starts a machine that uses them:
+    # clear_lines)
     p.iconst(0, -1)
     K.vws(p, "mach", 0)
     p.fconst(0, START)
@@ -182,22 +341,36 @@ def reset(p: Prog, L: K.Layout) -> None:
 ROUTE = 0x257898                         # 16 x s16: the track each voice slot plays (dnfw.inserts.design.ROUTE)
 
 
-def uses_lines(p: Prog, m: int, d: int) -> None:
-    """Rd = 1 when machine Rm uses the P-I delay lines (the P-I machines, VO-6), else 0. Clobbers R12"""
+def pi_lines(p: Prog, m: int, d: int) -> None:
+    """Rd = 1 when machine Rm uses the P-I delay lines (the P-I machines), else 0. Clobbers R12"""
     p.iconst(12, DELAY_LO)
     p.iconst(d, 0)
     p.if_(m, "GE", 12, lambda: (p.iconst(12, DELAY_HI),
                                 p.if_(m, "LE", 12, lambda: p.iconst(d, 1), kind="i")), kind="i")
+
+
+def clear_lines(p: Prog, L: K.Layout, m: int) -> None:
+    """the delay memory machine Rm reads, zeroed: a P-I machine's lines, VO-6's ring; any other machine: nothing written
+    (2026-12-18: the lines are another lamp's memory while MACHINEDRUM's is not loaded). Rm one of R1..R5. Clobbers R0, R2,
+    R6, R7, R12, I5"""
+    def zero(base, n: int):
+        base(p, L, 0)
+        p.seti(5, 0)
+        p.iconst(6, 0)
+        _zeros(p, n)
     for k in DELAY_ALSO:
         p.iconst(12, k)
-        p.if_(m, "EQ", 12, lambda: p.iconst(d, 1), kind="i")
+        p.if_(m, "EQ", 12, lambda: zero(K.ring_base, K.RING_WORDS), kind="i")
+    pi_lines(p, m, 2)
+    p.ifz(2, "NE", lambda: zero(K.delay_base, L.delay_words))
 
 
 def new_track(p: Prog, L: K.Layout) -> None:
     """2026-11-14 (delay leaks; the User: "Fix all, start fresh"): a note on a track other than the voice's last
     note's (design ROUTE: the voices go round the tracks) starts its P-I delay lines from silence, when its machine
     uses them: until now a voice handed from one track's PI-BD to another's (the same machine, so no change) kept
-    the first track's ringing lines under the second's note. The voice's last track in its word trk. Clobbers R0-R4,
+    the first track's ringing lines under the second's note. The voice's last track in its word trk. A note that also
+    changes the machine: left to advance's change, which clears them (2026-12-18: once, not twice). Clobbers R0-R4,
     R6, R7, R12, I5"""
     p.ld(0, L.C["mdb"])
     p.iconst(12, -L.state)
@@ -219,14 +392,8 @@ def new_track(p: Prog, L: K.Layout) -> None:
     def moved():
         K.vws(p, "trk", 3)
         K.vw(p, 1, "want")
-        uses_lines(p, 1, 2)
-
-        def lines():
-            K.delay_base(p, L, 0)
-            p.seti(5, 0)
-            p.iconst(6, 0)
-            _zeros(p, L.delay_words)
-        p.ifz(2, "NE", lines)
+        K.vw(p, 2, "mach")
+        p.if_(1, "EQ", 2, lambda: clear_lines(p, L, 1), kind="i")
     p.if_(3, "NE", 4, moved, kind="i")
 
 
@@ -274,7 +441,7 @@ def advance(p: Prog, L: K.Layout) -> None:
             # PI-RS's voice handed a TRX-CP note peaked at 1.40, fresh 0.41). A voice changing
             # machine now starts as a fresh one (reset's words, but the voice's own: the read
             # position, the note waiting, the inputs), its delay lines too if the machine it
-            # leaves used them (the P-I machines, VO-6)
+            # starts uses them (the P-I machines, VO-6; until 2026-12-18 if the one it left did)
             K.vw(p, 1, "mach")
 
             def clear():
@@ -282,22 +449,9 @@ def advance(p: Prog, L: K.Layout) -> None:
                 p.seti(5, 0)
                 p.iconst(6, 0)
                 _zeros(p, K.B0 + K.NB)                          # W, S, the stream
-
-                def lines():
-                    K.delay_base(p, L, 0)
-                    p.seti(5, 0)
-                    p.iconst(6, 0)
-                    _zeros(p, L.delay_words)
-                K.vw(p, 1, "mach")
-                p.iconst(12, DELAY_LO)
-                p.iconst(2, 0)
-                p.if_(1, "GE", 12, lambda: (p.iconst(12, DELAY_HI),
-                                            p.if_(1, "LE", 12, lambda: p.iconst(2, 1), kind="i")), kind="i")
-                for k in DELAY_ALSO:
-                    p.iconst(12, k)
-                    p.if_(1, "EQ", 12, lambda: p.iconst(2, 1), kind="i")
-                p.ifz(2, "NE", lines)
             p.ifz(1, "GE", clear)
+            K.vw(p, 1, "want")
+            clear_lines(p, L, 1)
             K.vw(p, 0, "want")
             K.vws(p, "mach", 0)
             p.iconst(0, 1)

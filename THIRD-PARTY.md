@@ -163,6 +163,41 @@ AGPL-3.0 work, as GPL-3.0 section 13 allows; each module keeps its SPDX line and
 - **Inserts SUB, DIST, GATER, RING** (`src/dnfw/inserts/`): firmware/src/fx/insfx/insfx.c (ifx_mod),
   firmware/src/fx/fx.c (dist_gains, dist_run), firmware/src/fx/insfx/gater.c (its patterns).
 
+## DN2-Rift (AGPL-3.0): RIFT's engines, and the pages of its ten machines
+
+De-Pattern's DN2-Rift, through the fork <https://github.com/w0ts/DN2-Rift>.
+
+- **The engines** (`src/dnfw/rift/`): vendored; `src/dnfw/rift/NOTICE.md`, `LICENSE` and `THIRD-PARTY.md` there carry the
+  details, the commit and the notices of what they contain. They ship in the `rift` lamps, not in the base.
+- **The machines' pages**, in the base (`csrc/rift/page.c`, `src/dnfw/rift/pagetab.py`): DN2-Rift's
+  csrc/sampler/smp_page.c, csrc/sampler/fmt.c and src/dnfw/waverider/pages.py, put on this base's screen code.
+- **The RIFT presets** (`presets/RIFT/`, with their own `LICENSE` and `NOTICE.txt`): FASCIA's 31 are the patches of De-Pattern's
+  rift-norns (<https://github.com/De-Pattern/rift-norns>, AGPL-3.0), some changed (`presets/README.md`); LIGATURE's are its 13 factory patches.
+
+## digikit (AGPL-3.0): machine modules lampised at build time
+
+ElekLabs' digikit, <https://github.com/ElekLabs/digikit>, commit 40e1f995add1.
+
+- **Vendored as they are** (`src/dnfw/lampise/vendor/digikit/`, its `LICENSE` and `VENDOR.json` there): the modules
+  `fadedlimes/pd` (Phase Dist), `fadedlimes/analog` and `fadedlimes/bd` (Bass Drum), by fadedlimes, and `digikit/pluck`;
+  the machine contract `sdk/dsp/contract/dk_machine.inc`, the macros `sdk/dsp/osc/oscillator.inc` and
+  `sdk/dsp/osc/noise.inc`, and `_dv_exp2` from `runtime/platform/dsp-voice/src/dsp/dsp-voice-dn2.s`.
+- `dnfw.lampise` rewrites their assembly into a lamp unit (docs/design/dsp-load/lampise.md); they ship in lamps, not in
+  the base.
+- digikit's NOTICE (its additional terms under section 7 of the AGPL-3.0: the attribution "digikit by Em D -
+  https://github.com/ElekLabs/digikit", origin, names) is kept in `src/dnfw/lampise/vendor/digikit/NOTICE`.
+
+## terrain-dn2 (AGPL-3.0): TERRAIN, lampised at build time
+
+TERRAIN for Digitone II, <https://github.com/ycmdynp9vw-coder/terrain-dn2>, commit 1722b406929f; derived from digikit
+(digikit by Em D - https://github.com/ElekLabs/digikit).
+
+- **Vendored as it is** (`src/dnfw/lampise/vendor/terrain-dn2/`, its `LICENSE`, `NOTICE` and `VENDOR.json` there): the
+  machine module `em/terreno` (TERRAIN, by em): `module.toml`, `src/module.c`, `src/dsp/terreno.s`. Its graphics pages
+  and the rest of the project (its OS mods, its site) are not taken.
+- `dnfw.lampise` rewrites its assembly into a lamp unit (docs/design/dsp-load/lampise.md section 7); it ships in a lamp,
+  not in the base.
+
 ## digihealth (GPL-2.0-or-later)
 
 <https://github.com/irpina/digihealth> -- irpina.
@@ -249,3 +284,15 @@ Contributions made here under this repository's licence, credited where they are
 - **Ericxgao**, [#6](https://github.com/De-Pattern/dn2mk2-firmware/pull/6): the one-scan
   slide/record lock lookup and idle PERFORM and tuning paths (v0.79); live recording's step
   clear in one setter call (v0.96, `docs/record-clear.md`).
+
+---
+
+## The Wishes app and plugin (`app/`)
+
+- **Overwitch** (<https://github.com/dagargo/overwitch>): the layout of Overbridge 2's audio blocks, ported to `app/crates/obusb/src/audio.rs`;
+  its MIT notice is at the top of that file.
+- **nice-plug** (ISC), **baseview** and **egui-baseview** (MIT or Apache-2.0): patched copies in `app/crates/dn2plug/third_party/`, every change
+  marked "DN2 patch".
+- **clap-wrapper** (<https://github.com/free-audio/clap-wrapper>, MIT): makes the Audio Unit; fetched when that is built.
+- **egui** and the other Rust libraries (MIT, Apache-2.0, Zlib, ISC, BSD and similar): each package carries their list and texts in
+  `Licences.txt` (`app/crates/dn2plug/xtask/src/licences.rs`).

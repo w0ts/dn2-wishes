@@ -41,6 +41,9 @@ u32 wish_copies D_ = 0, wish_carries D_ = 0, wish_clears D_ = 0;
 volatile u32 wish_edits D_ = 0;
 volatile u32 wish_newing D_ = 0;        /* (2026-12-18) stock's NEW is writing the live project (items.S wish_new_stub) */
 u32 wish_save_busy D_ = 0, wish_save_lost D_ = 0, wish_save_stale D_ = 0;   /* (2026-12-17) wish.h */
+u32 wish_wide_in D_ = 0, wish_wide_out D_ = 0, wish_wide_lost D_ = 0;   /* (2026-12-18) wish.h */
+u32 wish_save_noname D_ = 0;             /* (2.0) a busy save that could not keep the genie names (save_busy) */
+u32 wish_save_noins D_ = 0;              /* (2026-12-22) a busy save that could not keep the track's inserts (save_busy) */
 volatile u32 wish_wseq D_ = 0;          /* odd while a holder changes the index or moves an entry (wish.h) */
 
 void wish_init(void)
@@ -251,6 +254,20 @@ static struct wish *find(u32 sound)
     return i < wish_n && KEYS[i] == sound ? wish_entry(SLOTS[i]) : 0;
 }
 
+/* 1 when the table may take one more entry, HOME of the project's own (wish.h wish_home): those always may (their number
+ * is bounded, WISH_HOME_MAX, and this keeps that many free or theirs already), any other only past that. HELD: how many
+ * of the project's are in now; counted only when the table runs low (two searches) */
+static int add_room(int home)
+{
+#ifdef WISH_NO_ROOM                     /* (the host tests' negative control: the build before, first come) */
+    (void)home;
+    return nfree != 0;
+#endif
+    if (home || nfree > WISH_HOME_MAX)
+        return nfree != 0;
+    return nfree > WISH_HOME_MAX - (lower(WISH_HOME1) - lower(WISH_HOME0));
+}
+
 static struct wish *add(u32 sound)
 {
     u32 i = lower(sound);
@@ -258,7 +275,7 @@ static struct wish *add(u32 sound)
 
     if (i < wish_n && KEYS[i] == sound)
         return wish_entry(SLOTS[i]);
-    if (!nfree) {
+    if (!add_room(wish_home(sound))) {
         wish_full++;
         return 0;
     }
@@ -299,6 +316,16 @@ struct wish *wish_find(u32 sound)
     if (!wish_ready || !wish_n)
         return 0;
     return find(sound);
+}
+
+static u32 wide_of(const struct wish *w, u32 live)
+{
+    return w && WISH_WIDE(w->pad) && WISH_LIVE_TYPE(live) == WT_UNKNOWN ? w->pad : 0;
+}
+
+u32 wish_wide(u32 sound)
+{
+    return wide_of(wish_find(sound), sound);
 }
 
 struct wish *wish_add(u32 sound)
@@ -343,6 +370,13 @@ static void att_moved(const struct wish *from, u32 dst)
     wish_att_head++;
 }
 
+/* (2026-12-18) a sound copied while it waits for its wide machine's slot: the copy looks for it too (wide.c) */
+static void wide_moved(const struct wish *to, u32 src)
+{
+    if (WISH_WIDE(to->pad) && WISH_LIVE_TYPE(src) == WT_UNKNOWN)
+        wish_wide_ask();
+}
+
 /* one sound copied over another: the copy holds what the source holds, or nothing */
 static void copy_held(u32 dst, u32 src)
 {
@@ -355,6 +389,7 @@ static void copy_held(u32 dst, u32 src)
     else if ((to = add(dst)) != 0) {
         copy_entry(to, find(src));      /* add() moved keys, not entries: from is still good */
         att_moved(to, dst);
+        wide_moved(to, src);
     }
 }
 
@@ -366,23 +401,32 @@ void wish_copy(u32 dst, u32 src)
 }
 
 /* a block of N bytes copied from SRC to DST: every tracked sound that starts inside the source is now also at the
- * same offset in the destination, and nothing that was tracked inside the destination is any more. The copies are
- * made before the destination's old entries go, so a source inside the destination (an overlap) is read whole. */
+ * same offset in the destination, and nothing that was tracked inside the destination is any more. The destination's old
+ * entries go first (so a kit over a kit never needs room for both: add_room's count), unless the two overlap: then the
+ * copies are made before them, so the source is read whole. */
 static void carry_held(u32 dst, u32 src, u32 n)
 {
     u32 *at = (u32 *)WISH_AT(WISH_O_CARRY);        /* as many as the table holds: no batch limit */
     u16 *made = (u16 *)WISH_AT(WISH_O_CARRY + 4u * WISH_N);
-    u32 i, j, k, taken = 0;
+    u32 i, j, k, taken = 0, apart = dst - src >= n && src - dst >= n;
+    int home = wish_home(dst);
 
     wish_carries++;
+    if (apart) {
+        i = lower(dst);
+        for (j = i; j < wish_n && KEYS[j] - dst < n; j++)
+            ;
+        remove_run(i, j - i);
+    }
     for (i = lower(src); i < wish_n && KEYS[i] - src < n; i++) {
-        if (!nfree) {
+        if (!add_room(home)) {
             wish_full++;                /* the rest are not carried: counted, never carried wrong */
             break;
         }
         made[taken] = FREE[--nfree];
         copy_entry(wish_entry(made[taken]), wish_entry(SLOTS[i]));
         att_moved(wish_entry(made[taken]), dst + (KEYS[i] - src));
+        wide_moved(wish_entry(made[taken]), KEYS[i]);
         at[taken++] = dst + (KEYS[i] - src);
     }
     i = lower(dst);
@@ -445,7 +489,7 @@ static void settle_held(u32 live, u32 h0, u32 h1)
     wish_cache_put(w);
 }
 
-static void load_held(u32 live, u32 h0, u32 h1, u32 len, u32 version);
+static void load_held(u32 live, u32 h0, u32 h1, u32 len, u32 version, u32 wide);
 
 static void run_op(u32 op, u32 a, u32 b, u32 n, u32 c)
 {
@@ -459,7 +503,7 @@ static void run_op(u32 op, u32 a, u32 b, u32 n, u32 c)
     else if (op == Q_SETTLE)
         settle_held(a, b, n);
     else if (op == Q_LOAD)
-        load_held(a, b, n, c & 0xFFFFu, c >> 16);
+        load_held(a, b, n, c & 0xFFFFu, c >> 16 & 0xFFu, c >> 24);
     else
         clear_held(a, n);
     wish_mut_off();
@@ -544,16 +588,19 @@ void wish_link_write(u8 *stored, u32 h0, u32 h1, u32 len, u32 version)
     put16(stored, WL_ID_CHECK, mt_link_check(head, h0, h1, len));
 }
 
-/* LIVE gets the record H0:H1 (LEN bytes, link VERSION), under the lock */
-static void load_held(u32 live, u32 h0, u32 h1, u32 len, u32 version)
+/* LIVE gets the record H0:H1 (LEN bytes, link VERSION; LEN 0: a wide sound without a link) and the wide machine byte WIDE
+ * (0: none), under the lock */
+static void load_held(u32 live, u32 h0, u32 h1, u32 len, u32 version, u32 wide)
 {
     struct wish *w = add(live);
     const struct wish *have;
 
     if (!w)
         return;
-    have = wish_cache_get(h0, h1);
-    if (have && have != w)
+    have = len ? wish_cache_get(h0, h1) : 0;
+    if (!len)
+        clear_entry(w);
+    else if (have && have != w)
         copy_entry(w, have);
     else if (have != w) {
         clear_entry(w);
@@ -561,8 +608,11 @@ static void load_held(u32 live, u32 h0, u32 h1, u32 len, u32 version)
         w->h1 = h1;
         w->len = (u16)len;
         w->flags = (u8)(W_WANT | W_DISK | (version == 2 ? W_V2 : 0));   /* store.c reads the cell */
-        wish_wants++;
+        wish_wants += !trc_record(w);           /* (2026-12-18, csrc/recall/set.c) a recall brings its records with it */
     }
+    w->pad = (u8)wide;                          /* (2026-12-18) this sound's own, not the cached record's */
+    if (wide)
+        wish_wide_ask();                        /* its machine's slot, once its record is read (wide.c) */
     w->flags &= (u8)~W_ATT;                     /* (2026-11-19) a loaded sound is stored: its DEP is C until it is
                                                  * converted (csrc/matrix/atten.c) */
 }
@@ -570,21 +620,99 @@ static void load_held(u32 live, u32 h0, u32 h1, u32 len, u32 version)
 /* hooks.S, at the end of stock's stored -> live (0x400dd34e): the loaded sound has the stored sound's record.
  * (2026-12-17) The lock taken: queued for its holder, as a copy is (op_locked), never dropped: the link's words are
  * read now, the stored sound may be gone when the holder lets go */
-void wish_load(u32 live, const u8 *stored)
+static void load_link(u32 live, const u8 *stored, u32 wide)
 {
-    u32 h0, h1, len;
+    u32 h0 = 0, h1 = 0, len = 0;
     int version;
 
     wish_loads++;
     wish_edits++;                               /* (2026-11-19) a sound loaded: the matrix lays its track out again (its
                                                  * DEP, the attenuverter, converted: csrc/matrix/atten.c) */
     if ((version = wish_link_read(stored, &h0, &h1, &len)) == 0) {
-        wish_drop(live);
-        return;
-    }
-    wish_links_in++;
-    op_locked(Q_LOAD, live, h0, h1, (len & 0xFFFFu) | (u32)version << 16);
+        if (!wide) {
+            wish_drop(live);
+            return;
+        }
+        h0 = h1 = len = 0;                      /* (2026-12-18) no record: the byte alone is kept */
+    } else
+        wish_links_in++;
+    op_locked(Q_LOAD, live, h0, h1, (len & 0xFFFFu) | (u32)version << 16 | wide << 24);
 }
+
+void wish_load(u32 live, const u8 *stored)      /* (the machine itself: types.S wish_type_load_stub) */
+{
+    u32 b = stored[WISH_TYPE_STORED];
+
+    if (WISH_WIDE(b))
+        wish_wide_in++;
+    load_link(live, stored, WISH_WIDE(b) ? b : 0u);
+}
+
+void wish_link_load(u32 live, const u8 *lane)
+{
+    load_link(live, lane, 0);
+}
+
+#ifndef WISH_HOST
+/* (2.0 stage 3 item 8) a sound on a machine genie whose lamp is in keeps the genie's names in WT_GENIE (V, N bytes from
+ * mgenie.c, the lamp's own description), so that without the lamp MACHINE SEL still names it; (10.9) its track's insert
+ * genies' names in WT_INSG (lmiss.c lm_field) for the missing-lamp dialog. Written only when it differs; never into a
+ * record not read yet or locked. -> the entry (made when the sound had none), 0 none */
+static int genie_same(const struct wish *w, u32 tag, const u8 *v, u32 n)   /* W holds TAG's field exactly V */
+{
+    u32 at, k, i;
+
+    if (!w || !wish_rec_find(w, tag, &at, &k) || k != n)
+        return 0;
+    for (i = 0; i < n && w->rec[at + i] == v[i]; i++)
+        ;
+    return i == n;
+}
+
+static struct wish *genie_keep(struct wish *w, u32 live, u32 tag, const u8 *v, u32 n)
+{
+    u32 at, k, i;
+
+    if (w && (w->flags & (W_WANT | W_LOCKED)))
+        return w;
+    if (w && wish_rec_find(w, tag, &at, &k) && k == n) {
+        for (i = 0; i < n && w->rec[at + i] == v[i]; i++)
+            ;
+        if (i == n)
+            return w;
+    }
+    if (!w && !(w = add(live)))
+        return 0;
+    if (wish_rec_put(w, MT_SEC_WISHES, tag, v, n) < 0) {
+        if (!w->len && !WISH_WIDE(w->pad)) {    /* a new entry with nothing in it: no record */
+            drop(live);
+            return 0;
+        }
+        return w;
+    }
+    w->flags |= W_DIRTY;
+    w->flags &= (u8)~W_DISK;
+    wish_edits++;
+    return w;
+}
+
+/* (2026-12-22, csrc/inserts/snd.c) the track's inserts as WT_INS: V, N bytes (ins_field), 0: no field (both OFF) */
+static struct wish *ins_keep(struct wish *w, u32 live, const u8 *v, u32 n)
+{
+    u32 at, k;
+
+    if (n)
+        return genie_keep(w, live, WT_INS, v, n);
+    if (!w || (w->flags & (W_WANT | W_LOCKED)) || !wish_rec_find(w, WT_INS, &at, &k))
+        return w;
+    if (wish_rec_put(w, MT_SEC_WISHES, WT_INS, 0, 0) < 0)
+        return w;
+    w->flags |= W_DIRTY;
+    w->flags &= (u8)~W_DISK;
+    wish_edits++;
+    return w;
+}
+#endif
 
 /* hooks.S, at the end of stock's live -> stored (0x400dd80a): stock has written the lane as zeros; a sound with a
  * record gets its link, and the record goes to the +Drive if it is not there yet */
@@ -595,17 +723,70 @@ void wish_load(u32 live, const u8 *stored)
  * changing anything; what a save under the lock would change (the hash of a record edited since, the +Drive's queue)
  * is queued for the holder (Q_SETTLE). A converted sound whose record must take a new DEP (mxa_save_ro) cannot be
  * linked without that change: its stored DEP is still C, as a stock unit reads it, and it is counted (wish_save_lost) */
-static void save_busy(u8 *stored, u32 live)
+static int busy_load(u32 live, u32 *h0, u32 *h1, u32 *c)    /* LIVE's load, still queued for the holder -> 1, its words */
 {
-    u32 seq = wish_wseq, h0, h1;
+    u32 sr = irq_off(), k, got = 0;
+
+    for (k = wish_q_tail; k != wish_q_head; k++) {
+        u32 j = k % WISH_Q;
+        if (q_op[j] == Q_LOAD && q_a[j] == live) {          /* (the last one is the one that counts) */
+            *h0 = q_b[j];
+            *h1 = q_n[j];
+            *c = q_c[j];
+            got = 1;
+        }
+    }
+    irq_restore(sr);
+    return (int)got;
+}
+
+static void save_busy(u8 *stored, u32 live, int sound, const u8 *gv, u32 gn, const u8 *iv, u32 in, int xn)
+{
+    u32 seq = wish_wseq, h0, h1, c, wide;
+    u32 word = sound ? smp_wide_word(WISH_LIVE_TYPE(live)) : 0u;        /* (2026-12-18) on a wide machine's slot */
     struct wish *w;
 
     wish_save_busy++;
+    if (busy_load(live, &h0, &h1, &c)) {        /* (2026-12-18) loaded while the lock was taken, saved before its holder
+                                                 * took the load in: the words of the load are the link's and the byte */
+        if (c & 0xFFFFu) {
+            wish_link_write(stored, h0, h1, c & 0xFFFFu, c >> 16 & 0xFFu);
+            wish_links_out++;
+        }
+        if (sound && c >> 24 && WISH_LIVE_TYPE(live) == WT_UNKNOWN) {
+            stored[WISH_TYPE_STORED] = (u8)(c >> 24);
+            wish_wide_out++;
+        }
+        return;
+    }
     if (seq & 1u) {
         wish_save_lost++;                       /* the holder is mid-change: nothing can be read */
+        if (sound && (word || WISH_LIVE_TYPE(live) == WT_UNKNOWN))
+            wish_wide_lost++;
         return;
     }
     w = find(live);
+    if (word) {                                 /* its number is in the record already (wide.c keep_one), or it is said */
+        if (wish_wide_held(w, word)) {
+            stored[WISH_TYPE_STORED] = (u8)(MT_WIDE_FLAG | WIDE_OWNER(word) >> 7);
+            wish_wide_out++;
+        } else
+            wish_wide_lost++;
+    }
+    if (sound && (wide = wide_of(w, live)) != 0) {
+        stored[WISH_TYPE_STORED] = (u8)wide;
+        wish_wide_out++;
+    }
+#ifndef WISH_HOST
+    /* (2.0, the port) the genie names (WT_GENIE, WT_INSG) a save under the lock keeps (genie_keep) change the table:
+     * not here. A record that does not hold them as they are now is linked as it is (its routes and fields kept), the
+     * names left out, counted (wish_save_noname); the next save under the lock keeps them */
+    if ((gn && !genie_same(w, WT_GENIE, gv, gn)) || (in && !genie_same(w, WT_INSG, iv, in)))
+        wish_save_noname++;
+    wish_save_noins += xn >= 0;                 /* (2026-12-22) the track's inserts differ from the record: the next save */
+#else
+    (void)gv; (void)gn; (void)iv; (void)in; (void)xn;
+#endif
     if (!w)
         return;                                 /* no record: the zero lane is the answer */
 #ifndef WISH_HOST
@@ -619,6 +800,8 @@ static void save_busy(u8 *stored, u32 live)
             return;                             /* emptied: a save under the lock drops it, no link either */
         wish_hash(w->rec, w->len, &h0, &h1);
     } else {
+        if (!w->len)
+            return;                             /* (2026-12-18) a wide sound's entry without a record: no link */
         h0 = w->h0;
         h1 = w->h1;
     }
@@ -632,37 +815,81 @@ static void save_busy(u8 *stored, u32 live)
         op_locked(Q_SETTLE, live, h0, h1, 0);
 }
 
-void wish_save(u8 *stored, u32 live)
+static void save_link(u8 *stored, u32 live, int sound)
 {
     struct wish *w;
+    u32 wide, ty = sound ? WISH_LIVE_TYPE(live) : 0u, word = smp_wide_word(ty); /* (2026-12-18) on a wide machine's slot */
+#ifndef WISH_HOST
+    u8 gv[MG_FIELD], iv[LM_FIELD], xv[INS_FIELD];
+    u32 gn, in;
+    int xn;
+
+    wish_init();                                /* (item 8) the table made here too: wish_ready is set only by a take, so
+                                                 * a genie's sound saved before any other wish work kept no names */
+    gn = sound ? mg_field(live, gv) : 0u;
+    in = sound ? lm_field(live, iv) : 0u;       /* (10.9) the insert genies' names, the same way */
+    xn = sound ? ins_field(live, xv) : -1;      /* (2026-12-22) the track's inserts (csrc/inserts/snd.c) */
+#else
+    u32 gn = 0u, in = 0u;
+    const u8 *gv = 0, *iv = 0;
+    int xn = -1;
+#endif
 
     wish_saves++;
-    if (!wish_n)
+    wish_wide_lost += ty >= WIDE_FIRST && ty < WIDE_FIRST + WIDE_N && !word;    /* a slot no machine has: stored as 50 */
+    if (!wish_n && !gn && !in && !word && xn <= 0)
         return;
     if (!take()) {
 #ifdef WISH_NO_BUSY_SAVE                        /* (the host tests' negative control: the build before, no link) */
         (void)save_busy;
+        (void)busy_load;
+        (void)gv;
+        (void)iv;
 #else
-        save_busy(stored, live);
+        save_busy(stored, live, sound, gn ? gv : 0, gn, in ? iv : 0, in, xn);
 #endif
         return;
     }
     wish_mut_on();
     w = find(live);
 #ifndef WISH_HOST
+    if (gn)
+        w = genie_keep(w, live, WT_GENIE, gv, gn);
+    if (in)
+        w = genie_keep(w, live, WT_INSG, iv, in);
+    if (xn >= 0)
+        w = ins_keep(w, live, xv, (u32)xn);
     if (w)
         mxa_save(w, stored, live);              /* (2026-11-19) a converted sound stored as stock reads it (atten.c) */
 #endif
+    if (sound && (wide = wide_of(w, live)) != 0) {
+        stored[WISH_TYPE_STORED] = (u8)wide;    /* (2026-12-18) its machine as it was loaded; WTYPE is in its record */
+        wish_wide_out++;
+    }
+    if (word) {                                 /* (2026-12-18) its machine's number, never the slot (wide.c) */
+        if (!w)
+            w = add(live);
+        if (w && wish_wide_put(w, word) == 0) {
+            stored[WISH_TYPE_STORED] = w->pad;
+            wish_wide_out++;
+        } else
+            wish_wide_lost++;                   /* (said on the screen: wish_wide_poll) */
+    }
+    if (sound && w && (w->flags & W_DIRTY) && !w->pad && !(w->flags & W_LOCKED))
+        wish_rec_put(w, MT_SEC_KERNEL, MT_K_WTYPE, 0, 0);   /* a sound loaded with a machine of its own keeps no WTYPE (a
+                                                 * field tied to the machine it had), once its record is written anew */
     if (w && (w->flags & W_DIRTY)) {
         if (!w->len) {
-            drop(live);
+            w->flags &= (u8)~(W_DIRTY | W_V2);
+            if (!WISH_WIDE(w->pad))             /* (a wide machine's byte stays, with no record) */
+                drop(live);
             w = 0;
         } else {
             wish_hash(w->rec, w->len, &w->h0, &w->h1);
             w->flags &= (u8)~(W_DIRTY | W_DISK);
         }
     }
-    if (w) {
+    if (w && w->len) {
         wish_link_write(stored, w->h0, w->h1, w->len, (w->flags & W_V2) ? 2u : 1u);
         wish_links_out++;
         if (!(w->flags & (W_DISK | W_WANT)) && wish_enqueue(w) == 0)
@@ -671,4 +898,15 @@ void wish_save(u8 *stored, u32 live)
     }
     wish_mut_off();
     give();
+}
+
+void wish_save(u8 *stored, u32 live)            /* (types.S wish_type_save_stub keeps the byte written here) */
+{
+    stored[WISH_TYPE_STORED] = 0;
+    save_link(stored, live, 1);
+}
+
+void wish_link_save(u8 *lane, u32 live)
+{
+    save_link(lane, live, 0);
 }

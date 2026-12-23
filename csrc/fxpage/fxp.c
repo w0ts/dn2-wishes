@@ -130,6 +130,16 @@ static void init(void)
         fxp_defaults();
 }
 
+int fxp_default(void)                           /* (2026-12-18, csrc/recall) every value is its default */
+{
+    init();
+    for (int g = 0; g < 2; g++)
+        for (int k = 0; k < 8; k++)
+            if (fxp_v[g][k] != table(g + 1)[k].def)
+                return 0;
+    return 1;
+}
+
 /* store.c's view: the sixteen bytes as saved, and set back */
 void fxp_record(u8 *f)
 {
@@ -435,6 +445,45 @@ int fxp_pop(u8 *it)
         }
     }
     return 0;
+}
+
+/* 90 WISHES EDIT (csrc/livectl/wedit.c, docs/design/live-control/wishes-edit.md): area 5's own items. ITEM 0 the Chorus
+ * TYPE (0 STOCK, 1 JUNO: chr_set, as the page's E); 8 + place the Delay page 2's, 16 + place the Reverb page 2's (a
+ * labelled place, not the Delay's TIME), 0..127, as the page's turn -> the reason (routes.h MXE_*: 0 done, 2 no such
+ * place, 11 the kit's record took no field) */
+u32 fxp_host_set(u32 item, u32 v)
+{
+    init();
+    if (item == 0u) {
+        if (v > 1u)
+            return 2u;
+        if ((int)v == chr_get())
+            return 0u;
+        chr_set((int)v);
+        if (chr_get() != (int)v)
+            return 11u;
+        smp_overlay_dirty = 1;
+        return 0u;
+    }
+    u32 g = item >= 16u ? 1u : 0u, i = item - 8u - 8u * g;
+    if (item < 8u || item > 23u || !table((int)g + 1)[i].label[0] || (g == 0u && i == 0u) || v > 127u)
+        return 2u;
+    if (fxp_v[g][i] == v)
+        return 0u;
+    fxp_v[g][i] = (u8)v;
+    fxp_gen++;
+    ins_edits++;
+    smp_overlay_dirty = 1;
+    return 0u;
+}
+
+/* wedit.c's READ: the Chorus TYPE, then page 2's sixteen values (Delay A..H, Reverb A..H) */
+void fxp_host_read(u8 *out)
+{
+    init();
+    out[0] = (u8)chr_get();
+    for (int k = 0; k < 16; k++)
+        out[1 + k] = fxp_v[k >> 3][k & 7];
 }
 
 static void fill(void *c, int x0, int y0, int x1, int y1, int on)

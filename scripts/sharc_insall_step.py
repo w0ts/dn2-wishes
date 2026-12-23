@@ -1,5 +1,5 @@
 """The SHARC runner's insall step (docs/design/effects/inserts.md): every mono insert type this build runs
-(dnfw.inserts.design.BUILT: FUZZ TAPE FOLD HARM and the ported SUB DIST GATER RING) alone on the
+(dnfw.inserts.design.BUILT: FUZZ TAPE FOLD HARM, the ported SUB DIST GATER RING, and RECT FLNG FILT) alone on the
 sounding track 0, at its power-on knobs (ins.c DEFAULT, MIX 127) for 12 blocks and then at an
 extreme (every knob 127, MIX 127) for 12 more. Per type: every buffer after the pass is
 dnfw.inserts.ref's (bit for bit), the track's buffer differs from the dry one in both halves (the
@@ -25,7 +25,10 @@ import sharc_f32 as F32
 # ins.c DEFAULT[type] (K1..K6), by type number; MIX 127
 DEFAULT = {D.FUZZ: (64, 90, 0, 30, 0, 100), D.TAPE: (50, 30, 20, 25, 50, 10), D.FOLD: (80, 64, 0, 100, 100, 0),
            D.HARM: (50, 70, 64, 80, 100, 0), D.SUB: (100, 85, 59, 0, 127, 0), D.DIST: (64, 90, 20, 64, 64, 0),
-           D.GATER: (127, 64, 64, 20, 0, 0), D.RING: (64, 0, 0, 100, 0, 0)}
+           D.GATER: (127, 64, 64, 20, 0, 0), D.RING: (64, 0, 0, 100, 0, 0),
+           D.RECT: (127, 19, 90, 64, 64, 0), D.FLNG: (127, 127, 45, 64, 0, 0), D.FILT: (64, 36, 0, 0, 0, 0)}
+# (2026-12-12, fx-ports) FILT's DEFAULT (64) is the dry by design: its first half is a low-pass instead (FILT 30)
+FIRST = {D.FILT: (30, 36, 0, 0, 0, 0)}
 
 
 # the extreme half: every knob 127, but RING's AM (127 is the dry by design: "0 ring, 127 the dry")
@@ -101,7 +104,8 @@ def run(M5, snap, m2mach, m5img, sound, machines) -> dict:
             if typ == D.GATER:
                 rows[0:8] = bytes([typ, 127, *GATER_ROWS[b >= 12]])
             else:
-                rows[0:8] = bytes([typ, 127, *(DEFAULT[typ] if b < 12 else EXTREME.get(typ, (127,) * 6))])
+                rows[0:8] = bytes([D.field0_of(typ), 127, *(FIRST.get(typ, DEFAULT[typ]) if b < 12 else
+                                                            EXTREME.get(typ, (127,) * 6))])
             return bytes(rows)
 
         caps, info = blocks(par_of, 24)

@@ -15,7 +15,7 @@ import re
 
 import pytest
 
-from dnfw.waverider import dsp
+from dnfw.waverider import dsp, ldtables
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 ASM = ROOT / "csrc/waverider/sharc"
@@ -24,7 +24,9 @@ STOCK = ((0x240000, 0x270000), (0x2C0000, dsp.STOCK_BLOCK1_END), (0x20000000, ds
          (0x80000018, 0x80530BE8))
 # read in context, 2026-11-20 (asm-v0626.txt): not addresses
 NOT_ADDRESSES = {0x80000000, 0x80008000, 0x2EB800, 0x305700, 0x333333, 0x336468, 0x27801F, 0x399999, 0x37E6D3,
-                 0x9E3779B9, 0x83C6B450, 0x2E6280}
+                 0x9E3779B9, 0x83C6B450, 0x2E6280,
+                 # 2026-12-21 (ldrl1.asm kr_go): minus the tables' copy distance, added to a row address (ldtables.delta)
+                 -ldtables.delta() & 0xFFFFFFFF}
 
 
 def literals():

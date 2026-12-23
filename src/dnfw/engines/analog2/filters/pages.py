@@ -17,12 +17,11 @@ unchanged keep their names.
 from __future__ import annotations
 
 SETS: dict = {}           # filter type -> {record id: (long name, short name)}, short <= 5
-# 2026-11-09: ANALOG 2's filters as filter machines 7..11 (dnfw.engines.analog2.filters, docs/a2f.md), two filters each;
-# the User's page: ATK DEC FRQ2 RES2 / FREQ RES MODE ENV, page 2 MOD2 . . KEY.T / BASE WDTH BW.RT RSET
-A2F_NAMES = {38: ("Filter Mode", "MODE"),     # Multi-Mode's Filter Type: filter 1's mode
-             47: ("Filter 2 Freq", "FRQ2"),   # ... Sustain Level: filter 2's cutoff
-             48: ("Filter 2 Reso", "RES2"),   # ... Release Time: filter 2's resonance
-             44: ("Filter 2 Mode", "MOD2")}   # ... Env. Delay: filter 2's mode
+# 2026-11-09: ANALOG 2's filters as filter machines 7..11 (dnfw.engines.analog2.filters, docs/a2f.md). 2026-12-20 (the
+# User: "analog filters should be one filter"): the second filter's FRQ2 (47, SUS), RES2 (48, REL) and MOD2 (44, DLY)
+# are gone; their places keep stock's names (stock's FLTR page has no empty place). The page: ATK DEC SUS REL / FREQ RES
+# MODE ENV, page 2 DLY . . KEY.T / BASE WDTH BW.RT RSET, SUS REL DLY read by nothing on these types
+A2F_NAMES = {38: ("Filter Mode", "MODE")}     # Multi-Mode's Filter Type: the filter's mode
 A2F_MODES = ("LP12", "LP24", "BP", "HP", "NTCH")
 
 
@@ -42,12 +41,11 @@ def ids() -> list[int]:
 # the TYPE cell (Multi-Mode's Filter Type, record 38) as text, quarters / thirds of its
 # range: what the type's core or mode is called (dnfw.ping.live.TYPES, shft.live.MODES)
 TYPE_ID = 38
-MOD2_ID = 44                                      # 2026-11-09: the A2 filters' second mode, as text too
-TEXT_IDS = (TYPE_ID, MOD2_ID)
+TEXT_IDS = (TYPE_ID,)                             # (MOD2, 44, the second filter's mode until 2026-12-20)
 # filter type -> {record id: the choices' names}; a record a type does not name stays a stock knob
 TEXT: dict = {}
 for _t in _a2f_types():
-    TEXT[_t] = {TYPE_ID: A2F_MODES, MOD2_ID: A2F_MODES}
+    TEXT[_t] = {TYPE_ID: A2F_MODES}
 TYPE_TEXT = {t: TEXT[t][TYPE_ID] for t in TEXT}
 
 

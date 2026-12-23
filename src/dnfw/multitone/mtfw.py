@@ -31,9 +31,16 @@ def version(text: str | None = None) -> str:
 
 
 def types_run() -> frozenset[int]:
-    """stock's types and every type 5..TYPES_LAST this build has an engine for (a reserved type has none)"""
-    from ..waverider import coldfire, dsp
-    return STOCK_TYPES | frozenset(t for t in coldfire.NEW_TYPES if t not in dsp.RESERVED_TYPES)
+    """stock's types, every type 5..TYPES_LAST this build has an engine for (a reserved type has none), and every fixed type one of
+    our lamps fills (2026-12-19: a song with RIFT's machines was asked about as another firmware's). Declared means this build
+    knows the machine, not that its lamp is in: the missing-lamp dialog says that (csrc/msel/lmiss.c)"""
+    from ..engines.machines import FIXED_LAMP_TYPES
+    from ..waverider import coldfire, dsp, syngenie
+    run = STOCK_TYPES | FIXED_LAMP_TYPES | frozenset(t for t in coldfire.NEW_TYPES if t not in dsp.RESERVED_TYPES)
+    lost = set(syngenie.TYPES) - run
+    if lost:
+        raise ValueError(f"machine types of the wishes lamp this build would not declare: {sorted(lost)}")
+    return run
 
 
 def declared(reg: R.Registry, number: int = None) -> tuple[I.DeclaredRange, ...]:

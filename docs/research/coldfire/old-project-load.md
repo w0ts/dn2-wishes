@@ -72,6 +72,11 @@ pointer made of song data, which is what the photographed frame looks like.
 empty song; 0..99 loads exactly as before. No cave, no hook, nothing appended,
 and it shares no byte with any other mod.
 
+**On 1.12 (2.0, 2026-12-18).** `songguard` is a 1.11 mod (its site, and on 1.12 its bytes are our song LOAD hook's) and was
+never in the shipped builds: stock 1.12, Wishes 1.1.0 and 1.1.1 still copy an unchecked count. The bound is now in our own
+hook there, `wish_song_load_stub` (csrc/wishes/items.S, at 0x400DEC52, right before the loop): above 99, or negative, the
+count becomes 0 in the live song too. Gate: `scripts/emu_wishes_items.py` 8.
+
 ## Confirmed on the instrument -- 2026-09-26
 
 The owner flashed `Digitone_II_OS1.11_fxmod_lfo4_fixed.syx` (fxmod + lfo4 +

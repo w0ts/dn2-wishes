@@ -1,0 +1,6 @@
+[workspace]
+members = ["crates/obaudio", "crates/obclient", "crates/dn2app", "crates/dn2ui", "crates/obusb", "crates/wishmidi", "crates/dn2d"]
+resolver = "2"
+
+[profile.release]
+lto = "thin"

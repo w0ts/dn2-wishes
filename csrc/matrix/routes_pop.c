@@ -304,38 +304,21 @@ static int routes_get(u32 t, u8 *v)                     /* -> bytes (routes.c: t
 }
 
 /* the row's depth into this slot (NONE: no route), and where it is: 1 stock's route 1, 2 the record's (MUTED in its
- * source byte when muted), 0 none */
+ * source byte when muted), 0 none (routes.c mxr_find) */
 static u32 row_depth(u32 r, int *where, int *at)
 {
-    u8 v[MXR_BUF + 4];
-    int n = routes_get(P.track, v);
-    *where = 0;
-    *at = -1;
-    if (r < 3u && stock_get(P.track, DEST_REC[r]) >> 8 == P.slot) {
-        *where = 1;
-        return mxr_first_dep(P.track, r);               /* (2026-11-19) its own depth (DEP: the attenuverter) */
-    }
-    for (int i = 0; i + 4 <= n; i += 4)
-        if ((v[i] & ~MUTED) == r && v[i + 1] == P.slot) {
-            *where = 2;
-            *at = i;
-            return (u32)v[i + 2] << 8 | v[i + 3];
-        }
-    return NONE;
+    int muted;
+    u32 dep;
+    *where = mxr_find(P.track, r, P.slot, at, &muted, &dep);
+    return dep;
 }
 
 static int row_muted(u32 r)                             /* the row's route is muted (the record's MUTED, or the first
                                                          * route's mark: routes.c) */
 {
-    u8 v[MXR_BUF + 4];
-    int where, at;
-    row_depth(r, &where, &at);
-    if (where == 1)
-        return mxr_first_muted(P.track, r);
-    if (where != 2)
-        return 0;
-    routes_get(P.track, v);
-    return (v[at] & MUTED) != 0;
+    int at, muted;
+    u32 dep;
+    return mxr_find(P.track, r, P.slot, &at, &muted, &dep) ? muted : 0;
 }
 
 /* routes in use: the LFOs' shared pool (stock's route 1s and the record's), an envelope's, a MOD SETUP source's */
@@ -391,6 +374,9 @@ int mxp_ovw_counts(u32 t, int *marks, int *active, int *muted)
     return pool;
 }
 
+/* (2026-12-17) a new route from row R would not fit: routes.c's rules (the DEST popup's and MATRIX EDIT's), the LFOs'
+ * pool of 11 and the 8 heard of the record, an envelope's 4, the record's 16. (Until 2026-12-17 the pool alone: with an
+ * LFO's DEST in use, more than 8 LFO routes of the record could be made, the 9th on not heard.) */
 static int full_for(u32 r)
 {
     int where, at;
@@ -398,65 +384,25 @@ static int full_for(u32 r)
         return mxs_find(P.track, r - OWN_ROWS, P.slot) < 0 && mxs_used(P.track, r - OWN_ROWS) >= MXS_PLACES;
     if (row_depth(r, &where, &at) != NONE || where)
         return 0;
-    return used_of(r) >= (r < 3u ? LFO_CAP : ENV_CAP);
+    return mxr_add_kind(P.track, r, P.slot) == -(int)MXE_FULL;
 }
 
 static void record_put(u8 *v, int n)
 {
-    wish_put(sound_of(P.track), WT_MX_ROUTES, v, (u32)n);
+    mxr_put(P.track, v, n);
 }
 
 /* the lit row's depth set to DEP. At 0 (NONE) the route goes at once (the User, 2026-11-17, on the unit: a row at 0
  * still drew its value, its tick and its count): stock's route 1 gets DEST 0 (its DEP left at 0, its locks kept), a
  * record's route is dropped; the row is then empty everywhere, the pool counts drop and stock's knob mark goes. NO
- * (FUNC + NO) brings it back with the rest. A muted route keeps its mute while its depth is turned. */
+ * (FUNC + NO) brings it back with the rest. A muted route keeps its mute while its depth is turned. No route yet: made
+ * (routes.c mxr_turn), the LFO's first route when its DEST is free and the slot is of the voice row, else the record's;
+ * ENV2 never into its own knobs (it would land after ENV2 stepped) */
 static void say(const char *w);
 static void set_depth(u32 r, u32 dep)
 {
-    u8 v[MXR_BUF + 4];
-    int where, at, n = routes_get(P.track, v);
-    row_depth(r, &where, &at);
-    if (where == 1) {                                   /* the first route: DEP; at 0 it goes, the LFO's next route of
-                                                         * the record takes DEST and DEP (routes.c) */
-        if (dep == NONE)
-            mxr_drop_first(P.track, r);
-        else
-            mxr_first_set(P.track, r, dep);
-        return;
-    }
-    if (where == 2) {
-        if (dep == NONE) {
-            for (int i = at; i + 4 < n; i++)
-                v[i] = v[i + 4];
-            record_put(v, n - 4);
-            return;
-        }
-        v[at + 2] = (u8)(dep >> 8);
-        v[at + 3] = (u8)dep;
-        record_put(v, n);
-        return;
-    }
-    if (dep == NONE || full_for(r))
-        return;
-    if (r == E2_ROW && P.slot >= E2_DEST) {             /* ENV2 into its own knobs: it would land after ENV2 stepped */
+    if (mxr_turn(P.track, r, P.slot, dep) == MXE_SELF)
         say("NOT ITSELF");
-        return;
-    }
-    if (r < 3u && P.slot <= 100u && !(stock_get(P.track, DEST_REC[r]) >> 8)) {   /* the first route: DEST and DEP (a
-                                                                 * stock unit plays it; never ENV2's knobs, which stock
-                                                                 * has not), no mark left from before */
-        mxr_mute_first(P.track, r, 0);
-        mxr_first_set(P.track, r, dep);
-        stock_set(P.track, DEST_REC[r], P.slot << 8);
-        return;
-    }
-    if (n + 4 > (int)sizeof v)
-        return;
-    v[n] = (u8)r;
-    v[n + 1] = (u8)P.slot;
-    v[n + 2] = (u8)(dep >> 8);
-    v[n + 3] = (u8)dep;
-    record_put(v, n + 4);
 }
 
 /* closing: the routes left at 0 go */
@@ -482,20 +428,14 @@ static void drop_zeros(void)
  * -> 1 when something changed */
 static int set_mute(u32 r, int on)
 {
-    u8 v[MXR_BUF + 4];
-    int where, at, n = routes_get(P.track, v);
-    u32 dep = row_depth(r, &where, &at);
-    if (!where || dep == NONE)
+    int changed;
+    u32 dep;
+    int where, at;
+    dep = row_depth(r, &where, &at);
+    if (!where || dep == NONE)                          /* a route at 0 is none here */
         return 0;
-    if (where == 1)
-        return mxr_mute_first(P.track, r, on) > 0;
-    if (!(v[at] & MUTED) == !on)
-        return 0;
-    v[at] = (u8)(on ? v[at] | MUTED : v[at] & ~MUTED);
-    record_put(v, n);
-    if (r < 3u)
-        mxr_settle(P.track, r);                         /* an LFO with DEST free: its first route of the record there */
-    return 1;
+    mxr_mute(P.track, r, P.slot, on, &changed);
+    return changed;
 }
 
 /* the UI track's pattern lock pool (80 records {u8 slot, u8 track, u16[128]}, in RAM a record's slot is the mirror
@@ -514,19 +454,9 @@ static u8 *lock_pool(void)
 /* row R's route into this slot deleted -> 1 when there was one */
 static int del_route(u32 r)
 {
-    u8 v[MXR_BUF + 4];
-    int where, at, n = routes_get(P.track, v);
-    row_depth(r, &where, &at);
-    if (where == 1) {                                   /* the first route: routes.c (DEST 0, its depth none, the LFO's
+    return mxr_remove(P.track, r, P.slot) == MXE_DONE;  /* the first route: routes.c (DEST 0, its depth none, the LFO's
                                                          * next route of the record there); (2026-11-19) DEP and its
                                                          * p-locks are the LFO's attenuverter: kept */
-        mxr_drop_first(P.track, r);
-    } else if (where == 2) {
-        for (int i = at; i + 4 < n; i++)
-            v[i] = v[i + 4];
-        record_put(v, n - 4);
-    }
-    return where != 0;
 }
 
 static void say(const char *w)
@@ -819,6 +749,11 @@ void mxp_cancel_plain(void)
 int mxp_visible(void)
 {
     return P.up;
+}
+
+u32 mxp_track(void)                                     /* (2026-12-17) MATRIX EDIT (mxedit.c): the track it edits, 0xFF */
+{
+    return P.up ? P.track : 0xFFu;
 }
 
 static void step_lit(u32 code)                          /* UP or DOWN: the lit row one up or down */

@@ -103,7 +103,7 @@ def syn_names(snd: bytes) -> tuple[str, str]:
             e = sum(w >= t for t in PG.host_thresholds(h))
             live = MM.CF_ALL[MM.CF_HOST_PLACES[h.NAME][e]]
             return mach, _choice(PG, live, snd, PG.mnm_pnames(live)[h.J])
-        for name, sh in (("PLAITS", "MODL"), ("SOPHIE", "MODL"), ("ANALOG2", "FLT2")):
+        for name, sh in (("PLAITS", "MODL"), ("SOPHIE", "MODL")):   # (ANALOG2's FLT2 until 2026-12-20)
             if M.NAME == name:
                 return mach, _choice(PG, M, snd, sh)
         return mach, ""
@@ -115,11 +115,7 @@ def flt_names(snd: bytes) -> tuple[str, str]:
     ty = struct.unpack_from(">b", snd, 0xDE)[0]
     if ty < 0 or ty == 4:
         return "", ""
-    a = O.FILTER3.get(snd[0xDF], "")
-    kind = ty - 4
-    if kind in PG.MNM_KINDS and MM.CF_ALL[PG.MNM_KINDS.index(kind)].NAME == "ANALOG2":
-        return a, _choice(PG, MM.CF_ALL[PG.MNM_KINDS.index(kind)], snd, "FLT2")
-    return a, ""
+    return O.FILTER3.get(snd[0xDF], ""), ""             # (FLT2: ANALOG 2's own until 2026-12-20, a dot now)
 
 
 def stock_lfo(snd: bytes) -> tuple[int, int]:
@@ -142,7 +138,7 @@ def pokes(lay) -> list[str]:
             slot = P.TYPE_REC[1]
         else:
             M = MM.CF_ALL[PG.MNM_KINDS.index(ty - 4)]
-            name = {"PLAITS": "MODL", "SOPHIE": "MODL", "ANALOG2": "FLT2"}.get(M.NAME)
+            name = {"PLAITS": "MODL", "SOPHIE": "MODL"}.get(M.NAME)
             slot = PG.MNM_RECS[MM.MONO_ENGINE_K if name is None else PG.mnm_pnames(M).index(name)][1]
         out.append(f"psound:{t}:{0x14 + 2 * slot:#x}:{w:04x}")
     for t, lfo in LFO_SET:

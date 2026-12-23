@@ -9,6 +9,8 @@ Kinds: pct (0..100 %), spct (-100..+99 %, 64 is 0), c (cents, the knob itself), 
 from the curve), hz (Hz from the curve), hz100 (hundredths of a Hz from the curve), ms (milliseconds from
 the curve), st10 (signed semitones in tenths from the curve: +1.5, then +12). `off` after a kind: the
 knob 0 reads OFF. bal (2026-11-20, DRUM's balance knobs): -64 .. +63, the knob - 64 (C: both parts at 100 %).
+djf (2026-12-12, FILT's DJ knob): 64 OFF, below LP and 64 - knob (LP1 .. LP64), above HP and knob - 64 (HP1 .. HP63).
+wmode (2026-12-12, WIDE's MODE): HAAS below 64, AP from 64.
 """
 
 from __future__ import annotations
@@ -18,7 +20,7 @@ import math
 import pathlib
 
 KINDS = ("raw", "pct", "spct", "hz", "hz100", "ms", "c10", "c", "db", "oct", "patn", "rate", "pctc", "mode", "ms10", "voic",
-         "glid", "st10", "juno", "onoff", "bal")
+         "glid", "st10", "juno", "onoff", "bal", "djf", "wmode")
 # 2026-11-11: GLID up to 5 minutes (dnfw.engines.analog2.a2glide.ms_of): too steep for a 17-point curve, so read exactly a knob
 # from its own table (`glid_table`), one a record span: ANALOG 2's LEV2 0..127, DRONE's AMD 0..120
 GLID_TOPS = (127, 120)
@@ -175,8 +177,7 @@ UNITS: dict[str, dict[str, tuple]] = {
     },
     "ANALOG2": {
         "DTN": ("c", None, False), "MIX": ("pct", None, False), "NOIS": ("pct", None, False),
-        "CUT": ("hz", lambda k: 30.0 * 2.0 ** (k * math.log2(16000.0 / 30.0) / 127.0), False),
-        "RES": ("pct", None, False), "DRV": ("pct", None, False), "KTR": ("spct", None, False),
+        "DRV": ("pct", None, False),                                     # (2026-12-20: CUT RES KTR gone with its filter)
         "SDTN": ("pct", None, False), "DRFT": ("pct", None, False),
         "WDTH": ("pct", None, False),                                    # 2026-11-11: the swarm's stereo width
         "GLID": ("glid", None, True),                                    # 2026-11-11, page 3: DRONE's, 0 OFF
@@ -212,7 +213,7 @@ _XT = lambda k: 10000.0 ** (k / 127.0)     # noqa: E731
 # are design.py's (SUB: LEV BAND TONE OCT DRY; DIST: DRIV TONE BIAS LOW LEV; GATER: DPTH PATN RATE SHPE SWNG;
 # RING: FREQ SHPE AM LEV)
 INS_TYPES = ("OFF", "FUZZ", "TAPE", "FOLD", "CHOR", "WIDE", "HARM", "FDN8", "XDLY", "SUB", "DIST", "GATER", "RING",
-             "JUNO")
+             "JUNO", "RECT", "FLNG", "FILT")
 INS_UNITS: dict[str, dict[int, tuple]] = {
     # the older inserts (dnfw.inserts.design's constants): FUZZ DRIV TONE BIAS PRE GATE LEV; TAPE DRIV WOW WRAT FLUT AGE
     # HISS; FOLD AMNT SYMM SHPE TONE LEV; CHOR DPTH RATE DLY VOIC WDTH FDBK; WIDE WDTH TIME BASS TONE; HARM AMNT FREQ
@@ -232,7 +233,8 @@ INS_UNITS: dict[str, dict[int, tuple]] = {
              2: ("ms", lambda k: 5.0 + 10.0 * k / 127.0, False), 3: ("voic", None, False), 4: ("pct", None, False),
              5: ("pctc", lambda k: 100.0 * (1.0 - 0.03 ** (k / 127.0)), False)},   # FDBK: inserts.design CH_FB_*
     "WIDE": {0: ("pct", None, False), 1: ("ms10", lambda k: (24.0 + 936.0 * k / 127.0) / 48.0 * 10.0, False),
-             2: ("hz", lambda k: 40.0 * 16.0 ** (k / 127.0), False), 3: ("pct", None, False)},
+             2: ("hz", lambda k: 40.0 * 16.0 ** (k / 127.0), False), 3: ("pct", None, False),
+             4: ("wmode", None, False)},        # 2026-12-12: MODE, HAAS / AP (a switch as AUTO)
     "HARM": {0: ("pct", None, False), 1: ("hz", lambda k: 500.0 * 16.0 ** (k / 127.0), False),
              2: ("pct", None, False), 3: ("pct", None, False), 4: ("pct", None, False), 5: ("onoff", None, False)},
     "FDN8": {0: ("ms", lambda k: 100.0 * (k / 127.0) ** 2, False), 1: ("pct", None, False), 2: ("pct", None, False),
@@ -251,18 +253,28 @@ INS_UNITS: dict[str, dict[int, tuple]] = {
     "RING": {0: ("hz", lambda k: 26.0 * 100.0 ** (k / 127.0), False), 1: ("pct", None, False),
              2: ("pct", None, False), 3: ("pct", None, False)},
     "JUNO": {0: ("juno", None, False)},          # MODE I / II / I+II (design.JN_MODE_K)
+    # 2026-12-12 (fx-ports, dnfw.inserts.design): RECT K1 RECT, then DIST's DRIV TONE LOW PGAIN AUTO; FLNG DPTH, DLY (the
+    # sweep's top 12 + 228 p samples at 48 kHz: 0.25 .. 5 ms), RATE (0.05 x 100^p Hz), FDBK (0.85 p); FILT the DJ knob, RESO
+    "RECT": {0: ("pct", None, False),
+             1: ("db", lambda k: 20.0 * math.log10(0.5 * 2.0 ** (math.log2(96.0) * k / 127.0)), False),
+             2: ("hz", lambda k: 300.0 * 40.0 ** (k / 127.0), False),
+             3: ("hz", lambda k: 20.0 * 16.0 ** (k / 127.0), False), 4: ("pctc", lambda k: k * 200.0 / 127.0, False),
+             5: ("onoff", None, False)},
+    "FLNG": {0: ("pct", None, False), 1: ("ms10", lambda k: (12.0 + 228.0 * k / 127.0) / 48.0 * 10.0, False),
+             2: ("hz100", lambda k: 5.0 * 100.0 ** (k / 127.0), False), 3: ("pctc", lambda k: 85.0 * k / 127.0, False)},
+    "FILT": {0: ("djf", None, False), 1: ("pct", None, False)},
 }
 
 
-# the A2 filter machines' FLTR page (dnfw.engines.analog2.filters, Multi-Mode's records): record id -> kind and curve. FREQ and FRQ2
-# are CUT units (30 Hz x 2^(cut x log2(16000 / 30) / 127)), RESO and RES2 percent, MODE and MOD2 the five modes
-# (LP12 LP24 BP HP NTCH), ATK 0.1 ms x 4000^(k / 127) (tenths of a millisecond), DEC 2 ms x 5000^(k / 127), ENV
-# the envelope's depth signed percent (64 none)
-FLT_IDS = (36, 37, 38, 44, 45, 46, 47, 48, 49)
+# the A2 filter machines' FLTR page (dnfw.engines.analog2.filters, Multi-Mode's records): record id -> kind and curve. FREQ
+# is CUT units (30 Hz x 2^(cut x log2(16000 / 30) / 127)), RESO percent, MODE the five modes (LP12 LP24 BP HP NTCH),
+# ATK 0.1 ms x 4000^(k / 127) (tenths of a millisecond), DEC 2 ms x 5000^(k / 127), ENV the envelope's depth signed
+# percent (64 none). (2026-12-20: the second filter's FRQ2 47, RES2 48 and MOD2 44 gone: stock's formats there)
+FLT_IDS = (36, 37, 38, 45, 46, 49)
 _CUT = lambda k: 30.0 * 2.0 ** (k * math.log2(16000.0 / 30.0) / 127.0)     # noqa: E731
-FLT_UNITS = {36: ("hz", _CUT), 37: ("pct", None), 38: ("mode", None), 44: ("mode", None),
+FLT_UNITS = {36: ("hz", _CUT), 37: ("pct", None), 38: ("mode", None),
              45: ("ms10", lambda k: 1.0 * 4000.0 ** (k / 127.0)), 46: ("ms", lambda k: 2.0 * 5000.0 ** (k / 127.0)),
-             47: ("hz", _CUT), 48: ("pct", None), 49: ("spct", None)}
+             49: ("spct", None)}
 
 
 # the send pages' second page (csrc/fxpage/fxp.c, docs/design/effects/fxpage.md): page (0 Delay with XDLY, 1 Reverb with FDN8 /

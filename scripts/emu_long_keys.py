@@ -19,7 +19,7 @@ On the build and its own snapshot, from a SYN page, and stock 1.12 on its own sn
     [TEMPO] held 1.3 s (2026-12-01, restored): the meter while held, let go: gone, the screen before (no TEMPO screen);
     held 6 s: the USB black box (mtr_box, ubx_draws), let go: gone, the screen before (no TEMPO screen: the release
     dropped); held 6 s with the meter on: the meter still on after; (2026-12-01, the User: "NO exits; while it is up,
-    knobs and keys do nothing") a knob turned, YES and C's push: still up, dropped; NO: off, the page exactly as before
+    knobs and keys do nothing"; 2026-12-16 the keys stock's again) a knob turned: dropped, YES and C's push: not dropped, still up; NO: off, the page exactly as before
     the meter; the control: the same turn without the meter changes the page; (2026-11-28, the User: "pressing any pages should exit it")
     [FLTR] pressed with the meter on: the meter off (mtr_page_offs) and FLTR's page pixel for pixel as [FLTR] gives
     without the meter (the control: that page differs from SYN's); tapped twice there: on, twice again: off; FUNC
@@ -235,8 +235,9 @@ def ours(a, work, lay) -> dict:
          title(on) == title(pre))
     pre_k = pre
     # 2026-12-01 (the User: "NO exits; while it is up, knobs and keys do nothing (today they change the page under
-    # it)"): a knob turned, YES and an encoder push with the meter up: the meter stays, all dropped; NO: the meter off
-    # and the page exactly as before the meter (nothing under it changed)
+    # it)"): a knob turned with the meter up: dropped; YES and an encoder push: stock's since 2026-12-16 (the User: "like
+    # on other pages"; they change nothing on the SYN page); the meter stays; NO: the meter off and the page exactly as
+    # before the meter (nothing under it changed)
     d0, n0 = r.long("mtr_dropped"), r.long("mtr_no_offs")
     r.m.pc = r.p.panelin.encoder(r.m.m, r.p.profile, 2, 1)   # (as emu_line_redraw.py's turn)
     r.ticks(200)
@@ -244,8 +245,8 @@ def ours(a, work, lay) -> dict:
     tap(r, YES, 40)
     tap(r, PUSH_C, 40)
     keyed = (r.long("mtr_on"), r.long("mtr_big"), r.long("mtr_dropped") - d0)
-    fact("... a knob turned, YES and a push: the meter still up, each dropped (press and release)",
-         turned[:2] == (1, 1) and turned[2] >= 1 and keyed[:2] == (1, 1) and keyed[2] >= turned[2] + 4,
+    fact("... a knob turned: dropped; YES and a push: stock's (2026-12-16: not dropped); the meter still up",
+         turned[:2] == (1, 1) and turned[2] >= 1 and keyed[:2] == (1, 1) and keyed[2] == turned[2],
          f"after the turn {turned}, after the keys {keyed}")
     tap(r, NO, 40)
     r.ticks(SETTLE)
@@ -435,7 +436,7 @@ def numbers_page(r, pre) -> None:
          and title(later) == title(pre))
     tap(r, YES, 40)
     r.ticks(SETTLE)
-    fact("... YES with the numbers page up: dropped, the page stays", r.long("mtr_nums") == 1 and r.long("mtr_box") == 1)
+    fact("... YES with the numbers page up (stock's, 2026-12-16): the page stays", r.long("mtr_nums") == 1 and r.long("mtr_box") == 1)
     r.p.press_for(TEMPO, HOLD)
     r.p.release_for(TEMPO, 60)
     r.ticks(SETTLE)

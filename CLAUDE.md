@@ -142,6 +142,8 @@ When a build prints `CLEARED TO FLASH`, in the same session:
    trigger (this session's git route cannot push tags). The workflow `discord-release.yml`
    makes the release and its tag from that file and posts it to Discord's #announcements as
    De-Pattern. Never attach firmware to a release.
+   From 2.0.0 on the workflow `wishes-app.yml` attaches the Wishes app and plugin (`app/`: the Mac disk image, the Windows zip; no
+   firmware in them) to the release (the User, 2026-12-19).
    **Paused (the User, 2026-11-19: "remove the posting to discord for now"):** both jobs of
    `discord-release.yml` run only in De-Pattern/dn2mk2-firmware, so a push here makes no
    release and posts nothing (upstream's own `releases/v*.md` come in with its merges). Until

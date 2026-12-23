@@ -55,11 +55,20 @@ GROUPS = (("wipe",), ("fdn8",), ("xdly",), ("jsend",), ("sendfx",), ("inserts",)
           # on the farm, v0.54.2); each builds its own start from the snapshot, so a process of its own checks the same
           ("insall",), ("a2f",), ("insbus",), ("insstop",), ("pitrack",), ("mainmix",), ("insorder",), ("twin",),
           ("dacover", "levels"),   # 2026-11-20: the analog outputs' overs, the mixer meters' peaks and clip bits
+          ("cueout",),             # 2026-12-21: the cue output (OUT = HP MIX) on the analog outputs, stock's when idle
           ("clipinner",),          # 2026-11-20 (clip-inner): a voice's own clips and limiters
           ("slotedge",),           # v0.99: every machine-page slot at its edge words, as MIDI CCs can leave them (Q-D-17)
           ("pageslip",),           # upstream v1.05: a skipped block flips the output page too (audit F28)
           ("lockout",),            # upstream v1.06: a changed machine is not locked out by ringing samples (audit F29)
+          ("scenes",),             # upstream v1.07..v1.09: the guard's scenes (audit F31, F32, F33, F34, F36)
+          # 2.0: RIFT's genies through their walk, bit for bit to the model; on the wide slots 64, 95 too; their guard
+          # (2026-12-19 in its parts: sharc_rift_step.part_of)
+          ("rift-light",), ("rift-heavy",), ("rift-guard",), ("rift-fascia",), ("rift-beside",), ("rift-turned",), ("rift-frame",),
           ("heldnote",),           # 2026-12-19: a held note turned down plays on, a finished one rests (sharc_heldnote_step)
+          ("parains",),            # 2026-12-22: a PARA chord's level into the inserts (sharc_parains_step, inserts.paragain)
+          # 2026-12-19: the render scratch, shared by the Monomachine and the sample voices, holds nothing from one to the next
+          ("scratch-1",), ("scratch-2",), ("scratch-3",), ("scratch-4",),
+          ("park",),               # upstream v1.12: a silent stock voice parked until its next trigger (audit F48, trial AB)
           ("lateguard",))          # upstream v1.06: a late block does not raise the guard's limit (audit F30)
 
 

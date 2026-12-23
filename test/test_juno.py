@@ -4,7 +4,6 @@ release; and ANALOG2 unchanged by the ladder core JUNO shares (2026-11-12: dnfw.
 
 from __future__ import annotations
 
-import hashlib
 import math
 
 import pytest
@@ -112,33 +111,5 @@ def test_the_release_closes_the_filter():
     assert max(abs(x) for x in rel[tail]) < 0.5 * max(abs(x) for x in held[tail])
 
 
-# ANALOG2's output before the shared core (the pre-JUNO source, 8 blocks, RES 120, DRV 60, note 60; same hashes
-# from the source after it: scratch/juno-engine/a2pin.py), at ANALOG2's level since the engine levels (2026-11-12,
-# dnfw.perc.program LEVEL_DB "ANALOG2": -3.2 dB, docs/design/machines/levels.md). The pins before that level were 333b2ab24832187f,
-# ef9b827338a5120d, ed53a4ea4757c535, ef462cf3406ae185, 9df57ab811d2517c; measured 2026-11-17 (test triage): every
-# sample of these is that render's x 10^(-3.2/20) within float32 rounding (relative 2.4e-6 at most). The -3.2 dB pins
-# were 3de49bb64dc2ad6c, 6ec6ca4d9afd0260, d742af33f1c02161, 4cde1cbcc2ee35ab, 83916fc0d79bf4f5 (same order as below).
-# 2026-11-21 (combined-67): re-pinned after 9ebf1e59 "fix(clip-levels): no limiter, levels instead" (ANALOG 2 -4.0 dB,
-# its knees gone; a declared change): they pass at its parent 62d08d1f and change at 9ebf1e59; 9ebf1e59, af8f1787,
-# up-v067 79295df4 and combined-67 after a2-juno-fast (bit-exact) gave 437f8b5841355551, 331446feaf996c50,
-# 1c9a59057131890b, b447a6082de6b126, bf17f24004a85fc7 (same order as below).
-# 2026-11-21 (combined-67, merge of claude/a2-sound-pick 4a69e567): the User's three picks change ANALOG 2's sound on
-# purpose (SQR from one BLEP, DRV tanh degree 4 one-sided, the WDTH side through a linear SVF at 0.97, trimmed at low RES
-# for LADR/OTA/DIOD; docs/design/dsp-load/dsp-perf.md): the pins are its new references, measured on the merged tree
-A2_PIN = {"SVF LP12": "6618174fa54b28d3", "LADR LP24": "c01d822acecae1bb", "OTA LP24": "cbed781e83cc75e5",
-          "OTA BP": "e60dff31159d6b9e", "DIOD LP24": "4c534e3167a91cf3"}
-
-
-@pytest.mark.parametrize("name", sorted(A2_PIN))
-def test_analog2_unchanged_by_the_shared_core(name):
-    fi = A2.FLTS.index(name)
-    knob = next(kv for kv in range(128) if kv * len(A2.FLTS) // 128 == fi)
-    kn = list(A2.DEFAULTS)
-    kn[5], kn[6] = 120, 60
-    p2 = list(A2.DEFAULTS2)
-    p2[6] = knob
-    h = _harness("ANALOG2", kn, p2)
-    hh = hashlib.sha256()
-    for b in range(8):
-        hh.update(b"".join(bits(x).to_bytes(4, "little") for x in h.block(note=60.0, trig=b == 0)))
-    assert hh.hexdigest()[:16] == A2_PIN[name]
+# (test_analog2_unchanged_by_the_shared_core pinned ANALOG2's own filter models, which JUNO's ladder core shares, until
+# 2026-12-20: ANALOG 2's own filter is gone, the A2 filter machines are held by their own steps; the pins are in git)

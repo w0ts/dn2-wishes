@@ -8,12 +8,15 @@
  *            while the voice's key is under 100 ms old for PLAITS; every refusal for the other machines). A slot's bit
  *            after SKC_NOTE_GAP periods without one is one note left out; a chord of three is three.
  *   unit 22  the output guard's wipes (a voice gone non-finite), low 16 bits, cumulative
- *   unit 23  the guard's INS_SKIPS: every block an insert instance or an A2 filter voice is left out, low 16 bits
+ *   unit 23  the guard's INS_SKIPS: every block an insert is refused or faded and every block an A2 filter voice is left
+ *            dry, low 16 bits (2026-12-12: the blocks an insert is held out after a refusal no longer counted here)
  *   unit 42  the guard's voice steals (perc.guard STEALS, 2026-11-22: a voice the guard ended for time, cut short;
  *            until then this unit was INS_TSKIP[0], type OFF, which nothing counts), low 16 bits
- *   units 43..57  INS_TSKIP[1..15]: 1..13 an insert of that type refused (the block it was taken out: one drop; it
- *            stays out until 64 blocks in a row fit), 14 the blocks held out after, 15 a bus insert faded out
- *            (refused within its grace: one drop too)
+ *   units 43..57  INS_TSKIP[1..15]: an insert of type MIN(type, 15) refused (the block it was taken out: one drop;
+ *            it stays out until 64 blocks in a row fit), or a bus insert (FDN8, XDLY) faded out under its own type
+ *            (refused within its grace: one drop too). 2026-12-12 (fx-ports-plan.md, the packet is full): word 14 is
+ *            RECT, word 15 FLNG and FILT together; the blocks held out are the DSP's word 0, not sent (until then
+ *            word 14 counted them and word 15 the bus fades)
  * The DSP's counts are 16 bits wide and wrap: INS_SKIPS can wrap in under a second with many instances out, so the
  * totals here are built from each packet's (u16) difference, never from the units themselves. A DSP restart (power-on,
  * the image loaded again) starts its counts from 0 again: while the DSP has not reported for a second, and until the
@@ -41,7 +44,8 @@ typedef unsigned short u16;
 u32 skc_notes D = 0;                    /* new notes' voices left out (unit 17's edges) */
 u32 skc_cuts D = 0;                     /* voices the guard cut short (unit 42) */
 u32 skc_wipes D = 0;                    /* voices wiped, non-finite (unit 22) */
-u32 skc_type[16] D = {0};               /* [1..13] each insert type's drops, [14] blocks held out, [15] bus fades */
+u32 skc_type[16] D = {0};               /* [1..15] each insert type's drops (refusals, a bus insert's fades), [14]
+                                         * RECT, [15] FLNG and FILT (2026-12-12); [0] unused */
 u32 skc_a2 D = 0;                       /* A2 filter voices left dry: runs of dry blocks */
 u32 skc_a2_blocks D = 0;                /* ... their blocks */
 u32 skc_ins_blocks D = 0;               /* every block left out (unit 23) */
@@ -104,14 +108,14 @@ void skc_packet(const u16 *v, u32 now)
 }
 
 /* the system meter's three figures: notes left out; voices cut short (the guard's, VOICE BUDGET's steals, its
- * further releases and stock's own steals: load.c); effects dropped (every insert type's drops, the bus fades, the A2
- * voices' runs) */
+ * further releases and stock's own steals: load.c); effects dropped (every insert type's drops, the bus fades among
+ * them, and the A2 voices' runs) */
 extern u32 load_over, load_keyups, load_stock_steals;
 
 void skc_figures(u32 *f)
 {
-    u32 fx = skc_type[15] + skc_a2;
-    for (int k = 1; k < 14; k++)
+    u32 fx = skc_a2;
+    for (int k = 1; k < 16; k++)
         fx += skc_type[k];
     f[0] = skc_notes;
     f[1] = skc_cuts + load_over + load_keyups + load_stock_steals;

@@ -22,6 +22,7 @@
  * from dnfw.waverider.pages.
  */
 #include "wr_gen.h"
+#include "../sampler/slice_select.h"
 
 /* REC_BASE, LFO_LIVE, LFO_STRIDE: stock's parameter records and live LFO state (dnfw.waverider.pages; LFO4, which
  * moved them behind DN2_LFO4, was removed 2026-11-29). */
@@ -78,16 +79,23 @@ extern int wpop_slot_of(int x0, int y0);
 
 #define WR_WIDTH 96              /* the picture's width, from WAVE_X */
 
+static void refused_poll(void *screen);         /* (2026-12-19) below, at wr_page_draw */
+
 /* is the active track one of ours? (pages.is_wr's test: the active track's sound,
  * [0x800052a0] + 52 + 1163 t, has machine type 5..12 at +0xDE) -> 1 PERC,
  * 2 RESONATOR, 3 CZ, 4..8 the sample machines (types 8..12, docs/design/sampling/sampler.md), 0 none */
-static int wr_active(void)
+static int act_type(void)                       /* the active track's machine type, -1 none */
 {
     u8 t = UI_TRACK;
     unsigned char *kit = KIT_POINTER;
-    if (t > 15 || !kit)
-        return 0;
-    signed char m = (signed char)kit[52u + 1163u * t + 0xDEu];
+    return t > 15 || !kit ? -1 : (int)(signed char)kit[52u + 1163u * t + 0xDEu];
+}
+
+static int wr_active(void)
+{
+    int m = act_type();
+    if (m > WR_STORED_LAST && m <= WR_TYPES_LAST)   /* (2026-12-18) a wide machine's type: type 50's Removed place */
+        return WR_SLOT_KIND;
     return m >= 5 && m <= WR_TYPES_LAST ? m - 4 : 0;   /* v0.19: 13 SLICE; v0.26: the Monomachine's 14.. */
 }
 
@@ -191,10 +199,21 @@ static void wr_names(void)
     int mi = on > 1 ? wr_mnm_mi(on) : -1;
     int x = mi >= MNM_N0 ? mi - MNM_N0 : -1;
     int key = on == 1 ? -2 - perc_type() : on + 64 * (x + 1);
+    /* (2026-12-14) a machine genie with its lamp in names its records itself (csrc/msel/mgenie.c mg_label); the lamp's
+     * coming (mg_ready, at power-on) changes the names of the same kind, so it is part of the key */
+    extern int mg_listed(int t);
+    extern const char *mg_label(int t, unsigned int id);
+    extern int rift_names_sel(int t);           /* (RIFT's pages, csrc/rift/page.c) */
+    extern void rift_formats(int t);
+    int ty = act_type(), genie = on > 1 && mg_listed(ty);
+    if (genie)                                  /* (2026-12-18) its type too: the wide machines share one kind */
+        key = (1 << 20) + ty + (rift_names_sel(ty) << 8);   /* (JUNCTION's TYPE, LIGATURE's PATCH name controls) */
     if (key == names_on)
         return;
     extern void smp_formats(int kind);
+    rift_formats(0);                            /* (its value texts out before ours and stock's go in) */
     smp_formats(on);                            /* v0.15: the sample machines' value text */
+    rift_formats(genie ? ty : 0);
     for (int k = 0; k < WR_NAMED; k++) {
         u32 id = wr_named_ids[k];
         if (names_on == -1) {                   /* the first call: keep the stock pointers */
@@ -209,10 +228,43 @@ static void wr_names(void)
                     l = perc_longs[perc_long[-2 - key][j]];
                     sh = perc_short[-2 - key][j];
                 }
+        const char *g = genie ? mg_label(ty, id) : 0;
+        if (g)
+            l = sh = g;                         /* (the description has one name a control: the label, both) */
         NAME_LONG(id) = l ? l : stock_long[k];
         NAME_SHORT(id) = sh ? sh : stock_short[k];
     }
+    /* (RIFT's lamps) FM Tone's records a class 3 machine's knobs ride (msel.py mgenie3_c): its labels while it is on
+     * the active track, the stock names otherwise */
+    static const char *fm_long[MG3_FM_N] __attribute__((section(".data")));
+    static const char *fm_short[MG3_FM_N] __attribute__((section(".data")));
+    static u8 fm_kept __attribute__((section(".data")));
+    for (int k = 0; k < MG3_FM_N; k++) {
+        u32 id = mg3_fm_ids[k];
+        if (!fm_kept) {
+            fm_long[k] = NAME_LONG(id);
+            fm_short[k] = NAME_SHORT(id);
+        }
+        const char *g = genie ? mg_label(ty, id) : 0;
+        NAME_LONG(id) = g ? g : fm_long[k];
+        NAME_SHORT(id) = g ? g : fm_short[k];
+    }
+    fm_kept = 1;
     names_on = key;
+}
+
+/* (RIFT's lamps, option A) pages.py wr_grid: the active track's machine is a class 3 one -> its names (wr_names), and 1:
+ * stock's grid draws its page from the descriptor mg3_page gave; 0 otherwise, and on RIFT's own machines (2026-12-19):
+ * wr_page_draw draws their pages (csrc/rift/page.c) */
+int wr_grid3(void)
+{
+    extern const unsigned char *mg3_active(void);
+    extern int rift_page_of(int t);
+    if (!mg3_active())
+        return 0;
+    wr_names();
+    extern int lou_type_refused(int t);
+    return !rift_page_of(act_type()) && !lou_type_refused(act_type());   /* (a refused one: wr_page_draw says so) */
 }
 
 #if FLT_SETS
@@ -244,8 +296,9 @@ static void flt_fmt(int w, int v, char *buf)
     buf[n] = 0;
 }
 #define FFN(w) static void flf##w(int v, char *b) { flt_fmt(w, v, b); }
-FFN(0) FFN(1) FFN(2) FFN(3) FFN(4) FFN(5) FFN(6) FFN(7) FFN(8)
-static void (*const flt_fmts[NFFMT])(int, char *) = {flf0, flf1, flf2, flf3, flf4, flf5, flf6, flf7, flf8};
+FFN(0) FFN(1) FFN(2) FFN(3) FFN(4) FFN(5)
+static void (*const flt_fmts[NFFMT])(int, char *) = {flf0, flf1, flf2, flf3, flf4, flf5};
+_Static_assert(NFFMT == 6, "one formatter (flf0..flf5) a FLT_UNIT_IDS record");
 
 /* 2026-11-26 (csrc/filter2/f2_page.c): while FILTER 2's page draws, the records' names and texts are its type's,
  * not filter 1's: wr_flt_as(filter type) for the draw, wr_flt_as(-2) after it (-2: the active track's filter again) */
@@ -295,7 +348,7 @@ static void flt_names(void)
     flt_on = on;
 }
 
-/* their MODE (record 38) and MOD2 (44) cells as the mode's name, a dot a choice under it: record ID's value V (record
+/* their MODE (record 38) cell as the mode's name (MOD2, 44, the second filter's until 2026-12-20), a dot a choice under it: record ID's value V (record
  * units) in filter set SET. -> the list popup's place (2026-12-10, the User: the two-column list "everywhere there is a
  * list of items"): at << 12 | n << 8 | set * FLT_TEXT_IDS + ti, or -1 (not a mode cell) */
 static int flt_mode_draw(void *canvas, int x0, int y0, u32 id, int v, int set)
@@ -355,7 +408,7 @@ extern void wpop_offer_mv(int slot, const char *label, int n, int cur, wpop_name
 extern int smp_param_put(u32 id, int value, int click);   /* rec.c */
 static void *flt_pop_view __attribute__((section(".data"))) = 0;
 
-static void flt_pop_move(int d, int arg)        /* filter 1's MODE / MOD2: the record, as its knob writes it */
+static void flt_pop_move(int d, int arg)        /* filter 1's MODE: the record, as its knob writes it */
 {
     u8 flag;
     u32 id = flt_text_ids[(arg & 0xFF) % FLT_TEXT_IDS];
@@ -382,7 +435,7 @@ void wr_flt_as(int ftype)
     flt_names();
 }
 
-/* ... an ANALOG FILTER 2's MODE (38) or MOD2 (44) cell, value V (record units), as its filter type FTYPE's; -> its list
+/* ... an ANALOG FILTER 2's MODE (38) cell, value V (record units), as its filter type FTYPE's; -> its list
  * popup's place (flt_mode_draw's), offered by FILTER 2's page with its own move */
 int wr_flt_mode(void *canvas, int x0, int y0, u32 id, int v, int ftype)
 {
@@ -639,13 +692,16 @@ void wr_screen(void *screen, void *canvas)
     extern void ps_draw(void *canvas);
     extern int pt_visible(void);                /* 2026-11-30: live control's PRESET preview modal (csrc/livectl/preset.c) */
     extern void pt_draw(void *canvas);
-    int lcm = lc_msg_visible() || jk_visible() || cue_visible() || ps_visible() || pt_visible();   /* (2026-11-25: and nothing alone over the JANK page either) */
+    extern int lm_visible(void);                /* 2.0: the missing-lamp dialog after a LOAD (csrc/msel/lmiss.c) */
+    extern void lm_draw(void *canvas);
+    int lcm = lc_msg_visible() || jk_visible() || cue_visible() || ps_visible() || pt_visible() || lm_visible();   /* (2026-11-25: and nothing alone over the JANK page either) */
     { extern int ovw_visible(void); extern void ovw_draw(void *canvas); extern void ovw_end(void *canvas, int drew);
       if (ovw_visible()) ovw_draw(canvas);     /* a page key's overview, held a second, over the meter's icons too
                                                  * (its own title bar carries its figures; csrc/inserts/ovw.c) */
       ovw_end(canvas, drew && !lcm); }         /* ... its next frames alone over this one (ovw.c) */
     if (lc_msg_visible())
         lc_msg_draw(canvas);
+    lm_draw(canvas);                            /* the missing-lamp dialog, over the message */
     pt_draw(canvas);                            /* the preview modal, over the message too */
     ps_draw(canvas);                            /* the transfer pause's message, over everything */
     mv_end(canvas, drew && !lcm);               /* moving controls: which lines may move alone, the frame complete */
@@ -783,6 +839,7 @@ int wr_poll(void *screen)
                                                  * can wait is skipped below and in mtr_poll, its message over the page */
     { extern int ins_strip_moving(void); if (ins_strip_moving()) SET_DIRTY(screen); }   /* stock's title strip sliding:
                                                  * drawn in full, never left half way by the alone updates below (ins.c) */
+    { extern void obr_poll(void); obr_poll(); }   /* 2026-12-20: the parameter reports to the host, one fixed rate (csrc/obrate) */
     mtr_poll(screen);                           /* the system meter, FUNC tapped then held, every page (csrc/meter) */
     { extern void ovw_poll(void *screen); ovw_poll(screen); }   /* the page keys' overviews, FX's tap (csrc/inserts/ovw.c) */
     extern void wpop_poll(void *screen);
@@ -798,15 +855,20 @@ int wr_poll(void *screen)
         { extern void mix_poll(void *screen); mix_poll(screen); }   /* the MIXER pages' meters (csrc/meter/mixer.c) */
     }
     smp_er_poll();                              /* v0.39: ERASE MOD DATA, a step a pass (erase.c) */
+    { extern void trc_poll(void); trc_poll(); }   /* Overbridge's recall: what came with it made live (csrc/recall/set.c) */
+    { extern void kc_poll(int xfer); kc_poll(xfer); }   /* 2.0: KIT (92) and PRESET STORE (93), a host's job (csrc/kitcmd) */
     { extern void mt_slotchk_poll(void); mt_slotchk_poll(); }   /* a slot LOAD after its YES (csrc/mtdata/slotchk112.c) */
     if (!xfer) {                                /* (2026-11-28: both catch up 2 s after a transfer) */
         { extern void wish_poll(void); wish_poll(); }   /* the wishes record's cells, read and written (csrc/wishes) */
+        { extern void mxe_poll(void); mxe_poll(); }     /* 2.0: MATRIX EDIT's queued edits, generations, notice (csrc/matrix/mxedit.c) */
+        { extern void we_poll(void); we_poll(); }       /* 2.0: WISHES EDIT's queued edits, generations, notice (csrc/livectl/wedit.c) */
         { extern void mx_poll(void); mx_poll(); }       /* the matrix's routes laid out for the frame (csrc/matrix) */
     }
     { extern void ins_ui_poll(void); ins_ui_poll(); }   /* the inserts: MIX 0 kept running under a MIX route or lock (csrc/inserts) */
     smp_boot();
     jmp_poll();                                 /* DIRECT JUMP's setting, read and written (csrc/jump) */
     { extern void mt_rx_poll(void); mt_rx_poll(); }   /* Multitone's RESTART (10): the reset 200 ms after it (csrc/multitone/guestrx.c) */
+    { extern void ut_poll(void); ut_poll(); }   /* 2026-12-17: 87 USB MODE's switch, 200 ms after its accept went out (csrc/usbfs/usbtmp.c) */
     { extern void msel_poll(void); msel_poll(); }   /* LIVE SELECT: MACHINE SEL's resting cursor, FUNC + G (csrc/msel) */
     { extern void ins_title_poll(void); ins_title_poll(); }   /* a page name slid in: its icon with it (csrc/inserts/ins.c) */
     { extern void load_poll(void); load_poll(); }   /* the DSP load budget: each track's cost (csrc/load) */
@@ -814,6 +876,7 @@ int wr_poll(void *screen)
     { extern void mono_poll(void); mono_poll(); }   /* 2026-11-11: a host's SEL turned (MONOMACHINE's ENGN, DRUM's TYPE): that place's start (rec.c) */
     { extern void as_poll(void); as_poll(); }       /* 2026-11-20: AMP ON/OFF's mask for the DSP (csrc/msel/ampsw.c) */
     { extern void fxs_poll(void); fxs_poll(); }     /* 2026-11-28: FX 1/3's swaps: picks, slots, labels (csrc/fxswap) */
+    { extern void ins_snd_poll(void); ins_snd_poll(); }   /* 2026-12-22: the inserts travel with the sound (csrc/inserts/snd.c) */
     { extern void f2_poll(void); f2_poll(); }       /* 2026-11-22: FILTER 2's knobs, each track's (csrc/filter2) */
     { extern void l4m_poll(void); l4m_poll(); }     /* 2026-12-08: LFO 4 as the MOD key's 4th page (csrc/matrix/l4mod.c) */
     if (!dlg) { extern void mac_poll(void *screen); mac_poll(screen); }   /* 2026-12-01: MACROS opened (csrc/macros) */
@@ -823,6 +886,9 @@ int wr_poll(void *screen)
     { extern void lc_msg_poll(void *screen, int dialog); lc_msg_poll(screen, dlg); }   /* 2026-11-24: its MESSAGE up or gone (msg.c) */
     { extern void jk_poll(void *screen, int dialog); jk_poll(screen, dlg); }   /* 2026-11-25: its JANK page (jank.c) */
     { extern void un_poll(int dialog); un_poll(dlg); }   /* 2026-12-02: what the USB link switched to, in the MESSAGE box (csrc/usbfs/usbnote.c) */
+    { extern void lou_poll(int dialog); lou_poll(dlg); }
+    refused_poll(screen);                       /* (2026-12-19) NOT LOADED on the machine's page, or its knobs again */
+    { extern void lm_poll(void *screen, int dialog); lm_poll(screen, dlg); }   /* 2.0: the missing-lamp dialog (csrc/msel/lmiss.c) */   /* 2.0 load on use: POOL FULL in the MESSAGE box (csrc/sampler/lou.c) */
     { extern void sm_poll(void); sm_poll(); }       /* 2026-11-21: SAFE MODE's healthy mark and STOP entry (csrc/safemode) */
     { extern void wr_quest_poll(void *screen, int dirty); wr_quest_poll(screen, IS_DIRTY(screen) & 0xFF); }   /* 2026-11-26: Multitone's
                                                  * LOAD / NEW question and +Drive stamps (csrc/mtdata/boot112.c); 2026-11-29: it opens on a
@@ -869,7 +935,8 @@ int wr_poll(void *screen)
      * its column moves (smp_page.c), 37 a second at most; v0.25..v0.39: 25 a second, and
      * not at all once the page had gone 1.2 s undrawn (the owner: the marker lagged) */
     static u32 ph_next __attribute__((section(".data"))) = 0;
-    if (smp_wants_redraw() && (int)(FRAMES_NOW - ph_next) >= 0) {
+    extern int rift_wants_redraw(void);         /* (2026-12-19) a RIFT choice's word scrolling in (csrc/rift/page.c) */
+    if ((smp_wants_redraw() || rift_wants_redraw()) && (int)(FRAMES_NOW - ph_next) >= 0) {
         ph_next = FRAMES_NOW + PH_REDRAW;
         SET_DIRTY(screen);
     }
@@ -1106,10 +1173,11 @@ static void smp_picture(void *c, void *view, int kind)
     int w = WR_WIDTH - 8, x0 = WAVE_X + 4, a, b, loop = -1;
     if (kind == SMP_GRID_KIND) {
         int g = smp_get(view, SMP_GRID_ID) / 24, n = smp_grids[g > 4 ? 4 : g];
-        int s = (smp_get(view, SMP_SLICE_ID) >> 1) & (n - 1);
+        int s = smp_slice_number(smp_get(view, SMP_SLICE_ID));   /* v1.14: the cell the DSP plays (min(s, n) - 1; NOTE: 0) */
+        s = s <= 0 ? 0 : (s > n ? n : s) - 1;
         int len = (smp_get(view, SMP_SLEN_ID) >> 1) + 1;
         a = s * w / n;
-        b = (s + len) * w / n;
+        b = (s + len > n ? n : s + len) * w / n;
         for (int j = 0; j <= n && n <= 32; j++)
             px(c, x0 + j * w / n, POS_Y + 2);
     } else if (kind == SMP_WERP_KIND) {         /* the whole sample, its segments ticked */
@@ -1160,7 +1228,7 @@ void wr_cell(void *view, void *canvas, int x0, int y0, u32 id)
     extern void fxp_cell(u32 id);
     fxp_cell(id);                               /* the Chorus page is up (its TYPE, csrc/fxpage) */
 #if FLT_SETS
-    flt_cell(view, canvas, x0, y0, id);         /* the A2 filter machines' MODE, MOD2 (2026-11-10) */
+    flt_cell(view, canvas, x0, y0, id);         /* the A2 filter machines' MODE (2026-11-10) */
 #endif
     extern void wpop_stock_cell(void *view, int x0, int y0, u32 id, int ours);
     extern int env2_field_drawn(u32 id);        /* (lfo4) ENV2's / LFO 4's own knobs (csrc/matrix/env2_page.c): their
@@ -1212,10 +1280,49 @@ static const char *perc_tag(int i, int arg)
     return up;
 }
 
+/* (2026-12-19) a machine the pool has no room for (POOL FULL, csrc/sampler/lou.c): its track is silent, and its page says so
+ * in place of its knobs for as long as it is refused. The box says it once, for two seconds */
+static int refused_seen __attribute__((section(".data"))) = 0;
+static int refused_draw(void *view, void *canvas)
+{
+    extern int lou_type_refused(int t);
+    extern void cv_fill(void *cv, int x0, int y0, int x1, int y1, int on);
+    refused_seen = lou_type_refused(act_type());
+    if (!refused_seen)
+        return 0;
+    cv_fill(canvas, 20, 0, 123, 53, 0);
+    TEXT(canvas, FONT, 72, 30, CENTRED, "%s", "NOT LOADED");
+    TEXT(canvas, FONT, 72, 18, CENTRED, "%s", "POOL FULL");
+    ((void (*)(void *, void *, int))method(view, 184))(view, canvas, 0);
+    return 1;
+}
+
+/* the UI pass: the answer changed since the page was drawn (a plan refused it, or found it room): one redraw */
+static void refused_poll(void *screen)
+{
+    extern int lou_type_refused(int t);
+    if (lou_type_refused(act_type()) != refused_seen) {
+        refused_seen = !refused_seen;
+        SET_DIRTY(screen);
+    }
+}
+
 void wr_page_draw(void *view, void *canvas)
 {
     int page = ((int (*)(void *))method(view, 132))(view);
     int kind = wr_active();
+    if (refused_draw(view, canvas))
+        return;
+    extern int rift_page_draw(void *view, void *canvas, int t, int page);
+    int rift = rift_page_draw(view, canvas, act_type(), page);      /* (2026-12-19) RIFT's machines: wr_grid3 gave their names */
+    if (rift) {
+        if (rift == 1)                          /* (2: LIGATURE's PATCH page, over the left strip too) */
+            ((void (*)(void *, void *, int))method(view, 184))(view, canvas, 0);
+        int n = PAGE_COUNT(view);
+        if (n > 1)
+            PAGE_DOTS(view, canvas, n, page, 7);
+        return;
+    }
     int mi = mnm_index(kind);                   /* v0.26: a Monomachine machine's: one page */
     int mnm = mi >= 0;
     if (mnm && mnm_host(mi) >= 0) {            /* 2026-11-11: MONOMACHINE: its engine's page (ENGN, as the page */
@@ -1356,6 +1463,12 @@ void wr_ovw_names(int t, const char **mach, const char **eng)
         *eng = md[1];
         return;
     }
+    extern const char *mg3_short_of(int t);
+    const char *wide = mg3_short_of(ty);        /* (2026-12-18) a wide machine: its description's short name */
+    if (wide) {
+        *mach = wide;
+        return;
+    }
     int mi = mnm_index(ty - 4);
     if (mi >= 0) {                              /* ours: MACHINE SEL's short name, the engine its list names */
         int live = mnm_live(mi, ovw_word(t, mnm_slot[mnm_sel_j(mi)]));
@@ -1366,19 +1479,8 @@ void wr_ovw_names(int t, const char **mach, const char **eng)
             *eng = ovw_choice(t, mi, LOAD_J_PLAITS);
         else if (mi == LOAD_MI_SOPHIE)
             *eng = ovw_choice(t, mi, LOAD_J_SOPHIE);
-        else if (mi == LOAD_MI_A2)
-            *eng = ovw_choice(t, mi, LOAD_J_A2);
-        return;
+        return;                                 /* (ANALOG 2's FLT2 until 2026-12-20: its own filter is gone) */
     }
     if (ty < (int)(sizeof ovw_mach4 / sizeof ovw_mach4[0]))
         *mach = ovw_mach4[ty];
-}
-
-const char *wr_ovw_flt2(int t)                  /* ANALOG 2's own FLT2 on track T, 0 on any other machine */
-{
-    if (!KIT_POINTER || t < 0 || t > 15)
-        return 0;
-    int ty = (signed char)KIT_POINTER[52u + 1163u * (u32)t + 0xDEu];
-    int mi = ty >= 0 ? mnm_index(ty - 4) : -1;
-    return mi >= 0 && mi == LOAD_MI_A2 ? ovw_choice(t, mi, LOAD_J_A2) : 0;
 }

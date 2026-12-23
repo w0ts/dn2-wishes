@@ -4,8 +4,10 @@ Wishes' line."""
 
 from __future__ import annotations
 
+import importlib
 import os
 import pathlib
+import sys
 
 import pytest
 
@@ -14,7 +16,9 @@ from dnfw.multitone import mtfw
 from dnfw.multitone import registry as R
 
 PIN = pathlib.Path(mtfw.__file__).resolve().parent
-RUN = frozenset([*range(0, 7), *range(8, 14), *range(17, 21), *range(50, 57)])
+# the Multitone checkout whose registry this build pins: the submodule, or MULTITONE_REPO
+REPO = pathlib.Path(os.environ.get("MULTITONE_REPO") or PIN.parents[2] / "third_party" / "multitone")
+RUN = frozenset([*range(0, 7), *range(8, 14), *range(17, 21), *range(36, 45), 47, *range(51, 59)])
 
 
 def test_the_pinned_registry_is_consistent():
@@ -24,14 +28,30 @@ def test_the_pinned_registry_is_consistent():
 @pytest.mark.parametrize("ours, theirs", [
     ("registry/firmwares.txt", "registry/firmwares.txt"),
     ("registry/formats.txt", "registry/formats.txt"),
-    ("identity.py", "conformance/mtkit/identity.py"),
+    ("registry/lamps.txt", "registry/lamps.txt"),
     ("registry.py", "conformance/mtkit/registry.py"),
 ])
 def test_the_pinned_copies_are_the_multitone_repositorys(ours, theirs):
-    repo = os.environ.get("MULTITONE_REPO")
-    if not repo:
-        pytest.skip("MULTITONE_REPO not set (the Multitone checkout whose registry this build pins)")
-    assert (PIN / ours).read_bytes() == (pathlib.Path(repo) / theirs).read_bytes(), ours
+    if not (REPO / "registry").is_dir():
+        pytest.skip("third_party/multitone is empty (git submodule update --init --recursive third_party/multitone)")
+    assert (PIN / ours).read_bytes() == (REPO / theirs).read_bytes(), ours
+
+
+def test_the_kits_reader_reads_the_descriptor():
+    """identity.py is the kit's plus the date's writer: the kit's own reader takes what it writes, dated or not"""
+    if not (REPO / "conformance" / "mtkit").is_dir():
+        pytest.skip("third_party/multitone is empty (git submodule update --init --recursive third_party/multitone)")
+    sys.path.insert(0, str(REPO / "conformance"))
+    try:
+        kit = importlib.import_module("mtkit.identity")
+    finally:
+        sys.path.pop(0)
+    for date in ("", "2026-12-18"):
+        d = mtfw.descriptor("2.0.0", RUN, date)
+        k = kit.parse(d.pack())
+        assert (k.identity.number, k.identity.text(), k.own_types, k.types_run) == \
+            (d.identity.number, d.identity.text(), d.own_types, d.types_run)
+        assert len(k.opens) == len(d.opens) and len(k.ranges) == len(d.ranges)
 
 
 def test_the_descriptor_against_the_line():
@@ -44,6 +64,19 @@ def test_the_descriptor_against_the_line():
         for sectors in R.DEVICE_SIZES:
             lo, hi = R.Value(r.first_base, r.first).at(sectors), R.Value(r.last_base, r.last).at(sectors)
             assert any(a <= lo and hi <= b for a, b, _ in R.writable(reg, mtfw.WISHES, sectors)), r
+
+
+def test_every_machine_a_lamp_fills_is_declared():
+    """a project with RIFT's machines is this build's own (2026-12-19: it was asked about, MADE WITH WISHES 2.0). Types no engine
+    has are not declared: a project with one is another firmware's"""
+    from dnfw.engines.machines import FIXED_LAMP_TYPES, GENIE_TYPES, LAMP_TYPES, RIFT_TYPES
+    from dnfw.waverider import syngenie
+    run = mtfw.types_run()
+    assert run == RUN
+    assert {*GENIE_TYPES, *RIFT_TYPES, *LAMP_TYPES} == FIXED_LAMP_TYPES
+    assert FIXED_LAMP_TYPES | set(syngenie.TYPES) <= run
+    assert not run & {45, 46, 48, 49, 50, *range(59, 128)}
+    assert I.parse(mtfw.descriptor("2.0.0", date="2026-12-18").pack()).types_run == run
 
 
 def test_the_version_drops_a_test_suffix():

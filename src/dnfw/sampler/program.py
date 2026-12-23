@@ -56,9 +56,13 @@ TEMPO_OFFSET = 216                        # the frame's tempo word: BPM x 120 (d
 
 class Layout:
     def __init__(self, state: int, scratch: int, pool: int, exp2: int, tables: int = 0, dec: int = 0,
-                 dtab: int | None = None, line: int = 0):
+                 dtab: int | None = None, line: int = 0, fast: int = 0, dcoef: int | None = None):
         self.state, self.pool, self.exp2, self.dec = state, pool, exp2, dec
         self.line = line                     # 2026-11-12: the taps' L1 line (LINE_WORDS), its tag the word before; 0: none
+        self.fast = fast                     # 2026-12-14: the block path's L1 scratch (sampler.fastread); 0: none
+        # v1.14 (budget; kittito's 0.648-t3 A1-lite): the decimator's four coefficients copied to L1 (DCOEF) once
+        # a voice block, so its 8 reads a sample are L1's, not L2's (~256 L2 reads a sample voice's block)
+        self.DCOEF = dcoef
         self.C = {w: scratch + 4 * k for k, w in enumerate(SC_WORDS)}
         # PM.exp2 reads the table through L.T; v0.18: the DT2 reader's tables (tables_bytes);
         # 2026-11-12: the decimator's four and the gain (its tail, DTAB_BYTES) may lie apart, at DTAB
@@ -207,6 +211,21 @@ def tofloat(p: Prog, d: int, a: int, scale: float = 1.0) -> None:
         p.fop(d, d, "*", 12)
 
 
+def rest_end(p: Prog) -> None:
+    """2026-12-22 (the User's DN2: ONESHOT and GRID voices on PLAY FWD LOOP ran on after their note, 6,000..10,000 cycles
+    each, silent under a closed AMP; STOP STOP did not end them, only PLAY FWD did): a voice whose slot rests (PERC's
+    entry, mnm_ages: its track silent after the AMP for 43 ms with stock's AMP envelope closed, as stock's voices and
+    ours end; docs/design/dsp-load/rest-rule.md) ends: V['on'] and V['walive'] 0, so it renders silence until its next note, which
+    sets the count to 0 before this block. R9 the slot, I2 its state. Clobbers R0, R11, R12, I1."""
+    p.lsh(12, 9, 2)
+    p.iconst(11, PP.MNM_SCRATCH + PP.RESTS_OFF)
+    p.iop(12, 11, "+", 12)
+    p.seti(1, 12)
+    p.ldi(0, 0, 1)
+    p.iconst(12, PP.MNM_REST_AT)
+    p.if_(0, "GE", 12, lambda: (p.iconst(0, 0), vs(p, "on", 0), vs(p, "walive", 0)), kind="i")   # (WERP: no next segment)
+
+
 def voice(p: Prog, L: Layout, t: int | None = None) -> None:
     C = L.C
     if p.run:
@@ -217,8 +236,9 @@ def voice(p: Prog, L: Layout, t: int | None = None) -> None:
     p.iconst(11, L.state)
     p.iop(12, 11, "+", 12)
     p.seti(2, 12, "this slot's state")
-    # the trigger bit
-    p.ld(0, PP.TRIG_WORD)
+    rest_end(p)
+    # the trigger bit (audit trial V, F40: PERC's word of this block, the frame's triggers and the notes owed)
+    p.ld(0, PP.MNM_SCRATCH + PP.TRIG_EFF_OFF)
     p.lsh(0, 0, -16)
     p.iconst(1, 1)
     p.ld(9, C["t"])
@@ -279,7 +299,17 @@ def voice(p: Prog, L: Layout, t: int | None = None) -> None:
     p.st(C["pass"], 0)
     p.st(C["segnext"], 0)
     p.ld(0, C["trig"])
-    p.ifz(0, "NE", lambda: (v(p, 0, "on"), p.ifz(0, "NE", lambda: (p.iconst(0, 1), p.st(C["kill"], 0)))),
+
+    def again():                             # (audit trial W, F40) only a note struck this block fades the old one out: an owed
+        p.ld(0, PP.MNM_SCRATCH + PP.TRIG_EFF_OFF)      # note's slot was left out, so the old note is silent already
+        p.ld(1, PP.TRIG_WORD)
+        p.iop(0, 0, "-", 1)                  # the notes owed (EFF is the frame's triggers and them)
+        p.iconst(1, 1 << 16)
+        p.ld(9, C["t"])
+        PP._shift_by(p, 1, 9)
+        p.iop(0, 0, "AND", 1)
+        p.ifz(0, "EQ", lambda: (p.iconst(0, 1), p.st(C["kill"], 0)))
+    p.ifz(0, "NE", lambda: (v(p, 0, "on"), p.ifz(0, "NE", again)),
           lambda: werp_clock(p, L))
 
     def a_pass():
@@ -328,14 +358,11 @@ def voice(p: Prog, L: Layout, t: int | None = None) -> None:
         # REPITCH: the region in BARS, no TUNE, no note (as the DT2's)
         p.if_(0, "EQ", 12, lambda: (p.ld(4, C["sr"]), p.st(C["rate"], 4)), kind="i")
         v(p, 0, "mach")
-        p.iconst(12, SM.TYPE_OF["WERP"])
+        # 2026-12-14 (opt16-smp): one copy of render for WERP and the other readers (it was emitted twice, once
+        # under a WERP test that then ran the same code as the others)
+        p.iconst(12, SM.TYPE_OF["STRETCH"])
         p.e("COMP(R0, R12);")
-
-        def not_werp():
-            p.iconst(12, SM.TYPE_OF["STRETCH"])
-            p.e("COMP(R0, R12);")
-            p._branch(lambda: p.r[0] == p.r[12], "EQ", lambda: render_stretch(p, L), lambda: render(p, L))
-        p._branch(lambda: p.r[0] == p.r[12], "EQ", lambda: render(p, L), not_werp)
+        p._branch(lambda: p.r[0] == p.r[12], "EQ", lambda: render_stretch(p, L), lambda: render(p, L))
     p.loop(C["lp"], 2, a_pass)
 
 
@@ -717,10 +744,19 @@ def oneshot_bounds(p: Prog, L: Layout) -> None:
 SLICE_WORDS = 3                                # a slice: start, end, loop (frames), after the frames
 
 
+def slice_selection(p: Prog, d: int = 4) -> None:
+    """v1.14 (kittito's 0.648, shared): Rd = SLCE's slice from its raw 0..127 (R10 the track's sound): 0 NOTE,
+    even detents 1..63, and 127 slice 64 (csrc/sampler/slice_select.h). Clobbers R12."""
+    ctl(p, d, SM.SLICE_REC, 10)
+    p.iconst(12, 127)
+    p.if_(d, "EQ", 12, lambda: p.iconst(d, 128), kind="i")
+    p.lsh(d, d, -1)
+
+
 def slice_bounds(p: Prog, L: Layout) -> None:
     """v0.19, SLICE (the DT2's, its type 5 handler): lo, hi, loop from the sample's own slice
     table (V['nsl'] slices of start, end, loop in frames, after its frames, on a word:
-    dn2samples.py writes it). SLCE (0..127 -> 0..63): 0 NOTE, the note picks the slice
+    dn2samples.py writes it). SLCE (0..127 -> 0..64, v1.14): 0 NOTE, the note picks the slice
     from C1 up, wrapping after the last, and the sample keeps its pitch; else slice SLCE,
     past the last held at it. LEN (0..127 -> 1..64) slices play on from it. No slices: the
     region is the whole sample (v0.23; v0.19..v0.22: empty, nothing played). Clobbers
@@ -734,8 +770,7 @@ def slice_bounds(p: Prog, L: Layout) -> None:
     v(p, 6, "nsl")
 
     def some():
-        ctl(p, 4, SM.SLICE_REC, 10)           # 0..127 -> 0..63
-        p.lsh(4, 4, -1)
+        slice_selection(p)                     # 0..127 -> 0..64 (v1.14)
         v(p, 6, "nsl")
 
         def by_note():                         # (note - 24) mod nsl: from C1, as the DT2 (v0.33; C0 before)
@@ -902,12 +937,9 @@ def region(p: Prog, L: Layout) -> None:
         PP._shift_by(p, 6, 5)                # n = 4 << g
         p.iconst(12, -2)
         p.iop(7, 12, "-", 5)                 # -(2 + g)
-        p.iconst(8, 1)
-        p.float_(8, 8, 7)                    # F8 = 1/n, exactly
         p.ld(9, C["t"])
         PP.t146(p, 10, 9)
-        ctl(p, 4, SM.SLICE_REC, 10)          # 0..127 -> 0 NOTE, 1..63 the slice (v0.18, the DT2's SLCE)
-        p.lsh(4, 4, -1)
+        slice_selection(p)                   # 0..127 -> 0 NOTE, 1..64 the cell (v1.14: 127 is 64)
         p.iconst(0, 0)
         vs(p, "fixed", 0)
 
@@ -926,29 +958,30 @@ def region(p: Prog, L: Layout) -> None:
             p.iop(4, 4, "MIN", 6)
             p.iconst(12, -1)
             p.iop(4, 12, "+", 4)
-        p.ifz(4, "EQ", by_note, by_knob)
-        p.st(C["a"], 4)
+        p.ifz(4, "EQ", by_note, by_knob)    # R4 the cell s (0..n-1), R6 n, R7 -(2 + g)
         ctl(p, 5, SM.SLEN_REC, 10)           # 0..127 -> slices 1..64
-        p.lsh(5, 5, -1)
+        p.lsh(5, 5, -1)                      # LEN - 1
         p.iconst(12, 1)
-        p.iop(5, 12, "+", 5)
-        p.st(C["b"], 5)
-        v(p, 6, "frames")
-        tofloat(p, 13, 6)
-        p.fop(13, 13, "*", 8)                # size = frames / n
-        p.ld(4, C["a"])
-        tofloat(p, 14, 4)
-        p.fop(14, 14, "*", 13)               # lo = s size
-        p.ld(5, C["b"])
-        tofloat(p, 15, 5)
-        p.fop(15, 15, "*", 13)
-        p.fop(15, 15, "+", 14)               # hi = lo + len size
-        p.trunc(4, 14)
-        p.trunc(5, 15)
+        p.iop(12, 12, "+", 4)
+        p.iop(5, 12, "+", 5)                 # the end cell, exclusive
+        p.iop(5, 5, "MIN", 6)                # .. at most n
+        # v1.14 (kittito's 0.648, shared): the bounds exact in integers, floor(k frames / n) for k = s and the end
+        # cell, as k q + floor(k r / n) with q, r = frames // n, frames % n (n a power of two). Before, float32
+        # products (lo = s x frames / n, hi = lo + len x frames / n) could put a cell's end a frame off the next
+        # cell's start (a frame skipped or played twice across cells) and lose frames past 2^24.
+        from ..md import core as MDK
+        p.iconst(12, -1)
+        p.iop(12, 12, "+", 6)                # n - 1
+        v(p, 9, "frames")
+        p.iop(8, 9, "AND", 12)               # r
+        MDK._shift_r(p, 9, 9, 7)             # q
+        for k in (4, 5):
+            p.mul_ssi(12, k, 8)
+            MDK._shift_r(p, 12, 12, 7)       # floor(k r / n)
+            p.mul_ssi(k, k, 9)               # k q
+            p.iop(k, 12, "+", k)
         vs(p, "lo", 4)
         vs(p, "loop", 4)
-        v(p, 6, "frames")
-        p.iop(5, 5, "MIN", 6)
         vs(p, "hi", 5)
 
     def oneshot():
@@ -1201,14 +1234,144 @@ def _tick(p: Prog, L: Layout) -> None:
         p.ifz(8, "NE", i16, f32)
     p.ifz(13, "EQ", fast, slow)
     # the DT2's MAC keeps the sum's whole 16-bit steps, toward -inf: floor(32768 y) / 32768
+    _floor16(p, 0, 1)
+
+
+# Temporary storage for a single render. The sampler runs one voice and one channel at a time.
+# Upstream v1.08 puts it right after the 16 relatch records (0x2E0200..0x2E03C4); in Wishes that is the debug
+# monitor's (mbx.asm, 0x2E0200..0x2E0500), so it lives in L1 block 2 after FILTER 2's data and the room that data
+# may grow to (dnfw.filter2.design RUN_END 0x31BC2C), below the PM cache (0x31C000): 964 B of 976 (the 2.0 + v1.09
+# merge, 2026-12-17; test/test_dsp_claims.py "the fast PCM reader's scratch")
+PHASE_BASE = 0x31BC30
+PHASE_ROWS = PHASE_BASE
+PHASE_TICKS = PHASE_ROWS + 8 * POLY_TAPS * 4
+PHASE_END = PHASE_TICKS + 64 * 4
+PHASE_FLAG = PHASE_END                    # v1.08: 1 while this render reads PHASE_TICKS
+assert PHASE_FLAG + 4 <= 0x31C000
+
+
+def _batch_i16(p: Prog, L: Layout, ticks: int | None = None) -> None:
+    """Produce one contiguous block's 64 oversampled ticks, or leave it to tick().
+    R8 returns 1 only when the whole block was produced. The forward mono
+    reader can reuse six samples across phases and reuse the coefficient
+    rows across positions. Restrict this to exact binary steps from phase
+    zero so all 64 positions are identical to advance(), including the end.
+    The retrigger's two passes still have their own voice and fade state.
+    Keeps I2 (voice), I4 (output) and I5 (decimator). Only I1 streams
+    through the scratch blocks. The caller can leave circular lengths
+    on I0 and I3, so use fixed displacements for all their reads.
+    TICKS (2026-12-19, sampler.fastread.block): where the 64 ticks go instead of PHASE_TICKS; step 1 is then left to
+    the block path, which is the faster there (one ONESHOT voice: 5,863 cycles a block against 7,001)."""
+    C = L.C
+    p.iconst(8, 0)
+    v(p, 0, "frac")
+    v(p, 1, "fmt")
+    p.iconst(12, SM.FMT_I16)
+    p.iop(1, 1, "-", 12)
+    p.iop(0, 0, "OR", 1)
+    v(p, 1, "mode")
+    p.iconst(12, 2)
+    p.if_(1, "LT", 12, lambda: p.iconst(0, 1), kind="i")
+    v(p, 1, "on")
+    p.ifz(1, "EQ", lambda: p.iconst(0, 1))
+
+    def candidate():
+        p.ld(0, C["rate"])
+        p.iconst(11, 0)
+        for phases in ((1, 2, 4, 8) if ticks is None else (2, 4, 8)):      # (at step 1 the block path is the faster)
+            p.fconst(12, 1.0 / phases)
+
+            def matches(phases=phases):
+                p.iconst(11, 64 // phases)          # source positions
+                p.iconst(14, phases)               # ticks per source position
+                p.iconst(13, 24 * (256 // phases)) # bytes between coefficient rows
+            p.if_(0, "EQ", 12, matches, kind="i")
+
+        def exact_rate():
+            v(p, 9, "pos")
+            p.ld(10, C["b"])
+            p.if_(9, "LT", 10, lambda: p.iconst(11, 0), kind="i")
+            p.iop(9, 9, "+", 11)
+            p.iconst(12, POLY_TAPS - 1)
+            p.iop(12, 12, "+", 9)                  # exclusive end of last six taps
+            p.ld(10, C["c"])
+            p.if_(12, "GT", 10, lambda: p.iconst(11, 0), kind="i")
+            p.ifz(11, "NE", produce)
+        p.ifz(11, "NE", exact_rate)
+
+    def produce():
+        v(p, 8, "pos")
+        vs(p, "pos", 9)                           # exactly 64 advances, frac remains zero
+        p.lsh(8, 8, 1)
+        v(p, 12, "base")
+        p.iop(8, 8, "+", 12)
+        p.iconst(10, L.T["poly"])
+        p.iconst(12, PHASE_ROWS)
+        p.seti(1, 12)
+        p.ipass(15, 14)
+
+        def copy_row():
+            p.seti(3, 10)
+            for k in range(POLY_TAPS):
+                p.ldi(0, k, 3)
+                p.stpost(1, 0)
+            p.iop(10, 10, "+", 13)
+        p.loop_r(15, None, copy_row)
+        p.iconst(12, PHASE_TICKS if ticks is None else ticks)
+        p.seti(1, 12)
+
+        def position():
+            p.iconst(12, -4)
+            p.iop(12, 8, "AND", 12)
+            p.seti(0, 12)
+            p.iconst(12, 2)
+            p.iop(13, 8, "AND", 12)
+            p.iop(8, 8, "+", 12)
+            p.iconst(10, -65536)
+            p.iconst(12, -31)
+
+            def pcm(first):
+                for k in range(POLY_TAPS):
+                    j = first + k
+                    if not k or j % 2 == 0:
+                        p.ldi(6, j // 2, 0)
+                    if j % 2:
+                        p.iop(k, 6, "AND", 10)
+                    else:
+                        p.lsh(k, 6, 16)
+                    p.float_(k, k, 12)
+            p.ifz(13, "EQ", lambda: pcm(0), lambda: pcm(1))
+            p.iconst(13, PHASE_ROWS)
+            p.ipass(15, 14)
+
+            def phase():
+                p.seti(3, 13)
+                p.fconst(7, 0.0)
+                for k in range(POLY_TAPS):
+                    p.ldi(6, k, 3)
+                    p.fop(6, k, "*", 6)
+                    p.fop(7, 7, "+", 6)
+                p.iconst(12, 4 * POLY_TAPS)
+                p.iop(13, 13, "+", 12)
+                # Keep all six source registers live for the next phase.
+                _floor16(p, 9, 10)
+                p.stpost(1, 7)
+            p.loop_r(15, None, phase)
+        p.loop_r(11, None, position)
+        p.iconst(8, 1)
+    p.ifz(0, "EQ", candidate)
+
+
+def _floor16(p: Prog, i: int, f: int) -> None:
+    """The DT2's floor(32768 y) / 32768, in F7, with two caller-supplied temporaries."""
     p.fconst(12, 32768.0)
     p.fop(7, 7, "*", 12)
-    p.trunc(0, 7)
+    p.trunc(i, 7)
     p.iconst(12, 0)
-    p.float_(1, 0, 12)
-    p.if_(7, "LT", 1, lambda: (p.iconst(12, -1), p.iop(0, 12, "+", 0)))
+    p.float_(f, i, 12)
+    p.if_(7, "LT", f, lambda: (p.iconst(12, -1), p.iop(i, 12, "+", i)))
     p.iconst(12, -15)
-    p.float_(7, 0, 12)
+    p.float_(7, i, 12)
 
 
 def taps_at(p: Prog, L: Layout, need: int) -> None:
@@ -1258,7 +1421,7 @@ def _decimate(p: Prog, L: Layout, ye: str, yo: str, d: int) -> None:
     even inputs e1..e4, the all-pass's outputs h1..h4, the odd ring r0..r3.
     Clobbers R0-R3, R5-R7, R12, I0."""
     C = L.C
-    p.iconst(12, L.T["decim"])
+    p.iconst(12, L.T["decim"] if L.DCOEF is None else L.DCOEF)
     p.seti(0, 12)                            # c0..c3 at DM(k, I0)
     p.ld(0, C[ye])
     p.ldi(1, 3, 0)
@@ -1360,8 +1523,33 @@ def render(p: Prog, L: Layout) -> None:
         p.if_(1, "LT", 12, lambda: p.iconst(0, 1))
         p.st(L.line - 8, 0)                   # and is used below LINE_MAX frames a 96 kHz sample
     dec_at(p, L)
+    if L.DCOEF is not None:                   # v1.14: the decimator's c0..c3 to L1 for this block (R0 only; on
+        for k in range(4):                    # this line the DTAB words are in L1 already: sampler.live passes none)
+            p.ld(0, L.T["decim"] + 4 * k)
+            p.st(L.DCOEF + 4 * k, 0)
+    if L.fast and FAST:
+        # 2026-12-14 (opt16-smp): a block that cannot reach its window's edge runs its ticks a block at a time,
+        # every other block sample by sample; both then through one output loop (fastread: the same output and
+        # state as per_sample, bit for bit, the note's first block, its end fade and a retrigger's passes too)
+        from . import fastread as FRD
+        FRD.block(p, L)
+    else:
+        per_sample(p, L)
+    p.iconst(0, 0)
+    vs(p, "fin", 0)
+    v(p, 0, "fade")
+    p.ifz(0, "NE", lambda: (p.iconst(0, 0), vs(p, "on", 0)))
 
-    def sample():
+
+FAST = True                                  # 2026-12-14: the block path (tests turn it off to compare)
+
+
+def per_sample(p: Prog, L: Layout) -> None:
+    """render's 32 output samples one at a time (I5 the voice's decimator, I4 its buffer). 2026-12-14: only
+    without the block path's scratch (L.fast 0) or FAST off: the reference test_sampler_fast holds fastread to"""
+    C = L.C
+
+    def ordinary_pair():
         for word in ("x", "y"):
             v(p, 0, "on")
 
@@ -1370,6 +1558,14 @@ def render(p: Prog, L: Layout) -> None:
                 advance(p, L)
 
             p.ifz(0, "NE", play, lambda word=word: (p.fconst(0, 0.0), p.st(C[word], 0)))
+
+    def sample():
+        def batch():
+            for word in ("x", "y"):
+                p.ldpost(0, 1)
+                p.st(C[word], 0)
+        p.ld(0, PHASE_FLAG)                   # one loop for both readers (smp.asm's 24 KB room)
+        p.ifz(0, "NE", batch, ordinary_pair)
         decimate(p, L, "x", "y", 0)
         p.ld(3, C["tmp"])
         p.fop(0, 0, "*", 3)
@@ -1386,11 +1582,11 @@ def render(p: Prog, L: Layout) -> None:
             vs(p, "fig", 6)
         p.ifz(5, "NE", fade_in)
         out(p, L, 0)
+    p.call("batch_i16", lambda: _batch_i16(p, L))   # v1.08: kittito's T20/T25 fast PCM reader
+    p.st(PHASE_FLAG, 8)
+    p.iconst(12, PHASE_TICKS)
+    p.seti(1, 12)                             # decimate, faded and out preserve I1
     p.loop(C["count"], 32, sample)
-    p.iconst(0, 0)
-    vs(p, "fin", 0)
-    v(p, 0, "fade")
-    p.ifz(0, "NE", lambda: (p.iconst(0, 0), vs(p, "on", 0)))
 
 
 def advance(p: Prog, L: Layout) -> None:
@@ -2653,83 +2849,49 @@ def tdm_rx(p: Prog, L: Layout) -> None:
     p.iop(0, 12, "+", 0)
     p.st(K["pg"], 0)
 
-    def unit(d):
-        """Rd = the unit at C(a) (an address), or K['bad'] set. Clobbers R1..R3, R12, I1."""
-        p.ld(1, K["a"])
-        p.seti(1, 1)
-        p.ldi(1, 0, 1)
-        p.lsh(2, 1, -24)
-        p.iconst(12, SM.TDM_TAG)
+    # audit trial T (F36): the packet's 256 units in registers, about 8 instructions each where there were 45. The first
+    # unit, our MAGIC under its tag, says which way the 24 bits lie; a packet is read that way whole, as the ColdFire reads ours
+    def units(high):
+        # every unit into the buffer, and the sum of them all
+        p.ld(8, K["pg"])                      # R8: the row (slot 8 of frame r)
+        p.iconst(12, SM.LINK_BUF)
+        p.seti(2, 12)
+        p.iconst(15, 0xFFFF)
+        p.iconst(14, SM.TDM_TAG)
+        p.iconst(13, 0xFF)
+        p.iconst(10, 64)
+        p.iconst(11, 0)                       # R11: not 0 when a unit has no tag
+        p.iconst(9, SM.LINK_SEED)
 
-        def high():
-            p.lsh(d, 1, -8)
-        def low():
-            p.lsh(2, 1, -16)
-            p.iconst(12, 0xFF)
-            p.iop(2, 2, "AND", 12)
-            p.iconst(12, SM.TDM_TAG)
-            p.if_(2, "EQ", 12, lambda: p.ipass(d, 1),
-                  lambda: (p.iconst(3, 1), p.st(K["bad"], 3)), kind="i")
-        p.if_(2, "EQ", 12, high, low, kind="i")
-        p.iconst(12, 0xFFFF)
-        p.iop(d, d, "AND", 12)
+        def row():
+            p.seti(1, 8)
+            for k in range(8):
+                p.ldi(1, k, 1)
+                if high:
+                    p.lsh(2, 1, -24)
+                    p.lsh(1, 1, -8)
+                else:
+                    p.lsh(2, 1, -16)
+                    p.iop(2, 2, "AND", 13)
+                p.iop(2, 2, "-", 14)
+                p.iop(11, 11, "OR", 2)
+                p.iop(1, 1, "AND", 15)
+                p.iop(9, 9, "+", 1)
+                p.stpost(2, 1)
+            p.iop(8, 8, "+", 10)
+        p.loop_r(7, SM.RX_UNITS // 8, row)
+        p.st(K["sum"], 9)
+        p.st(K["bad"], 11)
 
-    p.iconst(0, 0)
-    p.st(K["bad"], 0)
-    p.ld(0, K["pg"])
-    p.st(K["a"], 0)
-    unit(4)
-    p.ld(0, K["bad"])
-    p.iconst(12, SM.RX_MAGIC)
-
-    def packet():
-        # every unit into the buffer, and the sum of the first 255
-        p.iconst(0, SM.LINK_SEED)
-        p.st(K["sum"], 0)
-        p.iconst(0, 0)
-        p.st(K["u"], 0)
-
-        def each():
-            p.ld(0, K["u"])                   # its address: page + 64 (u >> 3) + 4 (u & 7)
-            p.lsh(1, 0, -3)
-            p.lsh(1, 1, 6)
-            p.iconst(12, 7)
-            p.iop(2, 0, "AND", 12)
-            p.lsh(2, 2, 2)
-            p.ld(3, K["pg"])
-            p.ipass(12, 3)
-            p.iop(3, 12, "+", 1)
-            p.ipass(12, 3)
-            p.iop(3, 12, "+", 2)
-            p.st(K["a"], 3)
-            unit(4)
-            p.ld(0, K["u"])
-            p.lsh(1, 0, 2)
-            p.iconst(12, SM.LINK_BUF)
-            p.iop(1, 12, "+", 1)
-            p.seti(1, 1)
-            p.sti(0, 1, 4)
-            p.iconst(12, SM.RX_UNITS - 1)
-            p.e("COMP(R0, R12);")
-
-            def add():
-                p.ld(5, K["sum"])
-                p.ipass(12, 5)
-                p.iop(5, 12, "+", 4)
-                p.st(K["sum"], 5)
-            p._branch(lambda: s32(p.r[0]) < s32(p.r[12]), "LT", add, None)
-            p.ld(0, K["u"])
-            p.iconst(12, 1)
-            p.iop(0, 12, "+", 0)
-            p.st(K["u"], 0)
-        p.loop(K["v"], SM.RX_UNITS, each)
+    def check():
         p.ld(0, K["bad"])
 
         def tagged():
             p.ld(5, K["sum"])
+            p.ld(6, SM.LINK_BUF + 4 * 255)
+            p.iop(5, 5, "-", 6)                # the sum of the 255 before the check
             p.iconst(12, 0xFFFF)
             p.iop(5, 5, "AND", 12)
-            p.ld(6, SM.LINK_BUF + 4 * 255)
             p.e("COMP(R5, R6);")
 
             def checked():
@@ -2760,29 +2922,17 @@ def tdm_rx(p: Prog, L: Layout) -> None:
                         p.iconst(12, L.pool)
                         p.iop(8, 12, "+", 8)
                         p.seti(4, 8)
-                        p.ld(0, SM.LINK_BUF + 4 * 252)
-                        p.st(K["cnt"], 0)
-                        p.iconst(0, SM.LINK_BUF + 16)
-                        p.st(K["a"], 0)
+                        p.iconst(12, SM.LINK_BUF + 16)
+                        p.seti(1, 12)
+                        p.ld(7, SM.LINK_BUF + 4 * 252)
 
                         def word():
-                            p.ld(0, K["a"])
-                            p.seti(1, 0)
-                            p.ldi(5, 0, 1)
-                            p.ldi(6, 1, 1)
+                            p.ldpost(5, 1)
+                            p.ldpost(6, 1)
                             p.lsh(6, 6, 16)
-                            p.ipass(12, 6)
-                            p.iop(5, 12, "+", 5)
-                            p.ld(7, K["cnt"])
-                            p.ifz(7, "GT", lambda: p.stpost(4, 5))
-                            p.ld(7, K["cnt"])
-                            p.iconst(12, -1)
-                            p.iop(7, 12, "+", 7)
-                            p.st(K["cnt"], 7)
-                            p.iconst(12, 8)
-                            p.iop(0, 12, "+", 0)
-                            p.st(K["a"], 0)
-                        p.loop(K["w"], SM.RX_WORDS, word)
+                            p.iop(5, 5, "OR", 6)
+                            p.stpost(4, 5)
+                        p.ifz(7, "GT", lambda: p.loop_r(7, None, word))
                         p.ld(0, K["good"])
                         p.iconst(12, 1)
                         p.iop(0, 12, "+", 0)
@@ -2827,7 +2977,20 @@ def tdm_rx(p: Prog, L: Layout) -> None:
             p._branch(lambda: p.r[5] == p.r[6], "EQ", checked, failed)
         p.ifz(0, "EQ", tagged)
     # the first unit decides: our MAGIC (stock's zeros are not tagged)
-    p.ifz(0, "EQ", lambda: (p.iconst(12, SM.RX_MAGIC), p.if_(4, "EQ", 12, packet, kind="i")))
+    p.iconst(3, 1)
+    p.st(K["bad"], 3)                         # no packet of ours until its units are read
+    p.seti(1, 0)
+    p.ldi(1, 0, 1)
+    p.lsh(2, 1, -8)
+    p.iconst(12, SM.TDM_TAG << 16 | SM.RX_MAGIC)
+
+    def low():
+        p.iconst(3, 0xFFFFFF)
+        p.iop(2, 1, "AND", 3)
+        p.iconst(12, SM.TDM_TAG << 16 | SM.RX_MAGIC)
+        p.if_(2, "EQ", 12, lambda: units(False), kind="i")
+    p.if_(2, "EQ", 12, lambda: units(True), low, kind="i")
+    check()
 
 
 def probe(p: Prog, L: Layout) -> None:
@@ -3494,26 +3657,27 @@ def verify_step(p: Prog, L: Layout) -> None:
             p.iop(6, 12, "+", 6)
             p.seti(4, 6)
 
-            def word():
-                p.ld(4, K["vpos"])
-                p.ld(5, K["vend"])
-                p.e("COMP(R4, R5);")
+            # audit trial T (F36): the count first, then the place and both sums in registers (5 instructions a word, not 20)
+            p.ld(9, K["vend"])
+            p.iop(9, 9, "-", 4)                  # what is left (vpos < vend here)
+            p.iconst(12, SM.VERIFY_CHUNK)
+            from ..perc import guard as G
+            p.ld(6, G.RESERVE)                   # (F37) no sample voice sounding: four times that, as before v1.07, so that
+            p.ifz(6, "EQ", lambda: p.iconst(12, 4 * SM.VERIFY_CHUNK))        # a load at power-on takes no longer than it did
+            p.iop(9, 9, "MIN", 12)
+            p.ipass(7, 9)
+            p.iop(9, 9, "+", 4)
+            p.st(K["vpos"], 9)
+            p.ld(8, K["vsum"])
+            p.ld(9, K["vsum2"])
 
-                def add():
-                    p.ldpost(6, 4)
-                    p.ld(7, K["vsum"])
-                    p.ipass(12, 7)
-                    p.iop(7, 12, "+", 6)
-                    p.st(K["vsum"], 7)
-                    p.ld(8, K["vsum2"])
-                    p.ipass(12, 8)
-                    p.iop(8, 12, "+", 7)
-                    p.st(K["vsum2"], 8)
-                    p.iconst(12, 1)
-                    p.iop(4, 12, "+", 4)
-                    p.st(K["vpos"], 4)
-                p._branch(lambda: s32(p.r[4]) < s32(p.r[5]), "LT", add, None)
-            p.loop(K["v"], SM.VERIFY_CHUNK, word)
+            def word():
+                p.ldpost(6, 4)
+                p.iop(8, 8, "+", 6)
+                p.iop(9, 9, "+", 8)
+            p.loop_r(7, None, word)
+            p.st(K["vsum"], 8)
+            p.st(K["vsum2"], 9)
 
         def scan_words():
             p.seti(4, 4)                      # vpos is the address
@@ -3642,7 +3806,8 @@ def run_recorder(L: Layout, mem):
 
 
 def program(L: Layout, next_sw: int, prefix: str = "sm") -> str:
-    """smp.asm: entered by PERC's tail; on to NEXT_SW (RESONATOR) when done."""
+    """smp.asm: entered by PERC's tail; on to NEXT_SW when done (2.0: the RIFT walk, rift.asm, which marks our voices'
+    end and goes on to the inserts)."""
     p = Prog("emit", prefix=prefix)
     p.raw("// smp.asm -- the Digitakt II's sample machines on the DN2 (docs/design/sampling/sampler.md).")
     p.raw("// GENERATED by scripts/gen_smp_asm.py from dnfw.sampler (one program for this")
@@ -3659,11 +3824,11 @@ def program(L: Layout, next_sw: int, prefix: str = "sm") -> str:
     levels(p, L)                             # 2026-11-20: the mixer meters' peaks and clip bits
     tdm_tx(p, L)
     p.iconst(0, 0)
-    p.st(PP.MNM_SCRATCH + PP.SMP_I, 0)
+    p.st(PP.SMP_I_ADDR, 0)
     top = p.label("slot")
     nxt = p.label("next")
     p.place(top)
-    PP.order_slot(p, PP.MNM_SCRATCH + PP.SMP_I)  # v0.29: the newest first (PERC's entry ordered them)
+    PP.order_slot(p, PP.SMP_I_ADDR)  # v0.29: the newest first (PERC's entry ordered them)
     p.st(L.C["t"], 9)
     p.lsh(12, 9, 9)
     p.lsh(13, 9, 5)
@@ -3705,7 +3870,10 @@ def program(L: Layout, next_sw: int, prefix: str = "sm") -> str:
         p.iconst(0, 0)
         vs(p, "on", 0)
     G.around(p, L.C["t"], G.COST_SMP, PP.BUFFERS, lambda: (voice(p, L), out_guard(p, L)),   # v0.27: if it fits in the frame; v1.05 guarded
-             struck=G.STRUCK, stop=stop, floor=G.SMP_FLOOR)   # v0.91: its own floor
+             struck=G.STRUCK, stop=stop, floor=G.SMP_FLOOR,
+             trig=PP.MNM_SCRATCH + PP.TRIG_EFF_OFF, idle_floor=G.SMP_IDLE_FLOOR,   # audit trial E (F33): ringing on, not 30,000
+             owed=PP.MNM_SCRATCH + PP.OWED_OFF, owed_ages=PP.MNM_SCRATCH + PP.OWED_AGES_OFF, frame_trig=PP.TRIG_WORD,   # audit trial V (F40)
+             owed_keys=PP.MNM_SCRATCH + PP.OWED_KEYS_OFF, owed_key=lambda: p.call("owed_key", lambda: PP.owed_key(p)))   # audit trial AA (F51)
     p.jump("", nxt)
     if any(ty not in ours for ty in SM.TYPES):
         p.place(mute)
@@ -3719,15 +3887,14 @@ def program(L: Layout, next_sw: int, prefix: str = "sm") -> str:
     p.iconst(0, 0)
     vs(p, "on", 0)
     p.place(nxt)
-    p.ld(0, PP.MNM_SCRATCH + PP.SMP_I)
+    p.ld(0, PP.SMP_I_ADDR)
     p.iconst(12, 1)
     p.iop(0, 12, "+", 0)
-    p.st(PP.MNM_SCRATCH + PP.SMP_I, 0)
+    p.st(PP.SMP_I_ADDR, 0)
     p.iconst(12, 16)
     p.e("COMP(R0, R12);")
     p.jump("LT", top)
-    G.end_mark(p)                            # v0.32: our voices' time, for the guard's limit
-    p.e(f"JUMP {next_sw:#x};", "inserts.asm's wr_ins, then ping.asm's wr_ping (which restores; v0.26: RESONATOR and CZ gone)")
+    p.e(f"JUMP {next_sw:#x};", "2.0: rift.asm's wr_rift (dnfw.rift.walk: RIFT's genies, then our voices' end mark), then the inserts")
     p.emit_subs()
     p.raw(".wr_smp..end:")
     p.raw("      .type wr_smp.,STT_FUNC;")
@@ -3863,8 +4030,149 @@ def pvmix(p: Prog, L: Layout) -> None:
             p.ifz(2, "NE", loop)
         p.ifz(0, "EQ", again)
     p.if_(0, "GT", 12, some, kind="i")
+    cue_out(p, L)                             # 2026-12-21: OUT = HP MIX, the analog outputs play the headphone mix
     dac_guard(p, L)                           # 2026-11-20: the analog outputs' overs as a clean clip, and their peaks
     ob_peaks(p, L)                            # 2026-11-20: Overbridge / USB main's peaks as sent (TX slots 0, 1)
+
+
+# 2026-12-21 (the User: "when cue mode is one with overbridge, main/headphone output become the cue output"; the cue
+# screen's OUT, csrc/cue/page.c; docs/design/sampling/cue-usb.md section 15): with OUT = HP MIX in Overbridge cue mode
+# the analog outputs (MAIN OUT and the headphones: one codec pair, the DAC page this mix is converted into) play the
+# headphone mix, main x M + the cued track x C, the law and VOL as the USB pair's (cue.c), the gains the ColdFire's.
+# Overbridge / USB main (TX 0, 1, written by the output stage before this call), every track's channel, the records and
+# the recorder's MAIN tap (taken above) keep the true main mix. The ColdFire sends CMD_CUEOUT through the command block
+# (src: SM.CUEOUT_MAGIC | on << 8 | track, chan: M, thres: C in Q30, dest: ~src); it is taken here every block while
+# it is the block's command (the queue repeats it a few frames; the ColdFire sends it again every half second while on,
+# so a DSP load, which zeroes these words, ends in OUT = MAIN at worst). The gains move at most RAMP a block,
+# interpolated over its 32 frames (about 2.7 ms end to end); a new track waits for the old one's gain at 0. The words
+# (SM.CUEOUT_WORDS): cw the command's src (0: idle), cm / cc its gains, u = 1 - the main's gain and gc the cue's (so the
+# zeros of a DSP load are 1 and 0, stock's), cur the cued track's block offset (0x100 t), tm / tc this block's targets,
+# si2 I2's save. Idle (cw 0: never on since the DSP's load, or OUT = MAIN with the gains back home): nothing here runs,
+# the mix is stock's, bit for bit. The cued track's block is the output stage's A (post fader; stock's USB PRE / POST not
+# followed, the User 2026-12-21).
+CUEOUT_RAMP = 0.25                          # the gains' largest move a block
+CUEOUT_W = {w: SM.CUEOUT_DM + 4 * k for k, w in enumerate(SM.CUEOUT_WORDS)}
+
+
+def cue_out(p: Prog, L: Layout) -> None:
+    """MIX_BUF[k] = MIX_BUF[k] x gm(k) + A_t[k] x gc(k) while the cue output is active (see above). Uses R0..R5, R12,
+    R13, I1 (wr_pvmix saves them) and I2 (saved here)."""
+    W = CUEOUT_W
+    cmd = L.pool + SM.CMD_OFFSET
+    p.ld(0, cmd + 4)
+    p.iconst(12, SM.CMD_CUEOUT)
+
+    def latch():                              # the block's command is ours: magic and check word, then taken
+        p.ld(1, cmd + 8)
+        p.iconst(12, SM.CUEOUT_MASK)
+        p.iop(2, 1, "AND", 12)
+        p.iconst(12, SM.CUEOUT_MAGIC)
+        p.iop(2, 2, "XOR", 12)                # 0: the magic
+        p.ld(3, cmd + 20)
+        p.iop(3, 3, "XOR", 1)
+        p.inc(3)                              # 0: dest = ~src
+        p.iop(2, 2, "OR", 3)
+
+        def take():
+            p.st(W["cw"], 1)
+            p.ld(3, cmd + 12)
+            p.st(W["cm"], 3)
+            p.ld(3, cmd + 16)
+            p.st(W["cc"], 3)
+        p.ifz(2, "EQ", take)
+    p.if_(0, "EQ", 12, latch, kind="i")
+    p.ld(1, W["cw"])
+    p.ifz(1, "NE", lambda: _cue_out_block(p, W))
+
+
+def _cue_out_block(p: Prog, W: dict) -> None:
+    """one active block (R1: cw): the targets, the step, the blend, idle again when off and home"""
+    p.fconst(12, 1.0)
+    p.ld(2, W["u"])
+    p.fop(2, 12, "-", 2)                      # F2: the main's gain now
+    p.ld(3, W["gc"])                          # F3: the cue's
+    p.fpass(4, 12)                            # F4, F5: the targets, OFF's (stock's) first
+    p.fconst(5, 0.0)
+    p.lsh(0, 1, -8)
+    p.iconst(12, 1)
+    p.iop(0, 0, "AND", 12)                    # R0: on
+
+    def on():
+        p.iconst(12, -30)
+        p.ld(13, W["cm"])
+        p.float_(4, 13, 12)
+        p.ld(13, W["cc"])
+        p.float_(5, 13, 12)
+        p.iconst(12, 15)
+        p.iop(13, 1, "AND", 12)
+        p.lsh(13, 13, 8)                      # R13: the command's track block offset
+        p.ld(12, W["cur"])
+
+        def moved():
+            def at_zero():
+                p.st(W["cur"], 13)
+
+            def fade_first():
+                p.fconst(5, 0.0)
+            p.ifz(3, "EQ", at_zero, fade_first, kind="f")
+        p.if_(13, "NE", 12, moved, kind="i")
+    p.ifz(0, "NE", on)
+    # the step: t = MIN(MAX(t, g0 - RAMP), g0 + RAMP); then F4, F5 = (t - g0) / 32, the targets kept
+    p.fconst(13, CUEOUT_RAMP)
+    for g0, t, w in ((2, 4, "tm"), (3, 5, "tc")):
+        p.fop(12, g0, "-", 13)
+        p.fop(t, t, "MAX", 12)
+        p.fop(12, g0, "+", 13)
+        p.fop(t, t, "MIN", 12)
+        p.st(W[w], t)
+    p.fconst(12, 1.0 / 32.0)
+    for g0, t in ((2, 4), (3, 5)):
+        p.fop(t, t, "-", g0)
+        p.fop(t, t, "*", 12)
+    p.e(f"DM({W['si2']:#x}) = I2;")
+    if p.run:
+        p.mem.put(W["si2"], p.i[2])
+    p.iconst(0, SM.MIX_BUF)                   # L 32 words then R 32, in both blocks
+    p.seti(1, 0)
+    p.ld(13, W["cur"])
+    p.iconst(12, LV_TRK_A)
+    p.iop(0, 12, "+", 13)
+    p.seti(2, 0)
+
+    def frame():                              # frame k, R then L (the gains from the block's start, one step a frame)
+        p.fop(2, 2, "+", 4)
+        p.fop(3, 3, "+", 5)
+        p.ldi(0, 32, 1)
+        p.ldi(1, 32, 2)
+        p.fop(0, 0, "*", 2)
+        p.fop(1, 1, "*", 3)
+        p.fop(0, 0, "+", 1)
+        p.sti(32, 1, 0)
+        p.ldi(0, 0, 1)
+        p.ldpost(1, 2)
+        p.fop(0, 0, "*", 2)
+        p.fop(1, 1, "*", 3)
+        p.fop(0, 0, "+", 1)
+        p.stpost(1, 0)
+    p.loop_r(13, 32, frame, one=12)
+    p.e(f"I2 = DM({W['si2']:#x});")
+    if p.run:
+        p.i[2] = p.mem.get(W["si2"])
+    p.ld(4, W["tm"])
+    p.ld(5, W["tc"])
+    p.st(W["gc"], 5)
+    p.fconst(12, 1.0)
+    p.fop(4, 12, "-", 4)
+    p.st(W["u"], 4)                           # (exactly 0 when the main's gain is back at 1)
+    p.ld(1, W["cw"])
+    p.lsh(0, 1, -8)
+    p.iconst(12, 1)
+    p.iop(0, 0, "AND", 12)
+
+    def off():                                # and both home: idle (stock's mix from the next block on)
+        p.iop(4, 4, "OR", 5)
+        p.ifz(4, "EQ", lambda: p.st(W["cw"], 4))
+    p.ifz(0, "EQ", off)
 
 
 # 2026-11-20 (the mixer meters; the User's yes under the stock-code rule): the driver converts MIX_BUF for the codec

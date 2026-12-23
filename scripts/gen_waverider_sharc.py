@@ -116,9 +116,11 @@ def main(argv=None) -> int:
             inspost = assemble("inspost", dsp.POST_SW, work)
             insbus = assemble("insbus", dsp.INSBUS_SW, work)
             jsend = assemble("jsend", dsp.JSEND_SW, work)
+            rift = assemble("rift", dsp.RIFT_SW, work)       # 2.0: the RIFT walk (scripts/gen_smp_asm.py writes it)
             a2f = assemble("a2f", dsp.A2F_SW, work) if _a2f_built() else None
             f2s = {n: assemble(n, sw, work) for n, sw in dsp.f2_objects().items()} if _f2_built() else {}
             pjump = one_jump(PVMIX_LINE, dsp.PVMIX_SITE_SW, work)
+            park = assemble("park", dsp.PARK_SW, work)   # upstream v1.12 (scripts/gen_park_asm.py writes its source)
             ejump = one_jump(EMARK_LINE, dsp.CALL_SITE_SW, work)
             lptr = one_jump(LOOKUP_LINE, dsp.LOOKUP_SITE_SW, work)
             jump = one_jump(ENTRY_LINE, dsp.ENTRY_SW, work)
@@ -146,9 +148,11 @@ def main(argv=None) -> int:
             inspost = committed("inspost")
             insbus = committed("insbus")
             jsend = committed("jsend")
+            rift = committed("rift")
             a2f = committed("a2f") if _a2f_built() else None
             f2s = {n: committed(n) for n in dsp.f2_objects()} if _f2_built() else {}
             pjump = old["pvmix_jump"]
+            park = committed("park")
             ejump = old["emark_jump"]
             lptr = old["lookup_ptr"]
             if "entry_jump" not in old or "idle_jump" not in old:
@@ -186,13 +190,22 @@ def main(argv=None) -> int:
             "insbus": {k: v for k, v in insbus.items() if k != "instruction_offsets"},
             "insbus_jump": bjump,
             "jsend": {k: v for k, v in jsend.items() if k != "instruction_offsets"},
+            "rift": {k: v for k, v in rift.items() if k != "instruction_offsets"},
             "ampsw": {k: v for k, v in ampsw.items() if k != "instruction_offsets"},
             "mbx": {k: v for k, v in mbx.items() if k != "instruction_offsets"},
+            "park": {k: v for k, v in park.items() if k != "instruction_offsets"},   # upstream v1.12 (audit F48)
             "ampsw_a_jump": ajump, "ampsw_b_jump": bjump2}
     if a2f is not None:                                  # 2026-11-09: the A2 filter machines' pass (dnfw.engines.analog2.filters)
         spec["a2f"] = {k: v for k, v in a2f.items() if k != "instruction_offsets"}
     for n, sp in f2s.items():                            # 2026-11-22: FILTER 2 (dnfw.filter2)
         spec[n] = {k: v for k, v in sp.items() if k != "instruction_offsets"}
+    if importlib.import_module("dnfw.waverider.ldprobe").ENABLED:   # 2.0 on-demand probe's gate (scripts/gen_ldprobe.py assembles it)
+        spec["ldboot"] = {k: v for k, v in committed("ldboot").items() if k != "instruction_offsets"}
+    if importlib.import_module("dnfw.waverider.loader").ENABLED:   # 2.0 loader, stage 2 (scripts/gen_loader.py assembles it;
+        for n in ("ldrb", "ldr", "ldrl1"):                         # ldr, ldrl1 and the units ship in the tables, never the stream;
+            if n == "ldrb" and not (SHARC / "ldrb.json").exists():  # ldrb is assembled last, after the tables settle: its
+                continue                                           # first run's earlier passes have none (dsp.section7 needs it)
+            spec[n] = {k: v for k, v in committed(n).items() if k != "instruction_offsets"}
     dsp.CODE.write_text(json.dumps(spec, indent=2) + "\n", encoding="utf-8", newline="\n")
     print(f"wrote {dsp.CODE.relative_to(ROOT)}: perc {len(perc['object_parcels_be']) // 2} B, "
           + "".join(f"{n} {len(sp['object_parcels_be']) // 2} B, " for n, sp in spans.items()) + f"ping {len(ping['object_parcels_be']) // 2} B, entry {len(jump['object_parcels_be']) // 2} B")

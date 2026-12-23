@@ -6,7 +6,7 @@ band, the selected value as a bar, FUNC+SRC opening a "list" page (a framed box)
 value, YES / NO closing the list. Enough to prove that a press reaches the screen, that a turn moves a
 value, that the mirror shows what was drawn, and that the safety rules hold, without a unit.
 
-Faults: `no_channel` (a telemetry build: 33..43 answer status 2), `torn` (the first copy of each frame
+Faults: `no_channel` (a telemetry build: 33..43 answer status 2; 88 MATRIX EDIT too), `no_mx` (no 88), `torn` (the first copy of each frame
 is torn, the second whole), `no_dtim0` (PROFILE refuses the timer source: DMA timer 0 not running).
 
 PROFILE's samples are a MODEL too: a fixed mix (the idle spin, the audio interrupt, a UI task, our C chunk)
@@ -25,9 +25,10 @@ from typing import Callable
 from . import protocol as P
 from .keys import FUNC, FUNC_OK, SETTINGS
 from .screen import H, W, from_rows
+from .sim_matrix import MatrixSim
 from .sim_monitor import MonitorSim
 
-SWITCHES = [("HOLD", 0, 1, 1), ("LABELS", 0, 1, 1), ("ARMTIME", 30, 1800, 300), ("OBCACHE", 0, 1, 0)]
+SWITCHES = [("HOLD", 0, 1, 1), ("LABELS", 0, 1, 1), ("ARMTIME", 30, 1800, 300)]
 PAGES = {1: "TRIG", 2: "SRC", 3: "FLTR", 4: "AMP", 5: "FX", 6: "MOD"}
 LIST_PAGE = 100
 # remoteui-6, the build's identity (devtest.c id_step): the code the simulator 'runs', at the C chunk's address
@@ -73,6 +74,7 @@ class ChannelSim:
     id_asked_at: float | None = None                           # the first BUILDINFO; the CRC is ready 0.2 s later
     arm_gen: int = 0                                           # every transition to armed (a POKE region belongs to one)
     mon: MonitorSim = field(default_factory=MonitorSim)         # command 80, the debug monitor (sim_monitor.py)
+    mx: MatrixSim = field(default_factory=MatrixSim)            # command 88, MATRIX EDIT (sim_matrix.py)
 
     # --- time ---------------------------------------------------------------------------------
     def tick(self) -> int:
@@ -207,6 +209,8 @@ class ChannelSim:
             return P.OFF, b""
         if cmd == P.MONITOR:
             return (P.ARGS, b"") if "no_mon" in self.faults else self.mon.handle(self, a)
+        if cmd == P.MXEDIT:
+            return (P.ARGS, b"") if "no_mx" in self.faults else self.mx.handle(self, a)
         if cmd == P.BUILDINFO:
             if self.id_asked_at is None:
                 self.id_asked_at = self.clock()

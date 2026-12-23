@@ -330,4 +330,54 @@ def run(M5, snap, m2mach, m5img, stock_img) -> dict:
         ref.block(0, z, z, [np.float32(x) for x in par])
         zeros &= hb[0] == "stop" and all(w == 0 for w in ob[0] + ob[1])
     checks["switch back to XDLY: exact zeros on silence at once (nothing of the lines read)"] = zeros
+    checks_n, numbers_n = no_lamp(M5, snap, m2mach, m5img, stock_img, seq[:n_stock][:40])
+    checks.update(checks_n)
+    numbers.update(numbers_n)
     return {"ok": all(checks.values()), "checks": checks, "numbers": numbers}
+
+
+def no_lamp(M5, snap, m2mach, m5img, stock_img, seq) -> tuple[dict, dict]:
+    """(2.0 stage 4 family 6) XDLY a genie with no lamp (its host's genie table as built: loader.unloaded): TYPE XDLY plays
+    the stock delay (the User's default), every output word and register as the stock image's. Then the unit gone while
+    XDLY was the send's type (its word cur 1, the stock delay's buffers holding the tail just played): the buffers cleared,
+    silent, then the stock delay on silence as one that never had input"""
+    from dnfw.waverider import loader as LD
+    if "XDLY" not in LD.BUS_UNITS:
+        return {}, {}
+    import sharc_inserts_step as INS
+    rs, rb = M5.init_on(snap, m2mach, stock_img), M5.init_on(snap, m2mach, INS.bare_image(M5, m5img))
+    ok = same_out = same_regs = True
+    stray, heard = set(), F32.Ear()
+    for _tw, inl, inr, par in seq:
+        rs, hs, os_, _, ws = call(M5, rs, 0x56780000, inl, inr, par, fill=STOCK_FILL)
+        rb, hb, ob, _, wb = call(M5, rb, 0x56780000, inl, inr, par, fill=STOCK_FILL)
+        ok &= hs[0] == "stop" and hb[0] == "stop"
+        same_out &= os_ == ob
+        same_regs &= all(same_reg(M5.fx, rs.state.uregs[k], rb.state.uregs[k]) for k in rs.state.uregs)
+        stray |= {a for a in ws | wb if not same_word(M5, rs, rb, a) and not own(a)}
+        heard.hear(ob[0] + ob[1])
+    checks = {f"TYPE XDLY, no lamp: the calls come back to the bus ({len(seq)} blocks)": ok,
+              "TYPE XDLY, no lamp: every output word as the stock delay's": same_out,
+              "TYPE XDLY, no lamp: every register at the return as stock's": same_regs,
+              "TYPE XDLY, no lamp: every word written as stock's, but XDLY's own state words": not stray}
+    z, par, n = [0.0] * 32, seq[-1][3], XD.STOCK_WORDS // XD.CHUNK
+    silent, after, fresh = True, [], []
+    M5.m2.poke(rb.state, XP.C["cur"], 1)
+    for b in range(n + 30):
+        rb, hb, ob, _, _ = call(M5, rb, 0x56780000, z, z, par, fill=MARK if b < n else STOCK_FILL)
+        ok = hb[0] == "stop"
+        if b < n:
+            silent &= ok and all(w == 0 for w in ob[0] + ob[1])
+        else:
+            silent &= ok
+            after.extend(bf(w) for w in ob[0] + ob[1])
+    rf = M5.init_on(snap, m2mach, stock_img)
+    for b in range(30):
+        rf, _hf, of, _, _ = call(M5, rf, 0x100, z, z, par, fill=STOCK_FILL)
+        fresh.extend(bf(w) for w in of[0] + of[1])
+    peak, fresh_peak = M5.V.peak(after), M5.V.peak(fresh)       # (a NaN fails the comparison)
+    cur = M5.m2.word(rb.state, XP.C["cur"]) or 0
+    checks[f"the unit gone while TYPE XDLY played: {n} silent clearing blocks, then the stock delay on silence as a fresh "
+           "one (no old tail)"] = silent and peak <= fresh_peak and cur == 0
+    return checks, {"no lamp: stray words (first 8)": [hex(a) for a in sorted(stray)[:8]],
+                    "no lamp: words heard": repr(heard), "no lamp: the peak after the clear (build, fresh)": (peak, fresh_peak)}

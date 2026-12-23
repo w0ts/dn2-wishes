@@ -12,6 +12,7 @@ import subprocess
 import pytest
 
 from dnfw.inserts import design as D
+from test import ins_genies_host as G
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 HARNESS = r"""
@@ -105,8 +106,8 @@ def exe(tmp_path_factory):
     d = tmp_path_factory.mktemp("insc")
     (d / "h.c").write_text(HARNESS)
     out = d / "insc"
-    r = subprocess.run([cc, "-O1", "-w", "-Dsection(x)=aligned(4)", "-DINS_CELL_HOST", "-o", str(out), str(d / "h.c"),
-                        str(ROOT / "csrc" / "inserts" / "ins.c")], capture_output=True, text=True)
+    r = subprocess.run([cc, "-O1", "-w", "-Dsection(x)=aligned(4)", "-DINS_CELL_HOST", G.NO_STOP_ALL, *G.FLAGS, "-o", str(out), str(d / "h.c"),
+                        str(ROOT / "csrc" / "inserts" / "ins.c"), *G.sources(d)], capture_output=True, text=True)
     if r.returncode:
         pytest.fail(r.stderr[-2000:])
     return out
@@ -115,18 +116,18 @@ def exe(tmp_path_factory):
 SAVED = 2 * D.TRACKS                            # the records as saved: track t's INSERT 1 and the old INSERT 2 (2 t + j)
 
 
-def run_full(exe, recs: list[list[int]]) -> list[int]:
+def run_full(exe, recs: list[list[int]], env: dict | None = None) -> list[int]:
     """every number the harness prints: both areas' 116 words, the 32 records as saved, the 8 TAPE PGAIN words, the
     migrated and dropped counts"""
     text = "\n".join(str(x) for r in recs for x in r)
-    r = subprocess.run([str(exe)], input=text, capture_output=True, text=True, check=True)
+    r = subprocess.run([str(exe)], input=text, capture_output=True, text=True, check=True, env=env)
     return [int(x) for x in r.stdout.split()]
 
 
-def run(exe, recs: list[list[int]]):
+def run(exe, recs: list[list[int]], env: dict | None = None):
     """-> (the change word, area 2's magic, then both areas' 112 packed words: D.unpack(w[2:]) is the 64 records), the 32
     records as saved"""
-    v = run_full(exe, recs)
+    v = run_full(exe, recs, env)
     return v[:2] + v[2:58] + v[60:116], [v[116 + 8 * i:116 + 8 * i + 8] for i in range(SAVED)]
 
 
@@ -140,7 +141,7 @@ def expected(recs):
     for t in range(D.TRACKS):
         r = recs[2 * t]
         y = r[0] if r[0] < len(D.NAMES) else 0
-        f0 = y
+        f0 = D.field0_of(y)                                     # (2026-12-12: FILT 16 is field 0 = 16, the same number)
         if y in n:
             if used[y] < n[y]:
                 f0 = y | used[y] << D.TYPE_BITS
@@ -149,7 +150,7 @@ def expected(recs):
                 f0 = 0
         if y in (D.FUZZ, D.TAPE) and r[1] & 0x80:              # FUZZ's or TAPE's AUTO: saved in MIX's bit 7, sent in field 0's bit 4
             f0 |= D.FZ_AUTO_BIT
-        off = f0 & 0xF != 0 and r[1] & 0x7F == 0                # (2026-11-16) MIX 0: an OFF slot's record, all 0
+        off = f0 != 0 and r[1] & 0x7F == 0                      # (2026-11-16) MIX 0: an OFF slot's record, all 0
         if not off:
             out[8 * D.rec(t, 0):8 * D.rec(t, 0) + 8] = [f0, r[1] & 0x7F] + [x & 0x7F for x in r[2:8]]
     return out
@@ -189,7 +190,7 @@ def test_instances_full_after_the_last(exe):
 
 
 def test_unknown_type_is_off(exe):
-    recs = [[len(D.NAMES), 100, 1, 2, 3, 4, 5, 6]] + [[0] * 8 for _ in range(SAVED - 1)]   # (13 until JUNO)
+    recs = [[len(D.NAMES), 100, 1, 2, 3, 4, 5, 6]] + [[0] * 8 for _ in range(SAVED - 1)]   # (17 since FILT, 2026-12-12)
     w, back = run(exe, recs)
     assert D.unpack(w[2:])[0] == 0 and back[0][0] == 0
 
@@ -395,8 +396,8 @@ def test_a_type_picked_starts_at_mix_0_a_loaded_one_keeps_its_mix(tmp_path):
     (tmp_path / "ins_host.c").write_text(src.replace(line, "extern unsigned char host_track;\n#define UI_TRACK host_track"))
     (tmp_path / "h.c").write_text(TURN_HARNESS)
     out = tmp_path / "turn"
-    r = subprocess.run([cc, "-O1", "-w", "-Dsection(x)=aligned(4)", "-DINS_CELL_HOST", "-I", str(ROOT / "csrc" / "inserts"), "-o", str(out),
-                        str(tmp_path / "h.c"), str(tmp_path / "ins_host.c")], capture_output=True, text=True)
+    r = subprocess.run([cc, "-O1", "-w", "-Dsection(x)=aligned(4)", "-DINS_CELL_HOST", G.NO_STOP_ALL, *G.FLAGS, "-I", str(ROOT / "csrc" / "inserts"), "-o", str(out),
+                        str(tmp_path / "h.c"), str(tmp_path / "ins_host.c"), *G.sources(tmp_path)], capture_output=True, text=True)
     if r.returncode:
         pytest.fail(r.stderr[-2000:])
     rows = [tuple(int(x) for x in ln.split()) for ln in subprocess.run([str(out)], capture_output=True, text=True,
@@ -504,7 +505,7 @@ int main(void)
     return 0;
 }
 """
-DISTORTIONS = (D.DIST, D.FOLD, D.HARM, D.FUZZ, D.TAPE)
+DISTORTIONS = (D.DIST, D.FOLD, D.HARM, D.FUZZ, D.TAPE, D.RECT)    # (RECT: 2026-12-12, DIST's AUTO)
 
 
 @pytest.fixture(scope="module")
@@ -519,8 +520,8 @@ def auto_exe(tmp_path_factory):
     (d / "ins_host.c").write_text(src.replace(line, "extern unsigned char host_track;\n#define UI_TRACK host_track"))
     (d / "h.c").write_text(AUTO_HARNESS)
     out = d / "auto"
-    r = subprocess.run([cc, "-O1", "-w", "-Dsection(x)=aligned(4)", "-DINS_CELL_HOST", "-I", str(ROOT / "csrc" / "inserts"), "-o", str(out),
-                        str(d / "h.c"), str(d / "ins_host.c")], capture_output=True, text=True)
+    r = subprocess.run([cc, "-O1", "-w", "-Dsection(x)=aligned(4)", "-DINS_CELL_HOST", G.NO_STOP_ALL, *G.FLAGS, "-I", str(ROOT / "csrc" / "inserts"), "-o", str(out),
+                        str(d / "h.c"), str(d / "ins_host.c"), *G.sources(d)], capture_output=True, text=True)
     if r.returncode:
         pytest.fail(r.stderr[-2000:])
     return out
@@ -539,8 +540,8 @@ def auto_of(rec: list[int]) -> bool:
     return bool(rec[1] & 0x80) if rec[0] in (D.FUZZ, D.TAPE) else rec[7] > 63
 
 
-def drive(exe, cmds: list[str]) -> list[list[int]]:
-    r = subprocess.run([str(exe)], input="\n".join(cmds) + "\n", capture_output=True, text=True)
+def drive(exe, cmds: list[str], env: dict | None = None) -> list[list[int]]:
+    r = subprocess.run([str(exe)], input="\n".join(cmds) + "\n", capture_output=True, text=True, env=env)
     assert r.returncode == 0, (r.returncode, r.stderr)
     return [[int(x) for x in ln.split()[1:]] for ln in r.stdout.splitlines()]
 
@@ -552,13 +553,14 @@ def test_a_distortion_picked_starts_with_auto_off(auto_exe):
     pre = ["d", "t 3", "u 1"]
     fresh = drive(auto_exe, pre + [x for y in DISTORTIONS for x in (f"m {band_middle(y)}", "r")])
     assert [r[0] for r in fresh] == list(DISTORTIONS)
-    assert [auto_of(r) for r in fresh] == [False] * 5, fresh
+    assert [auto_of(r) for r in fresh] == [False] * len(DISTORTIONS), fresh
     on_each = [x for y in DISTORTIONS for x in (f"m {band_middle(y)}", "k 7 1", "r")]
     again = [x for y in DISTORTIONS for x in ("m 0", f"m {band_middle(y)}", "r")]
     rows = drive(auto_exe, pre + on_each + again)
-    assert [auto_of(r) for r in rows[:5]] == [True] * 5, rows[:5]        # AUTO turned ON on each (knob G right)
-    assert [r[0] for r in rows[5:]] == list(DISTORTIONS)
-    assert [auto_of(r) for r in rows[5:]] == [False] * 5, rows[5:]      # picked again: OFF
+    n = len(DISTORTIONS)
+    assert [auto_of(r) for r in rows[:n]] == [True] * n, rows[:n]        # AUTO turned ON on each (knob G right)
+    assert [r[0] for r in rows[n:]] == list(DISTORTIONS)
+    assert [auto_of(r) for r in rows[n:]] == [False] * n, rows[n:]      # picked again: OFF
     fz_tp = drive(auto_exe, pre + [f"m {band_middle(D.FUZZ)}", "k 7 1", "r", f"m {band_middle(D.TAPE)}", "r"])
     assert auto_of(fz_tp[0]) and fz_tp[1][0] == D.TAPE and not auto_of(fz_tp[1])
     for y in DISTORTIONS:                                                 # M.SEL moved inside the type's band: no pick
@@ -570,7 +572,7 @@ def test_a_saved_auto_on_stays_on_after_a_reload(auto_exe):
     """a project's AUTO ON loads ON, is sent ON and saved back ON (no conversion), and stays ON while other knobs turn"""
     recs = {D.DIST: [D.DIST, 90, 1, 2, 3, 4, 5, 127], D.FOLD: [D.FOLD, 90, 1, 2, 3, 4, 5, 127],
             D.HARM: [D.HARM, 90, 1, 2, 3, 4, 5, 127], D.FUZZ: [D.FUZZ, 0x80 | 90, 1, 2, 3, 4, 5, 6],
-            D.TAPE: [D.TAPE, 0x80 | 90, 1, 2, 3, 4, 5, 6]}
+            D.TAPE: [D.TAPE, 0x80 | 90, 1, 2, 3, 4, 5, 6], D.RECT: [D.RECT, 90, 1, 2, 3, 4, 5, 127]}
     for y, rec in recs.items():
         rows = drive(auto_exe, ["t 5", "u 1", "l 5 0 " + " ".join(map(str, rec)), "r", "w", "k 8 -3", "k 3 2", "r"])
         assert rows[0] == rec and auto_of(rows[0])
@@ -585,12 +587,12 @@ def test_func_long_push_resets_auto_to_off(auto_exe):
     default, AUTO (G, encoder 6) to OFF on every distortion; DRIV (B) to the type's DEFAULT; M.SEL (A) and MIX (H) untouched;
     no INSERT page up: not ours (0)"""
     for y in DISTORTIONS:
-        rows = drive(auto_exe, ["d", "t 2", "u 1", f"m {band_middle(y)}", "k 8 50", "k 7 1", "k 2 9", "r", "x 6", "r",
+        rows = drive(auto_exe, ["d", "t 2", "u 1", f"m {band_middle(y)}", "k 8 50", "k 7 1", "k 2 -9", "r", "x 6", "r",
                                 "x 1", "r", "x 0", "x 7", "r", "u 0", "x 6"])
         on, x6, after, x1, drv, x0, x7, last, x_off = rows
         assert auto_of(on) and x6 == [1] and not auto_of(after), (y, rows)
         assert after[1] & 0x7F == on[1] & 0x7F and after[2:7] == on[2:7]   # nothing else moved (MIX, K1..K5)
-        assert x1 == [1] and drv[2] == on[2] - 9                          # DRIV back to its default (turned +9 from it)
+        assert x1 == [1] and drv[2] == on[2] + 9                          # B back to its default (turned -9 from it)
         assert x0 == [0] and x7 == [0] and last == drv and last[1] & 0x7F == 50
         assert x_off == [0]
 
@@ -605,3 +607,199 @@ def test_func_push_on_a_two_page_insert_does_not_switch_pages(auto_exe):
         start, pushed, tapped = rows
         assert pushed[2] == start[2] + 5 and pushed[6] == start[6]        # still page 1: DRIV moved
         assert tapped[2] == pushed[2] and tapped[6] == pushed[6] + 5      # a FUNC tap: page 2
+
+
+# -- 2026-12-12 (fx-ports, docs/design/effects/fx-ports-plan.md): RECT 14, FLNG 15, FILT 16, WIDE's MODE -------------------
+
+def test_seventeen_types_in_every_table():
+    import re
+    src = (ROOT / "csrc" / "inserts" / "ins.c").read_text()
+    assert re.search(r"#define TYPES +17 ", src) and len(D.NAMES) == 17
+    for name in ("ORDER", "POS", "BUILT", "ROUTE_OK"):
+        body = re.search(name + r"\[TYPES\] = \{(.*?)\};", src, re.S).group(1)
+        assert len(re.findall(r"0x[0-9A-Fa-f]+|\d+", body)) == 17, name
+    names = re.findall(r'"([A-Z0-9]*)"', re.search(r"NAME\[TYPES\] = \{(.*?)\};", src, re.S).group(1))
+    # (2.0 stage 3 items 3 and 6, the User 2026-12-13) a genie (RECT, FLNG, FILT) has no data in the base: its lamp's
+    # description has it
+    assert {D.RECT, D.FLNG, D.FILT} <= set(D.GENIE)
+    assert names == ["" if y in D.GDESC else n if n != "GATER" else "GATR" for y, n in enumerate(D.NAMES)]
+    for g in ("RECT", "FLNG", "FILT"):
+        assert re.search(r'\{"", "", "", "", "", ""\}, +/\* ' + g + ": a genie", src), g
+    assert '{"WDTH", "TIME", "BASS", "TONE", WMODE_LABEL, ""},' in src
+    assert "{0, 0, 0, 0, 0, 0}, {0, 0, 0, 0, 0, 0}, {0, 0, 0, 0, 0, 0},   /* RECT FLNG FILT: genies" in src
+    assert "0x00, 0x00, 0x00};   /* RECT FLNG FILT: genies" in src
+    from dnfw.waverider import lampdesc as LDS
+    r, f, t = LDS.RECT, LDS.FLNG, LDS.FILT
+    assert (r.name, r.labels, r.defaults, r.route_mask, r.switch_mask) == (
+        "RECT", ("RECT", "DRIV", "TONE", "LOW", "PGAIN", "AUTO"), (127, 19, 90, 64, 64, 0), 0x1F, 0x20)
+    # (af578ecb's rows, now the descriptions: FLNG by place DLY DPTH RATE FDBK over fields DPTH DLY RATE FDBK)
+    assert (f.labels, f.defaults, f.route_mask, f.place_map[:2]) == (
+        ("DLY", "DPTH", "RATE", "FDBK", "", ""), (127, 127, 45, 64, 0, 0), 0x0F, (1, 0))
+    assert (t.labels, t.defaults, t.route_mask, t.swap_mix_always) == (
+        ("FILT", "RESO", "", "", "", ""), (64, 36, 0, 0, 0, 0), 0x03, True)
+    fxs = (ROOT / "csrc" / "fxswap" / "fxs.c").read_text()
+    assert re.search(r"#define TYPES +17 ", fxs)
+
+
+def test_the_new_types_load_send_and_save(exe):
+    """RECT, FLNG and FILT in INSERT 1 are sent as they were saved, FILT's field 0 as 16 (design.field0_of: the DSP reads
+    it back as type 16); WIDE's K5 (MODE) is saved and sent as any field; at MIX 0 each is an OFF slot's record"""
+    five = [[D.RECT, 100, 127, 19, 90, 64, 64, 127], [D.FLNG, 90, 120, 127, 45, 64, 0, 0], [D.FILT, 127, 30, 36, 0, 0, 0, 0],
+            [D.WIDE, 80, 90, 20, 40, 80, 127, 0], [D.FILT, 0, 30, 36, 0, 0, 0, 0]]
+    recs = [[0] * 8 for _ in range(SAVED)]
+    for t, r in enumerate(five):
+        recs[2 * t] = r
+    w, back = run(exe, recs)
+    got = D.unpack(w[2:])
+    sent = [got[8 * D.rec(t, 0):8 * D.rec(t, 0) + 8] for t in range(5)]
+    assert sent[:4] == five[:4] and sent[2][0] == D.field0_of(D.FILT) == 16 and D.type_of(sent[2][0]) == D.FILT
+    assert sent[4] == [0] * 8
+    assert [back[2 * t] for t in range(5)] == five
+
+
+SWAP_MAIN = r"""
+extern unsigned short ins_swamt[16][4];
+extern void ins_words_area(int a, u32 *w);
+int main(void)
+{
+    unsigned t, k, y, amt;
+    while (scanf("%u %u %u %u", &t, &k, &y, &amt) == 4) {    /* track, knob (0 BR 1 OVER 2 SRR), the pick, the amount */
+        fxs_pick[t][k] = (unsigned char)y;
+        ins_swamt[t][k] = (unsigned short)(amt << 8);
+    }
+    u32 w[116];
+    ins_words_area(0, w);
+    ins_words_area(1, w + 58);
+    for (int i = 0; i < 116; i++)
+        printf("%u\n", w[i]);
+    extern void ins_period(void);
+    extern int ins_due;
+    extern const u32 *ins_take(u32 *off);
+    for (int b = 0; b < 24; b++) {                           /* the live path: the round-robin's packets (link.c) */
+        ins_period();
+        if (ins_due) {
+            u32 off;
+            const u32 *p = ins_take(&off), *q;
+            u32 a[58];
+            for (int i = 0; i < 58; i++)
+                a[i] = p[i];
+            q = ins_take(&off);
+            if (b >= 16) {
+                for (int i = 0; i < 58; i++)
+                    printf("%u\n", a[i]);
+                for (int i = 0; i < 58; i++)
+                    printf("%u\n", q[i]);
+                return 0;
+            }
+        }
+    }
+    return 4;
+}
+"""
+
+
+@pytest.fixture(scope="module")
+def swap_exe(tmp_path_factory):
+    cc = shutil.which("cc") or shutil.which("clang") or shutil.which("gcc")
+    if not cc:
+        pytest.skip("no host C compiler")
+    d = tmp_path_factory.mktemp("insswap")
+    (d / "h.c").write_text(HARNESS.split("int main(void)")[0] + SWAP_MAIN)
+    out = d / "swap"
+    r = subprocess.run([cc, "-O1", "-w", "-Dsection(x)=aligned(4)", "-DINS_CELL_HOST", G.NO_STOP_ALL, *G.FLAGS, "-o", str(out), str(d / "h.c"),
+                        str(ROOT / "csrc" / "inserts" / "ins.c"), *G.sources(d)], capture_output=True, text=True)
+    if r.returncode:
+        pytest.fail(r.stderr[-2000:])
+    return out
+
+
+def test_the_swap_records_of_rect_flng_filt(swap_exe):
+    """FX 1/3's swaps (ins.c swap_fields / swap_words, the same in ins_words_area and the live packets): RECT K1 the amount,
+    AUTO on (K6 127), PGAIN 64, the rest DEFAULT, MIX 127 (0 at amount 0); FLNG K1 the amount (DPTH), DLY 127 RATE 45
+    FDBK 64, MIX as RECT's; FILT K1 the amount, RESO 36, field 0 16, MIX 127 at every amount (0 the low-pass closed)"""
+    picks = [(0, 0, D.RECT, 90), (0, 1, D.RECT, 0), (1, 0, D.FLNG, 70), (1, 2, D.FLNG, 0), (2, 0, D.FILT, 0),
+             (2, 1, D.FILT, 64), (9, 2, D.FILT, 127)]
+    text = "\n".join(" ".join(map(str, p)) for p in picks)
+    v = [int(x) for x in subprocess.run([str(swap_exe)], input=text, capture_output=True, text=True,
+                                        check=True).stdout.split()]
+    words, live = v[:116], v[116:]
+    want = {D.RECT: lambda a: [D.RECT, 127 if a else 0, a, 19, 90, 64, 64, 127],
+            D.FLNG: lambda a: [D.FLNG, 127 if a else 0, a, 127, 45, 64, 0, 0],
+            D.FILT: lambda a: [16, 127, a, 36, 0, 0, 0, 0]}
+    for w in (words, live):
+        table = D.unpack(w[2:58] + w[60:116])
+        for t, k, y, a in picks:
+            r = D.rec(t, 1 + k)
+            assert table[8 * r:8 * r + 8] == want[y](a), (t, k, y, a)
+
+
+def test_wide_mode_is_a_switch_and_resets_to_haas(auto_exe):
+    """WIDE's K5 (MODE, place F, knob code 6): a turn right 127 (AP), left 0 (HAAS), as AUTO; FUNC + long push (place 5)
+    back to HAAS; a WIDE saved before (K5 0) loads as HAAS"""
+    wide = [D.WIDE, 90, 90, 20, 40, 80, 0, 0]
+    rows = drive(auto_exe, ["t 4", "u 1", "l 4 0 " + " ".join(map(str, wide)), "r", "k 6 1", "r", "k 6 -1", "r",
+                            "k 6 3", "r", "x 5", "r"])
+    loaded, right, left, again, x5, reset = rows
+    assert loaded == wide
+    assert right[6] == 127 and left[6] == 0 and again[6] == 127
+    assert x5 == [1] and reset[6] == 0 and reset[2:6] == wide[2:6]
+
+
+def test_flng_page_shows_dly_first(auto_exe):
+    """FLNG's page: B DLY (field 1), C DPTH (field 0, the swap's knob), D RATE, E FDBK, F and G empty; a pick starts at MIX
+    0 with its DEFAULT"""
+    rows = drive(auto_exe, ["d", "t 6", "u 1", f"m {band_middle(D.FLNG)}", "r", "k 2 -5", "k 3 -7", "k 4 2", "k 5 1",
+                            "k 6 9", "k 7 9", "r"])
+    picked, turned = rows
+    assert picked == [D.FLNG, 0, 127, 127, 45, 64, 0, 0]
+    assert turned == [D.FLNG, 0, 120, 122, 47, 65, 0, 0]
+    filt = drive(auto_exe, ["d", "t 6", "u 1", f"m {band_middle(D.FILT)}", "r", "k 2 -10", "k 3 4", "k 4 9", "r"])
+    assert filt == [[D.FILT, 0, 64, 36, 0, 0, 0, 0], [D.FILT, 0, 54, 40, 0, 0, 0, 0]]
+
+
+# -- (2.0 stage 3 item 3, the User 2026-12-13) RECT is a genie: its page and lists from its lamp's description -------------
+
+def test_rect_without_its_lamp_is_kept_as_loaded_and_sent_off(exe):
+    """no lamp: a slot holding RECT is sent as OFF (all eight fields 0, even at MIX > 0) and saved back byte for byte (its
+    MIX byte's and knobs' bit 7 too), as the machine-type rule; with the lamp it is sent as saved"""
+    rect = [D.RECT, 0x80 | 100, 127, 0x80 | 19, 90, 64, 64, 127]
+    recs = [[0] * 8 for _ in range(SAVED)]
+    recs[2 * 3] = rect
+    w, back = run(exe, recs, G.no_lamp())
+    got = D.unpack(w[2:])
+    assert got[8 * D.rec(3, 0):8 * D.rec(3, 0) + 8] == [0] * 8
+    assert back[2 * 3] == rect
+    w, back = run(exe, recs)
+    got = D.unpack(w[2:])
+    assert got[8 * D.rec(3, 0):8 * D.rec(3, 0) + 8] == [D.RECT, 100, 127, 19, 90, 64, 64, 127]
+
+
+def test_rect_is_listed_only_with_its_lamp(auto_exe):
+    """M.SEL turned over its whole range: every type but the genies (RECT; item 6 FLNG, FILT) without the lamp, every
+    type with it"""
+    sweep = ["d", "t 2", "u 1"] + [x for v in range(128) for x in (f"m {v}", "r")]
+    without = {r[0] for r in drive(auto_exe, sweep, G.no_lamp())}
+    assert without == set(range(len(D.NAMES))) - set(D.GENIE)
+    assert {r[0] for r in drive(auto_exe, sweep)} == set(range(len(D.NAMES)))
+
+
+def test_rect_picked_takes_its_lamps_defaults(auto_exe):
+    """RECT picked (its band, with the lamp): its knobs are the description's defaults, AUTO off, MIX 0 (a pick)"""
+    from dnfw.waverider import lampdesc as LDS
+    sweep = ["d", "t 5", "u 1"] + [x for v in range(128) for x in (f"m {v}", "r")]
+    rows = [r for r in drive(auto_exe, sweep) if r[0] == D.RECT]
+    assert rows and rows[0][1] == 0 and rows[0][2:] == list(LDS.RECT.defaults)
+
+
+def test_a_held_rect_swap_without_its_lamp_is_off(swap_exe):
+    """FX 1/3's swap picked RECT with no lamp: its record OFF (all 0) at every amount; with the lamp, as before"""
+    picks = [(0, 0, D.RECT, 90), (4, 2, D.RECT, 0)]
+    text = "\n".join(" ".join(map(str, p)) for p in picks)
+    env = G.no_lamp()
+    v = [int(x) for x in subprocess.run([str(swap_exe)], input=text, capture_output=True, text=True, check=True,
+                                        env=env).stdout.split()]
+    for w in (v[:116], v[116:]):
+        table = D.unpack(w[2:58] + w[60:116])
+        for t, k, _y, _a in picks:
+            r = D.rec(t, 1 + k)
+            assert table[8 * r:8 * r + 8] == [0] * 8, (t, k)

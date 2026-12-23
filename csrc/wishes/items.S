@@ -23,6 +23,7 @@
 #define PAT_LOAD 0x400DE85E
 #define PAT_SAVE 0x400DE9B2
 #define SONG_LOAD 0x400DEC52
+#define SONG_ROWS 99                  /* rows a stored and a live song hold (songguard.py) */
 #define SONG_SAVE 0x400DEDB8
 #define PS_LOAD 0x400DF58C
 #define PS_SAVE 0x400DF89E
@@ -98,8 +99,13 @@ wish_song_load_stub:
         addq.l  #8, %sp
         movem.l (%sp), %d0-%d1/%a0-%a1
         lea     16(%sp), %sp
-        move.l  3679(%a2), %d1
-        clr.l   %d0
+        move.l  3679(%a2), %d1          | the song's row count, copied from the stored song: the loop's bound
+        moveq   #SONG_ROWS, %d0         | (2026-12-18) stock never checks it: a damaged project (21,503 rows, 2026-09-26)
+        cmp.l   %d0, %d1                | overwrote RAM here. Above 99, or negative: an empty song, as songguard.py's
+        bls.s   1f                      | (1.11), in the live song too, so that a save does not carry it on
+        clr.l   %d1
+        move.l  %d1, 3679(%a2)
+1:      clr.l   %d0
         jmp     SONG_LOAD + 6
 
         .globl  wish_song_save_stub

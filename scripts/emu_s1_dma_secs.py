@@ -93,9 +93,15 @@ class Rig:
         return self._call(self.m, self.sym[name], *args, limit=400_000_000)
 
 
-def send(r: Rig, rep, seq: int, cmd: int, args: bytes = b""):
+# END's wait, as emu_multitone_rx.py's install gives it. The fast stepper charges 3.87 instructions a translated block,
+# and the translator makes every instruction a block of its own in a page's last 32 bytes: 1.2.1's CRC loop
+# (0x47f02fe0) lies there, so the same 90,839,499 kernel instructions were charged 343 M, not 38 M (2026-12-18)
+END_BUDGET = 2_000_000_000
+
+
+def send(r: Rig, rep, seq: int, cmd: int, args: bytes = b"", budget: int = 120_000_000):
     """one 7D 03 request through stock's receive -> (sub, seq, cmd, status, data) of its reply, or None"""
-    got, _ = r.link.send(RX.mt_request(seq, cmd, args), step=250_000)
+    got, _ = r.link.send(RX.mt_request(seq, cmd, args), budget=budget, step=250_000)
     mine = [d for d in (RX.mt_decode(g) for g in got) if d and "status" in d and d.get("seq") == seq]
     return (3, seq, mine[0]["cmd"] & 0x7F, mine[0]["status"], mine[0]["data"]) if len(mine) == 1 else None
 
@@ -142,7 +148,7 @@ def install(r, card, reads, rows, rep):
             if last is None or last[3] != 0:
                 break
         w = last
-        e = send(r, rep, seq + 1, RX.END)
+        e = send(r, rep, seq + 1, RX.END, budget=END_BUDGET)
         got = c.check(len(payload) // 512)
         first = 0x4D8000 + XP.INSTALL_SLOT * 0x4000 + 1             # the payload's first sector (guestrx.c read_back)
         back = [g for g in got if first <= g[0] < first + (len(payload) + 511) // 512]

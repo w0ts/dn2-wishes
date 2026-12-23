@@ -64,7 +64,7 @@ def test_the_new_room_is_free_zero_and_inside_the_region():
     n = len(dsp.objects()["trackbuf"])
     assert dsp.TRACKBUF_CODE_DM + n + 64 <= dsp.TRACKAUX_DM
     assert dsp.PING_CODE_DM + len(dsp.objects()["ping"]) + 64 <= dsp.TRACKBUF_CODE_DM
-    assert len(dsp.objects()["entry_mark"]) <= dsp.LOOKUP16_DM - 4 - dsp.EMARK_DM
+    assert len(dsp.objects()["entry_mark"]) <= dsp.SMP_STATE_DM - dsp.EMARK_DM
     for _, at, payload in dsp.spans():
         if at - dsp.LOAD_ALIAS == dsp.TRACKAUX_DM:
             assert not any(payload[:dsp.TRACKAUX_BYTES + dsp.TRACKBUF_BYTES])

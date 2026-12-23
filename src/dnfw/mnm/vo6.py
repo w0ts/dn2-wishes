@@ -29,8 +29,8 @@ rested (its sound died away after the DN2's AMP) starts its next note at 0 (REST
 State (S): the envelopes' words (x31..x40, y31..y40), the consonant (x54) and the trill
 (y54, x55, y55), the pulse phase, the ring position, the noise words, the frozen formants and
 pitch (x49.., y51: the pre-delay's), the resonators', biquads' and ramps' states (floats), the
-level follower, the AMP level. The pulse ring (64 floats): the slot's delay area
-(dnfw.md.core.delay_base). Parameters: VOC1 VOC2 V-SW VOIC CONS CLEN CVOL TUNE.
+level follower, the AMP level. The pulse ring (64 floats): the slot's own
+(dnfw.md.core.ring_base; until 2026-12-18 in its P-I delay area). Parameters: VOC1 VOC2 V-SW VOIC CONS CLEN CVOL TUNE.
 """
 
 from __future__ import annotations
@@ -196,8 +196,8 @@ def init(p: Prog, L: C.Layout) -> None:
     per = X.vo6_period(0x64)
     setk(p, "zp", per >> 24)
     setk(p, "zq", per & M24)
-    # the ring, in the slot's delay area
-    K.delay_base(p, L.md, 0)
+    # the ring (its own since 2026-12-18: md.core.ring_base)
+    K.ring_base(p, L.md, 0)
     p.seti(5, 0)
     p.iconst(6, 0)
     p.loop(_a(L, "n1"), 64, lambda: p.stpost(5, 6))
@@ -394,7 +394,7 @@ def _ring_addr(p: Prog, L: C.Layout, d: int, r: int) -> None:
 def _pulses(p: Prog, L: C.Layout) -> None:
     """The ring moves on 16, the 16 behind it cleared; every pulse due in this block (phase
     <= 16 samples) adds the 32-tap shape at its position and fraction."""
-    K.delay_base(p, L.md, 0)
+    K.ring_base(p, L.md, 0)
     p.st(_a(L, "rb"), 0)
     ls(p, 1, "rp")
     addk(p, 1, 1, 16)

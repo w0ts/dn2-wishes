@@ -14,11 +14,17 @@ from test.web_site import ROOT, build_site, run_check, served
 WEB = ROOT / "site"
 
 
+# The one Multitone page a Wishes page may link: its step-by-step guide (installing into slots fits the one mode;
+# the User, 2026-12-21: "Allow that link").
+MT_GUIDE = "https://w0ts.github.io/multitone/guide.html"
+
+
 def test_no_page_source_flashes_or_links_multitone():
     for page in ("builder.html", "manager.html", "help.html", "presets.html"):
         html = (WEB / page).read_text(encoding="utf-8")
         assert "wishes-flash.js" not in html and "wishes-mtflag.js" not in html and "data-mt-box" not in html, page
-        assert 'href="multitone.html"' not in html and "w0ts.github.io/multitone/" not in html, page
+        assert 'href="multitone.html"' not in html, page
+        assert "w0ts.github.io/multitone/" not in html.replace(MT_GUIDE, ""), page
     assert not (WEB / "wishes-mtflag.js").exists()
     assert "wishes-flash.js" not in (ROOT / "scripts" / "make_site.sh").read_text()
 

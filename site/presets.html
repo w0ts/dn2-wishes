@@ -44,6 +44,12 @@ details { font-size: var(--fs-2); } details ul { margin: var(--sp-1) 0 0; paddin
   </ol>
   </section>
 
+  <section id="banksSec" hidden>
+  <h2>As on the Digitone II: bank A synths, bank B drums</h2>
+  <p class="note">The same presets laid out as two +Drive banks, each file named by its slot (<span class="mono">A001 NAME</span>): send a bank's files to that bank in Transfer to get the same numbers.</p>
+  <div id="banks"></div>
+  </section>
+
   <section id="setsSec" hidden>
   <h2>The presets</h2>
   <div id="sets"></div>
@@ -55,16 +61,27 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;"
 const href = p => "presets/" + String(p).split("/").map(encodeURIComponent).join("/");
 const size = n => n >= 1024 ? (n / 1024).toFixed(1) + " KB" : n + " B";
 
+// presets.json (scripts/presets_zip.py): [every set, each set..., each DN2 bank (with "bank")]
+const zipLink = r => `<a href="${href(r.zip)}" download>${esc(r.zip)}</a> <span class="note">${r.count} presets, ${size(r.bytes)}, <span class="mono">sha256 ${esc(r.sha256)}</span></span>`;
+
 function set(r) {
   return `<h3>${esc(r.title)} <span class="note">${esc(r.what)}</span></h3>
+    <p>${zipLink(r)}</p>
     <p>${r.presets.map(p => `<a href="${href(p.file)}" download>${esc(p.name)}</a>`).join(" · ")}</p>`;
 }
 
-fetch("presets/presets.json", { cache: "no-cache" }).then(r => r.ok ? r.json() : Promise.reject(r.status)).then(e => {
-  if (!e || !e.zip || !Array.isArray(e.sets) || !e.sets.length) throw new Error("empty");
-  document.getElementById("dl").innerHTML = `<a class="button" href="${href(e.zip)}" download>Download all ${e.count} presets (${size(e.bytes)})</a>
-    <span class="note mono">sha256 ${esc(e.sha256)}</span>`;
-  document.getElementById("sets").innerHTML = e.sets.map(set).join("");
+function bank(r) {
+  return `<h3>${esc(r.title)} <span class="note">${esc(r.what)}</span></h3><p>${zipLink(r)}</p>`;
+}
+
+fetch("presets/presets.json", { cache: "no-cache" }).then(r => r.ok ? r.json() : Promise.reject(r.status)).then(list => {
+  if (!Array.isArray(list) || list.length < 2 || !list[0].zip) throw new Error("empty");
+  const [all, ...rest] = list;
+  document.getElementById("dl").innerHTML = `<a class="button" href="${href(all.zip)}" download>Download all ${all.count} presets (${size(all.bytes)})</a>
+    <span class="note mono">sha256 ${esc(all.sha256)}</span>`;
+  document.getElementById("banks").innerHTML = rest.filter(r => r.bank).map(bank).join("");
+  document.getElementById("banksSec").hidden = !rest.some(r => r.bank);
+  document.getElementById("sets").innerHTML = rest.filter(r => !r.bank).map(set).join("");
   document.getElementById("setsSec").hidden = false;
 }).catch(() => {
   document.getElementById("state").textContent = "The list could not be loaded. The presets are also in the repository's presets folder.";

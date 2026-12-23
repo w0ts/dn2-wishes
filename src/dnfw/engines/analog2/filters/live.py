@@ -61,10 +61,12 @@ class Image:
         self._half(P.FTYPE, track, cf_type)
 
     def record(self, track: int, **vals: float) -> None:
-        """the track's record floats by name: mode1 freq res mode2 atk dec frq2 res2 env key"""
+        """the track's record floats by name: mode1 freq res atk dec env key (and mode2 frq2 res2: the second filter's
+        places until 2026-12-20, P.OLD_SECOND, written where an old sound has them, read by nothing)"""
         rec = P.RECORDS + P.RECORD_STRIDE * track
         for name, v in vals.items():
-            self.mem.put(rec + getattr(P, "R_" + name.upper()), bits(v))
+            off = P.OLD_SECOND[name] if name in P.OLD_SECOND else getattr(P, "R_" + name.upper())
+            self.mem.put(rec + off, bits(v))
 
     def note(self, track: int, semis: float) -> None:
         self.mem.put(P.NOTES + 4 * track, bits(semis))

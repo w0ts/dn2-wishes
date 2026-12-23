@@ -21,19 +21,43 @@ L1 = (dsp.REGION[0], dsp.DM_CACHE_16K)            # our L1 room: REGION and the 
 L2 = (dsp.L2_IMAGE_END, dsp.L2_NOCACHE)           # L2 above the stock image, below the non-cacheable window
 L1B2 = (0x300000, 0x31C000)                       # 2026-11-16: L1 block 2 below its PM cache (nothing stock's loaded)
 
+
+def _pool_a_claims() -> list[tuple]:
+    """the stock FX allotment's claims: opt-stock's hot state and perc-layout 2a while stockfx is on; (2.0 load on use)
+    with stockfx off, ldr2 and the pool's block A there instead (dnfw.waverider.lou.POOL_A), and with the md lamp
+    (dnfw.waverider.mdgenie: perc2a retired) block A runs on over perc2a's former span"""
+    from dnfw.waverider import lou, stockfx
+    perc2a = ("perc-layout 2a: PERC's event-only code", 0x2009B400, 0x200A0000, ("dnfw.waverider.dsp", "dnfw.perc"), True)
+    if stockfx.ENABLED:
+        return [("opt-stock: the send FX' hot state", 0x20098400, 0x2009B400,
+                 ("dnfw.waverider.dsp", "dnfw.waverider.stockfx", "dnfw.fx"), True), perc2a]
+    lo, hi = lou.POOL_A
+    over_perc2a = hi > perc2a[1]
+    a = ("2.0 load on use: ldr2 and the pool's block A (stock FX's allotment, stockfx off"
+         + ("; and perc2a's former span, the md lamp's room)" if over_perc2a else ")"), lo, hi,
+         ("dnfw.waverider.lou", "dnfw.waverider.loader", "dnfw.waverider.storeprobe", "dnfw.waverider.dsp",
+          "dnfw.waverider.stockfx", "dnfw.fx", *(("dnfw.perc",) if over_perc2a else ())), True)
+    return [a] if over_perc2a else [a, perc2a]
+
+
 # (name, lo, hi, owners, spans): owners are module names (any constant of theirs may lie inside) or, for
 # dnfw.waverider.dsp, "dnfw.waverider.dsp.NAME" (that constant only); spans: dsp.py may load a span starting here
 CLAIMS = [
     # L1 block 2 (2026-11-16; 0x300000..0x301A80 is the SHARC runner harness's frame, never in a build)
-    ("the P-I delay lines (and VO-6's ring), 16 slots x 6 KB", 0x302000, 0x31A000,
+    # (2026-12-18: MACHINEDRUM's lamp's area, in lou.L1_POOL; VO-6's ring has its own place, block 1 below)
+    ("the P-I delay lines, 16 slots x 6 KB", 0x302000, 0x31A000,
      ("dnfw.waverider.dsp.MD_DELAY_L1", "dnfw.waverider.dsp.MD_DELAY_L1_END"), False),
+    ("VO-6's pulse rings, 16 slots x 256 B", 0x2EB000, 0x2EC000, ("dnfw.waverider.dsp.VO6_RING_DM",), False),
     # 2026-11-22: FILTER 2 (dnfw.filter2): its state, PAR input, scratch and save area (2026-11-23: its code left for
     # L2, below; 0x31A000..0x31B000 free)
     # 2026-11-28 (four slots): the inserts' per-record state; 2026-11-29 (swap-fast): a slot's block in L1 and PRE_TAB
     ("the inserts' state, a slot's block, PRE_TAB", 0x31A000, 0x31A8C0, ("dnfw.inserts.program",), True),
     # 2026-12-07 (fix5auto): a fresh instance's first pass: a copy of the block (32 floats)
     ("the inserts' fresh-pass scratch, XBUF", 0x31A8C0, 0x31A940, ("dnfw.inserts.program",), True),
-    ("FILTER 2's data", 0x31B000, 0x31C000, ("dnfw.filter2.design", "dnfw.filter2.program"), True),
+    # (the 2.0 + upstream v1.09 merge, 2026-12-17) FILTER 2's data to the most it may grow to (filter2.design RUN_END
+    # 0x31BC2C), then upstream v1.08's fast PCM reader's scratch (rows, ticks, flag: 964 B; upstream's 0x2E0200 is mbx.asm's)
+    ("FILTER 2's data", 0x31B000, 0x31BC30, ("dnfw.filter2.design", "dnfw.filter2.program"), True),
+    ("the fast PCM reader's scratch (upstream v1.08)", 0x31BC30, 0x31C000, ("dnfw.sampler.program",), False),
     # L1 block 1, REGION
     ("a2f state", 0x2DD600, 0x2DDE00, ("dnfw.engines.analog2.filters.program", "dnfw.waverider.dsp.A2F_STATE_DM"), True),
     ("save area, PERC scratch, guard, idle", 0x2DDE00, 0x2DE180,
@@ -42,16 +66,24 @@ CLAIMS = [
       # 2026-11-21: block_count.asm's block count (its own word, 0x2de118, written there each block); the MD voices
       # read it (dnfw.md.voice, live note-start knobs 7155f643)
       "dnfw.md.core.BLOCKS_WORD",
+      # 2026-12-19 (claude/rift10): RIFT's machines read the same words under DN2-Rift's names: the block count, and the frame
+      # guard's mark and limit (test_rift_deadline holds each equal to ours; none writes them)
+      "dnfw.rift.walk.BLOCKS", "dnfw.rift.contact.program.BLOCKS", "dnfw.rift.chorus.program.BLOCKS",
+      "dnfw.rift.perc.guard.BLOCKS", "dnfw.rift.perc.guard.MARK0", "dnfw.rift.perc.guard.LIMIT", "dnfw.rift.perc.guard.HARD",
       # 2026-11-28: the debug monitor's DSP mailbox keeps its saves and the last request served in 0x2de150..0x2de164 (dnfw.waverider.mbx)
       "dnfw.waverider.mbx.SAVE_R9", "dnfw.waverider.mbx.SAVE_R10", "dnfw.waverider.mbx.SAVE_I0", "dnfw.waverider.mbx.SAVE_I1",
-      "dnfw.waverider.mbx.SAVE_R11", "dnfw.waverider.mbx.LAST"), True),
+      "dnfw.waverider.mbx.SAVE_R11", "dnfw.waverider.mbx.LAST",
+      # 2.0 on-demand probe (claude/dsp-ondemand): its gate's state and last sum in 0x2de168..0x2de170 (dnfw.waverider.ldprobe)
+      "dnfw.waverider.ldprobe.ST", "dnfw.waverider.ldprobe.CHK", "dnfw.waverider.ldprobe.CNT",
+      "dnfw.waverider.ldprobe.GO_LAST", "dnfw.waverider.ldprobe.CALLS",
+      # 2.0 loader, stage 2 (claude/dsp-ondemand): the same six words, once the probe is off (dnfw.waverider.loader)
+      "dnfw.waverider.loader.ZW"), True),
     ("PERC state", 0x2DE180, 0x2DEA00, ("dnfw.waverider.dsp.PERC_STATE_DM",), True),
     ("idle_load code", 0x2DEA00, 0x2DEB80, ("dnfw.waverider.dsp.IDLE_DM",), True),
     # 1.1.1 (upstream v1.05, audit F28): page_slip.asm in idle_load's old padding (upstream's 0x2ded80 is entry_mark's)
     ("page_slip code", 0x2DEB80, 0x2DEC00, ("dnfw.waverider.dsp.SLIP_DM",), True),
     ("block_count code", 0x2DEC00, 0x2DED00, ("dnfw.waverider.dsp.COUNT_DM",), True),
     ("entry_mark code", 0x2DED00, 0x2DEE00, ("dnfw.waverider.dsp.EMARK_DM",), True),
-    ("machine lookup", 0x2DEE00, 0x2DEF00, ("dnfw.waverider.dsp.LOOKUP16_DM",), True),
     ("sample machines' state", 0x2DEF00, 0x2DF700, ("dnfw.waverider.dsp.SMP_STATE_DM",), True),
     ("sample machines' scratch", 0x2DF700, 0x2DF800,     # v0.52 merge: the recorder's GAIN words rgain/rgfac too
      ("dnfw.waverider.dsp.SMP_SCRATCH_DM", "dnfw.waverider.dsp.REC_GAIN_DM", "dnfw.sampler.machines"), True),
@@ -68,12 +100,15 @@ CLAIMS = [
      ("dnfw.waverider.mbx", "dnfw.waverider.dsp.MBX_DM",
       # 2026-12-12: the answer's units, DUE and register staging, out of the link's receive buffer (sampler.machines)
       "dnfw.waverider.dsp.MBX_DATA_DM", "dnfw.sampler.machines.MBX_UNITS", "dnfw.sampler.machines.MBX_DUE",
-      "dnfw.sampler.machines.MBX_RAW"), True),
+      "dnfw.sampler.machines.MBX_RAW", "dnfw.waverider.ldprobe.STAGE0"), True),
     ("ping code (the shared tail) + its 128 B", 0x2E0500, 0x2E0640, ("dnfw.waverider.dsp.PING_CODE_DM",), True),
     ("F1: opt-synths' PERC exp2 copy", 0x2E0640, 0x2E0E44, ("dnfw.waverider.dsp.PERC_EXP2_DM",), True),
     ("F1: ANALOG 2's PARA chords (plaits16; main, the arbiter, 2026-11-15; one voice, F1's tail, 2026-11-16)",
-     0x2E0E44, 0x2E1000,
+     0x2E0E44, 0x2E0F40,
      ("dnfw.engines.analog2.para", "dnfw.waverider.dsp.PARA_DM"), False),
+    # 2026-12-21: F1's free tail after PARA's words (0x2E0F34): the cue output's words (OUT = HP MIX, sampler.program.cue_out)
+    ("F1: the cue output's words (the cue screen's OUT; wr_pvmix's cue_out)", 0x2E0F40, 0x2E1000,
+     ("dnfw.sampler.machines.CUEOUT_DM", "dnfw.sampler.program"), False),
     ("trackbuf code + its 128 B", 0x2E1000, 0x2E1200, ("dnfw.waverider.dsp.TRACKBUF_CODE_DM",), True),
     ("F2: opt-mnm's DPRO interp table", 0x2E1200, 0x2E1700, ("dnfw.mnm", "dnfw.waverider.dsp"), True),
     ("F2: the inserts' per-type skip counts, each pass's room (opt-host, round 13)", 0x2E1700, 0x2E1750,
@@ -89,15 +124,17 @@ CLAIMS = [
      ("dnfw.waverider.dsp.TRACKAUX_DM", "dnfw.waverider.dsp.TRACKBUF_DM"), True),
     ("F4: SIMD voice pairs' words and snapshots (the arbiter, 2026-11-12)", 0x2E2500, 0x2E3000,
      ("dnfw.perc.pairs",), True),
-    ("the inserts' state", 0x2E3000, 0x2E3A40, ("dnfw.inserts.program", "dnfw.inserts.design",
+    ("the inserts' state", 0x2E3000, 0x2E3A80, ("dnfw.inserts.program", "dnfw.inserts.design",
                                                  "dnfw.waverider.dsp.INS_STATE_DM"), True),
-    ("the stereo inserts' state", 0x2E3A40, 0x2E4050, ("dnfw.inserts.post", "dnfw.waverider.dsp.POST_STATE_DM"), True),
+    ("the stereo inserts' state", 0x2E3A80, 0x2E4050, ("dnfw.inserts.post", "dnfw.waverider.dsp.POST_STATE_DM"), True),
     ("the bus FDN8 instances' stores (run time)", 0x2E4050, 0x2E4C70, ("dnfw.inserts.bus",), False),
     # 2026-11-22 (HALF): TRANSIENT, FDN8's block only, written before read (dnfw.fdn8.stages: X S F, program.BUF_L1;
     # XDLY's x / xb, xdly.program._xx, borrow them while XDLY runs; HALF's decimator sums and output in F / S)
     ("FDN8's block buffers (transient)", 0x2E4C70, 0x2E5170, ("dnfw.fdn8", "dnfw.xdly"), False),
+    ("machine lookup (96 types; 0x2DEE00 until 2026-12-18)", 0x2E5200, 0x2E5400,
+     ("dnfw.waverider.dsp.WIDE_LOOKUP_DM", "dnfw.waverider.dsp.LOOKUP16_DM"), True),
     ("the Monomachine render scratch (opt-inserts: IN transient in the post pass)", 0x2E5400, 0x2E6100,
-     ("dnfw.waverider.dsp.MNM_RENDER_DM", "dnfw.inserts.post", "dnfw.inserts.bus", "dnfw.sampler.program"), False),   # post.LINE, bus.UNIT_L1, the circular-buffer probe's PROBE_BUF (read only)
+     ("dnfw.waverider.dsp.MNM_RENDER_DM", "dnfw.waverider.dsp.SMP_FAST_DM", "dnfw.inserts.post", "dnfw.inserts.bus", "dnfw.sampler.program"), False),   # post.LINE, bus.UNIT_L1, the circular-buffer probe's PROBE_BUF (read only)
     ("TB303's constants table KTAB (opt-synths, 2026-11-12)", 0x2E6100, 0x2E6300,
      ("dnfw.engines.tb303.tb303_sched", "dnfw.waverider.dsp.TB303_KTAB_DM"), True),
     ("FDN8 state", 0x2E6400, 0x2E6B2C, ("dnfw.fdn8.program", "dnfw.waverider.dsp.FDN8_STATE_DM"), True),
@@ -111,20 +148,25 @@ CLAIMS = [
      ("dnfw.filter2.design", "dnfw.waverider.dsp.L2_LOW"), True),
     # opt-stock: the stock delay's control words and the chorus's state, moved from DDR 0x80459130 (5,532 B, FX_L2;
     # CHORUS_L2 inside it); the rest of the allotment reserved for the reverb's hot words
-    ("opt-stock: the send FX' hot state", 0x20098400, 0x2009B400,
-     ("dnfw.waverider.dsp", "dnfw.waverider.stockfx", "dnfw.fx"), True),
-    ("perc-layout 2a: PERC's event-only code", 0x2009B400, 0x200A0000, ("dnfw.waverider.dsp", "dnfw.perc"), True),
+    *_pool_a_claims(),
     ("opt-samples", 0x200A0000, 0x200A1800, ("dnfw.sampler", "dnfw.waverider.dsp"), True),
-    ("juno-chorus: jsend.asm", 0x200A1800, 0x200A2800, ("dnfw.waverider.dsp", "dnfw.inserts"), True),
-    ("perc-layout 2b: init bodies", 0x200A2800, 0x200A4000, ("dnfw.waverider.dsp", "dnfw.perc"), True),
+    # 2026-12-20 (the 2.0 + upstream v1.12 merge): park.asm's code, then its state, in JSEND's old span (jsend.asm: block C's top)
+    ("park.asm and its state (upstream v1.12, audit F48)", 0x200A1800, 0x200A2800,
+     ("dnfw.waverider.dsp.PARK_L2_LOAD", "dnfw.waverider.dsp.PARK_STATE_L2"), True),
+    ("perc-layout 2b: init bodies", 0x200A2800, 0x200A3100, ("dnfw.waverider.dsp", "dnfw.perc"), True),
+    # (the 2.0 + fdn8clear merge, 2026-12-17) XDLY's host in perc2b's unused tail, FDN8's span grown in its place
+    ("xdly.asm", 0x200A3100, 0x200A3500, ("dnfw.waverider.dsp.XDLY_L2_LOAD",), True),
+    ("rift.asm (the RIFT walk, from perc2b's tail; 2026-12-18: + 0x80 for the wide types' table, + 0x180 for the guard's floors and steal; 2026-12-19: + 0x200 for its fades, + 0x100 for the asks, + 0x200 for JUNCTION's by its panel)", 0x200A3500, 0x200A4000, ("dnfw.waverider.dsp",), True),
     # 2026-11-14: lever 5's FDN8 diffusers (send + bus 0, persistent delay state) are the Monomachine scratch's first
     # 0x2550 bytes: a claim of their own, so nothing else lands there (opt-md's P-I tables once did); the scratch's
     # base constants name the span, its words start at +0x2FC0
     ("lever 5: the FDN8 diffusers (send, bus 0), in the Monomachine L2 scratch's span", 0x200A4000, 0x200A6550,
      ("dnfw.fdn8.program", "dnfw.waverider.dsp.MNM_SCRATCH_L2", "dnfw.perc.program.MNM_SCRATCH",
-      "dnfw.perc.fresh.SCRATCH"), True),        # (2026-11-26: the frame guard names the scratch's base too)
+      "dnfw.perc.fresh.SCRATCH",
+      "dnfw.rift.perc.program.MNM_SCRATCH"), True),   # (2.0: RIFT's shim of ours, test_rift_shims holds it equal)        # (2026-11-26: the frame guard names the scratch's base too)
     ("the Monomachine L2 scratch (the voices' bookkeeping, the inserts' aux words)", 0x200A6550, 0x200A8000,
-     ("dnfw.perc.program", "dnfw.inserts.design.POST_AUX_L2",
+     ("dnfw.perc.program", "dnfw.rift.perc.program.ORDER",      # (2.0: RIFT's shim of our ORDER)
+      "dnfw.inserts.design.POST_AUX_L2",
       "dnfw.inserts.design.POST_GW_L2", "dnfw.inserts.design.POST_AUX_END",
       "dnfw.perc.fresh"), False),               # (2026-11-26: the frame guard's words, FRESH_OFF: dsp.regions holds them)
     ("the DPRO tables", 0x200A8000, 0x200A9000, ("dnfw.waverider.dsp.MNM_DT_L2",), True),
@@ -134,42 +176,48 @@ CLAIMS = [
     # 2026-11-20 (claude/drum-ampsw): the gap after PI-RS's table (unclaimed until then)
     ("ampsw.asm (AMP ON/OFF's hooks)", 0x200A9C90, 0x200AA000,
      ("dnfw.waverider.ampsw", "dnfw.waverider.dsp.AMPSW_L2_LOAD"), True),
-    ("fdn8.asm", 0x200AA000, 0x200AD600, ("dnfw.waverider.dsp.FDN8_L2_LOAD",), True),   # (2026-11-22: + XDLY's old span)
-    ("inserts.asm", 0x200AD600, 0x200AFE90, ("dnfw.waverider.dsp.INS_L2_LOAD",), True),
-    ("inspost.asm", 0x200AFE90, 0x200B1B00, ("dnfw.waverider.dsp.POST_L2_LOAD",), True),
+    # 2026-12-16 (2.0 stage 4 family 6): FDN8 and XDLY are units; their hosts and the other effects packed down to here
+    ("fdn8.asm", 0x200AA000, 0x200AA800, ("dnfw.waverider.dsp.FDN8_L2_LOAD",), True),
+    ("inserts.asm", 0x200AA800, 0x200ABF00, ("dnfw.waverider.dsp.INS_L2_LOAD",), True),
+    ("inspost.asm", 0x200ABF00, 0x200ACE00, ("dnfw.waverider.dsp.POST_L2_LOAD",), True),
     # DRONE's BEAT and ANALOG 2's WDTH write the slot's side block (one machine a slot at a time)
-    ("the side blocks (DRONE's BEAT, ANALOG 2's WDTH)", 0x200B1B00, 0x200B2400,
+    ("a2f.asm (2026-12-16: the models are units, stage 4 family 4)", 0x200ACE00, 0x200ADB00,
+     ("dnfw.engines.analog2.filters.program", "dnfw.waverider.dsp.A2F_L2_LOAD"), True),
+    ("the side blocks (DRONE's BEAT, ANALOG 2's WDTH)", 0x200ADB00, 0x200AE400,
      ("dnfw.inserts.post", "dnfw.engines.drone.drone", "dnfw.engines.analog2.analog2"), True),
-    ("a2f.asm", 0x200B2400, 0x200B3E00, ("dnfw.engines.analog2.filters.program", "dnfw.waverider.dsp.A2F_L2_LOAD"), True),
-    ("xdly.asm (2026-11-22: A2F's free tail)", 0x200B3E00, 0x200B5800, ("dnfw.waverider.dsp.XDLY_L2_LOAD",), True),
-    ("opt-md: the P-I modes' curve table (copied at power-on)", 0x200B5800, 0x200B6000,
+    ("load on use's block C (stage 4: the effects' old spans)", 0x200AE400, 0x200B5100,
+     ("dnfw.waverider.lou", "dnfw.waverider.dsp.POOL_C_LO"), True),
+    # 2026-12-20 (the 2.0 + upstream v1.12 merge): jsend.asm at block C's top (its old span is park.asm's)
+    ("juno-chorus: jsend.asm", 0x200B5100, 0x200B5600,
+     ("dnfw.waverider.dsp.JSEND_L2_LOAD", "dnfw.inserts", "dnfw.waverider.dsp.POOL_C_HI"), True),   # (POOL_C_HI: block C's exclusive top)
+    ("opt-md: the P-I modes' curve table (copied at power-on)", 0x200B5600, 0x200B5E00,
      ("dnfw.waverider.dsp.PI_CURVE_L2",), False),
-    ("smp.asm and pvmix", 0x200B6000, 0x200BC300,
+    ("smp.asm and pvmix", 0x200B5E00, 0x200BC400,
      ("dnfw.waverider.dsp.SMP_L2_LOAD", "dnfw.waverider.dsp.PVMIX_L2_LOAD"), True),
-    ("insbus.asm", 0x200BC300, 0x200BD180, ("dnfw.waverider.dsp.INSBUS_L2_LOAD",), True),
-    ("the bus inserts' state", 0x200BD180, 0x200BE100, ("dnfw.inserts", "dnfw.waverider.dsp.INSBUS_STATE_L2"), True),
+    ("insbus.asm", 0x200BC400, 0x200BD280, ("dnfw.waverider.dsp.INSBUS_L2_LOAD",), True),
+    ("the bus inserts' state", 0x200BD280, 0x200BE100, ("dnfw.inserts", "dnfw.waverider.dsp.INSBUS_STATE_L2"), True),
     ("perc.asm", dsp.PERC_L2_LOAD, dsp.PERC_L2_LOAD + dsp.PERC_L2_SPAN, ("dnfw.waverider.dsp.PERC_L2_LOAD",), True),
+    # 2.0 on-demand probe (claude/dsp-ondemand): PERC's top 4 KB: the L2 stub, the sled, the gate (dnfw.waverider.ldprobe)
+    # 2026-12-12 (stage 2): the loader's place once the probe is off: wr_ld, then its L1 part's words (dnfw.waverider.loader)
+    ("the load probe: stub, sled, gate; the loader", 0x200E9000, 0x200EA000,
+     ("dnfw.waverider.ldprobe", "dnfw.waverider.loader"), True),
     # 2026-11-16 (the User's Q5: "16 KB pool in L2 (Recommended)"): PARA as one voice's shadow pool, from the User's 64 KB reserve
-    ("PARA as one voice: the shadow pool (the User's reserve above PERC)", 0x200EA000, 0x200EE000,
-     ("dnfw.engines.analog2.para", "dnfw.waverider.dsp.PARA_POOL_L2"), False),
-    # 2026-11-21 (fx-fast; the User: 28 KB of the reserve, 20 KB of it left free): the bus FDN8 instances 1..7's
-    # diffusers, persistent delay state, 4 KB each (zeroed by the engine's switch when an instance starts)
-    ("fx-fast: the bus FDN8 instances 1..7's diffusers (the User's reserve)", 0x200EE000, 0x200F5000,
-     ("dnfw.fdn8.program",), False),
-    # 2026-11-25 (the User, PARA with UNISON: "we run what fits on cpu"): the shadow pool's second bank, 16 x 1 KB of the
-    # reserve's last 20 KB (0x200F9000..0x200FA000 stays free)
-    ("PARA as one voice: the shadow pool's second bank (the User's reserve)", 0x200F5000, 0x200F9000,
-     ("dnfw.engines.analog2.para", "dnfw.waverider.dsp.PARA_POOL2_L2"), False),
+    # 2026-11-21 the bus FDN8 instances' diffusers, 2026-11-25 the shadow pool's second half. 2026-12-18 (the DSP room, option
+    # 4): the 60 KB are the lamp pool's block D, those two areas of their lamps (0x200F9000..0x200FA000 stays free)
+    ("the lamp pool's block D (PARA's shadows, FDN8's diffusers)", 0x200EA000, 0x200F9000,
+     ("dnfw.engines.analog2.para", "dnfw.waverider.dsp.POOL_D"), False),
 ]
 
 # constants that are bounds, retired names or harness layouts, not areas (with why)
 NOT_AREAS = {
-    "dnfw.fdn8.program.BUF_L1_END": "a bound: the room for FDN8's block buffers ends where the Monomachine render scratch starts",
+    "dnfw.fdn8.program.BUF_L1_END": "a bound: the room for FDN8's block buffers ends where the machine lookup starts (dsp.WIDE_LOOKUP_DM)",
     "dnfw.waverider.dsp.L2_IMAGE_END": "a bound: the stock image's end",
     "dnfw.perc.guard.INS_TEL_END": "a bound: the inserts' telemetry's end (the XDLY stores, lever 5, start there)",
     "dnfw.waverider.dsp.L2_NOCACHE": "a bound: the non-cacheable window",
     "dnfw.waverider.dsp.DM_CACHE_32K": "a bound: a 32 KB DM cache's floor",
     "dnfw.waverider.dsp.MD_STATE_L2": "retired 2026-11-10 (the room is left unused)",
+    "dnfw.waverider.dsp.ORD_DM": "upstream v1.13's voice order in L1: not used on this line (perc.program.ORD_L1 off)",
+    "dnfw.perc.program.ORD_DM": "upstream v1.13's voice order in L1: not used on this line (ORD_L1 off)",
     "dnfw.waverider.dsp.GRAN_CODE_DM": "GRAN: not loaded since v0.27",
     "dnfw.waverider.dsp.GRAN_SCRATCH_DM": "GRAN: not loaded",
     "dnfw.waverider.dsp.GRAN_STATE_DM": "GRAN: not loaded",
@@ -182,6 +230,8 @@ NOT_AREAS = {
     # 2026-11-16: numbers that fall in L1 block 2's range (L1B2), not DSP areas
     "dnfw.perc.live.BUF": "the model harness's slot buffer (the runner's frame area, 0x300000; never in a build)",
     "dnfw.sampler.live.BUF": "the model harness's slot buffer (as perc.live's)",
+    "dnfw.rift.bench.BUF0": "(2.0, vendored from DN2-Rift) the rift bench's fake slot buffers (the runner's frame area)",
+    "dnfw.rift.chorus.live._BUF": "(2.0, vendored) the chorus model's fake block buffer (the runner's frame area)",
     "dnfw.sampler.machines.REC_FRAMES": "a count: 66 s of frames",
     "dnfw.mods.platform.STOCK_LENGTH": "a length: MAIN OS's bytes",
     "dnfw.safemode.STOCK_LEN": "a length: stock 1.12's MAIN OS bytes (SAFE MODE's restore table), a ColdFire size",
@@ -301,11 +351,45 @@ def test_paras_words_load_as_zeros_every_time_the_dsp_loads():
     assert covered == dsp.PARA_BYTES
 
 
-def test_paras_pool_is_its_claim():
-    """2026-11-16 (the User's Q5): the pool the DSP code uses is the claimed one, whole"""
+def test_the_wide_types_places_are_theirs():
+    """2026-12-18 (dsp-room-2026-12-17.md 12): the machine lookup (its guard word and 96 words) and the RIFT walk with the
+    runtime slots' table are areas of their own, each whole in the upload"""
+    lo, hi = dsp.WIDE_LOOKUP_DM, dsp.WIDE_LOOKUP_DM + dsp.WIDE_LOOKUP_BYTES
+    walk_lo, walk_hi = dsp.RIFT_L2_LOAD, dsp.RIFT_L2_LOAD + dsp.RIFT_L2_SPAN
+    assert hi - lo == 4 * (1 + 96) and lo % 4 == 0
+    assert walk_hi - walk_lo >= 1006 + dsp.L2_TAIL and walk_hi <= dsp.MNM_SCRATCH_L2
+    code = len(dsp.objects()["rift"]) + dsp.L2_TAIL
+    assert code <= walk_hi - walk_lo
+    here = [(what, a, b) for what, a, b, _c in dsp.regions() if a < hi and b > lo]
+    assert [(a, b) for _w, a, b in here] == [(lo, hi)] and "machine lookup" in here[0][0]
+    loaded = [(at, payload) for _what, at, payload in dsp.spans() if at == dsp.dm_to_load(lo)]
+    assert len(loaded) == 1 and len(dsp.lookup16()) == hi - lo
+    words, rest = loaded[0][1][:hi - lo], loaded[0][1][hi - lo:]
+    assert words == dsp.lookup16() and rest == bytes(len(rest))     # (the render scratch after it, zeros, in the same span)
+
+
+def test_block_d_holds_paras_shadows_and_fdn8s_diffusers():
+    """2026-12-18 (the DSP room, option 4): the planner puts the two areas in block D, the memory they had in the base, so
+    the room for code in the other blocks is what it was"""
     from dnfw.engines.analog2 import para
-    assert (para.POOL, para.POOL_BANK * para.BLOCK) == (dsp.PARA_POOL_L2, dsp.PARA_POOL_BYTES)
-    assert (para.POOL2, para.POOL_BANK * para.BLOCK) == (dsp.PARA_POOL2_L2, dsp.PARA_POOL2_BYTES)   # (2026-11-25)
-    assert {para.block_at(b) for b in range(para.POOL_N)} == (
-        {dsp.PARA_POOL_L2 + para.BLOCK * k for k in range(para.POOL_BANK)}
-        | {dsp.PARA_POOL2_L2 + para.BLOCK * k for k in range(para.POOL_BANK)})
+    from dnfw.waverider import loader as LD, lou
+    at = LD.preload_areas()
+    a2, juno, fdn = (LD.unit_index(n) for n in (*LD.PARA_UNITS, "FDN8"))
+    assert lou.blocks()[-1] == dsp.POOL_D
+    assert at[a2] == at[juno] == [para.POOL] == [dsp.POOL_D[0]]
+    assert at[fdn] == [para.POOL + para.POOL_BYTES] and at[fdn][0] + LD.unit_areas(fdn)[0][0].total() == dsp.POOL_D[1]
+    assert [para.block_at(b) for b in range(para.POOL_N)] == [para.POOL + para.BLOCK * b for b in range(para.POOL_N)]
+
+
+def test_an_object_older_than_its_area_is_refused():
+    """2026-12-18: FDN8's unit declared its diffusers' area while its committed object still named the old fixed place (the
+    generators had not all been run): it would have written into whatever holds block D. data_refs refuses such an object"""
+    import pytest
+
+    from dnfw.waverider import loader as LD
+    from dnfw.waverider import reloc as RL
+    k = LD.unit_index("FDN8")
+    areas, refs = LD.unit_areas(k)
+    assert refs and {j for j, _off in refs} == {0}
+    with pytest.raises(ValueError, match="stale"):              # (a second area no instruction names)
+        LD.data_refs(k, areas + [RL.Area(RL.A_L2, 0, 12, 4096)])

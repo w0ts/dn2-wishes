@@ -12,7 +12,10 @@ stock-booted snapshot, track 1 selected. Two runs, compared step by step by the 
     --stock   the stock image: the same edits through stock's own UI: the KEYBOARD SETUP page's encoders E (key mode),
               F (ROOT), G (SCALE) ([FUNC] + [KEYBOARD]); the AMP page's G (PAN) and H (VOL), the FX page's E / F / G
               (DEL / REV / CHR sends) and the LEVEL encoder, turned until the value is the plan's; [FUNC] + [TRIG n]
-              for the mutes; the solo by stock's own solo setter (no panel path for it was found).
+              for the mutes.
+    SOLO      (2026-12-22, protocol 24) 57 with which 1 is refused with status 2 in every state, and stock's solo masks stay
+              as they were; a solo set by stock's own solo setter (as MIDI CC 93 does; no panel path for it was found) is
+              kept by a refused SOLO and reported read only by MIXER (45). Both runs set and clear that solo the same way.
 
 Recorded after each step (both runs, compared by the gate): a hash of the playing pattern (the whole 122,478-byte
 block), every u16 the step changed in the kit (23,921 bytes) and in the frame's voice parameter copies (0x80003af0 ..
@@ -84,8 +87,10 @@ PLAN = [
     ("mixer", (255, 0, 127)),            # VOL 127 with the low byte: stock clamps it to 0x7f00
     ("mute", (0, 0x0014)),               # tracks 3 and 5 muted
     ("mute", (0, 0x0010)),               # track 3 unmuted
-    ("mute", (1, 0x0002)),               # track 2 soloed
-    ("mute", (1, 0x0000)),               # solo off
+    ("nosolo", 0x0002),                  # SOLO refused (status 2): the masks unchanged (2026-12-22)
+    ("solo_cc", 0x0004),                 # track 3 soloed by stock's own solo setter (as MIDI CC 93), both runs
+    ("nosolo", 0x0000),                  # SOLO off refused: track 3's solo kept, MIXER (45) reports it
+    ("solo_cc", 0x0000),                 # stock's setter lets it go
     ("mute", (0, 0x0000)),               # every mute off
 ]
 
@@ -214,11 +219,12 @@ def main() -> int:  # noqa: C901, PLR0915
             if st != 4:
                 fails.append(f"{cmd} before LIVE ON: status {st}, not 4")
         st, d = rx(44, bytes([1, 1]))
-        if st != 0 or d[0] != 17 or len(d) != 131:
-            fails.append(f"LIVE ON: status {st}, protocol {d[:1].hex()} (17 expected), {len(d)} bytes (131 expected)")
+        if st != 0 or d[0] != 24 or len(d) != 131:
+            fails.append(f"LIVE ON: status {st}, protocol {d[:1].hex()} (24 expected), {len(d)} bytes (131 expected)")
         for cmd, bad in ((55, bytes([16, 0, 255])), (55, bytes([0, 36, 255])), (55, bytes([0, 0, 12])), (55, bytes([0, 0])),
                          (55, bytes([254, 0, 0])), (56, bytes([16, 0, 0])), (56, bytes([0, 6, 0])), (56, bytes([0, 0, 128])),
-                         (56, bytes([0, 0])), (57, bytes([2, 0, 0])), (57, bytes([0, 0]))):
+                         (56, bytes([0, 0])), (57, bytes([2, 0, 0])), (57, bytes([1, 0, 0])), (57, bytes([1, 0, 2])),
+                         (57, bytes([0, 0]))):
             st, _ = rx(cmd, bad)
             if st != 2:
                 fails.append(f"{cmd} {bad.hex()}: status {st}, not 2")
@@ -301,6 +307,24 @@ def main() -> int:  # noqa: C901, PLR0915
                 if st != 0 or d[10 + 6 * t + col] != c.read(va, 1)[0]:
                     fails.append(f"MIXER after MIXER SET {arg}: status {st}, reads {d[10 + 6 * t + col] if st == 0 else None}, "
                                  f"the kit {c.read(va, 1)[0]}")
+        elif kind == "solo_cc":                                     # stock's solo setter, as MIDI CC 93 calls it (echo 0)
+            now = c.long(REC_SOLO)
+            for t in range(16):
+                if (now >> t & 1) != (arg >> t & 1):
+                    c.call(SOLO_SET, app + 48, t, arg >> t & 1, 0)
+            c.periods(6)
+        elif kind == "nosolo":                                      # stock: nothing (the build refuses it)
+            if not a.stock:
+                before = [c.long(REC_SOLO), c.long(SOLO), c.long(REC_MUTE), c.long(MUTE)]
+                st, d = rx(57, bytes([1, arg >> 8, arg & 0xFF]))
+                c.periods(6)
+                after = [c.long(REC_SOLO), c.long(SOLO), c.long(REC_MUTE), c.long(MUTE)]
+                if st != 2 or after != before:
+                    fails.append(f"SOLO {arg:#06x}: status {st} (2), masks {[hex(x) for x in before]} -> {[hex(x) for x in after]}")
+                st, d = rx(45, b"")
+                if st != 0 or struct.unpack(">I", d[4:8])[0] != after[1]:
+                    fails.append(f"MIXER after a refused SOLO: status {st}, solo {d[4:8].hex() if st == 0 else None}, "
+                                 f"stock's {after[1]:#x}")
         elif kind == "mute":
             which, mask = arg
             if a.stock:
@@ -348,7 +372,7 @@ def main() -> int:  # noqa: C901, PLR0915
         if not a.stock and any(x[0] == "plock.rec" for x in cl):
             fails.append(f"{kind} {arg}: the p-lock recorder was called")
         st_ = state()
-        steps.append({"what": kind, "arg": list(arg), **st_, "last": last})
+        steps.append({"what": kind, "arg": list(arg) if isinstance(arg, tuple) else [arg], **st_, "last": last})
         print(f"  {kind} {arg}: {st_}, last {last}", flush=True)
     rep["steps"] = steps
     rep["values"] = {"track1": list(c.read(pat + T_OCT, 4)), "track3": list(c.read(pat + STRIDE * 2 + T_OCT, 4)),

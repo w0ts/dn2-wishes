@@ -17,6 +17,7 @@ input[type=file] { display: none; }
 #result:empty, #iState:empty { display: none; }
 ol.phases li[hidden] { display: none; }
 #iLog:empty, #mtInstall:empty, #mtInstallFlash:empty { display: none; }
+#iLamps .bad { color: var(--err); }
 #iConn { display: inline-flex; }
 /* the install's progress (the User, 2026-12-05: "the progress should be more clear"): what is happening, a bar, the figures */
 #iBar { display: grid; grid-template-columns: max-content 1fr; gap: 2px var(--sp-3); align-items: center; margin: var(--sp-2) 0; }
@@ -37,6 +38,8 @@ ol.phases li[hidden] { display: none; }
 <script src="mt/multitone-fw.js"></script>
 <script src="mt/multitone-flash.js"></script>
 <script src="mt/multitone-install.js"></script>
+<script src="mt/multitone-lamps.js"></script>
+<script src="wishes-lamps.js"></script>
 <!--w0ts:switcher-->
 </head>
 <body>
@@ -82,13 +85,19 @@ ol.phases li[hidden] { display: none; }
       <li data-k="back" hidden>Restart</li>
       <li data-k="slot">Wishes to a slot</li>
       <li data-k="pick">PICK</li>
+      <li data-k="boot" hidden>Restart into Wishes</li>
+      <li data-k="lamps" hidden>Lamps</li>
+      <li data-k="check" hidden>Restart, check</li>
     </ol>
     <div class="row"><span id="iState" class="tag"></span></div>
     <div id="iWhy" class="note" hidden></div>
     <div id="iBar" hidden><b id="iWhat"></b><div id="iTrack"><div id="iFill"></div></div><span id="iFig" class="note"></span></div>
     <div id="mtInstall"></div>
     <div id="mtInstallFlash"></div>
-    <div class="row"><button id="iGo" type="button" disabled>Install Wishes</button></div>
+    <div class="row"><button id="iGo" type="button" disabled>Install Wishes</button><button id="iLampsGo" type="button" class="quiet" hidden disabled title="the lamps of this release, into the DN2 that already runs it">Install the lamps</button></div>
+    <div id="iChoose" hidden><p class="note">The lamps of this release (each adds machines, inserts or FX). Untick any you do not want; they can be installed later with Install the lamps.</p><ul id="iChooseList" class="note"></ul><div class="row"><button id="iChooseGo" type="button">Install the lamps ticked</button><button id="iChooseNo" type="button" class="quiet">Not now</button></div></div>
+    <ul id="iLamps" class="note" hidden></ul>
+    <div id="iLampNotes" class="note" hidden></div>
     <pre id="iLog" class="log"></pre>
   </section>
 
@@ -328,7 +337,65 @@ function iProgress(n, total) {
 function iSay(cls, text) { $("#iState").className = "tag " + cls; $("#iState").textContent = text; }
 function iDraw() {
   $("#iGo").disabled = !built || I.busy || I.present !== true || !I.conn || !I.conn.connected;
+  const lamps = !!(built && Array.isArray(built.r.lamps) && built.r.lamps.length);
+  $("#iLampsGo").hidden = !lamps;
+  $("#iLampsGo").disabled = !lamps || I.busy || !I.conn || !I.conn.connected;
 }
+// -- the release's lamps (wishes-lamps.js; the User, 2026-12-20: "Installer step, all lamps"): after PICK, or by
+//    themselves (Install the lamps) into a DN2 that already runs this build. A lamp not ours is deleted only on a yes --
+function iLampRows(rows, notes) {
+  const ul = $("#iLamps");
+  ul.replaceChildren(...rows.map((r) => { const li = document.createElement("li"); li.textContent = `${r.name}: ${r.text}`; li.className = r.ok ? "" : "bad"; return li; }));
+  ul.hidden = !rows.length;
+  const n = $("#iLampNotes");
+  n.replaceChildren(...notes.map((x) => { const p = document.createElement("p"); p.textContent = `${x.name}: ${x.notes || ""}`; return p; }));
+  n.hidden = !notes.length;
+}
+// the checklist (plugins.md 12, Q7: the lamps are offered, the user can decline): every lamp ticked; resolves with the
+// ids ticked, or null on Not now
+function iChoose(lamps) {
+  const box = $("#iChoose"), ul = $("#iChooseList");
+  ul.replaceChildren(...lamps.map((l) => {
+    const li = document.createElement("li"), lab = document.createElement("label"), cb = document.createElement("input");
+    cb.type = "checkbox"; cb.checked = true; cb.value = l.id;
+    lab.append(cb, ` ${l.name}${l.info && l.info.notes ? ` · ${l.info.notes}` : ""}`);
+    li.append(lab);
+    return li;
+  }));
+  box.hidden = false;
+  iBar("Lamps", 0, 0, "Choose the lamps to install, or Not now.");
+  return new Promise((done) => {
+    const end = (v) => { box.hidden = true; $("#iChooseGo").onclick = null; $("#iChooseNo").onclick = null; done(v); };
+    $("#iChooseGo").onclick = () => end([...ul.querySelectorAll("input:checked")].map((x) => x.value));
+    $("#iChooseNo").onclick = () => end(null);
+  });
+}
+async function iLamps(restartFirst) {
+  const r = await WishesLamps.run({
+    row: built.r, base: DATA, sha: hex, conn: I.conn, mt: () => I.mt, restartFirst,
+    step: iStep, bar: iBar, log: iLog, ask: async (text) => confirm(text), show: iLampRows, choose: iChoose,
+  });
+  if (r.declined) {
+    iSay("accent", "lamps not installed");
+    iBar("Done", 1, 1, restartFirst ? "No lamps were installed. Switch the DN2 off and on: Multitone starts Wishes. Install the lamps installs them later." : "No lamps were installed.");
+    return;
+  }
+  const bad = r.rows.filter((x) => !x.ok).length;
+  iSay(bad ? "err" : "accent", r.rows.length ? (bad ? `${bad} lamp${bad === 1 ? "" : "s"} refused` : "lamps in") : "no lamps");
+  iBar("Done", 1, 1, r.rows.length ? (bad ? "Some lamps were refused: see the list below." : "Every lamp of this release is in.") : "This build lists no lamps.");
+}
+async function iLampsGo() {
+  if (!built || I.busy) return;
+  I.busy = true; iDraw(); $("#iLog").textContent = "";
+  try { await iLamps(false); } catch (e) { iLampFail(e); } finally { I.busy = false; iDraw(); }
+}
+function iLampFail(e) {
+  iSay("err", "lamps stopped");
+  iLog(e && e.message || String(e));
+  iBar("Stopped", 0, 0, `${e && e.message || String(e)}. Install the lamps again: the page restarts the DN2 first if needed.`);
+  for (const k of ["boot", "lamps", "check"]) { const li = document.querySelector(`#iSteps li[data-k=${k}]`); if (li.dataset.st === "on") li.dataset.st = "fail"; }
+}
+$("#iLampsGo").onclick = iLampsGo;
 async function iProbe() {
   const p = I.conn && I.conn.ports;
   if (!p) return;
@@ -410,8 +477,12 @@ async function iGo() {
     await I.mt.pick(mine.slot);
     iStep("pick", "done", `slot ${mine.slot}`);
     iSay("accent", `${name}: slot ${mine.slot}, picked`);
-    iBar("Done", 1, 1, `Switch the DN2 off and on: Multitone starts ${name} from slot ${mine.slot}. Holding STOP at power-on starts stock 1.12.`);
     I.done = true;
+    if (Array.isArray(built.r.lamps) && built.r.lamps.length) {
+      try { await iLamps(true); } catch (e) { iLampFail(e); }
+    } else {
+      iBar("Done", 1, 1, `Switch the DN2 off and on: Multitone starts ${name} from slot ${mine.slot}. Holding STOP at power-on starts stock 1.12.`);
+    }
   } catch (e) {
     iSay("err", "stopped");
     iLog(e && e.message || String(e));

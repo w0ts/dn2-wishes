@@ -10,7 +10,8 @@ The User's idea: "Each new note does not trigger a new voice, but add a osc to c
 Cheap(er) chords." The study is docs/design/dsp-load/paraphonic-study.md; this is its pilot, design A, on ANALOG 2.
 
 The User's choices (2026-11-15, relayed by main): "Yes, start now"; the drive "Per note, before the sum"; the
-level "Louder with more notes" (each note at full level, no scaling of the sum).
+level "Louder with more notes" (each note at full level, no scaling of the sum). (2026-12-22: the sum still plays at full level, but enters
+the inserts at -3 dB a doubling of its notes and is made up after them: the section "Not in the pilot", Inserts.)
 
 ## What it does
 
@@ -227,6 +228,10 @@ The full `mnm` run on the same DSP code: every Monomachine machine's runs bit-ex
   against the references with those slots off their track (`test/test_para_inserts.py`), and runner step `para`
   (`scripts/sharc_parains_step.py`, FUZZ pre and CHOR post on the chord's track): every slot after each pass the
   references', the leader bit-identical to a run with the roles hidden from the passes, the members untouched.
+  **2026-12-22 (the User: FOLD on a PARA chord much more distorted than on one note):** the leader's block goes into
+  the pre pass's inserts at -3 dB a doubling of the chord's sounding notes and comes back up by as much after them
+  (`dnfw.inserts.paragain`; docs/design/effects/inserts.md, "A PARA chord's level into the inserts"): the inserts are
+  driven about as hard by a chord as by one note; one note and PARA OFF bit for bit as before.
 - **A leader the guard refuses twice** is stolen like any voice: the chord is silent until its next note (the
   reservation makes it rare: its members go first).
 - **WDTH**: the stereo spread comes from the leader's own swarm copies only.

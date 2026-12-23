@@ -30,23 +30,35 @@ PERC_KNOBS = 128             # index 0..127: PERC by its TYPE knob
 MNM_BASE = 128               # 128 + frame type: a Monomachine machine
 WORDS = 160                  # the index is clamped to WORDS - 1
 UNKNOWN = 60_000             # an index no machine has (guard.FLOOR): as before
+LINES = 1 << 24              # audit trial D (F32): a flag on the machines that keep delay lines (md.voice clears them when
+#                              a voice starts one; until 2026-12-18 when it left one), and on the indexes no machine has
+
+
+def lines(name: str) -> int:
+    return LINES if name.startswith("PI-") or name == "VO-6" else 0
 
 
 def table() -> list[int]:
     from . import machines as PM
     from . import program as PP
     from ..mnm import machines as MM
-    out = [UNKNOWN] * WORDS
+    out = [UNKNOWN | LINES] * WORDS
     n = len(PM.NAMES)
     for knob in range(PERC_KNOBS):
-        out[knob] = HEAVIEST[PM.NAMES[min((knob * n) >> 7, n - 1)]]
+        name = PM.NAMES[min((knob * n) >> 7, n - 1)]
+        out[knob] = HEAVIEST[name] | lines(name)
     for typ, k in PP.MNM_TYPES.items():
         # Wishes: our own Monomachine-style machines (PLAITS, ANALOG 2, ...; types up to OURS_RANGE) have no audit
         # figure and keep UNKNOWN, as every machine did before v1.06. A type past the table would be clamped to its
         # last word, which therefore stays UNKNOWN (ours: their guard path is PLAITS' start bound, perc.guard.around,
         # which never reads this table's figure)
         if MM.NAMES[k] in HEAVIEST and MNM_BASE + typ < WORDS - 1:
-            out[MNM_BASE + typ] = HEAVIEST[MM.NAMES[k]]
+            out[MNM_BASE + typ] = HEAVIEST[MM.NAMES[k]] | lines(MM.NAMES[k])
+    # ours (upstream v1.09's LINES): one MONOMACHINE type carries several engines by ENGN, VO-6 among them; a type
+    # one of whose machines keeps delay lines carries the flag
+    for typ in set(MM.TYPES):
+        if MNM_BASE + typ < WORDS - 1 and any(lines(n) for n, t in zip(MM.NAMES, MM.TYPES) if t == typ):
+            out[MNM_BASE + typ] |= LINES
     return out
 
 

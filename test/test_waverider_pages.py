@@ -156,8 +156,8 @@ def test_each_sample_machine_has_its_descriptor_and_names():
             if rid:
                 assert named[rid] == (long_, short)
     hdr = pages.c_header()
-    # a kind (is_wr: the type - 4) for every type of ours, 5..TYPES_LAST (v0.26: 14.. too)
-    assert f"#define WR_KINDS {pages.TYPES_LAST - 4}" in hdr and "#define SMP_KIND0 4" in hdr
+    # a kind (is_wr: the type - 4) for every type of ours that a sound stores, 5..STORED_LAST (v0.26: 14.. too)
+    assert f"#define WR_KINDS {pages.STORED_LAST - 4}" in hdr and "#define SMP_KIND0 4" in hdr
     assert '"KICK", "SNARE", "HAT", "BEAT"' in hdr
 
 
@@ -176,7 +176,8 @@ def test_every_new_type_has_our_pages():
     from dnfw.waverider import coldfire as CF
     from dnfw.waverider import pages as P
     from dnfw.sampler import machines as SM
-    assert P.TYPES_LAST == CF.TYPES_LAST == max(CF.NEW_TYPES)
+    assert P.TYPES_LAST == CF.TYPES_LAST == 95 and P.STORED_LAST == CF.STORED_LAST == max(CF.NEW_TYPES) == 62
+    assert P.STORED_LAST == CF.STORED_LAST <= CF.TYPES_LAST <= CF.ROWS_LAST    # (2026-12-18) every type a track holds has its rows
     assert P.NEW_TYPE == CF.NEW_TYPES[0]
     assert len(P.SMP_PAGES) == CF.SAMPLER_LAST - CF.SAMPLER_FIRST + 2 == len(SM.NAMES)   # v0.44: and BOUNCE (17)
     assert all(SM.TYPE_OF[n] == CF.SAMPLER_FIRST + k for k, n in enumerate(SM.NAMES[:6]))

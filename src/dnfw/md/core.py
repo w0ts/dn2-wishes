@@ -91,6 +91,9 @@ class Layout:
         assert delay_stride in (PI_DELAY_STRIDE, PI_LINES_STRIDE), delay_stride
         self.delay_stride = delay_stride
         self.delay_words = delay_stride // 4
+        # 2026-12-18 (the DSP room, option 3): VO-6's pulse ring, RING_WORDS a slot, apart from the P-I lines (whose place
+        # only MACHINEDRUM's lamp holds: dnfw.waverider.mdgenie LINES); None: in the slot's delay area, as before
+        self.ring: int | None = None
         self.T = {name: tables + off for name, (off, _n) in TABLE_LAYOUT.items()}
         self.T_src: dict[str, int] = {}        # tables_in_l2: each moved table's decoded place
         # v0.26: what ships (the host's pitch table, zpack) arrives over the fast link at
@@ -136,6 +139,22 @@ def delay_base(p: Prog, L: Layout, d: int) -> None:
         p.lsh(d, d, 2)                         # slot x 4 KB
         p.iop(d, 12, "+", d)
     p.iconst(12, L.delay)
+    p.iop(d, 12, "+", d)
+
+
+RING_WORDS = 64                                # VO-6's pulse ring (dnfw.mnm.vo6)
+
+
+def ring_base(p: Prog, L: Layout, d: int) -> None:
+    """Rd = this slot's VO-6 pulse ring (L.ring + 256 B x the slot; L.ring None: its delay area). Clobbers R12."""
+    if L.ring is None:
+        delay_base(p, L, d)
+        return
+    p.ld(d, L.C["mdb"])
+    p.iconst(12, -L.state)
+    p.iop(d, 12, "+", d)                       # slot x 1 KB
+    p.lsh(d, d, -2)
+    p.iconst(12, L.ring)
     p.iop(d, 12, "+", d)
 
 
@@ -508,6 +527,13 @@ SHIPPED = "hostP"                             # the first shipped word: hostP, t
 
 
 def tables_bytes() -> bytes:
+    """What ships: tables_bytes_base(), then (2.0 on-demand probe, dnfw.waverider.ldprobe) the load probe's payload
+    after every table, so no table moves."""
+    from ..waverider import ldprobe, loader      # 2.0 loader (stage 2 M1): its library of units, in the same place
+    return tables_bytes_base() + (ldprobe.payload() if ldprobe.ENABLED else loader.shipped())
+
+
+def tables_bytes_base() -> bytes:
     """What ships, from TABLE_LAYOUT[SHIPPED] on: the host's pitch table and zpack (the
     sine and the Q23 tables, which the DSP decodes itself); read from the owner's
     Machinedrum firmware (rom.py), at build time."""
@@ -519,6 +545,9 @@ def tables_bytes() -> bytes:
 
 
 _TABLE_SUM: list[int] = []
+# (2.0 stage 3 item 2) the note on the one line of PERC's code that holds the base key: dnfw.waverider.loader.base_id hashes
+# PERC's code with this line masked, as the key covers the hash (the key in the hash would be a cycle)
+BASE_KEY_NOTE = "the base key (READY's sum), masked in loader.base_id"
 
 
 def table_sum() -> int:
@@ -668,7 +697,7 @@ def table_fill(p: Prog, L: Layout) -> None:
         # build left in the pool's DDR is never this one, so the decode waits for this build's READY
         from ..sampler.machines import TABLE_SUM_AT
         p.ld(0, L.ready + TABLE_SUM_AT)
-        p.iconst(12, table_sum())
+        p.iconst(12, table_sum(), BASE_KEY_NOTE)
         p.e("COMP(R0, R12);")
         p.jump("NE", skip) if not p.run else None
         if p.run and (p.r[0] or 0) & 0xFFFFFFFF != table_sum():

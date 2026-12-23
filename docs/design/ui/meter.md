@@ -7,14 +7,16 @@ measured in the emulator 2026-11-28: the second press within about 30 panel tick
 single), after a plain tap (let go within a second, no other key or knob between, FUNC not held). Both taps go on to
 stock: the first release opens its TEMPO screen, the second closes it (stock 1.12, measured: a [TEMPO] tap on its TEMPO
 screen closes it), so the screen is the one before the double tap. FUNC + [TEMPO] (tap tempo) stays stock's however fast.
-The meter turned on (`mtr_on`, csrc/meter/meter.c) **stays up through the other keys and the knobs** until [TEMPO]
+The meter turned on (`mtr_on`, csrc/meter/meter.c) **stays up through the other keys and the knobs** (under a stock view of its own it gives way, below) until [TEMPO]
 is tapped twice again or **a page key is pressed** (2026-11-28, the User on the DN2: "pressing any pages should exit
 it"): TRIG, SRC, FLTR, AMP, FX, MOD, PRESET, SETTINGS (codes 1..8), LEVEL, VOICE, ARP (49..51). `mtr_key` turns it off at
 the key's press (`mtr_page_offs` counts it) and the key goes on to stock, whose page opens as usual; the meter's going
 redraws the screen whole. Gate: `meter` and `longkeys` (the page key's page pixel for pixel as without the meter; a
 knob turned leaves it up); a stock dialog (an OS upgrade's screens, the NAME screen, the screen saver) and the transfer
 pause (csrc/sampler/pause.c) hide it while they are up, and it comes back after. It is off after every power-on.
-**NO and the other keys (2026-12-01, the User: "NO exits (standard everywhere); while it is up, knobs and keys do nothing (today they change the page under it)").** While the meter is on the glass (`mtr_key`, not under a stock dialog or the transfer pause) NO's press turns it off (`mtr_no_offs`), and every key and knob item is dropped (`mtr_dropped`; a dropped key's repeats and release go with it) but a page key's (it turns the meter off, its page opens), [TEMPO]'s (its gestures) and PLAY / STOP. Gate: `longkeys` (a turn, YES and a push dropped; NO: the page exactly as before the meter; the control: the same turn without the meter changes the page) and `noexits`. **[TEMPO] held a second** (2026-11-21..27, again since 2026-12-01: the User: "a long press on [TEMPO] showed the detailed stats and now does nothing: restore it") shows the meter while it stays held (`mtr_hold`, csrc/inserts/ovw.c), its release dropped (no TEMPO screen); 2026-11-28..30 it did what stock does. **[TEMPO] held 6 s** shows the USB
+**NO and the other keys (2026-12-01, the User: "NO exits (standard everywhere); while it is up, knobs and keys do nothing (today they change the page under it)").** While the meter is on the glass (`mtr_key`, not under a stock dialog, a stock view of its own or the transfer pause) NO's press turns it off (`mtr_no_offs`; its repeats and release go with it) and a knob's turn is dropped (`mtr_dropped`). Until 2026-12-15 every other key was dropped too but a page key's, [TEMPO]'s and PLAY / STOP; since 2026-12-16 the keys are stock's (below). Gate: `longkeys` (a turn dropped, YES and a push not; NO: the page exactly as before the meter; the control: the same turn without the meter changes the page) and `noexits`.
+
+**The keys work as on any page (2026-12-16, the User: "the keys dont work while in the cpu/dsp meter, can we fix please? (the trk, ptn, song, the 16 pads, the keyboard button etc)"; how they should behave: "like on other pages. this page should not be special").** Measured first on main c28bea10 in the emulator: with the meter on, TRK + TRIG 3, TRIG 5, PTN, SONG and KEYBOARD were each dropped by `mtr_key` (press and release, `mtr_dropped` +2 a key) and stock's state did not move (the active track stayed 1 where the meter-off run went to 3 and 5). Now every key but NO goes on to stock with the meter on: TRK, PTN, SONG, the trigs, KEYBOARD, YES, FUNC and its combos, the arrows, the encoders' pushes. A page key does its stock thing, which leaves the page: the meter goes off with it, as before. **A stock menu, popup or screen wins the glass.** Stock puts each on its screen's view list after the page's own views (measured from the SYN page: seven views; PTN's pattern select adds one at the end, SONG's another; TRK + a trig, a trig and KEYBOARD add none). `covered` (csrc/meter/meter.c) takes the list as the meter came (its length and its last view's class) as the base, again whenever the list is shorter (the second tap's TEMPO screen can still be on it at the coming); while the list is longer or ends in another class, the turned-on meter is down (`mtr_covers` counts the passes), NO and every key are stock's, and it comes back with one full draw when the list is the base again. With the meter covered, [TEMPO] held a second shows the meter while held, as with it off; on the glass it switches to the numbers page as before. Gate: `meterkeys` (scripts/emu_meter_keys.py: each key from the SYN page on fresh machines, meter off and on: nothing dropped, stock's state words and views the same; PTN's and SONG's views over the meter pixel for pixel the meter-off screen and the meter back after the same key again; NO after the others the meter-off screen; stock 1.12 with [TEMPO] tapped twice first, the control). **Knobs act on what is on the screen; with the meter up they do nothing** (the 2026-12-01 ruling, confirmed 2026-12-16 by the User: "the knob do what is on the screen! so knob should not act on hidden page."): knob turns stay dropped with the meter on the glass. **[TEMPO] held a second** (2026-11-21..27, again since 2026-12-01: the User: "a long press on [TEMPO] showed the detailed stats and now does nothing: restore it") shows the meter while it stays held (`mtr_hold`, csrc/inserts/ovw.c), its release dropped (no TEMPO screen); 2026-11-28..30 it did what stock does. **[TEMPO] held 6 s** shows the USB
 black box (csrc/livectl/usbbox.c, `mtr_box`) until [TEMPO] is let go; its release is dropped (no TEMPO screen), and any
 other key, push or turn takes the box down.
 
@@ -32,12 +34,36 @@ off; the next double tap starts on the meter. With the meter off, the 1 s and 6 
 back, NO, the double tap off; stock 1.12 with the same taps: the screen before).
 
 While on, a black box
-over the page body (rows 0..53, under the title bar) shows three rows, each named in large letters, with a large figure
-and a bar 74 px long filled to it:
+over the page body (rows 0..53, under the title bar) shows four rows (2026-12-16; three until then), each named in large letters, with a
+large figure and a bar 66 px long filled to it; the DSP's RAM (2026-12-17) as two small lines, each with its name (2026-12-18),
+a small figure and a thin bar:
 
-    DSP  42  ##############|          (| : the peak tick, the last 3 s's highest, on DSP and CPU)
-    CPU  61  ###################|
-    RAM   9  ##
+    DSP   42  ##############|         (| : the peak tick, the last 3 s's highest, on DSP and CPU)
+     dsp ram  84  ====================              (the DSP's whole fast memory; small capitals, 3 x 5)
+     lamps     4  =                                 (the lamp space)
+    CPU   61  ###################|
+    RAM    9  ##
+
+**The DSP's RAM** (2026-12-16 as DRAM, the User: "where is the dsp ram meter next to the cpu meter"; 2026-12-17 the
+User: the word " RAM", indented one letter under DSP, and both figures, "the meters can be thinner"; 2026-12-18 the User:
+"in front of the two dsp lines for ram, can you put smaller text for each of them": the large word gone, each line its own
+name, DSP RAM and LAMPS, from the same indent, x 9). Two lines, each a name and a figure in the labels' 3 x 5 glyphs and a
+bar 3 px high:
+
+- **the whole memory** (top): the share of the DSP's fast memory (L1, 640 KB, and L2, 1 MB) in use, rounded: this build's
+  own use before any lamp (`dnfw.waverider.dspmem`: stock's boot stream, stock's caches and non-cacheable L2 window,
+  every area of ours in `dsp.regions()`, less the lamp pool's blocks; a build-time constant, `DSPM_STATIC` of
+  `DSPM_TOTAL`) plus what the loaded lamps take (`csrc/sampler/lou.c` `lou_fast_bytes`: their code and L2 areas in the L2
+  pool, their areas in L1's pool). With the loader not serving it is the build's own use alone. DDR is left out: 512 MB,
+  of which the sample pool alone reserves 400 MB; on one bar with L1 and L2 it would read the same whatever lamps do.
+  Measured 2026-12-17 (4edc7661): 1,434,802 of 1,703,936 B, 84 %, before any lamp; the lamp pool 161,984 B more (9.5 %).
+- **the lamp space** (bottom): the share of the L2 pool (`dnfw.waverider.lou.blocks`) the loaded genies take, their
+  code and their areas in L2, as the DSP last said (`lou_pool_pct`), rounded up. 0 with no lamp machine or effect in use;
+  `--` until the DSP's loader serves. A genie can be refused (POOL FULL) below 100: it needs its room in one piece.
+
+RAM (the fourth row) stays the ColdFire's heap. Gate: `pvlamp` (both figures and bars with no lamp, with MACHINEDRUM
+loaded and with the loader not serving), the host tests `test/test_lou_c.py` (against a word map of the pools) and
+`test/test_dspmem.py`.
 
 Its coming and its going: one full redraw each, stock's page back as it was. **A plain FUNC hold shows nothing**, so
 FUNC's combos are quiet. A figure not known yet reads `--`: its bar is a dotted floor and it has no tick.
@@ -57,7 +83,10 @@ nothing after.
 first tap does that too (it reaches everything, as any tap); the release that ends the meter is not taken as a tap
 (`mtr_func_ended`), so those pages switch once.
 
-**Drawing.** Rows of 16 px (until 2026-11-22 on page boundaries, DSP pages 4-5, CPU 2-3, RAM 0-1; now 6 px
+**Drawing.** (2026-12-16: four rows of 12 px, DSP glass rows 42..53, the DSP's RAM 30..41, CPU 18..29, RAM 6..17; the
+word x 1..34 (the DSP's RAM: the two small names from x 9), the figure x 37..58, the bar x 61..126, 8 px high, the tick 10 px; the DSP's RAM since
+2026-12-17: its two figures end at x 58, rows 41..37 and 35..31, their bars 3 px high on rows 40..38 and 34..32. Until
+then:) Rows of 16 px (until 2026-11-22 on page boundaries, DSP pages 4-5, CPU 2-3, RAM 0-1; now 6 px
 up, the bottom line under them: "What was left out" below): the word (x 1..26; the User,
 2026-11-19: "DSP", "CPU", "RAM", not D / C / M) and the figure (right-aligned, x 29..50) at twice the labels' 3 x 5 glyphs
 (M 5 wide), the bar at x 53..126 (74 px; 90 with the one-letter names), 8 px high, the tick 12 px. The meter's coming, and every full draw of
@@ -89,13 +118,19 @@ CPU 22..37, RAM 6..21; the bottom had no free row), and the line takes rows 0..5
 |---|---|---|
 | **NOTE** | new notes whose voice the DSP's guard did not play (a chord of three refused: 3) | the idle packet's unit 17 (`SKIPMASK`: for PERC / Monomachine-style machines only while the key is under 100 ms old; every refusal for the sample machines): a slot refused after 100 ms without a refusal is one note |
 | **CUT** | voices cut short | the guard's steals (`perc.guard.STEALS`, new: a voice stolen for time, or a sample voice stopped after its second refusal; unit 42), VOICE BUDGET's notes made to steal and its further releases (`load_over`, `load_keyups`), stock's own steals (`load_stock_steals`, new) |
-| **FX** | effects dropped | each insert type's refusals (units 43..55, FDN8 and XDLY inserts included: one per refusal; the instance then stays out until 64 blocks in a row fit), the bus inserts faded out (unit 57), and the ANALOG 2 filter voices left dry, a run of dry blocks counted once (unit 23's blocks that no type counted) |
+| **FX** | effects dropped | each insert type's refusals and the bus inserts faded out, each under its type (units 43..57 = `INS_TSKIP` words 1..15, FDN8 and XDLY inserts included: one per refusal; the instance then stays out until 64 blocks in a row fit; word 14 RECT, word 15 FLNG and FILT together), and the ANALOG 2 filter voices left dry, a run of dry blocks counted once (unit 23's blocks that no type counted) |
 
 Counted in `csrc/meter/skips.c` (`skc_packet`), called by link.c with every idle packet before it stamps the packet's
 skips. The DSP's counts are 16 bits and wrap (`INS_SKIPS` can wrap in under a second with many instances out), so the
 totals add each packet's 16-bit difference. While the DSP has not reported for a second (a restart starts its counts
 again from 0) and until the start-up is over (`startup.c`), a packet only takes the baseline. The totals are code data:
 0 after every load (power-on). Each figure shows up to 99,999.
+
+**2026-12-12 (fx-ports, `docs/design/effects/fx-ports-plan.md`).** Until then word 14 counted the blocks an insert was
+held out after a refusal (also counted in `INS_SKIPS`) and word 15 the bus fades; with types 14..16 every unit of the
+packet is taken, so a bus fade counts under its own type (FDN8, XDLY: the FX figure unchanged), the held-out blocks go to
+the DSP's word 0 (not sent) and out of `INS_SKIPS`, and a refusal counts under word MIN(type, 15). `skc_figures` adds
+words 1..15.
 
 **Unit 42.** It carried `INS_TSKIP[0]` (type OFF), which no gate counts; it now carries the guard's `STEALS` (low 16
 bits; the word after `CLIPTRK`, 0x2DDFEC, whatever RAM held at power-on: only differences are used). The DSP change is
@@ -109,7 +144,7 @@ steal each, unless VOICE BUDGET made the allocator steal (counted as `load_over`
 own voice (a mono retrigger cannot be told from it here), and a stock machine's release tail taken (its sound is not
 known to the ColdFire).
 
-**Drawing.** Each band (the three rows, the line) is drawn into its own image and put into the frame within its own
+**Drawing.** Each band (the rows, the line) is drawn into its own image and put into the frame within its own
 rows (`big_put`, a mask a page: the rows now straddle pages); the quarter-second update redraws the bands whose figures
 changed and sends their changed groups, the line's included.
 

@@ -5,10 +5,14 @@ step, on the ColdFire emulator with the build installed over its own UI snapshot
      no list; closed again with a second push;
   2. A held 0.6 s: the list opens while it is held (BR, the stock row lit), and stays after the release; no routes popup;
      knob A and LEVEL/DATA turned at stock's SETTINGS rate (2026-11-30: +1 and +30 eaten by the knob's rest, +12 two
-     rows, LEVEL +6 twice eaten, the third a row) to FUZZ (INSERT SEL's A-Z rows); YES: picked, the list closed; the
-     sound's field WT_FX1 = (1, 0, 0);
+     rows, LEVEL +6 twice eaten, the third a row) to row 3, DOWN twice to FUZZ (row 5 of INSERT SEL's A-Z rows since
+     2026-12-12: stock DIST FILT FLNG FOLD FUZZ ..); YES: picked, the list closed; the sound's field WT_FX1 = (1, 0, 0);
   3. negative control: B held 0.6 s, DOWN twice, NO: nothing picked (the field unchanged);
-     C held, DOWN x 4 (TAPE), the knob's push: picked, the field (1, 0, 2);
+     C held, DOWN x 12 (TAPE, the last row: 11; 2.0 stage 3 items 3 and 6: the insert genies RECT, FLNG and FILT are
+     listed only with their lamp's descriptions, which the step puts in as lamps.c takes them), the knob's push: picked,
+     the field (1, 0, 2);
+  3b. (2026-12-12) B's list to FILT (row 2) with OVER at 0: YES picks it and stock's own knob path sets OVER to 64 (FILT's
+     dry, fxs.c filt_dry); B back to stock and OVER as it was after it;
   4. the labels: records 301 / 302 / 304 (BR, SRR, OVER) read FUZZ, TAPE and stock's OVER; the value text plain;
   5. the frame (fxs_frame): a voice on the track: BR and SRR's cells read into fxs_vcell and set to 0, OVER's untouched;
      negative control: a voice on another track (all stock): every cell untouched;
@@ -145,6 +149,14 @@ def main() -> int:
         panel.run_ticks(n)
 
     ran0 = panel.settle(5_000_000)
+    # (2.0 stage 3 item 6) the insert genies' descriptions in, as csrc/sampler/lamps.c takes them from the "wishes" lamp
+    # (tools/dn2lamps.py pack-rect; the gate's lamps step proves lamps.c takes them): RECT, FLNG and FILT listed. The
+    # lists with no lamp are the insel step's
+    from dnfw.waverider import lampdesc as LDS
+    descs = b"".join(LDS.pack(d) for d in LDS.GENIES)
+    m.write(lay["smp_lamps_desc"], descs)
+    m.write(lay["smp_lamps_ndesc"], struct.pack(">I", len(LDS.GENIES)))
+    m.flush()
     u = m.read(UI_TRACK, 1)[0] & 15
     o = (u + 1) & 15
     for t in (u, o):
@@ -187,8 +199,10 @@ def main() -> int:
         turn(knob, d)
         lits.append(i32("fxs_at"))
     check("2. the list's knob at stock's SETTINGS rate: +1 and +30 eaten by the rest, +12 two rows; LEVEL/DATA moves "
-          "it too: +6 twice eaten (the rest after a row), the third a row (INSERT SEL's A-Z rows: stock, DIST, FOLD, "
-          "FUZZ)", lits == [0, 0, 2, 2, 2, 3], str(lits))
+          "it too: +6 twice eaten (the rest after a row), the third a row (INSERT SEL's A-Z rows: stock, DIST, FILT, "
+          "FLNG)", lits == [0, 0, 2, 2, 2, 3], str(lits))
+    panel.tap(DOWN, after=5_000_000)            # (2026-12-12: FOLD, FUZZ two rows on)
+    panel.tap(DOWN, after=5_000_000)
     lit = i32("fxs_at")
     report["list grid"] = panel.screen("list_grid")
     print(f"    (the turn: {dict(zip(probe, zip(p0, [m.long(lay[k]) for k in probe if k in lay])))})", flush=True)
@@ -198,7 +212,8 @@ def main() -> int:
     r2 = (lit, i32("fxs_open"), field(u))
     if "fxs_knobs" in lay:
         print(f"    (fxs_pop: {m.long(lay['fxs_knobs'])} knob items while open, last {m.long(lay['fxs_kseen']):#x})", flush=True)
-    check("2. A turned to FUZZ (row 3); YES: picked, closed, the field (1, 0, 0)", r2 == (3, 0, (1, 0, 0)), str(r2))
+    check("2. A turned to row 3, DOWN twice to FUZZ (row 5); YES: picked, closed, the field (1, 0, 0)",
+          r2 == (5, 0, (1, 0, 0)), str(r2))
 
     # 3. NO picks nothing; the push picks. (2026-11-29, the DN2: after a pick with YES, YES stayed "held" and the next
     # long push never opened the list) no key left held after the pick, and B's long push opens the list
@@ -216,14 +231,66 @@ def main() -> int:
     check("3. B's list, DOWN twice, NO: closed, nothing picked", r3a == (0, (1, 0, 0)), str(r3a))
     panel.press_for(PUSH[2], LONG_TICKS)
     panel.release_for(PUSH[2], 10)
-    for _ in range(8):
+    for _ in range(12):                         # (12 rows, TAPE the last: 11; one more stays there)
         panel.tap(DOWN, after=5_000_000)
     lit = i32("fxs_at")
     panel.tap(PUSH[2], after=10_000_000)
     poll()
     r3b = (lit, i32("fxs_open"), field(u))
-    check("3. C's list, DOWN x 8 (TAPE, the last row), its push: picked, the field (1, 0, 2)", r3b == (8, 0, (1, 0, 2)),
-          str(r3b))
+    check("3. C's list, DOWN x 12 (TAPE, the last row, 11: the genies' descriptions in), its push: picked, the field "
+          "(1, 0, 2)", r3b == (11, 0, (1, 0, 2)), str(r3b))
+
+    # 3b. (2026-12-12, fx-ports) FILT picked: stock's OVER knob under it set to 64 (FILT's dry) by stock's own knob path
+    if "fxs_filt_sets" in lay:
+        over_at = snd(u) + 0x14 + 2 * 98                 # the sound's word of record 304 (OVER), value << 8
+        over0 = bytes(m.read(over_at, 2))
+        m.write(over_at, struct.pack(">H", 0))
+        m.flush()
+        sets0 = m.long(lay["fxs_filt_sets"])
+        panel.press_for(PUSH[1], LONG_TICKS)
+        panel.release_for(PUSH[1], 10)
+        panel.tap(DOWN, after=5_000_000)
+        panel.tap(DOWN, after=5_000_000)
+        lit = i32("fxs_at")
+        panel.tap(YES, after=10_000_000)
+        poll()
+        r3c = (lit, i32("fxs_open"), field(u), struct.unpack(">H", m.read(over_at, 2))[0] >> 8,
+               m.long(lay["fxs_filt_sets"]) - sets0)
+        report["fx page FILT"] = panel.screen("fx_page_filt")
+        check("3b. B's list, DOWN twice (FILT), YES: picked, the field (1, 16, 2), OVER 0 -> 64 by stock's knob path",
+              r3c == (2, 0, (1, 16, 2), 64, 1), str(r3c))
+        guest(m, lay["fxs_set"], snd(u), 1, 0)
+        m.write(over_at, over0)
+        m.flush()
+        poll()
+        check("3b. B back to stock: the field (1, 0, 2)", field(u) == (1, 0, 2), str(field(u)))
+
+        # 3c. (2026-12-12) the evidence for the three new drawings on the page: A RECT, B FLNG, C FILT at the amounts 0,
+        # 64 and 127 (screens fx_page_new_*), then the track as it was
+        keep_f = field(u)
+        words = [snd(u) + 0x14 + 2 * c for c in (95, 98, 96)]          # records 301, 304, 302 (fxs.c fxs_cell)
+        keep_w = [bytes(m.read(w, 2)) for w in words]
+        for k, y in enumerate((14, 15, 16)):                           # RECT, FLNG, FILT (dnfw.inserts.design)
+            guest(m, lay["fxs_set"], snd(u), k, y)
+        draws0 = m.long(lay["fxs_draws"]) if "fxs_draws" in lay else 0
+        for amt in (0, 64, 127):
+            for w in words:
+                m.write(w, struct.pack(">H", amt << 8))
+            if "smp_overlay_dirty" in lay:
+                m.write(lay["smp_overlay_dirty"], struct.pack(">i", 1))
+            m.flush()
+            poll()
+            panel.settle(20_000_000)
+            report[f"fx page RECT FLNG FILT at {amt}"] = panel.screen(f"fx_page_new_{amt}")
+        drew = (m.long(lay["fxs_draws"]) - draws0) if "fxs_draws" in lay else 1
+        for k, y in enumerate(keep_f):
+            guest(m, lay["fxs_set"], snd(u), k, y)
+        for w, b in zip(words, keep_w):
+            m.write(w, b)
+        m.flush()
+        poll()
+        check("3c. A RECT, B FLNG, C FILT drawn at 0, 64, 127; then the track as it was", drew > 0 and field(u) == keep_f,
+              f"draws {drew}, field {field(u)}")
 
     # 4. the labels
     poll()

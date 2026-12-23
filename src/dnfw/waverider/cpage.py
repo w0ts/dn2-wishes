@@ -30,8 +30,13 @@ LINK_SOURCES = [SOURCE.parents[1] / "sampler" / "link.c", SOURCE.parents[1] / "s
                 SOURCE.parents[1] / "sampler" / "smp_page.c", SOURCE.parents[1] / "sampler" / "rec.c",
                 SOURCE.parents[1] / "sampler" / "rec_dt2.c",        # the RECORDER as the DT2's screens
                 SOURCE.parents[1] / "sampler" / "fmt.c", SOURCE.parent / "md_page.c",
+                SOURCE.parents[1] / "rift" / "page.c",              # 2026-12-19: RIFT's machines' pages (AGPL-3.0, dnfw.rift)
                 SOURCE.parents[1] / "sampler" / "slice.c",
                 SOURCE.parents[1] / "sampler" / "lib.c",
+                SOURCE.parents[1] / "sampler" / "lamps.c",            # 2.0 lamps: their DSP units after the tables (stage 2 M2)
+                SOURCE.parents[1] / "sampler" / "lampgen.c",          # 2.0 LAMPS STATUS op 3: the genies' records
+                SOURCE.parents[1] / "sampler" / "lou.c",              # 2.0 load on use: the pool's plan, wr_ld's requests
+                SOURCE.parents[1] / "sampler" / "locks.c",            # ... the machines the patterns' sound locks play
                 SOURCE.parents[1] / "sampler" / "ident.c",            # the sample identity, the sidecar, USED IN (2026-12-10)
                 SOURCE.parents[1] / "mtdata" / "svstub.c",            # ... stage 1's services: the check, its limits (MT_SV_LIMITS)
                 SOURCE.parents[1] / "mtdata" / "svstub.S",            # ... its forwarders, 8 bytes each (none with SV_OWN)
@@ -66,7 +71,9 @@ LINK_SOURCES = [SOURCE.parents[1] / "sampler" / "link.c", SOURCE.parents[1] / "s
                 SOURCE.parents[1] / "xdly" / "ui.c",                 # XDLY's TYPE knob and names (docs/design/effects/xdly.md)
                 SOURCE.parents[1] / "fxpage" / "fxp.c",               # the send pages' second page (docs/design/effects/fxpage.md)
                 SOURCE.parents[1] / "inserts" / "ins.c",              # the per-track inserts' page (docs/design/effects/inserts.md)
+                SOURCE.parents[1] / "inserts" / "genies.c",           # ... the insert genies' descriptions from the lamps (2.0 stage 3)
                 SOURCE.parents[1] / "inserts" / "store.c",            # ... saved with the project (2026-11-10)
+                SOURCE.parents[1] / "inserts" / "snd.c",              # ... and with the sound (2026-12-22)
                 SOURCE.parents[1] / "inserts" / "ovw.c",              # ... FX on release, the overview held (2026-11-17)
                 SOURCE.parents[1] / "inserts" / "ovw_draw.c",         # ... the page keys' overviews drawn (2026-11-17)
                 SOURCE.parents[1] / "inserts" / "hooks.S",
@@ -79,6 +86,9 @@ LINK_SOURCES = [SOURCE.parents[1] / "sampler" / "link.c", SOURCE.parents[1] / "s
                 SOURCE.parents[1] / "para" / "led.c",                 # PARA on the VOICE key's LED (2026-11-19)
                 SOURCE.parent / "popup.c",                            # the list popup (2026-11-09)
                 SOURCE.parents[1] / "msel" / "msel.c",               # MACHINE SEL in two columns (2026-11-11)
+                SOURCE.parents[1] / "msel" / "mlamp.c",              # ... 2.0: its lamps, the list stock reads in RAM
+                SOURCE.parents[1] / "msel" / "mgenie.c",             # ... (2.0 stage 3 item 7) the machine genies
+                SOURCE.parents[1] / "msel" / "lmiss.c",              # ... (2.0, 10.9) the missing-lamp dialog after a LOAD
                 SOURCE.parents[1] / "msel" / "live.c",               # ... LIVE SELECT, its PERSONALIZE row (2026-11-12)
                 SOURCE.parents[1] / "msel" / "ampsw.c",              # AMP ON/OFF for the drum machines (2026-11-20)
                 SOURCE.parents[1] / "fxswap" / "fxs.c",              # FX 1/3's BR / OVER / SRR swaps (2026-11-28)
@@ -115,6 +125,9 @@ LINK_SOURCES = [SOURCE.parents[1] / "sampler" / "link.c", SOURCE.parents[1] / "s
                 SOURCE.parents[1] / "livectl" / "dbglog.c",           # 100 DEBUG LOG: a host's lines and ours, in RAM, read over USB (2026-12-11)
                 SOURCE.parents[1] / "livectl" / "usbrx.c",            # ... stock's USB MIDI receive parser: three faults closed
                 SOURCE.parents[1] / "livectl" / "usbrx.S",
+                SOURCE.parents[1] / "livectl" / "tfill.c",            # per-track FILL: CC 15, 94 TRACK FILL (2026-12-21)
+                SOURCE.parents[1] / "livectl" / "tfill.S",
+                SOURCE.parents[1] / "livectl" / "pagefill.c",         # the fill mode on [PAGE] (2026-12-21)
                 SOURCE.parents[1] / "wishes" / "table.c",             # the wishes record (docs/design/system/wishes-record.md)
                 SOURCE.parents[1] / "wishes" / "tlv.c",
                 SOURCE.parents[1] / "wishes" / "store.c",
@@ -122,8 +135,11 @@ LINK_SOURCES = [SOURCE.parents[1] / "sampler" / "link.c", SOURCE.parents[1] / "s
                 SOURCE.parents[1] / "wishes" / "item.c",              # ... on kits and patterns (2026-11-12)
                 SOURCE.parents[1] / "wishes" / "init.c",              # ... a sound cleared or INIT (2026-12-18)
                 SOURCE.parents[1] / "wishes" / "items.S",
+                SOURCE.parents[1] / "wishes" / "types.S",             # ... the machine's byte, a wide type's (2026-12-18)
                 SOURCE.parents[1] / "mtdata" / "record.c",            # Multitone's shared record (2026-11-25)
                 SOURCE.parents[1] / "mtdata" / "stamp.c",             # ... the project stamp and its check
+                SOURCE.parents[1] / "mtdata" / "wtype.c",             # ... wide machine types (2026-12-18)
+                SOURCE.parents[1] / "wishes" / "wide.c",              # ... their runtime types (2026-12-18)
                 SOURCE.parents[1] / "wishes" / "stampw.c",            # ... Wishes' side: its descriptor, the stamp at SAVE
                 SOURCE.parents[1] / "mtdata" / "boot.c",              # ... the boot check, the +Drive stamps (2026-11-26)
                 SOURCE.parents[1] / "mtdata" / "boot112.c",           # ... on stock 1.12: the hold, LOAD / NEW, the stamps
@@ -140,7 +156,11 @@ LINK_SOURCES = [SOURCE.parents[1] / "sampler" / "link.c", SOURCE.parents[1] / "s
                 SOURCE.parents[1] / "matrix" / "l4mod.c",           # ... LFO 4 as the MOD key's 4th page (2026-12-08)
                 SOURCE.parents[1] / "matrix" / "routes_pop.c",      # ... the routes popup (FUNC + push)
                 SOURCE.parents[1] / "matrix" / "dest_pop.c",        # ... the DEST popup (an LFO's routes)
-                SOURCE.parents[1] / "matrix" / "routes.c",          # ... an LFO's routes as the popups edit them
+                SOURCE.parents[1] / "matrix" / "routes.c",          # ... an LFO's routes as the popups edit them (one set of rules)
+                SOURCE.parents[1] / "matrix" / "mxedit.c",          # ... MATRIX EDIT, link command 88 (2026-12-17)
+                SOURCE.parents[1] / "livectl" / "wedit.c",          # ... WISHES EDIT, link command 90 (2026-12-17)
+                SOURCE.parents[1] / "kitcmd" / "kitcmd.c",          # KIT (92) and PRESET STORE (93) (2026-12-20)
+                SOURCE.parents[1] / "kitcmd" / "hooks.S",           # ... its directory serials (wire 2)
                 SOURCE.parents[1] / "matrix" / "atten.c",           # ... DEP, the LFO's attenuverter (2026-11-19)
                 SOURCE.parents[1] / "matrix" / "setup.c",           # ... MOD SETUP's entries from the popup (2026-11-21)
                 SOURCE.parents[1] / "matrix" / "setup.S",
@@ -158,13 +178,26 @@ LINK_SOURCES = [SOURCE.parents[1] / "sampler" / "link.c", SOURCE.parents[1] / "s
                 SOURCE.parents[1] / "devtest" / "glass.S",            # ... the glass inverted while armed
                 SOURCE.parents[1] / "presets" / "engfilt.c",          # the preset browser's ENGINE filter (2026-11-12)
                 SOURCE.parents[1] / "presets" / "hooks.S",
+                SOURCE.parents[1] / "presets" / "bankstep.c",         # ... bank step: FUNC + LEFT / RIGHT (2026-12-22)
                 SOURCE.parents[1] / "devtest" / "usbcfg.c",           # ... REMOTE CONTROL in USB CONFIG (2026-11-12)
                 SOURCE.parents[1] / "devtest" / "usbcfg.S",
                 SOURCE.parents[1] / "stocklink" / "hooks.S",        # stock link/USB passes, less work
                 SOURCE.parents[1] / "obfast" / "hooks.S",           # Overbridge path, less work (DN2_OB_FAST)
+                SOURCE.parents[1] / "obrate" / "obrate.c",          # the parameter reports at one fixed rate (2026-12-20)
+                SOURCE.parents[1] / "obrate" / "hooks.S",
                 SOURCE.parents[1] / "usbfs" / "usbfs.c",            # full-speed USB AUDIO/MIDI: stage 1, enumeration (docs/design/system/usb-fs-audio.md)
                 SOURCE.parents[1] / "usbfs" / "usbfs.S",
-                SOURCE.parents[1] / "usbfs" / "usbnote.c"]          # what the USB link switched to, in live control's MESSAGE box (2026-12-02)
+                SOURCE.parents[1] / "usbfs" / "usbnote.c",          # what the USB link switched to, in live control's MESSAGE box (2026-12-02)
+                SOURCE.parents[1] / "usbfs" / "usbtmp.c",           # 87 USB MODE: a host's temporary USB mode (2026-12-17, docs/design/system/usb-temp-mode.md)
+                SOURCE.parents[1] / "recall" / "mtrl.c",            # Total Recall with our data (2026-12-18, docs/design/system/recall-records.md)
+                SOURCE.parents[1] / "recall" / "collect.c",
+                SOURCE.parents[1] / "recall" / "ours.c",
+                SOURCE.parents[1] / "recall" / "samples.c",
+                SOURCE.parents[1] / "recall" / "get.c",
+                SOURCE.parents[1] / "recall" / "set.c",
+                SOURCE.parents[1] / "recall" / "pool.c",
+                SOURCE.parents[1] / "recall" / "unsaved.c",
+                SOURCE.parents[1] / "recall" / "ask.c", SOURCE.parents[1] / "recall" / "host.c"]
 # 2026-12-02 (hotalign): the audio frame's hot code and data first in their sections, in this order (hottest first,
 # by the DN2's profile of 16 tracks of held notes, worktrees/up079-scratch), so an unrelated change cannot move them
 # into other cache sets (cbuild.HotLayout: up079 moved mx_eval 720 B and cost 1.5 % of the CPU with the same bytes).
@@ -172,22 +205,55 @@ LINK_SOURCES = [SOURCE.parents[1] / "sampler" / "link.c", SOURCE.parents[1] / "s
 # runs, a new hot routine goes in at its weight.
 HOT = cbuild.HotLayout(
     text=("*(.text.mx_eval)", "*_modulation_hooks.o(.text)", "*(.text.smp_tdm)", "*_stocklink_hooks.o(.text)",
-          "*(.text.pv_final)", ". = __hot_start + 0x477c;",   # 2026-12-18: pv_final became 84 B shorter, what follows stays
-          "*_wishes_hooks.o(.text)", "*(.text.pack_group)", "*(.text.f2_prep)",
+          "*(.text.pv_final)", "*_wishes_hooks.o(.text)", "*(.text.pack_group)", "*(.text.f2_prep)",
+          # (1.1.1's ". = __hot_start + 0x477c" after pv_final, its fix for pv_final 84 B shorter, is the pins' job here)
           "*(.text.f2_frame)", "*(.text.ms_frame)", "*(.text.places_out)", "*(.text.smp_mod_apply)",
           "*(.text.sl_smooth)", "*(.text.pv_out)", "*_sampler_hooks.o(.text)", "*(.text.skc_packet)",
           "*(.text.rt_frame)", "*(.text.ins_period)", "*(.text.lh_args)", "*(.text.lh_lists)",
           "*(.text.smp_pos_in)", "*(.text.smp_lfo_fix)", "*(.text.mx_m_of)", "*(.text.swap_type)",
           "*_matrix_spread.o(.text)", "*(.text.pf_apply)", "*(.text.hold_final)", "*(.text.mod_eval_pre)",
           "*(.text.mx_env_off)", "*(.text.mix_clip_in)", "*_obfast_hooks.o(.text)",
-          "*(.text.skl_reply)"),   # 2026-12-02 (reply2x): csrc/stocklink 10., last: nothing before it moved
+          "*(.text.skl_reply)",    # 2026-12-02 (reply2x): csrc/stocklink 10., last: nothing before it moved
+          # (2026-12-17, load-2.0 cut 3) the rest of what the audio interrupt ran in our C (emu_cpu_ab --isr-trace,
+          # 16 tracks of held notes: 15 were outside the list, 161 instructions a frame), heaviest first, and
+          # the loader's two (lou_take, lou_in: only while a load is asked); appended, so nothing before them moved.
+          # Not csrc/livectl/hooks.S (lc_isr, 5 a frame): the live control harnesses (emu_live_ctl.py, _ctl8.py) take
+          # live.c's code as [put_note, the routine after lc_start): moved here, it left that range (presettrack FAILED)
+          "*(.text.cue_frame)", "*(.text.rt_take)", "*(.text.hold_keys)", "*(.text.tn_retune)", "*(.text.mk_tabs)",
+          "*_hold_hooks.o(.text)", "*(.text.cue_fade)", "*(.text.fxs_frame)", "*(.text.ins_take)",
+          "*(.text.scope_tap)", "*(.text.ins_next_group)", "*_meter_hooks.o(.text)",
+          "*(.text.ins_defaults)", "*(.text.fall_samples)", "*(.text.lou_take)", "*(.text.lou_in)",
+          "*(.text.obf_bad)",     # (2026-12-18) a host's broken block: hardly ever run, last, in a word branch's reach
+          "*(.text.wish_voice_type)"),  # (2026-12-22, speed20) each voice's type, all-MIDI kits: wishes_hooks.o is full
+    # (2026-12-17, load-2.0 cut 3) each entry above at this offset from __hot_start, where 2.0 (claude/v2-next ee723b8c)
+    # put it (the appended ones where they first went): an entry that grows past the next pin fails the link. To move
+    # them, change these on purpose (the cache sets: docs/guides/cpu-speed.md section 3, scripts/icache_sim.py) and
+    # say so in the commit.
+    pins=(0x0, 0xcd8, 0x2956, 0x36e4, 0x4576, 0x4864, 0x49ba, 0x4e34, 0x4f24, 0x5218, 0x547c, 0x567e, 0x59f2,
+          0x5b84, 0x5c70, 0x5ef4, 0x608c, 0x642c, 0x662c, 0x670e, 0x676c, 0x67e4, 0x6832, 0x684a, 0x68a0, 0x68ca,
+          0x6b34, 0x6be0, 0x6cd8, 0x6d22, 0x6dba, 0x70d2, 0x728a, 0x74ea, 0x753c, 0x7542, 0x762e, 0x765c, 0x76ba,
+          0x774e, 0x7812, 0x78b2, 0x7a16, 0x7a22, 0x7abc, 0x7bd8, 0x7c24, 0x7c46, 0x7cf0, 0x7d40),
     rodata=("*_matrix_matrix.o(.rodata .rodata.*)", "*_modulation_hooks.o(.rodata .rodata.*)",
             "*_modulation_cascade.o(.rodata .rodata.*)"),
     data=("*_matrix_matrix.o(.data .data.*)", "*_modulation_hooks.o(.data .data.*)",
           "*_modulation_cascade.o(.data .data.*)", "*_inserts_ins.o(.data .data.*)", "*_fxswap_fxs.o(.data .data.*)",
-          "*_filter2_f2.o(.data .data.*)", "*_slides_slide.o(.data .data.*)", "*_para_one.o(.data .data.*)"))
+          "*_filter2_f2.o(.data .data.*)", "*_slides_slide.o(.data .data.*)", "*_para_one.o(.data .data.*)"),
+    # (2026-12-22, cfcpu2 data packing) .rodata and .data at these offsets in their 2 KiB window: the D-cache sets (address
+    # bits 4..10) the frame's hot data falls in (mx_atab, mx_l4b, mnm_fmts; ins_*, f2_pkt, tobj_val, sl_*, rt_*), so it
+    # and stock's hot frame data stop evicting each other. A model of the 8 KB 4-way data cache over the audio
+    # interrupt's traced DDR data accesses (16 tracks of held notes, stopped, playing) picks them; the optimum is sharp
+    # (16 bytes off costs 10-35 fills). When .text, .rodata or .data change size, search again: scripts/dcache_trace.py
+    # (the three traces, on a build that fits) then scripts/dcache_search.py, which keeps both sections in the window
+    # before them (no window skipped: the image does not grow) and the image inside pages.C_SPAN.
+    # cfcpu2 (0x2C0 / 0x470): ~141 -> 117.7 / 67.2 / 89.3 fills a frame (notes, stopped, playing).
+    # 2026-12-23 (lamp ABI 1.0 + combo + main: .text 576 B longer, .rodata ends at 0x58F of its window, past 0x470, so .data
+    # skipped a window and the renderer was 1,192 B over its span): 0x200 / 0x4F0, 118.5 / 78.5 / 86.1 in the model on
+    # that merge's traces (0x2C0 / 0x470 there: 124.9 / 71.5 / 96.3, but 1,192 B too big).
+    # (MX_RAM was not moved: the 4th LFO's lfowaves instance key is its record's address bits 1..10, the same bits as the
+    # cache set, so moving it changes that LFO's custom waves' output.)
+    rodata_at=0x200, data_at=0x4F0)
 
-LINK_ENTRIES = ["rc_batch", "rc_batched", "rc_native", "pf_ui", "pf_off", "pf_sel", "pf_col", "pf_mute", "pf_opens", "pf_frames", "pf_writes", "pf_reads", "pf_bad", "pf_owner", "pf", "pf_set", "pf_tab", "pf_tsel", "pf_dbg", "pf_poll", "pf_publish", "pf_apply", "pf_mark", "vc_track_voices", "vc_cfg_seen", "vc_one_voice", "vc_keep", "vc_was", "smp_rx_hook", "smp_lfo_hook", "smp_lfo_fix", "smp_bank_live", "smp_bank_count", "smp_bank_blocked", "smp_lp_bank", "smp_row_step", "smp_word_row", "smp_row_word", "smp_name", "smp_discard", "smp_set_samp_word", "smp_samp_word", "kb_rec_hook", "smp_hi", "smp_walk", "smp_booted", "smp_key", "smp_cmds", "smp_quant_hook", "fx_type_hook", "smp_tdm_hook", "smp_tdm_sent", "smp_tdm_heard", "smp_retries", "smp_saved", "smp_boot", "smp_save_recording", "smp_save_mark", "smp_load", "smp_lstate", "smp_ui_pop", "wr_screen", "rec_combo", "wr_lfo_mask", "rec_overlay", "rec_src", "rec_dest", "smp_ram", "rec_phase", "trim_slot", "trim_n", "trim_s", "trim_e", "nm_cur", "nm_text", "slc_state", "slc_page_seen", "smp_analyse", "smp_analysis", "smp_onsets", "smp_slices_set", "smp_slices_get", "slc_keynotes", "slc_nfr", "slc_sl", "slc_ns", "slc_cur", "slc_grid_n", "smp_pos", "smp_pos_at", "smp_periods", "smp_mod_apply", "smp_dir_ok", "smp_meta_ok", "smp_lst_open", "smp_fb_open", "smp_fb_folder", "smp_fb_cur", "rec_pv_on", "smp_func_held", "smp_question_up", "sl_readouts", "sn_opens", "sn_results", "sn_up", "smp_machine_commit", "smp_fb_store", "smp_lib_refresh", "smp_lib_pending", "smp_lp_queued", "smp_lib_load", "smp_fb_load_project", "smp_fb_load_poll", "smp_fb_mark", "smp_lib_slot_of", "smp_lib_preview", "smp_lib_preview_stop", "smp_fb_rowtext", "smp_mq_off", "smp_fb_mcur", "smp_lp_done", "smp_lp_full", "smp_fb_auto", "smp_fb_auto_starts", "smp_lp_skipped", "smp_lib_state", "smp_lib_writes", "smp_held_lo", "smp_held_hi", "smp_knob_d", "smp_knob_at", "smp_dsp_load", "smp_load_peak", "smp_load_seen", "smp_load_at", "rec_state", "rec_heard", "slc_kb_c", "slc_fold_n", "slc_alloc_n", "smp_tables", "smp_pv_state", "trim_zoom", "trim_head_x", "sl_ui_table_now", "smp_push_slot", "sl_rec_knob", "sl_rec_held", "sl_rec_table", "rec_view", "rec_rlen", "rec_link", "rec_room", "as_done", "rec_saved_slot", "rec_rstrt", "rec_thres", "rec_src", "rec_chan", "sl_rec_page", "smp_rec_place", "smp_pl_reload", "smp_pl_soft", "smp_pl_soft_used", "smp_pool_room", "smp_pl_res_soft", "smp_bk_queued", "smp_bk_back", "smp_bk_lost", "smp_bk_told", "smp_bk_busy", "smp_pl_res_count", "smp_bk_why", "smp_pl_again", "smp_slot_empty", "smp_pl_dirp", "rec_combo", "rec_overlay", "rt_on", "rt_play", "rt_rplace", "rt_rbytes", "rt_pend", "rt_cur", "rt_manual", "rt_qrec", "rt_qplay", "rt_pos", "rt_steps", "rt_nx_place", "rt_nx_room", "rt_nx_need", "rt_w", "rt_gen", "q_gen", "q_fire", "q_cancel", "rt_fired", "rt_refused", "rt_swaps", "rt_qfired", "rt_why", "rt_trig", "rt_cur_end", "rt_bounce_samp", "rt_is_bounce", "rt_buf_of", "rt_trig_get", "rt_trig_toggle", "rt_rearm", "rt_count", "rt_take_handover", "rt_regions", "rt_rsteps", "rt_last_step", "rt_used", "rt_fired_at", "rt_fired_trk", "rt_why_trk", "rt_last_key", "rt_late", "bn_page", "bn_yes_at", "bn_active", "bn_led_walk", "bn_led_poll", "bn_led_claims", "bn_open", "bn_save", "bn_pages", "bn_said_at", "bn_said_n", "bn_nothing_at", "rt_frame", "rt_poll", "rt_cut", "smp_rt_sent", "rec_rt_take", "rt_q_set", "rt_q_waiting", "rt_knob", "rt_state", "rt_arm", "rt_req", "bn_sub", "rt_flex_req", "rt_req_waiting", "rt_buf_value", "rt_buf_code", "rt_samp_buf", "smp_samp_direct", "rec_gain", "sl_knob_push", "rt_clear", "bn_clear_ask", "bn_cleared", "bn_cleared_at", "fx_get", "fx_set", "fx_valid", "ms_frame", "ms_mask", "ms_frames", "ms_playing_mask", "ms_play_force", "rt_mute_knob", "bn_mute", "rec_peak", "rec_mon", "rec_sent_chan", "slc_view0", "slc_fv_n", "slc_fv_lo", "slc_fv_hi", "slc_fine_views", "slc_live_sends", "slc_grid_jumps", "smp_save_keep", "smp_save_head", "kh_on", "kh_close", "kh_set", "slc_follows", "slc_snaps", "smp_fine_reads", "smp_frames_read", "tn_retune", "tn_poll", "tn_pop", "tn_draw", "tn_kb_draw", "tn_kb_up", "tn_visible", "tn_set", "tn_offset", "tn_publish", "tn_cur", "tn_root", "tn_mask", "tn_ui", "tn_user", "tn_snap", "tn_sel", "tn_frames", "tn_writes", "tn_reads", "tn_bad", "tn_owner", "tn_opens", "tn_note", "tn_from",
+LINK_ENTRIES = ["rc_batch", "rc_batched", "rc_native", "pf_ui", "pf_refused", "pf_sel", "pf_col", "pf_mute", "pf_opens", "pf_frames", "pf_writes", "pf_reads", "pf_bad", "pf_owner", "pf", "pf_set", "pf_tab", "pf_tsel", "pf_dbg", "pf_poll", "pf_publish", "pf_apply", "pf_mark", "vc_track_voices", "vc_cfg_seen", "vc_one_voice", "vc_keep", "vc_was", "smp_rx_hook", "smp_lfo_hook", "smp_lfo_fix", "smp_bank_live", "smp_bank_count", "smp_bank_blocked", "smp_lp_bank", "smp_row_step", "smp_word_row", "smp_row_word", "smp_name", "smp_discard", "smp_set_samp_word", "smp_samp_word", "kb_rec_hook", "smp_hi", "smp_walk", "smp_booted", "smp_key", "smp_cmds", "smp_quant_hook", "fx_type_hook", "smp_tdm_hook", "smp_tdm_sent", "smp_tdm_heard", "smp_retries", "smp_saved", "smp_boot", "smp_save_recording", "smp_save_mark", "smp_load", "smp_lstate", "smp_ui_pop", "wr_screen", "rec_combo", "wr_lfo_mask", "rec_overlay", "rec_src", "rec_dest", "smp_ram", "rec_phase", "trim_slot", "trim_n", "trim_s", "trim_e", "nm_cur", "nm_text", "slc_state", "slc_page_seen", "smp_analyse", "smp_analysis", "smp_onsets", "smp_slices_set", "smp_slices_get", "slc_keynotes", "slc_nfr", "slc_sl", "slc_ns", "slc_cur", "slc_grid_n", "smp_pos", "smp_pos_at", "smp_periods", "smp_mod_apply", "smp_dir_ok", "smp_meta_ok", "smp_lst_open", "smp_fb_open", "smp_fb_folder", "smp_fb_cur", "rec_pv_on", "smp_func_held", "smp_question_up", "sl_readouts", "sn_opens", "sn_results", "sn_up", "smp_machine_commit", "smp_fb_store", "smp_lib_refresh", "smp_lib_pending", "smp_lp_queued", "smp_lib_load", "smp_fb_load_project", "smp_fb_load_poll", "smp_fb_mark", "smp_lib_slot_of", "smp_lib_preview", "smp_lib_preview_stop", "smp_fb_rowtext", "smp_mq_off", "smp_fb_mcur", "smp_lp_done", "smp_lp_full", "smp_fb_auto", "smp_fb_auto_starts", "smp_lp_skipped", "smp_lib_state", "smp_lib_writes", "smp_held_lo", "smp_held_hi", "smp_knob_d", "smp_knob_at", "smp_dsp_load", "smp_load_peak", "smp_load_seen", "smp_load_at", "rec_state", "rec_heard", "slc_kb_c", "slc_fold_n", "slc_alloc_n", "smp_tables", "smp_pv_state", "trim_zoom", "trim_head_x", "sl_ui_table_now", "smp_push_slot", "sl_rec_knob", "sl_rec_held", "sl_rec_table", "rec_view", "rec_rlen", "rec_link", "rec_room", "as_done", "rec_saved_slot", "rec_rstrt", "rec_thres", "rec_src", "rec_chan", "sl_rec_page", "smp_rec_place", "smp_pl_reload", "smp_pl_soft", "smp_pl_soft_used", "smp_pool_room", "smp_pl_res_soft", "smp_bk_queued", "smp_bk_back", "smp_bk_lost", "smp_bk_told", "smp_bk_busy", "smp_pl_res_count", "smp_bk_why", "smp_pl_again", "smp_slot_empty", "smp_pl_dirp", "rec_combo", "rec_overlay", "rt_on", "rt_play", "rt_rplace", "rt_rbytes", "rt_pend", "rt_cur", "rt_manual", "rt_qrec", "rt_qplay", "rt_pos", "rt_steps", "rt_nx_place", "rt_nx_room", "rt_nx_need", "rt_w", "rt_gen", "q_gen", "q_fire", "q_cancel", "rt_fired", "rt_refused", "rt_swaps", "rt_qfired", "rt_why", "rt_trig", "rt_cur_end", "rt_bounce_samp", "rt_is_bounce", "rt_buf_of", "rt_trig_get", "rt_trig_toggle", "rt_rearm", "rt_count", "rt_take_handover", "rt_regions", "rt_rsteps", "rt_last_step", "rt_used", "rt_fired_at", "rt_fired_trk", "rt_why_trk", "rt_last_key", "rt_late", "bn_page", "bn_yes_at", "bn_active", "bn_led_walk", "bn_led_poll", "bn_led_claims", "bn_open", "bn_save", "bn_pages", "bn_said_at", "bn_said_n", "bn_nothing_at", "rt_frame", "rt_poll", "rt_cut", "smp_rt_sent", "rec_rt_take", "rt_q_set", "rt_q_waiting", "rt_knob", "rt_state", "rt_arm", "rt_req", "bn_sub", "rt_flex_req", "rt_req_waiting", "rt_buf_value", "rt_buf_code", "rt_samp_buf", "smp_samp_direct", "rec_gain", "sl_knob_push", "rt_clear", "bn_clear_ask", "bn_cleared", "bn_cleared_at", "fx_get", "fx_set", "fx_valid", "ms_frame", "ms_mask", "ms_frames", "ms_playing_mask", "ms_play_force", "rt_mute_knob", "bn_mute", "rec_peak", "rec_mon", "rec_sent_chan", "slc_view0", "slc_fv_n", "slc_fv_lo", "slc_fv_hi", "slc_fine_views", "slc_live_sends", "slc_grid_jumps", "smp_save_keep", "smp_save_head", "kh_on", "kh_close", "kh_set", "slc_follows", "slc_snaps", "smp_fine_reads", "smp_frames_read", "tn_retune", "tn_poll", "tn_pop", "tn_draw", "tn_kb_draw", "tn_kb_up", "tn_visible", "tn_set", "tn_offset", "tn_publish", "tn_cur", "tn_root", "tn_mask", "tn_ui", "tn_user", "tn_snap", "tn_sel", "tn_frames", "tn_writes", "tn_reads", "tn_bad", "tn_owner", "tn_opens", "tn_note", "tn_from",
                 # DIRECT JUMP (csrc/jump, docs/design/ui/jump.md)
                 "jmp_cue", "jmp_tick", "jmp_arm", "jmp_switch", "jmp_tracks", "jmp_key", "jmp_poll",
                 "jmp_on", "jmp_armed", "jmp_pending", "jmp_count", "jmp_last", "jmp_loaded", "jmp_dirty", "boot_rec", "boot_shown", "smp_lp_told", "smp_lp_left",
@@ -208,10 +274,27 @@ LINK_ENTRIES = ["rc_batch", "rc_batched", "rc_native", "pf_ui", "pf_off", "pf_se
                  "smp_pl_quiesce", "smp_analysis_slot", "smp_slot_frames", "wr_draws", "smp_pos_in", "smp_playhead",
                  # v0.40: folders inside folders (lib.c, smp_page.c)
                  "smp_lib_fpar", "smp_fb_titletext", "smp_fb_delete",
+                 # 2.0 lamps (lamps.c; gate: link16 lamps)
+                 "smp_lamps_build", "smp_lamps_noroom", "smp_lamps_lib", "smp_lamps_key", "smp_lamps_units", "smp_lamps_ngen", "smp_lamps_n",
+                 "smp_lamps_desc", "smp_lamps_ndesc",          # (2.0 stage 3 item 3) the insert descriptions taken
+                 "smp_lamps_umach", "smp_lamps_ucode",         # (2.0 load on use) the units in, lou.c's table
+                 # 2.0 load on use (lou.c; gate: link16 lou): the DSP's answer, the request, the counts the checks read
+                 "lou_period", "lou_poll", "lou_in", "lou_st", "lou_done", "lou_live", "lou_loading", "lou_why",
+                 "lou_inuse", "lou_refd", "lou_pages", "lou_req", "lou_req_n", "lou_seq", "lou_reqs", "lou_full",
+                 "lou_type_refused", "u_key", "note_new", "lc_msg_end",   # (2026-12-19) POOL FULL on the machine's page, and its box
+                 "lou_notes",
+                 # (2026-12-16) the preset list's preview wanted (lou.c "The preset preview"; gate: pvlamp)
+                 "lou_pv_type", "lou_pv_wants", "lou_new",
+                 # the sound locks' machines (locks.c; gate: link16 lou)
+                 "slk_poll", "slk_types", "slk_gen", "lc_next_addr",
                  # the RECORDER as the DT2's screens (rec_dt2.c): the DSP's status the checks set
                  "rec_room", "rec_frames", "rec_peak", "rec_wave", "rec_thres", "rec_link",
                  # AMP page 2's oscilloscope (csrc/scope, docs/design/ui/scope.md): the state the checks read
                  "scope_up", "scope_taps", "scope_ring", "scope_pos", "smp_rx_sh", "scope_draw", "scope_poll", "scope_end", "scope_frames", "scope_alone", "scope_dropped", "scope_gain", "scope_auto", "scope_zoom", "scope_set_taken"]
+# Total Recall with our data (csrc/recall): its hook and the state the checks read
+RECALL_ENTRIES = ["trc_get", "trc_gets", "trc_refreshed", "trc_why", "trc_sent", "trc_records", "trc_lost", "trc_set", "trc_load", "trc_poll", "trc_sets",
+                  "trc_result", "trc_given", "trc_missing", "trc_state", "trc_hold", "uns_id", "uns_writes", "uns_fails", "uns_booted", "uns_poll",
+                  "trc_q_state", "trc_q_last", "trc_q_asks", "trc_q_line", "trc_loads", "lc_msg_poll"]
 # parameter slides (csrc/slides, dnfw.slides): the hooks and the state the checks read
 SLIDE_ENTRIES = ["sl_ui_table", "sl_cell", "sl_knob", "sl_screen", "sl_page_up", "sl_page_seen", "sl_pre_hook", "sl_pre", "sl_apply", "sl_smooth", "sl_build", "sl_clear", "sl_load", "sl_save",
                  "sl_lock_get", "sl_lock_set", "sl_on", "sl_started", "sl_nxt_last", "sl_ticks"]
@@ -222,14 +305,14 @@ FDN8_ENTRIES = ["rvt_poll", "rvt_cell", "rvt_state", "rvt_placed", "rvt_seen"]
 # XDLY (csrc/xdly, docs/design/effects/xdly.md): the Delay page's TYPE, the same way
 XDLY_ENTRIES = ["dlt_poll", "dlt_cell", "dlt_state", "dlt_placed", "dlt_seen"]
 CUE_ENTRIES = ["cue_key", "cue_frame", "cue_led", "cue_poll", "cue_rx", "cue_status", "cue_set", "cue_state", "cue_sets",
-               "cue_frames", "cue_led_claims", "cue_usb", "cue_on", "cue_vol", "cue_bal", "cue_dac", "cue_refused", "cue_drops", "cue_saves", "cue_trk_claims", "cue_visible", "cue_draw", "cue_route", "cue_fade_g", "cue_fade_mask", "cue_fades", "cue_fade"]   # CUE to USB (csrc/cue, 2026-11-30): the state the cue check reads
+               "cue_frames", "cue_led_claims", "cue_usb", "cue_on", "cue_vol", "cue_bal", "cue_out", "cue_usbon", "cue_outs", "cue_dac", "cue_refused", "cue_drops", "cue_saves", "cue_trk_claims", "cue_visible", "cue_draw", "cue_route", "cue_fade_g", "cue_fade_mask", "cue_fades", "cue_fade", "cue_avail", "cue_setm", "cue_md", "cue_rmask", "cue_msks"]   # CUE to USB (csrc/cue, 2026-11-30): the state the cue check reads
 FXP_ENTRIES = ["fxp_pop", "fxp_draw", "fxp_begin", "fxp_seen", "fxp_words", "fxp_active", "fxp_gen", "fxp_up", "fxp_v", "fxp_record", "fxp_set_record", "fxp_defaults"]
 # the per-track inserts (csrc/inserts, docs/design/effects/inserts.md): the page's hooks and the values the checks read
 INS_ENTRIES = ["ins_period", "ins_take", "ins_trig", "ins_ui_poll", "ins_knob_now", "ins_route_dest", "ins_pkt", "ins_chg",
                "ins_pkts", "ins_urgents", "ins_trigs", "ins_lk", "ins_moff", "ins_keep", "ins_rr", "ins_due",
                "ins_hdirty", "ins_tpg_gen", "ins_tpg_w", "sl_ins_held", "sl_ins_set", "sl_ins_record", "mx_ins_routes",   # 2026-11-20: live inserts
                "ttl_off", "ttl_draws", "ins_title_icon", "isel_open", "isel_at", "isel_slot", "isel_opens", "isel_picks", 
-               "ins_pop", "ins_draw", "ins_visible", "ins_words", "ins_gen", "ins_up", "ins_sel", "ins_selv", "ins_mod", "ins_kv", "ins_fza", "ins_hdr_tail",
+               "ins_pop", "ins_draw", "ins_visible", "ins_words", "ins_gen", "ins_up", "ins_sel", "ins_selv", "ins_mod", "ins_kv", "ins_fza", "ins_hdr_tail", "ins_ttl_tail",
                "ins_inst", "ins_edits", "ins_pj_write_hook", "ins_store_poll", "ins_wr_ring", "ins_wr_head",
                "ins_st_writes", "ins_st_loads", "ins_st_fails", "ins_st_moved", "ins_st_copied", "ins_st_booted", "dm_ok", "dm_run", "dm_bits", "dm_tried", "dm_runs", "dm_fails", "dm_copied"]
 HOLD_ENTRIES = ["hold_note_hook", "hold_final_hook", "hold_final", "hold_len", "hold_keys", "hold_poll", "hold_seq", "hold_key", "hold_count", "hold_drops", "hold_rel",
@@ -251,13 +334,15 @@ LZMA7_ENTRIES = ["dn_depack7", "dn7_status", "dn7_length", "dn7_late", "dn7c_sta
 MOD_ENTRIES = ["mod_mask_hook", "mod_lfo_mask", "mod_eval", "mod_eval_pre", "mod_wb", "mod_wb_cell", "sm_fast", "sm_snap", "lfo_fast", "mods_fast", "sp_kbad",   # csrc/modulation
                "mv_begin", "mv_cell", "mv_cell_span", "mv_knob", "mv_poll", "mv_end"]
 # the wishes record (csrc/wishes, docs/design/system/wishes-record.md): its four stubs and the state the checks read
-WISH_ENTRIES = ["wish_memcpy_stub", "wish_voice_copy", "wish_post_copy", "wish_memset_stub", "wish_load_stub", "wish_save_stub", "wish_poll",
+WISH_ENTRIES = ["wish_memcpy_stub", "wish_voice_copy", "wish_voice_type", "wish_vt_midi", "wish_post_copy", "wish_memset_stub", "wish_load_stub", "wish_save_stub", "wish_poll",
                 "wish_n", "wish_ready", "wish_busy", "wish_reentered", "wish_full", "wish_wants",
                 "wish_loads", "wish_links_in", "wish_saves", "wish_links_out", "wish_copies", "wish_carries",
                 "wish_clears", "wish_cells_written", "wish_cells_found", "wish_cells_read", "wish_resolved",
                 "wish_missing", "wish_pend_head", "wish_pend_tail", "wish_pend_lost", "wish_io_fails",
                 "wish_get", "wish_put", "wish_find", "wish_edits",
-                "wish_save_busy", "wish_save_lost", "wish_save_stale", "wish_wseq", "mx_take_fails",   # 2026-12-17: the lock (lanezero)
+                "wish_type_load_stub", "wish_type_save_stub", "wish_wide", "wish_wide_set", "smp_wide", "smp_wide_n", "smp_wide_gen", "smp_wide_d3", "msel_mset", "msel_mlamp", "wish_project_wuses", "msel_row_names", "msel_row_attrs", "wish_project_uses", "wish_wide_in", "wish_wide_out",
+                "wish_wide_lost",                         # 2026-12-18: wide machine types (wish.h WT_UNKNOWN)
+                "wish_save_busy", "wish_save_lost", "wish_save_stale", "wish_save_noname", "wish_wseq", "mx_take_fails",   # 2026-12-17: the lock (lanezero)
                 "wish_item", "wish_new_stub", "wish_new_end", "wish_newing", "wish_sound_init", "wish_kit_init", "wish_pat_init",
                 "wish_kit_load_stub", "wish_kit_save_stub", "wish_pat_load_stub", "wish_pat_save_stub",
                 "wish_song_load_stub", "wish_song_save_stub", "wish_ps_load_stub", "wish_ps_save_stub",
@@ -277,7 +362,15 @@ WISH_ENTRIES = ["wish_memcpy_stub", "wish_voice_copy", "wish_post_copy", "wish_m
                 "sp_get", "sp_hits", "vm_visible", "vm_route_dest",   # 2026-11-25: SPREAD as a destination
                 "ldp_pop", "ldp_poll", "ldp_draw", "ldp_visible", "ldp_p", "ldp_rows", "ldp_opens", "ldp_refusals",
                 "ldp_turns", "ldp_keys", "ldp_erased", "ldp_full", "ldp_alone", "ldp_dropped", "ldp_built",
-                "ldp_routes_drawn", "ldp_valid", "ldp_checks", "ldp_detents",                  # the DEST popup (csrc/matrix/dest_pop.c)
+                "ldp_routes_drawn", "ldp_valid", "ldp_checks", "ldp_detents", "ldp_track",    # the DEST popup (csrc/matrix/dest_pop.c)
+                "mxp_track", "mxe_rx", "mxe_poll", "mxe_reqs", "mxe_queued", "mxe_applied", "mxe_notices", "mxe_waits",
+                "mxe_scans", "mxr_add", "mxr_depth", "mxr_mute", "mxr_remove", "mxr_dest_ok", "mxr_editable", "mxr_stock",
+                "mxr_dest", "mxr_pool",   # MATRIX EDIT (mxedit.c)
+                "kc_rx", "ps_rx", "kc_poll", "kc_menu_up", "kc_wait", "kc_reqs", "kc_jobs", "kc_done", "kc_refused", "kc_waits", "kc_lists",   # KIT / PRESET STORE (kitcmd.c)
+                "kc_kdir_hook", "kc_pdir_hook", "kc_kser", "kc_pser",   # ... its directory serials (kitcmd/hooks.S, wire 2)
+                "we_rx", "we_poll", "we_reqs", "we_queued", "we_applied", "we_done", "we_notices", "we_waits", "we_scans",
+                "we_supers", "env2_host_set", "fxs_host_pick", "fxs_list_track", "ins_host_set", "ins_host_read",
+                "fxp_host_set", "fxp_host_read", "msel_list_track", "pt_track", "smp_overlay_dirty", "mxr_sound", "env2_get",   # WISHES EDIT (livectl/wedit.c)
                 "wish_rx", "wish_put_wait", "wish_puts",                         # travel (store.c: PUT, GET)
                 "mx_eow", "mx_l4b", "mx_m_of", "mx_atab", "mx_lay_first", "mxa_convert", "mxa_compat", "mxa_converted", "mxa_changed",
                 "mxa_saved", "mx_loaded", "mx_route_level", "wish_drop", "mxa_stored", "wish_att_head", "wish_att_lost",
@@ -287,27 +380,37 @@ WISH_ENTRIES = ["wish_memcpy_stub", "wish_voice_copy", "wish_post_copy", "wish_m
                 # REMOVE FIRMWARE (csrc/sampler/eraseall.c)
                 "mt_slotchk_load_hook", "mt_ro_wp_hook", "mt_slotchk_poll", "mt_ro_bits", "mt_sc_state", "mt_sc_slot",
                 "mt_sc_why", "mt_sc_checks", "mt_sc_asks", "mt_sc_yes", "mt_sc_no", "mt_sc_loads", "mt_sc_skips",
-                "mt_ro_refusals", "mt_sc_line", "smp_er_mode", "smp_er_slot", "smp_er_start_mode", "smp_er_all_n", "smp_er_forget", "smp_er_booted",
+                "mt_ro_refusals", "mt_sc_line", "wish_mt_desc", "smp_er_mode", "smp_er_slot", "smp_er_start_mode", "smp_er_all_n", "smp_er_forget", "smp_er_booted",
                 "smp_er_req_slot", "smp_er_pick", "smp_er_fw"]   # knob notches (csrc/knobs)                      # DEP the attenuverter (csrc/matrix/atten.c)
 # the preset browser's ENGINE filter (csrc/presets, dnfw.waverider.engfilt): its hooks and the state the checks read
 ENG_ENTRIES = ["eng_test_hook", "eng_sort_hook", "eng_ctor_hook", "eng_label", "eng_title", "eng_list", "eng_sort_row",
-               "eng_clear", "eng_toggle", "eng_tick", "eng_match", "eng_mask", "eng_tests", "eng_lists", "eng_n"]
+               "eng_clear", "eng_toggle", "eng_tick", "eng_match", "eng_mask", "eng_tests", "eng_lists", "eng_n",
+               "eng_other", "eng_other_in", "eng_shown",
+               "bks_left_hook", "bks_right_hook", "bks_key", "bks_next", "bks_steps", "bks_own"]   # bank step (bankstep.c)
 # LIVE SELECT (csrc/msel/msel.c, live.c, live.S): its hooks and the state the checks read
 LIVE_ENTRIES = ["live_menu_hook", "live_label", "live_box", "live_yes", "live_delta", "live_row", "live_on", "live_rows",
                 "msel_poll", "ls_commits", "ls_reverts", "set_bits",
+                "msel_group", "msel_list", "msel_list_end",   # 2.0 lamps (csrc/msel/mlamp.c; coldfire's list and group edits)
+                # (2.0 stage 3 item 7) a machine genie's place, filled from its description (csrc/msel/mgenie.c; gate: link16 lamps)
+                "msel_mlamp_of", "msel_mname", "msel_micon", "mnm_labels", "mnm_default", "mnm_widget", "mnm_name_short",
+                "mnm_name_upper",
+                "lm_shown", "lm_yes", "lm_no", "lm_n", "lm_poll", "lm_key", "lm_field", "lm_lines", "lm_back", "lm_visible", "lm_reloads", "lm_reload_ran", "lm_reload_rc", "lm_told",   # (10.9) the missing-lamp dialog
+                "mg3_npages", "mg3_page", "mg3_active", "wr_grid3",   # (RIFT's lamps) a class 3 machine's pages (pages.C3_ENTRIES)
+                "rift_page_draw", "rift_page_of", "rift_quant", "rift_label",   # (2026-12-19) RIFT's pages (csrc/rift/page.c)
+                "mg_missing", "wish_save",   # (item 8) "?NAME": the name MACHINE SEL shows, the saver that keeps it (gate: link16 lamps)
                 "flt_commit", "flt_defaults",   # 2026-12-04: an A2 filter machine picked: filter 2 transparent (msel.c; gate: a2fdef)
                 # 2026-11-20: AMP ON/OFF for the drum machines (csrc/msel/ampsw.c): the state the drumamp check reads
                 "as_mask", "as_gen", "as_turns", "as_draws", "as_drum", "as_on", "as_set", "as_poll", "as_pop", "as_draw",
                 "as_sent",
                 # 2026-11-28: FX 1/3's swaps (csrc/fxswap/fxs.c): the state the fx1swap check reads
                 "fxs_poll", "fxs_pop", "fxs_frame", "fxs_set", "fxs_get", "fxs_pick", "fxs_and", "fxs_vcell", "fxs_open",
-                "fxs_at", "fxs_opens", "fxs_picks", "fxs_frames", "fxs_cell", "ins_swamt", "ins_pkt2", "ins_migrated", "ins_dropped", "fxs_migrate", "fxs_knobs", "fxs_kseen", "fxs_draw", "fxs_draws", "fxs_any", "fxs_fxcloses", "fxs_fx_key", "msel_swap_list", "fxs_pends", "fxs_cancels", "fxs_pknobs", "fxs_pkseen", "mxp_cancel_plain",
+                "fxs_at", "fxs_opens", "fxs_picks", "fxs_frames", "fxs_cell", "ins_swamt", "ins_pkt2", "ins_migrated", "ins_dropped", "fxs_migrate", "fxs_knobs", "fxs_kseen", "fxs_draw", "fxs_draws", "fxs_any", "fxs_fxcloses", "fxs_fx_key", "msel_swap_list", "fxs_pends", "fxs_cancels", "fxs_pknobs", "fxs_pkseen", "fxs_filt_sets", "mxp_cancel_plain",
                 # 2026-11-22: FILTER 2 (csrc/filter2/f2.c): the state the checks read
                 "f2_up", "f2_gen", "f2_pkt", "f2_vlk", "f2_par", "f2_on", "f2_type", "f2_turns",
                 "f2_opens", "f2_packs", "f2_toggles", "f2_pop", "f2_draw", "f2_dots", "f2_poll", "f2_frame", "f2_prep",
                 "f2_trig", "f2_get", "f2_sent", "sl_f2_held", "sl_f2_set",
                 # 2026-11-25: FILTER 2 like filter 1 (f2.c, msel.c FILTER 2 SEL)
-                "f2_rset", "f2_converts", "f2_picks", "f2_sel_row", "f2_sel_pick", "f2sel_open", "f2sel_at",
+                "f2_rset", "f2_converts", "f2_a1f_dels", "f2_picks", "f2_sel_row", "f2_sel_pick", "f2sel_open", "f2sel_at",
                 "f2sel_opens", "f2sel_picks",
                 # 2026-11-26: the same as filter 1 (f2.c, f2_page.c)
                 "f2_bwrt", "f2_tbw", "f2_draws", "f2_field_drawn", "f2_put"]
@@ -322,12 +425,16 @@ LOAD_ENTRIES = ["load_alloc_hook", "load_poll", "load_voice", "load_stock", "loa
 STOCKLINK_ENTRIES = ["skl_fill", "skl_rcopy", "skl_mode5", "skl_modex", "skl_tx_after", "skl_isr_install",
                      "skl_usbout", "skl_rxclr", "skl_wd"]                      # (only with DN2_STOCK_LINK_FAST: compile_page)
 REPLY2X_ENTRIES = ["skl_daddr", "skl_rlea", "skl_rlea16", "skl_rpea", "skl_rw11", "skl_rpub", "skl_rdst"]   # (DN2_REPLY2X)
-OBFAST_ENTRIES = ["obf_build_pair", "obf_in_loop", "obf_clr"]   # (only with DN2_OB_FAST: compile_page)
+OBFAST_ENTRIES = ["obf_build_pair", "obf_in_loop", "obf_clr", "obf_cue", "obf_cue_runs"]   # (only with DN2_OB_FAST: compile_page)
+# the parameter reports at one fixed rate (csrc/obrate, 2026-12-20): SEND's hook, the UI pass, the switch, the counters
+OBRATE_ENTRIES = ["obr_send", "obr_real_send", "obr_take", "obr_poll", "obr_on", "obr_queued", "obr_merged", "obr_sent",
+                  "obr_full", "obr_before"]
 # full-speed USB AUDIO/MIDI, stage 1 (csrc/usbfs; only with DN2_USB_FS: compile_page): hook P, our entry 5, the setup copy,
 # the record the monitor's PEEK reads
 USBFS_ENTRIES = ["usbfs_speed_hook", "usbfs_speed", "usbfs_setup", "usbfs_entry", "usbfs_rec", "usbfs_on",
                  "usbfs_in_reset", "usbfs_in_slot", "usbfs_in_rate", "usbfs_in_start", "usbfs_in_prime", "usbfs_cb_mask",
                  "usbfs_out_tok", "usbfs_out_slot", "usbfs_out_len", "usbfs_fb_value", "usbfs_fb_tok", "usbfs_fb_len", "usbfs_out_rd", "usbfs_note",      # stage 2: the audio path
+                 "usbfs_mode_hook", "usbfs_ob_left",    # a host sync's hold ends with mode 6 (2026-12-18)
                  "usbfs_hand_hook", "usbfs_hand", "usbcue_hands", "usbcue_on", "usbcue_chosen", "usbcue_choose",   # USB CUE (2026-12-05)
                  "usbcue4", "usbcue_out4", "usbfs_silent"]                                              # ... its 4 channels
 # live control (csrc/livectl, docs/design/live-control/live-control.md): the sequencer's two hooks, the requests, the state the checks read
@@ -341,12 +448,19 @@ LC_ENTRIES = ["lc_tick", "lc_start", "lc_note", "lc_poll", "lc_ins", "lc_isr", "
               "lc_seq_poll", "lc_qdone", "lc_qrefused", "lc_ptnv",
               "jk_menu_hook", "jk_row", "jk_yes", "jk_pop", "jk_poll", "jk_draw", "jk_visible", "jk_yield", "jk_push",
               "jk_off", "jk_open", "jk_reason", "jk_have", "jk_drawn", "jk_pages", "jk_keys", "jk_klost", "jk_rows",
-              "jk_opens", "lk_pop", "lk_poll", "lk_push", "lk_led", "lk_on", "lk_pend", "lk_id", "lk_acked", "lk_reqs",
+              "jk_opens", "lk_pop", "slk_poll", "lk_push", "lk_led", "lk_on", "lk_pend", "lk_id", "lk_acked", "lk_reqs",
               "lk_pushes", "lk_claims", "lk_says", "lk_ms", "lc_push",
               # the USB black box (csrc/livectl/usbbox.c, docs/research/coldfire/usb-stall.md)
               "ubx_rx", "ubx_sample", "ubx_send_ok", "ubx_req", "ubx_view", "ubx_draw", "ubx_draws", "ubx_rx_n",
               "ubx_replies", "ubx_reply_skips", "ubx_push_skips", "ubx_send_at", "ubx_lone_f7", "ubx_abandoned",
-              "ubx_freed", "ubx_full_drops", "mtr_big_at", "smp_rx", "ubx_status_hook", "ubx_take_hook"]
+              "ubx_freed", "ubx_full_drops", "mtr_big_at", "smp_rx", "ubx_status_hook", "ubx_take_hook",
+              # per-track FILL (csrc/livectl/tfill.c, tfill.S, 2026-12-21)
+              "tf_tst", "tf_ui", "tf_cc", "tf_stop", "tf_switch", "tf_poll", "tf_rx", "tf_on", "tf_ccs", "tf_stops", "tf_switches",
+              # the fill mode on [PAGE] (csrc/livectl/pagefill.c, 2026-12-21)
+              "pfl_due", "pfl_key", "pfl_led", "pfl_poll", "pfl_state", "pfl_sel", "pfl_taps", "pfl_holds", "pfl_modes",
+              "pfl_toggles", "pfl_ends", "pfl_hold_ticks",
+              # [TRK] double press: TRK SELECT NORMAL / SILENT (csrc/livectl/pagefill.c, 2026-12-22)
+              "tsl_toggles", "tsl_taps"]
 # 2026-11-26 Multitone on stock 1.12 (csrc/mtdata/boot112.c): its hooks, and what the wsguard step reads
 MT112_ENTRIES = ["mt112_boot", "mt112_poll", "mt112_slot_written", "mt112_mram_store", "mt112_next", "mt112_slot_tail",
                  "mt112_armed", "mt112_state", "mt112_asked", "mt112_mram_d0", "mt112_verdict", "mt112_bank", "mt112_unsaved",
@@ -359,8 +473,8 @@ MT112_ENTRIES = ["mt112_boot", "mt112_poll", "mt112_slot_written", "mt112_mram_s
                  "mt_bar_s1", "mt_bar_s2", "mt_bar_s3", "mt_bar_s4", "mt_bar_s5",     # ... through stock's boot (guestbar.S)
                  "sm_state", "mt1_quiet"]   # 2026-11-27 (guest-hang): SAFE MODE stood down in a guest; the last quiet
 # the USB link's pop-ups (csrc/usbfs/usbnote.c, from page.c wr_poll; always built: it reads usbfs.c's state, which is too)
-UN_ENTRIES = ["un_poll", "un_count", "un_last"]
-LINK_ENTRIES = LINK_ENTRIES + UN_ENTRIES + USBFS_ENTRIES + MT112_ENTRIES + LC_ENTRIES + STOCKLINK_ENTRIES + REPLY2X_ENTRIES + OBFAST_ENTRIES + WISH_ENTRIES + LOAD_ENTRIES + LIVE_ENTRIES + ENG_ENTRIES + DEVTEST_ENTRIES + LZMA7_ENTRIES + MOD_ENTRIES + SLIDE_ENTRIES + METER_ENTRIES + FDN8_ENTRIES + XDLY_ENTRIES + FXP_ENTRIES + CUE_ENTRIES + INS_ENTRIES + HOLD_ENTRIES + PARA_ENTRIES + MAC_ENTRIES
+UN_ENTRIES = ["un_poll", "un_count", "un_last", "ut_rx", "ut_sent", "ut_poll", "ut_unplug", "ut_hand"]   # (2026-12-17: usbtmp.c)
+LINK_ENTRIES = LINK_ENTRIES + UN_ENTRIES + USBFS_ENTRIES + MT112_ENTRIES + LC_ENTRIES + STOCKLINK_ENTRIES + REPLY2X_ENTRIES + OBFAST_ENTRIES + OBRATE_ENTRIES + WISH_ENTRIES + LOAD_ENTRIES + LIVE_ENTRIES + ENG_ENTRIES + DEVTEST_ENTRIES + LZMA7_ENTRIES + MOD_ENTRIES + SLIDE_ENTRIES + METER_ENTRIES + FDN8_ENTRIES + XDLY_ENTRIES + FXP_ENTRIES + CUE_ENTRIES + INS_ENTRIES + HOLD_ENTRIES + PARA_ENTRIES + MAC_ENTRIES + RECALL_ENTRIES
 
 
 # the list popup (csrc/waverider/popup.c, docs/design/ui/popups.md): on our machines' and FX's list parameters,
@@ -374,101 +488,192 @@ def available() -> bool:
     return cbuild.available()
 
 
+def page_defines() -> dict:
+    """the constants page.c and its sources are built with (-D; test/lamps3_host.c builds lamps.c with them too)"""
+    from ..sampler import machines as SM
+    from . import dsp
+    defines = {"SMP_MIRROR": hex(SM.MIRROR), "SMP_MIRROR_BYTES": hex(SM.MIRROR_BYTES),
+               "SMP_POOL_DDR": hex(dsp.SMP_POOL_DDR), "LINK_SEED": hex(SM.LINK_SEED),
+               "POOL_MAGIC": hex(SM.POOL_MAGIC) + "u", "NAMES_OFFSET": SM.NAMES_OFFSET,
+               "NAME_BYTES": SM.NAME_BYTES, "DATA_OFFSET": hex(SM.DATA_OFFSET),
+               "POOL_SLOTS": SM.POOL_SLOTS}
+    from . import pages as PG
+    defines["METER_RAM"] = hex(PG.METER_RAM)      # the system meter's block (csrc/meter)
+    defines["WISH_AREA"] = hex(PG.WISH_RAM) + "u"  # the wishes record's RAM (csrc/wishes/wish.h)
+    defines["MX_RAM"] = hex(PG.MX_RAM) + "u"      # the matrix's tables (csrc/matrix/matrix.c)
+    defines["MX_BYTES"] = PG.MX_BYTES
+    defines["WR_LOAD_BOUND"] = PG.STORED_LAST + 2   # the stored-sound LOAD's machine bound (csrc/wishes/hooks.S replays it)
+    from ..multitone import mtfw as _mtfw         # 2026-11-25: what this build is, for Multitone (csrc/wishes/stampw.c)
+    from .. import modversion as _mv              # 2026-11-28: layout 2, the build date (the slot's MTID shows it)
+    defines["MT_FW_DESC"] = _mtfw.c_initializer(_mtfw.descriptor(date=_mv.mod_date()))
+    defines["MT_ERASE_ALL"] = _mtfw.erase_all_initializer()   # 2026-11-26: ERASE ALL MOD DATA's spans (eraseall.c)
+    defines["MT112_SIDECAR"] = 1                  # 2026-12-10: boot112.c notes each slot written for the sidecar (ident.c)
+    if SV_OWN:
+        defines["MT_SV_OWN"] = 1                  # 2026-12-13: Wishes' own identity engine (SV_OWN above)
+    defines["MOD_RAM"] = hex(PG.MOD_RAM) + "u"    # csrc/modulation's state (2026-11-11)
+    defines["MOD_RAM_A"] = hex(PG.MOD_RAM)        # the same for the assembler (2026-11-21: hooks.S's mod_wb_cell, inline)
+    defines["MOD_CASCADE_BYTES"] = PG.MOD_CASCADE_BYTES
+    defines["MOD_MOVING_RAM"] = hex(PG.MOD_RAM + PG.MOD_CASCADE_BYTES) + "u"
+    defines["MOD_MOVING_BYTES"] = PG.MOD_BYTES - PG.MOD_CASCADE_BYTES
+    defines["PROF_RAM"] = hex(PG.PROF_RAM)        # the CPU profiler's state and ring (csrc/devtest/prof.c)
+    defines["FR_RAM"] = hex(PG.FR_RAM)            # the frame record ring (csrc/stocklink skl_fill)
+    defines["FR_N"] = PG.FR_N
+    defines["FR_ENTRY"] = PG.FR_ENTRY
+    defines["PROF_BYTES"] = hex(PG.PROF_BYTES)
+    defines["LAMP_LIB_RAM"] = hex(PG.LAMP_LIB_RAM)   # (2026-12-19) the lamps' store at power-on: the profiler's ring
+    defines["LAMP_LIB_BYTES"] = hex(PG.LAMP_LIB_BYTES) + "u"
+    for name, va in PG.DMA_SEC.items():       # 2026-12-12: the +Drive sectors stock's DMA fills, outside the chunk
+        defines["WR_SEC_" + name] = hex(va) + "u"
+    defines["WPOP_OURS"] = int(POPUP_OURS)        # the list popup's two parts (csrc/waverider/popup.c)
+    defines["WPOP_STOCK"] = int(POPUP_STOCK)
+    defines["WPOP_MIN"] = int(POPUP_MIN)
+    for name in ("POOL_BYTES", "REC_OFFSET", "REC_END", "RAM_PROVEN", "SLICE_AREA", "TABLE_AREA", "TABLE_ROOM", "TABLE_READY", "TABLE_MAGIC", "TABLE_SUM_AT", "TABLE_LOAD", "PV_TABLE", "CMD_OFFSET", "STATUS_MAGIC", "TDM_TAG",
+                 "RX_MAGIC", "TX_MAGIC", "POS_MAGIC", "POS_NONE", "POS_ONE", "META_PTR", "META_PTR_MAGIC", "META_MAGIC", "META_FOLDERS",
+                 "META_FOLDER_BYTES", "META_SLOT_BYTES", "META_NAME_BYTES", "META_BYTES", "LIBID_OFFSET",
+                 "LV_MAGIC", "CLIP_MAGIC", "LK_MAGIC", "MBX_MAGIC", "LK_UNITS", "LK_VERSION", "LV_ONE", "LV_WANT_OFF", "LV_WANT", "LV_REPLY_AT", "LV_REPLY_MAGIC",
+                 "BANK_AREA", "BANK_PAGE", "BANK_MAGIC", "BANK_META", "BANK_SLICES", "BANK_RAM", "TABLE_RAM_MAX", "LIB_AREA", "LIB_STORE"):   # v0.16; v0.25 POS; 2026-11-20 the mixer meters
+        defines[name] = hex(getattr(SM, name)) + "u"
+    from . import ampsw as _as                  # 2026-11-20: AMP ON/OFF's word for the DSP (csrc/sampler/link.c)
+    defines["AS_POOL_OFF"] = hex(_as.pool_off()) + "u"
+    defines["AS_MAGIC"] = hex(_as.MAGIC) + "u"
+    from . import loader as _ld                  # 2.0 lamps (csrc/sampler/lamps.c): the DSP loader's library format
+    for name in ("POOL_DM", "POOL_BYTES", "LIB_MAGIC", "UNIT_MAGIC", "MAX_PATCHES", "MAX_UNITS", "VERSION", "LIB_HDR", "UNIT_HDR",
+                 "LIB_READY", "LIB_READY_AT", "PAD_ALIGN", "OUT_TAG"):
+        defines["LD_" + name] = hex(getattr(_ld, name)) + "u"
+    from ..engines.machines import WIDE_FIRST as _wf, WIDE_N as _wn   # (2026-12-18) the wide machines' runtime slots
+    defines["WIDE_FIRST"], defines["WIDE_N"], defines["WIDE_FIRST_A"] = f"{_wf}u", f"{_wn}u", _wf   # (_A: the assembler's)
+    defines["MT_WIDE_RUNS"] = "wish_wide_runs"    # (csrc/mtdata) which wide machines a project may name without a question
+    defines["LD_WIDE_GTAB"] = hex(_ld.wide_gtab_dm()) + "u"   # slot WIDE_FIRST's JUMP in the walk's table (lamps.c wide_patch)
+    from . import lou as _lou                    # 2.0 load on use (csrc/sampler/lou.c): the request page, its answer
+    assert SM.POOL_DDR % _ld.PAD_ALIGN == 0      # (lamps.c pads each record from its offset in the pool)
+    for name in ("AREA", "REQ_MAGIC", "SEED", "LOAD", "UNLOAD", "SLOTS", "OPS_MAX", "HDR_WORDS", "PLACE_ALIGN",
+                 "SPAN_ALIGN", "REQ_OFF", "INS_KEY", "W_INUSE", "LAMP_SLOTS", "TAB_SLOT"):
+        defines["LOU_" + name] = hex(getattr(_lou, name)) + "u"
+    defines["LOU_TAB_LO"], defines["LOU_TAB_HI"] = (hex(v) + "u" for v in _lou.TAB)     # (csrc/sampler/lou_tab.h)
+    _blk = _lou.blocks()                         # the pool's blocks in L2 (DM byte addresses), as many as it has
+    defines["LOU_BLK"] = "{" + ", ".join(f"{{{lo:#x}u, {hi:#x}u}}" for lo, hi in _blk) + "}"
+    defines["LOU_BLOCKS"] = str(len(_blk))
+    from . import dspmem as _dm                  # (2026-12-17) the meter's " RAM" row: the DSP's fast memory, the build's use
+    _dm_total, _dm_static, _dm_pool = _dm.figures()
+    defines["DSPM_TOTAL"] = hex(_dm_total) + "u"
+    defines["DSPM_STATIC"] = hex(_dm_static) + "u"
+    for name in ("MACH_ID", "MACH_SPAN", "ID_MASK", "PART_SHIFT", "PARTS_MAX", "KEY_PAGE", "KEY_MASK"):   # (stage 2) genie words
+        defines["LOU_" + name] = hex(getattr(_lou, name)) + "u"
+    for name in ("AREA_OP", "AREA_BIG", "AW_WORDS_MASK", "AW_ALIGN_SHIFT", "AW_FALLBACK", "AW_KIND_SHIFT"):   # (10.9) areas
+        defines["LOU_" + name] = hex(getattr(_lou, name)) + "u"
+    for pname, pool in (("DDR", _lou.DDR_POOL), ("L1", _lou.L1_POOL)):    # (10.9) the areas' pools besides L2's
+        defines[f"LOU_{pname}_BLK"] = "{" + ", ".join(f"{{{lo:#x}u, {hi:#x}u}}" for lo, hi in pool or ((0, 0),)) + "}"
+        defines[f"LOU_{pname}_BLOCKS"] = str(len(pool))
+    from . import reloc as _rl                   # (2.0 stage 3 item 4) a unit placed first-fit and moved there
+    for name in ("UNIT_ENTRY_VERSION", "UNIT_ENTRY_ABI", "RELOC_MAX", "PLACE_ALIGN", "VISA_DM", "VISA_SW", "AREA_MAX", "A_L2", "A_DDR", "A_L1",
+                 "A_CONST", "F_PERVOICE", "F_NOZERO", "F_FALLBACK", "F_SHARED", "F_ALL", "ALIGN_LOG_MIN", "ALIGN_LOG_MAX", "VOICES",
+                 "AREA_SPAN", "AREA_LINK0", "DATA_BIT", "AREA_SHIFT", "OFF_MASK", "KIND_SHIFT", "FLAGS_SHIFT",
+                 "ALIGN_SHIFT", "KEY_MASK"):   # (10.9) a unit's areas
+        defines["LD_" + name] = hex(getattr(_rl, name)) + "u"
+    from . import lamp as _lamp                  # the base's lamp ABI version (lamp_abi.json), in LAMPS STATUS
+    defines["LD_ABI"] = hex(_lamp.abi()[0] << 16 | _lamp.abi()[1]) + "u"
+    from . import abi1 as _abi1, abirec as _abr, imports as _im, sites as _st   # (ABI 1.0) lamps.c abi_resolve's tables
+    _imp, _ext, _ncode, _sites = _abr.build_tables()
+    defines["LD_NIMPORTS"], defines["LD_NCODE"], defines["LD_NSITES"] = str(len(_imp)), str(_ncode), str(len(_sites))
+    defines["LD_IMPORTS"] = "{" + ", ".join(f"{v:#x}u" for v in _imp) + "}"
+    defines["LD_IMPORT_EXT"] = "{" + ", ".join(f"{v:#x}u" for v in _ext) + "}"
+    defines["LD_SITES"] = "{" + ", ".join(f"{a:#x}u" for a, _n in _sites) + "}"      # (two arrays: the V4e has no
+    defines["LD_SITE_N"] = "{" + ", ".join(f"{n}u" for _a, n in _sites) + "}"           # scaled index of 8)
+    defines["LD_SITE_STRIDE"] = "{" + ", ".join(f"{k.stride}u" for k in _st.KINDS) + "}"
+    defines["LD_IMPORTS_MAX"] = f"{_abi1.IMPORTS_MAX}u"
+    defines["LD_SITE_LINK"], defines["LD_SITE_KIND_SHIFT"] = hex(_st.SITE_LINK) + "u", f"{_st.KIND_SHIFT}u"
+    defines["LD_IMP_IDX_SHIFT"], defines["LD_IMP_IDX_MAX"] = f"{_im.IDX_SHIFT}u", hex(_im.IDX_MAX) + "u"
+    defines["LD_IMP_OFF_MASK"], defines["LD_CODE_LINK"] = hex(_im.OFF_MASK) + "u", hex(_im.CODE_LINK) + "u"
+    defines["LD_DATA_LINK"], defines["LD_DATA_SHIFT"] = hex(_im.DATA_LINK) + "u", f"{_im.DATA_SHIFT}u"
+    from ..inserts import design as _insd        # (2.0 stage 3 item 3) the insert types the base runs as genies: a lamp's
+    defines["INS_GENIE_MASK"] = hex(sum(1 << y for y in _insd.GENIE)) + "u"   # description of another is refused
+    defines["INS_GDESC_MASK"] = hex(sum(1 << y for y in _insd.GDESC)) + "u"   # (stage 4) those whose data it carries
+    # (stage 4 family 2) the chorus send's TYPE JUNO wants JUNO's unit (genies.c fxg_wants_global): its genie key, the
+    # loader's insert genie word (loader.INS_GENIE_ID + type); 0: JUNO is no genie
+    # (family 6) and the reverb and delay sends' TYPE, FDN8's and XDLY's
+    for _n in ("JUNO", "FDN8", "XDLY"):
+        _y = getattr(_insd, _n)
+        defines[f"INS_{_n}_KEY"] = hex(0x100 + _y if _y in _insd.GENIE else 0) + "u"
+    # (stage 4 family 4) the A2 models as genies (genies.c fxg_wants_track): their filter types, the key's base
+    from ..inserts import host_c as _hc
+    defines.update(_hc.a2f_defines())
+    from . import lampdesc as _lds               # (item 6) a description's size (72: the place map since item 6)
+    defines["INS_DESC_BYTES"] = hex(_lds.BYTES) + "u"
+    from ..engines.machines import FIXED_LAMP_TYPES as _ftypes   # the types kept for lamps' machines (TRX-SD, RIFT's, MACHINEDRUM):
+    from . import syngenie as _sg                # (2.0 stage 4) and the wishes lamp's engines' (presence descriptions)
+    _kept = {*_ftypes, *_sg.TYPES}               # another is refused
+    defines["MACH_GENIE_HI"] = hex(sum(1 << (t - 32) for t in _kept if t >= 32)) + "u"
+    defines["MACH_GENIE_LO"] = hex(sum(1 << t for t in _kept if t < 32)) + "u"
+    _recs3 = _lds.MACHINE_RECORDS                # (10.9 #6) the records a class 3 knob may name (lamps.c desc3_bad)
+    assert all(208 <= r < 272 for r in _recs3)
+    defines["MACH_REC3_LO"] = hex(sum(1 << (r - 208) for r in _recs3 if r < 240)) + "u"
+    defines["MACH_REC3_HI"] = hex(sum(1 << (r - 240) for r in _recs3 if r >= 240)) + "u"
+    # (2026-12-20, docs/design/dsp-load/wide-40.md) the records a wide machine's knob may name (lamps.c knob3_bad): bit r - 206
+    # of MACH_WREC0 (206..237), r - 238 of MACH_WREC1 (238..269), r - 270 of MACH_WREC2 (270..301)
+    assert all(206 <= r < 302 for r in _lds.WIDE_RECORDS)
+    for _k in range(3):
+        defines[f"MACH_WREC{_k}"] = hex(sum(1 << (r - 206 - 32 * _k) for r in _lds.WIDE_RECORDS
+                                            if 206 + 32 * _k <= r < 238 + 32 * _k)) + "u"
+    defines["MACH_DESC3_KNOBS"] = f"{_lds.KNOBS3_MAX}u"         # (2026-12-20) 40 knobs, 5 pages
+    defines["MACH_DESC3_BYTES"] = hex(_lds.BYTES3_MAX) + "u"   # (10.9 #6) a class 3 description at most: 936
+    from . import storeprobe as _sp              # 2.0's store probe (a test build): 86 STORE PROBE, K_PROBE (csrc/sampler/link.c)
+    defines["WR_STOREPROBE"] = int(_sp.ENABLED)
+    from . import mbx as _mbx                    # 2026-11-28: the debug monitor's DSP mailbox request words (csrc/sampler/link.c)
+    defines["MBX_POOL_OFF"] = hex(_mbx.pool_off()) + "u"
+    from ..filter2 import design as _f2          # 2026-11-22: FILTER 2's words for the DSP (csrc/sampler/link.c)
+    defines["F2_POOL_OFF"] = hex(_f2.pool_off()) + "u"
+    # 2026-11-26: the header (PKT_WORDS at pool_off) and the slots' words (4 a slot at slots_off), sent slots first
+    defines["F2_HDR_WORDS"] = _f2.PKT_WORDS
+    defines["F2_SLOTS_OFF"] = hex(_f2.slots_off()) + "u"
+    defines["F2_SLOT_WORDS"] = _f2.SLOT_WORDS_ALL
+    defines["F2_WORDS"] = _f2.PKT_WORDS + _f2.SLOT_WORDS_ALL
+    defines["F2_MAGIC"] = hex(_f2.MAGIC) + "u"
+    for name in ("LV_CH", "LV_BIT_MAIN_OB", "LV_BIT_DAC", "LV_BIT_IN", "LV_BIT_REC"):
+        defines[name] = int(getattr(SM, name))
+    for name in ("REC_FIRST", "REC_SLOTS", "REC_SLOT_SHIFT", "CMD_SEND", "CMD_VERIFY", "CMD_PROBE", "CMD_PREVIEW", "CMD_SCAN",
+                 "RX_WORDS", "TX_WORDS", "CMD_WORDS", "PV_ROW_WORDS",
+                 "BUF_N", "BUF_HALVES", "BUF_ENTRY", "BUF_DIR", "BUF_SLOT0", "BOUNCE_TYPE", "BANK_N"):   # v0.44 BOUNCE; v0.65
+        defines[name] = int(getattr(SM, name))
+    import os
+    if PG.stock_units_on():
+        defines["DN2_STOCK_UNITS"] = 1            # the stock records' units (md_page.c, page.c): a build option
+    if PG.ob_fast_on():
+        defines["DN2_OB_FAST"] = 1                # csrc/obfast: stock's Overbridge path, less work (an option)
+    if PG.ob_ring12_on():
+        defines["DN2_OB_RING12"] = 1              # stock's Overbridge ring of 12: home A in mode 6 (matrix.c mk_poll)
+    if PG.stock_link_fast_on():
+        defines["DN2_STOCK_LINK_FAST"] = 1        # csrc/stocklink: stock's link and USB passes, less work (an option)
+    if PG.reply2x_on():
+        defines["DN2_REPLY2X"] = 1                # csrc/stocklink 10.: the reply double buffer, no copy (an option)
+    if PG.lfo_halfrate_on():
+        defines["DN2_LFO_HALFRATE"] = 1           # half the voices' LFOs a frame (cascade.c lh_args): an option
+    if PG.route8_on():
+        defines["DN2_ROUTE8"] = 1                 # the route tables in 8 bytes a route (matrix.c): an option
+    if PG.route_probe_on():
+        defines["DN2_ROUTE_PROBE"] = 1            # mx_probe before mx_eval (matrix.c, hooks.S): a test build's
+    # where stock reads the parameter records and the LFOs' live state: every one of our C sources reads them
+    # through these (2026-11-29: LFO4, which moved both behind DN2_LFO4, was removed)
+    defines.update({k: f"{v:#x}u" for k, v in PG.stock_bases().items()})
+    # 2026-11-17: lfo_fast (csrc/modulation/hooks.S), stock's LFO evaluator as the build runs it: lfowaves'
+    # addresses in it, read out of its edits (dnfw.waverider.lfofast checks them word for word); hooks.S defines
+    # LF_LIVE / LF_BACKUP itself (stock's)
+    from . import lfofast as _lf
+    defines.update({k: v for k, v in _lf.defines(_lf.specs()).items() if k not in ("LF_LIVE", "LF_BACKUP")})
+    if os.environ.get("DNFW_SMP_STORE_TEST"):
+        # an emulator-only build: the +Drive region inside the emulator's 15 MB device
+        # (never shipped: scripts/gen_waverider_code.py refuses to write it)
+        sector, floor = os.environ["DNFW_SMP_STORE_TEST"].split(",")
+        defines.update({"STORE_SECTOR": sector + "u", "STORE_FLOOR": floor + "u"})
+    return defines
+
+
 def compile_page(header: str, *, base: int) -> tuple[bytes, dict[str, int], int]:
     """-> (image, symbols, bss) of page.c linked at BASE, with HEADER as wr_gen.h."""
     with tempfile.TemporaryDirectory(prefix="wr_gen_", dir=SOURCE.parent) as tmp:
         (pathlib.Path(tmp) / "wr_gen.h").write_bytes(header.encode())
-        from ..sampler import machines as SM
-        from . import dsp
-        defines = {"SMP_MIRROR": hex(SM.MIRROR), "SMP_MIRROR_BYTES": hex(SM.MIRROR_BYTES),
-                   "SMP_POOL_DDR": hex(dsp.SMP_POOL_DDR), "LINK_SEED": hex(SM.LINK_SEED),
-                   "POOL_MAGIC": hex(SM.POOL_MAGIC) + "u", "NAMES_OFFSET": SM.NAMES_OFFSET,
-                   "NAME_BYTES": SM.NAME_BYTES, "DATA_OFFSET": hex(SM.DATA_OFFSET),
-                   "POOL_SLOTS": SM.POOL_SLOTS}
+        defines = page_defines()
         from . import pages as PG
-        defines["METER_RAM"] = hex(PG.METER_RAM)      # the system meter's block (csrc/meter)
-        defines["WISH_AREA"] = hex(PG.WISH_RAM) + "u"  # the wishes record's RAM (csrc/wishes/wish.h)
-        defines["MX_RAM"] = hex(PG.MX_RAM) + "u"      # the matrix's tables (csrc/matrix/matrix.c)
-        defines["MX_BYTES"] = PG.MX_BYTES
-        defines["WR_LOAD_BOUND"] = PG.TYPES_LAST + 2   # the stored-sound LOAD's machine bound (csrc/wishes/hooks.S replays it)
-        from ..multitone import mtfw as _mtfw         # 2026-11-25: what this build is, for Multitone (csrc/wishes/stampw.c)
-        from .. import modversion as _mv              # 2026-11-28: layout 2, the build date (the slot's MTID shows it)
-        defines["MT_FW_DESC"] = _mtfw.c_initializer(_mtfw.descriptor(date=_mv.mod_date()))
-        defines["MT_ERASE_ALL"] = _mtfw.erase_all_initializer()   # 2026-11-26: ERASE ALL MOD DATA's spans (eraseall.c)
-        defines["MT112_SIDECAR"] = 1                  # 2026-12-10: boot112.c notes each slot written for the sidecar (ident.c)
-        if SV_OWN:
-            defines["MT_SV_OWN"] = 1                  # 2026-12-13: Wishes' own identity engine (SV_OWN above)
-        defines["MOD_RAM"] = hex(PG.MOD_RAM) + "u"    # csrc/modulation's state (2026-11-11)
-        defines["MOD_RAM_A"] = hex(PG.MOD_RAM)        # the same for the assembler (2026-11-21: hooks.S's mod_wb_cell, inline)
-        defines["MOD_CASCADE_BYTES"] = PG.MOD_CASCADE_BYTES
-        defines["MOD_MOVING_RAM"] = hex(PG.MOD_RAM + PG.MOD_CASCADE_BYTES) + "u"
-        defines["MOD_MOVING_BYTES"] = PG.MOD_BYTES - PG.MOD_CASCADE_BYTES
-        defines["PROF_RAM"] = hex(PG.PROF_RAM)        # the CPU profiler's state and ring (csrc/devtest/prof.c)
-        defines["FR_RAM"] = hex(PG.FR_RAM)            # the frame record ring (csrc/stocklink skl_fill)
-        defines["FR_N"] = PG.FR_N
-        defines["FR_ENTRY"] = PG.FR_ENTRY
-        defines["PROF_BYTES"] = hex(PG.PROF_BYTES)
-        for name, va in PG.DMA_SEC.items():       # 2026-12-12: the +Drive sectors stock's DMA fills, outside the chunk
-            defines["WR_SEC_" + name] = hex(va) + "u"
-        defines["WPOP_OURS"] = int(POPUP_OURS)        # the list popup's two parts (csrc/waverider/popup.c)
-        defines["WPOP_STOCK"] = int(POPUP_STOCK)
-        defines["WPOP_MIN"] = int(POPUP_MIN)
-        for name in ("POOL_BYTES", "REC_OFFSET", "REC_END", "RAM_PROVEN", "SLICE_AREA", "TABLE_AREA", "TABLE_ROOM", "TABLE_READY", "TABLE_MAGIC", "TABLE_SUM_AT", "TABLE_LOAD", "PV_TABLE", "CMD_OFFSET", "STATUS_MAGIC", "TDM_TAG",
-                     "RX_MAGIC", "TX_MAGIC", "POS_MAGIC", "POS_NONE", "POS_ONE", "META_PTR", "META_PTR_MAGIC", "META_MAGIC", "META_FOLDERS",
-                     "META_FOLDER_BYTES", "META_SLOT_BYTES", "META_NAME_BYTES", "META_BYTES", "LIBID_OFFSET",
-                     "LV_MAGIC", "CLIP_MAGIC", "LK_MAGIC", "MBX_MAGIC", "LK_UNITS", "LK_VERSION", "LV_ONE", "LV_WANT_OFF", "LV_WANT", "LV_REPLY_AT", "LV_REPLY_MAGIC",
-                     "BANK_AREA", "BANK_PAGE", "BANK_MAGIC", "BANK_META", "BANK_SLICES", "BANK_RAM"):   # v0.16; v0.25 POS; 2026-11-20 the mixer meters
-            defines[name] = hex(getattr(SM, name)) + "u"
-        from . import ampsw as _as                  # 2026-11-20: AMP ON/OFF's word for the DSP (csrc/sampler/link.c)
-        defines["AS_POOL_OFF"] = hex(_as.pool_off()) + "u"
-        defines["AS_MAGIC"] = hex(_as.MAGIC) + "u"
-        from . import mbx as _mbx                    # 2026-11-28: the debug monitor's DSP mailbox request words (csrc/sampler/link.c)
-        defines["MBX_POOL_OFF"] = hex(_mbx.pool_off()) + "u"
-        from ..filter2 import design as _f2          # 2026-11-22: FILTER 2's words for the DSP (csrc/sampler/link.c)
-        defines["F2_POOL_OFF"] = hex(_f2.pool_off()) + "u"
-        # 2026-11-26: the header (PKT_WORDS at pool_off) and the slots' words (4 a slot at slots_off), sent slots first
-        defines["F2_HDR_WORDS"] = _f2.PKT_WORDS
-        defines["F2_SLOTS_OFF"] = hex(_f2.slots_off()) + "u"
-        defines["F2_SLOT_WORDS"] = _f2.SLOT_WORDS_ALL
-        defines["F2_WORDS"] = _f2.PKT_WORDS + _f2.SLOT_WORDS_ALL
-        defines["F2_MAGIC"] = hex(_f2.MAGIC) + "u"
-        for name in ("LV_CH", "LV_BIT_MAIN_OB", "LV_BIT_DAC", "LV_BIT_IN", "LV_BIT_REC"):
-            defines[name] = int(getattr(SM, name))
-        for name in ("REC_FIRST", "REC_SLOTS", "REC_SLOT_SHIFT", "CMD_SEND", "CMD_VERIFY", "CMD_PROBE", "CMD_PREVIEW", "CMD_SCAN",
-                     "RX_WORDS", "TX_WORDS", "CMD_WORDS", "PV_ROW_WORDS",
-                     "BUF_N", "BUF_HALVES", "BUF_ENTRY", "BUF_DIR", "BUF_SLOT0", "BOUNCE_TYPE", "BANK_N"):   # v0.44 BOUNCE; v0.65
-            defines[name] = int(getattr(SM, name))
-        import os
-        if PG.stock_units_on():
-            defines["DN2_STOCK_UNITS"] = 1            # the stock records' units (md_page.c, page.c): a build option
-        if PG.ob_fast_on():
-            defines["DN2_OB_FAST"] = 1                # csrc/obfast: stock's Overbridge path, less work (an option)
-        if PG.ob_ring12_on():
-            defines["DN2_OB_RING12"] = 1              # stock's Overbridge ring of 12: home A in mode 6 (matrix.c mk_poll)
-        if PG.stock_link_fast_on():
-            defines["DN2_STOCK_LINK_FAST"] = 1        # csrc/stocklink: stock's link and USB passes, less work (an option)
-        if PG.reply2x_on():
-            defines["DN2_REPLY2X"] = 1                # csrc/stocklink 10.: the reply double buffer, no copy (an option)
-        if PG.lfo_halfrate_on():
-            defines["DN2_LFO_HALFRATE"] = 1           # half the voices' LFOs a frame (cascade.c lh_args): an option
-        if PG.route8_on():
-            defines["DN2_ROUTE8"] = 1                 # the route tables in 8 bytes a route (matrix.c): an option
-        if PG.route_probe_on():
-            defines["DN2_ROUTE_PROBE"] = 1            # mx_probe before mx_eval (matrix.c, hooks.S): a test build's
-        # where stock reads the parameter records and the LFOs' live state: every one of our C sources reads them
-        # through these (2026-11-29: LFO4, which moved both behind DN2_LFO4, was removed)
-        defines.update({k: f"{v:#x}u" for k, v in PG.stock_bases().items()})
         extra = []
-        # 2026-11-17: lfo_fast (csrc/modulation/hooks.S), stock's LFO evaluator as the build runs it: lfowaves'
-        # addresses in it, read out of its edits (dnfw.waverider.lfofast checks them word for word); hooks.S defines
-        # LF_LIVE / LF_BACKUP itself (stock's)
-        from . import lfofast as _lf
-        defines.update({k: v for k, v in _lf.defines(_lf.specs()).items() if k not in ("LF_LIVE", "LF_BACKUP")})
-        if os.environ.get("DNFW_SMP_STORE_TEST"):
-            # an emulator-only build: the +Drive region inside the emulator's 15 MB device
-            # (never shipped: scripts/gen_waverider_code.py refuses to write it)
-            sector, floor = os.environ["DNFW_SMP_STORE_TEST"].split(",")
-            defines.update({"STORE_SECTOR": sector + "u", "STORE_FLOOR": floor + "u"})
         linked = cbuild.build([SOURCE, *LINK_SOURCES, *extra], base=base,
                               entries=[ENTRY, POLL, OVERLAY, *(e for e in LINK_ENTRIES
                                                                if (PG.stock_link_fast_on() or e not in STOCKLINK_ENTRIES)

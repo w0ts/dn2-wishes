@@ -164,6 +164,28 @@ The split timer divides each frame's single busy stretch at two marks (`idle_loa
 - **Not a busy-wait on a peripheral:** B's code reads no peripheral register directly (`sharcimm`: only a `0x30000000` constant). A poll through a pointer table is not ruled out.
 - **Nothing is audibly missing,** and stock is flat.
 
+**2026-12-19: very likely explained (measured on the User's DN2 with the 2.0 test build rc, 40 frames a state, spread
+under 1 %; the same part B, MARK0 to MARK).** The cost belongs to the voice SLOTS, not to the tracks. Each of the 16 slots
+renders the stock machine of the last note it got, in silence too, until a note of one of our machines lands on it; its
+type changes only with a note. **[M]**
+
+| state | B, cycles | of the frame |
+|---|---|---|
+| after a restart, no note | 222,331 | 33.3 % |
+| after an FM TONE note on T2 | 222,639 | 33.4 % |
+| after ORGAN's first note on T1 | 202,416 | 30.4 % |
+| after the first MONOMACHINE note on T3 | 190,600 | 28.6 % |
+| ORGAN chosen on T9-T16, not played | 190,463 | 28.6 % |
+| T9-T12 struck once | 142,191 | 21.3 % |
+| T13-T16 struck once | 94,024 | 14.1 % |
+
+- **A slot costs 12,045 to 12,068 cycles (1.8 % of the frame).** The October high state (33.3 %) is today's value after a
+  restart; its low state (10.6 %) is 12.6 slots fewer. That Waverider's notes had taken 12 or 13 slots then was not
+  checked. **[E]**
+- **No memory stall is needed for it:** the SHARC runner counts 13,550 a slot for FM TONE. The comparison in the runner
+  above kept the slots' types the same in both states, so it could not show it. **[E]**
+- **A track set to MIDI keeps its slot's old stock voice**, which is why MIDI on every track did not lower the load here.
+
 **Parked (owner, 2026-10-01).** Nothing is broken and the load goes down, not up. To resume: put marks at the start of each stock render loop in the dispatch (FM Tone, FM Drum, WaveTone, Swarmer, before sw `0x1c9448`) to find which loop gets cheaper, then read what it touches (`docs/plans/ideas-backlog.md` §29).
 
 ## The clock: 1 GHz, from the init program

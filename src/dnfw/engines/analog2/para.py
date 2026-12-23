@@ -22,7 +22,7 @@ leads on, its own note faded out).
 Memory: AREA (L1 F1, zeros in the upload, so after every DSP load): ROLE[16], CSEQ[16] (the chord the slot plays:
 its row's seq, VALID, AWAIT while the row still shows the chord before its note-on, the seq then), OWN[16] (this
 block: the places with a playing shadow), RROLE (the render's role: MEMBER while a shadow renders, the slot's
-otherwise), INIT, FREE (the pool's free blocks), LOST, the shadow loop's words. POOL (L2): POOL_N blocks of 1 KB, each
+otherwise), POOLP (the pool's place, 0: none), FREE (the pool's free blocks), LOST, the shadow loop's words. POOL (L2): POOL_N blocks of 1 KB, each
 block's META word (its last, 255, no machine's): in use, owner slot, place, place seq, chord seq, FADE, NEW, offset.
 PV_ROWS lives in DDR across a DSP restart: the first block after a load zeroes it (the ColdFire sends rows only once
 the tables are READY, after that).
@@ -39,8 +39,8 @@ ROLE = AREA                                      # [16 slots]: the slot's role t
 CSEQ = ROLE + 64                                 # [16 slots]: the chord it plays
 OWN = CSEQ + 64                                  # [16 slots]: places with a playing shadow (this block)
 RROLE = OWN + 64                                 # the render's role
-INIT = RROLE + 4                                 # 0 until the first block after a DSP load
-FREE = INIT + 4                                  # the pool's free blocks (bit b)
+POOLP = RROLE + 4                                # the pool's place, 0 while no lamp holds one (until 2026-12-18 INIT)
+FREE = POOLP + 4                                 # the pool's free blocks (bit b)
 LOST = FREE + 4                                  # places left out for want of a block (counted)
 SH_N = LOST + 4                                  # the shadow loop: its count, the block, the leader's pitch and pos
 SH_B = SH_N + 4
@@ -59,17 +59,18 @@ ON_VALUE = 3                                     # what the VOICE menu stores fo
 ENGINES = ("ANALOG2", "JUNO")
 NOTE_ON, NOTE_OFF = 34, 36                       # the frame's note-on and note-off masks (one bit a slot)
 assert (PM.FRAME + NOTE_OFF) % 4 == 0 and (PM.FRAME + NOTE_ON) % 4 == 2       # 36 a word's low half, 34 a high
-# the pool (2026-11-16, the User's Q5: L2; the place is the arbiter's, docs/research/coldfire/memory-map.md). 2026-11-25 (the User, PARA with
-# UNISON: "para has a cost, unison multiplies the voices. we run what fits on cpu. and that's it"): 32 blocks in two
-# banks, the first 16 at POOL, the next 16 at POOL2 (the rest of the User's L2 reserve after the bus FDN8 diffusers,
-# 0x200F5000..0x200F9000); 32: FREE stays one word. Block b at POOL + (b + BANK_GAP (b >> 4)) KB
+# the pool (2026-11-16, the User's Q5: L2). 2026-11-25 (the User, PARA with UNISON: "para has a cost, unison multiplies the
+# voices. we run what fits on cpu. and that's it"): 32 blocks; 32: FREE stays one word. 2026-12-18 (the DSP room, option 4;
+# the User: memory only a lamp uses is free while that lamp is unloaded): the pool is an area of the lamps that play PARA
+# (ANALOG 2's and JUNO's units: area_spec, one grant under POOL_KEY), no longer the base's. Its place is the loader's: the
+# pass finds it in the loader's slots when one of the two goes LIVE (_pool) and keeps it in POOLP (0: neither is LIVE, no
+# PARA); block b at POOLP + b KB. POOL: where the planner puts it in an empty pool (the runner's image, the model, tests)
 POOL = 0x200EA000
-POOL_BANK = 16                                   # blocks a bank
-POOL2 = 0x200F5000
-POOL_N = 2 * POOL_BANK
+POOL_N = 32
 BLOCK = MDK.MD_STRIDE                            # 1 KB: a slot's words
-BANK_GAP = (POOL2 - POOL) // BLOCK - POOL_BANK   # 28 blocks between the banks (the bus FDN8 diffusers)
-assert BANK_GAP == 28 and POOL_N == 32 and (POOL2 - POOL) % BLOCK == 0
+POOL_BYTES = POOL_N * BLOCK
+POOL_KEY = 0x5056                                # 'PV': the shared grant (dnfw.waverider.reloc F_SHARED)
+assert POOL_BYTES == 0x8000
 META = MDK.MD_WORDS - 1                          # word 255: no machine's (dnfw.mnm.core VW ends at 254)
 M_USE, M_NEW = 1 << 31, 1 << 15
 M_SLOT, M_PLACE, M_PSEQ, M_FADE, M_OFF, M_CSEQ = 0, 4, 8, 12, 16, 24
@@ -189,22 +190,36 @@ def _times(p: Prog, d: int, s: int, k: int) -> None:
 
 
 def block_at(b: int) -> int:
-    """pool block B's address (two banks, 2026-11-25)"""
+    """pool block B's address with the pool at POOL"""
     assert 0 <= b < POOL_N
-    return POOL + BLOCK * (b + BANK_GAP * (b // POOL_BANK))
+    return POOL + BLOCK * b
+
+
+def area_spec() -> tuple[int, int, int]:
+    """the pool as ANALOG 2's and JUNO's units declare it: (bytes, log2 of its alignment, F_SHARED's key)"""
+    return POOL_BYTES, 5, POOL_KEY
+
+
+def live_words(place: int = POOL) -> dict[int, int]:
+    """DM address -> word: what the loader leaves with ANALOG 2 and JUNO LIVE in its last two slots and the pool at PLACE,
+    as far as the pass reads it (the runner's image, dnfw.waverider.loader.preloaded; the model, dnfw.perc.live)"""
+    from ...waverider import loader as LD, lou
+    out: dict[int, int] = {}
+    for s, t in zip((lou.LAMP_SLOTS - 2, lou.LAMP_SLOTS - 1), types()):
+        at, ap = lou.slot_ddr(s), lou.apair_ddr(s)
+        out.update({at: lou.S_LIVE, at + 4 * SLOT_KEY: t, ap: place, ap + 4: place + POOL_BYTES, ap + 8: POOL_KEY,
+                    LD.lookup_dm(t): LD.LOOKUP_ON})
+    return out
+
+
+SLOT_KEY = 5                                     # (dnfw.waverider.lou SLOT_WORDS: state, unit, place, span, record, key)
 
 
 def _block(p: Prog, d: int, b: int) -> None:
-    """Rd = pool block Rb's address (block_at: b + 28 (b >> 4) KB from POOL, no branch). Clobbers R12."""
-    assert BLOCK == 1 << 10 and POOL_BANK == 16 and BANK_GAP == 32 - 4
-    p.lsh(d, b, -4)                              # the bank (0, 1)
-    p.lsh(12, d, 5)
-    p.lsh(d, d, 2)
-    p.iop(d, 12, "-", d)                         # 28 x the bank
-    p.ipass(12, b)                               # (an integer add's first operand in R8..R15)
-    p.iop(d, 12, "+", d)
-    p.lsh(d, d, 10)
-    p.iconst(12, POOL)
+    """Rd = pool block Rb's address (POOLP + b KB). Clobbers R12."""
+    assert BLOCK == 1 << 10
+    p.lsh(d, b, 10)
+    p.ld(12, POOLP)
     p.iop(d, 12, "+", d)
 
 
@@ -217,32 +232,87 @@ def _field(p: Prog, d: int, m: int, shift: int, bits: int) -> None:
 
 # -- the pass: the chords, the shadows, the roles ---------------------------------------------------------------------
 
+def _none(p: Prog) -> None:
+    """no chord on any slot: ROLE, CSEQ, OWN and WATCH zero. Clobbers R0, R12, R13, I1."""
+    assert CSEQ == ROLE + 64 and OWN == CSEQ + 64
+    p.iconst(12, ROLE)
+    p.seti(1, 12)
+    p.iconst(0, 0)
+    p.loop_r(13, 48, lambda: p.stpost(1, 0))
+    p.st(WATCH, 0)
+
+
 def _first(p: Prog) -> None:
-    """the first block after a DSP load: the rows zeroed (DDR keeps an earlier boot's), the pool free, its META words
-    zero. Clobbers R0, R10..R13, I1."""
-    def meta():                                  # (2026-11-25: a loop over both banks, not 32 stores: the upload's room)
+    """the pool is there (its place in R15), a lamp's: no chord, the rows zeroed (DDR keeps an earlier boot's), every block
+    free, its META word zero. Clobbers R0, R9..R13, I1."""
+    def meta():
         p.sti(0, 1, 0)
         p.geti(12, 1)
         p.iop(12, 12, "+", 10)
-        p.iconst(13, block_at(POOL_BANK - 1) + BLOCK + 4 * META)
-        p.if_(12, "EQ", 13, lambda: p.iconst(12, block_at(POOL_BANK) + 4 * META), kind="i")
         p.seti(1, 12)
+    p.st(POOLP, 15)
+    _none(p)
+    p.iconst(12, rows())
+    p.seti(1, 12)
+    p.iconst(0, 0)
+    p.loop_r(13, 16 * row_words(), lambda: p.stpost(1, 0))
+    p.iconst(12, 4 * META)
+    p.iop(12, 12, "+", 15)
+    p.seti(1, 12)
+    p.iconst(10, BLOCK)
+    p.loop_r(11, POOL_N, meta)
+    p.iconst(0, (1 << POOL_N) - 1)
+    p.st(FREE, 0)
 
-    def go():
-        p.iconst(12, rows())
-        p.seti(1, 12)
+
+def _find(p: Prog) -> None:
+    """R15 = the pool's place: area 0's of the loader's LIVE slot that holds one of types()' genies, 0 none yet. DDR, but
+    only in the block a lamp goes LIVE. Clobbers R8..R14, I0, I1."""
+    from ...waverider import lou
+    p.iconst(15, 0)
+    p.iconst(8, lou.state_ddr())
+    p.iconst(9, lou.apair_ddr())
+
+    def slot():
+        p.seti(0, 8)
+        p.ldi(10, 0, 0)                          # its state
+        p.ldi(11, SLOT_KEY, 0)                   # its genie's key: a machine genie's is its type
+
+        def live():
+            for t in types():
+                p.iconst(12, t)
+                p.if_(11, "EQ", 12, lambda: (p.seti(1, 9), p.ldi(15, 0, 1)), kind="i")
+        p.iconst(12, lou.S_LIVE)
+        p.if_(10, "EQ", 12, live, kind="i")
+        p.iconst(12, 4 * lou.SLOT_WORDS)
+        p.iop(8, 8, "+", 12)
+        p.iconst(12, 4 * lou.APAIR_WORDS)
+        p.iop(9, 9, "+", 12)
+    p.loop_r(14, lou.SLOTS, slot)
+
+
+def _pool(p: Prog) -> None:
+    """POOLP this block. A lamp of types() is LIVE while its type's word in the machine lookup says PERC's slot (the last word
+    the loader writes on a LOAD, the first block without it the UNLOAD's: wr_ld runs before this pass, so the pool is never
+    touched once another lamp may hold its place). LIVE and no place yet: found (_find) and the pool made new (_first);
+    neither LIVE and a place kept: forgotten, no chord. Clobbers R0, R8..R15, I0, I1."""
+    from ...waverider import loader as LD
+    p.iconst(13, LD.LOOKUP_ON)
+    p.iconst(0, 0)
+    for t in types():
+        p.ld(12, LD.lookup_dm(t))
+        p.if_(12, "EQ", 13, lambda: p.iconst(0, 1), kind="i")
+    p.ld(1, POOLP)
+
+    def new():
+        _find(p)
+        p.ifz(15, "NE", lambda: _first(p))
+
+    def gone():
         p.iconst(0, 0)
-        p.loop_r(13, 16 * row_words(), lambda: p.stpost(1, 0))
-        p.iconst(12, block_at(0) + 4 * META)
-        p.seti(1, 12)
-        p.iconst(10, BLOCK)
-        p.loop_r(11, POOL_N, meta)
-        p.iconst(0, (1 << POOL_N) - 1)
-        p.st(FREE, 0)
-        p.iconst(0, 1)
-        p.st(INIT, 0)
-    p.ld(0, INIT)
-    p.ifz(0, "EQ", go)
+        p.st(POOLP, 0)
+        _none(p)
+    p.ifz(0, "NE", lambda: p.ifz(1, "EQ", new), lambda: p.ifz(1, "NE", gone))
 
 
 def _chords(p: Prog, trig_word: int, kinds: tuple[int, ...]) -> None:
@@ -572,6 +642,12 @@ def _new_shadows(p: Prog, kinds: tuple[int, ...]) -> None:
                         p.iop(5, 5, "OR", 3)
                         p.sti(META, 1, 5)
                         _leader(p, 9)
+                        _at(p, 1, OWN, 9)        # (2026-12-22) it plays from this block on: in OWN now (the inserts'
+                        p.ldi(2, 0, 1)           # gain counts it, dnfw.inserts.paragain; until then from the next)
+                        p.iconst(12, 1)
+                        MDK._shift_r(p, 12, 12, 10)
+                        p.iop(2, 2, "OR", 12)
+                        p.sti(0, 1, 2)
 
                     def lost():
                         p.ld(12, LOST)
@@ -622,7 +698,7 @@ def prepass(p: Prog, trig_word: int, kinds: tuple[int, ...], order_at: int | Non
     """the chords, the shadows and the ROLE words for this block (see the module), after mnm_ages. RESTS: the slots'
     rest counts and the resting count (a resting leader's shadows that no longer play are freed at once). ORDER_AT, KEYS_AT:
     (the slot chords' until 2026-11-16, unused). Clobbers R0..R15, I0..I2."""
-    _first(p)
+    _pool(p)
 
     def look():
         _chords(p, trig_word, kinds)
@@ -631,15 +707,19 @@ def prepass(p: Prog, trig_word: int, kinds: tuple[int, ...], order_at: int | Non
         p.if_(0, "NE", 12, lambda: _loop_pool(p, lambda: _shadow_kept_one(p, rests)), kind="i")   # (a block in use)
         _new_shadows(p, kinds)
         _watch(p)
-    # nothing watched, no note-on, the pool free: nothing to do (a kit with no PARA chord pays this test alone)
-    p.ld(0, trig_word)
-    p.lsh(0, 0, -16)
-    p.ld(1, WATCH)
-    p.iop(0, 0, "OR", 1)
-    p.ld(1, FREE)
-    p.iconst(12, (1 << POOL_N) - 1)
-    p.if_(1, "NE", 12, lambda: p.iconst(0, 1), kind="i")
-    p.ifz(0, "NE", look)
+
+    def some():
+        # nothing watched, no note-on, the pool free: nothing to do (a kit with no PARA chord pays this test alone)
+        p.ld(0, trig_word)
+        p.lsh(0, 0, -16)
+        p.ld(1, WATCH)
+        p.iop(0, 0, "OR", 1)
+        p.ld(1, FREE)
+        p.iconst(12, (1 << POOL_N) - 1)
+        p.if_(1, "NE", 12, lambda: p.iconst(0, 1), kind="i")
+        p.ifz(0, "NE", look)
+    p.ld(0, POOLP)
+    p.ifz(0, "NE", some)
 
 
 # -- the voice (PERC's, dnfw.perc.program.voice) -------------------------------------------------------------------
@@ -899,7 +979,7 @@ def add_places(p: Prog, L, bv_word: int, side: tuple | None = None) -> None:
     layout; SIDE: _own_fade's. Clobbers F0..F2, R4, R8..R15, I0, I1 (and SIDE's)."""
     _own_fade(p, L, bv_word, side)
     p.ld(10, L.perc.C["t"])
-    p.iconst(9, POOL)                            # the block
+    p.ld(9, POOLP)                               # the block
     p.iconst(8, 0)                               # its offset in the stream: bv - the leader's words
     p.ld(8, bv_word)
     p.ld(12, L.md.C["mdb"])
@@ -953,8 +1033,6 @@ def add_places(p: Prog, L, bv_word: int, side: tuple | None = None) -> None:
         p.ifz(11, "LT", used)
         p.iconst(12, BLOCK)
         p.iop(9, 12, "+", 9)
-        p.iconst(12, POOL + POOL_BANK * BLOCK)   # (2026-11-25: past the first bank, the second)
-        p.if_(9, "EQ", 12, lambda: p.iconst(9, POOL2), kind="i")
     p.loop_r(4, POOL_N, one)
 
 

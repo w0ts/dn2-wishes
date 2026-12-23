@@ -19,6 +19,23 @@ ins_hdr_tail:
         movea.l (%sp)+, %a3
         jmp     (%a0)
 
+| (2.0 stage 3, 2026-12-14; the DN2 on 486e90ec: with track 1 on TRX-SD the SRC page's title read "?") stock's page
+| title 0x400177b2(view), a0 = the std::string it fills (kept in a3): the page descriptor's subtitle, " (n/m)" after it
+| when the page has two or more, ends at 0x40017848 (also the target of its bge for one page):
+|     move.l %a3,%d0 ; movem.l (%sp),%a2-%a4 ; lea 16(%sp),%sp ; rts
+| The first two (6 bytes) are now `jsr ins_ttl_tail`: ins_page_title(a3) names a machine genie's page (its "?" the shared
+| reserved place's subtitle), then the two are replayed and the jsr's return (0x4001784e: lea 16(%sp),%sp ; rts)
+| finishes as stock. d1, a0, a1 are scratch at that exit; d0 is the string's address, as stock's.
+        .globl  ins_ttl_tail
+ins_ttl_tail:
+        move.l  %a3, -(%sp)
+        jsr     ins_page_title
+        addq.l  #4, %sp
+        move.l  %a3, %d0                | the replayed two
+        movea.l (%sp)+, %a0             | the jsr's return
+        movem.l (%sp), %a2-%a4
+        jmp     (%a0)
+
 | 2026-11-10, the inserts saved with the project (csrc/inserts/store.c): stock's project write
 | 0x40040190(project, slot, cb), its entry (was: lea -52(%sp),%sp ; movem.l %d2-%d4/%a2-%fp,(%sp),
 | 8 bytes; the same in 1.11 and 1.12): replayed, then the slot (60(%sp) after them, as stock reads it)

@@ -67,7 +67,11 @@ def main() -> int:
     M.fx.bind(str(a.digikit / "tools"))
     M.m4.IMAGE = a.image
     stock = M.m1.dn2_section7(a.image)
-    img = M.Image(dk, dsp.section7(stock))
+    # (2026-12-21) FILTER 2's pass and the A2 models are genies since 2.0 (loader F2_UNITS): their units LIVE as the loader
+    # leaves them (dnfw.waverider.loader preloaded), as sharc_f2dsp_step's runs; on the bare image every slot left wr_f2 as
+    # it came, so every TYPE measured the same few hundred instructions
+    from dnfw.waverider import loader as LD
+    img = M.Image(dk, LD.preloaded(dsp.section7(stock)))
     if "f2" not in dsp.objects():
         print("FAIL: this tree's DSP image has no f2.asm")
         return 1

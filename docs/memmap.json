@@ -22,11 +22,12 @@
   {
    "lo": "0x804acf90",
    "hi": "0x804ad790",
-   "name": "the 16 track buffers in DDR (0x804acf90 + 0x80 t, docs/waverider-dsp-silence.md; until trackbuf.asm moves them to L1): our machines write their slot's block, the per-track inserts (inserts.design.BUFFERS), ANALOG 2's filter machines (a2f) and FILTER 2 (f2, filter2.design.BUFFERS) work on it in place after stock's filter, trackbuf.asm copies it once, stock's chain and mix read and write it",
+   "name": "the 16 track buffers in DDR (0x804acf90 + 0x80 t, docs/waverider-dsp-silence.md; until trackbuf.asm moves them to L1): our machines write their slot's block, the per-track inserts (inserts.design.BUFFERS), ANALOG 2's filter machines (a2f) and FILTER 2 (f2, filter2.design.BUFFERS) work on it in place after stock's filter, trackbuf.asm copies it once, stock's chain and mix read and write it; park.asm (upstream v1.12, audit F48) reads a quiet stock voice's block there before it parks the voice",
    "owners": [
     "a2f",
     "f2",
     "inserts",
+    "park",
     "perc",
     "smp",
     "stock",
@@ -119,12 +120,13 @@
   {
    "lo": "0x254a60",
    "hi": "0x254aa4",
-   "name": "the voice slots' buffer pointers, 16 + the extra block's (perc.program.BUFFERS; trackbuf.asm writes them once, 17th pointer included; ampsw.asm points a drum slot with AMP OFF at its DUMMY and puts it back): stock's chain, PERC, the sample machines, the inserts, a2f and FILTER 2 read them",
+   "name": "the voice slots' buffer pointers, 16 + the extra block's (perc.program.BUFFERS; trackbuf.asm writes them once, 17th pointer included; ampsw.asm points a drum slot with AMP OFF at its DUMMY and puts it back): stock's chain, PERC, the sample machines, the inserts, a2f and FILTER 2 read them; park.asm (upstream v1.12) reads the 16 to see a voice's block quiet",
    "owners": [
     "a2f",
     "ampsw",
     "f2",
     "inserts",
+    "park",
     "perc",
     "smp",
     "stock",
@@ -144,8 +146,9 @@
   {
    "lo": "0x2e1c00",
    "hi": "0x2e2500",
-   "name": "the track buffers and the extra block in L1 (dsp.TRACKAUX_DM, TRACKBUF_DM; trackbuf.asm): trackbuf.asm copies them from DDR once, before the first block; stock's chain then uses them",
+   "name": "the track buffers and the extra block in L1 (dsp.TRACKAUX_DM, TRACKBUF_DM; trackbuf.asm): trackbuf.asm copies them from DDR once, before the first block; stock's chain then uses them; park.asm (upstream v1.12, audit F48) reads a quiet stock voice's block there before it parks the voice",
    "owners": [
+    "park",
     "stock",
     "trackbuf"
    ]
@@ -587,6 +590,16 @@
    ]
   },
   {
+   "lo": "0x2e7194",
+   "hi": "0x2e71c0",
+   "name": "PERC's voice state for MD PI-CC (2.0 stage 4, the engines out of PERC): its init's clear loop sits in perc2b, other init stores in perc2a, its render in perc; one machine's state written from PERC's own three chunks",
+   "owners": [
+    "perc",
+    "perc2a",
+    "perc2b"
+   ]
+  },
+  {
    "lo": "0x268a38",
    "hi": "0x268a3c",
    "name": "stock's output page word DM(0x268a38) (upstream v1.05, audit F28): page_slip.asm flips it on a skipped pass of the audio task's loop, as a block that ran would; stock's block flips and reads it; the sample machines (smp.asm) and the recorder's preview (pvmix.asm) read it to find the page they write",
@@ -594,6 +607,24 @@
     "page_slip",
     "pvmix",
     "smp",
+    "stock"
+   ]
+  },
+  {
+   "lo": "0x2c2a64",
+   "hi": "0x2c2a84",
+   "name": "the frame's machine words in the SPI2 receive ring, page 0 (R12 + 148 + 2t; dsp.PARK_R12_LO..HI; the 2.0 + upstream v1.12 merge, 2026-12-20): park.asm writes 4 (MIDI) into a parked stock voice's word before the per-block call, stock's unpack reads it (on the unit; the runner calls park.asm alone on its own copy there)",
+   "owners": [
+    "park",
+    "stock"
+   ]
+  },
+  {
+   "lo": "0x2c3a64",
+   "hi": "0x2c3a84",
+   "name": "the frame's machine words in the SPI2 receive ring, page 1 (R12 + 148 + 2t; dsp.PARK_R12_LO..HI; the 2.0 + upstream v1.12 merge, 2026-12-20): park.asm writes 4 (MIDI) into a parked stock voice's word before the per-block call, stock's unpack reads it (on the unit; the runner calls park.asm alone on its own copy there)",
+   "owners": [
+    "park",
     "stock"
    ]
   }

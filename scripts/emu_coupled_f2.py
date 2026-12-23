@@ -43,7 +43,7 @@ def field(model: int, par: int) -> bytes:
     u = UNIT
     g = 1 if model == 5 else u["mode"]                         # (LEGACY's TYPE 0..2)
     return bytes([model, g, u["drive"], u["key"], u["env"], u["mix"], par, u["res"], u["freq"], 0, 0, 64, 0, 64, 0, 0, 0,
-                  127, 0, 2])
+                  127, 0, 3])                                   # (version 3: f2.h F2_VERSION since 2026-12-20)
 
 
 def main() -> int:

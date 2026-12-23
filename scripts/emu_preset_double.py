@@ -28,7 +28,8 @@ On the build and its own snapshot, from a SYN page, and stock 1.12 on ui1200M (t
        release the menu is gone too: stock's "LOADED" notice over the views before the double press; settled, the
        same views, neither menu nor list on top (ovw_preset_yes +1);
     c. the stock way back to the row of a. (UP, YES): its record again; then the stock way to the row of b. (DOWN,
-       YES): the very record b. loaded, and after the menu's NO the page pixel for pixel the one b. left;
+       YES): the very record b. loaded, and after the menu's NO the page pixel for pixel the one b. left (the records
+       compared on the bytes a load defines, LOAD_DEFINED: past them stock leaves heap bytes, different at each load);
     d. a double press, FUNC + YES: nothing loaded (the record unchanged), the list stays (ovw_preset_yes unchanged);
        its NO the screen before;
  and no fault. Stock 1.12: its list's NO is the menu, ours' after PRESET and YES; ours' after a double is stock's screen
@@ -121,6 +122,19 @@ def sound(r) -> bytes:
     return r.m.read(kit + 52 + SOUND_SIZE * t, SOUND_SIZE)
 
 
+# (2026-12-17, measured on stock 1.12 in the emulator) the part of a track's live sound a preset load defines: stock's load
+# (0x4012f422) allocates a 1,163-byte live object and its stored -> live loader (0x400dd34e) fills it from the 364-byte
+# stored sound only up to here; the rest is whatever the heap held (stock's own strings were seen there), and the list's
+# YES copies all 1,163 bytes. Two stock loads of the same preset differed from +0x176 (and +0x177) on, never before it
+LOAD_DEFINED = 0x176
+
+
+def differ(x: bytes, y: bytes) -> str:
+    """the offsets where two sound records differ (the first 12), with their bytes"""
+    at = [i for i in range(min(len(x), len(y))) if x[i] != y[i]]
+    return f"{len(at)} bytes: " + ", ".join(f"+{i:#x} {x[i]:#04x}/{y[i]:#04x}" for i in at[:12])
+
+
 def stock_load(r, move) -> tuple[bytes, int]:
     """the stock way: PRESET, YES (the menu's LOAD), MOVE (UP or DOWN) once, YES (the list's: the load on its release);
     -> (the sound record, the top view's vtable once settled)"""
@@ -180,8 +194,12 @@ def yes_steps(r, o) -> None:
     r.ticks(SETTLE)
     g = r.shot("o_yes_c")
     fact("the stock way to b.'s row: the very record b.'s YES loaded, and after the menu's NO the page b. left, pixel "
-         "for pixel", s_c1 == s_a and s_c2 == s_b and vt == MENU_VT and D(g, o["yes_b"]) == 0,
-         f"a again {s_c1 == s_a} b again {s_c2 == s_b} top vt {vt:#x} {D(g, o['yes_b'])} px")
+         "for pixel (the bytes a load defines, LOAD_DEFINED)", s_c1[:LOAD_DEFINED] == s_a[:LOAD_DEFINED]
+         and s_c2[:LOAD_DEFINED] == s_b[:LOAD_DEFINED] and vt == MENU_VT and D(g, o["yes_b"]) == 0,
+         f"a again {s_c1[:LOAD_DEFINED] == s_a[:LOAD_DEFINED]} b again {s_c2[:LOAD_DEFINED] == s_b[:LOAD_DEFINED]} top vt "
+         f"{vt:#x} {D(g, o['yes_b'])} px"
+         + ("" if s_c1[:LOAD_DEFINED] == s_a[:LOAD_DEFINED] else f"; a again differs at {differ(s_c1, s_a)}, is the original {s_c1 == s0}, is b. {s_c1 == s_b}")
+         + ("" if s_c2[:LOAD_DEFINED] == s_b[:LOAD_DEFINED] else f"; b again differs at {differ(s_c2, s_b)}, is a. {s_c2 == s_a}"))
     # d. FUNC + YES on a double press's list: nothing loaded, the list stays; its NO the screen before
     LK.to_syn(r)
     pre_d, before, y0 = r.glass(), views(r), r.long("ovw_preset_yes")

@@ -69,6 +69,13 @@ _DM = re.compile(r"DM\((-?\d+), (I\d+)\)")
 _ALU = re.compile(r"^([RF]\d+) = ([RF]\d+) (?:[-+*]|AND|OR) ([RF]\d+)(?: \(\w+\))?;$")
 
 
+def _group(span: str) -> str:
+    """(2.0 stage 4) the code a run may be shared within: a unit's span (`u_...`, a lamp's code, placed by the loader) is its
+    own group, every base span one group: a run in a unit is outlined only with runs in the same unit, so no base code
+    calls into a unit and no unit into another (dnfw.waverider.mdgenie)"""
+    return span if span.startswith("u_") else ""
+
+
 def _size(body: str) -> int:
     """the encoded size of one instruction, in bytes: an estimate from the shapes the generators emit (measured against
     selas's own offsets over perc2a / perc2b: test/test_perc_outline.py)"""
@@ -310,7 +317,7 @@ def _plan(text: _Text, min_gain: int) -> list[tuple[int, list[int]]]:
     for i in range(len(bad)):
         if not bad[i] and not text.flow.dead(i, F._use_i12):
             bad[i] = True
-    ids: dict[str, int] = {}
+    ids: dict[tuple[str, str], int] = {}
     sizes = [_size(b) for b in text.body]
     tokens: list[int] = []
     where: list[int] = []                       # the instruction index of each token (-1: a separator)
@@ -322,7 +329,7 @@ def _plan(text: _Text, min_gain: int) -> list[tuple[int, list[int]]]:
             sep -= 1
         if bad[i]:
             continue
-        tokens.append(ids.setdefault(b, len(ids)))
+        tokens.append(ids.setdefault((_group(text.span_of[text.ins[i]]), b), len(ids)))
         where.append(i)
     picks: list[tuple[int, list[int]]] = []
     while True:

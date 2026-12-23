@@ -89,6 +89,7 @@ typedef signed char s8;
 #define MV_DX    1              /* the line's first column, from the cell's x */
 #define MV_W     21             /* its width in pixels */
 #define MV_LABEL_ROWS 5         /* the guard rows: under the line (the cell's label), else above it (its widget) */
+_Static_assert(MV_LABEL_ROWS <= 9, "moving.c col_rows: a cell's guard rows within two bytes of a column");
 #define E2_LINE  0xE0u          /* a cell's slot from here: ENV2's knob (slot - E2_LINE: ATK..REL, 2026-11-20 MODE RSET H),
                                  * not a voice-row slot */
 #define INS_LINE 0xC0u          /* (2026-11-20) INS_LINE .. + 13: an insert's knob of the UI track (csrc/inserts ins_knob_now:
@@ -165,23 +166,36 @@ static int px_get(const u8 *b, int x, int y)
     return (b[8 * x + (y >> 3)] >> (7 - (y & 7))) & 1;
 }
 
-/* the pixels of rows y0..y1 (inside 0..63) of columns x..x+w-1 -> a hash */
+/* (2026-12-20, cpucut2: the same checks, fewer instructions; a full draw while a knob turns ran ~30,000 instructions
+ * here, pixel by pixel) rows y0..y0+n-1 (n 1..9, inside 0..63) of the column at COL as the low n bits of a word, row
+ * y0 the highest: the column's byte that holds y0 and the next (never the byte past the column's last) */
+static inline __attribute__((always_inline)) u32 col_rows(const u8 *col, int y0, int n)
+{
+    const int i = y0 >> 3;
+    const u32 two = (u32)col[i] << 8 | (i < 7 ? (u32)col[i + 1] : 0u);
+    return (two >> (16 - (y0 & 7) - n)) & ((1u << n) - 1u);
+}
+
+/* the pixels of rows y0..y1 (inside 0..63, at most 9) of columns x..x+w-1 -> a hash; FLIP: of the pixels inverted.
+ * (cpucut2) FNV-1a over the columns, each column's rows one word (was over every pixel): a change inside any one
+ * column always changes the hash (each step is a bijection of the hash for the same word), as one pixel's did before.
+ * Its value is only ever compared with its own (mv_cell's against mv_end's) */
 static u32 area_hash(const u8 *b, int x, int w, int y0, int y1, int flip)
 {
     u32 h = 2166136261u;
-    for (int k = 0; k < w; k++) {
-        const u8 *col = b + 8 * (x + k);
-        for (int y = y0; y <= y1; y++) {
-            int v = ((col[y >> 3] >> (7 - (y & 7))) & 1) ^ flip;
-            h = (h ^ (u32)v) * 16777619u;
-        }
-    }
+    const int n = y1 - y0 + 1;
+    if (n <= 0)
+        return h;
+    const u32 f = flip ? (1u << n) - 1u : 0u;
+    const u8 *col = b + 8 * x;
+    for (int k = 0; k < w; k++, col += 8)
+        h = (h ^ (col_rows(col, y0, n) ^ f)) * 16777619u;
     return h;
 }
 
 /* the guard rows of a cell: ABOVE 0 the MV_LABEL_ROWS under its line (its label), 1 those above it (its widget),
- * clipped to the screen -> *R0..*R1; -> nonzero when they hold a pixel (an overdraw there would show) */
-static int guard_rows(const u8 *buf, const struct mv_cell *c, int above, int *r0, int *r1)
+ * clipped to the screen -> *R0..*R1 */
+static void guard_span(const struct mv_cell *c, int above, int *r0, int *r1)
 {
     if (above) {
         *r0 = c->y + 1;
@@ -190,10 +204,19 @@ static int guard_rows(const u8 *buf, const struct mv_cell *c, int above, int *r0
         *r0 = c->y > MV_LABEL_ROWS ? c->y - MV_LABEL_ROWS : 0;
         *r1 = c->y - 1;
     }
-    for (int k = 0; k < c->w; k++)
-        for (int y = *r0; y <= *r1; y++)
-            if (px_get(buf, c->x + k, y))
-                return 1;
+}
+
+/* ... -> nonzero when they hold a pixel (an overdraw there would show); (cpucut2) a column at a time */
+static int guard_rows(const u8 *buf, const struct mv_cell *c, int above, int *r0, int *r1)
+{
+    guard_span(c, above, r0, r1);
+    const int n = *r1 - *r0 + 1;
+    if (n <= 0)
+        return 0;
+    const u8 *col = buf + 8 * c->x;
+    for (int k = 0; k < c->w; k++, col += 8)
+        if (col_rows(col, *r0, n))
+            return 1;
     return 0;
 }
 
@@ -444,7 +467,7 @@ void mv_end(void *canvas, int drew)
             ok1 &= p != want;
         }
         int g0, g1;
-        guard_rows(buf, c, c->above, &g0, &g1);
+        guard_span(c, c->above, &g0, &g1);      /* (cpucut2) the rows only: their pixels are hashed below */
         if (ok0 && area_hash(buf, c->x, c->w, g0, g1, 0) != c->hash)
             ok0 = 0;
         if (ok1 && area_hash(buf, c->x, c->w, g0, g1, 1) != c->hash)

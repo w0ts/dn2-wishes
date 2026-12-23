@@ -125,3 +125,16 @@ def test_header_tables(stock):
     h = SL.c_header(stock)
     for name in ("sl_perc_bits[34]", "sl_perc_slot[8]", "sl_perc_fx[4]", "sl_samp[7][4]", "SL_ID_REC 202"):
         assert name in h, name
+
+
+def test_the_velocity_word_is_only_for_the_types_whose_host_reads_it():
+    """2026-12-19 (the DN2: FASCIA's ATK was the note's velocity): frame slot 62 carries the velocity on our own machines'
+    voices; on every other type it is a knob's (FM TONE's KSA, RIFT's record 235, a wide lamp machine's)"""
+    from dnfw.perc import program as PP
+    from dnfw.waverider import coldfire as WC
+    runs = SL.vel_types()
+    has = {t for lo, hi in runs for t in range(lo, hi + 1)}
+    assert set(PP.OURS_TYPES) <= has
+    assert not has & ({0, 1, 2, 3} | set(WC._RIFT_TYPES) | set(WC._WIDE_SLOTS))
+    test = SL._vel_type_test().replace("&&", "and").replace("(u32)", "U").replace("u)", ")").replace("u ", " ").rstrip("u")
+    assert {t for t in range(256) if eval(test, {"U": lambda x: x & 0xFFFFFFFF, "ty": t})} == has

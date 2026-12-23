@@ -1,6 +1,7 @@
-"""ANALOG2's knobs (2026-11-11, the User: spread next to the swarm count; the filter type, FLT2, beside CUT and RES;
-osc 2's SEMI beside WAV2): drawn where analog2.LAYOUT puts them, each on its own record (display only, so old tracks
-keep their values); every other machine as before."""
+"""ANALOG2's knobs (2026-11-11, the User: spread next to the swarm count; osc 2's SEMI beside WAV2): drawn where
+analog2.LAYOUT puts them, each on its own record (display only, so old tracks keep their values); every other machine as
+before. 2026-12-20 (the User): its own filter gone, FLT2 CUT RES KTR with it: page 1's E..H empty, their records unused
+("---", kept in their places so every other control keeps its record)."""
 
 from __future__ import annotations
 
@@ -16,7 +17,7 @@ def _drawn(pg: int) -> list[str]:
 
 
 def test_pages():
-    assert _drawn(0) == ["WAVE", "DTN", "MIX", "NOIS", "FLT2", "CUT", "RES", "KTR"]
+    assert _drawn(0) == ["WAVE", "DTN", "MIX", "NOIS", "---", "---", "---", "---"]
     assert _drawn(1) == ["SWRM", "SDTN", "DRFT", "SYNC", "WAV2", "SEMI", "DRV", "WDTH"]
     assert _drawn(2)[:2] == ["GLID", "GLTY"]
 
@@ -25,8 +26,9 @@ def test_records_unchanged():
     """a control's record is the one it had before the layout (its place in mnm_pnames)"""
     names = P.mnm_pnames(M)
     rec = {sh: P.MNM_RECS[j][0] for j, sh in enumerate(names)}
-    assert (rec["FLT2"], rec["SDTN"], rec["SEMI"], rec["DRV"], rec["CUT"]) == (253, 250, 246, 260, 256)
-    assert A2.PNAMES2 == ("SWRM", "SEMI", "SDTN", "SYNC", "WAV2", "DRFT", "FLT2", "WDTH")
+    assert (rec["SDTN"], rec["SEMI"], rec["DRV"]) == (250, 246, 260)
+    assert A2.PNAMES == ("WAVE", "DTN", "MIX", "NOIS", "---", "---", "DRV", "---")
+    assert A2.PNAMES2 == ("SWRM", "SEMI", "SDTN", "SYNC", "WAV2", "DRFT", "---", "WDTH")
     assert rec["WDTH"] == 252                            # page 2's eighth: TYPE's, stock default 0 (WDTH off)
 
 
@@ -38,10 +40,12 @@ def test_permutation():
             assert order == tuple(range(24))
 
 
-def test_flt2_is_a_list():
-    assert P.MNM_WIDGET[("ANALOG2", "FLT2")] == 5
-    assert len(P.MNM_CHOICES["ANALOG2"]["FLT2"]) == 25
-    assert P.mnm_named(P._mnm.CF_MACHINES.index(M))[253] == ("Filter 2 Type", "FLT2")
+def test_no_filter_controls():
+    """2026-12-20: no FLT2 list, no CUT / RES / KTR: their records (253 FLT2, 256 CUT ...) are unused (drawn "-")"""
+    assert ("ANALOG2", "FLT2") not in P.MNM_WIDGET and "FLT2" not in P.MNM_CHOICES["ANALOG2"]
+    names = P.mnm_named(P._mnm.CF_ALL.index(M))
+    assert all(sh not in {"FLT2", "CUT", "RES", "KTR"} for _long, sh in names.values())
+    assert names[253][1] == "-" and names[256][1] == "-"
 
 
 def test_the_c_table_has_a_row_for_every_place():

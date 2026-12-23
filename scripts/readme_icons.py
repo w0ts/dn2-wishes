@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Render the README's icons to docs/img/icons/*.png: the firmware's 7 x 5 one-bit icons
-(dnfw.waverider.msel MACHINE_ICONS, OUR_ICONS, FILTER_ICONS) and the approved FX insert icons
+(dnfw.waverider.msel MACHINE_ICONS, OUR_ICONS, FILTER_ICONS), RIFT's (dnfw.rift.desc ICONS), the lampised
+machines' (dnfw.lampise.pack MODULE_ICONS) and the approved FX insert icons
 (not yet in the firmware), on a transparent background, 6x, nearest neighbour: NAME.png dark pixels (light pages), NAME-dark.png light
 pixels (dark pages; the README picks one with <picture>).
 PNG written with zlib + struct (no PIL).  Run: PYTHONPATH=src python3 scripts/readme_icons.py"""
@@ -12,6 +13,8 @@ import zlib
 from pathlib import Path
 
 from dnfw.waverider import msel
+from dnfw.lampise import pack as LP
+from dnfw.rift import desc as RD
 
 SCALE, PAD = 6, 1                       # a pixel is 6 x 6; one pixel of margin round the 7 x 5
 INK = {"": (20, 24, 30, 255), "-dark": (236, 236, 232, 255)}
@@ -35,6 +38,13 @@ FX_ICONS = {
     "WIDE": ["...#...", ".#.#.#.", "#..#..#", ".#.#.#.", "...#..."],
     "XDLY": ["#......", "#......", "#.#....", "#.#.#..", "#.#.#.#"],
 }
+
+
+# (2026-12-20) the lamps' machines: RIFT's under their whole names, the lampised ones under their page names
+# (machine-dk-*: digikit's ANALOG is not ours)
+RIFT_FULL = {"ligature": "LIGATURE", "junction": "JUNCTION", "contour": "CONTOUR", "contact": "CONTACT"}
+LAMPISED = {"fadedlimes/pd": "dk-pd", "fadedlimes/analog": "dk-analog", "fadedlimes/bd": "dk-bd",
+            "digikit/pluck": "dk-pluck", "em/terreno": "terrain"}
 
 
 def png(rows: list[str], ink: tuple) -> bytes:
@@ -71,6 +81,10 @@ def main() -> int:
         jobs["machine-" + slug(msel.OUR_NAMES[key])] = rows
     for t, rows in msel.FILTER_ICONS.items():
         jobs["filter-" + slug(msel.FILTER_NAMES[t])] = rows
+    for key, rows in RD.ICONS.items():
+        jobs["machine-" + slug(RIFT_FULL.get(key, RD.NAMES[key]))] = rows
+    for mid, name in LAMPISED.items():
+        jobs["machine-" + name] = LP.MODULE_ICONS[mid]
     for name, rows in FX_ICONS.items():
         jobs["fx-" + slug(name)] = rows
     for name, rows in jobs.items():

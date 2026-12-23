@@ -20,7 +20,9 @@ def resolve(span, dev):
 
 
 def test_spans_today():
-    assert mtfw.erase_all() == [(0, 0x5D8000, 0, 0x5FFC00), (0, 0x5FFC01, 0, 0x700000), (0, 0x700000, 1, 0)]
+    """... and, since Multitone 1.2.0's registry (2026-12-18), RIFT's, Overtone's and DigiRust's at the device's end"""
+    assert mtfw.erase_all() == [(0, 0x5D8000, 0, 0x5FFC00), (0, 0x5FFC01, 0, 0x700000), (0, 0x700000, 1, 0),
+                                (2, -0x800, 2, 0), (2, -0x1800, 2, -0x1000), (2, -0x1000, 2, -0x800)]
 
 
 def test_every_registered_sector_but_the_kept_ones():
@@ -41,7 +43,8 @@ def test_every_registered_sector_but_the_kept_ones():
 def test_never_stock_nor_multitone_root_or_slots():
     for dev in DEVICES:
         for a, b in (resolve(s, dev) for s in mtfw.erase_all()):
-            assert a >= 0x5D8000 and b <= R.ceiling(dev) and a < b
+            assert a >= 0x5D8000 and a < b
+            assert b <= R.ceiling(dev) or (a >= dev - R.TOP_RESERVE and b <= dev)     # or a registered range at the top
 
 
 def test_initializer_words():

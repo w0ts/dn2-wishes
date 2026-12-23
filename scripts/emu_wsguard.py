@@ -403,8 +403,8 @@ def header_with(h: bytes, unsaved: int) -> bytes:
     return bytes(h)
 
 
-def guest(m, fn: int, *args: int) -> int:
-    """FN(ARGS) run to its return -> its d0 (every register put back after)"""
+def guest(m, fn: int, *args: int, limit: int = 50_000_000) -> int:
+    """FN(ARGS) run to its return, at most LIMIT blocks -> its d0 (every register put back after)"""
     from emulib import bounded
     from emulib.cpu import kept
     from unicorn import m68k_const as K
@@ -414,7 +414,7 @@ def guest(m, fn: int, *args: int) -> int:
         m.write(sp, struct.pack(">I", SENTINEL) + b"".join(struct.pack(">I", x) for x in args))
         m.write(SENTINEL, bytes.fromhex("4e714e71"))
         uc.reg_write(K.UC_M68K_REG_A7, sp)
-        bounded.run(uc, m.m, fn, SENTINEL, 50_000_000)
+        bounded.run(uc, m.m, fn, SENTINEL, limit)
         return uc.reg_read(K.UC_M68K_REG_D0)
 
 

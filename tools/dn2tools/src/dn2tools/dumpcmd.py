@@ -27,6 +27,9 @@ class Row:
     note: str = ""
 
 
+WIDE_NOTE = "a lamp's wide machine (LAMPS STATUS op 4 names it: dn2lamps.py status)"   # runtime slots 64..95 (2026-12-18)
+
+
 def machine_names() -> dict[int, str]:
     return {int(k): v for k, v in json.loads((resources.files("dn2tools") / "data" / "machine_types.json").read_text())["types"].items()}
 
@@ -62,7 +65,7 @@ def fallback(s: Session) -> tuple[list[Row], str]:
         a = kit + SOUND_BASE + SOUND_STRIDE * t + SOUND_TYPE
         try:
             v = s.peek_fmt(a, "i8")
-            out.append(Row(f"mtype{t + 1}", a, "int", 1, [v], note=names.get(v, "reserved/unknown")))
+            out.append(Row(f"mtype{t + 1}", a, "int", 1, [v], note=names.get(v) or (WIDE_NOTE if 64 <= v <= 95 else "reserved/unknown")))
         except ValueError as e:
             out.append(Row(f"mtype{t + 1}", a, "text", 1, [f"unreadable: {e}"]))
     st = s.ask("state")

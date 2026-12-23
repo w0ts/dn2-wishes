@@ -107,6 +107,7 @@ static int room_fits(u32 need, u32 one, u32 floor, int bus, int voices, int free
 }
 extern u8 ins_sel[16][2];                       /* ins.c: each track's two insert types */
 extern u8 fxs_pick[16][3];                      /* csrc/fxswap/fxs.c: each track's swaps (0 stock) */
+#define LOAD_INS_N ((int)(sizeof load_ins / sizeof load_ins[0]))   /* (2026-12-12) a voice insert's type 0..16 (FILT 16) */
 extern u8 f2_type[16];                          /* csrc/filter2/f2.c: each track's FILTER 2 TYPE (0 OFF) */
 extern u32 f2_on;                               /* ... bit t: track t's FILTER 2 is not OFF */
 extern int rvt_state, dlt_state;                /* fdn8/ui.c, xdly/ui.c: 1 when the send is FDN8 / XDLY */
@@ -198,14 +199,12 @@ static int clampi(int v, int lo, int hi)
     return v < lo ? lo : v > hi ? hi : v;
 }
 
-/* the choice of control J (of N) of track T's Monomachine-style machine, as the DSP reads it: "knob" (trunc(v / top x
- * 128) x N >> 7: MODL) or "frac" (min(N - 1, v N / top): ANALOG 2's page 2) */
-static int choice(int t, int j, int n, int frac)
+/* the choice of control J (of N) of track T's Monomachine-style machine, as the DSP reads it: trunc(v / top x 128) x
+ * N >> 7 (MODL). (Until 2026-12-20 also "frac", min(N - 1, v N / top), for ANALOG 2's FLT2: its own filter is gone) */
+static int choice(int t, int j, int n)
 {
     int top = mnm_top[j];
     int v = clampi((WORD(t, mnm_slot[j]) >> 8) - mnm_lo[j], 0, top);
-    if (frac)
-        return clampi(v * n / top, 0, n - 1);
     return clampi(((v * 128 / top) * n) >> 7, 0, n - 1);
 }
 
@@ -234,11 +233,9 @@ static u32 track_cost(int t, int *stock)
     } else {
         int mi = mnm_index(ty - 4);
         if (mi >= 0 && mi == LOAD_MI_PLAITS)
-            c = load_plaits[choice(t, LOAD_J_PLAITS, sizeof load_plaits / sizeof load_plaits[0], 0)];
+            c = load_plaits[choice(t, LOAD_J_PLAITS, sizeof load_plaits / sizeof load_plaits[0])];
         else if (mi >= 0 && mi == LOAD_MI_SOPHIE)
-            c = load_sophie[choice(t, LOAD_J_SOPHIE, sizeof load_sophie / sizeof load_sophie[0], 0)];
-        else if (mi >= 0 && mi == LOAD_MI_A2)
-            c = load_a2flt[choice(t, LOAD_J_A2, sizeof load_a2flt / sizeof load_a2flt[0], 1)];
+            c = load_sophie[choice(t, LOAD_J_SOPHIE, sizeof load_sophie / sizeof load_sophie[0])];
         else if (mi >= 0)                       /* a host: its choice's place (MONOMACHINE's ENGN, DRUM's TYPE) */
             c = mnm_cost(mnm_live(mi, WORD(t, mnm_slot[mnm_sel_j(mi)])));
         else if (ty > 0 && ty < 32) {
@@ -252,7 +249,7 @@ static u32 track_cost(int t, int *stock)
             c += load_filter[f];
         for (int j = 0; j < 4; j++) {   /* (2026-11-28) INSERT 1, then the swaps of BR OVER SRR (csrc/fxswap) */
             int y = j ? fxs_pick[t][j - 1] : ins_sel[t][0];
-            if (y < 16 && !(LOAD_BUS_MASK & (1u << y)))
+            if (y < LOAD_INS_N && !(LOAD_BUS_MASK & (1u << y)))
                 c += load_ins[y];
         }
         c += f2_slot(t);                        /* (2026-11-22) FILTER 2, by its TYPE (2026-11-26; csrc/filter2/f2.c) */
@@ -701,7 +698,7 @@ static const char *fits(u32 c)
         c += load_filter[f];
     for (int j = 0; j < 4; j++) {   /* (2026-11-28) INSERT 1, then the swaps of BR OVER SRR (csrc/fxswap) */
         int y = j ? fxs_pick[t][j - 1] : ins_sel[t][0];
-        if (y < 16 && !(LOAD_BUS_MASK & (1u << y)))
+        if (y < LOAD_INS_N && !(LOAD_BUS_MASK & (1u << y)))
             c += load_ins[y];
     }
     c += f2_slot(t);                            /* (2026-12-09) and its FILTER 2, as track_cost */
@@ -734,8 +731,6 @@ const char *load_tag_mnm(int mi, int j, int c)
         return fits(load_plaits[c]);
     if (mi == LOAD_MI_SOPHIE && j == LOAD_J_SOPHIE && c < (int)(sizeof load_sophie / sizeof load_sophie[0]))
         return fits(load_sophie[c]);
-    if (mi == LOAD_MI_A2 && j == LOAD_J_A2 && c < (int)(sizeof load_a2flt / sizeof load_a2flt[0]))
-        return fits(load_a2flt[c]);
     int h = mnm_host(mi);                       /* a host's SEL (MONOMACHINE's ENGN, DRUM's TYPE): its place's */
     if (h >= 0 && j == mnm_host_j[h] && c >= 0 && c < mnm_host_n[h])
         return fits(mnm_cost(mnm_host_place[mnm_host_at[h] + c]));

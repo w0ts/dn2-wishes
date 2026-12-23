@@ -225,7 +225,7 @@ class MonitorSim:
         if op == 1:
             if len(a) < 8 or a[2] > 15 or not 1 <= a[7] <= 7:
                 return P.ARGS, b""
-            self.dsp_seq = (self.dsp_seq + 1) & 0xFFFF or 1
+            self.dsp_seq = (self.dsp_seq + 1) & 0x7FFF or 1     # below 0x8000, as monitor.c (MBX_SEQ_MASK)
             if a[2] > 2:
                 return P.ARGS, b""
             self.dsp_req = (self.dsp_seq, struct.unpack(">I", a[3:7])[0], a[7], a[2])

@@ -1,0 +1,55 @@
+[package]
+name = "dn2plug"
+version = "0.1.0"
+edition = "2021"
+description = "DN2: the Digitone II's 21 stereo buses as a VST3 / CLAP / AU instrument (VST plan, stage 2)"
+license = "AGPL-3.0-or-later"
+
+# Its own workspace (design/vst-plugin.md): its test settings and release profile differ from the app's.
+[workspace]
+members = [".", "xtask", "third_party/egui-baseview"]
+resolver = "2"
+
+[lib]
+# cdylib: the plugin; lib: the tests link it
+crate-type = ["cdylib", "lib"]
+
+[features]
+# the plugin without a host (examples/alone.rs), only for tests of its window
+alone = ["nice-plug/standalone"]
+
+[[example]]
+name = "alone"
+required-features = ["alone"]
+
+[dependencies]
+nice-plug = { version = "0.4.2", features = ["assert_process_allocs"] }
+# its egui version must be dn2ui's
+nice-plug-egui = "0.6.0"
+egui = "0.37"
+dn2ui = { path = "../dn2ui" }
+dn2d = { path = "../dn2d" }
+obaudio = { path = "../obaudio" }
+obclient = { path = "../obclient" }
+base64 = "0.22"
+rtrb = "0.3"
+
+# 0.9.0 + three places marked "DN2 patch": the physical key of the number row (Shift+1-8), keys left to the host, and one row of timed frames
+[patch.crates-io]
+# 0.4.2 + "DN2 patch" (Windows): the delay of a redraw request, and the endless paint of a minimised window
+baseview = { path = "third_party/baseview" }
+egui-baseview = { path = "third_party/egui-baseview" }
+# 0.4.2 + "DN2 patch": a CLAP host hears of a new latency only while it starts the plugin (clap-validator)
+nice-plug = { path = "third_party/nice-plug" }
+# 0.4.2 + "DN2 patch": ProcessContext::mark_state_dirty (the host asks to save after the DN2 changed)
+nice-plug-core = { path = "third_party/nice-plug-core" }
+
+[profile.release]
+lto = "thin"
+strip = "symbols"
+
+[dev-dependencies]
+obusb = { path = "../obusb" }
+nice-assert-no-alloc = { version = "1", features = ["backtrace"] }
+egui_kittest = { version = "0.37", features = ["wgpu"] }
+image = { version = "0.25.10", default-features = false, features = ["png"] }

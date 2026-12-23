@@ -116,6 +116,8 @@ class Harness:
     def __init__(self, t: int = 0, L: M.Layout | None = None):
         self.t, self.L = t, L or layout()
         self.words = table_words(self.L)
+        from ..engines.analog2 import para
+        self.words.update(para.live_words())       # (2026-12-18) ANALOG 2's and JUNO's lamps LIVE, their shadows at para.POOL
         self.mem = Mem(lambda a: self.words.get(a, 0))
         self.steps = 0
 

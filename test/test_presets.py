@@ -183,15 +183,55 @@ def test_each_zip_holds_its_set_exactly(tmp_path):
     listing = json.loads((out / "presets.json").read_text(encoding="utf-8"))
     every = zipfile.ZipFile(out / listing[0]["zip"])
     want_all = {f"{Z.STEM}/README.md": (PRESETS / "README.md").read_bytes()}
-    for e in listing[1:]:
+    for e in [e for e in listing[1:] if "bank" not in e]:
         folder = e["zip"][len(Z.STEM) + 1:-len(".zip")]
         files = sorted((PRESETS / folder).glob("*.dn2pst"))
         z = zipfile.ZipFile(out / e["zip"])
-        assert {n: z.read(n) for n in z.namelist()} == {f"{Z.STEM}-{folder}/{f.name}": f.read_bytes() for f in files}
+        goes = [*files, *(PRESETS / folder / n for n in SETS.BY_FOLDER[folder].notices)]
+        assert {n: z.read(n) for n in z.namelist()} == {f"{Z.STEM}-{folder}/{f.name}": f.read_bytes() for f in goes}
         assert e["count"] == len(files) == len(e["presets"])
-        want_all |= {f"{Z.STEM}/{folder}/{f.name}": f.read_bytes() for f in files}
+        want_all |= {f"{Z.STEM}/{folder}/{f.name}": f.read_bytes() for f in goes}
     assert {n: every.read(n) for n in every.namelist()} == want_all
     assert listing[0]["count"] == len(S.published(PRESETS))
+
+
+def test_each_bank_zip_is_laid_out_as_on_the_dn2(tmp_path):
+    """(2026-12-22, the User) bank A our synths, bank B our drums by kind: every published preset in one bank, once, its
+    file named by its slot; B001 left free (the User's own kick); the bank's notices beside them"""
+    out = _built(PRESETS, tmp_path / "out")
+    listing = json.loads((out / "presets.json").read_text(encoding="utf-8"))
+    banks = {e["bank"]: e for e in listing if "bank" in e}
+    assert sorted(banks) == ["A", "B"]
+    seen = []
+    for letter, e in banks.items():
+        z = zipfile.ZipFile(out / e["zip"])
+        stem = f"{Z.STEM}-bank-{letter}/"
+        presets = sorted(n[len(stem):] for n in z.namelist() if n.endswith(".dn2pst"))
+        assert e["count"] == len(presets) and all(n.startswith(letter) for n in presets)
+        numbers = [int(n[1:4]) for n in presets]
+        assert numbers == list(range(2 if letter == "B" else 1, len(presets) + (2 if letter == "B" else 1)))
+        seen += [z.read(stem + n) for n in presets]
+    published = [f.read_bytes() for f in S.published(PRESETS)]
+    assert sorted(seen) == sorted(published)
+    order = [k for k, _w in SETS.DRUM_KINDS]
+    b = SETS.BANKS[1]
+    later = {SETS.BY_PREFIX[p.split(" ")[0]].folder for p in b.parts[b.parts.index("|") + 1:]}
+    for group in (False, True):     # the first parts, then those added after "|": each by kind
+        kinds = [SETS.drum_kind(n.split(" ")[0], n)[0] for _s, f, n in SETS.layout(b, PRESETS)
+                 if f and (f.parent.name in later) == group]
+        assert kinds and kinds == sorted(kinds, key=order.index)
+
+
+def test_a_set_never_goes_without_its_notices(tmp_path):
+    """RIFT's presets carry De-Pattern's licence and credit, in the folder and in the zip"""
+    rift = SETS.BY_FOLDER["RIFT"]
+    assert rift.notices == ("LICENSE", "NOTICE.txt")
+    assert (PRESETS / "RIFT" / "LICENSE").read_bytes() == (ROOT / "src/dnfw/rift/LICENSE").read_bytes()
+    copy = tmp_path / "presets"
+    shutil.copytree(PRESETS, copy)
+    assert S.check(copy) == 0
+    (copy / "RIFT" / "LICENSE").unlink()
+    assert S.check(copy) == 1
 
 
 # -- the page -----------------------------------------------------------------------------------------------------

@@ -36,6 +36,7 @@ typedef unsigned int u32;
 typedef unsigned short u16;
 typedef unsigned char u8;
 #include "banks.h"                              /* v0.65: global slots, the banks */
+#include "../recall/stage.h"                    /* (2026-12-18) a recalled project's list */
 #define D_ __attribute__((section(".data")))
 
 #if !defined(SMP_MIRROR) || !defined(POOL_BYTES) || !defined(META_PTR) || !defined(SLICE_AREA)
@@ -146,6 +147,7 @@ extern int smp_pl_image_write(u32 off, u32 bytes, const void *buf);
 extern int smp_pl_dir_commit(u32 bytes);
 extern void smp_pl_read_image(void);
 extern u32 smp_pl_slot_sum(int k);
+u32 smp_pl_expect(int k, const u8 *e);
 extern void smp_pl_quiesce(void);
 extern int smp_pl_idle(int force);
 extern int smp_pl_list_ok(void);
@@ -189,6 +191,7 @@ static int sw_kind D_ = 0, sw_slot D_ = -1;
 static u32 sw_since D_ = 0, end_at D_ = 0;
 static int sw_blank2 D_ = 0, sw_rec D_ = 0;
 static u32 res_rev D_ = 1, res_built D_ = 0;
+static u32 res_gen D_ = 1;                      /* bumped by every res_build: RLO, RHI, res_n are new */
 static u32 res_n D_ = 0;
 static int res_owner D_ = -2;
 
@@ -385,6 +388,15 @@ static void empty_dir(u8 *d)
     put_le32(d, POOL_MAGIC);
 }
 
+/* (2026-12-18, csrc/recall) slot K's sum for a list, E its entry: the frames' own, or, the loader not through with them, the
+ * one they must still meet. A sample on its way back from the library lies elsewhere until then (a recalled list's slot: at
+ * no place of its own), so a list saved meanwhile without it would play another sample's frames */
+u32 smp_pl_list_sum(int k, const u8 *e)
+{
+    u32 s = smp_pl_slot_sum(k);
+    return s ? s : smp_pl_expect(k, e);
+}
+
 /* W_* := the pool as it is now (the image's directory, meta block and slice area) ->
  * its flags, or -1 */
 static int snapshot(void)
@@ -399,7 +411,7 @@ static int snapshot(void)
     }
     copy(W_DIR, dir, DIR_BYTES);
     for (int k = 0; k < 128; k++)
-        W_SUMS[k] = k < POOL_SLOTS ? smp_pl_slot_sum(k) : 0;
+        W_SUMS[k] = k < POOL_SLOTS ? smp_pl_list_sum(k, dir + 8 + 16 * k) : 0;
     if (smp_meta_ok && le32(dir + META_PTR) == META_PTR_MAGIC) {
         copy(W_META, smp_pl_metap(), META_ROOM);
         fl |= F_META;
@@ -508,7 +520,7 @@ static void bl_snapshot(void)
         copy(w + DIR_BYTES, pg + BANK_META, 0x2000u);
         u32 *sums = (u32 *)(w + DIR_BYTES + 0x2000u);
         for (u32 s = 0; s < POOL_SLOTS; s++)
-            sums[s] = smp_pl_slot_sum(G_OF(b, s));
+            sums[s] = smp_pl_list_sum(G_OF(b, s), pg + 8u + 16u * s);
         for (u32 s = 0; s < 127u; s++) {
             const u8 *e = pg + 8u + 16u * s;
             u32 n = e[13] > 64u ? 64u : e[13];
@@ -786,12 +798,13 @@ static void res_build(void)
         m++;
     }
     res_n = m;
+    res_gen++;                                  /* (smp_pl_banks_clash: the extents are new) */
     res_built = res_rev;
     res_owner = smp_pl_owner;
     res_soft = smp_pl_soft;
 }
 
-static void res_fresh(void)
+static inline __attribute__((always_inline)) void res_fresh(void)   /* (in line: asked per slot, 2026-12-17) */
 {
     if (res_built != res_rev || res_owner != smp_pl_owner || res_soft != smp_pl_soft)
         res_build();
@@ -813,6 +826,22 @@ u32 smp_pl_clash(u32 lo, u32 hi)
             b = m;
     }
     return a < res_n && RLO[a] < hi ? RHI[a] : 0;
+}
+
+/* (2026-12-17, load-2.0 cut 1) link.c smp_bank_live's question, smp_pl_clash(BANK_AREA, TABLE_AREA) != 0: asked for
+ * every slot of banks B..D at every UI pass (the identity engine's sweep, 384 slots, twice each), its answer kept
+ * while the extents it was worked out from are the same ones (res_gen): the same answer as smp_pl_clash's, always */
+static u32 bc_gen D_ = 0, bc_val D_ = 0;
+int smp_pl_banks_clash(void)
+{
+    if (!smp_pl_on)
+        return 0;
+    res_fresh();
+    if (bc_gen != res_gen) {
+        bc_val = smp_pl_clash(BANK_AREA, TABLE_AREA) != 0;
+        bc_gen = res_gen;
+    }
+    return (int)bc_val;
 }
 
 /* the first reserved extent starting at or after AT -> its start, 0xFFFFFFFF none */
@@ -892,8 +921,49 @@ static int meta_place_ok(const u8 *d)
            && !(off < SLICE_AREA + SLAREA_BYTES && off + n > TABLE_AREA);
 }
 
+/* (2026-12-18, csrc/recall/set.c) KIND 3 of apply: the list a recall brought with it. Its bytes stay where they are until
+ * smp_pl_settled; smp_pl_absent: the slots this DN2 has no sample for, 0xFFFFFFFF: no memory, the pool as it was */
+static const u8 *rl_list D_ = 0, *rl_folders D_ = 0;
+static u32 rl_n D_ = 0, rl_nf D_ = 0;
+u32 smp_pl_absent D_ = 0;
+
+/* one of our lists names entry E (its place, frames, rate, format), of frames with this SUM: they are still there, since
+ * no new sample gets a place a list names. (A bank's entry is taken without a sum: the loader checks the frames) */
+int smp_pl_named(const u8 *e, u32 sum)
+{
+    const u32 *x = (const u32 *)e;
+    for (int p = 0; p < PL_N; p++) {
+        const u32 *d = (const u32 *)(LDIR(p) + 8);
+        for (u32 k = 0; LINFO[p].valid && k < POOL_SLOTS; k++)
+            if (d[4 * k] == x[0] && d[4 * k + 1] == x[1] && d[4 * k + 2] == x[2] && d[4 * k + 3] == x[3] && LSUM(p)[k] == sum)
+                return 1;
+        d = p < 128 ? (const u32 *)BLENT(p, 1) : d;
+        for (u32 k = 0; p < 128 && BLVALID[p] && k < (BANK_N - 1u) * POOL_SLOTS; k++)
+            if (d[4 * k] == x[0] && d[4 * k + 1] == x[1] && d[4 * k + 2] == x[2] && d[4 * k + 3] == x[3])
+                return 1;
+    }
+    return 0;
+}
+
+static int stage_recall(void)                   /* W_* and BL_W := the recalled list -> its flags, -1 */
+{
+    struct trc_stage o;                         /* (field by field: no memcpy of a constant one) */
+    o.dir = W_DIR;
+    o.meta = W_META;
+    o.area = W_AREA;
+    o.sums = W_SUMS;
+    o.bl = BL_W;
+    o.bank_bytes = BL_BANK * 512u;
+    o.pack_at = (BL_PACK - 1u) * 512u;
+    o.pack_bytes = BL_PACK_BYTES;
+    if (trc_pool(&o, rl_list, rl_n, rl_folders, rl_nf, &smp_pl_absent) == 0)
+        return F_META | F_AREA;
+    smp_pl_absent = 0xFFFFFFFFu;
+    return -1;
+}
+
 /* the pool becomes project SLOT's: KIND 1 its list (or the legacy one, if it has none), 2 an
- * empty pool (NEW). The image's directory, meta block and slice area are rewritten, the
+ * empty pool (NEW), 3 the list a recall brought. The image's directory, meta block and slice area are rewritten, the
  * superblock names the new owner, and the loader sends the DSP what the new pool needs (the
  * kit's samples first; a sample already in the DSP's memory costs nothing). -> 0 */
 static int apply(int kind, int slot)
@@ -905,8 +975,17 @@ static int apply(int kind, int slot)
         else if (LINFO[PL_LEGACY].valid && list_read(PL_LEGACY) == 0)
             src = PL_LEGACY;
     }
-    int fl = 0;
-    if (src < 0) {
+    int fl = kind == 3 ? stage_recall() : 0;
+    if (fl < 0) {                               /* (no memory: the samples stay, of a project in no slot now) */
+        smp_pl_owner = slot;
+        sb_pend = 0;
+        sb_store();
+        smp_load();
+        return -1;
+    }
+    if (kind == 3) {
+        ;
+    } else if (src < 0) {
         empty_dir(W_DIR);
         for (int k = 0; k < 128; k++)
             W_SUMS[k] = 0;
@@ -940,7 +1019,7 @@ static int apply(int kind, int slot)
     }
     /* v0.65: banks B..D -- the project's own bank list (a NEW project's, the legacy list's: none,
      * every bank empty), its pages written into the image before the header that checks them */
-    bl_restore(kind == 1 && src == slot && slot >= 0 && bl_read(slot) == 0);
+    bl_restore(kind == 3 || (kind == 1 && src == slot && slot >= 0 && bl_read(slot) == 0));
     u32 hi = dir_extent_end(dir);
     if (hi < smp_hi)
         hi = smp_hi;
@@ -993,8 +1072,11 @@ static int write_owner(void)
 }
 
 /* from link.c when it has written the image's directory (an edit, a recording kept) */
+volatile u32 smp_pl_edits __attribute__((section(".data"))) = 0;        /* each of them (csrc/recall/host.c) */
+
 void smp_pl_changed(void)
 {
+    smp_pl_edits++;
     if (smp_pl_on)
         dirty = 1;
 }
@@ -1152,11 +1234,44 @@ static void quiesce(void)
     smp_pl_quiesce();                           /* the recorder stopped, the loader's work dropped, K_BLANK */
 }
 
+/* (2026-12-18, csrc/recall) the pool is the live project's: no switch running or due */
+int smp_pl_settled(void)
+{
+    return !smp_pl_on || (smp_pl_state == 0 && smp_pj_loads == seen_loads && smp_pj_news == seen_news);
+}
+
+/* (csrc/recall/set.c, the UI pass) the switch to a recalled project's list (N bytes, NF folder names) -> 1 under way, 0: the
+ * lists are off */
+int smp_pl_recall(const u8 *list, u32 n, const u8 *folders, u32 nf)
+{
+    if (!smp_pl_on)
+        return 0;
+    rl_list = list;
+    rl_n = n;
+    rl_folders = folders;
+    rl_nf = nf;
+    seen_loads = smp_pj_loads;
+    seen_news = smp_pj_news;
+    if (smp_pl_state != 1 && smp_pl_state != 2)
+        quiesce();
+    sw_kind = 3;
+    sw_slot = -1;
+    sw_since = smp_periods;
+    smp_pl_events++;
+    sb_pend = 3;                                /* (a power cut in between: power-on drops the switch) */
+    sb_pslot = -1;
+    sb_tdirsum = 0;
+    sb_store();
+    smp_pl_state = 2;
+    return 1;
+}
+
 static void rr_poll(void);                      /* link 8's REREAD and PUT (below) */
 
 void smp_pl_poll(void)
 {
-    if (!smp_pl_on)
+    extern volatile u32 trc_hold;
+    if (!smp_pl_on || trc_hold)                 /* (trc_hold: a recall, its list comes first: csrc/recall/set.c) */
         return;
     rr_poll();
     u32 L = smp_pj_loads, N = smp_pj_news, B = smp_pj_begins, E = smp_pj_ends;

@@ -1,0 +1,3 @@
+# nice-plug's bundler: `cargo xtask bundle dn2plug --release` makes target/bundled/Wishes.vst3 and Wishes.clap
+[dn2plug]
+name = "Wishes"

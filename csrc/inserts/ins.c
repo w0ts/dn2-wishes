@@ -9,8 +9,8 @@
  * smp_ui_pop hands every item to ins_pop first) and it draws over the screen with stock's own widgets
  * (page.c wr_screen; csrc/waverider/widgets.h), keeping stock's left panel:
  *
- *     A M.SEL (OFF CHOR DIST FDN8 FOLD FUZZ GATR HARM JUNO RING SUB TAPE WIDE XDLY: A-Z, each a band of 0..127)   B..G the
- *     insert's knobs   H MIX (dry/wet)
+ *     A M.SEL (OFF CHOR DIST FDN8 FILT FLNG FOLD FUZZ GATR HARM JUNO RECT RING SUB TAPE WIDE XDLY: A-Z, each a band of
+ *     0..127)   B..G the insert's knobs   H MIX (dry/wet)
  *
  * Each slot keeps every insert's knobs (switching M.SEL and back keeps them). FDN8 and XDLY run on the
  * track's bus (dnfw.inserts.bus), each slot holding one of the DSP's instances (8 FDN8, 4 XDLY) while it
@@ -69,9 +69,11 @@ typedef int s32;
  * std::string at +0x48: "FX" on entering the FX page, "Delay (1/3)" .. on the SEND pages) */
 #define FX_PAGE_VTABLE 0x401E1448u
 #define TITLE_VTABLE   0x401E1D28u
-#define TYPES     14                            /* OFF and the thirteen (dnfw.inserts.design: a type keeps its
+#define TYPES     17                            /* OFF and the sixteen (dnfw.inserts.design: a type keeps its
                                                  * number for good; 2026-11-10 SUB DIST GATER RING 9..12, Optimist's;
-                                                 * 2026-11-12 JUNO 13, Optimist's Juno-106 chorus) */
+                                                 * 2026-11-12 JUNO 13, Optimist's Juno-106 chorus; 2026-12-12 RECT 14,
+                                                 * FLNG 15, FILT 16, docs/design/effects/fx-ports-plan.md). FILT's
+                                                 * field 0 is 16 (design.field0_of(16)): the same number, sent as is */
 #define SLOTS     2
 #define SUB_DRY   0                             /* SUB's start for DRY (K5), a knob no more (2026-11-11, the User: MIX is the dry / wet): a NEW
                                                  * SUB is the sub alone. The value is still saved, loaded and sent; a project that has one plays as
@@ -87,23 +89,30 @@ typedef int s32;
 /* 2026-11-10 (the User): M.SEL lists the types A-Z, OFF first. Only the DISPLAY order is sorted: a type's
  * number (ins_sel, the saved record's first byte, the DSP's) never changes. ORDER[position] = type,
  * POS[type] = position; the knob's band, the popup and a loaded project's band all go through them. */
-static const u8 ORDER[TYPES] = {0, 4, 10, 7, 3, 1, 11, 6, 13, 12, 9, 2, 5, 8};   /* OFF CHOR DIST FDN8 FOLD FUZZ GATR HARM JUNO RING SUB TAPE WIDE XDLY */
-static const u8 POS[TYPES] = {0, 5, 11, 4, 1, 12, 7, 3, 13, 10, 2, 6, 9, 8};
-static const u8 BUILT[TYPES] = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};   /* what this build runs */
+static const u8 ORDER[TYPES] = {0, 4, 10, 7, 16, 15, 3, 1, 11, 6, 13, 14, 12, 9, 2, 5, 8};   /* OFF CHOR DIST FDN8 FILT FLNG
+                                                 * FOLD FUZZ GATR HARM JUNO RECT RING SUB TAPE WIDE XDLY */
+static const u8 POS[TYPES] = {0, 7, 14, 6, 1, 15, 9, 3, 16, 13, 2, 8, 12, 10, 11, 5, 4};
+static const u8 BUILT[TYPES] = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};   /* what this build runs */
 
+/* (2.0 stage 3 item 3) an insert genie (RECT; item 6 FLNG and FILT: dnfw.inserts.design.GENIE) has no data here: its
+ * name, labels, defaults, routes, switches, swap holds and (item 6) place map come from its lamp's description
+ * (genies.c; name_of, label_of, default_of, field_of ...) */
 static const char *const NAME[TYPES] = {"OFF", "FUZZ", "TAPE", "FOLD", "CHOR", "WIDE", "HARM", "FDN8", "XDLY",
-                                        "SUB", "DIST", "GATR", "RING", "JUNO"};
+                                        "SUB", "DIST", "GATR", "RING", "JUNO", "", "", ""};
 /* 2026-11-12 (the User: "auto adjust level", "the post gain in the same position everywhere for all distos"): on the
  * distortions PGAIN is place 4 (F) and AUTO place 5 (G), an on/off switch: a turn right sets 127, left 0 (the DSP: on
  * above 63, dnfw.inserts.design.AUTO_ON). HARM's PGAIN is its stored LEV (K5), back on the page */
 static const char AUTO_LABEL[] = "AUTO";
+/* 2026-12-12 (fx-ports, the User): WIDE's K5 MODE on place F, HAAS (0, every WIDE saved before) / AP (127), a switch as
+ * AUTO: a turn right 127, left 0 (the DSP: AP above 63). Its own array, so a pointer compare tells it from JUNO's "MODE" */
+static const char WMODE_LABEL[] = "MODE";
 static const char *const LABEL[TYPES][6] = {
     {"", "", "", "", "", ""},
     {"DRIV", "TONE", "BIAS", "PRE", "PGAIN", AUTO_LABEL},   /* FUZZ: GATE on page 2 (FIELD) */
     {"DRIV", "WOW", "WRAT", "FLUT", "PGAIN", AUTO_LABEL},   /* TAPE: AGE HISS on page 2 (FIELD) */
     {"AMNT", "SYMM", "SHPE", "TONE", "PGAIN", AUTO_LABEL},
     {"DPTH", "RATE", "DLY", "VOIC", "WDTH", "FDBK"},
-    {"WDTH", "TIME", "BASS", "TONE", "", ""},
+    {"WDTH", "TIME", "BASS", "TONE", WMODE_LABEL, ""},
     {"AMNT", "FREQ", "EVEN", "TONE", "PGAIN", AUTO_LABEL},
     {"PRE", "SIZE", "DAMP", "MOD", "HPF", "LPF"},     /* FDN8 (docs/design/effects/fdn8.md's knobs) */
     {"TIM1", "TIM2", "FDBK", "MOD", "TONE", ""},      /* XDLY (docs/design/effects/xdly.md's knobs) */
@@ -112,7 +121,66 @@ static const char *const LABEL[TYPES][6] = {
     {"DPTH", "PATN", "RATE", "SHPE", "SWNG", ""},     /* GATER */
     {"FREQ", "SHPE", "AM", "", "", ""},              /* RING (LEV, K4, off the page 2026-11-11) */
     {"MODE", "", "", "", "", ""},                    /* JUNO: I / II / I+II (thirds of 0..127); MIX as Optimist's */
+    {"", "", "", "", "", ""},                    /* RECT: a genie (its lamp's description) */
+    {"", "", "", "", "", ""},                    /* FLNG: a genie (item 6; DLY DPTH RATE FDBK: its place map) */
+    {"", "", "", "", "", ""},                    /* FILT: a genie (item 6) */
 };
+/* (item 3) an insert genie's description (genies.c): no lamp, no description, the type not listed, a slot holding it kept
+ * as loaded, sent as OFF and shown "?" */
+extern int ins_genie(int y);
+extern const u8 *ins_gdesc(int y);
+extern const char *ins_gname(int y), *ins_glabel(int y, int k);
+extern u32 ins_gdefault(int y, int k), ins_groute(int y), ins_gswitch(int y), ins_ghold(int y, int i);
+extern int ins_gfield(int y, int k);
+extern int ins_gfull(int y);                    /* (stage 4) its data from its description; else ins.c's tables below */
+extern int ins_gmix_always(int y);
+static int listed(int y)                        /* type Y is offered (a genie: only with its description) */
+{
+    return !ins_genie(y) || ins_gdesc(y) != 0;
+}
+static const char *name_of(int y)
+{
+    return ins_gfull(y) || (ins_genie(y) && !ins_gdesc(y)) ? ins_gname(y) : NAME[y];   /* (stage 4) the base's, presence only */
+}
+static const char *label_of(int y, int k)
+{
+    return ins_gfull(y) ? ins_glabel(y, k) : LABEL[y][k];
+}
+static int is_switch(int y, int k)              /* place K of type Y's page 1 is a switch (AUTO, WIDE's MODE) */
+{
+    if (ins_gfull(y))
+        return (int)(ins_gswitch(y) >> k & 1u);
+    return LABEL[y][k] == AUTO_LABEL || LABEL[y][k] == WMODE_LABEL;
+}
+/* M.SEL's bands over the LISTED types (ORDER's order without a genie that has no description): N, the type at position I,
+ * the position of type Y (0 for one not listed) */
+static int n_listed(void)
+{
+    int n = 0;
+    for (int i = 0; i < TYPES; i++)
+        n += listed(ORDER[i]);
+    return n;
+}
+static int order_at(int i)
+{
+    for (int p = 0; p < TYPES; p++)
+        if (listed(ORDER[p]) && i-- == 0)
+            return ORDER[p];
+    return 0;
+}
+static int pos_of(int y)
+{
+    if (y < 0 || y >= TYPES || !listed(y))
+        return 0;
+    int n = POS[y];
+    for (int p = 0; p < POS[y]; p++)
+        n -= !listed(ORDER[p]);
+    return n;
+}
+static int band_mid(int y)                      /* the middle of type Y's band, by display position */
+{
+    return (pos_of(y) * 128 + 64) / n_listed();
+}
 /* the knob PLACES of a type start at its stored field DOFF (the DSP reads the fields by position, so a hidden first field
  * is skipped on the page, never moved): SUB 1 (LEV hidden), the rest 0. LABEL[y][k] is place k, stored field k + DOFF(y). */
 #define DOFF(y) ((y) == 9)
@@ -122,6 +190,8 @@ static const char *const LABEL[TYPES][6] = {
  * type with a page 2 between its pages (ins_pop); [FX] goes on to the next FX page, page 1 again. */
 #define T_FUZZ    1
 #define T_TAPE    2
+#define T_RECT    14                            /* (2026-12-12, fx-ports) */
+#define T_FILT    16                            /* (item 6: FLNG 15 and FILT 16 genies too) */
 #define X_AUTO    6                             /* FUZZ's and TAPE's AUTO (ins_fza) */
 #define X_TPG     8                             /* TAPE's PGAIN (ins_tpg: knob 64 0 dB, 1 dB a step, 32 .. 95) */
 static const char *const LABEL2[TYPES][6] = {
@@ -134,7 +204,10 @@ static int field_of(int y, int pg, int k)
         return pg ? (k == 0 ? 4 : -1) : (k < 4 ? k : k == 4 ? 5 : X_AUTO);
     if (y == T_TAPE)                            /* 2026-11-13: PGAIN (new) and AUTO; AGE HISS on page 2 */
         return pg ? (k < 2 ? 4 + k : -1) : (k < 4 ? k : k == 4 ? X_TPG : X_AUTO);
-    return pg || !LABEL[y][k][0] ? -1 : k + DOFF(y);
+    if (ins_gfull(y))                           /* (item 6) its description's place map (FLNG: DLY field 1 first, as the
+                                                 * User listed them; DPTH field 0, K1, the swap's knob) */
+        return pg || !label_of(y, k)[0] ? -1 : ins_gfield(y, k);
+    return pg || !label_of(y, k)[0] ? -1 : k + DOFF(y);
 }
 static int has_page2(int y)
 {
@@ -146,13 +219,26 @@ static const u8 DEFAULT[TYPES][6] = {
     {0, 60, 30, 64, 0, 127}, {60, 70, 60, 0, 98, 0},
     {100, 85, 59, 0, SUB_DRY, 0}, {64, 90, 20, 64, 64, 0}, {127, 64, 64, 20, 0, 0}, {64, 0, 0, 100, 0, 0},
     {0, 0, 0, 0, 0, 0},
+    /* 2026-12-12 (fx-ports-plan.md) RECT, FLNG, FILT: (items 3, 6) their defaults are their lamp's (lampdesc) */
+    {0, 0, 0, 0, 0, 0}, {0, 0, 0, 0, 0, 0}, {0, 0, 0, 0, 0, 0},   /* RECT FLNG FILT: genies (default_of) */
 };
+static u32 default_of(int y, int k)
+{
+    return ins_gfull(y) ? ins_gdefault(y, k) : DEFAULT[y][k];
+}
 
 /* 2026-11-20 (the User, 14a): the stored fields 0..5 (K1..K6) a route may move, by type (bit k: field k). Not: the delay
  * times and the jumps (CHOR DPTH DLY VOIC, WIDE TIME, FDN8 PRE, SUB OCT, GATR PATN RATE, JUNO MODE), the AUTO switches
  * (FOLD HARM DIST field 5; FUZZ's and TAPE's AUTO and TAPE's PGAIN are no field), and the fields off the page (SUB LEV
- * DRY, RING LEV, the empty places). Every one of them is still lockable. MIX is routable on every type that runs. */
-static const u8 ROUTE_OK[TYPES] = {0x00, 0x3F, 0x3F, 0x1F, 0x32, 0x0D, 0x1F, 0x3E, 0x1F, 0x06, 0x1F, 0x19, 0x07, 0x00};
+ * DRY, RING LEV, the empty places). Every one of them is still lockable. MIX is routable on every type that runs.
+ * (2026-12-12) RECT as DIST (not its AUTO), FLNG its four (the delay ramps a block), FILT both (its glide smooths FILT);
+ * WIDE's MODE (K5) is a switch: not routed, lockable */
+static const u8 ROUTE_OK[TYPES] = {0x00, 0x3F, 0x3F, 0x1F, 0x32, 0x0D, 0x1F, 0x3E, 0x1F, 0x06, 0x1F, 0x19, 0x07, 0x00,
+                                   0x00, 0x00, 0x00};   /* RECT FLNG FILT: genies (route_of) */
+static u32 route_of(int y)
+{
+    return ins_gfull(y) ? ins_groute(y) : ROUTE_OK[y];
+}
 #define INS_N    14                             /* a track's knobs: slot j's K1..K6 at 7 j + 0..5, its MIX at 7 j + 6 */
 #define I_MIX    6
 #define NO_LOCK  0xFF
@@ -182,6 +268,11 @@ extern u8 fxs_pick[16][3];
 u16 ins_swamt[16][4] __attribute__((section(".data"), aligned(4)));
 u8 ins_mod[16][SLOTS] __attribute__((section(".data")));
 u8 ins_fza[16][SLOTS] __attribute__((section(".data")));   /* FUZZ's or TAPE's AUTO (0 / 127; X_AUTO) */
+/* (item 3) a slot loaded holding a genie that has no description: its record as loaded, saved back byte for byte (the
+ * machine-type rule) until the slot is picked again */
+static u8 ins_held[16][SLOTS] __attribute__((section(".data")));   /* 0, or the type held (+1) */
+static u8 ins_hrec[16][SLOTS][8] __attribute__((section(".data")));  /* (read whole through a pointer: a byte of it by
+                                                 * (t, j) would be a scaled index of 8, which the V4e lacks) */
 u8 ins_tpg[16][SLOTS] __attribute__((section(".data")));   /* TAPE's PGAIN (X_TPG): 64 + dB, 32 .. 95 */
 static int ins_pg __attribute__((section(".data"))) = 0;      /* the INSERT page's page: 0, 1 (page 2) */
 static int pg_open __attribute__((section(".data"))) = 0;    /* the page ins_draw opens a new INSERT page on (UP / DOWN
@@ -259,7 +350,8 @@ void ins_defaults(void)
             ins_inst[t][j] = NO_INST;
             for (int y = 0; y < TYPES; y++)
                 for (int k = 0; k < 6; k++)
-                    ins_kv[t][j][y][k] = DEFAULT[y][k];
+                    ins_kv[t][j][y][k] = (u8)default_of(y, k);
+            ins_held[t][j] = 0;
         }
     for (int t = 0; t < 16; t++)
         for (int i = 0; i < INS_N; i++)
@@ -323,10 +415,11 @@ int ins_full_any(void)
     return 0;
 }
 
-/* the voice inserts the pre pass runs (dnfw.inserts.design BUILT: FUZZ TAPE FOLD HARM SUB DIST GATER RING): the swaps' */
+/* the voice inserts the pre pass runs (dnfw.inserts.design BUILT: FUZZ TAPE FOLD HARM SUB DIST GATER RING, 2026-12-12 RECT
+ * FLNG FILT): the swaps' */
 static int is_voice(int y)
 {
-    return y == 1 || y == 2 || y == 3 || y == 6 || (y >= 9 && y <= 12);
+    return y == 1 || y == 2 || y == 3 || y == 6 || (y >= 9 && y <= 12) || (y >= T_RECT && y <= T_FILT);
 }
 /* the type the DSP gets for slot (t, j): 0 (OFF) for a FULL slot, a type this build does not run, and (2026-11-16, the User:
  * "all insert FX when loaded, are in 'no actual effect position'") a slot at MIX 0. At MIX 0 the DSP's mix
@@ -335,7 +428,7 @@ static int is_voice(int y)
 static int runs(int t, int j)                   /* a type the DSP would run: built, and not FULL */
 {
     int y = ins_sel[t][j];
-    return y && y < TYPES && BUILT[y] && !(instances(y) && ins_inst[t][j] == NO_INST);
+    return y && y < TYPES && BUILT[y] && listed(y) && !(instances(y) && ins_inst[t][j] == NO_INST);
 }
 static int mix_off(int t, int j)                /* at MIX 0: sent exactly as an OFF slot at MIX 0 (all eight fields 0); not
                                                  * while a MIX route or lock can move it (ins_keep, 2026-11-20) */
@@ -346,20 +439,27 @@ static int sent_type(int t, int j)
 {
     return runs(t, j) && !mix_off(t, j) ? ins_sel[t][j] : 0;
 }
+extern int lou_ins_refused(int y);              /* csrc/sampler/lou.c: the plan has no room for genie Y (POOL FULL) */
+static int no_room(int t, int j)                /* (2026-12-19) the slot is sent, but its genie is not loaded: the DSP passes it dry */
+{
+    int y = sent_type(t, j);
+    return y && lou_ins_refused(y);
+}
+static int full_seen __attribute__((section(".data"))) = 0;   /* no_room when the page was drawn (ins_ui_poll) */
 
 /* the inserts overview (ovw.c, dnfw.inserts.overview): slot (t, j) as the DSP has it -- 0 OFF (or a type this build
  * does not run), 1 MIX 0 (sent as OFF: no cost), 2 the DSP runs it (a slot-1 mover kept at MIX 0 included), 3 FULL
- * (an FDN8 / XDLY that found no instance); *type its type */
+ * (an FDN8 / XDLY that found no instance; 2026-12-19: a genie the pool has no room for); *type its type */
 int ins_slot_state(int t, int j, int *type)
 {
     init();
     int y = ins_sel[t][j];
     *type = y < TYPES ? y : 0;
-    if (!y || y >= TYPES || !BUILT[y])
+    if (!y || y >= TYPES || !BUILT[y] || !listed(y))
         return 0;
     if (instances(y) && ins_inst[t][j] == NO_INST)
         return 3;
-    return sent_type(t, j) ? 2 : 1;
+    return !sent_type(t, j) ? 1 : no_room(t, j) ? 3 : 2;
 }
 
 /* a record's eight fields (dnfw.inserts.design: type | instance << 4, MIX, K1..K6); a FULL slot is OFF; one at MIX 0 is
@@ -368,7 +468,7 @@ static void fields(int t, int j, u8 *f)
 {
     int y = ins_sel[t][j];
     int s = sent_type(t, j);
-    if (mix_off(t, j)) {
+    if (mix_off(t, j) || !listed(y)) {          /* (item 3: a genie with no description, as OFF) */
         for (int k = 0; k < 8; k++)
             f[k] = 0;
         return;
@@ -391,7 +491,7 @@ static u32 swap_amount(int t, int k)
 static int swap_type(int t, int k)
 {
     int y = fxs_pick[t][k];
-    return y > 0 && y < TYPES && BUILT[y] && is_voice(y) ? y : 0;    /* (2026-11-29: at amount 0 too, MIX 0) */
+    return y > 0 && y < TYPES && BUILT[y] && listed(y) && is_voice(y) ? y : 0;   /* (2026-11-29: at amount 0 too, MIX 0) */
 }
 /* (2026-11-29, fx-cost, the User) a swap holds the stock knob's level: AUTO on (FUZZ / TAPE field 0's bit, FOLD HARM
  * DIST their K6), LEV at unity (127 = x 1.0: FUZZ K6, FOLD HARM K5, RING K4; DIST's 64, its DEFAULT), SUB keeps the dry (DRY K5 127, LEV the
@@ -400,6 +500,10 @@ static int swap_type(int t, int k)
 #define SWAP_AUTO 0x10u                         /* field 0: FUZZ's / TAPE's AUTO (dnfw.inserts.design.FZ_AUTO_BIT) */
 static u32 swap_knob(int y, int i)
 {
+    if (ins_gfull(y)) {                         /* (item 3) its description's holds, else its default */
+        u32 h = ins_ghold(y, i);
+        return h <= 127u ? h : default_of(y, i);
+    }
     switch (y) {
     case T_FUZZ:
         return i == 5 ? 127u : DEFAULT[y][i];
@@ -418,12 +522,13 @@ static u32 swap_knob(int y, int i)
 }
 /* (2026-11-29, fx-cost, the User: "who told you to keep the stock FX running?") a picked swap's record is sent at every
  * amount, so the DSP leaves stock's own BR / OVER / SRR stage out for its voices (dnfw.inserts.program.bypass); at
- * amount 0 with MIX 0: the dry, bit for bit (the DSP's mix x + (wet - x) x 0) */
-static u32 swap_mix(int t, int k)
+ * amount 0 with MIX 0: the dry, bit for bit (the DSP's mix x + (wet - x) x 0). (2026-12-12) FILT (item 6: its
+ * description's flag): MIX 127 at every amount (0 is its low-pass closed; 64 is the dry by the DSP itself) */
+static u32 swap_mix(int t, int k, int y)
 {
-    return swap_amount(t, k) ? 127u : 0u;
+    return (ins_gfull(y) && ins_gmix_always(y)) || swap_amount(t, k) ? 127u : 0u;
 }
-static u32 swap_f0(int y)
+static u32 swap_f0(int y)                       /* (FILT: 16 = design.field0_of(16)) */
 {
     return (u32)y | (y == T_FUZZ || y == T_TAPE ? SWAP_AUTO : 0u);
 }
@@ -435,7 +540,7 @@ static void swap_fields(int t, int k, u8 *f)
     if (!y)
         return;
     f[0] = (u8)swap_f0(y);
-    f[1] = (u8)swap_mix(t, k);
+    f[1] = (u8)swap_mix(t, k, y);
     f[2] = (u8)swap_amount(t, k);
     for (int i = 1; i < 6; i++)
         f[2 + i] = (u8)swap_knob(y, i);
@@ -526,7 +631,7 @@ static void hdr_track(int t)
         }
         hdr_f0[r] = (u8)f0;
         hdr_zero[r] = (u8)z;
-        hdr_rmask[r] = (u8)(s && y < TYPES ? ROUTE_OK[y] | 1u << I_MIX : 0);
+        hdr_rmask[r] = (u8)(s && y < TYPES ? route_of(y) | 1u << I_MIX : 0);
         if (j)
             continue;                           /* (2026-11-28) TAPE's PGAIN: INSERT 1's, a byte a track */
         u32 b = y == T_TAPE && !z ? (u32)((ins_tpg[t][j] - 64) & 0x7F) : 0u;   /* (as ins_tpg_words) */
@@ -582,7 +687,7 @@ static void swap_words(int t, int k, u32 *a, u32 *b)
         *a = *b = 0;
         return;
     }
-    *a = swap_f0(y) | swap_mix(t, k) << 7 | swap_amount(t, k) << 14 | swap_knob(y, 1) << 21;
+    *a = swap_f0(y) | swap_mix(t, k, y) << 7 | swap_amount(t, k) << 14 | swap_knob(y, 1) << 21;
     *b = swap_knob(y, 2) | swap_knob(y, 3) << 7 | swap_knob(y, 4) << 14 | swap_knob(y, 5) << 21;
 }
 
@@ -754,6 +859,10 @@ void ins_ui_poll(void)
     if (!ins_inited || now - at < 300u)
         return;
     at = now;
+    if (ins_up && no_room(UI_TRACK & 15, (ins_up - 1) & 1) != full_seen) {
+        extern int smp_overlay_dirty;           /* (2026-12-19) the pool's answer changed under the page: one redraw */
+        smp_overlay_dirty = 1;
+    }
     const u8 *table = sl_ui_pool();
     for (u32 t = 0; t < 16u; t++) {
         u32 rt = mx_ins_routes(t), lks = 0;
@@ -794,10 +903,21 @@ u32 ins_route_dest(u32 k, const char **name)
     if (i < 0)
         return 0;
     int f = i - 7 * j;
-    if (f != I_MIX && !(ROUTE_OK[y] >> f & 1u))
+    if (f != I_MIX && !(route_of(y) >> f & 1u))
         return 0;
-    *name = f == I_MIX ? "MIX" : ins_pg ? LABEL2[y][k - 1] : LABEL[y][k - 1];
+    *name = f == I_MIX ? "MIX" : ins_pg ? LABEL2[y][k - 1] : label_of(y, (int)k - 1);
     return INS_DEST + (u32)i;
+}
+
+/* (2026-12-17) knob I (0..13: slot I / 7's K1..K6, its MIX at 6) of track T may be routed (MATRIX EDIT's destination check,
+ * csrc/matrix/routes.c mxr_dest_ok): the rule ins_route_dest applies to the page's knob, for any track */
+int ins_route_ok(u32 t, u32 i)
+{
+    if (t > 15u || i >= (u32)INS_N)
+        return 0;
+    u32 j = i / 7u, f = i % 7u;
+    int y = ins_sel[t][j];
+    return f == I_MIX || (y >= 0 && y < TYPES && (route_of(y) >> f & 1u));
 }
 
 /* knob I of track T (the routes popup's header and the moving line): what the DSP gets (*HEARD) and the page's knob
@@ -818,6 +938,12 @@ void ins_record(int t, int j, u8 *f)
 {
     init();
     int y = ins_sel[t][j];
+    if (ins_held[t][j] == y + 1) {              /* (item 3) a genie held without its lamp: as loaded */
+        const u8 *h = &ins_hrec[0][0][0] + 8 * (2 * t + j);
+        for (int k = 0; k < 8; k++)
+            f[k] = h[k];
+        return;
+    }
     f[0] = (u8)y;
     f[1] = (u8)(ins_mod[t][j] | ((y == T_FUZZ || y == T_TAPE) && ins_fza[t][j] >= 64 ? 0x80 : 0));   /* AUTO: MIX's
                                                  * bit 7 (an older build masks it: the insert loads, without AUTO) */
@@ -831,7 +957,11 @@ void ins_set_record(int t, int j, const u8 *f)
     init();
     int y = f[0] < TYPES ? f[0] : 0;            /* a type this build does not know: OFF */
     ins_sel[t][j] = (u8)y;
-    ins_selv[t][j] = (u8)((POS[y] * 128 + 64) / TYPES);   /* the middle of its band, by display position */
+    ins_selv[t][j] = (u8)band_mid(y);           /* the middle of its band, by display position */
+    ins_held[t][j] = (u8)(listed(y) ? 0 : y + 1);   /* (item 3) a genie with no description: kept as loaded */
+    u8 *h = &ins_hrec[0][0][0] + 8 * (2 * t + j);
+    for (int k = 0; k < 8; k++)
+        h[k] = f[k];
     ins_mod[t][j] = f[1] & 0x7F;
     if (y == T_FUZZ || y == T_TAPE)
         ins_fza[t][j] = f[1] & 0x80 ? 127 : 0;
@@ -844,6 +974,51 @@ void ins_set_record(int t, int j, const u8 *f)
     for (int k = 0; k < 6; k++)
         ins_kv[t][j][y][k] = f[2 + k] & 0x7F;
     ins_inst[t][j] = NO_INST;
+}
+
+/* (2026-12-22, csrc/inserts/snd.c: the inserts travel with the sound) track T's two slots as its sound's field holds them:
+ * F 16 bytes, slot 1's record then slot 2's (store.c's 8 bytes each; type 0 = OFF), every other type's knobs back to their
+ * defaults (a sound sets the whole track), its last trig's locks forgotten, the DSP told. Not an edit (ins_edits stays) */
+void ins_track_set(int t, const u8 *f)
+{
+    init();
+    if (t < 0 || t > 15)
+        return;
+    for (int j = 0; j < SLOTS; j++) {
+        ins_mod[t][j] = 127;
+        ins_fza[t][j] = 0;
+        ins_tpg[t][j] = 64;
+        for (int y = 0; y < TYPES; y++)
+            for (int k = 0; k < 6; k++)
+                ins_kv[t][j][y][k] = (u8)default_of(y, k);
+        if (f[8 * j])
+            ins_set_record(t, j, f + 8 * j);
+        else {
+            ins_sel[t][j] = 0;
+            ins_selv[t][j] = 0;
+            ins_held[t][j] = 0;
+            ins_inst[t][j] = NO_INST;
+        }
+    }
+    for (int i = 0; i < INS_N; i++)
+        ins_lk[t][i] = NO_LOCK;
+    reassign();
+    ins_gen++;
+    ins_hdirty[t] = 1;
+    ins_dirty[t] = 1;
+    extern int smp_overlay_dirty;
+    smp_overlay_dirty = 1;
+}
+
+/* track T's two slots as a sound's field holds them (F 16 bytes; an OFF slot all 0) */
+void ins_track_get(int t, u8 *f)
+{
+    for (int j = 0; j < SLOTS; j++) {
+        ins_record(t, j, f + 8 * j);
+        if (!f[8 * j])
+            for (int k = 0; k < 8; k++)
+                f[8 * j + k] = 0;
+    }
 }
 
 /* (2026-11-28, fx1-swap, the User) INSERT 2 is gone: a loaded slot 2 of a voice type (not at MIX 0) goes to the first of
@@ -897,10 +1072,16 @@ static u8 *value_of(int t, int j, int y, int f)  /* a place's value: a stored fi
  * A slot keeps every type's knobs (ins_kv) and FUZZ and TAPE share its one AUTO (ins_fza), so a pick brought back the
  * ON last set on that slot (that type, or FUZZ for TAPE), even from a project loaded before. Only a pick: a loaded
  * project keeps its stored AUTO (no conversion), and M.SEL moved inside a type's band is no pick */
+static int same(const char *a, const char *b)
+{
+    while (*a && *a == *b)
+        a++, b++;
+    return *a == *b;
+}
 static int auto_place(int y)                    /* the place of type Y's AUTO on page 1, or -1 */
 {
     for (int k = 0; k < 6; k++)
-        if (LABEL[y][k] == AUTO_LABEL)
+        if (ins_gfull(y) ? is_switch(y, k) && same(label_of(y, k), AUTO_LABEL) : LABEL[y][k] == AUTO_LABEL)
             return k;
     return -1;
 }
@@ -915,6 +1096,7 @@ static void auto_off(int t, int j)
 /* slot (t, j) has just changed its type from WAS (M.SEL turned, INSERT SEL's pick) */
 static void picked(int t, int j, int was)
 {
+    ins_held[t][j] = 0;                         /* (item 3) no more the record as loaded */
     ins_mod[t][j] = 0;                          /* 2026-11-16 (the User, A): a type picked starts at MIX 0, no effect and no DSP
                                                  * (sent as OFF) until MIX is turned up; a loaded project keeps its MIX */
     auto_off(t, j);                             /* 2026-11-19: and a distortion with AUTO OFF */
@@ -947,7 +1129,7 @@ static void lock_turn(int knob, int delta)
         return;
     u32 f = (u32)(i - 7 * j), cur = sl_ins_held(f, (u32)j);
     int o = cur <= 127u ? (int)cur : f == I_MIX ? ins_mod[t][j] : ins_kv[t][j][y][f], x;
-    if (f != I_MIX && !ins_pg && LABEL[y][k] == AUTO_LABEL)
+    if (f != I_MIX && !ins_pg && is_switch(y, k))
         x = delta > 0 ? 127 : 0;                /* a switch, as the knob's own turn */
     else
         x = clamp(o + delta, 0, 127);
@@ -968,12 +1150,12 @@ static void turn(int knob, int delta)
         return;
     }
     if (knob == 1) {
-        /* as a stock multi-choice: turned as a 0..127 knob, each type a band of it (about 9 of it
-         * for fourteen types, in ORDER: OFF 0..9, CHOR 10..18 .. XDLY 119..127), so a type takes a band
+        /* as a stock multi-choice: turned as a 0..127 knob, each type a band of it (about 7.5 of it
+         * for seventeen types, in ORDER: OFF 0..7, CHOR 8..15 .. XDLY 121..127), so a type takes a band
          * of a turn of the range, not one step */
         int was = ins_sel[t][j];
         ins_selv[t][j] = (u8)clamp(ins_selv[t][j] + delta, 0, 127);
-        ins_sel[t][j] = ORDER[ins_selv[t][j] * TYPES / 128];
+        ins_sel[t][j] = (u8)order_at(ins_selv[t][j] * n_listed() / 128);
         if (ins_sel[t][j] != was)
             picked(t, j, was);
         ins_changed_all();                      /* (the types, the instances: every header) */
@@ -986,13 +1168,13 @@ static void turn(int knob, int delta)
         int y = ins_sel[t][j], f = field_of(y, ins_pg, knob - 2);
         if (y && f >= 0) {
             u8 *v = value_of(t, j, y, f);
-            if (!ins_pg && LABEL[y][knob - 2] == AUTO_LABEL)
+            if (!ins_pg && is_switch(y, knob - 2))
                 *v = delta > 0 ? 127 : delta < 0 ? 0 : *v;   /* a switch */
             else if (f == X_TPG)
                 *v = (u8)clamp(*v + delta, 32, 95);   /* -32 .. +31 dB */
             else
                 *v = (u8)clamp(*v + delta, 0, 127);
-            if (f == X_AUTO || f == X_TPG || LABEL[y][knob - 2] == AUTO_LABEL)
+            if (f == X_AUTO || f == X_TPG || (!ins_pg && is_switch(y, knob - 2)))
                 ins_hdirty[t] = 1;              /* (field 0's AUTO bit, TAPE's PGAIN: the headers) */
         }
     }
@@ -1019,13 +1201,95 @@ void ins_isel_pick(int j, int type)
 {
     init();
     int t = UI_TRACK & 15, was = ins_sel[t][j & 1];
-    if (type < 0 || type >= TYPES || type == was)
+    if (type < 0 || type >= TYPES || type == was || !listed(type))
         return;
     ins_sel[t][j & 1] = (u8)type;
-    ins_selv[t][j & 1] = (u8)((POS[type] * 128 + 64) / TYPES);   /* the middle of its band, by display position */
+    ins_selv[t][j & 1] = (u8)band_mid(type);    /* the middle of its band, by display position */
     picked(t, j & 1, was);
     ins_changed_all();                          /* (live inserts: every header and SET) */
     changed();
+}
+
+/* 90 WISHES EDIT (csrc/livectl/wedit.c, docs/design/live-control/wishes-edit.md): track T's slot 0, field F (0 TYPE, 1..6
+ * stored fields 0..5, 7 MIX, 8 AUTO, 9 TAPE's PGAIN) set to V as INSERT SEL's pick or the page's turn writes it, never a
+ * lock (the User, U3) -> the reason (routes.h MXE_*: 0 done, 2 not offered: a type not listed, a field the type has not,
+ * a switch not 0 / 127, no AUTO, PGAIN not TAPE's or out of 32..95) */
+static int host_place(int y, int f)             /* the page-1 place of stored field F of type Y, -1 none */
+{
+    for (int k = 0; k < 6; k++)
+        if (field_of(y, 0, k) == f)
+            return k;
+    return -1;
+}
+
+static u32 host_type(int t, int y)
+{
+    int was = ins_sel[t][0];
+    if (y < 0 || y >= TYPES || (y && !listed(y)))
+        return 2u;
+    if (y == was)
+        return 0u;
+    ins_sel[t][0] = (u8)y;
+    ins_selv[t][0] = (u8)band_mid(y);           /* the middle of its band, as INSERT SEL's pick */
+    picked(t, 0, was);
+    ins_changed_all();
+    changed();
+    return 0u;
+}
+
+u32 ins_host_set(u32 t, u32 f, u32 v)
+{
+    init();
+    if (t > 15u || f > 9u || v > 127u)
+        return 2u;
+    if (f == 0u)
+        return host_type((int)t, (int)v);
+    int y = ins_sel[t][0], k = -1;
+    u8 *p;
+    if (f == 7u)
+        p = &ins_mod[t][0];
+    else if (y <= 0 || y >= TYPES || !listed(y))
+        return 2u;
+    else if (f == 9u) {
+        if (y != T_TAPE || v < 32u || v > 95u)
+            return 2u;
+        p = &ins_tpg[t][0];
+    } else if (f == 8u) {
+        if ((k = auto_place(y)) < 0)
+            return 2u;
+        p = value_of((int)t, 0, y, field_of(y, 0, k));
+    } else {
+        int fd = (int)f - 1;
+        k = host_place(y, fd);
+        int on2 = has_page2(y) && (field_of(y, 1, 0) == fd || field_of(y, 1, 1) == fd);
+        if (k < 0 && !on2)
+            return 2u;
+        p = &ins_kv[t][0][y][fd];
+    }
+    if (k >= 0 && is_switch(y, k) && v != 0u && v != 127u)
+        return 2u;
+    if (*p == v)
+        return 0u;
+    *p = (u8)v;
+    if (f >= 7u || (k >= 0 && is_switch(y, k)))
+        ins_hdirty[t] = 1;                      /* (MIX 0 = OFF, AUTO's bit, PGAIN, a switch: the header, as turn) */
+    ins_dirty[t] = 1;
+    changed();
+    return 0u;
+}
+
+/* wedit.c's READ: track T's slot 0 as 11 bytes: type, state (ins_slot_state), MIX, stored fields 0..5, AUTO, PGAIN */
+void ins_host_read(u32 t, u8 *out)
+{
+    init();
+    int y = 0, st = ins_slot_state((int)(t & 15u), 0, &y), k = y ? auto_place(y) : -1;
+    out[0] = (u8)y;
+    out[1] = (u8)st;
+    out[2] = ins_mod[t & 15u][0];
+    for (int i = 0; i < 6; i++)
+        out[3 + i] = y ? ins_kv[t & 15u][0][y][i] : 0u;
+    out[9] = k >= 0 ? *value_of((int)(t & 15u), 0, y, field_of(y, 0, k)) : 0u;
+    out[10] = ins_tpg[t & 15u][0];
 }
 
 void ins_isel_keep(void)
@@ -1096,7 +1360,7 @@ int ins_knob_reset(int k)
     int t = UI_TRACK & 15, j = (ins_up - 1) & 1, y = ins_sel[t][j], f = field_of(y, ins_pg, k - 1);
     if (!y || f < 0)
         return 0;
-    *value_of(t, j, y, f) = f == X_AUTO ? 0 : f == X_TPG ? 64 : DEFAULT[y][f];
+    *value_of(t, j, y, f) = (u8)(f == X_AUTO ? 0u : f == X_TPG ? 64u : default_of(y, f));
     touched = k - 1;
     ins_armed = 0;
     ins_changed_all();
@@ -1208,6 +1472,34 @@ void ins_header(void *s)
         return;
     str[0] = str[1] = str[2] = str[3] = 0;
     STR_NEW(str, name, &alloc);
+    STR_SET(s, str);
+    STR_FREE(str);
+}
+
+/* hooks.S ins_ttl_tail, at the exit of stock's page title 0x400177b2 (view; a0 = the std::string it fills): the page
+ * descriptor's subtitle, " (n/m)" after it on a page of two or more (2.0 stage 3, 2026-12-14; the DN2 on 486e90ec: with
+ * track 1 on TRX-SD the SRC page's title read "?"). Every reserved type shares ONE descriptor in the pages assembly
+ * (dnfw.waverider.pages: the Removed place), whose subtitle is "?" (dnfw.mnm.machines REMOVED_NAMES), in a chunk no one
+ * may write (the RAM guard). So here, on the active track's machine genie whose lamp is in, the leading "?" becomes the
+ * genie's name from its description (csrc/msel/mgenie.c mg_title), any " (n/m)" kept; any other title (no lamp: "?") is
+ * left as stock made it. Gate: mgsel (the drawn title, without and with the lamp) */
+void ins_page_title(void *s)
+{
+    extern const char *mg_title(const char *t); /* csrc/msel/mgenie.c: the genie's name for a "?" title, else 0 */
+    static u32 str[4] __attribute__((section(".data")));
+    static u32 alloc __attribute__((section(".data")));
+    static char out[40] __attribute__((section(".data")));
+    const char *t = s && ram_ok((u32)s) ? *(const char *volatile *)s : 0, *name;
+    if (!(t && ram_ok((u32)t & ~3u)) || !(name = mg_title(t)))
+        return;
+    u32 k = 0;
+    while (k < 8u && name[k])
+        out[k] = name[k], k++;
+    for (const char *r = t + 1; *r && k + 1u < sizeof out; r++)     /* the rest after the "?": " (n/m)" or nothing */
+        out[k++] = *r;
+    out[k] = 0;
+    str[0] = str[1] = str[2] = str[3] = 0;
+    STR_NEW(str, out, &alloc);
     STR_SET(s, str);
     STR_FREE(str);
 }
@@ -1567,14 +1859,14 @@ static void ins_move(int d, int arg)
 {
     (void)arg;
     int t = UI_TRACK & 15, j = (ins_up - 1) & 1;
-    int to = clamp(POS[ins_sel[t][j]] + d, 0, TYPES - 1);
-    turn(1, (to * 128 + 64) / TYPES - ins_selv[t][j]);
+    int n = n_listed(), to = clamp(pos_of(ins_sel[t][j]) + d, 0, n - 1);
+    turn(1, (to * 128 + 64) / n - ins_selv[t][j]);
 }
 
 static const char *ins_name(int i, int arg)
 {
     (void)arg;
-    return NAME[ORDER[i]];
+    return name_of(order_at(i));
 }
 
 extern const u8 *msel_fx_icon(int type);
@@ -1601,7 +1893,7 @@ static void patn_move(int d, int knob)
 static const u8 *ins_icon(int i, int arg)      /* (2026-11-30) the list popup's icons: INSERT SEL's */
 {
     (void)arg;
-    return msel_fx_icon(ORDER[i]);
+    return msel_fx_icon(order_at(i));
 }
 
 /* M.SEL's box (2026-11-20, the User: the icon in it): stock's choice box (wg_choice), the type's icon (the one table,
@@ -1613,7 +1905,7 @@ static void choice_icon(void *c, int y)
     int x = wg_x(0), b = wg_y(0) + 7;
     const u8 *ic = msel_fx_icon(y);
     WG_RECT(c, x, b, x + 18, b + 16, 1);
-    WG_TEXT(c, (unsigned int)wg_font_choice, x + 9, b + 3, 2, "%.4s", NAME[y]);
+    WG_TEXT(c, (unsigned int)wg_font_choice, x + 9, b + 3, 2, "%.4s", name_of(y));
     for (int r = 0; r < 5; r++)
         for (int i = 0; i < 7; i++)
             if (ic && (ic[r] >> (6 - i) & 1))
@@ -1654,8 +1946,9 @@ void ins_draw(void *c)
     fill(c, 22, 0, 127, 53, 0);                 /* the places; stock's title bar and left panel stay */
     choice_icon(c, y);
     wpop_icons = ins_icon;                      /* (2026-11-30) INSERT SEL's icons in the popup's grid */
-    wpop_offer_mv(0, "M.SEL", TYPES, POS[y], ins_name, 0, 0, ins_move);   /* the list popup (csrc/waverider/popup.c) */
-    wg_label(c, 0, !BUILT[y] ? "SOON" : instances(y) && ins_inst[t][j] == NO_INST ? "FULL" : ins_pg ? "PG 2" : "M.SEL");
+    wpop_offer_mv(0, "M.SEL", n_listed(), pos_of(y), ins_name, 0, 0, ins_move);   /* the list popup (csrc/waverider/popup.c) */
+    full_seen = no_room(t, j);
+    wg_label(c, 0, !BUILT[y] ? "SOON" : full_seen || (instances(y) && ins_inst[t][j] == NO_INST) ? "FULL" : ins_pg ? "PG 2" : "M.SEL");
     if (!has_page2(y))
         ins_pg = 0;
     for (int k = 0; k < 6; k++) {
@@ -1668,9 +1961,9 @@ void ins_draw(void *c)
             v = (u8)lk;                         /* (2026-11-20) a trig held: its lock */
         wg_knob(c, k + 1, v);
         if (y == T_GATER && f == G_PATN)        /* PATN: the list popup (patn_move) */
-            wpop_offer_mv(k + 1, LABEL[y][k], N_PATN, v * N_PATN / 128, patn_name, 0, k + 2, patn_move);
+            wpop_offer_mv(k + 1, label_of(y, k), N_PATN, v * N_PATN / 128, patn_name, 0, k + 2, patn_move);
         const char *vt = (smp_values_held() || ovw_fx_held() || k == touched) ? mu_ins(y, f, v) : 0;   /* the knob turned last (or SYN held): its value in its unit */
-        wg_label(c, k + 1, vt ? vt : ins_pg ? LABEL2[y][k] : LABEL[y][k]);
+        wg_label(c, k + 1, vt ? vt : ins_pg ? LABEL2[y][k] : label_of(y, k));
         place_marks(c, k + 1, f < 6 ? 7 * j + f : -1, lk <= 127u);
     }
     {
@@ -1682,4 +1975,17 @@ void ins_draw(void *c)
         place_marks(c, 7, y ? 7 * j + I_MIX : -1, lk <= 127u);
     }
     PAGE_DOTS(0, c, PAGES, ins_up, 7);          /* FX 2/3 or 3/3 */
+}
+
+/* (item 3) lamps.c, once its descriptions are in: every slot not holding a genie type gets that type's knobs as its
+ * description's defaults (ins_defaults may have run before the lamps were read) */
+void ins_genies_ready(void)
+{
+    for (int y = 0; y < TYPES; y++)
+        if (ins_genie(y) && ins_gdesc(y))
+            for (int t = 0; t < 16; t++)
+                for (int j = 0; j < SLOTS; j++)
+                    if (ins_sel[t][j] != y)
+                        for (int k = 0; k < 6; k++)
+                            ins_kv[t][j][y][k] = (u8)default_of(y, k);
 }

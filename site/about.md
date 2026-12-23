@@ -1,5 +1,10 @@
 # DN2 WISHES
 
+**Wishes** is a firmware mod for the Digitone II: new machines, filters, effects and tools on top of Elektron's OS 1.12.
+Its machines, filters, inserts and effects are **genies**: small DSP programs. Genies come packed in **lamps**: files
+you install from the Wishes manager's Lamps tab, stored on the +Drive. The DSP holds only the genies your tracks use,
+so far more machines fit than the DSP alone could hold.
+
 - 1.12 support.
 - Installs as a Multitone guest into a +Drive slot (never flashed), following the [Multitone protocol](https://w0ts.github.io/multitone/protocol.html).
 - Paraphonic mode on ANALOG and JUNO (VOICE page, knob B): a chord through one filter.
@@ -19,18 +24,57 @@
 
 ## Machines
 
-Ours are machine types 50 to 56 in MACHINE SEL; the others come from dn2mk2, grouped by the machine they were ported from.
+Ours are machine types 51 to 57 in MACHINE SEL, and RIFT's ten machines (below) on 36 to 44 and 47; the others come from dn2mk2, grouped by the machine they were ported from.
 
 ### Ours
 
 <table>
 <tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-juno-dark.png"><img src="docs/img/icons/machine-juno.png" width="54" height="42" alt="JUNO"></picture></td><td><b>JUNO</b></td><td>The Juno-106 voice: DCO with saw, pulse and sub, noise, ladder filter, high-pass. From Optimist.</td></tr>
-<tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-analog-dark.png"><img src="docs/img/icons/machine-analog.png" width="54" height="42" alt="ANALOG"></picture></td><td><b>ANALOG</b></td><td>Two oscillators, a swarm, hard sync, noise, drive, and five filter models (below). From Optimist (after Leo Kuroshita's eng_analog).</td></tr>
+<tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-analog-dark.png"><img src="docs/img/icons/machine-analog.png" width="54" height="42" alt="ANALOG"></picture></td><td><b>ANALOG</b></td><td>Two oscillators, a swarm, hard sync, noise and drive, through the track's filter (the five analog filter models are FILTER SEL types, below). From Optimist (after Leo Kuroshita's eng_analog).</td></tr>
 <tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-drone-dark.png"><img src="docs/img/icons/machine-drone.png" width="54" height="42" alt="DRONE"></picture></td><td><b>DRONE</b></td><td>Four coupled sine generators for drones and ambient, with binaural beats. From Optimist, after Caravel's DRONE.</td></tr>
 <tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-sophie-dark.png"><img src="docs/img/icons/machine-sophie.png" width="54" height="42" alt="SOPHIE"></picture></td><td><b>SOPHIE</b></td><td>Percussive metal, pipes and kicks. From Schwung Sophie.</td></tr>
 <tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-tb-303-dark.png"><img src="docs/img/icons/machine-tb-303.png" width="54" height="42" alt="TB-303"></picture></td><td><b>TB-303</b></td><td>An acid bass voice (Open303, as Schwung 303 plays it).</td></tr>
 <tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-plaits-dark.png"><img src="docs/img/icons/machine-plaits.png" width="54" height="42" alt="PLAITS"></picture></td><td><b>PLAITS</b></td><td>Mutable Instruments Plaits' engines, chosen by MODL: WS, VA, FM, ADD, SWRM, NOIS, PART, STRG, MDAL, BD, SD, HH.</td></tr>
 <tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-drum-dark.png"><img src="docs/img/icons/machine-drum.png" width="54" height="42" alt="DRUM"></picture></td><td><b>DRUM</b></td><td>A synth drum machine; TYPE (page 1, knob H) chooses the drum: KICK, SNAR, CLHH, OPHH, TOM, CLAP, RIDE, CRSH.</td></tr>
+</table>
+
+### RIFT
+
+From De-Pattern's [DN2-Rift](https://github.com/De-Pattern/DN2-Rift) (AGPL-3.0), ported to Wishes.
+
+<table>
+<tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-fascia-dark.png"><img src="docs/img/icons/machine-fascia.png" width="54" height="42" alt="FASCIA"></picture></td><td><b>FASCIA</b></td><td>Struck and excited bodies: two exciters (TYPA, TYPB) into two resonators (BODA, BODB), with spectral and onset controls; 24 controls on four pages.</td></tr>
+<tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-organ-dark.png"><img src="docs/img/icons/machine-organ.png" width="54" height="42" alt="ORGAN"></picture></td><td><b>ORGAN</b></td><td>A pipe organ, after Ravel (the FM-1 firmware); 16 controls.</td></tr>
+<tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-silt-dark.png"><img src="docs/img/icons/machine-silt.png" width="54" height="42" alt="SILT"></picture></td><td><b>SILT</b></td><td>RIFT's material-synthesis machine; 32 controls on four pages.</td></tr>
+<tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-ligature-dark.png"><img src="docs/img/icons/machine-ligature.png" width="54" height="42" alt="LIGATURE"></picture></td><td><b>LIGATURE</b></td><td>One voice built from twelve small blocks, each doing one thing to its inputs A and B, wired by a patch (after WEFT on the Digitone, from RIFT); 32 controls.</td></tr>
+<tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-junction-dark.png"><img src="docs/img/icons/machine-junction.png" width="54" height="42" alt="JUNCTION"></picture></td><td><b>JUNCTION</b></td><td>A network of nodes that hold charge, joined by reactive branches and threshold junctions; a trig injects charge, and there is no oscillator and no envelope; 32 controls.</td></tr>
+<tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-contour-dark.png"><img src="docs/img/icons/machine-contour.png" width="54" height="42" alt="CONTOUR"></picture></td><td><b>CONTOUR</b></td><td>Wave-terrain synthesis: a point orbits over a surface and its height is the sound; 16 controls.</td></tr>
+<tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-spall-dark.png"><img src="docs/img/icons/machine-spall.png" width="54" height="42" alt="SPALL"></picture></td><td><b>SPALL</b></td><td>Sound built from tiny events (clicks, dust, short tonal grains) on a random clock, coloured by six oscillators and two resonators; 16 controls.</td></tr>
+<tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-contact-dark.png"><img src="docs/img/icons/machine-contact.png" width="54" height="42" alt="CONTACT"></picture></td><td><b>CONTACT</b></td><td>An FX machine: the track plays another sound, chosen by SRC (the input or another track), through the track's own filter, amp, pan and sends; 16 controls.</td></tr>
+<tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-chorus-dark.png"><img src="docs/img/icons/machine-chorus.png" width="54" height="42" alt="CHORUS"></picture></td><td><b>CHORUS</b></td><td>An FX machine as CONTACT, through the Monomachine's chorus; 16 controls.</td></tr>
+<tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-strata-dark.png"><img src="docs/img/icons/machine-strata.png" width="54" height="42" alt="STRATA"></picture></td><td><b>STRATA</b></td><td>A cluster of twelve partials that act on each other, with eight materials to scan through; 24 controls on three pages.</td></tr>
+</table>
+
+### From digikit
+
+Machines written for ElekLabs' [digikit](https://github.com/ElekLabs/digikit) (AGPL-3.0), turned into genies when
+Wishes is built, their DSP code unchanged; grouped as OTHER.
+
+<table>
+<tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-dk-pd-dark.png"><img src="docs/img/icons/machine-dk-pd.png" width="54" height="42" alt="PD"></picture></td><td><b>PD</b></td><td>Phase Dist, by fadedlimes: one slider warps the phase a sine is read through, from saw to pulse to a resonant formant.</td></tr>
+<tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-dk-analog-dark.png"><img src="docs/img/icons/machine-dk-analog.png" width="54" height="42" alt="ANALOG"></picture></td><td><b>ANALOG</b></td><td>Analog, by fadedlimes: two detuned saws, a wave morph, a sub and a wave folder, through the track's filter.</td></tr>
+<tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-dk-bd-dark.png"><img src="docs/img/icons/machine-dk-bd.png" width="54" height="42" alt="BD"></picture></td><td><b>BD</b></td><td>Bass Drum, by fadedlimes: an FM kick whose decaying index turns a clang into a sine.</td></tr>
+<tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-dk-pluck-dark.png"><img src="docs/img/icons/machine-dk-pluck.png" width="54" height="42" alt="PLUCK"></picture></td><td><b>PLUCK</b></td><td>PLUCK, by digikit: a plucked string with decay, pick position, brightness and colour.</td></tr>
+</table>
+
+### From terrain-dn2
+
+A machine of [terrain-dn2](https://github.com/ycmdynp9vw-coder/terrain-dn2) (AGPL-3.0), itself derived from digikit,
+turned into a genie the same way, its DSP code unchanged; grouped as OTHER. Its own graphic pages are not taken: its 40
+knobs sit on five plain pages.
+
+<table>
+<tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-terrain-dark.png"><img src="docs/img/icons/machine-terrain.png" width="54" height="42" alt="TERRN"></picture></td><td><b>TERRN</b></td><td>TERRAIN, by em: a point travels over a 2-D surface and its height is the sound. 8 banks of 8 surfaces, warp, FM-style MOD, phase distortion, land shaping (aspect, rotation, erosion, ridge, wind, feedback), a drum page (pitch sweep, filtered noise), sync and key tracking.</td></tr>
 </table>
 
 ### From the Monomachine
@@ -154,6 +198,10 @@ Not made or supported by Elektron. Install at your own risk. Back up your +Drive
 - Upstream of Optimist: ANALOG after eng_analog by Leo Kuroshita (Hügelton Instruments); JUNO after
   [fm-106](https://github.com/PatttF/fm-106) by PatttF and [Ultramaster KR-106](https://github.com/kayrockscreenprinting/ultramaster_kr106);
   DRONE after [Caravel](https://github.com/bonszaimusic/caravel)'s DRONE by bonszaimusic.
+- RIFT's ten machines: [DN2-Rift](https://github.com/De-Pattern/DN2-Rift) by De-Pattern; ORGAN after Ravel, the FM-1 firmware.
+- digikit's machines: PD, ANALOG and BD by fadedlimes, PLUCK by digikit, from
+  [ElekLabs' digikit](https://github.com/ElekLabs/digikit) (AGPL-3.0). digikit by Em D - https://github.com/ElekLabs/digikit
+- TERRAIN by em, from [terrain-dn2](https://github.com/ycmdynp9vw-coder/terrain-dn2) (AGPL-3.0), derived from digikit.
 - Inspirations: the SOMA LYRA-8 (XDLY), the Roland TR-808 and TR-909 (DRUM).
 - [digihealth](https://github.com/irpina/digihealth) by irpina (the USB probe's design).
 - Inserts: the two-slot idea after [Overtone](https://github.com/complex-ping/overtone) by complex_ping; no code taken.

@@ -11,6 +11,7 @@ import hashlib
 import json
 import math
 import pathlib
+import re
 import struct
 
 import pytest
@@ -116,15 +117,25 @@ def test_the_five_patches_and_nothing_else_in_the_stock_blocks(stock7, built):
     n = dsp.MACHINE_TYPES                                        # 16 (v0.26: 17 with a type 16)
     lookup = struct.unpack(f"<{n + 1}I", bootstream.read_span(built, dsp.dm_to_load(dsp.LOOKUP16_DM - 4), 4 * n + 4))
     assert lookup[0] == struct.unpack("<I", bootstream.read_span(stock7, dsp.dm_to_load(dsp.LOOKUP_DM - 4), 4))[0] == 0
-    assert lookup[1:7] == (0, 1, 2, 3, 4, 5)
+    from dnfw.waverider import mdgenie as MG                      # (2.0 stage 4) type 5 silent until MD-R patches it
+    assert lookup[1:7] == (0, 1, 2, 3, 4, dsp.MIDI_ENGINE_SLOT if MG.ENABLED else 5)
     # the sample machines (8..13) and the Monomachine's (6, 7, 14..) borrow PERC's engine
     # slot; nothing reads past slot 7
     assert dsp.SMP_ENGINE_SLOT == 5
-    assert all(lookup[1 + t] == 5 for t in (*dsp.SMP_TYPES, *dsp.MNM_TYPES))
+    # (2.0 stage 4) the wishes lamp's engines read the MIDI machine's slot (silent) until their units go LIVE (the loader's
+    # last patch sets PERC's slot: dnfw.waverider.loader)
+    from dnfw.waverider import syngenie as SG
+    assert all(lookup[1 + t] == 5 for t in (*dsp.SMP_TYPES, *dsp.MNM_TYPES) if t not in SG.TYPES)
+    assert all(lookup[1 + t] == dsp.MIDI_ENGINE_SLOT for t in SG.TYPES)
     # 2026-11-08: a removed machine's reserved type reads the MIDI machine's slot (silent; lookup16)
     assert all(lookup[1 + t] == dsp.MIDI_ENGINE_SLOT for t in dsp.RESERVED_TYPES)
+    # 2026-12-18: the wide machines' slots 64..95 read 5 for good, 63 (no machine's) reads 4 (lookup16)
+    from dnfw.engines.machines import WIDE_SLOTS
+    assert all(lookup[1 + t] == 5 for t in WIDE_SLOTS) and lookup[1 + 63] == dsp.MIDI_ENGINE_SLOT
     assert all(v in (0, k) for k, v in enumerate(lookup[1:])
-               if k not in dsp.SMP_TYPES and k not in dsp.MNM_TYPES and k not in dsp.RESERVED_TYPES) and max(lookup) <= 7
+               if k not in (*WIDE_SLOTS, 63)
+               and k not in dsp.SMP_TYPES and k not in dsp.MNM_TYPES and k not in dsp.RESERVED_TYPES
+               and not (MG.ENABLED and k == MG.TYPE)) and max(lookup) <= 7
     assert bootstream.read_span(built, dsp.sw_to_load(dsp.LOOKUP_SITE_SW), 6) == dsp.objects()["lookup_ptr"]
     # the idle loop's back edge, jump (pc,-0x10) at sw 0xb88abb in L2, becomes JUMP 0x16f500
     site = dsp.l2_sw_to_load(dsp.IDLE_SITE_SW)
@@ -205,6 +216,11 @@ def test_ddr_spans_are_clear_of_the_stock_image_and_the_engine():
     from dnfw.md import core as MDK
     ddr = dsp.ddr_spans()
     ddr = [d for d in ddr if not d[0].startswith("FILTER 2's comb rings")]     # (2026-12-10: test_f2_rings)
+    from dnfw.waverider import ldprobe
+    probe = [d for d in ddr if d[0].endswith("(ldprobe)")]                     # (2.0 on-demand probe: its stub, its sled)
+    assert [a for _, a, _ in probe] == ([ldprobe.DDR_DEST] if ldprobe.ENABLED else [])
+    assert all(0x80A00000 <= a and a + len(p) <= 0x81000000 for _, a, p in probe)   # (the VISA code window)
+    ddr = [d for d in ddr if d not in probe]
     # the Monomachine's scratch and state (zeros; v0.26: RESONATOR's and CZ's state and
     # tables went), PING's and PERC's tables (v0.27: SHFT's and GRAN's, GRAN's buffers went);
     # Waverider's wavetables went in v0.11. v0.26: the Machinedrum's shipped tables (the
@@ -339,6 +355,8 @@ def test_perc_code_is_in_l2_above_the_stock_image_and_below_the_uncached_window(
     for _w, at, payload in data:
         if (_w, at, payload) in low:
             assert dsp.L2_LOW[0] <= at and at + len(payload) <= dsp.L2_LOW[1]
+        elif _w.endswith("(ldprobe)") or _w.startswith(("ldboot.asm", "ldrb.asm")):   # 2.0 probe, then the loader: PERC's old top 4 KB
+            assert dsp.PERC_L2_LOAD + dsp.PERC_L2_SPAN <= at and at + len(payload) <= 0x200EA000
         else:
             assert dsp.L2_IMAGE_END + 0x10000 <= at and at + len(payload) <= dsp.PERC_L2_LOAD
         assert not (at < dsp.SMP_L2_LOAD + dsp.SMP_L2_SPAN and dsp.SMP_L2_LOAD < at + len(payload))
@@ -363,8 +381,10 @@ def test_perc_code_is_in_l2_above_the_stock_image_and_below_the_uncached_window(
         if b.count and 0x20000000 <= b.target < 0x20100000:
             assert b.target + b.count <= dsp.L2_IMAGE_END
     assert dsp.PERC_SW == 0xBDF100 and dsp.l2_sw_to_load(dsp.PERC_SW) == dsp.PERC_L2_LOAD
-    assert dsp.SMP_SW == 0xBDB000 and dsp.l2_sw_to_load(dsp.SMP_SW) == dsp.SMP_L2_LOAD
-    assert {n: sw for n, (_a, _s, sw) in dsp.PERC_SPANS.items()} == {"perc2a": 0xBCDA00, "perc2b": 0xBD1400}
+    assert dsp.SMP_SW == 0xBDAF00 and dsp.l2_sw_to_load(dsp.SMP_SW) == dsp.SMP_L2_LOAD
+    from dnfw.waverider import mdgenie
+    spans = {"perc2b": 0xBD1400} if mdgenie.ENABLED else {"perc2a": 0xBCDA00, "perc2b": 0xBD1400}   # (2.0 stage 4)
+    assert {n: sw for n, (_a, _s, sw) in dsp.PERC_SPANS.items()} == spans
     for _n, (a, _s, sw) in dsp.PERC_SPANS.items():
         assert dsp.l2_sw_to_load(sw) == a
 
@@ -450,6 +470,7 @@ def test_the_block_counter_goes_on_to_perc():
 
 
 def test_the_entry_mark_does_the_displaced_load_and_returns_to_the_call():
+    # audit F48, trial AB: entry_mark jumps on to park.asm, which does the displaced load and jumps back to the cjump
     spec = json.loads((SHARC / "entry_mark.json").read_text(encoding="utf-8"))
     assert int(spec["load_sw"], 16) == dsp.EMARK_SW == 0x16F680
     be = bytes.fromhex(spec["object_parcels_be"])
@@ -460,7 +481,33 @@ def test_the_entry_mark_does_the_displaced_load_and_returns_to_the_call():
     assert int(mb["load_sw"], 16) == dsp.MBX_SW
     from dnfw.waverider import mbx as _mbx
     ret = mbe[mb["instruction_offsets"][_mbx.labels()["wr_mbx_pkt"] - 1]:mb["instruction_offsets"][_mbx.labels()["wr_mbx_pkt"]]]
-    assert ret.hex() == "063e001c9fbc"                              # wr_mbx ends with JUMP 0x1c9fbc, the cjump
+    if _mbx.PARK:                                                   # upstream v1.12 (audit F48): wr_mbx -> wr_park -> on
+        assert ret.hex() == "063e00" + f"{dsp.PARK_SW:06x}"
+        park = json.loads((SHARC / "park.json").read_text(encoding="utf-8"))
+        assert int(park["load_sw"], 16) == dsp.PARK_SW
+        pbe = bytes.fromhex(park["object_parcels_be"])
+        po = park["instruction_offsets"]
+        assert sharc_object.load_bytes(pbe[po[-2]:po[-1]]) == dsp.CALL_SITE_STOCK  # r4 = 0x268438, as stock
+        ret = pbe[po[-1]:]
+    from dnfw.waverider import ldprobe as _ldp, loader as _ldr
+    if _ldp.ENABLED:                                                # 2.0 on-demand probe: wr_mbx -> its gate, wr_ldb -> the cjump
+        assert ret.hex() == "063e00" + f"{_ldp.LDB_SW:06x}"
+        lb = json.loads((SHARC / "ldboot.json").read_text(encoding="utf-8"))
+        lbe = bytes.fromhex(lb["object_parcels_be"])
+        lk = [k for k, (lab, _t, _g) in enumerate(_ldp.boot_program(_mbx.RETURN_SW)) if lab == "wr_ldb_sum"][0]
+        assert lbe[lb["instruction_offsets"][lk - 1]:lb["instruction_offsets"][lk]].hex() == "063e001c9fbc"
+    elif _ldr.ENABLED:                                              # 2.0 loader (stage 2): wr_mbx -> wr_ldrb (-> wr_ld) -> the cjump
+        assert ret.hex() == "063e00" + f"{_ldr.LDR_SW:06x}"
+        lb = json.loads((SHARC / "ldrb.json").read_text(encoding="utf-8"))
+        lbe = bytes.fromhex(lb["object_parcels_be"])
+        lk = _ldp.labels(_ldr.boot_program(_mbx.RETURN_SW))["lb_cp"]   # the boot part's out path, before its subroutines
+        assert lbe[lb["instruction_offsets"][lk - 1]:lb["instruction_offsets"][lk]].hex() == "063e001c9fbc"
+        lr = json.loads((SHARC / "ldr.json").read_text(encoding="utf-8"))
+        lre = bytes.fromhex(lr["object_parcels_be"])
+        lk = _ldp.labels(_ldr.program(_mbx.RETURN_SW))["ld_hdr"]   # the out path's last instruction, before the subroutines
+        assert lre[lr["instruction_offsets"][lk - 1]:lr["instruction_offsets"][lk]].hex() == "063e001c9fbc"
+    else:
+        assert ret.hex() == "063e001c9fbc"                          # wr_mbx (or wr_park) ends with JUMP 0x1c9fbc, the cjump
     assert sharc_object.load_bytes(be[offs[-2]:offs[-1]]) == dsp.CALL_SITE_STOCK  # r4 = 0x268438, as stock
     src = [ln.split("//", 1)[0].strip() for ln in (SHARC / "entry_mark.asm").read_text().splitlines()]
     # 2026-11-10 (shrink): and, the first time through, the twin tables' copy (A over B, dsp.TWIN_*): its flag
@@ -475,6 +522,30 @@ def test_the_entry_mark_does_the_displaced_load_and_returns_to_the_call():
     assert f"R9 = {dsp.TWIN_B:#x};" in src and f"R10 = {dsp.TWIN_BYTES // 4:#x};" in src
 
 
+def test_park_saves_what_it_writes_and_writes_only_its_state_and_the_frame_words():
+    # upstream v1.12 (audit F48, trial AB): R4 (the displaced load) aside, every register park.asm writes is saved first and
+    # restored; its stores go to its own L2 state or, through I0 (R12, the frame source), to the frame's machine words 37..44
+    import re
+    lines = _code_lines("park")
+    saved = {m.group(1) for ln in lines for m in [re.match(r"DM\(0x[0-9a-f]+\) = (R\d+);", ln)] if m}
+    written = {m.group(1) for ln in lines for m in [re.match(r"([RFI]\d+) =", ln)] if m}
+    written = {("R" + w[1:]) if w[0] == "F" else w for w in written} - {"R4"}
+    assert written - {"I0", "I4"} <= saved and {"I0", "I4"} <= written
+    assert "R8 =" not in " ".join(lines) and "R12 =" not in " ".join(lines)
+    lo, hi = dsp.PARK_STATE_L2, dsp.PARK_STATE_L2 + dsp.PARK_STATE_BYTES
+    for ln in lines:
+        m = re.match(r"DM\((0x[0-9a-f]+)\) =", ln)
+        if m:
+            assert lo <= int(m.group(1), 16) < hi, ln
+        m = re.match(r"DM\((\d+), I0\) =", ln)
+        if m:
+            assert 37 <= int(m.group(1)) <= 44, ln
+    # 2.0: its place is JSEND's old span (jsend.asm is at block C's top), and it acts only on R12 in the SPI2 receive ring
+    assert dsp.PARK_STATE_L2 + dsp.PARK_STATE_BYTES <= dsp.PERC2B_L2_LOAD
+    assert dsp.POOL_C_HI <= dsp.JSEND_L2_LOAD and dsp.JSEND_L2_LOAD + dsp.JSEND_L2_SPAN <= dsp.PI_CURVE_L2
+    assert f"R0 = {dsp.PARK_R12_LO:#x};" in lines and f"R0 = {dsp.PARK_R12_HI:#x};" in lines
+
+
 def _code_lines(name):
     lines = [ln.split("//", 1)[0].strip() for ln in (SHARC / f"{name}.asm").read_text().splitlines()]
     return [ln for ln in lines if ln and not ln.startswith(".") and not ln.endswith(":")]
@@ -484,17 +555,23 @@ def test_smp_hands_on_to_the_inserts_and_writes_only_saved_registers():
     # v0.13: PERC -> the sample machines -> (2026-11-09) the inserts -> (v0.26) PING, whose tail
     # restores what PERC saved
     lines = _code_lines("smp")
-    assert f"JUMP {dsp.INS_SW:#x};" in lines
+    from dnfw.waverider import loader as LD
+    if LD.RIFT_UNITS:                                   # (2.0, the rift lamps) through RIFT's walk, which hands on to the inserts
+        assert f"JUMP {dsp.RIFT_SW:#x};" in lines and f"JUMP {dsp.INS_SW:#x};" in _code_lines("rift")
+    else:
+        assert f"JUMP {dsp.INS_SW:#x};" in lines
     import re
     for ln in lines:
         m = re.match(r"(I|M|L|B)(\d+) =", ln)
         if m:
             # v0.18: I0 (the DT2 decimator's coefficients), I3 (its interpolator's row) and I5
-            # (its state): saved by PERC; used only pre-modified, DM(k, In), which no circular
-            # buffer (L) touches
+            # (its state): saved by PERC. 2026-12-19 (af017225, the sample reader a block at a time): I0 and I3 post-modified
+            # too, which L0 = L3 = 0 allows, as for the inserts (test_inserts_hand_on_to_ping_and_write_only_saved_registers);
+            # I5 stays pre-modified only, DM(k, I5), which no circular buffer (L) touches. Nothing here writes an L or B register
             assert f"{m.group(1)}{m.group(2)}" in ("I0", "I1", "I2", "I3", "I4", "I5", "I12"), ln
         assert not re.search(r"\b(R1[6-9]|R[2-9]\d|F1[6-9]|USTAT|MODE1|MODE2|LCNTR)\b", ln), ln
-        assert not re.search(r"DM\(I[035], M", ln), ln
+        assert not re.search(r"DM\(I5, M", ln), ln
+        assert not re.search(r"\b[LB]\d+ = ", ln), ln
     assert not any(re.search(r"\bCALL\b|\bDO\b|\bRTS\b", ln) for ln in lines)
 
 
@@ -570,6 +647,11 @@ def test_f2_saves_what_it_uses_and_hands_back_to_the_chain():
         return re.sub(r"DM\((-?\d+), I5\)", lambda m: f"DM({F2.BASE + 4 * int(m.group(1)):#x})", ln)
     hw = re.compile(r"LCNTR = R\d+, DO wr_f2_hwend_\d+\. UNTIL LCE;")
     raw = _code_lines("f2")
+    from dnfw.waverider import loader as LD                 # (2.0 stage 4 family 5) the pass is a unit, after the host's saves:
+    unit = _code_lines(LD.span_name(LD.F2_UNITS[0])) if LD.F2_UNITS else []     # held as one text (the entry, the pass, out)
+    if unit:
+        out = raw.index(next(ln for ln in raw if ln.startswith("JUMP 0x")))     # the genie table's one entry
+        raw = raw[:out] + [ln for ln in unit if not ln.startswith(f"JUMP {LD._label_sw('f2', LD.host_sw('f2'))['wr_f2_gnone']:#x};")] + raw[out + 1:]
     assert sum(1 for ln in raw if hw.fullmatch(ln)) == 1           # (2 until 2026-12-10: the comb ring's clear)
     lines = [absolute(ln) for ln in raw if not hw.fullmatch(ln)]
     set_i5 = f"I5 = {F2.BASE:#x};"
@@ -648,10 +730,18 @@ def test_perc_saves_what_ping_restores_and_hands_on_to_resonator():
     # feedback and carrier loops re-coded): six more in the same form, held by gate_hwrules.py as the others.
     # 2026-11-29 (fm-fast): FM+'s decimator in one more (its software loop before).
     # 2026-11-29 (engines-fast 300bba70): VO-6's pulse taps and resonators in five more, the same form.
-    # Those 23 only: any other DO, CALL or RTS still fails
-    loops = [ln for ln in lines if re.search(r"\bDO\b", ln)]
-    assert len(loops) == 23 and all(re.fullmatch(r"LCNTR = R\d+, DO wr_pk_hwend_\d+\. UNTIL LCE;", ln) for ln in loops), loops
-    assert not any(re.search(r"\bCALL\b|\bRTS\b", ln) for ln in lines)
+    # 2026-12-19 (b18abf6c, opt16-syn): PLAITS' SD, a mode of its shell at a time: one more, the same form, in u_plaits, a genie's
+    # unit (held by scripts/gate_hwrules_units.py, as every genie's code). Those 24 only, each where it is counted here: any other
+    # DO, CALL or RTS still fails. (2.0 stage 4) FM+'s own loops are in the dn2mk2 lamp's units now
+    from dnfw.waverider import syngenie as SG
+    units = {n: _code_lines(n) for n in map(SG.span, SG.UNITS)}
+    # (2.0 stage 4) MACHINEDRUM's own loops moved with its render code into MD-R's unit (u_mdr): counted with PERC's
+    from dnfw.waverider import mdgenie as MG
+    units = {"perc": lines, **units, **({n: _code_lines(n) for n in ("u_mdr", "u_mde")} if MG.ENABLED else {})}
+    loops = {n: [ln for ln in code if re.search(r"\bDO\b", ln)] for n, code in units.items()}
+    assert {n: len(at) for n, at in loops.items() if at} == {"perc": 10, "u_mdr": 11, "u_fmpar": 2, "u_plaits": 1}, loops
+    assert all(re.fullmatch(r"LCNTR = R\d+, DO wr_pk_hwend_\d+\. UNTIL LCE;", ln) for at in loops.values() for ln in at), loops
+    assert not any(re.search(r"\bCALL\b|\bRTS\b", ln) for code in units.values() for ln in code)
 
 
 def test_no_source_is_left_with_its_branch_targets_unresolved():
@@ -693,6 +783,20 @@ def test_the_voice_order_lives_in_the_monomachine_scratch_tail():
     assert PP.MNM_SCRATCH + PP.SMP_I + 4 <= dsp.MNM_SCRATCH_L2 + dsp.MNM_SCRATCH_BYTES
 
 
+def test_the_voice_order_words_stay_in_the_l2_scratch_on_this_line():
+    """upstream v1.13 (audit pass 19) moves KEYS .. SMP_I to L1 (perc.program.ORD_L1, dsp.ORD_DM 0x2e0600). This line
+    keeps them in the Monomachine L2 scratch (the merge of v1.13, 2026-12-21): its mnm_ages reaches the CUM sums and the
+    RESTS by offset from the keys and costs, and 0x2e0600.. is PERC's exp2 table here. Every address the program uses
+    for them is the scratch's own word"""
+    from dnfw.perc import program as PP
+    from dnfw.perc import live as PL
+    assert not PP.ORD_L1 and PP.ORD_DM == dsp.ORD_DM
+    L = PL.layout()
+    for off in (PP.MNM_KEYS_OFF, PP.MNM_COSTS_OFF, PP.ORDER_OFF, PP.RANK_U, PP.RANK_N, PP.PERC_I, PP.SMP_I):
+        assert PP.ordw(L, off) == dsp.MNM_SCRATCH_L2 + off
+    assert PP.ORDER == PP.ordw(L, PP.ORDER_OFF) and PP.SMP_I_ADDR == PP.ordw(L, PP.SMP_I)
+
+
 def test_every_table_perc_reads_is_loaded_by_a_span():
     """v0.31: v0.28 dropped SHFT's tables, and with them the sine PERC's amp modulation
     reads (L.sin): AMD then read whatever the DDR held, and on the instrument any AMD above
@@ -711,7 +815,7 @@ def test_every_table_perc_reads_is_loaded_by_a_span():
     # 2026-11-10 (shrink): tan and AMD's sine ship over the link with the Machinedrum's tables
     # (the voices wait for them: C['fill']); exp2 is read from its L1 copy (2026-11-20: the DDR one no longer loaded)
     from dnfw.md import core as MDK
-    shipped, base = MDK.tables_bytes(), L.md.T[MDK.SHIPPED]
+    shipped, base = MDK.tables_bytes_base(), L.md.T[MDK.SHIPPED]    # (2.0 probe: its payload ships after the tables)
 
     def sent(lo, data):
         return base <= lo and lo + len(data) <= base + len(shipped) \
@@ -822,3 +926,306 @@ def test_v091_a_sample_voice_is_reserved_at_its_own_floor():
     # a chord of four ONESHOT voices measured at 20,000 cycles each now holds back 120,000, not 240,000
     held = lambda cost, floor: 4 * max(cost + cost // 2, floor)          # noqa: E731
     assert held(20_000, G.SMP_FLOOR) == 120_000 and held(20_000, G.FLOOR) == 240_000
+
+
+def test_ldprobe_loops_store_and_count():
+    """2.0 load probe (probe 3, 2026-12-12): main's copy and zero loops store and count. Until probe 3 a comment at the end of
+    m_copy's line swallowed its store and its count, and the DSP stopped on the DN2 at the first copy (scripts/sharc_ldprobe_step.py
+    runs main in the SHARC runner too)"""
+    from dnfw.waverider import ldprobe as _ldp
+    if not _ldp.ENABLED:
+        return
+    prog = _ldp.main_program()
+    at = {lab: k for k, (lab, _t, _g) in enumerate(prog) if lab}
+    assert [t for _l, t, _g in prog[at["m_copy"]:at["m_copy"] + 4]] == [
+        "R0 = DM(I0, M6);", "DM(I4, M6) = R0;", "R2 = R2 - 1;", "IF NE JUMP {t};"]
+    assert [t for _l, t, _g in prog[at["m_zl"]:at["m_zl"] + 3]] == ["DM(I4, M6) = R0;", "R2 = R2 - 1;", "IF NE JUMP {t};"]
+    src = [ln.strip() for ln in (SHARC / "ldmain.asm").read_text().splitlines()]
+    k = src.index("m_copy.:")
+    assert src[k + 1:k + 3] == ["R0 = DM(I0, M6);", "DM(I4, M6) = R0;"]
+
+
+def test_ldprobe_calls_are_direct():
+    """2.0 load probe (probe 4, 2026-12-12): main calls each place with a direct CALL, never `CALL (Mx, Iy)`: selas writes
+    that line's 32-bit form as a JUMP (LA) on the SHARC+ (it pops the PC stack), so probe 3's places returned two levels up
+    and no result row was stored, on the DN2 and in the runner alike. The routine leaves R2 alone (main's least warm time)."""
+    from dnfw.waverider import ldprobe as _ldp
+    if not _ldp.ENABLED:
+        return
+    prog = _ldp.main_program()
+    texts = [t for _l, t, _g in prog]
+    assert not [t for t in texts if _ldp.INDIRECT_CALL.search(t)]
+    assert _ldp.check_branches([(None, "CALL (M14, I12);", None)], [0], 4) == ["INDIRECT-CALL: CALL (M14, I12);"]
+    for sw in _ldp.call_places():
+        assert f"CALL {sw:#x};" in texts
+    src = [ln.strip() for ln in (SHARC / "ldmain.asm").read_text().splitlines()]
+    assert not [ln for ln in src if _ldp.INDIRECT_CALL.search(ln)]
+    routine = [ln.strip() for ln in _ldp.routine_text().splitlines()]
+    assert not [ln for ln in routine if ln.startswith("R2") or "R2;" in ln]
+
+
+def test_loader_library_format():
+    """2.0 loader (dnfw.waverider.loader): the library as wr_ld reads it (format 3, load on use): its header and sum; each
+    record on 32 B in DDR (zero words before it); each unit's header (its genie word, its code = the assembled unit, word
+    for word, and that code's sum, its relocation count); each patch a whole word inside a dispatch table; the record is
+    the lamp's (lamp_record)"""
+    from dnfw.waverider import loader as LD
+    from dnfw.waverider import lou
+    if not LD.ENABLED:
+        return
+    from dnfw.inserts import design as D
+    ws = LD.library_words()
+    assert ws[:3] == [LD.LIB_MAGIC, LD.VERSION, len(LD.all_units())] and ws[3] == len(ws) - LD.LIB_HDR
+    assert ws[4] == sum(ws[LD.LIB_HDR:]) & 0xFFFFFFFF and 0 < ws[3] <= LD.max_body_words()
+    assert LD.library() == struct.pack(f"<{len(ws)}I", *ws)
+    from dnfw.waverider import syngenie as SG
+    types = {t: SG.unit(u) for u, t in {**LD.MACHINE_GENIES, **SG.ENGINES,   # (2.0 stage 4) and the wishes lamp's engines
+                               **{n: LD.RIFT_TYPE[n] for n in LD.RIFT_UNITS}}.items()}   # and the rift lamp's
+    at = LD.LIB_HDR
+    for k, name in enumerate(LD.all_units()):
+        pad = LD.pad_words(LD.lib_ddr() + 4 * at)
+        assert ws[at:at + pad] == [0] * pad
+        at += pad
+        magic, mach, _place, n, p, csum, r = ws[at:at + 7]
+        code = LD._words(LD._w4(LD._obj(LD.span_name(name))))
+        # an insert genie's header names INS_GENIE_ID + its type; a machine genie's its genie word (lou.genie_word:
+        # MACH_ID + its type, its part), whose type is the unit's in MACHINE_GENIES
+        from dnfw.waverider import mdgenie as MG
+        types[MG.TYPE] = MG.UNITS[mach >> lou.PART_SHIFT] if LD.is_md(k) else None   # (2.0 stage 4) a part's unit
+        # (stage 4 family 4) an A2 model's lou.FILT_KEY + its ColdFire filter type
+        from dnfw.engines.analog2.filters import design as AD
+        who = (LD.F2_UNITS[0] if LD.is_f2(k) and mach == lou.genie_word(lou.F2_KEY)   # (family 5) FILTER 2: lou.F2_KEY
+               else AD.TYPES.get(mach - lou.FILT_KEY) if LD.is_filter(k) else D.NAMES[mach - LD.INS_GENIE_ID] if LD.is_insert(k)
+               else types.get(lou.key_of(mach)))
+        assert (magic, who, mach) == (LD.UNIT_MAGIC, name, LD.genie_id(k))
+        assert ws[at + LD.UNIT_HDR:at + LD.UNIT_HDR + n] == code and csum == sum(code) & 0xFFFFFFFF
+        lookup = not LD.is_insert(k) and not LD.is_rift(k) and (not LD.is_md(k) or name == MG.RENDER)   # a type's lookup word, last
+        assert len(LD.unit_steps(k)) + lookup <= p <= LD.MAX_PATCHES
+        pts = ws[at + LD.UNIT_HDR + n:at + LD.UNIT_HDR + n + 3 * p]
+        for j in range(p):
+            addr, mask, value = pts[3 * j:3 * j + 3]
+            assert any(lo <= addr < hi for lo, hi in LD.table_ranges()) and addr % 4 == 0
+            assert value & mask == 0 and mask != 0xFFFFFFFF
+        rec = LD.lamp_record(k)
+        # (plugins.md 10.9) a unit with areas: its record carries its data references among the relocations, then its areas' words
+        from dnfw.waverider import reloc
+        areas, refs = LD.unit_areas(k)
+        assert r == len(LD.relocs(k)) + len(refs)
+        assert len(rec) == LD.UNIT_HDR + n + 3 * p + r + len(reloc.areas_words(areas)) and ws[at:at + len(rec)] == rec
+        at += len(rec)
+    assert at == len(ws)
+
+
+def test_loader_patches_point_the_tables_at_the_units():
+    """the patches, applied to the dispatch tables as assembled, turn exactly the unit's machine's entry of each of the four
+    tables into a 48-bit JUMP to the unit's entry for that step; nothing else changes"""
+    from dnfw.image import sharc_object
+    from dnfw.md import voice as V
+    from dnfw.waverider import loader as LD
+    if not LD.ENABLED:
+        return
+    sws = {"perc": dsp.PERC_SW, **{n: sw for n, (_a, _s, sw) in dsp.PERC_SPANS.items()}}
+    for k, name in enumerate(LD.UNITS):
+        mach = V.genie_index(LD.MACHINE_GENIES[name])   # (item 7) its genie slot's entries, not the built-in's
+        assert V.ALL[mach].UNIT == name and mach != [M.NAME for M in V.ALL].index(name)
+        ents = LD.unit_entries(k)
+        assert all(LD.ddr_sw(LD.unit_places()[k][0]) <= sw < LD.ddr_sw(LD.unit_places()[k][1]) for sw in ents.values())
+        mem = {}
+        for span in {s for _sw, s in LD.table_entries().values()}:
+            obj = sharc_object.load_bytes(bytes.fromhex(json.loads((SHARC / f"{span}.json").read_text())["object_parcels_be"]))
+            base = LD.l2_dm(sws[span])
+            mem.update({base + 4 * w: struct.unpack_from("<I", obj, 4 * w)[0] for w in range(len(obj) // 4)})
+        new = dict(mem)
+        *jumps, look = LD.patches(k)                    # (item 7) the last: its type's word in the machine lookup
+        assert look == (LD.lookup_dm(LD.MACHINE_GENIES[name]), 0, LD.LOOKUP_ON)
+        for addr, mask, value in jumps:
+            new[addr] = new[addr] & mask | value
+        changed = {a for a in mem if mem[a] != new[a]}
+        for step, (tsw, span) in LD.table_entries().items():
+            at = LD.l2_dm(tsw + 3 * mach)               # the entry's 6 bytes in memory order (parcels swapped)
+            window = range(at & ~3, (at & ~3) + 8, 4)
+            got = b"".join(struct.pack("<I", new[a]) for a in window)[at % 4:at % 4 + 6]
+            old = b"".join(struct.pack("<I", mem[a]) for a in window)[at % 4:at % 4 + 6]
+            assert sharc_object.load_bytes(old)[:2] == b"\x06\x3e", step           # an absolute JUMP was there
+            assert got == sharc_object.load_bytes(bytes.fromhex(f"063e00{ents[step]:06x}")), step
+            changed -= set(window)
+        assert not changed
+
+
+def test_unit_link_ranges_are_packed_inside_the_pool_window():
+    """(2.0, 2026-12-16) every unit's link range inside the pool's window [POOL_DM, POOL_DM + POOL_BYTES), none over
+    another, each unit's code inside its room (the merged build's 17th unit, MD-R, was linked at POOL_DM + 16 x 64 KB,
+    outside: wr_ld's index refused the library); and the check itself refuses a range outside or over another"""
+    from dnfw.waverider import loader as LD
+    if not LD.ENABLED:
+        return
+    ranges = LD.unit_places()
+    assert ranges[0][0] == LD.POOL_DM and all(a[1] == b[0] for a, b in zip(ranges, ranges[1:]))
+    assert ranges[-1][1] <= LD.POOL_DM + LD.POOL_BYTES and LD.pool_room_left() >= 0
+    for k, name in enumerate(LD.all_units()):
+        lo, hi = ranges[k]
+        assert lo % LD.UNIT_ALIGN == 0 and LD.unit_record(k)[2] == lo
+        assert 4 * LD.unit_record(k)[3] <= hi - lo, name
+    outside = [*ranges[:-1], (LD.POOL_DM + LD.POOL_BYTES, LD.POOL_DM + LD.POOL_BYTES + LD.UNIT_ALIGN)]
+    with pytest.raises(LD.PlaceError):
+        LD.check_places(outside)
+    if len(ranges) > 1:
+        over = [ranges[0], (ranges[0][0], ranges[0][1]), *ranges[2:]]
+        with pytest.raises(LD.PlaceError):
+            LD.check_places(over)
+
+
+def test_insert_genie_table():
+    """(2.0 stage 3) inserts.asm's genie table: for each insert genie (design.GENIE = loader.INS_UNITS) and step, a 48-bit
+    JUMP to wr_in_gnone (back through C['gl']) as assembled; the pre pass jumps to each entry once, its return address
+    in C['gl'] (no CALL: the chain keeps off the PC stack), and nothing else jumps into the table; RECT's patches turn exactly its two entries into JUMPs to its unit's entries (inside its place), and the
+    loader's last dispatch range is the table, whole words. (Stage 4 family 2) the same for inspost.asm's table (CHOR, WIDE,
+    JUNO: wr_ip_gnone returns through I12), the range before the last; (family 4) a2f.asm's (the A2 models: wr_a2f_gnone
+    returns through HALF_RET), the range before that"""
+    from dnfw.inserts import design as D
+    from dnfw.waverider import loader as LD
+    if not (LD.ENABLED and D.GENIE):
+        return
+    assert tuple(D.NAMES[t] for t in D.GENIE) == LD.INS_UNITS == LD.VOICE_UNITS + LD.POST_UNITS + LD.BUS_UNITS
+    ranges = LD.table_ranges()
+    i0 = LD.ins_range_at()                               # (the hosts' tables end with the insert pass's; RIFT's walk follows)
+    for host, rng in (("inserts", ranges[i0]), ("inspost", ranges[i0 - 1]), ("a2f", ranges[i0 - 2]), ("f2", ranges[i0 - 3]),
+                      *((n.lower(), ranges[i0 - 4 - i]) for i, n in enumerate(LD.BUS_UNITS))):
+        if LD.HOSTS[host][1]:
+            _genie_table(host, rng)
+    from dnfw.inserts import program as P
+    src = (SHARC / "inserts.asm").read_text()
+    back = [ln.split("//")[0].strip() for ln in src.split("wr_in_gnone.:", 1)[1].splitlines()[1:4]]
+    assert back == [f"R12 = DM({P.C['gl']:#x});", "I12 = R12;", "JUMP (M14, I12);"]
+    if LD.POST_UNITS:
+        post = (SHARC / "inspost.asm").read_text()
+        assert post.split("wr_ip_gnone.:", 1)[1].splitlines()[1].split("//")[0].strip() == "JUMP (M14, I12);"
+    import re as _re
+    for name in LD.VOICE_UNITS:                          # (item 6) every genie's unit: RECT, FLNG, FILT
+        unit = (SHARC / f"{LD.span_name(name)}.asm").read_text()
+        steps = LD.ins_steps(name)
+        assert "CALL" not in unit and "RTS" not in unit and unit.count("JUMP (M14, I12);") >= len(steps), name
+        # (item 2) the unit reaches the base's code only through the ABI table (design.ABI_DSP), each entry a JUMP to its
+        # service: every jump of the unit goes to a label of the unit itself or to a wr_in_abi_* entry
+        targets = set(_re.findall(r"JUMP 0x[0-9a-f]+;\s*// -> (\w+)\.", unit))
+        own = set(_re.findall(r"^(\w+)\.:", unit, _re.M))
+        assert any(x.startswith("wr_in_abi_") for x in targets), name
+        assert all(x in own or x.startswith("wr_in_abi_") for x in targets), (name, targets - own)
+        if LD.COUNT and name in LD.COUNTED:              # (D5) its run count at the head of its "run" step (the first 8)
+            head = unit.split(f"{LD.ins_entry_label(name, 'run')}.:", 1)[1].splitlines()[1:4]
+            assert [ln.split("//")[0].strip() for ln in head] == LD.genie_count_lines(name), name
+    for name in LD.POST_UNITS:                           # (stage 4) a post genie's unit: its own labels, or the base's leaves
+        unit = (SHARC / f"{LD.span_name(name)}.asm").read_text()
+        assert "CALL" not in unit and "RTS" not in unit and unit.count("JUMP (M14, I12);") >= 1, name
+        targets = set(_re.findall(r"JUMP 0x[0-9a-f]+;\s*// -> (\w+)\.", unit))
+        own = set(_re.findall(r"^(\w+)\.:", unit, _re.M))
+        assert all(x in own or x.startswith("wr_ip_sub_") for x in targets), (name, targets - own)
+    if LD.FILT_UNITS:                                    # (family 4) the A2 models: none returns through HALF_RET
+        from dnfw.engines.analog2.filters import program as AP
+        a2f = (SHARC / "a2f.asm").read_text()
+        back = [ln.split("//")[0].strip() for ln in a2f.split("wr_a2f_gnone.:", 1)[1].splitlines()[1:4]]
+        assert back == [f"I12 = DM({AP.HALF_RET:#x});", "NOP;", "JUMP (M14, I12);"], back
+        for name in LD.FILT_UNITS:                       # a model's unit: its own labels only, back through HALF_RET
+            unit = (SHARC / f"{LD.span_name(name)}.asm").read_text()
+            assert "CALL" not in unit and "RTS" not in unit and f"I12 = DM({AP.HALF_RET:#x});" in unit, name
+            targets = set(_re.findall(r"JUMP 0x[0-9a-f]+;\s*// -> (\w+)\.", unit))
+            own = set(_re.findall(r"^(\w+)\.:", unit, _re.M))
+            assert targets <= own, (name, targets - own)
+    if LD.F2_UNITS:                                      # (family 5) FILTER 2's unit: its own labels, back to wr_f2_gnone
+        from dnfw.filter2 import program as FP
+        f2h = (SHARC / "f2.asm").read_text()
+        gnone = LD._label_sw("f2", LD.host_sw("f2"))[FP.GNONE]
+        unit = (SHARC / f"{LD.span_name(LD.F2_UNITS[0])}.asm").read_text()
+        assert "CALL" not in unit and "RTS" not in unit and f"JUMP {gnone:#x};" in unit
+        assert f2h.split(f".GLOBAL {FP.GNONE}.;", 1)[0].rstrip().endswith(f"// -> {FP.GNONE}.")   # (the table's one entry)
+        targets = set(_re.findall(r"JUMP 0x[0-9a-f]+;\s*// -> (\w+)\.", unit))
+        own = set(_re.findall(r"^(\w+)\.:", unit, _re.M))
+        assert targets <= own, targets - own
+    for svc in D.ABI_DSP:
+        body = src.split(f"wr_in_abi_{svc}.:", 1)[1].splitlines()[1]
+        assert body.split("//")[1].strip() == ("-> wr_in_gnone." if svc == "none" else f"-> wr_in_sub_{svc}."), svc
+
+
+def _genie_table(host: str, rng: tuple[int, int]) -> None:
+    """HOST's genie table as assembled, and each of its genies' patches inside RNG, turning only its entries"""
+    from dnfw.image import sharc_object
+    from dnfw.waverider import loader as LD
+    pre, names = LD.HOSTS[host]
+    src = (SHARC / f"{host}.asm").read_text()
+    at0 = LD.host_sw(host)
+    labs = LD._label_sw(host, at0)
+    at, n = LD.gtab_sw(host)
+    assert n == sum(len(LD.ins_steps(x)) for x in names) and rng == (LD.l2_dm(at) & ~3, (LD.l2_dm(at + 3 * n) + 3) & ~3)
+    be = bytes.fromhex(json.loads((SHARC / f"{host}.json").read_text())["object_parcels_be"])
+    for name in names:
+        k = LD.unit_index(name)
+        ents = LD.unit_entries(k)
+        assert all(LD.ddr_sw(LD.unit_places()[k][0]) <= sw < LD.ddr_sw(LD.unit_places()[k][1]) for sw in ents.values())
+        for step in LD.ins_steps(name):
+            sw = labs[LD.gtab_label(name, step)]
+            off = 2 * (sw - at0)
+            assert be[off:off + 6] == bytes.fromhex(f"063e00{labs[f'wr_{pre}_gnone']:06x}"), (name, step)
+            # (family 5) f2.asm's one entry is reached by falling through from wr_f2's saves, not by a JUMP
+            assert src.count(f"JUMP {sw:#x};") == (0 if host in LD.FALL_HOSTS else 1)
+        obj = sharc_object.load_bytes(be)
+        base = LD.l2_dm(at0)
+        new = bytearray(obj)
+        for addr, mask, value in LD.patches(k):
+            w = struct.unpack_from("<I", obj, addr - base)[0]
+            struct.pack_into("<I", new, addr - base, w & mask | value)
+        changed = [i for i in range(0, len(obj), 4) if obj[i:i + 4] != new[i:i + 4]]
+        lo, hi = rng
+        assert changed and all(lo <= base + i < hi for i in changed)
+        swapped = sharc_object.load_bytes(bytes(new))       # back to parcels: each entry a JUMP to the unit's entry
+        for step in LD.ins_steps(name):
+            off = 2 * (labs[LD.gtab_label(name, step)] - at0)
+            assert swapped[off:off + 6] == bytes.fromhex(f"063e00{ents[step]:06x}"), step
+
+
+def test_loader_in_the_image():
+    """the boot part alone in the probe's L2 span (zeros after it, where it copies wr_ld); the L1 part, wr_ld and the library ship
+    in the tables, in that order; mbx.asm's exit jumps to the boot part; the units are in no boot-stream span; no register-indirect
+    CALL and no immediate add (SHARC compute takes no 32-bit operand)"""
+    from dnfw.waverider import ldprobe, loader as LD
+    if not LD.ENABLED:
+        return
+    assert not ldprobe.ENABLED
+    spans = [s for s in dsp.l2_spans() if s[1] == LD.LDR_DM]
+    assert len(spans) == 1 and len(spans[0][2]) == LD.LDR_SPAN
+    from dnfw.md import core as md_core
+    base = len(md_core.tables_bytes_base())
+    # (the library: the ColdFire's, after them; M2 lamps.c). Item 2: the base id last, so the key covers the bound spans
+    shipped = LD.l1_image() + LD.body_image() + LD.x2_image() + LD.base_id()   # (x2: ldr2, load on use)
+    assert md_core.tables_bytes()[base:] == shipped
+    from dnfw.sampler import machines as SM                # the tables end there; (2026-12-20) the library has its own store
+    assert LD.tables_end_ddr() == dsp.SMP_POOL_DDR + SM.TABLE_AREA + len(md_core.tables_bytes())
+    assert LD.lib_ddr() == dsp.SMP_POOL_DDR + SM.LIB_AREA
+    assert LD.base_id()[:4] == LD.BASE_ID_MAGIC.to_bytes(4, "little") and len(LD.base_id()) == LD.BASE_ID_BYTES
+    boot = LD._w4(LD._obj("ldrb"))
+    assert spans[0][2] == boot + bytes(LD.LDR_SPAN - len(boot)) and len(boot) + LD.LDR_TAIL <= LD.BOOT_ROOM
+    from dnfw.waverider import mbx as _mbx                 # (upstream v1.12: mbx.asm -> park.asm -> the boot part)
+    if _mbx.PARK:
+        assert f"JUMP {dsp.PARK_SW:#x};" in (SHARC / "mbx.asm").read_text()
+        assert f"JUMP {LD.LDR_SW:#x};" in (SHARC / "park.asm").read_text()
+    else:
+        assert f"JUMP {LD.LDR_SW:#x};" in (SHARC / "mbx.asm").read_text()
+    assert not [d for d in dsp.ddr_spans() if LD.POOL_DM <= d[1] < LD.POOL_DM + LD.POOL_BYTES]
+    for prog in (LD.program(0x1C0000), LD.l1_program(), LD.boot_program(0x1C0000)):
+        texts = [t for _l, t, _g in prog]
+        assert not [t for t in texts if ldprobe.INDIRECT_CALL.search(t)]
+        assert not [t for t in texts if re.search(r"R\d+ = R\d+ [-+] (0x)?\d", t) and not t.endswith("+ 1;")
+                    and not t.endswith("- 1;")]
+
+
+def test_base_id_masks_the_key():
+    """(item 2) the base id hashes the bound spans with exactly one line masked, PERC's READY check holding the base key
+    (else the key would cover itself), and that line holds this build's key"""
+    from dnfw.md import core as md_core
+    from dnfw.waverider import loader as LD
+    if not LD.ENABLED:
+        return
+    hits = [(n, ln) for n in LD.bound_spans() for ln in (SHARC / f"{n}.asm").read_text().splitlines()
+            if md_core.BASE_KEY_NOTE in ln]
+    assert len(hits) == 1 and hits[0][0] == "perc", hits
+    from dnfw.perc.dsl import imm
+    assert hits[0][1].split("//")[0].strip() == f"R12 = {imm(md_core.table_sum())};", hits[0][1]

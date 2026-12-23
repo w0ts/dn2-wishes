@@ -59,7 +59,7 @@ jobs:
               echo "$TAG: released already"
             else
               case "$TAG" in
-                *-t[0-9]*) PRE="--prerelease --latest=false" ;;   # a test build: never the latest
+                *-t[0-9]*|*-rc[0-9]*) PRE="--prerelease --latest=false" ;;   # a test build or a release candidate: never the latest
                 *) PRE="" ;;
               esac
               gh release create "$TAG" $PRE --target "${TARGET:-${{ github.sha }}}" --title "$(cat title.txt)" --notes-file body.md

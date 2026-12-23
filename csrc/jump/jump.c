@@ -135,14 +135,16 @@ static u32 set_changed __attribute__((section(".data"))) = 0;   /* bits set_flag
  * this WSET as its own (and writes words 4.. as 0: the cue's values back to their defaults, nothing else lost). Put by
  * csrc/cue/cue.c when cue mode is left with a knob turned (set_cue_put), written by jmp_poll as every other setting */
 #define SET_CUE_TAG 0x43550000u                                 /* 'CU' in the top half: the word holds the cue's two */
-#define SET_CUE_MASK 0xFFFF8080u                                /* the tag and the two values' top bits (0) */
+#define SET_CUE_MASK 0xFFFF0000u                                /* the tag; bit 15 the cue screen's MAIN, bit 7 its USB
+                                                                * (2026-12-21: 1 ON; a build before reads such a word as
+                                                                * none, its MIX and VOL at their defaults) */
 u32 set_cue __attribute__((section(".data"))) = 0;      /* the word (0: none read or put) */
 u32 set_cue_gen __attribute__((section(".data"))) = 0;  /* bumped when a read found one: cue.c takes it */
 static u8 cue_put_early __attribute__((section(".data"))) = 0;   /* put before the read: the read keeps ours */
 
 void set_cue_put(u32 vol, u32 mix)
 {
-    set_cue = SET_CUE_TAG | (vol & 127u) << 8 | (mix & 127u);
+    set_cue = SET_CUE_TAG | (vol & 255u) << 8 | (mix & 255u);   /* (vol's bit 7: MAIN, mix's: USB, cue.c) */
     if (!jmp_loaded)
         cue_put_early = 1;                      /* written once the sectors are read (jmp_poll), as they are then */
     else

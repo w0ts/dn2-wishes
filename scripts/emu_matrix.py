@@ -1288,8 +1288,10 @@ def scenario_plainpush(a, report, sym):
     rep["fill"] = {"rid": r1, "page": page, "why": why}
     # 8b. (2026-11-20, the User: "I could not get it to work") SYN 1 of FM TONE (its places never reach the cell widget:
     # pages.py wr_place_tail) and of ANALOG 2 (our pages draw their own knobs: moving.c mv_knob): every knob A..H
-    # opens, on eight different sound records. Until then all eight found no parameter (why 1)
+    # opens, on eight different sound records. Until then all eight found no parameter (why 1). (2026-12-20: ANALOG 2's
+    # own filter gone, its E..H are empty places, drawn as nothing: A..D open, on four records; E..H open nothing)
     for ty, name in ((51, "ANALOG 2"), (0, "FM TONE")):
+        n_on = 4 if ty == 51 else 8
         got = MO.set_machine(m, panel, 0, ty)
         panel.run_ticks(60)
         panel.press_for((0, 2), 6)                      # FLTR first: SRC then opens SYN 1, whatever page was up
@@ -1302,9 +1304,12 @@ def scenario_plainpush(a, report, sym):
             rids.append(m.long(sym["mxp_rid"]))
             ups.append(u)
             shut()
-        pages_ok = all(r and MO.record(m, r)[0] < 16 for r in rids)
-        check(f"plainpush: {name} (type {got}) SYN 1: every knob opens, eight sound records", got == ty and all(ups)
-              and len(set(rids)) == 8 and pages_ok, f"up {ups}, rids {rids}, why {m.long(sym['mxp_why'])}")
+        pages_ok = all(r and MO.record(m, r)[0] < 16 for r in rids[:n_on])
+        check(f"plainpush: {name} (type {got}) SYN 1: knobs A..{'ABCDEFGH'[n_on - 1]} open, {n_on} sound records"
+              + ("; E..H (empty) open nothing" if n_on < 8 else ""), got == ty and all(ups[:n_on])
+              and not any(ups[n_on:]) and len(set(rids[:n_on])) == n_on and pages_ok,
+              f"up {ups}, rids {rids}, why {m.long(sym['mxp_why'])}")
+        rids = rids[:n_on] + [0] * (8 - n_on)           # (an empty place's last rid is not its own: not turned below)
         rep[f"syn1_{ty}"] = rids
         # each knob's record is the one that knob turns: a push + turn of 8 counts moves that record's slot
         bad = []
@@ -1319,8 +1324,8 @@ def scenario_plainpush(a, report, sym):
                     -1 if tries >= 2 else 1)
                 panel.press_for(ENCODER_PUSH[kk], 12)
                 # two turns: on a list's place the first only opens its list (popup.c wpop_first_turn, the 11-30 list
-                # rate) and the second moves the value in it (wpop_turn). ANALOG 2's E is FLT2, a list of 25: one turn
-                # of 16 counts there opened the list and moved nothing (measured 2026-12-04, 4 tries: slot 40 0000)
+                # rate) and the second moves the value in it (wpop_turn). (ANALOG 2's E was FLT2, a list of 25, until
+                # 2026-12-20: one turn of 16 counts there opened the list and moved nothing; measured 2026-12-04)
                 for _turn in range(2):
                     m.pc = panel.panelin.encoder(m.m, panel.profile, kk, up_dir)
                     panel.run_ticks(8)
@@ -2008,8 +2013,14 @@ def popglass_rig(a, sym, what):
     rig.glass, rig.screen = bytearray(1024), None
     rig.sym = sym
 
+    rig.draws = rig.shown = 0                           # (2026-12-22) the screen's draws; the draws presented
+
     def on_screen(uc, ad, sz, us):
         rig.screen = struct.unpack(">I", m.read(uc.reg_read(K.UC_M68K_REG_A7) + 4, 4))[0]
+        rig.draws += 1
+
+    def on_diff(uc, ad, sz, us):
+        rig.shown = rig.draws
 
     def on_group(uc, ad, sz, us):
         sp = uc.reg_read(K.UC_M68K_REG_A7)
@@ -2018,6 +2029,7 @@ def popglass_rig(a, sym, what):
             rig.glass[8 * ((col & 0xFF) + k_) + (page & 7)] = b
     m.uc.hook_add(UC_HOOK_CODE, on_screen, begin=sym["wr_screen"], end=sym["wr_screen"])
     m.uc.hook_add(UC_HOOK_CODE, on_group, begin=GROUP_CONT, end=GROUP_CONT)
+    m.uc.hook_add(UC_HOOK_CODE, on_diff, begin=PANEL_DIFF, end=PANEL_DIFF)
     m.flush()                                           # (a code hook sees only blocks translated after it: emulib.machine.flush)
     rig.back = lambda: bytes(m.read(m.long(0x402A10CC), 1024))
     rig.png_dir = str(pathlib.Path(a.json or "out/matrix/x").parent)
@@ -2076,13 +2088,18 @@ def strip_rest(rig):
             if v and m.long(v) == 0x402008E8:
                 c = m.long(v + 164)
             node = m.long(node)
-        if c in (0, 10) and (not scr or m.read(scr + 32, 1) == b"\x00"):
-            return                              # at rest, and the redraw stock asked for its last position done
+        if c in (0, 10) and (not scr or m.read(scr + 32, 1) == b"\x00") and rig.shown == rig.draws:
+            return                              # at rest, and the redraw stock asked for its last position done and
+                                                # presented (2026-12-22, tabroom 3f5d5c3c: a chunk ended between the
+                                                # screen's draw of slide 0 and panel_diff; the glass and BACK still
+                                                # held slide 1's row 0, x 18..126, and the forced redraw "differed"
+                                                # by those 109 bytes; where the chunk ended moved with the layout)
         rig.panel.settle(MOVE_CHUNK)            # (2026-12-04, measured: stock sets the dirty byte at every slide
                                                 # position down to 0; compared before that frame, the glass still
                                                 # held position 1's row)
     check("popglass: stock's title strip came to rest before the glass is compared", False,
-          f"slide {c}, dirty byte {m.read(scr + 32, 1).hex() if scr else '-'} after {STRIP_BOUND:,} instructions")
+          f"slide {c}, dirty byte {m.read(scr + 32, 1).hex() if scr else '-'}, draws {rig.draws} presented "
+          f"{rig.shown} after {STRIP_BOUND:,} instructions")
 
 
 def identity(rig, tag, shots):
@@ -3032,8 +3049,22 @@ class Link:
         return out
 
 
+def ins_presence(m, sym):
+    """(2.0 stage 4, lamp-fx) the voice inserts that moved into the wishes lamp (FUZZ among them) are genies listed only
+    with their presence description, as csrc/sampler/lamps.c takes it at power-on (smp_lamps_desc). Without it a slot
+    keeps FUZZ but sends it OFF and routes nothing (ins.c listed/runs): the scenarios' FUZZ would not run. As
+    emu_ins_owner.py and emu_ins_overview.py put them in"""
+    from dnfw.inserts import design as DI
+    from dnfw.waverider import lampdesc as LDS
+    present = [y for y in DI.GENIE if y not in DI.GDESC]
+    if present:
+        m.write(sym["smp_lamps_desc"], b"".join(LDS.pack(LDS.PRESENCE[y]) for y in present))
+        m.write(sym["smp_lamps_ndesc"], struct.pack(">I", len(present)))
+
+
 def ins_load(m, sym, recs, call=None):
     g = call or m.call
+    ins_presence(m, sym)
     buf = m.alloc(8)
     for i, r in enumerate(recs):
         m.write(buf, bytes(r))
@@ -3321,7 +3352,7 @@ def scenario_f2route(a, report, sym):
     follow the LFO (each packed value one of the frame's routes worked out, within a frame of packing), TYPE stays the
     track's every frame (unheard)"""
     rep = {}
-    field = bytes([7, 38, 0, 0, 64, 127, 0, 0, 100, 0, 20, 64, 30, 64, 10, 0, 0, 127, 0, 2])     # f2.h's 20 bytes
+    field = bytes([7, 38, 0, 0, 64, 127, 0, 0, 100, 0, 20, 64, 30, 64, 10, 0, 0, 127, 0, 3])     # f2.h's 20 bytes (version 3: 2026-12-20)
     for label in ("none", "route"):
         m = setup(a.build, a.snapshot)
         for v in range(16):

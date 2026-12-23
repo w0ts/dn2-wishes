@@ -64,7 +64,9 @@ M.SEL turns like a stock multi-choice (2026-11-09, the User: one detent per type
 sensitive): a 0..127 value turned as a knob, each type a band of it, `type = value x 13 / 128`
 (OFF 0..9, FUZZ 10..19, TAPE 20..29, FOLD 30..39, CHOR 40..49, WIDE 50..59, HARM 60..68, FDN8 69..78,
 XDLY 79..88, SUB 89..98, DIST 99..108, GATR 109..118, RING 119..127; with nine types, until 2026-11-10:
-OFF 0..14 .. XDLY 114..127). A saved record keeps the type; loaded, M.SEL sits in the middle of its band. 2026-11-10 (the User): the list is sorted A-Z, OFF first (OFF CHOR DIST FDN8 FOLD FUZZ GATR HARM RING SUB TAPE WIDE XDLY), through `ORDER` / `POS` in ins.c: only the display order, a type's number (the saved byte) is unchanged; the bands above are by position.
+OFF 0..14 .. XDLY 114..127). A saved record keeps the type; loaded, M.SEL sits in the middle of its band. 2026-11-10 (the User): the list is sorted A-Z, OFF first (OFF CHOR DIST FDN8 FOLD FUZZ GATR HARM RING SUB TAPE WIDE XDLY), through `ORDER` / `POS` in ins.c: only the display order, a type's number (the saved byte) is unchanged; the bands above are by position. 2026-12-12 (fx-ports, `docs/design/effects/fx-ports-plan.md`): seventeen types, `type
+= ORDER[value x 17 / 128]` (OFF 0..7, CHOR 8..15 .. XDLY 121..127), A-Z: OFF CHOR DIST FDN8 FILT FLNG FOLD FUZZ GATR HARM
+JUNO RECT RING SUB TAPE WIDE XDLY.
 
 | insert | B | C | D | E | F | G |
 |---|---|---|---|---|---|---|
@@ -72,7 +74,7 @@ OFF 0..14 .. XDLY 114..127). A saved record keeps the type; loaded, M.SEL sits i
 | TAPE | DRIV | WOW | WRAT | FLUT | AGE | HISS |
 | FOLD | AMNT | SYMM | SHPE | TONE | PGAIN | |
 | CHOR | DPTH | RATE | DLY | VOIC | WDTH | FDBK |
-| WIDE | WDTH | TIME | BASS | TONE | | |
+| WIDE | WDTH | TIME | BASS | TONE | MODE | |
 | HARM | AMNT | FREQ | EVEN | TONE | | |
 | FDN8 | PRE | SIZE | DAMP | MOD | HPF | LPF |
 | XDLY | TIM1 | TIM2 | FDBK | MOD | TONE | |
@@ -80,6 +82,17 @@ OFF 0..14 .. XDLY 114..127). A saved record keeps the type; loaded, M.SEL sits i
 | DIST | DRIV | TONE | BIAS | LOW | PGAIN | |
 | GATR (GATER) | DPTH | PATN | RATE | SHPE | SWNG | |
 | RING | FREQ | SHPE | AM | | | |
+| RECT | RECT | DRIV | TONE | LOW | PGAIN | AUTO |
+| FLNG | DLY | DPTH | RATE | FDBK | | |
+| FILT | FILT | RESO | | | | |
+
+2026-12-12 (fx-ports): **RECT** (14) fields K1..K6 on places B..G, AUTO a switch as DIST's, set off by every pick;
+DEFAULT RECT 127, DRIV 19, TONE 90, LOW 64, PGAIN 64, AUTO 0. **FLNG** (15) fields K1 DPTH, K2 DLY, K3 RATE, K4 FDBK, the
+page DLY first (`ins.c field_of`: B field 1, C field 0, D 2, E 3); DEFAULT DPTH 127, DLY 127, RATE 45, FDBK 64;
+readouts DLY in ms (the sweep's top, 0.25 + 4.75 p ms), DPTH %, RATE Hz (0.05 x 100^p), FDBK % (85 p). **FILT** (16)
+K1 FILT, K2 RESO; DEFAULT 64 (off: the dry), 36; FILT reads OFF at 64, LP1..LP64 below, HP1..HP63 above; field 0 is
+16 (`design.field0_of`, the same number). **WIDE's MODE** (K5, place F): a switch as AUTO, HAAS (0, every WIDE saved
+before) / AP (127); not routed, lockable; FUNC + long push sets HAAS.
 
 `csrc/inserts/ins.c` draws the page over the screen (page.c `wr_screen`) with **stock 1.12's own
 widgets** (`csrc/waverider/widgets.h`, docs/design/ui/widgets.md): M.SEL a choice box, the insert's knobs and
@@ -97,8 +110,8 @@ K1..K6 and MIX; M.SEL never) take p-locks and the matrix's routes ("Locks and li
 
 The User: "same code/ui as filter and synth engine => coherence and less code". On an INSERT page, pushing A (M.SEL)
 or FUNC + turning A opens INSERT SEL: MACHINE SEL's page, drawn by the same code (`csrc/msel/msel.c` sel_draw and
-cell, shared with MACHINE SEL and FILTER SEL), titled "INSERT n > TRACK t". The 14 types, OFF then A-Z, each with its
-7 x 5 icon, in two columns of six: 12 on the first screen, WIDE and XDLY on the second, with the scrollbar.
+cell, shared with MACHINE SEL and FILTER SEL), titled "INSERT n > TRACK t". The 17 types (2026-12-12; 14 until then), OFF then A-Z, each with
+its 7 x 5 icon, in two columns of six: 12 on the first screen, RING SUB TAPE WIDE XDLY on the second, with the scrollbar.
 
 - UP / DOWN: one row, stopping at the ends (as stock's MachineListView, measured in the 1.12 emulator). LEFT / RIGHT:
   INSERT 1 / INSERT 2 (as MACHINE SEL's LEFT / RIGHT switch the machine and filter pages; the two dots), the INSERT
@@ -227,6 +240,31 @@ voice s played track s, so mostly on track 1.
 from one (`dnfw.engines.analog2.para` ROLE, docs/design/dsp-load/paraphonic.md), writes silence: its chord sounds on its leader.
 Both voice-insert passes (this one and the post pass) play its inserts as OFF (`para_off`): they cost nothing,
 and start from silence when the slot plays again. The leader runs the track's inserts on the whole chord.
+
+**A PARA chord's level into the inserts (2026-12-22, the User on the DN2: FOLD on a PARA track "sounds very different",
+FOLD off cured it).** The chord is summed at full level, so its leader's block drove INSERT 1 (and the FX swaps: every
+record the pre pass runs) about sqrt(n) times harder than one note. The User: "the FX should be driven somewhat the same
+whether we have 1 or more voice", "the level in of insert should take -3db per voice (and we re up by +3db after the
+inserts)". So the pre pass's L1 copy of a slot's block (`block_in`) multiplies it by `gain_in(n)` = 10^(-DB log2 n / 20)
+(DB = 3 dB a doubling, `dnfw.inserts.paragain.DB`: 1/sqrt(n) exactly; 2 notes -3 dB, 4 -6, 8 -9), and the copy back
+(`block_out`) by `gain_out(n)` = 1 / gain_in(n): the dry and every level-linear insert come out as before.
+- **n** (`paragain.count`): the notes the leader renders this block that are not fading: PARA's OWN word (the places
+  with a playing shadow; a new shadow counts from its first block) plus the leader's own note while its ROLE FADE bits
+  are 0; 1 at least, 8 at most. A dropped or ending note stops counting when its 2 ms fade starts; letting the keys of
+  a held chord go changes nothing (HOLD keeps the note-offs). No chord (PARA OFF, other engines, no PARA lamp): 1.
+- **No click:** a change of n ramps across the block, geometrically (an even step in dB), from the last block's n
+  (`paragain.N_PREV`, one word a slot) to this block's; in and out ramps are each other's inverse sample by sample.
+  A note-on on the slot starts at its own n (no ramp from the note it cuts).
+- **Bit for bit where n is 1:** n 1 this block and last block runs the plain copies, no multiply: one note, PARA OFF
+  and every other engine as before (stockout). The post pass (CHOR, WIDE, JUNO: linear in level) is unchanged.
+- **Cost:** the count, ~40 instructions a slot a block where the pass copies its block; a leader with n > 1 two
+  multiplies a sample each way (~140 a block). Memory: 54 words after the post pass's WIDE table, in its L1 claim
+  (`paragain.AREA`, loaded with it: N_PREV, the out gain and ratio, four 9-entry tables). Code: 514 B, so inserts.asm's L2
+  span takes 0x280 more from FDN8's unused span (`dsp.INS_L2_LOAD` 0x200AA580, `INS_L2_SPAN` 0x1980, `FDN8_L2_SPAN` 0x580).
+- Checked: `test/test_para_insgain.py` (the model against the reference with the ramp, bit for bit; a chord of one
+  as no chord; the 4-note chord's RMS into FOLD near one note's; n 1 -> 4 -> 1 with no step), the SHARC runner's step
+  `parains` (`scripts/sharc_parains_step.py`, the gate's `sharc:parains`: the same on this build's DSP, with PARA OFF
+  for comparison).
 
 Every machine has rendered into its voice slot's buffer (`0x254a60` + 4 s), and the filter, amp and
 pan are still to come.
@@ -741,7 +779,7 @@ pages) and AMP shows an overview in the same layout (`csrc/inserts/ovw_draw.c`, 
 | key | title bar | a track's two rows |
 |---|---|---|
 | SYN | MACHINES, MUTED n | the machine (lit box; an outline when the track is muted: global, pattern or solo), its engine (PERC's family over its machine: TRX over BD; PLAITS' and SOPHIE's MODL, ANALOG 2's FLT2, MONOMACHINE's engine) |
-| FLTR | FILTERS | FLT1, the filter machine (lit box), FLT2: ANALOG 2's own FLT2 on an ANALOG 2 track, else a dot (the DN2's FLTR 2 page is the base-width filter, which has no type; the User, 2026-11-18) |
+| FLTR | FILTERS | FLT1, the filter machine (lit box), FLT2: a dot (ANALOG 2's own FLT2 until 2026-12-20, when the User removed ANALOG 2's filter) (the DN2's FLTR 2 page is the base-width filter, which has no type; the User, 2026-11-18) |
 | MOD | LFO POOL n/256, MUTED m | LFO1-4: a mark each, filled when it modulates (stock's DEST, an unmuted route of the record, LFO4's DEST); the routes in use in a lit box, the muted ones beside it |
 | AMP | VOICES n/16, C nn% D nn% | the voices sounding (held, or the DSP's per-slot cost over the tail), the track's share of the DSP's frame (our machines: the DSP's per-slot cost; a stock machine: the VOICE BUDGET's table cost of every slot it last owned); the busiest lit |
 
@@ -790,17 +828,51 @@ up, one draw when it opens and whenever stock redraws under it, no timed redraws
 and four fixed voices; the release restoring the screen; FLTR closing it; FUNC + VOICE the RECORDER; stock 1.12 as
 the negative control).
 
+## RECT, FLNG, FILT and WIDE's AP mode (ported from Optimist, 2026-12-12)
+
+The User's decisions (2026-12-12; `docs/design/effects/fx-ports-plan.md` holds the design, the laws and the proof): three
+voice inserts for INSERT 1 and FX 1/3's swaps, and a second mode for WIDE. Optimist (GPL-3.0-only, the User's own),
+rewritten in float32 as the others (`dnfw.inserts.ref` spells out every operation, `program` / `post` the code, held bit
+for bit by test_inserts_fxports and the runner's inserts 2f and inspost 2c; the references held to Optimist's own C
+compiled on the host by test_inserts_fxports_golden, `scripts/gen_fxports_golden.py`).
+
+- **RECT** (type 14, per voice before the filter): DIST's path with a rectifier, u = max(u, c u), c = 1 - 2 p_RECT
+  (Optimist's `ifx_drive` IFX_RECT blend exactly); 0 clean DIST, 64 the half wave, 127 the full wave (the octave up);
+  FUZZ and DIST run c = 1.0 (bit for bit as before). Page RECT DRIV TONE LOW PGAIN AUTO MIX.
+- **FLNG** (type 15, per voice, mono): Optimist's `ifx_fl_side` on the instance's TAPE ring (no new memory). Page DLY
+  (the sweep's top, 0.25..5 ms) DPTH (down towards 0.25 ms) RATE (0.05 x 100^p Hz, 45 = Optimist's 0.256 Hz) FDBK
+  (0..0.85) MIX; DLY 127 + DPTH 127 is Optimist's own sweep. Not a CHOR mode: CHOR is unchanged.
+- **FILT** (type 16, per voice, mono): Optimist's DJ filter (`tflt_block` / `tflt_run`, a TPT SVF): FILT 64 the dry bit
+  for bit (off), left a low-pass closing, right a high-pass opening, the cutoff gliding; RESO (default 36, Optimist's
+  reso 60) and MIX on its page. **Its field 0 is 16**: the type nibble 0 with bit 4 set (OFF has no AUTO, so that word
+  was never sent); the decode is the nibble, or 15 + (field 0 >> 4) when the nibble is 0 and field 0 is not
+  (`design.type_of`, `program.type_of`). The saved record does not change.
+- **WIDE AP** (WIDE's K5, MODE: HAAS 0 / AP 127, the DSP reads AP above 63): the delayed mid replaced by Optimist's four
+  swept first-order all-passes less the mid (`ifx_width`'s difference), at its fixed 0.1 Hz, swept by the DSP's block
+  counter (`perc.guard.BLOCKS`); HAAS (K5 0, every record before) is today's WIDE bit for bit. A mode switch starts the
+  insert from silence. Its 18 coefficients (72 B) in the post pass's L1 claim (`post.WD_TAB`).
+- **Memory**: the pre pass's L1 claim ends at 0x2E3A80 (`design.PRE_CLAIM_END`; 0x2E3A40 until then), the post claim
+  starts there. L2: FDN8 0x200AA000 + 0x2C80, pre 0x200ACC80 + 0x2E80 (inserts.asm 11,678 B), post 0x200AFB00 + 0x2000
+  (inspost.asm 7,626 B), the post span's end unchanged.
+- **Swap levels**: in the table below. **Guard bounds and costs**: the plan's "Guard bounds" (the model's dearest block).
+
 ## FX 1/3's swaps (2026-11-28; levels, stock's stages, icons 2026-11-29)
 
-On FX 1/3, knobs A, B and C (stock's BR, OVER, SRR) can each be swapped per track for a voice insert: FUZZ FOLD DIST
-TAPE HARM RING SUB GATR (a long push on the knob opens the list; `csrc/fxswap/fxs.c`). The pick is the sound's wishes
+On FX 1/3, knobs A, B and C (stock's BR, OVER, SRR) can each be swapped per track for a voice insert (a long push on the knob opens the list;
+`csrc/fxswap/fxs.c`): stock, then DIST FILT FLNG FOLD FUZZ GATR HARM RECT RING SUB TAPE (2026-12-12: RECT, FLNG, FILT
+added; INSERT SEL's A-Z order, exactly its 2 x 6 grid). The pick is the sound's wishes
 field WT_FX1; all stock removes it. The swap runs in the track's records 4 t + 1 + k (k 0 A, 1 B, 2 C), per voice before
 the filter, as INSERT 1 does: the same code, the same cost per type.
 
 **The record** (`ins.c swap_fields` / `swap_words`): the type, MIX 127 (0 when the knob is at 0: the dry, bit for bit),
 K1 the knob's value as the track's last voice heard it (`ins_swamt`), the other knobs the type's DEFAULT except:
 AUTO on (FUZZ / TAPE field 0's bit, FOLD HARM DIST K6), LEV at unity (FUZZ K6, FOLD HARM K5, RING K4; DIST's 64 is its
-unity), SUB's DRY 127 (the dry kept, LEV the amount). Measured on a -12 dBFS saw (220 Hz, 100 Hz .. 8 kHz, the
+unity), SUB's DRY 127 (the dry kept, LEV the amount). 2026-12-12: RECT as DIST (AUTO on, PGAIN 64: `[14, MIX, amount,
+19, 90, 64, 64, 127]`), FLNG its DEFAULT (`[15, MIX, amount, 127, 45, 64, 0, 0]`: DLY 127, RATE 45, FDBK 64), FILT
+`[16, 127, amount, 36, 0, 0, 0, 0]`: **MIX 127 at every amount** (amount 0 is its low-pass fully closed; 64 is the dry
+by the DSP itself). FILT picked from the list sets the stock knob to 64 (`fxs.c filt_dry`: stock's own knob path,
+`setValue` on record 301 / 304 / 302, as `rec.c buf_turn` and `vmenu.c` turn a record), since stock's BR / OVER / SRR
+usually sit at 0 (a closed low-pass). Measured on a -12 dBFS saw (220 Hz, 100 Hz .. 8 kHz, the
 reference, which the SHARC inserts steps hold to the DSP bit for bit), output minus input at knob 1 / 64 / 127:
 
 | | before | after |
@@ -813,6 +885,12 @@ reference, which the SHARC inserts steps hold to the DSP bit for bit), output mi
 | DIST | -0.6 / +1.0 / +1.4 | +0.1 / +0.1 / +0.1 |
 | GATR | 0.0 / -2.1 / -3.1 | the same (a gate only lowers) |
 | RING | -5.1 / -6.7 / -5.1 | -3.0 / -4.6 / -3.0 (ring modulation's own loss) |
+| RECT (2026-12-12) | | +0.1 / +0.1 / +0.1 (AUTO on, PGAIN 64) |
+| FLNG (2026-12-12) | | -0.4 / -2.9 / -2.0 (the comb's own loss, over one whole sweep) |
+| FILT (2026-12-12) | | -4.0 / 0.0 / -8.0 (64 the dry; what the low- / high-pass removes away from it) |
+
+(The 2026-12-12 rows: `scripts/fxports_levels.py`, the same signal and records; FLNG over one whole sweep of its LFO,
+5,860 blocks.)
 
 **Stock's stage is left out** (the User: the swap replaces stock's work). **OFF since 2026-11-29 (fxfix, `dsp.BYP_ON`):** with the three call sites retargeted the DSP hung on the DN2 (no sound, no ColdFire frame taken after block 0; the SHARC runner did not show it). Stock's BR / OVER / SRR run again under a swap, at 0 (fxs_frame holds their cells); the entries below stay in inserts.asm, unused, until the cause is known. The chain (sw 0x1c8ef1) calls stock's BR
 (sw 0xb8251b), OVER (0x1cdb56) and SRR (0xb8265b) for every voice slot every block, at any value (OVER's soft-clip loop
@@ -828,10 +906,46 @@ FOLD included (its bias moves by -0.0079 at every SYMM). `fxs_frame` does nothin
 the ColdFire on the DN2 before).
 
 **The page:** a swapped knob draws its FX's icon (the User's eight drawings, `dnfw.fxswap.icons`, 17 x 17, 16 steps
-of the value; `scripts/gen_fxs_icons.py` -> `csrc/fxswap/fxs_icons.h`, 8.7 KB) in place of stock's BR / OVER / SRR
+of the value; 2026-12-12 three more, waiting for the User's OK: RECT a sine over its zero line whose negative half folds
+up, FLNG the comb's notches deepening, FILT a flat line at the middle step, a low-pass closing below it, a high-pass
+opening above; `scripts/gen_fxs_icons.py` -> `csrc/fxswap/fxs_icons.h`, 11 drawings) in place of stock's BR / OVER / SRR
 drawing, after stock's page (`fxs_draw`, a column word at a time). The list moves a row every 3 counts of its knob
 (the leftover kept 2 s, dropped on a turn back), stock's integer knobs' rate; to be checked against the counts a
 detent sends on the DN2 (`fxs_kseen`).
+
+## Saving (with the sound, 2026-12-22)
+
+The User (2026-12-22): "a preset, unless i am wrong, load/set the whole track". Until then the inserts were kept per
+project slot (below), so a preset load left them as they were, while ENV2 and FX 1/3's swaps, fields of the sound's
+wishes record, followed it (measured: `scripts/emu_preset_load.py`, cases 0-2, on the batch build 5d46123a: stock's list
+loads the preset into a preview sound of its own through the stored -> live loader `0x400dd34e`, and its YES copies that
+sound's 1,163 bytes over the track's through stock's memcpy; our hooks carry the record both times).
+
+Now the track's INSERT 1/2 are a field of its sound's record too, **`WT_INS` (0x001C)**: 17 bytes, version 1, then each
+slot's 8 bytes as the project record kept them (type, MIX with AUTO in bit 7, the type's K1..K6 with TAPE's PGAIN in their
+bit 7; an OFF slot all 0). No field = both OFF, so a sound with no insert stays stock's byte for byte. The live values stay
+`ins.c`'s; `csrc/inserts/snd.c` keeps the two in step from the UI pass (`page.c` `wr_poll`, beside `fxs_poll`):
+
+| what happens | the inserts |
+|---|---|
+| the track's sound changes (a preset loaded, a kit loaded or changed, a project loaded, a paste, INIT): its field is not what was last seen for that track, or the track's sound is another address | the track takes the field (`ins_track_set`: no field = both OFF; the other types' knobs back to their defaults, the last trig's locks forgotten), unless it holds it already |
+| an edit (the knobs, INSERT SEL, a host's WISHES EDIT: `ins_edits`) | written into the sound's field 0.1 s after the last edit; a kit change before that writes it into the kit left |
+| a save of the sound (SAVE to a preset, a kit, the project; stock's saver -> `table.c` `save_link`, `ins_field`) | the stored record gets the track as it is then |
+| stock busy with the project (a LOAD under way, NEW writing, a recall held) | nothing until it is done; then every track takes its sound's field |
+| a sound whose record is still being read from the +Drive | left until it is read |
+
+**Old projects.** The project record below still exists (the send pages' second page rides in it, and an older build reads
+the inserts from it) and is written as before, with a mark, `'SND1'` (word 77). A record without the mark is an older
+build's: when it is loaded (a LOAD, the power-on's working copy), its inserts, as the track holds them after the load (an
+old INSERT 2 moved first, as before), go **once** into every kit's sound of that track that has no field yet, the 129 kits
+in RAM (`ins_snd_import`), as the matrix imports the stock LFO DEST once. A record with the mark is never imported: the
+sounds' fields are the truth, and the track, which `store.c` still sets from the record at the load, takes its sound's
+field at the next pass. A recall (Overbridge) keeps the recalled sounds' fields; its insert bytes are not imported. P-locks
+of the insert knobs (patterns, stored ids 211..217) are unchanged.
+
+Gate step `presetload` (`scripts/emu_preset_load.py`): a stock preset over a track with ENV2, swaps and inserts (all
+cleared), a preset carrying them (all set), the control, an edit written into the sound and SAVEd with it, an old
+project's record imported into every kit. Host tests: `test/test_ins_snd_c.py`.
 
 ## Saving (with the project)
 
@@ -931,12 +1045,32 @@ the voices' LIMIT from the next frame on (and a sudden one could run past the fr
   P about 592,000 the inserts have about 120,000 before the deadline when the voices use all of theirs
   (about three FDN8 at their bound), more when they do not. An FDN8 left out of a block is a gap in its
   tail (a click): the price of never costing a voice.
+- **OPEN, 2026-12-19: the block the inserts start in can pass the frame** (measured on the SHARC runner with the clock fed,
+  scripts/sharc_rift_frame.py, the cases "frame: start"; not a matter of RIFT's, our own machines do it alone). 16 voices
+  struck with every knob up in the very block where TAPE on 16 tracks, CHOR on 8 and FDN8 and XDLY on the buses start, every
+  send up, as a pattern or kit change does whose first step plays:
+
+  | 16 voices of | The longest block, of the frame | Our voices end at (limit 0.439) | The inserts in that block | In the next |
+  |---|---:|---:|---:|---:|
+  | MACHINEDRUM (P-I) | 1.049 | 0.427 | 117,438 | 20,566 |
+  | MONOMACHINE (VO-6, DENS) | 1.042 | 0.420 | 117,434 | 20,545 |
+  | both, 8 each | 1.054 | 0.432 | | |
+
+  One block each time; the one after it is back under 0.9. The voices hold their limit: it is the inserts. A fresh instance's
+  first block costs more than its type's steady one (TAPE clears its 4 KB ring in it), and the guard lets it in at the steady
+  charge (`design.COST`: TAPE 7,300). FDN8 already has a charge of its own for its clearing blocks (`bus.fdn8_bound`): the
+  likely fix is the same for the others, a fresh instance's charge read by `guard.ins_gate`, so that the start spreads over
+  as many blocks as it needs. Not fixed here.
 - **2026-11-12 (round 13): what the unit says about the refusals.** On r11f the User's pattern A09 lost an insert on
   ~43 % of blocks (about 1.6 a block while T9 played) with our frame at 7-10 % of P, and the unit cannot read the
   guard's words (PEEK reaches ColdFire RAM only). So the DSP now reports them itself:
   - **per type** (`guard.INS_TSKIP`, L1 `0x2E1700`, 16 words): every block `ins_admit` leaves out, under its
     type (0..13, `design.NAMES`; a moved slot 2 under its own type); words 14 and 15 kept for the inserts' own gate
-    (opt-inserts: held out, faded). Cumulative. The model never counts.
+    (opt-inserts: held out, faded). Cumulative. The model never counts. **Since 2026-12-12 (fx-ports):** words 1..15
+    are types, min(type, 15) (14 RECT, 15 FLNG and FILT); a refusal (2) or a fade (4) counts in INS_SKIPS and under its
+    type; a block held out (3) counts in word 0 only (never sent: the idle packet's unit 42 carries STEALS) and no
+    longer in INS_SKIPS, so `skips.c` does not take it for an A2 filter voice left dry;
+    the ColdFire's `csrc/meter/skips.c` sums words 1..15.
   - **each pass's least room** (`guard.INS_ROOM`, after them, 4 words): `INS_DLP - (EMUCLK - MARK0)` as each pass
     starts (`ins_start(p, k)`: 0 the A2 filters, 1 pre, 2 post, 3 bus), the least since the last idle packet
     (`0x7FFFFFFF`: none seen). Negative: the pass started past its deadline, so all its inserts are left out.

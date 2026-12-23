@@ -112,6 +112,10 @@ CASES.update({
                   "keys": [(600, "DOWN", True), (602, "DOWN", False), (605, "DOWN", True), (606, "DOWN", False),
                            (608, "DOWN", True), (800, "DOWN", False), (801, "DOWN", True), (803, "DOWN", False),
                            (805, "DOWN", True), (807, "DOWN", False)] + press("NO", 1200)},
+    # 1.2.1 (the User, 2026-12-18: "can the up down keys repeat after a bit, like normal ones"): DOWN held for six
+    # repeats and let go between two of them, then UP held past the top (it stays there), then NO
+    "fm_repeat": {"slots": list(range(1, 13)), "pick": 3, "end": "no",
+                  "keys": press("DOWN", 600, 568) + press("UP", 1500, 2000) + press("NO", 4000)},
 })
 for _k, _n in NOTES.items():
     CASES[_k]["notes"] = _n
@@ -162,11 +166,12 @@ def notes(case: str) -> list[str]:
 
 
 DEBOUNCE_MS = 20                                                  # s1.h MT1_FM_DEBOUNCE_MS
+REPEAT_MS, REPEAT_EVERY_MS = 200, 67                              # s1.h MT1_FM_REPEAT_MS, MT1_FM_REPEAT_EVERY_MS
 
 
-def debounced(keys: list[tuple[int, str, bool]]) -> list[tuple[float, str]]:
-    """the presses the menu acts on: a key's change counts once it stayed DEBOUNCE_MS (each key alone: no script here
-    changes two keys within that time)"""
+def debounced(keys: list[tuple[int, str, bool]]) -> list[tuple[float, str, float]]:
+    """the presses the menu acts on, each with the time its key first reads up again: a key's change counts once it
+    stayed DEBOUNCE_MS (each key alone: no script here changes two keys within that time)"""
     out = []
     for key in sorted({k for _, k, _ in keys}):
         ev = sorted(((t, d) for t, k, d in keys if k == key), key=lambda e: e[0])
@@ -176,7 +181,19 @@ def debounced(keys: list[tuple[int, str, bool]]) -> list[tuple[float, str]]:
             if nxt - t >= DEBOUNCE_MS and down != stable:
                 stable = down
                 if down:
-                    out.append((t + DEBOUNCE_MS, key))
+                    out.append((t + DEBOUNCE_MS, key, next((u for u, d in ev[i + 1:] if not d), float("inf"))))
+    return sorted(out)
+
+
+def moves(keys: list[tuple[int, str, bool]], pace: int = 1) -> list[tuple[float, str, bool]]:
+    """(time, key, whether it is a repeat): the presses, and a held UP's or DOWN's repeats until it reads up"""
+    out = []
+    for t, key, up in debounced(keys):
+        out.append((t * pace, key, False))
+        at = t * pace + REPEAT_MS
+        while key in ("UP", "DOWN") and at < up * pace:
+            out.append((at, key, True))
+            at += REPEAT_EVERY_MS
     return sorted(out)
 
 
@@ -187,7 +204,8 @@ def model(case: str, pace: int = 1) -> list[tuple[int, int, int]]:
     """the (cursor, top, the row whose note the bottom line shows) after the menu opens and after each update the
     script's presses make (menu.c move_to; PACE: the key times scaled, as emu_multitone_early's EARLY_PACE): a move
     redraws its rows, a scroll every page (the bottom line too); after a move without a scroll the bottom line is
-    redrawn once no press came for NOTE_MS (the next press later than that, or none)"""
+    redrawn once no press came for NOTE_MS (the next press later than that, or none); a held arrow's repeat counts as
+    a press only when it moves the cursor"""
     c = CASES[case]
     rows = len(c["slots"])
     pick = c["pick"]
@@ -195,8 +213,15 @@ def model(case: str, pace: int = 1) -> list[tuple[int, int, int]]:
     top = 0 if cur < VISIBLE else cur - (VISIBLE - 1)
     note = cur
     states = [(cur, top, note)]
-    presses = [(t * pace, k) for t, k in debounced(c["keys"])]
-    for n, (t, key) in enumerate(presses):
+    acts, at = [], cur
+    for t, key, rep in moves(c["keys"], pace):
+        to = at + {"UP": -1, "DOWN": 1}.get(key, 0)
+        if 0 <= to <= rows:
+            at = to
+        elif rep:
+            continue
+        acts.append((t, key))
+    for n, (t, key) in enumerate(acts):
         if key in ("YES", "NO"):
             break
         new = cur - 1 if key == "UP" else cur + 1
@@ -210,7 +235,7 @@ def model(case: str, pace: int = 1) -> list[tuple[int, int, int]]:
         if top != before:                 # a scroll: every page, the bottom line with them
             note = cur
         states.append((cur, top, note))
-        if top == before and (n + 1 == len(presses) or presses[n + 1][0] - t > NOTE_MS):
+        if top == before and (n + 1 == len(acts) or acts[n + 1][0] - t > NOTE_MS):
             note = cur
             states.append((cur, top, note))
     return states
@@ -407,6 +432,9 @@ def checks(r: dict, case: str, font: bytes, booting, self_frame: bytes) -> dict:
             60_000 * TICKS_MS <= end - start <= 60_100 * TICKS_MS
     if case == "fm_bounce":
         out["the bouncing DOWN made one move"] = fm["moves"] == 1 and fm["presses"] == 2
+    if case == "fm_repeat":
+        out["DOWN held: one move and six repeats; UP held: ten moves to the top and no further; three presses"] = \
+            fm["moves"] == 17 and fm["presses"] == 3 and fm["cursor"] == 0
     return out
 
 

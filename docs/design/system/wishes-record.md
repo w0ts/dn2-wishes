@@ -28,7 +28,7 @@ keeps what stock leaves there), 55/57/59, 242/243, and 354 (a runtime flag in DN
 | copy/paste of a sound or a track, a preset into a track, kit or pattern copy | `memcpy` of the live object | every caller's `memcpy` reaches `wish_memcpy_stub` first (below): a copy of 1,163 B copies the entry; a larger block carries every tracked sound inside it to the same offset |
 | a clear | `memset` | every caller's `memset` reaches `wish_memset_stub` first: every tracked sound inside the block loses its entry |
 | a NEW PROJECT (CREATE NEW, INIT NEW) | `0x400e7aa4` writes a kit's, its sounds' and a pattern's fields one by one over the live project, then `memcpy` of that kit and pattern 128 times: no `memset` of a whole sound | (2026-12-18) `wish_new_stub` at `0x40042968` first: every entry inside the live project goes, so the copies carry nothing; `wish_newing` keeps the UI pass from converting a half-written sound until NEW has set its slot (`items.S`). Before it the old project's routes, ENV2, first routes' depths and kit values went on in all 129 kits of the new one, saved with it (gate: `newclean`) |
-| a CLEAR or INIT of a sound, a kit, a pattern, live or stored | stock's initialisers `0x400e7eb0` (sound), `0x400e71a8` (kit), `0x400e78a4` (pattern) write field by field, in place or in heap memory then saved | (2026-12-18) `wish_sound_init` (`init.c`), `wish_kit_init`, `wish_pat_init` (`items.S`): stock's work, then no entry left inside. A sound's INIT keeps the track's machine, so the fields bound to the machine or the track stay (the VOICES put aside). UNDO copies the old object back through `memcpy`, its record with it. CLEAR SEQUENCE keeps the kit and ours (gate: `clears`) |
+| a CLEAR or INIT of a sound, a kit, a pattern, live or stored | stock's initialisers `0x400e7eb0` (sound), `0x400e71a8` (kit), `0x400e78a4` (pattern) write field by field, in place or in heap memory then saved | (2026-12-18) `wish_sound_init` (`init.c`), `wish_kit_init`, `wish_pat_init` (`items.S`): stock's work, then no entry left inside. A sound's INIT keeps the track's machine, so the fields bound to the machine or the track stay (the VOICES put aside, the lamps' names, the machine of a lamp that is not in: `wide.c` wish_wide_keep). UNDO copies the old object back through `memcpy`, its record with it. CLEAR SEQUENCE keeps the kit and ours (gate: `clears`) |
 | any load (pool, kit, project, reload) | `0x400dd34e(live, stored)` | at `0x400dd3e6`, past the value loop: the link read; the record copied from another entry with the same hash, or read from its cell by the UI loop afterwards (the sound plays its stock part until then) |
 | any save (unsaved-edit mirror, SAVE, kit, pool) | `0x400dd80a(stored, live)` writes the lane as zeros | at `0x400dd888`, past the value loop: an edited record is hashed again, its link written over the zeros, its cell queued |
 | the UI loop (`wr_poll`) | | queued cells written 0.5 s after the last one queued, at once after stock writes a project slot (inserts' hook, `ins_wr_head`); waiting entries resolved; at most 4 sector writes a pass |
@@ -41,6 +41,17 @@ Overbridge's own code, which copy USB packet pieces (56, 84 and 32 B), 108 B rec
 sound (`coldfire.WISH_KEEP`). 997 operands of 4 bytes. The stub tests whether there can be work, calls the C if
 so, and jumps into stock's routine with the caller's stack: 3 instructions more than stock while no sound has a
 record, 6 once one has (a copy smaller than a sound).
+
+**Wide machine types (2026-12-18).** A stored machine byte 0x80..0xFE is another firmware's machine, or a lamp's (Multitone's
+`spec/envelope.md` 3.1; `docs/design/dsp-load/wide-types-adoption.md` 14, 15). Such a sound is live on its machine's runtime
+slot (64..95) while its lamp is in, else on type 50, our retired number ("?", silent); its byte is in its entry's spare byte
+`pad`, so it is copied with the sound, and the saver puts it back (`types.S`, at 0x400dd426 and 0x400dd8b2). Its entry stays in
+the table even when it has no record.
+
+**The table keeps room for the whole project (2026-12-18).** A project has 2,467 objects that can have a record (129 kits with
+16 sounds each, 128 patterns, 128 pool sounds, 17 songs, the settings: `wish.h` WISH_HOME_MAX). `add_room` refuses an entry for any other
+address (a clipboard, an undo copy) once only that many are left, so a full table never costs a sound of the project its
+record or its machine's number (control: `-DWISH_NO_ROOM` makes `test_wishes_c.py`'s full-table tests fail).
 
 **One owner for the load site.** Waverider's machine-type bound (`moveq #6,%d2` at `0x400dd3ea`, raised to
 `TYPES_LAST + 2`) lies inside the six bytes the load jump displaces. The wishes stub replays the raised bound

@@ -166,8 +166,8 @@ static void draw_list(void *c, const char *label, int n, int cur, wpop_name_fn n
     msel_grid(c, label, tag ? tag(cur, arg) : 0, n, cur, name, icon, arg);
 }
 
-/* A list the user moves through (2026-11-11, msel.c's filter type on FUNC + G): drawn in the same
- * grid, over the knob's popup, until it is closed (LABEL 0), its entries' ICONs beside the names (2026-11-30). Closing it ends the knob's popup too, as a key press does: the knob's own list does not
+/* A list the user moves through (2026-11-11, msel.c's filter type on FUNC + G): drawn (2.0, 2026-12-12) in FILTER SEL's
+ * two columns by msel.c msel_fp_draw, over the knob's popup, until it is closed (LABEL 0), its entries' ICONs beside the names (2026-11-30). Closing it ends the knob's popup too, as a key press does: the knob's own list does not
  * follow it onto the page. */
 static struct {
     const char *label;
@@ -194,8 +194,9 @@ void wpop_modal(const char *label, int n, int cur, wpop_name_fn name, int arg, w
 void wpop_draw(void *c)
 {
     pop_listed = pop_listing;
-    if (modal.label) {
-        draw_list(c, modal.label, modal.n, modal.cur, modal.name, 0, modal.arg, modal.icon);
+    if (modal.label) {                                  /* (2.0, 2026-12-12) FUNC + G's list: the two columns (msel.c) */
+        extern void msel_fp_draw(void *c, const char *label, int n, int at, int arg);
+        msel_fp_draw(c, modal.label, modal.n, modal.cur, modal.arg);
         return;
     }
     pop_shown = pop_offered && pop_live();

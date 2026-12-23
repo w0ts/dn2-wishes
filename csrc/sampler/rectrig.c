@@ -69,7 +69,7 @@ typedef unsigned char u8;
 
 #define CMD_NOW 2
 #define REC_FRAMES_MAX (66u * 48000u)                    /* the DSP's longest take (the DT2's) */
-#define REC_BYTES (TABLE_AREA - REC_OFFSET)
+#define REC_BYTES (LIB_AREA - REC_OFFSET)          /* (2026-12-20: the lamps' store ends the recordings' area) */
 #define THR_FLOOR 33u                                    /* (NOW ignores it) */
 
 #define RT_NONE 0xFFFFu                                  /* a step with no recorder trig */
@@ -617,6 +617,8 @@ void rt_poll(void)
     extern void bn_led_poll(void);
     extern void pu_led_poll(void);
     bn_led_poll();                              /* v0.45: the trig LEDs follow the panel (rec.c) */
+    extern void pfl_poll(void);
+    pfl_poll();                                 /* 2026-12-21: the fill mode on [PAGE] (csrc/livectl/pagefill.c) */
     pu_led_poll();
     extern void cue_poll(void);
     cue_poll();                                 /* 2026-11-30: CUE's LED and LIVE STATUS's mix counter (csrc/cue) */

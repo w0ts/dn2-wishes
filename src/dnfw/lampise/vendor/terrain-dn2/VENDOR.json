@@ -1,0 +1,15 @@
+{
+  "project": "TERRAIN for Digitone II (terrain-dn2)",
+  "url": "https://github.com/ycmdynp9vw-coder/terrain-dn2",
+  "commit": "1722b406929f",
+  "licence": "AGPL-3.0 (LICENSE, beside this file), with digikit's additional terms (NOTICE, beside this file)",
+  "derived_from": "digikit by Em D - https://github.com/ElekLabs/digikit (terrain-dn2 builds on digikit 5f6be8326147 with its own patch)",
+  "taken": {
+    "modules/em/terreno": "modules/terreno (module.toml, src/module.c, src/dsp/terreno.s): the TERRAIN machine em/terreno 3.3.1",
+    "LICENSE": "LICENSE",
+    "NOTICE": "NOTICE"
+  },
+  "not_taken": "modules/pagine (TERRAIN's pages and drawings, ColdFire): Wishes draws a wide machine's pages from its class 4 description; the bank and wave names of its tab6.h and disegno6.c are the choice names in dnfw.lampise.pack",
+  "contract": "digikit 5f6be8326147's dk_machine.inc and _dv_exp2 are the vendored digikit 40e1f995add1 files but for the descriptor's two old words (max cycles), which dnfw.lampise.dkmodule reads",
+  "changed": "nothing: dnfw.lampise reads these files as they are and rewrites the assembly it builds from them (docs/design/dsp-load/lampise.md 4, 7)"
+}

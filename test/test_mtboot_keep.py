@@ -61,7 +61,7 @@ WISHES = body(3, (1, 0, 1), "w0ts", "Wishes")
 RIFT = body(4, (0, 54), "w0ts", "RIFT")
 WISHES_DESC = descriptor(WISHES, [STOCK_OPEN, ("w0ts", "Wishes", (0, 1), (1, 0, 1))],
                          {*range(5), *range(50, 63)}, (50, 62))
-RIFT_DESC = descriptor(RIFT, [STOCK_OPEN, ("w0ts", "RIFT", (0, 1), (0, 54))], {*range(5), *range(35, 48)}, (35, 49))
+RIFT_DESC = descriptor(RIFT, [STOCK_OPEN, ("w0ts", "RIFT", (0, 1), (0, 54))], {*range(5), *range(35, 48)}, (35, 48))
 
 
 @pytest.fixture(scope="module")

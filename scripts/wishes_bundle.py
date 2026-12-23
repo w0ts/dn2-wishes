@@ -13,7 +13,11 @@ that gives BUILD.syx's sha256 writes OUTDIR/vRELEASE/code-<zip sha>.zip, the gat
 verdicts: no paths) and the release's row in OUTDIR/wishes.json (newest first):
 
     {"release", "mod_version", "os": "1.12", "file", "sha256", "gate", "zip", "zip_sha256",
-     "inputs", "dn2_sha256", "budgets"}
+     "inputs", "dn2_sha256", "budgets"[, "lamp_abi", "lamps"]}
+
+From 2.0 the row also carries the release's lamps (scripts/wishes_lamps.py: packed from this tree in the traced build's
+process, their base key checked against the tree's lamp ABI record and the gate record; the page installs them after
+Wishes). A release bundle without them is refused; a local test bundle goes on without them, with a warning.
 
 --uncleared-test builds and checks the same pipeline for a build with no clearing record. Its
 row has "gate": null: the page then offers no Save, and --check-site (the Pages workflow)
@@ -230,13 +234,59 @@ def build_from_tree(build: pathlib.Path) -> tuple[str, dict[str, bytes], bool] |
     if missing:
         print(f"missing Elektron files: {', '.join(missing)} (set DN2_OS112 and DN2_STOCK_DIR)")
         return None
-    with tempfile.TemporaryDirectory() as td:
-        traced = traced_build(paths, pathlib.Path(td))
-        build.write_bytes((pathlib.Path(td) / "out.syx").read_bytes())
+    traced, packed, err = traced_with_lamps(paths, LAMP_SCRATCH, build)
+    LAMPS_PACKED.update(packed=packed, err=err)
     return traced
 
 
+# (2.0, the User 2026-12-20: "Installer step, all lamps") the release's lamps (scripts/wishes_lamps.py), packed in the
+# traced build's process while its inputs stand, into LAMP_SCRATCH (main's own temporary folder)
+LAMP_SCRATCH = pathlib.Path(tempfile.gettempdir())
+LAMPS_PACKED: dict = {"packed": None, "err": "not packed"}
+
+
+def traced_with_lamps(paths: dict[str, pathlib.Path], lamp_dir: pathlib.Path, build_out: pathlib.Path | None = None
+                      ) -> tuple[tuple[str, dict[str, bytes], bool], dict[str, pathlib.Path] | None, str | None]:
+    """traced_build, then (its work folder and environment still there) the release's lamps packed into LAMP_DIR ->
+    (traced, {id: file} or None, why not)"""
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import wishes_lamps as WL
+    with tempfile.TemporaryDirectory() as td:
+        traced = traced_build(paths, pathlib.Path(td))
+        if build_out is not None:
+            build_out.write_bytes((pathlib.Path(td) / "out.syx").read_bytes())
+        try:
+            return traced, WL.pack_release(lamp_dir), None
+        except WL.LampError as e:
+            return traced, None, str(e)
+
+
+def lamp_fields(rel: pathlib.Path, release: str, record: dict | None, loose: bool) -> dict | None:
+    """the row's "lamp_abi" and "lamps" (scripts/wishes_lamps.py publish) -> the fields; {} with a warning when LOOSE
+    (a local preview: --from-tree, --uncleared-test, --local-test) cannot have them; None (refused) otherwise"""
+    import wishes_lamps as WL
+    why = LAMPS_PACKED["err"]
+    if LAMPS_PACKED["packed"] is not None:
+        try:
+            return WL.publish(LAMPS_PACKED["packed"], rel, release, record)
+        except WL.LampError as e:
+            why = str(e)
+    if loose:
+        print(f"WARNING: no lamps in this local bundle ({why}); the page installs none")
+        return {}
+    print(f"REFUSED: the release's lamps: {why}")
+    return None
+
+
 def main(argv: list[str]) -> int:
+    """the bundle, with a temporary folder for the release's lamps until they are checked and copied"""
+    global LAMP_SCRATCH
+    with tempfile.TemporaryDirectory(prefix="wishes-lamps-") as td:
+        LAMP_SCRATCH = pathlib.Path(td)
+        return _main(argv)
+
+
+def _main(argv: list[str]) -> int:
     from_tree = "--from-tree" in argv
     argv = [a for a in argv if a != "--from-tree"]
     local_sha = None
@@ -292,8 +342,8 @@ def main(argv: list[str]) -> int:
         return 1
     mod_version = (ROOT / "VERSION").read_text().strip()
     if traced is None:
-        with tempfile.TemporaryDirectory() as td:
-            traced = traced_build(paths, pathlib.Path(td))
+        traced, packed, err = traced_with_lamps(paths, LAMP_SCRATCH)
+        LAMPS_PACKED.update(packed=packed, err=err)
     got, files, reads_mnm = traced
     if got != want:
         print(f"the browser's route here gives {got}, not {build.name}'s {want}")
@@ -311,6 +361,9 @@ def main(argv: list[str]) -> int:
     dn2_sha = hashlib.sha256(unzip(paths["dn2"].read_bytes(), (".syx",))).hexdigest()
     zsha = hashlib.sha256(zbytes).hexdigest()
     rel = outdir / f"v{release}"
+    lamps = lamp_fields(rel, release, record, loose=test)
+    if lamps is None:
+        return 1
     rel.mkdir(parents=True, exist_ok=True)
     zname = f"code-{zsha[:12]}.zip"
     (rel / zname).write_bytes(zbytes)
@@ -321,7 +374,7 @@ def main(argv: list[str]) -> int:
         (outdir / gate).write_text(json.dumps(public_record(record), indent=1) + "\n")
     row = {"release": release, "mod_version": mod_version, "os": "1.12", "file": fname, "sha256": want,
            "gate": gate, "zip": f"v{release}/{zname}", "zip_sha256": zsha, "inputs": inputs,
-           "dn2_sha256": dn2_sha, "budgets": budgets(build.read_bytes())}
+           "dn2_sha256": dn2_sha, "budgets": budgets(build.read_bytes()), **lamps}
     if local_sha is not None and gate is None:
         row["local_test"] = {"brick_risk_sha256": want}
     if hidden:
@@ -340,13 +393,16 @@ def main(argv: list[str]) -> int:
 
 
 def _check_rows(outdir: pathlib.Path, rows: list, test: bool) -> list[str]:
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import wishes_lamps as WL
     bad = []
     keys = set(ROW_KEYS) | ({"test"} if test else set())
     for row in rows:
         what = f"v{row.get('release') if isinstance(row, dict) else row}{' (test)' if test else ''}"
-        if not isinstance(row, dict) or set(row) != keys or (test and row["test"] is not True):
-            bad.append(f"{what}: not one build in this bundle's format ({', '.join(sorted(keys))})")
+        if not isinstance(row, dict) or set(row) - WL.LAMP_KEYS != keys or (test and row["test"] is not True):
+            bad.append(f"{what}: not one build in this bundle's format ({', '.join(sorted(keys))}; lamps, lamp_abi)")
             continue
+        bad += WL.check_row(outdir, row)
         z = outdir / str(row["zip"])
         if not z.is_file() or hashlib.sha256(z.read_bytes()).hexdigest() != row["zip_sha256"]:
             bad.append(f"{what}: its zip is missing or not the one listed")

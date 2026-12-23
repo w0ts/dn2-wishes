@@ -94,8 +94,10 @@ struct pf_macro pf[PF_N] D;
  * switched off: [MOD] + [FX] opens nothing of ours (stock's own keys, as before v0.69), no macro offset reaches
  * a sound, and each project's macros record is still read and written as it was, so nothing is lost and
  * PERFORM can come back by setting PF_ON. The gate's perform and performrec steps check the off state. */
-#define PF_ON 0
-u32 pf_off __attribute__((section(".data"), used)) = !PF_ON;   /* (the gate reads it) */
+#define PF_ON 1                                 /* v1.14: back (the owner, 2026-12-20), with SETUP's names checked */
+#if !PF_ON
+u32 pf_off __attribute__((section(".data"), used)) = 1;   /* (the gate reads it: off) */
+#endif
 int pf_mute D = 0;
 int pf_ui D = 0;                                /* 0 closed, 1 PERFORM, 2 MODULATION SETUP */
 int pf_sel D = 0;                               /* the macro last turned / being set up */
@@ -192,8 +194,11 @@ void pf_publish(void)
     pf_gen++;                                   /* (two publishes between frames: still seen) */
 }
 
+volatile u32 pf_edits D = 0;                    /* each edit (csrc/recall/host.c) */
+
 void pf_mark(void)                              /* (a change to be written; the gate's too) */
 {
+    pf_edits++;
     dirty = 1;
     dirty_at = NOW;
 }
@@ -230,46 +235,75 @@ static void put_back_voice(int i, int v)
 
 static void put_back(int i)
 {
-    for (int v = 0; v < 16; v++)
-        put_back_voice(i, v);
+    u32 h = held[i];
+    for (int v = 0; h; v++, h >>= 1)
+        if (h & 1u)
+            put_back_voice(i, v);
 }
 
-void pf_apply(void)
+/* a new table: cells no longer moved as they were (out of pf_apply: its place among the pinned hot routines,
+ * cpage.HOT, is 618 B and F60's walk filled it; this runs only on a publish) */
+static __attribute__((noinline)) void pf_retable(u32 g)
 {
-    int s = pf_tsel;
-    u32 g = pf_gen;
-    if (g != seen_gen) {                       /* a new table: cells no longer moved as they were */
-        const struct pf_pub *p = &pf_tab[s];
+    {
+        const struct pf_pub *p = &pf_tab[pf_tsel];
         int same = p->n == nlive;
         for (int i = 0; same && i < nlive; i++)
             same = p->a[i].trk == live[i].trk && p->a[i].slot == live[i].slot;
-        for (int i = 0; i < p->n; i++) {         /* a cell still moved keeps its glide */
-            ncur[i] = 0;
-            for (int j = 0; j < nlive; j++)
-                if (live[j].trk == p->a[i].trk && live[j].slot == p->a[i].slot)
-                    ncur[i] = cur[j];
-        }
-        if (!same) {
+        if (same)                              /* a macro turned: the same cells, new offsets */
+            for (int i = 0; i < nlive; i++)
+                live[i].off = p->a[i].off;
+        else {
+            for (int i = 0; i < p->n; i++) {     /* a cell still moved keeps its glide */
+                ncur[i] = 0;
+                for (int j = 0; j < nlive; j++)
+                    if (live[j].trk == p->a[i].trk && live[j].slot == p->a[i].slot) {
+                        ncur[i] = cur[j];
+                        break;
+                    }
+            }
             for (int i = 0; i < nlive; i++)
                 put_back(i);
             nlive = p->n;
-        }
-        for (int i = 0; i < p->n; i++) {
-            live[i].trk = p->a[i].trk;          /* (field by field: a 12-byte copy is a memcpy call) */
-            live[i].slot = p->a[i].slot;
-            live[i].off = p->a[i].off;
-            cur[i] = ncur[i];
+            for (int i = 0; i < nlive; i++) {
+                live[i].trk = p->a[i].trk;      /* (field by field: a 12-byte copy is a memcpy call) */
+                live[i].slot = p->a[i].slot;
+                live[i].off = p->a[i].off;
+                cur[i] = ncur[i];
+            }
         }
         seen_gen = g;
     }
+}
+
+/* audit F60: this ran sixteen voices a target every frame, targets at rest included: 17,500 instructions a frame
+ * for forty targets with every macro at 0, on top of an interrupt of about 40,300. Now each track's voices are
+ * found once a frame and a target walks only its own (and those it still holds): the same cells, the same values */
+void pf_apply(void)
+{
+    u32 g = pf_gen;
+    if (g != seen_gen)
+        pf_retable(g);
+    u16 of[16];                                 /* each track's voices, a bit each */
+    for (int t = 0; t < 16; t++)
+        of[t] = 0;
+    for (int v = 0; v < 16; v++) {
+        u32 t = VOICE_TRACK[v];
+        if (t < 16u && VOICE_SOUND(v))
+            of[t] |= (u16)(1u << v);
+    }
     for (int i = 0; i < nlive; i++) {
-        int t = live[i].trk, off = cur[i] = glide(cur[i], live[i].off);
-        for (int v = 0; v < 16; v++) {
-            if (t > 15 || !off || VOICE_TRACK[v] != (u32)t || !VOICE_SOUND(v)) {
+        int off = cur[i];
+        if (off != live[i].off)
+            off = cur[i] = glide(off, live[i].off);
+        u32 mine = off ? of[live[i].trk & 15] : 0, gone = held[i] & ~mine;
+        for (int v = 0; gone; v++, gone >>= 1)
+            if (gone & 1u)
                 put_back_voice(i, v);
+        volatile u16 *cell = MIRROR_CELL(0, live[i].slot);
+        for (int v = 0; mine; v++, mine >>= 1, cell += 101) {
+            if (!(mine & 1u))
                 continue;
-            }
-            volatile u16 *cell = MIRROR_CELL(v, live[i].slot);
             u16 now = *cell;
             u16 was = (held[i] >> v & 1u) && now == wrote[i][v] ? base[i][v] : now;
             int nv = clamp((int)was + off, 0, 0x7FFF);
@@ -299,6 +333,35 @@ static u32 sector_of(int p, int c) { return PF_AT + 2u * (u32)p + (u32)c; }
 static int ready(void) { return BLK_READY && BLK_SECTORS >= PF_END; }
 #define M_AT(m) (20 + 28 * (m))                 /* a macro: its name (8), BIPOLAR, value, 5 x (trk, slot, depth) */
 
+static int macro_ok(const u8 *q)                /* a macro's 25 bytes: every value one there is */
+{
+    for (int k = 0; k < PF_NAME; k++)
+        if (q[k] && (q[k] < ' ' || q[k] > '~'))
+            return 0;
+    if (q[8] > 1 || (q[8] ? ((s8)q[9] < -64 || (s8)q[9] > 63) : (s8)q[9] < 0))
+        return 0;
+    for (int k = 0; k < PF_T; k++) {
+        const u8 *t = q + 10 + 3 * k;
+        if ((t[0] >= 16 && t[0] != NO_TRK) || t[1] >= NSLOTS || (s8)t[2] < -64 || (s8)t[2] > 63)
+            return 0;
+    }
+    return 1;
+}
+
+static void macro_take(int m, const u8 *q)
+{
+    for (int k = 0; k < PF_NAME; k++)
+        pf[m].name[k] = (char)q[k];
+    pf[m].name[PF_NAME] = 0;
+    pf[m].bip = q[8];
+    pf[m].val = (s8)q[9];
+    for (int k = 0; k < PF_T; k++) {
+        pf[m].t[k].trk = q[10 + 3 * k];
+        pf[m].t[k].slot = q[11 + 3 * k];
+        pf[m].t[k].depth = (s8)q[12 + 3 * k];
+    }
+}
+
 static u32 copy_read(int p, int c)
 {
     u32 s = sector_of(p, c);
@@ -311,19 +374,9 @@ static u32 copy_read(int p, int c)
             pf_bad++;
         return 0;
     }
-    for (int m = 0; m < PF_N; m++) {
-        const u8 *q = rec + M_AT(m);
-        for (int k = 0; k < PF_NAME; k++)
-            if (q[k] && (q[k] < ' ' || q[k] > '~'))
-                return 0;
-        if (q[8] > 1 || (q[8] ? ((s8)q[9] < -64 || (s8)q[9] > 63) : (s8)q[9] < 0))
+    for (int m = 0; m < PF_N; m++)
+        if (!macro_ok(rec + M_AT(m)))
             return 0;
-        for (int k = 0; k < PF_T; k++) {
-            const u8 *t = q + 10 + 3 * k;
-            if ((t[0] >= 16 && t[0] != NO_TRK) || t[1] >= NSLOTS || (s8)t[2] < -64 || (s8)t[2] > 63)
-                return 0;
-        }
-    }
     return get32(rec + 12);
 }
 
@@ -342,19 +395,8 @@ static int load(int p, int apply)
     if (c == 0)
         copy_read(p, 0);
     pf_mute = rec[16] & 1;
-    for (int m = 0; m < PF_N; m++) {
-        const u8 *q = rec + M_AT(m);
-        for (int k = 0; k < PF_NAME; k++)
-            pf[m].name[k] = (char)q[k];
-        pf[m].name[PF_NAME] = 0;
-        pf[m].bip = q[8];
-        pf[m].val = (s8)q[9];
-        for (int k = 0; k < PF_T; k++) {
-            pf[m].t[k].trk = q[10 + 3 * k];
-            pf[m].t[k].slot = q[11 + 3 * k];
-            pf[m].t[k].depth = (s8)q[12 + 3 * k];
-        }
-    }
+    for (int m = 0; m < PF_N; m++)
+        macro_take(m, rec + M_AT(m));
     pf_publish();
     return 1;
 }
@@ -407,6 +449,67 @@ static int is_default(void)
     return 1;
 }
 
+/* (2026-12-18, csrc/recall) PERFORM as 201 bytes: the mute, then each macro as its record has it (25 of its 28) */
+void pf_export(u8 *o)
+{
+    *o++ = (u8)(pf_mute & 1);
+    for (int m = 0; m < PF_N; m++) {
+        for (int k = 0; k < PF_NAME; k++)
+            *o++ = (u8)pf[m].name[k];
+        *o++ = pf[m].bip;
+        *o++ = (u8)pf[m].val;
+        for (int k = 0; k < PF_T; k++) {
+            *o++ = pf[m].t[k].trk;
+            *o++ = pf[m].t[k].slot;
+            *o++ = (u8)pf[m].t[k].depth;
+        }
+    }
+}
+_Static_assert(1 + PF_N * (PF_NAME + 2 + 3 * PF_T) == 201, "PERFORM's bytes in a recall trailer (csrc/recall/recall.h)");
+#define PF_MACRO (PF_NAME + 2 + 3 * PF_T)
+int pf_ok(const u8 *b)
+{
+    for (int m = 0; m < PF_N; m++)
+        if (!macro_ok(b + 1 + PF_MACRO * m))
+            return 0;
+    return b[0] <= 1;
+}
+
+/* (csrc/recall/set.c, the UI pass) as tune.c tn_recall: HOW 1: PERFORM := B, 2: none, 0: it stays */
+void pf_recall(int how, const u8 *b)
+{
+    if (dirty && pf_owner >= 0)
+        store(pf_owner);
+    dirty = 0;
+    seen_loads = smp_pj_loads;
+    seen_news = smp_pj_news;
+    if (pf_owner != -2)
+        pf_owner = -1;
+    if (!how)
+        return;
+    if (how == 2)
+        reset();
+    for (int m = 0; how == 1 && m < PF_N; m++)
+        macro_take(m, b + 1 + PF_MACRO * m);
+    if (how == 1)
+        pf_mute = b[0] & 1;
+    pf_publish();
+    pf_ui = 0;
+    smp_overlay_dirty = 1;
+}
+
+/* (csrc/recall/unsaved.c) a change of a project in no slot, once it has settled: told once */
+int pf_unsaved(void)
+{
+    if (!dirty || pf_owner != -1 || NOW - dirty_at <= 3000u || rec_running())
+        return 0;
+    dirty = 0;
+    return 1;
+}
+
+int pf_default(void) { return is_default(); }
+int pf_settled(void) { return pf_owner != -2 && seen_loads == smp_pj_loads && seen_news == smp_pj_news; }
+
 static int active(void)
 {
     int a = ACTIVE_PROJECT;
@@ -428,6 +531,9 @@ void pf_poll(void)
         pf_publish();
         return;
     }
+    extern volatile u32 trc_hold;
+    if (trc_hold)
+        return;                                 /* (2026-12-18, csrc/recall/set.c) a recall: its values come first */
     u32 L = smp_pj_loads, N = smp_pj_news;
     if (L != seen_loads || N != seen_news) {
         seen_loads = L;
@@ -471,10 +577,75 @@ void pf_poll(void)
 
 static void *pset(int t) { return (void *)PSET(UI_B(UI_A()), t); }
 
+/* v1.14 (Q-D-20/21: two EXCEPTIONs in MODULATION SETUP, one with the screen full of random letters,
+ * neither reproduced): nothing this screen reads from another track's parameter set is trusted. A set
+ * is called through its vtable only when the set, the vtable and the function are where the OS keeps
+ * them; a name is shown only when it is a short, NUL-ended, printable string in RAM, else "--".
+ * The cause of both (audit F59): the set's name function (vtable +0x58) returns a std::string by value,
+ * through the address the caller puts in %a0 (stock's LFO page: 0x400c2626), which a C call cannot give.
+ * Called as a C function, %a0 was the function's own address: it wrote the new string's pointer over its
+ * first instruction (0x40036a06) and answered that address, so SETUP drew the pointer's bytes ("random
+ * letters") and the next call ran them. Only a MIDI track's CC values (records 168..183, VAL1..VAL16) asked
+ * it. Never call it from C: every record is named by the record's own name. */
+#define IN_RAM(a) ((u32)(a) >= 0x40000000u && (u32)(a) < 0x48000000u)
+static int code_ok(u32 f)
+{
+    return !(f & 1u) && ((f >= 0x40000400u && f < 0x40320000u) || (f >= 0x46700000u && f < 0x46B00000u));
+}
+u32 pf_refused D = 0;                           /* (the gate's: calls and names refused) */
+static void *vfn(void *set, u32 off)
+{
+    if (!set || ((u32)set & 1u) || !IN_RAM(set)) {
+        pf_refused++;
+        return 0;
+    }
+    u32 vt = *(volatile u32 *)set;
+    if ((vt & 1u) || !IN_RAM(vt)) {
+        pf_refused++;
+        return 0;
+    }
+    u32 f = *(volatile u32 *)(vt + off);
+    if (!code_ok(f)) {
+        pf_refused++;
+        return 0;
+    }
+    return (void *)f;
+}
+
 static int slot_rid(void *set, int slot)
 {
-    void **vt = *(void ***)set;
-    return ((int (*)(void *, int))vt[0x50 / 4])(set, slot);
+    if (slot < 0 || slot >= NSLOTS)
+        return 0;
+    int (*f)(void *, int) = (int (*)(void *, int))vfn(set, 0x50);
+    return f ? f(set, slot) : 0;
+}
+
+/* a name shown: at most N printable characters of a NUL-ended string of at most 24, in RAM; else "--" */
+static void safe_name(const char *p, char *o, int n)
+{
+    o[0] = '-';
+    o[1] = '-';
+    o[2] = 0;
+    if (!p || !IN_RAM(p) || !IN_RAM(p + 24))
+        goto refused;
+    int len = 0;
+    while (len < 24 && p[len])
+        if (p[len] < ' ' || p[len] > '~')
+            goto refused;
+        else
+            len++;
+    if (len >= 24)
+        goto refused;
+    int k = 0;
+    for (; k < n && k < len; k++)
+        o[k] = p[k];
+    o[k] = 0;
+    if (!k) {
+        o[0] = 0;                               /* an empty name stays empty */
+    }
+    return;
+refused:
+    pf_refused++;
 }
 
 u32 pf_dbg[4] D = {0};                          /* (the gate's: the set, a slot, its record, its mask) */
@@ -488,27 +659,36 @@ static int dest_ok(void *set, int slot)
     return rid > 0 && rid < 321 && (wr_lfo_mask((u32)rid) & 0x200u);
 }
 
-/* the target's two lines, as the LFO page's DEST names them */
-static void dest_names(int trk, int slot, const char **g, const char **n)
+/* the target's two lines, as the LFO page's DEST names them (G and N: 5 bytes each) */
+static void dest_names(int trk, int slot, char *g, char *n)
 {
-    *g = "";
-    *n = "--";
-    if (trk >= 16)
+    g[0] = 0;
+    n[0] = '-';
+    n[1] = '-';
+    n[2] = 0;
+    if (trk < 0 || trk >= 16 || slot < 0 || slot >= NSLOTS)
         return;
     void *set = pset(trk);
-    int rid = set ? slot_rid(set, slot) : 0;
+    int rid = slot_rid(set, slot);
     if (rid <= 0 || rid >= 321)
         return;
-    *g = rid == 19 ? (const char *)0x40218a2au : (const char *)GROUP_NAME(REC_GROUP(rid));
-    if (rid >= 168 && rid <= 183) {
-        void **vt = *(void ***)set;
-        *n = (const char *)((u32 (*)(void *, int))vt[0x58 / 4])(set, rid);
-    } else
-        *n = *(const char **)(PARAM_TABLE + 60u * (u32)rid + 0x30u);
-    if (!*g)
-        *g = "";
-    if (!*n)
-        *n = "--";
+    safe_name(rid == 19 ? (const char *)0x40218a2au : (const char *)GROUP_NAME(REC_GROUP(rid)), g, 4);
+    if (g[0] == '-' && g[1] == '-')
+        g[0] = 0;
+    if (rid >= 177 && rid <= 183) {             /* VAL10..VAL16: four characters would all read VAL1 */
+        n[0] = 'V';
+        n[1] = 'L';
+        n[2] = '1';
+        n[3] = (char)('0' + rid - 177);
+        n[4] = 0;
+        return;
+    }
+    safe_name(*(const char *const *)(PARAM_TABLE + 60u * (u32)rid + 0x30u), n, 4);
+    if (!n[0]) {
+        n[0] = '-';
+        n[1] = '-';
+        n[2] = 0;
+    }
 }
 
 /* the next of the track's destinations from SLOT in direction D (wrapping); SLOT itself if none */
@@ -665,14 +845,14 @@ static void draw_setup(void *c)
         if (k)
             for (int y = 2; y < 53; y += 2)
                 px(c, x0, y, 1);                /* the dotted dividers */
-        const char *g, *n;
-        if (tg->trk == NO_TRK) {
+        char g[6], n[6];
+        if (tg->trk >= 16) {
             LABEL(c, cx, 46, "%s", "--");
         } else {
             LABEL(c, cx, 46, "T%d", tg->trk + 1);
-            dest_names(tg->trk, tg->slot, &g, &n);
-            LABEL(c, cx, 38, "%.4s", g);
-            LABEL(c, cx, 31, "%.4s", n);
+            dest_names(tg->trk, tg->slot, g, n);
+            LABEL(c, cx, 38, "%s", g);
+            LABEL(c, cx, 31, "%s", n);
             smp_knob(c, cx - 12, 9, tg->depth + 64, 127, 0);
             LABEL(c, cx, 1, "%d", tg->depth);
         }
@@ -692,6 +872,10 @@ static void init(void)
 void pf_draw(void *c)
 {
     init();
+    if (pf_sel < 0 || pf_sel >= PF_N)           /* v1.14: never an index outside the tables */
+        pf_sel = 0;
+    if (pf_col < 0 || pf_col >= PF_T)
+        pf_col = 0;
     fillv(c, 0, 0, 127, 63, 0);
     if (pf_ui == 2)
         draw_setup(c);
@@ -711,8 +895,8 @@ static void named(const char *n)
 {
     struct pf_macro *M = &pf[pf_sel];
     int k = 0;
-    for (; k < PF_NAME && n && n[k]; k++)
-        M->name[k] = n[k];
+    for (; k < PF_NAME && n && n[k]; k++)       /* v1.14: printable only (the record refuses others) */
+        M->name[k] = n[k] >= ' ' && n[k] <= '~' ? n[k] : ' ';
     while (k > 0 && M->name[k - 1] == ' ')
         k--;
     for (; k <= PF_NAME; k++)
@@ -730,6 +914,8 @@ static void open_setup(int m)
 
 static void knob(int k, int d)
 {
+    if (pf_sel < 0 || pf_sel >= PF_N || pf_col < 0 || pf_col >= PF_T)
+        return;
     struct pf_macro *M = &pf[pf_sel];
     if (pf_ui == 1) {                           /* A..H: the macros */
         if (k < 1 || k > 8)

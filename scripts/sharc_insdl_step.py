@@ -53,7 +53,7 @@ def run(M5, snap, m2mach, m5img, sound, machines) -> dict:
     S = float(os.environ.get("DNFW_MEM_SCALE", "0.9"))
     blocks_n = int(os.environ.get("DNFW_INSDL_BLOCKS", "24"))
     sites = set()
-    for name in SITES:
+    for name in (*M5.voice_parts(), *SITES[2:]):      # (2.0: perc, smp and rift.asm, where the end mark moved)
         sites |= set(M5._after_emuclk(name))
     counts, undo_counts = M5._count_memory()
     k = MMx.NAMES.index("ANALOG2")
@@ -125,6 +125,7 @@ def run(M5, snap, m2mach, m5img, sound, machines) -> dict:
         state = M5.init_on(snap, m2mach, m5img, warm=True)
         after = 0
         rows = []
+        held0 = m2.word(state.state, G.INS_TSKIP)       # (2026-12-12, fx-ports) word 0: the blocks held out after a refusal
         for b in range(nb):
             b_now["b"] = b
             tap.clear()
@@ -136,9 +137,11 @@ def run(M5, snap, m2mach, m5img, sound, machines) -> dict:
             after += end - tap.get("mark", 0) + extra_tail
             m2.poke(state.state, G.AFTER, after & 0xFFFFFFFF)
             skipped = ((tap.get("skips_out", 0) or 0) - (tap.get("skips_in", 0) or 0)) & 0xFFFFFFFF
+            held_now = m2.word(state.state, G.INS_TSKIP)
+            held, held0 = (held_now - held0) & 0xFFFFFFFF, held_now   # (not in INS_SKIPS since 2026-12-12)
             rows.append({"b": b, "mark": tap.get("mark"), "bus_in": tap.get("bus_in"), "bus_out": tap.get("bus_out"),
                          "end": end, "tail": tap.get("tail"), "deadline": tap.get("deadline"),
-                         "ins_skipped": skipped, "voice_skips": m2.word(state.state, G.SKIPS),
+                         "ins_skipped": skipped, "held": held, "voice_skips": m2.word(state.state, G.SKIPS),
                          "limit": m2.word(state.state, G.LIMIT),
                          "room": [m2.word(state.state, G.INS_ROOM + 4 * k) for k in range(G.INS_ROOM_PASSES)],
                          "route": [(m2.word(state.state, D.ROUTE + 4 * (k // 2)) >> (16 * (k & 1))) & 0xFFFF
@@ -150,7 +153,7 @@ def run(M5, snap, m2mach, m5img, sound, machines) -> dict:
             if os.environ.get("DNFW_INSDL_QUIET"):
                 continue
             print(f"      {name} b{b:02d}: mark {r['mark']} bus {r['bus_in']}..{r['bus_out']} end {end} "
-                  f"tail {r['tail']} deadline {r['deadline']} ins_skipped {skipped} voice_skips {r['voice_skips']} "
+                  f"tail {r['tail']} deadline {r['deadline']} ins_skipped {skipped} held {held} voice_skips {r['voice_skips']} "
                   f"limit {r['limit']}", flush=True)
         return {"ok": True, "P": P, "rows": rows}
 
@@ -158,9 +161,12 @@ def run(M5, snap, m2mach, m5img, sound, machines) -> dict:
         rows = [r for r in res["rows"] if r["b"] >= 4]
         room = P - P // 8
         # a skip was too eager if the block would still have ended in time with the skipped inserts at
-        # their bound (the heavier, FDN8's, for each)
-        eager = sum(1 for r in rows if r["ins_skipped"] and r["end"] + r["ins_skipped"] * D.COST[D.FDN8] <= room)
+        # their bound (the heavier, FDN8's, for each); left out = refused or faded (INS_SKIPS) + held out (INS_TSKIP
+        # word 0, 2026-12-12: no longer in INS_SKIPS)
+        eager = sum(1 for r in rows if r["ins_skipped"] + r["held"]
+                    and r["end"] + (r["ins_skipped"] + r["held"]) * D.COST[D.FDN8] <= room)
         return {"P": P, "blocks": len(rows), "ins_skipped": sum(r["ins_skipped"] for r in rows),
+                "held": sum(r["held"] for r in rows),
                 "skipped_with_room": eager, "end_max": max(r["end"] for r in rows),
                 "end_over_P_max": round(max(r["end"] for r in rows) / P, 3),
                 "bus_in_max": max(r["bus_in"] or 0 for r in rows),
@@ -243,16 +249,18 @@ def run(M5, snap, m2mach, m5img, sound, machines) -> dict:
                 numbers["TIGHT"] = sm = summary(res, Pt)
                 print(f"    TIGHT: {sm}", flush=True)
                 checks["TIGHT (control): the guard leaves bus inserts out when the frame is too short"] = (
-                    sm["ins_skipped"] > 0)
+                    sm["ins_skipped"] + sm["held"] > 0)                # (refused at block 0, held out after it)
                 # 2026-11-12 (round 13): every block left out is counted under its type (guard.INS_TSKIP)
                 t0, t1 = res["rows"][0]["tskip"], res["rows"][-1]["tskip"]
                 by_type = {D.NAMES[k] if k < len(D.NAMES) else k: (t1[k] - t0[k]) & 0xFFFFFFFF
                            for k in range(G.INS_TSKIP_WORDS) if t1[k] != t0[k]}
                 total = sum(r["ins_skipped"] for r in res["rows"][1:])
                 numbers["TIGHT"]["skips_by_type"] = by_type
-                # (opt-inserts' gate: the block refused under its type, then held out under 14, faded under 15)
-                checks["TIGHT: the per-type counts add up to INS_SKIPS, under FDN8, XDLY and the gate's 14, 15 only"] = (
-                    sum(by_type.values()) == total and set(by_type) <= {"FDN8", "XDLY", 14, 15})
+                # (opt-inserts' gate: a block refused or faded under its type; 2026-12-12, fx-ports: a held-out block under
+                # word 0 (OFF) and no longer in INS_SKIPS, words 14 and 15 are types: RECT, FLNG + FILT)
+                typed = sum(v for k, v in by_type.items() if k != "OFF")
+                checks["TIGHT: the refusals and fades under their types add up to INS_SKIPS, under FDN8, XDLY only; the "
+                       "held-out blocks under word 0"] = (typed == total and set(by_type) <= {"FDN8", "XDLY", "OFF"})
             else:
                 checks["TIGHT (control): every block returns"] = False
                 numbers["TIGHT"] = res

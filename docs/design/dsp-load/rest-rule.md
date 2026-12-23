@@ -62,6 +62,15 @@ Each 6 dB lower keeps a decaying drum rendering longer: 20 to 35 blocks (13 to 2
   1.37 s to rest after their sound has ended, instead of 43 ms.
 - A held note turned down keeps its cost, as an audible one has: it is a sounding voice for the load guard.
 
+## The sample machines (2026-12-22)
+
+On the User's DN2, ONESHOT and GRID voices on PLAY FWD LOOP ran on after their note (6,000..10,000 cycles each, silent
+under the closed AMP), and STOP STOP did not end them: the sample voices never read the rest count. Now a sample voice
+whose slot rests ends (`dnfw.sampler.program.rest_end`: `on` and WERP's `walive` set to 0) and renders silence until its
+next note. Its slot has no `md.voice` peak, so under an open AMP envelope a sample slot counts 0 (`_over`): a held loop
+turned down plays on; it rests only after the envelope has closed (a note-off and its release, SUS 0, or STOP STOP),
+43 ms after its track went silent. `test/test_sampler_rest.py` holds the three cases (ONESHOT, GRID, STRETCH, WERP).
+
 ## Checked by
 
 - `test/test_perc_rest_rule.py`: the rule in the model, per machine and per cause (VOL, a square LFO, release, SUS 0,

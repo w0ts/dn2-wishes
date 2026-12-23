@@ -13,11 +13,13 @@
  * values, then stock's envelope drawing (SHAPE_FENV), the type's response curve (as stock's 0x4006ECA8 switch) and on
  * 4/4 the BASE / WDTH band, as stock's FLTR draws (0x4006EABE, 0x4006E7D4). While they draw, f2_field_drawn tells
  * page.c's wr_cell hook the cells are ours (no filter 1 value painted over them), and page.c wr_flt_as gives the
- * records the names and value texts of FILTER 2's type (an ANALOG type's FRQ2 RES2 MODE MOD2, else stock's).
+ * records the names and value texts of FILTER 2's type (an ANALOG type's MODE, else stock's).
  *   3/4: A ATK  B DEC  C SUS  D REL  | E FREQ F RESO G TYPE H ENV   (per type: E/F/G as filter 1's, LOWPASS 4 no G;
- *        ANALOG: C FRQ2 D RES2, G MODE); FUNC held: A is DEL, as stock's FLTR 1/2
- *   4/4: A DEL  B MIX  C DRIV D KEY.T| E BASE F WDTH G BW.RT H RSET  (ANALOG: A MOD2). B's push: SER / PAR, its label
- *        says which. MIX and DRIV are FILTER 2's own (plain dials)
+ *        ANALOG: C, D empty, G MODE); FUNC held: A is DEL, as stock's FLTR 1/2
+ *   4/4: A DEL  B -    C DRIV D KEY.T| E BASE F WDTH G BW.RT H RSET. DRIV is FILTER 2's own (a plain dial)
+ *   (2026-12-20, the User: one ANALOG filter: its second filter's FRQ2 RES2 places, 3/4's C D, are empty; its MOD2
+ *   place is DEL's, the ANALOG envelope's delay, so A is DEL on every type. ROUT (SERIAL / PARALLEL) and MIX moved to
+ *   stock's FLTR 2/4, B and C, drawn and turned here while FILTER 2 is on: stock2_draw, stock2_turn)
  */
 #include "f2.h"
 #include "../knobs/knob.h"
@@ -56,8 +58,9 @@ typedef void (*knob_fn)(u32, void *, int, int, u32, s32, u32, u32, u32, u32, u32
 #define P_WDTH     21
 #define P_BWRT     22
 #define P_RSET     23
+/* (2026-12-20, the User) 4/4's B is empty: MIX and SER / PAR (ROUT) moved to stock's FLTR 2/4, B and C (stock2_*) */
 static const s8 PLACE[2][8] = {{K_ATK, K_DEC, K_SUS, K_REL, K_FREQ, K_RES, K_G, K_ENV},
-                               {K_DEL, K_MIX, K_DRIV, K_KEYT, P_BASE, P_WDTH, P_BWRT, P_RSET}};
+                               {K_DEL, P_NONE, K_DRIV, K_KEYT, P_BASE, P_WDTH, P_BWRT, P_RSET}};
 /* stock's record ids for the places (0: ours, a plain dial; E F G by type: f2_rec_*) */
 static const u16 REC[2][8] = {{45, 46, 47, 48, 0, 0, 0, 49}, {44, 0, 0, 51, 52, 53, 60, 50}};
 #define REC_DEL    44u
@@ -128,6 +131,8 @@ int f2_title_type(void)
 
 /* csrc/inserts/ovw.c: [FLTR]'s press is ours (held back, its tap played): our pages up, or stock's FLTR 2/2 */
 static int ui_type(void);
+static int stock2_on(void);
+static int stock2_touched F2D = -1;           /* (2026-12-20) stock's FLTR 2/4: B or C last turned */
 
 /* 2026-12-11 (the User: "can we have only 2 pages when filter 2 is off ?"): FILTER 2 OFF on the track (TYPE 0): stock's
  * FLTR page alone, 1/2 and 2/2 as stock's (its dots, its titles, [FLTR] and DOWN as stock's); FILTER 2 is picked as
@@ -189,6 +194,8 @@ void f2_page_poll(void)
     extern int msel_fp_open(void);
     if (f2_up && !f2_pages() && !msel_fp_open())
         close();
+    if (!stock2_on())
+        stock2_touched = -1;                    /* stock's FLTR 2/4 left: B and C show their names again */
 }
 
 /* page knob K's place on the page up for TYPE (a kind, a track value, P_NONE); FUNC held on 3/4: A is DEL */
@@ -198,7 +205,10 @@ static int place_of(int k, int type)
         return P_NONE;
     int p = PLACE[f2_up - 3][k & 7];
     if (f2_up == 3 && (k & 7) == 0 && KEY_HELD(K_FUNC))
-        return K_DEL;
+        p = K_DEL;
+    if (type >= T_ANALOG && (p == K_SUS || p == K_REL))
+        return P_NONE;                          /* (2026-12-20) the second filter's FRQ2 RES2 places, gone: empty (its
+                                                 * MOD2 place is DEL's, the ANALOG envelope's delay since) */
     return p == K_G && !f2_g_top[type] ? P_NONE : p;
 }
 
@@ -215,8 +225,6 @@ static const char *kind_name(int p, int type)   /* kind P's name as FILTER 2's T
         return G_NAME[type];
     if (p == K_RES)
         return RES_NAME[type];
-    if (type >= T_ANALOG && (p == K_SUS || p == K_REL || p == K_DEL))
-        return p == K_SUS ? "FRQ2" : p == K_REL ? "RES2" : "MOD2";
     return KNAME[p];
 }
 
@@ -266,19 +274,6 @@ void f2_knob_reset(int k)
     smp_overlay_dirty = 1;
 }
 
-static void toggle_par(void)                    /* B's push on 4/4: SER <-> PAR */
-{
-    u32 s = f2_ui_sound();
-    u8 v[V_N];
-    if (!s)
-        return;
-    f2_get(s, v);
-    v[V_PAR] = !v[V_PAR];
-    f2_put(s, v);
-    f2_toggles++;
-    smp_overlay_dirty = 1;
-}
-
 /* place P (knob K) of TYPE's stock record (its knob, label and, 2026-12-10, its FUNC + turn kind); 0 FILTER 2's own */
 static u32 place_rec(int k, int p, int type)
 {
@@ -287,6 +282,8 @@ static u32 place_rec(int k, int p, int type)
         id = p == K_FREQ ? f2_rec_freq[type] : p == K_RES ? f2_rec_res[type] : f2_rec_g[type];
     return id;
 }
+
+static void turn_p(u32 s, u8 *v, int k, int p, u32 fid, int d);
 
 static void turn(int k, int d)
 {
@@ -302,7 +299,41 @@ static void turn(int k, int d)
      * stock's FLTR pages (notch.c kn_func_rec; FUNC + A is DEL, which turns as ever, as stock's); FILTER 2's own (MIX,
      * DRIV) as our plain controls (knob.h KN_REC_MID) */
     u32 fid = place_rec(k, p, f2_type_of(v));
-    fid = fid ? fid : KN_REC_MID;
+    turn_p(s, v, k, p, fid ? fid : KN_REC_MID, d);
+}
+
+/* (2026-12-20, the User: "serial parallel and mix could be B and C page 2, WHEN filter 2 is on") stock's FLTR 2/4 with
+ * FILTER 2 on: B is ROUT (FILTER 2's PAR byte, V_PAR: a turn right PARALLEL, left SERIAL), C is MIX (its MIX knob, K_MIX,
+ * the field's V_MIX byte, 0..127, its locks as on our pages). Stock's empty places there; FILTER 2 OFF: stock's */
+static int stock2_on(void)
+{
+    return !f2_up && stock_sub() == 1 && f2_pages();
+}
+
+static void stock2_turn(int k, int d)
+{
+    u32 s = f2_ui_sound();
+    u8 v[V_N];
+    if (!s || !d)
+        return;
+    f2_get(s, v);
+    stock2_touched = k;
+    smp_overlay_dirty = 1;
+    if (k == 1) {
+        u8 x = d > 0;
+        f2_turns++;
+        if (v[V_PAR] != x) {
+            v[V_PAR] = x;
+            f2_put(s, v);
+            f2_toggles++;
+        }
+        return;
+    }
+    turn_p(s, v, k, K_MIX, KN_REC_MID, d);
+}
+
+static void turn_p(u32 s, u8 *v, int k, int p, u32 fid, int d)
+{
     f2_turns++;
     touched = k;
     smp_overlay_dirty = 1;
@@ -398,6 +429,19 @@ int f2_pop(u8 *it)
         if (r >= 0)
             return r;
     }
+    if (stock2_on()) {                          /* stock's FLTR 2/4, FILTER 2 on: B ROUT, C MIX are ours */
+        if (it[0] == IT_KNOB && (code == 2u || code == 3u)) {
+            stock2_turn((int)code - 1, (s8)it[8]);
+            return 1;
+        }
+        if (it[0] == IT_KEY && (code == K_ENC_A + 1u || code == K_ENC_A + 2u)) {
+            if (code == K_ENC_A + 2u && press && !repeat && sl_f2_held(K_MIX) != 0x10000u) {
+                sl_f2_set(K_MIX, 0xFFFFu);      /* a trig held + C pushed: MIX's lock cleared, as stock's */
+                smp_overlay_dirty = 1;
+            }
+            return 1;
+        }
+    }
     if (!f2_up)
         return 0;
     if (it[0] == IT_KEY && code >= K_ENC_A && code <= K_ENC_H) {
@@ -405,8 +449,7 @@ int f2_pop(u8 *it)
         if (press && !repeat && p > K_TYPE && p < N_K && sl_f2_held((u32)p) != 0x10000u) {
             sl_f2_set((u32)p, 0xFFFFu);         /* a trig held + a push: that knob's lock cleared, as stock's */
             smp_overlay_dirty = 1;
-        } else if (press && !repeat && f2_up == 4 && k == 1)
-            toggle_par();                       /* B (MIX) pushed: SER <-> PAR */
+        }
         return 1;                               /* (stock's page under ours does not switch to its values) */
     }
     if (it[0] == IT_KEY && press && !repeat) {
@@ -503,7 +546,7 @@ static void curve(u32 page, void *c, const u8 *v, int type)    /* E + F's respon
         CURVE_COMB(page, c, 0, 1, f, r, g, cf == 3 ? -1 : 1);
 }
 
-/* (2026-12-10, the User: the two-column list "everywhere there is a list of items") an ANALOG FILTER 2's MODE / MOD2 list
+/* (2026-12-10, the User: the two-column list "everywhere there is a list of items") an ANALOG FILTER 2's MODE list
  * popup moved D entries: FILTER 2's own byte (ARG: k << 8 | page.c's list), the middle of the entry's band */
 static void list_move(int d, int arg)
 {
@@ -530,17 +573,17 @@ static void place_draw(u32 page, void *c, knob_fn knob, const u8 *v, u32 locked,
     }
     u32 id = place_rec(k, p, type);
     int lk = p >= 0 && p < N_K && (locked >> p & 1u);
-    if (!id) {                                  /* FILTER 2's own: MIX (its label SER / PAR), DRIV */
+    if (!id) {                                  /* FILTER 2's own: DRIV (MIX: stock's FLTR 2/4, stock2_draw) */
         int x7 = f2_knob(v, p);
         wg_knob(c, k, x7);
-        wg_label(c, k, show_v ? number(x7) : p == K_MIX ? (v[V_PAR] ? "PAR" : "SER") : "DRIV");
+        wg_label(c, k, show_v ? number(x7) : KNAME[p]);
         if (lk)
             LOCK_FILL(c, x - 3, y + 6, x + 21, y + 24, -1);
         return;
     }
     s32 val = rec_value(v, p);
     knob(page, c, x, y, id, val, ANIM(page + 148u, (u32)k), (u32)lk, (u32)lk, flag_of(id), 0);
-    if (type >= T_ANALOG && (id == 38u || id == REC_DEL)) {   /* MODE / MOD2: the mode's name, as filter 1's ANALOG
+    if (type >= T_ANALOG && id == 38u) {        /* MODE: the mode's name, as filter 1's ANALOG
                                                  * page, and its list popup */
         int a = wr_flt_mode(c, x, y, id, val, type);
         if (a >= 0)
@@ -573,7 +616,7 @@ void f2_draw(void *c)
     for (int k = 0; k < 8; k++)
         place_draw(page, c, knob, v, locked, k, type);
     f2_drawing = 0;
-    if (f2_up == 3) {                           /* the envelope (ANALOG: as filter 1's, from MOD2 ATK DEC FRQ2 RES2) */
+    if (f2_up == 3) {                           /* the envelope, as filter 1's stock drawing (ANALOG too) */
         SHAPE_FENV(page, c, 0, 0, rec_value(v, K_DEL), rec_value(v, K_ATK), rec_value(v, K_DEC), rec_value(v, K_SUS),
                    rec_value(v, K_REL));
         curve(page, c, v, type);
@@ -591,11 +634,37 @@ void f2_draw(void *c)
  * them without a clear, so stock's filled one stayed beside ours (measured in the emulator: FLTR 1/4 lit rows 26 and 33,
  * 2/4 rows 33 and 40). The dots' column (x 124..127, under the title bar; nothing else of the page reaches it) is
  * cleared first, as f2_draw's own page clears it */
+static void stock2_draw(void *c)                /* stock's FLTR 2/4, FILTER 2 on: B ROUT, C MIX over its empty places */
+{
+    u8 v[V_N];
+    u32 locked;
+    shown(v, &locked);
+    int show_v = smp_values_held();
+    for (int k = 1; k <= 2; k++) {
+        int x = wg_x(k), y = wg_y(k), sv = show_v || k == stock2_touched;
+        fill(c, x - 2, y, x + 24, y + 26, 0);
+        if (k == 1) {                           /* the choice in its box (4 characters: SERIAL / PARALLEL do not fit
+                                                 * the box nor the label's place, measured 2026-12-20: "PARALLE" ran
+                                                 * into A's label) */
+            wg_choice(c, k, v[V_PAR] ? "PAR" : "SER");
+            wg_label(c, k, "ROUT");
+        } else {
+            int m = f2_knob(v, K_MIX);
+            wg_knob(c, k, m);
+            wg_label(c, k, sv ? number(m) : "MIX");
+            if (locked >> K_MIX & 1u)
+                LOCK_FILL(c, x - 3, y + 6, x + 21, y + 24, -1);
+        }
+    }
+}
+
 void f2_dots(void *c)
 {
     int sub = stock_sub();
     if (sub < 0 || f2_up || !f2_pages())        /* FILTER 2 OFF: stock's two dots and "(n/2)" as they are */
         return;
+    if (sub == 1)
+        stock2_draw(c);
     fill(c, 124, 0, 127, 53, 0);
     PAGE_DOTS(0, c, 4, sub, 7);
     const char *t = ins_title_now();

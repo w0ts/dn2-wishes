@@ -45,6 +45,8 @@ This module is pure: it builds the source; `coldfire.compose` assembles and plac
 
 from __future__ import annotations
 
+from ..engines.machines import WIDE_SLOTS as _WIDE_SLOTS
+
 LOAD = 0x4670C000                 # RAM above BSS, clear of every declared range (docs/guides/tools/mods-compatibility.md)
 # v0.13: the C page renderer is a CODE chunk of its own, well above the others (it outgrew
 # the room after this assembly, LOAD + 0x600 .. PING's chunk)
@@ -61,9 +63,15 @@ SOUND_BASE, SOUND_STRIDE, SOUND_TYPE = 52, 1163, 0xDE
 NEW_TYPE, CLONE = 5, 1
 from ..mnm import machines as _mnm_types
 from ..sampler import machines as _smp
-TYPES_LAST = max(13, *_mnm_types.CF_TYPES, _smp.BOUNCE_TYPE)   # dnfw.waverider.coldfire.TYPES_LAST: 5.. are ours (v0.20: 13,
-                                  # SLICE, had been left out here: its track got WaveTone's pages;
-                                  # v0.26: the Monomachine's from 14 on)
+STORED_LAST = max(13, *_mnm_types.CF_TYPES, _smp.BOUNCE_TYPE)   # dnfw.waverider.coldfire.STORED_LAST: the highest type a
+                                  # stored sound holds as itself; 5.. are ours (v0.20: 13, SLICE, had been left out
+                                  # here: its track got WaveTone's pages; v0.26: the Monomachine's from 14 on)
+TYPES_LAST = _WIDE_SLOTS[-1]      # dnfw.waverider.coldfire.TYPES_LAST: the highest type a track holds (2026-12-18: the wide
+                                  # machines' 64..95, csrc/sampler/lamps.c)
+# a wide machine's kind for every table here: the Removed place of type 50 (is_wr, wr_active and mnm_index answer it for
+# 63..95), as a RIFT type's own Removed place: its names, pages and knobs come from its lamp's class 3 description
+SLOT_KIND = 50 - NEW_TYPE + 1
+assert _mnm_types.CF_MACHINES[_mnm_types.CF_TYPES.index(50)] is _mnm_types.Removed
 GET_SHORT_NAME = 0x400372DA
 EMPTY_PAGE = 0x42433BD4           # the readers' own empty-page fallback
 TAG = 10                          # the tag every stock SYN descriptor ends with
@@ -145,9 +153,9 @@ MNM_LONG = {"TUNE": "Tune", "---": "Unused",
             "TONE": "Tone", "BEAT": "Binaural Beat", "DTUN": "Detune", "GLID": "Glide Time",
             "GLTY": "Glide Type", "HOLD": "Hold", "OCT": "Octave",
             # ANALOG2 (docs/analog2.md)
-            "DTN": "Detune", "MIX": "Osc Mix", "NOIS": "Noise", "DRV": "Drive", "KTR": "Key Track",
+            "DTN": "Detune", "MIX": "Osc Mix", "NOIS": "Noise", "DRV": "Drive",
             "SWRM": "Swarm", "SEMI": "Osc2 Semi", "SDTN": "Swarm Spread", "SYNC": "Hard Sync",
-            "WAV2": "Osc2 Wave", "FLT2": "Filter 2 Type", "WDTH": "Stereo Width",
+            "WAV2": "Osc2 Wave", "WDTH": "Stereo Width",
             # JUNO (docs/design/md-mnm/mnm.md "JUNO"; PW, NOIS, CUT, RES, ENV, DEC: above)
             "SUB": "Sub Osc", "KEY": "Key Track", "ATK": "Attack", "SUS": "Sustain", "REL": "Release", "PWM": "PW Mod",
             "RNGE": "Range",
@@ -299,8 +307,6 @@ MNM_CHOICES = {
     "SOPHIE": {"MODL": ("FUSE", "STAK", "SPLT", "SHRD", "PIPE", "BOOM", "KICK")},
     "ANALOG2": {"WAVE": ("SAW", "SQR", "TRI", "SIN", "PWM"), "WAV2": ("=1", "SAW", "SQR", "TRI", "SIN", "PWM"),
                 "SYNC": ("OFF", "ON"), "SWRM": ("OFF", "1", "2", "3", "4", "5", "6"), "SEMI": 49,
-                "FLT2": tuple(m[0] + md.replace("NTCH", "NT") for m in ("SVF", "LADR", "OTA", "DIOD", "MS20")
-                             for md in ("L12", "L24", "BP", "HP", "NTCH")),
                 "GLTY": ("OFF", "RATE", "TIME")},           # 2026-11-11: page 3 (OFF: the record's stock default)
     "JUNO": {"WAVE": ("OFF", "SAW", "PULS", "BOTH"), "HPF": ("BOOS", "FLAT", "236", "754"), "PWM": ("MAN", "ENV"),
              "RNGE": ("16'", "8'", "4'")},
@@ -331,7 +337,7 @@ MNM_WIDGET = {("SOPHIE", "MODL"): 5, ("PLAITS", "MODL"): 5, ("DRUM", "TYPE"): 5,
               ("SID 6581", "MSRC"): 5, ("DPRO-WAVE", "WPRS"): 5, ("DPRO-WAVE", "SYNC"): 5,
               ("VO-6", "V-SW"): 5,
               ("DRONE", "TOPO"): 5, ("ANALOG2", "WAVE"): 5, ("ANALOG2", "WAV2"): 5, ("ANALOG2", "SYNC"): 5,
-              ("ANALOG2", "SWRM"): 5, ("ANALOG2", "FLT2"): 5, ("ANALOG2", "SEMI"): 6, ("DRONE", "GLTY"): 5, ("DRONE", "HOLD"): 5, ("DRONE", "OCT"): 5,
+              ("ANALOG2", "SWRM"): 5, ("ANALOG2", "SEMI"): 6, ("DRONE", "GLTY"): 5, ("DRONE", "HOLD"): 5, ("DRONE", "OCT"): 5,
               ("ANALOG2", "GLTY"): 5,
               ("JUNO", "WAVE"): 5, ("JUNO", "HPF"): 5, ("JUNO", "PWM"): 5, ("JUNO", "RNGE"): 5,
               # 2026-11-09: 6 MW_SEMIS, the step - n / 2 as +7 / -12 / 0 (the User, build #3: semitones,
@@ -578,15 +584,19 @@ def mnm_c_header() -> str:
         _UNITS = (_UNITS[0], _UNITS[1], _UNITS[2] + _st[4])
     lines = [
         f"#define MNM_N {len(_mnm.CF_ALL)}",
+        # (2.0 stage 3 item 7) mnm_name_upper, mnm_name_short, mnm_labels, mnm_default and mnm_widget: one copy each (weak),
+        # not const (not forced into .data: each file's copy would stay, -fdata-sections): csrc/msel/mgenie.c fills a machine genie's place (a reserved type's, Removed) from its lamp's description
         # the machine's name in the track box (MACHINE SEL's long name, in capitals; a reserved
         # type's REMOVED), one per place: generated so a machine added or removed cannot leave a hole
-        f"static const char *const mnm_name_upper[MNM_N] = {{{', '.join(q + lo.upper() + q for lo, _sh in _mnm.CF_ALL_LIST_NAMES)}}};",
+        f"__attribute__((weak)) const char *mnm_name_upper[MNM_N] = {{{', '.join(q + lo.upper() + q for lo, _sh in _mnm.CF_ALL_LIST_NAMES)}}};",
         # 2026-11-09: the left panel's track box (stock's SYN place): MACHINE SEL's short name
-        f"__attribute__((weak)) const char *const mnm_name_short[MNM_N] = {{{', '.join(q + sh.upper() + q for _lo, sh in _mnm.CF_ALL_LIST_NAMES)}}};",
+        f"__attribute__((weak)) const char *mnm_name_short[MNM_N] = {{{', '.join(q + sh.upper() + q for _lo, sh in _mnm.CF_ALL_LIST_NAMES)}}};",
         "/* is_wr's kind -> the Monomachine machine's index, -1 for any other kind */",
         "static inline int mnm_index(int kind)",
         "{",
         *[f"    if (kind == {kd}) return {k};" for k, kd in enumerate(MNM_KINDS)],
+        f"    if (kind > {STORED_LAST - NEW_TYPE + 1} && kind <= {TYPES_LAST - NEW_TYPE + 1}) return {MNM_KINDS.index(SLOT_KIND)};   "
+        "/* a wide machine's type (SLOT_KIND) */",
         "    return -1;",
         "}",
         f"#define MNM_WAVES {MNM_WAVES}",
@@ -611,7 +621,7 @@ def mnm_c_header() -> str:
         # 1.1.0 (a Multitone guest since, dnfw.multitone.guestfit), the build 214 bytes
         # over): mnm_labels, mnm_choices, mnm_choice_at and mnm_choice_names weak, as v0.63's tables: one copy in the
         # image instead of one a file that reads it (md_page.c, page.c, fmt.c: about 15 KB); their contents unchanged
-        f"__attribute__((weak)) const char mnm_labels[MNM_N][MNM_J][{MNM_LABEL_CHARS + 1}] = {{{labels}}};",
+        f"__attribute__((weak)) char mnm_labels[MNM_N][MNM_J][{MNM_LABEL_CHARS + 1}] = {{{labels}}};",
         f"static const unsigned int mnm_per_note[MNM_N] = {{{', '.join(f'{x:#x}u' for x in mnm_per_note_masks())}}};",
         f"__attribute__((weak)) const unsigned char mnm_lo[MNM_J] = {{{', '.join(str(lo) for _r, _s, lo, _t in MNM_RECS)}}};",
         f"__attribute__((weak)) const unsigned char mnm_top[MNM_J] = {{{', '.join(str(t) for _r, _s, _lo, t in MNM_RECS)}}};",
@@ -634,15 +644,15 @@ def mnm_c_header() -> str:
         f"static const unsigned char mnm_order[MNM_N][MNM_J] = {{{arr([list(mnm_order(M)) for M in _mnm.CF_ALL])}}};",   # every place, MONOMACHINE's engines too (2026-11-12)
         # page 2's and page 3's start: a machine with PNAMES2 / PNAMES3 its DEFAULTS2 / DEFAULTS3 (knob
         # 0..127 each), else the records' words untouched (0xffff: not written)
-        f"static const unsigned short mnm_default[MNM_N][MNM_J] = {{{arr([mnm_default_words(d, M) for d, M in zip(_mnm.CF_ALL_DEFAULTS, _mnm.CF_ALL)])}}};",
+        f"__attribute__((weak)) unsigned short mnm_default[MNM_N][MNM_J] = {{{arr([mnm_default_words(d, M) for d, M in zip(_mnm.CF_ALL_DEFAULTS, _mnm.CF_ALL)])}}};",
         # 2026-11-09: a RETIRED choice (an empty name: PLAITS' GRAN, removed): shown as the choice
         # before it, stepped past (md_page.c, page.c, fmt.c); its knob slot stays, so saved knobs keep
         # their choice
         f"#define MNM_RETIRED(mi, j, c) {mnm_retired()}",
         "enum { MW_KNOB, MW_EMPTY, MW_GRID, MW_SLIDE, MW_VU, MW_SWITCH, MW_SEMIS, MW_CENTS };",
-        f"static const unsigned char mnm_widget[MNM_N][MNM_J] = {{{arr([[MNM_WIDGET.get(_ck(M, sh), 1 if sh == '---' or sh in MNM_UNPORTED else 0) for sh in mnm_pnames(M)] for M in _mnm.CF_ALL])}}};",
+        f"__attribute__((weak)) unsigned char mnm_widget[MNM_N][MNM_J] = {{{arr([[MNM_WIDGET.get(_ck(M, sh), 1 if sh == '---' or sh in MNM_UNPORTED else 0) for sh in mnm_pnames(M)] for M in _mnm.CF_ALL])}}};",
         # 2026-11-10: the value readout's units (dnfw.engines.units): kind (bit 7: 0 reads OFF), curve, the curves
-        "enum { MU_RAW, MU_PCT, MU_SPCT, MU_HZ, MU_HZ100, MU_MS, MU_C10, MU_C, MU_DB, MU_OCT, MU_PATN, MU_RATE, MU_PCTC, MU_MODE, MU_MS10, MU_VOIC, MU_GLID, MU_ST10, MU_JUNO, MU_ONOFF, MU_BAL };",
+        "enum { MU_RAW, MU_PCT, MU_SPCT, MU_HZ, MU_HZ100, MU_MS, MU_C10, MU_C, MU_DB, MU_OCT, MU_PATN, MU_RATE, MU_PCTC, MU_MODE, MU_MS10, MU_VOIC, MU_GLID, MU_ST10, MU_JUNO, MU_ONOFF, MU_BAL, MU_DJF, MU_WMODE };",
         f"static const unsigned char mnm_unit[MNM_N][MNM_J] = {{{arr(_UNITS[0])}}};",
         f"static const unsigned char mnm_unit_curve[MNM_N][MNM_J] = {{{arr(_UNITS[1])}}};",
         f"static const short mnm_curves[{len(_UNITS[2])}][17] = {{{arr(_UNITS[2])}}};",
@@ -1006,7 +1016,7 @@ def smp_c_header() -> str:
     return (f"#define SMP_KIND0 4\n#define SMP_N {len(_smp.NAMES)}\n#define SMP_N0 {len(_smp.NAMES) - 1}\n"
             f"#define SMP_BOUNCE_KIND {_smp.BOUNCE_TYPE - 4}\n#define SMP_BUF_ID {_smp.BUF_REC}\n"
             f"#define SMP_IDX(kind) ((kind) >= SMP_KIND0 && (kind) < SMP_KIND0 + SMP_N0 ? (kind) - SMP_KIND0 : (kind) == SMP_BOUNCE_KIND ? SMP_N0 : -1)\n"
-            f"#define WR_TYPES_LAST {TYPES_LAST}\n"
+            f"#define WR_TYPES_LAST {TYPES_LAST}\n#define WR_STORED_LAST {STORED_LAST}\n#define WR_SLOT_KIND {SLOT_KIND}\n"
             f"static const unsigned short smp_ids[SMP_N][8] = {{\n{ids}\n}};\n"
             f"static const char smp_machine[SMP_N][8] = {{{names}}};\n"
             f"#define SMP_PLAY_ID {_smp.PLAY_REC}\n#define SMP_SAMP_ID {_smp.SAMP_REC}\n"
@@ -1154,6 +1164,13 @@ assert MDUI_LOAD + 0x8000 <= MOD_RAM and MOD_RAM + MOD_BYTES <= METER_RAM, "MD g
 PROF_RAM = 0x47700000
 PROF_BYTES = 0x100000
 assert PROF_RAM + PROF_BYTES <= 0x47800000, "profiler, stack"
+# 2026-12-19 (docs/design/dsp-load/plugins.md): the lamps' store (the library of every installed lamp's DSP units,
+# csrc/sampler/lamps.c) is built in the profiler's ring at power-on and read only until link.c has sent it with the tables
+# (smp_tables 2); link.c answers PROFILE START busy until then; the profiler has the ring to itself after. The ring:
+# prof.c's 64 words of state, then 65,536 samples of 12 bytes; the fault record and the monitor lie past it
+LAMP_LIB_RAM = PROF_RAM + 64 * 4
+LAMP_LIB_BYTES = 65536 * 12
+assert LAMP_LIB_RAM + LAMP_LIB_BYTES <= PROF_RAM + 0xC0200, "the lamps' store, the fault record (devtest/monitor.h FAULT_AT)"
 # the wishes record's RAM (csrc/wishes/wish.h WISH_O_END; docs/design/system/wishes-record.md): the sorted index, the free
 # stack, the hash cache, the queue of cells for the +Drive and 8,192 entries of 512 B. Above the DSP tables
 # (dnfw.mods.waverider._tables, 0x47000000..) and remoteui's profiler (0x47100000..0x47200000, 1 MB,
@@ -1182,7 +1199,9 @@ DMA_SECS = ("GUESTRX",            # csrc/multitone/guestrx.c sec: the 7D 03 rece
             "LIB_X",              # csrc/sampler/lib.c x_sec: the library's extension header
             "JUMP",               # csrc/jump/jump.c sector: the settings sectors (DN2S, WSET)
             "PERF",               # csrc/sampler/perf.c rec: PERFORM's record
-            "TUNE")               # csrc/sampler/tune.c rec: the microtuning record
+            "TUNE",               # csrc/sampler/tune.c rec: the microtuning record
+            "LMISS",              # csrc/msel/lmiss.c hdr: the project before a LOAD, its slot header (2.0, the missing-lamp box)
+            "RECALL")             # csrc/recall/unsaved.c sec: a recalled project in no slot
 DMA_SEC = {n: DMA_SEC_BASE + 0x200 * k for k, n in enumerate(DMA_SECS)}
 DMA_SEC_BYTES = 0x200 * len(DMA_SECS)
 _DMA_STAGING = (_smp.BANK_RAM + 0x80000 + 0x3A000, _smp.BANK_RAM + 0x80000 + 0x3F000)   # (the tail, below +0x3F000)
@@ -1221,12 +1240,18 @@ def md_c_header() -> str:
             f"#define TRACK_LEVEL_ID {TRACK_LEVEL_ID}\n")
 
 
-def source(page_draw: int, cell: int, place: int) -> str:
+C3_ENTRIES = ("mg3_npages", "mg3_page", "mg3_active", "wr_grid3")
+
+
+def source(page_draw: int, cell: int, place: int, c3: dict[str, int] | None = None) -> str:
     """The chunk's assembly (GNU as, ColdFire), linked at LOAD. PAGE_DRAW is the C
     renderer's entry, `wr_page_draw(view, canvas)`; CELL its `wr_cell(view, canvas, x,
     y, id)`, run as each cell widget of a stock page finishes (parameter slides' marks);
     PLACE `mxp_placed(view, id, place)` (csrc/matrix/routes_pop.c), run as each place of a
-    stock page is drawn, FM TONE's included (2026-11-20)."""
+    stock page is drawn, FM TONE's included (2026-11-20). C3 (RIFT's lamps, option A): the C
+    entries of a class 3 machine's pages (C3_ENTRIES: csrc/msel/mgenie.c, csrc/waverider/page.c);
+    wr_count, wr_page, wr_label and wr_grid ask them first."""
+    c3 = c3 or {n: 0 for n in C3_ENTRIES}
     table = "\n".join(f"    .long {rid}, lab_{rid}" for rid in LABELS)
     strings = "\n".join(f'lab_{rid}: .asciz "{name}"' for rid, name in LABELS.items())
     pages = []
@@ -1293,6 +1318,9 @@ is_wr:
     cmpi.l  #{TYPES_LAST - NEW_TYPE + 1},%d1
     bgt.s   1f
     move.l  %d1,%d0
+    cmpi.l  #{STORED_LAST - NEW_TYPE + 1},%d1
+    ble.s   1f
+    moveq   #{SLOT_KIND},%d0               | a wide machine's type: type 50's Removed place
 1:  move.l  %sp@+,%d1
     movea.l %sp@+,%a0
     rts
@@ -1301,7 +1329,12 @@ is_wr:
 | into the reader, the caller's return, the type. A Waverider track: 2, straight back
 | to the caller. Otherwise M5's canon_arg: the displaced loads, 5 read as 1.
 wr_count:
-    bsr.w   is_wr
+    jsr     {c3["mg3_npages"]:#010x}       | (RIFT's lamps) a class 3 machine on the active track: its pages
+    tst.l   %d0
+    beq.w   20f
+    addq.l  #4,%sp
+    rts
+20: bsr.w   is_wr
     tst.l   %d0
     beq.w   1f
     addq.l  #4,%sp
@@ -1354,7 +1387,16 @@ wr_count:
 | track: our descriptor n (0..1) or the stock empty page, and back to the caller with d2
 | restored. Otherwise M5's canon_page.
 wr_page:
-    bsr.w   is_wr
+    move.l  %sp@(16),%sp@-                 | (RIFT's lamps) a class 3 machine on the active track: page n of its
+    jsr     {c3["mg3_page"]:#010x}         | descriptors (mgenie.c mg3_page: 0 none, 1 past its pages)
+    addq.l  #4,%sp
+    tst.l   %d0
+    beq.w   20f
+    moveq   #1,%d1
+    cmp.l   %d1,%d0
+    bne.w   2f
+    bra.w   6f
+20: bsr.w   is_wr
     tst.l   %d0
     beq.w   3f
     subq.l  #1,%d0
@@ -1445,6 +1487,9 @@ wr_page:
 | here. A Waverider track and a relabelled id: our label. Anything else: the stock
 | getShortName, by a tail jump, so it returns to the page itself.
 wr_label:
+    jsr     {c3["mg3_active"]:#010x}       | (RIFT's lamps) a class 3 machine: the names wr_names gave its records
+    tst.l   %d0
+    bne.w   9f
     bsr.w   is_wr
     tst.l   %d0
     beq.w   9f
@@ -1497,6 +1542,9 @@ wr_icons:
 wr_grid:
     move.l  %d2,%sp@-
     move.l  %a2,%sp@-
+    jsr     {c3["wr_grid3"]:#010x}         | (RIFT's lamps) a class 3 machine: stock's grid, its names set
+    tst.l   %d0
+    bne.s   1f
     bsr.w   is_wr
     tst.l   %d0
     beq.s   1f

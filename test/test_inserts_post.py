@@ -242,7 +242,7 @@ def test_a_refused_juno_stays_out_and_switches_without_a_step():
     m, got = play(True)
     _, want = play(False)
     back = 20 + G.INS_HOLD
-    assert m.get(G.INS_SKIPS) == G.INS_HOLD
+    assert m.get(G.INS_SKIPS) == 1  # (2026-12-12, fx-ports) the refusal alone: held-out blocks no longer count
     assert got[:20] == want[:20]
     for b in range(21, back):
         assert got[b][0] == [np.float32(x) for x in got[b][2]] and got[b][1] == [np.float32(x) for x in got[b][3]], b
@@ -317,7 +317,7 @@ def test_a_held_out_post_insert_comes_back_from_silence():
             assert any(lo[0]), "it played"
         if b >= back:
             assert not any(lo[0] + ro[0]), (b, "the ring of block 19 came back")
-    assert m.get(G.INS_SKIPS) == G.INS_HOLD
+    assert m.get(G.INS_SKIPS) == 1  # (2026-12-12, fx-ports) the refusal alone: held-out blocks no longer count
 
 
 def _chor_fb(knob: int) -> float:

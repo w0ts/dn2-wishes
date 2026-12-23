@@ -30,6 +30,19 @@ def section7(path: pathlib.Path) -> bytes:
     return load(read_image(path)).container.find(7).unpack()
 
 
+def with_runtime(build7: bytes) -> bytes:
+    """the build's section 7 plus what the 2.0 loader's boot part copies from the tables at run time (wr_ld at LDR2_DM, the
+    L1 part at X_DM, with the zeros after each), so the rules see that code where it runs"""
+    from dnfw.image import bootstream as BS
+    from dnfw.waverider import dsp, loader, lou
+    if "ldrb" not in dsp.objects():
+        return build7
+    extra = BS.block(loader.LDR2_DM, loader.body_image())
+    extra += BS.block(dsp.dm_to_load(loader.X_DM), loader.l1_image() + bytes(4 * loader.L1_TAIL))
+    extra += BS.block(lou.POOL_A[0], loader.x2_image())          # 2026-12-19: ldr2 and, after its room, ldrt (they were not checked)
+    return BS.insert_before_final(build7, extra)
+
+
 def ranges() -> list[tuple[int, int, str]]:
     """(sw from, sw to, what) of our code and of a window round each patch of the stock's"""
     from dnfw.waverider import dsp
@@ -47,6 +60,23 @@ def ranges() -> list[tuple[int, int, str]]:
            (dsp.IDLE_SW, dsp.IDLE_SW + len(obj["idle_load"]) // 2, "idle_load.asm"),
            (dsp.COUNT_SW, dsp.COUNT_SW + len(obj["block_count"]) // 2, "block_count.asm"),
            (dsp.EMARK_SW, dsp.EMARK_SW + len(obj["entry_mark"]) // 2, "entry_mark.asm")]
+    if "ldboot" in obj:                          # 2.0 on-demand probe's gate (dnfw.waverider.ldprobe), and mbx.asm which jumps there
+        from dnfw.waverider import ldprobe
+        out.append((ldprobe.LDB_SW, ldprobe.LDB_SW + len(obj["ldboot"]) // 2, "ldboot.asm"))
+        out.append((dsp.MBX_SW, dsp.MBX_SW + len(obj["mbx"]) // 2, "mbx.asm"))
+    if "ldrb" in obj:                            # 2.0 loader (dnfw.waverider.loader): its boot part, mbx.asm which jumps there, and
+        from dnfw.waverider import loader, lou    # what the boot part copies at run time (with_runtime; the units: M4's gate step)
+        out.append((loader.LDR_SW, loader.LDR_SW + len(obj["ldrb"]) // 2, "ldrb.asm"))
+        out.append((loader.LDR2_SW, loader.LDR2_SW + len(obj["ldr"]) // 2, "ldr.asm (copied at run time)"))
+        out.append((loader.X_SW, loader.X_SW + len(obj["ldrl1"]) // 2, "ldrl1.asm (copied at run time)"))
+        for name, at in (("ldr2", lou.POOL_A[0]), ("ldrt", lou.POOL_A[0] + loader.x2_room())):
+            sw = dsp.L2_SW + (at - dsp.L2_LOAD) // 2
+            out.append((sw, sw + len(loader._obj(name)) // 2, f"{name}.asm (copied at run time)"))
+        out.append((dsp.MBX_SW, dsp.MBX_SW + len(obj["mbx"]) // 2, "mbx.asm"))
+    for name, sw in (("rift", dsp.RIFT_SW), ("jsend", dsp.JSEND_SW), ("page_slip", dsp.SLIP_SW),   # 2026-12-19: RIFT's walk (2.0), the
+                     ("park", dsp.PARK_SW)):     # send inserts' JUMP table and the page word's check were not in this list;
+        if name in obj:                          # (2026-12-20) upstream v1.12's park.asm
+            out.append((sw, sw + len(obj[name]) // 2, f"{name}.asm"))
     for name, (_at, _span, sw) in dsp.PERC_SPANS.items():   # 2026-11-12 (perc-layout): PERC's event code
         if name in obj:
             out.append((sw, sw + len(obj[name]) // 2, f"{name}.asm"))
@@ -64,11 +94,23 @@ def ranges() -> list[tuple[int, int, str]]:
                      ("the idle loop's back edge", dsp.IDLE_SITE_SW), ("the handler's call", dsp.CALL_SITE_SW),
                      ("the driver's call of the mix", dsp.PVMIX_SITE_SW),
                      ("the routing's JUMP to the bus inserts (wr_inbus)", dsp.ROUTE_SITE_SW),
-                     ("the routing's instruction wr_inbus returns to", dsp.ROUTE_RESUME_SW)):
+                     ("the routing's instruction wr_inbus returns to", dsp.ROUTE_RESUME_SW),
+                     ("the page word's check", dsp.SLIP_SITE_SW)):
         out.append((sw - 48, sw + 48, f"round {name}"))
     for sw, *_ in dsp.fx_patches():              # 2026-11-12 (opt-stock): the stock FX's re-pointed immediates
         out.append((sw - 48, sw + 48, f"round the re-pointed stock FX instruction at {sw:#x}"))
     return out
+
+
+SITES = {"entry_jump": "the entry JUMP", "idle_jump": "the idle loop's back edge", "lookup_ptr": "the machine lookup's base",
+         "pvmix_jump": "the driver's call of the mix", "insbus_jump": "the routing's JUMP to the bus inserts (wr_inbus)",
+         "emark_jump": "the handler's call", "slip_jump": "the page word's check", "ampsw_a_jump": "AMP ON/OFF's hook A",
+         "ampsw_b_jump": "AMP ON/OFF's hook B"}                     # the patches of the stock's code, checked round their site
+
+
+def uncovered(names, whats) -> list[str]:
+    """2026-12-19: the objects (NAMES) that no range (WHATS) holds: rift.asm was left out for a week and nothing said so"""
+    return [n for n in names if not any(w.startswith((f"{n}.asm", f"round {SITES.get(n, chr(0))}")) for w in whats)]
 
 
 def main(argv=None) -> int:
@@ -83,7 +125,7 @@ def main(argv=None) -> int:
         (wsp / "repos").mkdir()
         (wsp / "repos" / "dnfw").symlink_to(ROOT)          # its scripts import dnfw from here
         (wsp / "extracted").mkdir()
-        stock7, build7 = section7(stock_syx), section7(build_syx)
+        stock7, build7 = section7(stock_syx), with_runtime(section7(build_syx))
         (wsp / "extracted" / "section_7.bin").write_bytes(stock7)
         os.environ["DN2_WORKSPACE"] = ws
         sys.path.insert(0, str(scripts))
@@ -91,6 +133,10 @@ def main(argv=None) -> int:
         import hwrules                                      # noqa: E402
         img, base = D.image_from_sec7(build7), D.image_from_sec7(stock7)
         rs = ranges()
+        from dnfw.waverider import dsp
+        if missing := uncovered(dsp.objects(), [w for _a, _b, w in rs]):
+            print(f"FAIL: no range covers {', '.join(missing)}: add it to ranges()")
+            return 1
         bad = hwrules.new_violations(img, base, [(a, b) for a, b, _ in rs])
         n = sum(1 for a, b, _ in rs for i in img.linear(a, end=b, stop_invalid=False) if i.sw < b)
     if bad:

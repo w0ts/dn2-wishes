@@ -427,6 +427,10 @@ the upload, FM+ gains +3 a voice-block, DPRO WAVE nothing, and TB303 holds no si
 | post (inspost.asm) | 0x200AFE90, 0x1C70 | 7,100 | **52 B** | below: the pre span; above: DRONE's BEAT side blocks (`post.SIDE_L2` 0x200B1B00, 0x900 B, to A2F at 0x200B2400) |
 | bus (insbus.asm) | 0x200BC300, 0xE80 (1.1.1: 0x300 to smp.asm; 0x200BC000, 0x1180 before) | 3,458 | 254 B | below: smp.asm's span (to 0x200BC300); above: the bus head's state 0x200BD180..0x200BD600, then 3,072 B free to PERC (0x200BE200) |
 
+**After the FX ports (2026-12-12, claude/fx-ports; `docs/design/effects/fx-ports-plan.md`):** FDN8 0x200AA000, 0x2C80
+(fdn8.asm 10,204 B, 1,060 B above its tail); pre 0x200ACC80, 0x2E80 (inserts.asm 11,678 B, **98 B** above its tail); post
+0x200AFB00, 0x2000 (inspost.asm 7,626 B, 438 B above its tail); bus unchanged (insbus.asm 3,490 B, 862 B).
+
 A span's payload is its code and the tail, so a larger span costs section 7 nothing; it costs only the neighbour's room.
 The post span cannot take a new effect as it is: it can grow only downward, through the pre span, which can move down
 into FDN8's free tail (together ~3.3 KB). The bus span can grow if its head's state moves up into the free 3 KB before

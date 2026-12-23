@@ -197,9 +197,18 @@ def heard(m5, run, off) -> dict:
     return {o: (_level(a, hz(o), m5.RATE), _level(b, hz(o), m5.RATE)) for o in CHORD.values()}
 
 
-def all_heard(lv: dict) -> bool:
+def all_heard(lv: dict, gain: float = 1.0) -> bool:
+    """every chord note at least 4 x PARA OFF's level (x GAIN: the engine's PARA sum gain, which scales the chord's render
+    and not PARA OFF's) and a tenth of the leader's own"""
     lead = lv[0][0]
-    return lead > 0 and all(v >= 4 * w and v >= 0.1 * lead for o, (v, w) in lv.items() if o)
+    return lead > 0 and all(v >= 4 * gain * w and v >= 0.1 * lead for o, (v, w) in lv.items() if o)
+
+
+def para_gain(engine: str) -> float:
+    """the leader's PARA sum gain of ENGINE (2026-12-20, the User: "Scale the test by 0.75": ANALOG 2's chord is
+    x PARA_SUM_GAIN since "PARA sum x0.75"; the heard checks' 4 x PARA OFF scales with it)"""
+    from dnfw.engines.analog2 import analog2 as A2   # noqa: PLC0415
+    return A2.PARA_SUM_GAIN if engine == "ANALOG2" else 1.0
 
 
 def checks(m5, rr: dict, gg: dict, n: dict) -> dict:
@@ -255,10 +264,10 @@ def checks(m5, rr: dict, gg: dict, n: dict) -> dict:
                              "row_late": {o: [round(x, 5) for x in v] for o, v in lvl.items()},
                              "late_blocks": _blocks_of(pvl["seen"], LATE_ROW + 1) if ok_l else None}
         out[f"{engine} PARA one voice: every note of a 4-note chord heard (its fundamental in the leader's render, "
-            "4 x PARA OFF's), its row there at the note-on"] = ok and all_heard(lv)
+            "4 x PARA OFF's), its row there at the note-on"] = ok and all_heard(lv, para_gain(engine))
         out[f"{engine} PARA one voice: every note heard when the chord's row comes {LATE_ROW - 1} blocks after the "
             "leader's note-on (as the TDM link brings it), three pool blocks taken"] = (
-            ok_l and all_heard(lvl) and len(_blocks_of(pvl["seen"], LATE_ROW + 1) or []) == 3)
+            ok_l and all_heard(lvl, para_gain(engine)) and len(_blocks_of(pvl["seen"], LATE_ROW + 1) or []) == 3)
         gl = m5.perc_series(g, 0) if ok else []
         out[f"{engine} PARA one voice under the frame guard: refused from block {GUARD_FROM}, the whole chord is "
             "silent (one voice); its blocks stay the chord's"] = (

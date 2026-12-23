@@ -20,7 +20,7 @@ every 16 px, 9 rows tall:
 The overviews (what each cell row holds):
     INS  (FX)   slot 1, slot 2: dnfw.inserts.overview's states
     SYN  (SYN)  the machine (LIT; FRAME when the track is muted), its engine (PLAIN; DOT none)
-    FLT  (FLTR) FLT1, the filter machine (LIT), FLT2 (PLAIN): ANALOG 2's own FLT2 on an ANALOG 2 track, else a DOT
+    FLT  (FLTR) FLT1, the filter machine (LIT), FLT2: a DOT (ANALOG 2's own FLT2 until 2026-12-20, its filter removed)
                 (the DN2's FLTR 2 page is the base-width filter, no type; the User 2026-11-18: "a dot")
     LFO  (MOD)  MARKS for LFO1-4, COUNT of the track's routes (a in use, m muted)
     AMP  (AMP)  the voices sounding ("3V"; DOT none), the track's DSP share ("12%"; LIT on the busiest; DOT none)

@@ -31,6 +31,7 @@ typedef signed char s8;
 
 #include "wr_gen.h"
 #include "../knobs/knob.h"
+#include "mlamp.h"
 
 /* (2026-11-30, the User: "the same speed as is used by the main setting stock menu (setting button) when turning
  * level/data encoder") the lists of ours here (the FUNC + G filter list, INSERT SEL, FILTER 2 SEL) move at stock's
@@ -99,6 +100,8 @@ static void a2d_put(u32 owner, u32 id, u32 value, u32 track)
         A2D_SET_VALUE(ps, id, value, track, 0, 0, 1);
 }
 
+extern void f2_a1f_mark(int track);              /* csrc/filter2/f2.c (2026-12-20): the sound's DEL is this build's */
+
 u32 flt_commit(u32 model, int track, int type, int a, int b)
 {
     int was = (track >= 0 && track < 16) ? FILTER_GET(model, track) : type;
@@ -112,6 +115,8 @@ u32 flt_commit(u32 model, int track, int type, int a, int b)
             flt_defaults++;
         }
     }
+    if (a2_machine(type) && track >= 0 && track < 16 && FILTER_GET(model, track) == type)
+        f2_a1f_mark(track);                     /* (2026-12-20) its DEL is this build's: never reset as an old one's */
     return r;
 }
 #define IT_KEY    0
@@ -250,13 +255,18 @@ static int sd_ent(int i, int arg, const char **name, const u8 **icon)
     return type;
 }
 
+/* 2.0 (mlamp.c): LS the list's lamps: the lamps on the left, the cursor lamp's entries on the right (0: the grid) */
 static void sel_draw(void *c, const signed char *rows, int n, const char *const *name, const u8 (*icon)[5], int at,
-                     int mine, int page, int pages)
+                     int mine, int page, int pages, const struct ml_set *ls)
 {
-    sd.rows = rows;
-    sd.name = name;
-    sd.icon = icon;
-    grid(c, n, at, mine, sd_ent, 0);
+    if (ls)
+        ml_draw(c, rows, n, name, icon, at, mine, ls);
+    else {
+        sd.rows = rows;
+        sd.name = name;
+        sd.icon = icon;
+        grid(c, n, at, mine, sd_ent, 0);
+    }
     /* the pages' dots under it: the machines, the filters, FILTER 2 (INSERT SEL: INSERT 1, INSERT 2; filled: this one);
      * two at y 52, 58, three at 50, 55, 60 */
     for (int p = 0; p < pages; p++) {
@@ -278,15 +288,60 @@ static void title(void *c, const char *fmt, int a, int b)   /* the title bar, dr
 /* (2026-11-29, the User) FX 1/3's swap list (csrc/fxswap/fxs.c) in INSERT SEL's drawing: the title "LABEL > TRACK t",
  * ROWS (N, insert types; type 0 the stock row, named STOCK_NAME with the OFF mark), AT the cursor's row, MINE the pick.
  * The same cells, icons and scrollbar as INSERT SEL (sel_draw); the names are INSERT SEL's but for the stock row */
+/* (2.0 stage 3 item 3) the insert lists' names and icons now: msel's tables, an insert genie's from its lamp's description
+ * (csrc/inserts/genies.c; "?" and no icon without one). INSERT SEL's rows: msel_irows without a genie that has no
+ * description, but for the type the slot holds (its row shows "?") */
+extern int ins_genie(int y);
+extern const u8 *ins_gdesc(int y), *ins_gicon(int y);
+extern const char *ins_gname(int y);
+extern int ins_gfull(int y);
+/* (stage 4, presence only) a genie with its lamp but no data in its description: the base's name and icon */
+static int ins_gbase(int y)
+{
+    return ins_genie(y) && !ins_gfull(y) && ins_gdesc(y);
+}
+#define NI ((int)(sizeof msel_iname / sizeof msel_iname[0]))
+static const char *iname_now[NI] __attribute__((section(".data")));
+static u8 iicon_now[NI][5] __attribute__((section(".data")));
+static signed char irows_now[MSEL_IROWS] __attribute__((section(".data")));
+static int irows_n __attribute__((section(".data"))) = MSEL_IROWS;
+static const signed char *msel_irows_now(void)
+{
+    return irows_now;
+}
+static void inames_now(void)
+{
+    for (int y = 0; y < NI; y++) {
+        const u8 *ic = ins_genie(y) && !ins_gbase(y) ? ins_gicon(y) : msel_iicon[y];
+        iname_now[y] = ins_genie(y) && !ins_gbase(y) ? ins_gname(y) : msel_iname[y];
+        for (int r = 0; r < 5; r++)
+            iicon_now[y][r] = ic ? ic[r] : 0;
+    }
+}
+static int irow_ok(int type, int held)          /* a row of type TYPE is listed (HELD: the type the slot has) */
+{
+    return type < 0 || !ins_genie(type) || ins_gdesc(type) || type == held;
+}
+static void irows_build(int held)
+{
+    inames_now();
+    irows_n = 0;
+    for (int i = 0; i < MSEL_IROWS; i++)
+        if (irow_ok(msel_irows[i], held))
+            irows_now[irows_n++] = msel_irows[i];
+}
+#define ICONS_NOW ((const u8 (*)[5])iicon_now)
+
 void msel_swap_list(void *c, const char *label, int track, const signed char *rows, int n, int at, int mine,
                     const char *stock_name)
 {
-    static const char *names[sizeof msel_iname / sizeof msel_iname[0]] __attribute__((section(".data")));
-    for (unsigned i = 0; i < sizeof names / sizeof names[0]; i++)
-        names[i] = msel_iname[i];
+    static const char *names[NI] __attribute__((section(".data")));
+    inames_now();
+    for (int i = 0; i < NI; i++)
+        names[i] = iname_now[i];
     names[0] = stock_name;
     title(c, "%s \x9b TRACK %d", (int)label, track + 1);
-    sel_draw(c, rows, n, names, msel_iicon, at, mine, 0, 1);
+    sel_draw(c, rows, n, names, ICONS_NOW, at, mine, 0, 1, &msel_sset);
 }
 
 /* (2026-11-30, the User: "list items: can you make them all 2 columns as requested and discussed") a list of items
@@ -319,6 +374,9 @@ void msel_grid(void *c, const char *label, const char *tag, int n, int at, msel_
 static int f2s_up(void);                        /* FILTER 2 SEL (below) */
 static void f2s_draw(void *c);
 
+static int ls_live_type(u32 v);                 /* (below) the view's track's machine, from its sound */
+static u32 ls_live_sound(u32 v);                /* (below) the view's track's live sound */
+
 void msel_draw(void *c)
 {
     u32 v = view();
@@ -330,18 +388,25 @@ void msel_draw(void *c)
     }
     int page = *(volatile int *)(v + V_PAGE) ? 1 : 0;
     int at = *(volatile int *)(v + V_CURSOR);
-    int mine = *(volatile int *)(v + (page ? V_FILTER : V_TYPE));
+    /* (2026-12-12, the DN2's M9 round) the machine page marks the type the track's sound has now, not stock's +412: a
+     * type changed under the list with no model change (a byte written by the debug channel) left +412 behind */
+    int mine = page ? *(volatile int *)(v + V_FILTER) : ls_live_type(v);
     if (page) {                                 /* the filter page's own title (the machine page's is stock's) */
         title(c, "FILTER SEL \x9b TRACK %d", TRK_INDEX(TRK_OBJ(TRK_CUR())) + 1, 0);
-        sel_draw(c, msel_frows, MSEL_FROWS, msel_fname, msel_ficon, at, mine, 1, 3);
-    } else
-        sel_draw(c, msel_mrows, MSEL_MROWS, msel_mname, msel_micon, at, mine, 0, 3);
+        sel_draw(c, msel_frows, MSEL_FROWS, msel_fname, msel_ficon, at, mine, 1, 3, &msel_fset);
+    } else {
+        static s8 rows[2 * MSEL_LIST_MAX] __attribute__((section(".data")));   /* stock's rows (mlamp.c) */
+        ml_unknown = mg_missing(ls_live_sound(v), mine);   /* (2.0 stage 3 item 8) the "?" row's "?NAME" */
+        sel_draw(c, rows, msel_mrows_now(rows), msel_mname, msel_micon, at, mine, 0, 3, &msel_mset);
+    }
 }
 
 /* the FX icons' one table (dnfw.waverider.msel FX_ICONS): the INSERT page's M.SEL box (ins.c), the FX overview
  * (csrc/inserts/ovw_draw.c) */
 const u8 *msel_fx_icon(int type)
 {
+    if (ins_genie(type) && !ins_gbase(type))    /* (item 3) its lamp's icon, none without it */
+        return ins_gicon(type);
     return type >= 0 && type < (int)(sizeof msel_iicon / sizeof msel_iicon[0]) ? msel_iicon[type] : 0;
 }
 
@@ -370,11 +435,49 @@ static void f2s_shut(void);
  * dropped (2026-11-25: FUNC + SYN cycles the machines -> the filters -> FILTER 2 SEL -> the machines: on the filters it
  * opens ours, stock never sees it; on ours, ours closes and stock is handed LEFT) */
 #define TOOK_DROP 0xFF
+
+/* 2.0 (mlamp.c): FUNC + UP / DOWN on stock's machine or filter page: the first row of the lamp before / after the
+ * cursor's. Stock's cursor (+420) is put one row short of it and stock is handed its own UP / DOWN (FUNC's bit taken
+ * off), which steps onto it, scrolls and draws as ever (0x4005baca: +420 moved, dividers stepped over); no lamp
+ * there: the press dropped. Its release goes the same way. -> as msel_key */
+static int mk_jump(u8 *it, u32 code, int down)
+{
+    static int took __attribute__((section(".data"))) = 0;   /* 0, the code handed on, or TOOK_DROP */
+    u32 v = view();
+    if (down && smp_func_held && v && !f2s_up()) {
+        static s8 rows[2 * MSEL_LIST_MAX] __attribute__((section(".data")));
+        int page = *(volatile int *)(v + V_PAGE) ? 1 : 0, at = *(volatile int *)(v + V_CURSOR);
+        int n = page ? MSEL_FROWS : msel_mrows_now(rows);
+        const s8 *r = page ? msel_frows : rows;
+        int d = code == K_UP ? -1 : 1, to = ml_jump(r, n, at, page ? &msel_fset : &msel_mset, d);
+        if (to == at)
+            took = TOOK_DROP;
+        else {
+            *(volatile int *)(v + V_CURSOR) = to - d;
+            took = (int)code;
+        }
+    } else if (down || !took)
+        return 0;
+    int was = took;
+    if (!down)
+        took = 0;
+    if (was == TOOK_DROP)
+        return 2;
+    it[11] &= (u8)~F_FUNC;
+    return 1;
+}
+
+static void ls_moved(void);                     /* (below) a key that moves the cursor */
+
 int msel_key(u8 *it, u32 code, int down)
 {
     static int took __attribute__((section(".data"))) = 0;
     if (down && (code == K_YES || code == K_NO))
-        ls_key(code);                           /* LIVE SELECT: then stock's YES / NO as ever */
+        ls_key(code);
+    if (down && (code == K_UP || code == K_DOWN || code == K_LEFT || code == K_RIGHT))
+        ls_moved();                           /* LIVE SELECT: then stock's YES / NO as ever */
+    if (code == K_UP || code == K_DOWN)
+        return mk_jump(it, code, down);
     if (code != K_SRC)
         return 0;
     u32 v = view();
@@ -460,6 +563,7 @@ static u32 ls_when __attribute__((section(".data"))) = 0;
 static u32 ls_mono __attribute__((section(".data"))) = 0, ls_tick __attribute__((section(".data"))) = 0;
 u32 ls_commits __attribute__((section(".data"))) = 0;        /* the checks read these */
 u32 ls_reverts __attribute__((section(".data"))) = 0;
+u32 ls_stock_moves __attribute__((section(".data"))) = 0;    /* cursor moves of stock's own, not previewed */
 
 static u32 ls_now(void)                         /* the tick, unwrapped (every UI pass reads it) */
 {
@@ -478,6 +582,37 @@ static void ls_copy(u8 *to, const u8 *from)
 static u8 *ls_sound_of(int track)
 {
     return KIT_POINTER + SOUND_AT + SOUND_LEN * track;
+}
+
+static int ls_live_type(u32 v)
+{
+    return (int)(s8)ls_sound_of(TRK_INDEX(*(volatile u32 *)(v + V_TRACK)))[0xDE];
+}
+
+static u32 ls_live_sound(u32 v)
+{
+    return (u32)ls_sound_of(TRK_INDEX(*(volatile u32 *)(v + V_TRACK)));
+}
+
+/* (2026-12-12, the DN2's M9 round) a cursor move previews only when the User moved it: a key that moves it, or a knob,
+ * within MOVE_WINDOW. Stock moves it by itself too: at the opening, on a type no row has (a type with no genie: row 0,
+ * FM TONE) after the view was seen, and on a model change; LIVE SELECT previewed that row (FM TONE committed, NO put
+ * the type back) */
+#define MOVE_WINDOW (TICK_HZ / 2)               /* 0.5 s in ticks */
+static u32 ls_move_at __attribute__((section(".data"))) = 0;
+static int ls_move_seen __attribute__((section(".data"))) = 0;   /* a moving input since the baseline */
+static u32 ls_knobs __attribute__((section(".data"))) = 0;      /* rec.c smp_knob_n as last seen */
+extern u32 smp_knob_n;                          /* rec.c: knob events, one each */
+
+static void ls_moved(void)
+{
+    ls_move_at = ls_now();
+    ls_move_seen = 1;
+}
+
+static int ls_users(u32 now)                    /* the cursor's move is the User's */
+{
+    return ls_move_seen && (int)(now - ls_move_at) <= MOVE_WINDOW;
 }
 
 /* the track's sound and types, as the list opens */
@@ -564,6 +699,52 @@ static void ls_closed(void)
     ls_v = 0;
 }
 
+/* (2.0 stage 3 item 7's fix, 2026-12-14: S8's DN2 round, TRX-SD drawn in its lamp but never under the cursor) stock
+ * builds MACHINE SEL's rows ONCE, in the view's constructor (0x4005b56e; the view made once and kept: inferred, as only
+ * this fix made the emulator step pass):
+ * ROW_BUILD clears the rows (+388..+392, 8 bytes each) and makes them from the list (0x4004d8b6's copy, which mgenie.c
+ * keeps equal to msel_list). A machine genie that joined msel_list after that is drawn here but has no row of stock's.
+ * So when stock's rows are fewer or more than msel_list makes, they are made again. At the opening, on the machine page,
+ * the cursor goes on the track's type (stock's rule at the opening: its row, else row 0).
+ * (2026-12-20, the User's DN2 on the 2.0 test build a47cc1d5: "cannot go past MONOMACHINE") that test ran only when the
+ * list opened: stock's cursor stops at the last row it has (0x4005a92c: the count is +388..+392's), and with MACHINE SEL
+ * already up when the lamps joined (mg_ready) its rows stayed the 28 of the built-in lamps (the last MONOMACHINE) while
+ * the drawing showed the 45 of msel_list: TRX-SD, RIFT's lamp and OTHER drawn, never reached (step mselall). Now it runs
+ * on every pass the list is up; made again then, the cursor stays on the type it was on (else the track's, else row 0).
+ * -> 1 when the rows were made again */
+#define ROW_BUILD ((void (*)(u32))0x4005B2C0u)
+#define V_ROWS    388
+#define ROW_BYTES 8u
+
+static int rows_again(u32 v, int opening)
+{
+    static s8 rows[2 * MSEL_LIST_MAX] __attribute__((section(".data")));
+    static u32 built_v __attribute__((section(".data"))) = 0;   /* the view and row count last made again: never again on */
+    static int built_n __attribute__((section(".data"))) = -1;  /* every pass if stock's count still differs (its copy) */
+    int n = msel_mrows_now(rows);
+    u32 b = *(volatile u32 *)(v + V_ROWS), e = *(volatile u32 *)(v + V_ROWS + 4);
+    if (e >= b && (e - b) / ROW_BYTES == (u32)n)
+        return 0;
+    if (!opening && built_v == v && built_n == n)
+        return 0;
+    built_v = v;
+    built_n = n;
+    int page = *(volatile int *)(v + V_PAGE);
+    int was = page || opening ? -1 : TYPE_AT(v);    /* (stock's reader: -1 off its rows) */
+    ROW_BUILD(v);
+    if (page)
+        return 1;
+    int t = was >= 0 ? was : *(volatile int *)(v + V_TYPE), at = -1;
+    for (int pass = 0; pass < 2 && at < 0; pass++, t = *(volatile int *)(v + V_TYPE))
+        for (int i = 0; i < n; i++)
+            if (rows[i] == t) {
+                at = i;
+                break;
+            }
+    *(volatile int *)(v + V_CURSOR) = at < 0 ? 0 : at;
+    return 1;
+}
+
 void msel_poll(void)
 {
     u32 now = ls_now();
@@ -577,16 +758,30 @@ void msel_poll(void)
         return;
     }
     int page = *(volatile int *)(v + V_PAGE), cur = *(volatile int *)(v + V_CURSOR);
+    if (smp_knob_n != ls_knobs) {               /* a knob turned since the last pass */
+        ls_knobs = smp_knob_n;
+        ls_moved();
+    }
     if (v == ls_v && TRK_INDEX(*(volatile u32 *)(v + V_TRACK)) != ls_track)
         ls_closed();                            /* (the list on another track: the old one's preview ends) */
     if (v != ls_v) {                            /* opened: the sound saved, whatever the setting */
         if (ls_v)
             ls_closed();
+        rows_again(v, 1);                       /* (item 7's fix) stock's rows as msel_list's, before the baseline */
+        page = *(volatile int *)(v + V_PAGE);
+        cur = *(volatile int *)(v + V_CURSOR);
         ls_v = v;
         ls_page = page;
         ls_cur = cur;
+        ls_move_seen = 0;
         ls_save(TRK_INDEX(*(volatile u32 *)(v + V_TRACK)), *(volatile u32 *)(v + V_MODEL));
         return;
+    }
+    if (rows_again(v, 0)) {                     /* (2026-12-20) the list changed while up: stock's rows made again, the
+                                                 * cursor kept on its type; that move is no preview */
+        cur = *(volatile int *)(v + V_CURSOR);
+        ls_cur = cur;
+        ls_due = 0;
     }
     if (ls_again) {                             /* a YES that left it open (a new row picked): the new baseline */
         ls_again = 0;
@@ -598,8 +793,17 @@ void msel_poll(void)
         ls_due = 0;
     } else if (cur != ls_cur) {
         ls_cur = cur;
-        ls_due = live_on();
-        ls_when = now + REST;
+        if (!page) {                            /* (the box about the machine the cursor rested on goes with it) */
+            extern void lou_note_off(int t);
+            lou_note_off(*(volatile int *)(v + V_TYPE));
+        }
+        if (ls_users(now)) {
+            ls_due = live_on();
+            ls_when = now + REST;
+        } else {                                /* stock's own move: no preview, and none pending */
+            ls_due = 0;
+            ls_stock_moves++;
+        }
     }
     if (ls_due && (int)(now - ls_when) >= 0)
         ls_commit(v);
@@ -653,6 +857,20 @@ static int fp_track(void)
 static u32 fp_model(void)
 {
     return TRK_CUR() + 0xF4u;
+}
+
+/* (2.0, plugins.md 7: "FUNC + G's filter popup", 2026-12-12) the list in the two columns, as FILTER SEL and FILTER 2 SEL:
+ * the lamps left (the cursor's inverted), the cursor lamp's entries right, the track's own type a dot; the title bar
+ * LABEL and the place ("3/13"). popup.c wpop_draw's list the user moves (ARG: fp_open, 1 FLT1, 2 FLT2) */
+void msel_fp_draw(void *c, const char *label, int n, int at, int arg)
+{
+    if (arg == 2)
+        ml_draw(c, msel_f2rows, MSEL_F2ROWS, msel_f2name, msel_f2icon, at, f2_sel_row(fp_track()), &msel_f2set);
+    else
+        ml_draw(c, msel_frows, MSEL_FROWS, msel_fname, msel_ficon, at, FILTER_GET(fp_model(), fp_track()), &msel_fset);
+    fill(c, 0, 0, 127, 6, 0);
+    D_TEXT(c, (const void *)F_TITLE, 62, 58, 2, "%.6s %d/%d", label, at + 1, n);
+    D_BADGE(c, 0, 57, 127, 63, -1);
 }
 
 static int fp_due __attribute__((section(".data"))) = 0;      /* LIVE SELECT: a commit waiting for the rest */
@@ -832,7 +1050,7 @@ extern u32 smp_key_seq, smp_ui_seq;             /* rec.c: a key's order (the kno
 int isel_open __attribute__((section(".data"))) = 0;      /* the checks read these three */
 int isel_slot __attribute__((section(".data"))) = 0;      /* 0, 1: INSERT 1, 2 */
 static int is_track __attribute__((section(".data"))) = 0;
-int isel_at __attribute__((section(".data"))) = 0;        /* the cursor's row of msel_irows */
+int isel_at __attribute__((section(".data"))) = 0;        /* the cursor's row of irows_now */
 static int is_due __attribute__((section(".data"))) = 0;      /* LIVE SELECT: a pick waiting for the rest */
 static int is_live __attribute__((section(".data"))) = 0;     /* LIVE SELECT: a pick since it opened (a close puts back) */
 static u32 is_when __attribute__((section(".data"))) = 0;
@@ -840,10 +1058,17 @@ static u32 is_eat __attribute__((section(".data"))) = 0;      /* keys taken: the
 u32 isel_opens __attribute__((section(".data"))) = 0;         /* the checks read these */
 u32 isel_picks __attribute__((section(".data"))) = 0;
 
+/* (2026-12-19, lou.c lou_poll) LIVE SELECT: the cursor of MACHINE SEL or INSERT SEL has moved and its row is not picked yet */
+int msel_moving(void)
+{
+    return (ls_due && view() != 0u) || (is_due && isel_open);
+}
+
 static int is_row_of(int type)
 {
-    for (int i = 0; i < MSEL_IROWS; i++)
-        if (msel_irows[i] == type)
+    irows_build(ins_isel_type(isel_slot));
+    for (int i = 0; i < irows_n; i++)
+        if (irows_now[i] == type)
             return i;
     return 0;
 }
@@ -860,7 +1085,9 @@ int isel_up(void)
 void isel_draw(void *c)
 {
     title(c, "INSERT %d \x9b TRACK %d", isel_slot + 1, is_track + 1);
-    sel_draw(c, msel_irows, MSEL_IROWS, msel_iname, msel_iicon, isel_at, ins_isel_type(isel_slot), isel_slot, 1);
+    irows_build(ins_isel_type(isel_slot));
+    sel_draw(c, msel_irows_now(), irows_n, iname_now, ICONS_NOW, isel_at, ins_isel_type(isel_slot), isel_slot, 1,
+             &msel_iset);
 }
 
 static void is_dirty(void)
@@ -871,7 +1098,7 @@ static void is_dirty(void)
 static void is_pick(void)                       /* the cursor's type, if it is not the slot's already */
 {
     is_due = 0;
-    int type = msel_irows[isel_at];
+    int type = isel_at >= 0 && isel_at < irows_n ? irows_now[isel_at] : 0;
     if (type != ins_isel_type(isel_slot)) {
         ins_isel_pick(isel_slot, type);
         isel_picks++;
@@ -925,7 +1152,7 @@ static void is_move(int d)                      /* the cursor D rows on, stoppin
 {
     int was = isel_at;
     isel_at += d;
-    isel_at = isel_at < 0 ? 0 : isel_at >= MSEL_IROWS ? MSEL_IROWS - 1 : isel_at;
+    isel_at = isel_at < 0 ? 0 : isel_at >= irows_n ? irows_n - 1 : isel_at;
     if (isel_at != was) {
         is_due = live_on();
         is_when = ls_mono + REST;
@@ -967,6 +1194,12 @@ static u32 is_bit(u32 code)
            : code == K_RIGHT ? 32u : code >= K_ENC_A && code < K_ENC_A + 8u ? 64u << (code - K_ENC_A) : 0u;
 }
 
+static int is_step(u32 code, int func_held)    /* UP / DOWN: a row; with FUNC (2.0, mlamp.c) to the next lamp's first */
+{
+    int d = code == K_UP ? -1 : 1;
+    return func_held ? ml_jump(irows_now, irows_n, isel_at, &msel_iset, d) - isel_at : d;
+}
+
 /* from flt_pop, every item: -> 1 when the item is INSERT SEL's (dropped) */
 static int isel_item(const u8 *it, u32 code, int down, int func_held)
 {
@@ -1005,7 +1238,7 @@ static int isel_item(const u8 *it, u32 code, int down, int func_held)
     }
     if (is_eat & b) {                           /* a held key's repeat: UP / DOWN step on */
         if (code == K_UP || code == K_DOWN)
-            is_move(code == K_UP ? -1 : 1);
+            is_move(is_step(code, func_held));
         return 1;
     }
     if (!b) {
@@ -1014,7 +1247,7 @@ static int isel_item(const u8 *it, u32 code, int down, int func_held)
     }
     is_eat |= b;
     if (code == K_UP || code == K_DOWN)
-        is_move(code == K_UP ? -1 : 1);
+        is_move(is_step(code, func_held));
     else if (code == K_LEFT || code == K_RIGHT)
         is_page(code == K_RIGHT);
     else if (code == K_YES || code == K_NO)
@@ -1062,7 +1295,8 @@ static int f2s_up(void)
 static void f2s_draw(void *c)
 {
     title(c, "FILTER 2 SEL \x9b TRACK %d", f2s_track + 1, 0);
-    sel_draw(c, msel_f2rows, MSEL_F2ROWS, msel_f2name, msel_f2icon, f2sel_at, f2_sel_row(f2s_track), 2, 3);
+    sel_draw(c, msel_f2rows, MSEL_F2ROWS, msel_f2name, msel_f2icon, f2sel_at, f2_sel_row(f2s_track), 2, 3,
+             &msel_f2set);
 }
 
 static void f2s_open_now(u32 v)
@@ -1124,6 +1358,12 @@ static u32 f2s_bit(u32 code)
            : code == K_RIGHT ? 32u : 0u;
 }
 
+static int f2s_step(u32 code, int func_held)   /* UP / DOWN: a row; with FUNC (2.0, mlamp.c) to the next lamp's first */
+{
+    int d = code == K_UP ? -1 : 1;
+    return func_held ? ml_jump(msel_f2rows, MSEL_F2ROWS, f2sel_at, &msel_f2set, d) - f2sel_at : d;
+}
+
 /* from flt_pop, every item: -> 1 when the item is FILTER 2 SEL's (dropped) */
 static int f2s_item(const u8 *it, u32 code, int down, int func_held)
 {
@@ -1159,7 +1399,7 @@ static int f2s_item(const u8 *it, u32 code, int down, int func_held)
     }
     if (f2s_eat & b) {                          /* a held key's repeat: UP / DOWN step on */
         if (code == K_UP || code == K_DOWN)
-            f2s_move(code == K_UP ? -1 : 1);
+            f2s_move(f2s_step(code, func_held));
         return 1;
     }
     if (!b) {
@@ -1188,8 +1428,22 @@ static int f2s_item(const u8 *it, u32 code, int down, int func_held)
     }
     f2s_eat |= b;
     if (code == K_UP || code == K_DOWN)
-        f2s_move(code == K_UP ? -1 : 1);
+        f2s_move(f2s_step(code, func_held));
     else if (code == K_LEFT)
         f2s_shut();
     return 1;                                   /* (RIGHT: the end, nothing) */
+}
+
+/* 90 WISHES EDIT (csrc/livectl/wedit.c): the track a DN2 list of ours or stock's is open on (MACHINE SEL with its pages, LIVE
+ * SELECT and FILTER 2 SEL; the FUNC + G filter list; INSERT SEL), else 0xFF: a host edit of that track waits (reason 12) */
+u32 msel_list_track(void)
+{
+    u32 v = view();
+    if (v)
+        return (u32)TRK_INDEX(*(volatile u32 *)(v + V_TRACK)) & 15u;
+    if (fp_open)
+        return (u32)fp_track() & 15u;
+    if (isel_open)
+        return (u32)is_track & 15u;
+    return 0xFFu;
 }

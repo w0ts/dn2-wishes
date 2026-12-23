@@ -1,0 +1,10 @@
+RIFT presets for the Digitone II (OS 1.12 with the Wishes firmware 2.0 and RIFT's lamps)
+
+RIFT's ten machines are by De-Pattern: https://github.com/De-Pattern/DN2-Rift, GNU Affero General Public License
+v3.0 (LICENSE, beside this file). These presets are offered under the same licence.
+
+Taken from De-Pattern's own patches:
+- FASCIA (FSC): the 31 patches of https://github.com/De-Pattern/rift-norns (AGPL-3.0). presets/README.md names those
+  whose settings were changed and how. Envelope, level, sends and octave around them are ours.
+- LIGATURE (LIG): its 13 factory patches, the PATCH knob of each preset.
+Every other preset (JNC, ORG, SLT, CTR, SPL, STA, CHR, CNT) is ours, made with RIFT's machines.

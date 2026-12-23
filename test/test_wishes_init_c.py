@@ -11,24 +11,18 @@ import subprocess
 
 import pytest
 
-from .test_wishes_c import HARNESS, HOST_H, SRC
+from .test_wishes_c import HARNESS, HOST_H, SRC, UNKNOWN, load_sound, save_sound, set_type, settle, type_of, wide_sound
+from .test_wishes_c import SOURCES as TABLE
 
-MT = SRC.parent / "mtdata"
-SOURCES = [SRC / "table.c", SRC / "tlv.c", SRC / "store.c", SRC / "init.c", MT / "record.c"]
-MEM_H = """
-extern const unsigned char *host_type(unsigned long a);
-#define WISH_MEM(a) host_type((unsigned long)(a))
-"""
+SOURCES = [*TABLE, SRC / "init.c"]
 BODY = """
-u8 host_type_byte;
 u32 host_body[6];
-const unsigned char *host_type(unsigned long a) { (void)a; return &host_type_byte; }
 void wish_sound_body(u32 sound, u32 name, u32 type, u32 filter)
 {
     host_body[0]++;
     host_body[1] = sound; host_body[2] = name; host_body[3] = type; host_body[4] = filter;
     host_body[5] = wish_find(sound) != 0;       /* the record still there while stock writes */
-    host_type_byte = (u8)type;
+    host_set_type(sound, type);
 }
 """
 SOUND, OTHER, NONE = 0x4210D0C0, 0x4210D0C0 + 1163, 0xFFFFFFFF
@@ -48,7 +42,7 @@ def lib(tmp_path_factory):
     if cc is None:
         pytest.skip("no host C compiler")
     d = tmp_path_factory.mktemp("wishinit")
-    (d / "host.h").write_text(HOST_H + MEM_H)
+    (d / "host.h").write_text(HOST_H)
     (d / "harness.c").write_text(HARNESS + BODY)
     out = d / "libwishinit.so"
     r = subprocess.run([cc, "-shared", "-fPIC", "-O1", "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-DWISH_HOST",
@@ -56,7 +50,10 @@ def lib(tmp_path_factory):
                        capture_output=True, text=True)
     if r.returncode:
         pytest.fail(r.stderr)
-    return ctypes.CDLL(str(out))
+    so = ctypes.CDLL(str(out))
+    so.wish_find.restype = ctypes.c_void_p
+    so.host_disk.restype = ctypes.POINTER(ctypes.c_uint8)
+    return so
 
 
 @pytest.fixture()
@@ -64,7 +61,8 @@ def w(lib):
     lib.host_erase()
     lib.host_reboot()
     lib.host_zero()
-    ctypes.c_uint8.in_dll(lib, "host_type_byte").value = 5
+    set_type(lib, SOUND, 5)
+    set_type(lib, OTHER, 5)
     ctypes.memset(ctypes.addressof((ctypes.c_uint32 * 6).in_dll(lib, "host_body")), 0, 24)
     return lib
 
@@ -116,4 +114,56 @@ def test_the_next_sound_is_left_alone(w):
 def test_a_sound_without_a_record_gets_none(w):
     w.wish_sound_init(SOUND, NONE, 5, 2)
     assert body(w)[0] == 1
+    assert not w.wish_find(SOUND)
+
+
+# -- a lamp's machine (2.0: wide.c) -----------------------------------------------------------------------------------------
+LAMP, GENIE = (0x3F7F, 1), 0x0019
+
+
+def a_wide_sound(w):
+    """a stored sound on LAMP's machine with routes, loaded -> its stored bytes"""
+    stored, _rec = wide_sound(w, *LAMP)
+    load_sound(w, SOUND, stored)
+    settle(w, 2)
+    put(w, SOUND, ROUTES, b"routes")
+    put(w, SOUND, GENIE, b"names")
+    return stored
+
+
+def test_an_init_keeps_a_lamps_machine_whose_lamp_is_not_in(w):
+    stored = a_wide_sound(w)
+    assert type_of(w, SOUND) == UNKNOWN
+    w.wish_sound_init(SOUND, NONE, UNKNOWN, 2)
+    assert get(w, SOUND, ROUTES) is None and get(w, SOUND, GENIE) == b"names"
+    put(w, SOUND, GENIE, b"")
+    assert save_sound(w, SOUND) == stored                       # its number and nothing else: the bytes it had at first
+    w.host_lamp(*LAMP)
+    w.wish_wide_poll()
+    assert save_sound(w, SOUND) == stored
+
+
+def test_an_init_keeps_a_lamps_machine_that_plays(w):
+    w.host_lamp(0x2000, 3)
+    w.host_lamp(*LAMP)
+    stored = a_wide_sound(w)
+    w.wish_wide_poll()
+    set_type(w, SOUND, 65)
+    w.wish_sound_init(SOUND, NONE, 65, 2)
+    assert get(w, SOUND, ROUTES) is None and get(w, SOUND, GENIE) == b"names"
+    put(w, SOUND, GENIE, b"")
+    assert save_sound(w, SOUND) == stored
+
+
+def test_an_init_before_the_record_is_read_keeps_the_machines_byte(w):
+    stored, _rec = wide_sound(w, *LAMP)
+    load_sound(w, SOUND, stored)
+    w.wish_sound_init(SOUND, NONE, UNKNOWN, 2)
+    assert save_sound(w, SOUND)[244] == stored[244]
+
+
+@pytest.mark.parametrize("kind", [NONE, 7])
+def test_another_machine_leaves_nothing_of_the_lamps(w, kind):
+    a_wide_sound(w)
+    w.wish_sound_init(SOUND, NONE, kind, 2)
     assert not w.wish_find(SOUND)

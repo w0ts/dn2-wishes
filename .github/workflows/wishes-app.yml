@@ -1,0 +1,174 @@
+# The Wishes app and plugin (app/) for a release: macOS (Apple silicon: app, VST3, AU, CLAP; signed and notarized) and Windows
+# (x64: app, VST3, CLAP; not signed), attached to the GitHub release of the same version.
+#
+# It starts with the same push as release.yml (a new releases/vX.Y.Z.md on main), from 2.0.0 on, and waits for that release to
+# exist. By hand (Actions > wishes-app > Run workflow): without a tag it only builds (the files are the run's artifacts), with
+# one it also attaches them to that release.
+# It runs on the organization's own Mac and Windows machines, so it never runs for a pull request. It uses no DN2 and runs no test.
+name: wishes-app
+
+on:
+  push:
+    branches: [main]
+    paths: ['releases/v*.md']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release to attach the files to (e.g. v2.0.0); empty = build only"
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wishes-app
+  cancel-in-progress: false
+
+jobs:
+  version:
+    if: github.repository == 'w0ts/dn2-wishes'
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      build: ${{ steps.tag.outputs.build }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - id: tag
+        env:
+          EVENT: ${{ github.event_name }}
+          WANTED: ${{ github.event.inputs.tag }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          version=$(tr -d '[:space:]' < VERSION)
+          if [ "$EVENT" = workflow_dispatch ]; then
+            tag="$WANTED"
+            build=true
+          else
+            if [ -z "$BEFORE" ] || [ "$BEFORE" = 0000000000000000000000000000000000000000 ]; then BEFORE="$GITHUB_SHA~1"; fi
+            # a release file this push added for the version in VERSION, from 2.0.0 on; a test build (-tN) has no app of its own
+            tag=""
+            added=$(git diff --name-only --diff-filter=A "$BEFORE" "$GITHUB_SHA" -- "releases/v$version.md")
+            if [ -n "$added" ] && [ "${version%%.*}" -ge 2 ]; then
+              tag="v$version"
+            fi
+            build=$([ -n "$tag" ] && echo true || echo false)
+          fi
+          if [ -n "$tag" ] && [ "$tag" != "v$version" ]; then
+            echo "::error::$tag is not the version in VERSION ($version)"
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+
+  macos:
+    needs: version
+    if: needs.version.outputs.build == 'true'
+    runs-on: [self-hosted, macOS]
+    timeout-minutes: 90
+    env:
+      # someone works on that Mac
+      CARGO_BUILD_JOBS: 6
+    steps:
+      - uses: actions/checkout@v5
+      - name: Tools
+        run: |
+          echo /opt/homebrew/bin >> "$GITHUB_PATH"
+          PATH="/opt/homebrew/bin:$PATH"
+          for t in cargo cmake ninja; do command -v "$t" || { echo "::error::no $t on this Mac"; exit 1; }; done
+      - name: Signing keychain
+        env:
+          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          MACOS_CERTIFICATE_PWD: ${{ secrets.MACOS_CERTIFICATE_PWD }}
+        run: app/packaging/keychain.sh import >> "$GITHUB_ENV"
+      - name: Build, sign, notarize
+        env:
+          DEVELOPER_ID_APP: ${{ secrets.DEVELOPER_ID_APP }}
+          NOTARY_APPLE_ID: ${{ secrets.NOTARY_APPLE_ID }}
+          NOTARY_TEAM_ID: ${{ secrets.NOTARY_TEAM_ID }}
+          NOTARY_PASSWORD: ${{ secrets.NOTARY_PASSWORD }}
+        run: |
+          for s in DEVELOPER_ID_APP NOTARY_APPLE_ID NOTARY_TEAM_ID NOTARY_PASSWORD; do
+            [ -n "${!s}" ] || { echo "::error::the secret $s is missing: a release is never sent out unsigned"; exit 1; }
+          done
+          nice -n 19 app/packaging/macos.sh
+      - name: Remove the signing keychain
+        if: always()
+        run: app/packaging/keychain.sh remove
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: app/target/release-macos/*
+          if-no-files-found: error
+
+  windows:
+    needs: version
+    if: needs.version.outputs.build == 'true'
+    runs-on: [self-hosted, Windows]
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      # the runner's own Rust, installed once in its tool cache (as w0ts/Fades does)
+      - name: Rust
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:RUNNER_TOOL_CACHE 'rust'
+          $env:RUSTUP_HOME = Join-Path $root 'rustup'
+          $env:CARGO_HOME = Join-Path $root 'cargo'
+          $bin = Join-Path $env:CARGO_HOME 'bin'
+          if (-not (Test-Path (Join-Path $bin 'rustup.exe'))) {
+            $url = 'https://static.rust-lang.org/rustup/dist/x86_64-pc-windows-msvc/rustup-init.exe'
+            $init = Join-Path $env:RUNNER_TEMP 'rustup-init.exe'
+            Invoke-WebRequest $url -OutFile $init
+            Invoke-WebRequest "$url.sha256" -OutFile "$init.sha256"
+            $expected = ((Get-Content -Raw "$init.sha256").Trim() -split '\s+')[0]
+            if ((Get-FileHash $init -Algorithm SHA256).Hash -ne $expected) { throw 'rustup-init.exe does not match its checksum' }
+            & $init -y --no-modify-path --profile minimal --default-toolchain none
+            if ($LASTEXITCODE -ne 0) { throw "rustup-init failed: $LASTEXITCODE" }
+          }
+          "RUSTUP_HOME=$env:RUSTUP_HOME" >> $env:GITHUB_ENV
+          "CARGO_HOME=$env:CARGO_HOME" >> $env:GITHUB_ENV
+          Add-Content $env:GITHUB_PATH $bin
+          & (Join-Path $bin 'rustup.exe') toolchain install stable --profile minimal --no-self-update
+          if ($LASTEXITCODE -ne 0) { throw "no Rust toolchain: $LASTEXITCODE" }
+          "RUSTUP_TOOLCHAIN=stable" >> $env:GITHUB_ENV
+      - name: Build
+        shell: pwsh
+        run: app\packaging\windows.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: app/target/release-windows/*
+          if-no-files-found: error
+
+  attach:
+    needs: [version, macos, windows]
+    if: needs.version.outputs.tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: files
+          merge-multiple: true
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          (cd files && sha256sum -c ./*.sha256)
+          # one name for every version as well, so the site's Overbridge page can link to releases/latest/download/
+          cp files/Wishes-*-macos-arm64.dmg files/Wishes-macos-arm64.dmg
+          cp files/Wishes-*-windows-x64.zip files/Wishes-windows-x64.zip
+          for _ in $(seq 20); do
+            if gh release view "$TAG" > /dev/null 2>&1; then
+              gh release upload "$TAG" files/* --clobber
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "::error::no release $TAG to attach the files to"
+          exit 1

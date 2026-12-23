@@ -1,22 +1,23 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""ANALOG2: two band-limited oscillators, a swarm of copies of the first, hard sync, noise, drive
-and ANALOG 2's filters (SVF, LADR, OTA, DIOD, MS20 x LP12 LP24 BP HP NOTCH), ported from Optimist
-(GPL-3.0-only, firmware/src/engines/analog/eng_analog.c, eng_analog2.c and a2_models.c), as a
-Monomachine-style machine (THIRD-PARTY.md). The filters are dnfw.engines.analog2.filters.models, the filter machines'.
+"""ANALOG2: two band-limited oscillators, a swarm of copies of the first, hard sync, noise and drive, ported from
+Optimist (GPL-3.0-only, firmware/src/engines/analog/eng_analog.c, eng_analog2.c), as a Monomachine-style machine
+(THIRD-PARTY.md). No filter of its own since 2026-12-20 (the User): its voice goes to the track's FILTER 1 and
+FILTER 2, whose ANALOG types are the same five models (dnfw.engines.analog2.filters, the filter machines; until
+then the voice also ran one of them itself, FLT2 / CUT / RES / KTR).
 
 One voice a track at 44.1 kHz (PERC's stream, Optimist's own rate), Optimist's 32-sample block as
 the DN2's (its control in `pitch`, once a block; two 16-sample halves). A half: the swarm's copies
-of osc 1, osc 1, osc 2 (free, or hard-synced to osc 1), noise, drive, the filter, x 2 (Optimist's
+of osc 1, osc 1, osc 2 (free, or hard-synced to osc 1), noise, drive, x 2 (Optimist's
 soft knee at 16000/32768 is gone since 2026-11-21: no limiter). Levels as Optimist's "half scale": 1.0 is its 32768, so one oscillator at MIX 0
 plays +-1.0 out (the square +-0.5, Optimist's).
 
 Parameters (page 1, knob / 128): WAVE (SAW SQR TRI SIN PWM: knob x 5 >> 7), DTN (osc 2's detune,
-cents, Optimist's det_inc), MIX (osc 1 -> osc 2), NOIS, CUT, RES, DRV, KTR (Optimist's KTR, the
-cutoff + KTR (note - 60) / 256 CUT units). Page 2 (`core.page2`, q0..q6 as 0..1; a choice is
+cents, Optimist's det_inc), MIX (osc 1 -> osc 2), NOIS, DRV (the 5th, 6th and 8th records, CUT RES KTR until
+2026-12-20, are read by nothing). Page 2 (`core.page2`, q0..q7 as 0..1; a choice is
 min(n - 1, trunc(q n))): q0 SWRM (0..6 copies, 0 off), q1 SEMI (-24..+24 st, osc 2's interval),
 q2 SDTN (the copies' spread, q x 127), q3 SYNC (ON for q >= 0.5), q4 WAV2 (=1 SAW SQR TRI SIN
 PWM; 0 osc 1's), q5 DRFT (round(q x 127): Optimist's DRFT, 0 restarts the phases on a trig),
-q6 FLT2 (model x 5 + mode, 25 choices: SVF LP12 .. MS20 NOTCH; 0 SVF LP12, ANALOG's), q7 WDTH (2026-11-11, TYPE's
+q6 unused (FLT2 until 2026-12-20), q7 WDTH (2026-11-11, TYPE's
 record: the copies' stereo width, 0 mono).
 Page 3 (2026-11-11, `core.page3`): r0 GLID, r1 GLTY (OFF RATE TIME), DRONE's mono legato glide on the
 oscillators (dnfw.engines.analog2.a2glide); OFF is its record's stock default, so older tracks play as before.
@@ -36,26 +37,20 @@ Against Optimist:
   sample before the wrap (the C's segments do it on b[i - 1] or at the block's end), the restart
   and its post-correction on the next. A trig that restarts the phases restarts osc 2 there too
   (the C finds osc 1's wrap at sample 0).
-- The filters are the a2f port's (dnfw.engines.analog2.filters.models: float, its own approximations; ref.py lists
-  them): the SVF ramps its coefficients from the last half's cutoff, the models are set at each
-  half's end (a2_filter, a2m_block). The model's states are cleared when FLT changes model.
-- No ENV2, no m->shape / m->cutoff / OSC2 / SDTN modulation (the DN2's LFOs and envelopes move
+- No filter (2026-12-20; the track's FILTER 1 / FILTER 2 instead). No ENV2, no m->shape / m->cutoff / OSC2 / SDTN modulation (the DN2's LFOs and envelopes move
   the knobs); with SYNC, SEMI moves osc 2 (the sync interval). No FLT B.
 - The swarm's CPU cap is a constant (MAX_COPIES; Optimist's voices_busy cap has no DN2 source).
 - A trig: with DRFT 0 the phases restart (osc 1 and the spread at 0, osc 2 a quarter turn on),
-  free otherwise; the filter's states and last cutoff go on (Optimist's retrigger keeps them).
+  free otherwise.
 
 WDTH (2026-11-11, the User: "a stereo spread of voices"): with copies and WDTH > 0, the copies go left (+1 -2 +3,
 SIDE_OF) and right (-1 +2 -3), osc 1 and 2 in the middle. The mid is the same sum as with WDTH 0 (to float rounding:
-the copies are summed right, then left); the side L - R of the copies runs through a linear SVF (2026-11-21, the
-User's pick for speed, _side12: one stage, two for LP24, the mode's SVF mix, this half's cutoff, RES's damping, the SVF's knees, the
-level of the chosen model's passband; its states S_Z2, S_Z2 + 1; before, a second copy of the chosen filter), x 2 WDTH (the output's 2 x; DRV not on the side), into the slot's side block (DRONE's BEAT's,
+the copies are summed right, then left); the side L - R of the copies (2026-12-20: unfiltered, as the mid; until then
+through a linear SVF that followed the voice's own filter), x 2 WDTH (the output's 2 x; DRV not on the side), into the slot's side block (DRONE's BEAT's,
 dnfw.inserts.post.beat: added after the pan as L += g s, R -= g s, g the chain's gain on the mid). WDTH 0 or no copies
-writes nothing: output bit-identical to before. Cost (model steps a block, 6 copies, sync, DRV): +2.7k (SVF) .. +4.8k
-(MS20); on the runner's memory clock +4.0k .. +6.2k cycles.
+writes nothing: output bit-identical to before.
 
-The filters' words and mix tables (`ctx`): the words in the render scratch's XB (SID's phases,
-free since 2026-11-08), the tables (`table_words`, not zeros) read from the A2 filter pass's own copy in L1
+The filters' KC table (`ctx`: the sine's and the drive's constants), read from the A2 filter pass's own copy in L1
 (`tables_at`: dnfw.engines.analog2.filters.program.TABLES, the same floats; 2026-11-21, DSP room: the second copy
 the upload carried at TABLES_OFF in the Monomachine's L2 scratch is gone, -436 B of section 7).
 """
@@ -71,30 +66,35 @@ from .filters import models as M
 from ...perc.dsl import Prog
 
 NAME, ID = "ANALOG2", 68
-PNAMES = ("WAVE", "DTN", "MIX", "NOIS", "CUT", "RES", "DRV", "KTR")
-DEFAULTS = (0, 10, 64, 0, 90, 30, 0, 64)         # Optimist's ANALOG defaults
-PNAMES2 = ("SWRM", "SEMI", "SDTN", "SYNC", "WAV2", "DRFT", "FLT2", "WDTH")
+# 2026-12-20 (the User: "PARA sum x0.75"): a PARA chord (its notes summed at full level, no filter of its own since that
+# day) reached 4.91 in the SHARC runner (8 notes), over its 4.0; its leader's output x 0.75 (_out). A chord of one, PARA OFF:
+# as before. (dsp-load/paraphonic-onevoice.md 17)
+PARA_SUM_GAIN = 0.75
+# 2026-12-20 (the User): no filter of its own. CUT, RES, KTR (page 1's 5th, 6th, 8th) and FLT2 (page 2's 7th) are gone:
+# their records stay where they were ("---", read by nothing), so a sound saved with them loads and plays, its values
+# ignored; the track's FILTER 1 and FILTER 2 filter the voice (their ANALOG types are the same five models)
+PNAMES = ("WAVE", "DTN", "MIX", "NOIS", "---", "---", "DRV", "---")
+DEFAULTS = (0, 10, 64, 0, 0, 0, 0, 0)            # Optimist's ANALOG defaults (the unused records 0)
+PNAMES2 = ("SWRM", "SEMI", "SDTN", "SYNC", "WAV2", "DRFT", "---", "WDTH")
 # page 2's start as knobs 0..127 (dnfw.waverider.pages mnm_default: perc.live.knob_word; q ~ knob / 127):
-# Optimist's SWRM 0, SEMI 0, SDTN 34, SYNC OFF, WAV2 =1, DRFT 0, FLT SVF LP12; WDTH 0 (2026-11-11: mono, as before)
+# Optimist's SWRM 0, SEMI 0, SDTN 34, SYNC OFF, WAV2 =1, DRFT 0; WDTH 0 (2026-11-11: mono, as before)
 DEFAULTS2 = (0, 64, 34, 0, 0, 0, 0, 0)
 # 2026-11-11: page 3, the glide (dnfw.engines.analog2.a2glide). MACHINE SEL starts it OFF, GLID at Optimist's SLIDE_T (TIME_MS
 # index 54, ~50 ms), so RATE or TIME glides at once
 PNAMES3 = ("GLID", "GLTY")
 DEFAULTS3 = (54, 0)
-# 2026-11-11 (the User: spread next to the swarm count; the filter type, FLT2 (ANALOG 2's own filter, not the
-# DN2's), beside CUT and RES; osc 2's SEMI beside WAV2): where each control is drawn, page by page, knobs A..H.
-# Display only: a control keeps its record wherever it is drawn (dnfw.waverider.pages mnm_order), so old tracks
-# keep their values. None: an empty knob
-LAYOUT = (("WAVE", "DTN", "MIX", "NOIS", "FLT2", "CUT", "RES", "KTR"),
+# 2026-11-11 (the User: spread next to the swarm count; osc 2's SEMI beside WAV2): where each control is drawn, page
+# by page, knobs A..H. Display only: a control keeps its record wherever it is drawn (dnfw.waverider.pages mnm_order),
+# so old tracks keep their values. None: an empty knob (2026-12-20: page 1's E..H, the filter's, empty)
+LAYOUT = (("WAVE", "DTN", "MIX", "NOIS", None, None, None, None),
           ("SWRM", "SDTN", "DRFT", "SYNC", "WAV2", "SEMI", "DRV", "WDTH"),
           ("GLID", "GLTY"))
 WAVES = ("SAW", "SQR", "TRI", "SIN", "PWM")
 WAVES2 = ("=1",) + WAVES
-FLTS = tuple(f"{m} {md}" for m in M.MODELS for md in M.MODES)
 
 MAX_COPIES = 6                                   # the swarm's cap (a constant: no voices_busy here)
-# the filter models emitted (the SVF always); a FLT choice of a model left out plays the SVF in its
-# mode (Optimist's "a model not built: the SVF")
+# the filters' KC table (the sine's and the drive's constants) is read from the A2 filter pass's copy (ctx), laid out
+# for these models
 FILTER_MODELS = M.MODELS
 TABLES_OFF = 0x3200                              # (until 2026-11-21) the mix tables in the Monomachine L2 scratch:
                                                  # +0x3200..+0x33A8 there is free now (tables_at)
@@ -105,7 +105,6 @@ COPY_AT = (1, -1, 2, -2, 3, -3)
 GC = 80 * 258                                    # A2_SWARM_GC: the copies' level, Q15
 SDTN_K = 60 * 2367 * 16 / (127 * 3 * 1000)      # dinc's factor a SDTN unit
 TOP15 = 32767.0 / 32768.0                        # softclip's and the sine's top
-NONE = -1.0                                      # no last cutoff (a fresh voice)
 HALF = 0x80000000
 # sin(pi u) / (u (1 - u^2)) in u^2 (fitted, 3e-7), with the sine's sign and TOP15 folded in
 SIN_Q = tuple(-c * TOP15 for c in (3.14159230309089, -2.0260895597297144, 0.5237673445980027,
@@ -123,8 +122,10 @@ N0 = (-1.0, -0.5, -1.0, 0.0)                     # a wave at phase 0 (SAW SQR TR
 HN = (-2.0, -1.0, 0.0, 0.0)                      # its own BLEP's view of a restart (a2_sync's hn)
 
 # state (slot words S0..)
+# (S_LC, S_MDL, S_Z..S_Z + 3, the D_GS..D_MODEL words and S_Z2..S_Z2 + 3: the filter's until 2026-12-20, unused; kept
+# so every other word stays where it was)
 (S_Q0, S_Q1, S_SPR, S_NST, S_DRF, S_LC, S_MDL, S_SP, S_ST, S_FW, S_POST, S_V) = range(12)
-S_Z = 12                                         # the filter's 4 states
+S_Z = 12
 K_A, K_C = 16, 23                                # the copies' steps and phases (osc 1 at 0), 7 each
 S_END = 30
 # per block (pitch -> the halves)
@@ -133,7 +134,7 @@ S_END = 30
 D_END = S_END + 25
 GW = G.Words(D_END)                              # the glide's words (2026-11-11), up to GW.END
 # 2026-11-11, WDTH (the User: "a stereo spread of voices", option A): the copies' sides (K_S + k, k 1..6: +1 left,
-# -1 right), the side's filter states, D_WID 2 x WDTH while the side is on (copies and WDTH > 0; else 0), D_SEL the
+# -1 right), the side's filter states (unused since 2026-12-20), D_WID 2 x WDTH while the side is on (copies and WDTH > 0; else 0), D_SEL the
 # job pass's side (0 every job)
 SIDE_OF = (1, -1, -1, 1, 1, -1)                  # copy k's side: left the copies at +1 -2 +3, right -1 +2 -3
 K_S = GW.END
@@ -222,8 +223,6 @@ def init(p: Prog, L: C.Layout) -> None:
     _sv(p, S_Q1, 0)
     p.iconst(0, 0x1234567)
     _sv(p, S_NST, 0)
-    p.fconst(0, NONE)
-    _sv(p, S_LC, 0)
 
 
 def _drift_amount(p: Prog, L: C.Layout, d: int) -> None:
@@ -404,67 +403,12 @@ def _waves(p: Prog, L: C.Layout) -> None:
     _sv(p, D_SYNC, 1)
 
 
-def _filter_ctl(p: Prog, L: C.Layout) -> None:
-    """D_GS, D_GA, D_GB (g at the last block's cutoff, halfway, this one's), D_RES, D_MODE,
-    D_MODEL; a model change clears the states."""
-    C.par(p, 0, 4)
-    _k(p, 0, 0, "*", 128.0)
-    C.vw(p, 1, "pitch")
-    _k(p, 1, 1, "+", -60.0)
-    C.par(p, 2, 7)
-    p.fop(1, 1, "*", 2)
-    _k(p, 1, 1, "*", 128.0 / 256.0)
-    p.fop(0, 0, "+", 1)
-    _k(p, 0, 0, "MAX", 0.0)
-    _k(p, 0, 0, "MIN", 127.0)                    # cut
-    _ld(p, 1, S_LC)
-    p.fconst(12, 0.0)
-    p.if_(1, "LT", 12, lambda: p.fpass(1, 0))    # c0
-    _sv(p, S_LC, 0)
-    p.fop(2, 1, "+", 0)
-    _k(p, 2, 2, "*", 0.5)                        # halfway
-    for c, w in ((1, D_GS), (2, D_GA), (0, D_GB)):
-        p.fpass(15, c)
-        M.g_of(p)
-        _sv(p, w, 15)
-    C.par(p, 0, 5)
-    _k(p, 0, 0, "*", 128.0)
-    _sv(p, D_RES, 0)
-    C.page2(p, L, 0, 6)
-    _choice(p, 1, 0, 25)
-    _k(p, 0, 0, "*", 5.0)
-    p.trunc(2, 0)
-    p.iconst(12, 4)
-    p.iop(2, 2, "MIN", 12)                       # the model
-    p.lsh(12, 2, 2)
-    p.iop(3, 12, "+", 2)                         # 5 x the model
-    p.iop(1, 1, "-", 3)                          # the mode
-    for k, m in enumerate(M.MODELS):
-        if m not in FILTER_MODELS:
-            p.iconst(12, k)
-            p.if_(2, "EQ", 12, lambda: p.iconst(2, M.SVF), kind="i")
-    _sv(p, D_MODE, 1)
-    _sv(p, D_MODEL, 2)
-    p.iconst(12, 1)
-    p.iop(2, 12, "+", 2)
-    _ld(p, 3, S_MDL)
-
-    def change():
-        _sv(p, S_MDL, 2)
-        p.fconst(0, 0.0)
-        for k in range(4):
-            _sv(p, S_Z + k, 0)
-            _sv(p, S_Z2 + k, 0)
-    p.if_(2, "NE", 3, change, kind="i")
-
-
 def pitch(p: Prog, L: C.Layout) -> None:
     """The block's control: the increments (DTN, SEMI, DRFT), the swarm's spread, the gains,
     the waves, the filter's cutoffs and choice."""
     G.pitch(p, L, GW)                            # 2026-11-11: the glide's pitch, GW.CUR
     _waves(p, L)
     _gains(p, L)
-    _filter_ctl(p, L)
     _ld(p, 15, GW.CUR)
     _k(p, 15, 15, "+", -69.0)
     _inc(p)
@@ -1189,246 +1133,22 @@ def _drive2(p: Prog) -> None:
     p.stpost(0, 2)
 
 
-def _filter(p: Prog, L: C.Layout) -> None:
-    """the filter (dnfw.engines.analog2.filters.models) in place over b: its words from the block's, the states at
-    S_Z (cleared past 1e4 or NaN, as a2m_block); I3 kept round it (the models clobber it). (The WDTH side: _side12.)"""
-    X = ctx(L)
-    W = L.W
-    z = S_Z
-    for src, w in ((D_GS, "gs"), (D_GA, "ge"), (D_RES, "res"), (D_MODE, "mode"), (D_MODEL, "model")):
-        _ld(p, 0, src)
-        p.st(X.C[w], 0)
-    _ld(p, 0, D_GA)                              # the next half ramps on from here
-    _sv(p, D_GS, 0)
-    _ld(p, 0, D_GB)
-    _sv(p, D_GA, 0)
-    p.ld(0, W[WN["bv"]])
-    p.st(X.C["buf"], 0)
-    b3 = p.ibias.get(3)                          # the voice's I3 bias (shrink), put back with it below
-    _ri(p, 0, "I3")
-    p.st(W[WN["i3"]], 0)
-    p.iconst(12, p.ioff(3, 4 * (C.K.S0 + z)))
-    p.iop(0, 12, "+", 0)
-    p.st(X.C["zp"], 0)
-    p.iconst(9, 0)
-    for k in range(4):
-        _ld(p, 0, z + k)
-        p.iconst(12, 0x7FFFFFFF)
-        p.iop(0, 0, "AND", 12)
-        p.iconst(12, 0x461C4000)                 # 1e4
-        p.if_(0, "GE", 12, lambda: p.iconst(9, 1), kind="i")
-
-    def clear():
-        p.iconst(0, 0)
-        for k in range(4):
-            _sv(p, z + k, 0)
-    p.ifz(9, "NE", clear)
-    M.half(p, X)
-    p.ld(0, W[WN["i3"]])
-    p.seti(3, 0, bias=b3)                        # the models point I3 at their own tables: the voice's biased one back
-
-
-SIDE12_KNEE = True                               # the knees on the side's states (the User's ask; on the peak grid they never
-                                                 # engage, and they cost 512 a block: False drops them)
-SIDE12_DBP = (0.15, 0.95)                        # DIOD BP's side level at RES 0 and 127 (linear between)
-SIDE12_KMIN = 0.1                                # the side's least damping: bounded at RES 127
-# LADR, OTA, DIOD at low RES: the side's level x min(1, LOW0 + LOWK RES) (1 from RES 25). Their filters are not the
-# side's SVF, so the side's phase against the mid differs; at RES 0 .. 15 that alone put B's stereo peak up to
-# +0.6 dB above A's (DIOD LP24 RES 5) though the side was not louder. The trims a CUT sweep needed (peak grid,
-# 2026-11-21): LADR 0.835 / 0.975 / 0.995 at RES 0 / 5 / 10, OTA 0.83 / 0.96 / 1, DIOD 0.91 / 0.88 / 0.905 / 0.97
-# at RES 0 / 5 / 10 / 15, 1 from RES 20; this line stays under all of them
-SIDE12_LOW0, SIDE12_LOWK = 0.80, 0.008
-# every model: the side at 0.97 of the level above (-0.26 dB). On the full peak grid (every model x mode x RES x DRV,
-# 2026-11-21) B's stereo peak still rose above A's by up to +0.035 dB (MS20 LP24), +0.005 (SVF): the side's filter runs
-# on the half's end cutoff, the model's on its ramp. The trims needed were 0.99 at the least; B's peak is convex in the
-# side's level and at level 0 is the mid's (never above A's), so any level under the needed trim keeps B under A
-SIDE12_LEVEL = 0.97
-# LADR, OTA, DIOD's LP24 DC gain against RES / 100 (0..1), degree 4, fitted on ref.py's models
-# (RES 0..100 by 5; within 0.21, 0.04, 0.44 dB); SVF and MS20 pass DC at 1
-SIDE12_DC = ((0.99007, -2.99361, 5.73099, -5.59232, 2.08664),
-             (0.99593, -1.40077, 2.58044, -2.46765, 0.91043),
-             (0.95682, -2.08525, 8.17025, -9.73937, 4.07121))
-
-
-def _side_knee(p: Prog, r: int, lim: float) -> None:
-    """Fr past +-lim (|Fr| in F15, lim in F12): lim + lim tanh((|Fr| - lim) / lim), its sign kept, as the SVF stage's
-    knee (filters.models _svf_stage over); squashed by 1 dB or more lights the voice's clip. Clobbers F10, F12-F15."""
-    p.fpass(10, 15)
-    p.fop(15, 15, "-", 12)
-    if lim != 1.0:
-        p.fconst(12, 1.0 / lim)
-        p.fop(15, 15, "*", 12)
-    p.fconst(12, 2.0)
-    p.fop(15, 15, "MIN", 12)
-    M.tanh(p)
-    if lim != 1.0:
-        p.fop(15, 15, "+", 15)
-    p.fconst(12, lim)
-    p.fop(15, 12, "+", 15)
-    p.fconst(12, 1.122)
-    p.fop(12, 15, "*", 12)
-    M._clip(p, 12, "LT", 10)
-    p.fconst(12, 0.0)
-    p.if_(r, "LT", 12, lambda: p.fop(r, 12, "-", 15), lambda: p.fpass(r, 15))
-
-
-def _side12(p: Prog, L: C.Layout) -> None:
-    """the WDTH side through one linear SVF stage (12 dB, any model; LP24 two), the mode's SVF mix, at this
-    half's end cutoff (no ramp), RES's damping (not under SIDE12_KMIN), the SVF stage's knees on its states, the chosen
-    model's passband level at RES (SIDE12_DC; LADR, OTA, DIOD trimmed at low RES, SIDE12_LOW0); LP24 adds the SVF's second stage (K2ND, 24 dB, as the SVF's own LP24):
-    its states S_Z2 .. S_Z2 + 3"""
-    X = ctx(L)
-    W = L.W
-    for src, w in ((D_GA, "ge"), (D_RES, "res"), (D_MODE, "mode")):
-        _ld(p, 0, src)
-        p.st(X.C[w], 0)
-    p.iconst(9, 0)
-    for k in range(4):
-        _ld(p, 0, S_Z2 + k)
-        p.iconst(12, 0x7FFFFFFF)
-        p.iop(0, 0, "AND", 12)
-        p.iconst(12, 0x461C4000)                 # 1e4 (or NaN): cleared, as _filter
-        p.if_(0, "GE", 12, lambda: p.iconst(9, 1), kind="i")
-    p.ifz(9, "NE", lambda: (p.iconst(0, 0), [_sv(p, S_Z2 + k, 0) for k in range(4)]))
-    _ld(p, 1, S_Z2)
-    _ld(p, 2, S_Z2 + 1)
-    p.st(X.C["t1"], 1)
-    p.st(X.C["t2"], 2)
-    _ld(p, 0, D_RES)                             # the model's LP passband (DC) gain at RES, so the side keeps its level
-    _k(p, 0, 0, "MIN", 100.0)                    # (past 100 the models self-oscillate: held at 100's)
-    _k(p, 0, 0, "*", 0.01)
-    _ld(p, 1, D_MODEL)
-    p.fconst(2, SIDE12_LEVEL)                    # SVF, MS20: 1 (x SIDE12_LEVEL)
-
-    def horner(c):
-        p.fconst(2, c[-1])
-        for ck in c[-2::-1]:
-            p.fop(2, 2, "*", 0)
-            _k(p, 2, 2, "+", ck)
-    for mi, c in ((M.LADR, SIDE12_DC[0]), (M.OTA, SIDE12_DC[1]), (M.DIOD, SIDE12_DC[2])):
-        c = tuple(SIDE12_LEVEL * ck for ck in c)
-        p.iconst(12, mi)
-        p.if_(1, "EQ", 12, lambda c=c: horner(c), kind="i")
-
-    def diod_bp():                               # DIOD's BP is far quieter than the SVF's (grid: +15 dB at RES 0, +2.4 at
-        _ld(p, 0, D_RES)                         # 127 with the LP gain): its own level, SIDE12_DBP at RES 0 .. 127
-        _k(p, 0, 0, "MIN", 127.0)
-        _k(p, 0, 0, "*", SIDE12_LEVEL * (SIDE12_DBP[1] - SIDE12_DBP[0]) / 127.0)
-        _k(p, 2, 0, "+", SIDE12_LEVEL * SIDE12_DBP[0])
-    _ld(p, 3, D_MODE)
-    p.iconst(12, 2)
-    p.if_(3, "EQ", 12, lambda: (p.iconst(12, M.DIOD), p.if_(1, "EQ", 12, diod_bp, kind="i")), kind="i")
-
-    def low():                                   # LADR, OTA, DIOD: x min(1, LOW0 + LOWK RES) (SIDE12_LOW0)
-        _ld(p, 0, D_RES)
-        _k(p, 0, 0, "*", SIDE12_LOWK)
-        _k(p, 0, 0, "+", SIDE12_LOW0)
-        _k(p, 0, 0, "MIN", 1.0)
-        p.fop(2, 2, "*", 0)
-    p.iconst(12, M.SVF)
-    p.if_(1, "NE", 12, lambda: (p.iconst(12, M.MS20), p.if_(1, "NE", 12, low, kind="i")), kind="i")
-    p.st(X.C["t0"], 2)
-    b3 = p.ibias.get(3)
-    _ri(p, 0, "I3")
-    p.st(W[WN["i3"]], 0)
-    M.svf_k(p, X, 9)
-    p.fconst(12, SIDE12_KMIN)
-    p.fop(9, 9, "MAX", 12)
-    M._svf_coef(p, X, "ge", 9)                   # F15 a1, F14 a2, F13 a3
-    p.fpass(3, 15)
-    p.fpass(4, 14)
-    p.fpass(5, 13)
-    M._rowi(p, X, "svf")
-    p.ldi(6, 0, 3)                               # cx
-    p.ldi(7, 1, 3)
-    p.fop(7, 7, "*", 9)
-    p.ldi(10, 2, 3)
-    p.fop(7, 7, "+", 10)                         # cb = cbk k + cb1
-    p.ldi(8, 3, 3)                               # cl
-    p.ld(10, X.C["t0"])
-    for r in (6, 7, 8):
-        p.fop(r, r, "*", 10)                     # the mix x the model's DC gain
-    p.ld(1, X.C["t1"])
-    p.ld(2, X.C["t2"])
-    _side_tmp(p, L, 0)
-    p.seti(0, 0)
-    p.fconst(9, 1.0)                             # (the band state's knee bound, _side_one)
-
-    p.loop_r(11, M.N, lambda: _side_one(p, True))
-    p.ld(0, W[WN["i3"]])
-    p.seti(3, 0, bias=b3)
-    _sv(p, S_Z2, 1)
-    _sv(p, S_Z2 + 1, 2)
-    _ld(p, 0, D_MODE)
-
-    def lp24():                                  # LP24: the SVF's second stage (K2ND, Q 0.707, low-pass), as its own
-        p.fconst(9, M.K2ND)
-        M._svf_coef(p, X, "ge", 9)
-        p.fpass(3, 15)
-        p.fpass(4, 14)
-        p.fpass(5, 13)
-        _ld(p, 1, S_Z2 + 2)
-        _ld(p, 2, S_Z2 + 3)
-        _side_tmp(p, L, 0)
-        p.seti(0, 0)
-        p.fconst(9, 1.0)
-        p.loop_r(11, M.N, lambda: _side_one(p, False))
-        _sv(p, S_Z2 + 2, 1)
-        _sv(p, S_Z2 + 3, 2)
-    p.iconst(12, 1)
-    p.if_(0, "EQ", 12, lp24, kind="i")
-
-
-def _side_one(p: Prog, mix: bool) -> None:
-    """one side sample (I0): the linear SVF (F1 ic1, F2 ic2, F3-F5 a1-a3), out = cx x + cb v1 + cl v2 (F6-F8) when MIX,
-    else the low-pass v2; then the SVF stage's knees on the states (band to 1, low-pass to 2; F9 holds 1.0).
-    (perf, 2026-11-21, filt-opt) the temporaries' registers chosen so two multiplies pair with adds (multifunction,
-    dnfw.mnm.sched): the same operations on the same values, in the same order for each value"""
-    from ...mnm.sched import Sched
-    s = Sched()
-    s.ld(0, 0, 0)
-    s.sub(15, 0, 2)                              # v3 = x - ic2
-    s.mul(10, 3, 1)
-    s.mul(12, 4, 15)
-    s.add(13, 10, 12)                            # v1
-    s.mul(14, 4, 1)
-    s.mul(10, 5, 15)
-    s.add(14, 14, 10)
-    s.add(14, 2, 14)                             # v2
-    s.add(15, 13, 13)
-    s.sub(1, 15, 1)
-    s.add(15, 14, 14)
-    s.sub(2, 15, 2)
-    if mix:
-        s.mul(12, 6, 0)
-        s.mul(13, 7, 13)
-        s.add(10, 12, 13)
-        s.mul(15, 8, 14)
-        s.add(10, 10, 15)                        # cx x + cb v1 + cl v2
-        s.emit(p)
-        p.stpost(0, 10)
-    else:
-        s.emit(p)
-        p.stpost(0, 14)
-    if not SIDE12_KNEE:
-        return
-    M.fabs(p, 15, 1)
-    p.if_(15, "GT", 9, lambda: (p.fconst(12, 1.0), _side_knee(p, 1, 1.0)))   # (the knee reads its bound in F12)
-    M.fabs(p, 15, 2)
-    p.fconst(12, 2.0)
-    p.if_(15, "GT", 12, lambda: _side_knee(p, 2, 2.0))
-
-
 def _out(p: Prog, L: C.Layout) -> None:
     """b = 2 b (a2_out, before the amplitude). 2026-11-21 (the User: "just make it quieter! not a limiter"): Optimist's
     soft knee (16000/32768, a protection for its Q15 output) is gone; ANALOG 2's level (perc.program LEVEL_DB) keeps
-    its loudest setting clear of the outputs' full scale"""
+    its loudest setting clear of the outputs' full scale. 2026-12-20 (the User: "PARA sum x0.75"; no filter of its own
+    since that day, the 8-note chord reached 4.91 in the runner): a PARA chord's leader (PARA.RROLE LEADER: its shadows
+    summed into b) b = 1.5 b, PARA_SUM_GAIN of 2 b, bit for bit (2 b exact, one rounding either way); any other render
+    (PARA OFF, a chord of one) 2 b as before. Clobbers R0, R1, R11..R13, I0"""
     p.ld(0, L.W[WN["bv"]])
     p.seti(0, 0)
+    p.ld(12, PARA.RROLE)
+    p.iconst(13, PARA.LEADER)
+    p.if_(12, "EQ", 13, lambda: p.fconst(13, 2.0 * PARA_SUM_GAIN), lambda: p.fconst(13, 2.0), kind="i")
 
     def one():
         p.ldi(1, 0, 0)
-        p.fop(1, 1, "+", 1)
+        p.fop(1, 1, "*", 13)
         p.stpost(0, 1)
     p.loop_r(11, M.N, one)
 
@@ -1512,21 +1232,10 @@ def half(p: Prog, L: C.Layout) -> None:
         p.lsh(9, 9, 4)
         p.iop(8, 8, "+", 9)
         _sv(p, ph, 8)
-    X = ctx(L)
-    p.iconst(0, 0)
-    p.st(X.C["cv"], 0)                           # (2026-11-21) the coefficient words: not this half's yet
-
-    def side_filter():
-        _ld(p, 0, D_WID)
-        p.fconst(12, 0.0)
-
-        p.if_(0, "NE", 12, lambda: _side12(p, L))
-    PARA.stage(p, L, side_filter)
     _noise(p, L)
     _drive(p, L)
 
-    def rest():
-        _filter(p, L)
+    def rest():                                  # (2026-12-20, the User: no filter of its own: the track's FILTER 1 / 2)
         _out(p, L)
         _ld(p, 0, D_WID)
         p.fconst(12, 0.0)

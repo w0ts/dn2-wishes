@@ -164,14 +164,24 @@ sm_fast:
 | snap or the lock applier, is heard at once, every frame). sm_n's parity picks the half: always one half stepped,
 | the same cost every frame. Every other body (the head 0..8, 412 and 816 across the halves' borders, the global
 | row's) steps every frame with stock's a and b, as before.
-        .macro  SKB                     | one body of the half not stepped: its pair out from its state, rounded as SMB
-        move.l  %d1, (%a2)+
-        move.l  (%a1)+, %d1
-        move.l  (%a1)+, %d4
-        add.l   %d2, %d4
-        swap    %d4
-        add.l   %d2, %d1
-        move.w  %d4, %d1
+| (2026-12-22, smfast, the User's CPU) the half not stepped, three bodies a group: one movem loads their six state
+| cells (d0 d1 | d3 d4 | d5 d6), each pair is rounded as SMB's (the high cell + 0x8000 keeps its high word, the low
+| cell's high word + 0x8000 goes in the low word), one movem stores the three pairs (d0 d3 d5, in that order). The
+| pending pair in %d1 (the body before the half) goes out first; the half's last body is left pending in %d1, as
+| SMB leaves it. The same words land in the same places as seven instructions a body did, 5.3 a body now.
+| %d0 %d3 %d5 %d6 are free here (%d0 is reloaded after, %d3 is reloaded from sm_n, %d5 %d6 are put back).
+        .macro  SKR     x, y            | one pair from its cells \x (high) and \y (low), into \x
+        add.l   %d2, \y
+        swap    \y
+        add.l   %d2, \x
+        move.w  \y, \x
+        .endm
+        .macro  SKG     src, dst        | three bodies: six cells from \src(%a1), three pairs to \dst(%a2)
+        movem.l \src(%a1), %d0-%d1/%d3-%d6
+        SKR     %d0, %d1
+        SKR     %d3, %d4
+        SKR     %d5, %d6
+        movem.l %d0/%d3/%d5, \dst(%a2)
         .endm
         .macro  SMHALF                  | 403 bodies stepped at a2 / b2 (%d0 its first source, %a0 past it)
         move.l  #0x786f0000, %d5
@@ -189,20 +199,6 @@ sm_fast:
         move.l  #0x7c290000, %d5        | stock's a and b again
         move.l  #0x03d70000, %d6
         .endm
-        .macro  SKHALF                  | 403 bodies not stepped; then %d0 the next body's source, %a0 past it
-        moveq   #50, %d3
-92:
-        .rept   8
-        SKB
-        .endr
-        subq.l  #1, %d3
-        bne.w   92b
-        SKB
-        SKB
-        SKB
-        lea     1608(%a0), %a0          | the sources of bodies 10..411 passed (body 9's was in %d0)
-        move.l  (%a0)+, %d0             | body 412's source
-        .endm
         SMB
         .rept   8                       | bodies 1..8
         SMB
@@ -214,14 +210,14 @@ sm_fast:
         bne.w   3f
         SMHALF
         bra.w   4f
-3:      SKHALF
+3:      bsr.w   sk_half                 | bodies 9..411
 4:      SMB                             | body 412
         move.l  sm_n, %d3
         btst    #0, %d3
         beq.w   5f
         SMHALF
         bra.w   6f
-5:      SKHALF
+5:      bsr.w   sk_half                 | bodies 413..815
 6:      SMB                             | body 816
         move.l  %d1, (%a2)+             | body 816's pair out
         lea     44(%a2), %a2            | to pair 828's OUT word, as the prologue's -(%a2): read and written
@@ -276,6 +272,30 @@ sm_fast:
         .word   0x203c, 0x8000, 0x68e4  | move.l #0x800068e4,%d0
         .word   0x4fef, 0x001c          | lea    28(%sp),%sp
         .word   0x4e75                  | rts
+
+| sk_half (2026-12-22, smfast): sm_fast's 403 bodies not stepped, from %a1 (one copy for both halves, the smallest
+| code: the DN2 measured 12-22 that more cache lines cost real cycles); then %d0 the next body's source, %a0 past it.
+| %a0 is saved and holds the end of the 402 bodies of the loop meanwhile.
+sk_half:
+        move.l  %d1, (%a2)+             | the pending pair out
+        move.l  %a0, -(%sp)
+        lea     8*402(%a1), %a0
+92:                                     | 402 bodies: 67 passes of two groups
+        SKG     0, 0
+        SKG     24, 12
+        lea     48(%a1), %a1
+        lea     24(%a2), %a2
+        cmpa.l  %a0, %a1
+        bne.s   92b
+        move.l  (%a1)+, %d1             | the 403rd body, left pending in %d1 as SMB leaves it
+        move.l  (%a1)+, %d4
+        SKR     %d1, %d4
+        move.l  #0x7c290000, %d5        | stock's a and b again
+        move.l  #0x03d70000, %d6
+        movea.l (%sp)+, %a0
+        lea     1608(%a0), %a0          | the sources of the next 402 bodies passed (the first's was in %d0)
+        move.l  (%a0)+, %d0             | the source of the body after the half
+        rts
 
 | mods_fast (2026-11-17, the User: the constant cost, the same work faster): stock's MOD SETUP pass 0x400db390, entered
 | there by a jmp. Every voice row: its five sources (0x8000dd40, then 0x8000de40/de20/de00/dde0 indexed by the voice's
@@ -435,13 +455,17 @@ mods_fast:
 | (2026-12-02, cpusafe 3a) %fp = this LFO's two words in its voice's env_out row (matrix.c mx_eow: W_OUT at (%fp), W_X1
 | at 4(%fp)): mx_eow + 32 v + 8 l, v the voice (%a5), l the LFO (48(%sp)). Uses %d1 (free at every site). Was an
 | offset from the LFO state pointer (%a2), when the rows had the LFO state's 120 B stride: three or four lines a voice.
+| (2026-12-22, cpucuts: the same address, 1 instruction in place of 6, 48 a frame) mx_eow + 32 v + 8 l is kept in the
+| frame's 60(%sp): set at each voice's top for LFO3 (mx_eow + 32 v + 16), less 8 at stock's bottom with its counter.
+| 60(%sp) held stock's row pointer (the call's first argument + 153 v), read only on the restore/backup way: there it
+| is worked out from 80(%sp) and %a5 instead (LF_ROWP). mx_eow is written only by the UI pass, never in the frame.
 #define EOW_FP \
-        move.l  %a5, %d1 ; \
-        lsl.l   #2, %d1 ; \
-        add.l   48(%sp), %d1 ; \
-        lsl.l   #3, %d1 ; \
-        movea.l mx_eow, %fp ; \
-        adda.l  %d1, %fp
+        movea.l 60(%sp), %fp
+#define LF_ROWP(an) \
+        move.l  %a5, %d0 ; \
+        muls.w  #153, %d0 ; \
+        movea.l 80(%sp), an ; \
+        adda.l  %d0, an
         .globl  lfo_fast
 lfo_fast:
         .word   0x4fef, 0xffb4          | lea    -76(%sp),%sp
@@ -461,7 +485,6 @@ lfo_fast:
         .word   0x41e8, 0x0022          | lea    34(%a0),%a0
         lea     LF_LIVE, %a1
         .word   0x2f48, 0x0034          | move.l %a0,52(%sp)
-        .word   0x2f42, 0x003c          | move.l %d2,60(%sp)
         .word   0x2f49, 0x0038          | move.l %a1,56(%sp)
         mvz.b   75(%sp), %d0            | stock asks at every LFO's top: 75(%sp) set, or 92(%sp) (the voices to
         or.l    92(%sp), %d0            | restore or back up) not 0? Both are the call's own, never written:
@@ -478,6 +501,11 @@ lfo_fast:
         subq.l  #1, %d0                 | 0xff not (each LFO writes only its DEST, from its last output), 1 its first
         move.b  %d0, 72(%sp)            | turn (no frame skipped before it)
 #endif
+        move.l  %a5, %d0                | (cpucuts) 60(%sp) = mx_eow + 32 v + 16: LFO3's two env_out words (EOW_FP)
+        lsl.l   #5, %d0
+        movea.l mx_eow, %a0
+        lea     16(%a0,%d0.l), %a0
+        move.l  %a0, 60(%sp)
         .word   0x220d                  | move.l %a5,%d1
         .word   0x7401                  | moveq  #1,%d2
         .word   0x2e2f, 0x005c          | move.l 92(%sp),%d7
@@ -501,10 +529,9 @@ lfo_fast:
 #endif
         tst.b   74(%sp)                 | stock: tst.b 75(%sp) ; bne ; tst.l 92(%sp) ; beq (the same answer)
         beq     .Lf_keep
-        moveq   #3, %d0
-        cmp.l   48(%sp), %d0          | (lfo4) the 4th LFO's state is not in stock's backup: no copy
-        beq     .Lf_keep
-        .word   0x226f, 0x003c          | movea.l 60(%sp),%a1
+        move.l  %a2, %d0                | (lfo4) the 4th LFO (its state in MX_RAM, below 0x80000000; LFO 1-3's in the
+        bpl     .Lf_keep                | SRAM, above: matrix.c asserts both): not in stock's backup, no copy
+        LF_ROWP(%a1)                    | (cpucuts) stock: movea.l 60(%sp),%a1 (the same row pointer)
         .word   0x4aa9, 0x0df4          | tst.l  3572(%a1)
         beq     .Lf_keep
         move.l  48(%sp), %d0            | stock's LFO top: %a0 = the LFO's 40 bytes, %d1 = %a2 + 80
@@ -545,7 +572,7 @@ lfo_fast:
 .Lf_copied:
         .word   0x4aaf, 0x0040          | tst.l  64(%sp)
         beq     .Lf_keep
-        .word   0x206f, 0x003c          | movea.l 60(%sp),%a0
+        LF_ROWP(%a0)                    | (cpucuts) stock: movea.l 60(%sp),%a0 (the same row pointer)
         .word   0x7002                  | moveq  #2,%d0
         .word   0xb0a8, 0x0df4          | cmp.l  3572(%a0),%d0
         bne     .Lf_clr
@@ -561,7 +588,7 @@ lfo_fast:
                                         | %d0 and %d1, 4 instructions fewer (%a0 and stock's
         bclr    #7, %d0                 | %d2 = 11 are dead here: both written before they are read again)
         beq.s   3f
-        .word   0x223c, 0x0000, 0x3840  | move.l #14400,%d1
+        mvz.w   #14400, %d1             | stock: move.l #14400,%d1 (cpucut2: the same value, 2 bytes fewer)
         bra.s   5f
 3:      .word   0x222f, 0x0054          | move.l 84(%sp),%d1
 5:      .word   0x772c, 0x004c          | mvs.b  76(%a4),%d3 (WAVE; stock then clamps: below 0 -> 0, above 13 -> 13)
@@ -877,21 +904,16 @@ lfo_fast:
 | own depth - 0x4000) from word 3 + 2 l (mx_eval) on it: stock's product at 100 %; that word 1 (a sound not
 | converted, a sound lock, LFO4, before the load's first UI pass): stock's route 1 itself, DEP its depth. %fp, %a0,
 | %d1 and %d7 are free here (written before they are read again); %d0 keeps the output.
+        move.l  %a2, %d1                | (lfo4) the 4th LFO (%a2 in MX_RAM: positive): its own tail, .Lf4_dep (cpucut2)
+        bpl     .Lf4_dep
         EOW_FP
-        moveq   #3, %d1
-        cmp.l   48(%sp), %d1          | (lfo4) the 4th LFO's word is in its own block: 136(%a2) = block + 56
-        bne.s   1f
-        lea     136(%a2), %fp
-1:      mvz.w   82(%a4), %d7            | DEP
+        mvz.w   82(%a4), %d7            | DEP
         lsr.l   #7, %d7
         lea     mx_atab, %a0
         move.l  (%a0,%d7.l*4), %d1      | M
         mac.l   %d1, %d0, %acc0
         movclr.l %acc0, %d1             | -out x DEP
         move.l  %d1, (%fp)
-        moveq   #3, %d1
-        cmp.l   48(%sp), %d1          | (lfo4) no DEST: its output is a matrix source only (ENV2's, matrix.c mx_env2)
-        beq     .Lf_nodest
 .Lf_dest:                               | (a held output's way: %fp = EOW_FP, .Lh_lfo)
         mvs.b   74(%a4), %d7            | DEST (stock: mvs.b 74(%a4),%d2 ; mvs.w %d2,%d7: %d2 dead here)
         .word   0x7264                  | moveq  #100,%d1
@@ -968,7 +990,7 @@ lfo_fast:
         bra.s   2f
 1:      .word   0x0c80, 0x0000, 0x7f00  | cmpi.l #32512,%d0
         ble.s   2f
-        .word   0x203c, 0x0000, 0x7f00  | move.l #32512,%d0
+        mvz.w   #32512, %d0             | stock: move.l #32512,%d0 (cpucut2: the same value, 2 bytes fewer)
 2:      .word   0x3c80                  | move.w %d0,(%fp)
 .Lf_nodest:
         .word   0x4a13                  | tst.b  (%a3)
@@ -977,22 +999,22 @@ lfo_fast:
         bra.s   2f
 1:      .word   0x256a, 0x0050, 0x0070  | move.l 80(%a2),112(%a2)
 2:
-        moveq   #3, %d0
-        cmp.l   48(%sp), %d0          | (lfo4) the 4th LFO, run after LFO1: the voice is done
-        beq     .Lf_vend
-        .word   0x53af, 0x0030          | subq.l #1,48(%sp) (stock's bottom and outer, word for word)
+        subq.l  #8, 60(%sp)             | (cpucuts) EOW_FP's words: the next LFO's (l - 1)
+        .word   0x53af, 0x0030          | subq.l #1,48(%sp) (stock's bottom and outer)
         .word   0x45ea, 0xffd8          | lea    -40(%a2),%a2
-        .word   0x70ff                  | moveq  #-1,%d0
         .word   0x47eb, 0xffd8          | lea    -40(%a3),%a3
         .word   0x49ec, 0xfff0          | lea    -16(%a4),%a4
-        .word   0xb0af, 0x0030          | cmp.l  48(%sp),%d0
-        bne     .Lf_lfo
+        bpl     .Lf_lfo                 | (cpucuts) on subq's flags (lea sets none): the counter 2, 1, 0 -> 1, 0, -1;
+                                        | stock's moveq #-1,%d0 ; cmp.l 48(%sp),%d0 ; bne go (the same exits: %d0 is
+                                        | written again by the 4th LFO's set-up below before anything reads it)
 | (lfo4, 2026-12-06) the 4th LFO: ENV2's slot when the track's ENV2 is OFF. The same body, the same cost for every voice
 | (constant, used or not), its 40-byte state, its eight parameter cells and its output word in the voice's 64-byte block
 | of MX_RAM (matrix.c struct mx_l4: state at +0, cells at +40 as stock's 68..82(%a4) read them, the output at +56).
 | %a2 = block - 80, %a3 = block + 36, %a4 = block - 28: the same offsets as stock's LFO state and row.
-        moveq   #3, %d0
-        move.l  %d0, 48(%sp)
+| (2026-12-20, cpucut2: the same work, fewer instructions) its 48(%sp) is the -1 stock's bottom leaves (was set to 3):
+| nothing of the 4th LFO reads it as an index (no backup copy, no EOW_FP, no DEST). Its state is in MX_RAM (%a2
+| positive), LFO 1-3's in the SRAM (%a2 negative, SP_LFO): one sign test of %a2 picks its way (.Lf4_dep: its word,
+| then .Lf4_nodest and the voice's end) and LFO 1-3 test nothing more after it (were three tests an LFO).
         movea.l mx_l4b, %a2
         move.l  %a5, %d0
         lsl.l   #6, %d0
@@ -1001,14 +1023,29 @@ lfo_fast:
         lea     -28(%a2), %a4
         lea     -80(%a2), %a2
         bra     .Lf_lfo
+| the 4th LFO's tail (cpucut2): its -out x DEP into its own word, 136(%a2) = block + 56, as LFO 1-3's (above); no
+| DEST: its output is a matrix source only (ENV2's, matrix.c mx_env2); then .Lf_nodest's words and the voice's end
+.Lf4_dep:
+        lea     136(%a2), %fp
+        mvz.w   82(%a4), %d7            | DEP
+        lsr.l   #7, %d7
+        lea     mx_atab, %a0
+        move.l  (%a0,%d7.l*4), %d1      | M
+        mac.l   %d1, %d0, %acc0
+        movclr.l %acc0, %d1             | -out x DEP
+        move.l  %d1, (%fp)
+.Lf4_nodest:
+        tst.b   (%a3)
+        beq.s   1f
+        clr.l   112(%a2)
+        bra.s   .Lf_vend
+1:      move.l  80(%a2), 112(%a2)
 .Lf_vend:
         .word   0x223c, 0x0000, 0x00ca  | move.l #202,%d1
         .word   0x7e78                  | moveq  #120,%d7
-        .word   0x243c, 0x0000, 0x0099  | move.l #153,%d2
-        .word   0x528d                  | addq.l #1,%a5
-        .word   0xd3af, 0x0034          | add.l  %d1,52(%sp)
-        .word   0xd5af, 0x003c          | add.l  %d2,60(%sp)
-        .word   0xdfaf, 0x0038          | add.l  %d7,56(%sp)
+        .word   0x528d                  | addq.l #1,%a5 (cpucuts: stock's move.l #153,%d2 ; add.l %d2,60(%sp) go:
+        .word   0xd3af, 0x0034          | add.l  %d1,52(%sp)     60(%sp) is EOW_FP's now, set at the voice's top;
+        .word   0xdfaf, 0x0038          | add.l  %d7,56(%sp)     %d2 is written there before it is read)
         .word   0x7010                  | moveq  #16,%d0
         .word   0xb08d                  | cmp.l  %a5,%d0
         bne     .Lf_voice
@@ -1076,9 +1113,8 @@ lfo_fast:
         bra     .Ld_mac
 #if DN2_LFO_HALFRATE
 .Lh_lfo:                                | (DN2_LFO_HALFRATE) not this voice's turn: the LFO's output as its last turn
-        moveq   #3, %d0
-        cmp.l   48(%sp), %d0          | (lfo4) no DEST: its word keeps its last turn's value
-        beq     .Lf_nodest
+        move.l  %a2, %d0                | (lfo4, %a2 in MX_RAM: positive) no DEST: its word keeps its last turn's value
+        bpl     .Lf4_nodest
         move.l  84(%a2), %d0            | left it, into its DEST (stock's write, mod_wb, the clamp) as every frame
         EOW_FP                          | (2026-11-19) its scaled output as its last turn left it (its W_OUT word)
         bra     .Lf_dest

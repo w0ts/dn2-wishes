@@ -52,3 +52,15 @@ def test_in_range_cursors_audit_f17():
         stray = [a for a in mem.w if not lo <= a < hi and a not in ok]
         assert not stray, (cur, [hex(a) for a in stray[:8]])
         assert all((mem.get(L.DIGI + 4 * k) & 0xFFFFFF) == ref[k] for k in range(C.DIGI_WORDS)), cur
+
+
+def test_the_interpolator_is_read_whole_from_l1_on_this_line():
+    """upstream v1.13 splits DPRO's interpolator words to L1 (INTERP_L1, its a's and b's apart; its tests
+    test_interp_words_in_l1_play_the_same_samples and test_interp_l1_runs_are_where_dsp_says). This line has read the
+    whole table from L1 since v0.52 (INTERP_AT, dsp.MNM_INTERP_DM), so upstream's INTERP_L1 path is not taken (the merge of v1.13,
+    2026-12-21) and dp_interp takes the table's own path"""
+    from dnfw.perc import live as PL
+    from dnfw.waverider import dsp
+    L = PL.layout().md.mnm
+    assert not hasattr(L, "INTERP_L1") and L.INTERP_AT == dsp.MNM_INTERP_DM == L.DT["interp"]
+    assert not hasattr(dsp, "DP_INTERP_L1") and not hasattr(dsp, "SMP_DCOEF_L1")

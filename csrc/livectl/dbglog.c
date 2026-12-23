@@ -37,7 +37,7 @@ u8 dl_ring[DL_N * DL_E] D = {0};
 volatile u32 dl_seq D = 0;                                  /* entries kept, ever (since power-on) */
 volatile u32 dl_dropped D = 0;                              /* host entries over DL_RATE a second */
 static u32 dl_win_at D = 0, dl_win_n D = 0;                 /* the host's rate window: its start (FRAMES | 1), entries in it */
-static u32 dl_ours_at D = 0;                                /* FRAMES | 1 at our last entry, 0 none yet */
+static u32 dl_ours_at D = 0;                                /* FRAMES at our last entry (1 for a FRAMES of 0), 0 none yet */
 
 static u32 irq_off(void)
 {
@@ -116,9 +116,10 @@ NOJT void dl_poll(void)
         dl_ours_at = 0;
         return;
     }
-    if (dl_ours_at && now - (dl_ours_at & ~1u) < DL_SEC)
+    if (dl_ours_at && now - dl_ours_at < DL_SEC)
         return;
-    dl_ours_at = now | 1u;
+    dl_ours_at = now ? now : 1u;                            /* (2026-12-21: was now | 1, which made the gap 1,499 after
+                                                               an odd FRAMES; emu_cue's debuglog check saw it) */
     b[n++] = 1u;
     n += put32(b + n, cue_frames);
     n += put32(b + n, skl_fcount);

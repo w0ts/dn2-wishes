@@ -22,6 +22,7 @@ disagreeing about a sound -- is here.
 1. serialise the live project into the mirror (a valid image to start from);
 2. in the image, give the 32 track sounds of kits 0 and 1 the types -1, 0..TYPES_LAST (stock: -1,
    0..4), cycling (1.12, up085: as many kits of 16 sounds as the types need, 64 sounds for ours' -1..57);
+   2026-12-18: and, for ours, the wide types' bytes WIDE (no link: another firmware's or a lamp's machine, kept as it is);
 3. restore it into the live project with `0x400e2be6`, counting the default constructors
    (`0x400e7fca` kit sound, `0x400e71a8` kit, `0x400e7eb0` sound): there must be none;
 4. clear those type bytes in the image and serialise again: each must hold its type once more,
@@ -73,6 +74,8 @@ SOUND_AT, SOUND_BYTES = 0x3C, 0x167
 TYPE_AT, SVER_AT = 244, 4
 KIT_MAGIC_AT = 0x28AB
 TRAILER_AT = 0xC4B000
+WIDE = (0x80, 0xBF, 0xC0, 0xC1, 0xFE)      # wide machine types' bytes (csrc/wishes/wish.h WT_UNKNOWN)
+WISH_RAM, WISH_MAP = 0x47280000, 0x500000   # the wishes record's table (a sound kept on such a byte has an entry)
 
 
 def sound_off(kit, track):
@@ -174,7 +177,12 @@ def main() -> int:
             last = a.types_last
         else:
             from dnfw.waverider import coldfire  # noqa: PLC0415
-            last = coldfire.TYPES_LAST
+            last = coldfire.STORED_LAST
+    for page in range(WISH_RAM & ~0xFFFFF, WISH_RAM + WISH_MAP, 0x100000):
+        try:
+            uc.mem_map(page, 0x100000)
+        except UcError:                     # (the snapshot holds it already)
+            pass
     m.flush()
 
     counts: dict[str, int] = {}
@@ -214,7 +222,7 @@ def main() -> int:
     try:
         call(m, SERIALISE, IMAGE, PROJECT, 0, 0xFFFFFFFF, progress)
         res["image_ok"] = (rd(0, 4).hex() == "beefbace" and rd(TRAILER_AT, 4).hex() == "bacef00c")
-        types = [-1] + list(range(0, last + 1))
+        types = [-1] + list(range(0, last + 1)) + ([] if a.stock else list(WIDE))
         # up085 (1.12): ours has more types than 32 sounds (-1..TYPES_LAST, 59 at 1.0.1): as many kits of 16 sounds
         # as every type needs, at least kits 0 and 1 (upstream's 32 sounds, types cycling)
         n_snd = max(32, -(-len(types) // 16) * 16)

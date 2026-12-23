@@ -78,9 +78,9 @@ SECTIONS
   __image_start = .;
   .text : {{ KEEP(*(.text.entry)){hot_text} *(.text .text.*) }}
   __text_end = .;
-  .rodata : ALIGN({align}) {{ {hot_rodata}*(.rodata .rodata.*) }}
+  .rodata {rodata_place}{{ {hot_rodata}*(.rodata .rodata.*) }}
   __rodata_end = .;
-  .data : ALIGN({align}) {{ __data_start = .; {hot_data}*(.data .data.*) }}
+  .data {data_place}{{ __data_start = .; {hot_data}*(.data .data.*) }}
   . = ALIGN(4);
   __image_end = .;
   .bss (NOLOAD) : ALIGN(4) {{ __bss_start = .; *(.bss .bss.*) . = ALIGN(4); __bss_end = .; }}
@@ -105,23 +105,72 @@ class HotLayout:
       assembly file; objects are named `INDEX_DIR_STEM.o`).
     - `rodata`, `data`: patterns placed first in .rodata and .data, and both sections start on a 2 KiB boundary
       (`align`): the absolute address may still move by whole ways, the cache sets of the hot data do not.
-    A pattern that matches nothing places nothing (a build option that leaves a routine out)."""
+    A pattern that matches nothing places nothing (a build option that leaves a routine out).
+    - `pins` (2026-12-17, load-2.0 cut 3): one offset from `__hot_start` per `text` entry, or none. Each entry then
+      starts exactly there, whatever the entries before it became: a hot routine that grows can no longer move the
+      ones after it (2.0's smp_tdm grew 232 B and moved every routine after it). An entry that grows past the next
+      one's pin fails the link (`hot_pin_error`): re-pinning is a decision, never a side effect. Every entry gets
+      the symbol `__hot_N` where it starts, pinned or not.
+    - `rodata_at`, `data_at` (2026-12-22, cfcpu2 data packing): .rodata / .data start at this offset in an `align` window
+      (the first address at or after the end of the section before them that is `at` above a multiple of `align`), not
+      at its start: which cache sets the hot data falls in, chosen on purpose, and no padding where a smaller offset
+      than the gap would be. 0: the window's start, as before."""
 
     text: tuple[str, ...] = ()
     rodata: tuple[str, ...] = ()
     data: tuple[str, ...] = ()
     align: int = 2048
+    pins: tuple[int, ...] = ()
+    rodata_at: int = 0
+    data_at: int = 0
+
+
+def _hot_text(hot: HotLayout) -> str:
+    if hot.pins and (len(hot.pins) != len(hot.text) or list(hot.pins) != sorted(set(hot.pins)) or hot.pins[0] != 0
+                     or any(p % 2 for p in hot.pins)):
+        raise ValueError(f"hot pins {hot.pins}: one even offset per text entry, rising, from 0")
+    out = []
+    for i, p in enumerate(hot.text):
+        if hot.pins:
+            out.append(f" ASSERT(. <= __hot_start + 0x{hot.pins[i]:x}, \"hot pin {i}: the entries before it grew past"
+                       f" its pin 0x{hot.pins[i]:x}\"); . = __hot_start + 0x{hot.pins[i]:x};")
+        out.append(f" __hot_{i} = .; {p}")
+    return "".join(out)
+
+
+def hot_pin_error(hot: HotLayout, symbols: dict[str, int]) -> str | None:
+    """(load-2.0 cut 3) after a link: None when every pinned entry starts at its pin and every `*(.text.NAME)`
+    routine that was linked starts its entry; else what moved"""
+    if not hot.pins:
+        return None
+    start = symbols["__hot_start"]
+    for i, (p, off) in enumerate(zip(hot.text, hot.pins)):
+        at = symbols.get(f"__hot_{i}")
+        if at != start + off:
+            return f"hot entry {i} {p} starts at {at and hex(at)}, its pin is __hot_start + 0x{off:x}"
+        m = re.fullmatch(r"\*\(\.text\.(\w+)\)", p)
+        if m and m.group(1) in symbols and symbols[m.group(1)] != at:
+            return f"hot entry {i}: {m.group(1)} is at {symbols[m.group(1)]:#x}, not at its pin {at:#x}"
+    return None
 
 
 def _linker_script(base: int, hot: HotLayout | None) -> str:
     if hot is None:
-        return LINKER_SCRIPT.format(base=base, hot_text="", hot_rodata="", hot_data="", align=4)
+        return LINKER_SCRIPT.format(base=base, hot_text="", hot_rodata="", hot_data="", rodata_place=": ALIGN(4) ",
+                                    data_place=": ALIGN(4) ")
     if hot.align < 4 or hot.align & (hot.align - 1):
         raise ValueError(f"hot alignment {hot.align} is not a power of two >= 4")
-    text = "".join(f" {p}" for p in hot.text)
+    text = _hot_text(hot)
+    if not (0 <= hot.rodata_at < hot.align and 0 <= hot.data_at < hot.align and hot.rodata_at % 16 == 0
+            and hot.data_at % 16 == 0):
+        raise ValueError(f"hot rodata_at {hot.rodata_at:#x} / data_at {hot.data_at:#x}: a 16-byte multiple below {hot.align:#x}")
+
+    def addr(at: int) -> str:
+        return f"(ALIGN(. - 0x{at:x}, 0x{hot.align:x}) + 0x{at:x}) : " if at else f": ALIGN({hot.align}) "
     return LINKER_SCRIPT.format(base=base, hot_text=f" . = ALIGN(16); __hot_start = .;{text} . = ALIGN(16); __hot_end = .;",
                                 hot_rodata="".join(f"{p} " for p in hot.rodata),
-                                hot_data="".join(f"{p} " for p in hot.data), align=hot.align)
+                                hot_data="".join(f"{p} " for p in hot.data),
+                                rodata_place=addr(hot.rodata_at), data_place=addr(hot.data_at))
 
 
 class CompilerMissing(AssemblerMissing):
@@ -346,5 +395,8 @@ def build(sources: list[Path], *, base: int, entries: list[str] = (),
         missing = [e for e in entries if e not in symbols]
         if missing:
             raise AssemblyError(f"entries not defined: {', '.join(missing)}")
+        moved = hot and hot_pin_error(hot, symbols)
+        if moved:
+            raise AssemblyError(f"the hot layout moved: {moved} (cbuild.HotLayout.pins)")
         return Linked(base, image, symbols["__bss_end"] - symbols["__bss_start"],
                       symbols, kinds, _abs32(tool, elf))

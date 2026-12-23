@@ -43,7 +43,7 @@ def _fresh():
 
 def test_the_layout():
     assert SM.TABLE_AREA - SM.BANK_AREA == (SM.BANK_N - 1) * SM.BANK_PAGE
-    assert SM.REC_OFFSET + SM.REC_BYTES == SM.BANK_AREA
+    assert SM.REC_OFFSET + SM.REC_BYTES == SM.LIB_AREA and SM.LIB_AREA + SM.LIB_STORE == SM.BANK_AREA   # (2026-12-20: the lamps' store)
     assert SM.BANK_SLICES + SM.POOL_SLOTS * SM.SLICE_TABLE_BYTES <= SM.BANK_PAGE
     assert [SM.bank_of(t) for t in SM.BANK_TAGS] == [0, 1, 2, 3]
     assert SM.bank_of(0x1F) == 0 and SM.bank_of(0x20) == 1 and SM.bank_of(0xFF) == 3

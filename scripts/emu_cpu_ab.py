@@ -21,6 +21,7 @@ values, not the loop's count). Unicorn counts instructions, not cycles: cycles c
 from __future__ import annotations
 
 import argparse
+import array
 import collections
 import importlib
 import json
@@ -82,13 +83,29 @@ class Counter:
             f = self.sym.lookup(pc)
             self.cache[pc] = f
         self.now[(ph, f[0], f[1])] += 1
+        if ph == "isr" and self.trace is not None:
+            self.trace.append(pc)
+
+    trace = None                                        # (--isr-trace) the interrupt's PCs in order, array('I')
 
     def close(self) -> None:
         self.c.uc.hook_del(self.h)
 
 
-def measured_period(c, cnt: Counter) -> dict:
+USB_MODE, OB_IN_ON = 0x4058F2A8, 0x4030628C       # (2026-12-22, --cue) stock's USB mode word, Overbridge's IN-on word
+
+
+def hold_cue_host(c) -> None:
+    """(--cue) an Overbridge client streaming, as csrc/cue/cue.c's cue_host reads it (the mode word 6, the IN stream on):
+    put back before every period so cue_poll keeps the cue (the emulator has no host)"""
+    c.poke(USB_MODE, struct.pack(">I", 6))
+    c.poke(OB_IN_ON, struct.pack(">I", 1))
+
+
+def measured_period(c, cnt: Counter, cue: bool = False) -> dict:
     """Coupled.period's steps (dsp=False), each phase counted"""
+    if cue:
+        hold_cue_host(c)
     cnt.now = collections.Counter()
     cnt.ui_busy = cnt.ui_idle = 0
     cnt.phase = "ui"
@@ -175,18 +192,43 @@ def main() -> int:
     ap.add_argument("--ours-json", default=None)
     ap.add_argument("--stock-symbols", default=None)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--cue", default=None, help="(2026-12-22, multi-track cue) a cue mask (hex) set BRIGHT after the state, "
+                    "an Overbridge client held streaming (mode 6) so it stays: the build's cue_setm from --ours-json's layout")
+    ap.add_argument("--isr-trace", default=None,
+                    help="(2026-12-17, cache-set study) write every PC the audio interrupt ran, in order, as big-endian u32")
     a = ap.parse_args()
     t0 = time.perf_counter()
     c = EC.Coupled(a.build, a.snapshot, a.stock, verbose=True, dsp=False)
     c.periods(a.warmup)
     types = set_state(c, a.state)
+    cue_mask = int(a.cue, 16) if a.cue is not None else None
+    if cue_mask is not None:
+        lay = json.loads(pathlib.Path(a.ours_json).read_text())["layout"]
+        for _ in range(40):
+            hold_cue_host(c)
+            c.periods(1)
+        c.call(lay["cue_setm"], 2, cue_mask)
+        for _ in range(60):                      # the switch's fade, cue_poll's passes
+            hold_cue_host(c)
+            c.periods(1)
+        got = struct.unpack(">H", c.read(lay["cue_state"], 2))[0]
+        if got != cue_mask:
+            raise SystemExit(f"the cue did not hold: cue_state {got:#x}, wanted {cue_mask:#x}")
     playing = c.read(SEQ_PLAYING, 1)[0]
     sym = symbols(a.ours_json, a.stock_symbols)
     cnt = Counter(c, sym)
-    per = [measured_period(c, cnt) for _ in range(a.frames)]
+    if a.isr_trace:
+        cnt.trace = array.array("I")
+    per = [measured_period(c, cnt, cue_mask is not None) for _ in range(a.frames)]
     cnt.close()
+    if a.isr_trace:
+        if sys.byteorder == "little":
+            cnt.trace.byteswap()
+        pathlib.Path(a.isr_trace).write_bytes(cnt.trace.tobytes())
     res = summarise(per)
-    res.update({"build": a.build, "state": a.state, "machine_types": types, "seq_playing_byte": playing,
+    if cue_mask is not None:
+        res["cue_state_after"] = struct.unpack(">H", c.read(lay["cue_state"], 2))[0]
+    res.update({"build": a.build, "state": a.state, "cue": a.cue, "machine_types": types, "seq_playing_byte": playing,
                 "faults": len(c.faults()), "fault_list": [repr(f)[:300] for f in c.faults()[:8]],"wall_s": round(time.perf_counter() - t0, 1)})
     pathlib.Path(a.out).write_text(json.dumps(res, indent=1))
     print(json.dumps({k: res[k] for k in ("state", "frames", "per_frame_mean", "per_frame_origin", "isr_min", "isr_max",

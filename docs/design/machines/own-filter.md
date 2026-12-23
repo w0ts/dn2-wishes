@@ -4,6 +4,11 @@ The User (2026-11-29): stop the stock blocks that run where our feature already 
 counts, never a skip only while idle). TB-303, JUNO and ANALOG 2 have a filter of their own. Until this change, each
 of their voices also ran the track's stock filter 1 (the FLTR page's type, MULTI-MODE at the init sound).
 
+**Open (2026-12-20):** ANALOG 2 has no filter of its own any more (the User: "remove the filter inside ANALOG"), but
+it is still in `dnfw.waverider.ownfilter.OWN_FILTER_NAMES`, so an ANALOG 2 voice on stock filter types 0..5 plays with
+no filter at all; only the ANALOG types 7..11 filter it. Taking it out of the list changes the shared pass (a2f.asm's
+start, shared with FILTER 1's ANALOG machines): left for the User's decision.
+
 ## What it cost (measured)
 
 The SHARC runner, on main b55f0c12, with dsp_cost's scale (instructions + 4 x L2 + 10 x DDR, a block). Track 0 on

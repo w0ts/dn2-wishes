@@ -60,6 +60,7 @@ STOCKLINK_ROOTS = {"skl_fill": (0x400CFA62, 0x400CFAB4), "skl_rcopy": (0x4013477
                    "skl_daddr": (), "skl_rlea": (), "skl_rlea16": (), "skl_rpea": (), "skl_rw11": (),
                    "usbfs_speed_hook": (),         # 2026-11-29: the USB bottom half's SETUP branch (not walked from the roots)
                    "usbfs_unplug_hook": (),        # 2026-11-30: the bottom half's suspend/disconnect branch (not walked from the roots)
+                   "usbfs_mode_hook": (),          # 2026-12-18: stock's USB mode switch, the mode word (not walked from the roots)
                    "usbfs_in_reset": (), "usbfs_in_slot": (), "usbfs_in_rate": (), "usbfs_cb_mask": (), "usbfs_out_tok": (),
                    "usbfs_out_slot": (), "usbfs_out_len": (), "usbfs_fb_value": (), "usbfs_fb_tok": (), "usbfs_fb_len": (), "usbfs_out_rd": (), "usbfs_in_start": (0x40003B32,),
                    "usbfs_silent": (0x4013419C, 0x40003D00),   # 2026-12-05: the silent frame's clear and fill (USB CUE's 4 channels)

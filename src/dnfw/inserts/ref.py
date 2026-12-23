@@ -64,7 +64,7 @@ class Ref:
 
     def one(self, k: int, tr: int, v: bytes, buf, ri: int | None = None) -> None:
         """record V (played by track TR) over BUF in place, with state / ring K (program.one)"""
-        sel = v[0] & ((1 << D.TYPE_BITS) - 1)
+        sel = D.type_of(v[0] & 0x7F)              # (2026-12-12: field 0 = 16 is FILT)
         if sel not in D.BUILT:
             self.last[k] = (0, 0)                # (2026-11-14) not run: when it runs again, from silence
             return
@@ -72,7 +72,7 @@ class Ref:
             self.st[k] = [F(0)] * D.STATE_WORDS
             self.au[k] = [F(0), F(0)]
             self.last[k] = (sel, tr)
-            if sel == D.TAPE:
+            if sel in (D.TAPE, D.FLNG):          # (FLNG's line is the instance's TAPE ring)
                 self.ring[k][:] = 0
         p = [F(b) * F(1 / 127) for b in v[1:8]]
         self.k = k
@@ -99,13 +99,19 @@ class Ref:
             self.gater(self.st[k], p, buf)
         elif sel == D.RING:
             self.ring_mod(self.st[k], p, buf)
+        elif sel == D.RECT:
+            self.rect(self.st[k], p, buf)
+        elif sel == D.FLNG:
+            self.flng(k, self.st[k], p, buf)
+        elif sel == D.FILT:
+            self.filt(self.st[k], p, buf)
 
     def auto_fresh(self, sel, p, buf, k) -> bool:
         """(2026-12-07, fix5auto; program.fresh_np) an insert (not TAPE: its ring, its own fix) whose block has input power
         (above the floor) of more than design.FRESH_K x its Pin: a note on a voice slot that was not used for about a second (Pin at
         its floor), or one that came again while the slot still carries the last note's powers (a quiet tail's ratio, which
         sat 17 dB low). Its powers are not a measure of this note: with AUTO on c = T (fresh) or a stale ratio (warm)"""
-        if sel == D.TAPE:
+        if sel in (D.TAPE, D.FLNG, D.FILT):      # (FLNG: its ring; FILT: no AUTO, 2026-12-12)
             return False
         s = F(0.0)
         for x in buf:
@@ -163,6 +169,16 @@ class Ref:
     def dist(self, s, p, buf) -> None:
         """DIST: FUZZ's loop, the drive over the peak (s1, the follower), the low band dry (s0)"""
         mod, drv, tone, bias, low, lev, auto = p
+        self.dist_rc(s, mod, drv, tone, bias, low, lev, auto, F(1.0), buf)
+
+    def rect(self, s, p, buf) -> None:
+        """RECT (2026-12-12): DIST's path with the rectifier u = max(u, c u), c = 1 - 2 RECT, no BIAS (program.rect)"""
+        mod, rct, drv, tone, low, lev, auto = p
+        c = rct * F(D.RC_K)
+        c = F(1.0) - c
+        self.dist_rc(s, mod, drv, tone, F(0.0), low, lev, auto, c, buf)
+
+    def dist_rc(self, s, mod, drv, tone, bias, low, lev, auto, rc, buf) -> None:
         gd = drv * F(D.DS_DRIVE_OCT)
         gd = exp2(gd)
         gd = gd * F(D.DS_DRIVE_LO)
@@ -185,7 +201,7 @@ class Ref:
         s[2] = F(1.0)                            # (2026-11-21) gg 1: DIST has no gate, and no fade-in from a fresh
         #                                          state (AUTO made up the fade: the onset overshot)
         v = dict(g=g, k=F(1.0), thr=F(0.0), pa=pa, rel=F(D.DS_REL), a1=F(0.0), lv=lv, kl=F(1.0),
-                 au=auto > F(D.AUTO_ON), at=lev * F(D.DS_LEV_MAX))
+                 au=auto > F(D.AUTO_ON), at=lev * F(D.DS_LEV_MAX), rc=rc)
         self.fz_loop(s, v, tone, bias, mod, buf)
 
     @staticmethod
@@ -199,6 +215,7 @@ class Ref:
     def fz_loop(self, s, v, tone, bias, mod, buf) -> None:
         """FUZZ's and DIST's sample loop; state s0 lp, s1 env, s2 gg, s3 dx, s4 dy, s5 tl"""
         g, k, thr, pa, rel, a1, lev, kl = (v[n] for n in ("g", "k", "thr", "pa", "rel", "a1", "lv", "kl"))
+        rc = v.get("rc", F(1.0))
         c = self.tone_c(tone)
         b = bias * F(D.FZ_BIAS_MAX)
         y0 = b * b
@@ -230,6 +247,8 @@ class Ref:
             tg = tg * F(D.FZ_GATE_K)
             gg = gg + tg
             vv = xe * g
+            r = vv * rc                          # (2026-12-12) RECT's rectifier; FUZZ, DIST: rc 1.0, vv itself
+            vv = max(vv, r)
             vv = vv + b
             vv = max(vv, F(-1.0))
             vv = min(vv, F(1.0))
@@ -606,3 +625,130 @@ class Ref:
             buf[j] = x + y
             ph = (ph + incs) & 0xFFFFFFFF
         s[0], s[1] = ph, c
+
+    def flng(self, t, s, p, buf) -> None:
+        """FLNG (2026-12-12, Optimist's ifx_fl_side): the instance's TAPE ring (t); state s0 the phase, s1 the write place,
+        s2 the DC blocker, s3 the delay at the last block's end (0: none yet)"""
+        mod, dpth, dly, rate, fdbk = p[:5]
+        top = dly * F(D.FL_D_SPAN)
+        top = top + F(D.FL_D_MIN)
+        sw = top - F(D.FL_D_MIN)
+        sw = sw * dpth
+        hz = rate * F(D.LOG2_FL_SPAN)
+        hz = exp2(hz)
+        hz = hz * F(D.FL_RATE_LO * D.PH_PER_HZ)
+        ph = (int(s[0]) + trunc(hz)) & 0xFFFFFFFF
+        d1 = tri_at(ph)
+        d1 = d1 * d1
+        d1 = F(1.0) - d1
+        d1 = sw * d1
+        d1 = top - d1
+        d0 = F(s[3])
+        if d0 == F(0.0):
+            d0 = d1
+        step = d1 - d0
+        step = step * F(1 / D.BLOCK)
+        fb = fdbk * F(D.FL_FB_MAX)
+        wp, dc = int(s[1]), F(s[2])
+        ring = self.ring[t]
+        m = D.TP_RING - 1
+        d = d0
+        for j in range(D.BLOCK):
+            x = F(buf[j])
+            x = max(x, F(-D.IN_MAX))
+            x = min(x, F(D.IN_MAX))
+            wp = (wp + 1) & m
+            d = d + step
+            i = trunc(d)
+            fr = d - F(i)
+            y0 = ring[(wp - i) & m]
+            y1 = ring[(wp - i - 1) & m]
+            y1 = y1 - y0
+            y1 = y1 * fr
+            v = y0 + y1
+            w = v * fb
+            ring[wp] = x + w
+            hv = v * F(0.5)
+            u = hv - dc
+            u = u * F(D.FL_DC_K)
+            dc = dc + u
+            o = x * F(0.5)
+            o = o + hv
+            o = o - dc
+            o = o - x
+            o = o * mod
+            buf[j] = x + o
+        s[0], s[1], s[2], s[3] = ph, wp, dc, d1
+
+    def filt(self, s, p, buf) -> None:
+        """FILT (2026-12-12, Optimist's DJ filter, fx.c tflt_block / tflt_run): state s0 ic1, s1 ic2, s2 the cutoff index,
+        s3 the side (-1 LP, 0 off, 1 HP). Off: the block is left as it is (the dry, bit for bit)"""
+        mod, knob, reso = p[:3]
+        vi = knob * F(127.0)
+        vi = vi + F(0.5)
+        vi = trunc(vi) - 64
+        ic1, ic2, cut, side = F(s[0]), F(s[1]), F(s[2]), F(s[3])
+        if vi < 0 and side >= F(0.0):            # (a switch of side: from open, the LP seeded with its input)
+            side, cut, ic1 = F(-1.0), F(127.0), F(0.0)
+            ic2 = max(F(buf[0]), F(-D.IN_MAX))
+            ic2 = min(ic2, F(D.IN_MAX))
+        elif vi > 0 and side <= F(0.0):
+            side, cut, ic1, ic2 = F(1.0), F(0.0), F(0.0), F(0.0)
+        if side == F(0.0):
+            return
+        to = F(vi) * F(D.FT_IDX_K)
+        if side < F(0.0):
+            to = to + F(127.0)
+        dl = to - cut
+        cl = max(dl, F(-D.FT_GLIDE))
+        cl = min(cl, F(D.FT_GLIDE))
+        cut = to if cl == dl else cut + cl
+        if vi == 0 and cut == to:                # fully open again: off (this block the dry)
+            s[0], s[1], s[2], s[3] = ic1, ic2, cut, F(0.0)
+            return
+        e = cut * F(D.FT_IDX_LOG2)
+        e = exp2(e)
+        e = e * F(D.FT_CUT_LO * D.FT_PH_PER_HZ)  # pi fc / FS as a phase of 2^32 (a half turn 2^31)
+        ph = trunc(e)
+        g = sine(ph)
+        cs = sine(ph + (1 << 30))
+        g = g * recip(cs)                        # tan(pi fc / FS)
+        k = reso * F(D.FT_RESO_SPAN)
+        k = k + F(D.FT_RESO_LO)
+        k = k * F(D.FT_RESO_K)
+        k = F(2.0) - k
+        a1 = g + k
+        a1 = a1 * g
+        a1 = a1 + F(1.0)
+        a1 = recip(a1)
+        a2 = g * a1
+        a3 = g * a2
+        hm = F(0.0) if side > F(0.0) else F(-1.0)   # out - x: x hm - v2 side (LP v2 - x, HP -v2)
+        for j in range(D.BLOCK):
+            x = F(buf[j])
+            x = max(x, F(-D.IN_MAX))
+            x = min(x, F(D.IN_MAX))
+            v3 = x - ic2
+            v1 = a1 * ic1
+            u = a2 * v3
+            v1 = v1 + u
+            v2 = a2 * ic1
+            u = a3 * v3
+            v2 = v2 + u
+            v2 = ic2 + v2
+            u = v1 + v1
+            ic1 = u - ic1
+            u = v2 + v2
+            ic2 = u - ic2
+            o = x * hm
+            u = v2 * side
+            o = o - u
+            o = o * mod
+            buf[j] = x + o
+        s[0], s[1], s[2], s[3] = ic1, ic2, cut, side
+
+
+def tri_at(ph: int) -> np.float32:
+    """Optimist's triangle of the 32-bit phase (ifx_tri): 0 .. 1 .. 0, as (ph or ~ph) >> 8 times 2^-23 (exact)"""
+    x = ph ^ 0xFFFFFFFF if ph >> 31 else ph
+    return F(float(x >> 8) * 2.0 ** -23)

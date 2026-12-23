@@ -25,7 +25,7 @@
  *
  * The link: 'W', version 1, h0, h1 (big-endian), the record's length (u16), a 16-bit check over the twelve bytes
  * before it (the sound link's check, table.c). It is spelled through the sound link's own reader and writer, on
- * a lane-shaped scratch: one spelling of the rules, one place that resolves a link (wish_load / wish_save).
+ * a lane-shaped scratch: one spelling of the rules, one place that resolves a link (wish_link_load / wish_link_save).
  *
  * An entry's `pad` byte holds its item type (0 = a sound, as phase 1 leaves it), so the cell on the +Drive can
  * say what it holds. */
@@ -117,7 +117,7 @@ static void item_load(u32 type, u32 live, const u8 *link)
         lane[k] = 0;
     if (link)
         lane_from(lane, link);
-    wish_load(live, lane);
+    wish_link_load(live, lane);
     mark(live, type);
 }
 
@@ -132,7 +132,7 @@ static void item_save(u32 type, u8 *link, u32 live)
     for (k = 0; k < sizeof lane; k++)
         lane[k] = 0;
     mark(live, type);
-    wish_save(lane, live);
+    wish_link_save(lane, live);
     lane_to(link, lane);
 }
 

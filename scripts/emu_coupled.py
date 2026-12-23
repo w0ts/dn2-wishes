@@ -361,7 +361,10 @@ class Coupled:
         dk = M.m1.Digikit(dk_path)
         M.fx.bind(str(dk_path / "tools"))
         M.m4.IMAGE = pathlib.Path(self.stock_syx)
-        img = M.Image(dk, self.sec7)
+        # (2.0 stage 4) the base holds no engine: as every SHARC step, the DSP runs on the build's image with the lamps'
+        # genies as load on use leaves them LIVE (dnfw.waverider.loader.preloaded); stock's own image stays as it is
+        from dnfw.waverider import loader as LD                # noqa: PLC0415
+        img = M.Image(dk, LD.preloaded(self.sec7) if self.sec7 != self.stock7 else self.sec7)
         import tempfile                                         # noqa: PLC0415
         M.OUT.mkdir(parents=True, exist_ok=True)
         self._tmp = tempfile.TemporaryDirectory(dir=M.OUT)
@@ -413,7 +416,7 @@ class Coupled:
             c.dsp_poke(G.AFTER, ck["after"] & 0xFFFFFFFF)
             ck["blocks"] += 1
         sites = set()
-        for name in ("perc", "smp", "inserts", "inspost", "insbus", "a2f"):
+        for name in (*M.voice_parts(), "inserts", "inspost", "insbus", "a2f"):   # (2.0: rift.asm, the end mark)
             try:
                 sites |= set(M._after_emuclk(name))
             except FileNotFoundError:           # (a part this build does not have)

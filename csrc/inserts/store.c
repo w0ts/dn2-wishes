@@ -40,7 +40,12 @@
  * copy is copied, byte for byte, to the same copy of the same record here, then the mark is written; the old
  * sectors are only read, never written, and never read again once the mark is there (ERASE MOD DATA erases
  * the records, not the mark, so an erase does not bring the old ones back). A record names types by their number for good (dnfw.inserts.design), so a build that knows
- * fewer types reads an unknown one as OFF. Only this file's two buffers and the sectors above are written. */
+ * fewer types reads an unknown one as OFF. Only this file's two buffers and the sectors above are written.
+ *
+ * 2026-12-22 (the User: "a preset ... load/set the whole track"): the inserts live in each sound's wishes record (snd.c).
+ * A record still carries them (an older build reads them) with the mark 'SND1' (W_SND); the track holds them as loaded until
+ * the next UI pass, when it takes its sound's field (snd.c). A record without the mark is an older build's: its inserts go into the sounds once
+ * (snd.c ins_snd_import). */
 
 typedef unsigned int u32;
 typedef unsigned char u8;
@@ -87,6 +92,16 @@ extern void fxp_defaults(void);
 #define FXP_MAGIC 0x46585032u
 #define W_FXP (W_CHECK + 1u)                    /* magic, 4 words of values, check */
 #define W_OWN (W_FXP + 6u)                      /* 2026-12-05: the project the record was written for */
+#define W_ID (W_OWN + 1u)                       /* 2026-12-18: the id stock drew for that project (csrc/recall/unsaved.c), 0 before:
+                                                 * two projects in no slot are told apart */
+#define LIVE_ID (*(volatile u32 *)0x41219978u)
+#define W_SND (W_ID + 1u)                       /* 2026-12-22: 'SND1': the inserts live in the sounds (snd.c); the insert bytes are
+                                                 * a copy for an older build, never imported into the sounds */
+#define SND_TAG 0x534E4431u
+extern void ins_snd_import(const u8 *rec);
+extern void ins_snd_forget(void);
+extern void ins_track_get(int t, u8 *f);
+u32 ins_st_imports D_ = 0;                      /* old records whose inserts went into the sounds (the checks) */
 #define OWN_TAG 0x4F574E00u                     /* 'OWN', then ACTIVE_PROJECT's byte */
 static u32 fxp_check(const u32 *w)
 {
@@ -171,16 +186,27 @@ static u32 owner(void)
     return OWN_TAG | (u8)ACTIVE_PROJECT;
 }
 
-/* record p into the inserts: 1, or 0 (none whole, or OWN given and not its owner: nothing changed) */
-static int load(int p, u32 own)
+/* the record in sec was written for the project stock has. Its id alone says so, for it lies in the working image itself. The slot
+ * byte does not: a recall or a LOAD changes it at once, the image a second later, and when the power goes in between, stock
+ * comes back with the project before and the new one's slot */
+static int live_ones(void)
 {
-    u32 a = read_copy(p, 0), b = read_copy(p, 1);
+    return sec[W_ID] ? sec[W_ID] == LIVE_ID : sec[W_OWN] == owner();
+}
+
+/* record p into the inserts: 1, or 0 (none whole, or OWN and none of them the live project's: nothing changed) */
+static int load(int p, int own)
+{
+    u32 a = read_copy(p, 0), b;
+    if (a && own && !live_ones())
+        a = 0;
+    b = read_copy(p, 1);
+    if (b && own && !live_ones())
+        b = 0;
     if (!a && !b)
         return 0;
     if (a > b && read_copy(p, 0) != a)
         return 0;                               /* (sec holds copy 1: copy 0 read again) */
-    if (own && sec[W_OWN] != own)
-        return 0;                               /* written for another project than stock's */
     const u8 *r = (const u8 *)(sec + W_REC);
     for (int t = 0; t < 16; t++)
         for (int j = 0; j < 2; j++)
@@ -190,6 +216,17 @@ static int load(int p, u32 own)
     else
         fxp_defaults();
     ins_loaded();
+    /* (2026-12-22) the sounds' fields are the inserts (snd.c): the track takes them again at its next pass. A record
+     * without the mark is an older build's: its inserts, as the track holds them now (an old INSERT 2 moved by
+     * ins_loaded), go once into every kit's sound that has none */
+    if (sec[W_SND] != SND_TAG) {
+        static u8 im[16 * 16] D_;
+        for (int t = 0; t < 16; t++)
+            ins_track_get(t, im + 16 * t);
+        ins_snd_import(im);
+        ins_st_imports++;
+    } else
+        ins_snd_forget();
     ins_st_loads++;
     return 1;
 }
@@ -217,6 +254,8 @@ static void save(int p)
     fxp_record((u8 *)(sec + W_FXP + 1));
     sec[W_FXP + 5] = fxp_check(sec);
     sec[W_OWN] = owner();
+    sec[W_ID] = LIVE_ID;
+    sec[W_SND] = SND_TAG;
     if (BLK_WRITE(INS_BASE + 2u * (u32)p + (u32)c, 512u, sec) == 0)
         ins_st_writes++;
     else
@@ -232,6 +271,41 @@ int ins_move_now(void)
     return ins_st_moved != 0;
 }
 
+/* (2026-12-18, csrc/recall) the inserts are the live project's: the last LOAD or NEW was followed */
+int ins_st_settled(void)
+{
+    return ins_st_booted && seen_loads == smp_pj_loads && seen_news == smp_pj_news && smp_pj_begins == smp_pj_ends;
+}
+
+/* (2026-12-18, csrc/recall/set.c, the UI pass) a project recalled by Overbridge, in no slot: INS the 32 records, FX the send
+ * pages' sixteen values. HOW 1: these (0: none came, those live stay), 2: the defaults, 0: all stays. The slots stock
+ * wrote before OLD_WRITES were the project's before; the ones after it are this one's, and wait for the poll */
+void ins_st_recall(int how, const u8 *ins, const u8 *fx, u32 old_writes)
+{
+    while ((int)(old_writes - wr_tail) > 0) {
+        u32 s = ins_wr_ring[wr_tail & 7u];
+        wr_tail++;
+        if (s < (u32)INS_WORK)
+            save((int)s);
+    }
+    if (how == 2) {
+        ins_defaults();
+        fxp_defaults();
+    }
+    for (int k = 0; how == 1 && ins && k < 32; k++)
+        ins_set_record(k >> 1, k & 1, ins + 8 * k);
+    if (how == 1 && fx)
+        fxp_set_record(fx);
+    if (how)
+        ins_loaded();
+    ins_snd_forget();                           /* (2026-12-22) the recalled sounds' fields are the inserts (snd.c) */
+    seen_loads = smp_pj_loads;
+    seen_news = smp_pj_news;
+    if (!held)                                  /* (another firmware's project held: at the answer, below) */
+        save(INS_WORK);                         /* a power-off now: stock comes back with the same project, in no slot */
+    edits_seen = ins_edits;
+}
+
 /* from link.c's UI pass, after the pools' poll (the +Drive up) */
 void ins_store_poll(void)
 {
@@ -243,12 +317,15 @@ void ins_store_poll(void)
         move_once();                            /* 2026-11-22: the records' old place, once */
         int act = ACTIVE_PROJECT;               /* the project stock came back with */
         held = mt112_armed;
-        if (!held && !load(INS_WORK, owner()) && act >= 0)
+        if (!held && !load(INS_WORK, 1) && act >= 0)
             load(act, 0);                       /* (none: the boot's own, every slot OFF) */
         seen_loads = seen_news = 0;             /* a LOAD the OS did already: below */
         wr_tail = ins_wr_head;
         edits_seen = ins_edits;
     }
+    extern volatile u32 trc_hold;
+    if (trc_hold)
+        return;                                 /* (2026-12-18, csrc/recall/set.c) a recall: its values come first */
     if (smp_pj_begins != smp_pj_ends)
         return;                                 /* a LOAD under way: after it */
     u32 L = smp_pj_loads, N = smp_pj_news;

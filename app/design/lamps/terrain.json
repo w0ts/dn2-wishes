@@ -1,0 +1,406 @@
+{
+ "lamp": "terrain",
+ "final": false,
+ "note": "test owner 0x3F7F and machine numbers 400..: they change when the lamp is published; match by owner and machine, else by name",
+ "machines": [
+  {
+   "module": "em/terreno",
+   "owner": 16255,
+   "machine": 404,
+   "wide": "0x807eff94",
+   "name": "TERRN",
+   "short": "TER",
+   "pages": [
+    [
+     {
+      "label": "TUNE",
+      "name": "Tune",
+      "default": 64,
+      "min": 0,
+      "max": 127,
+      "record": 238,
+      "values": []
+     },
+     {
+      "label": "BANK",
+      "name": "Bank",
+      "default": 0,
+      "min": 0,
+      "max": 127,
+      "record": 264,
+      "values": [
+       "CLSC",
+       "HARM",
+       "EDGE",
+       "CHAO",
+       "FM",
+       "FOLD",
+       "BITS",
+       "CHEB"
+      ]
+     },
+     {
+      "label": "TERR",
+      "name": "Terrain",
+      "default": 0,
+      "min": 0,
+      "max": 127,
+      "record": 265,
+      "values": []
+     },
+     {
+      "label": "WARP",
+      "name": "Warp",
+      "default": 0,
+      "min": 0,
+      "max": 127,
+      "record": 270,
+      "values": []
+     },
+     {
+      "label": "POSX",
+      "name": "Position X",
+      "default": 64,
+      "min": 0,
+      "max": 127,
+      "record": 295,
+      "values": []
+     },
+     {
+      "label": "POSY",
+      "name": "Position Y",
+      "default": 64,
+      "min": 0,
+      "max": 127,
+      "record": 241,
+      "values": []
+     },
+     {
+      "label": "ZOOM",
+      "name": "Zoom",
+      "default": 64,
+      "min": 0,
+      "max": 127,
+      "record": 206,
+      "values": []
+     },
+     {
+      "label": "MOD",
+      "name": "Mod",
+      "default": 0,
+      "min": 0,
+      "max": 127,
+      "record": 207,
+      "values": []
+     }
+    ],
+    [
+     {
+      "label": "TUNX",
+      "name": "X Tune",
+      "default": 64,
+      "min": 0,
+      "max": 127,
+      "record": 271,
+      "values": []
+     },
+     {
+      "label": "WAVX",
+      "name": "X Wave",
+      "default": 0,
+      "min": 0,
+      "max": 127,
+      "record": 272,
+      "values": [
+       "SINE",
+       "TRI",
+       "SQR",
+       "SAW"
+      ]
+     },
+     {
+      "label": "PHSX",
+      "name": "X Phase",
+      "default": 64,
+      "min": 0,
+      "max": 127,
+      "record": 212,
+      "values": []
+     },
+     {
+      "label": "PDX",
+      "name": "X Phase Dist",
+      "default": 64,
+      "min": 0,
+      "max": 127,
+      "record": 245,
+      "values": []
+     },
+     {
+      "label": "TUNY",
+      "name": "Y Tune",
+      "default": 64,
+      "min": 0,
+      "max": 127,
+      "record": 214,
+      "values": []
+     },
+     {
+      "label": "WAVY",
+      "name": "Y Wave",
+      "default": 0,
+      "min": 0,
+      "max": 127,
+      "record": 252,
+      "values": [
+       "SINE",
+       "TRI",
+       "SQR",
+       "SAW"
+      ]
+     },
+     {
+      "label": "PHSY",
+      "name": "Y Phase",
+      "default": 64,
+      "min": 0,
+      "max": 127,
+      "record": 216,
+      "values": []
+     },
+     {
+      "label": "PDY",
+      "name": "Y Phase Dist",
+      "default": 64,
+      "min": 0,
+      "max": 127,
+      "record": 253,
+      "values": []
+     }
+    ],
+    [
+     {
+      "label": "ASPT",
+      "name": "Aspect",
+      "default": 64,
+      "min": 0,
+      "max": 127,
+      "record": 254,
+      "values": []
+     },
+     {
+      "label": "ROTA",
+      "name": "Rotation",
+      "default": 64,
+      "min": 0,
+      "max": 127,
+      "record": 255,
+      "values": []
+     },
+     {
+      "label": "GRAN",
+      "name": "Grain",
+      "default": 0,
+      "min": 0,
+      "max": 127,
+      "record": 256,
+      "values": []
+     },
+     {
+      "label": "CURV",
+      "name": "Curve",
+      "default": 64,
+      "min": 0,
+      "max": 127,
+      "record": 257,
+      "values": []
+     },
+     {
+      "label": "ERSN",
+      "name": "Erosion",
+      "default": 0,
+      "min": 0,
+      "max": 127,
+      "record": 258,
+      "values": []
+     },
+     {
+      "label": "RIDG",
+      "name": "Ridge",
+      "default": 0,
+      "min": 0,
+      "max": 127,
+      "record": 223,
+      "values": []
+     },
+     {
+      "label": "WIND",
+      "name": "Wind",
+      "default": 0,
+      "min": 0,
+      "max": 127,
+      "record": 260,
+      "values": []
+     },
+     {
+      "label": "FDBK",
+      "name": "Feedback",
+      "default": 0,
+      "min": 0,
+      "max": 127,
+      "record": 261,
+      "values": []
+     }
+    ],
+    [
+     {
+      "label": "STIM",
+      "name": "Sweep Time",
+      "default": 32,
+      "min": 0,
+      "max": 127,
+      "record": 234,
+      "values": []
+     },
+     {
+      "label": "SDEP",
+      "name": "Sweep Depth",
+      "default": 0,
+      "min": 0,
+      "max": 127,
+      "record": 208,
+      "values": []
+     },
+     {
+      "label": "NHLD",
+      "name": "Noise Hold",
+      "default": 0,
+      "min": 0,
+      "max": 127,
+      "record": 209,
+      "values": []
+     },
+     {
+      "label": "NDEC",
+      "name": "Noise Decay",
+      "default": 48,
+      "min": 0,
+      "max": 127,
+      "record": 210,
+      "values": []
+     },
+     {
+      "label": "BASE",
+      "name": "Noise Base",
+      "default": 48,
+      "min": 0,
+      "max": 127,
+      "record": 211,
+      "values": []
+     },
+     {
+      "label": "WDTH",
+      "name": "Noise Width",
+      "default": 64,
+      "min": 0,
+      "max": 127,
+      "record": 235,
+      "values": []
+     },
+     {
+      "label": "GRAN",
+      "name": "Noise Grain",
+      "default": 0,
+      "min": 0,
+      "max": 127,
+      "record": 236,
+      "values": []
+     },
+     {
+      "label": "NLEV",
+      "name": "Noise Level",
+      "default": 0,
+      "min": 0,
+      "max": 127,
+      "record": 237,
+      "values": []
+     }
+    ],
+    [
+     {
+      "label": "PFNX",
+      "name": "X Phase Fine",
+      "default": 64,
+      "min": 0,
+      "max": 127,
+      "record": 262,
+      "values": []
+     },
+     {
+      "label": "PFNY",
+      "name": "Y Phase Fine",
+      "default": 64,
+      "min": 0,
+      "max": 127,
+      "record": 227,
+      "values": []
+     },
+     {
+      "label": "SYNX",
+      "name": "X Sync",
+      "default": 0,
+      "min": 0,
+      "max": 127,
+      "record": 228,
+      "values": []
+     },
+     {
+      "label": "SYNY",
+      "name": "Y Sync",
+      "default": 0,
+      "min": 0,
+      "max": 127,
+      "record": 229,
+      "values": []
+     },
+     {
+      "label": "PTKX",
+      "name": "X Phase Track",
+      "default": 64,
+      "min": 0,
+      "max": 127,
+      "record": 230,
+      "values": []
+     },
+     {
+      "label": "PTKY",
+      "name": "Y Phase Track",
+      "default": 64,
+      "min": 0,
+      "max": 127,
+      "record": 231,
+      "values": []
+     },
+     {
+      "label": "DTKX",
+      "name": "X PD Track",
+      "default": 64,
+      "min": 0,
+      "max": 127,
+      "record": 232,
+      "values": []
+     },
+     {
+      "label": "DTKY",
+      "name": "Y PD Track",
+      "default": 64,
+      "min": 0,
+      "max": 127,
+      "record": 233,
+      "values": []
+     }
+    ]
+   ]
+  }
+ ]
+}

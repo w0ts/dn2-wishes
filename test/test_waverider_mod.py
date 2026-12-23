@@ -122,16 +122,25 @@ def _clong(va: int) -> int:
 
 def test_the_list_offers_our_machines_then_the_sample_machines_before_midi(applied):
     main = applied.payloads[3]
-    begin = long_at(main, CF.LIST_BEGIN + 2)
-    end = long_at(main, CF.LIST_END + 2)
+    # 2.0 M3: the list is mlamp.c's msel_list in RAM (room for LIST_MAX types), its end the word msel_list_end
+    lay = waverider.SPEC["layout"]
+    assert at(main, CF.LIST_BEGIN, 6) == bytes.fromhex("4879") + struct.pack(">I", lay["msel_list"])
+    assert at(main, CF.LIST_END, 6) == bytes.fromhex("2f39") + struct.pack(">I", lay["msel_list_end"])
+    begin, end = lay["msel_list"], _clong(lay["msel_list_end"])
     types = [_clong(a) for a in range(begin, end, 4)]
     # v0.15: the five sample machines in the Digitakt II's order (v0.13: ONESHOT, GRID)
     # v0.26: the Monomachine's machines after PERC (6, 7, then 14..)
     from dnfw.mnm import machines as MM
-    # v0.19: SLICE before GRID; v0.44: BOUNCE (17) last of the sample machines
-    assert types == [0, 2, 1, 3, 5, *MM.LIST_TYPES, 8, 9, 10, 11, 13, 12, *([17] if SMB.BOUNCE_LISTED else []), 4]
-    n = 4 * len(types)
-    assert at(main, CF.LIST_ALLOC, 4) == bytes.fromhex("4878") + n.to_bytes(2, "big")   # v0.19: 14 longs
+    # v0.19: SLICE before GRID; v0.44: BOUNCE (17) last of the sample machines; 2.0 (the User, 2026-12-12): lamp by
+    # lamp, DN2 (MIDI in it), WISHES (ours but MACHINEDRUM and MONOMACHINE), DT2, MD+MNM
+    # (the User, 2026-12-12, later) DN2MK2 after WISHES: upstream's FM+ STAT, PAR, DYN (18-20) as a group of their own
+    ours = [t for t in MM.LIST_TYPES if t != MM.MONO_TYPE and t not in MM.FM_TYPES]
+    assert list(MM.FM_TYPES) == [18, 19, 20]
+    assert types == [0, 2, 1, 3, 4, *ours, 18, 19, 20, 8, 9, 10, 11, 13, 12, *([17] if SMB.BOUNCE_LISTED else []), 5,
+                     *([MM.MONO_TYPE] if MM.MONO_ENGINES else [])]
+    assert types == list(CF.LIST_NEW)
+    n = 4 * CF.LIST_MAX
+    assert at(main, CF.LIST_ALLOC, 4) == bytes.fromhex("4878") + n.to_bytes(2, "big")
     assert at(main, CF.LIST_CAP, 4) == bytes.fromhex("41e8") + n.to_bytes(2, "big")
 
 
@@ -149,21 +158,21 @@ def test_rows_5_to_12_of_the_name_table(applied):
     from dnfw.mnm import machines as MM
     assert all(t in CF.LIST_NEW for t in MM.TYPES) and not any(t in CF.LIST_NEW for t in MM.RESERVED)
     assert (SMB.BOUNCE_TYPE in CF.LIST_NEW) == SMB.BOUNCE_LISTED
-    for row in CF.NEW_TYPES:
-        lo, sh = (n.encode() + b"\0" for n in CF.MACHINE_NAMES[row])
+    for row in range(5, CF.ROWS_LAST + 1):          # (2026-12-18: 63 and the runtime slots too, "?" until a lamp names them)
+        lo, sh = (n.encode() + b"\0" for n in CF.MACHINE_NAMES.get(row, MM_.REMOVED_NAMES))
         long_ptr, short_ptr = _clong(table + 12 * row), _clong(table + 12 * row + 4)
         assert _chunked(long_ptr, len(lo)) == lo and _chunked(short_ptr, len(sh)) == sh
     for bound in (0x400DC496, 0x400DC4BC, 0x400DC4E2):
-        assert at(main, bound, 2) == bytes([0x72, CF.TYPES_LAST])    # rows to TYPES_LAST (v0.19: 13)
+        assert at(main, bound, 2) == bytes([0x72, CF.ROWS_LAST])    # rows to ROWS_LAST (v0.19: 13)
 
 
 def test_attribute_rows_5_to_12_are_wavetones(applied, stock):
     main = applied.payloads[3]
     rows = long_at(main, 0x400DC2CC)
     assert _chunked(rows, 20) == at(stock, CF.ATTR_STOCK_VA, 20)
-    for row in CF.NEW_TYPES:
+    for row in range(5, CF.ROWS_LAST + 1):
         assert _chunked(rows + 4 * row, 4) == at(stock, CF.ATTR_STOCK_VA + 4, 4)
-    assert at(main, 0x400DC300, 2) == bytes([0x74, CF.TYPES_LAST])   # v0.19: to 13 (v0.26: TYPES_LAST)
+    assert at(main, 0x400DC300, 2) == bytes([0x74, CF.ROWS_LAST])   # v0.19: to 13 (v0.26: our highest)
 
 
 def test_the_stored_sound_load_keeps_types_5_to_12(applied):
@@ -174,50 +183,15 @@ def test_the_stored_sound_load_keeps_types_5_to_12(applied):
     assert stub == waverider.SPEC["layout"]["wish_load_stub"]
     c = waverider.SPEC["c_chunk"]
     code, at_ = bytes.fromhex(c["code"]), waverider.SPEC["layout"]["wish_load_displaced"] - c["load"]
-    assert code[at_:at_ + 6] == bytes.fromhex("712a001c") + bytes([0x74, CF.TYPES_LAST + 2])   # v0.19: 13 SLICE kept
+    assert code[at_:at_ + 6] == bytes.fromhex("712a001c") + bytes([0x74, CF.STORED_LAST + 2])   # v0.19: 13 SLICE kept
 
 
-def test_the_group_function_gives_the_sample_machines_their_own_section(applied):
-    # run the rewritten 0x40059274 on every type: synths 1, MIDI 2, 5 to 7 3, the sample
-    # machines 8 to 12 4 (v0.13), else 0
+def test_the_group_function_is_the_lamps(applied):
+    # 2.0 M3: stock's 0x40059274 jumps to mlamp.c's msel_group (its lamp + 1, 0 for none: test/test_mlamp.py holds
+    # the lamps); the rest of its 34 bytes zero, never run
     main = applied.payloads[3]
     code = at(main, CF.GROUP_FN, len(CF.GROUP_STOCK))
-    got = {t: _run_group(code, t) for t in (-1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 13, 14, 16, 100)}
-    assert got == {-1: 0, 0: 1, 1: 1, 2: 1, 3: 1, 4: 2, 5: 3, 6: 3, 7: 3, 8: 4, 9: 4, 12: 4,
-                   13: 4, 14: 3, 16: 3, 100: 3}             # v0.19: 13 SLICE; v0.26: 14.. ours (3)
-
-
-def _run_group(code: bytes, t: int) -> int:
-    """A reading of the group function's own bytes, instruction by instruction -- the
-    handful of opcodes it is made of, and nothing else (anything else fails)."""
-    d0, d1, pc = 0, 0, 0
-    n = z = c = False
-    while True:
-        op = struct.unpack_from(">H", code, pc)[0]
-        if op == 0x222F:                                  # move.l %sp@(d16),%d1
-            d1 = t & 0xFFFFFFFF
-            n, z = t < 0, t == 0
-            pc += 4
-        elif op & 0xFF00 == 0x7000:                       # moveq #k,%d0: N, Z set; C cleared
-            d0 = op & 0xFF
-            n, z, c = bool(d0 & 0x80), d0 == 0, False
-            pc += 2
-        elif op == 0x4A81:                                # tst.l %d1: N, Z set; C cleared
-            n, z, c = bool(d1 & 0x80000000), d1 == 0, False
-            pc += 2
-        elif op & 0xF1FF == 0x5181:                       # subq.l #k,%d1
-            k = (op >> 9) & 7 or 8
-            c, d1 = d1 < k, (d1 - k) & 0xFFFFFFFF
-            z = d1 == 0
-            pc += 2
-        elif op == 0x4E75:                                # rts
-            return d0 & 0xFF
-        elif op >> 8 in (0x6D, 0x67, 0x65, 0x63):        # blt, beq, bcs, bls (.s)
-            take = {0x6D: n, 0x67: z, 0x65: c, 0x63: c or z}[op >> 8]
-            disp = (op & 0xFF) - 256 if op & 0x80 else op & 0xFF
-            pc += 2 + (disp if take else 0)
-        else:
-            raise AssertionError(f"unexpected opcode {op:04x} at +{pc}")
+    assert code == CF.group_function(waverider.SPEC["layout"]["msel_group"])
 
 
 def test_machine_sel_asks_for_the_real_type(applied, stock):

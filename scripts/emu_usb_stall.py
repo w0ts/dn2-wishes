@@ -157,7 +157,10 @@ class Rig:
                 uc_.reg_write(K.UC_M68K_REG_PC, struct.unpack(">I", bytes(uc_.mem_read(sp, 4)))[0])
                 uc_.reg_write(K.UC_M68K_REG_A7, sp + 4)
         uc.hook_add(UC_HOOK_CODE, at_send, begin=SYSEX_SEND, end=SYSEX_SEND)
-        self.buf = m.alloc(0x40000)
+        # 128 KiB: the bytes fed to stock's receiver at the start (at most 400 B here), the copied message at +64 KiB.
+        # (2.0, 2026-12-15: 256 KiB no longer fitted between the build's RAM claims: the C renderer grew to 0x8bfa4 B
+        # and the widest gap left is 0x2405c B, emulib/machine.py _free_gap.)
+        self.buf = m.alloc(0x20000)
         m.flush()
 
     # ---- the machine
@@ -225,7 +228,7 @@ class Rig:
 
     def take(self, slot):
         """the MIDI task's steps for one posted message: copy, release"""
-        out = self.buf + 0x30000
+        out = self.buf + 0x10000
         self.run(COPY, out, slot)
         return self.run(RELEASE, slot)
 

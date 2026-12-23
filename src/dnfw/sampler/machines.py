@@ -115,6 +115,8 @@ DATA_OFFSET = 0x1000                       # the frames start here (the header i
 # writing them made the stock voices buzz. v0.20 sends everything over the TDM link.
 LINK_SEED = 0x1D0F
 LINK_WORDS = 6                             # 24 bytes of pool a packet
+POOL_DDR = 0x84000000                      # the pool's DSP DDR address (dnfw.waverider.dsp.SMP_POOL_DDR; here so a
+                                           # tool that only reads the DN2 needs no MD ROM: scripts/loader_read.py)
 POOL_BYTES = 400 << 20                     # the pool's extent in DSP DDR: 400 MB from SMP_POOL_DDR (v0.22; 128 MB v0.16..v0.21)
 RAM_PROVEN = 128 << 20                     # what ran on the instrument before v0.22: the pool loads past it only
                                            # once the DSP's RAM check (CMD_PROBE) has passed this power-on
@@ -191,7 +193,14 @@ BANK_RAM_BYTES = 0x210000                   # link.c's 0x80000, then pools.c's (
                                             # the sums a load must meet, each list's bank entries, the reserved extents)
 assert TABLE_LOAD + TABLE_RAM_MAX <= BANK_RAM and TABLE_RAM_MAX <= TABLE_ROOM and BANK_RAM + BANK_RAM_BYTES <= 0x47800000   # below the stack's 8 MB
 assert BANK_SLICES + POOL_SLOTS * SLICE_TABLE_BYTES <= BANK_PAGE and BANK_META + 0x2000 <= BANK_SLICES
-REC_BYTES = BANK_AREA - REC_OFFSET         # v0.23: the recordings' area ends at the slice area (v0.26: the tables; v0.65: the banks)
+# 2026-12-20 (the User: 2 MB, "OK for now"; docs/design/dsp-load/plugins.md 3.7): the lamps' library, its own store in DDR
+# just below bank B's page, taken from the recordings' area (21.8 s of mono recording). lamps.c lays the library out
+# there and link.c sends it (K_LIB) after the tables; the DSP's loader reads it there (dnfw.waverider.loader.lib_ddr)
+LIB_STORE = 2 << 20
+LIB_AREA = BANK_AREA - LIB_STORE
+assert LIB_AREA % 0x10000 == 0 and LIB_AREA > REC_OFFSET
+REC_BYTES = LIB_AREA - REC_OFFSET          # v0.23: the recordings' area ends at the slice area (v0.26: the tables; v0.65: the banks;
+                                           # 2026-12-20: the lamps' library store)
 
 
 def bank_of(word: int) -> int:
@@ -293,6 +302,20 @@ CMD_PREVIEW = 9
 # whether one appears while nothing plays (something else writing there).
 CMD_SCAN = 10
 SCAN_NONE = 0xFFFFFFFF
+# CUEOUT (2026-12-21, the cue screen's OUT = HP MIX; dnfw.sampler.program.cue_out, csrc/cue/cue.c): src =
+# CUEOUT_MAGIC | on << 8 | track, chan = M, thres = C (Q30: 1.0 is 0x40000000), dest = ~src. Not a
+# recorder command (none of its settings). Its state: CUEOUT_WORDS at CUEOUT_DM, in F1's free tail after PARA's words
+# (dnfw.waverider.dsp.PARA_DM, inside that claim, zeros in the upload: every DSP load starts it idle)
+CMD_CUEOUT = 11
+CUEOUT_MAGIC, CUEOUT_MASK = 0xC0E00000, 0xFFF00000
+CUEOUT_DM = 0x2E0F40
+CUEOUT_WORDS = ("cw", "cm", "cc", "u", "gc", "cur", "tm", "tc", "si2")
+# CUEMASK (2026-12-22, multi-track cue; dnfw.inserts.bus cue, csrc/cue/cue.c cue_mask_poll): src = CUEMASK_MAGIC | the
+# cued tracks' mask (bit t = track t + 1), chan = thres = 0, dest = ~src. Not a recorder command. The bus pass takes it
+# into its own word (bus.CUE_MSK, zero at every DSP load) and sums the cued tracks off main into the lowest one's block
+CMD_CUEMASK = 12
+CUEMASK_MAGIC, CUEMASK_MASK = 0xC0F00000, 0xFFFF0000
+assert CUEOUT_DM + 4 * len(CUEOUT_WORDS) <= 0x2E1000
 # PROBE (v0.22): is all of the 512 MB part there? PROBE_BYTES at PROBE_LO and at PROBE_LO +
 # 256 MB (PROBE_HI) are filled with two patterns, then both read back (more than the DSP's
 # data cache holds, so the reads come from the RAM). A 256 MB part would put the second
@@ -419,7 +442,7 @@ LINK_WORDS = ("u", "v", "w", "sum", "bad", "good", "lseq", "nbad", "sbusy", "spo
               "lbase", "lbit", "lpkp", "lloop", "pvs4", "pvs5",     # (and wr_pvmix's saves of R4, R5)
               "dobl", "dobr")   # 2026-11-20: Overbridge main's last block, L and R (wr_pvmix's ob_peaks: |word| >> 8)
 assert LINK_DM + 4 * len(LINK_WORDS) <= LINK_BUF, "the link's scratch words fit below its packet buffer"
-VERIFY_CHUNK = 1024                          # words a block VERIFY adds up
+VERIFY_CHUNK = 256                           # upstream v1.09, audit trial G (F34): 1024 until now
 
 # -- 2026-11-20: the mixer meters (scratch/mixer-overview.md; csrc/meter/mixer.c) ------------------------------------
 # Every block the DSP takes the peak |x| of what each fixed-point output stage is about to get: the 16 tracks' and the 3

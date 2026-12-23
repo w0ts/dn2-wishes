@@ -76,7 +76,7 @@ DEFAULTS = (0, 12, 0, 18, 32, 76, 0, 24)         # Optimist's defaults; DTUNE: S
 PNAMES2 = ("GLID", "GLTY", "OCT", "---", "---", "---", "HOLD")
 DEFAULTS2 = (0.0, 0.5, 0.5, 0.5, 0.0, 1.0, 0.0)  # q0..q6 as 0..1 (PERC's records' defaults)
 
-SIDE_L2 = 0x200B1B00                             # the slots' side blocks (the coordinator's; 0x200b1800 until 2026-11-16)
+SIDE_L2 = 0x200ADB00                             # (0x200ADD00 until the 2.0 + v1.09 merge) the slots' side blocks (the coordinator's; 0x200b1b00 until 2.0 stage 4 family 6)
 SIDE_STRIDE = 0x90                               # 36 words a slot
 SR = 44100.0
 FOL = 1.0 - 2.0 ** -10                           # drone_follow: ~23 ms

@@ -29,6 +29,7 @@ import tempfile
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import emu_cushion as EC                            # noqa: E402
+import guard_clock as GC                            # noqa: E402
 import sharc_waverider_m5 as R                      # noqa: E402
 from sharc_waverider_m5 import dsp, fx, m1, m2, m4, FR, PP, SM   # noqa: E402
 from dnfw.perc import guard as G                    # noqa: E402
@@ -139,6 +140,7 @@ def run(init, fb, blocks: int, counts, extra: int) -> list[dict]:
                      "peaks": ([w(dsp.MNM_SCRATCH_L2 + PP.GPEAKS_OFF + 4 * t) for t in PERC_T + MNM_T]
                                if hasattr(PP, "GPEAKS_OFF") else None)})
         state = r
+    GC.check_rows([x["ours_end"] for x in rows], [x["tail"] for x in rows], P)
     return rows
 
 

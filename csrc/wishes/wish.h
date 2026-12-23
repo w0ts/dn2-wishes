@@ -64,12 +64,13 @@ extern u32 host_shift_moves;                                            /* keys 
 #define WISH_O_END    (WISH_O_SLAB + WISH_ENTRY * WISH_N)
 #define WISH_BYTES WISH_O_END                                          /* 4,497 KB: dnfw.waverider.pages.WISH_BYTES */
 
-/* An entry. The record bytes follow the header; `len` 0 never stays in the table (an empty record is no record). */
+/* An entry. The record bytes follow the header; `len` 0 never stays in the table (an empty record is no record), but for a
+ * wide sound's (2026-12-18): its machine byte is kept though its link is gone. */
 struct wish {
     u32 h0, h1;                         /* the record's hash, valid unless DIRTY */
     u16 len;                            /* the record's bytes */
     u8 flags;
-    u8 pad;
+    u8 pad;                             /* an item's type (WI_*); a sound's: 0, or its wide machine byte (below) */
     u8 rec[WISH_MAX];
 };
 #define W_DIRTY   0x01                  /* edited since its hash was taken: the next save re-hashes it */
@@ -82,6 +83,31 @@ struct wish {
 #define W_V2      0x40                  /* (2026-11-25, Multitone's shared record) the record is spelt as an envelope
                                          * (link version 2: one section per firmware, ours is section 3); clear: our
                                          * fields alone (link version 1). csrc/mtdata/record.c re-spells it at every edit */
+
+/* Wide machine types (2026-12-18; Multitone's spec/envelope.md 3.1 and 5, csrc/mtdata/wtype.c;
+ * docs/design/dsp-load/wide-types-adoption.md). A stored sound's machine byte 0x80..0xFE names a machine by its owner, a
+ * firmware or a lamp, with WTYPE in the sound's record. Such a sound is live on WT_UNKNOWN, a retired number of ours
+ * ("?", silent, never listed, never given again: dnfw.mnm.machines RETIRED), its byte in its entry's `pad`, so every copy
+ * of the sound carries it (copy_entry), and the saver puts the byte back (wish_save). `pad` stays when the track's machine
+ * changes: MACHINE SEL left with NO, or a track swap undone, sets WT_UNKNOWN again */
+#define WT_UNKNOWN 50
+#define WISH_WIDE(b) ((b) >= 0x80u && (b) != 0xFFu)     /* (0xFF is stock's: no machine) */
+/* a wide machine whose lamp is in plays on a runtime type byte, WIDE_FIRST.. (csrc/sampler/lamps.c smp_wide, by the word
+ * 0x80000000 | owner << 9 | machine; csrc/wishes/wide.c) */
+#ifndef WIDE_FIRST
+#error "WIDE_FIRST: dnfw.engines.machines, passed by cpage.page_defines"
+#endif
+#define WIDE_WORD(owner, machine) (0x80000000u | (owner) << 9 | (machine))
+#define WIDE_OWNER(word) (((word) & 0x7FFFFFFFu) >> 9)
+#define WIDE_MACHINE(word) ((word) & 0x1FFu)
+extern u32 smp_wide_n, smp_wide_gen;                                    /* lamps.c: machines in, the builds counted */
+u32 smp_wide_word(u32 type);                                            /* a type byte's wide machine, 0 none */
+u32 smp_wide_slot(u32 word);                                            /* a wide machine's type byte, 0 not in */
+#define WISH_TYPE_STORED 244u
+#define WISH_TYPE_LIVE 0xDEu
+#ifndef WISH_LIVE_TYPE                  /* (the host tests' live sounds are numbers, not memory) */
+#define WISH_LIVE_TYPE(live) (*(const volatile u8 *)((live) + WISH_TYPE_LIVE))
+#endif
 
 /* The link, in the stored sound: lane id k is stored bytes 28 + 2k, big-endian, at any alignment. */
 #define WL_MAGIC 0x57u                  /* 'W' */
@@ -105,6 +131,54 @@ struct wish {
 #define WT_FLT2 0x0015u                /* FILTER 2: 20 bytes since 2026-11-26 (csrc/filter2/f2.h V_*: TYPE G DRIV KEY.T ENV MIX PAR RES FREQ(u16, x 256) ATK DEC SUS REL DEL RSET BASE WDTH BW.RT VERSION; 10 and 16 converted once); no field = OFF */
 #define WT_MX_SETUP 0x0018u            /* MOD SETUP's muted entries' marks, {list << 2 | place, slot, depth(s16)} 4 bytes each (csrc/matrix/setup.c).
                                          * 0x0015 until 2026-12-10, a tag FILTER 2's field had too (wish_marks_get, tlv.c) */
+#define WT_GENIE 0x0019u               /* (2.0 stage 3 item 8) a machine genie's names, written when the sound is saved with its
+                                         * lamp in: 21 bytes, version 1, the type, the lamp's name (8), the genie's name (7) and
+                                         * short name (4), each NUL-terminated, printable; from the lamp's own description only.
+                                         * Without the lamp MACHINE SEL shows "?NAME" (csrc/msel/mgenie.c); a field that is not
+                                         * exactly that, or of another type (a machine changed since), is ignored ("?") */
+#define WT_A1F 0x001Bu                 /* (2026-12-20) the sound's filter 1 is this build's one ANALOG filter: 1 byte, version 1, written
+                                         * on an ANALOG filter type's sound (csrc/filter2/f2.c a1f_poll, msel.c flt_commit); such a
+                                         * sound without it is an older build's: its DEL (record 44, MOD2 before) set 0 once */
+#define WT_INSG 0x001Au                /* (2.0, plugins.md 10.9) the insert genies' names of the sound's track, written when it is
+                                         * saved with their lamps in: version 1, n, then n x 15 bytes {slot (0, 1 the inserts, 2..4
+                                         * the FX 1/3 swaps), type, the lamp's name (8), the genie's name (5)}, each NUL-terminated,
+                                         * printable. The missing-lamp dialog names a slot from it (csrc/msel/lmiss.c), else
+                                         * "INSERT ?<type>" */
+#define WT_INS 0x001Cu                 /* (2026-12-22, the User: "a preset ... load/set the whole track") the track's INSERT 1/2: 17 bytes,
+                                         * version 1, then each slot's 8 as store.c kept them (type, MIX | AUTO << 7, the type's K1..K6
+                                         * with TAPE's PGAIN in their bit 7; an OFF slot all 0). No field = both OFF. Written from the
+                                         * track when its knobs settle and at every save, read into the track when the sound changes
+                                         * (csrc/inserts/snd.c; docs/design/effects/inserts.md "Saving (with the sound)") */
+#define INS_FIELD 17u
+int ins_field(u32 live, u8 *v);                                         /* snd.c: LIVE's track's field -> 17, 0 none, -1 leave it */
+
+/* The project's own objects, the only ones whose records a save stores: 128 patterns, 129 kits and their 16 sounds, 17
+ * songs, the 128 pool sounds (stock: 0x4240dbcb + 1163 n, 0x400d8c3c), the settings, in one run of RAM. The table keeps
+ * room for all of them, always (table.c add_room): any other address (a clipboard, an undo, a task's own copy) is refused
+ * first, so a sound of the project never loses its record, nor a wide machine its number, to a full table */
+#ifndef WISH_HOME0
+#define WISH_HOME0 0x4121998Cu
+#define WISH_HOME1 (0x42432A61u + 738u)
+#endif
+#define WISH_HOME_MAX (128u + 129u + 129u * 16u + 17u + 128u + 1u)      /* 2,467 */
+static inline int wish_home(u32 at) { return at - WISH_HOME0 < WISH_HOME1 - WISH_HOME0; }
+#ifndef WISH_KIT0
+#define WISH_KIT0 0x4210D08Cu                                           /* the live kits (item.c KIT0) */
+#endif
+#define WISH_KIT_BYTES 23921u
+#define WISH_KITS 129u
+
+/* wide.c */
+extern u32 wish_wide_set;
+void wish_wide_ask(void);
+u32 wish_wide_now(u32 live);
+int wish_wide_put(struct wish *w, u32 word);
+int wish_wide_held(const struct wish *w, u32 word);
+void wish_wide_poll(void);
+u32 wish_wide_waits(u32 sound, u32 *byte);
+void wish_wide_keep(u32 sound, u32 byte, u32 word);
+void wish_project_wuses(struct mt_wuses *u);
+int wish_wide_runs(mt_u32 owner, mt_u32 machine);
 
 /* table.c */
 extern u8 wish_busy;
@@ -118,6 +192,9 @@ extern volatile u32 wish_newing;       /* (2026-12-18) 1 while stock's NEW write
  * linked (wish_save_lost: the table mid-change, or the record had to change), its link named a record edited again
  * before the holder filed it (wish_save_stale). docs/design/system/wishes-lock.md */
 extern u32 wish_save_busy, wish_save_lost, wish_save_stale;
+extern u32 wish_wide_in, wish_wide_out, wish_wide_lost;   /* (2026-12-18) wide sounds loaded, saved, saved without their
+                                            * byte (the table full, or mid-change: save_busy) */
+extern u32 wish_save_noname;               /* (2.0) a busy save that could not keep the genie names (table.c save_busy) */
 /* odd while a lock holder changes the index or moves an entry (wish_mut_on / wish_mut_off, never nested): a save that
  * finds the lock taken reads the table only when it is even (the holder, interrupted, cannot change it meanwhile) */
 extern volatile u32 wish_wseq;
@@ -144,9 +221,16 @@ struct wish *wish_entry(u32 slot);
 u32 wish_slot_of(const struct wish *w);
 void wish_cache_put(const struct wish *w);
 struct wish *wish_cache_get(u32 h0, u32 h1);
-void wish_load(u32 live, const u8 *stored);
+void wish_load(u32 live, const u8 *stored);                             /* a sound: its link and its machine byte */
 void wish_save(u8 *stored, u32 live);
+void wish_link_load(u32 live, const u8 *lane);                        /* any other item: the link alone (item.c) */
+void wish_link_save(u8 *lane, u32 live);
+u32 wish_wide(u32 sound);                                               /* SOUND's wide machine byte while it is on WT_UNKNOWN, 0 */
 void mxa_save(struct wish *w, u8 *stored, u32 live);                  /* csrc/matrix/atten.c */
+#define MG_FIELD 21u                                                    /* WT_GENIE's bytes */
+u32 mg_field(u32 live, u8 *v);                                          /* csrc/msel/mgenie.c: LIVE's WT_GENIE, 0 none */
+#define LM_FIELD 77u                                                    /* WT_INSG's bytes at most: 2 + 5 x 15 */
+u32 lm_field(u32 live, u8 *v);                                          /* csrc/msel/lmiss.c: LIVE's WT_INSG, 0 none */
 int mxa_save_ro(const struct wish *w, u8 *stored, u32 live);          /* the same, W left as it is: -> 1 if it had to change */
 int wish_link_read(const u8 *stored, u32 *h0, u32 *h1, u32 *len);    /* -> the link's version (1, 2), 0: none */
 void wish_link_write(u8 *stored, u32 h0, u32 h1, u32 len, u32 version);
@@ -207,6 +291,12 @@ extern u32 wish_pend_lost, wish_io_fails;
 extern volatile u32 wish_put_wait, wish_got_state;
 extern u32 wish_puts, wish_gets;
 int wish_enqueue(const struct wish *w);
+#ifndef WISH_HOST
+int trc_record(struct wish *w);          /* csrc/recall/set.c: an entry made from a link, its record from a recall -> 1 */
+#else
+static inline int trc_record(struct wish *w) { (void)w; return 0; }
+#endif
+int wish_cell_read(u32 h0, u32 h1, u8 *io);          /* a record's cell, by its hash, from any task (csrc/recall) */
 void wish_poll(void);
 u32 wish_rx(u32 cmd, const u8 *rq, u32 n, u8 *rp, u32 r, u8 *st);   /* link.c: PUT 12, GET 13 */
 

@@ -110,7 +110,7 @@ static int cell_valid(const u8 *p)
            && get32(p + AT_CHECK) == check(p);
 }
 
-static void cell_make(u8 *p, const struct wish *w)
+static void cell_fill(u8 *p, u32 kind, u32 spelling, u32 h0, u32 h1, const u8 *rec, u32 len)
 {
     u32 k;
 
@@ -118,16 +118,22 @@ static void cell_make(u8 *p, const struct wish *w)
         p[k] = 0;
     put32(p, MAGIC);
     p[4] = VERSION;
-    p[5] = w->pad ? w->pad : KIND_SOUND;      /* item.c: the item type (a sound's entry keeps pad 0) */
-    p[6] = (u8)(w->len >> 8);
-    p[7] = (u8)w->len;
-    put32(p + 8, w->h0);
-    put32(p + 12, w->h1);
-    p[19] = (w->flags & W_V2) ? 2u : 0u;        /* 2026-11-25: the spelling (2: Multitone's envelope), for a reader
+    p[5] = (u8)kind;
+    p[6] = (u8)(len >> 8);
+    p[7] = (u8)len;
+    put32(p + 8, h0);
+    put32(p + 12, h1);
+    p[19] = spelling == 2u ? 2u : 0u;        /* 2026-11-25: the spelling (2: Multitone's envelope), for a reader
                                                  * that has no link (ERASE MOD DATA's look, erase.c) */
-    for (k = 0; k < w->len; k++)
-        p[HEAD + k] = w->rec[k];
+    for (k = 0; k < len; k++)
+        p[HEAD + k] = rec[k];
     put32(p + AT_CHECK, check(p));
+}
+
+static void cell_make(u8 *p, const struct wish *w)      /* (pad, item.c: the item type; a sound's: 0, or its wide machine
+                                                         * byte, which is not the record's: the cell is the same) */
+{
+    cell_fill(p, w->pad && !WISH_WIDE(w->pad) ? w->pad : KIND_SOUND, w->flags & W_V2 ? 2u : 1u, w->h0, w->h1, w->rec, w->len);
 }
 
 /* the record queued for the +Drive (a copy: the entry may change again before it is written) -> 0, or -1 */
@@ -152,6 +158,25 @@ int wish_enqueue(const struct wish *w)
 static u32 cell_of(u32 h0, u32 i)
 {
     return CELL0 + (h0 % CELLS + i) % CELLS;
+}
+
+/* (2026-12-18, csrc/recall) the cell of H0:H1 read into io (512 B, 16-aligned, the caller's own: any task) -> 1 found,
+ * whole; 0 on no cell of this +Drive; -1 not read (no +Drive, an error) */
+int wish_cell_read(u32 h0, u32 h1, u8 *io)
+{
+    u32 i;
+
+    if (!ok())
+        return -1;
+    for (i = 0; i < PROBE; i++) {
+        if (WISH_BLK_READ(cell_of(h0, i), 512u, io) != 0)
+            return -1;
+        if (!cell_valid(io))
+            return 0;                           /* the end of its stretch */
+        if (get32(io + 8) == h0 && get32(io + 12) == h1)
+            return wish_hash_ok(io + HEAD, (u32)(io[6] << 8 | io[7]), h0, h1);
+    }
+    return 0;
 }
 
 /* the queued cell P on the +Drive -> 1 done (written, or already there), 0 not now (an error: tried again later) */
@@ -195,6 +220,16 @@ int wish_file_cell(const u8 *p)
     return wish_io_fails != w0 ? -1 : 1;
 }
 
+/* (2026-12-18, csrc/recall/set.c, the UI pass) a recalled project's record in its cell at once. CELL: 512 B, 16-aligned, the
+ * caller's own -> 1 done, 0 not now */
+int wish_file_record(u32 kind, u32 spelling, u32 h0, u32 h1, const u8 *rec, u32 len, u8 *cell)
+{
+    if (!wish_ready || !ok() || len > WISH_MAX)
+        return 0;
+    cell_fill(cell, kind, spelling, h0, h1, rec, len);
+    return write_cell(cell);
+}
+
 /* every entry waiting for H0:H1 gets the record in IO (or, when FOUND is 0, is marked missing); under the lock,
  * which is not held across a read (a save in another task must never find it taken for long) -> 0 when the lock was
  * taken (nothing done) */
@@ -220,6 +255,8 @@ static int fill(u32 h0, u32 h1, int found)
         w->flags = (u8)(W_DISK | b | (wish_tlv_locked(w->rec, w->len, b ? 2u : 1u) ? W_LOCKED : 0));
         wish_cache_put(w);
         wish_edits++;
+        if (WISH_WIDE(w->pad))
+            wish_wide_ask();                    /* (2026-12-18) its machine's number is known now (wide.c) */
     }
     wish_give();
     return 1;
@@ -414,6 +451,8 @@ void wish_poll(void)
 {
     u32 done = 0;
 
+    if (wish_ready)
+        wish_wide_poll();
     if (!wish_ready || !ok())
         return;
     travel_poll();

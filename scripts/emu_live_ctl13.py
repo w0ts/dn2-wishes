@@ -9,7 +9,8 @@ and the six bytes compared with the read before it:
     edit counter STEP (48) set a trig / change its note / clear it (the note change writes past stock's notice: edit.c bumps it);
                  stock's own trig toggle 0x40054850 and its step byte setter 0x40051c34 called directly; the panel's GRID
                  RECORDING [TRIG]; a UI pattern change (PTN + TRIG, the UI pass sees it) and back
-    mute / solo  MUTE SET (57) mute, solo, and stock's own setters 0x40049746 / 0x400498ee called directly: byte 121 only
+    mute / solo  MUTE SET (57) mute (its solo is refused since protocol 24: nothing moves), and stock's own setters 0x40049746 /
+                 0x400498ee called directly: byte 121 only
     loop/length  PAGES (67), LOOP (68, set and clear), LENGTH (69): byte 122 (and not 121)
     mixer        MIXER SET (56) of each of the 6 params (VOL PAN DEL REV CHR LEVEL), the panel's own VOL encoder: byte 124 only; the
                  mute / solo and step edits above must not move it
@@ -89,8 +90,8 @@ def main() -> int:  # noqa: C901, PLR0915
     def status() -> tuple:
         s, d = r.rx(44, bytes([0]))
         r.lease = c.long(FRAMES)
-        if s != 0 or len(d) != 131 or d[0] != 17:
-            fails.append(f"LIVE STATUS: status {s}, {len(d)} bytes, protocol {d[:1].hex()} (17, 131 bytes expected)")
+        if s != 0 or len(d) != 131 or d[0] != 24:
+            fails.append(f"LIVE STATUS: status {s}, {len(d)} bytes, protocol {d[:1].hex()} (24, 131 bytes expected)")
             return (0,) * 6
         return tuple(d[P0:P0 + 6])
 
@@ -116,8 +117,8 @@ def main() -> int:  # noqa: C901, PLR0915
     app = r.app
     s, d = r.rx(44, bytes([1, 1]))
     r.lease = c.long(FRAMES)
-    if s != 0 or len(d) != 131 or d[0] != 17:
-        fails.append(f"LIVE ON: status {s}, {len(d)} bytes (131), protocol {d[:1].hex()} (17)")
+    if s != 0 or len(d) != 131 or d[0] != 24:
+        fails.append(f"LIVE ON: status {s}, {len(d)} bytes (131), protocol {d[:1].hex()} (24)")
     c.periods(20)
     last["v"] = status()
     pat = c.long(0x42C5B9A0)
@@ -158,7 +159,8 @@ def main() -> int:  # noqa: C901, PLR0915
     check("panel: GRID RECORDING [TRIG 7]", panel_trig, {"edit"}, {"mix", "len", "fad"}, wait=20)
     # -- mute / solo
     check("MUTE SET mute track 3", lambda: r.rx(57, bytes([0, 0, 4])), {"mix"}, {"edit", "len", "track", "fad"})
-    check("MUTE SET solo track 4", lambda: r.rx(57, bytes([1, 0, 8])), {"mix"}, {"edit", "len", "track", "fad"})
+    check("MUTE SET solo track 4: refused since protocol 24, nothing moves", lambda: r.rx(57, bytes([1, 0, 8])), set(),
+          {"mix", "edit", "len", "track", "fad"})
     check("MUTE SET cleared", lambda: (r.rx(57, bytes([0, 0, 0])), r.rx(57, bytes([1, 0, 0]))), {"mix"}, {"edit", "len", "track", "fad"}, wait=20)
     check("stock's mute setter 0x40049746 (track 2 on)", lambda: c.call(MUTE_SET, app + 48, 1, 1, 0), {"mix"}, {"edit", "len", "track", "fad"})
     check("stock's solo setter 0x400498ee (track 5 on)", lambda: c.call(SOLO_SET, app + 48, 4, 1, 0), {"mix"}, {"edit", "len", "track", "fad"})

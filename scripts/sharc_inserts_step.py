@@ -13,6 +13,12 @@ captured at the inserts' entry (dnfw.waverider.dsp.INS_SW) and at PING's (where 
    BUILT (no walk) and back; the buffers silenced from each return: the reference's bit for bit, exact zeros.
 2d. (2026-11-30, tapeclick) TAPE + AUTO at a note from silence, INSERT 1 and an FX 1/3 swap: the reference's bit for
    bit, the onset's peak at most 2 x the dry's (steps: reported); the old AUTO measure on the same inputs (control) over 10 x.
+2f. (2026-12-12, fx-ports) RECT, FLNG and FILT in INSERT 1 (the real voices) and in FX 1/3's swaps on 16 voices: the
+   reference's bit for bit; FILT at 64 the dry bit for bit, from the start and back at 64 (fx_ports).
+2g. (2.0 stage 3) RECT, FLNG and FILT are genies (dnfw.inserts.design.GENIE; FLNG and FILT since item 6): the step runs on
+   the image with their units LIVE (the "wishes" lamp, dnfw.waverider.loader.preloaded), so 2f holds the units to the
+   reference; here, the same image with the genie table as built (no lamp): each genie's voices pass dry, bit for bit, and
+   FUZZ beside them as the reference has it.
 2e. (2026-12-07, fix5auto; GitHub issue #5) FUZZ (A) + DIST (B) with AUTO on tracks 0 and 1, the buffers carrying the test's own
    decaying notes: a note from silence (a fresh slot) and a loud note again 24 blocks later over the first one's quiet tail (a
    true retrigger on a warm slot): the reference's bit for bit; the first 4 blocks' output peak over the dry's: a fresh slot's
@@ -40,6 +46,137 @@ def fb(x) -> int:
     return struct.unpack("<I", struct.pack("<f", float(x)))[0]
 
 
+def _held(caps, ref, n) -> tuple[bool, int | None]:
+    """every buffer of CAPS after the pass as REF's run on the buffers before it; (all held, the first bad block)"""
+    exact, first_bad = len(caps) == n, None
+    for b, c in enumerate(caps):
+        bufs = [[bf(w) for w in c["in"][t]] for t in range(16)]
+        ref.block(D.records(c["par"]) if len(c["par"]) == 128 else c["par"], bufs, c["route"])   # (INSERT 1's rows)
+        if c.get("out") != [[fb(x) for x in bufs[t]] for t in range(16)]:
+            exact = False
+            first_bad = first_bad if first_bad is not None else b
+    return exact, first_bad
+
+
+def _ports_knob(b: int) -> int:
+    """FILT's knob in 2f: low-pass 30, high-pass 100, back to 64 (the dry once the cutoff has glided open)"""
+    return 30 if b < 20 else 100 if b < 40 else 64
+
+
+def fx_ports(blocks, checks, numbers, click_route) -> None:
+    """2f. (2026-12-12, fx-ports: docs/design/effects/fx-ports-plan.md) RECT, FLNG and FILT, held to dnfw.inserts.ref bit
+    for bit: in INSERT 1 on the real voices (tracks 0..2; FLNG's knobs moved, a TAPE switched to FLNG on its ring), and in
+    FX 1/3's swaps on 16 voices (the test's own notes on every slot, slot s playing track s); FILT at 64 is the dry bit for
+    bit (from the start, and back at 64 once the cutoff has glided open)"""
+    def ins1_par(b):
+        rows = bytearray(128)
+        rows[0:8] = bytes([D.RECT, 127, 100 if b < 24 else 127, 60, 90, 30, 64, 0])
+        rows[8:16] = bytes([D.TAPE, 127, 90, 110, 100, 110, 80, 60] if b < 12 else
+                           [D.FLNG, 127 if b < 30 else 70, 90, 110, 40, 64 if b < 30 else 127, 0, 0])
+        rows[16:24] = bytes([D.field0_of(D.FILT), 127, _ports_knob(b), 0 if b < 30 else 127, 0, 0, 0, 0])
+        rows[24:32] = bytes([D.field0_of(D.FILT), 127, 64, 60, 0, 0, 0, 0])
+        return bytes(rows)
+    caps, info = blocks(ins1_par, 60)
+    exact, first_bad = _held(caps, R.Ref(), 60)
+    dry = all(c["out"][s_] == c["in"][s_] for c in caps for s_ in range(16) if c["route"][s_] == 3)
+    checks["RECT, FLNG, FILT in INSERT 1: every buffer as dnfw.inserts.ref's (60 blocks; knobs moved, TAPE to FLNG)"] = exact
+    checks["FILT at 64 (track 3, INSERT 1): its voices' buffers untouched, bit for bit"] = dry
+    numbers["fx-ports INSERT 1: first mismatch (block); run info"] = (
+        first_bad, info if "halt" in info else {"blocks": len(caps)})
+
+    def notes(b, t):
+        x = (b * 32 + np.arange(32)) / 48000.0
+        return (0.2 * np.sin(2 * np.pi * (110.0 + 37.0 * t) * x)).astype(np.float32)
+
+    def every_slot(b):
+        return list(range(16))
+
+    def swap_par(b):
+        recs = bytearray(8 * D.RECORDS)
+        for tr in range(16):
+            k = 1 + tr % 3
+            if tr >= 13:                                     # tracks 13..15: FILT at 64 in swap C, all along
+                rec = [D.field0_of(D.FILT), 127, 64, 36, 0, 0, 0, 0]
+            elif tr % 3 == 0:
+                rec = [D.RECT, 127, 127 if b < 30 else 40, 19, 90, 64, 64, 127]
+            elif tr % 3 == 1:
+                rec = [D.FLNG, 127, 127 if b < 30 else 60, 127, 45, 64, 0, 0]
+            else:
+                rec = [D.field0_of(D.FILT), 127, _ports_knob(b), 36, 0, 0, 0, 0]
+            recs[8 * D.rec(tr, k):8 * D.rec(tr, k) + 8] = bytes(rec)
+        return bytes(recs)
+    caps, info = blocks(swap_par, 80, every_slot, feed=notes)       # (back at 64 from block 40: open by block ~60)
+    exact, first_bad = _held(caps, R.Ref(), 80)
+    dry = all(c["out"][s_] == c["in"][s_] for c in caps for s_ in range(13, 16))
+    back = all(c["out"][s_] == c["in"][s_] for c in caps[-4:] for s_ in range(2, 13, 3))
+    moved = all(c["out"][s_] != c["in"][s_] for c in caps[5:20] for s_ in range(13))
+    checks["RECT, FLNG, FILT in FX 1/3's swaps on 16 voices: every buffer as dnfw.inserts.ref's (80 blocks)"] = exact
+    checks["the swaps change every voice they run on (RECT, FLNG, FILT low-pass: not a pass-through)"] = moved
+    checks["FILT at 64 in a swap (tracks 13..15): untouched, bit for bit"] = dry
+    checks["FILT back at 64 after low- and high-pass: the dry bit for bit once open (the last 4 blocks)"] = back
+    numbers["fx-ports swaps: first mismatch (block); run info"] = (
+        first_bad, info if "halt" in info else {"blocks": len(caps)})
+
+
+def no_lamp(blocks, checks, numbers, img) -> None:
+    """2g. (2.0 stage 3; item 6: every insert genie) RECT, FLNG and FILT with no lamp: INSERT 1 RECT on track 0, FLNG on
+    track 2, FILT (a low-pass, 30) on track 3, FUZZ on track 1; on IMG (the genie table as built) the genies' voices pass
+    dry and track 1's are the reference's FUZZ; on the step's own image (the units LIVE) each genie's voices change (the
+    control)"""
+    from dnfw.waverider import loader as LD
+    genies = ((0, D.RECT, [127, 100, 60, 90, 30, 64, 0]), (2, D.FLNG, [127, 127, 90, 110, 40, 0, 0]),
+              (3, D.FILT, [127, 30, 36, 0, 0, 0, 0]))
+    fuzz = [127, 100, 60, 30, 40, 0, 110]
+    if D.FUZZ in D.GENIE:                       # (stage 4) FUZZ a genie too: no built-in voice insert is left beside
+        genies += ((1, D.FUZZ, fuzz),)          # them, so track 1 is one more genie (dry with no lamp)
+
+    def par(b):
+        rows = bytearray(128)
+        for tr, typ, knobs in genies:
+            rows[8 * tr:8 * tr + 8] = bytes([D.field0_of(typ), *knobs])
+        if D.FUZZ not in D.GENIE:
+            rows[8:16] = bytes([D.FUZZ, *fuzz])
+        return bytes(rows)
+    def four(b):                                                # voice slots 0..3 play tracks 0..3 (the frame's routes)
+        return [0, 1, 2, 3] + [0xFFFF] * 12
+    bare, info = blocks(par, 20, routed=four, image=img)
+    live, _info = blocks(par, 20, routed=four)
+    off = bytearray(128)
+    if D.FUZZ not in D.GENIE:
+        off[8:16] = bytes([D.FUZZ, *fuzz])
+    ref_caps = [{**c, "par": bytes(off)} for c in bare]          # the reference: the genies OFF (no lamp), track 1 FUZZ
+    exact, first_bad = _held(ref_caps, R.Ref(), 20)
+
+    def runs(caps, i):                                          # (D5) genie i's run count (loader CNT_G<i>)
+        return ((caps[-1]["gc"][i] - caps[0]["gc"][i]) & 0xFFFFFFFF) if caps else None
+    for tr, typ, _k in genies:
+        name, i = D.NAMES[typ], LD.INS_UNITS.index(D.NAMES[typ])
+        dry = bool(bare) and all(c["out"][s_] == c["in"][s_] for c in bare for s_ in range(16) if c["route"][s_] == tr)
+        heard = any(c["route"][s_] == tr for c in bare for s_ in range(16))
+        moved = any(c["out"][s_] != c["in"][s_] for c in live for s_ in range(16) if c["route"][s_] == tr)
+        checks[f"{name}'s run count (CNT_G{i}): +0 with no lamp, moving with the lamp"] = (
+            runs(bare, i) == 0 and (runs(live, i) or 0) > 0)
+        numbers[f"{name}'s run count over the run: no lamp, with the lamp"] = (runs(bare, i), runs(live, i))
+        checks[f"{name} with no lamp (the genie table as built): track {tr}'s voices dry, bit for bit (20 blocks)"] = (
+            dry and heard)
+        checks[f"... the control: with the lamp ({name}'s unit LIVE) track {tr}'s voices change"] = moved
+    checks["... and every voice as dnfw.inserts.ref's with the genies OFF (FUZZ on track 1 a built-in beside them while it is "
+           "not a genie), bit for bit"] = exact
+    numbers["genies no lamp: first FUZZ mismatch (block); run info"] = (first_bad, info if "halt" in info else
+                                                                       {"blocks": len(bare)})
+
+
+def bare_image(M5, img, units=None):
+    """IMG with its insert genie table as built (dnfw.waverider.loader.unloaded): no lamp (UNITS: only those units')"""
+    import hashlib
+    from dnfw.waverider import loader as LD
+    out = object.__new__(M5.Image)
+    out.stream = LD.unloaded(img.stream, units)
+    out.memory = type(img.memory).from_stream(out.stream)
+    out.sha = hashlib.sha256(out.stream).hexdigest()
+    return out
+
+
 def run(M5, snap, m2mach, m5img, sound, machines) -> dict:
     m2 = M5.m2
     checks, numbers = {}, {}
@@ -63,7 +200,7 @@ def run(M5, snap, m2mach, m5img, sound, machines) -> dict:
                 f.put(0xA5A + 2 * s_, tr)
         return f.to_bytes()
 
-    def blocks(par_of, n, routed=False, frames_fn=None, fixed_gen=False, tpg=None, silent=None, feed=None):
+    def blocks(par_of, n, routed=False, frames_fn=None, fixed_gen=False, tpg=None, silent=None, feed=None, image=None):
         caps = []
         cur = {}
 
@@ -94,9 +231,12 @@ def run(M5, snap, m2mach, m5img, sound, machines) -> dict:
 
         def at_ping(r):
             cur["out"] = [[m2.word(r.state, cur["ptr"][t] + 4 * j) or 0 for j in range(32)] for t in range(16)]
+            if D.GENIE:                          # (2.0 stage 3, D5) the insert genies' run counts (loader CNT_G<i>)
+                from dnfw.waverider import loader as _LD
+                cur["gc"] = [m2.word(r.state, _LD.S[f"CNT_G{i}"]) or 0 for i in range(len(_LD.COUNTED))]
             caps.append(dict(cur))
 
-        init = M5.init_on(snap, m2mach, m5img, warm=True)
+        init = M5.init_on(snap, m2mach, image or m5img, warm=True)
         # the values go in before each block's run (as the link would have put them)
         state = init
         res = []
@@ -310,6 +450,10 @@ def run(M5, snap, m2mach, m5img, sound, machines) -> dict:
         first_bad, fresh_ok, warm_ok)
     numbers["fresh/warm: run info"] = info if "halt" in info else {"blocks": len(caps)}
 
+    fx_ports(blocks, checks, numbers, click_route)
+    if D.GENIE:                                 # (2.0 stage 3) 2g
+        no_lamp(blocks, checks, numbers, bare_image(M5, m5img))
+
     # 2c. 2026-11-12 (opt-host's measure on A09: T9 owns slots 2..15, so its DIST ran 14 times a block, sounding or
     # not): slots 2..15 on track 10's DIST, one of them sounding; the silent ones skip it once at rest (program.quiet,
     # DIST's gate smoothing ~250 blocks into silence): every buffer still the reference's, the pass's instructions down
@@ -395,11 +539,14 @@ def run(M5, snap, m2mach, m5img, sound, machines) -> dict:
                             ("FUZZ on 16 voices", D.FUZZ, 16), ("TAPE on 1 voice", D.TAPE, 1),
                             ("TAPE on 16 voices", D.TAPE, 16), ("FOLD on 1 voice", D.FOLD, 1),
                             ("FOLD on 16 voices", D.FOLD, 16), ("HARM on 1 voice", D.HARM, 1),
-                            ("HARM on 16 voices", D.HARM, 16)):
+                            ("HARM on 16 voices", D.HARM, 16), ("RECT on 1 voice", D.RECT, 1),
+                            ("RECT on 16 voices", D.RECT, 16), ("FLNG on 1 voice", D.FLNG, 1),
+                            ("FLNG on 16 voices", D.FLNG, 16), ("FILT on 1 voice", D.FILT, 1),
+                            ("FILT on 16 voices", D.FILT, 16)):
         r = out["state"].fresh_call(dsp.INS_SW, regs={})
         rows = bytearray(128)
         for t in range(n_on):
-            rows[8 * t:8 * t + 8] = bytes([typ, 100, 100, 60, 30, 40, 20, 110])
+            rows[8 * t:8 * t + 8] = bytes([D.field0_of(typ), 100, 100, 60, 30, 40, 20, 110])
         for k in range(8):                       # slot s plays track s: the cost per voice
             m2.poke(r.state, D.ROUTE + 4 * k, (2 * k) | (2 * k + 1) << 16)
         for k, v in enumerate(D.records(bytes(rows))):   # the unpacked records (no change word moved)

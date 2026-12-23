@@ -29,6 +29,12 @@ import numpy as np
 
 from . import models as M
 
+
+def s32(x: int) -> int:
+    """a word as a signed 32-bit integer"""
+    return x - (1 << 32) if x >> 31 else x
+
+
 F = np.float32
 Z = F(0.0)
 
@@ -411,7 +417,6 @@ def pass_ref(mem, models=None) -> None:
             for k in range(P.SLOT_WORDS):
                 _put(mem, sp + 4 * k, 0)
             _put(mem, sp + 4 * P.C01, F(P.NONE))
-            _put(mem, sp + 4 * P.C02, F(P.NONE))
             _put(mem, sp + 4 * P.TAG, m1)
             _put(mem, sp + 4 * P.TRK, tr)
         model = m1 - 1
@@ -420,9 +425,7 @@ def pass_ref(mem, models=None) -> None:
         def r(off):
             return _f(mem, rec + off)
         filt = [(_clamp(r(P.R_FREQ) * F(128.0), 0.0, 127.0), _clamp(r(P.R_RES) * F(128.0), 0.0, 127.0),
-                 _choice(r(P.R_MODE1)), 0),
-                (_clamp(r(P.R_FRQ2) * F(127.0), 0.0, 127.0), _clamp(r(P.R_RES2) * F(127.0), 0.0, 127.0),
-                 _choice(r(P.R_MODE2)), 4 * P.Z2)]
+                 _choice(r(P.R_MODE1)), 0)]        # one filter (2026-12-20, the User; FRQ2 RES2 MOD2's second until then)
         dmod = (r(P.R_ENV) - F(0.5)) * F(P.ENV_UNITS)
         key = _clamp(r(P.R_KEY), 0.0, P.KEY_MAX)
         nb = _word(mem, P.NOTES + 4 * tr)
@@ -431,13 +434,18 @@ def pass_ref(mem, models=None) -> None:
         kmod = kmod * F(P.UNITS_PER_SEMI)
         step = FR.exp2(F(P.ATK_A0) + _clamp(r(P.R_ATK), 0.0, 1.0) * F(-P.ATK_A1))
         coef = FR.exp2(FR.exp2(_clamp(r(P.R_DEC), 0.0, 1.0) * F(-P.DEC_A1)) * F(-P.DEC_K))
+        dly = s32(_word(mem, P.T_DEL + 4 * int(_clamp(r(P.R_DEL), 0.0, 1.0) * F(127.0))))
         if (_word(mem, P.TRIGW) >> 16) & (1 << tr):
             _put(mem, sp + 4 * P.STG, 1)
+            _put(mem, sp + 4 * P.DLY, dly & 0xFFFFFFFF)
         lvl = _f(mem, sp + 4 * P.LVL)
         stg = _word(mem, sp + 4 * P.STG)
+        cnt = s32(_word(mem, sp + 4 * P.DLY))
         lv = []
         for _ in range(2):
-            if stg:
+            if cnt > 0:                          # (2026-12-20) DEL: the level held
+                cnt -= P.DEL_STEP
+            elif stg:
                 lvl = lvl + step
                 if lvl >= F(1.0):
                     lvl, stg = F(1.0), 0
@@ -445,6 +453,7 @@ def pass_ref(mem, models=None) -> None:
                 lvl = lvl * coef
             lv.append(lvl)
         _put(mem, sp + 4 * P.LVL, lvl)
+        _put(mem, sp + 4 * P.DLY, max(cnt, 0))
         _put(mem, sp + 4 * P.STG, stg)
         bufb = _word(mem, P.BUFFERS + 4 * s)
         for base, res, mode, zoff in filt:

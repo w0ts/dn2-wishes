@@ -99,16 +99,24 @@ def main() -> int:
         return 1
     sharc = HERE.parent / "csrc" / "waverider" / "sharc"
 
+    from dnfw.waverider import loader as _LD
+
     def sw_of(name: str, label: str) -> int:
+        """(stage 4 family 5) FILTER 2's pass is a unit (loader F2_UNITS): its labels where loader.preloaded runs it"""
+        if name == "f2" and _LD.F2_UNITS:
+            name = _LD.span_name(_LD.F2_UNITS[0])
         meta = json.loads((sharc / f"{name}.json").read_text())
-        return GEN.label_sw((sharc / f"{name}.asm").read_text(), meta["instruction_offsets"], int(meta["load_sw"], 16)
-                            if isinstance(meta["load_sw"], str) else meta["load_sw"], label)
+        return _LD.preloaded_sw(name, GEN.label_sw((sharc / f"{name}.asm").read_text(), meta["instruction_offsets"],
+                                int(meta["load_sw"], 16) if isinstance(meta["load_sw"], str) else meta["load_sw"], label))
     premix = sw_of("f2", P.PREMIX_STOCK)
     dk = M.m1.Digikit(a.digikit)
     fx.bind(str(a.digikit / "tools"))
     M.m4.IMAGE = a.image
     stock = M.m1.dn2_section7(a.image)
-    img = M.Image(dk, dsp.section7(stock))
+    # (2.0 stage 4 family 4) the A2 models are genies: their units LIVE as the loader leaves them (dnfw.waverider.loader
+    # preloaded, the wish-fx lamp installed), so FILTER 2's ANALOG types run them as before
+    from dnfw.waverider import loader as LD
+    img = M.Image(dk, LD.preloaded(dsp.section7(stock)))
     sound, machines = M.m4.init_sound(a.image)
     blocks = a.hold * max(len(t) for t, _ in CASES.values()) + a.tail
 

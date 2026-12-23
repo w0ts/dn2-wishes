@@ -1,5 +1,172 @@
 # DN2 WISHES — CHANGELOG — Digitone II (all builds are based on OS 1.12)
 
+## Wishes 2.0.0 test build trkred: [TRK] red while TRK SELECT is SILENT (23 Dec 2026; branch claude/trkred, cb1d0cc8; for the 2.0 batch; not fully gated; not yet on the DN2)
+
+- **File:** DN2wishes_v2.0.0_trkred_cb1d0cc8_TEST.syx (SHA-256 07159e6deefde6d4f6a7491d8fc06b5e5f55f5502c4319c2a1c3ccb3ba2d0c01),
+  `DNFW_MOD_DATE=2026-12-23`, built on main da8fe350.
+- **[TRK] is red while SETTINGS > PERSONALIZE > TRK SELECT is SILENT** (the User: "when track select is in silent mode, can the
+  track button be red (unless set to another color by a mode like mutes etc)"). Red replaces only the backlight stock gives an
+  unlit [TRK]; wherever stock lights the key itself (held, mute mode, ...) it stays stock's. NORMAL is exactly stock's. The
+  double tap on [TRK] that switches the setting changes the colour at once. Gate step `trkred`.
+- **Checks:** on these bytes, on the sandbox (`ship_gate.py --only`; no full gate, the brick-risk and livectl steps left to the
+  2.0 batch's full gate as the coordinator asked): preflight, code-fresh, rebuild, coldfire and trkred (68 checks: stock 1.12
+  and the build through the same keys on ui1200M): every one PASS. Stock lights [TRK] white (2, 113) while held and teal
+  (2, 131) in mute mode ([FUNC] + [TRK]); both kept. With [FUNC] alone held stock claims [TRK] unlit (1, 131), so it is not red
+  then. The page renderer's .text now ends 14 B before its .rodata window; .rodata, .data and the image size unchanged.
+- **Tests on the DN2:**
+  1. TRK SELECT NORMAL: [TRK] looks as before.
+  2. Double tap [TRK] (TRACK SELECT: SILENT): [TRK] turns red at once; a double tap again: back to normal.
+  3. SILENT, [TRK] held: stock's colour while held, red again when let go.
+  4. SILENT, mute mode: the [TRK] key shows stock's colour where stock lights it.
+
+## Wishes 2.0.0 test build combo: PARA through the inserts, ColdFire CPU cuts, SOLO refused (23 Dec 2026; branch claude/combo, f83ab950; not fully gated; not yet on the DN2)
+
+- **File:** DN2wishes_v2.0.0_12-23_combo_f83ab950_TEST.syx (SHA-256 c87a0bac5fd837c427270de093ce5b0454b618c58a0ffcdcda0cc2f930255889),
+  a Multitone guest, `DNFW_MOD_DATE=2026-12-23`, built on claude/speed20 49909a91. Lamp base key 0xa32babe1, ABI 0.25: the
+  lamps made for speed20 (or any earlier key) are refused, so all nine are packed again for this key (WISHES, MACHINEDRUM,
+  DN2MK2 FM+, WISHES INS, WISHES FX, RIFT TEST, RIFT TEST 2, DIGIKIT, TERRAIN).
+- **PARA chords drive the inserts at −3 dB a doubling** (claude/parains): a PARA track's chord of n notes enters its inserts at
+  1/√n and the level is made up after them, so a chord through FOLD or another drive sounds like its single notes, not
+  harshly overdriven. One note is the plain copy, bit for bit. Gate step `sharc:parains`.
+- **ColdFire CPU cuts** (claude/cfcpu2): the DSPI staging's command halves are written once (each fill makes 1,344 moves, not
+  2,688); Overbridge's packet builder reads each receive frame in one movem; the frame's hot data sits in other D-cache sets
+  than stock's hot data (a cache model over the traced audio interrupt: ~141 → ~92 line fills a frame); Multitone kit 3b407ca
+  (local, not pushed): the sample identity sweeps run in slices and ask once an entry.
+- **A host SOLO is refused** (claude/seqstuck, live control protocol 24): a Launchpad's mixer pads could leave tracks soloed,
+  which stops the other tracks' trigs while the DN2's panel can neither show nor clear it. MUTE unchanged; MIXER still reports
+  the solo mask.
+- **Checks:** on these bytes, on the sandbox, each group with the preflight steps first (`ship_gate.py --only`; no full gate): preflight,
+  code-fresh, rebuild, dsp-identity, hwrules, symbols, coldfire, overbridge, abi; the brick-risk steps rammap, boot, bootpoison,
+  machines, engine and fuzz (on this build's own ui800M snapshot); SHARC: stockout, parains, mnm-para-a2, mnm-para-juno, heldnote,
+  inserts, insall, inspost, insbus; matrix, modulation, lfowaves, perform, performwalk, f2page, f2seq, insmove, insowner, linkfast,
+  link16, wsidecar, presetload, usbfs, usbcue4, cue, srampool and the ten livectl steps: every one PASS. The gate's step name of
+  livectl-edit was shortened (3c2c1210): with seqstuck's longer name its reuse-cache file name passed 255 bytes and the gate
+  crashed before the step ran. The ColdFire hot data layout is unchanged by the merges (every .rodata/.data symbol at the same
+  address as in cfcpu2), so cfcpu2's measured offsets still hold.
+- **Tests on the DN2:**
+  1. A PARA chord through FOLD (or another drive insert) sounds like its single notes, with no harsh distortion.
+  2. One note in PARA through the same insert sounds unchanged.
+  3. A SOLO from a host (Fades / a Launchpad's mixer pads) is refused: no track is soloed, every trig keeps playing.
+  4. CPU: the meter with the same 3-track project, compared with ~85–90 % before.
+
+## Multitone 1.2.1 (18 Dec 2026, stage 1 7816d471, CLEARED)
+
+- The PLAY list: UP or DOWN held repeats as stock's own lists (first after 0.2 s, then every 67 ms), late and early path.
+- The working-project question is the two-row list (LOAD A PROJECT / START NEW).
+- `menu.c` made smaller to fit both: 8 bytes are free below the kernel's sectors.
+- Gate: the full stage 1 profile, every step PASS, no known issues. `dmasecs` and `rx-box` have more room for END's
+  read-back: the emulator charges a loop in a page's last 32 bytes up to 9 times as much; the instructions executed are the
+  same as in 11e21f1e (90,839,499).
+- On the DN2: flashed, the running kernel read back equal to the build, the repeat tried by the User, 12 slots unchanged.
+- Published as Multitone 1.2.1 (w0ts/multitone 63c226f).
+
+## Wishes 2.0.0 test build rc (19 Dec 2026; branch claude/rift10, 47482a51; not fully gated)
+
+- **File:** DN2wishes_v2.0.0_12-18_rc_47482a51_TEST.syx (SHA-256 38d6b031a9af7bbfd68f40baa57b3d143c7b370e4bdf5bd345a7a0d312934ba6),
+  a Multitone guest, `DNFW_MOD_DATE=2026-12-18`; lamp base key 0x5ab4f2d2, ABI 0.18: rb's, so the seven lamps made for rb stay valid.
+- **Checks:** on these bytes: preflight, rebuild, the ColdFire scan and the boot from reset; code-fresh, SAFE MODE, the DSP identity,
+  hardware rules (the genies too), symbols and Overbridge; stock's output bit for bit (stockout, with its control), the send effects,
+  XDLY, the insert bus, the frame; RIFT's knobs at any velocity, MACHINE SEL with the lamps, the lamp ABI and the sample link. 125
+  verdicts passed, none failed. Not run: the fuzz, SAVE/LOAD's engine step and the rest of the full gate (a guest in a slot, not a
+  flash). Not yet on the DN2.
+- **Fixed: a RIFT machine's knob was the note's velocity.** The base writes the velocity into a frame word of our own machines' voices, and did
+  so for RIFT's machines too, where that word is a knob: FASCIA's ATK, ORGAN's BLOM, SILT's SHAPE, LIGATURE's 11B, JUNCTION's RAIL. FASCIA
+  swelled, slower the harder the note. A lock on that knob was lost too. Only 2.0 test builds with RIFT's types had it; 1.1.1 does not.
+  Found on the DN2. Gate steps `riftvel` (a MIDI note at three velocities on each machine, a lock, a slide; fails on rb) and `riftpick` (a
+  pick writes every default); the hardware rules now also read every lamp machine's code.
+- **All seven lamps fit together.** Their library is built in the CPU profiler's memory at power-on: 422,944 B instead of 226,820 B; the seven
+  need 412,964 B (docs/design/dsp-load/plugins.md 3.6). A machine that has no room is in no list, the DN2 says "NO ROOM: NAME" once
+  after power-on, and `lamp_cli.py status` names each refused machine and why. PROFILE START answers busy until the lamps are sent.
+- **RIFT's pages** (claude/riftpages): each machine's own symbols, labels, value texts and knob steps (docs/design/dsp-load/rift-lamp.md). 21,184 B
+  of ColdFire code; nothing on the DSP.
+
+## Wishes 2.0.0 test build rb: RIFT's ten machines (19 Dec 2026; branch claude/rift10, 61e21ded; slot 27 of the DN2; not fully gated)
+
+- **File:** DN2wishes_v2.0.0_12-18_rb_61e21ded_TEST.syx (SHA-256 5a6af8cda6cfc9d023b35184260ae0c52ccee43f84b588e6434441bf4068879c),
+  a Multitone guest, `DNFW_MOD_DATE=2026-12-18`; lamp base key 0x5ab4f2d2, ABI 0.18. Lamps made for another key are refused, so all
+  seven are packed for it: RIFT TEST (CONTOUR, SPALL, ORGAN, STRATA, CONTACT, CHORUS, FASCIA), RIFT TEST 2 (LIGATURE, SILT, JUNCTION),
+  WISHES, MACHINEDRUM, DN2MK2 FM+, WISHES INS, WISHES FX.
+- **New since c4:** RIFT's other nine machines beside CONTOUR, by De-Pattern (DN2-Rift, AGPL-3.0); RIFT in its own lamp of MACHINE SEL; a
+  voice the DSP has no time for fades out and in and does not click; a released note that swells or pauses is not cut; the lamp builder
+  refuses a machine the loader could not load; START NEW starts with every insert off.
+- **Checks:** preflight, code-fresh, rebuild, dsp-identity, hwrules, symbols, coldfire, overbridge, boot, machines, stockout, xdly, insbus,
+  sendfx, mnm-ma, frame, msel, genietype, mgsel, widesel, abi, insowner and link16 PASS on this file. On the same DSP bytes: RIFT's step (light 21,
+  heavy 14, guard 14, fascia 7, beside 6, turned 6 cases, the whole frame 15) and the loader's `rift` case (SILT, JUNCTION, ORGAN, STRATA) PASS.
+  No full gate.
+- **On the DN2 (19 Dec):** all 24 machines and effects of RIFT TEST, RIFT TEST 2, DN2MK2 FM+ and WISHES INS accepted. ORGAN, SILT, LIGATURE, JUNCTION,
+  CONTOUR, SPALL and STRATA play at once when struck; CONTACT and CHORUS pass another track's sound. FASCIA swells instead of striking
+  (fixed since: see "After rb"). Of eight RIFT machines struck together six or seven sound.
+- **Known issues:** the seven lamps do not fit together (226,820 B in all): with both RIFT lamps only DN2MK2 FM+ and WISHES INS go in. RIFT's pages are stock's grid with stock's drawings. FASCIA's heaviest sounds play one voice, and beside many heavy
+  machines of ours none. The block in which inserts on every track start together with 16 heavy notes can pass the frame, with our own machines
+  too (docs/design/effects/inserts.md, OPEN, 2026-12-19).
+
+## Wishes 2.0.0 test build c4: wide machine numbers, Total Recall, the lamps on the DN2 (18 Dec 2026; branch claude/mt120, b785eb9c; in slot 26 of the DN2, six lamps installed; not fully gated)
+
+- **File:** DN2wishes_v2.0.0_12-18_v2_b785eb9c_TEST.syx (SHA-256 a8aa9786aed9716751db8a174ad17a0cc72a99cf0406e7231234b3e56b2c5132),
+  a Multitone guest; lamp base key 0xafaef0d6, ABI 0.17. It replaces c3 (08c741ab, SHA-256
+  5523c3389d243709dc5f145605e82505c7273bc143fb656b278deed3e770d326, slot 25), whose lamps fit it.
+- **New since 17932d25:** machine numbers above 63 in load, save, play and the list, 32 installed at once; Overbridge Total
+  Recall brings back everything of ours (a trailer behind the project image), on another DN2 too, and tells the host what came of
+  the missing-lamp box (command 90 op 3, 28 bytes); PARA, NEW PROJECT and the clears as in 1.1.1; a host that leaves USB mode 6 no
+  longer holds PLAY and STOP; a broken Overbridge block from a host cannot write below the transmit half.
+- **Checks on this file (relevant steps only, no full gate), all pass:** preflight with rebuild and coldfire, boot from reset,
+  drumamp, recall, recall-new, recall-bad, recall-live, recall-ask, recall-wide, lmiss, srampool, wedit, mxedit, usbnote. On c3:
+  parachord, paraunison, ournote, clears, newclean, abi, usbtmp, paralive, machines, spreadmod. wsguard on be1cc77b, before c3.
+- **On the DN2 (18 to 19 Dec):**
+  - Started on the first try, without lamps and with them: WISHES 7, MACHINEDRUM 3, DN2MK2 FM+ 3, WISHES INS 11, WISHES FX 11,
+    RIFT TEST 1 genies, all accepted.
+  - One note on every machine of the list: all of ours and stock's sound. The DT2 machines stay silent (no sample in the
+    empty project), MIDI too.
+  - JUNO with PARA: 36 chords, no note missing; ANALOG 2: 18 chords, none missing. Each note let go stops while the others go on;
+    one STOP ends the sequencer's chord.
+  - 96 random machine choices by keys with the sequencer and chords playing, 56 of them with the lamps in: no hang, the screen
+    answers within 15 ms.
+  - Total Recall with the User's own plugin: 10 recalls, each read back as sent, 3 of them with lamp machines and effects. The
+    missing-lamp box answered YES and NO, also in Live; NO loads the saved project from before again.
+- **Not tested yet on the DN2:** NEW PROJECT, INIT, the clears, SAVE and LOAD of 2.0's own records; the effects' sound.
+- **Known issue:** a sound whose record is missing on the +Drive cannot take a lamp's machine ("MACHINE NOT SAVED").
+
+## Wishes 2.0.0 test build: the 2.0 line with everything of 17 Dec (17 Dec 2026; branch claude/v2-next, 17932d25; not installed yet)
+
+- **File:** DN2wishes_v2.0.0_12-17_v2_17932d25_TEST.syx (SHA-256 b3e8365492e8b282653ada1df109fd1a2b3a4a07897f044d77466bdf98819fcf),
+  a Multitone guest, `DNFW_MOD_DATE=2026-12-17`; lamp base key 0x4f49f11b, ABI 0.14. Six lamps built with it: WISHES,
+  DN2MK2 FM+, MACHINEDRUM, RIFT TEST, WISHES INS, WISHES FX (the effects).
+- **New since the DRAM build:** upstream v1.06 OWNCOST and v1.09 LINK; the effects as a lamp (FX, stage 4 families 1-6);
+  the meter's DSP RAM row; the loader's boot part waits for the library (a restart); FDN8 to a stock effect clears what
+  still held the old sound; YES after a double PRESET goes back to the screen before too; remote knob turns past stock's
+  rest; 87 USB MODE (a host's temporary USB mode); 88 MATRIX EDIT and 89 MATRIX NOTICE; LIVE ON bit 4 for the User's own
+  app (no USB popup for it; protocol 18); the wishes table's lock without tas.b (a save or a load that finds it taken
+  keeps the record; counters wish_save_busy, wish_save_noname, mx_take_fails); the missing-lamp box reads its slot header
+  outside the C chunk (a DMA sector, as the other +Drive readers); the CPU cuts (claude/cpucut: the sampler and identity
+  polls cached, the load planner re-plans only on a change, the audio interrupt's hot routines pinned): -3 % of the CPU
+  measured on the DN2, idle and dense.
+- **Checks on this file (relevant steps only, no full gate):** pass: preflight (26 checks), rammap, boot, bootpoison, engine, machines, fuzz; the DSP section byte-identical to
+  55c3ab48's. **On 55c3ab48, the same line before the CPU cuts
+  (only MAIN_OS differs; claude/cpucut's own 21 steps passed on its build):** pass: preflight (26 checks), rammap, boot, bootpoison,
+  engine, machines, fuzz, abi, lineonly, pvlamp, link16, insel, insmove, insovw, insowner, longkeys, louisr, meterkeys,
+  lists, meter, msel, fx1swap, genietype, wishes, saver, remoteturn, usbfs, usbnote, usbtmp, cue, linkfast, mxedit,
+  matrix, destpop, setuprows, spreadmod, lfo4page, presettrack, lockcache, lanezero, lmiss, preset2x, livectl,
+  livectl-chg, -edit, -chain, -jank, -link, -pages, -lp15, -rec, -loops. The DSP section is byte-identical to 2465d9b8's, whose run
+  passed every SHARC part and the loader's cases. Host tests of the touched files: 353 pass. **Fails:** a2fdef (known:
+  stock's YES from SVF to LADR keeps filter 8).
+
+## Wishes 2.0.0 test build: the DRAM row in the system meter (16 Dec 2026; branch claude/v2-dram, 3c0a2e7d; not installed yet)
+
+- **File:** DN2wishes_v2.0.0_12-16_v2_3c0a2e7d_TEST.syx (SHA-256 b289acf5469d887ed9522942cac3468e8b4ad69e7db33af4f7d7a6a42aae334b),
+  a Multitone guest; lamp base key 0x8cf3cff9, ABI 0.13: the five lamps of the build below fit it.
+- **New:** the system meter has four rows, DSP, DRAM, CPU, RAM (the User's pick). DRAM: how much of the pool for lamp code
+  (160,256 B) the loaded lamp parts take; one MACHINEDRUM 4 %. With the meter on, TRK, PTN, SONG, the trigs and KEYBOARD
+  work as on any page (claude/meterkeys); FUNC held leaves it up (fixed in 3c0a2e7d, found by the step lineonly).
+- **Checks on this file:** preflight, rammap, boot, engine, lineonly, meterkeys, longkeys, pvlamp, meter, noexits: pass. fuzz,
+  link16 and preset2x passed on 016dcd44, the same build before the FUNC fix. No full gate.
+
+## Wishes 2.0.0 test build: 1.1.1 merged into the 2.0 line (16 Dec 2026; branch claude/v2-111, 23d9443b; in slot 4 of the DN2)
+
+- **File:** SHA-256 d2cd0ed2..., with the lamps WISHES, MACHINEDRUM, DN2MK2 FM+, RIFT TEST and WISHES INS.
+- **New:** everything of 1.1.1 (8b33cd9e); the preset list's preview loads the machine it needs (4d63b715).
+- **Checks:** every relevant step and the loader's 14 cases pass. No full gate.
+- **On the DN2:** boots, the five lamps accepted. Not heard yet: the preset preview, SVF to LADR.
+
 ## Wishes 1.1.1 (19 Dec 2026, 2f165c79, the third release: a Multitone guest only; cleared, the User's go for the release is open, not published)
 
 - **File:** DN2wishes_v1.1.1.syx (SHA-256 2f165c79a3ae11db61c4e83db0b8e8ca51cee9057ee6328af975c3b6d5f7a332), built as

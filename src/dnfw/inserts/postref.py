@@ -15,6 +15,9 @@ WIDE (K1 WDTH, K2 TIME, K3 BASS, K4 TONE), per sample l, r:
     m = (l + r) / 2;  s = (l - r) / 2;  ring <- m;  d = ring[TIME back]
     lb += (d - lb) ab;  lt += ((d - lb) - lt) ct            (the lows out, TONE)
     s' = s 2 WDTH + lt WDTH;  l' = l + (m + s' - l) mod;  r' = r + (m - s' - r) mod
+  K5 above 63 (AP, 2026-12-12, Optimist's ifx_width): d = AP4(m) - m instead of the ring's word, four first-order
+    all-passes y = c u + s, s' = u - c y (states s0 s3 s4 s5), c this block's (ap_coef: the DSP's block counter); a
+    switch between HAAS and AP starts from silence (the freshness key WIDE | 16)
 CHOR (K1 DPTH, K2 RATE, K3 DLY, K4 VOIC, K5 WDTH, K6 FDBK): voices v < 1 + trunc(3.99 VOIC), each
     a delay DLY + DPTH sin(phase + v / 4 turn), moved linearly across the block, read with linear
     interpolation; voice v to the left (v even) or right (v odd) by WDTH (centred alone), x 2 / voices.
@@ -33,6 +36,23 @@ from . import design as D
 from .ref import Ref
 
 MASK = D.POST_RING - 1
+AP_BIT = 16                                       # (post.AP_BIT)
+WD_TAB = np.array(D.wd_ap_table(), F)
+
+
+def ap_coef(blocks: int) -> np.float32:
+    """WIDE AP's coefficient for the block BLOCKS (post.ap_coef): Optimist's triangle (ifx_tri) of the phase at the block's
+    middle, BLOCKS x 32 inc + 16 inc, halved, on WD_TAB's 16 intervals (its place u / 2048), linear between"""
+    ph = (blocks * D.BLOCK * D.WD_AP_INC + D.BLOCK // 2 * D.WD_AP_INC) & 0xFFFFFFFF
+    u = ph >> 16
+    if u >= 32768:
+        u = 65535 - u
+    x = F(u * 2.0 ** -11)
+    k = trunc(x)
+    fr = x - F(k)
+    c = WD_TAB[k + 1] - WD_TAB[k]
+    c = c * fr
+    return WD_TAB[k] + c
 
 
 class PostRef:
@@ -41,7 +61,9 @@ class PostRef:
         self.last = [(0, 0)] * D.POST_SLOTS
         self.ring = [np.zeros(D.POST_RING, F) for _ in range(D.POST_SLOTS)]
 
-    def block(self, par: bytes, left, right, route=None) -> None:
+    def block(self, par: bytes, left, right, route=None, blocks: int = 0) -> None:
+        """BLOCKS: the DSP's block counter this block (perc.guard.BLOCKS; WIDE AP's sweep)"""
+        self.blocks = blocks & 0xFFFFFFFF
         for i in range(D.POST_SLOTS):
             t = i
             tr = t if route is None else route[t] & 0xFFFF
@@ -53,9 +75,10 @@ class PostRef:
             if sel not in D.POST:
                 self.last[i] = (0, 0)            # (2026-11-14) it did not run: when it runs again, from silence
                 continue
-            if (sel, tr) != self.last[i]:
+            key = sel | (AP_BIT if sel == D.WIDE and v[6] > 63 else 0)   # (2026-12-12) WIDE's mode in the key
+            if (key, tr) != self.last[i]:
                 self.st[i] = [0] * 6
-                self.last[i] = (sel, tr)
+                self.last[i] = (key, tr)
                 self.ring[i][:] = 0
             p = [F(b) * F(1 / 127) for b in v[1:8]]
             if sel == D.WIDE:
@@ -67,8 +90,11 @@ class PostRef:
 
     def wide(self, t, p, L, R) -> None:
         """state s0 the ring's write place, s1 the bass one-pole, s2 the tone one-pole"""
-        mod, wdth, time, bass, tone, _, _ = p
+        mod, wdth, time, bass, tone, mode, _ = p
         s = self.st[t]
+        if mode > F(D.WD_AP_ON):
+            self.wide_ap(t, p, L, R)
+            return
         wg = wdth * F(2.0)
         dd = time * F(D.WD_D_SPAN)
         dd = dd + F(D.WD_D_MIN)
@@ -109,6 +135,60 @@ class PostRef:
             ro = ro * mod
             R[j] = r + ro
         s[0], s[1], s[2] = wp, lb, lt
+
+    @staticmethod
+    def ap4(c, ap, u) -> np.float32:
+        """u through WIDE AP's four first-order all-passes y = c u + s, s' = u - c y (their states AP, changed in place)"""
+        for k in range(4):
+            y = c * u
+            y = y + ap[k]
+            q = c * y
+            ap[k] = u - q
+            u = y
+        return u
+
+    def wide_ap(self, t, p, L, R) -> None:
+        """WIDE's AP mode: state s0 s3 s4 s5 the all-passes, s1 the bass one-pole, s2 the tone one-pole"""
+        mod, wdth, time, bass, tone, _, _ = p
+        s = self.st[t]
+        wg = wdth * F(2.0)
+        ab = bass * F(D.LOG2_WB_SPAN)
+        ab = exp2(ab)
+        ab = ab * F(D.W_WB)
+        ab = exp2(ab)
+        ab = F(1.0) - ab
+        ct = Ref.tone_c(tone)
+        c = ap_coef(self.blocks)
+        ap = [F(s[0]), F(s[3]), F(s[4]), F(s[5])]
+        lb, lt = F(s[1]), F(s[2])
+        for j in range(D.BLOCK):
+            l, r = F(L[j]), F(R[j])
+            m = l + r
+            m = m * F(0.5)
+            sd = l - r
+            sd = sd * F(0.5)
+            d = self.ap4(c, ap, m)
+            d = d - m
+            u = d - lb
+            u = u * ab
+            lb = lb + u
+            h = d - lb
+            w = h - lt
+            w = w * ct
+            lt = lt + w
+            s2 = sd * wg
+            q = lt * wdth
+            s2 = s2 + q
+            lo = m + s2
+            ro = m - s2
+            lo = lo - l
+            lo = lo * mod
+            L[j] = l + lo
+            ro = ro - r
+            ro = ro * mod
+            R[j] = r + ro
+        s[0], s[3], s[4], s[5] = ap
+        s[1], s[2] = lb, lt
 
     def chor(self, t, p, L, R) -> None:
         """state s0 the LFO's phase, s1 the ring's write place"""

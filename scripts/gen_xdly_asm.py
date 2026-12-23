@@ -32,16 +32,26 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--no-resolve", action="store_true")
     a = ap.parse_args(argv)
-    text = P.program()
-    if not a.no_resolve:
+    from dnfw.waverider import loader as LD
+    genie = "XDLY" in LD.BUS_UNITS              # (2.0 stage 4 family 6) xdly.asm the host, the engine a unit (u_xdly.asm)
+    jobs = [(P.host_program() if genie else P.program(), dsp.XDLY_SW, OUT)]
+    if genie:
+        span = LD.span_name("XDLY")
+        jobs.append((P.unit_program(), LD.bus_unit_spans()[span], OUT.with_name(f"{span}.asm")))
+    for text, at, out in jobs:
+        write(text, at, out, a.no_resolve)
+    return 0
+
+
+def write(text: str, at: int, out: pathlib.Path, no_resolve: bool) -> None:
+    if not no_resolve:
         R = importlib.import_module("sharc_resolve_jumps")      # (selas)
         with tempfile.TemporaryDirectory() as tmp:
-            text, be, offs = R.resolve(text, dsp.XDLY_SW, pathlib.Path(tmp))
-        print(f"resolved at sw {dsp.XDLY_SW:#x}: {len(offs)} instructions, {len(be)} bytes")
-    OUT.write_text(text, encoding="utf-8", newline="\n")
+            text, be, offs = R.resolve(text, at, pathlib.Path(tmp))
+        print(f"resolved at sw {at:#x}: {len(offs)} instructions, {len(be)} bytes")
+    out.write_text(text, encoding="utf-8", newline="\n")
     n = sum(1 for ln in text.splitlines() if ln.startswith("      ") and not ln.strip().startswith("//"))
-    print(f"wrote {OUT.relative_to(ROOT)}: {n} instructions")
-    return 0
+    print(f"wrote {out.relative_to(ROOT)}: {n} instructions")
 
 
 if __name__ == "__main__":

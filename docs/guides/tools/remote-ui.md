@@ -243,7 +243,6 @@ Runtime words the firmware reads (`dn2test switches`, `dn2test switch NAME VALUE
 | `HOLD` | DRONE's HOLD latch: 0 = every HOLD track plays as HOLD OFF | 1 |
 | `LABELS` | the load labels' events (DSP / CPU / RAM): 0 = none lit (forced ones still show) | 1 |
 | `ARMTIME` | seconds without a command before key injection disarms (30..1800) | 300 |
-| `OBCACHE` | Overbridge's packet builder reads the receive half through the cached alias (csrc/obfast, item 2 of `docs/design/system/overbridge.md`): 1 on | 0 |
 
 The DSP's skip switches (FDN8 `QUIET_GATE`, the A2 quiet skip, the chain skip, the inserts' deadline guard,
 `ONE_VOICE`, `CLEAR_SPREAD`) are compile-time in the SHARC code. A runtime word there would put a test on the audio

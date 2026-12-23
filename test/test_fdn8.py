@@ -208,6 +208,32 @@ def test_model_is_the_reference_mapped_size():
         assert call(m, tw, inl, list(inl), par) == as_bits(r.block(tw, inl, list(inl), par)), f"block {b}"
 
 
+def test_no_unit_plays_the_stock_send():
+    """(2.0 stage 4 family 6) the unit not LIVE (program.absent, its host's code): TYPE ours or not, the stock engine takes
+    the call; our type still the send's (the unit left): the stock buffers cleared first, silent, then stock's"""
+    mark = 0x7FC00001
+
+    def absent(m, type_word):
+        m.put(P.TYPE_WORD, type_word)
+        for k in range(32):
+            m.put(INL + 4 * k, fbits(0.5))
+            m.put(INR + 4 * k, fbits(0.5))
+            m.put(OUTL + 4 * k, mark)
+            m.put(OUTR + 4 * k, mark)
+        went, _p = P.run_absent(m, {4: P.STOCK_STATE, 8: PAR, 12: IO})
+        return went, [m.get(b + 4 * k) for b in (OUTL, OUTR) for k in range(32)]
+    m = mem0()
+    for tw in (0, 0x100, 0x200):
+        assert absent(m, tw) == ("stock", [mark] * 64)           # (the wet is stock's to write)
+    m.put(P.C["cur"], 1)
+    for b in range(R.STOCK_WORDS // R.CHUNK):
+        assert absent(m, 0) == ("ours", [0] * 64), b
+    assert m.get(P.C["cur"]) == 0 and m.get(P.C["clr"]) == 0
+    assert absent(m, 0) == ("stock", [mark] * 64)
+    m.put(P.C["mode"], 1)                                        # an instance (never called then): straight back
+    assert absent(m, 0) == ("ours", [mark] * 64) and m.get(P.C["mode"]) == 0
+
+
 def test_switch_to_stock_clears_its_sound():
     """2026-12-17 (fdn8clear): FDN8 -> stock clears the four buffers (22 blocks, silent) and, in the last block only,
     the stock reverb's words that hold sound outside them (ref.STOCK_SOUND) and PEy's S9; every neighbour of those

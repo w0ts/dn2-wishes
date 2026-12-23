@@ -36,6 +36,10 @@ from __future__ import annotations
 from ..engines.analog2.filters import models as M
 
 BUILT = True                                    # in this build (needs the A2 filter pass: its models' one copy)
+# 2.0 stage 4 family 5 (docs/design/dsp-load/plugins.md 10.4.5, the User's decision 4): the pass is a genie's unit (u_filter2,
+# dnfw.waverider.loader F2_UNITS, key lou.F2_KEY 0x480, in the wish-fx lamp); f2.asm keeps the entry, the genie table and the
+# way back (dnfw.filter2.program host_program). No lamp: FILTER 2 does nothing, the chain is stock's
+GENIE = True
 TAG = 0x0015                                    # csrc/wishes/wish.h WT_FLT2: the sound's FILTER 2 knobs
 # the kinds (a voice's cells, the locks' kinds, the routes' destinations MX_DEST + k), in this order; MODL and MODE
 # (0, 1) are picked in FILTER 2 SEL (2026-11-25): not lockable, not routable (retired, their ids kept)
@@ -96,8 +100,8 @@ def pack_slot(freq: float, res: int, model: int = 0, mode: int = 0, env: int = 6
               ) -> tuple[int, int, int, int]:
     """slot words (2026-11-26): w0 = FREQ x 256 (0..0x7F00, 15 bits) | RES << 15 | G << 22 | RSET << 29 | BW.RT << 30;
     w1 = ENV (0..127, 64 none) | KEY.T << 7 | DRIV << 14 | MIX << 21 | TYPE << 28;
-    w2 = ATK | DEC << 7 | SUS << 14 | REL << 21 (ANALOG: ATK DEC FRQ2 RES2);  w3 = DEL | BASE << 7 | WDTH << 14 (ANALOG:
-    MOD2 in DEL's place). G: the type's third knob (MULTI-MODE TYPE, EQ Q, COMB LPF, LEGACY TYPE, ANALOG MODE).
+    w2 = ATK | DEC << 7 | SUS << 14 | REL << 21 (ANALOG: ATK DEC; SUS REL unread, FRQ2 RES2 until 2026-12-20);
+    w3 = DEL | BASE << 7 | WDTH << 14 (ANALOG: DEL its envelope's delay, MOD2 until 2026-12-20). G: the type's third knob (MULTI-MODE TYPE, EQ Q, COMB LPF, LEGACY TYPE, ANALOG MODE).
     MODEL (1..5: an ANALOG model, the words before 2026-11-26) gives TYPE 6 + MODEL, MODE its G, when TYP is None"""
     t = typ if typ is not None else (6 + model if model else 0)
     gv = g if g is not None else mode
@@ -252,8 +256,8 @@ A2_SLOT_BYTES = 64
 REC_LO, REC_HI = 0x1C8, 0x20C
 REC_SH = SAVE_M4 + 4                            # (2026-11-26: before A2_STATE, inside I5's window, BASE)
 A2_STATE = REC_SH + REC_HI - REC_LO
-C.update({n: REC_SH + off - REC_LO for n, off in (("gv", 0x1C8), ("fq", 0x1CC), ("rs", 0x1D0), ("rmod2", 0x1EC),
-                                                    ("ratk", 0x1F0), ("rdec", 0x1F4), ("rfrq2", 0x1F8), ("rres2", 0x1FC),
+C.update({n: REC_SH + off - REC_LO for n, off in (("gv", 0x1C8), ("fq", 0x1CC), ("rs", 0x1D0), ("rdel", 0x1EC),
+                                                    ("ratk", 0x1F0), ("rdec", 0x1F4),
                                                     ("renv", 0x204), ("kt", 0x208))})
 DATA_END = A2_STATE + 16 * A2_SLOT_BYTES
 # 2026-11-26 (the DSP upload's room): wr_f2 sets I5 = BASE at its entry (the chain's I5 is set again by the displaced

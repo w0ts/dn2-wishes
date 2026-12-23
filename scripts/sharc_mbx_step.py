@@ -77,7 +77,8 @@ def main() -> int:
     M.fx.bind(str(a.digikit / "tools"))
     M.m4.IMAGE = a.image
     stock = M.m1.dn2_section7(a.image)
-    img = M.Image(dk, dsp.section7(stock))
+    from dnfw.waverider import loader as LD
+    img = M.Image(dk, LD.preloaded(dsp.section7(stock)))   # (2.0 stage 4) the wishes lamp's engines LIVE (dnfw.waverider.loader)
     if "mbx" not in dsp.objects():
         print("FAIL: this tree's DSP image has no mbx.asm")
         return 1
@@ -138,7 +139,8 @@ def main() -> int:
         sub = r.fresh_call(dsp.EMARK_SW, return_address=0x1C9FBC)
         res = M.fx.run(sub, 2_000_000, M.fx.Fixups(), stop_at=[0x1C9FBC])
         after = {n: M.m2.word_reg(sub, n) for n in names}
-        cur["seen"].append({"stopped": res[0] == "stop", "changed": [n for n in names if n != "R4" and after[n] != before[n]], "R4": after["R4"]})
+        cur["seen"].append({"stopped": res[0] == "stop", "changed": [n for n in names if n != "R4" and after[n] != before[n]], "R4": after["R4"],
+                            "end": [str(x)[:160] for x in res[:3]]})
         r.state.overlay = sub.state.overlay
 
     def packets(st):
@@ -254,6 +256,8 @@ def main() -> int:
         numbers.update({"state words differing outside the allowed": {n: [hex(x) for x in v[:8]] for n, v in diff.items()},
                         "blocks with a different main mix": mains, "blocks with different buffers": bufs,
                         "R0 vs others, blocks with other pages and no packet": same_pages, "hook calls": len(seen),
+                        "hook calls that failed 4 (first 4)": [{**x, "R4": hex(x["R4"] or 0)} for x in seen
+                                                               if not (x["stopped"] and not x["changed"] and x["R4"] == 0x268438)][:4],
                         "R1 words": [hex(w) for w in r1["info"][1]["words"]],
                         "R5 stack words": [hex(w) for w in r5["info"][1]["words"]],
                         "R6 hook registers": {k: hex(v or 0) for k, v in r6["info"][1].items() if k != "words"}})

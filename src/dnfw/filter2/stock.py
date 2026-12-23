@@ -124,8 +124,10 @@ def floats(p: Prog) -> None:
 
 def analog_floats(p: Prog) -> None:
     """the ANALOG types' other record floats (filter 1's ANALOG machine's places, dnfw.engines.analog2.filters.program):
-    ATK DEC FRQ2 RES2 from w2 (stock's ATK DEC SUS REL places), MOD2 from w3's bits 0..6 (DEL's), x 1/32512 as the unpack"""
-    for n, w, sh in (("ratk", "w2", 0), ("rdec", "w2", 7), ("rfrq2", "w2", 14), ("rres2", "w2", 21), ("rmod2", "w3", 0)):
+    ATK DEC from w2 (stock's ATK DEC places), DEL from w3's bits 0..6, x 1/32512 as the unpack. (2026-12-20, the User:
+    one ANALOG filter, DEL its envelope's delay; until then FRQ2 RES2 in w2's SUS REL bits and MOD2 in DEL's fed the
+    second filter)"""
+    for n, w, sh in (("ratk", "w2", 0), ("rdec", "w2", 7), ("rdel", "w3", 0)):
         _rec(p, 0, w, sh, 0x7F, REC_SCALE)
         p.st(C[n], 0)
 

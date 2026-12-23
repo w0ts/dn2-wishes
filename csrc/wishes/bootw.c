@@ -14,6 +14,11 @@ void mt112_uses(struct mt_uses *u)
     wish_project_uses(u);
 }
 
+void mt112_wuses(struct mt_wuses *u)            /* (2026-12-18) the wide machines, for the +Drive stamps (MT_WIDE_RUNS) */
+{
+    wish_project_wuses(u);
+}
+
 mt_u32 mt112_switched(void)
 {
     extern u32 smp_pj_loads, smp_pj_news;

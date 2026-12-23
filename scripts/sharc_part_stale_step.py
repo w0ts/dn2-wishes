@@ -108,7 +108,8 @@ def main(argv=None) -> int:
     R.m4.IMAGE = a.image
     stock = R.m1.dn2_section7(a.image)
     sound, machines = R.m4.init_sound(a.image)
-    img = R.Image(dk, R.dsp.section7(stock))
+    from dnfw.waverider import loader as LD
+    img = R.Image(dk, LD.preloaded(R.dsp.section7(stock)))   # (2.0 stage 4) the wishes lamp's engines LIVE (dnfw.waverider.loader)
     R.OUT.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=R.OUT) as tmp:
         snap, m2mach = R.snapshot_path(dk, stock, pathlib.Path(tmp))

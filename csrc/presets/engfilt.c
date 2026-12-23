@@ -47,6 +47,40 @@ u32 eng_mask __attribute__((section(".data"))) = 0;      /* bit r: the engine of
 u32 eng_tests __attribute__((section(".data"))) = 0;     /* presets tested while a set was on (the checks read it) */
 u32 eng_lists __attribute__((section(".data"))) = 0;     /* ENGINE lists opened (the checks read it) */
 const int eng_n = ENG_N;
+/* (2026-12-18) then two rows for a lamp's machines, whichever: RIFT, the presets on RIFT's types, listed only while a
+ * RIFT machine's lamp is in (as its lamp in MACHINE SEL), and (2026-12-20, the User: third-party lamps are ONE entry, not
+ * one a machine) OTHER, the presets of every installed wide machine whose lamp is not Wishes' own (owner outside
+ * ENG_OWN_LO..ENG_OWN_HI), listed only while one is in. The index holds the stored byte 0x80..0xFE sign-extended, the
+ * owner's upper half (0x80 | owner >> 7; the machine is in the record, which the filter does not read), so OTHER keeps a
+ * preset whose byte is an installed third-party machine's: eng_other, one bit a byte, from lamps.c's slots */
+#define ROW_RIFT ENG_N
+#define ROW_OTHER (ENG_N + 1)
+#define ENG_ROWS (ENG_N + 2)
+
+extern int mg3_rift_in(void);               /* csrc/msel/mgenie.c */
+extern u32 smp_wide_word(u32 type);         /* csrc/sampler/lamps.c: a runtime slot's wide machine, 0 none */
+extern u32 smp_wide_gen;                    /* lamps.c: counts the slots' builds */
+
+u32 eng_other[4] __attribute__((section(".data"))) = {0, 0, 0, 0};   /* bit b: byte 0x80 + b is an installed OTHER's */
+u32 eng_other_gen __attribute__((section(".data"))) = 0xFFFFFFFFu;  /* the build eng_other was made from */
+u32 eng_shown __attribute__((section(".data"))) = 0;  /* bit r: row r in the list last opened (the checks read it) */
+
+/* eng_other from lamps.c's slots, again when they were built again -> 1 when an OTHER machine is in */
+int eng_other_in(void)
+{
+    if (eng_other_gen != smp_wide_gen) {
+        eng_other[0] = eng_other[1] = eng_other[2] = eng_other[3] = 0;
+        for (u32 k = 0; k < WIDE_N; k++) {
+            u32 w = smp_wide_word(WIDE_FIRST + k), owner = (w & 0x7FFFFFFFu) >> 9, b;
+            if (!w || (owner >= ENG_OWN_LO && owner <= ENG_OWN_HI))
+                continue;
+            b = (owner >> 7) & 0x7Fu;
+            eng_other[b >> 5] |= 1u << (b & 31u);
+        }
+        eng_other_gen = smp_wide_gen;
+    }
+    return (eng_other[0] | eng_other[1] | eng_other[2] | eng_other[3]) != 0;
+}
 
 /* the invokers, in hooks.S (std::string labels return through %a0) */
 extern char eng_label[], eng_title[];
@@ -68,12 +102,15 @@ int eng_match(u32 lib, int slot)
 {
     int t = machine_of(lib, slot);
     eng_tests++;
-    if (t < 0)
-        return 0;
+    if (t < 0) {                                /* -1: none; -128..-2: a wide byte */
+        u32 b = (u32)(t + 128);
+        return t >= -128 && t < -1 && (eng_mask >> ROW_OTHER & 1u) && eng_other_in()
+               && (eng_other[b >> 5] >> (b & 31u) & 1u);
+    }
     for (int r = 0; r < ENG_N; r++)
         if (eng_types[r] == t)
             return (eng_mask >> r) & 1;
-    return 0;
+    return t >= ENG_RIFT_LO && t <= ENG_RIFT_HI ? (int)(eng_mask >> ROW_RIFT & 1u) : 0;
 }
 
 /* a std::function of stock's shape: a heap closure {view} or {view, row} */
@@ -120,7 +157,11 @@ const char *eng_name(int row)
     static char buf[16] __attribute__((section(".data")));
     const char *n;
     int i;
-    if (row < 0 || row >= ENG_N)
+    if (row == ROW_RIFT)
+        return ENG_RIFT;
+    if (row == ROW_OTHER)
+        return ENG_OTHER;
+    if (row < 0 || row >= ENG_ROWS)
         return unknown;
     n = msel_mname[eng_types[row]];
     buf[0] = buf[1] = ' ';
@@ -142,7 +183,7 @@ void eng_toggle(u32 **fd)
 {
     u32 *c = *fd, view = c[0];
     int row = (int)c[1];
-    if (row >= 0 && row < ENG_N)
+    if (row >= 0 && row < ENG_ROWS)
         eng_mask ^= 1u << row;
     MENU_STEP(view + V_MENU, 1);
     rebuild(view);
@@ -153,7 +194,7 @@ void eng_tick(u32 **fd, u32 unused, void *canvas, int x, int y)
 {
     int row = (int)(*fd)[1];
     (void)unused;
-    if (row >= 0 && row < ENG_N && ((eng_mask >> row) & 1))
+    if (row >= 0 && row < ENG_ROWS && ((eng_mask >> row) & 1))
         D_TEXT(canvas, (const void *)F_LIST, x, y, 0, TICK);
 }
 
@@ -170,7 +211,13 @@ void eng_list(u32 **fd)
     empty(&f[2]);
     empty(&f[3]);
     add_item(view, f);
-    for (r = 0; r < ENG_N; r++) {
+    eng_shown = 0;
+    for (r = 0; r < ENG_ROWS; r++) {
+        if (r == ROW_RIFT && !mg3_rift_in())
+            continue;
+        if (r == ROW_OTHER && !eng_other_in())
+            continue;
+        eng_shown |= 1u << r;
         fn_make(&f[0], MGR8, (u32)eng_label, view, r, 1);
         fn_make(&f[1], MGR8, (u32)eng_toggle, view, r, 1);
         fn_make(&f[2], MGR8, (u32)eng_tick, view, r, 1);

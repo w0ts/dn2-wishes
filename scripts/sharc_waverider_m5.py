@@ -16,8 +16,9 @@ dispatch, per-track chain), as Milestone 4 does. Steps, each PASS/FAIL
    L2 included) reads the same to digikit's decoder and to selache's `selmap` as its
    source line says, on the assembler's boundaries; the entry decodes as a 48-bit jump.
 2. **map** -- frame words land where the machines read them, the trig note in the note
-   cell; a type-5 frame reaches record +0x1b4 as 5 (control: without the lookup patch it
-   is squashed to 0); every span we add (L1 and L2) reads back as the image put it.
+   cell; a type-5 frame reaches record +0x1b4 as 5, or with the md lamp (2.0) as 4, stock's
+   silent MIDI machine, until the loader patches type 5's lookup word (control: without the
+   lookup patch it is squashed to 0); every span we add (L1 and L2) reads back as the image put it.
 3. **PERC** (docs/design/machines/perc.md) -- at PERC's entry every block, `dnfw.perc.program` is run on
    the DSP's own memory; every type-5 track's buffer and voice state when PERC hands on
    must be bit-exact to it. All 24 machines (eight tracks at a time), pitch, retrigger,
@@ -73,6 +74,7 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import sharc_dn2_fixups as fx                                  # noqa: E402
+import sharc_step_names                                         # noqa: E402
 import sharc_waverider_m3 as m3                                # noqa: E402
 import sharc_waverider_m4 as m4
 from dnfw import voices as VOICES                                # noqa: E402
@@ -130,9 +132,13 @@ def snapshot_path(dk, stock: bytes, work: pathlib.Path) -> pathlib.Path:
     return snap, m2mach
 
 
-def init_on(snap, m2mach, image: Image, warm: bool = False):
+def init_on(snap, m2mach, image: Image, warm: bool = False, loader: bool = False):
     """The Milestone 2 post-init snapshot, re-pointed at IMAGE (engine init never
-    touches the spans we add or the two words we patch; step 2 checks the spans)."""
+    touches the spans we add or the two words we patch; step 2 checks the spans).
+    2.0 (dnfw.waverider.loader): the DSP loader's boot part runs in entry_mark's hook once the tables are READY, copies
+    code the runner only decodes from its image and calls the cache steps; it is held off (BOOT = BOOT_BAD: the hook
+    goes straight back) unless LOADER (scripts/sharc_loader_step.py, which runs it). The word is free in stock's state
+    block too (dnfw.waverider.mbx), so a stock image's run gets the same poke and never reads it"""
     runner = fx.sr.load_snapshot(str(snap), m2mach.memory)
     runner.data = image.memory
     runner.state = dataclasses.replace(runner.state, concrete=image.memory)
@@ -153,6 +159,9 @@ def init_on(snap, m2mach, image: Image, warm: bool = False):
         m2.poke(runner.state, Lm.T[MDK.SHIPPED] + k, struct.unpack_from("<I", shipped, k)[0])
     m2.poke(runner.state, Lm.ready, SM.TABLE_MAGIC)
     m2.poke(runner.state, Lm.ready + SM.TABLE_SUM_AT, MDK.table_sum())   # 2026-11-12: and this build's checksum
+    from dnfw.waverider import loader as LD
+    if LD.ENABLED and not loader:
+        m2.poke(runner.state, LD.S["BOOT"], LD.BOOT_BAD)
     _twin_copy(runner.state, image)            # 2026-11-10: as entry_mark.asm leaves B (step_twin checks it)
     _chorus_copy(runner.state, image)          # 2026-11-12: as the build's FX init leaves the chorus (in L2)
     if warm:
@@ -270,7 +279,7 @@ def run_blocks(init, frames, blocks: int, extra_hooks=None):
                 rec = V.track_record(t)
                 if (m2.word(r.state, rec + V.TRACK_MACHINE) == 5
                         and frame_word(r.state, FR.header_offset(FR.MACHINE, t))
-                        in (PP.MACHINE_TYPE, *PP.MNM_TYPES)):         # v0.26: and the Monomachine's
+                        in (PP.MACHINE_TYPE, *PP.VOICE_TYPES)):       # v0.26: and the Monomachine's ((2.0 item 7) a genie's)
                     ins[t] = {"note": V.bits_f32(m2.word(r.state, NOTE_CELL + 4 * t) or 0),
                               "trig": bool(((m2.word(r.state, TRIG_WORD) or 0) >> 16) & (1 << t)),
                               "type": frame_word(r.state, FR.slot_offset(t, PM.TYPE_REC[1])),
@@ -455,9 +464,21 @@ def perc_links_ok() -> bool:
     perc = (SHARC / "perc.asm").read_text(encoding="utf-8")
     return (f"JUMP {dsp.PERC_SW:#x};" in count
             and re.findall(r"JUMP (0x[0-9a-f]+);\s*// smp.asm's wr_smp", perc) == [f"{dsp.SMP_SW:#x}"]
-            and re.findall(r"JUMP (0x[0-9a-f]+);\s*// inserts.asm's wr_ins",
-                           (SHARC / "smp.asm").read_text(encoding="utf-8")) == [f"{dsp.INS_SW:#x}"]
+            and _smp_tail_ok()
             and _ins_tail_ok())
+
+
+def _smp_tail_ok() -> bool:
+    """smp.asm's tail: into inserts.asm's wr_ins; (2.0, the rift lamps: dnfw.rift.walk) with RIFT's walk built, into
+    rift.asm's wr_rift, whose tail JUMPs on to wr_ins"""
+    from dnfw.waverider import loader as LD
+    smp = (SHARC / "smp.asm").read_text(encoding="utf-8")
+    if not LD.RIFT_UNITS:
+        return re.findall(r"JUMP (0x[0-9a-f]+);\s*// inserts.asm's wr_ins", smp) == [f"{dsp.INS_SW:#x}"]
+    rift = (SHARC / "rift.asm").read_text(encoding="utf-8")
+    return (re.findall(r"JUMP (0x[0-9a-f]+);\s*// 2.0: rift.asm's wr_rift", smp) == [f"{dsp.RIFT_SW:#x}"]
+            and re.findall(r"JUMP (0x[0-9a-f]+);\s*// inserts.asm's wr_ins", rift) == [f"{dsp.INS_SW:#x}"]
+            and not re.findall(r"JUMP (0x[0-9a-f]+);\s*// inserts.asm's wr_ins", smp))
 
 
 def perc_span_links_ok() -> bool:
@@ -561,7 +582,7 @@ def decode_check(dk, image: Image, work: pathlib.Path, use_selmap: bool) -> dict
         # to 0 -- PING's first block did, mid-way through a change: every target must be
         # filled, scripts/sharc_resolve_jumps.py)
         src = (SHARC / f"{name}.asm").read_text(encoding="utf-8")
-        bad += [f"unresolved: {m.group(0)}" for m in re.finditer(r"JUMP\s+0x0;|=\s*0x0;\s*// return address", src)]
+        bad += [f"unresolved: {m.group(0)}" for m in re.finditer(r"JUMP\s+0x0;|\(PC, 0x0\);|=\s*0x0;\s*// return address", src)]
         res[name] = {"instructions": len(offsets), "bytes": len(code), "disagreements": bad,
                      "source_sha256_matches": spec["source_sha256"] == hashlib.sha256(
                          (SHARC / f"{name}.asm").read_bytes().replace(b"\r\n", b"\n")).hexdigest()}
@@ -610,12 +631,15 @@ def main(argv=None):
     p.add_argument("--frame-be", help="a frame as the ColdFire holds it at 0x80005e60 (16-bit BE)")
     p.add_argument("--frames", help="a glob of per-block frames (DSP order), sorted")
     p.add_argument("--no-selmap", action="store_true", help="skip selmap (no WSL)")
-    p.add_argument("--steps", default="decode,map,voice,guard,stress,chords,smpcost,garbage,wipe,smp,link,rec,flexlevel,mainmark,mainrec,recwhole,pvmix,dacover,levels,clipinner,fdn8,xdly,jsend,sendfx,inserts,insall,a2f,inspost,insbus,insstop,pitrack,mainmix,insorder,tdm,twin,stock,stockout,cuemain,trkbuf,tableready,mnm-ma,mnm-mb,mnm-drone,mnm-a2,mnm-para-a2,mnm-para-juno,mnm-plaits,drum-kick,drum-snare,drum-hats,drum-tom-clap,drum-cym,drum-retrig,drum-guard,drum-choke,ghost-z,ghost-d,ghost-h,partstale,frame,reserve,mtune,slotedge,pageslip,lockout,lateguard,heldnote")   # 2026-12-19: heldnote (sharc_heldnote_step)   # v0.99: slotedge (every machine-page slot at its edge words)   # v0.96: mtune (the Monomachine machines follow MASTER TUNE)   # 2026-11-16: mnm in its parts (MNM_PARTS); "mnm" runs it whole   # v0.27: shft, gran removed; v0.45: ping removed   # voice: PERC
+    p.add_argument("--steps", default="rift-light,rift-heavy,rift-guard,rift-fascia,rift-beside,rift-turned,rift-frame,decode,map,voice,guard,stress,chords,smpcost,garbage,wipe,smp,link,rec,flexlevel,mainmark,mainrec,recwhole,pvmix,dacover,cueout,levels,clipinner,fdn8,xdly,jsend,sendfx,inserts,insall,a2f,inspost,insbus,insstop,pitrack,mainmix,insorder,tdm,twin,stock,stockout,cuemain,trkbuf,tableready,mnm-ma,mnm-mb,mnm-drone,mnm-a2,mnm-para-a2,mnm-para-juno,mnm-plaits,drum-kick,drum-snare,drum-hats,drum-tom-clap,drum-cym,drum-retrig,drum-guard,drum-choke,ghost-z,ghost-d,ghost-h,partstale,frame,reserve,mtune,slotedge,pageslip,lockout,scenes,lateguard,park,heldnote,parains,scratch-1,scratch-2,scratch-3,scratch-4")   # v1.12: park (audit F48)   # v0.99: slotedge (every machine-page slot at its edge words)   # v0.96: mtune (the Monomachine machines follow MASTER TUNE)   # 2026-11-16: mnm in its parts (MNM_PARTS); "mnm" runs it whole   # v0.27: shft, gran removed; v0.45: ping removed   # voice: PERC
     p.add_argument("--tag", default="", help="names this run's frame WAVs and report: m5_frame_TAG_*.wav, m5_report_TAG.json")
     a = p.parse_args(argv)
     if a.seconds < 2:
         raise SystemExit("--seconds must be at least 2")
     steps = set(a.steps.split(","))
+    nobody = sharc_step_names.unknown(steps, p.get_default("steps").split(","), pathlib.Path(__file__).read_text(encoding="utf-8"))
+    if nobody:                                      # (2026-12-19: skipped in silence before, and the run passed)
+        raise SystemExit(f"--steps: nothing runs {', '.join(nobody)}")
     default_parts = [x for x in p.get_default("steps").split(",") if x.startswith("mnm-")]
     if sorted(default_parts) != sorted(mnm_parts()) or not {x for x in steps if x.startswith("mnm-")} <= set(mnm_parts()):
         raise SystemExit(f"--steps: the mnm parts are {', '.join(mnm_parts())} (the default must list them all)")
@@ -624,6 +648,10 @@ def main(argv=None):
     if any(x.startswith("drum-") for x in steps) and (sorted(default_drum) != sorted(drum_parts())
                                                        or not {x for x in steps if x.startswith("drum-")} <= set(drum_parts())):
         raise SystemExit(f"--steps: the drum parts are {', '.join(drum_parts())} (the default must list them all)")
+    default_rift = [x for x in p.get_default("steps").split(",") if x.startswith("rift-")]
+    if any(x.startswith("rift-") for x in steps) and (sorted(default_rift) != sorted(rift_parts())
+                                                       or not {x for x in steps if x.startswith("rift-")} <= set(rift_parts())):
+        raise SystemExit(f"--steps: the rift parts are {', '.join(rift_parts())} (the default must list them all)")
     OUT.mkdir(parents=True, exist_ok=True)
     t_start = time.perf_counter()
     dk = m1.Digikit(a.digikit)
@@ -672,6 +700,15 @@ def main(argv=None):
             print("\nstep 2: map")
             results["2_map"] = step_map(dk, snap, m2mach, m5, stock, init, sound, machines)
             show(results["2_map"])
+
+        # (2.0 stage 3) from here on the insert genies as the loader leaves them LIVE (the "wishes" lamp installed,
+        # dnfw.waverider.loader.preloaded): the base keeps no built-in copy of RECT, so the steps that play it run on this
+        # image; decode and map above hold the shipped section 7 itself
+        from dnfw.waverider import loader as LD
+        if LD.ENABLED and LD.INS_UNITS:
+            m5 = Image(dk, LD.preloaded(m5.stream))
+            init = init_on(snap, m2mach, m5)
+            warm_init.clear()
 
         if "voice" in steps:
             print("\nstep 3: PERC")
@@ -790,6 +827,20 @@ def main(argv=None):
             show(results["3l_lockout"])
             gc.collect()
 
+        if "scenes" in steps:
+            print("\nstep 3g: the guard's scenes: a heavy machine, a load while playing, wrapping loops (audit F31, F33, F34)")
+            results["3g_scenes"] = step_scenes(dk, stock, sound, machines)
+            print(json.dumps(results["3g_scenes"]["numbers"]))
+            show(results["3g_scenes"])
+            gc.collect()
+
+        if "park" in steps:
+            print("\nstep 3k: a silent stock voice is parked until its next trigger (audit F48, trial AB)")
+            results["3k_park"] = step_park(warm(), sound, machines)
+            print(json.dumps(results["3k_park"]["numbers"]))
+            show(results["3k_park"])
+            gc.collect()
+
         if "pageslip" in steps:
             print("\nstep 4p: a skipped block flips the output page too (audit F28)")
             results["4p_pageslip"] = step_pageslip(snap, m2mach, m5, stock_img)
@@ -885,6 +936,13 @@ def main(argv=None):
             results["3f2_dacover"] = dco_step.run(sys.modules[__name__], snap, m2mach, m5, stock_img)
             gc.collect()
             show(results["3f2_dacover"])
+
+        if "cueout" in steps:
+            print("\nstep 3f4: the cue output: OUT = HP MIX blends the analog outputs, stock's when idle (2026-12-21)")
+            cuo_step = importlib.import_module("sharc_cueout_step")
+            results["3f4_cueout"] = cuo_step.run(sys.modules[__name__], snap, m2mach, m5, stock_img)
+            gc.collect()
+            show(results["3f4_cueout"])
 
         if "levels" in steps:
             print("\nstep 3f3: the mixer meters' peaks and clip bits against the outputs (2026-11-20)")
@@ -1009,6 +1067,20 @@ def main(argv=None):
             gc.collect()
             show(results["4o_stockout"])
 
+        for part in sorted(x for x in steps if x.split("-")[0] == "rift"):   # 2.0: RIFT's genies through the RIFT walk
+            # (in the gate since 2026-12-18; since 2026-12-19 in its parts, each in a process of its own; "rift" runs it whole)
+            print(f"\nstep {part}: RIFT's genies through the RIFT walk, bit for bit to their run mode; the guard")
+            rf_step = importlib.import_module("sharc_rift_step")
+            results[part] = rf_step.run(sys.modules[__name__], snap, m2mach, m5, sound, machines, None if part == "rift" else part)
+            gc.collect()
+            show(results[part])
+
+        for part in sorted(x for x in steps if x.startswith("scratch-")):
+            print(f"\nstep {part}: the render scratch holds nothing from one voice to the next (2026-12-19)")
+            results[part] = importlib.import_module("sharc_scratch_step").run(sys.modules[__name__], snap, m2mach, m5, sound, machines, part)
+            gc.collect()
+            show(results[part])
+
         if "cuemain" in steps:
             print("\nstep 4c: the cue's BRIGHT words take the track off the DSP's main bus (2026-12-04)")
             cm_step = importlib.import_module("sharc_cuemain_step")
@@ -1088,6 +1160,13 @@ def main(argv=None):
             results["8h_heldnote"] = importlib.import_module("sharc_heldnote_step").step(sys.modules[__name__], warm(), sound, machines)
             gc.collect()
             show(results["8h_heldnote"])
+
+        if "parains" in steps:
+            print("\nstep 8p: a PARA chord's level into the inserts, -3 dB a doubling in and back out (2026-12-22, "
+                  "scripts/sharc_parains_step.py)", flush=True)
+            results["8p_parains"] = importlib.import_module("sharc_parains_step").step(sys.modules[__name__], warm(), sound, machines)
+            gc.collect()
+            show(results["8p_parains"])
 
         if "mnm" in steps:
             print("\nstep 8: the Monomachine machines (v0.26)")
@@ -1178,18 +1257,26 @@ def step_map(dk, snap, m2mach, m5: Image, stock: bytes, init, sound, machines) -
     type_ctl = m2.word(unpack(ctl, base_frame(sound, machines).to_bytes()).state, rec0 + V.TRACK_MACHINE)
     # our spans, as the runner's memory holds them after init
     spans = {}
+    from dnfw.waverider import loader as LD
+    poked = {LD.S["BOOT"]} if LD.ENABLED else set()    # (init_on's own BOOT_BAD: the loader held off, not the DSP's write)
     for what, at, payload in dsp.spans() + dsp.l2_spans():
         dm = at - dsp.LOAD_ALIAS if at >= dsp.LOAD_ALIAS else at
         words = [m2.word(init.state, dm + 4 * k) for k in range(len(payload) // 4)]
         want = [struct.unpack_from("<I", payload, 4 * k)[0] for k in range(len(payload) // 4)]
-        spans[what] = sum(1 for x, y in zip(words, want) if x != y)
+        spans[what] = sum(1 for k, (x, y) in enumerate(zip(words, want)) if x != y and dm + 4 * k not in poked)
     clamp_imm = bootstream.read_span(m5.stream, dsp.sw_to_load(0x1C294A), 4).hex()
+    # (2.0, the md lamp) type 5 is the MACHINEDRUM lamp's: the image's lookup sends it to stock's MIDI machine (silent)
+    # until the loader's patch of type 5's lookup word, made when MD-R is LIVE (loader.patches; the loader and link16
+    # steps check that one); without the md lamp it is the built-in Machinedrum's, reaching the record as 5
+    from dnfw.waverider import mdgenie as MG
+    type5_want, type5_why = ((dsp.MIDI_ENGINE_SLOT, f"as {dsp.MIDI_ENGINE_SLOT} (MIDI, silent: the md lamp not loaded)")
+                             if MG.ENABLED and MG.TYPE == 5 else (5, "as 5"))
     checks = {
         "WAV1 and TBL1 are in the unpack's frame copy at 0x25c48c + 220/222 + 146t, verbatim; "
         "a type-5 record's machine window does not carry them": all(v == w for v, w in got.values()),
         "the trig note lands in the note cell as float semitones (60, 72, 60.5)":
             notes == {"0x3c00": 60.0, "0x4800": 72.0, "0x3c80": 60.5},
-        "a type-5 frame reaches record +0x1b4 as 5, with the stock clamp": type_m5 == 5,
+        f"a type-5 frame reaches record +0x1b4 {type5_why}, with the stock clamp": type_m5 == type5_want,
         "the stock clamp min(R2, 4) reads frame field 84 + 2t, not the machine type (3 in -> R2 = 3)":
             bool(seen) and seen[0] == 3 and bool(clamp) and clamp[0] == (0, 4),
         "control: without the lookup patch, type 5 is squashed to 0 (FM Tone)": type_ctl == 0,
@@ -1428,6 +1515,18 @@ def _after_emuclk(name: str) -> list[int]:
     return [base + offs[k + 1] // 2 for k, c in enumerate(src) if c == "R8 = EMUCLK;"]
 
 
+def voice_parts() -> tuple[str, ...]:
+    """the objects of our voices whose `R8 = EMUCLK;` a moved clock must reach: perc.asm and smp.asm, and (2.0, the rift
+    lamps) rift.asm, where the end mark (guard.end_mark: OURS_END) moved from smp.asm's tail (dnfw.rift.walk)"""
+    from dnfw.waverider import loader as LD
+    return ("perc", "smp", "rift") if LD.RIFT_UNITS else ("perc", "smp")
+
+
+def _voice_clock_sites() -> set[int]:
+    """the instructions after every `R8 = EMUCLK;` of our voices' code (voice_parts): the moved clock's sites"""
+    return {a for name in voice_parts() for a in _after_emuclk(name)}
+
+
 def _fade_ramp(last: float) -> list:
     """v0.91: perc.guard._fade's block from LAST (float32): a 32nd of it off each sample, the last 0
     (a last sample not finite or 2 or more in size: zeros)"""
@@ -1637,7 +1736,7 @@ def step_stress(init, sound, machines) -> dict:
     from dnfw.perc import guard as G
     from dnfw.mnm import machines as MMx
     K, P = 3, 666_667
-    sites = set(_after_emuclk("perc")) | set(_after_emuclk("smp"))
+    sites = _voice_clock_sites()
     efm = PM.NAMES.index("EFM-SD")
     td = PM.NAMES.index("TRX-BD")
     res = {}
@@ -1986,7 +2085,7 @@ def step_poly16(init, sound, machines, blocks=20) -> dict:
     from dnfw.engines.plaits import plaits as PLT
     P = 666_667
     N = int(os.environ.get("DNFW_POLY16_N", "16"))
-    sites = set(_after_emuclk("perc")) | set(_after_emuclk("smp"))
+    sites = _voice_clock_sites()
     counts, undo_counts = _count_memory()
     S = float(os.environ.get("DNFW_MEM_SCALE", "0.9"))
     k = MMx.NAMES.index("PLAITS")
@@ -2086,7 +2185,7 @@ def step_persist(init, sound, machines, heavy=24, quiet=48, probe_blocks=40) -> 
     from dnfw.mnm import machines as MMx
     import random as _rr
     P = 666_667
-    sites = set(_after_emuclk("perc")) | set(_after_emuclk("smp"))
+    sites = _voice_clock_sites()
     counts, _undo = _count_memory()
     MEM_SCALE = float(os.environ.get("DNFW_MEM_SCALE", "0.9"))
     hats = [PM.NAMES.index(n) for n in ("TRX-CH", "TRX-OH", "EFM-HH", "PI-HH")]
@@ -2359,6 +2458,118 @@ def step_pageslip(snap, m2mach, m5, stock_img) -> dict:
     return {"ok": not bad, "checks": checks, "bad": bad, "stock": got["stock"], "build": got["build"]}
 
 
+PARK_MASTER_TUNE = (2648, 4400)   # the frame's MASTER TUNE word (tenths of a hertz) and what the DN2 sends: 440.0 Hz
+
+
+def _tuned(frame: bytes) -> bytes:
+    """(the 2.0 + v1.12 merge) FRAME with MASTER TUNE at 440.0 Hz where it is 0: the runner's blank frames carry 0, and at 0
+    stock's FM TONE and FM DRUM never sounded in step_park (measured: their next note's strike None with park.asm run and
+    not run), so their "next note" check compared silence with silence"""
+    at, hz = PARK_MASTER_TUNE
+    if struct.unpack_from("<H", frame, at)[0]:
+        return frame
+    return frame[:at] + struct.pack("<H", hz) + frame[at + 2:]
+
+
+def step_park(init, sound, machines, off=5, second=44, blocks=48) -> dict:
+    """Audit F48, trial AB (park.asm): one stock voice, its machine's default sound with a short release: a note at block
+    1, its release at OFF, the next note at SECOND; the other fifteen voices MIDI. Each run twice, park.asm run (as the
+    unit runs it, after entry_mark) and not run (the image the same: stock as it was). For FM TONE, WAVETONE and FM DRUM:
+    the voice is parked once its block after the chain has been under 2^-16 for PARK_BLOCKS blocks with its gate off;
+    while parked the block costs at least 8,000 instructions less; the next note is the unparked one's to 1e-30 and
+    sounds from the same block. A held note (no release) is never parked. A trigger with no note bit (masks 38 and 40
+    alone, at SECOND - 4) unparks the voice on that block (the frame keeps its machine; the record follows a block later,
+    as stock's unpack does for any machine change, and as it does for the note on a parked voice too)."""
+    import audit_park_trial as PT
+
+    class Arg:
+        pass
+    counts, undo = _count_memory()
+    nums, bad = {}, []
+    try:
+        def both(typ, **kw):
+            a = Arg()
+            a.off, a.second, a.blocks, a.release, a.lock_at = off, second, blocks, 2, -1
+            for k, v in kw.items():
+                setattr(a, k, v)
+            got = {}
+            fb = PT.frames(sound, machines, a, typ)
+
+            def tuned(b, fb=fb):
+                return _tuned(fb(b))
+            for on in (False, True):
+                m4.PARK = on
+                got[on] = PT.run(init, tuned, blocks, counts)
+            m4.PARK = True
+            return got[False], got[True]
+        def pk(rows, b):
+            return max(abs(x) for x in rows[b]["out"])
+        ring = {dsp.PARK_R12_LO, dsp.PARK_R12_LO + m4.RX_STRIDE}
+        m4.PARK_WROTE.clear()
+        for typ, name in enumerate(("FM TONE", "WAVETONE", "FM DRUM")):
+            no, yes = both(typ)
+            parked = [r["b"] for r in yes if r["mask"] & 1]
+            span = [b for b in parked if parked and b > parked[0]]
+            gain = (sum(no[b]["instr"] - yes[b]["instr"] for b in span) // len(span)) if span else 0
+            diff = max(max(abs(x - y) for x, y in zip(no[b]["out"], yes[b]["out"])) for b in range(second, blocks))
+            strike = [next((b for b in range(second, blocks) if pk(rows, b) > 1e-6), None) for rows in (no, yes)]
+            nums[name] = {"parked": [parked[0], parked[-1]] if parked else None, "instructions back": gain,
+                          "next note's most different sample": diff, "strike": strike}
+            if not parked or parked[0] > off + 6 + 3 * 16 or parked[-1] != second - 1:
+                bad.append(f"{name}: parked {parked[:1]}..{parked[-1:]} (want from its quiet blocks to {second - 1})")
+            if gain < 8000:
+                bad.append(f"{name}: {gain} instructions a block back while parked (want 8,000 or more)")
+            if diff > 1e-30 or strike[0] != strike[1] or strike[0] is None:
+                bad.append(f"{name}: next note differs by {diff:.1e}, strikes {strike}")
+        # 2.0: park.asm acts only on R12 in the SPI2 receive ring (dsp.PARK_R12_LO..HI, read from the code, not measured
+        # on the DN2). The runner's double-buffer index stays 0 in these runs (measured: only page 0 was written), so the
+        # ring's second page gets a run of its own, and upstream's old page (0x2c0000) one more, where nothing may park
+        pages = {}
+        for base in (dsp.PARK_R12_LO, dsp.PARK_R12_LO + m4.RX_STRIDE, 0x2C0000):
+            if base != dsp.PARK_R12_LO:
+                m4.PARK_R12_BASE = base
+                m4.PARK_WROTE.clear()
+                no, yes = both(0)
+            pages[base] = {"parked blocks": len([r for r in yes if r["mask"] & 1]),
+                           "frames changed at": sorted(hex(r) for r in m4.PARK_WROTE)}
+        m4.PARK_R12_BASE = dsp.PARK_R12_LO
+        nums["R12"] = {hex(k): v for k, v in pages.items()}
+        for base in sorted(ring):
+            if not pages[base]["parked blocks"] or pages[base]["frames changed at"] != [hex(base)]:
+                bad.append(f"ring: with R12 at {base:#x} park.asm parked {pages[base]['parked blocks']} blocks, changed "
+                           f"frames at {pages[base]['frames changed at']} (want parked blocks, at {base:#x} only)")
+        out_ = pages[0x2C0000]
+        if out_["parked blocks"] or out_["frames changed at"]:
+            bad.append(f"ring: with R12 at 0x2c0000 park.asm parked {out_['parked blocks']} blocks, changed frames at "
+                       f"{out_['frames changed at']} (want none)")
+        no, yes = both(0, off=-1)
+        held = [r["b"] for r in yes if r["mask"] & 1]
+        nums["held"] = len(held)
+        if held:
+            bad.append(f"a held note was parked at blocks {held[:4]}")
+        no, yes = both(0, lock_at=second - 4)
+        k = {r["b"]: r["mask"] & 1 for r in yes}
+        t = {r["b"]: r["type"] for r in yes}
+        nums["trigless"] = {"parked": [k.get(second - 5), k.get(second - 4)], "record": [t.get(second - 4), t.get(second - 3)]}
+        # the unpack's record follows the frame's machine one block later, as for any machine change (and as for the
+        # note on a parked voice, whose sound is the same all the same): parked until the trigger's block, then MIDI no more
+        if k.get(second - 5) != 1 or k.get(second - 4) != 0 or t.get(second - 3) != 0:
+            bad.append(f"a trigger with no note: parked {k.get(second - 5)}, {k.get(second - 4)} (want 1, then 0), "
+                       f"the record's machine a block on {t.get(second - 3)} (want 0)")
+    finally:
+        undo()
+        m4.PARK = True
+        m4.PARK_R12_BASE = dsp.PARK_R12_LO
+    checks = {"FM TONE, WAVETONE, FM DRUM: parked once quiet, at least 8,000 instructions a block back": not any(
+                  not b.startswith("ring") and ("parked" in b or "instructions" in b) for b in bad),
+              "their next note is the unparked one's (1e-30) and strikes on the same block": not any("next note" in b for b in bad),
+              "a held note is never parked": not any("held" in b for b in bad),
+              "a trigger with no note bit unparks the voice on its block": not any("trigger" in b for b in bad),
+              "it parks only with R12 in the SPI2 receive ring, from both frame pages (emulator; not measured on the DN2)":
+                  not any(b.startswith("ring") for b in bad)}
+    return {"ok": not bad, "checks": checks, "bad": bad, "numbers": nums}
+
+
 def step_lockout(dk, snap, m2mach, stock, sound, machines, change=12, blocks=36) -> dict:
     """v1.06 (stability audit F29, F27): six ONESHOT voices ringing, four PERC tracks struck every 8 blocks, their
     machine changed from TRX-BD to TRX-SD at block CHANGE (the auditor's scripts/audit_locked_out.py). With each
@@ -2368,11 +2579,13 @@ def step_lockout(dk, snap, m2mach, stock, sound, machines, change=12, blocks=36)
     run about one block in twenty-four)."""
     import audit_locked_out as LO
     import audit_reserve as A
+    import guard_scene_checks as GS
+    GS.selftest()
     from dnfw.perc import costs as PC
     A.MNM_T = ()
     perc = LO.PERC
     counts, undo = _count_memory()
-    got, real = {}, PC.table_bytes
+    got, left, real = {}, {}, PC.table_bytes
     try:
         for label, table in (("build", real()),):
             PC.table_bytes = lambda table=table: table
@@ -2385,27 +2598,117 @@ def step_lockout(dk, snap, m2mach, stock, sound, machines, change=12, blocks=36)
             # v1.06b (audit F31): a heavy machine too (TRX-CY): v1.06 expected every block of it at its table worst
             # x 1.25 for good and never ran it beside six ringing samples
             for after_m in (("TRX-SD", "TRX-CY") if label == "build" else ()):
-                rows = A.run(init, LO.frames(sound, machines, 6, change, "TRX-BD", after_m), blocks, counts, 0)
+                rows = A.run(init, LO.frames(sound, machines, 6, change, "TRX-BD", after_m), blocks, counts, GS.EXTRA)
                 ran = {t: [x["b"] for i, x in enumerate(rows)
                            if not i or x["cost"][t] != rows[i - 1]["cost"][t] - (rows[i - 1]["cost"][t] >> 2)] for t in perc}
                 got[label if after_m == "TRX-SD" else "heavy"] = {t + 1: [b for b in ran[t] if b >= change] for t in perc}
+                left[after_m] = rows[-1]["skips"] - rows[0]["skips"]
             del init, img
             gc.collect()
     finally:
         undo()
-    after = blocks - change
-    def plays(runs, share=4):
-        return all(r and r[0] < change + 8 and share * len(r) >= after for r in runs.values())
     # v1.06b (audit F31): the slot's own record replaced v1.05's FLOOR and v1.06's table worst as the floor of what a
     # voice is expected to cost, so the old in-step control (the table at FLOOR) no longer locks a track out. The
     # negative control is the v1.06 build (stab/tablefloor 59642e30): there the heavy change runs once, on its
     # reset block, and never again (1 block on every track, 2026-12-15, notes/WORKLOG-2026-12-15.md).
-    light_ok = plays(got["build"])
-    heavy_ok = plays(got["heavy"], 6)
-    checks = {"six samples ringing: every changed PERC track runs within 8 blocks, a quarter of the blocks after": light_ok,
-              "a heavy machine (TRX-CY): every track runs within 8 blocks and one block in six after (v1.06: never)": heavy_ok}
-    return {"ok": light_ok and heavy_ok, "checks": checks,
-            "numbers": {k: {t: (len(r), r[0] if r else None) for t, r in v.items()} for k, v in got.items()}}
+    checks = GS.lockout(got, left, change, blocks)
+    return {"ok": all(checks.values()), "checks": checks,
+            "numbers": {**{k: {t: (len(r), r[0] if r else None) for t, r in v.items()} for k, v in got.items()},
+                        "voice-blocks left out": left}}
+
+
+def step_scenes(dk, stock, sound, machines, blocks=60) -> dict:
+    """v1.07 (stability audit pass 11; the auditor's scripts/audit_guard_scenes.py): three scenes a kit can make.
+    F31: one VO-6 track beside six ringing ONESHOT voices must play every note (v1.06 never ran it).
+    F34: four TRX-CH tracks, six ringing samples and the loader's VERIFY of 20,000 words with a packet every block:
+    no sample is ended (v1.05 ended five of six).
+    F33: eight ONESHOT loops of one length wrapping on the same block beside four TRX-CH tracks: no loop is ended.
+    F32 (v1.08, trial D): four ringing TRX-BD tracks become TRX-SD at block 12 with no note, beside six samples: no
+    block of theirs is left out (the change is charged at the note). Its negative control is v1.07 STEADY.
+    F36 (v1.09, trial T): the loader's real sequence for a 64 KB chunk, from block 10 over 235 blocks (the auditor's scene), beside six and
+    eight ringing samples: no sample ended or left out. Its negative control is v1.08 CHANGE.
+    F40 (v1.10, trial W): eight ringing sample tracks struck again at block 24 and 48 beside a TRX-BD, 72 blocks: every
+    new note begins within 8 blocks (owed, not lost). Its negative control is v1.09 LINK.
+    F51 (audit trial AA): a note owed on one machine is not struck on the next. Three cases of 40 blocks: tracks whose note
+    was left out on block 25 become another machine at block 26 with no note (sample to TRX-BD; eight TRX-BD tracks, their
+    only note on block 25, to ONESHOT, then to DPRO-DENS); each changed track that had a note owed then stays silent (its
+    buffer as PERC leaves it, or its sample voice), and each case has one at least. Its negative control is v1.10 OWED.
+    The cases and their loads, the verdicts of F40 and F51 and their controls' numbers: scripts/guard_scene_checks.py.
+    A sample is ended when its voice's `on` word is 0 by the end (audit F36); the sample voice-blocks left out are capped too. The negative controls are the
+    released v1.05 (F33, F34) and the v1.06 build (F31), run 2026-12-15 (bench notes/WORKLOG-2026-12-15.md)."""
+    import tempfile as _tf
+    import audit_reserve as A
+    import audit_guard_scenes as S
+    import guard_scene_checks as GS
+    GS.selftest()
+    a0 = argparse.Namespace(blocks=blocks, quiet=True)
+    cases = GS.CASES
+    m4.unpack_call = S.keep_smp
+    img = Image(dk, dsp.section7(stock))
+    counts, undo = _count_memory()
+    got = {}
+    try:
+        with _tf.TemporaryDirectory(dir=OUT) as tmp:
+            snap, mach = snapshot_path(dk, stock, pathlib.Path(tmp))
+            init = init_on(snap, mach, img, warm=True)
+            for text in cases:
+                c = S.case(text, argparse.Namespace(blocks=235, quiet=True) if "load=1" in text
+                                else argparse.Namespace(blocks=40, quiet=True) if "become=" in text
+                                else argparse.Namespace(blocks=72, quiet=True) if "again=" in text else a0)
+                tr, ring, kinds, struck = S.scene(c)
+                A.PERC_T, A.MNM_T = tr, ()
+                S.SMP_COSTS.clear()
+                S.SMP_ON.clear()
+                S.SMP_POS.clear()                  # (audit pass 15: report()'s "notes struck again" reads it by block)
+                S.BUFS.clear()                     # (audit trial AA, F51: the changed tracks' buffers as PERC leaves them)
+                S.WATCH = tuple(int(x) - 1 for x in c.become.split(",") if x)
+                S.VDONE.clear()
+                S.VERIFY = (c.change, c.verify) if c.verify else None
+                S.REC = None
+                S.LINK = c.change if c.link else None
+                A.RELEASE = c.release or None
+                S.LOAD = c.change if c.load else None   # audit F56: the load=1 cases now run the loader (before, never set)
+                S.SLIP = c.slip
+                S.LINK_SEEN[:] = [0, 0]
+                rows = A.run(init, S.frames(sound, machines, kinds, struck, c.scene == "loops"), c.blocks, counts, c.extra)
+                res = S.report(rows, tr, ring, struck, c)
+                first, last = S.SMP_ON[c.change], S.SMP_ON[-1]
+                ended = [t + 1 for t in ring if first[t] and not last[t]]        # audit F36: its `on` word (an ended voice's cost word is about 1,600, never 0)
+                got[text] = {"tracks": res["tracks"], "ended": ended,
+                             "samples left out": res["sample voice-blocks left out"],
+                             "notes struck again": res.get("notes struck again"),     # (audit pass 15: the F40 check reads it)
+                             "strikes left out": res.get("sample notes left out on their strike block"),
+                             "free blocks": res.get("blocks after the change with room"),
+                             "changed tracks": res.get("changed tracks"),             # (audit trial AA: the F51 check reads it)
+                             "packets taken": S.LINK_SEEN[0],                         # (audit F56: the loader really ran)
+                             "verify answered": bool(S.VDONE) and S.VDONE[-1] != S.VDONE[min(c.change, len(S.VDONE) - 1)]}
+    finally:
+        undo()
+        m4.unpack_call = S.real_call
+        S.WATCH, A.RELEASE = (), None
+    f31 = got[cases[0]]["tracks"]
+
+    checks = {"F31: one VO-6 beside six ringing samples plays every note": all(v["notes heard"] == v["notes"] for v in f31.values()),
+              "F34: the loader's VERIFY with packets ends no ringing sample, 30 sample voice-blocks left out at most (v1.05: 75)":
+                  not got[cases[1]]["ended"] and got[cases[1]]["samples left out"] <= 30,
+              "F33: eight loops wrapping together: none is ended, 10 sample voice-blocks left out at most (v1.05: 43)":
+                  not got[cases[2]]["ended"] and got[cases[2]]["samples left out"] <= 10,
+              "F36: the loader's real sequence (133 packets, 6 periods, VERIFY over 64 blocks) beside six, then eight, ringing "
+              "samples and four TRX-CH tracks ends none and leaves none out (v1.07 STEADY: ends 2 and 2)":
+                  all(not got[c]["ended"] and got[c]["samples left out"] == 0 for c in cases[4:6]),
+              "F56: those two cases really run the loader: packets taken and VERIFY answered (before v1.13 they never did)":
+                  all(got[c]["packets taken"] > 0 and got[c]["verify answered"] for c in cases[4:6]),
+              "F40: eight ringing sample tracks struck again beside a TRX-BD: every new note begins within 8 blocks "
+              "(v1.09: tracks 11 and 12 lost at both strikes)":
+                  GS.f40(got[cases[6]]),
+              "F40's case loads the guard: a note struck again was left out on its own block (else it tests nothing)":
+                  GS.f40_loaded(got[cases[6]]),
+              "F32: four ringing TRX-BD tracks whose machine becomes TRX-SD with no note, beside six samples, lose no block "
+              "(v1.07 STEADY: 1, 2, 3, 3)": all(v["ran"] == v["of"] for v in got[cases[3]]["tracks"].values()),
+              "F51: a note owed on one machine is not struck on the next: sample to TRX-BD, TRX-BD to ONESHOT, TRX-BD to "
+              "DPRO-DENS (v1.10: TRX-BD hits on tracks 11 and 12; ONESHOT notes on 5 to 8; DPRO-DENS notes on 5 and 6)":
+                  all(GS.f51(got[c]) for c in cases[7:10])}
+    return {"ok": all(checks.values()), "checks": checks, "numbers": got}
 
 
 def step_lateguard(dk, snap, m2mach, stock, sound, machines, hit=1.6, blocks=20) -> dict:
@@ -2417,6 +2720,8 @@ def step_lateguard(dk, snap, m2mach, stock, sound, machines, hit=1.6, blocks=20)
     import pathlib as _pl
     import tempfile as _tf
     import audit_late_guard as LG
+    import guard_scene_checks as GS
+    GS.selftest()
     import sharc_waverider_m3 as m3
     from dnfw.image import sharc_object
     work = _pl.Path(_tf.mkdtemp(dir=OUT))
@@ -2443,17 +2748,19 @@ def step_lateguard(dk, snap, m2mach, stock, sound, machines, hit=1.6, blocks=20)
                 dsp.objects = real
             init = init_on(snap, m2mach, img, warm=True)
             init._cache = {}
-            rows = LG.run(init, LG.frames(sound, machines, 16), blocks, counts, hit, False)
+            rows = LG.run(init, LG.frames(sound, machines, 16), blocks, counts, hit, False, GS.EXTRA)
             at = LG.HIT_AT
             got[label] = {"limit_at_hit": rows[at]["limit"], "limit_after": rows[at + 1]["limit"],
-                          "lost": rows[-1]["lost"], "period_after": round(rows[at + 1]["period"], 3)}
+                          "lost": rows[-1]["lost"], "period_after": round(rows[at + 1]["period"], 3),
+                          "left_out": rows[-1]["skips"] - rows[0]["skips"]}
             del init, img
             gc.collect()
     finally:
         undo()
     b, c = got["build"], got["control"]
     checks = {f"one block of {hit} frames: LIMIT not raised after it, no frame lost": b["limit_after"] <= b["limit_at_hit"] and b["lost"] == 0,
-              "the control (the band before v1.05) raises LIMIT after the long block": c["limit_after"] > c["limit_at_hit"]}
+              "the control (the band before v1.05) raises LIMIT after the long block": c["limit_after"] > c["limit_at_hit"],
+              "the case loads the guard: it left a voice out (else it tests nothing)": b["left_out"] > 0}
     return {"ok": all(checks.values()), "checks": checks, "numbers": got}
 
 
@@ -2514,7 +2821,7 @@ def step_chords(init, sound, machines, need=4, cold=None) -> dict:
     from dnfw.perc import guard as G
     from dnfw.mnm import machines as MMx
     P = 666_667
-    sites = set(_after_emuclk("perc")) | set(_after_emuclk("smp"))
+    sites = _voice_clock_sites()
     counts, undo_counts = _count_memory()
     S = float(os.environ.get("DNFW_MEM_SCALE", "0.9"))
     notes = (0x3C00, 0x4000, 0x4300, 0x4800)      # C, E, G, C
@@ -2615,7 +2922,7 @@ def step_notestart(init, sound, machines) -> dict:
     from dnfw.mnm import machines as MMx
     from dnfw.engines.plaits import plaits as PLT
     P = 666_667
-    sites = set(_after_emuclk("perc")) | set(_after_emuclk("smp"))
+    sites = _voice_clock_sites()
     counts, undo_counts = _count_memory()
     S = float(os.environ.get("DNFW_MEM_SCALE", "0.9"))
     cases = [("SOPHIE", None), ("TB303", None)] + [("PLAITS", m) for m in range(PLT.N_MODELS) if PLT.MODELS[m]]
@@ -2693,7 +3000,7 @@ def step_rests(init, sound, machines, names=("PLAITS", "SOPHIE")) -> dict:
     from dnfw.perc import guard as G
     from dnfw.mnm import machines as MMx
     P = 666_667
-    sites = set(_after_emuclk("perc")) | set(_after_emuclk("smp"))
+    sites = _voice_clock_sites()
     counts, undo_counts = _count_memory()
     S = float(os.environ.get("DNFW_MEM_SCALE", "0.9"))
     res, nums = {}, {}
@@ -2769,7 +3076,7 @@ def step_rotate(init, sound, machines, names=("PLAITS", "PLAITS:PART", "SOPHIE",
     from dnfw.perc import guard as G
     from dnfw.mnm import machines as MMx
     P = 666_667
-    sites = set(_after_emuclk("perc")) | set(_after_emuclk("smp"))
+    sites = _voice_clock_sites()
     counts, undo_counts = _count_memory()
     S = float(os.environ.get("DNFW_MEM_SCALE", "0.9"))
     only = [x for x in os.environ.get("DNFW_ROTATE_ONLY", "").split(",") if x]
@@ -5538,6 +5845,11 @@ def drum_parts() -> dict[str, tuple[str, ...]]:
     return importlib.import_module("sharc_drum_step").drum_parts()
 
 
+def rift_parts() -> tuple[str, ...]:
+    """2026-12-19: RIFT's step in parts (sharc_rift_step.part_of: each case in one)"""
+    return importlib.import_module("sharc_rift_step").PARTS
+
+
 def mnm_parts() -> dict[str, tuple[str, ...]]:
     """MNM_PARTS with 'machines:A:B' as the machine units MM.NAMES[A:B]; every unit in exactly one part"""
     from dnfw.mnm import machines as MM
@@ -5759,7 +6071,7 @@ def step_mnm(init, sound, machines, blocks, units=None) -> dict:
                                  trigger=b in (1, REST_AT)).to_bytes(), b, off)
 
     def rest_hook(r):
-        seen_cost[len(seen_cost)] = m2.word(r.state, PERC_L.md.mnm.scratch + PP.MNM_COSTS_OFF) or 0
+        seen_cost[len(seen_cost)] = m2.word(r.state, PP.ordw(PERC_L, PP.MNM_COSTS_OFF)) or 0
 
     def hush(r):                                # after the amp: the chain's block silent
         if len(seen_cost) <= REST_AT - 1:

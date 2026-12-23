@@ -7,7 +7,8 @@
  *                 u8 root (0..11, 255 unchanged) -> u8 track, u8 scale, u8 root
  *   56 MIXER SET  u8 track (255 the active), u8 param (0 VOL, 1 PAN, 2 DEL, 3 REV, 4 CHR, 5 LEVEL), u8 value (0..127)
  *                 -> u8 track, u8 param, u8 value
- *   57 MUTE SET   u8 which (0 mute, 1 solo), u16 mask (bit t: track t + 1) -> u8 which, u16 the mask asked
+ *   57 MUTE SET   u8 which (0 mute; 1, solo, refused since 2026-12-22, below), u16 mask (bit t: track t + 1) -> u8 which,
+ *                 u16 the mask asked
  *
  * The MIDI task (lc_rx) only checks and queues; the UI task applies the queue at its next pass (lc_set_poll, from live.c
  * lc_poll), where stock's own pages call the same setters [M] (the emulator: the KEYBOARD SETUP page's encoders E/F/G,
@@ -28,9 +29,15 @@
  *          (0x4002585a).
  *          The value's low byte is the slot's own, kept, as the encoders keep it; LEVEL: stock's 0x40049556(app + 48,
  *          track, value << 8, 0) as the LEVEL encoder calls it but without its MIDI echo (the low byte is cleared there);
- *   mute   stock's mute / solo setters 0x40049746 / 0x400498ee(app + 48, track, on, 0) for each track whose bit
- *          differs ([FUNC] + [TRIG] calls the mute's with 1, which also echoes CC 94 out when the MIDI settings ask;
- *          a CC 94 received from MIDI calls it with 0, as here).
+ *   mute   stock's mute setter 0x40049746(app + 48, track, on, 0) for each track whose bit differs ([FUNC] + [TRIG]
+ *          calls it with 1, which also echoes CC 94 out when the MIDI settings ask; a CC 94 received from MIDI calls it
+ *          with 0, as here).
+ *   solo   REMOVED (2026-12-22, the User: "solo does not exist on the dn2 and we should drop that"): which 1 is refused
+ *          with status 2, as an unknown which. Stock's solo (project settings + 40, copied to 0x8000521c) silences the
+ *          sequencer's trigs of every track outside it while their keys still play (the ISR's test 0x40025ed2 /
+ *          0x400264c2), and the DN2's panel can neither show nor clear it. That night a Launchpad's mixer pads, SOLO pads
+ *          once the cue had dropped, left T9, T13 and T14 soloed: T1's four trigs went silent until a restart. A solo
+ *          set by MIDI CC 93 still reaches stock; LIVE STATUS keeps reporting the solo mask, read only, so a host can warn.
  *
  *   67 PAGES     u8 mask (bit i: page i + 1 = TRIG 9 + i; 0 = all pages) -> u8 mask (the one asked; the mask now in the
  *                 RAM is read back by STEPS' trailing byte and LIVE STATUS's last byte, protocol 9)
@@ -59,7 +66,6 @@
 #define UI_TRACK (*(volatile u8 *)0x42432A6Cu)              /* the active track, 0..15 */
 #define KIT_POINTER (*(u8 *volatile *)0x800052A0u)          /* the playing kit */
 #define REC_MUTE (*(volatile u32 *)0x42432A85u)             /* project settings + 36: the mute mask stock's setter keeps */
-#define REC_SOLO (*(volatile u32 *)0x42432A89u)             /* ... + 40: the solo mask */
 #define APP ((u32 (*)(void))0x4018AC5Au)
 #define TRK_BASE ((u32 (*)(u32))0x4003EFA8u)                /* (app) -> the UI pattern's model */
 #define TRK_SCALE_SET ((void (*)(u32, int))0x4005077Eu)     /* (track model, -1..34) */
@@ -70,7 +76,6 @@
 #define SND_MODEL ((u32 (*)(u32, u32))0x400312FEu)          /* (app + 244, track) -> the track's sound model */
 #define LEVEL_SET ((void (*)(u32, u32, u32, u32))0x40049556u)   /* (app + 48, track, u16, MIDI echo) */
 #define MUTE_SET ((void (*)(u32, u32, u32, u32))0x40049746u)    /* (app + 48, track, on, MIDI echo) */
-#define SOLO_SET ((void (*)(u32, u32, u32, u32))0x400498EEu)
 /* (sound model, id, u16, track, p-lock record when live recording, after-hook, tell the views, 1) */
 #define SND_SET ((void (*)(u32, u32, u32, u32, u32, u32, u32, u32))0x40037326u)
 #define APP_KIT 244u
@@ -235,15 +240,12 @@ static int set_mute(const struct lc_set *s)
     u32 app = APP();
     if (!app)
         return 0;
-    u32 want = (u32)s->a << 8 | s->b, now = s->trk ? REC_SOLO : REC_MUTE;
+    u32 want = (u32)s->a << 8 | s->b, now = REC_MUTE;   /* (which is 0: lc_set_rx refuses the solo) */
     for (u32 t = 0; t < 16u; t++) {
         u32 on = (want >> t) & 1u;
         if (((now >> t) & 1u) == on)
             continue;
-        if (s->trk)
-            SOLO_SET(app + APP_SETTINGS, t, on, 0);
-        else
-            MUTE_SET(app + APP_SETTINGS, t, on, 0);
+        MUTE_SET(app + APP_SETTINGS, t, on, 0);
     }
     return 1;
 }
@@ -300,7 +302,7 @@ NOJT u32 lc_set_rx(u32 cmd, const u8 *rq, u32 n, u8 *rp, u32 r, u8 *st)
     else if (cmd == 69u)                                    /* LENGTH: track (trk), steps 1..128 (a); one track: per-track mode */
         bad = (s.trk > 15u && s.trk != 255u) || s.a < 1u || s.a > 128u || (s.trk != 255u && !(SEQ_PATTERN && SEQ_PATTERN[P_MODE]));
     else if (cmd == 57u)
-        bad = s.trk > 1u;                                   /* which; the mask is any u16 */
+        bad = s.trk != 0u;                                  /* which: 0 mute only (solo removed, above); the mask is any u16 */
     else if (cmd == 55u)
         bad = (s.trk > 15u && s.trk != 255u) || s.a > 35u || (s.b > 11u && s.b != 255u);
     else

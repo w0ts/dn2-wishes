@@ -221,4 +221,4 @@ def test_dn2_lfo_halfrate_is_on_unless_turned_off(monkeypatch):
     monkeypatch.setenv("DN2_LFO_HALFRATE", "0")
     assert not pages.lfo_halfrate_on()
     cpage = (ROOT / "src/dnfw/waverider/cpage.py").read_text()
-    assert 'if PG.lfo_halfrate_on():\n            defines["DN2_LFO_HALFRATE"] = 1' in cpage
+    assert re.search(r'^( *)if PG\.lfo_halfrate_on\(\):\n\1    defines\["DN2_LFO_HALFRATE"\] = 1\b', cpage, re.M)

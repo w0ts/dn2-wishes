@@ -13,6 +13,7 @@
  */
 #include "wr_gen.h"
 #include "../knobs/knob.h"
+#include "slice_select.h"
 
 typedef unsigned int u32;
 typedef unsigned short u16;
@@ -261,6 +262,16 @@ static int quant_core(u8 *s, int slot, int value, u32 id);
 int smp_quant(u8 *s, int slot, int value, u32 id)
 {
     int old = *(volatile u16 *)(s + SOUND_VALUES + 2 * slot);
+    /* (2026-12-14) a track on a type with no machine in this build (a reserved type, a machine genie without its lamp:
+     * csrc/msel/mgenie.c mg_dead): its values are that machine's, kept as they came. The knobs write nothing there (its
+     * page is drawn empty); any other write (a load, a CC, MACHINE SEL's reset) as before */
+    extern int mg_dead(int t);
+    if (kn_driving() && mg_dead((signed char)s[SOUND_TYPE]))
+        return old;
+    extern int rift_quant(const u8 *s, int old, int value, u32 id);     /* (2026-12-19) RIFT's machines: csrc/rift/page.c */
+    int rq = rift_quant(s, old, value, id);
+    if (rq >= 0)
+        return rq & 0xFFFF;
     int v = quant_core(s, slot, value, id);
     if (!kn_cur)
         return v;
@@ -429,6 +440,12 @@ static int quant_core(u8 *s, int slot, int value, u32 id)
             continue;
         if (nc == oc)
             return value;
+        if (id == SMP_SLICE_ID) {               /* v1.14: SLCE's last choice is 127 (slice 64), not 126 */
+            int choice = smp_slice_number(nc);
+            if (d >= -8 && d <= 8)
+                choice = smp_slice_number(oc) + (d > 0 ? 1 : -1);
+            return smp_slice_raw(choice < 0 ? 0 : choice) << 8;
+        }
         int c = nc;
         if (d >= -8 && d <= 8)
             c = oc + (d > 0 ? q->step : -q->step);
@@ -568,9 +585,9 @@ static void f_samp(int v, char *buf)
     put_num(buf, s);                            /* nothing there (v0.20: no test sounds) */
 }
 
-static void f_slce(int v, char *buf)            /* GRID's SLCE: NOTE, then 1..63 (v0.18, the DT2's) */
+static void f_slce(int v, char *buf)            /* GRID's SLCE: NOTE, then 1..64 (v1.14: 127 is 64) */
 {
-    int s = coarse(v, SMP_SLICE_ID) >> 1;
+    int s = smp_slice_number(coarse(v, SMP_SLICE_ID));
     if (s <= 0)
         put(buf, "NOTE", 4);
     else

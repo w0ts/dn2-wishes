@@ -617,3 +617,16 @@ single note and a chord let go together, with WDTH up and without, every output 
 **Checks.** `emu_para_onevoice.py` 38..43, and 33's random key sequences now check which notes sound; `emu_coupled_paralive.py` J
 (the panel's keys, the rows through the DSP's own PARA pass); `test_a2_para.py` (each note's level when one goes, the side's
 fade).
+
+## 17. ANALOG 2's PARA chord plays at 0.75 (2026-12-20)
+
+ANALOG 2 lost its own filter on 2026-12-20 (the track's FILTER 1 / FILTER 2 filter it now), so its chord, the notes
+summed at full level before the AMP envelope, came out louder: the SHARC runner's 8-note chord (`sharc:mnm-para-a2`,
+run PV8_a2) peaked at 4.91, over the 4.0 every run but TB303's keeps (one note, PARA OFF: 0.63). The User: "PARA sum
+x0.75", a single voice unchanged. `analog2._out` (b = 2 b before the amplitude): on a chord's leader (`PARA.RROLE` =
+LEADER, its shadows summed into b) b = 1.5 b (`PARA_SUM_GAIN` 0.75 of 2 b, bit for bit with 2 b x 0.75); PARA OFF and
+a chord of one (no shadow, no LEADER role) 2 b as before (`b x 2.0`, bit for bit with the old `b + b`). JUNO (its own
+filter kept) is unchanged. The level moves by -2.5 dB when the second note joins and back when the chord is down to
+its first note alone (the role follows the shadows): to hear on the DN2. `test_a2_para`'s reference applies the same
+x 0.75 after the leader's `_out`. Expected in the runner: PV8_a2 near 3.7 (4.91 x 0.75), PV_a2 and PVL_a2 x 0.75,
+PV_a2_off unchanged (not run yet: the batch's one run).

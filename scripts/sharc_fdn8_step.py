@@ -318,4 +318,55 @@ def run(M5, snap, m2mach, m5img, stock_img) -> dict:
     numbers["LONG: first mismatch"] = first_bad
     numbers["LONG: instructions per block while running: min, mean, max"] = (
         min(cost_long), round(sum(cost_long) / len(cost_long)), max(cost_long))
+    checks_n, numbers_n = no_lamp(M5, snap, m2mach, m5img, stock_img, seq[:n_stock][:40])
+    checks.update(checks_n)
+    numbers.update(numbers_n)
     return {"ok": all(checks.values()), "checks": checks, "numbers": numbers}
+
+
+def no_lamp(M5, snap, m2mach, m5img, stock_img, seq) -> tuple[dict, dict]:
+    """(2.0 stage 4 family 6) FDN8 a genie with no lamp (its host's genie table as built: loader.unloaded): TYPE FDN8 plays
+    the stock reverb (the User's default), every output word and register as the stock image's. Then the unit gone while
+    FDN8 was the send's type (its word cur 1, the stock reverb's buffers holding the tail just played): the buffers cleared,
+    silent, then the stock reverb on silence as one that never had input"""
+    from dnfw.waverider import loader as LD
+    if "FDN8" not in LD.BUS_UNITS:
+        return {}, {}
+    import sharc_inserts_step as INS
+    rs, rb = M5.init_on(snap, m2mach, stock_img), M5.init_on(snap, m2mach, INS.bare_image(M5, m5img))
+    ok = same_out = same_regs = True
+    stray, heard = set(), F32.Ear()
+    for _tw, inl, inr, par in seq:
+        rs, hs, os_, _, ws = call(M5, rs, 0x56780000, inl, inr, par, fill=STOCK_FILL)
+        rb, hb, ob, _, wb = call(M5, rb, 0x56780000, inl, inr, par, fill=STOCK_FILL)
+        ok &= hs[0] == "stop" and hb[0] == "stop"
+        same_out &= os_ == ob
+        same_regs &= rs.state.uregs == rb.state.uregs
+        stray |= {a for a in ws | wb if rs.state.overlay.get(a) != rb.state.overlay.get(a) and not own(a)}
+        heard.hear(ob[0] + ob[1])
+    checks = {f"TYPE FDN8, no lamp: the calls come back to the bus ({len(seq)} blocks)": ok,
+              "TYPE FDN8, no lamp: every output word as the stock reverb's": same_out,
+              "TYPE FDN8, no lamp: the stock reverb is heard (over 200 words not 0), finite": heard.ok(200),
+              "TYPE FDN8, no lamp: every register at the return as stock's": same_regs,
+              "TYPE FDN8, no lamp: every word written as stock's, but FDN8's own state words": not stray}
+    z, par, n = [0.0] * 32, seq[-1][3], FR.STOCK_WORDS // FR.CHUNK
+    silent, after, fresh = True, [], []
+    M5.m2.poke(rb.state, FP.C["cur"], 1)
+    for b in range(n + 30):
+        rb, hb, ob, _, _ = call(M5, rb, 0x56780000, z, z, par, fill=MARK if b < n else STOCK_FILL)
+        ok = hb[0] == "stop"
+        if b < n:
+            silent &= ok and all(w == 0 for w in ob[0] + ob[1])
+        else:
+            silent &= ok
+            after.extend(bf(w) for w in ob[0] + ob[1])
+    rf = M5.init_on(snap, m2mach, stock_img)
+    for b in range(30):
+        rf, _hf, of, _, _ = call(M5, rf, 0x100, z, z, par, fill=STOCK_FILL)
+        fresh.extend(bf(w) for w in of[0] + of[1])
+    peak, fresh_peak = M5.V.peak(after), M5.V.peak(fresh)       # (a NaN fails the comparison)
+    cur = M5.m2.word(rb.state, FP.C["cur"]) or 0
+    checks[f"the unit gone while TYPE FDN8 played: {n} silent clearing blocks, then the stock reverb on silence as a fresh "
+           "one (no old tail)"] = silent and peak <= fresh_peak and cur == 0
+    return checks, {"no lamp: stray words (first 8)": [hex(a) for a in sorted(stray)[:8]],
+                    "no lamp: words heard": repr(heard), "no lamp: the peak after the clear (build, fresh)": (peak, fresh_peak)}

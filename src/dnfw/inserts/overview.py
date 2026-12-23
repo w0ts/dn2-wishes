@@ -20,8 +20,8 @@ import pathlib
 FONT = json.loads((pathlib.Path(__file__).resolve().parents[1] / "font3x5.json").read_text())["glyphs"]
 CHARS = " %+-./0123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZ"     # the overviews' names too (dnfw.overviews)
 # by type number (dnfw.inserts.design NAMES; csrc/inserts/ins.c NAME): OFF FUZZ TAPE FOLD CHOR WIDE HARM FDN8 XDLY
-# SUB DIST GATR RING JUNO
-NAME3 = ["", "FUZ", "TAP", "FLD", "CHO", "WID", "HRM", "FDN", "XDL", "SUB", "DST", "GAT", "RNG", "JUN"]
+# SUB DIST GATR RING JUNO RECT FLNG FILT
+NAME3 = ["", "FUZ", "TAP", "FLD", "CHO", "WID", "HRM", "FDN", "XDL", "SUB", "DST", "GAT", "RNG", "JUN", "RCT", "FLG", "FLT"]
 OFF, MIX0, RUNS, FULL = 0, 1, 2, 3              # ovw.c ins_slot_state
 W, H = 128, 64
 

@@ -1,0 +1,29 @@
+[package]
+name = "dn2d"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-or-later OR GPL-3.0-or-later"
+description = "dn2d: the one process that owns the DN2's USB interfaces 1-3; clients (the app, plugins) share it"
+
+[lib]
+name = "dn2d"
+
+[[bin]]
+name = "dn2d"
+path = "src/bin/dn2d.rs"
+
+[dependencies]
+obclient = { path = "../obclient" }
+obusb = { path = "../obusb" }
+# the firmware's own channel, for two questions about a recall (src/firmware.rs)
+wishmidi = { path = "../wishmidi" }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+uds_windows = "1.2"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Networking_WinSock", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_IO", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Performance", "Win32_System_Threading"] }
+
+[dev-dependencies]
+lz4_flex = { version = "0.14.2", default-features = false, features = ["frame", "std"] }

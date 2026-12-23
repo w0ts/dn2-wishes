@@ -51,7 +51,7 @@ class Unit:
         SC.watch_exceptions(self.m)
         self.panel = Panel(self.m, png_dir=a.out / "png")
         self.panel.tick_clock(MO.FRAMES)
-        self.results = []
+        self.results, self.proofs, self.marks = [], [], {}
         self.hook_results()
         self.panel.settle(20_000_000)
         self.buf = self.call(HEAP_NEW, 1024)
@@ -154,6 +154,36 @@ class Unit:
             if label:
                 self.panel.screen(f"{self.name}_{label}_{k:02d}_{w}")
 
+    # -- SAVE and LOAD, each proven by what it did (2026-12-18: a menu that opened elsewhere ran neither, and the facts after
+    #    them passed all the same) ---------------------------------------------------------------------------------------------
+    def save(self, row, after=" wait60 sec4", label=""):
+        """SAVE PROJECT AS row ROW. Track 1's sound gets a name no other SAVE has: it must be in the sectors written"""
+        mark = b"SAVE %d ROW %d" % (len(self.proofs), row)
+        self.m.write(self.sound() + 4, mark.ljust(16, b"\0"))
+        before = dict(self.state["disk"].s)
+        self.keys(save_as(row) + after, label)
+        now = self.state["disk"].s
+        new = sorted(k for k, v in now.items() if before.get(k) != v)
+        data = b"".join((b"" if k - 1 in now else b"|") + now[k] for k in new)
+        self.marks[row] = mark
+        self.prove(f"SAVE as row {row}", mark in data, f"{len(new)} sectors changed on the +Drive, the name {mark.decode()} in them: {mark in data}")
+
+    def load(self, row, press, label=""):
+        """LOAD row ROW, PRESS(keys) what follows: our count of LOADs is one up, the slot in use is ROW's, and the name is the
+        one it was saved under (another is written over the live one first)"""
+        ran = self.i32("smp_pj_loads")
+        self.m.write(self.sound() + 4, b"NOT LOADED".ljust(16, b"\0"))
+        choose, yes = load_row(row).rsplit(" ", 1)
+        self.keys(choose, label)
+        press(yes)
+        loads, slot, name = self.i32("smp_pj_loads") - ran, self.m.read(SLOT_HEADER + 1, 1)[0], self.m.read(self.sound() + 4, 16).split(b"\0")[0]
+        self.prove(f"LOAD of row {row}", (loads, slot, name) == (1, row, self.marks.get(row)),
+                   f"{loads} LOAD ran, slot {slot} in use, the name {name.decode('latin1')}")
+
+    def prove(self, what, ok, how):
+        self.proofs.append((what, ok))
+        print(f"  proof {'ok  ' if ok else 'FAIL'} {what}: {how}", flush=True)
+
     def seconds(self, n):
         """N seconds: the UI and every task running; the audio interrupt's two counters moved by hand, each pass's share
         after it (no audio interrupt runs here)"""
@@ -173,8 +203,8 @@ def explore(a, lay):
 
 
 # the menu and the list open where they were left: up to the top first
-PROJECT_MENU = "no no no key8 yes up up "
-LIST = "wait10 up up up up "
+PROJECT_MENU = "no no no key8 up up up up yes up up "
+LIST = "wait10 " + "up " * 12              # (the cursor opens on the project in use: the top from any row the checks save)
 
 
 def load_row(n):
@@ -221,14 +251,14 @@ def run(a, lay):
         u.keys("wait10")
 
     plain = look("untouched")["LFO1-3"]
-    u.keys(save_as(1) + " wait60 sec4", "save2")
-    u.keys(save_as(2) + " wait60 sec4", "save3")                # (the tuning's and PERFORM's edits go into 003's records)
+    u.save(1, label="save2")
+    u.save(2, label="save3")                # (the tuning's and PERFORM's edits go into 003's records)
     u.keys("no no no set sec4")
     x = look("set, in 003")
     facts["the values are there, shown and played"] = (
         x["routes"] == VALUES["route"].hex() and x["ENV2"] == VALUES["ENV2"].hex() and x["kit record"] == "07" and x["insert"] == INSERT[0]
         and x["tuning"] == (3, 2) and x["PERFORM"] != PERFORM_OFF and x["the route moves its slot by"] > 0x1000 and x["slot"] == 2)
-    u.keys(load_row(1) + " wait120 sec5", "load2")
+    u.load(1, lambda yes: u.keys(yes + " wait120 sec5"), "load2")
     x = look("LOAD 002 (control)")
     facts["control: LOAD of the untouched project leaves none of them"] = empty(x, plain) and x["slot"] == 1 and x["NEW, LOAD"][1] == 1
     u.keys("no no no set sec4")
@@ -243,14 +273,15 @@ def run(a, lay):
     facts["NEW: no record there but the playing kit's 16 sounds' and the settings' own stamp"] = x["entries"] - x["stamp"] == 16
     disk = u.state["disk"].copy()
     header, image = bytes(u.m.read(SLOT_HEADER, WORK_IMAGE - SLOT_HEADER)), bytes(u.m.read(WORK_IMAGE, IMAGE_BYTES))
-    u.keys(save_as(3) + " wait60 sec4", "save4")
+    u.save(3, label="save4")
     facts["SAVEd into an empty slot: the same"] = empty(look("NEW, SAVE AS 004"), fresh)
-    u.keys(load_row(1) + " wait120 sec5", "load2b")
-    u.keys(load_row(3) + " wait120 sec5", "load4")
+    u.load(1, lambda yes: u.keys(yes + " wait120 sec5"), "load2b")
+    u.load(3, lambda yes: u.keys(yes + " wait120 sec5"), "load4")
     x = look("LOAD 004, the NEW project as saved")
     facts["and LOADed again from it"] = empty(x, fresh) and x["slot"] == 3
     x = look("power-off 5 s after NEW, no SAVE", power_on(a, lay, disk, header, image))
     facts["a power-off without a SAVE: the same"] = empty(x, fresh) and x["owners"][3] == 2
+    facts["every SAVE is in the +Drive's bytes, every LOAD opened its project"] = len(u.proofs) == 6 and all(ok for _, ok in u.proofs)
     facts["no fault, no exception"] = not x["faults"] and not x["exceptions"] and not seen["LOAD 004, the NEW project as saved"]["faults"]
     (a.out / "newproject.json").write_text(json.dumps({"facts": facts, "seen": seen}, indent=1))
     bad = [k for k, v in facts.items() if not v]

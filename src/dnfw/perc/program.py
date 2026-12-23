@@ -37,6 +37,17 @@ from ..mnm import machines as _mnm_types   # noqa: E402
 MNM_TYPES: dict[int, int] = {}            # 6, 7 (CZ's and RESONATOR's until v0.25), 14..
 for _k, _t in enumerate(_mnm_types.TYPES):   # 2026-11-11: MONOMACHINE's type -> its first engine's voice; ENGN
     MNM_TYPES.setdefault(_t, _k)             # (page 1 H) adds the engine (mono_engine)
+# (2.0 stage 3 item 7) a machine genie's type -> its slot (dnfw.md.voice GENIES, after the Monomachine machines): played
+# as a Monomachine-style machine (its own level, no PERC track effects), its code the lamp's unit once the loader patches
+# its slot (as built, four steps that do nothing; the DSP's machine lookup keeps the type on the MIDI machine's silent slot
+# until then: dnfw.waverider.loader MACHINE_GENIES)
+GENIE_VOICES = {M.GENIE_TYPE: len(_mnm_types.MACHINES) + g for g, M in enumerate(MDV.GENIES)}
+VOICE_TYPES = {**MNM_TYPES, **GENIE_VOICES}   # every Monomachine-style type -> its voice (C['mnm'] - 1)
+
+
+def mnm_name(k: int) -> str:
+    """the name of Monomachine-style voice K (VOICE_TYPES' values): a Monomachine machine's, a genie slot's ("GENIE 58")"""
+    return _mnm_types.NAMES[k] if k < len(_mnm_types.NAMES) else MDV.GENIES[k - len(_mnm_types.NAMES)].NAME
 # 2026-11-11: MONOMACHINE's engine, from page 1 H's record (PERC's eighth, M.PARAMS[7]) as the page reads the choice:
 # knob = (v 254 + top) / (2 top), engine = (knob n) >> 7 (md_page.c mnm_k, mnm_choice_of): the least v of each
 # engine past the first
@@ -135,7 +146,10 @@ MNM_COST = {"SOPHIE": 34_000,   # SOPHIE: 29,979 measured (test_perc_live, the t
             # v0.59 (upstream): FM+ (the model's steps a DN2 block: STAT ~8,100, PAR ~12,100, DYN ~8,200). Measured
             # here 2026-11-18 as test_perc_live's cost test (defaults, all up, all down, 3 random, 6 blocks): worst
             # STAT 11,911, PAR 15,741, DYN 12,007 steps; + the voice's ~14,700 still under each figure
-            "FM+STAT": 30_000, "FM+PAR": 40_000, "FM+DYN": 30_000}
+            "FM+STAT": 30_000, "FM+PAR": 40_000, "FM+DYN": 30_000,
+            # (2.0 stage 3 item 7) the genie slots: TRX-SD's unit on 58 [E, not measured on this path: dnfw.load's
+            # table has TRX-SD at 8,807 a voice on PERC's; 20,000 leaves it the room of the lighter machines here]
+            **{M.NAME: 20_000 for M in MDV.GENIES}}
 # v0.36: no longer the limit (the owner and misterairplane: two voices at most on a Monomachine
 # track). 150,000 fitted 2 SID / VO-6 / DENS and 1 DDRW whatever the DSP's real time; it came
 # before the frame guard (v0.27), which measures the frame and leaves out (v0.36: steals) the
@@ -219,16 +233,19 @@ assert MNM_START_BOUND <= MNM_COST["PLAITS"]
 # 2026-11-12 (opt-host): mnm_ages' type tests, a bit a type: ours (PERC, the Monomachine machines, the sample
 # machines), and the Monomachine machines
 from ..sampler import machines as _smx_types   # noqa: E402
-OURS_TYPES = (*MNM_TYPES, MACHINE_TYPE, *_smx_types.TYPES)
+OURS_TYPES = (*VOICE_TYPES, MACHINE_TYPE, *_smx_types.TYPES)
 # 2026-11-18 (the User: ours on 50..55): a type under 32 by its bit in the masks, ours above by one range,
 # OURS_RANGE, every type of which is a Monomachine-style machine (ours, MNM, PERC's voice)
 OURS_HIGH = sorted(t for t in set(OURS_TYPES) if t >= 32)
 OURS_RANGE = (OURS_HIGH[0], OURS_HIGH[-1]) if OURS_HIGH else (32, 31)
-assert OURS_HIGH == list(range(OURS_RANGE[0], OURS_RANGE[1] + 1)) and set(OURS_HIGH) <= set(MNM_TYPES), \
+assert OURS_HIGH == list(range(OURS_RANGE[0], OURS_RANGE[1] + 1)) and set(OURS_HIGH) <= set(VOICE_TYPES), \
     "the types of ours from 32 up: one run, all Monomachine-style"
 assert all(t >= 0 for t in OURS_TYPES)
 OURS_MASK = sum(1 << t for t in set(OURS_TYPES) if t < 32)
-MNM_MASK = sum(1 << t for t in MNM_TYPES if t < 32)
+MNM_MASK = sum(1 << t for t in VOICE_TYPES if t < 32)
+SMP_RUN = (_smx_types.FIRST_TYPE, _smx_types.FIRST_TYPE + 5)   # 2026-12-22 (_over): the sample machines ONESHOT .. SLICE,
+SMP_APART = tuple(sorted(set(_smx_types.TYPES) - set(range(SMP_RUN[0], SMP_RUN[1] + 1))))   # and FLEX apart
+assert set(range(SMP_RUN[0], SMP_RUN[1] + 1)) <= set(_smx_types.TYPES)
 VOICE_MASK = MNM_MASK | 1 << MACHINE_TYPE      # PERC's loop: the slots its voice plays (under 32; OURS_RANGE too)
 
 
@@ -264,6 +281,10 @@ assert GKEY_NOW_OFF + 4 <= TRIG_EFF_OFF and OWED_AGES_OFF + 4 * 16 <= LASTS_OFF
 # 16 words under GKEYS, in the free head past FDN8's (..0x2000)
 GRECS_OFF = 0x2DC0
 assert GRECS_OFF + 4 * 16 <= GKEYS_OFF
+# upstream v1.11 (audit trial AA, F51): each slot's owed note's machine (owed_key, 16 words), read only under its OWED bit.
+# Upstream has them at 0x3380, where ANALOG 2's mix tables are (to 0x33A8): here the 16 words under GRECS
+OWED_KEYS_OFF = 0x2D80
+assert OWED_KEYS_OFF + 4 * 16 <= GRECS_OFF
 MNM_QUIET_LEVEL = 2.0 ** -16                # -96 dB: an AMP envelope's tail and a filter's are under it
 MNM_QUIET_BLOCKS = 64                      # 43 ms: the blocks from a note's end to its voice's rest
 MNM_OVER = 32                              # what such a block counts; a block of a voice silent under an open envelope: 1
@@ -271,7 +292,26 @@ MNM_REST_AT = MNM_QUIET_BLOCKS * MNM_OVER  # a slot's count (RESTS_OFF) at its r
 AMP_LEVEL, AMP_STRIDE = 0x2547C8, 0x2C     # stock's AMP envelope's level of each voice slot, negated (0 .. -1.0), before
                                            # VOL; every machine type has it, AMP OFF's drums too (waverider.ampsw)
 MNM_SCRATCH = 0x200A4000                   # dsp.MNM_SCRATCH_L2 (v0.32: L2; test_waverider_dsp holds them equal)
-ORDER = MNM_SCRATCH + ORDER_OFF
+# 2026-12-19 (audit pass 19): the voice order's words (KEYS, COSTS, ORDER, RANK_U, RANK_N, PERC_I, SMP_I: 0xd0 bytes)
+# in L1, in the zero-loaded room after the shared tail's code (dsp.ORD_DM), not the Monomachine scratch in L2: about
+# 450 L2 accesses a block on every kit (mnm_ages' sort reads all 16 keys for each slot). ORD_L1 = False: back in L2
+# This line (the merge of upstream v1.13, 2026-12-21): ORD_L1 off. Its mnm_ages and budget were rewritten in 2026-11
+# (poly16, opt-host: 48 key reads a block, not 256; the CUM sums at CUM_OFF and the RESTS read by offset from the keys
+# and costs, the per-slot words through I5 at the scratch + 4 u), so KEYS .. SMP_I cannot leave the L2 scratch alone;
+# 0x2e0600 is PERC's exp2 table here. The words stay at MNM_SCRATCH_L2 as before; a port is open for the User.
+ORD_L1 = False
+ORD_DM = 0x2E0600                          # upstream's dsp.ORD_DM (unused here while ORD_L1 is off)
+ORD_FIRST, ORD_END = MNM_KEYS_OFF, SMP_I + 4
+
+
+def ordw(L, off: int) -> int:
+    """the address of the voice order's word at Monomachine-scratch offset OFF (MNM_KEYS_OFF..SMP_I)"""
+    assert ORD_FIRST <= off < ORD_END
+    return ORD_DM + off - ORD_FIRST if ORD_L1 else L.md.mnm.scratch + off
+
+
+ORDER = (ORD_DM + ORDER_OFF - ORD_FIRST) if ORD_L1 else MNM_SCRATCH + ORDER_OFF
+SMP_I_ADDR = (ORD_DM + SMP_I - ORD_FIRST) if ORD_L1 else MNM_SCRATCH + SMP_I
 MNM_AGE_TOP = (1 << 26) - 1
 MNM_NONE = 0x7FFFFFF0
 SEED = 0x2545F491
@@ -503,11 +543,66 @@ def type_moved(p: Prog, L: M.Layout) -> None:
     p.if_(0, "NE", 2, moved, kind="i")
 
 
+def owed_key(p: Prog) -> None:
+    """audit trial AA (F51): R8 = this slot's machine, as an owed note keeps it: the frame's type word << 8, and for PERC
+    its TYPE as well (TRX-BD and TRX-SD are two machines; each Monomachine and sample machine has a type word of its own).
+    A note left out on its strike block is owed with its key (perc.guard.around's OWED_KEYS); PERC's entry drops it if
+    the track's key differs on the next block, so a note owed on one machine is never struck on the next. The PERC
+    half is the high byte of GKEY_NOW's. Needs C['t'] in R9 (kept); clobbers R0, R1, R4, R10, R12, R13, I1."""
+    raw_type(p, 4)
+    p.lsh(8, 4, 8)
+    p.iconst(12, MACHINE_TYPE)
+
+    def perc():
+        t146(p, 10, 9)
+        half(p, 4, M.frame_offset(M.TYPE_REC[1]), 10)
+        p.lsh(4, 4, -8)
+        p.iop(8, 8, "+", 4)
+    p.if_(4, "EQ", 12, perc, kind="i")
+
+
+def drop_changed_owed(p: Prog, L: M.Layout) -> None:
+    """audit trial AA (F51): before TRIG_EFF is built, each owed note whose track's machine is no longer the one it was
+    owed on (owed_key against OWED_KEYS[t]) is dropped from OWED, as a note left out was before v1.02. Run only on a
+    block that has an owed note. Clobbers R0, R1, R4, R8 to R13, I1, I4; PERC_I (the slot loop sets it after)."""
+    owed = L.md.mnm.scratch + OWED_OFF
+
+    def one():
+        p.ld(9, ordw(L, PERC_I))
+        p.dec(9)                               # t: 15 down to 0
+        p.iconst(10, 1 << 16)
+        _shift_by(p, 10, 9)
+        p.ld(11, owed)
+        p.iop(11, 11, "AND", 10)
+
+        def check():
+            p.call("owed_key", lambda: owed_key(p))
+            p.lsh(11, 9, 2)
+            p.iconst(12, L.md.mnm.scratch + OWED_KEYS_OFF)
+            p.iop(11, 12, "+", 11)
+            p.seti(4, 11)
+            p.ldi(11, 0, 4, "the machine it was owed on")
+
+            def drop():
+                p.iconst(10, 1 << 16)
+                _shift_by(p, 10, 9)
+                p.ld(11, owed)
+                p.iop(11, 11, "-", 10)         # the bit is set: take it away
+                p.st(owed, 11)
+            p.if_(8, "NE", 11, drop, kind="i")
+        p.ifz(11, "NE", check)
+    p.loop(ordw(L, PERC_I), 16, one)
+
+
 def trig_eff(p: Prog, L: M.Layout) -> None:
     """upstream v1.02 (audit F21): this block's triggers and the notes owed from voices left out on their strike
     block (TRIG_EFF = the frame's trigger word | OWED), then OWED cleared. Upstream builds it in program() before
     mnm_ages; here it is mnm_ages' first act, so every model of PERC's entry that runs mnm_ages (the runner's,
-    dsp_cost's, the tests') builds it too, once a block. Clobbers R0, R1."""
+    dsp_cost's, the tests') builds it too, once a block. Upstream v1.11 (audit trial AA, F51): first a note owed on a
+    machine its track has left is dropped, only on a block with an owed note. Clobbers R0, R1; then also R4, R8 to R13, I1,
+    I4, PERC_I (nothing is in them yet at mnm_ages' start)."""
+    p.ld(1, L.md.mnm.scratch + OWED_OFF)
+    p.ifz(1, "NE", lambda: drop_changed_owed(p, L))
     p.ld(0, TRIG_WORD)
     p.ld(1, L.md.mnm.scratch + OWED_OFF)
     p.iop(0, 0, "OR", 1)
@@ -550,6 +645,17 @@ def _over(p: Prog, L: M.Layout) -> None:
                 p.iconst(12, typ)
                 p.if_(2, "EQ", 12, lambda: p.iconst(14, MNM_OVER), kind="i")
         p.if_(7, "LT", 12, ended)
+        # 2026-12-22 (sample voices end at rest, sampler.program.rest_end): a sample machine's slot has no md.voice
+        # peak (the word is another machine's, or 0): under an open envelope its track is only turned down (0), so a
+        # held loop at VOL 0 plays on; its note ends when the envelope closes, as stock's
+        lo, hi = SMP_RUN
+        p.iconst(12, lo)
+        p.iop(13, 2, "-", 12)
+        p.iconst(12, hi - lo)
+        p.if_(13, "LE", 12, lambda: p.ifz(13, "GE", lambda: p.iconst(14, 0)), kind="i")
+        for typ in SMP_APART:
+            p.iconst(12, typ)
+            p.if_(2, "EQ", 12, lambda: p.iconst(14, 0), kind="i")
     p.if_(7, "LE", 11, is_open)
 
 
@@ -606,9 +712,9 @@ def mnm_ages(p: Prog, L: M.Layout) -> None:
         def mnm_cost():
             p.iconst(12, 1)
             p.seti(2, 12)                      # I2: a Monomachine slot this block (for the budget sums)
-            for typ, k in MNM_TYPES.items():
+            for typ, k in VOICE_TYPES.items():
                 p.iconst(12, typ)
-                p.if_(2, "EQ", 12, lambda c=MNM_COST[MNM.NAMES[k]]: p.iconst(4, c), kind="i")
+                p.if_(2, "EQ", 12, lambda c=MNM_COST[mnm_name(k)]: p.iconst(4, c), kind="i")
         # 2026-11-18: 32 and up as the then-branch, so a type under 32 takes the same instructions as before
         # (COMP, the jump, the masks); both leave R14 (ours) and R12 (a Monomachine machine) for the cost
         p.if_(2, "GE", 12, big, small, kind="i")
@@ -789,7 +895,7 @@ def voice(p: Prog, L: M.Layout, t: int | None = None) -> None:
     p.ld(9, C["t"], "t")
     raw_type(p, 2)
     p.iconst(0, 0)
-    for typ, k in MNM_TYPES.items():
+    for typ, k in VOICE_TYPES.items():
         p.iconst(12, typ)
         p.if_(2, "EQ", 12, lambda k=k: p.iconst(0, k + 1), kind="i")
     p.st(C["mnm"], 0)
@@ -820,215 +926,298 @@ def voice(p: Prog, L: M.Layout, t: int | None = None) -> None:
     _shift_by(p, 1, 9)
     p.iop(0, 0, "AND", 1)
     p.st(C["trig"], 0)
-    vel_latch(p, L)
-    # TYPE and the eight parameters from the frame
-    p.ld(9, C["t"])
-    t146(p, 10, 9)
-    frame_regs(p)
-    frame_byte(p, 4, M.TYPE_REC[1])
-    p.iconst(12, 127)
-    p.iop(4, 4, "MIN", 12)
-    p.iconst(12, 0)
-    p.float_(4, 4, 12)
-    p.fconst(12, MDV.N / 128.0)               # 0..127 over the machines (v0.17)
-    p.fop(4, 4, "*", 12)
-    p.trunc(4, 4)
-    p.ld(5, C["mnm"])                         # v0.26: a Monomachine machine's type picks it
-    p.ifz(5, "NE", lambda: (p.iconst(12, MDV.N - 1), p.iop(4, 12, "+", 5)))
-    p.st(C["type"], 4)
-    def param(k, slot, lo, top, word=None):
-        frame_byte(p, 4, slot)
-        if lo:                                 # (+ 0 left out: the same word)
-            p.iconst(12, -lo)
-            p.iop(4, 12, "+", 4)
-        p.iop(4, 4, "MAX", 15)                 # (R15 = 0: frame_regs)
-        p.iconst(12, top)
+    # upstream v1.07 (owner's M3: a resting PERC voice still cost about 3,400 cycles a block, measured
+    # 2026-12-15): resting, not struck, started, AM off and its effects' tails ended, the voice
+    # would write a block of zeros and change no state word (md_rest silences it, its effects run
+    # on zeros from zero states, the output guard passes zeros). So it does only that. (Ours: PERC's
+    # own machines only, C['mnm'] 0; the User took it as upstream has it, 2026-12-17, an exception
+    # to "no idle skips")
+    rest_fast(p, L)
+    p.ld(0, C["tmp"])
+
+    def full():
+        vel_latch(p, L)
+        # TYPE and the eight parameters from the frame
+        p.ld(9, C["t"])
+        t146(p, 10, 9)
+        frame_regs(p)
+        frame_byte(p, 4, M.TYPE_REC[1])
+        p.iconst(12, 127)
         p.iop(4, 4, "MIN", 12)
         p.iconst(12, 0)
-        p.float_(5, 4, 12)
-        p.fconst(12, 1.0 / top)
-        p.fop(5, 5, "*", 12)
-        p.st(C[word or (f"p{k}" if k < 8 else f"q{k - 8}" if k < 15 else f"r{k - 15}")], 5)
-    for k, (_rid, slot, lo, top) in enumerate(M.PARAMS):
-        param(k, slot, lo, top)
-    if MONO_THRESHOLDS:
-        # 2026-11-11: MONOMACHINE's engine reads its eighth (TUNE) where it always did (p7), from page 2 H: page 1 H
-        # is ENGN
-        first = _mnm_types.MONO_FIRST + 1
-        last = _mnm_types.MONO_FIRST + len(_mnm_types.MONO_ENGINES)
-        p.ld(5, C["mnm"])
-        p.iconst(6, 0)
-        p.iconst(12, first)
-        p.if_(5, "GE", 12, lambda: (p.iconst(12, last), p.if_(5, "LE", 12, lambda: p.iconst(6, 1), kind="i")),
-              kind="i")
-        _rid, slot, lo, top = MONO_TUNE_REC
-        p.ifz(6, "NE", lambda: param(7, slot, lo, top))
-
-    def fx_params():                          # 2026-11-10 (poly16): only PERC's voices read them (fx)
-        for k, (_rid, slot, lo, top) in enumerate(M.FX_PARAMS, start=len(M.PARAMS)):
+        p.float_(4, 4, 12)
+        p.fconst(12, MDV.N / 128.0)               # 0..127 over the machines (v0.17)
+        p.fop(4, 4, "*", 12)
+        p.trunc(4, 4)
+        p.ld(5, C["mnm"])                         # v0.26: a Monomachine machine's type picks it
+        p.ifz(5, "NE", lambda: (p.iconst(12, MDV.N - 1), p.iop(4, 12, "+", 5)))
+        p.st(C["type"], 4)
+        def param(k, slot, lo, top, word=None):
+            frame_byte(p, 4, slot)
+            if lo:                                 # (+ 0 left out: the same word)
+                p.iconst(12, -lo)
+                p.iop(4, 12, "+", 4)
+            p.iop(4, 4, "MAX", 15)                 # (R15 = 0: frame_regs)
+            p.iconst(12, top)
+            p.iop(4, 4, "MIN", 12)
+            p.iconst(12, 0)
+            p.float_(5, 4, 12)
+            p.fconst(12, 1.0 / top)
+            p.fop(5, 5, "*", 12)
+            p.st(C[word or (f"p{k}" if k < 8 else f"q{k - 8}" if k < 15 else f"r{k - 15}")], 5)
+        for k, (_rid, slot, lo, top) in enumerate(M.PARAMS):
             param(k, slot, lo, top)
-        param(0, M.TYPE_REC[1], 0, 127, "q7")   # 2026-11-11: page 2's eighth, TYPE's record (ANALOG 2's WDTH)
-    # 2026-11-11 (the merge, found by the runner's DRONE glide check): the page-2 words (q0..q6) feed PERC's own
-    # machines AND the Monomachine machines that have a second page (DRONE's GLID/GLTY/HOLD, ANALOG2's
-    # SWRM SEMI SDTN SYNC WAV2 DRFT FLT): the poly16 skip for every Monomachine machine left them 0
-    from ..mnm import machines as _MNMM
-    page2 = [k + 1 for k, _m in enumerate(_MNMM.MACHINES) if hasattr(_m, "PNAMES2")]
-    p.ld(5, C["mnm"])
-    p.iconst(6, 0)
-    p.ifz(5, "EQ", lambda: p.iconst(6, 1))
-    for idx in page2:
-        p.iconst(12, idx)
-        p.if_(5, "EQ", 12, lambda: p.iconst(6, 1), kind="i")
-    p.ifz(6, "NE", fx_params)
-    # 2026-11-11: page 3's words (r0, r1: ANALOG 2's GLID, GLTY), for the Monomachine machines that have one
-    page3 = [k + 1 for k, _m in enumerate(_MNMM.MACHINES) if hasattr(_m, "PNAMES3")]
-    if page3:
+        if MONO_THRESHOLDS:
+            # 2026-11-11: MONOMACHINE's engine reads its eighth (TUNE) where it always did (p7), from page 2 H: page 1 H
+            # is ENGN
+            first = _mnm_types.MONO_FIRST + 1
+            last = _mnm_types.MONO_FIRST + len(_mnm_types.MONO_ENGINES)
+            p.ld(5, C["mnm"])
+            p.iconst(6, 0)
+            p.iconst(12, first)
+            p.if_(5, "GE", 12, lambda: (p.iconst(12, last), p.if_(5, "LE", 12, lambda: p.iconst(6, 1), kind="i")),
+                  kind="i")
+            _rid, slot, lo, top = MONO_TUNE_REC
+            p.ifz(6, "NE", lambda: param(7, slot, lo, top))
+
+        def fx_params():                          # 2026-11-10 (poly16): only PERC's voices read them (fx)
+            for k, (_rid, slot, lo, top) in enumerate(M.FX_PARAMS, start=len(M.PARAMS)):
+                param(k, slot, lo, top)
+            param(0, M.TYPE_REC[1], 0, 127, "q7")   # 2026-11-11: page 2's eighth, TYPE's record (ANALOG 2's WDTH)
+        # 2026-11-11 (the merge, found by the runner's DRONE glide check): the page-2 words (q0..q6) feed PERC's own
+        # machines AND the Monomachine machines that have a second page (DRONE's GLID/GLTY/HOLD, ANALOG2's
+        # SWRM SEMI SDTN SYNC WAV2 DRFT FLT): the poly16 skip for every Monomachine machine left them 0
+        from ..mnm import machines as _MNMM
+        page2 = [k + 1 for k, _m in enumerate(_MNMM.MACHINES) if hasattr(_m, "PNAMES2")]
         p.ld(5, C["mnm"])
         p.iconst(6, 0)
-        for idx in page3:
+        p.ifz(5, "EQ", lambda: p.iconst(6, 1))
+        for idx in page2:
             p.iconst(12, idx)
             p.if_(5, "EQ", 12, lambda: p.iconst(6, 1), kind="i")
-        p.ifz(6, "NE", lambda: [param(8 + 7 + k, slot, lo, top)
-                                for k, (_rid, slot, lo, top) in enumerate(M.P3_RECS[:M.P3_READ])])
-    # the Machinedrum machine (v0.17, docs/design/md-mnm/md.md): its slot's words at I3
+        p.ifz(6, "NE", fx_params)
+        # 2026-11-11: page 3's words (r0, r1: ANALOG 2's GLID, GLTY), for the Monomachine machines that have one
+        page3 = [k + 1 for k, _m in enumerate(_MNMM.MACHINES) if hasattr(_m, "PNAMES3")]
+        if page3:
+            p.ld(5, C["mnm"])
+            p.iconst(6, 0)
+            for idx in page3:
+                p.iconst(12, idx)
+                p.if_(5, "EQ", 12, lambda: p.iconst(6, 1), kind="i")
+            p.ifz(6, "NE", lambda: [param(8 + 7 + k, slot, lo, top)
+                                    for k, (_rid, slot, lo, top) in enumerate(M.P3_RECS[:M.P3_READ])])
+        # the Machinedrum machine (v0.17, docs/design/md-mnm/md.md): its slot's words at I3
+        p.ld(9, C["t"])
+        p.lsh(12, 9, 10)
+        p.iconst(11, L.md.state)
+        p.iop(12, 11, "+", 12)
+        p.st(L.md.C["mdb"], 12)
+        # 2026-11-10 (shrink): I3 = the slot + I3_BIAS words, so the state words S0.. (most of
+        # the slot's moves) take a 6-bit offset (4-byte instructions instead of 6)
+        p.iconst(11, 4 * I3_BIAS)
+        p.iop(12, 11, "+", 12)
+        p.seti(3, 12, "this slot's Machinedrum words + I3_BIAS", bias=I3_BIAS)
+        # the slot's buffer
+        p.ld(9, C["t"])
+        p.lsh(12, 9, 2)
+        p.iconst(11, BUFFERS)
+        p.iop(12, 11, "+", 12)
+        p.seti(1, 12)
+        p.ldi(0, 0, 1)
+        p.seti(4, 0, "the slot's buffer")
+        p.st(C["buf"], 0)
+        # a slot that has just become PERC starts clean, playing nothing until its first note
+        M.v(p, 0, "on")
+
+        def fresh():
+            MDV.reset(p, L.md)
+            p.iconst(0, 1)
+            M.vs(p, "on", 0)
+        p.ifz(0, "EQ", fresh)
+        # the level, and for a Monomachine machine the note (float semitones, as RESONATOR reads it)
+        p.fconst(0, MD_LEVEL)
+        p.st(C["lev"], 0)
+        p.ld(0, C["mnm"])
+
+        def mnm_note():
+            from ..mnm import core as MNC
+            for name, lev in ((n, v) for n, v in MNM_LEVELS.items() if n in _mnm_types.NAMES):   # v0.27: the machine's own level (2026-11-09: only those built)
+                p.iconst(12, _mnm_types.NAMES.index(name) + 1)
+                p.if_(0, "EQ", 12, lambda lev=lev: (p.fconst(1, lev), p.st(C["lev"], 1)), kind="i")
+            if "PLAITS" in _mnm_types.NAMES:
+                p.iconst(12, _mnm_types.NAMES.index("PLAITS") + 1)
+                p.if_(0, "EQ", 12, lambda: plaits_level(p, L), kind="i")
+            p.ld(9, C["t"])
+            p.lsh(12, 9, 2)
+            p.iconst(11, NOTE_CELLS)
+            p.iop(12, 11, "+", 12)
+            p.seti(1, 12)
+            p.ldi(8, 0, 1)
+            p.lsh(12, 8, -23)
+            p.iconst(13, 0xFF)
+            p.iop(12, 12, "AND", 13)
+            p.if_(12, "EQ", 13, lambda: p.iconst(8, 0), kind="i")    # NaN, infinite: 0
+            master_tune(p, 8)
+            p.ifz(8, "LT", lambda: p.iconst(8, 0))                    # negative: 0
+            MNC.vws(p, "pitch", 8)
+        p.ifz(0, "NE", mnm_note)
+        # v0.26: a Monomachine voice only while the block's Monomachine cost fits MNM_BUDGET
+        p.iconst(0, 0)
+        p.st(C["mskip"], 0)
+        p.ld(0, C["mnm"])
+
+        def budget():
+            # v0.29: the newer voices' costs first (mnm_ages), then this one's
+            keys = ordw(L, MNM_KEYS_OFF)
+            p.ld(8, C["t"])
+            p.lsh(12, 8, 2)
+            p.iconst(11, keys)
+            p.iop(12, 11, "+", 12)
+            p.seti(1, 12)
+            p.ldi(8, (CUM_OFF - MNM_KEYS_OFF) // 4, 1)    # 2026-11-12: their costs and its own, summed by mnm_ages
+            p.ldi(5, (RESTS_OFF - MNM_KEYS_OFF) // 4, 1)    # v0.29: resting (its sound died away)
+            p.iconst(12, MNM_REST_AT)
+            p.if_(5, "GE", 12, lambda: p.iconst(8, MNM_BUDGET + 1), kind="i")
+            p.iconst(12, MNM_BUDGET)
+            p.if_(8, "GT", 12, lambda: (p.iconst(0, 1), p.st(C["mskip"], 0)),
+                  lambda: p.st(C["mcost"], 8), kind="i")
+        p.ifz(0, "NE", budget)
+
+        def md_rest():
+            # v0.31: a Machinedrum voice rests too once its sound has died away after the AMP
+            # (depaffect: eight PERC tracks with dynamic allocation stopped all audio; each note
+            # takes another voice, and the old ones went on costing a full render each block)
+            p.ld(8, C["t"])
+            p.lsh(12, 8, 2)
+            p.iconst(11, L.md.mnm.scratch + RESTS_OFF)
+            p.iop(12, 11, "+", 12)
+            p.seti(1, 12)
+            p.ldi(5, 0, 1)
+            p.iconst(12, MNM_REST_AT)
+            p.if_(5, "GE", 12, lambda: (p.iconst(0, 1), p.st(C["mskip"], 0)), kind="i")
+        p.ld(0, C["mnm"])
+        p.ifz(0, "EQ", md_rest)
+
+        def mono_level():
+            # 2026-11-11: an engine plays at its own level: ENGN turned with no note, the voice plays the old engine on
+            # until the next note (as a new TYPE), at that engine's level (the runner: DENS at VO-6's 16.5 went past 4.0)
+            # (a MONOMACHINE track only: C['mnm'] one of its engines)
+            def by_mach():
+                MDK.vw(p, 0, "mach")
+                for e, name in enumerate(_mnm_types.MONO_ENGINES):
+                    p.iconst(12, MDV.N + _mnm_types.MONO_FIRST + e)
+                    p.if_(0, "EQ", 12, lambda lev=MNM_LEVELS[name]: (p.fconst(1, lev), p.st(C["lev"], 1)), kind="i")
+            p.ld(5, C["mnm"])
+            p.iconst(12, _mnm_types.MONO_FIRST + 1)
+            p.if_(5, "GE", 12, lambda: (p.iconst(12, _mnm_types.MONO_FIRST + len(_mnm_types.MONO_ENGINES)),
+                                        p.if_(5, "LE", 12, by_mach, kind="i")), kind="i")
+
+        def silence():                            # past the budget: this block is silent
+            p.ld(0, C["buf"])
+            p.seti(4, 0)
+            p.fconst(1, 0.0)
+            p.loop(C["tmp"], 32, lambda: p.stpost(4, 1))
+
+        def render():
+            # 2026-11-15 (ANALOG 2's PARA, dnfw.engines.analog2.para): a chord's member plays silence (its leader plays
+            # its half); a dropped one only silence; the leader gives the members its stream position for the next block
+            PARA.role(p, 6, C["t"])
+            p.lsh(7, 6, -PARA.ROLE_SHIFT)
+            p.iconst(12, PARA.DROPPED)
+            p.if_(7, "EQ", 12, silence, plays, kind="i")
+
+        def plays():
+            # 2026-11-16 (PARA as one voice, dnfw.engines.analog2.para): a chord's LEADER renders its shadows (its joined
+            # notes, each from its own block, as members: not resampled) and then itself, through this one call
+            PARA.renders(p, L, I3_BIAS, lambda p: MDV.block(
+                p, L.md, [C[f"p{k}"] for k in range(8)], 2, 5, level_word=C["lev"],
+                after_advance=mono_level if MONO_THRESHOLDS else None,
+                no_output=lambda p: PARA.is_member(p, 0, C["t"])))
+        from . import pairs as PAIRS
+        PAIRS.unskip(p, L.md, C["mskip"])         # 2026-11-12: a voice rendered ahead this block plays it
+        p.ld(0, C["mskip"])
+        p.ifz(0, "NE", silence, render)
+        p.ld(12, C["sbase"])
+        p.seti(2, 12, "this slot's state, again")
+        p.ld(0, C["mnm"])
+        p.ifz(0, "EQ", lambda: fx(p, L))          # the Machinedrum's track effects: PERC's only
+        # 2026-11-15 (PARA design B): a chord's MEMBER or DROPPED slot wrote silence above (+0.0s, finite, in bounds): the
+        # guard would write the same +0.0s and find nothing, so it is left out
+        PARA.silent_role(p, 0, C["t"])
+        p.ifz(0, "EQ", lambda: out_guard(p, L))
+    def fast():
+        p.ld(0, C["buf"])
+        p.seti(4, 0)
+        p.fconst(1, 0.0)
+        p.loop(C["tmp"], 32, lambda: p.stpost(4, 1))
+    p.ifz(0, "EQ", full, fast)
+
+
+def rest_fast(p: Prog, L: M.Layout) -> None:
+    """C['tmp'] = 1 when this slot's block can be the fast rest (see voice), else 0; C['buf'] and I2
+    set to the slot's buffer and state either way. Uses R0, R1, R4, R5, R9-R13, I1, I2, I4."""
+    C = L.C
+    p.iconst(0, 0)
+    p.st(C["tmp"], 0)
     p.ld(9, C["t"])
-    p.lsh(12, 9, 10)
-    p.iconst(11, L.md.state)
+    p.lsh(12, 9, 7)
+    p.iconst(11, L.state)
     p.iop(12, 11, "+", 12)
-    p.st(L.md.C["mdb"], 12)
-    # 2026-11-10 (shrink): I3 = the slot + I3_BIAS words, so the state words S0.. (most of
-    # the slot's moves) take a 6-bit offset (4-byte instructions instead of 6)
-    p.iconst(11, 4 * I3_BIAS)
-    p.iop(12, 11, "+", 12)
-    p.seti(3, 12, "this slot's Machinedrum words + I3_BIAS", bias=I3_BIAS)
-    # the slot's buffer
+    p.seti(2, 12, "this slot's state")
     p.ld(9, C["t"])
     p.lsh(12, 9, 2)
     p.iconst(11, BUFFERS)
     p.iop(12, 11, "+", 12)
     p.seti(1, 12)
     p.ldi(0, 0, 1)
-    p.seti(4, 0, "the slot's buffer")
     p.st(C["buf"], 0)
-    # a slot that has just become PERC starts clean, playing nothing until its first note
-    M.v(p, 0, "on")
-
-    def fresh():
-        MDV.reset(p, L.md)
-        p.iconst(0, 1)
-        M.vs(p, "on", 0)
-    p.ifz(0, "EQ", fresh)
-    # the level, and for a Monomachine machine the note (float semitones, as RESONATOR reads it)
-    p.fconst(0, MD_LEVEL)
-    p.st(C["lev"], 0)
     p.ld(0, C["mnm"])
+    p.ld(1, C["trig"])
+    p.iop(0, 0, "OR", 1)
 
-    def mnm_note():
-        from ..mnm import core as MNC
-        for name, lev in ((n, v) for n, v in MNM_LEVELS.items() if n in _mnm_types.NAMES):   # v0.27: the machine's own level (2026-11-09: only those built)
-            p.iconst(12, _mnm_types.NAMES.index(name) + 1)
-            p.if_(0, "EQ", 12, lambda lev=lev: (p.fconst(1, lev), p.st(C["lev"], 1)), kind="i")
-        if "PLAITS" in _mnm_types.NAMES:
-            p.iconst(12, _mnm_types.NAMES.index("PLAITS") + 1)
-            p.if_(0, "EQ", 12, lambda: plaits_level(p, L), kind="i")
+    def perc_unstruck():
         p.ld(9, C["t"])
         p.lsh(12, 9, 2)
-        p.iconst(11, NOTE_CELLS)
-        p.iop(12, 11, "+", 12)
-        p.seti(1, 12)
-        p.ldi(8, 0, 1)
-        p.lsh(12, 8, -23)
-        p.iconst(13, 0xFF)
-        p.iop(12, 12, "AND", 13)
-        p.if_(12, "EQ", 13, lambda: p.iconst(8, 0), kind="i")    # NaN, infinite: 0
-        master_tune(p, 8)
-        p.ifz(8, "LT", lambda: p.iconst(8, 0))                    # negative: 0
-        MNC.vws(p, "pitch", 8)
-    p.ifz(0, "NE", mnm_note)
-    # v0.26: a Monomachine voice only while the block's Monomachine cost fits MNM_BUDGET
-    p.iconst(0, 0)
-    p.st(C["mskip"], 0)
-    p.ld(0, C["mnm"])
-
-    def budget():
-        # v0.29: the newer voices' costs first (mnm_ages), then this one's
-        keys = L.md.mnm.scratch + MNM_KEYS_OFF
-        p.ld(8, C["t"])
-        p.lsh(12, 8, 2)
-        p.iconst(11, keys)
-        p.iop(12, 11, "+", 12)
-        p.seti(1, 12)
-        p.ldi(8, (CUM_OFF - MNM_KEYS_OFF) // 4, 1)    # 2026-11-12: their costs and its own, summed by mnm_ages
-        p.ldi(5, (RESTS_OFF - MNM_KEYS_OFF) // 4, 1)    # v0.29: resting (its sound died away)
-        p.iconst(12, MNM_REST_AT)
-        p.if_(5, "GE", 12, lambda: p.iconst(8, MNM_BUDGET + 1), kind="i")
-        p.iconst(12, MNM_BUDGET)
-        p.if_(8, "GT", 12, lambda: (p.iconst(0, 1), p.st(C["mskip"], 0)),
-              lambda: p.st(C["mcost"], 8), kind="i")
-    p.ifz(0, "NE", budget)
-
-    def md_rest():
-        # v0.31: a Machinedrum voice rests too once its sound has died away after the AMP
-        # (depaffect: eight PERC tracks with dynamic allocation stopped all audio; each note
-        # takes another voice, and the old ones went on costing a full render each block)
-        p.ld(8, C["t"])
-        p.lsh(12, 8, 2)
         p.iconst(11, L.md.mnm.scratch + RESTS_OFF)
         p.iop(12, 11, "+", 12)
         p.seti(1, 12)
         p.ldi(5, 0, 1)
         p.iconst(12, MNM_REST_AT)
-        p.if_(5, "GE", 12, lambda: (p.iconst(0, 1), p.st(C["mskip"], 0)), kind="i")
-    p.ld(0, C["mnm"])
-    p.ifz(0, "EQ", md_rest)
 
-    def mono_level():
-        # 2026-11-11: an engine plays at its own level: ENGN turned with no note, the voice plays the old engine on
-        # until the next note (as a new TYPE), at that engine's level (the runner: DENS at VO-6's 16.5 went past 4.0)
-        # (a MONOMACHINE track only: C['mnm'] one of its engines)
-        def by_mach():
-            MDK.vw(p, 0, "mach")
-            for e, name in enumerate(_mnm_types.MONO_ENGINES):
-                p.iconst(12, MDV.N + _mnm_types.MONO_FIRST + e)
-                p.if_(0, "EQ", 12, lambda lev=MNM_LEVELS[name]: (p.fconst(1, lev), p.st(C["lev"], 1)), kind="i")
-        p.ld(5, C["mnm"])
-        p.iconst(12, _mnm_types.MONO_FIRST + 1)
-        p.if_(5, "GE", 12, lambda: (p.iconst(12, _mnm_types.MONO_FIRST + len(_mnm_types.MONO_ENGINES)),
-                                    p.if_(5, "LE", 12, by_mach, kind="i")), kind="i")
+        def resting():
+            M.v(p, 0, "on")
 
-    def silence():                            # past the budget: this block is silent
-        p.ld(0, C["buf"])
-        p.seti(4, 0)
-        p.fconst(1, 0.0)
-        p.loop(C["tmp"], 32, lambda: p.stpost(4, 1))
+            def started():
+                p.ld(9, C["t"])
+                t146(p, 10, 9)
+                half(p, 4, M.frame_offset(M.FX_PARAMS[0][1]), 10)
+                p.lsh(4, 4, -8)
+                p.iconst(12, M.FX_PARAMS[0][2])
+                p.if_(4, "LE", 12, tails, kind="i")      # AM depth 0: off
 
-    def render():
-        # 2026-11-15 (ANALOG 2's PARA, dnfw.engines.analog2.para): a chord's member plays silence (its leader plays
-        # its half); a dropped one only silence; the leader gives the members its stream position for the next block
-        PARA.role(p, 6, C["t"])
-        p.lsh(7, 6, -PARA.ROLE_SHIFT)
-        p.iconst(12, PARA.DROPPED)
-        p.if_(7, "EQ", 12, silence, plays, kind="i")
+            def tails():
+                p.iconst(0, 0)
+                p.iconst(12, 0x7F800000)
+                for w in FX_STATE:
+                    M.v(p, 1, w)
+                    p.iop(1, 1, "AND", 12)
+                    p.iop(0, 0, "MAX", 1)
+                p.iconst(12, TAIL_EXP << 23)
 
-    def plays():
-        # 2026-11-16 (PARA as one voice, dnfw.engines.analog2.para): a chord's LEADER renders its shadows (its joined
-        # notes, each from its own block, as members: not resampled) and then itself, through this one call
-        PARA.renders(p, L, I3_BIAS, lambda p: MDV.block(
-            p, L.md, [C[f"p{k}"] for k in range(8)], 2, 5, level_word=C["lev"],
-            after_advance=mono_level if MONO_THRESHOLDS else None,
-            no_output=lambda p: PARA.is_member(p, 0, C["t"])))
-    from . import pairs as PAIRS
-    PAIRS.unskip(p, L.md, C["mskip"])         # 2026-11-12: a voice rendered ahead this block plays it
-    p.ld(0, C["mskip"])
-    p.ifz(0, "NE", silence, render)
-    p.ld(12, C["sbase"])
-    p.seti(2, 12, "this slot's state, again")
-    p.ld(0, C["mnm"])
-    p.ifz(0, "EQ", lambda: fx(p, L))          # the Machinedrum's track effects: PERC's only
-    # 2026-11-15 (PARA design B): a chord's MEMBER or DROPPED slot wrote silence above (+0.0s, finite, in bounds): the
-    # guard would write the same +0.0s and find nothing, so it is left out
-    PARA.silent_role(p, 0, C["t"])
-    p.ifz(0, "EQ", lambda: out_guard(p, L))
+                def ended():
+                    p.iconst(1, 0)
+                    for w in FX_STATE:
+                        M.vs(p, w, 1)
+                    p.iconst(1, 1)
+                    p.st(C["tmp"], 1)
+                p.if_(0, "LT", 12, ended, kind="i")
+            p.ifz(0, "NE", started)
+        p.if_(5, "GE", 12, resting, kind="i")
+    p.ifz(0, "EQ", perc_unstruck)
+
+
+FX_STATE = ("f3a", "f3b", "f4a", "f4b", "f5a", "f5b")   # the EQ's, high pass's and low pass's integrators
+TAIL_EXP = 27                                  # exponent field 27: 2^-100; below it a tail has ended
 
 
 OUT_LIMIT = 8.0                                # v0.33: our voices' samples, at most (+- 18 dBFS)
@@ -1203,9 +1392,15 @@ def out_guard(p: Prog, L: M.Layout) -> None:
             p.loop(C["tmp"], n, word)
         # (the delay lines only: the voice's stream holds the tainted output itself, and
         # its machine words hold integers, -1 among them, whose bits are the core's NaN)
-        MDK.delay_base(p, L.md, 1)
-        p.seti(5, 1, "the P-I delay lines")
-        scan(L.md.delay_words, G.WHERE_DELAY)
+        # (2026-12-18: a P-I machine's alone; the lines are another lamp's memory while MACHINEDRUM's is not loaded)
+        MDK.vw(p, 3, "mach")
+        MDV.pi_lines(p, 3, 2)
+
+        def lines():
+            MDK.delay_base(p, L.md, 1)
+            p.seti(5, 1, "the P-I delay lines")
+            scan(L.md.delay_words, G.WHERE_DELAY)
+        p.ifz(2, "NE", lines)
         # then the wipe: the block silent and the voice's state zeroed, so the next block
         # starts it fresh (reset: its words and delay lines cleared). v0.33 stored R0 here,
         # which loop() uses as its counter: the state got 32, 31 .. 1 instead of zeros, its
@@ -1487,6 +1682,33 @@ SUB_SPAN = {"md_idiv": "perc2a", "vo6_bqx": "perc2b", "efm_hostd": "perc2a", "md
                                      "dr_exp2", "dr_colr", "dr_vm", "dr_tune", "dr_coef1", "dr_coef60", "dr_law")}}
 
 
+def _syn_unit_span(name: str) -> bool:
+    """(2.0 stage 4) a span of the wishes lamp's engine units (dnfw.waverider.syngenie): its code goes to the lamp, and a
+    subroutine only it calls goes with it (emit_subs' own=)"""
+    from ..waverider import syngenie as SG
+    return SG.ENABLED and name in {SG.span(n) for n in SG.UNITS}
+
+
+def _sub_spans() -> dict[str, str]:
+    """SUB_SPAN as this build places it: (2.0 stage 4, the md lamp: dnfw.waverider.mdgenie) perc2a's span is the pool's
+    now, so what went there goes into perc2b's (MACHINEDRUM's own subroutines into its units: emit_subs' own=)"""
+    from ..waverider import mdgenie as MG
+    if not MG.ENABLED:
+        return SUB_SPAN
+    return {n: "perc2b" if s == "perc2a" else s for n, s in SUB_SPAN.items()}
+
+
+def _md_unit_span(name: str) -> bool:
+    """a span of MACHINEDRUM's units (dnfw.waverider.mdgenie): its code goes to the lamp"""
+    from ..waverider import mdgenie as MG
+    return MG.ENABLED and name in set(MG.SPAN.values())
+
+
+def _unit_span(name: str) -> bool:
+    """a span of a lamp's unit: an engine's (the wishes lamp) or MACHINEDRUM's (the md lamp)"""
+    return _syn_unit_span(name) or _md_unit_span(name)
+
+
 def program(L: M.Layout, rings_sw: int, prefix: str = "pk") -> str:
     """perc.asm: entered by the block counter's JUMP (in machine5_live's former place)."""
     return program_spans(L, rings_sw, prefix)["perc"]
@@ -1503,13 +1725,25 @@ def program_spans(L: M.Layout, rings_sw: int, prefix: str = "pk", pool: list | N
     texts = {"perc": p.text(), **p.span_texts()}
     folded, _n = FLOW.fold({name: text.splitlines() for name, text in texts.items()})
     # 2026-11-21 (DSP room): then the constant pool, over all three spans at once (dnfw.perc.cpool)
-    folded, words, _moved = CP.apply(folded)
+    # (2026-12-22, lamp ABI 1.0) a unit's loads of a base block's address stay immediates: lamps.c resolves them (imports)
+    from ..waverider import imports as IM
+    table = IM.anchor_table()
+    folded, words, _moved = CP.apply(folded, keep=lambda name, v: name.startswith("u_")
+                                     and IM.classify(v, False, table) is not None)
     # 2026-11-28 (DSP room for the debug monitor): then the event code's repeated runs as leaf subroutines
     from . import outline as OL
-    folded, _report = OL.apply(folded, prefix=prefix, exit_sw=rings_sw)
+    from ..waverider import mdgenie as MG
+    ev_md = (MG.SPAN["host"],) if MG.ENABLED else ()
+    rd_md = (MG.SPAN["render"],) if MG.ENABLED else ()
+    ev_base = tuple(n for n in OL.EVENT_SPANS if n in folded)
+    folded, _report = OL.apply(folded, event=ev_base + ev_md, prefix=prefix, exit_sw=rings_sw)
     # 2026-12-11 (stage 2a, room for the insert effects): then the main span's repeats that run at most twice a voice
     # and a block (dnfw.perc.outline RENDER_*): a call's cost each block they run in, measured (docs/design/dsp-load/dsp-room.md)
-    folded, _report = OL.apply(folded, event=OL.RENDER_SPANS, prefix=prefix, min_gain=OL.RENDER_MIN_GAIN,
+    # (2.0 stage 4) the wishes lamp's engine units too, each its own group (outline._group): a run in a unit is shared only
+    # inside it. Their init code is there too, under the render rules (at most RENDER_MAX_RUNS runs: it runs once a note)
+    from ..waverider import syngenie as SG
+    rd_syn = tuple(n for n in (SG.span(u) for u in SG.UNITS) if n in folded)
+    folded, _report = OL.apply(folded, event=OL.RENDER_SPANS + rd_syn + rd_md, prefix=prefix, min_gain=OL.RENDER_MIN_GAIN,
                                exit_sw=rings_sw, max_runs=OL.RENDER_MAX_RUNS, tag="r",
                                min_len=OL.RENDER_MIN_LEN)
     if pool is not None:
@@ -1517,7 +1751,9 @@ def program_spans(L: M.Layout, rings_sw: int, prefix: str = "pk", pool: list | N
     texts = {name: "\n".join(lines) + "\n" for name, lines in folded.items()}
     out = {"perc": texts.pop("perc")}
     for name, text in sorted(texts.items()):
-        out[name] = (f"// {name}.asm -- PERC's code that only events run (a knob change, a note), in its own L2\n"
+        what = ("a unit of the 2.0 loader (dnfw.waverider.loader): a machine's steps, run from DDR once loaded"
+                if name.startswith("u_") else "PERC's code that only events run (a knob change, a note), in its own L2")
+        out[name] = (f"// {name}.asm -- {what}\n"
                      "// span (dnfw.waverider.dsp). GENERATED by scripts/gen_perc_asm.py with perc.asm; do not\n"
                      "// edit by hand.\n\n.SECTION/PM seg_pmco;\n\n" + text)
     return out
@@ -1555,13 +1791,13 @@ def _emit(L: M.Layout, rings_sw: int, prefix: str) -> Prog:
     from ..sampler.program import V as SV
     from ..waverider import dsp as DSPx
     G.perc_limit(p, [SMx2.TYPE_OF[n] for n in SMx2.ENGINED], DSPx.SMP_STATE_DM, DSPx.SMP_STATE_STRIDE,
-                 SV["on"], TRIG_WORD, lambda p, d, k: half(p, d, 148, k))   # v0.49: the samples' time first
+                 SV["on"], L.md.mnm.scratch + TRIG_EFF_OFF, lambda p, d, k: half(p, d, 148, k))   # v0.49: the samples' time first; audit trial V (F40): an owed sample note too
     p.iconst(0, 0)
-    p.st(L.md.mnm.scratch + PERC_I, 0)
+    p.st(ordw(L, PERC_I), 0)
     top = p.label("slot")
     nxt = p.label("next")
     p.place(top)
-    order_slot(p, L.md.mnm.scratch + PERC_I)   # v0.29: the newest first
+    order_slot(p, ordw(L, PERC_I))   # v0.29: the newest first
     p.st(L.C["t"], 9)
     # 2026-11-12 (opt-host): no record pointer (I4 = 0x2554b8 + 0x234 t was set here and read by nothing: the
     # voice sets I4 to its buffer before any use), and PERC or a Monomachine machine (v0.26: PERC's voice too)
@@ -1592,6 +1828,35 @@ def _emit(L: M.Layout, rings_sw: int, prefix: str) -> Prog:
     p.ld(8, L.md.mnm.scratch + GKEY_NOW_OFF)
     p.iop(8, 8, "+", 4)
     p.st(L.md.mnm.scratch + GKEY_NOW_OFF, 8)
+    # audit trial C (F32): a voice changes machine on a note only, so a block that strikes none, in a voice that is
+    # started, is expected as the machine it is still playing: the key stays KEYS[t]'s until the note
+    p.ld(8, L.md.mnm.scratch + TRIG_EFF_OFF)
+    p.lsh(8, 8, -16)
+    p.ld(9, L.C["t"])
+    p.iconst(10, 1)
+    p.e("R10 = LSHIFT R10 BY R9;")
+    p.iop(8, 8, "AND", 10)
+
+    def unstruck():
+        p.ld(9, L.C["t"])
+        p.lsh(12, 9, 7)
+        p.iconst(11, L.state)
+        p.iop(12, 11, "+", 12)
+        p.seti(5, 12)
+        p.ldi(10, M.V["on"], 5, "started")
+
+        def started():
+            p.ld(9, L.C["t"])
+            p.lsh(12, 9, 2)
+            p.iconst(11, L.md.mnm.scratch + GKEYS_OFF)
+            p.iop(12, 11, "+", 12)
+            p.seti(5, 12)
+            p.ldi(10, 0, 5)
+            p.iconst(11, 0xFFFF)
+            p.iop(10, 10, "AND", 11)
+            p.st(L.md.mnm.scratch + GKEY_NOW_OFF, 10)
+        p.ifz(10, "NE", started)
+    p.ifz(8, "EQ", unstruck)
     G.around(p, L.C["t"], G.COST_PERC, BUFFERS, lambda: voice(p, L),   # v0.27: if it fits in the frame
              rests=L.md.mnm.scratch + RESTS_OFF, rest_blocks=MNM_REST_AT,   # v0.36: else, the third (v0.91)
              strikes=L.md.mnm.scratch + STRIKES_OFF, steal_at=STEAL_STRIKES,       # time in a note, stolen
@@ -1603,6 +1868,8 @@ def _emit(L: M.Layout, rings_sw: int, prefix: str) -> Prog:
              trig=L.md.mnm.scratch + TRIG_EFF_OFF,                                  # v0.94: and fades back in
              owed=L.md.mnm.scratch + OWED_OFF,                                      # upstream v1.02 (audit F21): a note left out is owed
              owed_ages=L.md.mnm.scratch + OWED_AGES_OFF, frame_trig=TRIG_WORD,      # upstream v1.03 (audit F24): for OWED_LIFE blocks
+             owed_keys=L.md.mnm.scratch + OWED_KEYS_OFF,                            # upstream v1.11 (audit F51): on its machine
+             owed_key=lambda: p.call("owed_key", lambda: owed_key(p)),
              idle_floor=G.PERC_IDLE_FLOOR,                                          # v0.99 audit F3 (PERC slots:
              gkeys=L.md.mnm.scratch + GKEYS_OFF, gpeaks=L.md.mnm.scratch + GPEAKS_OFF,   # the Monomachine ones keep
              gkey_word=L.md.mnm.scratch + GKEY_NOW_OFF)                             # PLAITS' path, guard.around)
@@ -1617,18 +1884,25 @@ def _emit(L: M.Layout, rings_sw: int, prefix: str) -> Prog:
     p.seti(2, 12)
     p.iconst(0, 0)
     M.vs(p, "on", 0)
+    p.lsh(12, 9, 2)                            # audit trial C (F32): and no machine: coming back costs the reset
+    p.iconst(11, L.md.mnm.scratch + GKEYS_OFF)
+    p.iop(12, 11, "+", 12)
+    p.seti(5, 12)
+    p.sti(0, 5, 0)
     p.place(nxt)
-    p.ld(0, L.md.mnm.scratch + PERC_I)
+    p.ld(0, ordw(L, PERC_I))
     p.iconst(12, 1)
     p.iop(0, 12, "+", 0)
-    p.st(L.md.mnm.scratch + PERC_I, 0)
+    p.st(ordw(L, PERC_I), 0)
     p.iconst(12, 16)
     p.e("COMP(R0, R12);")
     p.jump("LT", top)
     PAIRS.tick(p, L.md)                        # 2026-11-12: SIMD voice pairs' block stamp (DN2_PAIRS)
     p.e(f"I6 = DM({SAVE + 4 * SAVE_REGS.index('I6'):#x});", "the caller's I6 again (the constant pool's until here)")
     p.e(f"JUMP {rings_sw:#x};", "smp.asm's wr_smp, then PING (which restores)")
-    p.emit_subs(SUB_SPAN)
+    from ..md import voice as MDV
+    MDV.emit_md_stubs(p)                       # (2.0 stage 4) MACHINEDRUM's stubs, together (the md lamp patches them)
+    p.emit_subs(_sub_spans(), own=_unit_span)  # (2.0 stage 4) an engine's or MACHINEDRUM's own subroutines into its unit
     p.raw(".wr_perc..end:")
     p.raw("      .type wr_perc.,STT_FUNC;")
     return p

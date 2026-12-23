@@ -27,6 +27,9 @@ A stock note is held on track T (as stocknote: [TRK] + [TRIG], KEYBOARD, [TRIG 9
 
 --ours TYPE puts one of our machines on track T first (MACHINE SEL's commit, as stocknote --ours).
 
+  multi    (2026-12-22, links 12) multi-track cue: 0, 1, 2 and 16 tracks cued, the note held on T: the DSP's bus pass sums
+           the cued blocks into the lowest one's (the carrier) and zeroes the others', the tracks not cued untouched
+           (dnfw.inserts.bus cue), the main-bus loop leaves every cued track out.
   fade     (v1.0.1, link 11) the switch's crossfade, the note held: BRIGHT on T, off, on, moved to T + 1, block by block:
            the TO MAIN bit flips only while T's block is silent (its LEVEL faded to 0 in the frame first), the USB gain
            and the frame's LEVEL step at most 1/8 a block (8 frames out, the switch, 8 in: 10.7 ms).
@@ -35,7 +38,7 @@ Negative controls: --break nocue: cue_set is not called: fails at bright (the lo
 words switched in the cue's own frame, as before v1.0.1: fails at 11 (T at full level when its bit flips).
 
 Usage: emu_coupled_cue.py --build X.syx --stock 1.12.syx --snapshot S [--track 1] [--ours TYPE] [--break nocue|hard]
-       [--fade-only] [--json OUT]"""
+       [--fade-only] [--multi-only] [--json OUT]"""
 
 from __future__ import annotations
 
@@ -60,6 +63,7 @@ ROUTE_COPY = 0x40025A58                  # stock's copy of the routing settings 
 ISR_TO_MAIN = 0x80005374
 TRK, KEYBOARD, TRIG1, NOTE_KEY = 16, 18, 25, 33
 MAINLOOP_SW = 0x1C2038                   # the main-bus loop (DM(0x257aa8) loaded just before)
+BUS_SITE_SW = 0x1C1FEF                   # the routing's JUMP wr_inbus (dnfw.inserts.bus SITE_SW): the cue's sum runs in it
 AFTER_LOOP_SW = 0x1C2076                 # the first instruction after the main-bus loop (before the FX returns)
 TO_MAIN = 0x257AA8
 SIDE_MASK = 0x257984                     # bit t: track t to the bus beside main (0x25b968), not main
@@ -90,6 +94,7 @@ def main() -> int:
     p.add_argument("--break", dest="brk", default=None, choices=("nocue", "hard"))
     p.add_argument("--json", default=None)
     p.add_argument("--fade-only", action="store_true", help="the crossfade case alone (link 11)")
+    p.add_argument("--multi-only", action="store_true", help="the multi-track cue case alone (links 12)")
     a = p.parse_args()
     lay = json.loads(pathlib.Path(a.layout).read_text())["layout"]
     t = a.track
@@ -105,10 +110,13 @@ def main() -> int:
     # USB CUE is not active (usbfs.c usbcue_on), so a cue set without it never reaches the frame (the 1.1.0 rc3 gate,
     # 2026-12-11: +0x2c 0 in every period, links 1.1 .. 2.5 and 11 failed). Link 0b checks it holds after UI passes
     # (rc4, 2026-12-11: "chosen" alone, setting byte 2 + WSET bit 12, did not).
+    # Since 2026-12-22 (the User: cue mode only with a host connected and streaming) a host's audio stream must be open
+    # too: stock's IN-on word 0x4058eedc set (as its SET_INTERFACE handler sets it; the emulator has no host).
     def usb_cue():
         c.poke(lay["usbfs_on"], struct.pack(">I", 1))
         c.poke(lay["usbfs_saved"], struct.pack(">I", 6))
         c.poke(USB_MODE, struct.pack(">I", 5))
+        c.poke(0x4058EEDC, struct.pack(">I", 1))
     usb_cue()
 
     def link(name, ok, detail=""):
@@ -193,7 +201,19 @@ def main() -> int:
         if tx is not None:                       # TDM slots 0 / 1, 32 frames (24-bit words in the top of 32)
             ws = [(m2.word(st, tx + 64 * f + 4 * s) or 0) & 0xFFFFFFFF for f in range(32) for s in (0, 1)]
             blk["tdm_main"] = max(abs(w - (1 << 32) if w & 0x80000000 else w) for w in ws) / float(1 << 31)
-    c.taps[MAINLOOP_SW] = at_loop
+    def blocks(st):
+        return [m2.floats(st, TRACK_A + 0x100 * k, 64) for k in range(16)]
+
+    def at_site(r, _c):                          # (2026-12-22) the bus pass's JUMP: the blocks before the cue's sum
+        if "pre" not in blk:
+            blk["pre"] = blocks(r.state)
+
+    def at_loop2(r, _c):                         # ... and at the main-bus loop, after it
+        if "pre" in blk and "at" not in blk:
+            blk["at"] = blocks(r.state)
+        at_loop(r, _c)
+    c.taps[BUS_SITE_SW] = at_site
+    c.taps[MAINLOOP_SW] = at_loop2
     c.taps[AFTER_LOOP_SW] = at_after_loop
     c.taps[OUTPUT_CALL_SW] = at_out
     c.post_block.append(after)
@@ -250,7 +270,8 @@ def main() -> int:
          f"settings + 264 = {setting0:#x}")
     c.periods(4)
     dac0 = c.read(lay["cue_dac"], 1)[0]
-    if not link("0b. USB CUE active after UI passes (cue_dac 1: a cue is kept, usbfs.c usbcue_on)", dac0 == 1,
+    if not link("0b. USB CUE active after UI passes (cue_dac 1, usbfs.c usbcue_on; cue_avail 1: a host streaming, a cue is kept)",
+                dac0 == 1 and c.read(lay["cue_avail"], 1)[0] == 1,
                 f"cue_dac {dac0}, usbfs_on {c.long(lay['usbfs_on'])}, usbfs_saved {c.long(lay['usbfs_saved'])}, "
                 f"mode {c.long(USB_MODE)}"):
         return done()
@@ -360,8 +381,79 @@ def main() -> int:
              and worst["usb: largest step"] <= 0.13 and worst["level: largest step"] <= 0.13,
              f"worst {worst}; flips {[v['flips at block'] for v in res.values()]}")
 
+    def f32(x):
+        return struct.unpack("<f", struct.pack("<f", x))[0]
+
+    def multi_case():
+        """links 12.x (2026-12-22, multi-track cue): the note held on T; the cue set to 0, 1 (T), 2 (track 1 and T) and 16
+        tracks (cue_setm; its CMD_CUEMASK goes through the sample link at the next UI passes). In every block from the 4th
+        on: the DSP's TO MAIN mask at the main-bus loop has the cued bits; the blocks there (after the bus pass) against
+        the same blocks at the bus pass's JUMP (before it): the carrier (the lowest cued track) holds the f32 sum of every
+        cued block, in track order, every other cued block is 0, every track not cued is untouched; the loop adds no cued
+        track (its residual as the mask says). Controls: 0 and 1 cued leave every block exactly as it was; 2 cued leaves
+        the 14 others exactly"""
+        res = {}
+        c.machine.pc = P.press(c.machine.m, c.panel.profile, *key(NOTE_KEY))
+        c.periods(12)
+        lo = 0 if t != 0 else 1
+        for name, mask, mode in (("none", 0, 0), ("one", 1 << t, CUE_BRIGHT), ("two", 1 << lo | 1 << t, CUE_DIM),
+                                 ("all16", 0xFFFF, CUE_BRIGHT)):
+            c.call(lay["cue_setm"], mode, mask)
+            c.periods(40)                        # the switch's fade, the command's way to the DSP
+            worst_sum = worst_keep = 0.0
+            zeros_bad = 0
+            mask_bad = 0
+            resid = 0.0
+            n = 0
+            top = 0.0
+            for _ in range(12):
+                blk.clear()
+                if not c.period():
+                    break
+                if "pre" not in blk or "at" not in blk:
+                    continue
+                n += 1
+                pre, at = blk["pre"], blk["at"]
+                top = max(top, max(abs(x) for x in pre[t]))
+                if mask and (blk.get("mask", 0) & mask) != mask:
+                    mask_bad += 1
+                resid = max(resid, blk.get("resid", 0.0))
+                car = (mask & -mask).bit_length() - 1 if mask else -1
+                for k in range(16):
+                    if k == car:
+                        for j in range(64):
+                            s = pre[k][j]
+                            for q in range(k + 1, 16):
+                                if mask >> q & 1:
+                                    s = f32(s + pre[q][j])
+                            worst_sum = max(worst_sum, abs(at[k][j] - s))
+                    elif mask >> k & 1:
+                        zeros_bad += sum(1 for x in at[k] if x != 0.0)
+                    else:
+                        worst_keep = max(worst_keep, max(abs(at[k][j] - pre[k][j]) for j in range(64)))
+            res[name] = {"blocks": n, "carrier vs sum": worst_sum, "kept tracks' largest change": worst_keep,
+                         "nonzero words in other cued blocks": zeros_bad, "blocks without the mask's bits": mask_bad,
+                         "loop residual": resid, "T peak": round(top, 5), "cue_msks": c.long(lay["cue_msks"])}
+            print(f"    multi {name} ({mask:#06x}): {res[name]}", flush=True)
+        c.call(lay["cue_setm"], 0, 0)
+        c.periods(20)
+        c.machine.pc = P.release(c.machine.m, c.panel.profile, *key(NOTE_KEY))
+        c.periods(20)
+        rep["numbers"]["multi"] = res
+        for name, what in (("none", "0 cued (control)"), ("one", "1 cued, T (control: no other cued block)"),
+                           ("two", f"2 cued, track {lo + 1} and T (the carrier track {lo + 1})"), ("all16", "16 cued (the carrier track 1)")):
+            r_ = res[name]
+            link(f"12.{name} multi: {what}: the carrier = the cued blocks' sum, the other cued blocks 0, every other block "
+                 "untouched, the mask's bits at the main-bus loop, the loop leaves them out",
+                 r_["blocks"] >= 8 and r_["carrier vs sum"] <= 1e-6 * max(1.0, r_["T peak"]) and r_["kept tracks' largest change"] == 0.0
+                 and r_["nonzero words in other cued blocks"] == 0 and r_["blocks without the mask's bits"] == 0
+                 and r_["loop residual"] <= 1e-5 and (name == "none" or r_["T peak"] > FLOOR), str(r_))
+
     if a.fade_only:
         fade_case()
+        return done()
+    if a.multi_only:
+        multi_case()
         return done()
 
     # bright first: nothing has fed the send FX yet; then DIM, which since v1.0.1 routes as BRIGHT (the User, 2026-12-04:
@@ -408,6 +500,7 @@ def main() -> int:
     c.call(ROUTE_COPY, SETTINGS)
     c.periods(4)
     fade_case()
+    multi_case()
     return done()
 
 

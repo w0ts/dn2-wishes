@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# sandbox_crash.sh BUILD.syx [--tree DIR] [--snap DIR] [--units a,b,...] [--keep]   (on the Mac; 2026-11-25)
+# sandbox_crash.sh BUILD.syx [--tree DIR] [--snap DIR] [--units a,b,...] [--mem-gb G] [--cpus N] [--keep]   (on the Mac; 2026-11-25)
+#   env: CRASH_CPUS, CRASH_MEM_GB (the caps together: --cpus, --mem-gb's defaults), CRASH_M2SNAP (a server path: the SHARC parts' m2_init snapshot)
 # sandbox_crash.sh --setup
 #
 # The crash tests (CLAUDE.md rule 2: the brick-risk steps, on the build's own snapshot) side by side on the Linux
@@ -63,12 +64,14 @@ fi
 BUILD="${1:?BUILD.syx}"; shift
 [ -f "$BUILD" ] || die "no file $BUILD"
 BUILD="$(cd "$(dirname "$BUILD")" && pwd)/$(basename "$BUILD")"
-TREE="$(git rev-parse --show-toplevel)"; SNAP=""; UNITS=""; KEEP=0
+TREE="$(git rev-parse --show-toplevel)"; SNAP=""; UNITS=""; KEEP=0; MEMGB="${CRASH_MEM_GB:-}"; NCPUS="${CRASH_CPUS:-}"   # (--mem-gb, --cpus: the run's own budget, else the runner's rule)
 while [ $# -gt 0 ]; do
   case "$1" in
     --tree) TREE="$(cd "$2" && pwd)"; shift 2;;
     --snap) SNAP="$(cd "$2" && pwd)"; shift 2;;
     --units) UNITS="$2"; shift 2;;
+    --mem-gb) MEMGB="$2"; shift 2;;
+    --cpus) NCPUS="$2"; shift 2;;
     --keep) KEEP=1; shift;;
     *) die "unknown option $1";;
   esac
@@ -86,11 +89,14 @@ rsh "mkdir -p ~/$RD/tree ~/$RD/snap ~/$DIR/bin && ln -f ~/$DIR/base/snap112b/boo
   && rsync -a "$BUILD" "$HOST:$RD/build.syx" \
   && rsync -a "$HERE/sandbox_bench.sh" "$HERE/sandbox_crash_run.py" "$HOST:$DIR/bin/" \
   || die "copying to the server failed"
+if [ -n "${CRASH_M2SNAP:-}" ]; then   # (the SHARC runner's engine-init snapshot, a path on the server: out/ is not copied)
+  rsh "mkdir -p ~/$RD/tree/out/waverider && cp $CRASH_M2SNAP ~/$RD/tree/out/waverider/" || die "copying the m2_init snapshot failed"
+fi
 if [ -n "$SNAP" ]; then
   rsync -a "$SNAP/ui800M-v014.snap" "$SNAP/ui800M-v014.snap.section_3_MAIN_OS.bin" "$HOST:$RD/snap/" \
     || die "copying the snapshot failed"
 fi
-ARGS="${UNITS:+--units $UNITS}"
+ARGS="${UNITS:+--units $UNITS}${MEMGB:+ --mem-gb $MEMGB}${NCPUS:+ --cpus $NCPUS}"
 RH="$(rsh 'printf %s "$HOME"')" || die "the server does not answer"
 rsh "systemd-run --user --quiet --collect --unit=gf-$RUN-driver -p MemoryMax=1G -p StandardOutput=file:$RH/$RD/driver.log -p StandardError=inherit nice -n 19 python3 $RH/$DIR/bin/sandbox_crash_run.py $RH/$RD $ARGS" \
   || die "the run did not start on the server"

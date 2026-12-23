@@ -77,7 +77,7 @@ modes. The container then needs about the N biggest step peaks (PEAK_GB below, p
                    on), fm_no (moves then NO: nothing written; stock run on to its UI), fm_timeout (no key for 60 s
                    after PLAY's release: stock goes on, run on to its UI), fm_held (PLAY never let go: 60 s, then
                    stock), fm_deep (62 firmwares: scrolled to the last and to 1.12 + MULTITONE), fm_bounce (a bouncing
-                   DOWN makes one move); every update the menu sends checked on the glass. No save question before
+                   DOWN makes one move), fm_repeat (1.2.1: DOWN held repeats, UP held stops at the top); every update the menu sends checked on the glass. No save question before
                    a pick (the shared-data plan 14.2: the next firmware's power-on check holds the project)
   7d member:<case> stage 1 as a member of the shared data rule (scripts/emu_multitone_member.py): stop (a STOP
                    boot is plain stock: no stamp, no check, nothing on the +Drive), stamp (a stock project's first
@@ -187,7 +187,7 @@ ROOT = HERE.parent
 WIN_LO, WIN_HI = 0x47800000, 0x47F10000
 CASES = ("chain", "stop", "nopick", "badcrc", "fallback", "play", "play0", "play1", "play3", "play62", "playbad",
          "fm_move", "fm_pick", "fm_stock", "fm_no", "fm_timeout", "fm_held", "fm_deep", "fm_bounce",
-         "chain2", "badimg2", "badhead2", "badmtid")
+         "fm_repeat", "chain2", "badimg2", "badhead2", "badmtid")
 MEMBER_CASES = ("stop", "stamp", "keep")       # stage 1 as a member (emu_multitone_member.py; STOP first: plain stock)
 TYPEGUARD_CASES = ("stop", "member", "project")           # the type guard (emu_multitone_typeguard.py; STOP first)
 SIDECAR_CASES = ("stop", "member", "badsv")   # the sample sidecar (emu_s1sidecar.py, 2026-12-10; STOP first;

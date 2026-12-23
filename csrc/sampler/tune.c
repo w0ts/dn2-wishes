@@ -149,9 +149,12 @@ void tn_publish(void)                           /* the UI's state into the idle 
     tn_sel = s;
 }
 
+volatile u32 tn_edits __attribute__((section(".data"))) = 0;    /* each edit (csrc/recall/host.c) */
+
 static void changed(void)
 {
     tn_publish();
+    tn_edits++;
     dirty = 1;
     dirty_at = NOW;
     smp_overlay_dirty = 1;
@@ -221,6 +224,31 @@ static u32 sector_of(int p, int c) { return TN_AT + 2u * (u32)p + (u32)c; }
 extern int dm_ok(void);                        /* csrc/sampler/dmove.c: every +Drive move done (v0.69.2) */
 static int ready(void) { return BLK_READY && BLK_SECTORS >= TN_END && dm_ok(); }
 
+int tn_ok(const u8 *b)                          /* a tuning's 196 bytes (tn_export): every value one there is */
+{
+    if (b[0] >= TN_ALL || b[1] > 11)
+        return 0;
+    for (int k = 0; k < TN_USER * 12; k++) {
+        int v = (short)(b[4 + 2 * k] << 8 | b[5 + 2 * k]);
+        if (v < -999 || v > 999)
+            return 0;
+    }
+    return 1;
+}
+
+static void take(const u8 *b)                   /* .. the live tuning := those */
+{
+    tn_cur = b[0];
+    tn_root = b[1];
+    tn_mask = (u32)b[2] << 8 | b[3];
+    for (int u = 0; u < TN_USER; u++)
+        for (int k = 0; k < 12; k++) {
+            int i = 4 + 2 * (12 * u + k);
+            tn_user[u][k] = (short)(b[i] << 8 | b[i + 1]);
+        }
+    tn_publish();
+}
+
 /* copy C of project P into rec -> its sequence, 0 none or bad */
 static u32 copy_read(int p, int c)
 {
@@ -234,14 +262,7 @@ static u32 copy_read(int p, int c)
             tn_bad++;
         return 0;
     }
-    if (rec[16] >= TN_ALL || rec[17] > 11)
-        return 0;
-    for (int k = 0; k < TN_USER * 12; k++) {
-        int v = (short)(rec[20 + 2 * k] << 8 | rec[21 + 2 * k]);
-        if (v < -999 || v > 999)
-            return 0;
-    }
-    return get32(rec + 12);
+    return tn_ok(rec + 16) ? get32(rec + 12) : 0;
 }
 
 /* project P's newest record: applied if APPLY (else only its sequence and copy noted) -> 1 found */
@@ -261,15 +282,7 @@ static int load(int p, int apply)
         return best != 0;
     if (c == 0)
         copy_read(p, 0);                       /* rec holds copy 1: the newer copy again */
-    tn_cur = rec[16];
-    tn_root = rec[17];
-    tn_mask = (u32)rec[18] << 8 | rec[19];
-    for (int u = 0; u < TN_USER; u++)
-        for (int k = 0; k < 12; k++) {
-            int i = 20 + 2 * (12 * u + k);
-            tn_user[u][k] = (short)(rec[i] << 8 | rec[i + 1]);
-        }
-    tn_publish();
+    take(rec + 16);
     return 1;
 }
 
@@ -315,6 +328,54 @@ static int is_default(void)
     return 1;
 }
 
+/* (2026-12-18, csrc/recall) the tuning as 196 bytes: the record's own from its byte 16 on */
+void tn_export(u8 *o)
+{
+    o[0] = (u8)tn_cur;
+    o[1] = (u8)tn_root;
+    o[2] = (u8)(tn_mask >> 8);
+    o[3] = (u8)tn_mask;
+    o += 4;
+    for (int u = 0; u < TN_USER; u++)
+        for (int k = 0; k < 12; k++) {
+            *o++ = (u8)((u16)tn_user[u][k] >> 8);
+            *o++ = (u8)tn_user[u][k];
+        }
+}
+
+/* (csrc/recall/set.c, the UI pass) a project recalled by Overbridge, in no slot: B its tuning. HOW 1: that, 2: the default,
+ * 0: the live one stays. The project before gets its last change first */
+void tn_recall(int how, const u8 *b)
+{
+    if (dirty && tn_owner >= 0)
+        store(tn_owner);
+    dirty = 0;
+    seen_loads = smp_pj_loads;
+    seen_news = smp_pj_news;
+    if (tn_owner != -2)
+        tn_owner = -1;
+    if (!how)
+        return;
+    if (how == 1)
+        take(b);
+    else
+        reset();
+    tn_ui = 0;
+    smp_overlay_dirty = 1;
+}
+
+/* (csrc/recall/unsaved.c) a change of a project in no slot, once it has settled: told once */
+int tn_unsaved(void)
+{
+    if (!dirty || tn_owner != -1 || NOW - dirty_at <= 3000u || rec_running())
+        return 0;
+    dirty = 0;
+    return 1;
+}
+
+/* it is the live project's: the last LOAD or NEW was followed */
+int tn_settled(void) { return tn_owner != -2 && seen_loads == smp_pj_loads && seen_news == smp_pj_news; }
+
 static int active(void)
 {
     int a = ACTIVE_PROJECT;
@@ -336,6 +397,9 @@ void tn_poll(void)
         smp_overlay_dirty = 1;
         return;
     }
+    extern volatile u32 trc_hold;
+    if (trc_hold)
+        return;                                 /* (2026-12-18, csrc/recall/set.c) a recall: its values come first */
     u32 L = smp_pj_loads, N = smp_pj_news;
     if (L != seen_loads || N != seen_news) {
         seen_loads = L;

@@ -95,7 +95,8 @@ class Layout:
         # v0.26, DPRO-DENS / DPRO-DDRW (dnfw.mnm.dpro): scratch after the words, tables after COMB
         at = r + 4 * (592 + 64)
         self.BUF, self.MIX, self.W1, self.W2 = at, at + 4 * 64, at + 4 * 96, at + 4 * 128   # 64, 32, 32, 32
-        self.DG = {name: at + 4 * (160 + k) for k, name in enumerate(("w", "l", "j", "c"))}   # the build's cursor
+        self.DG = {name: r + DG_AT + 4 * k for k, name in enumerate(("w", "l", "j", "c"))}   # the build's cursor
+        assert self.DG["w"] == at + 4 * 160       # (after W2)
         assert self.DG["c"] + 4 - r == RENDER_BYTES
         # the tables (dnfw.md.core TABLE_LAYOUT 'mnm', dnfw.mnm.tables): with one of the
         # Monomachine's own machines in this build, its ROM's first (dnfw.mnm.rom.packed_words: the
@@ -141,8 +142,11 @@ class Layout:
         assert self.TABLES_END <= self.DIGI, "the tables run into the Digibank stand-in"
 
 
+# the Digibank build's cursor (Layout.DG) in the render scratch: the only words of it that last from block to block. Below it
+# the scratch is free between voices (the sample reader's frames: dnfw.sampler.fastread, held to this by dsp.py)
+DG_AT = 4 * (592 + 64 + 160)
 # v0.43: the bytes of the render scratch Layout lays out (IN .. DG), what dsp.MNM_RENDER_BYTES holds
-RENDER_BYTES = 4 * (592 + 64 + 164)
+RENDER_BYTES = DG_AT + 4 * 4
 
 
 # the DPRO tables after COMB (dnfw.mnm.rom.dpro_words, floats as the fill stores them)

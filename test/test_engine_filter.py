@@ -94,13 +94,32 @@ def test_the_row_is_engine():
 def test_the_header_lists_the_rows():
     h = E.c_header()
     types = E.engine_types()
-    assert f"#define ENG_N {len(types)}" in h
+    assert f"#define ENG_N {len(types)}" in h and '#define ENG_OTHER "  OTHER"' in h and len(types) + 2 <= 32
     assert "eng_types[ENG_N] = {" + ", ".join(map(str, types)) + "}" in h
+    from dnfw.engines.machines import RIFT_TYPES                              # RIFT's presets: one row, by the type's range
+    assert '#define ENG_RIFT "  RIFT"' in h and f"#define ENG_RIFT_LO {min(RIFT_TYPES)}\n#define ENG_RIFT_HI {max(RIFT_TYPES)}" in h
+    assert not set(types) & set(range(min(RIFT_TYPES), max(RIFT_TYPES) + 1))
+    c = (ROOT / "csrc/presets/engfilt.c").read_text()
+    assert "r == ROW_RIFT && !mg3_rift_in()" in c                              # listed only while a RIFT machine is in
+    assert "r == ROW_OTHER && !eng_other_in()" in c                            # listed only while a third-party one is in
+
+
+def test_other_is_every_lamp_but_wishes_own():
+    """(2026-12-20, the User) third-party lamps' wide machines are ONE row, OTHER; Wishes' own lamps are 0x2000..0x2004 in
+    Multitone's registry, the test owner 0x3F7F counts as another's"""
+    assert E.OTHER == "OTHER" and len(E.OTHER) + 2 <= E.LABEL_MAX
+    h = E.c_header()
+    assert f"#define ENG_OWN_LO {E.WISHES_OWNERS.start:#x}u" in h and f"#define ENG_OWN_HI {E.WISHES_OWNERS.stop - 1:#x}u" in h
+    reg = (ROOT / "src/dnfw/multitone/registry/lamps.txt").read_text().splitlines()
+    rows = [[f.strip() for f in ln.split("|")] for ln in reg if ln.startswith("0x")]
+    ours = {int(r[0], 16): r[1] for r in rows if int(r[0], 16) in E.WISHES_OWNERS}
+    assert ours == {0x2000: "wishes", 0x2001: "dn2mk2", 0x2002: "md", 0x2003: "wish-ins", 0x2004: "wish-fx"}
+    assert 0x3F7F not in E.WISHES_OWNERS and any(int(r[0], 16) == 0x3F7F for r in rows)
 
 
 def test_the_checks_find_the_state():
     lay = CODE["layout"]
-    for name in ("eng_mask", "eng_tests", "eng_lists", "eng_n"):
+    for name in ("eng_mask", "eng_tests", "eng_lists", "eng_n", "eng_other", "eng_shown"):
         assert name in lay
     assert lay["c_data_start"] <= lay["eng_mask"] < lay["c_image_end"]       # written at run time: .data
 

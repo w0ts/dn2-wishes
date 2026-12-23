@@ -18,7 +18,9 @@ copy is gone (it copied the now-empty 0x95fba0 over the voices).
 2b. (2026-11-14, the User: "Fix all, start fresh") a post insert that did not run starts from silence: track 1's
    CHOR on voice slot 0, the slot handed to track 3 (no insert) and back, track 1's M.SEL OFF and back, every post
    insert OFF (no walk) and back; the slot's input silenced from each return: postref's bit for bit, exact zeros.
-3. The pass alone, per voice: OFF, WIDE, CHOR with one and four voices, JUNO, on 1 and 16 slots.
+2c. (2026-12-12, fx-ports) WIDE's AP mode: two tracks on AP, one switched HAAS -> AP -> HAAS, HAAS beside them; every
+   slot as postref's bit for bit, the sweep from the DSP's block counter (perc.guard.BLOCKS).
+3. The pass alone, per voice: OFF, WIDE (HAAS and AP), CHOR with one and four voices, JUNO, on 1 and 16 slots.
 """
 
 from __future__ import annotations
@@ -30,6 +32,7 @@ import numpy as np
 from dnfw.inserts import design as D
 from dnfw.inserts import post as P
 from dnfw.inserts import postref as R
+from dnfw.perc import guard as G
 from dnfw.waverider import dsp
 import sharc_f32 as F32
 
@@ -77,7 +80,7 @@ def run(M5, snap, m2mach, m5img, sound, machines) -> dict:
                 f.put(0xA5A + 2 * s_, tr)
         return f.to_bytes()
 
-    def blocks(par_of, n, routed, silent=None):
+    def blocks(par_of, n, routed, silent=None, image=None):
         caps, cur = [], {}
 
         def at_post(r):
@@ -97,6 +100,7 @@ def run(M5, snap, m2mach, m5img, sound, machines) -> dict:
             cur["route"] = [((m2.word(st, D.ROUTE + 4 * (s_ // 2)) or 0) >> (16 * (s_ & 1))) & 0xFFFF
                             for s_ in range(16)]
             cur["regs_in"] = regs(r)
+            cur["blocks"] = m2.word(st, G.BLOCKS) or 0       # (2026-12-12: the block counter, WIDE AP's sweep)
 
         def at_sends(r):
             if "in" in cur and "out" not in cur:
@@ -104,7 +108,7 @@ def run(M5, snap, m2mach, m5img, sound, machines) -> dict:
                 cur["regs_out"] = regs(r)
                 caps.append(dict(cur))
 
-        state = M5.init_on(snap, m2mach, m5img, warm=True)
+        state = M5.init_on(snap, m2mach, image or m5img, warm=True)
         for b in range(n):
             out = M5.run_blocks(state, lambda _b, b=b: frames(b, routed), 1,
                                 extra_hooks={dsp.POST_SW: at_post, P.SENDS_SW: at_sends})
@@ -174,6 +178,19 @@ def run(M5, snap, m2mach, m5img, sound, machines) -> dict:
     numbers["WIDE, CHOR: first mismatch (block); slot maps seen"] = (first_bad, len(maps))
     numbers["WIDE, CHOR: run info"] = info
 
+    # 2b. (2.0 stage 4 family 2) CHOR, WIDE, JUNO genies with no lamp (inspost.asm's genie table as built): every slot dry
+    from dnfw.waverider import loader as LD
+    if LD.POST_UNITS:
+        import sharc_inserts_step as INS
+        caps, info = blocks(par_of, 24, True, image=INS.bare_image(M5, m5img))
+        checks["no lamp (the post genie table as built): every slot's block at the sends' entry as at the pass's entry, "
+               "WIDE, CHOR and JUNO asked on four tracks (24 blocks)"] = bool(caps) and all(c["out"] == c["in"] for c in caps)
+        checks["no lamp: every register the engine passed back at the sends' entry"] = (
+            bool(caps) and all(c["regs_out"] == c["regs_in"] for c in caps))
+        checks["no lamp: the post inserts were asked (some slot plays a track with one)"] = any(
+            c["route"][s_] <= 15 and c["par"][8 * c["route"][s_]] in D.POST for c in caps for s_ in range(16))
+        numbers["no lamp: run info"] = info
+
     # 2b. a post insert that did not run starts from silence
     def back_par(b):
         rows = bytearray(128)
@@ -213,6 +230,33 @@ def run(M5, snap, m2mach, m5img, sound, machines) -> dict:
     numbers["did not run, back: first mismatch (block)"] = first_bad
     numbers["did not run, back: run info"] = info
 
+    # 2c. (2026-12-12, fx-ports) WIDE's AP mode (K5 over 63): Optimist's four swept all-passes, swept by the block counter
+    def ap_par(b):
+        rows = bytearray(128)
+        rows[0:8] = bytes([D.WIDE, 127, 100, 64, 30, 64, 127, 0])                   # track 1: AP all along
+        rows[8:16] = bytes([D.WIDE, 100, 127, 20, 64, 30, 127 if 12 <= b < 26 else 0, 0])    # HAAS -> AP -> HAAS
+        rows[16:24] = bytes([D.WIDE, 127 if b < 20 else 60, 64, 127, 0, 127, 100, 0])  # AP, its share moved
+        rows[32:40] = bytes([D.WIDE, 127, 100, 60, 40, 80, 0, 0])                     # track 5: HAAS (K5 0)
+        return bytes(rows)
+    caps, info = blocks(ap_par, 36, False)
+    ref = R.PostRef()
+    exact, first_bad, changed, counted = bool(caps), None, 0, set()
+    for b, c in enumerate(caps):
+        lin = [[bf(w) for w in c["in"][0][s_]] for s_ in range(16)]
+        rin = [[bf(w) for w in c["in"][1][s_]] for s_ in range(16)]
+        ref.block(D.records(c["par"]), lin, rin, c["route"], blocks=c["blocks"])
+        want = ([[fb(x) for x in row] for row in lin], [[fb(x) for x in row] for row in rin])
+        if c["out"][0] != want[0] or c["out"][1] != want[1]:
+            exact = False
+            first_bad = first_bad if first_bad is not None else b
+        changed += sum(1 for s_ in range(16) if c["route"][s_] in (0, 2) and c["out"][1][s_] != c["in"][1][s_])
+        counted.add(c["blocks"])
+    checks["WIDE AP: every slot as dnfw.inserts.postref's (36 blocks; AP on two tracks, a track HAAS -> AP -> HAAS, "
+           "HAAS beside it; the sweep from the DSP's block counter)"] = exact
+    checks["WIDE AP: it changes the sound (not a pass-through)"] = changed > 20
+    checks["WIDE AP: the block counter moves every block (the sweep's clock)"] = len(counted) == len(caps)
+    numbers["WIDE AP: first mismatch (block); run info"] = (first_bad, info)
+
     # 3. the pass alone
     base = M5.init_on(snap, m2mach, m5img, warm=True)
     out = M5.run_blocks(base, lambda _b: frames(1, False), 2)
@@ -220,6 +264,8 @@ def run(M5, snap, m2mach, m5img, sound, machines) -> dict:
     for name, row, n_on in (("all OFF", [D.OFF] + [0] * 7, 0),
                             ("WIDE on 1 voice", [D.WIDE, 100, 100, 60, 60, 60, 0, 0], 1),
                             ("WIDE on 16 voices", [D.WIDE, 100, 100, 60, 60, 60, 0, 0], 16),
+                            ("WIDE AP on 1 voice", [D.WIDE, 100, 100, 60, 60, 60, 127, 0], 1),
+                            ("WIDE AP on 16 voices", [D.WIDE, 100, 100, 60, 60, 60, 127, 0], 16),
                             ("CHOR 1 voice, on 1 slot", [D.CHOR, 100, 100, 60, 60, 0, 60, 60], 1),
                             ("CHOR 1 voice, on 16 slots", [D.CHOR, 100, 100, 60, 60, 0, 60, 60], 16),
                             ("CHOR 4 voices, on 1 slot", [D.CHOR, 100, 100, 60, 60, 127, 60, 60], 1),

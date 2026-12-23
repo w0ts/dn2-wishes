@@ -20,7 +20,7 @@ def layout() -> P.Layout:
     from ..waverider import dsp
     return P.Layout(state=dsp.SMP_STATE_DM, scratch=dsp.SMP_SCRATCH_DM, pool=dsp.SMP_POOL_DDR,
                     exp2=PL.layout().T["exp2"], tables=dsp.SMP_TABLES_L2, dec=dsp.SMP_DEC_DM,
-                    dtab=dsp.SMP_DTAB_DM, line=dsp.SMP_LINE_DM)
+                    dtab=dsp.SMP_DTAB_DM, line=dsp.SMP_LINE_DM, fast=dsp.SMP_FAST_DM)
 
 
 def pool_bytes(samples, base: int, rates=None, fmts=None, names=None, slices=None, hole=None) -> bytes:
@@ -253,6 +253,7 @@ class Harness:
         self.mem.put(a & ~3, (w & 0xFFFF) | (mtype << 16) if a & 2 else (w & 0xFFFF0000) | mtype)
         self.mem.put(PP.NOTE_CELLS + 4 * t, bits(note))
         self.mem.put(PP.TRIG_WORD, (1 << (16 + t)) if trig else 0)
+        self.mem.put(PP.MNM_SCRATCH + PP.TRIG_EFF_OFF, (1 << (16 + t)) if trig else 0)   # as PERC's entry leaves it
         self.mem.put(PP.BUFFERS + 4 * t, BUF)
         for k in range(32):
             self.mem.put(BUF + 4 * k, bits(0.0))

@@ -14,7 +14,7 @@ import pytest
 
 from dnfw.multitone import identity as I
 from dnfw.multitone import mtfw
-from test_wishes_c import HARNESS, HOST_H, ROOT, SRC, cell_bytes, settle, spell, xxh32
+from test_wishes_c import HARNESS, HOST_H, ROOT, SRC, cell_bytes, settle, spell, wide_parts, xxh32
 
 KIT0, SETTINGS = 0x10000000, 0x20000000
 MT = ROOT / "csrc" / "mtdata"
@@ -38,6 +38,8 @@ EXTRA_H = """
 extern const unsigned char *host_mem(unsigned a);
 #define WISH_MEM(a) host_mem(a)
 #define WISH_KIT0 0x10000000u
+#undef WISH_LIVE_TYPE
+#define WISH_LIVE_TYPE(live) host_mem((live) + 0xDEu)[0]           /* the kits' bytes, not HARNESS's table of types */
 """
 
 
@@ -50,8 +52,8 @@ def lib(tmp_path_factory):
     (d / "host.h").write_text(HOST_H + EXTRA_H)
     (d / "harness.c").write_text(HARNESS + MEM)
     out = d / "libstampw.so"
-    srcs = [SRC / "table.c", SRC / "tlv.c", SRC / "store.c", SRC / "item.c", SRC / "stampw.c",
-            MT / "record.c", MT / "stamp.c"]
+    srcs = [SRC / "table.c", SRC / "tlv.c", SRC / "store.c", SRC / "wide.c", SRC / "item.c", SRC / "stampw.c",
+            MT / "record.c", MT / "stamp.c", MT / "wtype.c"]
     r = subprocess.run([cc, "-shared", "-fPIC", "-O1", "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-DWISH_HOST",
                         "-include", str(d / "host.h"), f"-I{SRC}", *map(str, srcs), str(d / "harness.c"), "-o",
                         str(out)], capture_output=True, text=True)
@@ -131,6 +133,37 @@ def test_the_first_save_stamps_the_project(w):
     types = int.from_bytes(k[4][:16], "big")
     assert {t for t in range(128) if types >> (127 - t) & 1} == {0, 1, 50, 55}
     assert u32(w, "wish_stamps") == 1
+
+
+def test_a_wide_sound_is_not_in_uses_as_a_type_of_ours(w):
+    """(2026-12-18) kit 1's track 2 (type 50) from a wide stored byte: 50 is this build's "unknown machine", not JUNO's"""
+    stored = bytearray(359)
+    stored[244] = 0xC1
+    w.wish_load(ctypes.c_uint32(KIT0 + 52 + 1163), (ctypes.c_uint8 * 359).from_buffer(stored))
+    settings_save(w)
+    types = int.from_bytes(sections(entry(w)[2])[1][4][:16], "big")
+    assert {t for t in range(128) if types >> (127 - t) & 1} == {0, 1, 55}
+
+
+def test_the_wide_machines_are_listed(w):
+    """(2026-12-18) WUSES: the machines on a slot (no USES bit for 64..) and those no lamp has, by their records"""
+    w.host_no_lamps()
+    w.host_lamp(0x2005, 300)
+    w.host_kits()[52 + 1163 * 3 + 0xDE] = 64
+    stored, _rec, cell = wide_parts(7, 2)
+    h0 = int.from_bytes(stored[44:46], "big") << 16 | int.from_bytes(stored[52:54], "big")
+    ctypes.memmove(ctypes.addressof(w.host_disk().contents) + 512 * (h0 % 92160), cell, 512)
+    w.host_kits()[52 + 1163 * 4 + 0xDE] = 50
+    w.wish_load(ctypes.c_uint32(KIT0 + 52 + 1163 * 4), (ctypes.c_uint8 * 359).from_buffer(stored))
+    settle(w, 2)
+    settings_save(w)
+    k = sections(entry(w)[2])[1]
+    body = wishes_body()
+    assert k[5] == body[:2] + body[4:8] + struct.pack(">H4H", 2, 7, 2, 0x2005, 300)
+    types = int.from_bytes(k[4][:16], "big")
+    assert {t for t in range(128) if types >> (127 - t) & 1} == {0, 1, 50, 55}
+    w.host_no_lamps()
+    assert w.wish_wide_runs(0x2005, 300) and not w.wish_wide_runs(7, 2)
 
 
 def u32(lib, name):

@@ -28,7 +28,8 @@ def test_two_hosts_monomachine_first_drum_second():
     assert [(h.TYPE, h.SEL, h.J) for h in MM.HOSTS] == [(6, "ENGN", 7), (56, "TYPE", 7)]
     # 2026-12-04 (JUNO back on 57): one type place more, so the others' places come one later (44 .. 47 until then)
     extra = len(MM.CF_MACHINES)
-    assert extra == len(OLD_CF_TYPES) + (57 in MM.CF_TYPES)
+    # 2026-12-12 (f394d5d7): and one for each reserved genie type, 58..62
+    assert set(MM.CF_TYPES) - set(OLD_CF_TYPES) <= set(NEW_CF_TYPES) and extra == len(set(MM.CF_TYPES) | set(OLD_CF_TYPES))
     assert MM.CF_HOST_PLACES["MONOMACHINE"] == MM.CF_MONO_PLACES == (0,) + tuple(range(extra, extra + 4))
     assert MM.CF_HOST_PLACES["DRUM"] == (MM.CF_TYPES.index(56),) + tuple(range(extra + 4, extra + 11))
 
@@ -104,12 +105,15 @@ def test_drum_s_dsp_reading_is_its_engine_s():
 # this same function (MONOMACHINE's names: wr_mono_*; places, thresholds: mnm_mono_place, mnm_mono_th). 2026-11-20
 # (stage 3): DRUM's own place and names row left out (mono_parts), re-measured on 95c764af's tree (before stage 3):
 # the same as this tree's.
+# 2026-12-18: five parts (the types' two names, unit_curve, choice_names, wr_named) read as described in mono_parts and
+# re-measured with it on 0f8e6215's tree, the last one this test passed on.
 OLD_PLACES = 48
 # 2026-12-04 (JUNO back, on type 57; its 50 retired 2026-11-29): the golden's 48 places were the types below (44, one a
 # type, JUNO's on 50), then MONOMACHINE's other four engines. Each is looked up where it is now: a type at its type's
 # place, JUNO at 57's, the four after every type's place; the place numbers the tables carry are read back as the old.
 OLD_CF_TYPES = (6, 7, 14, 15, 16) + tuple(range(18, 57))
 JUNO_OLD, JUNO_NOW = 50, 57
+NEW_CF_TYPES = (57, *range(58, 63))          # JUNO's, then the reserved types a lamp's machine may take
 
 
 def old_places_now() -> tuple:
@@ -119,8 +123,8 @@ def old_places_now() -> tuple:
 
 
 GOLDEN = {
-    "mnm_name_upper": "566b89e8e4bbc91f79c1f51f37042fd30728e8207689ec5d5fa6695bb4b8469c",
-    "mnm_name_short": "3363526b44fc90e58df25f52eed0eda413c16f48ef344cb11dc085304f34098c",
+    "mnm_name_upper": "c137abe2e0ded1953ac44332f66140ff3ac5f0635851e08d503f5dd6cd15b305",
+    "mnm_name_short": "d451a7a5674a99f0a03f3936eeef1d21dfe3c5f263fafe3bdfa6850a902d124d",
     "mnm_npages": "b9395c15bb2a80cca11daa42f97f31a52a6511747a301328936c40faaeded9cd",
     "mnm_labels": "b8021434cf2f1f7e54ffc2a97d8d1fe74d8150bff68df88285e2a02f1b0db976",
     "mnm_choices": "61c26aa94d0d4a1cf0f6df4f330401c47c24bc5f7371bc033502a8fcfd7c2d5e",
@@ -128,10 +132,10 @@ GOLDEN = {
     "mnm_default": "8fc43e001d1bb43b2b7452d5005e13fc1265350e78ffd42314c5befa41985538",
     "mnm_widget": "b408dff8c568be41205424a500cc5c9e14ed31733c0fa9de2f3b19a0d2bf591f",
     "mnm_unit": "4b69dce46d5259f88e1a8e83a921668732f4459f275e964d2879ba0d2ae2bce9",
-    "mnm_unit_curve": "ae6ed7331bfa455e1e321b643498225744ac6a21807b0a9f3985a8058eb2b578",
-    "mnm_choice_names": "229d315762087e5c1f822aa4cadbcf39de2f64a7c4e82b6ea2b9a898a5bce39f",
+    "mnm_unit_curve": "bcc14c5ca9cc126e5b520dae564560df29152013c330840f33d3eccb53a21e47",
+    "mnm_choice_names": "27212ae62bb959fdfb36f42387e9c89fb0af7d3accfbe0ea6ab8d85e6285b1c1",
     "mnm_tags": "2331db907bed9d240e4f9d7dfd5fd765e8989c121fb1eb887237dda063e591be",
-    "wr_named": "2968d41c836c12b40930c2bff0da0493c43e9e0a1c679615542eb783cab5ea01",
+    "wr_named": "cfa0e8e070ec72e51a8931f88a6b3cb3cf07e1e2dfbf97d058ab885598658017",
     "mono_names": "c971e686b3d8b6db1beabb67be6ae163899cc46eb2279a54d03ae6205b77469e",
     "mono_places": "9863c465ae93f61e90cda3d0dab293c4d18e727faf4e9a0f2b5c1a3630e737b9",
 }
@@ -139,7 +143,7 @@ GOLDEN = {
 
 def _arrays(txt: str) -> dict[str, list]:
     out = {}
-    for m in re.finditer(r"(?:static|__attribute__\(\(weak\)\)) const [\w\s\*]+?(\w+)((?:\[[^\]]*\])+) = \{", txt):
+    for m in re.finditer(r"(?:static|__attribute__\(\(weak\)\)) (?:const )?(?!inline)[\w\s\*]+?(\w+)((?:\[[^\]]*\])+) = \{", txt):
         out[m.group(1)] = _parse(txt, m.end() - 1)[0]
     return out
 
@@ -183,16 +187,35 @@ def mono_parts(hdr: str, places: tuple, mono_names: tuple[str, str], mono_pl: li
     places = tuple(i for i in places if i != drum)
     names, tags, curves = a["mnm_choice_names"], a["mnm_choice_tags"], a["mnm_curves"]
     parts = {k: [a[k][i] for i in places] for k in PER_PLACE}
-    parts["mnm_unit_curve"] = [[curves[int(x)] if int(u) & 127 else 0 for x, u in zip(cr, ur)]
-                               for cr, ur in ((a["mnm_unit_curve"][i], a["mnm_unit"][i]) for i in places)]
-    parts["mnm_choice_names"] = [[names[int(at):int(at) + int(n)] if 0 < int(n) < 200 else n
-                                  for at, n in zip(a["mnm_choice_at"][i], a["mnm_choices"][i])] for i in places]
+    # 2026-12-18: a curve only where the control's unit has one, a list of names only where the control has one (the others'
+    # index is 0: entry 0 is another machine's, and it changed when JUNO moved). A reserved type's name is NOT compared: it
+    # was "REMOVED" and is "?" since f394d5d7, on purpose
+    reserved = [MM.CF_ALL[i].NAME == "REMOVED" for i in places]
+    for k in ("mnm_name_upper", "mnm_name_short"):
+        parts[k] = ["" if r else x for r, x in zip(reserved, parts[k])]
+    ctl = {i: [(U.UNITS.get(MM.CF_ALL[i].NAME, {}).get(sh, ("raw", None)), WP._choices(MM.CF_ALL[i]).get(sh))
+               for sh in WP.mnm_pnames(MM.CF_ALL[i])] for i in places}
+    parts["mnm_unit_curve"] = [[curves[int(x)] if u[1] is not None else x if u[0] == "glid" else 0
+                                for x, (u, _c) in zip(a["mnm_unit_curve"][i], ctl[i])] for i in places]
+    parts["mnm_choice_names"] = [[n if isinstance(c, int) or not 0 < int(n) < 200 else names[int(at):int(at) + int(n)]
+                                  for at, n, (_u, c) in zip(a["mnm_choice_at"][i], a["mnm_choices"][i], ctl[i])]
+                                 for i in places]
     back = back or {i: i for i in places}                # (a place's number as the golden's tree had it)
     parts["mnm_tags"] = sorted([back[int(m)], int(j), tags[int(t):int(t) + 5]] for m, j, t in a["mnm_tag_list"]
                                if int(m) in places)
-    keep = [i for i, row in enumerate(a["wr_named_short"]) if '"CLKT"' not in row]     # (DRUM's row: KICK's names)
-    parts["wr_named"] = [[a["wr_named_long"][i] for i in keep], [a["wr_named_short"][i] for i in keep],
-                         a["wr_named_ids"]]
+    # (2026-12-18) each names row with the machine it belongs to, as the firmware finds it: row kind - 1 (page.c wr_names), the
+    # kind's place by the header's own mnm_index; DRUM's row (KICK's names) and the places the golden's tree had not left out
+    body = hdr[hdr.index("int mnm_index(int kind)"):].split("\n}", 1)[0]
+    at_kind = {int(k): int(i) for k, i in re.findall(r"if \(kind == (\d+)\) return (\d+);", body)}
+    assert len(at_kind) == len(MM.CF_TYPES)
+    rows = []
+    for r, (lo, sh) in enumerate(zip(a["wr_named_long"], a["wr_named_short"], strict=True)):
+        i = at_kind.get(r + 1)
+        if i is None:
+            rows.append([["kind", r + 1], lo, sh])           # PERC's, a sample machine's
+        elif i in places:
+            rows.append([["place", back[i]], lo, sh])
+    parts["wr_named"] = [sorted(rows), a["wr_named_ids"]]
     parts["mono_names"] = [a[mono_names[0]][:4], a[mono_names[1]][:4]]
     parts["mono_places"] = [mono_pl, mono_th]
     return {k: hashlib.sha256(json.dumps(v).encode()).hexdigest() for k, v in parts.items()}

@@ -2,6 +2,149 @@
 
 One section per upstream version, newest first: its date, tag or source commit, the published firmware's sha256 (FIRMWARE.md), the room it leaves in the OS's 2 MiB USB upgrade buffer (measured on the published `.syx` with that tag's `dnfw.safety.usb_upgrade_bytes`), what it brought (FIRMWARE.md's table, its own words), and what it changed for our series. Each new upstream release adds its section here.
 
+## v1.15 · MACROS
+
+- **Released:** 2026-12-22 (FIRMWARE.md: gate 2026-12-22)
+- **Commit:** tag `v1.15` = `c8406dbf` (source `86d0076e`, branch `stab/v115-af`)
+- **Firmware:** `DN2mod_v1.15_MACROS_OS1.11.syx`, sha256 `d64899a3b1fb2d35694863d57dff43f083c1d5b39088c6dc54da99cdd9f8b121` (FIRMWARE.md's)
+- **USB upgrade buffer:** not measured (the published file not fetched)
+- **What it brought:**
+  - MODULATION SETUP's crash fixed (audit F59): a MIDI track's CC values (records 168..183, VAL1..VAL16) took their
+    names from the parameter set's name function (vtable +0x58, 0x40036a06), which returns a std::string through %a0;
+    called from C it wrote over its own first instruction and the next draw ran it (EXCEPTION, "random letters").
+    SETUP never calls it now: every name comes from the parameter table (VAL10..VAL16 drawn as VL10..VL16)
+  - PERFORM lighter in the audio interrupt (audit F60): each track's voices found once a frame, a target walks only
+    its own and those it still holds; a turned macro with the same cells only takes the new offsets. 40 targets:
+    17,505 -> 1,840 instructions a frame at rest, 22,985 -> 6,480 with every macro up (emulator)
+  - Gate step `performwalk` also walks two real MIDI tracks' CC values and checks the name function stays stock's
+- **Release note** (`releases/v1.15.md`)
+- **For us:** Merged with v1.14 into the 2.0 line (claude/up115, 2026-12-22; the User: "Merge v1.15, PERFORM on").
+  `csrc/sampler/perf.c`: our changes kept (1.12 addresses, the DMA sector buffer, the recall export/import, `pf_edits`,
+  `get32`/`put32`, `pf_apply` without the idle wrapper) and upstream's added. F60's per-track walk is taken without its
+  `if (!nlive) return` (no idle skips: the worst frame only; v0.79 "For us"). `performwalk` uses this line's 1.12
+  addresses (the parameter table 0x401f83a4, the kit 0x4210d08c; the name function is at 0x40036a06 on 1.12 too).
+  `test/test_interrupt_fastpaths.py` stays out (dropped in our v0.79.1 merge with PERFORM's idle skip).
+
+## v1.14 · PERFORM
+
+- **Released:** 2026-12-21 (FIRMWARE.md: gate 2026-12-21)
+- **Commit:** tag `v1.14` = `b2217e29` (source `82304f71`, branch `stab/perform-back`)
+- **Firmware:** `DN2mod_v1.14_PERFORM_OS1.11.syx`, sha256 `c7b697ec630435b41da2d647d9ee8f4b4297d00b7ebea825ccbfe6f5b4d5906b` (FIRMWARE.md's)
+- **USB upgrade buffer:** not measured (the published file not fetched)
+- **What it brought:**
+  - PERFORM back on (`PF_ON 1`; off since v1.02): [MOD] + [FX], the eight macros, MODULATION SETUP, PERF MUTE; `pf_off`
+    exists only when it is off
+  - MODULATION SETUP hardened (Q-D-20/21, two EXCEPTIONs on v0.96): a parameter set is called through its vtable only
+    when set, vtable and function are where the OS keeps them; a name is drawn only when short, NUL-ended, printable and
+    in RAM, else `--` (`pf_refused` counts the refusals); `pf_sel`/`pf_col` bounded; a macro's NAME printable only
+  - Gate step `performwalk`: SETUP on all 16 tracks of a mixed kit, then every name pointer made unprintable: refused,
+    no fault (`keep` lists: `pf_off` -> `pf_refused`)
+- **Release note** (`releases/v1.14.md`)
+- **For us:** Merged with v1.15 (see above).
+
+## v1.13 · LIGHTER
+
+- **Released:** 2026-12-20 (FIRMWARE.md: gate 2026-12-20)
+- **Commit:** tag `v1.13` = `e337f1cf` (source `173ba8fa`, branch `exp/v114-dens`)
+- **Firmware:** `DN2mod_v1.13_LIGHTER_OS1.11.syx`, sha256 `24c3a354344c3f0a0e6c7228c365ce7136c8749f0abeb0dead94b0fda369423a` (FIRMWARE.md's)
+- **USB upgrade buffer:** not measured (the published file not fetched)
+- **What it brought:**
+  - TRX, EFM and P-I about half the DSP time at their heaviest, every sample bit-identical to v1.12: their 1 KB voice
+    slots from L2 to L1 (`dsp.MD_STATE_L1`), the voice order's words to L1 (`perc.program.ORD_L1`), and recoded maths
+    (products on the fixed-point multiplier, `XMUL`; the limiter's bounds held in registers, `md.core.sat_r`; whole
+    coefficients): TRX-CY 39,000 -> 18,000 cycles, TRX-CP 37,000 -> 12,000, EFM-CY 35,000 -> 17,000, PI-ML 30,000 -> 15,000
+  - DENS and DDRW lighter: DPRO's interpolator words read from L1 (`dsp.DP_INTERP_L1`), the loop's words in registers
+  - The sample decimator's four coefficients copied to L1 once a voice block (`dsp.SMP_DCOEF_L1`)
+  - GRID's 64th cell and SLICE's 64th slice playable (SLCE 127 is 64: `csrc/sampler/slice_select.h`,
+    `sampler.program.slice_selection`); GRID's cell bounds exact in integers (no frame dropped or repeated at a boundary);
+    GRID's overview highlights the cell that plays
+  - `scripts/fresh_hash.py` (the machines' output hashed, for the bit-identity of a rework); the guard scenes' loader
+    cases really run the loader (audit F56)
+- **Release note** (`releases/v1.13.md`)
+- **For us:** Merged into the 2.0 line only (claude/up113, 2026-12-21; the User: 2.0 only, 1.1.1 stays on v1.12). Most of
+  v1.13's fast-memory moves this line had made already, at its own addresses: the voice slots in L1 since 2026-11-10
+  (`dsp.MD_STATE_DM` 0x2e7000, poly16), DPRO's interpolator table in L1 since v0.52 (`dsp.MNM_INTERP_DM`, read whole, so
+  upstream's split a/b copy (`INTERP_L1`) is not taken), the decimator's four in L1 since 2026-11-12
+  (`dsp.SMP_DTAB_DM`, so `dcoef` stays None). Upstream's L1 addresses (0x2e0600, 0x2e1400.., 0x2e60d0.., 0x2e6cc0..) are
+  PERC's exp2 table, the track buffers, TB303's constants and FDN8's words here, so none of them is used. The voice order's
+  words stay in the L2 scratch (`ORD_L1` off): this line's mnm_ages and budget (poly16, opt-host) reach the CUM sums and
+  the RESTS by offset from the keys and costs, and the per-slot words through I5, so KEYS .. SMP_I cannot move alone; a
+  port (CUM .. RESTS together, 0x180 B, into L1 room 0x2e2980..0x2e3000) is open for the User. The engines' maths: this
+  line had reworked the same routines in 2026-11 (PI-BD/PI-ML/PI-SD products and limiters on the fixed-point multiplier,
+  EFM-CY's operators unrolled, TRX's filters and terms, DENS's loop, DPRO's interpolator, VO-6), so ours are kept whole
+  (`md/efm.py`, `pi_bd.py`, `pi_ml.py`, `pi_sd.py`, `trx2.py`, `md/core.py`, `mnm/core.py`, `dens.py`, `dpro.py`,
+  `vo6.py` as this line had them): upstream's pieces left after the conflicts (its `XMUL` / `COEF_WHOLE` / `CY_WHOLE`
+  flags, `sat_bounds` calls ahead of our loops) changed PI-SD's and PI-RS's output (`scripts/fresh_hash.py`, 16 of 392
+  cases different, PI-SD's `sat_bounds` overwrote F2/F3 our loop reads), so none of them is kept. GRID/SLICE 64 and the exact cell bounds are merged as upstream has them. The sample machines' cost bounds and baseline stay ours
+  (`step_cost` measures against "(nothing)" as before: upstream's "(midi)" baseline and `SMPCOST_LIMITS` follow its
+  MD_STATE_L1, which this line does not have); `docs/memmap-footprint.json` stays ours. SLCE 64 grew `smp_mod_apply` 28 B past its pinned
+  place among the frame's hot routines (`cpage.HOT`, every pin full), so its SLICE part is `slce_mod` (noinline, not hot):
+  no pin moved. Upstream's tests of its INTERP_L1, DCOEF and ORD_L1 copies are replaced by ones that check this line's
+  places (`test_dpro_cursor.py`, `test_sampler.py`, `test_waverider_dsp.py`).
+
+## v1.12 · PARK
+
+- **Released:** 2026-12-20 (FIRMWARE.md: gate 2026-12-19)
+- **Commit:** tag `v1.12` = `9095d60f` (source `0e2877bb`, branch `stab/v112b`)
+- **Firmware:** `DN2mod_v1.12_PARK_OS1.11.syx`, sha256 `ebc976c3ada1cc38f7b6b23a2c0bd2591a4871ceb34b87793fbb89e843fd3ea4` (FIRMWARE.md's)
+- **USB upgrade buffer:** not measured (the published file not fetched)
+- **What it brought:**
+  - A silent stock voice is parked until its next trigger (audit F48, trial AB): `park.asm`, run in the handler before the per-block call, writes 4 (MIDI, no engine) into the frame's machine word of each FM TONE, WAVETONE, FM DRUM or SWARMER voice whose block has been under 2^-16 for 8 blocks with its gate off; about 12,000 DSP cycles a block back per parked voice; new SHARC step `park`
+  - VO-6 about a quarter lighter (40,889 -> 30,577 cycles at its worst block): its formant ramps, consonant biquad and voiced/unvoiced crossfade in float
+  - The DSP bench's table cache keyed by the whole layout (a test-order effect)
+- **Release note** (`releases/v1.12.md`)
+- **For us:** Merged into the 2.0 line (claude/up112, 2026-12-20; the User: all of v1.12 into 2.0). Park's place: upstream's
+  (0x200b8000) is insbus.asm's here, so its code and state take jsend.asm's old span (0x200a1800..0x200a2800) and jsend.asm
+  moves to the top of load on use's block C, under the P-I curve table, in a 0x500 room (0x200b5100..0x200b5600; block C
+  29,184 -> 27,904 B). Park itself at block C's top (0x1100 B) left the SHARC runner's image, every unit placed at once,
+  with no place for SUB: it fits from a block C end of 0x200b5000 (measured). It runs in our handler chain entry_mark -> mbx -> park ->
+  the loader -> the call (`mbx.after_park`), not straight after entry_mark. Upstream's park acts only on a frame source
+  R12 in 0x2c0000..0x2c2000, its runner's old frame place (the codec DAC page, which our runner left on 2026-11-14); here
+  it acts on R12 in the SPI2 receive ring (0x2c29d0..0x2c49d0, read from the code, not measured on the DN2), and the
+  runner calls it on its own copy of the frame there. VO-6: ours kept (fixed-point crossfade and biquad, hardware loops:
+  41.9k -> 28.3k cycles, bit-identical, already lighter than upstream's float rework); upstream's float paths are not
+  taken (an open question for the User). The bench's cache key: ours, with upstream's hostP and zpack added.
+
+## v1.11 · SWITCH
+
+- **Released:** 2026-12-19
+- **Commit:** tag `v1.11` = `a40f605b` (source `ee47279b`, branch `stab/v111`)
+- **Firmware:** `DN2mod_v1.11_SWITCH_OS1.11.syx`, sha256 `30658bfa9a6c821d228d6add59de3737ea40644761534e21fa9e67a51d9caf9c` (FIRMWARE.md's)
+- **USB upgrade buffer:** not measured (the published file not fetched)
+- **What it brought:**
+  - An owed note is not played on the track's next machine (audit F51, trial AA): a note owed records the machine it was owed on (the frame's type word, and PERC's TYPE); PERC's entry drops it when the track's machine is another by the next block
+  - Three `scenes` cases for it (v1.10 as their negative control); `test/test_owed_machine.py`
+- **Release note** (`releases/v1.11.md`)
+- **For us:** Merged into the 2.0 line together with v1.10 (claude/tabroom, 2026-12-19; the User's decision). The owed notes' machines (OWED_KEYS, 16 words) sit at +0x2D80 of the Monomachine scratch, under GRECS: upstream's +0x3380 is ANALOG 2's mix tables here. The check runs at the start of `trig_eff`, `mnm_ages`' first act, so every model of PERC's entry has it. The key is the frame's 16-bit type word, so a wide machine's number (a lamp's) and RIFT's fit it; RIFT's own notes are left out and not owed, as before. `test_owed_machine.py` has four cases more: a sample note owed, then a RIFT machine or a lamp's; two wide machines; a wide number whose low byte is PERC's. The guard's scenes had not tested our line: the end mark of our voices moved from smp.asm to rift.asm in 2.0 and `emu_cushion.clock_sites` did not feed the clock there, so the guard learned no tail and left nothing out; now fed, and a case whose mark is not hit or whose tail stays 0 fails (`scripts/guard_clock.py`).
+
+## v1.10 · OWED
+
+- **Released:** 2026-12-18
+- **Commit:** tag `v1.10` = `045f3f82` (source `7b64045f`, branch `stab/owednotes`)
+- **Firmware:** `DN2mod_v1.10_OWED_OS1.11.syx`, sha256 `2d72edeb5ee67e8b786d44325abfb82a4034ad618b7d743835d0e5e915ec2fb6` (FIRMWARE.md's)
+- **USB upgrade buffer:** not measured (the published file not fetched)
+- **What it brought:**
+  - A sample note left out on its strike block is owed to the next block, not lost (audit F40, trial W): the sample voices read PERC's effective trigger word (the frame's triggers and the notes owed) and use its owed notes; an owed note does not render the old one again to fade it out; PERC's limit counts an owed sample note
+  - One `scenes` case for it (v1.09 as its negative control)
+- **Release note** (`releases/v1.10.md`)
+- **For us:** Merged into the 2.0 line with v1.11. Our sample program read the frame's own trigger word too, so 2.0 lost the same notes. R.STRT PLAY (our recorder) stays on the frame's own word: the note has started the take in its own block, and an owed one would start a recorder armed a few blocks later. Upstream's FIRMWARE.md, VERSION and generated files not taken; ours generated again.
+
+## v1.09 · LINK
+
+- **Released:** 2026-12-16
+- **Commit:** tag `v1.09` = `84f81a63` (source `0b7fee09`, branch `stab/linkregs`; v1.07 LIGHTER and v1.08 CHANGE were never released, all in v1.09)
+- **Firmware:** `DN2mod_v1.09_LINK_OS1.11.syx`, sha256 `3ffb81bc7f39c84bf4c70573172a2eb897e11903f63cd0a49f8491efefae3e63` (FIRMWARE.md's)
+- **USB upgrade buffer:** not measured (the published file not fetched)
+- **What it brought:**
+  - The sample link's receiver and the loaded-sample check (VERIFY) in registers and in 256-word pieces (audit F34, F36): a load or preview while samples ring no longer cuts them off
+  - A sample voice's strikes are forgiven every 64 blocks, so a held loop survives busy moments (audit F33)
+  - A machine change is charged at the note, not when TYPE changes (audit F32, trial C/D): the full reset only when the machine left keeps delay lines (P-I, VO-6: the LINES flag in `dnfw.perc.costs`), else CHANGE_COST 4,000 cycles
+  - PERC's fast rest (v1.07, the owner's M3): a resting, unstruck, started PERC voice with AM off and its effects' tails under 2^-100 writes its block of zeros and nothing else
+  - The fast PCM reader (v1.08, adapted from kittito's MNMFX fork): a forward mono int16 voice at an exact 1, 1/2, 1/4 or 1/8 step makes its 64 ticks in one pass (about 8,900 cycles a block instead of 16,000)
+  - Gate part `scenes` (the auditor's `audit_guard_scenes.py`: F31, F32, F33, F34, F36, each with a negative control); `test_pcmfast.py`
+- **Release note** (`releases/v1.09.md`)
+- **For us:** Merged into the 2.0 line (claude/v2-next, 2026-12-17; Wishes 1.1.1, from up106, stays at v1.06). The User took both speed-ups as upstream has them, an exception to "no idle skips". PERC's fast rest wraps our own voice (PARA, the MONOMACHINE engines, vel_latch, fxpass all inside its full path); it applies to PERC's own machines only (C['mnm'] 0), as upstream. The machine-change charge went into our `_expect_floor` and the guard's left-out path on our names (GKEYS / GPEAKS / GKEY_NOW). Our MONOMACHINE type carries VO-6 among its engines, so that type's cost word carries LINES too (a PERC slot leaving it is charged the full reset). Upstream puts the sample code at L2 0x200b0000 (32 KB, its stereo line's place); in ours that range holds the effect hosts, the side blocks and the lamp pool's block C, and the merged `smp.asm` (24,134 B) needed only 0x200 more: the inserts' and the post pass's host spans gave 0x100 each (each keeps its 128 B tail; past it 348 B and 486 B were spare, 92 B and 230 B are now), the side blocks, block C (its size kept, 28,160 B), the P-I curve table and `smp.asm` moved 0x200 down (SMP_L2_LOAD 0x200B5E00, span 0x6500, its end and PERC's start unchanged). The fast reader's scratch (upstream 0x2E0200..0x2E03C4, which is our debug monitor's `mbx.asm`) lives in L1 block 2 at 0x31BC30..0x31BFF4, past FILTER 2's data and its RUN_END. Upstream's moves of smp's voice records (0x2df500) and decimators (0x2dffc0) are only its traced footprint growing (the scenes part runs eight voices): our footprint already covered them. VERIFY_CHUNK 256. FIRMWARE.md and VERSION stay ours.
+
 ## v1.06 · OWNCOST
 
 - **Released:** 2026-12-16

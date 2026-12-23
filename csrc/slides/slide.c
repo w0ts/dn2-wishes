@@ -150,9 +150,11 @@ u32 sl_ticks D;                                 /* frames the tick has run */
  * the VOICE. 0x40026ac0 is `move.w %d0,(0x8000dd40,%d2.l*2)`, and %d2 is the voice: the same block stores %d3 (the
  * track) at 0x80005308 + 4 %d2 (0x40026a3c, the voice's track) and hands %d2 to sl_pre as v (0x40026bac). Reading
  * it at the track gave the velocity of whatever note last took voice t (or the default).
- * 2026-12-09 (velfix; the unit: DRUM, type 56, played every note at full level): our types are 5..SL_TYPES_LAST
- * (dnfw.waverider.coldfire.TYPES_LAST). The test was `< 32` from before our machines moved to the high block
- * (51..57, 2026-11-18): since then no machine of ours there got its velocity. */
+ * 2026-12-09 (velfix; the unit: DRUM, type 56, played every note at full level): the test was `< 32` from before our
+ * machines moved to the high block (51..57, 2026-11-18): since then no machine of ours there got its velocity.
+ * 2026-12-19 (the DN2: FASCIA swelled, its ATK was the note's velocity): then it was 5..TYPES_LAST, and that limit had grown
+ * over RIFT's types and the wide ones, whose knobs may be on this slot. SL_VEL_TYPE (dnfw.slides vel_types): the types whose
+ * voice host reads it here, no other */
 #define VELOCITY ((volatile u16 *)0x8000DD40u)       /* per VOICE, written at the note (0x40026ac0) */
 u16 sl_vel[NV] D;
 
@@ -381,14 +383,12 @@ u32 sl_smooth(void *src)
     if (w < 1200 || w > 60000)
         w = 120 * 120;
     u32 inc = (w << 16) / 112500u;              /* 1/24 steps a frame, 16.16, at 1x */
-    for (u32 v = 0; v < NV; v++) {              /* velocity: our voices' note velocity into the frame */
-        const u8 *s = VSOUND(v);
-        if (sl_vel[v] && s && s[SOUND_TYPE] >= 5 && s[SOUND_TYPE] <= SL_TYPES_LAST)
-            OUT[IDX(v, SL_VEL_SLOT)] = sl_vel[v];
-    }
     /* (2026-11-17..2026-12-14 PARA's rows were written here, pv_out; now after the LFOs, the routes and these slides:
      * csrc/modulation/hooks.S mod_eval, so nothing writes a PARA voice's words 50..61 after them) */
-    for (u32 v = 0; v < NV; v++) {
+    for (u32 v = 0; v < NV; v++) {              /* (2026-12-19: one loop; a slide moves its own voice's words only) */
+        const u8 *s = VSOUND(v);                /* velocity: our voices' note velocity into the frame */
+        if (s && sl_vel[v] && SL_VEL_TYPE((u32)s[SOUND_TYPE]))
+            OUT[IDX(v, SL_VEL_SLOT)] = sl_vel[v];
         if (!sl_on[v])                          /* (2026-12-02) the packed flag: no slide, its line unread */
             continue;
         struct slide *sl = &sl_v[v];
@@ -396,12 +396,12 @@ u32 sl_smooth(void *src)
             continue;
         sl->prog += (inc * sl->mul) >> 8;
         u32 frac = sl->prog / (2u * sl->units); /* 0..32768 */
-        int done = frac >= 32768u;
-        if (done)
+        if (frac > 32768u)
             frac = 32768u;
         for (u32 k = 0; k < sl->n;) {
             u32 i = IDX(v, sl->slot[k]);
-            if (SRC[i] != sl->to[k]) {          /* its source changed: it leaves the slide */
+            volatile u16 *in = &SRC[i];         /* (OUT is OUT - SRC further: a short offset) */
+            if (*in != sl->to[k]) {          /* its source changed: it leaves the slide */
                 u32 last = --sl->n;
                 sl->slot[k] = sl->slot[last];
                 sl->from[k] = sl->from[last];
@@ -410,11 +410,11 @@ u32 sl_smooth(void *src)
             }
             int a = sl->from[k], d = (int)sl->to[k] - a;
             u32 val = (u32)(a + ((d * (int)frac) >> 15));
-            OUT[i] = (u16)val;
+            in[OUT - SRC] = (u16)val;
             STATE[i] = val << 16;
             k++;
         }
-        if (done)
+        if (frac == 32768u)
             sl->n = 0;
         if (!sl->n) {                           /* this pass ended it (it had slots at the start) */
             SL_ORDER();

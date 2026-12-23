@@ -1286,6 +1286,11 @@ def half(p: Prog, X: Ctx) -> None:
     pick(arms)
 
 
+def arm(model: str):
+    """(2.0 stage 4 family 4) the code `half` runs for MODEL: its arm of half's pick (LADR and OTA share one body)"""
+    return {"SVF": _svf_half, "LADR": _ladder_half, "OTA": _ladder_half, "DIOD": _diod_half, "MS20": _ms20_half}[model]
+
+
 # -- one copy of `half` for two clients (2026-11-22, FILTER 2: the DSP upload has no room for a second copy) -----------
 def _half_bias_out(p: Prog, X: Ctx) -> dict:
     """the I-register biases `half` leaves, emitted from no bias (a trial emission, its lines dropped)"""

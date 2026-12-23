@@ -24,7 +24,7 @@ def test_section7_runs_it():
 
 def test_the_regions_name_the_run_time_areas():
     names = " ".join(w for w, *_r in dsp.regions())
-    for part in ("FD_L1", "relatch", "render scratch", "shipped", "pool", "MV_RING", "BIG_DDR", "VEL_OFF"):
+    for part in ("FD_L1", "relatch", "render scratch", "shipped", "pool", "XBUF", "HALF_RET", "POOL_DM", "BIG_DDR", "VEL_OFF"):
         assert part in names, part
 
 

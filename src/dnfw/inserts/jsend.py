@@ -195,8 +195,10 @@ def ret(p: Prog) -> None:
     p.e("NOP;")
 
 
-def entry(p: Prog, juno_sw: int | None = None) -> None:
-    """after save(): TYPE; the stock chorus (and our state forgotten), or one block of JUNO (block's JUNO_SW)"""
+def entry(p: Prog, juno_sw: int | None = None, juno_built: list[tuple[int, int]] | None = None) -> None:
+    """after save(): TYPE; the stock chorus (and our state forgotten), or one block of JUNO (block's JUNO_SW). (2.0 stage 4)
+    JUNO_BUILT: JUNO a genie, its genie table entry's words as built (loader.entry_words): every one still so, no lamp
+    made JUNO LIVE, and TYPE JUNO plays the stock chorus too (the User's default, 2026-12-15)"""
     p.ld(0, D.JS_TYPE)
     p.iconst(1, D.JS_JUNO)
 
@@ -211,13 +213,20 @@ def entry(p: Prog, juno_sw: int | None = None) -> None:
         p.jump_abs("", CHORUS_SW, "the stock chorus, entered as the bus called it")
 
     p.if_(0, "NE", 1, go_stock, kind="i")
+    if juno_built and not p.run:
+        p.iconst(9, 0)
+        for dm, word in juno_built:
+            p.ld(0, dm)
+            p.iconst(1, word)
+            p.if_(0, "NE", 1, lambda: p.iconst(9, 1), kind="i")
+        p.ifz(9, "EQ", go_stock)                # the entry as built: JUNO's unit not LIVE
     if p.run and p.went == "stock":             # (the model: the stock chorus took the call)
         return
     block(p, juno_sw)
     ret(p)
 
 
-def program(prefix: str = "js", juno_sw: int | None = None) -> str:
+def program(prefix: str = "js", juno_sw: int | None = None, juno_built: list[tuple[int, int]] | None = None) -> str:
     """JUNO_SW: the resolved address of inspost.asm's one JUNO copy (scripts/gen_inserts_asm.py resolves inspost
     first); None: JUNO inline (the text before 2026-11-21)"""
     p = Prog("emit", prefix=prefix)
@@ -229,7 +238,7 @@ def program(prefix: str = "js", juno_sw: int | None = None) -> str:
     p.raw(".GLOBAL wr_jsend.;")
     p.raw("wr_jsend.:")
     P.save(p)
-    entry(p, juno_sw)
+    entry(p, juno_sw, juno_built)
     p.emit_subs()
     p.raw(".wr_jsend..end:")
     p.raw("      .type wr_jsend.,STT_FUNC;")

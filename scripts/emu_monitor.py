@@ -48,6 +48,9 @@ int smp_dsp_load(void) { return 0; }
 u32 prof_rx(const u8 *rq, u32 n, u8 *rp, u32 r, u8 *st) { (void)rq; (void)n; (void)rp; (void)st; return r; }
 void dt_glass_stock(u32 c, u32 p, const u8 *b) { (void)c; (void)p; (void)b; }
 u32 dt_diff_stock(void) { return 0; }
+/* link.c's one copy (3fd8ea09, 2026-12-05: the chunk's identical helpers made one; link.c is not linked here) */
+void put32(u8 *p, u32 v) { p[0] = v >> 24; p[1] = v >> 16; p[2] = v >> 8; p[3] = v; }
+u32 get32(const u8 *p) { return (u32)p[0] << 24 | (u32)p[1] << 16 | (u32)p[2] << 8 | p[3]; }
 """
 ENTRIES = ["dt_rx", "dt_poll", "mon_rx", "mon_poll", "set_remote", "ins_sel", "dt_fault_record", "mbx_take", "mbx_in"]
 
@@ -521,6 +524,12 @@ def run_checks() -> None:
     print(f"  chunk image {len(m.linked.image)} bytes (devtest + whitelist + monitor + dumps + shim)")
 
 
+MON = 0x47700000 + 0xC1000                         # struct mon (monitor.h PROF_RAM + MON_AT), as scripts/loader_read.py reads it
+OFF_REP_SEQ = 4 * (1 + 12 + 1 + 32 * 4 + 3) + 12
+PAGE_SEQ = 0xC005                                  # wr_ld's page: OUT_TAG | page 0 | ST 5 (dnfw.waverider.loader)
+MBX_HOLD = 750                                     # monitor.h
+
+
 def run_dsp_checks() -> None:
     """the DSP peek's ColdFire half, against a fake link and a fake DSP (the DSP's own half is scripts/sharc_mbx_step.py's)"""
     m = Machine(mbx=True)
@@ -547,10 +556,20 @@ def run_dsp_checks() -> None:
             elif kind == 1:
                 words = [0x2C0100 + addr + 4 * j for j in range(n)]
             else:
-                words = [0xD5900000 + j + addr for j in range(n)]
+                words = [(0xD5900000 + j + addr) & 0xFFFFFFFF for j in range(n)]       # (a DDR address wraps)
             units = [seq] + [h for w in words for h in (w & 0xFFFF, w >> 16)] + [0] * (14 - 2 * len(words))
             mm.uc.mem_write(units_buf, b"".join(struct.pack(">H", x) for x in units))
             mm.run(mm.sym["mbx_in"], units_buf)
+        if pool["pages"]:
+            page_in(mm)
+
+    def page_in(mm: Machine) -> None:
+        """wr_ld's page (dnfw.waverider.loader: seq OUT_TAG | page 0 | ST, every 4th block) in the same MBX_MAGIC packet"""
+        pool["blocks"] += 4
+        units = [PAGE_SEQ] + [h for w in [pool["blocks"]] + [0] * 6 for h in (w & 0xFFFF, w >> 16)]
+        mm.uc.mem_write(units_buf, b"".join(struct.pack(">H", x) for x in units))
+        mm.run(mm.sym["mbx_in"], units_buf)
+    pool.update(pages=False, blocks=0)
     m.fake_on = False
     m.mbx_hook = link_and_dsp
     check("control: nothing is waiting for link.c before a request (mbx_take answers 0)", m.run(m.sym["mbx_take"], taken_buf) == 0)
@@ -570,6 +589,28 @@ def run_dsp_checks() -> None:
     check("dsp_stack (kind 1): the registers and 21 raw words from I7 up with their addresses, the code-looking ones listed",
           st["regs"] == regs and len(st["stack"]) == 21 and st["stack"][0] == (0x2C00F0, 0x2C0100 + 0) and st["stack"][3] == (0x2C00F0 + 12, 0x2C0100 + 28 * 0 + 12)
           and st["code"] == [], str(st["stack"][:2]))
+    # 2026-12-12 (stage 2 M6 on the DN2): with the 2.0 loader built, wr_ld's page rides the same packet every 4th block and
+    # replaced the answer before the host's READ: dsp_peek said status 5 every time. The answer is held until READ (MBX_HOLD)
+    pool["pages"] = True
+    try:
+        wp: list[int] | str = ch.dsp_peek(0x8BF759D8, 3)
+    except StatusError as e:
+        wp = f"status {e.status}"
+    rep_seq = MON + OFF_REP_SEQ
+    check("wr_ld's page after every answer (the DN2's M6 failure): dsp_peek still gets its own words (the answer held until READ)",
+          wp == [(0xD5900000 + 0x8BF759D8 + k) & 0xFFFFFFFF for k in range(3)], str(wp))
+    ch.mon_info()                                   # one more exchange: one more page
+    check("after READ took the answer, the next page replaces it (loader_read.py's page readout goes on)",
+          m.r32(rep_seq) == PAGE_SEQ and m.r32(rep_seq + 4) == pool["blocks"], f"{m.r32(rep_seq):#x}")
+    pool["pages"] = False
+    ch.unit.call(P.MONITOR, P.args_mon_dsp(1, 0, 0x1000, 1))     # answered (the hook), never READ
+    seq = m.r32(rep_seq)
+    for _ in range(MBX_HOLD):
+        page_in(m)
+    held = m.r32(rep_seq)
+    page_in(m)
+    check(f"an answer never READ holds off {MBX_HOLD} pages, then the page comes back; the peek's seqs stay below 0x8000",
+          seq == held and seq < 0x8000 and m.r32(rep_seq) == PAGE_SEQ, f"{seq:#x} {held:#x} {m.r32(rep_seq):#x}")
     check("control: a request for 0 or 8 words, or kind 3, is refused", u._exchange(P.MONITOR, P.args_mon_dsp(1, 0, 0x1000, 8)).status == P.ARGS
           and u._exchange(P.MONITOR, bytes([P.MON_DSP, 1, 0]) + struct.pack(">IB", 0x1000, 0)).status == P.ARGS
           and u._exchange(P.MONITOR, P.args_mon_dsp(1, 3, 0x1000, 1)).status == P.ARGS)

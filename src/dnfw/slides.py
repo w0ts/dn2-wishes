@@ -189,11 +189,19 @@ def _vel_slot() -> int:
     return PM.VEL_SLOT
 
 
-def _types_last() -> int:
-    """2026-12-09 (velfix): the highest machine type; 5.. are ours (dnfw.waverider.coldfire.TYPES_LAST): slide.c
-    writes the note velocity on a voice whose type is in 5..this (our high block 51..57 too, not only under 32)"""
-    from .waverider import coldfire as WC
-    return WC.TYPES_LAST
+def vel_types() -> list[tuple[int, int]]:
+    """2026-12-19 (the DN2: FASCIA's ATK was the note's velocity): the two runs of types whose voice host reads the velocity in
+    VEL_SLOT (dnfw.perc.program OURS_TYPES: the low block and the high one). On every other machine the slot is a knob's: FM
+    TONE's KSA, a RIFT machine's, a wide one's, any lamp's whose class 3 description rides record 235"""
+    from .perc import program as PP
+    low = [t for t in PP.OURS_TYPES if t < 32]
+    return [(min(low), max(low)), PP.OURS_RANGE]
+
+
+def _vel_type_test() -> str:
+    """the C test: is the unsigned type TY in one of vel_types()' two runs"""
+    (a, b), (c, d) = vel_types()
+    return f"(u32)((ty) - {a}u) <= {d - a}u && (u32)((ty) - {b + 1}u) > {c - b - 2}u"
 
 
 def c_header(stock: bytes) -> str:
@@ -224,7 +232,7 @@ def c_header(stock: bytes) -> str:
             f"static const char *const sl_len_text[{len(SLEN_TEXT)}] = {{{texts}}};\n"
             f"#define SL_PERC_TYPE {PERC_TYPE}\n#define SL_PERC_TYPE_SLOT {PERC_TYPE_SLOT}\n"
             f"#define SL_PERC_N {len(MD.MACHINES)}\n"
-            f"#define SL_VEL_SLOT {_vel_slot()}\n#define SL_TYPES_LAST {_types_last()}\n"
+            f"#define SL_VEL_SLOT {_vel_slot()}\n#define SL_VEL_TYPE(ty) ({_vel_type_test()})\n"
             f"static const unsigned char sl_perc_slot[8] = {{{', '.join(map(str, PERC_SLOTS))}}};\n"
             f"static const unsigned char sl_perc_bits[{len(MD.MACHINES)}] = {{{md_bits}}};\n"
             f"static const unsigned int sl_perc_fx[4] = {fx};\n"

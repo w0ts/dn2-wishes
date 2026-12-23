@@ -425,8 +425,8 @@ def main() -> int:
         cnt = rep.get("counters", {})
         if cnt.get("lc_rt_late") or cnt.get("lc_lost") or cnt.get("lc_rt_over"):
             fails.append(f"late / lost / overwritten: {cnt}")
-        if rep.get("protocol") != 17:
-            fails.append(f"LIVE STATUS protocol {rep.get('protocol')} (17)")
+        if rep.get("protocol") != 24:
+            fails.append(f"LIVE STATUS protocol {rep.get('protocol')} (24)")
         # every track's playhead each step, in order (the steps wrap at the length)
         for t in range(16):
             mine = [s["step"] for s in steps if s["trk"] == t and s["period"] >= first]

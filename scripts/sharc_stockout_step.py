@@ -26,6 +26,17 @@ sampler.program.levels, only reads). Not checked here: that nothing reads MIX_BU
 master mix writes it again (the runner's engine does not write MIX_BUF: its caller's R8 is not the unit's); upstream's
 preview and MON have written MIX_BUF in place at the same call since v0.25 / v0.59 without a sign of it [I].
 
+**Declared (2026-12-21, the cue output; the User's decision: "when cue mode is one with overbridge, main/headphone
+output become the cue output", the cue screen's OUT = HP MIX; dnfw.sampler.program.cue_out):** the analog outputs'
+words (the DAC page, MAIN OUT and the headphones) may differ from stock's while the cue output's words are active
+(sampler.machines.CUEOUT_DM 'act' = 1: from a CMD_CUEOUT with its magic and check word until the block it returns to
+OUT = MAIN with its gains back at 1 and 0), and only then: the main mix x M + the cued track's A block x C, the gains
+moving at most 0.25 a block. That is the driver's side again, after this routine: nothing compared here changes (main,
+tracks A / B, the FX returns, TDM 0..13, the records: Overbridge keeps the true main mix). Idle (never on since the DSP's
+load, as here: these frames send no command; or OUT = MAIN and home) nothing of it runs and the page is stock's. Proof:
+the `cueout` step (scripts/sharc_cueout_step.py): idle, a wrong magic, a wrong check word and OUT = MAIN from idle give
+stock's page word for word; the active cases the float32 model's words; TX slots 0, 1 untouched in every case.
+
 **Declared (2026-11-20, the User's option 1 under the stock-code rule; dnfw.waverider.ampsw, docs/design/ui/live-select.md "AMP
 ON/OFF"):** a voice slot playing a track whose bit the ColdFire sets in its AMP ON/OFF word (the pool's READY page,
 `ampsw.pool_off`: MAGIC | a bit per track whose sound is a drum machine, MACHINEDRUM, SOPHIE, DRUM, PLAITS on BD/SD/HH,
@@ -49,6 +60,19 @@ without MAGIC, every output is stock's. Proof: the `f2dsp` step (scripts/sharc_f
 without MAGIC leave every slot as it reached wr_f2; ON, slot 0 equals the model bit for bit and every other slot is
 untouched; wr_f2 gives back every register it uses.
 
+**Declared (2026-12-20, upstream v1.12's PARK, park.asm; the User's yes under the stock-code rule, 2026-12-20):** in the
+scenario "silence then wake", and only there, with park.asm in the image (its MASK word, dnfw.waverider.dsp.PARK_STATE_L2 + 8,
+read after each block of the build's run): (1) while a voice slot is parked (its bit set in MASK when the block starts or
+when it ends: on the block park.asm unparks it, the slot still renders as parked, its record following the frame a block
+later), its track buffer may hold +0.0 (0x00000000) where stock's holds -0.0 (0x80000000), and no other value; (2) on the
+first block after the one that unparked a slot (its bit set after block b - 2, clear after block b - 1), and only then,
+the FX returns' words 128..446 may differ from stock's by at most 5.03e-7 (both finite; the measured 5.022e-7, put to
+the User as 5.0e-7), and the Overbridge records' words 18, 38, 39, 59, 60, 80, 81, 101, 102, 122, 123, 124, 143, 164, 185, 206, 227, 229, 248, 269, 290, 291, 353, 354, 374, 375, 396, 417, 438, 439, 459, 460, 480, 501, 522, 543
+may differ. The main mix, tracks A / B and TDM 0..13 stay bit-identical, every block. Measured on the sandbox (claude/up112,
+2026-12-20): park.asm off, the scenario bit-identical; on, MASK 0x5010 after blocks 7..12 and 0 after block 13 (slots 4,
+12 and 14 parked, unparked by the wake at block 13), slot 12's buffer +0.0 / -0.0 (1 word at block 12, 32 at block 13), FX
+returns 235 words at block 14 (at most 5.02e-7 apart, values up to 1.35e-3), records the 36 words above at block 14.
+
 Words are compared as bit patterns (NaN included). The frames: every track on a stock machine, random parameter
 words on every carried index (machine pages, filter, amp, FX sends, overdrive, ...), random notes and filter types,
 trigs spread over the blocks, a few words changed every block (as p-locks and LFOs arrive), a stretch of silence
@@ -68,7 +92,9 @@ import copy
 import os
 import random
 
-from dnfw.waverider import frame as FR
+import struct
+
+from dnfw.waverider import dsp, frame as FR
 from sharc_f32 import finite, sounds
 
 OUTPUT_CALL_SW = 0x1C307B                       # the engine's call of the output stage 0x1c244d (R12 = reply)
@@ -91,6 +117,32 @@ TAIL_FREE = list(range(FR.SLOT_BASE + FR.SLOT_STRIDE * FR.TRACKS, 0xA5A, 2))
 # 0x200 LONG; dnfw.fdn8.program, dnfw.xdly.program): every frame here keeps them on stock values
 FX_TYPE_OFFSETS = (0x25CEB4 - FRAME_COPY, 0x25CEA4 - FRAME_COPY)
 TX_MARK = 0x7FC0DEAD                            # the TX page before the output stage: what it writes is what differs
+# 2026-12-20 (upstream v1.12's PARK; the User's yes): what may differ, where and when (the docstring's last declaration)
+PARK_SCENARIO = "silence then wake"
+PARK_MASK = dsp.PARK_STATE_L2 + 8               # park.asm's PARKED word: bit t, slot t parked
+PARK_FX_WORDS = range(128, 447)
+PARK_FX_MOST = 5.03e-7                          # the measured most, 5.022e-7 (reported to the User rounded as 5.0e-7)
+PARK_RECORD_WORDS = frozenset((18, 38, 39, 59, 60, 80, 81, 101, 102, 122, 123, 124, 143, 164, 185, 206, 227, 229, 248, 269,
+                               290, 291, 353, 354, 374, 375, 396, 417, 438, 439, 459, 460, 480, 501, 522, 543))
+
+
+def _f32(w: int) -> float:
+    return struct.unpack("<f", struct.pack("<I", w & 0xFFFFFFFF))[0]
+
+
+def park_declared(key: str, b: int, i: int, x: int, y: int, masks: list[int]) -> bool:
+    """word I of output KEY at block B: stock's X, the build's Y, MASKS the build's park.asm MASK after each block: True if
+    the PARK declaration allows the difference (the caller applies it in PARK_SCENARIO only)"""
+    if key == "track buffers":
+        parked = masks[b] | (masks[b - 1] if b > 0 else 0)
+        return bool(parked >> (i // 32) & 1) and x == 0x80000000 and y == 0
+    woke = b > 1 and bool(masks[b - 2] & ~masks[b - 1])
+    if key == "FX returns":
+        fx, fy = _f32(x), _f32(y)
+        return woke and i in PARK_FX_WORDS and finite([x, y]) and abs(fx - fy) <= PARK_FX_MOST
+    if key == "records":
+        return woke and i in PARK_RECORD_WORDS
+    return False
 
 
 COUNTER_OFF = 42                                # 2026-11-26 (link-wd): the ColdFire's frame counter (csrc/stocklink)
@@ -219,16 +271,31 @@ def run(M5, snap, m2mach, m5img, stockimg, sound, machines, blocks: int = 16) ->
                 o = outputs(m2, st, cur.get("reply"))
                 o["track buffers"] = tuple(res["buffer_bits"][0][t][k] for t in range(16) for k in range(32))
                 o["state"] = tuple((m2.word(st, a) or 0) & 0xFFFFFFFF for a in range(*STATE_L1, 4))
+                o["park mask"] = (m2.word(st, PARK_MASK) or 0) if m2.word(st, dsp.PARK_L2_LOAD) else 0
                 caps.append(o)
             runs[which] = {"caps": caps, "halt": halt}
         s, d = runs["stock"], runs["build"]
         both = s["halt"] is None and d["halt"] is None
-        diff = {}
+        diff, declared = {}, {}
         if both:
+            masks = [c["park mask"] for c in d["caps"]]
             for key in OUTPUTS:
-                bad = [b for b, (x, y) in enumerate(zip(s["caps"], d["caps"])) if x[key] != y[key]]
+                bad, ok = [], 0
+                for b, (x, y) in enumerate(zip(s["caps"], d["caps"])):
+                    if x[key] == y[key]:
+                        continue
+                    if x[key] is None or y[key] is None:
+                        bad.append(b)
+                        continue
+                    words = [(i, p, q) for i, (p, q) in enumerate(zip(x[key], y[key])) if p != q]
+                    if name.startswith(PARK_SCENARIO) and all(park_declared(key, b, i, p, q, masks) for i, p, q in words):
+                        ok += len(words)
+                    else:
+                        bad.append(b)
                 if bad:
                     diff[key] = bad
+                if ok:
+                    declared[key] = ok
         sounding = both and any(sounds(c["main"]) for c in s["caps"])
         main_finite = both and all(finite(c["main"]) for c in s["caps"] + d["caps"])
         records = both and all(c["records"] is not None for c in s["caps"] + d["caps"])
@@ -245,5 +312,7 @@ def run(M5, snap, m2mach, m5img, stockimg, sound, machines, blocks: int = 16) ->
         checks[f"{name}: main, tracks A/B, FX returns, TDM 0..13, records, track buffers bit-identical, every block"] = (
             both and not diff)
         numbers[name] = {"differing (output: blocks)": diff, "halts": {k: v["halt"] for k, v in runs.items() if v["halt"]},
+                         "PARK: declared words that differ (output: count)": declared,
+                         "PARK: park.asm's MASK after each block": [hex(c["park mask"]) for c in d["caps"]] if both else None,
                          "stock L1 state words differing per block (reported, not required)": state_diff}
     return {"ok": all(checks.values()), "checks": checks, "numbers": numbers}

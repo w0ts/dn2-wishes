@@ -27,12 +27,14 @@ typedef short s16;
 enum { K_TYPE, K_G, K_DRIV, K_KEYT, K_FREQ, K_RES, K_ENV, K_MIX, K_ATK, K_DEC, K_SUS, K_REL, K_DEL };
 
 /* the field WT_FLT2 (2026-11-26): 20 bytes, the 16 before (TYPE in MODL's place, G in MODE's) + BASE WDTH BW.RT and a
- * version byte. 10 bytes (until 2026-11-25) and 16 bytes (until 2026-11-26) are converted once (f2.c convert) */
+ * version byte. 10 bytes (until 2026-11-25) and 16 bytes (until 2026-11-26) are converted once (f2.c convert); a 20-byte
+ * field of version 2 (until 2026-12-20) with an ANALOG type gets DEL 0 once (f2.c get_len) */
 enum { V_TYPE, V_G, V_DRIV, V_KEYT, V_ENV, V_MIX, V_PAR, V_RES, V_FHI, V_FLO, V_ATK, V_DEC, V_SUS, V_REL, V_DEL,
        V_RSET, V_BASE, V_WDTH, V_BWRT, V_VER, V_N };
 #define V_OLD      10
 #define V_OLD16    16
-#define F2_VERSION 2
+#define F2_VERSION 3                            /* 3 (2026-12-20): an ANALOG type's DEL is its one filter's envelope
+                                                 * delay; a version 2 field of an ANALOG type had MOD2 there: DEL 0 */
 
 #define N_TYPES    12
 #define T_LP4      2                            /* LOWPASS 4: no G */

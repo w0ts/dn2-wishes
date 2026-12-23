@@ -1,7 +1,8 @@
 """ANALOG2's WDTH (2026-11-11, the User: "a stereo spread of voices", option A): the swarm's copies panned left and
 right through the slot's side block (DRONE's BEAT's, mixed after the pan by dnfw.inserts.post.beat). WDTH 0 writes
 nothing (old tracks stay mono); on, the mid is the same sum of the oscillators (to float rounding) and the side is
-L - R of the copies, filtered as the mid, x 2 WDTH; nothing without copies."""
+L - R of the copies (unfiltered since 2026-12-20, as the mid: ANALOG 2 has no filter of its own), x 2 WDTH; nothing
+without copies."""
 
 from __future__ import annotations
 

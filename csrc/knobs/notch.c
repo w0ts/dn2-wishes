@@ -130,6 +130,11 @@ int kn_funcing(void)
     return kn_cur && CUR_TCB == kn_tcb && smp_func_held;
 }
 
+int kn_driving(void)
+{
+    return kn_cur && CUR_TCB == kn_tcb;
+}
+
 int kn_units(int d)
 {
     if (!kn_cur)

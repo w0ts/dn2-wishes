@@ -14,24 +14,27 @@ registers freely (R0-R15, I0-I4, I12; M6 = 1 and M14 = 1 as the chain leaves the
 **Per voice slot** s (the 16 buffers are slots, not tracks): the track it plays (the s16 map at ROUTE +
 2 s; past 15: none), the slot's ColdFire filter type (the frame's 180 + 2 s); 7..11 and built: the
 slot's state (16 words at STATE + 64 s; all zero, the last cutoffs "none", when its model or track
-changed), the envelope (a trig of the slot starts its attack), then filter 1 and filter 2 in series,
-each over the slot's 32 floats in two halves with the model's code (dnfw.engines.analog2.filters.models.half). Any other
+changed), the envelope (a trig of the slot starts its attack), then the one filter (2026-12-20, the User: "analog
+filters should be one filter"; until then a second one, FRQ2 RES2 MOD2, ran in series), over the slot's 32 floats in
+two halves with the model's code (dnfw.engines.analog2.filters.models.half). Any other
 type: the slot's model tag is cleared (so it starts afresh when it comes back) and its buffer left.
 
 **The page** (dnfw.waverider.frame.RECORD_FIELDS offsets, floats in the slot's record):
-page 1  ATK (+0x1f0) DEC (+0x1f4) FRQ2 (+0x1f8) RES2 (+0x1fc) / FREQ (+0x1cc) RES (+0x1d0)
+page 1  ATK (+0x1f0) DEC (+0x1f4) . . / FREQ (+0x1cc) RES (+0x1d0)
         MODE (+0x1c8: LP12 LP24 BP HP NOTCH) ENV (+0x204, 0.5 = none, +-6 octaves)
-page 2  MOD2 (+0x1ec: 5 choices) . . KEY.T (+0x208) / BASE WDTH BW.RT RSET (stock's, untouched).
+page 2  . . . KEY.T (+0x208) / BASE WDTH BW.RT RSET (stock's, untouched).
+(The places of FRQ2 +0x1f8, RES2 +0x1fc and MOD2 +0x1ec, the second filter's until 2026-12-20, are read by nothing.)
 A choice from a float x: min(4, trunc(clamp(x, 0, 1) x 5)).
 
-**The cutoffs** in CUT units (0..127, 0.856 semitones each): filter 1 FREQ x 128, filter 2 FRQ2 x 127,
-both + KEY.T x (note - 60) semitones (the note cell 0x254b14 + 4 s, as PING reads it) + ENV's depth x
-the envelope, clamped to 0..127. Each filter's cutoff moves smoothly: the last block's end, this
+**The cutoff** in CUT units (0..127, 0.856 semitones each): FREQ x 128 + KEY.T x (note - 60) semitones (the note cell 0x254b14 + 4 s, as PING reads it) + ENV's depth x
+the envelope, clamped to 0..127. The cutoff moves smoothly: the last block's end, this
 block's middle (the envelope after the first half), its end; the SVF's coefficients ramp per sample
 between them, the models' are set at each half's end (Optimist's a2_filter / a2m_block, with the
 middle from the envelope instead of halfway).
 
-**The envelope**: attack-decay a slot (16 words' 10, 11), stepped twice a block. A trig: attack, from
+**The envelope**: attack-decay a slot (16 words' 10, 11), stepped twice a block. (2026-12-20, the User) DEL (+0x1ec,
+stock's Env. Delay record, MOD2's place until then): a trig waits stock's delay (its table at trunc(DEL x 127), samples;
+word 5 counts it down 16 a step, the level held) before the attack. A trig: attack, from
 where it is, a linear rise to 1 over ATK (0.1 ms x 4000^ATK: 0.1 ms .. 400 ms); then the decay, x c a
 half (an exponential to -40 dB in DEC: 2 ms x 5000^DEC, 2 ms .. 10 s).
 """
@@ -54,11 +57,13 @@ COST_BY_MODEL = {"SVF": 8_000, "LADR": 9_500, "OTA": 10_000, "DIOD": 12_000, "MS
 # unit-like clock (silent frame 416k, tail 193k) admits every model, but the unit's tail is unknown. The models that fit
 # a frame beside the silent load (silent 64 % + at most 26 %) run without the deadline test; DIOD (36 %) keeps it
 ADMIT = {"SVF": 0, "LADR": 0, "OTA": 0, "DIOD": 1, "MS20": 0}
-LOAD = 0x200B2400                 # L2: the code (the coordinator's room, to 0x200b5800)
+LOAD = 0x200ACE00                 # L2 (0x200AD000 until the 2.0 + v1.09 merge): the code (dnfw.waverider.dsp.A2F_L2_LOAD; 0x200B0E80 until 2.0 stage 4 family 6)
 STATE = 0x2DD600                  # L1 (perf, 2026-11-11: was L2 0x200B5800, 4 cycles an access): 16 slots x 64 bytes, then the pass's words, the models', the tables
 SLOT_WORDS = 16
 SLOT_BYTES = 4 * SLOT_WORDS
-Z1, C01, Z2, C02, LVL, STG, TAG, TRK = 0, 4, 5, 9, 10, 11, 12, 13      # a slot's words
+Z1, C01, Z2, C02, LVL, STG, TAG, TRK = 0, 4, 5, 9, 10, 11, 12, 13      # a slot's words (Z2..C02: the second filter's
+                                                                         # until 2026-12-20; the layout kept)
+DLY = Z2                          # (2026-12-20) the envelope's delay left, samples (DEL; Z2 + 1 .. C02 unused)
 NONE = -1.0                       # a last cutoff not yet known
 
 FRAME = 0x25C48C
@@ -70,8 +75,14 @@ BUFFERS = 0x254A60                # 16 pointers: the voice slots' 32 floats
 ROUTE = 0x257898                  # 16 x s16: the track each slot plays
 TYPE0 = min(DS.TYPES)             # 7: SVF
 
-R_MODE1, R_FREQ, R_RES, R_MODE2 = 0x1C8, 0x1CC, 0x1D0, 0x1EC
-R_ATK, R_DEC, R_FRQ2, R_RES2, R_ENV, R_KEY = 0x1F0, 0x1F4, 0x1F8, 0x1FC, 0x204, 0x208
+R_MODE1, R_FREQ, R_RES = 0x1C8, 0x1CC, 0x1D0
+R_ATK, R_DEC, R_ENV, R_KEY = 0x1F0, 0x1F4, 0x204, 0x208
+R_DEL = 0x1EC                     # (2026-12-20, the User: "A on page 2 and 4 should be DEL for each filter") stock's Env.
+                                  # Delay, the envelope's delay; MOD2, the second filter's mode, was there until then
+OLD_SECOND = {"mode2": R_DEL, "frq2": 0x1F8, "res2": 0x1FC}   # the second filter's places until 2026-12-20: FRQ2 RES2
+                                                               # read by nothing since; MOD2's place is DEL's
+T_DEL = 0x26B180                  # stock 1.12's 128 words: the filter envelope's delay in samples (dnfw.filter2.design)
+DEL_STEP = 16                     # samples an envelope step (a half block)
 
 UNITS_PER_SEMI = 127.0 / (12.0 * M.OCT)
 ENV_UNITS = 2.0 * 6.0 * 12.0 * UNITS_PER_SEMI      # (ENV - 0.5) x this: +-6 octaves
@@ -81,9 +92,9 @@ ATK_A1 = math.log2(4000.0)
 DEC_K = 4.6 * M.N / (0.002 * M.FS) / math.log(2.0)  # -log2 of the decay a half at DEC 0 (2 ms)
 DEC_A1 = math.log2(5000.0)
 
-_NAMES = ["s", "cnt", "tr", "sp", "rec", "lvlA", "lvlB", "kmod", "dmod", "bufb", "fp", "fcnt", "hcnt",
+_NAMES = ["s", "cnt", "tr", "sp", "rec", "lvlA", "lvlB", "kmod", "dmod", "bufb", "fp", "hcnt", "dly",
           "g0", "gA", "gB", "cA", "cB", "step", "coef", "ok",
-          "f1b", "f1r", "f1m", "f1z", "f2b", "f2r", "f2m", "f2z",
+          "f1b", "f1r", "f1m", "f1z",
           "ps", "ptr", "pcnt", "first", "pick", "cost", "nfil", "ndry", "quiet"]
 SCRATCH = STATE + 16 * SLOT_BYTES
 C = {n: SCRATCH + 4 * k for k, n in enumerate(_NAMES)}
@@ -170,14 +181,13 @@ def _units(p: Prog, d: int, k: int, scale: float) -> None:
 
 # -- the slot -----------------------------------------------------------------------------------
 def _fresh(p: Prog, model_plus1: int) -> None:
-    """the slot's words to zero, the last cutoffs to NONE, its tag and track (I2: the slot)"""
+    """the slot's words to zero, the last cutoff to NONE, its tag and track (I2: the slot)"""
     p.ld(0, C["sp"])
     p.seti(3, 0)
     p.iconst(8, 0)
     p.loop_r(11, SLOT_WORDS, lambda: p.stpost(3, 8))
     p.fconst(8, NONE)
     p.sti(C01, 2, 8)
-    p.sti(C02, 2, 8)
     p.sti(TAG, 2, model_plus1)
     p.ld(8, C["tr"])
     p.sti(TRK, 2, 8)
@@ -208,7 +218,7 @@ def _record(p: Prog) -> None:
 
 
 def _controls(p: Prog, X: M.Ctx) -> None:
-    """the slot's record (C["rec"]) -> the two filters' words, kmod, dmod, the envelope's step and coef (2026-11-12:
+    """the slot's record (C["rec"]) -> the filter's words, kmod, dmod, the envelope's step and coef (2026-11-12:
     the records and the note cells are per voice slot, as PERC reads them; they were read at the slot's track)"""
     p.ld(8, C["rec"])                            # the record (slot_work's input)
     p.seti(4, 8)
@@ -218,12 +228,6 @@ def _controls(p: Prog, X: M.Ctx) -> None:
     p.st(C["f1r"], 5)
     _choice(p, 5, R_MODE1)
     p.st(C["f1m"], 5)
-    _units(p, 5, R_FRQ2, 127.0)
-    p.st(C["f2b"], 5)
-    _units(p, 5, R_RES2, 127.0)
-    p.st(C["f2r"], 5)
-    _choice(p, 5, R_MODE2)
-    p.st(C["f2m"], 5)
     p.ldi(5, R_ENV // 4, 4)
     p.fconst(12, 0.5)
     p.fop(5, 5, "-", 12)
@@ -268,6 +272,17 @@ def _controls(p: Prog, X: M.Ctx) -> None:
     p.fop(0, 0, "*", 1)
     FP.exp2(p)
     p.st(C["coef"], 0)                           # the decay's factor a half
+    p.ldi(0, R_DEL // 4, 4)                      # (2026-12-20) DEL: stock's table at trunc(clamp(DEL) x 127), samples
+    _clamp(p, 0, 0.0, 1.0)
+    p.fconst(12, 127.0)
+    p.fop(0, 0, "*", 12)
+    p.trunc(0, 0)
+    p.lsh(1, 0, 2)
+    p.iconst(12, T_DEL)
+    p.iop(1, 12, "+", 1)
+    p.seti(1, 1)
+    p.ldi(0, 0, 1)
+    p.st(C["dly"], 0)                            # the delay a trig starts
 
 
 def _envelope(p: Prog) -> None:
@@ -283,11 +298,18 @@ def _envelope(p: Prog) -> None:
     def trig():
         p.iconst(0, 1)
         p.sti(STG, 2, 0)
+        p.ld(0, C["dly"])
+        p.sti(DLY, 2, 0)                         # (2026-12-20) DEL: the attack waits this many samples
     p.ifz(0, "NE", trig)
     p.ldi(1, LVL, 2)
+    p.ldi(5, DLY, 2)
     p.ldi(2, STG, 2)
     p.ld(3, C["step"])
     p.ld(4, C["coef"])
+
+    def wait():                                  # the delay running: the level held, a step's samples off
+        p.iconst(12, DEL_STEP)
+        p.iop(5, 5, "-", 12)
     for dst in ("lvlA", "lvlB"):
         def attack():
             p.fop(1, 1, "+", 3)
@@ -300,11 +322,14 @@ def _envelope(p: Prog) -> None:
 
         def decay():
             p.fop(1, 1, "*", 4)
-        p.ifz(2, "NE", attack, decay)
+        p.ifz(5, "GT", wait, lambda: p.ifz(2, "NE", attack, decay))
         p.st(C[dst], 1)
+    p.iconst(12, 0)
+    p.iop(5, 5, "MAX", 12)
     p.ld(0, C["sp"])
     p.seti(2, 0)
     p.sti(LVL, 2, 1)
+    p.sti(DLY, 2, 5)
     p.sti(STG, 2, 2)
 
 
@@ -451,30 +476,23 @@ def _filter(p: Prog, X: M.Ctx) -> None:
         p.iop(8, 8, "+", 9)
         p.st(X.C["buf"], 8)
     M.mloop(p, C["hcnt"], half)
-    p.ld(8, C["fp"])
-    p.iconst(9, 16)
-    p.iop(8, 8, "+", 9)
-    p.st(C["fp"], 8)
 
 
 def slot_work(p: Prog, X: M.Ctx) -> None:
     """one slot's work, filter 1's ANALOG machine: its controls from the record at C["rec"], its envelope (the trig bit
-    of slot C["s"], the state at C["sp"]: 16 words, a slot's layout), then filter 1 and filter 2 in series over the 32
-    floats at C["bufb"], the model X.C["model"]. Its inputs are those words: this pass's own slots and FILTER 2's
-    (dnfw.filter2.program) set them and run it through its one copy (slot_call)"""
-    p.iconst(0, 0)                               # the filters' state offsets (constant words)
+    of slot C["s"], the state at C["sp"]: 16 words, a slot's layout), then the one filter over the 32 floats at
+    C["bufb"], the model X.C["model"] (2026-12-20, the User: one filter; a second, FRQ2 RES2 MOD2, ran in series until
+    then). Its inputs are those words: this pass's own slots and FILTER 2's (dnfw.filter2.program) set them and run it
+    through its one copy (slot_call)"""
+    p.iconst(0, 0)                               # the filter's state offset (a constant word)
     p.st(C["f1z"], 0)
-    p.iconst(0, 4 * Z2)
-    p.st(C["f2z"], 0)
     _controls(p, X)
     p.ld(0, C["sp"])
     p.seti(2, 0)
     _envelope(p)
     p.iconst(0, C["f1b"])
     p.st(C["fp"], 0)
-    p.iconst(0, 2)
-    p.st(C["fcnt"], 0)
-    M.mloop(p, C["fcnt"], lambda: _filter(p, X))
+    _filter(p, X)
 
 
 def _bias_out(p: Prog, body) -> dict:
@@ -761,6 +779,80 @@ def body(p: Prog, X: M.Ctx) -> None:
     M.mloop(p, C["cnt"], each)
 
 
+# -- 2.0 stage 4 family 4: the models as genies (design.GENIE_MODELS, dnfw.waverider.loader FILT_UNITS) ---------------------
+# wr_a2f_half keeps its entry and its return word (HALF_RET): it picks the slot's model (the word model) and JUMPs to that
+# model's genie table entry (wr_a2f_gt_<model>_run, a 48-bit JUMP to wr_a2f_gnone until the loader patches it to the unit);
+# the unit runs the model's arm of models.half and returns through HALF_RET; wr_a2f_gnone returns at once, so a model with
+# no lamp leaves the 16 samples as they came (unfiltered). Each unit is a program of its own (its leaf subroutines a2rc,
+# a2th, a2lad its own copies: a2f.asm keeps none of them), emitted from no I-register bias as the copy was. Run mode (the
+# model) runs half() itself: the units LIVE (loader.preloaded) are bit for bit the copy as it was
+_UNITS: dict[str, str] = {}
+
+
+def _genie_on(models) -> bool:
+    from ....waverider import loader as LD
+    return models is None and bool(DS.GENIE_MODELS) and LD.ENABLED and LD.FILT_UNITS == DS.GENIE_MODELS
+
+
+def half_genie_copy(p: Prog, X: M.Ctx) -> None:
+    """emit mode: wr_a2f_half as the models' dispatch: I12 kept in HALF_RET, the model's table entry, else none"""
+    from ....waverider import loader as LD
+    assert not p.run
+    outer = p.ibias
+    p.ibias = {}
+    p.place(HALF)
+    p.e(f"DM({imm(HALF_RET)}) = I12;")
+    p.ld(0, X.C["model"])
+    for m in LD.FILT_UNITS:
+        p.iconst(1, M.MODELS.index(m))
+        p.e("COMP(R0, R1);")
+        p.jump("EQ", LD.gtab_label(m, "run"))
+    p.place(f"wr_{p.prefix}_gnone")              # a model with no lamp, or no model: nothing (the samples pass unfiltered)
+    p.e(f"I12 = DM({imm(HALF_RET)});")
+    p.e("NOP;")                                   # (a DAG register loaded, then a jump through it: an instruction apart)
+    p.e("JUMP (M14, I12);", "back to the caller")
+    p.e("NOP;", "(never run: hwrules' BRANCH-WIN, a return right before the table)")
+    p.place(f"wr_{p.prefix}_gtab")
+    for name, step in LD.gtab_order("a2f"):
+        p.place(LD.gtab_label(name, step))
+        p.jump("", f"wr_{p.prefix}_gnone")
+    p.ibias = outer
+    p._mg = p._mv = None
+    p.known.clear()
+
+
+def unit_program(X: M.Ctx, model: str, prefix: str = "a2f") -> str:
+    """genie MODEL's unit (u_<model>.asm): its entry, the model's arm of half from no bias, the return through HALF_RET,
+    then its own leaf subroutines"""
+    from ....perc import flow as _FLOW
+    from ....waverider import loader as LD
+    q = Prog("emit", prefix=f"{prefix}{LD.slug(model)}")
+    q.raw(f"// {LD.span_name(model)}.asm -- the A2 filter model {model} as a genie's unit of the 2.0 loader (dnfw.waverider.loader")
+    q.raw("// FILT_UNITS): called from a2f.asm's genie table once loaded. GENERATED by scripts/gen_inserts_asm.py with a2f.asm")
+    q.raw("// from dnfw.engines.analog2.filters.program; do not edit by hand.")
+    q.raw("")
+    q.raw(".SECTION/PM seg_pmco;")
+    q.raw("")
+    q.place(LD.ins_entry_label(model, "run"))
+    M.arm(model)(q, X)
+    q.e(f"I12 = DM({imm(HALF_RET)});")
+    q.e("NOP;")                                   # (a DAG register loaded, then a jump through it: an instruction apart)
+    q.e("JUMP (M14, I12);", "back to half's caller (HALF_RET)")
+    q.emit_subs()
+    return _FLOW.fold_text(q.text())
+
+
+def _called_subs_only(p: Prog) -> None:
+    """(family 4) only the leaf subroutines a line of this program jumps to: half_call's and slot_call's trial emissions
+    register every subroutine the models call (a2rc, a2th, a2lad), which only the units run now (as
+    dnfw.filter2.program._called_subs_only)"""
+    import re
+    called = {m.group(1) for ln in p.lines for m in re.finditer(rf"wr_{p.prefix}_sub_(\w+)", ln)}
+    for name in [n for n in p.subs if n not in called]:
+        del p.subs[name]
+        p.sub_bias.pop(name, None)
+
+
 def program(next_sw: int, models=None, prefix: str = "a2f") -> str:
     """the SHARC source: wr_a2f, then JUMP NEXT_SW (PING's wr_ping)"""
     X = ctx(models)
@@ -776,9 +868,18 @@ def program(next_sw: int, models=None, prefix: str = "a2f") -> str:
     if X.models:
         G.ins_end(p)
     p.jump_abs("", next_sw, "ping.asm's wr_ping, or FILTER 2's wr_f2cap, which JUMPs on to it")
+    genie = X.models and _genie_on(models)
+    _UNITS.clear()
     if X.models:
-        M.half_copy(p, X, HALF, HALF_RET)
+        if genie:
+            half_genie_copy(p, X)
+        else:
+            M.half_copy(p, X, HALF, HALF_RET)
         slot_copy(p, X)
+    if genie:
+        _called_subs_only(p)
+        from ....waverider import loader as LD
+        _UNITS.update({LD.span_name(m): unit_program(X, m, prefix) for m in LD.FILT_UNITS})
     p.emit_subs()
     p.raw(".wr_a2f..end:")
     p.raw("      .type wr_a2f.,STT_FUNC;")

@@ -416,8 +416,98 @@ def _params(p: Prog, L: C.Layout) -> None:
     p.if_(4, "GE", 12, crush)
 
 
+# 2026-12-14 (opt16syn, the User: 16 voices on one track): the sample's state updates (the envelopes, the swept
+# frequency and the four phases) as dnfw.mnm.vsched regions: the same operations on the same operands, packed into
+# multifunction instructions with the state's loads and stores on them; the two ifs as conditional computes (an
+# ALU subtraction's flags in place of COMP: x - c < 0 exactly when x < c here, every operand a normal float or 0,
+# Sterbenz), S_ON stored back each sample (its own word, or 0 once the amp is done, as before). Bit for bit.
+VSCHED = True
+
+
+def _vs(p: Prog):
+    """a vsched region on this half's row (I2 at its word 32: the row's own words, no others) and the slot's words
+    through I3 at their offsets (`_vsk`)"""
+    from ...mnm.vsched import VS, KTab
+    kt = KTab({2: 32})
+    for w in _KT[0].words:
+        kt.index[w] = len(kt.words)
+        kt.words.append(w)
+    kt.frozen = True
+    return VS(p, ktab=kt)
+
+
+def _vsk(p: Prog, k: int) -> int:
+    """slot word k's offset from I3 (its bias applied, as C.st's)"""
+    return p.bk(3, MK.S0 + k)
+
+
+def _vs_emit(p: Prog, s, key: str) -> None:
+    """emit S with I3's offsets as given (`_vsk` applied the bias already)"""
+    b3 = p.ibias.pop(3, None)
+    try:
+        s.emit(key)
+    finally:
+        if b3 is not None:
+            p.ibias[3] = b3
+
+
+def _envelopes_vs(p: Prog) -> None:
+    s = _vs(p)
+
+    def ld(k):
+        return s.ld(3, _vsk(p, k))
+
+    def st(k, v):
+        s.st(3, _vsk(p, k), v)
+    amp = s.f("*", ld(S_AMP), ld(S_AMUL))
+    st(S_AMP, amp)
+    st(S_PEN, s.f("*", ld(S_PEN), ld(D_PMUL)))
+    men = s.f("*", ld(S_MEN), s.k(MMUL))
+    zero = s.k(0.0)                            # (0.0 and the integer 0: the same word)
+    s.flag("-", men, s.k(0.000001))
+    men = s.iff("LT", men, zero, "PASS")
+    st(S_MEN, men)
+    atk = ld(S_ATK)
+    t = s.f("-", s.k(1.0), atk)
+    t = s.f("*", t, s.k(0.085))
+    st(S_ATK, s.f("+", atk, t))
+    on = ld(S_ON)
+    zero = s.k(0.0)
+    s.flag("-", amp, s.k(AMP_END))
+    st(S_ON, s.iff("LT", on, zero, "PASS"))
+    _vs_emit(p, s, "so_env")
+
+
+def _advance_vs(p: Prog) -> None:
+    """_advance after its exp2 (F15 in)"""
+    s = _vs(p)
+
+    def ld(k):
+        return s.ld(3, _vsk(p, k))
+
+    def st(k, v):
+        s.st(3, _vsk(p, k), v)
+    inc = s.f("*", s.inp(15), ld(S_BASE))
+    inc = s.f("MAX", inc, s.k(18.0 / SR))
+    inc = s.f("MIN", inc, s.k(18000.0 / SR))
+    st(T_INC, inc)
+    one = s.k(1.0)
+    for ph, r in ((S_CAR, None), (S_M1, D_R1), (S_M2, D_R2), (S_M3, D_R3)):
+        d = inc if r is None else s.f("*", ld(r), inc)
+        x = s.f("+", ld(ph), d)
+        r0 = s.raw(lambda p_, d_, a: p_.trunc(d_, a), [x], move=True)
+        f1 = s.raw(lambda p_, d_, a: p_.float0(d_, a), [r0], move=True)
+        s.flag("-", x, f1)
+        f1 = s.iff("LT", f1, f1, "-", one)
+        st(ph, s.f("-", x, f1))
+    _vs_emit(p, s, "so_adv")
+
+
 def _envelopes(p: Prog) -> None:
     """amp, pitch and metal envelopes, the attack ramp; S_ON 0 once the amp is done."""
+    if VSCHED and _KT[0] is not None:
+        _envelopes_vs(p)
+        return
     _ld(p, 4, S_AMP)
     _ld(p, 5, S_AMUL)
     p.fop(4, 4, "*", 5)
@@ -447,6 +537,9 @@ def _advance(p: Prog, L: C.Layout) -> None:
     _ld(p, 5, S_PEN)
     p.fop(15, 4, "*", 5)
     _pm().exp2(p, L.perc, 15, 15)
+    if VSCHED and _KT[0] is not None:
+        _advance_vs(p)
+        return
     _ld(p, 5, S_BASE)
     p.fop(4, 15, "*", 5)
     _k(p, 12, 18.0 / SR)

@@ -40,7 +40,12 @@ NAMES = {HELLO: "HELLO", TLM: "TLM", BUILDINFO: "BUILDINFO", SWITCH: "SWITCH", P
 READ_ONLY = frozenset({HELLO, TLM, BUILDINFO, PEEK, COUNTERS, TRACE, STATE, USBBOX, SCREEN})
 CONTROL = frozenset({SWITCH, ARM, KEY, PROFILE, MONITOR})  # RAM words the firmware whitelists, the arm handshake, keys,
                                                   # the profiler (its own RAM and DMA timer 0's compare)
-ALLOWED = READ_ONLY | CONTROL
+MXEDIT, MXNOTICE = 88, 89                          # MATRIX EDIT and its notice (mxedit.py)
+KIT, PRESET_STORE = 92, 93                         # 2.0: KIT save / load, PRESET STORE (kitstore.py). They write the
+                                                  # project and the +Drive: never in ALLOWED (the app asks the User)
+EDITS = frozenset({MXEDIT})                       # MATRIX EDIT: a sound's routes in RAM, as the unit's own popups edit
+                                                  # them (saved only by the next SAVE)
+ALLOWED = READ_ONLY | CONTROL | EDITS
 
 # statuses
 OK, ARGS, UNARMED, REFUSED, BUSY, RANGE, OFF, NOREGION = 0, 2, 3, 4, 5, 6, 7, 8
@@ -52,8 +57,9 @@ STATUS_TEXT = {OK: "ok", 1: "failed", ARGS: "bad arguments or unknown command", 
 
 def off_ok(cmd: int, sub: int) -> bool:
     """what still answers while REMOTE CONTROL is OFF (csrc/devtest/devtest.c off_ok): the reads that show nothing
-    of the screen or memory, and ARM's disarm and status"""
-    return cmd in (BUILDINFO, COUNTERS, TRACE, STATE) or (cmd == SWITCH and sub <= 1) or (cmd == ARM and sub in (2, 3))
+    of the screen or memory, ARM's disarm and status, and MATRIX EDIT (not the test channel's)"""
+    return (cmd in (BUILDINFO, COUNTERS, TRACE, STATE, MXEDIT) or (cmd == SWITCH and sub <= 1)
+            or (cmd == ARM and sub in (2, 3)))                       # 88 MATRIX EDIT never asks for it (mxedit.c)
 
 # capability bits (BUILDINFO)
 CAPS = {"TLM": 0, "BUILDINFO": 1, "SWITCH": 2, "PEEK": 3, "COUNTERS": 4, "TRACE": 5, "STATE": 6, "SCREEN": 7,
@@ -706,3 +712,4 @@ def parse_mon_select(d: bytes) -> RegionInfo:
     """-> the region now selected (id 0: none) with its ranges"""
     n = d[2]
     return RegionInfo(d[0], d[1], "", [struct.unpack(">II", d[3 + 8 * k:11 + 8 * k]) for k in range(n)])
+

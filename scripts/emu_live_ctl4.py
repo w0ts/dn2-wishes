@@ -231,8 +231,8 @@ def main() -> int:
     c.periods(8)
     pat = c.long(SEQ_PATTERN)
     st, d = rx(44, bytes([1, 1]))                       # LIVE ON (the requests need REMOTE CONTROL ON only)
-    if st != 0 or d[0] != 17:
-        fails.append(f"LIVE ON: status {st}, protocol {d[:1].hex()} (17 expected; 16 was the step push's, 15 was the DAC role's, 13 PRESET's, 12 was livemix's, 11 was stage 12's, 3 was stage 4's, 4 stage 5's, 5 stage 6's, 6 stage 7's, 7 stage 8's)")
+    if st != 0 or d[0] != 24:
+        fails.append(f"LIVE ON: status {st}, protocol {d[:1].hex()} (24 expected; 23 was LC_MENU, 22 TRACK FILL, 21 was LC_OBCUE, 18 was LC_APP, 17 LC_DACVOL's, 16 was the step push's, 15 was the DAC role's, 13 PRESET's, 12 was livemix's, 11 was stage 12's, 3 was stage 4's, 4 stage 5's, 5 stage 6's, 6 stage 7's, 7 stage 8's)")
 
     # -- SCALE ---------------------------------------------------------------------------------------------------
     drawn: list[int] = []

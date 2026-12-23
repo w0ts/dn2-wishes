@@ -27,6 +27,8 @@ and plays as OFF.
 
 from __future__ import annotations
 
+import contextlib
+
 import functools
 import struct
 
@@ -36,6 +38,7 @@ from ..perc import guard as G
 from ..perc import msched as MS
 from ..perc.dsl import Mem, Prog
 from . import design as D
+from . import paragain as PG
 
 # 2026-11-28 (four slots, fx1-swap): 64 x 32 bytes of state in L1 block 2 (dnfw.waverider.dsp.INS_STATE_L1B2, between
 # the P-I delay lines and FILTER 2's data; L1 0x2e3000 + 1 KB until then); the claim at dnfw.waverider.dsp.INS_STATE_DM
@@ -56,8 +59,11 @@ _NAMES = ["t", "i", "j", "rec", "w1", "sa", "buf", "gn"] + [f"p{k}" for k in ran
     "qa", "zin", "ap0", "ap1",   # quiet (2026-11-12): the mark's address, the input's OR, AUTO's powers before
     "tpg",                       # TAPE's PGAIN (2026-11-13), the gain
     "lb", "ddr",                 # (2026-11-29, swap-fast) the slot's block in L1 (LBUF): 1 / 0, its DDR buffer
-    "np", "bk"]                  # (2026-12-07, fix5auto) passes left (2: a fresh instance measures its own first block), the real
+    "np", "bk",                  # (2026-12-07, fix5auto) passes left (2: a fresh instance measures its own first block), the real
                                  # buffer's address while pass 1 runs on XBUF
+    "rc",                        # (2026-12-12, fx-ports) RECT's rectifier c in the shared loop (1.0 for FUZZ and DIST)
+    "rz",                        # (2026-12-19) 1: a TAPE or FLNG that starts or comes back this block: its ring to clear, once let run
+    "gl"]                        # (2.0 stage 3) a genie step's return address - 1 (genie_call: the unit's leaf calls use I12)
 C = {n: SCRATCH + 4 * k for k, n in enumerate(_NAMES)}
 assert len(C) == len(_NAMES)
 SCRATCH_BYTES = 4 * len(_NAMES)
@@ -86,7 +92,7 @@ LBUF = STATE + STATE_BYTES                       # 32 floats
 PRE_TAB = LBUF + 4 * D.BLOCK                     # 16 words: track t has a record the pre pass runs (BUILT)
 XBUF = PRE_TAB + 4 * D.TRACKS                    # (2026-12-07, fix5auto) a copy of the block: a fresh AUTO instance's pass 1
 assert XBUF + 4 * D.BLOCK <= 0x31B000
-FRESH_TYPES = (D.FUZZ, D.DIST, D.FOLD, D.HARM)   # the types with AUTO that the fresh pass is for (TAPE: tapeclick's own fix)
+FRESH_TYPES = (D.FUZZ, D.DIST, D.FOLD, D.HARM, D.RECT)   # the types with AUTO that the fresh pass is for (TAPE: tapeclick's own fix)
 FRESH_POWER = D.BLOCK * D.AUTO_FLOOR   # a block's sum of squares above which its input is not silence
 
 
@@ -173,8 +179,10 @@ def fresh_np(p: Prog) -> None:
     p.st(C["np"], 0)
     p.ld(5, C["sel"])
     p.iconst(6, 1)
-    p.iconst(1, D.TAPE)
-    p.if_(5, "EQ", 1, lambda: p.iconst(6, 0), kind="i")          # TAPE: its ring, and tapeclick's own fix
+    for typ in (D.TAPE, D.FLNG, D.FILT):         # TAPE: its ring, and tapeclick's own fix; (2026-12-12) FLNG: its ring;
+        if typ in D.BUILT:                       # FILT: no AUTO (the same words twice, twice the cost)
+            p.iconst(1, typ)
+            p.if_(5, "EQ", 1, lambda: p.iconst(6, 0), kind="i")
 
     def twice():
         p.iconst(0, 2)
@@ -477,6 +485,9 @@ def fz_loop(p: Prog) -> None:
         p.st(C["s2"], 2)                         # gg
         p.ld(1, C["g"])
         p.fop(5, 5, "*", 1)
+        p.ld(1, C["rc"])                         # (2026-12-12) RECT's rectifier (_fz_sample's)
+        p.fop(6, 5, "*", 1)
+        p.fop(5, 5, "MAX", 6)
         p.ld(1, C["b"])
         p.fop(5, 5, "+", 1)
         p.fconst(1, -1.0)
@@ -652,7 +663,7 @@ def _fold_sample(p: Prog) -> None:
 # clip is taken once a block (_in_clip; main, 2026-11-21) from R<im>, the bits of the block's largest |x|.
 K2_TAB = TABLES_END                              # the inserts' claim's last words (to POST's state; 0x2e3a10 until 2026-11-28)
 K2_WORDS = [struct.unpack("<I", struct.pack("<f", c))[0] for c in FP.R.SIN_C] + [1 << 30]
-assert len(FP.R.SIN_C) == 5 and K2_TAB + 4 * len(K2_WORDS) <= 0x2E3A40
+assert len(FP.R.SIN_C) == 5 and K2_TAB + 4 * len(K2_WORDS) <= D.PRE_CLAIM_END
 _K2 = {"P0": 0, "P1": 1, "P2": 2, "P3": 3, "P4": 4, "k30": 5}
 _FZK = dict(_FZ, m31=(TP_TAB - FZ_TAB) // 4 + 2)
 
@@ -1194,7 +1205,10 @@ def _fz_sample(p: Prog) -> None:
     w(1, "g")
     p.fop(13, 13, "+", 6)                        # gg
     w(2, "b")
-    p.fop(5, 5, "*", 1)
+    p.fop(5, 5, "*", 1)                          # u = xe g
+    w(1, "rc")                                   # (2026-12-12, fx-ports) RECT's rectifier: u = max(u, c u); FUZZ, DIST:
+    p.fop(6, 5, "*", 1)                          # c 1.0, u itself bit for bit
+    p.fop(5, 5, "MAX", 6)
     c(1, "m1")
     p.fop(5, 5, "+", 2)
     c(2, "one")
@@ -2208,6 +2222,258 @@ def ring(p: Prog) -> None:
     p.st(C["s0"], 8)
 
 
+def _in_held(p: Prog) -> None:
+    """F0 = the next input sample (I0), held to +-IN_MAX, its clip flagged. Clobbers F1"""
+    p.ldpost(0, 0)
+    p.fconst(1, -D.IN_MAX)
+    _clip(p, 0, "LT", 1)
+    p.fop(0, 0, "MAX", 1)
+    p.fconst(1, D.IN_MAX)
+    _clip(p, 0, "GT", 1)
+    p.fop(0, 0, "MIN", 1)
+
+
+def flng(p: Prog) -> None:
+    """FLNG (2026-12-12, fx-ports; ref.Ref.flng, Optimist's ifx_fl_side): p1 DPTH, p2 DLY, p3 RATE, p4 FDBK; the line is the
+    instance's TAPE ring (C['rb']); s0 the phase, s1 the write place, s2 the DC blocker, s3 the delay at the last block's end
+    (0: none yet). The loop: F7 d, F8 step, F9 FDBK, F10 dc, F6 MIX, R14 the write place, R15 the ring"""
+    p.ld(0, C["p2"])
+    p.fconst(1, D.FL_D_SPAN)
+    p.fop(0, 0, "*", 1)
+    p.fconst(1, D.FL_D_MIN)
+    p.fop(0, 0, "+", 1)
+    p.st(C["d"], 0)                              # top
+    p.fop(0, 0, "-", 1)
+    p.ld(1, C["p1"])
+    p.fop(0, 0, "*", 1)
+    p.st(C["g"], 0)                              # the sweep's span: (top - 12) DPTH
+    p.ld(0, C["p3"])
+    p.fconst(1, D.LOG2_FL_SPAN)
+    p.fop(0, 0, "*", 1)
+    FP.exp2(p)
+    p.fconst(1, D.FL_RATE_LO * D.PH_PER_HZ)
+    p.fop(0, 0, "*", 1)
+    p.trunc(0, 0)                                # the phase's step a block
+    p.ld(8, C["s0"])
+    p.iop(8, 8, "+", 0)
+    p.st(C["s0"], 8)                             # ph
+    p.ifz(8, "LT", lambda: (p.iconst(12, -1), p.iop(8, 12, "-", 8)))   # ph or ~ph: Optimist's triangle
+    p.lsh(8, 8, -8)
+    p.iconst(1, -23)
+    p.float_(0, 8, 1)                            # tri, 0 .. 1 (exact)
+    p.fop(0, 0, "*", 0)
+    p.fconst(1, 1.0)
+    p.fop(0, 1, "-", 0)
+    p.ld(1, C["g"])
+    p.fop(0, 1, "*", 0)
+    p.ld(1, C["d"])
+    p.fop(0, 1, "-", 0)                          # d1 = top - span (1 - tri^2)
+    p.ld(7, C["s3"])                             # d0
+    p.fconst(3, 0.0)
+    p.if_(7, "EQ", 3, lambda: p.fpass(7, 0))
+    p.st(C["s3"], 0)
+    p.fop(8, 0, "-", 7)
+    p.fconst(1, 1 / D.BLOCK)
+    p.fop(8, 8, "*", 1)                          # step
+    p.ld(0, C["p4"])
+    p.fconst(1, D.FL_FB_MAX)
+    p.fop(9, 0, "*", 1)                          # FDBK
+    p.ld(10, C["s2"])
+    p.ld(6, C["p0"])
+    p.ld(14, C["s1"])
+    p.ld(15, C["rb"])
+    p.ld(4, C["buf"])
+    p.seti(0, 4)
+    p.seti(1, 4)
+
+    def ring_at(r):                              # I4 = the ring's word R{r} (masked here)
+        p.iconst(12, D.TP_RING - 1)
+        p.iop(r, r, "AND", 12)
+        p.lsh(r, r, 2)
+        p.iop(r, 15, "+", r)
+        p.seti(4, r)
+
+    def one():
+        _in_held(p)                              # x
+        p.iconst(12, 1)
+        p.iop(14, 12, "+", 14)
+        p.iconst(12, D.TP_RING - 1)
+        p.iop(14, 14, "AND", 12)                 # wp
+        p.fop(7, 7, "+", 8)                      # d
+        p.trunc(5, 7)                            # i
+        p.iconst(1, 0)
+        p.float_(1, 5, 1)
+        p.fop(4, 7, "-", 1)                      # fr
+        p.iop(2, 14, "-", 5)
+        p.iconst(12, 1)
+        p.iop(3, 2, "-", 12)
+        ring_at(2)
+        p.ldi(2, 0, 4)                           # y0
+        ring_at(3)
+        p.ldi(3, 0, 4)                           # y1
+        p.fop(3, 3, "-", 2)
+        p.fop(3, 3, "*", 4)
+        p.fop(2, 2, "+", 3)                      # v
+        p.fop(3, 2, "*", 9)
+        p.fop(3, 0, "+", 3)                      # x + FDBK v
+        p.lsh(5, 14, 2)
+        p.iop(5, 15, "+", 5)
+        p.seti(4, 5)
+        p.sti(0, 4, 3)                           # into the line
+        p.fconst(1, 0.5)
+        p.fop(2, 2, "*", 1)                      # v / 2
+        p.fop(3, 2, "-", 10)
+        p.fconst(4, D.FL_DC_K)
+        p.fop(3, 3, "*", 4)
+        p.fop(10, 10, "+", 3)                    # dc
+        p.fop(3, 0, "*", 1)
+        p.fop(3, 3, "+", 2)
+        p.fop(3, 3, "-", 10)                     # wet = x / 2 + v / 2 - dc
+        p.fop(3, 3, "-", 0)
+        p.fop(3, 3, "*", 6)
+        p.fop(3, 0, "+", 3)
+        p.stpost(1, 3)
+    p.loop_r(11, D.BLOCK, one)
+    p.st(C["s1"], 14)
+    p.st(C["s2"], 10)
+
+
+def filt(p: Prog) -> None:
+    """FILT (2026-12-12, fx-ports; ref.Ref.filt, Optimist's DJ filter tflt_block / tflt_run): v = K1 - 64 (the record's
+    word, an integer), p2 RESO; s0 ic1, s1 ic2, s2 the cutoff index, s3 the side (-1 LP, 0 off, 1 HP). Off: the buffer
+    is left as it is (the dry, bit for bit)"""
+    p.ld(2, C["rec"])
+    p.seti(4, 2)
+    p.ldi(8, 2, 4)
+    p.iconst(12, 64)
+    p.iop(8, 8, "-", 12)                         # v
+    p.ld(14, C["s3"])                            # the side
+
+    def to_lp():                                 # from open, the state cleared, ic2 the block's first input (the seed)
+        p.fconst(14, -1.0)
+        p.fconst(0, 127.0)
+        p.st(C["s2"], 0)
+        p.fconst(0, 0.0)
+        p.st(C["s0"], 0)
+        p.ld(2, C["buf"])
+        p.seti(4, 2)
+        p.ldi(0, 0, 4)
+        p.fconst(1, -D.IN_MAX)
+        p.fop(0, 0, "MAX", 1)
+        p.fconst(1, D.IN_MAX)
+        p.fop(0, 0, "MIN", 1)
+        p.st(C["s1"], 0)
+
+    def to_hp():
+        p.fconst(14, 1.0)
+        p.fconst(0, 0.0)
+        p.st(C["s2"], 0)
+        p.st(C["s0"], 0)
+        p.st(C["s1"], 0)
+    p.fconst(1, 0.0)
+    p.ifz(8, "LT", lambda: p.if_(14, "GE", 1, to_lp))
+    p.fconst(1, 0.0)
+    p.ifz(8, "GT", lambda: p.if_(14, "LE", 1, to_hp))
+    p.st(C["s3"], 14)
+
+    def on():
+        p.iconst(1, 0)
+        p.float_(2, 8, 1)
+        p.fconst(1, D.FT_IDX_K)
+        p.fop(2, 2, "*", 1)                      # to
+        p.fconst(1, 0.0)
+        p.if_(14, "LT", 1, lambda: (p.fconst(1, 127.0), p.fop(2, 2, "+", 1)))
+        p.ld(3, C["s2"])                         # the index
+        p.fop(4, 2, "-", 3)
+        p.fconst(1, -D.FT_GLIDE)
+        p.fop(5, 4, "MAX", 1)
+        p.fconst(1, D.FT_GLIDE)
+        p.fop(5, 5, "MIN", 1)                    # the glide's step
+        p.if_(5, "EQ", 4, lambda: p.fpass(3, 2), lambda: p.fop(3, 3, "+", 5))
+        p.st(C["s2"], 3)
+        p.iconst(9, 1)
+
+        def off():                               # fully open again: off (this block the dry)
+            p.fconst(14, 0.0)
+            p.st(C["s3"], 14)
+            p.iconst(9, 0)
+        p.ifz(8, "EQ", lambda: p.if_(3, "EQ", 2, off))
+        p.ifz(9, "NE", lambda: _filt_run(p))
+    p.ifz(14, "NE", on, kind="f")
+
+
+def _filt_run(p: Prog) -> None:
+    """FILT's coefficients at the index C['s2'] (g = tan(pi fc / FS) as sine / cosine), then the TPT SVF over the block.
+    F14 the side. The loop: F7 ic1, F8 ic2, F9 a1, F10 a2, F6 a3, F13 x's share of out - x, F15 MIX"""
+    p.ld(0, C["s2"])
+    p.fconst(1, D.FT_IDX_LOG2)
+    p.fop(0, 0, "*", 1)
+    FP.exp2(p)
+    p.fconst(1, D.FT_CUT_LO * D.FT_PH_PER_HZ)
+    p.fop(0, 0, "*", 1)
+    p.trunc(0, 0)                                # pi fc / FS, a phase of 2^32
+    p.st(C["inc"], 0)
+    FP.sine(p)
+    p.st(C["g"], 0)
+    p.ld(8, C["inc"])
+    p.iconst(9, 1 << 30)
+    p.iop(0, 8, "+", 9)
+    FP.sine(p)
+    FP.recip(p)
+    p.ld(1, C["g"])
+    p.fop(5, 1, "*", 0)                          # g
+    p.ld(0, C["p2"])
+    p.fconst(1, D.FT_RESO_SPAN)
+    p.fop(0, 0, "*", 1)
+    p.fconst(1, D.FT_RESO_LO)
+    p.fop(0, 0, "+", 1)
+    p.fconst(1, D.FT_RESO_K)
+    p.fop(0, 0, "*", 1)
+    p.fconst(1, 2.0)
+    p.fop(0, 1, "-", 0)                          # k
+    p.fop(0, 5, "+", 0)
+    p.fop(0, 0, "*", 5)
+    p.fconst(1, 1.0)
+    p.fop(0, 0, "+", 1)
+    FP.recip(p)
+    p.fpass(9, 0)                                # a1
+    p.fop(10, 5, "*", 9)                         # a2
+    p.fop(6, 5, "*", 10)                         # a3
+    p.fconst(13, 0.0)
+    p.fconst(1, 0.0)
+    p.if_(14, "LT", 1, lambda: p.fconst(13, -1.0))   # out - x = x hm - v2 side (LP v2 - x, HP -v2)
+    p.ld(7, C["s0"])
+    p.ld(8, C["s1"])
+    p.ld(15, C["p0"])
+    p.ld(4, C["buf"])
+    p.seti(0, 4)
+    p.seti(1, 4)
+
+    def one():
+        _in_held(p)
+        p.fop(3, 0, "-", 8)                      # v3
+        p.fop(2, 9, "*", 7)
+        p.fop(4, 10, "*", 3)
+        p.fop(2, 2, "+", 4)                      # v1
+        p.fop(4, 10, "*", 7)
+        p.fop(5, 6, "*", 3)
+        p.fop(4, 4, "+", 5)
+        p.fop(4, 8, "+", 4)                      # v2
+        p.fop(5, 2, "+", 2)
+        p.fop(7, 5, "-", 7)                      # ic1
+        p.fop(5, 4, "+", 4)
+        p.fop(8, 5, "-", 8)                      # ic2
+        p.fop(3, 0, "*", 13)
+        p.fop(5, 4, "*", 14)
+        p.fop(3, 3, "-", 5)
+        p.fop(3, 3, "*", 15)
+        p.fop(3, 0, "+", 3)
+        p.stpost(1, 3)
+    p.loop_r(11, D.BLOCK, one)
+    p.st(C["s0"], 7)
+    p.st(C["s1"], 8)
+
+
 def gater(p: Prog) -> None:
     """GATER (ref.Ref.gater); p1 DPTH, p2 PATN, p3 RATE, p4 SHPE, p5 SWNG; s0 the phase (Q28 a step),
     s1 the closure, s2 the clock word last seen (design.CLK)"""
@@ -2427,6 +2693,8 @@ def track(p: Prog) -> None:
 
 
 ONE = "wr_in_one"                                # one's label (design.INS_ONE_SW)
+MASK_TOP = 30                                    # (2026-12-12, fx-ports: 15 until FILT, type 16) the types' masks: bit min(type,
+                                                 # 30) (2^30 as FLOAT 1 BY 30 truncates exactly; 2^31 would not), never a type
 
 
 def call_one(p: Prog, go) -> None:
@@ -2443,9 +2711,9 @@ def call_one(p: Prog, go) -> None:
 
 
 def in_types(p: Prog, d: int, s: int, w: int, types) -> None:
-    """Rd nonzero when Rs (a type, 0..15) is one of TYPES: bit min(Rs, 15) of their mask. Clobbers Rw, R12"""
-    assert max(types) < 15
-    p.iconst(12, 15)
+    """Rd nonzero when Rs (a type) is one of TYPES: bit min(Rs, MASK_TOP) of their mask. Clobbers Rw, R12"""
+    assert max(types) < MASK_TOP
+    p.iconst(12, MASK_TOP)
     p.iop(w, s, "MIN", 12)
     p.iconst(d, 1)
     p.float_(d, d, w)
@@ -2678,7 +2946,11 @@ def one(p: Prog) -> None:
     """one insert: the record at C['rec'] (type C['sel'], a BUILT one, played by track C['tr']) over the 32
     floats at C['buf'], in place; its state the 8 words at C['sa'] (zeros when the type or the track changed
     since it last ran there), TAPE's ring at C['rb']. The pre pass runs it for each voice slot's insert; the
-    bus pass for a moved slot 2 on the track's L and R (2026-11-11)"""
+    bus pass for a moved slot 2 on the track's L and R (2026-11-11). 2026-12-19: a ring is cleared only when the guard
+    lets its insert run, and charged in that block (design.RING_COST): 16 TAPEs refused in the block they started in had
+    cleared 16 rings first, 14.5 % of the frame"""
+    p.iconst(0, 0)
+    p.st(C["rz"], 0)
     p.ld(2, C["sa"])
     auto_addr(p)
     p.seti(4, 2)
@@ -2706,8 +2978,8 @@ def one(p: Prog) -> None:
         p.sti(0, 4, 9)
 
         if D.TAPE in D.BUILT:                    # dnfw.builder: no ring without TAPE
-            p.iconst(6, D.TAPE)
-            p.if_(5, "EQ", 6, lambda: p.call("tp0", lambda: tape_ring0(p)), kind="i")
+            p.iconst(0, 1)                       # (its type is looked at once, with the guard's bound below)
+            p.st(C["rz"], 0)
     p.iconst(9, 0)
 
     def differs():
@@ -2721,26 +2993,31 @@ def one(p: Prog) -> None:
         p.ldi(8, k, 4)
         p.st(C[f"s{k}"], 8)
     values(p, C)
-    fzd = D.FUZZ in D.BUILT or D.DIST in D.BUILT
+    rect_values(p)
+    fzd = D.FUZZ in D.BUILT or D.DIST in D.BUILT or D.RECT in D.BUILT
 
     def restart():                               # (2026-11-14) back after the guard held it out: from silence
-        p.iconst(0, 0)                           # (its state words; its TAPE ring, which every type has, too)
+        p.iconst(0, 0)                           # (its state words; a TAPE's or FLNG's ring by C['rz'], run())
         p.iconst(1, C["s0"])
         p.seti(4, 1)
         p.loop_r(11, D.STATE_WORDS - 2, lambda: p.stpost(4, 0))
-        if D.TAPE in D.BUILT:
-            p.call("tp0", lambda: tape_ring0(p))
 
     def run():
         p.ld(0, C["ist"])
         p.iconst(1, 1)
         p.if_(0, "EQ", 1, restart, kind="i")
+        if D.TAPE in D.BUILT:                    # its ring, which another track's sound may be in
+            p.ld(0, C["rz"])
+            p.ifz(0, "NE", lambda: p.call("tp0", lambda: tape_ring0(p)))
         if fzd:                                  # FUZZ and DIST set it: their shared loop, emitted once, runs after
             p.iconst(0, 0)
             p.st(C["fz"], 0)
-        _by_type(p, [(typ, fn) for typ, fn in ((D.FUZZ, fuzz), (D.TAPE, tape), (D.FOLD, fold), (D.HARM, harm),
-                                               (D.SUB, sub), (D.DIST, dist), (D.GATER, gater), (D.RING, ring))
-                     if typ in D.BUILT])         # dnfw.builder: only the inserts this build runs
+        _by_type(p, [(typ, _as_genie(typ, fn)) for typ, fn in ((D.FUZZ, fuzz), (D.TAPE, tape), (D.FOLD, fold),
+                                                                (D.HARM, harm), (D.SUB, sub), (D.DIST, dist),
+                                                                (D.GATER, gater), (D.RING, ring))
+                     if typ in D.BUILT]          # dnfw.builder: only the inserts this build runs
+                    + [(typ, fn) for typ, fn in ((D.RECT, _rect_run), (D.FLNG, _flng_genie), (D.FILT, _filt_genie))
+                       if typ in D.BUILT])
         if fzd:
             p.ld(0, C["fz"])
             p.ifz(0, "NE", lambda: fz_loop(p))
@@ -2749,15 +3026,36 @@ def one(p: Prog) -> None:
 
     def gated():
         dry_ends(p)
-        p.ld(1, C["sel"])                        # the type's bound (COST_TAB)
-        p.lsh(1, 1, 2)
+        p.ld(5, C["sel"])                        # the type's bound (COST_TAB)
+        p.lsh(1, 5, 2)
         p.iconst(12, COST_TAB)
         p.iop(1, 12, "+", 1)
         p.seti(4, 1)
         p.ldi(1, 0, 4)
-        p.st(C["icost"], 1)
-        p.ld(2, C["aa"])                         # AUTO's powers as they were (quiet_mark)
+        p.ld(2, C["aa"])                         # (AUTO's powers as they were, quiet_mark: read below)
         p.seti(4, 2)
+        if D.TAPE in D.BUILT:                    # (2026-12-19) a ring to clear: charged in the block it is cleared in
+
+            def ring_cost():
+                p.iconst(12, D.RING_COST)
+                p.iop(1, 12, "+", 1)
+
+            def starts():                        # it starts, or (the last block of its hold, guard.ins_gate) comes back if it fits
+                p.iconst(0, 0)
+                for typ in (D.TAPE, D.FLNG):     # (2026-12-12) FLNG's line: the instance's TAPE ring
+                    if typ in D.BUILT:
+                        p.iconst(6, typ)
+                        p.if_(5, "EQ", 6, lambda: p.iconst(0, 1), kind="i")
+                p.st(C["rz"], 0)
+                p.ifz(0, "NE", ring_cost)
+            p.ld(0, C["rz"])
+            p.ldi(3, 2, 4)                       # the out count
+            p.iconst(12, 1)
+            p.if_(3, "EQ", 12, lambda: p.iconst(0, 1), kind="i")
+            p.ifz(0, "NE", starts)
+        else:
+            assert D.FLNG not in D.BUILT         # (its line is TAPE's ring)
+        p.st(C["icost"], 1)
         if fresh:                                # (2026-12-07, fix5auto) a fresh block runs the type twice: twice its bound
             fresh_np(p)                          # (leaves I4 as it is)
         for k in range(2):
@@ -2774,6 +3072,135 @@ def one(p: Prog) -> None:
     for k in range(D.STATE_WORDS - 2):
         p.ld(8, C[f"s{k}"])
         p.sti(k, 4, 8)
+
+
+def _as_genie(typ: int, fn):
+    """(2.0 stage 4, plugins.md 10.4) a voice insert's run: FN in the base, or (design.GENIE) its unit's through genie_call"""
+    return lambda p: genie_call(p, typ, "run", lambda: fn(p))
+
+
+def _rect_run(p: Prog) -> None:
+    """RECT's run: DIST's block values (its fields moved by rect_values), a genie (2.0 stage 3: design.GENIE)"""
+    genie_call(p, D.RECT, "run", lambda: dist(p))
+
+
+def _flng_genie(p: Prog) -> None:
+    """(item 6) FLNG's run, a genie: flng in its unit (its line still the instance's TAPE ring, cleared by the base's fresh
+    and restart paths)"""
+    genie_call(p, D.FLNG, "run", lambda: flng(p))
+
+
+def _filt_genie(p: Prog) -> None:
+    """(item 6) FILT's run, a genie: filt in its unit (its leaf calls exp2, sine, recip through the base's ABI table)"""
+    genie_call(p, D.FILT, "run", lambda: filt(p))
+
+
+def rect_values(p: Prog) -> None:
+    """(2026-12-12, fx-ports) C['rc'] = 1.0 (FUZZ's and DIST's loop: u itself); RECT (ref.Ref.rect): c = 1 - 2 p1 there, and
+    its fields moved to DIST's places (p1 DRIV, p2 TONE, p3 BIAS 0), once before the passes (a fresh block runs the type
+    twice on the same values). Clobbers R0, R1, R5, R6"""
+    p.fconst(0, 1.0)
+    p.st(C["rc"], 0)
+    if D.RECT not in D.BUILT:
+        return
+
+    def rect():
+        p.ld(0, C["p1"])
+        p.fconst(1, D.RC_K)
+        p.fop(0, 0, "*", 1)
+        p.fconst(1, 1.0)
+        p.fop(0, 1, "-", 0)
+        p.st(C["rc"], 0)
+        p.ld(0, C["p2"])
+        p.st(C["p1"], 0)
+        p.ld(0, C["p3"])
+        p.st(C["p2"], 0)
+        p.fconst(0, 0.0)
+        p.st(C["p3"], 0)
+    p.ld(5, C["sel"])
+    p.iconst(6, D.RECT)
+    p.if_(5, "EQ", 6, lambda: genie_call(p, D.RECT, "values", rect), kind="i")
+
+
+def genie_call(p: Prog, typ: int, step: str, body) -> None:
+    """(2.0 stage 3) insert type TYP's STEP: BODY in the base when TYP is not a genie (design.GENIE); a genie's: run mode
+    runs BODY here (the model: the unit is BODY's code), emit mode puts the return address - 1 in C['gl'] and jumps to
+    TYP's genie table entry (a 48-bit JUMP to wr_in_gnone until the loader patches it to the unit's entry), and emits BODY
+    into the genie's unit (its own span, dnfw.waverider.loader: resolved at its place in DDR's VISA window), ending with
+    the return through C['gl'] (as one() returns through C['ret']). No hardware CALL or RTS: the chain keeps off the PC
+    stack (test_inserts_hand_on_to_ping_and_write_only_saved_registers). BODY's leaf calls go to the base's copies
+    (absolute, resolved with the unit); it takes nothing from the registers but the I-register biases it is emitted
+    under, as BODY in the base did. Clobbers R12 and I12 besides what BODY does"""
+    if typ not in D.GENIE:
+        body()
+        return
+    if p.run:
+        body()
+        return
+    from ..waverider import loader as LD
+    name = D.NAMES[typ]
+    entry = LD.ins_entry_label(name, step)
+    assert entry not in _EMITTED, f"{entry}: emitted twice"
+    _EMITTED.add(entry)
+    ret = p.label("gret")
+    p.ret_addr(12, ret)
+    p.st(C["gl"], 12, f"{name} {step}: the genie's return")
+    p.jump("", LD.gtab_label(name, step))
+    p.place(ret)
+    with p.span(LD.span_name(name)), _via_abi(p):
+        p.comment(f"---- {name} {step} (the genie's unit) ----")
+        p.place(entry)
+        if step == "run" and LD.COUNT and name in LD.COUNTED:   # (D5) the unit's run count, for the DN2 readout
+            for line in LD.genie_count_lines(name):
+                p.e(line)
+        body()
+        genie_return(p)
+
+
+@contextlib.contextmanager
+def _via_abi(p: Prog):
+    """(2.0 stage 3 item 2) inside a genie's unit: every leaf call goes through the base's ABI table (design.ABI_DSP)"""
+    def via(name: str) -> str:
+        assert name in D.ABI_DSP, f"a genie's unit calls {name}, not a DSP service (design.ABI_DSP: append it)"
+        return abi_label(name)
+    was, p.call_via = p.call_via, via
+    try:
+        yield
+    finally:
+        p.call_via = was
+
+
+def abi_label(name: str) -> str:
+    return f"wr_in_abi_{name}"
+
+
+def genie_return(p: Prog) -> None:
+    """(2.0 stage 3) back from a genie step (its unit's end, or wr_in_gnone): to C['gl'] + 1"""
+    p.ld(12, C["gl"])
+    p.e("I12 = R12;")
+    p.e("JUMP (M14, I12);", "back to the genie step's caller")
+
+
+def genie_table(p: Prog) -> None:
+    """(2.0 stage 3) the genie table at wr_in_gtab: for each genie of design.GENIE and each of its steps (loader.gtab_order), a
+    48-bit JUMP to wr_in_gnone (straight back) that the loader patches into a JUMP to the unit's entry (its dispatch range)"""
+    if not D.GENIE:
+        return
+    from ..waverider import loader as LD
+    p.e("NOP;", "(never run: hwrules' BRANCH-WIN, the last subroutine's return is right before the table)")
+    p.place("wr_in_gtab")
+    assert LD.INS_UNITS == tuple(D.NAMES[y] for y in D.GENIE), (LD.INS_UNITS, D.GENIE)
+    for name, step in LD.gtab_order():
+        p.place(LD.gtab_label(name, step))
+        p.jump("", "wr_in_gnone")
+    # (item 2) the DSP services (design.ABI_DSP, append-only): each a 48-bit JUMP to the base's copy; "none" is the
+    # silence stub below. A service no unit calls in this build still gets its entry (the table is the list, whole)
+    p.place("wr_in_abi")
+    for svc in D.ABI_DSP:
+        p.place(abi_label(svc))
+        p.jump("", "wr_in_gnone" if svc == "none" else f"wr_in_sub_{svc}")
+    p.place("wr_in_gnone")                      # a genie with no lamp: nothing (its voices pass dry)
+    genie_return(p)
 
 
 def tape_ring0(p: Prog) -> None:
@@ -2815,11 +3242,11 @@ def forget_all(p: Prog, at: int) -> None:
 
 
 def _is_built(p: Prog, run, else_=None) -> None:
-    """RUN once when M.SEL (C['sel']) is a type this build runs (design.BUILT): bit min(sel, 15) of
+    """RUN once when M.SEL (C['sel']) is a type this build runs (design.BUILT): bit min(sel, MASK_TOP) of
     the built types' mask (1 << n as FLOAT 1 BY n, TRUNC); else ELSE_"""
-    assert max(D.BUILT) < 15
+    assert max(D.BUILT) < MASK_TOP
     p.ld(5, C["sel"])
-    p.iconst(6, 15)
+    p.iconst(6, MASK_TOP)
     p.iop(5, 5, "MIN", 6)
     p.iconst(7, 1)
     p.float_(7, 7, 5)
@@ -2860,10 +3287,24 @@ def record(p: Prog, C: dict) -> None:
         p.st(C["rec"], 2)
         p.seti(4, 2)
         p.ldi(3, 0, 4)
-        p.iconst(12, (1 << D.TYPE_BITS) - 1)
-        p.iop(5, 3, "AND", 12)                   # the type
+        type_of(p, 5, 3)                         # the type
     p.if_(3, "LE", 12, plays, kind="i")
     p.st(C["sel"], 5)
+
+
+def type_of(p: Prog, d: int, s: int) -> None:
+    """Rd = the type of field 0 in Rs (design.type_of): its nibble; a nonzero field 0 with nibble 0 is type EXT_BASE +
+    (field 0 >> 4) (2026-12-12, fx-ports: FILT is field 0 = 16; the saved records and the link unchanged). D != S.
+    Clobbers R12"""
+    assert d != s
+    p.iconst(12, (1 << D.TYPE_BITS) - 1)
+    p.iop(d, s, "AND", 12)
+
+    def ext():
+        p.lsh(d, s, -D.TYPE_BITS)
+        p.iconst(12, D.EXT_BASE)
+        p.iop(d, 12, "+", d)
+    p.ifz(d, "EQ", lambda: p.ifz(s, "NE", ext))
 
 
 def values(p: Prog, C: dict) -> None:
@@ -2970,9 +3411,8 @@ def set_flags(p: Prog) -> None:
         p.sti(0, 1, 5)
 
     def rec():
-        p.ldi(0, 0, 4)
-        p.iconst(12, (1 << D.TYPE_BITS) - 1)
-        p.iop(0, 0, "AND", 12)
+        p.ldi(3, 0, 4)
+        type_of(p, 0, 3)                         # (2026-12-12: FILT's field 0 = 16)
         for r, group in ((5, D.BUILT), (6, D.POST), (7, D.BUS)):
             in_types(p, 4, 0, 8, group)
             p.ifz(4, "NE", (lambda: pre_mark()) if r == 5 else (lambda r=r: p.iconst(r, 1)))
@@ -3043,7 +3483,8 @@ def _copy32(p: Prog) -> None:
 def block_in(p: Prog) -> None:
     """2026-11-29 (swap-fast): voice slot C['t'], playing track C['tr'] (track(), at the slot's first record): when that
     track has a record the pre pass runs (PRE_TAB), the slot's DDR block into LBUF, C['lb'] 1, C['ddr'] the DDR buffer;
-    else C['lb'] 0. Clobbers R0-R3, R11, R12, I0, I1, I4"""
+    else C['lb'] 0. (2026-12-22) A PARA chord's leader: the block times paragain's gain in (1 / sqrt(n)). Clobbers
+    R0-R6, R8, R9, R11-R13, I0, I1, I4"""
     p.iconst(2, 0)
     p.st(C["lb"], 2)
     p.ld(3, C["tr"])
@@ -3066,7 +3507,7 @@ def block_in(p: Prog) -> None:
             p.seti(0, 3)
             p.iconst(2, LBUF)
             p.seti(1, 2)
-            _copy32(p)
+            PG.copy_in(p, C["t"], lambda: _copy32(p))   # (2026-12-22) a PARA chord's level into the inserts: paragain
             p.iconst(2, 1)
             p.st(C["lb"], 2)
         p.ifz(1, "NE", copy)
@@ -3081,7 +3522,7 @@ def block_out(p: Prog) -> None:
         p.seti(0, 2)
         p.ld(2, C["ddr"])
         p.seti(1, 2)
-        _copy32(p)
+        PG.copy_out(p, lambda: _copy32(p))       # (2026-12-22) and its gain back out (paragain)
     p.ld(1, C["lb"])
     p.ifz(1, "NE", back)
 
@@ -3110,7 +3551,11 @@ def _tracks(p: Prog, each, n: int = D.TRACKS) -> None:
     p.jump("NE", top)
 
 
+_EMITTED: set[str] = set()                       # (2.0 stage 3) the genie entries program() emitted (each once)
+
+
 def program(next_sw: int, prefix: str = "in") -> str:
+    _EMITTED.clear()
     p = Prog("emit", prefix=prefix)
     p.raw("// inserts.asm -- the per-track inserts (docs/design/effects/inserts.md). GENERATED by")
     p.raw("// scripts/gen_inserts_asm.py from dnfw.inserts.program; do not edit by hand.")
@@ -3135,11 +3580,29 @@ def program(next_sw: int, prefix: str = "in") -> str:
     if D.BYP_EMIT:
         bypass(p)
     p.emit_subs()
+    genie_table(p)                               # (2.0 stage 3) after the code: every jump to it is absolute
     p.raw(".wr_ins..end:")
     p.raw("      .type wr_ins.,STT_FUNC;")
     # 2026-11-20 (DRUM's room): the R12 loads nothing reads, folded (dnfw.perc.flow)
     from ..perc import flow as _FLOW
+    spans = {name: _FLOW.fold_text(text) for name, text in p.span_texts().items()}
+    for name in spans:
+        spans[name] = (f"// {name}.asm -- an insert genie's unit of the 2.0 loader (dnfw.waverider.loader INS_UNITS): its\n"
+                       "// steps, called from inserts.asm's genie table once loaded, run from DDR. GENERATED by\n"
+                       "// scripts/gen_inserts_asm.py with inserts.asm; do not edit by hand.\n\n.SECTION/PM seg_pmco;\n\n"
+                       + spans[name])
+    _SPANS.clear()
+    _SPANS.update(spans)
     return _FLOW.fold_text(p.text())
+
+
+_SPANS: dict[str, str] = {}                      # (2.0 stage 3) program()'s genie units: span name -> text
+
+
+def program_spans(next_sw: int, prefix: str = "in") -> dict[str, str]:
+    """inserts.asm ("inserts") and each insert genie's unit (dnfw.waverider.loader.span_name)"""
+    main = program(next_sw, prefix)
+    return {"inserts": main, **_SPANS}
 
 
 def bypass(p: Prog) -> None:
@@ -3197,5 +3660,6 @@ def run(mem: Mem) -> Prog:
         mem.put(RATE_TAB + 4 * k, w)
     for k, w in enumerate(K2_WORDS):
         mem.put(K2_TAB + 4 * k, w)
+    PG.put_tables(mem)                           # (2026-12-22; on the DSP: with the post pass's claim, post.state_bytes)
     body(p)
     return p

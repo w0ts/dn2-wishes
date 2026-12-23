@@ -53,6 +53,7 @@ s32 kn_value(u32 key, s32 old, s32 now, s32 n);
 /* a knob-driven turn with FUNC held, from OLD to NOW (whole units in LO .. HI, DEF its default): stock record ID's jump
  * at stock's steps, OLD between them; every other write (FUNC not held, not a knob item), NOW as it is */
 int kn_funcing(void);                           /* a knob-driven write with FUNC held (the knob item's own task) */
+int kn_driving(void);                           /* (2026-12-14) a knob-driven write (the knob item's own task), FUNC or not */
 s32 kn_func_rec(u32 id, s32 old, s32 now, s32 lo, s32 hi, s32 def);
 /* ... a route's depth (0 .. KN_DEP_TOP, 1/256 units, 0x4000 its 0) turned from OLD to NOW: LFO1 DEP's jump (-100 %, 0,
  * +100 %; 0 deletes the route, as a turn to it does) */

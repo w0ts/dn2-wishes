@@ -103,8 +103,8 @@ def test_lib_c_is_the_model():
     assert "cmd == 81" in c and "cmd == 82" in c and "cmd == 83" in link
     assert "cmd == 77" in c and "cmd == 78" in c and "smp_lib_folder_move(" in c
     # (LIST's reply, 132 bytes, fits the reply buffer: it ran on into rq before v0.40; 2026-11-11 the buffer is
-    # 160, the test channel's, devtest.c)
-    assert int(re.search(r"static u8 rp\[(\d+)\]", link).group(1)) >= 132
+    # 160, the test channel's, devtest.c; 2026-12-20 RP_MAX, 1,992: KIT / PRESET STORE's LIST pages of 99)
+    assert "static u8 rp[RP_MAX]" in link and int(re.search(r"#define RP_MAX (\d+)u", link).group(1)) >= 132
 
 
 def test_v043_folders_past_63_and_their_parents():

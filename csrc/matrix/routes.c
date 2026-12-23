@@ -26,14 +26,22 @@
 typedef signed char s8;
 
 
-#define RECORD(id) ((const int *)(REC_BASE + 60u * (id)))   /* +4 slot, +16 default */
+const u8 mxr_dest_rec[3] = {78, 88, 98};                /* LFO1-3 DEST, DEP (stock's records) */
+const u8 mxr_dep_rec[3] = {83, 93, 103};
+
+/* What reads or writes stock's objects (the kit, the records, setValue, the parameter set's slot lookup): the firmware's
+ * here; under MXR_HOST (test/test_routes_c.py) the host's fakes, so that the rules below run unchanged on the host. */
+int ins_route_ok(u32 t, u32 i);                         /* csrc/inserts/ins.c: insert knob I of track T may be routed */
+#define NONE_REC 19u                                    /* stock's "None" entry */
+#define SOUND_PAGES 16u                                 /* a record's page id: 0..15 the sound's own pages (routes_pop.c) */
+
+#ifndef MXR_HOST
+#define RECORD(id) ((const int *)(REC_BASE + 60u * (id)))   /* +0 page, +4 slot, +16 default */
 #define KIT_POINTER (*(u8 *volatile *)0x800052A0u)
 #define UI_OWNER   ((u32 (*)(void))0x4018AC5Au)
 #define PARAM_SET  ((u32 (*)(u32, u32, u32))0x40041A40u)
 #define SET_VALUE  ((u32 (*)(u32, u32, u32, u32, u32, u32, u32))0x40037326u)
-
-const u8 mxr_dest_rec[3] = {78, 88, 98};                /* LFO1-3 DEST, DEP (stock's records) */
-const u8 mxr_dep_rec[3] = {83, 93, 103};
+#define MIDI_TYPE  4
 
 u32 mxr_sound(u32 t)
 {
@@ -55,15 +63,52 @@ void mxr_stock_set(u32 t, u32 rid, u32 value)           /* as a knob writes it (
     SET_VALUE(ps, rid, value, t, 0, 0, 1);
 }
 
+u32 mxr_midi(u32 t)                                     /* a MIDI track (the sound's machine byte, dest_pop.c's test) */
+{
+    u32 s = mxr_sound(t);
+    return !s || *(const s8 *)(s + 0xDEu) == MIDI_TYPE;
+}
+
+/* the DEST popup's walk, one slot (dest_pop.c build; ldp_valid's one lookup): the sound's parameter set (the object
+ * PARAM_SET returns for LFO1's DEST on track T), its entry for SLOT through the set's vtable + 80 */
+u32 mxr_entry_at(u32 t, u32 slot)
+{
+    u32 owner = UI_OWNER(), obj = owner ? PARAM_SET(owner, mxr_dest_rec[0], t) : 0u;
+    if (!obj || slot > 100u)
+        return 0u;
+    return ((u32 (*)(u32, u32))(*(u32 **)obj)[20])(obj, slot);
+}
+
+u32 mod_lfo_mask(u32 rec, u32 want);                    /* csrc/modulation: the list's mask */
+u32 mxr_lfo_offers(u32 e, u32 src)
+{
+    static const u16 want[5] = {0x1E00, 0x0E00, 0x0600, 0x0200, 0x0200};   /* dest_pop.c WANT; ENV: MOD SETUP's list */
+    u32 w = src < 5u ? want[src] : 0u;
+    return w && !(~mod_lfo_mask(e, w) & w);
+}
+
+u32 mxr_rec_page(u32 e)
+{
+    return (u32)RECORD(e)[0];
+}
+
+#endif
+
+u32 mxr_rec_flags(u32 t)
+{
+    const struct wish *w = wish_find(mxr_sound(t));
+    return w ? w->flags & (W_WANT | W_LOCKED) : 0u;
+}
+
 int mxr_get(u32 t, u8 *v)                               /* the record's routes into V (MXR_BUF) -> bytes */
 {
     int n = wish_get(mxr_sound(t), WT_MX_ROUTES, v, MXR_BUF);
     return n < 0 ? 0 : n > (int)MXR_BUF ? (int)MXR_BUF & ~3 : n & ~3;
 }
 
-void mxr_put(u32 t, const u8 *v, int n)
+int mxr_put(u32 t, const u8 *v, int n)                 /* -> wish_put's: 0, or < 0 (the record not editable, no room) */
 {
-    wish_put(mxr_sound(t), WT_MX_ROUTES, v, (u32)n);
+    return wish_put(mxr_sound(t), WT_MX_ROUTES, v, (u32)n);
 }
 
 u32 mxr_dest(u32 t, u32 l)
@@ -206,7 +251,7 @@ int mxr_settle(u32 t, u32 l)
     return 0;
 }
 
-/* the routes of the LFOs' shared pool (16): their DESTs and the record's LFO routes (a mark is not a route) */
+/* the routes of the LFOs' shared pool (MXR_POOL, 11): their DESTs and the record's LFO routes (a mark is not a route) */
 u32 mxr_pool(u32 t)
 {
     u8 v[MXR_BUF];
@@ -227,4 +272,251 @@ u32 mxr_count(const u8 *v, int n, int lfo_only)
         if (!mxr_is_mark(v + i))
             c += !lfo_only || (v[i] & ~MXR_MUTED) < 3u;
     return c;
+}
+
+/* --- the edits (2026-12-17): one set of rules for the DEST popup, the routes popup and MATRIX EDIT (mxedit.c) ----------
+ *
+ * The User, 2026-12-17: "one shared set". Before, each popup had its own copy, and the routes popup checked the LFOs'
+ * pool alone: with an LFO's DEST free, routes into the inserts', FILTER 2's or SPREAD's knobs went to the record past
+ * the 8 the frame hears (matrix.c mx_lay). Now every add is checked against the pool (11), the record's LFO routes (8),
+ * an envelope's (4) and the record's (16), as the DEST popup did. Each edit answers a reason (routes.h MXE_*). */
+
+/* -> 0, or why track T's routes cannot be edited from afar now (MATRIX EDIT: a record not read yet, or locked, would
+ * take a first route's change but drop a record route's; the popups edit what they can, as before) */
+u32 mxr_editable(u32 t)
+{
+    u32 f;
+    if (t > 15u || !mxr_sound(t) || mxr_midi(t))
+        return MXE_MIDI;
+    f = mxr_rec_flags(t);
+    return f & W_WANT ? MXE_WANT : f & W_LOCKED ? MXE_LOCKED : MXE_DONE;
+}
+
+static u32 put_why(int r)                               /* wish_put's answer -> a reason */
+{
+    return r >= 0 ? MXE_DONE : r == -2 ? MXE_WANT : r == -3 ? MXE_LOCKED : MXE_ROOM;
+}
+
+static int in_range(u32 d, u32 base, u32 n)
+{
+    return d >= base && d < base + n;
+}
+
+/* destination DEST offered to source SRC on track T -> 0, MXE_DEST or MXE_SELF. What either popup offers: an LFO's
+ * control (1..24) on that LFO's stock DEST list and not its own (dest_pop.c build); a slot 25..100 that is a sound page's
+ * parameter (routes_pop.c why_not) or on the source's list (dest_pop.c: an LFO's, ENV2's MOD SETUP list); an insert
+ * knob its type routes (ins.c ROUTE_OK, MIX always); FILTER 2's places G .. DEL; SPREAD; ENV2's (LFO 4's) knobs, never
+ * from source 4 itself */
+u32 mxr_dest_ok(u32 t, u32 src, u32 dest)
+{
+    u32 e;
+    if (src >= MXR_SRCS || !dest)
+        return MXE_DEST;
+    if (in_range(dest, MXR_E2_DEST, MXR_E2_N))
+        return src == 4u ? MXE_SELF : MXE_DONE;
+    if (in_range(dest, MXR_INS_DEST, MXR_INS_N))
+        return ins_route_ok(t, dest - MXR_INS_DEST) ? MXE_DONE : MXE_DEST;
+    if (in_range(dest, MXR_F2_DEST + 1u, MXR_F2_N - 2u) || dest == MXR_SP_DEST)
+        return MXE_DONE;
+    if (dest > 100u)
+        return MXE_DEST;
+    e = mxr_entry_at(t, dest);
+    if (!e || e == NONE_REC || e == mxr_dest_rec[0] || e == mxr_dest_rec[1] || e == mxr_dest_rec[2])
+        return MXE_DEST;
+    if (dest <= 24u)
+        return src < 3u && (dest - 1u) / 8u != src && mxr_lfo_offers(e, src) ? MXE_DONE : MXE_DEST;
+    return mxr_rec_page(e) < SOUND_PAGES || mxr_lfo_offers(e, src) ? MXE_DONE : MXE_DEST;
+}
+
+/* the route SRC -> DEST on track T: 0 none, 1 the LFO's first route (DEST and DEP), 2 the record's at byte *AT; *MUTED,
+ * *DEP its depth (MXR_NONE when none). The first one found, as both popups always looked */
+int mxr_find(u32 t, u32 src, u32 dest, int *at, int *muted, u32 *dep)
+{
+    u8 v[MXR_BUF];
+    *at = -1;
+    *muted = 0;
+    *dep = MXR_NONE;
+    if (!dest || src >= MXR_SRCS)
+        return 0;
+    if (src < 3u && mxr_dest(t, src) == dest) {
+        *muted = mxr_first_muted(t, src);
+        *dep = mxr_first_dep(t, src);
+        return 1;
+    }
+    int n = mxr_get(t, v);
+    for (int i = 0; i + 4 <= n; i += 4)
+        if (!mxr_is_mark(v + i) && (v[i] & ~MXR_MUTED) == src && v[i + 1] == dest) {
+            *at = i;
+            *muted = (v[i] & MXR_MUTED) != 0;
+            *dep = (u32)v[i + 2] << 8 | v[i + 3];
+            return 2;
+        }
+    return 0;
+}
+
+/* where a new route SRC -> DEST would go: MXR_K_FIRST (an LFO with its DEST free, a slot of the voice row), MXR_K_REC,
+ * or -reason (full, an LFO's control while its DEST is in use, ENV2 into itself). The destination's offer is not
+ * checked here (mxr_dest_ok: the popups list only what they offer) */
+int mxr_add_kind(u32 t, u32 src, u32 dest)
+{
+    u8 v[MXR_BUF];
+    u32 c = 0;
+    if (src >= MXR_SRCS || !dest)
+        return -(int)MXE_DEST;
+    if (src == 4u && in_range(dest, MXR_E2_DEST, MXR_E2_N))
+        return -(int)MXE_SELF;
+    int n = mxr_get(t, v);
+    if (src < 3u) {
+        if (mxr_pool(t) >= MXR_POOL)
+            return -(int)MXE_FULL;
+        if (!mxr_dest(t, src) && dest <= 100u)
+            return MXR_K_FIRST;
+        if (mxr_ctrl_slot(dest))
+            return -(int)MXE_CTRL;
+        if (mxr_count(v, n, 1) >= MXR_LFO)
+            return -(int)MXE_FULL;
+    } else {
+        if (dest <= 24u)
+            return -(int)MXE_DEST;                      /* the record never routes into an LFO's controls */
+        for (int i = 0; i + 4 <= n; i += 4)
+            c += !mxr_is_mark(v + i) && (v[i] & ~MXR_MUTED) == src;
+        if (c >= MXR_ENV)
+            return -(int)MXE_FULL;
+    }
+    if (mxr_count(v, n, 0) >= MXR_ROUTES || n + 4 > (int)MXR_BUF)
+        return -(int)MXE_FULL;
+    return MXR_K_REC;
+}
+
+static void settle_lfo(u32 t, u32 src)                  /* an LFO whose DEST is free takes its next route there */
+{
+    if (src < 3u)
+        mxr_settle(t, src);
+}
+
+/* a new route SRC -> DEST at depth DEP (not MXR_NONE): an LFO's first route when its DEST is free (DEST and DEP, no mark
+ * left from before: a stock unit plays it), else the record's, at its end */
+u32 mxr_add(u32 t, u32 src, u32 dest, u32 dep)
+{
+    u8 v[MXR_BUF + 4];
+    int at, muted, k;
+    u32 d, why;
+    if (mxr_midi(t))
+        return MXE_MIDI;
+    if (dep == MXR_NONE)
+        return MXE_NOROUTE;                             /* a route at no depth is none */
+    if (dep > MXR_DEP_TOP)
+        dep = MXR_DEP_TOP;
+    if (mxr_find(t, src, dest, &at, &muted, &d))
+        return MXE_EXISTS;
+    if ((k = mxr_add_kind(t, src, dest)) < 0)
+        return (u32)-k;
+    if (k == MXR_K_FIRST) {
+        mxr_mute_first(t, src, 0);
+        mxr_first_set(t, src, dep);
+        mxr_stock_set(t, mxr_dest_rec[src], dest << 8);
+        return MXE_DONE;
+    }
+    int n = mxr_get(t, v);
+    v[n] = (u8)src;
+    v[n + 1] = (u8)dest;
+    v[n + 2] = (u8)(dep >> 8);
+    v[n + 3] = (u8)dep;
+    if ((why = put_why(mxr_put(t, v, n + 4))) != 0)
+        return why;
+    settle_lfo(t, src);
+    return MXE_DONE;
+}
+
+/* the route's depth set to DEP; MXR_NONE removes it at once (the popups' knob turned to 0). A muted route stays muted */
+u32 mxr_depth(u32 t, u32 src, u32 dest, u32 dep)
+{
+    u8 v[MXR_BUF];
+    int at, muted, where;
+    u32 d, why;
+    if (mxr_midi(t))
+        return MXE_MIDI;
+    if (dep > MXR_DEP_TOP)
+        dep = MXR_DEP_TOP;
+    where = mxr_find(t, src, dest, &at, &muted, &d);
+    if (!where)
+        return MXE_NOROUTE;
+    if (where == 1) {
+        if (dep == MXR_NONE)
+            mxr_drop_first(t, src);
+        else
+            mxr_first_set(t, src, dep);
+    } else {
+        int n = mxr_get(t, v);
+        if (dep == MXR_NONE)
+            n = mxr_drop(v, n, at);
+        else {
+            v[at + 2] = (u8)(dep >> 8);
+            v[at + 3] = (u8)dep;
+        }
+        if ((why = put_why(mxr_put(t, v, n))) != 0)
+            return why;
+    }
+    settle_lfo(t, src);
+    return MXE_DONE;
+}
+
+/* a popup's knob or YES: the route's depth, or (none yet, DEP not 0) a new route */
+u32 mxr_turn(u32 t, u32 src, u32 dest, u32 dep)
+{
+    int at, muted;
+    u32 d;
+    if (mxr_find(t, src, dest, &at, &muted, &d))
+        return mxr_depth(t, src, dest, dep);
+    return dep == MXR_NONE ? MXE_NOROUTE : mxr_add(t, src, dest, dep);
+}
+
+/* the route muted (ON) or not: a record route's MUTED, a first route's mark (DEST and DEP kept). A record route at
+ * depth none is none (the routes popup's rule). *CHANGED 1 when something changed */
+u32 mxr_mute(u32 t, u32 src, u32 dest, int on, int *changed)
+{
+    u8 v[MXR_BUF];
+    int at, muted, where;
+    u32 d, why;
+    *changed = 0;
+    if (mxr_midi(t))
+        return MXE_MIDI;
+    where = mxr_find(t, src, dest, &at, &muted, &d);
+    if (!where || (where == 2 && d == MXR_NONE))      /* (a DEST at no depth is still the first route: the DEST popup
+                                                         * lists it, and mutes it) */
+        return MXE_NOROUTE;
+    if (where == 1) {
+        int r = mxr_mute_first(t, src, on);
+        if (r < 0)
+            return MXE_NOMUTE;
+        *changed = r > 0;
+    } else if (muted != !!on) {
+        int n = mxr_get(t, v);
+        v[at] = (u8)(on ? v[at] | MXR_MUTED : v[at] & ~MXR_MUTED);
+        if ((why = put_why(mxr_put(t, v, n))) != 0)
+            return why;
+        *changed = 1;
+    }
+    settle_lfo(t, src);
+    return MXE_DONE;
+}
+
+/* the route deleted: a first route as routes.c drops it (its next route of the record takes DEST and DEP; DEP and its
+ * p-locks, the LFO's attenuverter, kept), a record route dropped */
+u32 mxr_remove(u32 t, u32 src, u32 dest)
+{
+    u8 v[MXR_BUF];
+    int at, muted, where;
+    u32 d, why;
+    if (mxr_midi(t))
+        return MXE_MIDI;
+    where = mxr_find(t, src, dest, &at, &muted, &d);
+    if (!where)
+        return MXE_NOROUTE;
+    if (where == 1)
+        mxr_drop_first(t, src);
+    else if ((why = put_why(mxr_put(t, v, mxr_drop(v, mxr_get(t, v), at)))) != 0)
+        return why;
+    settle_lfo(t, src);
+    return MXE_DONE;
 }

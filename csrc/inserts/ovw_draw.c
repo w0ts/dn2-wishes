@@ -246,7 +246,7 @@ static void layout(void *c, const char *left, const char *right, const struct ce
 /* -- the five overviews' cells ------------------------------------------------------------------------------------ */
 
 static const char *const NAME3[] = {"", "FUZ", "TAP", "FLD", "CHO", "WID", "HRM", "FDN", "XDL", "SUB", "DST", "GAT",
-                                    "RNG", "JUN"};   /* by type number (ins.c NAME); dnfw.inserts.overview.NAME3 */
+                                    "RNG", "JUN", "RCT", "FLG", "FLT"};   /* by type number (ins.c NAME); dnfw.inserts.overview.NAME3 */
 /* the filter machines by sound+0xDF (dnfw.overviews.FILTER3) */
 static const char *const FILTER3[] = {"MLT", "LP4", "EQ", "CB-", "LEG", "CB+", "", "SVF", "LAD", "OTA", "DIO", "M20"};
 
@@ -311,19 +311,18 @@ static void syn_view(void *c, struct cell (*cells)[2])
 
 static void flt_view(void *c, struct cell (*cells)[2])
 {
-    extern const char *wr_ovw_flt2(int t);   /* page.c: ANALOG 2's own FLT2, 0 on any other machine */
     for (int t = 0; t < 16; t++) {
+        cells[t][1].kind = C_DOT;               /* (the User, 2026-11-18: a dot, not BW; ANALOG 2's own FLT2 there until
+                                                 * 2026-12-20, when its own filter went) */
+        cells[t][1].s = "";
         if (no_sound(t)) {
-            cells[t][0].kind = cells[t][1].kind = C_DOT;
+            cells[t][0].kind = C_DOT;
             continue;
         }
         int f = SOUND(t)[0xDF];
         const char *a = f < (int)(sizeof FILTER3 / sizeof FILTER3[0]) ? FILTER3[f] : "";
-        const char *b = wr_ovw_flt2(t);
         cells[t][0].kind = *a ? C_LIT : C_DOT;
         cells[t][0].s = a;
-        cells[t][1].kind = b ? C_PLAIN : C_DOT;   /* (the User, 2026-11-18: a dot, not BW, on every other machine) */
-        cells[t][1].s = b;
     }
     layout(c, "FILTERS", "", (const struct cell (*)[2])cells);
 }

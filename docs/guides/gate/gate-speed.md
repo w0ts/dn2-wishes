@@ -261,6 +261,31 @@ line compared, text and details, part by part; s2 against s2a + s2b + s2c, b's l
   each part, a process of its own, reports its own failures and its own guard trap: a and b EQUAL, e's lines begin
   with the one process's two and go on. No part passed in the split; the split shows more failures, never fewer.
 
+## 2026-12-18: the loader's cases and the recall's parts are steps of their own
+
+`loader` ran 17 cases one after another, about 11 hours on the server (the sum below), so it alone set the length of a parallel clearing.
+Each case is a step now (`loader-empty` ... `loader-wide`, `ship_gate.py` `LOADER_STEPS`). A case shares nothing with the
+others but the reference blocks, which each step makes for itself, and those only as far as the case reads them
+(`sharc_loader_step.py --only CASE --own-refs`). `test/test_gate_loader_steps.py` holds the list of steps to the script's
+list of cases, so a new case cannot be left out. The recall is six steps (`RECALL_STEPS`), each with the parts it names.
+
+Measured on the server (2026-12-18, build 1d42ad7d, up to eight side by side, other sessions' runs beside them, load 14 to
+31 of 50 CPUs), one CPU and at most 2.41 GiB each. All 17 together took 6,148 s; `loader-copy` alone is 6,142 s of it, so it
+is the one to split next if the loader must be faster.
+
+| step | s | | step | s | | step | s |
+|---|---|---|---|---|---|---|---|
+| loader-empty | 3764 | | loader-areas | 2571 | | loader-badhdr | 1348 |
+| loader-filtuse | 3759 | | loader-hostile | 2536 | | loader-pick | 978 |
+| loader-badsum | 3603 | | loader-wide | 2162 | | loader-stale | 972 |
+| loader-rests | 3546 | | loader-switch | 1919 | | loader-restart | 275 |
+| loader-moved | 1905 | | loader-insuse | 1846 | | loader-bootbad | 256 |
+| loader-patch | 1834 | | recall-ask | 3039 | | recall-live | 2467 |
+| recall-bad | 1667 | | recall-new | 1112 | | recall-wide | 1329 |
+| recall | 796 | | | | | | |
+
+`scripts/sandbox_crash.sh BUILD.syx --units NAME,...` takes any step of the gate since then, not the crash steps alone.
+
 ## 2026-12-19: the final run repeats nothing it already knows
 
 1.1.1's first gate (bb68d02d) took about 8 hours: every step alone, then a final run of about 4 hours of its own. Two
@@ -276,3 +301,19 @@ steps made up 3.7 hours of that final run, both repeated although nothing they r
   `$DNFW_GATE_UNIT_JOBS` sets the number (default 2). It is part of the reuse key.
 
 The controls are in `test/test_gate_known_failure.py`.
+
+## 2026-12-22: `fuzz` needs THIS build's ui800M snapshot (a stale one fails it falsely)
+
+`fuzz` (and every other step that reads `ui800M-v014.snap` from the snapshot folder) starts from a snapshot that booted
+the build itself (`scripts/emu_install_snapshot.py` from `boot400M.snap`, saved at 800,000,000 instructions, with the
+build's MAIN OS section beside it as `ui800M-v014.snap.section_3_MAIN_OS.bin`). Its RAM holds that build's own state:
+our C chunk's RAM blocks (the moving controls' cells, the pages' pointers) are laid out for that build's code. Run
+with another build's snapshot, the fuzz fails in our code although nothing is wrong. Measured on the sandbox: the
+cfcpu build 838595ed with speed20 49909a91's snapshot FAILS arpnote, seed 3 and seed 7, with exactly the faults an
+agent had reported as a crash (`line_at` in csrc/modulation/moving.c, pc 0x46aafa50 read-unmapped and 0x46aafa6a
+write-unmapped, and stock's 0x4002f184 reading 0xffffffff); the same build with its own fresh snapshot passes 3/3,
+as do speed20 49909a91 and up115 6de6d577 each with their own. So: a hand-made bench run (a `scratch` script calling
+`ship_gate.py --only ... fuzz` in a copied snapshot folder) makes the build's snapshot first, for that exact file,
+every time the build changes, as `scripts/sandbox_crash.sh` does (or passes `--snap` a folder made for that file).
+Before trusting a fuzz failure, check that `ui800M-v014.snap.section_3_MAIN_OS.bin` is byte-identical to the MAIN OS
+section exported from the build under test (`scripts/export_sections_for_digikit.py BUILD.syx -o DIR`).

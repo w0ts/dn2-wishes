@@ -1,4 +1,5 @@
-"""Write the sample machines' SHARC source, csrc/waverider/sharc/smp.asm (docs/design/sampling/sampler.md).
+"""Write the sample machines' SHARC source, csrc/waverider/sharc/smp.asm (docs/design/sampling/sampler.md), with
+pvmix.asm and (2.0) rift.asm, the RIFT walk (dnfw.rift.walk).
 
     python scripts/gen_smp_asm.py [--no-resolve]
 
@@ -28,7 +29,7 @@ OUT = ROOT / "csrc" / "waverider" / "sharc" / "smp.asm"
 
 
 def build() -> str:
-    return P.program(SL.layout(), dsp.INS_SW)      # entered from PERC's tail; on to the inserts, then PING (v0.26: RESONATOR and CZ gone)
+    return P.program(SL.layout(), dsp.RIFT_SW)     # entered from PERC's tail; on to the RIFT walk (2.0), then the inserts
 
 
 def main(argv=None) -> int:
@@ -47,9 +48,33 @@ def main(argv=None) -> int:
         with tempfile.TemporaryDirectory() as tmp:
             pv, _be, _offs = R.resolve(pv, dsp.PVMIX_SW, pathlib.Path(tmp))
     (OUT.parent / "pvmix.asm").write_text(pv, encoding="utf-8", newline="\n")
-    n = sum(1 for ln in text.splitlines() if ln.startswith("      ") and not ln.strip().startswith("//"))
+    from dnfw.rift import walk as RW           # 2.0 (the rift lamps): the RIFT walk, its own span, on to the inserts
+    rf = RW.program(dsp.INS_SW)
+    if not a.no_resolve:
+        with tempfile.TemporaryDirectory() as tmp:
+            rf, _be, _offs = R.resolve(rf, dsp.RIFT_SW, pathlib.Path(tmp))
+    (OUT.parent / "rift.asm").write_text(rf, encoding="utf-8", newline="\n")
+    rift_units(not a.no_resolve)
+    n =sum(1 for ln in text.splitlines() if ln.startswith("      ") and not ln.strip().startswith("//"))
     print(f"wrote {OUT.relative_to(ROOT)}: {n} instructions")
     return 0
+
+
+def rift_units(resolve: bool) -> None:
+    """(2.0, the rift lamps) each RIFT genie's unit (dnfw.waverider.loader RIFT_UNITS: dnfw.rift.genie UNITS, its areas at
+    their link windows), resolved at its library place: u_<slug>.asm. gen_loader.py assembles it with the other units"""
+    from dnfw.rift import genie as GN
+    from dnfw.waverider import loader as LD
+    for name in LD.RIFT_UNITS:
+        unit = GN.UNITS[name]()
+        text = unit.text
+        if resolve:
+            import sharc_resolve_jumps as R  # noqa: PLC0415  (selas)
+            sw = LD.ddr_sw(LD.unit_place(LD.unit_index(name)))
+            with tempfile.TemporaryDirectory() as tmp:
+                text, be, _offs = R.resolve(text, sw, pathlib.Path(tmp))
+            print(f"{LD.span_name(name)}: {len(be)} bytes at sw {sw:#x}")
+        (OUT.parent / f"{LD.span_name(name)}.asm").write_text(text, encoding="utf-8", newline="\n")
 
 
 if __name__ == "__main__":

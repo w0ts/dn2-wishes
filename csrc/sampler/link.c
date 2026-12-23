@@ -76,6 +76,7 @@ typedef unsigned int u32;
 typedef unsigned short u16;
 typedef unsigned char u8;
 #include "banks.h"                              /* v0.65: global slots, banks B..D's pages */
+#include "slice_select.h"
 
 #define SYSEX_SEND ((int (*)(const u8 *, u32, void *, u32))0x401236D2u)  /* (buf, len, abort*, port) */
 #define PORT_USB 2
@@ -91,7 +92,8 @@ typedef unsigned char u8;
  * is room, and into any slot (rec.c's DEST): a directory entry whose frames lie there is a
  * recording, kept on the +Drive and kept when the host tool sends a new image. Yours are
  * below it and above it, to POOL_BYTES (400 MB): the host tool skips the recordings' area. */
-#define REC_BYTES (BANK_AREA - REC_OFFSET)        /* v0.23: the slice area follows; v0.26: the tables first; v0.65: banks B..D's pages */
+#define REC_BYTES (LIB_AREA - REC_OFFSET)         /* v0.23: the slice area follows; v0.26: the tables first; v0.65: banks B..D's pages;
+                                                   * 2026-12-20: the lamps' library store (LIB_AREA, below bank B's page) */
 /* v0.65: K is a global slot (banks.h): bank A's are DIR's, as before */
 #define ENTRY(k) (page_of(G_BANK(k)) + 8u + 16u * G_SLOT(k))
 #define NAME(k) (page_of(G_BANK(k)) + NAMES_OFFSET + NAME_BYTES * G_SLOT(k))
@@ -125,7 +127,14 @@ _Static_assert(SMP_MIRROR_BYTES >= 0x10000u + 3u * 0x10000u, "the stages fit in 
 #define STORE_MAGIC 0x444E3251u                                     /* 'DN2Q' (v0.16) */
 #define BANKS_MAGIC 0x314B4E42u                                     /* 'BNK1' (v0.65): words 5..9 of the header */
 #define RQ_MAX 600
-#define TX_MAX 192                              /* 2026-11-11: 160-byte replies (the test channel's SCREEN chunks) */
+/* 2026-11-11: 160-byte replies (the test channel's SCREEN chunks). 2026-12-20 (KIT / PRESET STORE wire 2, kitcmd.c LINK_RP):
+ * LIST pages of 99 presets, 1,990 B. The limit is stock's USB IN ring, not SYSEX_SEND (it sends any length, 144 B a transfer
+ * descriptor): 4,091 B of 4-byte USB MIDI events, 3 SysEx bytes each; a reply as long as this one leaves 1,024 B of it
+ * free, the headroom live control's pushes leave stock's own senders (live.c USB_HEADROOM). A reply that does not fit
+ * the ring's room at that moment is left out (usbbox.c ubx_send_ok), and the host asks again */
+#define RP_MAX 1992u
+#define TX_MAX (6u + RP_MAX + (RP_MAX + 6u) / 7u + 1u)
+_Static_assert((TX_MAX + 2u) / 3u * 4u <= 4091u - 1024u, "the longest reply leaves stock's senders 1,024 B of the ring");
 
 #define CHUNK 0x10000u                          /* 64 KB */
 #define CHUNK_WORDS (CHUNK / 4u)
@@ -199,9 +208,10 @@ int smp_bank_live(int b)
     if (b < 0 || b >= BANK_N || smp_bank_blocked || !smp_dir_ok)
         return 0;
     /* nor while another project's list names frames there (an older firmware's recording):
-     * the pages are never written over them (pools.c's reserved extents) */
-    extern u32 smp_pl_clash(u32 lo, u32 hi);
-    if (smp_pl_clash(BANK_AREA, TABLE_AREA))
+     * the pages are never written over them (pools.c's reserved extents; smp_pl_banks_clash: that question's answer,
+     * kept while the extents are the same, 2026-12-17) */
+    extern int smp_pl_banks_clash(void);
+    if (smp_pl_banks_clash())
         return 0;
     const u8 *p = BPAGE(b);
     return ((u32)p[0] | (u32)p[1] << 8 | (u32)p[2] << 16 | (u32)p[3] << 24) == BANK_MAGIC;
@@ -221,8 +231,7 @@ static u8 *ram_of(u32 off)
 static u8 rq[RQ_MAX] __attribute__((section(".data")));
 /* v0.40: the longest reply, LIST's four entries, is 132 bytes (4 + 4 + 4 x 31): rp was 96 and
  * LIST ran on into rq (read before, so harmless, but never meant). Packed, 132 fits TX_MAX */
-static u8 rp[160] __attribute__((section(".data")));   /* 2026-11-11: 160, the test channel's (devtest.c) */
-_Static_assert(6u + 160u + (160u + 6u) / 7u + 1u <= TX_MAX, "the longest reply packs into tx");
+static u8 rp[RP_MAX] __attribute__((section(".data")));   /* 2026-11-11: 160, the test channel's (devtest.c); RP_MAX above */
 static u8 tx[TX_MAX] __attribute__((section(".data")));
 #ifdef WR_SEC_LINK_HDR                                  /* stock's block read fills it by DMA: outside the C chunk (pages.py DMA_SEC, 2026-12-12); one sector */
 static u32 *const hdr = (u32 *)WR_SEC_LINK_HDR;
@@ -554,7 +563,7 @@ _Static_assert(4u + 2u * RX_WORDS == 252u, "stocklink: a sent packet fills TDM s
 
 void smp_tdm(u32 h)
 {
-    periods++;
+    periods++;                                  /* (2.0 load on use plans in the UI pass, lou.c lou_poll: 2026-12-15, the click) */
     extern void scope_tap(u32 h);
     scope_tap(h);                               /* the oscilloscope (csrc/scope): reads only */
     u32 cw[CMD_WORDS];
@@ -681,6 +690,15 @@ void smp_tdm(u32 h)
     if (!is_cmd && !ins_left && !fxp_left && !tpg_left && !lvw_left && !asw_left && !f2_left && !mbx_left && smp_tables == 2
         && mbx_take(mbx_w))
         mbx_left = INS_REPEAT;
+    /* (2.0 load on use, csrc/sampler/lou.c) its request page, 4 + 2 m words at LOU_REQ_OFF (wr_ld reads it every block
+     * and acts on a seq once): INS_REPEAT times (a lost packet: the next ones; no answer in 1 s: lou.c asks again) */
+    extern u32 lou_take(const u32 **w);
+    extern u32 lou_left;                        /* (lou.c's: it plans nothing while the last page still goes out) */
+    static u32 lou_n __attribute__((section(".data"))) = 0;
+    static const u32 *lou_w __attribute__((section(".data"))) = 0;
+    if (!is_cmd && !ins_left && !fxp_left && !tpg_left && !lvw_left && !asw_left && !f2_left && !mbx_left && !lou_left
+        && smp_tables == 2 && (lou_n = lou_take(&lou_w)) != 0u)
+        lou_left = INS_REPEAT;
     /* (2026-11-16..17 the TDM link sent PARA's chord rows here; since 2026-11-17 they ride in each voice's own frame
      * words, csrc/para/one.c pv_out: the link's row came a period or more after the voice's note-on) */
     int is_ins = ins_left;
@@ -692,14 +710,17 @@ void smp_tdm(u32 h)
     int is_asw = !is_cmd && !is_ins && !is_fxp && !is_tpg && !is_lvw && asw_left;
     int is_f2 = !is_cmd && !is_ins && !is_fxp && !is_tpg && !is_lvw && !is_asw && f2_left;
     int is_mbx = !is_cmd && !is_ins && !is_fxp && !is_tpg && !is_lvw && !is_asw && !is_f2 && mbx_left;
-    int is_blank = !is_cmd && !is_ins && !is_fxp && !is_tpg && !is_lvw && !is_asw && !is_f2 && !is_mbx && blank_left;
+    int is_lou = !is_cmd && !is_ins && !is_fxp && !is_tpg && !is_lvw && !is_asw && !is_f2 && !is_mbx && lou_left;
+    int is_blank = !is_cmd && !is_ins && !is_fxp && !is_tpg && !is_lvw && !is_asw && !is_f2 && !is_mbx && !is_lou
+                   && blank_left;
     if (is_rt)
         for (int j = 0; j < CMD_WORDS; j++)
             cw[j] = rt_cw[j];
     else if (is_cmd)                            /* a command first: the command block's words */
         for (int j = 0; j < CMD_WORDS; j++)
             cw[j] = cmdq[cmd_tail % CMDQ][j];
-    if (is_cmd || is_ins || is_fxp || is_tpg || is_lvw || is_asw || is_f2 || is_mbx || is_blank || (job_data && job_fast_next < job_n)) {
+    if (is_cmd || is_ins || is_fxp || is_tpg || is_lvw || is_asw || is_f2 || is_mbx || is_lou || is_blank
+        || (job_data && job_fast_next < job_n)) {
         volatile u32 *t = TDM_TX(h);
         u32 k = job_fast_next, n = job_n - k, off = job_base + k;
         if (is_cmd) {
@@ -734,6 +755,10 @@ void smp_tdm(u32 h)
             k = 0;
             n = 2;
             off = MBX_POOL_OFF / 4u;
+        } else if (is_lou) {
+            k = 0;
+            n = lou_n;
+            off = LOU_REQ_OFF / 4u;
         } else if (is_blank) {
             u32 at = (BLANK_PACKETS - blank_left) * RX_WORDS;
             k = 0;
@@ -754,7 +779,7 @@ void smp_tdm(u32 h)
              * same stores in the same order, the same sum */
             extern u32 tdm_units(volatile u32 *q, const u32 *src, u32 nn, const u8 *job, u32 sum, u32 tag);
             const u32 *src = is_cmd ? cw : is_ins ? ins_w : is_fxp ? fxp_w : is_tpg ? tpg_w : is_lvw ? &lvw_w
-                             : is_asw ? &asw_w : is_f2 ? (f2_left == 2u ? f2_w + F2_HDR_WORDS : f2_w) : is_mbx ? mbx_w : 0;
+                             : is_asw ? &asw_w : is_f2 ? (f2_left == 2u ? f2_w + F2_HDR_WORDS : f2_w) : is_mbx ? mbx_w : is_lou ? lou_w : 0;
             u32 nn = is_blank ? 0u : n < RX_WORDS ? n : RX_WORDS;
             sum = tdm_units(t + 8 + 4, src, nn, src || !nn ? (const u8 *)0 : job_data + 4u * k, sum,
                             (u32)TDM_TAG << 16);
@@ -780,6 +805,8 @@ void smp_tdm(u32 h)
             f2_sent++;
         } else if (is_mbx) {
             mbx_left--;
+        } else if (is_lou) {
+            lou_left--;
         } else if (is_blank) {
             blank_left--;
             smp_blank_sent++;
@@ -853,6 +880,10 @@ void smp_tdm(u32 h)
     }
     if (v[0] == MBX_MAGIC) {                    /* 2026-11-28: the answer to the debug monitor's DSP peek (csrc/devtest/monitor.c) */
         extern void mbx_in(const u16 *u);
+        if ((v[1] & 0xF000u) == LD_OUT_TAG) {   /* (2.0 load on use) wr_ld's page: its answer (csrc/sampler/lou.c) */
+            extern void lou_in(const u16 *u);
+            lou_in(v + 1);
+        }
         mbx_in(v + 1);
         return;
     }
@@ -1185,7 +1216,7 @@ static u16 st[16] __attribute__((section(".data")));
  * the count, so the page can name the slots, and nothing points at frames not yet there);
  * then each used slot's frames, the recorder's included, and at once that slot's entry,
  * so a slot plays as soon as it is in; last the whole directory page again. -> 0 when done */
-enum { K_BLANK, K_FRAMES, K_ENTRY, K_FULL, K_AREA, K_TABLES, K_READY, K_PREVIEW, K_HEAD };
+enum { K_BLANK, K_FRAMES, K_ENTRY, K_FULL, K_AREA, K_TABLES, K_READY, K_PREVIEW, K_HEAD, K_LIB };
 /* v0.38 (the testers' "new samples are silent until a restart"): the DSP plays a slot below
  * REC_FIRST only if it is below the directory's count (word 1; dnfw.sampler.program.start),
  * and only the whole page (BLANK, FULL: a power-on or a project's load) carried the count.
@@ -1234,12 +1265,24 @@ static u32 low_bit(u32 m)
 #define TBL ((const u8 *)TABLE_LOAD)
 int smp_tables __attribute__((section(".data"))) = 0;   /* 0 not yet, 1 sending, 2 sent, -1 none */
 static u32 tbl_sum __attribute__((section(".data"))) = 0;   /* the shipped bytes' checksum, sent in READY */
+extern u32 smp_lamps_lib;                       /* 2.0 lamps (lamps.c): the library's bytes, sent right after the tables */
+/* (2026-12-20, plugins.md 3.7) into its own store (LIB_AREA, K_LIB), each piece rebuilt from the lamps' files */
+extern int smp_lamps_lib_get(u32 off, u32 n, u8 *dst);
+u32 smp_lamps_lib_bad __attribute__((section(".data"))) = 0;   /* pieces a lamp's file did not read back for (PEEK) */
+extern int smp_lamps_ring;                      /* lamps.c: the ring is taken (PROFILE START refused until smp_tables 2) */
+_Static_assert(LIB_AREA % 512u == 0 && LIB_STORE % 512u == 0 && LIB_AREA + LIB_STORE == BANK_AREA, "the lamps' store");
 static u32 tbl_bytes(void)
 {
     if (le32(TBL) != TABLE_MAGIC)
         return 0;
     u32 n = (le32(TBL + 4) + 511u) & ~511u;
     return n && n <= TABLE_ROOM - 512u ? n : 0;
+}
+
+static u32 lib_bytes(void)                      /* the library's bytes as sent: whole sectors, within its store */
+{
+    u32 n = (smp_lamps_lib + 511u) & ~511u;
+    return n <= LIB_STORE ? n : 0;
 }
 
 
@@ -1377,24 +1420,23 @@ static int bad(u32 k) { return k < (u32)SMP_ALL && (pl_bad[k >> 5] >> (k & 31) &
  * found by its LIBID, into the pool's own room, its entry as it was but for the address. Until
  * then it stays bad: every directory page sent to the DSP blanks its entry (silent, never wrong),
  * and its list keeps naming it, so a project left before its samples came back loses nothing.
- * Bank A's slots below the recorder's only; a recording, a slot with no library identity, or
+ * Bank A's slots below the recorder's and (2026-12-18, csrc/recall: a recall on another DN2) banks B..D's; a recording, a slot with no library identity, or
  * one with a slice table after its frames is emptied as before. smp_pl_reload 0: none of this
  * (the gate's control) */
 int smp_pl_reload __attribute__((section(".data"))) = 1;
-static u32 bk_m[4] __attribute__((section(".data"))) = {0, 0, 0, 0};    /* slots to come back (their entries kept) */
+static u32 bk_m[SMP_ALL / 32] __attribute__((section(".data"))) = {0};    /* slots to come back (their entries kept) */
 static u32 bk_gen __attribute__((section(".data"))) = 1;               /* a load voids the queue */
 u32 smp_bk_queued __attribute__((section(".data"))) = 0;               /* the gate reads these */
 u32 smp_bk_back __attribute__((section(".data"))) = 0;
 u32 smp_bk_lost __attribute__((section(".data"))) = 0;
 u32 smp_bk_why __attribute__((section(".data"))) = 0;                 /* the last let go's reason (the gate's notes) */
-_Static_assert(REC_FIRST <= 128, "bk_m covers bank A");
 static u32 lib_id(u32 sum, u32 addr);
 
-static int bk_on(u32 k) { return k < (u32)REC_FIRST && (bk_m[k >> 5] >> (k & 31) & 1u); }
+static int bk_on(u32 k) { return k < (u32)SMP_ALL && (bk_m[k >> 5] >> (k & 31) & 1u); }
 
 static void bk_queue(int k)
 {
-    if (!smp_pl_reload || k < 0 || k >= REC_FIRST || is_recording((u32)k))
+    if (!smp_pl_reload || k < 0 || k >= SMP_ALL || (k >= REC_FIRST && !G_BANK(k)) || is_recording((u32)k))
         return;
     const u8 *e = ENTRY(k);
     u32 id = le32(LIBID(k)), ns;
@@ -1409,8 +1451,9 @@ static void bk_queue(int k)
 int smp_bk_pending(void)
 {
     int n = 0;
-    for (u32 k = 0; k < (u32)REC_FIRST; k++)
-        n += bk_on(k);
+    for (u32 j = 0; j < SMP_ALL / 32; j++)      /* (asked every UI pass: a word without one costs nothing) */
+        for (u32 m = bk_m[j]; m; m &= m - 1u)
+            n++;
     return n;
 }
 
@@ -1459,6 +1502,8 @@ static int slot_range(u32 k)
         return 0;
     if (lo < TABLE_AREA + TABLE_ROOM && lo + bytes > TABLE_AREA)
         return 0;                                           /* v0.26: over the tables (an old recording) */
+    if (lo < LIB_AREA + LIB_STORE && lo + bytes > LIB_AREA)
+        return 0;                                           /* 2026-12-20: over the lamps' store (an old recording) */
     l_kind = K_FRAMES;
     l_off = lo & ~511u;
     l_end = (lo + bytes + 511u) & ~511u;
@@ -1490,13 +1535,19 @@ static int slot_range(u32 k)
 
 static int next_range(void)
 {
-    if (smp_tables == 1 && l_kind != K_TABLES && l_kind != K_READY) {
+    if (smp_tables == 1 && l_kind != K_TABLES && l_kind != K_LIB && l_kind != K_READY) {
         l_kind = K_TABLES;
         l_off = TABLE_AREA;
         l_end = TABLE_AREA + tbl_bytes();
         return 1;
     }
-    if (smp_tables == 1 && l_kind == K_TABLES) {
+    if (smp_tables == 1 && l_kind == K_TABLES && lib_bytes()) {   /* 2026-12-20: then the lamps' library, into its store */
+        l_kind = K_LIB;
+        l_off = LIB_AREA;
+        l_end = LIB_AREA + lib_bytes();
+        return 1;
+    }
+    if (smp_tables == 1 && (l_kind == K_TABLES || l_kind == K_LIB)) {
         l_kind = K_READY;
         l_off = TABLE_READY;
         l_end = TABLE_READY + 512u;
@@ -1732,9 +1783,12 @@ void smp_load(void)                             /* load (again) whatever the ima
     dir_ok = smp_hi != 0;
     meta_read();
     if (smp_tables == 0) {                      /* v0.26: the tables, once, first */
+        extern void smp_lamps_build(u32 key);   /* 2.0 lamps: their DSP units after the tables, sent with them; READY's */
+        u32 key = le32(TBL) == TABLE_MAGIC && le32(TBL + 4) <= TABLE_ROOM - 512u ? checksum(TBL + 8, le32(TBL + 4)) : 0;
+        smp_lamps_build(key);                   /* sum stays the tables' own (the base's key), the library has its own */
         smp_tables = tbl_bytes() ? 1 : -1;
         if (smp_tables == 1)                    /* 2026-11-12: READY's second word (dnfw.sampler.machines TABLE_SUM_AT) */
-            tbl_sum = checksum(TBL + 8, le32(TBL + 4));
+            tbl_sum = key;
     }
     if (!dir_ok && smp_tables != 1) {
         smp_lstate = L_IDLE;
@@ -1764,7 +1818,7 @@ void smp_load(void)                             /* load (again) whatever the ima
     area_m = 0;
     for (u32 k = 0; k < SMP_ALL / 32; k++)      /* v0.38: this load finds its own */
         pl_bad[k] = 0;
-    for (u32 k = 0; k < 4; k++)                 /* v0.92: and its own samples to come back */
+    for (u32 k = 0; k < SMP_ALL / 32; k++)      /* v0.92: and its own samples to come back */
         bk_m[k] = 0;
     bk_gen++;
     l_again = l_again_due = -1;                 /* v0.92: each load reads again for itself */
@@ -1797,14 +1851,59 @@ int smp_pv_state __attribute__((section(".data"))) = 0;  /* 0 none, 1 asked, 2 l
 static int lpv_k __attribute__((section(".data"))) = -1;
 static u32 lpv_off __attribute__((section(".data"))) = 0;
 
+#if WR_STOREPROBE
+/* 2.0's store probe (a test build; dnfw.waverider.storeprobe, docs/design/dsp-load/store-probe.md): 86 STORE PROBE moves
+ * BYTES into a free stretch of the DSP's pool over the link as a load does (K_PROBE: CHUNK pieces, each VERIFYed), from
+ * the ColdFire's RAM (its tables: route b) or from a +Drive library entry (route c), and keeps the link periods, the
+ * +Drive's read ticks (DTCN0, 132 MHz) and the guard's counts (csrc/meter/skips.c) before and after */
+#define K_PROBE (K_LIB + 1)
+#define SP_DTCN0 (*(volatile u32 *)0xFC07000Cu)
+enum { SP_IDLE, SP_ASKED, SP_RUNNING, SP_DONE, SP_FAILED, SP_NOROOM };
+static int sp_state __attribute__((section(".data"))) = SP_IDLE;
+static u32 sp_src __attribute__((section(".data"))) = 0;          /* 1 RAM, 2 +Drive */
+static int sp_k __attribute__((section(".data"))) = -1;
+static u32 sp_bytes __attribute__((section(".data"))) = 0;
+static u32 sp_off __attribute__((section(".data"))) = 0;
+static u32 sp_p0 __attribute__((section(".data"))) = 0, sp_p1 __attribute__((section(".data"))) = 0;   /* periods */
+static u32 sp_c0 __attribute__((section(".data"))) = 0, sp_c1 __attribute__((section(".data"))) = 0;   /* DTCN0 */
+static u32 sp_read __attribute__((section(".data"))) = 0;         /* DTCN0 ticks inside smp_lib_read */
+static u32 sp_reads __attribute__((section(".data"))) = 0;
+static u32 sp_retry0 __attribute__((section(".data"))) = 0, sp_retries __attribute__((section(".data"))) = 0;
+static u32 sp_skc[2][4] __attribute__((section(".data"))) = {{0}};  /* before, after: notes, cuts, blocks out, wipes */
+void put32(u8 *p, u32 v);
+
+static void sp_counts(u32 *c)
+{
+    extern u32 skc_notes, skc_cuts, skc_ins_blocks, skc_wipes;
+    c[0] = skc_notes;
+    c[1] = skc_cuts;
+    c[2] = skc_ins_blocks;
+    c[3] = skc_wipes;
+}
+
+/* the probe's load ended (load_poll, as its last piece checks out or the link gives up): OK 1 all in */
+static void sp_end(int ok)
+{
+    sp_p1 = periods;
+    sp_c1 = SP_DTCN0;
+    sp_retries = smp_retries - sp_retry0;
+    sp_counts(sp_skc[1]);
+    sp_state = ok ? SP_DONE : SP_FAILED;
+}
+#endif
+
 static void load_poll(void)
 {
     if (smp_lstate == L_READ) {
         u32 n = l_end - l_off, cap = l_kind == K_PREVIEW ? PV_CHUNK : CHUNK;
         if (n > cap)
             n = cap;
-        if (l_kind == K_TABLES || l_kind == K_READY || l_kind == K_PREVIEW || (l_kind == K_AREA && !l_area_read))
+        if (l_kind == K_TABLES || l_kind == K_LIB || l_kind == K_READY || l_kind == K_PREVIEW || (l_kind == K_AREA && !l_area_read))
             span_drop(l_off, l_off + n);                    /* v0.38: not the image's bytes */
+#if WR_STOREPROBE
+        if (l_kind == K_PROBE)
+            span_drop(l_off, l_off + n);
+#endif
         if (l_kind == K_AREA) {                             /* v0.23: from the copy */
             u8 *ram = ram_of(l_off);                        /* (v0.65: bank A's or a page's) */
             if (!ram) {
@@ -1824,13 +1923,19 @@ static void load_poll(void)
             }
             slices_add(l_off, n, STAGE(0));
         } else if (l_kind == K_TABLES) {                    /* v0.26: from the ColdFire's RAM */
-            for (u32 k = 0; k < n; k++)
-                STAGE(0)[k] = TBL[8 + (l_off - TABLE_AREA) + k];
+            u32 len = le32(TBL + 4), o = l_off - TABLE_AREA;
+            for (u32 k = 0; k < n; k++, o++)                /* the tables, then zeros */
+                STAGE(0)[k] = o < len ? TBL[8u + o] : 0u;
+        } else if (l_kind == K_LIB) {                       /* 2026-12-20: the lamps' library, from their files */
+            if (smp_lamps_lib_get(l_off - LIB_AREA, n, STAGE(0)) != 0)
+                smp_lamps_lib_bad++;                        /* (zeros there: the DSP's sum refuses it, the lamps stay out) */
         } else if (l_kind == K_READY) {
             for (u32 k = 0; k < n; k++)
                 STAGE(0)[k] = 0;
             put_le32(STAGE(0), TABLE_MAGIC);
             put_le32(STAGE(0) + TABLE_SUM_AT, tbl_sum);     /* this build's tables, not another's (SM.table_sum) */
+            put_le32(STAGE(0) + LD_LIB_READY_AT, LD_LIB_READY); /* 2.0: and THIS boot's library (lamps.c) is in: the DSP's
+                                                     * loader cleared the word in its first block (dnfw.waverider.loader) */
         } else if (l_kind == K_PREVIEW) {                   /* v0.33: +DRIVE's preview, from the library */
             extern int smp_lib_read(int k, u32 off, u32 bytes, void *buf);
             if (lpv_k < 0 || smp_lib_read(lpv_k, l_off - lpv_off, n, STAGE(0)) != 0) {
@@ -1840,6 +1945,28 @@ static void load_poll(void)
                 smp_lstate = L_IDLE;
                 return;
             }
+#if WR_STOREPROBE
+        } else if (l_kind == K_PROBE) {                     /* the store probe: from the +Drive (timed) or from RAM */
+            if (sp_src == 2) {
+                extern int smp_lib_read(int k, u32 off, u32 bytes, void *buf);
+                u32 t = SP_DTCN0;
+                int bad = smp_lib_read(sp_k, l_off - sp_off, n, STAGE(0));
+                sp_read += SP_DTCN0 - t;
+                sp_reads++;
+                if (bad) {
+                    sp_end(0);
+                    smp_lstate = L_IDLE;
+                    return;
+                }
+            } else {
+                u32 len = le32(TBL + 4), j = len ? (l_off - sp_off) % len : 0;
+                for (u32 k = 0; k < n; k++) {
+                    STAGE(0)[k] = len ? TBL[8u + j] : (u8)k;
+                    if (++j >= len)
+                        j = 0;
+                }
+            }
+#endif
         } else if (l_kind == K_FRAMES) {
             if (image_read(l_off, n, STAGE(0)) != 0) {
                 smp_lstate = L_IDLE;                            /* the +Drive refused: stop */
@@ -1909,6 +2036,10 @@ static void load_poll(void)
                     head_m |= 1u << (l_off - 16u < BANK_AREA ? 0u : 1u + (l_off - 16u - BANK_AREA) / BANK_PAGE);   /* its page's count next */
                 if (l_kind == K_HEAD && l_off >= l_end)
                     smp_heads++;
+#if WR_STOREPROBE
+                if (l_kind == K_PROBE && l_off >= l_end)
+                    sp_end(1);
+#endif
                 smp_lstate = l_off < l_end || next_range() ? L_READ : L_DONE;
                 return;
             }
@@ -1923,6 +2054,10 @@ static void load_poll(void)
                 pv_k = -1;                                  /* v0.33: and no preview of half of it */
             if (l_kind == K_PREVIEW)
                 lpv_k = -1;
+#if WR_STOREPROBE
+            if (l_kind == K_PROBE)
+                sp_end(0);
+#endif
             smp_lstate = L_IDLE;
             return;
         }
@@ -3031,6 +3166,79 @@ static u32 pool_room(u32 bytes, int soft)
 
 u32 smp_pool_room(u32 bytes, int soft) { return pool_room((bytes + 511u) & ~511u, soft); }   /* (the gate) */
 
+#if WR_STOREPROBE
+/* smp_boot, right after load_poll: a probe whose load stopped without sp_end (the link went idle), or its start once the
+ * link is free (as lp_poll's) */
+static void sp_poll(void)
+{
+    if (sp_state == SP_RUNNING && (l_kind != K_PROBE || smp_lstate == L_IDLE)) {
+        sp_end(0);
+        return;
+    }
+    if (sp_state != SP_ASKED || smp_tables == 1 || smp_pl_busy() || sstate || smp_pv_state
+        || (smp_lstate != L_DONE && smp_lstate != L_IDLE) || smp_lib_busy())
+        return;
+    u32 off = pool_room((sp_bytes + 511u) & ~511u, 0);
+    if (!off) {
+        sp_state = SP_NOROOM;
+        return;
+    }
+    sp_off = off;
+    l_kind = K_PROBE;
+    l_off = off;
+    l_end = off + sp_bytes;
+    l_slot = (u32)SMP_ALL + 1u;
+    l_entry = -1;
+    sp_read = sp_reads = 0;
+    sp_retry0 = smp_retries;
+    sp_counts(sp_skc[0]);
+    sp_p0 = periods;
+    sp_c0 = SP_DTCN0;
+    sp_state = SP_RUNNING;
+    smp_lstate = L_READ;
+}
+
+/* 86 STORE PROBE: op 0 the state; 1 BYTES (u32 at 4) from RAM; 2 BYTES of library entry K (u16 at 8) from the +Drive.
+ * The reply (big-endian words): state, source, entry, bytes, pool offset, periods at the start and the end, DTCN0 at the
+ * start and the end, read ticks, reads, retries, the guard's counts before (4), after (4), now (4), periods now */
+static u32 sp_rx(const u8 *rq, u32 n, u8 *rp, u32 r, u8 *st)
+{
+    u32 op = n >= 4 ? rq[3] : 0;
+    if (op == 1 || op == 2) {
+        extern int smp_lib_used(int k);
+        u32 b = n >= 8 ? le32(rq + 4) : 0;
+        int k = n >= 10 ? (int)(rq[8] | rq[9] << 8) : -1;
+        if (sp_state == SP_ASKED || sp_state == SP_RUNNING) {
+            *st = 5;
+            return r;
+        }
+        if (!b || b > CHUNK * 4u || (b & 3u) || (op == 2 && (k < 0 || !smp_lib_used(k)))) {
+            *st = 1;
+            return r;
+        }
+        sp_src = op;
+        sp_k = op == 2 ? k : -1;
+        sp_bytes = b;
+        sp_off = 0;
+        sp_p0 = sp_p1 = sp_c0 = sp_c1 = sp_read = sp_reads = sp_retries = 0;
+        sp_state = SP_ASKED;
+    } else if (op != 0) {
+        *st = 2;
+        return r;
+    }
+    u32 now[4];
+    sp_counts(now);
+    const u32 w[] = {(u32)sp_state, sp_src, (u32)sp_k, sp_bytes, sp_off, sp_p0, sp_p1, sp_c0, sp_c1, sp_read, sp_reads,
+                     sp_retries, sp_skc[0][0], sp_skc[0][1], sp_skc[0][2], sp_skc[0][3], sp_skc[1][0], sp_skc[1][1],
+                     sp_skc[1][2], sp_skc[1][3], now[0], now[1], now[2], now[3], periods};
+    for (u32 i = 0; i < sizeof w / sizeof w[0]; i++) {
+        put32(rp + r, w[i]);
+        r += 4;
+    }
+    return r;
+}
+#endif
+
 int smp_lib_preview(int k)                       /* -> 0: asked; -1: not now */
 {
     extern int smp_lib_used(int k), smp_lib_fmt(int k);
@@ -3096,7 +3304,9 @@ static int bk_next(void)
     extern int smp_lib_cap(void), smp_lib_state, smp_lib_count(void);
     if (smp_lib_state != 2)
         return 0;                                    /* the library not read yet (a power-on): wait */
-    for (u32 k = 0; k < (u32)REC_FIRST; k++) {
+    for (u32 k = 0; k < (u32)SMP_ALL; k++) {
+        if (!bk_m[k >> 5])
+            k |= 31u;                                /* (none in this word) */
         if (!bk_on(k))
             continue;
         const u8 *e = ENTRY(k);                      /* (queued until it is back or let go: smp_pl_bad_fix
@@ -3480,6 +3690,9 @@ void smp_boot(void)
     extern void ins_store_poll(void);
     ins_store_poll();                                   /* 2026-11-10: the inserts' record per project */
     load_poll();
+#if WR_STOREPROBE
+    sp_poll();                                          /* 2.0's store probe (a test build) */
+#endif
     save_poll();
     edits_poll();
     lp_poll();                                          /* v0.31: LOAD TO PROJECT */
@@ -3493,15 +3706,32 @@ void smp_boot(void)
 
 /* global slot K's directory entry: its frames' address, frames, format (as stored) and library id (0: none; bank A's
  * recorder slots keep none) -> 0, or -1 for an empty slot or one no page holds */
+/* (2026-12-17, load-2.0 cut 1) the identity engine asks this of all SMP_ALL slots at every UI pass: g_ok once (it was
+ * twice, through smp_slot_empty) and the entry's words read in place (le32 is one copy, called), the same answers */
+static inline __attribute__((always_inline)) u32 le32_in(const u8 *p)
+{
+    return p[0] | p[1] << 8 | (u32)p[2] << 16 | (u32)p[3] << 24;
+}
 int smp_id_slot(int k, u32 *addr, u32 *frames, u32 *fmt, u32 *libid)
 {
-    if (!g_ok(k) || smp_slot_empty(k))
+    if (!dir_ok || (u32)k >= (u32)SMP_ALL)      /* (smp_slot_empty's tests and g_ok's, here in line) */
         return -1;
-    const u8 *e = ENTRY(k);
-    *addr = le32(e);
-    *frames = le32(e + 4);
-    *fmt = le32(e + 12) & ~TAKE_HEAD_BIT;
-    *libid = k < POOL_SLOTS && k >= REC_FIRST ? 0u : le32(LIBID(k));
+    u32 b = G_BANK(k), s = G_SLOT(k);
+    const u8 *pg = DIR;                         /* (page_of(b), ENTRY's and LIBID's page) */
+    if (b) {                                    /* (g_ok: smp_bank_live, in line but for the extents' question) */
+        extern int smp_pl_banks_clash(void);
+        pg = BPAGE(b);
+        if (s >= 127u || smp_bank_blocked || le32_in(pg) != BANK_MAGIC || smp_pl_banks_clash())
+            return -1;
+    }
+    const u8 *e = pg + 8u + 16u * s;
+    u32 a = le32_in(e), fr = le32_in(e + 4);
+    if (a < SMP_POOL_DDR + DATA_OFFSET || fr == 0)
+        return -1;
+    *addr = a;
+    *frames = fr;
+    *fmt = le32_in(e + 12) & ~TAKE_HEAD_BIT;
+    *libid = k < POOL_SLOTS && k >= REC_FIRST ? 0u : le32_in(pg + LIBID_OFFSET + 4u * s);
     return 0;
 }
 
@@ -3641,7 +3871,7 @@ int smp_pl_bad_any(void)
 {
     u32 a = 0;
     for (int k = 0; k < SMP_ALL / 32; k++)
-        a |= pl_bad[k] & ~(k < 4 ? bk_m[k] : 0u);   /* (v0.92: not those coming back) */
+        a |= pl_bad[k] & ~bk_m[k];   /* (v0.92: not those coming back) */
     return a != 0;
 }
 
@@ -3659,7 +3889,7 @@ void smp_pl_bad_fix(void)
         dir_due |= DUE(k);
     }
     for (u32 k = 0; k < SMP_ALL / 32; k++)
-        pl_bad[k] &= k < 4 ? bk_m[k] : 0u;      /* (v0.92: those coming back stay bad until back) */
+        pl_bad[k] &= bk_m[k];      /* (v0.92: those coming back stay bad until back) */
     dir_due |= 1;
 }
 
@@ -3937,6 +4167,25 @@ void smp_rx(const u8 *msg, u32 len, u32 source)
         for (u32 c = 0; c < 8; c++)
             rp[r++] = dir_ok && k < POOL_SLOTS ? NAME(k)[c] : 0;
         put32(rp + r, SMP_POOL_DDR); r += 4;
+#if WR_STOREPROBE
+    } else if (cmd == 86) {                     /* 2.0's store probe (a test build): 86 STORE PROBE */
+        r = sp_rx(rq, n, rp, r, &rp[3]);
+#endif
+    } else if (cmd == 88) {                     /* 2.0: 88 MATRIX EDIT (csrc/matrix/mxedit.c; 89 MATRIX NOTICE is a push) */
+        extern u32 mxe_rx(const u8 *rq, u32 n, u8 *rp, u32 r, u8 *st);
+        r = mxe_rx(rq, n, rp, r, &rp[3]);
+    } else if (cmd == 90) {                     /* 2.0: 90 WISHES EDIT (csrc/livectl/wedit.c; 91 WISHES NOTICE is a push) */
+        extern u32 we_rx(const u8 *rq, u32 n, u8 *rp, u32 r, u8 *st);
+        r = we_rx(rq, n, rp, r, &rp[3]);
+    } else if (cmd == 92) {                     /* 2.0: 92 KIT, save / load a kit (csrc/kitcmd/kitcmd.c) */
+        extern u32 kc_rx(const u8 *rq, u32 n, u8 *rp, u32 r, u8 *st);
+        r = kc_rx(rq, n, rp, r, &rp[3]);
+    } else if (cmd == 93) {                     /* 2.0: 93 PRESET STORE, save a track's sound as a preset (kitcmd.c) */
+        extern u32 ps_rx(const u8 *rq, u32 n, u8 *rp, u32 r, u8 *st);
+        r = ps_rx(rq, n, rp, r, &rp[3]);
+    } else if (cmd == 84 || cmd == 85) {        /* 2.0 lamps (lamps.c): 84 LAMPS STATUS, 85 LAMP ORDER */
+        extern u32 smp_lamps_rx(u32 cmd, const u8 *rq, u32 n, u8 *rp, u32 r, u8 *st);
+        r = smp_lamps_rx(cmd, rq, n, rp, r, &rp[3]);
     } else if ((cmd >= 15 && cmd <= 23) || cmd == 26 || cmd == 30 || cmd == 31 || cmd == 77 || cmd == 78 || cmd == 81 || cmd == 82) {   /* link 8: 15 LIB ENTRY */   /* v0.31 (link 5): the +Drive's library (lib.c); v0.40 30, 31; link 9: 77 MOVE, 78 MOVE FOLDER (upstream v0.79's 32, 33); up085: 81 TAILS, 82 FTAILS (upstream v0.82's 34, 35) */
         extern u32 smp_lib_rx(u32 cmd, const u8 *rq, u32 n, u8 *rp, u32 r, u8 *st);
         r = smp_lib_rx(cmd, rq, n, rp, r, &rp[3]);
@@ -4073,14 +4322,25 @@ void smp_rx(const u8 *msg, u32 len, u32 source)
         r = ubx_req(rq, n, rp, r, &rp[3]);
     } else if ((cmd >= 33 && cmd <= 43 && cmd != 39) || cmd == 80) {   /* 2026-11-11: the test channel (csrc/devtest, a test build); 43 PROFILE; 80 the debug monitor (2026-11-28) */
         extern u32 dt_rx(u32 cmd, const u8 *rq, u32 n, u8 *rp, u32 r, u8 *st);
-        r = dt_rx(cmd, rq, n, rp, r, &rp[3]);
+        { extern void trc_cap(u8 *d, u32 n);
+        u32 r0 = r;
+        if (cmd == 43 && n >= 4 && rq[3] == 1u && smp_lamps_ring && smp_tables != 2 && smp_tables != -1)
+            rp[3] = 5;                                      /* (2026-12-19) PROFILE START: busy, its ring holds the lamps' library until it is sent */
+        else
+            r = dt_rx(cmd, rq, n, rp, r, &rp[3]);
+        if (cmd == 33 && !rp[3])
+            trc_cap(rp + r0, r - r0); }         /* BUILDINFO: our records travel with a recall (csrc/recall/host.c) */
     } else if ((cmd >= 44 && cmd <= 65 && cmd != 47 && cmd != 63) || (cmd >= 67 && cmd <= 69) || cmd == 72) {   /* 2026-11-23: live control (csrc/livectl, docs/design/live-control/live-control.md): LIVE, MIXER, STEPS; 2026-11-24 STEP, TRACK; stage 4 SCALE, PATTERNS, SONG; stage 5 PLAY, MESSAGE; stage 6 SCALE / MIXER / MUTE SET; stage 7 RECORD; stage 8 CHAIN / PATTERN / TRANSPORT; stage 9 JANK PAGE / JANK OPEN / LINK MODE (63, 66: pushes only) */
         extern u32 lc_rx(u32 cmd, const u8 *rq, u32 n, u8 *rp, u32 r, u8 *st);
         r = lc_rx(cmd, rq, n, rp, r, &rp[3]);
-    } else if ((cmd >= 73 && cmd <= 76) || cmd == 100) {   /* 100 DEBUG LOG (csrc/livectl/dbglog.c, 2026-12-11; NOT 77:
+    } else if ((cmd >= 73 && cmd <= 76) || cmd == 94 || cmd == 100) {   /* 94 TRACK FILL (csrc/livectl/tfill.c, 2026-12-21) */   /* 100 DEBUG LOG (csrc/livectl/dbglog.c, 2026-12-11; NOT 77:
                                                  * 77 / 78 are MOVE / MOVE FOLDER, link 9, above); 76 CUE SET (csrc/cue; 2026-12-01: it was never routed, status 2 on the unit); 2026-11-30 stage 15 (the Launchpad's step commands): 73 GRID SPEED, 74 STEP NOTES, 75 STEP MUTE (70 / 71 are Multitone's, 72 PRESET) */
         extern u32 lc_rx(u32 cmd, const u8 *rq, u32 n, u8 *rp, u32 r, u8 *st);
         r = lc_rx(cmd, rq, n, rp, r, &rp[3]);
+    } else if (cmd == 87) {                     /* 2026-12-17: USB MODE, a host's temporary USB mode (csrc/usbfs/usbtmp.c,
+                                                 * docs/design/system/usb-temp-mode.md) */
+        extern u32 ut_rx(const u8 *rq, u32 n, u8 *rp, u32 r, u8 *st);
+        r = ut_rx(rq, n, rp, r, &rp[3]);
     } else {
         rp[3] = 2;
     }
@@ -4102,6 +4362,8 @@ void smp_rx(const u8 *msg, u32 len, u32 source)
     SYSEX_SEND(tx, m, 0, PORT_USB);
     ubx_send_at = 0;
     ubx_sent(cmd, m);
+    extern void ut_sent(u32 cmd);
+    ut_sent(cmd);                                           /* 2026-12-17: USB MODE's switch waits for its accept to be out (usbtmp.c) */
     extern void lc_rt_kick(void);
     lc_rt_kick();                                           /* 2026-12-03: live control's notes / playhead this reply held (livectl/rt.c) */
 }
@@ -4205,6 +4467,24 @@ void smp_lfo_fix(void)
     }
 }
 
+/* SLICE's SLCE under modulation, for voice B playing global slot SLOT. (2026-12-21, the merge of upstream v1.13: out of
+ * smp_mod_apply, whose place among the frame's hot routines is pinned (cpage.HOT) and full: SLCE's slice 64 grew it 28 B.
+ * Only a SLICE voice calls it, once a frame.) */
+static __attribute__((noinline)) void slce_mod(u32 b, int slot)
+{
+    u32 sset = *TARGET_CELL(b, SLCE_SLOT) >> 8;  /* the sound's or the lock's: slice (smp_slice_number), 0 NOTE */
+    volatile u16 *scell = MIRROR_CELL(b, SLCE_SLOT);
+    int sk = (int)(*scell >> 8) - (int)sset;
+    int ns = 0;
+    if (sk == 0 || smp_slice_number((int)sset) == 0 || slot < 0 || !smp_slices(slot, &ns) || ns < 1)
+        return;
+    int sl = smp_slice_number((int)sset) + mod_scale(sk, ns);
+    if (sl < 1) sl = 1;
+    if (sl > ns) sl = ns;
+    *scell = (u16)((u32)smp_slice_raw(sl) << 8);
+}
+
+
 void smp_mod_apply(void *mirror)
 {
     u32 vm = snap_slots();
@@ -4300,18 +4580,7 @@ void smp_mod_apply(void *mirror)
                 *cell = (u16)((loaded[idx] + 1) << 8 | BANK_TAG(bank));   /* the idx-th loaded slot, in its bank */
             }
         }
-        if (snd[SOUND_TYPE] != SLICE_TYPE)
-            continue;
-        u32 sset = *TARGET_CELL(b, SLCE_SLOT) >> 8;  /* the sound's or the lock's: slice (value >> 1), 0 NOTE */
-        volatile u16 *scell = MIRROR_CELL(b, SLCE_SLOT);
-        int sk = (int)(*scell >> 8) - (int)sset;
-        int slot = smp_word_g(*cell);           /* the sample it plays, after the above (v0.65: global) */
-        int ns = 0;
-        if (sk == 0 || (sset >> 1) == 0 || slot < 0 || !smp_slices(slot, &ns) || ns < 1)
-            continue;
-        int sl = (int)(sset >> 1) + mod_scale(sk, ns);
-        if (sl < 1) sl = 1;
-        if (sl > ns) sl = ns;
-        *scell = (u16)((u32)(2 * sl) << 8);
+        if (snd[SOUND_TYPE] == SLICE_TYPE)
+            slce_mod(b, smp_word_g(*cell));     /* the sample it plays, after the above (v0.65: global) */
     }
 }

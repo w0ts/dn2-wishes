@@ -3,7 +3,7 @@
  * the assigned ones, with their value, same shortcuts with y/n"). The source-side mirror of the routes popup
  * (routes_pop.c). OS 1.12.
  *
- * Opens on an LFO page (LFO1-3; LFO4 was removed 2026-11-29) on every gesture that made stock 1.12's DEST list (the User,
+ * Opens on an LFO page (LFO1-3), or on ENV2's G (LFO 4's D on a track whose ENV2 is OFF: source 4), on every gesture that made stock 1.12's DEST list (the User,
  * 2026-11-18: "i just want ours"; emulator, emu_destpop.py paths): D turned (a fast turn, FUNC or a trig held too: the
  * twist only opens it, as stock's lists, no depth moves), D pushed (the press), a push-and-turn; with a trig held as
  * well (stock set a DEST p-lock there: ours edits the sound's routes). FUNC + push stays stock's: stock's DEST list
@@ -18,15 +18,16 @@
  * ranks 0, as the std::map's operator[] gives) and then by record id, as stock's comparator 0x4003907e.
  *
  * The routes (routes.c; the User, 2026-11-18: our matrix the only source, stock's DEST and DEP the first route's
- * copy): an LFO's first route is its DEST and DEP, its others are the record's; LFO4 has its DEST alone (lfo4
- * evaluates that one). The rows: this LFO's routes first (the first route, then the record's of this source, muted ones
+ * copy): an LFO's first route is its DEST and DEP, its others are the record's; ENV2's (LFO 4's) are all the
+ * record's. Every edit goes through routes.c's (mxr_turn, mxr_mute, mxr_remove: 2026-12-17, the rules the routes popup
+ * and MATRIX EDIT share). The rows: this LFO's routes first (the first route, then the record's of this source, muted ones
  * too: each an assigned destination with its value), in the list's order, then the rest of the list in its order (no
  * "None": FUNC + NO deletes). A route row: the category, the short name, the depth (stock DEP's units / 256), the moving
- * bar as the routes popup draws it (dotted when muted; LFO4's has no live part); the lit route says DEST (the first
+ * bar as the routes popup draws it (dotted when muted); the lit route says DEST (the first
  * route, saved in stock's DEST and DEP), REC or MUTE. Any other row: the category on the first row of its group, the
- * long name. The header: LFOn DEST and the routes in use (LFO1-3 share 16: their DESTs and the record's LFO routes;
- * LFO4 1). The footer: the lit route's long name, or what a turn or YES on the lit row would do (ADD AS DEST, ADD TO
- * MATRIX, FULL, LFO CTRL: 1 ROUTE, LFO4: 1 ROUTE). The order is made at the open and kept until the popup closes.
+ * long name. The header: LFOn DEST and the routes in use (LFO1-3 share 11: their DESTs and the record's LFO routes;
+ * ENV2 4). The footer: the lit route's long name, or what a turn or YES on the lit row would do (ADD AS DEST, ADD TO
+ * MATRIX, FULL, LFO CTRL: 1 ROUTE). The order is made at the open and kept until the popup closes.
  *
  * The keys, the routes popup's: D turned sets the lit row's depth (0 removes the route at once; turned from 0 on a
  * row with no route, the route is made: the first route when DEST is free, else a route of the record, while the pool
@@ -38,7 +39,7 @@
  * track (its first route, DEST and DEP, and the record's routes from it, muted ones too). (Until 2026-11-30 YES
  * unmuted, a NO tap muted, NO held deleted the row, FUNC + NO deleted all.) Muted: a route
  * of the record gets MUTED in its source byte, the first route the record's mark (DEST and DEP kept); a first route
- * into an LFO's controls, and LFO4's, say CAN'T MUTE. An LFO's control (slots 1..24, LFO4's 101..108) can only be a
+ * into an LFO's controls says CAN'T MUTE. An LFO's control (slots 1..24) can only be a
  * first route: with DEST in use, LFO CTRL: 1 ROUTE. The first route deleted: its DEP p-locks on this track freed, DEST
  * 0 and DEP's default, then the LFO's next route of the record moves into DEST and DEP. Closed with everything kept: D
  * pushed alone, any key that leaves (it then does its work), another knob turned (it then turns that knob), a track
@@ -63,17 +64,14 @@ typedef short s16;
 #define FRAMES_NOW (*(volatile u32 *)0x4058F8D4u)       /* 1,500 a second */
 #define FONT       0x44508ED8u                          /* the grid's label font (routes_pop.c's) */
 #define RECORD(id) ((const int *)(REC_BASE + 60u * (id)))   /* +4 slot, +16 default, +0x28 long, +0x2c page, +0x30 short */
-#define KIT_POINTER (*(u8 *volatile *)0x800052A0u)
 #define UI_TRACK   (*(volatile u8 *)0x42432A6Cu)
 #define UI_OWNER   ((u32 (*)(void))0x4018AC5Au)
 #define PARAM_SET  ((u32 (*)(u32, u32, u32))0x40041A40u)
-#define SET_VALUE  ((u32 (*)(u32, u32, u32, u32, u32, u32, u32))0x40037326u)
 #define CATEGORY   ((u32 (*)(u32))0x400DBE4Cu)          /* an entry's page id: stock's comparator's */
 #define RANKS      ((const int *)0x4028C504u)           /* the category order: 26 page ids */
 #define NRANKS     26
-#define WALK_END   (*(const u8 *)0x400395B9u)           /* the builder's moveq #101 (lfo4's 109): its slot bound */
+#define WALK_END   (*(const u8 *)0x400395B9u)           /* the builder's moveq #101: its slot bound */
 #define OWNER      ((volatile u32 *)0x80005308u)
-#define MIDI_TYPE  4
 /* the frames drawn alone (scope.c's) */
 #define FB_FRONT   (*(u8 *volatile *)0x402A10C8u)
 #define FB_BACK    (*(u8 *volatile *)0x402A10CCu)
@@ -107,7 +105,7 @@ typedef short s16;
 #define RETRY      15u                                  /* frames: the UART busy, looked at again */
 #define SAY_TIME   1500u
 #define SHOWN      5
-#define MAXE       128                                  /* the list's room (stock's LFO4 list: 92) */
+#define MAXE       128                                  /* the list's room */
 #define NONE       0x4000
 #define DEP_TOP    0x7FFE
 #define ADD_DEP    0x6000                               /* YES on a row with no route: +32 */
@@ -126,9 +124,8 @@ extern void cv_fill(void *cv, int x0, int y0, int x1, int y1, int on);
 int mx_route_level(u32 v, u32 src);
 u32 mod_lfo_mask(u32 rec, u32 want);
 
-static const u16 DEST_REC[4] = {78, 88, 98, 324};       /* LFO1-4 DEST and DEP (lfo4's records 324, 329) */
-static const u16 DEP_REC[4] = {83, 93, 103, 329};
-static const u16 WANT[4] = {0x1E00, 0x0E00, 0x0600, 0x0200};    /* the builder's want (LFO4: lfo4's fourth step) */
+static const u16 DEST_REC[3] = {78, 88, 98};           /* LFO1-3 DEST (routes.c mxr_dest_rec) */
+static const u16 WANT[3] = {0x1E00, 0x0E00, 0x0600};    /* the builder's want */
 
 struct ldp_state {                                      /* the checks read up .. nroutes (scripts/emu_destpop.py) */
     int up, lfo;
@@ -179,11 +176,10 @@ static int lfo_of_cell(void)                            /* knob D shows an LFO's
     return -1;
 }
 
-/* --- the routes: read and written (LFO1-3 through routes.c; LFO4 its own DEST and DEP, lfo4's table) ---------- */
+/* --- the routes: read and written through routes.c's edits (the rules the routes popup and MATRIX EDIT share) ---- */
 static int midi_track(u32 t)
 {
-    u8 *kit = KIT_POINTER;
-    return !kit || (s8)kit[52u + 1163u * t + 0xDEu] == MIDI_TYPE;
+    return (int)mxr_midi(t);
 }
 
 static u32 slot_of(u32 e)
@@ -191,52 +187,25 @@ static u32 slot_of(u32 e)
     return (u32)RECORD(e)[1];
 }
 
-static u32 param_get(u32 rid)                           /* the popup's track's value of a DEST or DEP record */
-{
-    return mxr_stock(P.track, rid);
-}
-
-static void param_set(u32 rid, u32 value)
-{
-    mxr_stock_set(P.track, rid, value);
-}
-
 static u32 dest_slot(void)                              /* ENV2: no DEST of stock's */
 {
-    return P.lfo == ENV2 ? 0u : param_get(DEST_REC[P.lfo]) >> 8;
+    return P.lfo == ENV2 ? 0u : mxr_dest(P.track, (u32)P.lfo);
 }
 
-/* entry E's route from this LFO: its depth (NONE: none) and where (1 the first route: DEST and DEP; 2 the record's
+/* entry E's route from this source: its depth (NONE: none) and where (1 the first route: DEST and DEP; 2 the record's
  * at byte AT); MUTED whether it is muted */
 static u32 route_of(u32 e, int *where, int *at, int *muted)
 {
-    u8 v[MXR_BUF];
-    u32 s = slot_of(e);
-    *where = 0;
-    *at = -1;
-    *muted = 0;
-    if (s && dest_slot() == s) {
-        *where = 1;
-        *muted = P.lfo < 3 && mxr_first_muted(P.track, (u32)P.lfo);
-        return P.lfo < 3 ? mxr_first_dep(P.track, (u32)P.lfo)   /* (2026-11-19) its own depth: DEP is the attenuverter */
-                         : param_get(DEP_REC[P.lfo]);           /* LFO4: DEP its one route's depth (the User, Q7) */
-    }
-    if (P.lfo != 3) {
-        int n = mxr_get(P.track, v);
-        for (int i = 0; i + 4 <= n; i += 4)
-            if (!mxr_is_mark(v + i) && (v[i] & ~MXR_MUTED) == (u32)P.lfo && v[i + 1] == s) {
-                *where = 2;
-                *at = i;
-                *muted = (v[i] & MXR_MUTED) != 0;
-                return (u32)v[i + 2] << 8 | v[i + 3];
-            }
-    }
-    return NONE;
+    u32 dep;
+    *where = mxr_find(P.track, (u32)P.lfo, slot_of(e), at, muted, &dep);
+    return dep;
 }
 
-static u32 env2_used(void)                              /* ENV2's routes of the record (its own four) */
+static u32 pool_used(void)                              /* LFO1-3: their shared pool (11); ENV2: its 4 */
 {
     u8 v[MXR_BUF];
+    if (P.lfo != ENV2)
+        return mxr_pool(P.track);
     int n = mxr_get(P.track, v);
     u32 c = 0;
     for (int i = 0; i + 4 <= n; i += 4)
@@ -244,125 +213,37 @@ static u32 env2_used(void)                              /* ENV2's routes of the 
     return c;
 }
 
-static u32 pool_used(void)                              /* LFO1-3: their shared 16; LFO4: its DEST; ENV2: its 4 */
-{
-    return P.lfo == ENV2 ? env2_used() : P.lfo == 3 ? dest_slot() != 0u : mxr_pool(P.track);
-}
+enum { ADD_DEST = 1, ADD_REC, ADD_CTRL, ADD_FULL };
 
-enum { ADD_DEST = 1, ADD_REC, ADD_CTRL, ADD_ONE, ADD_FULL };
-
-static int add_kind(u32 e)                              /* where a new route to E would go, or why not */
+static int add_kind(u32 e)                              /* where a new route to E would go, or why not (routes.c) */
 {
-    u8 v[MXR_BUF];
-    u32 s = slot_of(e);
-    if (P.lfo == 3)                                     /* LFO4: its DEST alone (lfo4 evaluates that one) */
-        return dest_slot() ? ADD_ONE : ADD_DEST;
-    if (P.lfo == ENV2) {                                /* ENV2: the record's, four at most */
-        int n = mxr_get(P.track, v);
-        return env2_used() >= ENV_CAP || mxr_count(v, n, 0) >= MXR_ROUTES || n + 4 > (int)MXR_BUF ? ADD_FULL : ADD_REC;
-    }
-    if (pool_used() >= MXR_POOL)
-        return ADD_FULL;
-    if (!dest_slot())
-        return ADD_DEST;
-    if (mxr_ctrl_slot(s))                               /* an LFO's control: the first route only */
-        return ADD_CTRL;
-    int n = mxr_get(P.track, v);
-    if (mxr_count(v, n, 1) >= MXR_LFO || mxr_count(v, n, 0) >= MXR_ROUTES || n + 4 > (int)MXR_BUF)
-        return ADD_FULL;
-    return ADD_REC;
+    int k = mxr_add_kind(P.track, (u32)P.lfo, slot_of(e));
+    return k == MXR_K_FIRST ? ADD_DEST : k == MXR_K_REC ? ADD_REC : k == -(int)MXE_CTRL ? ADD_CTRL : ADD_FULL;
 }
 
 static const char *refusal(int k)
 {
-    return k == ADD_FULL ? "FULL" : k == ADD_CTRL ? "LFO CTRL: 1 ROUTE" : "LFO4: 1 ROUTE";
+    return k == ADD_CTRL ? "LFO CTRL: 1 ROUTE" : "FULL";
 }
 
-/* the first route deleted: DEST 0, its depth none (LFO4: DEP's default), then the LFO's next route of the record
- * moves into DEST and the first route's depth (routes.c: a stock unit keeps playing its main route). (2026-11-19) DEP
- * and its p-locks are the LFO's attenuverter: kept */
-static void del_first(void)
-{
-    if (P.lfo == 3) {
-        param_set(DEST_REC[3], 0);
-        param_set(DEP_REC[3], (u32)RECORD(DEP_REC[3])[4]);
-        return;
-    }
-    mxr_drop_first(P.track, (u32)P.lfo);
-}
-
-/* the lit row's depth set to DEP (NONE removes the route at once, as in the routes popup) */
+/* the lit row's depth set to DEP (NONE removes the route at once, as in the routes popup); no route yet: made, the
+ * first route when DEST is free, else the record's (routes.c mxr_turn) */
 static void set_depth(u32 e, u32 dep)
 {
-    u8 v[MXR_BUF + 4];
-    int where, at, muted, n = P.lfo != 3 ? mxr_get(P.track, v) : 0;
-    route_of(e, &where, &at, &muted);
-    if (where == 1) {
-        if (dep == NONE)
-            del_first();
-        else if (P.lfo < 3)
-            mxr_first_set(P.track, (u32)P.lfo, dep);
-        else
-            param_set(DEP_REC[P.lfo], dep);
-        return;
-    }
-    if (where == 2) {
-        if (dep == NONE) {
-            mxr_put(P.track, v, mxr_drop(v, n, at));
-            return;
-        }
-        v[at + 2] = (u8)(dep >> 8);
-        v[at + 3] = (u8)dep;
-        mxr_put(P.track, v, n);
-        return;
-    }
-    if (dep == NONE)
-        return;
-    int k = add_kind(e);
-    if (k == ADD_DEST) {                                /* the first route: DEST and DEP (no mark left from before) */
-        if (P.lfo < 3) {
-            mxr_mute_first(P.track, (u32)P.lfo, 0);
-            mxr_first_set(P.track, (u32)P.lfo, dep);
-        } else
-            param_set(DEP_REC[P.lfo], dep);
-        param_set(DEST_REC[P.lfo], slot_of(e) << 8);
-    } else if (k == ADD_REC) {
-        v[n] = (u8)P.lfo;
-        v[n + 1] = (u8)slot_of(e);
-        v[n + 2] = (u8)(dep >> 8);
-        v[n + 3] = (u8)dep;
-        mxr_put(P.track, v, n + 4);
-    }
+    mxr_turn(P.track, (u32)P.lfo, slot_of(e), dep);
 }
 
-/* -> 1 changed, 0 nothing, -1 this route cannot be muted (into an LFO's controls, LFO4's) */
+/* -> 1 changed, 0 nothing, -1 this route cannot be muted (a first route into an LFO's controls) */
 static int set_mute(u32 e, int on)
 {
-    u8 v[MXR_BUF];
-    int where, at, muted, n;
-    route_of(e, &where, &at, &muted);
-    if (!where)
-        return 0;
-    if (where == 1)
-        return P.lfo == 3 ? -1 : mxr_mute_first(P.track, (u32)P.lfo, on);
-    if (muted == !!on)
-        return 0;
-    n = mxr_get(P.track, v);
-    v[at] = (u8)(on ? v[at] | MXR_MUTED : v[at] & ~MXR_MUTED);
-    mxr_put(P.track, v, n);
-    return 1;
+    int changed;
+    u32 why = mxr_mute(P.track, (u32)P.lfo, slot_of(e), on, &changed);
+    return why == MXE_NOMUTE ? -1 : changed;
 }
 
 static int del_route(u32 e)
 {
-    u8 v[MXR_BUF];
-    int where, at, muted;
-    route_of(e, &where, &at, &muted);
-    if (where == 1)
-        del_first();
-    else if (where == 2)
-        mxr_put(P.track, v, mxr_drop(v, mxr_get(P.track, v), at));
-    return where != 0;
+    return mxr_remove(P.track, (u32)P.lfo, slot_of(e)) == MXE_DONE;
 }
 
 /* FUNC + NO: every route of this LFO, the first and the record's, muted ones too -> how many */
@@ -371,24 +252,19 @@ static u32 del_all(void)
     u8 v[MXR_BUF];
     u32 c = dest_slot() != 0u;
     if (c) {
-        param_set(DEST_REC[P.lfo], 0);
-        if (P.lfo < 3)
-            mxr_first_set(P.track, (u32)P.lfo, NONE);   /* (2026-11-19) DEP, the attenuverter, kept */
-        else
-            param_set(DEP_REC[P.lfo], (u32)RECORD(DEP_REC[P.lfo])[4]);
+        mxr_stock_set(P.track, mxr_dest_rec[P.lfo], 0);
+        mxr_first_set(P.track, (u32)P.lfo, NONE);       /* (2026-11-19) DEP, the attenuverter, kept */
     }
-    if (P.lfo != 3) {
-        int n = mxr_get(P.track, v), m = 0;
-        for (int i = 0; i + 4 <= n; i += 4) {
-            int mine = mxr_is_mark(v + i) ? (v[i] & 3u) == (u32)P.lfo : (v[i] & ~MXR_MUTED) == (u32)P.lfo;
-            c += mine && !mxr_is_mark(v + i);
-            if (!mine)
-                for (int b = 0; b < 4; b++)
-                    v[m++] = v[i + b];
-        }
-        if (m != n)
-            mxr_put(P.track, v, m);
+    int n = mxr_get(P.track, v), m = 0;
+    for (int i = 0; i + 4 <= n; i += 4) {
+        int mine = mxr_is_mark(v + i) ? (v[i] & 3u) == (u32)P.lfo : (v[i] & ~MXR_MUTED) == (u32)P.lfo;
+        c += mine && !mxr_is_mark(v + i);
+        if (!mine)
+            for (int b = 0; b < 4; b++)
+                v[m++] = v[i + b];
     }
+    if (m != n)
+        mxr_put(P.track, v, m);
     return c;
 }
 
@@ -428,9 +304,7 @@ static int own_control(u32 e)                           /* this LFO's own record
     u32 s = slot_of(e);
     if (s >= 1u && s <= 24u && (s - 1u) / 8u == (u32)P.lfo)
         return 1;
-    if (P.lfo == 3 && e >= 321u)
-        return 1;
-    for (u32 l = 0; l < 4u; l++)
+    for (u32 l = 0; l < 3u; l++)
         if (e == DEST_REC[l])
             return 1;
     return 0;
@@ -566,6 +440,11 @@ static void close(void)
 int ldp_visible(void)
 {
     return P.up;
+}
+
+u32 ldp_track(void)                                     /* (2026-12-17) MATRIX EDIT (mxedit.c): the track it edits, 0xFF */
+{
+    return P.up ? P.track : 0xFFu;
 }
 
 void ldp_close(void)                                    /* routes_pop.c mxp_page_key: the page's own key */
@@ -844,12 +723,12 @@ static u32 top_row(void)
     return P.lit < SHOWN ? 0u : P.lit - (SHOWN - 1u);
 }
 
-/* a route row's bar: its live part from the voice the track last played (LFO1-3; LFO4's state is lfo4's) */
+/* a route row's bar: its live part from the voice the track last played */
 static void route_bar(void *c, u32 e, int y)
 {
     int where, at, muted;
     s32 d = (s32)route_of(e, &where, &at, &muted) - NONE, now = 0, v = sl_lastv[P.track];
-    if (!muted && P.lfo != 3 && v >= 0 && v < 16 && OWNER[v] == P.track)
+    if (!muted && v >= 0 && v < 16 && OWNER[v] == P.track)
         now = (d * (mx_route_level((u32)v, (u32)P.lfo) >> 16)) >> 15;
     bar(c, y + 1, d, now, muted);
 }
@@ -887,7 +766,7 @@ static void draw_all(void *c)
         TEXT(c, FONT, 2, 57, 0, env2_lfo4(P.track) ? "LFO4 DEST" : "ENV2 DEST");
     else
         TEXT(c, FONT, 2, 57, 0, "LFO%d DEST", P.lfo + 1);
-    TEXT(c, FONT, used >= 10u ? 107 : 111, 57, 0, "%d/%d", (int)used, P.lfo == 3 ? 1 : P.lfo == ENV2 ? ENV_CAP : MXR_POOL);
+    TEXT(c, FONT, used >= 10u ? 107 : 111, 57, 0, "%d/%d", (int)used, P.lfo == ENV2 ? ENV_CAP : MXR_POOL);
     for (int x = 0; x <= 127; x += 2) {
         cv_fill(c, x, 55, x, 55, 1);
         cv_fill(c, x, 8, x, 8, 1);
@@ -929,7 +808,7 @@ static void draw_bars(void *c)                          /* the route rows' bars 
 static int bars_move(void)                              /* a visible route moves (the track's voice playing) */
 {
     s32 v = sl_lastv[P.track];
-    return P.lfo != 3 && ldp_routes_drawn && v >= 0 && v < 16 && OWNER[v] == P.track;
+    return ldp_routes_drawn && v >= 0 && v < 16 && OWNER[v] == P.track;
 }
 
 static u8 *drew_buf D_ = 0;

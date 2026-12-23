@@ -1,0 +1,14 @@
+[package]
+name = "wishmidi"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-or-later OR GPL-3.0-or-later"
+description = "Read-only client of dn2-wishes' own SysEx channel (GET, command 13): the records the kit's sound links to"
+
+[dependencies]
+midir = "0.11.2"
+obclient = { version = "0.1.0", path = "../obclient" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+core-foundation-sys = "0.8"
+coremidi-sys = "3"

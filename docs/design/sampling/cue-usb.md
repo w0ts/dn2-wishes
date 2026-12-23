@@ -521,3 +521,176 @@ laws in use.
 **Checks:** `emu_cue.py` (`cue`): DIM B 64 = main + the track, B 32 = main + the track x 32 / 63, B 96 = main x 31 / 63
 + the track; no cue B 64 = main, B 96 = main x 31 / 63; main and the track each at 3/4 of full scale at B 64 clip
 (L >= 0x7FFFFF00, R <= -0x7FFFFF00), not wrapped.
+
+## 14. Overbridge: the cue output on the INPUT pair (2.0)
+
+The User, 2026-12-20, for the Fades DJ app's DN2 deck: "bind cue output an overbridge output"; Fades (or an external
+mixer) mixes, the DN2 does not.
+
+- **When:** cue mode and the cue work while the USB mode word is 6 (Overbridge), as in USB CUE. They stay for as long
+  as the mode is 6 (the Fades session); the mode left clears the cue, as USB CUE left does.
+- **The cue itself** is the same as in USB CUE: the track off main (TO MAIN bit) and its three sends at 0. Its own
+  Overbridge channel (T n) kept it until 2026-12-21 (section 16: now silent while cued); the DSP's records and slots are
+  not touched.
+- **Only when the host asks** (the User, 2026-12-20: the Wishes app and plugin use 40 / 41 as the DN2's input): LIVE ON's
+  bit 5 (`LC_OBCUE` 0x20, protocol 21), held like `LC_DACVOL` (the lease). While a host holds it, 40 / 41 are the cue
+  output: the cued track raw, or zeros with no cue. Without it (clear, the lease lapsed, LIVE OFF, the host gone),
+  40 / 41 are stock's input bytes, bit for bit, a cue or not. LIVE STATUS byte 0 says 21, byte 1 echoes the bits held.
+- **The cue output:** while a track is cued and the bit is held, the packet builder (`csrc/obfast` `obf_cue`, at `obf_build_pair`'s end)
+  copies the cued track's pair raw (no gain) over Overbridge's INPUT pair, channels 40 / 41 (bytes 134..139 of each
+  140-byte sample). T1..T6: the low 3 bytes of the receive-slot words 2 + 2t / 3 + 2t (offsets 9 + 8t, 13 + 8t);
+  T7..T16: the record pair at 56 + 6 (t - 6). `obf_cue` takes the track from `cue_route` (the routing the frame words
+  carry, so the output switches at the crossfade's silent point with TO MAIN); 0: nothing copied. The builder runs in
+  mode 6 only; `cue_frame` is unchanged (the same code in both modes).
+- **With no track cued** and the bit held, 40 / 41 carry zeros. Without the bit (a DAW, the Wishes app) the Overbridge
+  stream is bit for bit stock's.
+- **MIX / VOL** (knobs A / B) turn and stay reported in LIVE STATUS (129, 130) as in USB CUE; nothing here applies them.
+  LIVE STATUS 125..130 and CUE SET 76 are unchanged. There is no USB pair in mode 6 (`skl_usbout` runs in mode 5 only;
+  `cue_usb` is still made, read by nothing).
+- **Cost:** ColdFire only, while the bit is held: 6 byte copies a sample. Measured in `obcue` (the emulator, instructions
+  a builder call, 32 samples, the bit held in 3 trials of 4): 1,249, against 1,054 without the cue output and stock's
+  2,386; the builder stays about half of stock's. Not measured on the DN2. No DSP change: `stockout` has nothing to
+  declare. Needs `DN2_OB_FAST` (on by default).
+
+**Checks:** `check_stocklink.py obcue` (in the gate's `linkfast`): the builder with the bit held or not (other LIVE ON bits
+at random) and a track routed or not: without the bit stock's bytes; with it the model's copy (or zeros) over 40 / 41 in
+every sample, every other byte stock's, overlaps included; five faults found.
+`emu_cue.py` (`cue`, part `ob`): mode 6 enters cue mode, the cue off main and the sends, the route right for
+T3, T6, T7, T16, the knobs reported, uncue and the mode left restore, LIVE ON {1, 0x20} taken (protocol 21) and LIVE
+OFF clearing it. `sharc_cuemain` holds the track's own block and
+pair with the TO MAIN bit (the DSP cannot tell mode 5 from mode 6).
+
+## 15. Overbridge: OUT = HP MIX, the cue on MAIN OUT and the headphones (2.0, the User 2026-12-21)
+
+The User: "when cue mode is one with overbridge, main/headphone output become the cue output". The cue screen was
+redesigned at the same time (the User: "the mix button should be a left right slider, with main on left and cue on
+right"):
+
+- **The screen** (`csrc/cue/page.c`): the title bar (CUE, the cued track T1..T16 or `--` at the right); MIX as a
+  horizontal slider (knob A), MAIN on the left, CUE on the right, a tick at noon, each side's level in % under its end;
+  VOL (knob B) and the new **OUT** switch (knob C: MAIN / HP MIX) on the bottom row, each with its knob's letter.
+- **OUT** is remembered with MIX and VOL in WSET word 4: bit 15 (VOL's byte, bit 7). A build from before 2.0 reads
+  such a word as none: its MIX and VOL go to their defaults.
+- **What it does:** only while the USB mode is Overbridge (6) and cue mode applies there (`cue_avail`), with
+  OUT = HP MIX, MAIN OUT and the headphones (one codec pair: one DAC page) play the headphone mix, main x M(MIX) + the
+  cued track x C(MIX), both x VOL / 127, the law of the USB pair (section 13). No cue: main x M x VOL / 127.
+  Overbridge's main (TX 0, 1), every track's channel and the records keep the true main mix, so Fades (or any host)
+  still records and plays the real main. The cued track is the output stage's block A (post fader); stock's USB
+  PRE / POST setting is not followed (the User, 2026-12-21).
+- **How:** the ColdFire (`cue.c cue_out_poll`) queues `CMD_CUEOUT` (11) through the DSP's command block when what it
+  says changes and every half second while on: src = `0xC0E00000 | on << 8 | track`, chan = M, thres = C (Q30),
+  dest = ~src. The DSP (`dnfw.sampler.program.cue_out`, inside `wr_pvmix`, after the preview and MON, before the DAC
+  guard) blends MIX_BUF in place, the gains moving at most 0.25 a block, interpolated over its 32 frames (about
+  2.7 ms end to end); a moved cue's old track fades to 0 before the new one comes in. Its words: 9 at 0x2E0F40
+  (F1's free tail, `sampler.machines.CUEOUT_DM`), zeros at every DSP load = idle.
+- **OUT = MAIN** (or any other mode): the words go idle once the gains are home; nothing of it runs and the
+  analog outputs are stock's, bit for bit (`stockout`'s declaration; proved by the SHARC step `cueout`, which also
+  proves TX 0, 1 untouched and the blend against an independent float32 model).
+- **Checked:** `emu_cue` (the screen's parts, knob C, CMD_CUEOUT only in Overbridge, its half-second repeat, WSET
+  bit 15 saved and read back), SHARC `cueout`. Not yet heard on the DN2.
+
+## 16. Two toggles: MAIN and USB (2.0, the User 2026-12-21)
+
+The User: "on the cue page, i would like to have one toggle for main output (replace main output on dn2 with cue) and
+one toggle for enabling the usb audio (ch 3/4) or overbridge (input channels) cue output". They replace section 15's
+OUT selector. Both OFF at the first power-on.
+
+- **The screen** (`csrc/cue/page.c`; the User's layout: "cue screen A for mix, E for mix. G usb/overbrige out, H:
+  main/headphone out = cue/normal"): the MIX slider (knob A or E) above; the bottom row in the places of knobs E..H:
+  E MIX's value, F VOL (stock's dial; knob F, and B as before), G **USB** (a stock toggle), H the outputs (a stock
+  toggle labelled with its value, **CUE** or **NORMAL**). Right turns ON / CUE, left OFF / NORMAL. C and D do nothing.
+- **Saved** in WSET word 4: MAIN at bit 15 (the old OUT bit: OUT = HP MIX reads as MAIN ON), USB at bit 7 (MIX's byte,
+  bit 7). `SET_CUE_MASK` is now the tag alone (0xFFFF0000). A build before this reads a word with bit 7 set as none.
+- **H = CUE**, called MAIN ON in the code (`cue_out`): section 15's cue output on MAIN OUT and the headphones, now in USB CUE as well as in
+  Overbridge (whenever cue mode applies, `cue_avail`). NORMAL: the DSP's words idle, stock's outputs bit for bit (no
+  DSP change: `stockout`, `cueout` as before).
+- **USB ON** (`cue_usbon`):
+  - USB CUE with a high-speed host (4 channels, section 12): channels 3 / 4 carry the headphone mix, as before. USB OFF:
+    3 / 4 are zeros (`cue_frame` sets `cue_usb`'s two gains to 0 while `usbcue4`); 1 / 2 are the main mix either way.
+  - USB CUE with a full-speed host (jank, the FM-1: 2 channels): the headphone mix whatever USB says (that pair is the
+    headphones).
+  - Overbridge: 40 / 41 carry the cued track raw (section 14) while USB is ON **or** a host holds LC_OBCUE (the
+    coordinator's ruling, 2026-12-21: the Wishes app and Fades keep working with USB OFF). `obf_cue` tests both.
+- **Checked:** `emu_cue` (the screen's cells, knobs E..H, CMD_CUEOUT in USB CUE, both toggles saved and read back, usb4
+  with USB ON and OFF), `linkfast` (`obcue`: `cue_usbon` at random as a second way to ask).
+- **The cued track off Overbridge** (2026-12-21, the User on the DN2: "a cued track should not send its output over
+  usb/overbridge", "i would say voice cuts"): in Overbridge, while a track is cued (`cue_route`), `obf_cue` zeroes its
+  own channel's 6 bytes in every sample (T1..T6 the receive-slot words' low 3 bytes, T7..T16 the record pair), after the
+  copy onto 40 / 41, whatever USB says. So the cued track goes out only in the cue: 40 / 41 (USB ON or a host asking),
+  and the analog outputs with H = CUE. It was already off the main mix everywhere (TO MAIN) and its sends at 0. USB
+  CUE (mode 5) has no per-track channels: nothing changes there. ColdFire only: no DSP change, `stockout` unchanged.
+  Checked by `linkfast` (`obcue`: the model zeroes the channel, asked or not; a new negative control `chan`).
+
+## 17. Only with a host streaming; MIX on A alone, VOL on F alone (2.0, the User 2026-12-22)
+
+The User: "can the cue mode be enabled only when someone is connected in overbridge mode (being in overbridge mode is
+not enough). cue Screen: B should not move vol. remove the knob displayed on E. only keep the crossfader on A." Asked
+about USB audio, they chose: a host streaming in USB CUE counts too.
+
+- **A host streaming** (`cue.c cue_host`, `cue_stream`): cue mode is available only while the USB mode is USB CUE
+  (`usbcue_on`, as before) or Overbridge (mode 6) **and** a host has that mode's audio stream open. The signal is
+  stock's own stream words, started and stopped by its SET_INTERFACE handler `0x40006514` (alternate setting 1 / 0) and
+  stopped by its teardowns (unplug, bus reset, a mode switch; `0x400035ee`, `0x40004054`), the words `usbtmp.c` reads
+  for USB MODE's reasons 9 / 10 (`docs/design/system/usb-temp-mode.md` section 5):
+  - Overbridge: `0x4030628c` (IN on) or `0x40306264` (the OUT stream's dTD head): the Overbridge engine or a
+    plug-in, the Wishes app, Fades;
+  - USB CUE: `0x4058eedc` (IN on; our full-speed start `usbfs_in_prime` sets it too) or `0x4058eeb0` (the OUT dTD
+    head): a computer recording the 4 channels or playing to the DN2, and the 2-channel full-speed hosts (jank, the
+    FM-1) when their stream is open. Every host with the audio stream open counts; one with only MIDI does not.
+  A stream stopped for less than a second (`HOST_GRACE`, 1,500 frames: a host restarting its stream, a sample-rate
+  change re-selecting the alternate setting) still counts. Longer, or the mode left: at the next UI pass cue mode is
+  left, any cue (the keys' and CUE SET's) cleared, and `cue_avail` 0 sends the cue output's OFF (MAIN OUT and the
+  headphones stock's), as the mode-left drop always did (section 11). Without a host the click and a half is stock's FUNC.
+  The words were read in stock's code and are what USB MODE already relies on; `scripts/usb_stream_probe.py` reads
+  them on the DN2 (not yet run on the DN2 when this was written).
+- **The screen** (`page.c`): E's cell is empty (MIX's value gone); MIX is A's slider alone, VOL F's dial, G USB, H
+  CUE / NORMAL as section 16.
+- **MIX's value in %** (the same day, the User: "keep the a button for mix, but just put the percentage of cue (not
+  0-127) there"): under A's slider, centred, `CUE n%`, the fader's position as the cue's share: (A x 200 + 127) / 254,
+  so 0 -> 0 %, 63 and 64 -> 50 %, 127 -> 100 %. It replaces the two gains under the slider's ends (M(A), C(A), both
+  100 % at noon). Display only: MIX is stored and applied as before.
+- **The knobs** (`cue_key`): A turns MIX, F turns VOL, G and H the toggles; B, C, D and E do nothing (still the cue
+  screen's: the page under it is not turned blind).
+- **Checked:** `emu_cue` (`host`: no stream refused, then entered with it; the stream stopped while cue mode is held:
+  still on at 0.2 s, left with the cue cleared after the second; a stream in a mode that is not a cue mode refused (the
+  control); the same in Overbridge; knobs B and E change nothing), `cuebus` (its USB CUE setup opens the stream).
+  No DSP change.
+
+## 18. Multi-track cue (2.0, the User 2026-12-22)
+
+The User: "implement it but we will need to find some cpu savings". Until then one track at a time (section 7, the
+User: "one single/solo cued track (to be cpu aware)").
+
+- **The state** (`cue.c`): `cue_state` is the mask of the cued tracks (bit t = track t + 1), `cue_md` their mode (DIM /
+  BRIGHT, one for all: the last gesture's). Until now `cue_state` was mode << 8 | track. The cue is never saved, so no
+  old value is read back anywhere; on the wire (CUE SET 76, LIVE STATUS 127..128) it was a u16 mask already: a host's
+  one-bit mask means what it meant, and CUE SET now also takes several bits (it refused them before, status 2).
+- **The keys**: in cue mode a [TRIG] on a track not cued adds it (tap DIM, hold BRIGHT); on a cued track the cue's own
+  gesture takes it out (a tap in DIM, a hold in BRIGHT), the other switches the mode. Leaving cue mode keeps the cue;
+  the host going clears every cued track (section 17). LEDs: every cued track's key bright purple (97), the others very
+  dim (83); [TRK] held: each cued key bright when selected, dim when not. The screen's title shows the 16 tracks in fours:
+  a box for each cued track, a dot for the others.
+- **Off main and the sends**: `0x80005374` = settings | the mask (one OR); each voice slot whose sound is a cued track's
+  gets its three sends at 0 (its track from its sound address with two multiplies, one bit test: the same 16 slots
+  whatever the count).
+- **The sum: in the DSP, not on the ColdFire.** Summing up to 16 pairs in the USB fill and the Overbridge builder would
+  have cost the ColdFire about 8.5 % of the CPU with 16 cued (section 2.4's estimate). Instead the bus pass
+  (`dnfw.inserts.bus cue`, right before stock's main-bus sum) adds the block of every cued track that is off main this
+  block (the mask the ColdFire sends as `CMD_CUEMASK` 12, AND stock's TO MAIN word) into the lowest one's block (the
+  carrier) at unity, and zeroes theirs. The output stage then sends the cue's sum on the carrier's channel and zeros on
+  the others'. Everything that took one track's pair takes the carrier's, unchanged: the USB pair (`cue_usb`), Overbridge
+  40 / 41 (`obf_cue`, `cue_route` = the carrier) and MAIN OUT's HP MIX (`CMD_CUEOUT`'s track = the carrier); every
+  cued track's own Overbridge channel is silent (the carrier's by `obf_cue`, the others' blocks are zeros).
+- **The switch**: only the moved tracks fade (old mask XOR new); the cue's USB gain fades only when the carrier changes.
+- **Limits**: the DSP works on the output stage's A blocks (stock's USB POST). With PRE the output stage sends B, the raw
+  tracks it makes after this pass: the cue is then the carrier alone and the other cued tracks keep their channels.
+  The mask reaches the DSP through the command queue (sent on a change, again every half second while cued): a DSP
+  load zeroes it for up to half a second (the cue is then the carrier alone). A cued track that is the master
+  compressor's sidechain source feeds it the sum (carrier) or silence.
+- **Cost**: DSP 7 instructions a block idle (a load, an AND), 95 with one cued, 1,166 with 4, 5,450 with 16 (the model's
+  count, `test/test_inserts_cue.py`; about 2 % of a block). Its code made the bus pass's L2 span 0x200 longer (its
+  state moved up into the pass's own free room). ColdFire: see the build's report (`emu_cpu_ab --cue`).
+- **Checked:** `test/test_inserts_cue.py` (the model: 0, 1, 2, 16 cued, the latch's checks, the AND with TO MAIN),
+  `emu_cue` (`multi`: 2 cued by keys, 16 by the setter, the sends with a control slot, the LEDs, the USB pair's
+  carrier; Overbridge: three cued, the carrier's pair; CUE SET with several bits), `cuebus` links 12 (the real DSP:
+  0, 1, 2, 16 cued, the carrier = the sum, the others 0, the rest untouched), `stockout` (no cue: bit-identical).

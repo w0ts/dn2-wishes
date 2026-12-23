@@ -19,8 +19,8 @@ from .test_wishes_c import HARNESS, HOST_H, SRC, settle, xxh32
 # settings SAVE calls Multitone's project stamp (stampw.c, with csrc/mtdata/stamp.c). Here the build has no descriptor
 # (NO_DESC: 0 bytes), so every settings save skips the stamp before it reads anything: the stamp is test_stampw_c's.
 MT = SRC.parent / "mtdata"
-SOURCES = [SRC / "table.c", SRC / "tlv.c", SRC / "store.c", SRC / "item.c", SRC / "stampw.c", MT / "record.c",
-           MT / "stamp.c"]
+SOURCES = [SRC / "table.c", SRC / "tlv.c", SRC / "store.c", SRC / "wide.c", SRC / "item.c", SRC / "stampw.c",
+           MT / "record.c", MT / "stamp.c", MT / "wtype.c"]
 NO_DESC = """
 u8 host_mt_desc[16];
 u32 host_mt_desc_bytes = 0;

@@ -20,9 +20,11 @@ TRACKS = 16
 # (ported from Optimist, ports3) take 9..12. The ColdFire's M.SEL is a 0..127 value, each type a band
 # of it: type = value x len(NAMES) / 128 (csrc/inserts/ins.c TYPES = len(NAMES))
 # 2026-11-12: JUNO (Optimist's Juno-106 chorus, after the pan) takes 13.
-OFF, FUZZ, TAPE, FOLD, CHOR, WIDE, HARM, FDN8, XDLY, SUB, DIST, GATER, RING, JUNO = range(14)
+# 2026-12-12 (fx-ports, the User: simple effects on FX 1/3's swaps): RECT 14, FLNG 15, FILT 16 (docs/design/effects/
+# fx-ports-plan.md). 16 does not fit field 0's nibble: it is sent as field 0 = 16 (EXT_TYPE0), read back by program.record
+OFF, FUZZ, TAPE, FOLD, CHOR, WIDE, HARM, FDN8, XDLY, SUB, DIST, GATER, RING, JUNO, RECT, FLNG, FILT = range(17)
 NAMES = ("OFF", "FUZZ", "TAPE", "FOLD", "CHOR", "WIDE", "HARM", "FDN8", "XDLY", "SUB", "DIST", "GATER", "RING",
-         "JUNO")
+         "JUNO", "RECT", "FLNG", "FILT")
 PORTS = (SUB, DIST, GATER, RING)                 # Optimist's four: each a builder part (dnfw.builder.parts)
 PART = {SUB: "INS_SUB", DIST: "INS_DIST", GATER: "INS_GATER", RING: "INS_RING"}
 
@@ -34,10 +36,57 @@ def _ports_built() -> tuple[int, ...]:
 
 # the types the pass before the filter runs (mono, per voice): the tree's four, and those of Optimist's
 # four this build has (dnfw.builder: a type left out plays as OFF)
-BUILT = (FUZZ, TAPE, FOLD, HARM) + _ports_built()
+BUILT = (FUZZ, TAPE, FOLD, HARM) + _ports_built() + (RECT, FLNG, FILT)
+# 2.0 stage 3 (docs/design/dsp-load/plugins.md 10, item 1): the insert genies. Their DSP code is a unit of a lamp
+# (dnfw.waverider.loader INS_UNITS), not in the base: the pre pass calls each through its genie table (program.genie_call),
+# whose entries return at once until the loader patches them, so a genie with no lamp leaves its voices dry. Still BUILT:
+# the pass runs their record (values, guard, smoothing) as for any type, and the ColdFire lists them
+GENIE = (RECT, FLNG, FILT)                       # (item 6, 2026-12-13) FLNG and FILT back from af578ecb as genies
+# 2.0 stage 4 (plugins.md 10.4, the User's go 2026-12-15): the other voice inserts leave the base too, after RECT, FLNG and FILT
+# (their order is the genie table's and the units'). Unlike those three, their ColdFire side stays in the base (the User's
+# choice: "presence only"): ins.c keeps their names, labels, defaults, routes and pages; a lamp's description only lists them
+GENIE += tuple(t for t in (FUZZ, TAPE, FOLD, HARM, SUB, DIST, GATER, RING) if t in BUILT)
+# the genies whose ColdFire data comes from their lamp's description (stage 3); the others' description says "installed" only
+GDESC = (RECT, FLNG, FILT)
+# 2.0 stage 3 item 2 (plugins.md 5): the base's DSP services for insert genies, in table order, ONLY EVER APPENDED (an entry's
+# meaning never changes): the base's leaf subroutines a genie's unit may call (program.genie_call routes its calls through
+# wr_in_abi_<name>, a 48-bit JUMP to the base's copy; the return is the leaf's own, through I12), then "none", the silence
+# stub (straight back through C['gl']: wr_in_gnone). The lamp ABI record holds this list per version (lamp_abi.json
+# "dsp_services"); the gate's abi step holds the table to it
+ABI_DSP = ("none", "exp2", "fz_peak", "recip", "sine")   # (item 6) sine: FILT's coefficients
+# (stage 4) the voice inserts' leaf calls into the base [M, scripts/effects_inventory.py]: AUTO's two halves (TAPE, FOLD, HARM)
+# and TAPE's saturation
+ABI_DSP += ("ins_auto_pre", "ins_auto_post", "tp_sat")
 POST = (CHOR, WIDE, JUNO)                        # the types the pass after the pan runs (stereo)
+# the genies the pass before the filter calls (program.genie_call; inserts.asm's genie table)
+VOICE_GENIE = GENIE
+# 2.0 stage 4 family 2 (plugins.md 10.4): the post pass's three leave the base too, each a unit the post pass calls through
+# its own genie table (inspost.asm, post.genie_call); JUNO's unit is also the chorus send's TYPE JUNO (jsend: stock's
+# chorus while it is not LIVE, the User's choice). Presence only, as the voice inserts. In the wish-fx lamp (the User)
+POST_GENIE = POST
+GENIE += POST_GENIE
 BUS = (FDN8, XDLY)                               # the types the pass on the track's bus runs (dnfw.inserts.bus)
+# 2.0 stage 4 family 6 (plugins.md 10.4.6): the two engines leave the base too, each a unit its host (fdn8.asm, xdly.asm)
+# enters through its own genie table; the send FX's TYPE runs the same unit (not LIVE: the stock reverb, the stock delay).
+# Presence only, in the wish-fx lamp
+BUS_GENIE = BUS
+GENIE += BUS_GENIE
 TYPE_BITS = 4                                    # field 0 of a record: type | instance << TYPE_BITS
+# (2026-12-12) a field 0 with nibble 0 and any higher bit is an extended type: 15 + (field 0 >> 4) (FILT: field 0 = 16).
+# Nibble 0 was OFF alone (all zeros: OFF and MIX 0 send eight 0 fields; AUTO's bit 4 rides on FUZZ / TAPE, the instances
+# on FDN8 / XDLY), so no record before this reads differently. The post and bus passes see nibble 0: not theirs
+EXT_BASE = 15
+
+
+def field0_of(typ: int) -> int:
+    """the DSP's field 0 for type TYP (no instance, no AUTO bit)"""
+    return typ if typ < 1 << TYPE_BITS else (typ - EXT_BASE) << TYPE_BITS
+
+
+def type_of(f0: int) -> int:
+    """field 0 -> the type the pre pass runs (program.record)"""
+    t = f0 & ((1 << TYPE_BITS) - 1)
+    return EXT_BASE + (f0 >> TYPE_BITS) if t == 0 and f0 else t
 # 2026-11-28 (the User, fx1-swap): four slots a track: INSERT 1 (j 0, any type), then FX 1/3's swaps of BR, OVER and SRR
 # (j 1, 2, 3: a voice insert or OFF, csrc/fxswap). INSERT 2 is gone (an old project's moves into a free swap, ins.c).
 # Only j 0 can be a POST or BUS type: the post and bus passes walk the tracks' records 4 t alone. A swap runs per voice
@@ -76,7 +125,7 @@ assert RECORDS * FIELDS * 7 == 32 * 2 * PACK_WORDS
 # the bus pass's L2 (dnfw.waverider.dsp.INSBUS_L2_LOAD: the 16 KB between the sample machines' code,
 # which ends at 0x200bc300 since 1.1.1 (0x200bc000 before), and PERC's at 0x200be200 (0x200c0000 until 2026-11-12); clear of ports3's 0x200b1800..0x200b6000): its
 # code, then its state
-BUS_STATE = 0x200BD180                            # (dnfw.waverider.dsp.INSBUS_STATE_L2; 0x200bd000 until 2026-11-12, the code's span + 0x180)
+BUS_STATE = 0x200BD480                            # (dnfw.waverider.dsp.INSBUS_STATE_L2; 0x200bd280 until 2026-12-22 (multi-track cue: the code 0x200 longer); 0x200bd180 until 2026-12-21, the cue output's 0x100 under it; 0x200bd000 until 2026-11-12, the code's span + 0x180)
 BUS_STATE_END = 0x200BE200                        # PERC's code starts here (dnfw.waverider.dsp.PERC_L2_LOAD)
 # the unpacked records, then the last change word: in the pre pass's state (loaded with zeros). 2026-11-11 (perf):
 # L1 (0x2e3000 + 0x600; was L2 0x200AFA00, 4 cycles an access): the pre and post passes' state and scratch are in
@@ -89,7 +138,10 @@ TABLE_BYTES = 4 * (RECORDS * FIELDS + 1)
 # (every record OFF to it: the walk would do nothing). A harness that writes TABLE writes FLAGS too.
 FLAGS = TABLE + TABLE_BYTES
 FLAG_WORDS = 4                                   # (2026-11-29: the fourth, any FX 1/3 swap record: program.bypass)
-assert FLAGS + 4 * FLAG_WORDS <= 0x2E3A40
+# the pre pass's L1 claim ends where the post pass's state starts (dnfw.waverider.dsp.POST_STATE_DM): 2026-12-12 (fx-ports)
+# 64 B later (0x2e3a40 until then): RECT's word and COST_TAB's three more types (the post pass had 512 B free)
+PRE_CLAIM_END = 0x2E3A80
+assert FLAGS + 4 * FLAG_WORDS <= PRE_CLAIM_END
 
 
 # 2026-11-11 (the User: "DSP: always run in slot order"): the passes run by stage (pre, post, bus), so a
@@ -106,8 +158,8 @@ BYP_SITES = ((0x1C9459, "BR", 0xB8251B), (0x1C95C9, "OVER", 0x1CDB56), (0x1C95B4
 BYP_EMIT = False                                 # (2026-12-07, fix5auto) the bypass code (program.bypass) is not emitted while dsp.BYP_ON is off
                                                  # (fxfix, 2026-11-29: nothing jumps to it): its 48-bit entries stay, as jumps to the walk, so
                                                  # every address is the same; about 200 bytes of the DSP upload (section 7's room)
-BYP_SW = tuple(0xBD6B03 + 3 * k for k in range(len(BYP_SITES)))    # after the entry's 48-bit JUMP
-INS_ONE_SW = 0xBD6B03 + 3 * len(BYP_SITES)       # the pre pass's one insert (dnfw.inserts.program.one), after the
+BYP_SW = tuple(0xBD52C3 + 3 * k for k in range(len(BYP_SITES)))    # (0xBD5403 until 2026-12-22) after the entry's 48-bit JUMP
+INS_ONE_SW = 0xBD52C3 + 3 * len(BYP_SITES)       # (0xBD5403 + until 2026-12-22, parains) the pre pass's one insert (dnfw.inserts.program.one), after the
                                                  # entry's and the swaps' 48-bit JUMPs (dnfw.waverider.dsp.INS_SW + 12)
 
 
@@ -117,7 +169,7 @@ def rec(t: int, j: int) -> int:
 
 
 def field0(table: bytes | list[int], r: int) -> int:
-    return int(table[FIELDS * r]) & ((1 << TYPE_BITS) - 1)
+    return type_of(int(table[FIELDS * r]) & 0x7F)
 
 
 def flags(table: bytes | list[int]) -> list[int]:
@@ -130,7 +182,7 @@ def flags(table: bytes | list[int]) -> list[int]:
 # block, x 14.125, into the block of the track the slot plays): L 32 floats at + 0x100 t, R at + 0x80
 BUS_BLOCKS = 0x258F68
 BUS_R = 0x80
-FDN8_SW, XDLY_SW = 0xBD5000, 0xBD9F00                 # the engines' entries (dnfw.waverider.dsp FDN8_SW, XDLY_SW)
+FDN8_SW, XDLY_SW = 0xBD5000, 0xBD1880                 # (XDLY 0xBD1980, 0xBD1A00, 0xBD1B00 until 2026-12-19, 0xBD1C00 until 2026-12-18, XDLY 0xBD5200 until the 2.0 + fdn8clear merge, 0xBD7A40 until stage 4 family 6) the engines' entries (dnfw.waverider.dsp FDN8_SW, XDLY_SW)
 BUFFERS = 0x254A60                                # the 16 voice slots' buffers (dnfw.perc.program.BUFFERS)
 ROUTE = 0x257898                                  # 16 x s16: the track each voice slot plays (the frame's
                                                   # 0xa5a + 2 s, from the ColdFire's slot map 0x80005308;
@@ -166,6 +218,7 @@ TP_FLUT_HZ = 7.3
 TP_AGE_HI = 16000.0                               # AGE: the high loss, 16 kHz x 2^(-3 p) (16 .. 2 kHz)
 TP_HISS_MAX = 0.03                                # HISS: p^2 x this, white noise
 TP_RING = 512                                     # samples a track
+RING_COST = 6_050                                 # clearing one, cycles (the SHARC runner, 2026-12-19): the guard's bound of the block it is in
 TP_RING_DDR = 0x82560000                          # 64 x 2 KB, (voice slot, insert slot) i = 4 s + j (2026-11-28: after
                                                   # the chorus send's JUNO; 0x82500000, 32 x 2 KB, until then)
 PH_PER_HZ = BLOCK / FS * 2 ** 32                  # a block's phase step per Hz, of 2^32
@@ -228,7 +281,7 @@ DS_LEV_MAX = 2.0
 # powers update every block, on or off, so a switch to on starts from the voice's level. Two words per (voice slot,
 # insert slot), and per moved slot 2 (L and R), in L2 after the bus pass's moved state (zeros at power-on; zeroed
 # with the insert's state when its type or track changes)
-AUTO_TYPES = (DIST, FOLD, HARM)
+AUTO_TYPES = (DIST, FOLD, HARM, RECT)            # (RECT: 2026-12-12, DIST's AUTO)
 # 2026-11-13 (the User: PGAIN on F and AUTO on G on every distortion): FUZZ's six fields are all its knobs, so its AUTO
 # rides in field 0's instance bits (FUZZ has no instance): bit 4 (FZ_AUTO_BIT), on or off; GATE goes to page 2
 FZ_AUTO_BIT = 1 << TYPE_BITS
@@ -267,6 +320,58 @@ POST_AUX_L2 = 0x200A7440
 POST_GW_L2 = POST_AUX_L2 + 4 * AUX_WORDS * POST_SLOTS
 POST_AUX_END = POST_GW_L2 + 4 * 8
 assert POST_AUX_END <= 0x200A76C0
+
+# -- 2026-12-12 (fx-ports, the User): RECT, FLNG, FILT, mono before the filter, on FX 1/3's swaps and INSERT 1
+# (docs/design/effects/fx-ports-plan.md). Ported from Optimist (GPL-3.0-only, the User's own): firmware/src/fx/insfx/
+# insfx.c (ifx_drive IFX_RECT, ifx_fl_side), firmware/src/fx/fx.c (tflt_block, tflt_run), dsp.c tsvf_coef.
+# RECT: K1 RECT, K2 DRIV, K3 TONE, K4 LOW, K5 PGAIN, K6 AUTO. DIST's path (fz_loop) with u = max(u, c u) after the drive,
+# c = 1 - 2 p_RECT (1 clean, 0 the half-wave, -1 the full wave: Optimist's blend u + r (|u| - u) / 2, r = 2 p); no BIAS
+RC_K = 2.0
+# FLNG: K1 DPTH, K2 DLY, K3 RATE, K4 FDBK. Optimist's flanger line (ifx_fl_side) in the instance's TAPE ring: the delay
+# d = top - DPTH (top - FL_D_MIN) (1 - tri^2), top = FL_D_MIN + FL_D_SPAN p_DLY (0.25 .. 5 ms), tri Optimist's triangle of
+# the phase; the ring takes x + FDBK v; wet = x / 2 + v / 2 - dc (dc a one-pole on v / 2, Optimist's ~13.7 Hz blocker)
+FL_D_MIN, FL_D_SPAN = 12.0, 228.0
+FL_RATE_LO, FL_RATE_SPAN = 0.05, 100.0            # RATE: 0.05 x 100^p Hz (CHOR's law); 45: 0.256 Hz, Optimist's IFX_FL_RATE
+LOG2_FL_SPAN = math.log2(FL_RATE_SPAN)
+FL_FB_MAX = 0.85                                  # FDBK: 0.85 p (Optimist's 0 .. 0.85)
+FL_DC_K = 1.0 - (1.0 - 1.0 / 512) ** (44100 / FS)  # Optimist's >> 9 a sample at 44.1 kHz, the same time constant here
+assert FL_D_MIN + FL_D_SPAN + 2 + BLOCK < TP_RING and FL_D_MIN >= 2
+# FILT: K1 FILT (64 off, below a low-pass closing, above a high-pass opening), K2 RESO. Optimist's DJ filter: v = K1 - 64,
+# the cutoff index (0..127 on CUTOFF_HZ = 30 x (16000 / 30)^(index / 127)) LP 127 + 1.40625 v, HP 1.40625 v, gliding at
+# most FT_GLIDE a block; a TPT SVF (Simper), damping k = 2 - reso FT_RESO_K, reso = 40 + 70 p_RESO
+FT_CUT_LO, FT_CUT_HI = 30.0, 16000.0
+FT_IDX_LOG2 = math.log2(FT_CUT_HI / FT_CUT_LO) / 127
+FT_IDX_K = 360 / 256                              # index a step of v (Optimist's v x 90 x 4 >> 8)
+FT_GLIDE = 1.5 * 44100 / FS                       # index a block (Optimist's 384 >> 8 a 32-sample block at 44.1 kHz)
+FT_RESO_LO, FT_RESO_SPAN = 40.0, 70.0
+FT_RESO_K = 7600 / 127 / 4096                     # tsvf_coef: k = 8192 - reso x 7600 / 127 in Q12
+FT_PH_PER_HZ = 2 ** 31 / FS                       # g = tan(pi f / FS): the sine's phase (of 2^32) per Hz
+# WIDE's AP mode (K5 above 63): d = AP4(m) - m, Optimist's ifx_width (WIDE_FINE): four first-order all-passes y = c u + s,
+# s = u - c y, c from Felucca's PH_A (entries 8..24, Optimist's quarter around the middle) at the block's middle, swept by
+# Optimist's triangle at 0.1 Hz (IFX_WD_RATE 13); the phase = the DSP's block counter x 32 inc + 16 inc
+WD_AP_ON = 0.5                                    # p5 above this: AP
+WD_PH_A = (-16038, -15998, -15955, -15906, -15853, -15793, -15727, -15653, -15572, -15481, -15381, -15270, -15147,
+           -15012, -14862, -14696, -14514, -14313, -14092, -13849, -13582, -13290, -12970, -12621, -12240, -11825, -11375,
+           -10886, -10356, -9784, -9166, -8500, -7783)   # Optimist's IFX_PH_A (Q14, at 44.1 kHz)
+
+
+def wd_ap_table(fs: float = FS) -> tuple[float, ...]:
+    """PH_A's entries 8..24 as float coefficients at FS (each entry's break frequency at 44.1 kHz kept), and entry 24
+    once more (the last interval's top, read when the triangle's place is 16 exactly)"""
+    out = []
+    for q in WD_PH_A[8:25]:
+        a = q / 16384
+        if fs == 44100:
+            out.append(a)
+            continue
+        f = math.atan((1 + a) / (1 - a)) * 44100 / math.pi
+        t = math.tan(math.pi * f / fs)
+        out.append((t - 1) / (t + 1))
+    return tuple(out + out[-1:])
+
+
+WD_AP_HZ = 0.05 * 800 ** (13 / 127)               # Optimist's LFO_HZ at rate 13 (~0.099 Hz)
+WD_AP_INC = round(WD_AP_HZ / FS * 2 ** 32)        # the phase step a sample, of 2^32
 
 # RING: K1 FREQ, K2 SHPE, K3 AM, K4 LEV. The voice times a sine of 26 Hz x 100^p (26 Hz .. 2.6 kHz,
 # Optimist's range, an exponential knob); SHPE drives the sine into a clip (x 1 .. 16: towards a square);
@@ -317,6 +422,7 @@ STEREO = 0x257EE8
 STEREO_STRIDE = 0x100
 STEREO_R = 0x80
 POST_RING = 1024                                  # samples a voice slot (21.3 ms), CHOR's or WIDE's
+POST_RING_COST = 2 * RING_COST                    # clearing one, cycles: twice TAPE's words, the same kind of loop [E]
 POST_RING_DDR = 0x82510000                        # 16 x (4 KB + 16), a voice slot (post.py: mirror words, then the ring)
 POST_RING_STRIDE = 4 * POST_RING + 16             # perf 2026-11-11: CHOR's second tap of a read at the ring's first word;
 POST_MIRROR = 3                                   # 2026-11-12: three mirror words of the ring's last (JUNO's 4-point reads)
@@ -490,7 +596,10 @@ assert XDLY_LINES_DDR + XDLY_INSTANCES * XDLY_LINES_STRIDE <= POOL_DDR
 # scale (the post pass's model, 14 knob settings x 32 blocks, the insert's own code inside the gate), rounded up:
 # CHOR mean 4,459 -> 3,879, dearest 6,052 -> 5,235; JUNO mean 4,800 -> 3,795, dearest 6,315 -> 3,820 (its dearest
 # was a span across the ring's start, read from DDR word by word); WIDE 1,813 -> 1,793 keeps 4,700
-COST = {FUZZ: 4_800, TAPE: 7_300, FOLD: 5_800, HARM: 4_300, CHOR: 11_400, WIDE: 4_700,
+# 2026-12-12 (fx-ports): FUZZ 4,800 and DIST 4,600 until then, each x its unit's new / old cost on the shared scale (the
+# tests' harness, 4 slots, the dearest block of five settings in INSERT 1 and swap A): FUZZ 4,834 -> 4,956, DIST 4,894 ->
+# 5,016 (RECT's c, a multiply and a MAX a sample, run at c = 1.0); WIDE's AP 2,304 against HAAS's 2,374: 4,700 holds
+COST = {FUZZ: 5_000, TAPE: 7_300, FOLD: 5_800, HARM: 4_300, CHOR: 11_400, WIDE: 4_700,
         # FDN8 (2026-11-12, opt-inserts): 32,000 until then, under its own cost: a fresh instance clears its
         # 512 KB ring for 32 blocks, 4,096 DDR writes each (FDN8_MEASURED). The bound must never be under a
         # block's cost, or the guard lets it run past the deadline: 1.2 x the clearing block (64,000, r11f). Since
@@ -507,10 +616,15 @@ COST = {FUZZ: 4_800, TAPE: 7_300, FOLD: 5_800, HARM: 4_300, CHOR: 11_400, WIDE: 
                                                    # 2026-11-13: + 139 a block, the diffusers' ring swapped in and out)
         # SUB DIST GATER RING (2026-11-10, ins47): not run on the runner yet, so the model's steps of one
         # unit (2,143 / 2,946 / 1,610 / 1,836) x 1.2 (the runner read up to 20 % over the model) x 1.5
-        SUB: 3_300, DIST: 4_600, GATER: 2_700, RING: 3_200,
+        SUB: 3_300, DIST: 4_800, GATER: 2_700, RING: 3_200,
         # JUNO (2026-11-12): the runner's 3,530 a voice slot (16 slots 58,926 less 1 slot 5,931, / 15) x 2 (DDR-heavy:
         # eight ring reads and a write a sample)
-        JUNO: 5_700}
+        JUNO: 5_700,
+        # 2026-12-12 (fx-ports): 1.5 x the model's dearest steady block on the shared scale (the tests' harness, 4 slots,
+        # five settings each in INSERT 1 and swap A, scratch measure): RECT 5,040, FLNG 5,232, FILT 3,632 a voice slot.
+        # A fresh instance's first block costs more (RECT 9,338, FLNG 12,676 with its ring cleared, FILT 5,322), as
+        # every type's first pass does (fix5auto's copy; TAPE's ring)
+        RECT: 7_600, FLNG: 7_900, FILT: 5_500}
 # FDN8's cost a block as a bus insert, the model on the shared scale (instructions + 4 L2 + 10 DDR accesses,
 # docs/design/dsp-load/dsp-cost.md), one instance less the pass with none: a clearing block (its first 32) and a steady one.
 # test_inserts_bus measures the clearing block again and holds COST[FDN8] >= 1.2 x it (53,073 / 32,606 until the bus

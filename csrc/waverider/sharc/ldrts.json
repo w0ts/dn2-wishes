@@ -1,0 +1,11 @@
+{
+  "source": "csrc/waverider/sharc/ldrts.asm",
+  "source_sha256": "ca9a76dda11ab9f4982e7432c350b3870b09ff3a9c17f2102dec3f17717c4ac8",
+  "toolchain": "selache selas -proc ADSP-21569 (js216/selache 2b26d3b, GPL-3.0, WSL)",
+  "section": "seg_pmco",
+  "load_sw": "0xbf4800",
+  "object_parcels_be": "0a3e00000000",
+  "instruction_offsets": [
+    0
+  ]
+}

@@ -12,6 +12,7 @@ import subprocess
 
 import pytest
 
+from dnfw.engines import units as MU
 from dnfw.mnm import machines as MM
 from dnfw.waverider import pages as WP
 
@@ -47,7 +48,7 @@ def test_the_formatter_fits_four_characters(tmp_path):
             + "\nint main(void){for(int mi=0;mi<MNM_N;mi++)for(int j=0;j<MNM_J;j++)for(int k=0;k<128;k++){"
               "const char*t=mnm_unit_text(mi,j,k);if(t)printf(\"%d %d %d %s\\n\",mi,j,k,t);}"
               "for(int w=0;w<9;w++)for(int k=0;k<128;k++){const char*t=mu_flt(w,k);if(t)printf(\"f%d 0 %d %s\\n\",w,k,t);}"
-              "for(int ty=0;ty<13;ty++)for(int kn=0;kn<9;kn++)for(int k=0;k<128;k++){"
+              f"for(int ty=0;ty<{len(MU.INS_TYPES)};ty++)for(int kn=0;kn<9;kn++)for(int k=0;k<128;k++){{"
               "const char*t=mu_ins(ty,kn,k);if(t)printf(\"i%d %d %d %s\\n\",ty,kn,k,t);}return 0;}\n")
     c = tmp_path / "u.c"
     c.write_text(prog)
@@ -57,6 +58,7 @@ def test_the_formatter_fits_four_characters(tmp_path):
     assert out
     seen = set()
     ins_seen = set()
+    ins_text = {}
     for ln in out:
         mi, j, k, txt = ln.split(" ", 3)
         assert 1 <= len(txt) <= 4, (ln,)
@@ -65,14 +67,18 @@ def test_the_formatter_fits_four_characters(tmp_path):
             continue
         if mi.startswith("i"):
             ins_seen.add((int(mi[1:]), int(j)))
+            ins_text[int(mi[1:]), int(j), int(k)] = txt
         else:
             seen.add((int(mi), int(j)))
-    for ty in range(1, 13):                         # every insert type: its knobs and the MIX have a unit
-        from dnfw.inserts import design as ID
-        from dnfw.engines import units as MU
+    from dnfw.inserts import design as ID
+    for ty in range(1, len(MU.INS_TYPES)):          # every insert type: its knobs and the MIX have a unit
         for kn in MU.INS_UNITS[MU.INS_TYPES[ty]]:
             assert (ty, kn) in ins_seen, (ID.NAMES[ty], kn)
         assert (ty, 7) in ins_seen
+    # (2026-12-12, fx-ports) FILT's DJ knob and WIDE's MODE
+    assert [ins_text[ID.FILT, 0, k] for k in (0, 63, 64, 65, 127)] == ["LP64", "LP1", "OFF", "HP1", "HP63"]
+    assert [ins_text[ID.WIDE, 4, k] for k in (0, 63, 64, 127)] == ["HAAS", "HAAS", "AP", "AP"]
+    assert ins_text[ID.FLNG, 1, 127] == "5ms" and ins_text[ID.FLNG, 3, 127] == "85%"
     for mi, M in _rows():
         kinds, _a, _c = WP._mnm_units.tables(MM.CF_MACHINES, WP.mnm_pnames)
         for j, name in enumerate(WP.mnm_pnames(M)):

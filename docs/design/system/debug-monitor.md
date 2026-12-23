@@ -11,7 +11,7 @@ inferred, **[U]** unverified until the unit or the stated step, **[D]** design o
 
 | part | state |
 |---|---|
-| ColdFire: PEEK anywhere readable, POKE with a region selector, CALL, LOG, the DUMP framework, DUMPs `DIR STATE LINK TASKS STACK FAULT` | built (`csrc/devtest/monitor.c`, `dumps.c`, `monitor.h`); 93 checks pass on a ColdFire V4e core through the host API (`scripts/emu_monitor.py`) **[M]**; in the build, not on the unit |
+| ColdFire: PEEK anywhere readable, POKE with a region selector, CALL, LOG, the DUMP framework, DUMPs `DIR STATE LINK TASKS STACK FAULT` | built (`csrc/devtest/monitor.c`, `dumps.c`, `monitor.h`); 101 checks pass (2026-12-12) on a ColdFire V4e core through the host API (`scripts/emu_monitor.py`) **[M]**; in the build, not on the unit |
 | The fault record: a hook at stock 1.12's exception reporter, RAM only | built (`fault.S`, `fault.c`); proven on the real OS 1.12 image in the emulator (`scripts/emu_fault_record.py`, 15 checks) **[M]** |
 | Gate steps on a scratch image (never for flashing): preflight, code-fresh, rebuild, dsp-identity, hwrules, symbols, coldfire, overbridge, **rammap, boot, engine** | all PASS on the build with the monitor and the fault hook **[M]** (section 7) |
 | Host API `mon_info peek_any peek_many select_region poke call dump dsp_peek dsp_regs dsp_stack mon_log`; simulator model of command 80 | built (`tools/dn2tools`, `sim_monitor.py`); 81 tests pass **[M]** |
@@ -201,7 +201,10 @@ decoded in `link.c smp_tdm`), it does not touch the sampler's state machines (th
 - **Answer** (DSP -> ColdFire): `smp.asm`'s idle / link choice starts with the load of `LK_DUE`; that one instruction became a `JUMP` to `wr_mbx_pkt` (same size: `smp.asm` is
   22,886 bytes before and after). With `MBX_DUE` it builds an `MBX_MAGIC` (`0x5A38`) packet from `MBX_UNITS` (unit 1 the seq, units 2..15 the halves, the common end
   `_loop_done` writes the check), clears `MBX_DUE`, and jumps to the packet's common end (`wr_smp_tx_done`); otherwise it does the displaced load and jumps back
-  (`wr_smp_lk_back`). `link.c smp_tdm` hands units 1..15 to the monitor (`mbx_in`); `DSP READ` answers status 5 until the answer's seq is the request's, then the seq and the 7 words.
+  (`wr_smp_lk_back`). `link.c smp_tdm` hands units 1..15 to the monitor (`mbx_in`); `DSP READ` answers status 5 until the answer's seq is the request's, then the seq and the 7 words. **The answer is held until READ (2026-12-12):** the 2.0 loader's page (`wr_ld`, seq `OUT_TAG` | ST)
+  rides the same `MBX_MAGIC` packet every 4th block (~2.7 ms) and replaced every answer before the host's READ (stage 2 M6 on the DN2: status 5 on every peek **[M]**).
+  `mbx_in` now drops other packets while an unread answer is there, at most `MBX_HOLD` (750, ~2 s of pages), until READ or a new REQUEST; the peek's seqs stay below
+  `0x8000` (`MBX_SEQ_MASK`), so a page is never taken for an answer (`scripts/emu_monitor.py`: a page after every answer, the release after READ, the 750-packet end).
   The packet waits behind a levels, clip or SEND packet (it is an idle-packet kind): at most a few blocks.
 - **Host:** `dsp_peek(address, words, kind=)`, `dsp_regs()`, `dsp_stack(words=21)` (the registers and raw stack words from `I7` up with their addresses; `code` lists the words in the
   DSP's code ranges: a heuristic, the raw words are the evidence).

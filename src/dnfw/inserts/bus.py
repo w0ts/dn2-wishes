@@ -36,6 +36,7 @@ from __future__ import annotations
 from ..fdn8 import program as FP
 from ..perc import guard as G
 from ..perc.dsl import Mem, Prog
+from ..sampler import machines as SM
 from ..xdly import program as XP
 from . import design as D
 from . import program as PR
@@ -59,7 +60,8 @@ OWNER = STATE                                     # per instance (FDN8's, then X
 # clears OWNER, so the instance starts fresh, as the design says ("an instance whose slot or type changed")
 LAST = OWNER + 4 * (D.FDN8_INSTANCES + D.XDLY_INSTANCES)
 PASSN = LAST + 4 * (D.FDN8_INSTANCES + D.XDLY_INSTANCES)
-HEAD_END = PASSN + 4
+CUE_MSK = PASSN + 4                               # (2026-12-22, multi-track cue: cue() below) CMD_CUEMASK's mask
+HEAD_END = CUE_MSK + 4
 # 2026-11-12 (opt-inserts): a unit's scratch in L1, not L2 (the engine reads and writes it every sample: ~340 L2
 # accesses a unit), in the Monomachine render scratch's IN after the post pass's taps line (inserts.post.LINE): the
 # arbiter's transient 0x2e54c0..0x2e5700. The voices rewrite it every block, so every unit writes its descriptor
@@ -353,6 +355,21 @@ def enter(p: Prog, sw: int, model) -> None:
     p.place(ret)
 
 
+def live(p: Prog, built: list[tuple[int, int]] | None, then) -> None:
+    """(2.0 stage 4 family 6) THEN when the engine's unit is LIVE: its genie table entry's words (loader.entry_words, BUILT:
+    address, value as built) not all as built. Not LIVE, the slot runs nothing this block (the track's block passes dry, its
+    instance made fresh when the unit comes: claim). BUILT None: no genie. Clobbers R0, R1, R9, R12"""
+    if p.run or not built:
+        then()
+        return
+    p.iconst(9, 0)
+    for dm, word in built:
+        p.ld(0, dm)
+        p.iconst(1, word)
+        p.if_(0, "NE", 1, lambda: p.iconst(9, 1), kind="i")
+    p.ifz(9, "NE", then)
+
+
 def unit_fdn8(p: Prog) -> None:
     def run():
         p.ld(0, C["fds"])
@@ -440,8 +457,9 @@ def unit_xdly(p: Prog) -> None:
     run()                                        # (slot gates it and blends once for both units)
 
 
-def slot(p: Prog) -> None:
-    """record i (= 4 t, INSERT 1's): its type and instance; FDN8 or XDLY with an instance in range: its unit"""
+def slot(p: Prog, built: dict | None = None) -> None:
+    """record i (= 4 t, INSERT 1's): its type and instance; FDN8 or XDLY with an instance in range: its unit. (BUILT:
+    live's, by engine)"""
     p.ld(0, C["i"])
     p.lsh(1, 0, 5)
     p.iconst(12, PR.TABLE)
@@ -470,13 +488,13 @@ def slot(p: Prog) -> None:
     def fdn8():
         p.ld(3, C["inst"])
         p.iconst(12, D.FDN8_INSTANCES)
-        p.if_(3, "LT", 12, lambda: unit(1, 0), kind="i")
+        p.if_(3, "LT", 12, lambda: live(p, (built or {}).get("FDN8"), lambda: unit(1, 0)), kind="i")
 
     def xdly():
         p.ld(3, C["inst"])
         p.iconst(12, D.XDLY_INSTANCES)
-        p.if_(3, "LT", 12, lambda: (p.iconst(1, D.COST[D.XDLY]), p.st(C["bnd"], 1), unit(2, D.FDN8_INSTANCES)),
-              kind="i")
+        p.if_(3, "LT", 12, lambda: live(p, (built or {}).get("XDLY"), lambda: (
+            p.iconst(1, D.COST[D.XDLY]), p.st(C["bnd"], 1), unit(2, D.FDN8_INSTANCES))), kind="i")
     p.ld(5, C["sel"])
     p.iconst(6, D.FDN8)
     p.iconst(7, D.XDLY)
@@ -500,15 +518,90 @@ def slot(p: Prog) -> None:
     p.ifz(0, "NE", gated)
 
 
-def body(p: Prog) -> None:
+def body(p: Prog, built: dict | None = None) -> None:
     p.ld(0, PASSN)                               # (2026-11-14) this pass's number (claim), counting down
     p.dec(0, 0)
     p.st(PASSN, 0)
     p.ld(0, D.FLAGS + 8)                         # (perf, 2026-11-10) no BUS record: nothing to walk
-    p.ifz(0, "NE", lambda: _walk(p))
+    p.ifz(0, "NE", lambda: _walk(p, built))
+    cue(p)
 
 
-def _walk(p: Prog) -> None:
+# MULTI-TRACK CUE (2026-12-22, the User: "implement it but we will need to find some cpu savings"; csrc/cue/cue.c,
+# docs/design/sampling/cue-usb.md section 18). After the bus inserts, before stock's main-bus sum (which skips every
+# track whose bit is set in its TO MAIN word, TO_MAIN_DM: the ColdFire sets the cued tracks' bits there): the cued
+# tracks that are off main this block (the mask the ColdFire sends as CMD_CUEMASK, AND that word) are summed, at unity,
+# into the lowest one's block (the carrier), and their own blocks zeroed. The output stage then sends the cue's sum
+# on the carrier's channel (TDM slots for T1..T6, its record for T7..T16) and zeros on the others': the ColdFire takes
+# one pair as it did for one track (the USB pair, Overbridge's 40 / 41, CMD_CUEOUT's block for MAIN OUT), its cost
+# the same whatever the count. With the word 0 (every DSP load, never a cue): a load, an AND, nothing written: stock's
+# blocks bit for bit. The output stage's A blocks only (stock's USB POST; with PRE it sends B, the raw tracks, which it
+# makes itself after this pass: the cue is then the carrier's alone and the others keep their channels).
+TO_MAIN_DM = 0x257AA8                             # stock's TO MAIN, inverted (bit t set: track t off main; frame +0x2c)
+CUE_CMD = D.POOL_DDR + SM.CMD_OFFSET              # the sample link's command block (dnfw.sampler.machines)
+assert D.POOL_DDR == SM.POOL_DDR
+
+
+def cue(p: Prog) -> None:
+    """CMD_CUEMASK latched into CUE_MSK; the cued tracks off main summed into the carrier's block. Clobbers R0..R7,
+    R10, R11, R12, R13, R14, I0, I1, I2"""
+    p.ld(0, CUE_CMD + 4)                         # the block's command (it stays until the next one)
+    p.iconst(12, SM.CMD_CUEMASK)
+
+    def latch():
+        p.ld(1, CUE_CMD + 8)
+        p.iconst(12, SM.CUEMASK_MASK)
+        p.iop(2, 1, "AND", 12)
+        p.iconst(12, SM.CUEMASK_MAGIC)
+        p.iop(2, 2, "XOR", 12)                   # 0: the magic
+        p.ld(3, CUE_CMD + 20)
+        p.iop(3, 3, "XOR", 1)
+        p.inc(3)                                 # 0: dest = ~src
+        p.iop(2, 2, "OR", 3)
+
+        def take():
+            p.iconst(12, 0xFFFF)
+            p.iop(1, 1, "AND", 12)
+            p.st(CUE_MSK, 1)
+        p.ifz(2, "EQ", take)
+    p.if_(0, "EQ", 12, latch, kind="i")
+    p.ld(0, CUE_MSK)
+    p.ld(1, TO_MAIN_DM)
+    p.iop(0, 0, "AND", 1)                        # R0: the cued tracks off main
+    p.ifz(0, "NE", lambda: _cue_sum(p))
+
+
+def _cue_sum(p: Prog) -> None:
+    """R0 (not 0): track t's block (BUS_BLOCKS + 0x100 t, 64 words: L 32, R 32) for each bit, the lowest the carrier"""
+    p.iconst(1, D.BUS_BLOCKS)                    # R1: track t's block
+    p.iconst(4, 0)                               # R4: the carrier's (0: none yet)
+    p.iconst(13, 1)
+    p.iconst(14, 0x100)
+    p.iconst(5, 0)                               # R5: 0.0
+
+    def add_in():                                # carrier += this block, this block = 0
+        p.seti(0, 4)
+        p.seti(2, 4)
+        p.seti(1, 1)
+
+        def two():
+            for _ in range(2):
+                p.ldpost(6, 0)
+                p.ldi(7, 0, 1)
+                p.fop(6, 6, "+", 7)
+                p.stpost(2, 6)
+                p.stpost(1, 5)
+        p.loop_r(10, 32, two, one=10)
+
+    def track():
+        p.iop(2, 0, "AND", 13)
+        p.ifz(2, "NE", lambda: p.ifz(4, "EQ", lambda: p.ipass(4, 1), add_in))
+        p.lsh(0, 0, -1)
+        p.iop(1, 14, "+", 1)
+    p.loop_r(11, 16, track, one=11)
+
+
+def _walk(p: Prog, built: dict | None = None) -> None:
     unit_io(p)                                   # once a pass: the engines only read it, nothing else here writes it
     p.iconst(0, 0)
     p.st(C["fds"], 0)
@@ -519,7 +612,7 @@ def _walk(p: Prog) -> None:
         p.ld(0, C["i"])
         p.lsh(1, 0, -2)
         p.st(C["t"], 1)
-        slot(p)
+        slot(p, built)
         p.ld(0, C["i"])
         p.iconst(12, D.SLOTS)
         p.iop(0, 12, "+", 0)
@@ -535,7 +628,8 @@ def _walk(p: Prog) -> None:
     p.ifz(0, "NE", lambda: copy(p, XP.STATE, XD_SEND, XP.DYN_WORDS))
 
 
-def program(prefix: str = "ib") -> str:
+def program(prefix: str = "ib", built: dict | None = None) -> str:
+    """BUILT (stage 4 family 6): FDN8's and XDLY's genie table entries' words as built (live)"""
     p = Prog("emit", prefix=prefix)
     p.raw("// insbus.asm -- the bus inserts FDN8 and XDLY per track (docs/design/effects/inserts.md). GENERATED")
     p.raw("// by scripts/gen_inserts_asm.py from dnfw.inserts.bus; do not edit by hand.")
@@ -546,7 +640,7 @@ def program(prefix: str = "ib") -> str:
     p.raw("wr_inbus.:")
     save(p)
     G.ins_start(p, 3)
-    body(p)
+    body(p, built)
     G.ins_end(p, last=True)                      # 2026-11-11: its end time too (the guard's REST_OUT)
     restore(p)
     p.e(DISPLACED, "the routing's instruction the JUMP took the place of")

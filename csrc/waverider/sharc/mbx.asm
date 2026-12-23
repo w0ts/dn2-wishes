@@ -85,7 +85,7 @@ wr_mbx_out.:
       R9 = DM(0x2de150);
       R10 = DM(0x2de154);
       R11 = DM(0x2de158);
-      JUMP 0x1c9fbc;
+      JUMP 0xbd0c00;
 .GLOBAL wr_mbx_pkt.;
 wr_mbx_pkt.:
       R0 = DM(0x2e04bc);
@@ -105,9 +105,9 @@ wr_mbx_ploop.:
       R11 = R11 - 1;
       IF NE JUMP 0x1701b5;                  // -> wr_mbx_ploop.
       DM(0x2e04bc) = R11;
-      JUMP 0xbdbfbb;
+      JUMP 0xbdbe89;
 .GLOBAL wr_mbx_lk.;
 wr_mbx_lk.:
       R0 = DM(0x200a7320);
-      JUMP 0xbdbe42;
+      JUMP 0xbdbd10;
 .wr_mbx..end:

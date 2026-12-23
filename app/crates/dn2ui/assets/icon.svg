@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- dn2app's icon in Wishes' colours: near-black, cream, the orange of its chip and the teal of the FUNC button.
+       A knob (the app's own knob look: an arc from the minimum, a pointer) over "DN2". macOS icon grid: body 824 at 100. -->
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="#0E0E0F"/>
+  <rect x="104" y="104" width="816" height="816" rx="181" fill="none" stroke="#F4F1EA" stroke-opacity="0.10" stroke-width="8"/>
+  <path d="M 335.2 646.8 A 250 250 0 1 1 688.8 646.8" fill="none" stroke="#2A2A2D" stroke-width="56" stroke-linecap="round"/>
+  <path d="M 335.2 646.8 A 250 250 0 1 1 714.3 323.0" fill="none" stroke="#67D0CA" stroke-width="56" stroke-linecap="round"/>
+  <circle cx="512" cy="470" r="168" fill="#18181A" stroke="#F4F1EA" stroke-width="12"/>
+  <line x1="512" y1="470" x2="625.3" y2="387.7" stroke="#FE7E30" stroke-width="36" stroke-linecap="round"/>
+  <circle cx="512" cy="470" r="26" fill="#FE7E30"/>
+  <text x="512" y="842" text-anchor="middle" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-weight="800" font-size="132" letter-spacing="8" fill="#F4F1EA">DN2</text>
+</svg>

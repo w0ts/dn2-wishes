@@ -1,0 +1,24 @@
+[package]
+name = "obaudio"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-or-later OR GPL-3.0-or-later"
+description = "Digitone II Overbridge audio monitor: plays the DN2 CoreAudio device to the current system output"
+
+[lib]
+name = "obaudio"
+
+[[bin]]
+name = "dn2-monitor"
+path = "src/bin/dn2-monitor.rs"
+
+[dependencies]
+rtrb = "0.3"
+obusb = { path = "../obusb" }
+dn2d = { path = "../dn2d" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+coreaudio-sys = "0.2"
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+cpal = "0.18"

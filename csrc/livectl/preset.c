@@ -242,6 +242,13 @@ int pt_visible(void)
     return shown;
 }
 
+/* 90 WISHES EDIT (wedit.c): the track a preview is pending on, else 0xFF (its DISCARD puts back a snapshot without a host's
+ * edit: refused meanwhile, reason 17) */
+u32 pt_track(void)
+{
+    return pt_st == 1u ? (u32)p_trk & 15u : 0xFFu;
+}
+
 /* page.c wr_screen, after the other overlays: the small modal */
 void pt_draw(void *cv)
 {

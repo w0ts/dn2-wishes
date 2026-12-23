@@ -109,6 +109,14 @@
  * has the screen drop it (its own 0x4011dce0) in the same UI pass, before the next draw: the notice over the screen
  * before. A YES that leaves the list up, and any other key first, change nothing. PRESET, YES, YES is stock's: the menu.
  *
+ * 2026-12-16 (the User: "the keys dont work while in the cpu/dsp meter ... (the trk, ptn, song, the 16 pads, the
+ * keyboard button etc)"; "like on other pages. this page should not be special"): with the meter on, every key but
+ * NO and [TEMPO] goes on to stock as over any page (meter.c mtr_key; until now all were dropped), and a stock menu,
+ * popup or screen of its own (PTN's pattern select, SONG's) wins the glass while it is up (meter.c covered); the meter
+ * comes back after it. A page key does its stock thing, which leaves the page: the meter goes off with it. [TEMPO]
+ * held a second switches to the numbers page only while the meter is on the glass; under a stock view it shows the
+ * meter while held, as with the meter off.
+ *
  * rec.c smp_ui_pop calls ovw_key before its own "key we took" bookkeeping (FX's release must reach us); page.c wr_poll
  * calls ovw_poll, wr_screen ovw_draw over everything of ours (the system meter's corner, FUNC held, comes after). */
 typedef unsigned int u32;
@@ -310,10 +318,11 @@ static void tempo_down(void)             /* the meter and the black box of a [TE
     }
 }
 
-static int mtr_shown(void)               /* the meter turned on and on the glass (not under a stock dialog, the pause) */
+static int mtr_shown(void)               /* the meter turned on and on the glass (not under a stock view of its own, the
+                                         * pause: meter.c) */
 {
-    extern int mtr_on, ps_on;
-    return mtr_on && !ps_on;
+    extern int mtr_on_glass(void);
+    return mtr_on_glass();
 }
 
 /* [TEMPO]'s release (voice_item): a plain tap's noted; a second plain tap (pressed within DTAP_TICKS) toggles the meter. Both

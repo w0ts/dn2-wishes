@@ -28,7 +28,7 @@ tapped, DOWN, YES. Watched while it runs:
   `0x80005e60` -- big-endian 16-bit words at the offsets `dnfw.waverider.frame`
   uses.
 
-Steps (comma-separated): `func-src` (open MACHINE SEL), `up`, `down`, `left`,
+Steps (comma-separated): `func-src` (open MACHINE SEL), `func-up` / `func-down` (FUNC + UP / DOWN), `up`, `down`, `left`,
 `right`, `yes`, `no`, `png:NAME`, `wait:MILLIONS`, `firstframe:MILLIONS` (run 1 M at a time until
 the first frame is composed, at most MILLIONS after the snapshot resumed, the warm-up included; the JSON's
 `first_frame_at` says when, or null), `turn:ENC:DELTA` (push and
@@ -49,7 +49,9 @@ does not run here; ARG is a number, `kit`, `soundT`, `long@VA`, `view@VT` (the
 screen's view of class VT, 0 when none is up), or `argN@VA[-OFF]`
 -- the Nth argument of the last entry to an `--args-at VA`, less OFF -- and d0 is
 reported), `view:VT:OFF:N` (N bytes at OFF in the screen's view of class VT, ""
-while none is up; kept with the `mem:` reads, in order).
+while none is up; kept with the `mem:` reads, in order), `title` (the title bar's message line's text, the page
+name stock's SAY slides in: csrc/inserts/ins.c ins_title_now; "" when there is none; kept with the `mem:` reads,
+keyed `title@N`).
 
 `--watch-types` logs every write to any track's `sound+0xDE` with the step, PC
 and the code addresses on the stack: the persistence check. The selection test
@@ -227,6 +229,7 @@ MIRROR_TYPE, MIRROR_STRIDE =0x80003AF0 + 3468, 153   # the builder's per-track t
 STACK_TOP, SENTINEL = 0x46A20000, 0x46A20400   # above BSS (0x466b84d0); Machine.write maps it
 GET_SHORT_NAME = 0x400372DA             # getShortName(this, id): record + 0x30
 SET_PIXEL = 0x40113E70                  # Bitmap::setPixel(bitmap, x, y, on), docs/research/coldfire/display-path.md
+TITLE_VTABLE = 0x401E1D28               # the title bar's view class (csrc/inserts/ins.c TITLE_VTABLE; the title step)
 PARAM_TABLE, PARAM_RECORDS, PARAM_BYTES = 0x401F83A4, 321, 60
 
 
@@ -303,8 +306,9 @@ def link16(machine, uc, K, guest_call, syms, scenario, SL, SM, WD):
     def long(name):
         return struct.unpack(">I", machine.read(syms[name], 4))[0]
 
-    def call(name, *args):
-        return guest_call(syms[name], *args, limit=50_000_000)
+    def call(name, *args, count=False):
+        """-> the instructions run when COUNT (louisr), else 0"""
+        return guest_call(syms[name], *args, limit=50_000_000, want_count=count)
 
     def returned_d0():
         return guest_call.returned["d0"]
@@ -444,15 +448,17 @@ def link16(machine, uc, K, guest_call, syms, scenario, SL, SM, WD):
         if dsp["send"][0] >= b:
             dsp["send"] = None
 
-    def period():
+    def period(count=False):
+        """one audio frame; -> the audio interrupt's instructions when COUNT (louisr), else 0"""
         dsp["t"] += 1
         if dsp["ram_due"] is not None and dsp["t"] >= dsp["ram_due"]:
             dsp["ram"], dsp["ram_due"] = dsp["ram_answer"], None
         tdm_out()
-        guest_call(ISR)
+        n = guest_call(ISR, want_count=count)
         routing()
         tdm_in()
         status_out()        # the ISR copies the SPI reply over the tail each frame: ours again
+        return n
 
     log = []
     out = {"scenario": scenario}
@@ -1580,6 +1586,28 @@ def link16(machine, uc, K, guest_call, syms, scenario, SL, SM, WD):
         disk.clear()
         out.update(res)
         out["ok"] = bool(res["ok"]) and not route.get("changed")
+    elif scenario == "lamps":
+        # 2.0 lamps (csrc/sampler/lamps.c): their DSP units after the tables, against dnfw.waverider.lamp: scripts/emu_lamps.py
+        sys.path.insert(0, str(HERE))
+        sys.path.insert(0, str(HERE.parent / "tools"))
+        import emu_lamps
+        from dn2probe import pack7, unpack7
+        res = emu_lamps.run({"machine": machine, "call": call, "d0": returned_d0, "long": long, "period": period,
+                             "disk": disk, "io": io, "syms": syms, "uc": uc, "K": K, "pool": pool, "SM": SM,
+                             "pack7": pack7, "unpack7": unpack7, "UC_HOOK_CODE": UC_HOOK_CODE,
+                             "sender": SYSEX_SENDER, "scratch": SENTINEL + 0x1000})
+        disk.clear()
+        out.update(res)
+        out["ok"] = bool(res["ok"]) and not route.get("changed")
+    elif scenario in ("lou", "louisr"):
+        # 2.0 load on use (csrc/sampler/lou.c): the pool's plan against dnfw.waverider.lou: scripts/emu_lou.py
+        sys.path.insert(0, str(HERE))
+        import emu_lou
+        res = emu_lou.run({"machine": machine, "call": call, "long": long, "period": period, "pool": pool, "syms": syms,
+                           "SM": SM, "uc": uc, "K": K, "UC_HOOK_CODE": UC_HOOK_CODE, "scratch": SENTINEL + 0x1000,
+                           "isr": scenario == "louisr", "period_count": lambda: period(count=True)})
+        out.update(res)
+        out["ok"] = bool(res["ok"]) and not route.get("changed")
     elif scenario == "pools":
         # v0.38: per-project sample pools (csrc/sampler/pools.c): scripts/emu_pools.py
         sys.path.insert(0, str(HERE))
@@ -1936,6 +1964,9 @@ def link16(machine, uc, K, guest_call, syms, scenario, SL, SM, WD):
             out["ok"] = bool(boot_ok and n_sent == n_lib and queued == n_lib and loaded == n_lib
                              and plays == n_lib and word(base + 4) == n0 + n_lib
                              and not route.get("changed"))
+            if os.environ.get("CPUCUT_OUT"):        # (2026-12-17) a measurement only: scripts/emu_cpucut.py
+                import emu_cpucut                   # (here: it needs unicorn)
+                emu_cpucut.measure({"call": call, "period": period, "uc": uc}, "bulk", "smp_boot")
         else:
             adds = []
             for j, (idx, fr) in enumerate(sent):
@@ -2206,6 +2237,10 @@ def main() -> int:
                         "0x40025e36 preempting whatever runs), as on the unit, where it takes "
                         "about 55 %% of the ColdFire's time (docs/research/coldfire/timing-model.md). 0: only "
                         "`frame:` steps enter it, as before")
+    p.add_argument("--lou-dsp", action="store_true",
+                   help="2.0 (emu_fuzz_ui.py --lamps): with --isr-frame, wr_ld's load on use played by Python at every "
+                        "return from the audio interrupt (emulib/loudsp.py): the link's request pages served, "
+                        "wr_ld's page 1 sent back; its counts in the result's lou_dsp")
     p.add_argument("--frame-clock", action="store_true",
                    help="2026-11-15: the audio frame counter (FRAMES) moves with the UI's instructions at "
                         "digikit's instruction clock (emulib.panel.Panel.frame_clock); without it, and without "
@@ -2640,6 +2675,18 @@ def main() -> int:
             node = machine.long(node)
         return 0
 
+    def title_text() -> str:
+        """the title bar's message line's text (csrc/inserts/ins.c ins_title_now), "" when there is none"""
+        def ok(a_):
+            return 0x40000000 <= a_ < 0x48000000
+        v = view_of(TITLE_VTABLE)
+        msg = machine.long(v + 120) if v else 0
+        s = machine.long(msg + 0x48) if ok(msg) and not msg & 3 else 0
+        if not ok(s):
+            return ""
+        raw = bytes(machine.read(s, 40))
+        return raw.split(b"\0", 1)[0].decode("latin-1")
+
     def guest_call(fn, *args, limit=5_000_000, want_count=False):
         """Call FN in the paused machine and put every register back, as digikit's
         machinepatch.call_dispatch does. SR is never read: the patched Unicorn
@@ -2788,6 +2835,13 @@ def main() -> int:
                     isr["overruns"] += 1
         uc.hook_add(UC_HOOK_CODE, isr_enter, begin=ISR, end=ISR)
         uc.hook_add(UC_HOOK_CODE, isr_leave, begin=ISR_RTE, end=ISR_RTE)
+    lou_dsp = None
+    if a.lou_dsp:
+        if ssi is None:
+            raise SystemExit("--lou-dsp needs --isr-frame (the interrupt at its real rate)")
+        sys.path.insert(0, str(HERE.parent / "src"))
+        lou_dsp = importlib.import_module("emulib.loudsp").LouDsp(machine, TDM_TX, TDM_RX)
+        uc.hook_add(UC_HOOK_CODE, lambda uc_, a_, s_, u_: lou_dsp.frame(), begin=ISR_RTE, end=ISR_RTE)
     panel.settle(a.warmup)
     # v0.45: --steps @FILE reads them from a file (a long setup: the 128 kits' pokes would pass
     # the kernel's 128 KB limit on one argument)
@@ -2823,6 +2877,10 @@ def main() -> int:
         if step == "func-src":
             panel.hold(FUNC, 3_000_000)
             panel.tap(SRC, after=3_000_000)
+            panel.let_go(FUNC)
+        elif step in ("func-up", "func-down"):   # 2.0 (csrc/msel/mlamp.c): FUNC + UP / DOWN, the lamp before / after
+            panel.hold(FUNC, 3_000_000)
+            panel.tap(KEYS[step[5:]], after=3_000_000)
             panel.let_go(FUNC)
         elif step in KEYS:
             panel.tap(KEYS[step])
@@ -3322,6 +3380,11 @@ def main() -> int:
             key = f"0x{int(vt, 0):x}+{int(off, 0)}"
             key = key if key not in mems else f"{key}@{len(mems)}"
             mems[key] = machine.read(v + int(off, 0), int(n, 0)).hex() if v else ""
+        elif step == "title":
+            # (2.0 stage 3, 2026-12-14) the title bar's message line, as ins.c ins_title_now reads it: the title view
+            # (class TITLE_VTABLE), its +120 the message line, that object's +0x48 a std::string whose first word is
+            # the text; at most 40 characters, to its NUL
+            mems[f"title@{len(mems)}"] = title_text()
         elif step.startswith("sync:"):
             # One track, through the routine the ISR's note path calls when a
             # triggered track's sound has changed (0x40026bbc / 0x40026bfe).
@@ -3401,6 +3464,7 @@ def main() -> int:
               "panel_writers": panel_writers, "items": items,
               "alive": alive, "fault_reports": reported, "stack_frees": stack_frees[:10], "jump_watch": jump_watch,
               "devtest": dt_results, "devtest_log": dt_log,
+              "lou_dsp": None if lou_dsp is None else lou_dsp.report(),
               "isr": None if ssi is None else {
                   "frame_instructions": a.isr_frame, "delivered": isr["delivered"],
                   "vector170": ssi.vector170, "vector191": ssi.vector191, "requests": ssi.requests,

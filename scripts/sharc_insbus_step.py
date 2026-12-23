@@ -113,7 +113,7 @@ def run(M5, snap, m2mach, m5img, sound, machines) -> dict:
         return M5.base_frame(sound, machines, overrides=M5.perc_words(1), trigger=b % 24 == 1,
                              others={1: 5, 2: 5}, trigger_others=True).to_bytes()
 
-    def blocks(par_of, n, loud_of=None):
+    def blocks(par_of, n, loud_of=None, img=None):
         caps, cur = [], {}
 
         def at_bus(r):
@@ -144,7 +144,7 @@ def run(M5, snap, m2mach, m5img, sound, machines) -> dict:
                 cur["send_out"] = send_words(r.state)
                 caps.append(dict(cur))
 
-        state = M5.init_on(snap, m2mach, m5img, warm=True)
+        state = M5.init_on(snap, m2mach, img or m5img, warm=True)
         for b in range(n):
             out = M5.run_blocks(state, lambda _b, b=b: frames(b), 1,
                                 extra_hooks={dsp.INSBUS_SW: at_bus, B.RESUME_SW: at_out})
@@ -244,6 +244,17 @@ def run(M5, snap, m2mach, m5img, sound, machines) -> dict:
     checks["moved slot 2 did not run, back: exact zeros on track 1 after each return, silent input"] = quiet
     numbers["moved slot 2 did not run, back: first mismatch (block)"] = first_bad
     numbers["moved slot 2 did not run, back: run info"] = info
+
+    # 2d. (2.0 stage 4 family 6) no lamp: FDN8's and XDLY's genie entries as built: no engine runs, every block dry
+    from dnfw.waverider import loader as LD
+    if LD.BUS_UNITS:
+        import sharc_inserts_step as INS
+        caps, info = blocks(rows_at, 12, img=INS.bare_image(M5, m5img))
+        checks["FDN8, XDLY, no lamp: every track's block passes as it came (12 blocks), bit for bit"] = (
+            len(caps) == 12 and all(c["out"] == c["in"] for c in caps))
+        checks["FDN8, XDLY, no lamp: every register back in the routing as it came, the send FX's words untouched"] = (
+            bool(caps) and all(c["regs_out"] == c["regs_in"] and c["r2_ok"] and c["send_out"] == c["send_in"] for c in caps))
+        numbers["no lamp: run info"] = info
 
     # 3. the pass alone
     base = M5.init_on(snap, m2mach, m5img, warm=True)

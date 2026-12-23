@@ -276,6 +276,41 @@ int env2_turn(u32 k, int step)
     return wish_put(sound, WT_MX_ENV, v, F_N) == 0;
 }
 
+/* 90 WISHES EDIT (csrc/livectl/wedit.c, docs/design/live-control/wishes-edit.md): track T's byte B (0..7) of ENV2 / LFO 4
+ * set to V as the pages' own turns write it (byte 7 the knob: stored 127 - V), never a lock (the User, U3) -> the reason
+ * (routes.h MXE_*: 0 done, 2 out of the range for ENV2 or LFO 4 now, 9 / 10 / 11 wish_put's). ENV2 (byte 6 < 2): 0..4
+ * 0..127, MODE 0..1, RSET 0..2 (2: ENV2 OFF, LFO 4 on); LFO 4 (byte 6 = 2): the ranges LFO 4's page turns (l4_range: LFO1's
+ * records), byte 6 0..2. LFO 4 turned off while MOD 4/4 shows it: its page goes, as E's turn on the DN2 (l4m_off) */
+u32 env2_host_set(u32 t, u32 b, u32 v)
+{
+    u8 *kit = KIT_POINTER, e[F_N];
+    if (!kit || t > 15u || b >= F_N)
+        return 2u;
+    u32 sound = (u32)kit + 52u + 1163u * t;
+    env2_get(sound, e);
+    int lo = 0, hi = b == F_MODE ? 1 : b == F_RSET ? (int)OFF : 127;
+    if (e[F_RSET] == OFF && b != F_RSET && b != F_H) {
+        static const u8 L4_ID[6] = {75, 76, 77, L_WAVE, L_SPH, 82};   /* byte -> LFO1's record (LFO 4's page) */
+        u32 id = b == F_REL && e[F_SUS] == WAVE_RND ? L_SLEW : L4_ID[b];
+        l4_range(id, b, &lo, &hi);
+    }
+    if ((int)v < lo || (int)v > hi)
+        return 2u;
+    u32 now = (u32)knob_of(e, b);
+    if (now == v)
+        return 0u;
+    int was_l4 = e[F_RSET] == OFF, shown = l4m_visible() && t == (UI_TRACK & 15u);
+    e[b] = (u8)(b == F_H ? 127u - v : v);
+    int r = wish_put(sound, WT_MX_ENV, e, F_N);
+    if (r < 0)
+        return r == -2 ? 9u : r == -3 ? 10u : 11u;
+    extern int smp_overlay_dirty;
+    smp_overlay_dirty = 1;                              /* (as scope.c after the page's own turn) */
+    if (was_l4 && e[F_RSET] != OFF && shown)
+        l4m_off();                                      /* (its 4th page gone: LFO 1's, as E turned down) */
+    return 0u;
+}
+
 /* (2026-11-18, the User: "Ui lags like crazy"; scratch/unit-now/cpu-spikes.md: ENV2's page 4-5 screen updates a second
  * while a knob turns, stock's AMP page 9-11) stock's AMP page view's draw (its vtable + 0x10, 0x4006dfb6: the eight
  * knobs, the shape, then the level meter, vtable + 184) comes here (dnfw.waverider.coldfire AMP_DRAW_SLOT). While

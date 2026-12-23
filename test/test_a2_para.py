@@ -3,7 +3,8 @@ the SHARC runs): the chord on ONE slot, its joined notes in the ColdFire's row (
 rows, since 2026-11-17 in the voice's own frame words as csrc/para/one.c pv_out writes them), each rendered from a pool block (a shadow) inside the leader's voice.
 
 - A chord is its notes' post-drive halves (oscillators, noise, drive per note), added at full level to the leader's
-  after its drive, then the leader's filter and knee: bit for bit against that sum made from today's own pieces (the
+  after its drive, then the leader's shared stage (ANALOG 2: its output, no filter of its own since 2026-12-20; JUNO: its
+  ladder and knee): bit for bit against that sum made from today's own pieces (the
   engine with its shared stage taken out on each joined note, run alone at the leader's pitch plus its offset, its
   halves added to an unchanged leader's).
 - PARA off, and a chord of one, play as today, bit for bit; no shadow, no role.
@@ -36,8 +37,9 @@ from dnfw.perc.dsl import Prog, bits, flt
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 # the engines PARA plays (para.ENGINES), each with its per-note step (the last before the shared stage) and its shared
-# stage's steps (taken out on a member in the reference): ANALOG 2 drive | filter, out; JUNO DCO | ladder, post
-ENGINE = {"ANALOG2": (A2, "_drive", ("_filter", "_out")), "JUNO": (J, "_osc", ("_ladder", "_post"))}
+# stage's steps (taken out on a member in the reference): ANALOG 2 drive | out (its filter until 2026-12-20); JUNO DCO |
+# ladder, post
+ENGINE = {"ANALOG2": (A2, "_drive", ("_out",)), "JUNO": (J, "_osc", ("_ladder", "_post"))}
 ENGINES = tuple(e for e in ENGINE if e in MM.NAMES)   # (JUNO out of the build 2026-11-29 .. 12-04)
 assert ENGINES == tuple(e for e in PARA.ENGINES if e in MM.NAMES)
 
@@ -145,10 +147,25 @@ def reference(notes, lead, members, blocks, engine="ANALOG2"):
             p.geti(8, 1)
             p.st(caps_at[u] - 4, 8)
 
+    def leader_out(p, L):
+        # (2026-12-20, the User: "PARA sum x0.75") the leader of a chord: b = 1.5 b (analog2._out), 2 b then x 0.75 here
+        # (2 b exact: one rounding either way, bit for bit)
+        orig["_out"](p, L)
+        p.ld(8, L.W[A2.WN["bv"]])
+        p.seti(0, 8)
+        p.fconst(13, A2.PARA_SUM_GAIN)
+
+        def one():
+            p.ldi(1, 0, 0)
+            p.fop(1, 1, "*", 13)
+            p.stpost(0, 1)
+        p.loop_r(11, A2.M.N, one)
+
     def patch(per, nothing):
         setattr(mod, per_note, per)
         for n in shared:
-            setattr(mod, n, (lambda p, L, *a, **k: None) if nothing else orig[n])
+            lead = leader_out if engine == "ANALOG2" and n == "_out" else orig[n]
+            setattr(mod, n, (lambda p, L, *a, **k: None) if nothing else lead)
     hs = {u: harness() for u in [lead] + members}
     out = []
     try:
@@ -185,7 +202,7 @@ def write_row(h, s, places, seq=1, live=True, lead_note=60):
 
 def ready(h):
     """the DSP has run since its load (its first block zeroed the rows, the pool free): the ColdFire's rows come after"""
-    h.mem.put(PARA.INIT, 1)
+    h.mem.put(PARA.POOLP, PARA.POOL)
     h.mem.put(PARA.FREE, (1 << PARA.POOL_N) - 1)
 
 
@@ -208,7 +225,7 @@ def chord_run(engine, blocks, rows=None, para=3, extra=()):
 
 
 @pytest.mark.parametrize("engine", ENGINES)
-def test_a_chord_on_one_slot_is_its_notes_halves_under_the_leaders_filter(engine):
+def test_a_chord_on_one_slot_is_its_notes_halves_under_the_leaders_shared_stage(engine):
     h, out = chord_run(engine, 24, rows={0: CHORD})
     assert role_of(out[0][1][LEAD]) == PARA.LEADER
     want = reference({LEAD: 60.0, 10: 64.0, 11: 67.0, 12: 71.0}, LEAD, [10, 11, 12], len(out), engine)
@@ -425,7 +442,51 @@ def test_the_first_block_zeroes_the_rows():
     assert h.mem.get(PARA.FREE) == (1 << PARA.POOL_N) - 1
 
 
-@pytest.mark.parametrize("name", ["ROLE", "CSEQ", "OWN", "RROLE", "INIT", "FREE", "LOST", "SH_N", "SH_NOTE", "WATCH"])
+def test_the_pool_is_found_where_the_loader_put_it_and_forgotten_when_its_lamp_leaves():
+    """2026-12-18 (the DSP room, option 4): the shadows' 32 KB are an area of ANALOG 2's and JUNO's lamps. The pass takes
+    its place from the loader's slots when one goes LIVE, and with none LIVE neither reads nor writes there: it is another
+    lamp's memory"""
+    from dnfw.waverider import loader as LD, lou
+    a2, juno = (LD.lookup_dm(t) for t in PARA.types())
+    other, full = 0x200C0000, (1 << PARA.POOL_N) - 1
+    h, _out = chord_run("ANALOG2", 4, rows={0: CHORD})
+    assert h.mem.get(PARA.POOLP) == PARA.POOL and h.mem.get(PARA.FREE) == full - 0b111
+    h.mem.put(juno, 4)                                         # JUNO's lamp leaves: the grant stays ANALOG 2's
+    block(h, [LEAD], {LEAD: 60.0})
+    assert h.mem.get(PARA.POOLP) == PARA.POOL and h.mem.get(PARA.FREE) == full - 0b111
+    h.mem.put(a2, 4)                                           # ANALOG 2's too: the memory is given to another lamp
+    for k in range(PARA.POOL_BYTES // 4):
+        h.mem.put(PARA.POOL + 4 * k, 0xA5A50000 + k)
+    p = Prog("run", mem=h.mem)
+    PP.para_prepass(p, h.L)
+    assert h.mem.get(PARA.POOLP) == 0 and all(h.mem.get(PARA.ROLE + 4 * k) == 0 for k in range(48))
+    assert h.mem.get(PARA.WATCH) == 0
+    write_row(h, LEAD, CHORD, seq=2)
+    h.mem.put(PP.TRIG_WORD, 1 << (16 + LEAD))                  # a note-on with a chord's row: no shadow
+    PP.para_prepass(Prog("run", mem=h.mem), h.L)
+    assert all(h.mem.get(PARA.POOL + 4 * k) == 0xA5A50000 + k for k in range(PARA.POOL_BYTES // 4))
+    h.words.clear()
+    for at, w in PARA.live_words(other).items():               # LIVE again, at another place
+        h.mem.put(at, w)
+    write_row(h, LEAD, CHORD, seq=3)
+    out = [block(h, [LEAD], {LEAD: 60.0}, on=(1 << LEAD) if b == 0 else 0) for b in range(3)]
+    assert h.mem.get(PARA.POOLP) == other and role_of(out[-1][1][LEAD]) == PARA.LEADER
+    assert h.mem.get(PARA.FREE) == full - 0b111 and h.mem.get(other + 4 * PARA.META) & PARA.M_USE
+    assert all(h.mem.get(PARA.POOL + 4 * k) == 0xA5A50000 + k for k in range(PARA.POOL_BYTES // 4))
+
+
+def test_no_place_in_the_loaders_slots_is_no_pool():
+    """the type's word says LIVE but no slot holds it (a block between the loader's two writes): no chord, nothing at 0"""
+    from dnfw.waverider import lou
+    h = setup([LEAD], para=3)
+    for s in range(lou.SLOTS):
+        h.mem.put(lou.slot_ddr(s), lou.S_LOADING)
+    write_row(h, LEAD, CHORD)
+    _o, roles = block(h, [LEAD], {LEAD: 60.0}, on=1 << LEAD)
+    assert h.mem.get(PARA.POOLP) == 0 and role_of(roles[LEAD]) == 0
+
+
+@pytest.mark.parametrize("name", ["ROLE", "CSEQ", "OWN", "RROLE", "POOLP", "FREE", "LOST", "SH_N", "SH_NOTE", "WATCH"])
 def test_the_words_fit_the_area(name):
     at = getattr(PARA, name)
     assert PARA.AREA <= at < PARA.AREA + 4 * PARA.WORDS

@@ -467,9 +467,14 @@ def title_rows(buf):
 
 # the meter's row words (csrc/meter/meter.c GLYPH, WIDE_M: rows top to bottom, the left column the high bit)
 WORD_GLYPHS = {"D": (6, 5, 5, 5, 6), "S": (7, 4, 7, 1, 7), "P": (6, 5, 6, 4, 4), "C": (7, 4, 4, 4, 7),
-               "U": (5, 5, 5, 5, 7), "R": (6, 5, 6, 5, 5), "A": (2, 5, 7, 5, 5), "M": (17, 27, 21, 17, 17)}
-ROW_WORDS = ("DSP", "CPU", "RAM")       # the rows top to bottom: glass rows 38..53, 22..37, 6..21 (2026-11-22)
-ROW_Y0 = (38, 22, 6)                    # each row's lowest glass row (meter.c BAND_Y0); the bottom line 0..5
+               "U": (5, 5, 5, 5, 7), "R": (6, 5, 6, 5, 5), "A": (2, 5, 7, 5, 5), "M": (17, 27, 21, 17, 17),
+               "L": (4, 4, 4, 4, 7),
+               " ": (0, 0, 0, 0, 0)}
+# the rows top to bottom: glass rows 42..53, 30..41, 18..29, 6..17 (2026-12-16); the DSP's RAM (2026-12-18, the User) has
+# two small names instead of a large word, one a line: (word, from the row's top), in 3 x 5 from x 9 (meter.c THIN_X0)
+ROW_WORDS = ("DSP", (("DSP RAM", 0), ("LAMPS", 6)), "CPU", "RAM")
+THIN_X0 = 9
+ROW_Y0, ROW_H = (42, 30, 18, 6), 12     # each row's lowest glass row (meter.c BAND_Y0); the bottom line 0..5
 # the bottom line's letters and digits (meter.c GLYPH: N T E F X added 2026-11-22; O is the digit 0)
 LINE_GLYPHS = {"N": (6, 5, 5, 5, 5), "O": (7, 5, 5, 5, 7), "T": (7, 2, 2, 2, 2), "E": (7, 4, 6, 4, 7),
                "C": (7, 4, 4, 4, 7), "U": (5, 5, 5, 5, 7), "F": (7, 4, 6, 4, 4), "X": (5, 5, 2, 5, 5),
@@ -495,29 +500,31 @@ def line_want(figs):
 def line_have(buf):
     """the lit pixels of glass rows 0..5 (page 0's six lowest rows)"""
     return {(x, y) for x in range(128) for y in range(6) if buf[8 * x] & (0x80 >> y)}
-WORD_COLS = 29                          # columns 0..28: the word alone (the figure starts at 29)
+WORD_COLS = 37                          # columns 0..36: the word alone (the figure starts at 37)
+THIN_COLS = 48                          # the DSP's RAM: columns 0..47, the names alone (a small "100" starts at 48)
 
 
 def word_rows(buf):
-    """-> for each of the meter's rows, whether columns 0..28 hold exactly its word at twice the 3 x 5 glyphs (M 5
-    wide), from x 1, 3 rows below the row's top, a column between letters"""
+    """-> for each of the meter's rows, whether columns 0..36 hold exactly its word at twice the 3 x 5 glyphs (M 5
+    wide), from x 1, a row below the row's top, a column between letters; for the DSP's RAM whether columns 0..47 hold
+    exactly its two small names"""
     out = []
     for r, word in enumerate(ROW_WORDS):
+        small = not isinstance(word, str)
+        k = 1 if small else 2                               # a glyph's pixel: k x k of the glass's
         want = set()
-        x = 1
-        for ch in word:
-            g = WORD_GLYPHS[ch]
-            w = 5 if ch == "M" else 3
-            for row in range(5):
-                for c in range(w):
-                    if g[row] >> (w - 1 - c) & 1:
-                        for d in range(4):
-                            want.add((x + 2 * c + (d & 1), 3 + 2 * row + (d >> 1)))
-            x += 2 * w + 2
+        for text, top in (word if small else ((word, 1),)):
+            x = THIN_X0 if small else 1
+            for ch in text:
+                g = WORD_GLYPHS[ch]
+                w = 5 if ch == "M" else 3
+                want |= {(x + k * c + dx, top + k * row + dy) for row in range(5) for c in range(w)
+                         if g[row] >> (w - 1 - c) & 1 for dx in range(k) for dy in range(k)}
+                x += k * (w + 1)
         have = set()
-        for xx in range(WORD_COLS):
-            for t in range(16):
-                y = ROW_Y0[r] + 15 - t
+        for xx in range(THIN_COLS if small else WORD_COLS):
+            for t in range(ROW_H):
+                y = ROW_Y0[r] + ROW_H - 1 - t
                 if buf[8 * xx + (y >> 3)] & (0x80 >> (y & 7)):
                     have.add((xx, t))
         out.append(have == want)
@@ -597,7 +604,7 @@ def scenario_bigmeter(r, rep):
     r.check("bigmeter: [TEMPO] tapped twice: the meter", up() and body_rows(shown) != body_rows(before))
     r.check("bigmeter: the meter leaves the title bar as it was", title_rows(shown) == title_rows(before))
     r.check("bigmeter: the meter came with one full draw", draws["n"] - d0 >= 1, f"{draws['n'] - d0}")
-    r.check("bigmeter: its rows are named DSP, CPU, RAM", word_rows(shown) == [True] * 3, f"{word_rows(shown)}")
+    r.check("bigmeter: its rows are named DSP, DSP RAM and LAMPS (small), CPU, RAM", word_rows(shown) == [True] * 4, f"{word_rows(shown)}")
     want = line_want((3, 12 + stolen(), 43))
     r.check("bigmeter: the bottom line reads NOTE 3, CUT 12, FX 43 (40 drops and 3 A2 runs)",
             line_have(shown) == want, f"{len(line_have(shown) ^ want)} pixels differ")

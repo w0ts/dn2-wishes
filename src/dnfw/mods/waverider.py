@@ -128,6 +128,19 @@ def _md_ui() -> tuple[int, bytes, str] | None:
             "the Machinedrum's knob, pointers, clip and fonts (read from your MD OS, v0.20)")
 
 
+def _lamps_ram() -> list[Extent]:
+    """2.0 lamps (csrc/sampler/lamps.c): from the tables' end to the end of their RAM, the lamp file being read, the genies'
+    and the lamps' status records. (2026-12-19) The library of their DSP units is in the profiler's RAM until it is sent"""
+    from ..md import core as md_core
+    from ..sampler import machines as SM
+    from ..waverider import loader
+    if not loader.ENABLED:
+        return []
+    at = SM.TABLE_LOAD + 8 + len(md_core.tables_bytes())
+    return [Extent(RAM, at, SM.TABLE_LOAD + SM.TABLE_RAM_MAX - at,
+                   "2.0 lamps: the lamp file being read, their genies' and their own status records")]
+
+
 def ram() -> list[Extent]:
     from ..sampler import machines as SM
     from ..waverider import pages as PG
@@ -136,6 +149,7 @@ def ram() -> list[Extent]:
             + B.ram()
             + [Extent(RAM, SM.MIRROR, SM.MIRROR_BYTES,
                       "the sample link's mirror of the pool (csrc/sampler/link.c, v0.14)")]
+            + _lamps_ram()
             + [Extent(RAM, SM.BANK_RAM, SM.BANK_RAM_BYTES,
                       "PROJECT RAM banks B..D: their pages, their slots' RAM, the bank lists (v0.65); in the lists' "
                       "staging's tail, the +Drive sectors stock's DMA fills (pages.DMA_SEC, 2026-12-12)")]
@@ -150,7 +164,8 @@ def ram() -> list[Extent]:
             + [Extent(RAM, PG.FR_RAM, PG.FR_BYTES,
                       "the frame record ring: the last frames with a trigger mask the ColdFire pushed (csrc/stocklink skl_fill)")]
             + [Extent(RAM, PG.PROF_RAM, PG.PROF_BYTES,
-                      "the CPU profiler's state and samples (csrc/devtest/prof.c), while PROFILE runs")]
+                      "the CPU profiler's state and samples (csrc/devtest/prof.c), while PROFILE runs; at power-on, until "
+                      "the DSP has it, the library of the lamps' DSP units (csrc/sampler/lamps.c, pages.LAMP_LIB_RAM)")]
             + _inkey_ram()
             + _shared_ram())
 
@@ -176,6 +191,7 @@ def word_spans() -> list[tuple[int, int, str]]:
     out = [(lay["c_load"], lay["c_text_end"], "code")] if "c_text_end" in lay else []
     out += [(lo, hi, "opaque") for lo, hi in lay.get("c_number_tables", ())]      # the header's number tables
     out += [(p, p + 4, "pointer") for p in lay.get("c_pointer_sites", ())]      # ... and its relocated pointers
+    out += [(p, p + 4, "pointer") for lo, hi in lay.get("c_word_tables", ()) for p in range(lo, hi, 4)]  # u32 tables
     return out + [(load, load + len(code), "opaque") for load, code, what in _chunks()
                   if "sent to the DSP" in what]
 

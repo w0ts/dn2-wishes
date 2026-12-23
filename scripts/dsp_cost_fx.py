@@ -142,9 +142,21 @@ def a2f() -> dict:
 # types from a SER one-slot run (2,439..3,965, the ON part 3,543), the ANALOG types filter 1's ANALOG machine's model
 # rows (5,702..7,256 with the margin): 1.4..2.6 x under.
 F2_RUNNER_FIXED = 584
-F2_RUNNER = {1: (5_367, 5_785), 2: (5_808, 6_376), 3: (5_236, 5_913), 4: (6_770, 6_917), 5: (5_337, 5_821),
-             6: (6_777, 6_930), 7: (12_436, 12_816), 8: (8_643, 8_712), 9: (8_840, 8_941), 10: (9_155, 9_188),
-             11: (8_194, 8_292)}
+F2_RUNNER = {1: (5_457, 5_875), 2: (5_898, 6_466), 3: (5_326, 6_003), 4: (6_853, 7_000), 5: (5_427, 5_911),
+             6: (6_860, 7_013), 7: (10_889, 11_095), 8: (5_980, 5_996), 9: (6_068, 6_103), 10: (6_195, 6_228),
+             11: (5_746, 5_784)}
+# 2026-12-21 (the 2.0 release, branch claude/relfix): every TYPE measured again in the runner on the 2.0 tree's DSP
+# (claude/tabroom e21fe2ec + the DSP map's fix), as on 2026-12-09, now with FILTER 2's pass and the A2 models' units LIVE
+# as the loader leaves them (sharc_f2_cost.py: loader.preloaded). The rows of 2026-12-20 below (7..11 derived) and the
+# stock types of 2026-12-09 were 44..90 a slot under what the build now takes (the NaN guard in _mix, 2026-12-10, and the
+# deadline test with its add-back, 2026-12-06 / 2026-12-11, came after them): the kit load check priced every FILTER 2
+# slot below its cost. SVF stays the dearest: at MODE LP24 (G 32) it runs two SVF stages, as filter 1's does.
+# (2026-12-20 rows, kept for the record: 7: 10,718/11,098, 8: 5,867/5,936, 9: 5,958/6,059, 10: 6,133/6,166,
+# 11: 5,632/5,730; stock types 1..6: 5,367/5,785, 5,808/6,376, 5,236/5,913, 6,770/6,917, 5,337/5,821, 6,777/6,930)
+# 2026-12-20 (the User: one ANALOG filter, the second one gone): 7..11 are the 2026-12-09 runner's numbers (12,436/12,816,
+# 8,643/8,712, 8,840/8,941, 9,155/9,188, 8,194/8,292) less the saving a2f()'s model measures per voice for the same model
+# (SVF 1,718, LADR 2,776, OTA 2,882, DIOD 3,022, MS20 2,562): derived, not measured in the runner (on the 2.0 tree the
+# models are lamps, absent in sharc_f2_cost.py's runs: TYPE 7 measured 858, unfiltered)
 F2_NONE_ON = 1_709          # FILTER 2's pass with no slot ON: its 16 envelopes, in the fixed part (2026-11-29, the SHARC
                             # runner on main b55f0c12: wr_f2's span 1,820 with MAGIC and no ON bit, 111 with no words;
                             # 1,432 was the 2026-11-25 model's)

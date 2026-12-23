@@ -9,8 +9,8 @@ pass (para_prepass) a block, against the same slot with PARA OFF. Until 2026-11-
 
 Each chord: its note on at block 1 with its row (the ColdFire's order: the row rides in the note-on's frame), held.
 Its cost is the dearer of the note blocks (1, 2: every shadow starts) and the steady mean (blocks 4..7), the voice
-and the pass together. ANALOG 2 at its defaults and at its dearest FLT2 choice (the load table's ANALOG 2 voice), JUNO
-at its defaults: the worst case is the dearest of them a note.
+and the pass together. ANALOG 2 and JUNO at their defaults (ANALOG 2's FLT2 choices, its own filter, gone 2026-12-20):
+the worst case is the dearer of them a note.
 
     python3 scripts/para_cost.py [--json OUT]          the costs, 0..8 notes
     python3 scripts/para_cost.py --level [--json OUT]  the chords' level (peak, RMS, at the output guard)
@@ -48,26 +48,12 @@ class ParaNotEngaged(RuntimeError):
     """a chord's slot did not lead its shadows (no LEADER role, or a place LOST): its cost is not a chord's"""
 
 
-def _flt2(h, lead: int, choice: str | None) -> None:
-    """ANALOG 2's FLT2 at CHOICE on slot LEAD (dsp_cost's word for it); None: the defaults"""
-    if choice is None:
-        return
-    from dnfw.perc import machines as PMx
-    names, rec, kind = DC._analog2_filters()
-    slot, w = DC.choice_word(rec, len(names), names.index(choice), kind)
-    t = h.t
-    h.t = lead
-    h._half(PMx.frame_offset(slot), w)
-    h.t = t
-
-
-def run(n: int, engine: str = "ANALOG2", flt2: str | None = None) -> dict:
+def run(n: int, engine: str = "ANALOG2") -> dict:
     """slot T.LEAD on ENGINE, note 60 on at block 1 and held; N notes in its row (0: PARA OFF, no row) -> the voice's
     and the PARA pass's costs (note blocks' dearer, steady mean), its role, the places left out"""
     from dnfw.perc.dsl import Prog, bits
     lead = T.LEAD
     h = T.setup([lead], para=PARA.ON_VALUE if n else 0, engine=engine)
-    _flt2(h, lead, flt2)
     T.ready(h)
     L = h.L
     voice, pas = [], []
@@ -109,25 +95,14 @@ def _mean(xs, bs) -> float:
     return sum(xs[b] for b in bs) / len(bs)
 
 
-def chords(engine: str, flt2: str | None = None) -> dict:
+def chords(engine: str) -> dict:
     """{n: run(n)} for 0 (PARA OFF) .. NOTES_MAX; raises ParaNotEngaged when a chord of 2 or more did not lead"""
-    out = {n: run(n, engine, flt2) for n in range(NOTES_MAX + 1)}
+    out = {n: run(n, engine) for n in range(NOTES_MAX + 1)}
     for n in range(2, NOTES_MAX + 1):
         r = out[n]
         if r["role"] != PARA.LEADER or r["lost"]:
-            raise ParaNotEngaged(f"{engine} {flt2 or ''} {n} notes: role {r['role']}, {r['lost']} places lost")
+            raise ParaNotEngaged(f"{engine} {n} notes: role {r['role']}, {r['lost']} places lost")
     return out
-
-
-def _cases(engine: str) -> list:
-    """the settings measured: ANALOG 2 at its defaults and at its dearest FLT2 (dsp_cost's ANALOG2-<choice>), JUNO
-    at its defaults"""
-    if engine != "ANALOG2":
-        return [None]
-    from dnfw import load as LD
-    eng = LD.load()["engines"]
-    names = DC._analog2_filters()[0]
-    return [None, max(names, key=lambda c: eng.get(f"ANALOG2-{c}", 0))]
 
 
 def table_costs(engine: str = "ANALOG2", report: dict | None = None) -> dict:
@@ -135,24 +110,20 @@ def table_costs(engine: str = "ANALOG2", report: dict | None = None) -> dict:
     sounding notes as the track's voice + BASE + ADD[N]), x (1 + MARGIN) as every cost of the table:
       base: what PARA ON adds to a one-note voice (the pass watching the slot): a chord of 1 less PARA OFF;
       add:  [0, 0, a2 .. a8]: a chord of N less a chord of 1 (its joined notes' shadows and the pass's share; the
-            note block counts every note joining at once, the pass zeroing their pool blocks), each the dearest over
-            the settings measured. Not one cost a note: the first joined note costs more than the next ones (the
+            note block counts every note joining at once, the pass zeroing their pool blocks), at the engine's
+            defaults. Not one cost a note: the first joined note costs more than the next ones (the
             shadow loop's own start), so a fit per note would over-price big chords by ~14 %;
-      chord: the measured chords (1..8 notes), the dearest setting's, for the record (without MARGIN, PER_VOICE).
+      chord: the measured chords (1..8 notes), for the record (without MARGIN, PER_VOICE).
     The caller has run dsp_cost._install. REPORT (a dict) gets every run."""
     _imports()
     from dnfw import load as LD
     m = 1 + LD.MARGIN
-    base = 0.0
-    add = [0.0] * (NOTES_MAX + 1)
-    chord = [0] * NOTES_MAX
-    for flt2 in _cases(engine):
-        r = chords(engine, flt2)
-        if report is not None:
-            report[f"{engine}{'-' + flt2 if flt2 else ''}"] = r
-        base = max(base, r[1]["cost"] - r[0]["cost"])
-        add = [add[0]] + [max(add[n], r[n]["cost"] - r[1]["cost"]) for n in range(1, NOTES_MAX + 1)]
-        chord = [max(chord[n - 1], r[n]["cost"]) for n in range(1, NOTES_MAX + 1)]
+    r = chords(engine)
+    if report is not None:
+        report[engine] = r
+    base = r[1]["cost"] - r[0]["cost"]
+    add = [0.0] + [r[n]["cost"] - r[1]["cost"] for n in range(1, NOTES_MAX + 1)]
+    chord = [r[n]["cost"] for n in range(1, NOTES_MAX + 1)]
     return {"base": round(max(base, 0) * m), "add": [round(max(x, 0) * m) for x in add], "chord": chord}
 
 

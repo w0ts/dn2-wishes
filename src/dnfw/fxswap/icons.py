@@ -141,10 +141,55 @@ def gatr(p: float):
     return g
 
 
-ICONS = {"FUZZ": fuzz, "FOLD": fold, "DIST": dist, "TAPE": tape, "HARM": harm, "RING": ring, "SUB": sub, "GATR": gatr}
+def rect(p: float):
+    """(2026-12-12) a sine over a dotted zero line, its negative half folded up as the amount grows: clean, the half wave
+    (the negative half flat at 0), the full wave (both halves up: the octave)"""
+    g = blank()
+    for i in range(0, N, 2):
+        put(g, i, C)
+    c = 1 - 2 * p                                # the DSP's u = max(u, c u)
+
+    def f(x):
+        v = math.sin(2 * math.pi * x / 16)
+        return C - 6 * (v if v >= 0 else c * v)
+    curve(g, f)
+    return g
 
 
-ORDER = ("FUZZ", "FOLD", "DIST", "TAPE", "HARM", "RING", "SUB", "GATR")   # the list's rows 1..8 (fxs.c row_type)
+def flng(p: float):
+    """(2026-12-12) the flanger's comb over the floor line: flat at 0, its notches deepening with the depth"""
+    g = blank()
+
+    def f(x):
+        h = abs(1 + p * complex(math.cos(2 * math.pi * x / 8), -math.sin(2 * math.pi * x / 8))) / (1 + p)
+        return 2 + 11 * (1 - h)
+    curve(g, f)
+    line(g, 0, 15, N - 1, 15)
+    return g
+
+
+def filt(p: float):
+    """(2026-12-12) the DJ filter's curve over the floor line: flat at the middle step (8, the knob's 64: the dry), below
+    it a low-pass closing from the right, above it a high-pass opening from the left"""
+    g = blank()
+    s = round(p * (STEPS - 1)) - 8              # -8 .. 7 (fxs.c: step = round(value x 15 / 127); 64 -> 8)
+    edge = 16 + 2 * s if s < 0 else 2 * s       # the cutoff's column
+
+    def f(x):
+        d = (x - edge) if s < 0 else (edge - x) if s > 0 else -1
+        bump = 1 if s and -2 < d <= 0 else 0    # a mild resonance at the corner (RESO 36)
+        return 3 - bump + min(12, 3 * max(0, d))
+    curve(g, f)
+    line(g, 0, 15, N - 1, 15)
+    return g
+
+
+ICONS = {"FUZZ": fuzz, "FOLD": fold, "DIST": dist, "TAPE": tape, "HARM": harm, "RING": ring, "SUB": sub, "GATR": gatr,
+         "RECT": rect, "FLNG": flng, "FILT": filt}
+
+
+# the drawings' order (fxs.c icon_type: by type, FUZZ FOLD DIST TAPE HARM RING SUB GATR, then 2026-12-12 RECT FLNG FILT)
+ORDER = ("FUZZ", "FOLD", "DIST", "TAPE", "HARM", "RING", "SUB", "GATR", "RECT", "FLNG", "FILT")
 STEPS = 16                                       # the amount's steps a drawing: step = round(value x 15 / 127)
 
 

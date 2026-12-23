@@ -14,6 +14,7 @@ import pytest
 from test.web_site import ROOT, build_site, run_check, served
 
 CHECK = ROOT / "third_party" / "multitone" / "scripts" / "web_manager_tabs_check.mjs"
+LAMPS_CHECK = CHECK.with_name("web_lamps_check.mjs")
 HEADER = ("the header:",)        # Multitone's site's header; this page carries Wishes'
 
 
@@ -45,3 +46,11 @@ def test_tabs_switch_while_dnx_never_answers(site):
 def test_tabs_switch_while_the_manager_module_never_answers(site):
     url, _ = site
     run_check(CHECK, url, "--hang", "manager/dnx.js", ignore=HEADER)
+
+
+def test_the_lamps_tab(site):
+    """Multitone's Lamps tab (1.1.1 on) in Wishes' page, against its fake sample link: hidden until LAMPS STATUS answers"""
+    url, _ = site
+    names = {c["name"] for c in run_check(LAMPS_CHECK, url)["checks"]}
+    assert "no LAMPS STATUS (command 84 unknown): the Lamps tab stays hidden" in names
+    assert "LAMPS STATUS answers: the Lamps tab shows" in names

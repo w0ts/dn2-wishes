@@ -260,20 +260,26 @@ static u32 mode_now(void)
     return m > 2u ? 2u : m;                                 /* as the setter clamps it */
 }
 
-/* the pattern the sequencer takes at the next pattern end: armed, the one armed; else the pattern provider's peek
- * (0x400d788c: the entry after the position, the first when cued or past the end); the song player's: unknown (255) */
-static u32 next_pattern(void)
+/* the address of the pattern the sequencer takes at the next pattern end: armed, the one armed; else the pattern provider's
+ * peek (0x400d788c: the entry after the position, the first when cued or past the end); the song player's: unknown (0).
+ * (csrc/sampler/locks.c too: its sound locks' machines are looked up before it plays) */
+u32 lc_next_addr(void)
 {
     if (SEQ_ARMED)
-        return pnum(SEQ_NEXT);
+        return SEQ_NEXT;
     if (PROVIDER != PROV_PATTERN)
-        return 255u;
+        return 0;
     int pos = Q_POS;
     u32 i = pos < 0 ? 0u : (u32)pos + 1u;
     if (i >= Q_COUNT)
         i = 0;
     const volatile u8 *e = Q_LIST + Q_ENTRY * i;
-    return pnum((u32)e[0] << 24 | (u32)e[1] << 16 | (u32)e[2] << 8 | e[3]);
+    return (u32)e[0] << 24 | (u32)e[1] << 16 | (u32)e[2] << 8 | e[3];
+}
+
+static u32 next_pattern(void)                               /* its number, 255 unknown */
+{
+    return pnum(lc_next_addr());
 }
 
 static u32 jump_bits(void)

@@ -198,7 +198,7 @@ struct mx_tab {
                                          * route's longs and env_out (+10026, the ENV routes' source) misaligned, two
                                          * bus accesses each on the ColdFire; now all of them on 4 */
 /* (lfo4, 2026-12-06, the User: ENV 2 set OFF is a 4th LFO) a voice's 4th LFO, one 64-byte line of MX_RAM: lfo_fast's
- * last pass of the voice (hooks.S .Lf_lfo with 48(%sp) = 3) keeps stock's 40-byte LFO state in st (offsets as stock's
+ * last pass of the voice (hooks.S .Lf_lfo with 48(%sp) = -1, 2026-12-20; 3 before) keeps stock's 40-byte LFO state in st (offsets as stock's
  * 80..119(%a2)), reads its eight cells from p as stock reads a row's 68..82(%a4) (SPD MULT FADE DEST WAVE SPH MODE DEP;
  * DEST unused: the output is a matrix source, ENV2's) and leaves -out x DEP in out. mx_eval (mx_env2) fills p from
  * the voice's ENV2 knob cells after their routes (the LFO runs a frame behind its cells) and gives out to the routes
@@ -365,6 +365,9 @@ s32 mx_m_of(u32 a)
 #ifndef MX_HOST
 const u32 mx_eow = SP_EO + 4u * W_OUT(0);   /* (2026-12-02, sram-p0) env_out in SRAM (O) */
 const u32 mx_l4b = MX_RAM + __builtin_offsetof(struct mx_state, l4);   /* (lfo4) hooks.S: the voices' 4th LFO blocks */
+_Static_assert(MX_RAM + sizeof(struct mx_state) <= 0x80000000u && SP_LFO >= 0x80000000u,
+               "hooks.S lfo_fast (cpucut2): the 4th LFO's state (MX_RAM) below 0x80000000, LFO 1-3's (SP_LFO) above: "
+               "it tells them apart by %a2's sign");
 #endif
 _Static_assert(W_X1(0) == W_OUT(0) + 1u && W_OUT(1) - W_OUT(0) == 2u && EO_W == 8u,
                "lfo_fast: W_OUT(l) at mx_eow + 32 v + 8 l, W_X1(l) 4 bytes after it");
@@ -1051,8 +1054,10 @@ static inline __attribute__((always_inline)) void mx_ins_group(const struct mx_s
             continue;                           /* no voice yet, or it left the track: the last offsets held */
         const u16 *e = KROW + MX_ROW_CELLS * (u32)v + MX_INS_CELL, *c = ins_cell[t];
         s16 *o = ins_moff[t];
-        for (u32 i = 0; i < MX_INS_N; i++)
-            o[i] = (s16)((s32)e[i] - (s32)c[i]);
+        /* (2026-12-22, cpucuts) three pointers walked (gcc -Os rebuilt both addresses from the index: 12 instructions a
+         * cell, now 5); the same cells in the same order */
+        for (s16 *const oe = o + MX_INS_N; o < oe; )
+            *o++ = (s16)((s32)*e++ - (s32)*c++);
 #ifndef MX_HOST
         /* (2026-11-28) FX 1/3's swaps (csrc/fxswap): each swap's amount, the stock cell the voice heard last frame
          * before fxs_frame held it at 0 (BR, OVER, SRR) */
@@ -1190,7 +1195,9 @@ static inline __attribute__((always_inline)) void mx_env2(struct mx_env *ev, s32
     /* 0..127: the routes clamp the cells to 0..0x7f00. (2026-11-19) The routes' source is the level x H, negated
      * (mx_m_of: exactly -level at 100 %); the envelope's own state is not scaled. (2026-11-20) MODE, RSET and H from
      * the knob row, after the routes into them: MODE and RSET as ENV1 reads its cells (the high byte not 0) */
-    eo[1] = mx_mac(env_step(ev + 1, e2, 0u, e2[K_MODE] >= 0x100u, e2[K_RSET] >= 0x100u), mx_m_of(e2[K_H]));
+    /* (2026-12-22, cpucuts) mx_m_of's table read inline (its call, push and return were 6 instructions a voice): the
+     * same index, e2[] being 16 bits */
+    eo[1] = mx_mac(env_step(ev + 1, e2, 0u, e2[K_MODE] >= 0x100u, e2[K_RSET] >= 0x100u), mx_atab[e2[K_H] >> 7]);
 }
 
 /* (2026-12-02, sram-p0) the voice whose ENV2 knob cells the UI shows (mx_e2_knob), and their copy as the frame left
@@ -1298,8 +1305,9 @@ void mx_eval(mx_addr b)
      * frame): only those voices' cells get SET copied in (the same cells, the same offsets; the other voices' insert
      * cells are written by their routes and read by nothing: mx_e2_knob reads ENV2's knobs 0..7 only) */
     const u32 ig = ins_next_group();
-    mx_ins_cells(sl_lastv[2u * ig], kit52);
-    mx_ins_cells(sl_lastv[2u * ig + 1u], kit52);
+    for (u32 k = 2u * ig; k < 2u * ig + 2u; k++)       /* (2026-12-22, cpucuts) one body for the two voices (was inlined
+                                                         * twice: 124 bytes of code fetched a frame); the same order */
+        mx_ins_cells(sl_lastv[k], kit52);
 #ifndef MX_HOST
     f2_prep(kit52);                                     /* (2026-11-22) each voice's FILTER 2 SET, (2026-12-02,
                                                          * sram-p0) into its knob row's cells directly */
