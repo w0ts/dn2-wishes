@@ -37,6 +37,10 @@ from . import protocol as P
 from .channel import TestChannel
 from .unit import StatusError
 
+# the event log lives in the user's cache folder (2026-12-23: the old default "./dn2ui-events.jsonl" landed beside
+# the sources whenever a tool ran from there), next to dn2d's own log
+DEFAULT_LOG = pathlib.Path.home() / "Library" / "Caches" / "dn2tools" / "dn2ui-events.jsonl"
+
 CODES: dict[str, int] = {
     "TRIG": 1, "SRC": 2, "FLTR": 3, "AMP": 4, "FX": 5, "MOD": 6, "PRESET": 7, "SETTINGS": 8,
     "TEMPO": 9, "YES": 10, "UP": 11, "NO": 12, "LEFT": 13, "DOWN": 14, "RIGHT": 15, "TRK": 16,
@@ -155,7 +159,7 @@ def turn_events(encoder: int, delta: int, push: bool = False, start_ms: int = 0,
 
 class Keys:
     def __init__(self, channel: TestChannel, allow_destructive: bool = False,
-                 log: str | pathlib.Path | None = "dn2ui-events.jsonl", gap_s: float = 0.03,
+                 log: str | pathlib.Path | None = DEFAULT_LOG, gap_s: float = 0.03,
                  warn: Callable[[str], None] | None = None):
         self.ch = channel
         self.allow_destructive = allow_destructive

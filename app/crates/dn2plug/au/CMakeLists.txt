@@ -5,7 +5,10 @@ cmake_minimum_required(VERSION 3.21)
 set(CMAKE_OSX_DEPLOYMENT_TARGET 11.0 CACHE STRING "")
 set(CMAKE_OSX_ARCHITECTURES arm64 CACHE STRING "")
 set(WISHES_VERSION 0.1.0 CACHE STRING "")
-project(dn2_au VERSION ${WISHES_VERSION} LANGUAGES C CXX OBJC OBJCXX)
+# CMake's (and the bundle's) version is numbers only: a pre-release (2.0.0-rc1, 2.0.0-t1) gives its 2.0.0 (2026-12-23, the
+# 2.0.0-rc1 run failed on "VERSION format invalid")
+string(REGEX MATCH "^[0-9]+(\\.[0-9]+)*" WISHES_VERSION_NUM "${WISHES_VERSION}")
+project(dn2_au VERSION ${WISHES_VERSION_NUM} LANGUAGES C CXX OBJC OBJCXX)
 
 if (NOT DEFINED DN2_CLAP OR NOT EXISTS "${DN2_CLAP}")
     message(FATAL_ERROR "set DN2_CLAP to the built Wishes.clap bundle")

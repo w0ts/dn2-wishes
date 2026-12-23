@@ -25,7 +25,7 @@
 press / hold / turn / seq arm first if the unit is not armed, and leave it armed (it times out by itself).
 Destructive keys and chords are refused (SETTINGS; FUNC with anything but the page keys, arrows, PLAY,
 STOP, PAGE, encoder pushes); --allow-destructive lifts that and is DANGEROUS: it can save over a project
-or start an OS update. Every event goes to the event log (--log, default ./dn2ui-events.jsonl).
+or start an OS update. Every event goes to the event log (--log, default ~/Library/Caches/dn2tools/dn2ui-events.jsonl).
 Driving the UI changes the project in RAM: use a scratch project.
 """
 
@@ -36,6 +36,7 @@ import pathlib
 import sys
 import time
 
+from .. import keys as K
 from .. import listread as LR
 from .. import readout as R
 from .. import screen as S
@@ -106,7 +107,7 @@ def main(argv=None) -> int:
     add_target_args(ap)
     ap.add_argument("--allow-destructive", action="store_true",
                     help="DANGEROUS: lets SETTINGS and FUNC chords through (project save/overwrite, format, OS update)")
-    ap.add_argument("--log", default="dn2ui-events.jsonl", help="the event log (JSON lines)")
+    ap.add_argument("--log", default=str(K.DEFAULT_LOG), help="the event log (JSON lines)")
     ap.add_argument("--fps", type=float, default=8.0)
     ap.add_argument("--seconds", type=float, default=0.0, help="mirror: stop after this long (0: until Ctrl-C)")
     ap.add_argument("--png-dir", default=None)
