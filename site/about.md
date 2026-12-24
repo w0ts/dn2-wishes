@@ -1,26 +1,29 @@
 # DN2 WISHES
 
 **Wishes** is a firmware mod for the Digitone II: new machines, filters, effects and tools on top of Elektron's OS 1.12.
+
 Its machines, filters, inserts and effects are **genies**: small DSP programs. Genies come packed in **lamps**: files
 you install from the Wishes manager's Lamps tab, stored on the +Drive. The DSP holds only the genies your tracks use,
 so far more machines fit than the DSP alone could hold.
 
-- 1.12 support.
-- Installs as a Multitone guest into a +Drive slot (never flashed), following the [Multitone protocol](https://w0ts.github.io/multitone/protocol.html).
-- Paraphonic mode on ANALOG and JUNO (VOICE page, knob B): a chord through one filter.
-- Insert effects.
-- Modulation matrix.
-- Two envelopes: ENV2, on its own page, beside stock's AMP envelope (ENV1); both are sources in the modulation matrix.
-- Knobs: a slow turn stops on the 0 of a bipolar value (snap to 0); FUNC + turn steps a plain control by 4 and a route's depth by 10 %, with 0 always a stop.
-- Voice budget: new notes take the voice of an old one before the DSP runs out of time.
-- Seven new LFO waveforms (from dn2mk2).
-- Mixer meters.
-- Oscilloscope (hold [TRIG]).
-- Overviews of all 16 tracks (hold SYN, FLTR, AMP, FX, MOD or VOICE).
-- Over 190 tagged presets for every added machine.
-- [Cue](cue.html): hear a track on headphones before the room hears it (jank or the FM-1 as the USB host).
-- [Launchpad X](controller.html): play and control the DN2 from a Launchpad X, with jank or an FM-1 running Optimist as the USB host.
+- Plugins: machines, filters and effects are genies, packed in lamps and loaded into DSP RAM only when a track uses them.
+- Modulation matrix. {shot:img/shot-routes.png}
+- FILTER 2: a second filter after the track's filter, on every machine. {shot:img/shot-filter2.png}
+- Insert effects. {shot:img/shot-insert.png}
+- Send FX: FDN8 and LONG reverbs, XDLY delay, JUNO chorus.
+- FX 1/3 swaps: BR, OVER and SRR each swapped for one of our effects (hold A, B or C). {shot:img/shot-swap.png}
+- 2nd envelope.
+- [Cue](cue.html): hear a track on headphones before the room hears it (jank or the FM-1 as the USB host). {shot:img/cue-screen.png}
 - [Ableton Link](controller.html): the DN2's tempo in sync with Ableton Live and other Link apps, through jank or an FM-1 running Optimist.
+- [Launchpad X](controller.html): play and control the DN2 from a Launchpad X, with jank or an FM-1 running Optimist as the USB host.
+- [Wishes app and plugin](overbridge.html): the DN2 on your computer over Overbridge, Total Recall in your DAW. {shot:img/wishes-app-track.webp}
+- [Fades](https://w0ts.github.io/Fades/overbridge.html): plays the DN2 over Overbridge, with the Wishes app's parts inside. {shot:img/fades-deck.png}
+- Mixer meters. {shot:img/shot-mixer.png}
+- Oscilloscope (hold [TRIG]). {shot:img/shot-scope.png}
+- Overviews of all 16 tracks (hold SYN, FLTR, AMP, FX, MOD or VOICE).
+- Fill per track: FILL on one track only (double tap and hold PAGE + TRIG, or MIDI CC 15).
+- [Over 190 tagged presets](presets.html) for every added machine.
+- Paraphonic mode on ANALOG and JUNO (VOICE page, knob B): a chord through one filter. {shot:img/shot-para.png}
 
 ## Machines
 
@@ -98,21 +101,16 @@ A track switched to one of these starts on VOICES 1; raise it for chords.
 <tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-machinedrum-dark.png"><img src="docs/img/icons/machine-machinedrum.png" width="54" height="42" alt="MACHINEDRUM"></picture></td><td><b>MACHINEDRUM</b></td><td>The Machinedrum's TRX, EFM, GND and P-I machines (34), chosen by TYPE, with its track effects. From dn2mk2, ported from the Machinedrum's own firmware (UW OS 1.63).</td></tr>
 </table>
 
-### From the Digitakt II
+### From dn2mk2
 
 <table>
-<tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-oneshot-dark.png"><img src="docs/img/icons/machine-oneshot.png" width="54" height="42" alt="ONESHOT"></picture></td><td><b>ONESHOT</b></td><td>From dn2mk2, the Digitakt II's sample machine.</td></tr>
-<tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-werp-dark.png"><img src="docs/img/icons/machine-werp.png" width="54" height="42" alt="WERP"></picture></td><td><b>WERP</b></td><td>From dn2mk2, the Digitakt II's sample machine.</td></tr>
-<tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-stretch-dark.png"><img src="docs/img/icons/machine-stretch.png" width="54" height="42" alt="STRETCH"></picture></td><td><b>STRETCH</b></td><td>From dn2mk2, the Digitakt II's sample machine.</td></tr>
-<tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-repitch-dark.png"><img src="docs/img/icons/machine-repitch.png" width="54" height="42" alt="REPITCH"></picture></td><td><b>REPITCH</b></td><td>From dn2mk2, the Digitakt II's sample machine.</td></tr>
-<tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-grid-dark.png"><img src="docs/img/icons/machine-grid.png" width="54" height="42" alt="GRID"></picture></td><td><b>GRID</b></td><td>From dn2mk2, the Digitakt II's sample machine.</td></tr>
-<tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-slice-dark.png"><img src="docs/img/icons/machine-slice.png" width="54" height="42" alt="SLICE"></picture></td><td><b>SLICE</b></td><td>From dn2mk2, the Digitakt II's sample machine.</td></tr>
-</table>
-
-### From dn2mk2, origin not stated
-
-<table>
-<tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-bounce-dark.png"><img src="docs/img/icons/machine-bounce.png" width="54" height="42" alt="BOUNCE"></picture></td><td><b>BOUNCE</b></td><td>FLEX: plays the recorder's buffers. From dn2mk2.</td></tr>
+<tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-oneshot-dark.png"><img src="docs/img/icons/machine-oneshot.png" width="54" height="42" alt="ONESHOT"></picture></td><td><b>ONESHOT</b></td><td>The Digitakt II's sample machine.</td></tr>
+<tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-werp-dark.png"><img src="docs/img/icons/machine-werp.png" width="54" height="42" alt="WERP"></picture></td><td><b>WERP</b></td><td>The Digitakt II's sample machine.</td></tr>
+<tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-stretch-dark.png"><img src="docs/img/icons/machine-stretch.png" width="54" height="42" alt="STRETCH"></picture></td><td><b>STRETCH</b></td><td>The Digitakt II's sample machine.</td></tr>
+<tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-repitch-dark.png"><img src="docs/img/icons/machine-repitch.png" width="54" height="42" alt="REPITCH"></picture></td><td><b>REPITCH</b></td><td>The Digitakt II's sample machine.</td></tr>
+<tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-grid-dark.png"><img src="docs/img/icons/machine-grid.png" width="54" height="42" alt="GRID"></picture></td><td><b>GRID</b></td><td>The Digitakt II's sample machine.</td></tr>
+<tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-slice-dark.png"><img src="docs/img/icons/machine-slice.png" width="54" height="42" alt="SLICE"></picture></td><td><b>SLICE</b></td><td>The Digitakt II's sample machine.</td></tr>
+<tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-bounce-dark.png"><img src="docs/img/icons/machine-bounce.png" width="54" height="42" alt="BOUNCE"></picture></td><td><b>BOUNCE</b></td><td>FLEX: plays the recorder's buffers.</td></tr>
 </table>
 
 ## FX inserts

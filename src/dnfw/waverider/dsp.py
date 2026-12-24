@@ -822,9 +822,23 @@ def reverb_cjump() -> bytes:
     stock CJUMP when this build has no FDN8 (dnfw.builder)"""
     if not _sel.on("FX_FDN8"):
         return REVERB_SITE_STOCK
-    if FDN8_SW >> 24:
-        raise DspError("wr_fdn8 is beyond a 24-bit address")
-    return REVERB_SITE_STOCK[:2] + struct.pack("<HH", FDN8_SW >> 16, FDN8_SW & 0xFFFF)
+    target = reverb_target()
+    if target >> 24:
+        raise DspError("the reverb's entry is beyond a 24-bit address")
+    return REVERB_SITE_STOCK[:2] + struct.pack("<HH", target >> 16, target & 0xFFFF)
+
+
+def reverb_target() -> int:
+    """the FX bus's reverb CJUMP's target: wr_rvboost (dnfw.fdn8.boost, at the end of xdly.asm: the send reverb's BOOST,
+    which goes on to wr_fdn8) when this build has XDLY's span, else wr_fdn8 itself"""
+    if not _sel.on("FX_XDLY"):
+        return FDN8_SW
+    from ..fdn8 import boost as _boost
+    from . import loader as _loader
+    labs = _loader._label_sw("xdly", XDLY_SW)
+    if _boost.LABEL not in labs:
+        raise DspError(f"xdly.asm has no {_boost.LABEL} (scripts/gen_xdly_asm.py, then gen_waverider_sharc.py --assemble)")
+    return labs[_boost.LABEL]
 
 
 def _shft_tables() -> bytes:
@@ -1232,7 +1246,7 @@ def placements() -> list[dict]:
                      "(the recorder's preview, then the same call)",
              "load_address": f"{sw_to_load(PVMIX_SITE_SW):#010x}", "bytes": len(PVMIX_SITE_STOCK),
              "stock": PVMIX_SITE_STOCK.hex(), "new": (obj["pvmix_jump"] + PVMIX_SITE_STOCK[6:]).hex()},
-            {"what": f"patch: the FX bus's CJUMP to the stock reverb at sw {REVERB_SITE_SW:#x} -> target {FDN8_SW:#x} "
+            {"what": f"patch: the FX bus's CJUMP to the stock reverb at sw {REVERB_SITE_SW:#x} -> target {reverb_target():#x} "
                      "(FDN8, which JUMPs on to the stock reverb when TYPE asks for it)",
              "load_address": f"{sw_to_load(REVERB_SITE_SW):#010x}", "bytes": len(REVERB_SITE_STOCK),
              "stock": REVERB_SITE_STOCK.hex(), "new": reverb_cjump().hex()},

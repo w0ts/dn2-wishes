@@ -37,11 +37,14 @@ pub struct Settings {
     pub compact: bool,
     /// The window's size and position (logical points); `None` = the default size, the system's place.
     pub window: Option<WinGeom>,
+    /// The Launchpad pages' settings (layout, octave, track pads...), as the `launchpad` crate stores them; empty: the
+    /// defaults.
+    pub launchpad: Vec<u8>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { buffer_frames: None, jitter_ms: JITTER_DEFAULT_MS, output: None, monitor: false, auto_usb: false, master: MASTER_UNITY, view: Sel::Track(0), compact: false, window: None }
+        Settings { buffer_frames: None, jitter_ms: JITTER_DEFAULT_MS, output: None, monitor: false, auto_usb: false, master: MASTER_UNITY, view: Sel::Track(0), compact: false, window: None, launchpad: Vec::new() }
     }
 }
 
@@ -53,6 +56,7 @@ impl Settings {
             "audio": { "buffer_frames": self.buffer_frames, "jitter_ms": self.jitter_ms, "output": self.output },
             "ui": { "monitor": self.monitor, "auto_usb": self.auto_usb, "master": self.master, "view": self.view.key(), "compact": self.compact },
             "window": window,
+            "launchpad": self.launchpad,
         })
     }
 
@@ -75,6 +79,7 @@ impl Settings {
             view: u["view"].as_str().and_then(Sel::from_key).unwrap_or(d.view),
             compact: u["compact"].as_bool().unwrap_or(d.compact),
             window: WinGeom::from_json(&v["window"]),
+            launchpad: v["launchpad"].as_array().and_then(|a| a.iter().map(|b| b.as_u64().and_then(|b| u8::try_from(b).ok())).collect()).unwrap_or_default(),
         }
     }
 
@@ -126,7 +131,7 @@ mod tests {
     #[test]
     fn round_trip_through_json_and_a_file() {
         let window = Some(WinGeom { x: 40.0, y: 60.0, w: 1100.0, h: 800.0 });
-        let s = Settings { buffer_frames: Some(128), jitter_ms: 7, output: Some("MacBook Pro Speakers".into()), monitor: true, auto_usb: true, master: 0.5, view: Sel::Fx(crate::view::FxKind::Reverb), compact: true, window };
+        let s = Settings { buffer_frames: Some(128), jitter_ms: 7, output: Some("MacBook Pro Speakers".into()), monitor: true, auto_usb: true, master: 0.5, view: Sel::Fx(crate::view::FxKind::Reverb), compact: true, window, launchpad: vec![2, 1, 255] };
         assert_eq!(Settings::from_json(&s.to_json()), s);
         assert_eq!(Settings::from_json(&Settings::default().to_json()), Settings::default());
         let dir = std::env::temp_dir().join(format!("dn2app-settings-test-{}", std::process::id()));

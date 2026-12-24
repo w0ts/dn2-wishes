@@ -17,7 +17,7 @@
 "use strict";
 (function (root) {
   const ML = () => globalThis.MultitoneLamps;     // mt/multitone-lamps.js, loaded before this file
-  const T = { DOWN_MS: 20000, DOWN_HAND_MS: 600000, UP_MS: 120000, WISHES_MS: 90000, POLL_MS: 1000, RETRY_MS: 2000 };
+  const T = { DOWN_MS: 90000, DOWN_HAND_MS: 600000, UP_MS: 120000, WISHES_MS: 90000, POLL_MS: 1000, RETRY_MS: 2000 };
   const RETRY_STATES = new Set([2, 3, 4, 8]);    // the +Drive refused the read, not a lamp, a CRC, not read: send again
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -44,17 +44,38 @@
     return test();
   }
 
+  // the port's drops, counted from the connection's own events: a restart takes the DN2's port away for only about
+  // 0.3 s (measured 2026-12-24), shorter than one poll, so a poll of `connected` alone missed it and the page asked for
+  // off and on after the DN2 had already restarted
+  const seen = new WeakMap();
+  function drops(conn) {
+    let s = seen.get(conn);
+    if (!s) {
+      s = { n: 0 };
+      seen.set(conn, s);
+      if (typeof conn.on === "function") conn.on((st) => { if (!st.connected) s.n++; });
+    }
+    return s;
+  }
+
   /** the DN2 restarted: RESTART first, the user's hands when it is refused; then its port goes and comes back */
   async function cycle(ctx, k) {
     let r = { ok: false, why: "no Multitone receiver" };
+    const watch = drops(ctx.conn), n0 = watch.n, gone = () => !ctx.conn.connected || watch.n > n0;
     const mt = ctx.mt();
     if (mt && ctx.conn.connected) r = await mt.restart();
     ctx.log(r.ok ? "RESTART: the DN2 restarts in 200 ms" : `RESTART not taken (${r.why}): switch the DN2 off and on`);
     ctx.bar(r.ok ? "The DN2 restarts" : "Switch the DN2 off and on", 0, 0,
       r.ok ? "Wait: its port goes and comes back (about 30 to 45 s)." : `The page could not restart it (${r.why}). Switch it off, then on; the page waits.`);
     ctx.step(k, "on", r.ok ? "restarting" : "switch the DN2 off and on");
-    if (!(await until(() => !ctx.conn.connected, r.ok ? T.DOWN_MS : T.DOWN_HAND_MS)))
-      throw new Error(r.ok ? "the DN2 did not restart (its port stayed)" : "the DN2 was not switched off and on");
+    let down = await until(gone, r.ok ? T.DOWN_MS : T.DOWN_HAND_MS);
+    if (!down && r.ok) {      // RESTART answered but the DN2 stayed up (2.0, after the lamps are written: 2026-12-24)
+      ctx.log("the DN2 did not restart by itself: switch the DN2 off and on");
+      ctx.bar("Switch the DN2 off and on", 0, 0, "It did not restart by itself. Switch it off, then on; the page waits.");
+      ctx.step(k, "on", "switch the DN2 off and on");
+      down = await until(gone, T.DOWN_HAND_MS);
+    }
+    if (!down) throw new Error("the DN2 was not switched off and on");
     ctx.bar("Waiting for the DN2", 0, 0, "Its port comes back when it has started.");
     if (!(await until(() => ctx.conn.connected, T.UP_MS))) throw new Error("the DN2's port did not come back in 2 minutes: connect it, then Install the lamps");
   }
@@ -72,6 +93,9 @@
         const off = () => p.input.removeEventListener("midimessage", on);
         try {
           const st = await ML().readStatus(link);
+          // just after a power-on Wishes answers before it has read its lamp library: key 0, no lamps (lamps.c's
+          // smp_lamps_key, smp_lib_lamps); taken as read, the page deleted nothing and found nothing (2026-12-24)
+          if (!(st.sum.key >>> 0)) { off(); last = "the DN2 has not read its lamps yet"; await sleep(T.RETRY_MS); continue; }
           return { link, off, ...st };
         } catch (e) {
           off();

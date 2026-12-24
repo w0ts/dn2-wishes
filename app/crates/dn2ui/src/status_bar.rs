@@ -38,26 +38,36 @@ pub fn segments(s: &StatusInput) -> Vec<(String, Tone)> {
         (None, _) => "wishes values: waiting for the link".to_string(),
         (Some(_), Some(false)) => "Stock firmware".to_string(),
         (Some(_), None) => "checking the DN2's firmware…".to_string(),
+        // empty when every value is read: nothing to say
         (Some(summary), Some(true)) => summary.to_string(),
     };
-    let mut out = vec![(head, Tone::Dim)];
-    if !s.note.is_empty() {
-        out.push((format!("·  {}", s.note), Tone::Dim));
-    }
+    let mut parts = vec![(head, Tone::Dim), (s.note.to_string(), Tone::Dim)];
     // the rest is about Wishes' own commands: said only to a DN2 that runs Wishes
-    if !wishes {
-        return out;
+    if wishes {
+        if s.auto_usb {
+            parts.push((if s.keeper.is_empty() { "USB MODE: starting" } else { s.keeper }.to_string(), Tone::Dim));
+        }
+        parts.push((plain(s.live), Tone::Warn));
+        parts.push((plain(s.kit), if s.kit_ok { Tone::Ok } else { Tone::Warn }));
     }
-    if s.auto_usb {
-        out.push((format!("·  {}", if s.keeper.is_empty() { "USB MODE: starting" } else { s.keeper }), Tone::Dim));
-    }
-    if !s.live.is_empty() {
-        out.push((format!("·  {}", s.live), Tone::Warn));
-    }
-    if !s.kit.is_empty() {
-        out.push((format!("·  {}", s.kit), if s.kit_ok { Tone::Ok } else { Tone::Warn }));
+    let mut out: Vec<(String, Tone)> = Vec::new();
+    for (text, tone) in parts {
+        if text.is_empty() || out.iter().any(|(t, _)| t.trim_start_matches("·  ") == text) {
+            continue;
+        }
+        let text = if out.is_empty() { text } else { format!("·  {text}") };
+        out.push((text, tone));
     }
     out
+}
+
+/// A worker's message in plain words: the DN2's MIDI port missing is one short sentence, not the port lists.
+fn plain(msg: &str) -> String {
+    if msg.contains("no MIDI port") {
+        "The DN2's MIDI port is not there: live control is off".to_string()
+    } else {
+        msg.to_string()
+    }
 }
 
 #[cfg(test)]
@@ -113,6 +123,24 @@ mod tests {
         let mut s = seen(Some(false));
         s.note = "settings not saved: disk full";
         assert!(text(&segments(&s)).contains("settings not saved"));
+    }
+
+    #[test]
+    fn a_missing_midi_port_is_one_plain_sentence() {
+        let mut s = seen(Some(true));
+        let raw = "DN2: MIDI: no MIDI port with \"Elektron Digitone II\" in its name (outputs: [\"FM1-620C\"], inputs: [\"FM1-620C\"])";
+        s.live = raw;
+        s.kit = raw;
+        let t = text(&segments(&s));
+        assert!(t.contains("The DN2's MIDI port is not there"), "{t}");
+        assert!(!t.contains("FM1-620C") && !t.contains("outputs"), "{t}");
+        assert_eq!(t.matches("MIDI port").count(), 1, "said once: {t}");
+    }
+
+    #[test]
+    fn nothing_said_when_every_value_is_read() {
+        let s = StatusInput { link: Some(""), firmware: Some(true), note: "", auto_usb: false, keeper: "", live: "", kit: "", kit_ok: true };
+        assert!(segments(&s).is_empty());
     }
 
     #[test]

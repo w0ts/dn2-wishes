@@ -465,6 +465,7 @@ EMU = (("boot", "boot from reset"),
        ("insovw", "FX on its release, the inserts overview held a second (ColdFire)"),
        ("overviews", "SYN, FLTR, MOD, AMP, VOICE held a second: their overviews; taps, value views and the VOICE menu as stock (ColdFire)"),
        ("updown", "UP / DOWN page through AMP's and FX's pages as stock's own pages; stock's pages unchanged (ColdFire)"),
+       ("boostui", "the Reverb page's BOOST (H): 0 .. +12 dB in its dB, the kit's step, on every TYPE (ColdFire)"),
        ("newproj", "new project (ColdFire)"),
        ("newclean", "a NEW project starts with no Wishes record (ColdFire)"),
        ("clears", "a cleared or INIT sound, kit, pattern keep no Wishes record; UNDO (ColdFire)"),
@@ -563,7 +564,6 @@ EMU = (("boot", "boot from reset"),
        ("scope", "the oscilloscope: its frames as v1 drew them, alone, never queued behind the panel UART; every gain x1/8..x16, AUTO below x1 on full scale and never on an edge row (ColdFire)"),
        ("mixmeter", "the MIXER pages' meters over stock's pixels, alone updates, latches and the CLIP label (ColdFire)"),
        ("noexits", "NO exits every page and overlay of ours, the stock page under it as before; stock's NO there changes nothing (ColdFire)"),
-       ("longkeys", "[TEMPO] tapped twice: the meter on/off (NO off, keys and knobs dropped while up); held 1 s: the meter while held, 6 s: the USB black box; [PRESET] held 1 s: the sample browser; taps and FUNC combos as stock (ColdFire)"),
        ("preset2x", "[PRESET] pressed twice (the second within 0.3 s of the first tap's release) opens the preset list, its NO and its YES (the preset loaded) the screen before; one tap, two far apart and PRESET, YES, NO or YES are stock's (ColdFire)"),
        ("engother", "the preset ENGINE list with lamps' wide machines in: ONE OTHER row for every third-party lamp's machines, none for Wishes' own; ticked, it keeps their presets alone (ColdFire)"),
        ("bankstep", "FUNC + LEFT / RIGHT in the preset list steps stock's bank filter A..H, wrapping (ALL to A or H), shown in our message box; the list as stock's SEL BANK gives it; plain LEFT still opens SORTING (ColdFire)"),
@@ -4518,6 +4518,25 @@ def main() -> int:
                               if good else "\n".join(l for l in out.splitlines() if "FAIL" in l)[-900:] or out[-900:])
             ud_what = "UP / DOWN page through AMP's and FX's pages as stock's own pages; stock's pages unchanged (ColdFire)"
             later("updown", ud_what, ud_what, [ud_cmd, sorted(EMU_ENV.items())], ud_body)
+
+        # 6n3c. 2026-12-23 (the User: "i wish the reverb could be louder compared to the dry signal ... we have knob H that
+        # is not used", "0 +12db ... increments of 3db"): csrc/fxpage BOOST. scripts/emu_boost.py: on the Reverb page, H
+        # shows its step as a dial and its dB, five clicks right give the kit's field 1..4 (held at +12 dB), back left
+        # removes it, a kit arriving with a step shows it, TYPE FDN8 keeps H as BOOST; no fault
+        if "wish_get" in lay and "wish_put" in lay:
+            bo_work = work / "boostui"
+            bo_cmd = [a.venv, "-u", "scripts/emu_boost.py", "--build", a.build, "--snapshot", snap,
+                      "--json", bo_work / "boost.json"]
+
+            def bo_body(tdir):
+                bo_work.mkdir(parents=True, exist_ok=True)
+                rc, out = run("boost ui", bo_cmd, logs, env=EMU_ENV, trace=tdir)
+                good = rc == 0 and "BOOST OK" in out
+                return good, ("H on the Reverb page: 0, +3, +6, +9, +12 dB drawn, the kit's field 1..4 and removed at 0, "
+                              "a loaded step shown, FDN8 alike, no fault"
+                              if good else "\n".join(l for l in out.splitlines() if "FAIL" in l)[-900:] or out[-900:])
+            bo_what = "the Reverb page's BOOST (H): 0 .. +12 dB in its dB, the kit's step, on every TYPE (ColdFire)"
+            later("boostui", bo_what, bo_what, [bo_cmd, sorted(EMU_ENV.items())], bo_body)
 
         # 6n2. 2026-11-17 (the User, v0.57.1 on the User's DN2: "creating / initialising a new project shows an error popup").
         # Measured on the unit: no stock ERROR; the box was our meter's "!CPU" label. Stock's project work (a LOAD,

@@ -47,8 +47,8 @@ function lampFile(id, need, n = 900) {
 }
 
 /** the DN2: its library ({k, data, order}), the base it runs and its lamp ABI, whether it runs Wishes 2.0, RESTART's answer */
-function dn2({ lib = [], key = KEY, abi = ABI, wishes = true, restart = 0, corrupt = null } = {}) {
-  const d = { lib, key, abi, wishes, restart, corrupt, recs: [], next: 900, open: null, deleted: [], up: true, listeners: new Set(), boots: 0 };
+function dn2({ lib = [], key = KEY, abi = ABI, wishes = true, restart = 0, corrupt = null, stay = [], late = 0, blip = false } = {}) {
+  const d = { lib, key, abi, wishes, restart, corrupt, stay, late, blip, watchers: [], recs: [], next: 900, open: null, deleted: [], up: true, listeners: new Set(), boots: 0 };
   function boot() {                       // the power-on: lamps.c reads the library; ABI lamps it fits, keyed ones of its base
     d.boots++;
     d.recs = d.lib.map((e) => {
@@ -57,6 +57,7 @@ function dn2({ lib = [], key = KEY, abi = ABI, wishes = true, restart = 0, corru
       return { k: e.k, state: bad ? 4 : ok ? 0 : h.abi ? 10 : 5, id: h.id, name: h.name, key: h.key, abi: h.abi, bytes: e.data.length, order: e.order };
     }).sort((a, b) => a.order - b.order || a.k - b.k);
     d.listed = d.lib.length;
+    d.lateLeft = d.late;                  // the first LATE summaries after a power-on: the library not read yet
   }
   boot();
   const reply = (seq, cmd, status, payload = []) => {
@@ -76,6 +77,7 @@ function dn2({ lib = [], key = KEY, abi = ABI, wishes = true, restart = 0, corru
     const seq = r.seq, cmd = r.cmd, p = [r.status, ...r.payload];
     if (!d.wishes) return reply(seq, cmd, 2);
     if (cmd === 84) {
+      if (p[0] === 0 && d.lateLeft > 0) { d.lateLeft--; return reply(seq, cmd, 0, [...u32(0), 0, 0, 0, 0, 0, 0, ...u32(0), 2, 0, ...u32(abiWord(d.abi))]); }
       if (p[0] === 0) return reply(seq, cmd, 0, [...u32(d.key), 0, 0, 0, 0, d.recs.length, 0, ...u32(1000), 2, d.lib.length - d.listed + d.recs.length, ...u32(abiWord(d.abi))]);
       const x = d.recs[p[1]], q = new Uint8Array(52), dv = new DataView(q.buffer);
       dv.setUint16(0, x.k, true); q[2] = x.state; q[3] = 1; q[4] = x.state <= 1 ? 1 : 0; dv.setUint16(8, 3, true); dv.setUint32(12, x.order, true);
@@ -96,10 +98,15 @@ function dn2({ lib = [], key = KEY, abi = ABI, wishes = true, restart = 0, corru
     return reply(seq, cmd, 2);
   }
   const input = { addEventListener: (_t, f) => d.listeners.add(f), removeEventListener: (_t, f) => d.listeners.delete(f) };
-  const conn = { get connected() { return d.up; }, get ports() { return d.up ? { input, output: { send: onLink } } : null; } };
-  const powerCycle = () => { d.up = false; setTimeout(() => { boot(); d.up = true; }, 50); };
+  const tell = (up) => d.watchers.forEach((f) => f({ connected: up }));
+  const conn = { get connected() { return d.up; }, get ports() { return d.up ? { input, output: { send: onLink } } : null; },
+    on(f) { d.watchers.push(f); if (d.up) f({ connected: true }); } };
+  // BLIP: the port goes and comes back within the same tick, never seen by a poll (the DN2: about 0.3 s, 2026-12-24)
+  const powerCycle = () => { d.up = false; tell(false); if (d.blip) { boot(); d.up = true; tell(true); return; } setTimeout(() => { boot(); d.up = true; tell(true); }, 50); };
   const mt = { restart: async () => {
     if (d.restart !== 0) return { ok: false, status: d.restart, why: "this firmware has no RESTART" };
+    d.restarts = (d.restarts || 0) + 1;
+    if ((d.stay || []).includes(d.restarts)) return { ok: true, status: 0, why: "" };   // answered, but it stays up
     setTimeout(powerCycle, 20);
     return { ok: true, status: 0, why: "" };
   } };
@@ -155,6 +162,32 @@ async function main() {
     setTimeout(() => dev.powerCycle(), 300);          // ... and the second
     const r = await W.run(ctx);
     check("RESTART refused: the page waits for the user's off and on", r.rows.every((x) => x.ok) && ctx.logs.some((t) => /switch the DN2 off and on/.test(t)), ctx.logs.join("|"));
+  }
+  {
+    const dev = dn2({ lib: [{ k: 3, data: lampFile("wishes", OLD), order: 0 }], late: 3 });   // read too early after each power-on
+    const ctx = ctxOf(dev, row);
+    const r = await W.run(ctx);
+    check("just after a power-on the library is not read yet: the page waits, deletes our old lamp, then checks",
+      r.rows.length === 2 && r.rows.every((x) => x.ok) && dev.d.deleted.includes(3) && ctx.steps.check === "done",
+      JSON.stringify(r.rows) + " deleted " + JSON.stringify(dev.d.deleted));
+  }
+  {
+    const dev = dn2({ lib: [{ k: 3, data: lampFile("wishes", OLD), order: 0 }], blip: true });   // each restart shorter than a poll
+    const ctx = ctxOf(dev, row);
+    const r = await W.run(ctx);
+    check("a restart whose port drop is shorter than a poll: the page sees it (no off and on asked), then checks",
+      r.rows.length === 2 && r.rows.every((x) => x.ok) && dev.d.restarts === 2 && !ctx.logs.some((l) => /switch the DN2 off and on/.test(l)),
+      JSON.stringify(r.rows) + " restarts " + dev.d.restarts + " " + JSON.stringify(ctx.logs.slice(-6)));
+  }
+  {
+    const dev = dn2({ stay: [2] });                   // the restart after the lamps is answered, but the DN2 stays up
+    const ctx = ctxOf(dev, row);
+    const log = ctx.log;
+    ctx.log = (t) => { log(t); if (/did not restart by itself/.test(t)) setTimeout(() => dev.powerCycle(), 30); };   // the user's hands
+    const r = await W.run(ctx);
+    check("RESTART answered but the DN2 stays up: the page asks for off and on, then checks",
+      r.rows.length === 2 && r.rows.every((x) => x.ok) && ctx.steps.check === "done" && ctx.logs.some((t) => /did not restart by itself/.test(t)),
+      JSON.stringify(r.rows) + " " + ctx.logs.join("|"));
   }
   {
     const bad = await rowOf();

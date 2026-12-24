@@ -129,7 +129,7 @@ def pack_md() -> bytes:
                L.unit_entry(LD.lamp_record(r), genie=LD.genie_id(r)),
                *L.genie_entries(LD.lamp_record(LD.unit_index("TRX-SD")), LDS.machine_entry(LDS.TRXSD)))
     assert entries[0].genie == LD.genie_id(e), (hex(entries[0].genie), hex(LD.genie_id(e)))
-    return packed(L.Lamp(id="md", name="MACHINEDRUM", base_key=L.base_key(), entries=entries))
+    return packed(L.Lamp(id="md", name=LAMP_NAMES["md"], base_key=L.base_key(), entries=entries))
 
 
 def pack_genies(names: tuple[str, ...], name: str, test_label: bool = False, lamp_id: str = INS_LAMP_ID,
@@ -193,7 +193,7 @@ def pack_wishes(names: tuple[str, ...] = (), lid: str = "wishes") -> bytes:
     return packed(L.Lamp(id=lid, name=LAMP_NAMES[lid], base_key=L.base_key(), entries=tuple(entries)))
 
 
-LAMP_NAMES = {"wishes": "WISHES", "dn2mk2": "DN2MK2 FM+"}
+LAMP_NAMES = {"wishes": "WISHES SYNTH", "dn2mk2": "DN2MK2 FM+"}   # (the User, 2026-12-24: was WISHES)
 # (2.0 stage 4, the User 2026-12-15) what a lamp's info carries (a repository index's "notes", plugins.md 4.1): dn2mk2's
 # FM+ is upstream's code under AGPL-3.0, so its notice and where its corresponding source is. Nothing is published upstream
 INFO = {"dn2mk2": {"notes": "FM+ STAT, PAR and DYN from De-Pattern's dn2mk2-firmware, AGPL-3.0. Corresponding source: "
@@ -202,8 +202,9 @@ INFO = {"dn2mk2": {"notes": "FM+ STAT, PAR and DYN from De-Pattern's dn2mk2-firm
 
 
 # RIFT's ten machines pass one lamp's LAMP_FILE_MAX (2026-12-18): two lamps, by size
-RIFT_LAMPS = {"rift": ("RIFT TEST", ("CONTOUR", "SPALL", "ORGAN", "STRATA", "CONTACT", "CHORUS", "FASCIA")),
-              "rift2": ("RIFT TEST 2", ("LIGATURE", "SILT", "JUNCTION"))}
+# (the User, 2026-12-24: RIFT 1 and RIFT 2, two checkboxes on the page; were RIFT TEST and RIFT TEST 2)
+RIFT_LAMPS = {"rift": ("RIFT 1", ("CONTOUR", "SPALL", "ORGAN", "STRATA", "CONTACT", "CHORUS", "FASCIA")),
+              "rift2": ("RIFT 2", ("LIGATURE", "SILT", "JUNCTION"))}
 for _lid, (_name, _units) in RIFT_LAMPS.items():
     LAMP_NAMES[_lid] = _name
     INFO[_lid] = {"notes": f"{', '.join(_units)}: RIFT by the DN2-Rift project (De-Pattern), AGPL-3.0. Licence and third-party "
@@ -282,6 +283,51 @@ def pack_terrain() -> bytes:
     if len(data) > L.FILE_MAX:
         raise SystemExit(f"{TERRAIN_ID}: {len(data):,} B, more than one lamp's {L.FILE_MAX:,} B")
     return data
+
+
+def _count(n: int, one: str, many: str) -> str:
+    return f"{n} {one if n == 1 else many}"
+
+
+def lamp_adds(lid: str, genies: tuple[str, ...] = ()) -> str:
+    """(the User, 2026-12-24) what lamp LID adds, one plain line for the builder page (its info's "adds", beside its name),
+    from the lists its packer packs (GENIES: a --genies lamp's own): the machines by their full names (MACHINE SEL's long
+    names; RIFT's and the lampised ones' whole names, where the screen shortens them)"""
+    from dnfw.waverider import lampdesc as LDS
+    from dnfw.waverider import loader as LD
+    if lid in ("wishes", "dn2mk2"):
+        from dnfw.mnm import machines as M
+        from dnfw.waverider import syngenie as SG
+        names = [M.LIST_NAMES[n][0].upper() for n in genies or SG.LAMPS[lid]]
+        return f"{_count(len(names), 'machine', 'machines')}: {', '.join(names)}"
+    if lid == "md":
+        return f"MACHINEDRUM and {LDS.TRXSD.name}"
+    if lid == INS_LAMP_ID:
+        names = genies or LD.VOICE_UNITS
+        return f"{_count(len(names), 'insert', 'inserts')}: {', '.join(names)}"
+    if lid == FX_LAMP_ID:
+        bus = {"FDN8": "the FDN8 reverb", "XDLY": "the XDLY delay"}
+        f2 = ["FILTER 2"] if LD.F2_UNITS else []
+        parts = [*LD.POST_UNITS, *(bus.get(n, n) for n in LD.BUS_UNITS), *f2]
+        filt = LD.FILT_UNITS
+        return (f"FX and filters: {', '.join(parts)}"
+                + (f" and {_count(len(filt), 'filter model', 'filter models')} ({', '.join(filt)})" if filt else ""))
+    if lid in RIFT_LAMPS:
+        units = [u for u in LD.RIFT_UNITS if u in RIFT_LAMPS[lid][1]]
+        return f"{_count(len(units), 'machine', 'machines')}: {', '.join(units)}"
+    if lid in (DIGIKIT_ID, TERRAIN_ID):
+        from dnfw.lampise import dkmodule as DK
+        from dnfw.lampise import pack as P
+        mods = [DK.read(DK.vendored(mid)) for mid in (P.DIGIKIT_LAMP if lid == DIGIKIT_ID else P.TERRAIN_LAMP)]
+        names = [m.name.upper() if m.id in P.NAMES else P.names(m)[0] for m in mods]
+        return f"{_count(len(names), 'machine', 'machines')}: {', '.join(names)}"
+    raise KeyError(lid)
+
+
+# the release's lamps by their pack command (their info.json beside the file: "adds", and the notice where INFO has one)
+PACK_IDS = {"pack-wishes": "wishes", "pack-dn2mk2": "dn2mk2", "pack-md": "md", "pack-ins": INS_LAMP_ID, "pack-fx": FX_LAMP_ID,
+            "pack-rift": "rift", "pack-rift2": "rift2", "pack-digikit": DIGIKIT_ID, "pack-terrain": TERRAIN_ID}
+LAMP_NAMES.update({"md": "MACHINEDRUM", INS_LAMP_ID: INS_NAME, FX_LAMP_ID: FX_LAMP_NAME})
 
 
 WIDE_TEST_OWNER, WIDE_TEST_MACHINES = 0x3F7F, (1, 300)   # the last lamp number: never given to a lamp (registry/lamps.txt)
@@ -500,9 +546,11 @@ def main(argv: list[str] | None = None) -> int:
                    "pack-fx": pack_fx, "pack-rift": pack_rift, "pack-rift2": lambda: pack_rift("rift2"), "pack-digikit": pack_digikit, "pack-terrain": pack_terrain, "pack-widetest": pack_widetest, "pack-md": pack_md, "pack-poolfill": pack_poolfill}
         data = packers[a.command]()
         pathlib.Path(a.out).write_bytes(data)
-        lid = {"pack-dn2mk2": "dn2mk2", "pack-rift": "rift", "pack-rift2": "rift2", "pack-digikit": DIGIKIT_ID, "pack-terrain": TERRAIN_ID}.get(a.command)
-        if lid in INFO:                                         # the lamp's notice, beside it (the index's notes)
-            pathlib.Path(a.out + ".info.json").write_text(json.dumps({"id": lid, "name": LAMP_NAMES[lid], **INFO[lid]}, indent=1))
+        lid = PACK_IDS.get(a.command)
+        if lid:                                                 # what it adds and its notice, beside it (the index's notes)
+            genies = tuple(a.genies.split(",")) if a.genies and a.command in ("pack-wishes", "pack-dn2mk2", "pack-ins") else ()
+            info = {"id": lid, "name": LAMP_NAMES[lid], "adds": lamp_adds(lid, genies), **INFO.get(lid, {})}
+            pathlib.Path(a.out + ".info.json").write_text(json.dumps(info, indent=1))
         print(f"{a.out}: {len(data):,} B, {what_lamp(data)}")
         return 0
     if not 16 <= a.chunk <= 512:

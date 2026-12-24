@@ -10,7 +10,7 @@ name = "dn2app"
 path = "src/main.rs"
 
 [dependencies]
-dn2ui = { path = "../dn2ui", features = ["cli"] }
+dn2ui = { path = "../dn2ui", features = ["cli", "launchpad"] }
 # the same egui as the plugin's window (crates/dn2ui/Cargo.toml)
 eframe = "0.37"
 

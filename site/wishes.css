@@ -7,3 +7,10 @@
 :root { --accent: #67d0ca; --accent-text-l: #247570; --accent-text-d: #67d0ca; }
 /* the page tabs (builder, sample import, help, presets, about): common.css's nav.site */
 nav.site { gap: var(--sp-3); }
+/* the installer's lamp checklist (builder.html iChoose): a checkbox, the lamp's name, what it adds, one lamp a line */
+#iChooseList { list-style: none; padding: 0; margin: var(--sp-2) 0; }
+#iChooseList li { margin: 0; padding: 0.3em 0; }
+#iChooseList label { display: grid; grid-template-columns: auto minmax(8em, max-content) 1fr; column-gap: 0.75em; align-items: baseline; cursor: pointer; }
+#iChooseList input { width: auto; margin: 0; }
+#iChooseList span { opacity: 0.75; }
+#iChooseCredits p { margin: 0.3em 0; }

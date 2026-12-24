@@ -72,6 +72,14 @@ pub struct Handle {
     relative: bool,
 }
 
+#[cfg(test)]
+impl Handle {
+    /// The graph values a drag to `p` asks for (before the knobs clamp them).
+    pub(crate) fn solve(&self, p: Pos2) -> [f32; 2] {
+        (self.solve)(p)
+    }
+}
+
 /// A knob value the user asked for.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Edit {
@@ -190,7 +198,7 @@ fn axis_g(a: &Option<Axis>) -> f32 {
     a.as_ref().map_or(0.0, Axis::graph_now)
 }
 
-fn handle(pos: Pos2, axes: [Option<Axis>; 2], solve: impl Fn(Pos2) -> [f32; 2] + 'static) -> Handle {
+pub(crate) fn handle(pos: Pos2, axes: [Option<Axis>; 2], solve: impl Fn(Pos2) -> [f32; 2] + 'static) -> Handle {
     Handle { pos, axes, solve: Box::new(solve), relative: false }
 }
 

@@ -45,7 +45,13 @@ COMPARED = ((0x41000000, 0x42001000, "the patterns: step words, locks, notes"),
 # by instructions (--isr-frame), so the hooked run (fewer setter calls) meets it at other moments: measured, two
 # control runs 0 bytes apart, control vs hooked 18 bytes, all in env_out, the LFO state and the envelopes; the
 # patterns identical. Upstream's 1.11 has nothing there. Left out of the compare.
-RUNNING = ((0x80001000, 0x80001A20), (0x8000F980, 0x80010000))
+# (2026-12-23, the 2.0 gate on d553387d) the same holds for what the audio interrupt derives from that state every
+# frame: the modulated mirror (0x800068e4..0x80007670, 1,734 cells: the smoother's output plus the LFOs, the evaluator's
+# OUT, csrc/modulation/cascade.c) and the DSP frame built from it (0x80005e60..0x800068e0, 2,688 B). Measured: the two
+# runs' only differences outside the windows above were track 10's slot 35 in both (control 0x0000, hooked 0x7f00), its
+# LFO state (0x80001698, in O) at the two ends of its wrap (0x80000002 / 0x7ffffffc): the LFO had wrapped between the two
+# runs' moments; the patterns and the sounds (0x4210d08c) identical. Left out too.
+RUNNING = ((0x80001000, 0x80001A20), (0x80005E60, 0x800068E0), (0x800068E4, 0x80007670), (0x8000F980, 0x80010000))
 KEYS = ",".join([f"press:{k}" for k in range(25, 32)] + ["seq:2"]
                 + [f"release:{k}" for k in range(25, 32)] + ["seq:2"])
 

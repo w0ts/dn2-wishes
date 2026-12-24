@@ -199,7 +199,7 @@ wr_pk_else_17.:
       COMP(R0, R12);
       IF NE JUMP 0xbdf422;                   // -> wr_pk_zwait_18.
       R0 = DM(-0x740201fc);
-      R12 = -0x5e9f5526;                // the base key (READY's sum), masked in loader.base_id
+      R12 = -0x608a55d3;                // the base key (READY's sum), masked in loader.base_id
       COMP(R0, R12);
       IF NE JUMP 0xbdf422;                   // -> wr_pk_zwait_18.
       R0 = DM(0x2ddf10);

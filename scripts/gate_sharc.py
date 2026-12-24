@@ -34,7 +34,7 @@ def default_steps() -> list[str]:
 # chords 16, smp 17, mnm/frame 20, decode..guard 35, link..tdm 46), so a failing part shows
 # early (v0.45: ping dropped with PING; the part is stock alone); ship_gate stops at the first part that fails. Each part runs in its own process, so
 # the order changes nothing a part checks.
-GROUPS = (("wipe",), ("fdn8",), ("xdly",), ("jsend",), ("sendfx",), ("inserts",), ("inspost",), ("stock",), ("stockout",), ("cuemain",), ("trkbuf",), ("tableready",), ("garbage",), ("stress",), ("chords",), ("smp",),
+GROUPS = (("wipe",), ("fdn8",), ("xdly",), ("jsend",), ("sendfx",), ("boost",), ("inserts",), ("inspost",), ("stock",), ("stockout",), ("cuemain",), ("trkbuf",), ("tableready",), ("garbage",), ("stress",), ("chords",), ("smp",),
           ("mnm-ma", "frame"), ("mnm-mb",), ("mnm-drone",), ("mnm-a2",), ("mnm-para-a2",), ("mnm-para-juno",),
           ("mnm-plaits",),
           # 2026-11-20: DRUM (sharc_drum_step); 2026-12-04 in its parts (sharc_drum_step.PARTS: one process ran its 87

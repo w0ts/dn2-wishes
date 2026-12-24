@@ -51,31 +51,85 @@ NOTE_ON = (34, 38)                         # the masks a note raises: its trig, 
 #                                            two note-offs beside them, 36 and 40: SILT then ends its note in the same block)
 NOTE_OFF = 36                              # the frame's note-off mask, bit t (dnfw.rift.genie OFF_WORD)
 BUFFERS = 0x254A60                         # the voices' buffer pointers (fascia.program BUFFERS)
-# our engines' units taken out of the image (loader.unloaded), as the planner would: every insert genie and engine live at
-# once leaves RIFT's units no room in the pool, and no case here plays these
-MAKE_ROOM = ("MD-R", "PLAITS", "DRUM")
+# our engines' units taken out of the image (loader.unloaded), as the planner does: the runner's image holds every genie live
+# at once, past the 32 slots of the DN2, whose pool holds only what the tracks use (lou.c: every held unit no one wants is
+# unloaded first). No case here plays an engine of the lamps (syngenie.UNITS) or MACHINEDRUM (mdgenie.UNITS): all of them
+# leave (the 2.0 memmap review, 2026-12-23: with MD-R, PLAITS and DRUM alone gone, PARA's 32 KB stayed in block D and
+# LIGATURE + SILT had no room, SILT's and LIGATURE's state beside MACHINEDRUM went to DDR). The insert genies stay
+MAKE_ROOM = ("MD-R", "MD-E", "PLAITS", "DRUM", "ANALOG2", "TB303", "SOPHIE", "DRONE", "JUNO-SYN", "FM+PAR", "FM+STAT", "FM+DYN")
 FAR = "its state in DDR"                   # (7.) the guard cases so named: place_unit's FAR
 NOTHING = "expecting nothing"              # (7.) FASCIA's own admission switched off (fascia_room.py: every part 0): its deadline alone
 BESIDE = ("FASCIA", "STRATA", "JUNCTION", "SILT", "LIGATURE", "ORGAN")   # the heaviest, by their strikes
+# (the User, 2026-12-23: "record it") a guard case whose strike costs more than its ask was made for, a known issue of 2.0: the
+# case's name -> the most its strike may cost (measured, the emulator's cycles: one more fails). Only the ask check; every
+# other check of the case still blocks. LIGATURE beside MACHINEDRUM: its state (52,224 B) has no room in L2 and goes to the
+# DDR pool (F_FALLBACK), where its strike costs 64,538 against the 53,000 of its ask (dnfw.rift.asks); fixed in 2.0.1, on the
+# branch claude/ligature-ask (the ask made for its state in DDR)
+KNOWN_OVER = {"guard: 4 ligature beside 8 P-I and 4 VO-6, DENS, a new note each block": 64_538}
 TURN = ("FASCIA", "JUNCTION", "LIGATURE", "ORGAN", "SILT", "STRATA")     # whose everything costs far more than their defaults
 TURNED = 6
-MAKE_ROOM_BESIDE = ("PLAITS", "DRUM")      # (7., "beside") MACHINEDRUM plays too
+MAKE_ROOM_BESIDE = tuple(n for n in MAKE_ROOM if n not in ("MD-E", "MD-R"))   # (7., "beside") MACHINEDRUM plays too
 
 
-def _free_l2(need: int, used: list[tuple[int, int]], room: tuple[str, ...]) -> int:
-    """the first 0x100-aligned place of NEED bytes in the L2 pool's blocks outside USED (and the preloaded genies but ROOM)"""
+def check_room() -> None:
+    """MAKE_ROOM is every engine of the lamps and MACHINEDRUM's two parts, as this build has them"""
+    from dnfw.waverider import mdgenie as MG
+    from dnfw.waverider import syngenie as SG
+    if set(MAKE_ROOM) != {*SG.UNITS, *MG.UNITS}:
+        raise SystemExit(f"rift step: MAKE_ROOM {sorted(MAKE_ROOM)} is not the lamps' engines and MACHINEDRUM {sorted({*SG.UNITS, *MG.UNITS})}")
+
+
+def _free_l2(need: int, used: list[tuple[int, int]], room: tuple[str, ...], big_last: bool = False) -> int:
+    """the planner's place (lou.fit, on 0x100) of NEED bytes in the L2 pool's blocks outside USED and the preloaded genies but
+    ROOM: their code and their areas, as the device's planner takes them (loader.preload_places; the 2.0 memmap review,
+    2026-12-23: with the code alone a RIFT unit's state landed on PARA's shadow pool and FDN8's diffusers). BIG_LAST: an
+    area of lou.AREA_BIG or more, placed from the last block back (lou.place_areas)"""
     from dnfw.waverider import loader as LD
     from dnfw.waverider import lou
-    taken = sorted([(pl, pl + 4 * LD.unit_record(k)[3]) for k, pl in LD.preload_places().items()
-                    if LD.all_units()[k] not in room] + used)
-    for lo, hi in lou.blocks():
-        at = lo
-        for a, b in taken:
-            if a < at + need and at < b:
-                at = -(-b // 0x100) * 0x100
-        if at + need <= hi:
-            return at
-    raise SystemExit(f"rift step: no {need} B free in the L2 pool")
+    places = LD.preload_places()
+    kept = [k for k in places if LD.all_units()[k] not in room]
+    taken = sorted([(places[k], places[k] + 4 * LD.unit_record(k)[3]) for k in kept]
+                   + [(p, p + a.total()) for k in kept for p, a in zip(LD.preload_areas()[k], LD.unit_areas(k)[0])] + used)
+    blocks = lou.blocks()
+    at = lou.fit(taken, need, list(reversed(blocks)) if big_last and need >= lou.AREA_BIG else blocks, lou.PLACE_ALIGN)
+    if at is None:
+        raise SystemExit(f"rift step: no {need} B free in the L2 pool")
+    return at
+
+
+def _tab_fit(need: int, used: list[tuple[int, int]]) -> int:
+    """(lou_tab.h) NEED bytes of the tables' room (lou.TAB), lent when a genie fits nowhere else: the last of all places"""
+    from dnfw.waverider import lou
+    at = lou.fit(sorted(used), need, [lou.TAB], lou.PLACE_ALIGN)
+    if at is None:
+        raise SystemExit(f"rift step: no {need} B free in the L2 pool, nor in the tables' room")
+    return at
+
+
+def _l2_or_none(need: int, used: list[tuple[int, int]], room: tuple[str, ...]) -> int | None:
+    """an F_FALLBACK L2 area's place, or None when the L2 pool has no room for it: the DDR pool then (lou.place_areas)"""
+    try:
+        return _free_l2(need, used, room, big_last=True)
+    except SystemExit:
+        return None
+
+
+def memmap_objects(infos: dict, room: tuple[str, ...]) -> None:
+    """(the 2.0 memmap review, 2026-12-23) when this run records memory (scripts/sharc_memmap.py, every gate part): its
+    object table as the image about to run holds it. The units ROOM took out are no longer objects, and each RIFT unit
+    placed here (INFOS, place_unit's) is one of its own, r_<NAME>, over its code; INFOS {} and ROOM () give back the table
+    as the recorder built it. Without it the RIFT units' accesses were filed as u_mdr, u_plaits, u_drum or stock."""
+    import sys
+    from dnfw.waverider import loader as LD
+    mods = {id(m): m for m in list(sys.modules.values())
+            if str(getattr(m, "__file__", "") or "").endswith("sharc_memmap.py") and hasattr(m, "OURS")}
+    gone = {LD.span_name(LD.all_units()[LD.unit_index(n)]) for n in room if n in LD.all_units()}
+    for m in mods.values():
+        base = m.__dict__.setdefault("RIFT_BASE_OURS", list(m.OURS))
+        placed = [(0xB80000 + (i["place"] - 0x20000000) // 2, 0xB80000 + (i["place"] + i["code_bytes"] - 0x20000000) // 2,
+                   f"r_{n}") for n, i in infos.items()]
+        m.OURS[:] = sorted([o for o in base if o[2] not in gone] + placed)
+        m._owner_cache.clear()
 
 
 def _assemble(text: str, sw: int):
@@ -125,13 +179,25 @@ def place_unit(name: str, used: list[tuple[int, int]], ddr: list[int], room: tup
     lines = [a.total() for a in probe.areas[3:]]   # (area 3: lines in DDR)
 
     def grant(need: int) -> int:               # each on its own, as the loader grants them
-        at = _free_l2(need, used, room)
+        try:
+            at = _free_l2(need, used, room)
+        except SystemExit:                     # (lou.c place_all: no room in the blocks, the tables' room lent to it)
+            at = _tab_fit(need, used)
+            print(f"    rift: {name}'s code ({need} B) has no room in the pool's blocks: in the tables' room (lent)", flush=True)
         used.append((at, at + need))
         return at
-    first = not far and state > size               # (the larger one first: FASCIA's 63,744 B need an empty block)
-    at_state = grant(state) if first else None
-    place = grant(size + 64)
-    places = {0: _grant_ddr(state, ddr) if far else at_state if first else grant(state), 1: L1_PLACES[probe.areas[1].key], 2: _grant_ddr(len(tables), ddr),
+
+    def grant_state() -> int | None:           # area 0 is F_FALLBACK: the DDR pool when L2 has no room (lou.place_areas)
+        at = _l2_or_none(state, used, room)
+        if at is not None:
+            used.append((at, at + state))
+        return at
+    place = grant(size + 64)                       # the code first, then its areas after it, as lou.plan places a genie
+    at_state = None if far else grant_state()
+    fell = not far and at_state is None            # (2026-12-23: L2 full, area 0 in DDR as the planner puts it, zeroed)
+    if fell:
+        print(f"    rift: {name}'s state ({state} B) has no room in L2: in the DDR pool (F_FALLBACK)", flush=True)
+    places = {0: _grant_ddr(state, ddr) if far or fell else at_state, 1: L1_PLACES[probe.areas[1].key], 2: _grant_ddr(len(tables), ddr),
               **{3 + j: _grant_ddr(n, ddr) for j, n in enumerate(lines)}}
     with _nothing() if nothing else contextlib.nullcontext():
         unit = GN.unit(name, places)
@@ -141,7 +207,42 @@ def place_unit(name: str, used: list[tuple[int, int]], ddr: list[int], room: tup
     info = {"place": place, "code_bytes": len(code), "areas": places, "type": unit.type,
             "entry_sw": sw + offs[labs[unit.entry]] // 2, "clocks": [sw + o // 2 for o in clocks],
             "data_refs": len(GN.text_refs(unit.text, unit.areas))}
-    return BS.block(place, code) + BS.block(places[2], tables) + (BS.block(places[0], bytes(state)) if far else b""), info
+    info["state_in_ddr"] = far or fell
+    info["lent"] = _in_tab(place)
+    return BS.block(place, code) + BS.block(places[2], tables) + (BS.block(places[0], bytes(state)) if far or fell else b""), info
+
+
+def _in_tab(at: int) -> bool:
+    from dnfw.waverider import lou
+    return lou.TAB[0] <= at < lou.TAB[1]
+
+
+def lend_state(state, tables: dict[int, int]) -> None:
+    """(ldtables, lend) what the DSP holds once the room is lent, on a runner's STATE: the copy in DDR of TABLES (the L2
+    words of lou.TAB_LINES, as the image without the lamp holds them after init; made at power-on, boot_program), the nine
+    words of stock's lookup with the copy's high halfword (written as the loader writes them: DM writes over the code, as
+    sharc_tabroom.py's case runs them), every kept row address moved by delta (kept_lines) and KEPT_SEEN the place now read"""
+    import sharc_waverider_voice as m2
+    from dnfw.waverider import ldtables as T
+    from dnfw.waverider import loader as LD
+    from dnfw.waverider import lou
+    d = T.delta()
+    for at, w in tables.items():
+        m2.poke(state, at + d, w)
+    for at, mask, value in T.patches():
+        word = m2.word(state, at)
+        if word is None or word & ~mask & 0xFFFFFFFF != value:
+            raise SystemExit(f"rift step: stock's lookup word at {at:#x} is {word}, not the tables' in L2")
+        m2.poke(state, at, T.lent(word, mask))
+    for base, size, first, groups, step in T.KEPT:
+        for at in (base + k * size + first + g * step + 4 * j for k in range(T.KEPT_SLOTS) for g in range(groups)
+                   for j in range(T.KEPT_ROWS)):
+            w = m2.word(state, at) or 0
+            if T.STOCK[0] <= w < T.STOCK[1]:
+                m2.poke(state, at, w + d)
+    at, mask, value = T.patches()[0]
+    m2.poke(state, LD.KEPT_SEEN, T.lent(value, mask) & ~mask & 0xFFFFFFFF)
+    assert lou.TAB_LINES[0] + d == lou.TAB_LOOK
 
 
 def build(stream: bytes, names: tuple[str, ...], room: tuple[str, ...] = MAKE_ROOM, far: bool = False,
@@ -155,8 +256,11 @@ def build(stream: bytes, names: tuple[str, ...], room: tuple[str, ...] = MAKE_RO
     from dnfw.waverider import loader as LD
     extra, infos, used, ddr = b"", {}, [], []
     stream = LD.unloaded(stream, [LD.unit_index(n) for n in room if n in LD.all_units()])
-    for name in sorted(names, key=lambda n: n != "FASCIA"):   # (its 63,744 B of voices first, while a block is still empty)
-        blocks, infos[name] = place_unit(name, used, ddr, room, far, nothing)
+    for name in names:                         # (in the order the planner places them: the first track's first, lou.c place_all)
+        try:
+            blocks, infos[name] = place_unit(name, used, ddr, room, far, nothing)
+        except SystemExit as e:
+            raise SystemExit(f"{e} (placing {name} of {names}, the room of {room}; placed {sorted(infos)})") from None
         extra += blocks
     spec = json.loads((LD.SHARC / "rift.json").read_text(encoding="utf-8"))
     rbe = bytearray.fromhex(spec["object_parcels_be"])
@@ -736,7 +840,12 @@ def _run_guard(M5, init, case, infos, ret_sw) -> dict:
         from dnfw.rift import bench as RB
         from dnfw.rift import fascia_room as FR
         floor = int(OVER / FR.ON_DN2 * FR.cost_of(RB.seen(engine, RB.words(engine, RB.panel(engine) if "vibraphone" in name or FRESH in name or name.endswith("16 fascia") else loud(engine))), "strike",
-                                        FAR in name))
+                                        FAR in name or infos[engine].get("state_in_ddr", False)))
+    known = floor < worst <= KNOWN_OVER.get(name, 0)
+    issue = (f"KNOWN ISSUE: {name}: a block costs {worst:,}, more than the {floor:,} its ask was made for (KNOWN_OVER: at most "
+             f"{KNOWN_OVER[name]:,}; fixed in 2.0.1, claude/ligature-ask)") if known else None
+    if issue:
+        print(f"    rift {issue}", flush=True)
     # a voice sounds in a block when its genie ran and cost a quarter of the most after the strike or more (a stolen one's still runs: at rest)
     sounding = [{t for t in played[b] if 4 * costs[b][t] > going} for b in range(n)]
     settled = sounding[STRUCK + W.STEAL_AT:]
@@ -747,7 +856,7 @@ def _run_guard(M5, init, case, infos, ret_sw) -> dict:
               **({"a strike's cost is noted (walk.LAST_STRIKE)": bool(strikes_noted) and all(strikes_noted)} if not asks else {}),
               "a voice left out fades out, and in again when it is back": not steps,
               "our voices done by 0.8 of the frame": max(ends) <= 0.8 * FRAME,
-              "no block costs more than its ask was made for": worst <= floor,
+              "no block costs more than its ask was made for": worst <= floor or known,
               "SKIPS counts a voice left out once a note": skips[-1] <= sum(map(len, trigs)),
               f"at least {least} play": min(len(x) for x in settled) >= least,
               **({"its first note is not left out": not skips[-1] and 0 in played[STRUCK]} if FRESH in name else {}),
@@ -768,7 +877,7 @@ def _run_guard(M5, init, case, infos, ret_sw) -> dict:
     if not ok:
         for b in range(n):
             print(f"      block {b}: ran {sorted(played[b])}, our end {ends[b]:,}, limit {limits[b]:,}, costs {costs[b]}", flush=True)
-    return {"ok": ok, "checks": checks, "worst": worst, "strike": strike, "sounding": [len(x) for x in sounding], "ends": ends, "skips": skips, "back": back}
+    return {"ok": ok, "checks": checks, "worst": worst, "strike": strike, "known_issue": issue, "sounding": [len(x) for x in sounding], "ends": ends, "skips": skips, "back": back}
 
 
 HEAVY = ("LIGATURE", "SILT", "JUNCTION", "FASCIA")
@@ -788,6 +897,7 @@ def run(M5, snap, m2mach, m5img, sound, machines, part: str | None = None) -> di
     import sharc_rift_frame as F
     from dnfw.waverider import loader as LD
     names = tuple(LD.RIFT_UNITS)
+    check_room()
     todo = [c for c in cases(sound) if set(c[3].values()) <= set(names)]   # (a build may hold fewer machines than the walk)
     untested = set(names) - {e for c in todo for e in c[3].values()}
     if untested:
@@ -795,7 +905,7 @@ def run(M5, snap, m2mach, m5img, sound, machines, part: str | None = None) -> di
 
     @functools.lru_cache(maxsize=1)
     def image_of(engines: tuple[str, ...], room: tuple[str, ...] = MAKE_ROOM, far: bool = False, nothing: bool = False):
-        """the image with the units ENGINES LIVE (all of them at once have no room in L2), and their places"""
+        """the image with the units ENGINES LIVE, placed in that order (all of them at once have no room in L2), and their places"""
         stream, infos, ret_sw = build(m5img.stream, engines, room, far, nothing)
         img = copy.copy(m5img)
         img.stream, img.memory = stream, m5img.memory.__class__.from_stream(stream)
@@ -804,6 +914,20 @@ def run(M5, snap, m2mach, m5img, sound, machines, part: str | None = None) -> di
                   f"areas {[hex(v) for v in i['areas'].values()]}", flush=True)
             sizes[k] = i["code_bytes"]
         return img, infos, ret_sw
+    @functools.lru_cache(maxsize=1)
+    def tables() -> dict[int, int]:
+        """the L2 words of lou.TAB_LINES after init, in the image with no lamp there (what power-on copies to DDR)"""
+        import sharc_waverider_voice as m2
+        from dnfw.waverider import lou
+        base = M5.init_on(snap, m2mach, m5img, warm=True)
+        return {a: m2.word(base.state, a) or 0 for a in range(lou.TAB_LINES[0], lou.TAB_LINES[1], 4)}
+
+    def init_of(img, infos, warm: bool = False):
+        """the runner on IMG; the tables' room lent first when a unit's code is there (lend_state)"""
+        runner = M5.init_on(snap, m2mach, img, warm=warm)
+        if any(i["lent"] for i in infos.values()):
+            lend_state(runner.state, tables())
+        return runner
     only = os.environ.get("RIFT_ONLY")
     todo = [c for c in todo if part in (None, part_of(c)) and (not only or only in c[0])]
     guards = [c for c in guard_cases(sound) + fresh_cases(sound) + beside_cases(M5, sound, machines) + turned_cases(sound) if c[3] in names]
@@ -813,17 +937,37 @@ def run(M5, snap, m2mach, m5img, sound, machines, part: str | None = None) -> di
     guards = [c for c in guards if part in (None, part_of(c)) and (not only or only in c[0])]
     sizes: dict[str, int] = {}
     res: dict = {}
+    def no_room(case, *args) -> bool:
+        """(2026-12-23) a case whose units the L2 pool has no room for fails alone, so one pass names every such case"""
+        try:
+            image_of(*args)
+        except SystemExit as e:
+            if "B free in the L2 pool" not in str(e):
+                raise
+            print(f"    rift: {case[0]}: FAIL, {e}", flush=True)
+            res[case[0]] = {"ok": False, "why": str(e)}
+            return True
+        return False
     for case in todo:
-        img, infos, ret_sw = image_of(tuple(n for n in names if n in case[3].values()))
-        res[case[0]] = _run_case(M5, M5.init_on(snap, m2mach, img), case, infos, ret_sw)
+        order = tuple(dict.fromkeys(case[3][t] for t in sorted(case[3])))   # (track order, as the planner)
+        if no_room(case, order):
+            continue
+        img, infos, ret_sw = image_of(order)
+        memmap_objects(infos, MAKE_ROOM)
+        res[case[0]] = _run_case(M5, init_of(img, infos), case, infos, ret_sw)
         gc.collect()                             # (a case's machine: without it nine cases passed 4 GB, 2026-12-18)
     for case in guards:
-        img, infos, ret_sw = image_of((case[3],), MAKE_ROOM_BESIDE if "beside" in case[0] else MAKE_ROOM, FAR in case[0], NOTHING in case[0])
-        res[case[0]] = _run_guard(M5, M5.init_on(snap, m2mach, img, warm=True), case, infos, ret_sw)
+        room = MAKE_ROOM_BESIDE if "beside" in case[0] else MAKE_ROOM
+        if no_room(case, (case[3],), room, FAR in case[0], NOTHING in case[0]):
+            continue
+        img, infos, ret_sw = image_of((case[3],), room, FAR in case[0], NOTHING in case[0])
+        memmap_objects(infos, room)
+        res[case[0]] = _run_guard(M5, init_of(img, infos, warm=True), case, infos, ret_sw)
         gc.collect()
     todo += guards
     for case in [c for c in F.cases(names) if part in (None, "rift-frame") and (not only or only in c[0])]:
         img, infos, _ret = image_of((case[1],)) if case[1] else (m5img, {}, 0)
+        memmap_objects(infos, MAKE_ROOM if case[1] else ())
         res[case[0]] = F.run_case(M5, M5.init_on(snap, m2mach, img, warm=True), case, infos.get(case[1]), sound, machines)
         todo.append(case)
         gc.collect()
@@ -832,6 +976,7 @@ def run(M5, snap, m2mach, m5img, sound, machines, part: str | None = None) -> di
     if len(res) != len(todo):
         raise SystemExit("rift step: two cases have one name")
     res["code_bytes"] = sizes
+    res["known_issues"] = [r["known_issue"] for c in todo if (r := res[c[0]]).get("known_issue")]
     res["ok"] = bool(todo) and all(res[c[0]]["ok"] for c in todo)
     return res
 

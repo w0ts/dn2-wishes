@@ -21,7 +21,19 @@ REPO = "https://github.com/w0ts/dn2-wishes"
 # the w0ts header and the site's tabs: the shared w0ts site builder fills <!--w0ts:header--> from site.json's "nav"
 HEADER = "<!--w0ts:header-->"
 # files the page links to that are on the site (make_site.sh copies them); any other relative link goes to the repository on GitHub
-SITE_FILES = {"LICENSE", "THIRD-PARTY.md"}
+SITE_FILES = {"LICENSE", "THIRD-PARTY.md"}   # with every page.html of the site: links kept as they are
+
+
+SHOT = re.compile(r"\s*\{shot: ?(img/[\w.-]+\.(?:png|webp))\}$")
+
+
+def item(text: str) -> str:
+    """a list item; one ending in {shot:img/NAME.png} shows that DN2 screen while the pointer is on it (or it has focus)"""
+    m = SHOT.search(text)
+    if not m:
+        return inline(text)
+    return '<span class="shot" tabindex="0">%s<img src="%s" alt="" width="512" height="256" loading="lazy"></span>' % (
+        inline(text[:m.start()]), html.escape(m.group(1)))
 
 
 def inline(text: str) -> str:
@@ -36,7 +48,7 @@ def inline(text: str) -> str:
         elif ital is not None:
             out.append("<i>%s</i>" % html.escape(ital, quote=False))
         else:
-            if not re.match(r"https?://", url) and url not in SITE_FILES:
+            if not re.match(r"https?://", url) and url not in SITE_FILES and not re.match(r"[\w./-]+\.html(#[\w-]*)?$", url):
                 url = "%s/blob/main/%s" % (REPO, url)
             out.append('<a href="%s">%s</a>' % (html.escape(url), inline(label)))
         pos = m.end()
@@ -52,13 +64,13 @@ def anchor(heading: str) -> str:
 def convert(md: str, icons: str) -> tuple[str, str]:
     title, body = "About", []
     closer = ""            # the box open at this point: the lead under the title (in its own box), then one <section> per "## " part
-    in_lead = [0]          # blocks already in the lead: only the first paragraph stays there, the rest gets a box
+    in_lead = [0]          # blocks already in the lead: its opening paragraphs; the first other block (a list, a table) starts a new box
 
     def add(html: str) -> None:
         nonlocal closer
         if closer == "</div></section>":
-            if in_lead[0]:
-                body.append("</div></section><section>")
+            if in_lead[0] and not html.startswith("<p>"):
+                body.append("</div></section><section>")   # the lead's paragraphs end; the rest gets its own box
                 closer = "</section>"
             in_lead[0] += 1
         body.append(html)
@@ -99,7 +111,7 @@ def convert(md: str, icons: str) -> tuple[str, str]:
                 else:
                     items[-1] += " " + lines[i].strip()
                 i += 1
-            add("<ul>%s</ul>" % "".join("<li>%s</li>" % inline(t) for t in items))
+            add("<ul>%s</ul>" % "".join("<li>%s</li>" % item(t) for t in items))
         else:
             para = []
             while i < len(lines) and lines[i].strip() and not lines[i].startswith(("#", "<", "- ")):
@@ -125,6 +137,10 @@ PAGE = """<!doctype html>
 td { padding: 6px 10px 6px 0; }
 td:first-child { width: 64px; }
 td img { display: block; image-rendering: pixelated; }
+.shot { position: relative; text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; }
+.shot img { display: none; position: absolute; left: 0; top: 1.6em; z-index: 5; width: 512px; max-width: none; height: auto; border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,.35); }
+.shot:hover img, .shot:focus img { display: block; }
+.shot img[src*="/shot-"], .shot img[src*="cue-screen"] { image-rendering: pixelated; }
 </style>
 <!--w0ts:switcher-->
 </head>

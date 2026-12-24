@@ -1,0 +1,20 @@
+[package]
+name = "launchpad"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-or-later OR GPL-3.0-or-later"
+description = "A Launchpad (X, Mini MK3, MK2, Pro) playing a Digitone II that runs Wishes, through its live control: shared by the Wishes app and Fades"
+
+[dependencies]
+# the framing of the Digitone II's live control (pack7, replies)
+wishmidi = { path = "../wishmidi" }
+log = "0.4"
+
+[target.'cfg(any(target_os = "macos", windows))'.dependencies]
+midir = "0.11.1"
+
+[lints.rust]
+unsafe_code = "deny"
+
+[dev-dependencies]
+midir = "0.11.1"

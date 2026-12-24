@@ -1,5 +1,48 @@
 # DN2 WISHES — CHANGELOG — Digitone II (all builds are based on OS 1.12)
 
+## Wishes 2.0.0 (24 Dec 2026; release; claude/release-2.0, build commit d553387d)
+
+- **File:** DN2wishes_v2.0.0_rel20_d553387d.syx (SHA-256 4d76a8bcfb1afa29242a128257451210da6cd75cf788151d0a227702e8810cef),
+  published as `builds/v2.0.0/DN2mod_v2.0.0_OS1.12.syx`; the builder page's `wishes/v2.0.0` (code zip 4ac2114d) with
+  9 lamps: WISHES SYNTH, DN2MK2 FM+, MACHINEDRUM, WISHES INS, WISHES FX, RIFT 1, RIFT 2, DIGIKIT, TERRAIN.
+- **What it adds:** everything of the 2.0 batch since 1.1.1 (genies and lamps, RIFT's ten machines, RECT/FLNG/FILT, the
+  Wishes app and plugin, BOOST, [TRK] red, PARA drive, upstream v1.12 to v1.15 with PERFORM back); `releases/v2.0.0.md`.
+- **Checks:** the full `ship_gate.py`, CLEARED TO FLASH on this file 2026-12-24 06:10 UTC, 241 gates; known issue the
+  feature step `flexlag` (-3.7 ms). The lamp names (abi, link16, widesel, mselall, engother, 246 lamp unit tests) pass
+  against this build.
+- **The installer page, fixed on the DN2 (24 Dec):** it waits until Wishes has read its lamp library after a power-on
+  (it read too early: no old lamp deleted, every lamp then "not in the library"); it sees the DN2's restart by the port's
+  drop event (the drop lasts about 0.3 s, shorter than its 1 s poll, so it asked for off and on after the DN2 had already
+  restarted); no empty licence lines.
+- **On the DN2:** a clean install from stock 1.12 + Multitone with no lamps: slot, PICK, restart, 9 lamps, restart, all
+  accepted, zero errors, no hands (the User, 24 Dec).
+- **Known issues:** a FLEX take about 4 ms early; LIGATURE beside MACHINEDRUM over its reserve (2.0.1); RESTART dropped
+  silently when the DN2 is busy at that instant, and a same-id lamp stored twice by a tool that does not delete first
+  (both firmware, 2.0.1).
+
+## Wishes 2.0.0 test build revboost: the send reverb's BOOST on H (23 Dec 2026; branch claude/revboost, dffb246b; for the 2.0 batch; not fully gated; not yet on the DN2)
+
+- **File:** DN2wishes_v2.0.0_revboost_dffb246b_TEST.syx (SHA-256 cead8c72dc78743d0135509a5aa403a5f26ade1237af3ddb1a47617ef16785c6),
+  `DNFW_MOD_DATE=2026-12-23`, built on main 8442d6a2 (trkred in). Lamp base key 0x9f75aa2d, ABI 1.0: all nine lamps packed
+  again for this key.
+- **BOOST, the reverb's wet level** (the User: "i wish the reverb could be louder compared to the dry signal ... we have knob H
+  that is not used"): on the Reverb page 1, whatever its TYPE (STOCK, FDN8, LONG), H is BOOST: 0, 3, 6, 9, 12 dB, a dial and its
+  dB. It is the kit's (its wishes record, tag 0x0102; 0 dB is no field, so every kit saved before plays as before). The DSP
+  multiplies the send reverb's output pair by 1, √2, 2, 2√2 or 4 (exact float32); at 0 dB the output is bit for bit as before.
+  222 DSP instructions a block when on, 4 when off. The ColdFire code sits in the hot code's padding: .rodata and .data
+  keep their addresses (the measured cache layout unchanged).
+- **Checks:** on these bytes, on the sandbox (`ship_gate.py --only`; no full gate): preflight, code-fresh, DSP objects
+  current, rebuild, coldfire, abi, boostui, sharc:stockout (types 0-4 bit-identical to stock, BOOST 0 in every block):
+  PASS. sharc:boost, every check PASS for STOCK (gate run), FDN8 and LONG (the runner's boost step per TYPE, 176 / 264
+  blocks): exact float32 gain, RMS within 0.1 dB (max error 0.04 dB), 0 dB bit-identical, 222 instructions a boosted block.
+- **Tests on the DN2:**
+  1. On the Reverb page (FUNC + FX, the Reverb page), turn H right: 0dB, 3dB, 6dB, 9dB, 12dB; the reverb gets louder at each
+     step, the dry sound does not change.
+  2. Same with TYPE FDN8 and LONG.
+  3. Save the kit at 6dB, load another kit (0dB), load it back: 6dB, as loud as before.
+  4. At 0dB, the reverb sounds exactly as on the build before.
+- **Known issues:** the gain jumps at a step (no smoothing); the Wishes app's live edit does not show BOOST.
+
 ## Wishes 2.0.0 test build trkred: [TRK] red while TRK SELECT is SILENT (23 Dec 2026; branch claude/trkred, cb1d0cc8; for the 2.0 batch; not fully gated; not yet on the DN2)
 
 - **File:** DN2wishes_v2.0.0_trkred_cb1d0cc8_TEST.syx (SHA-256 07159e6deefde6d4f6a7491d8fc06b5e5f55f5502c4319c2a1c3ccb3ba2d0c01),

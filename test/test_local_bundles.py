@@ -38,6 +38,21 @@ def test_lay_out_puts_the_bundle_rows_first_and_keeps_the_others(tmp_path):
     assert (out / "stage1" / "code-1.zip").read_bytes() == b"zip"
 
 
+def test_lay_out_keeps_a_released_row_of_the_same_build(tmp_path):
+    bundle, out = tmp_path / "bundle", tmp_path / "out"
+    bundle.mkdir()
+    (bundle / "wishes.json").write_text(json.dumps([{"release": "2.0.0-local", "sha256": "aa", "gate": None,
+                                                     "local_test": {"brick_risk_sha256": "aa"}}]))
+    out.mkdir()
+    (out / "wishes.json").write_text(json.dumps([{"release": "2.0.0", "sha256": "aa", "gate": "g.json",
+                                                  "lamps": [{"id": "wishes"}]},
+                                                 {"release": "1.1.1", "sha256": "bb", "gate": "h.json"}]))
+    assert lb.lay_out("wishes", bundle, out) == "aa"
+    rows = json.loads((out / "wishes.json").read_text())
+    assert [r["release"] for r in rows] == ["2.0.0", "1.1.1"]          # the released row and its lamps stay
+    assert rows[0]["lamps"] == [{"id": "wishes"}]
+
+
 def test_lay_out_into_an_empty_folder(tmp_path):
     bundle = tmp_path / "bundle"
     bundle.mkdir()

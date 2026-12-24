@@ -43,6 +43,43 @@ LIVE_OFF = 4                        # live.c's LIVE SELECT setting, set_flag_put
 SUS_AT, REL_AT = 20 + 2 * 73, 20 + 2 * 74      # the sound's coarse bytes of indices 73, 74 (sound + 20 + 2 index)
 USER_FRQ2 = 0x30
 
+# (2026-12-23, the 2.0 gate on d553387d) emu_waverider_menu.py's frame: enters the audio ISR by guest_call, whose stack
+# holds only the return address; the ISR's rte takes that long (0x46a20400) as its format / SR word and leaves SR 0x0400
+# (IPL 4, user mode) in force: the OS tick is masked, the UI task waits (measured: no page.c wr_poll in the 20 M after a
+# frame:, on 1.1.1 and 2.0 alike). Since 665ffcef (LIVE SELECT previews a move only when msel_poll sees it within 0.5 s of
+# the key) step 1's move was then taken for stock's own: stock's YES picked, MACHINE SEL stayed up, step 2 found FILTER
+# 2 SEL. So the menu runs here (MENU), with each entry at ISR given an exception frame first (format 4, the SR as it was,
+# the return address): its rte gives the paused code its own SR back, as the interrupt's own frame does on the unit.
+# Kept in this file: emu_waverider_menu.py is an input of some 40 gate steps, its bytes stay as they are.
+MENU = "--menu-isr-frame"
+ISR = 0x40025E36                    # emu_waverider_menu.py ISR: the audio frame handler, frame:'s guest_call target
+
+
+def menu(argv: list) -> int:
+    """emu_waverider_menu.py with ARGV, every emu_start at ISR given its exception frame at the stack pointer"""
+    import runpy
+    import unicorn
+    from unicorn import m68k_const as K
+    start = unicorn.Uc.emu_start
+
+    def emu_start(uc, begin, until, timeout=0, count=0):
+        if begin == ISR:
+            sp = uc.reg_read(K.UC_M68K_REG_A7)
+            sr = uc.reg_read(K.UC_M68K_REG_SR) & 0xFFFF
+            uc.mem_write(sp, struct.pack(">II", 0x40000000 | sr, until))
+            menu.frames += 1
+        return start(uc, begin, until, timeout, count)
+    menu.frames = 0
+    unicorn.Uc.emu_start = emu_start
+    sys.argv = [str(HERE / "emu_waverider_menu.py"), *argv]
+    try:
+        runpy.run_path(sys.argv[0], run_name="__main__")
+        rc = 0
+    except SystemExit as e:
+        rc = e.code if isinstance(e.code, int) else (0 if e.code is None else 1)
+    print(f"  ISR entries given an exception frame: {menu.frames}")
+    return rc
+
 
 def steps(lay: dict) -> str:
     d = f"mem:{lay['flt_defaults']:#x}:4"
@@ -76,7 +113,7 @@ def main() -> int:
         return 1
     with tempfile.TemporaryDirectory() as tmp:
         js = pathlib.Path(tmp) / "run.json"
-        cmd = [sys.executable, "-u", str(HERE / "emu_waverider_menu.py"), "--root", str(ROOT), "--build", str(a.build),
+        cmd = [sys.executable, "-u", str(HERE / "emu_a2f_defaults.py"), MENU, "--root", str(ROOT), "--build", str(a.build),
                "--snapshot", a.snapshot, "--steps", steps(lay), "--png-dir", str(pathlib.Path(tmp) / "png"),
                "--json", str(js)]
         rc = subprocess.run(cmd, env=os.environ.copy()).returncode
@@ -115,4 +152,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(menu(sys.argv[2:]) if sys.argv[1:2] == [MENU] else main())

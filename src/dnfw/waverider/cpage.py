@@ -204,15 +204,15 @@ LINK_SOURCES = [SOURCE.parents[1] / "sampler" / "link.c", SOURCE.parents[1] / "s
 # Each name is one routine (.text.NAME) or one whole assembly file (*_DIR_STEM.o); keep it to routines the frame
 # runs, a new hot routine goes in at its weight.
 HOT = cbuild.HotLayout(
-    text=("*(.text.mx_eval)", "*_modulation_hooks.o(.text)", "*(.text.smp_tdm)", "*_stocklink_hooks.o(.text)",
+    text=("*(.text.mx_eval)", "*(.text.fxp_gd)", "*_modulation_hooks.o(.text)", "*(.text.fxp_ga)", "*(.text.smp_tdm)", "*_stocklink_hooks.o(.text)",
           "*(.text.pv_final)", "*_wishes_hooks.o(.text)", "*(.text.pack_group)", "*(.text.f2_prep)",
           # (1.1.1's ". = __hot_start + 0x477c" after pv_final, its fix for pv_final 84 B shorter, is the pins' job here)
-          "*(.text.f2_frame)", "*(.text.ms_frame)", "*(.text.places_out)", "*(.text.smp_mod_apply)",
+          "*(.text.f2_frame)", "*(.text.ms_frame)", "*(.text.places_out)", "*(.text.smp_mod_apply)", "*(.text.fxp_gc)",
           "*(.text.sl_smooth)", "*(.text.pv_out)", "*_sampler_hooks.o(.text)", "*(.text.skc_packet)",
           "*(.text.rt_frame)", "*(.text.ins_period)", "*(.text.lh_args)", "*(.text.lh_lists)",
           "*(.text.smp_pos_in)", "*(.text.smp_lfo_fix)", "*(.text.mx_m_of)", "*(.text.swap_type)",
-          "*_matrix_spread.o(.text)", "*(.text.pf_apply)", "*(.text.hold_final)", "*(.text.mod_eval_pre)",
-          "*(.text.mx_env_off)", "*(.text.mix_clip_in)", "*_obfast_hooks.o(.text)",
+          "*_matrix_spread.o(.text)", "*(.text.pf_apply)", "*(.text.fxp_gb)", "*(.text.hold_final)", "*(.text.mod_eval_pre)",
+          "*(.text.mx_env_off)", "*(.text.mix_clip_in)", "*_obfast_hooks.o(.text)", "*(.text.lou_ride)",
           "*(.text.skl_reply)",    # 2026-12-02 (reply2x): csrc/stocklink 10., last: nothing before it moved
           # (2026-12-17, load-2.0 cut 3) the rest of what the audio interrupt ran in our C (emu_cpu_ab --isr-trace,
           # 16 tracks of held notes: 15 were outside the list, 161 instructions a frame), heaviest first, and
@@ -229,9 +229,15 @@ HOT = cbuild.HotLayout(
     # put it (the appended ones where they first went): an entry that grows past the next pin fails the link. To move
     # them, change these on purpose (the cache sets: docs/guides/cpu-speed.md section 3, scripts/icache_sim.py) and
     # say so in the commit.
-    pins=(0x0, 0xcd8, 0x2956, 0x36e4, 0x4576, 0x4864, 0x49ba, 0x4e34, 0x4f24, 0x5218, 0x547c, 0x567e, 0x59f2,
-          0x5b84, 0x5c70, 0x5ef4, 0x608c, 0x642c, 0x662c, 0x670e, 0x676c, 0x67e4, 0x6832, 0x684a, 0x68a0, 0x68ca,
-          0x6b34, 0x6be0, 0x6cd8, 0x6d22, 0x6dba, 0x70d2, 0x728a, 0x74ea, 0x753c, 0x7542, 0x762e, 0x765c, 0x76ba,
+    # (2026-12-23, revboost) four entries of cold code in the padding before four pins (fxp_gd after mx_eval, fxp_ga after
+    # modulation_hooks, fxp_gc after smp_mod_apply, fxp_gb after pf_apply; csrc/fxpage/fxp.c FXP_G*): every hot routine
+    # where it was, and the reverb BOOST's ColdFire part adds nothing to .text after the hot entries, so .rodata / .data
+    # keep their offsets (rodata_at / data_at below) and their measured cache sets.
+    # (2026-12-23, loufix) link.c lou_ride (load on use's page in place of an inserts' refresh) in the padding after
+    # obfast's hooks: smp_tdm keeps its pin's room.
+    pins=(0x0, 0xc76, 0xcd8, 0x2870, 0x2956, 0x36e4, 0x4576, 0x4864, 0x49ba, 0x4e34, 0x4f24, 0x5218, 0x547c, 0x567e,
+          0x597a, 0x59f2, 0x5b84, 0x5c70, 0x5ef4, 0x608c, 0x642c, 0x662c, 0x670e, 0x676c, 0x67e4, 0x6832, 0x684a,
+          0x68a0, 0x68ca, 0x6a56, 0x6b34, 0x6be0, 0x6cd8, 0x6d22, 0x6dba, 0x7080, 0x70d2, 0x728a, 0x74ea, 0x753c, 0x7542, 0x762e, 0x765c, 0x76ba,
           0x774e, 0x7812, 0x78b2, 0x7a16, 0x7a22, 0x7abc, 0x7bd8, 0x7c24, 0x7c46, 0x7cf0, 0x7d40),
     rodata=("*_matrix_matrix.o(.rodata .rodata.*)", "*_modulation_hooks.o(.rodata .rodata.*)",
             "*_modulation_cascade.o(.rodata .rodata.*)"),

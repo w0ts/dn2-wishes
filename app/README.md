@@ -8,6 +8,9 @@ On the Mac both talk to the Digitone II directly by USB; on Windows they go thro
 - `crates/dn2app`: the app. `crates/dn2plug`: the plugin (its own cargo workspace). `crates/dn2ui`: the screens of both.
 - `crates/dn2d`: the small program that holds the USB connection for both. `crates/obusb`, `obclient`, `obaudio`, `wishmidi`: USB and
   audio, Overbridge messages, sound output, the Wishes commands over MIDI.
+- `crates/launchpad`: a Launchpad (X, Mini MK3, MK2, Pro) plays the Digitone II through live control. The one Rust copy: Fades uses it
+  from here (its `vendor/dn2-wishes`); jank's `core/` is the C one, for jank and Optimist. In the app it runs by itself, with the
+  Digitone II's own transport (`dn2ui/src/launchpads.rs`, feature `launchpad`); the plugin does not have it.
 - `design/`: how it works and what was measured (`DESIGN.md` first). `tools/`: take machine, insert and cost tables from this repository.
 - `testdata/`: a kit and a project made for the tests.
 

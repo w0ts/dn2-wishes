@@ -73,6 +73,18 @@ may differ. The main mix, tracks A / B and TDM 0..13 stay bit-identical, every b
 12 and 14 parked, unparked by the wake at block 13), slot 12's buffer +0.0 / -0.0 (1 word at block 12, 32 at block 13), FX
 returns 235 words at block 14 (at most 5.02e-7 apart, values up to 1.35e-3), records the 36 words above at block 14.
 
+**Declared (2026-12-23, the send reverb's BOOST; the User's decision: "0 +12db ... increments of 3db", "default 0 dB";
+dnfw.fdn8.boost, csrc/fxpage):** while the Reverb engine's change word (dnfw.fdn8.design.EX, 0x84000ee8) holds a BOOST step
+1..4 in its high byte (csrc/fxpage fxp_words w[6]: the kit's BOOST, H on the Reverb page, not 0 dB), and only then, the send
+reverb's output pair is x 2^(s/2) (float32: 1.4142135, 2, 2.828427, 4): the reverb's FX return words (the third pair of
+`0x25b068..0x25b868`'s returns), and every output word the return feeds (the main mix, TDM 0..13, the records), may differ
+from stock's in every block. The chorus and delay returns, tracks A / B and the track buffers stay bit-identical. With
+step 0 (no ColdFire word, as here: these frames send none; every kit saved before 2.0 or never turned) the reverb's
+CJUMP lands on wr_rvboost, which JUMPs on to wr_fdn8 exactly as the CJUMP did before, and every output is stock's: this
+step checks the build's word is 0 in every block it compares. Proof of the steps: the `boost` step
+(scripts/sharc_boost_step.py): step 0 bit-identical to the reverb alone; steps 1..4 the wet x the gain (RMS within 0.1
+dB) for the stock reverb, FDN8 and LONG; every register the bus keeps given back.
+
 Words are compared as bit patterns (NaN included). The frames: every track on a stock machine, random parameter
 words on every carried index (machine pages, filter, amp, FX sends, overdrive, ...), random notes and filter types,
 trigs spread over the blocks, a few words changed every block (as p-locks and LFOs arrive), a stretch of silence
@@ -94,6 +106,7 @@ import random
 
 import struct
 
+from dnfw.fdn8 import boost
 from dnfw.waverider import dsp, frame as FR
 from sharc_f32 import finite, sounds
 
@@ -272,6 +285,7 @@ def run(M5, snap, m2mach, m5img, stockimg, sound, machines, blocks: int = 16) ->
                 o["track buffers"] = tuple(res["buffer_bits"][0][t][k] for t in range(16) for k in range(32))
                 o["state"] = tuple((m2.word(st, a) or 0) & 0xFFFFFFFF for a in range(*STATE_L1, 4))
                 o["park mask"] = (m2.word(st, PARK_MASK) or 0) if m2.word(st, dsp.PARK_L2_LOAD) else 0
+                o["boost step"] = boost.step_of(m2.word(st, boost.EX) or 0)   # (2026-12-23: 0, the path compared)
                 caps.append(o)
             runs[which] = {"caps": caps, "halt": halt}
         s, d = runs["stock"], runs["build"]
@@ -302,6 +316,8 @@ def run(M5, snap, m2mach, m5img, stockimg, sound, machines, blocks: int = 16) ->
         state_diff = [sum(1 for x, y in zip(a["state"], b2["state"]) if x != y)
                       for a, b2 in zip(s["caps"], d["caps"])] if both else None
         checks[f"{name}: both images return every block"] = both
+        checks[f"{name}: the build's reverb BOOST step is 0 every block (BOOST declared above)"] = (
+            both and all(c["boost step"] == 0 for c in d["caps"]))
         if name.startswith("control"):
             checks[f"{name}: the comparison sees it"] = both and bool(diff)
             numbers[name] = {"differing (output: blocks)": diff}

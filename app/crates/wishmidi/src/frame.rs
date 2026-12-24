@@ -34,8 +34,9 @@ pub fn unpack7(data: &[u8]) -> Vec<u8> {
     out
 }
 
-/// A whole request message. Private to the crate: only `request::Request`'s allow-listed constructors call it.
-pub(crate) fn encode(seq: u16, cmd: u8, args: &[u8]) -> Vec<u8> {
+/// A whole request message. Making one sends nothing: the port takes only the request types of this crate (`link`)
+/// and what `tap::allowed` lets through.
+pub fn encode(seq: u16, cmd: u8, args: &[u8]) -> Vec<u8> {
     let mut body = Vec::with_capacity(3 + args.len());
     body.extend_from_slice(&seq.to_be_bytes());
     body.push(cmd);

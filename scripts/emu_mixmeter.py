@@ -147,8 +147,10 @@ class Rig:
         self.pn.settle(3_000_000)
         self.levels = [0] * LV_CH
         self.feed = True
+        self.passes = 0                     # UI passes that reached mix_poll (ui_pass)
 
         def on_poll(uc, ad, sz, us):        # the DSP's levels, as its packets would leave them, at every pass
+            self.passes += 1
             if self.feed:
                 blob = struct.pack(f">{MIX_CH}H", *(list(self.levels) + [0] * MIX_CH)[:MIX_CH])
                 for s in (0, 1):
@@ -167,6 +169,17 @@ class Rig:
 
     def ticks(self, n):
         self.pn.run_ticks(n)
+
+    def ui_pass(self, most=60):
+        """until one more UI pass has run page.c wr_poll through mix_poll (so mtr_poll before it): mix_live recomputed,
+        the start-up's poll made. (2026-12-23, the 2.0 gate: a UI pass comes every ~4 panel ticks in the emulator,
+        measured 2 in 10, 11 in 40, none in 2; a fixed ticks(2) or ticks(3) caught one only by its phase)"""
+        n = self.passes
+        for _ in range(most):
+            self.ticks(1)
+            if self.passes != n:
+                return True
+        return False
 
     def page(self):
         """the MIXER page's index (0..4), or -1"""
@@ -195,14 +208,18 @@ class Rig:
             self.func_mod()
         return self.page() == pg
 
-    def redraw(self):
+    def redraw(self, sure=False):
         """a full redraw now (2026-11-20: stock's MIXER redraws are held to 10 a second, mixer.c mix_dirty; the held
         redraws are emu_mixcpu.py's to check: here the redraw is let through, as a key would)"""
         thr = self.sym.get("mix_thr_off")
         if thr is not None:
             self.wlong(thr, 1)
         EM.guest(self.m, SET_DIRTY, self.long("wr_screen_obj"))
-        self.ticks(4)
+        if sure:                                # (2026-12-23) a UI pass sees the dirty page, the next one comes after
+            self.ui_pass()                      # its draw: ticks(4) held one only by its phase (ui_pass)
+            self.ui_pass()
+        else:
+            self.ticks(4)
         if thr is not None:
             self.wlong(thr, 0)
 
@@ -235,8 +252,11 @@ def startup(r, sym, shot, rep):
             r.ticks(1)
 
     def bar_now():
-        blink_on()
-        r.redraw()
+        for _ in range(3):                              # (drawn within the blink's lit half)
+            blink_on()
+            r.redraw(sure=True)
+            if not (m.long(EM.FRAMES) // 375) & 1:
+                break
         return title_bar()
 
     def clip_dac():
@@ -267,7 +287,7 @@ def startup(r, sym, shot, rep):
     bare = bar_now()
     p0 = r.long("mtr_start_polls")
     got = {"stamped (DSP silent)": clip_dac()}
-    r.ticks(3)
+    r.ui_pass()
     got["forgotten (DSP silent)"] = r.long("mix_clip_at", 20) == 0
     got["bar (DSP silent)"] = bar_now() == bare
     diag = {}
@@ -303,6 +323,7 @@ def startup(r, sym, shot, rep):
     poll()
     note("2 s")
     got["over after 2 s"] = r.long("mtr_start_done") == 1
+    r.ui_pass()                                         # (the labels' first poll with the start-up over)
     d_live = bar_now()
     shot("startup_over_dsp")
     got["DSP lit at 100 % after, as forced"] = d_live != bare and d_live == forced(1)
@@ -311,7 +332,7 @@ def startup(r, sym, shot, rep):
     r.ticks(4)
     got["DSP gone under 99 %"] = bar_now() == bare
     clip_dac()
-    r.ticks(2)
+    r.ui_pass()                                         # (a poll to see it)
     c_live = bar_now()
     shot("startup_over_clip")
     got["CLIP lit after, as forced"] = c_live != bare and c_live == forced(8)
@@ -369,7 +390,7 @@ def main() -> int:
         EM.guest(m, sym["mix_clip_in"])
     for k in range(BITS):
         r.wlong(sym["mix_clip_at"] + 4 * k, 0)
-    r.ticks(2)                                   # (mix_live recomputed: mode 0)
+    r.ui_pass()                                  # (mix_live recomputed: mode 0)
     clip_in(1 << 3 | 1 << 20)
     at = [r.long("mix_clip_at", k) for k in range(23)]
     EM.check("mix_clip_in: the analog outputs' clip stamped, a track's dropped (not in use)", at[20] != 0 and at[3] == 0)
@@ -494,11 +515,11 @@ def main() -> int:
         r.wlong(sym["mix_clip_at"] + 4 * k, 0)
     r.feed = False
     r.wlong(USB_MODE, 0)
-    r.ticks(2)                                   # (mix_live recomputed: no Overbridge)
+    r.ui_pass()                                  # (mix_live recomputed: no Overbridge)
     clip_in(1 << 19)
     EM.check("Overbridge / USB main not in use: the DSP's bit 19 dropped", r.long("mix_clip_at", 19) == 0)
     r.wlong(USB_MODE, 6)
-    r.ticks(2)
+    r.ui_pass()                                  # (mix_live recomputed: Overbridge)
     clip_in(1 << 19)
     EM.check("Overbridge mode: the DSP's bit 19 (its main at full scale as sent) stamped", r.long("mix_clip_at", 19) != 0)
     for k in range(BITS):

@@ -31,6 +31,20 @@ pub fn pump_setup_changes() {
 #[cfg(not(target_os = "macos"))]
 pub fn pump_setup_changes() {}
 
+/// The same without waiting: what is already pending is delivered. For the thread that made the process's first
+/// MIDI client (the app's MIDI worker), so that other threads see a device plugged in later.
+#[cfg(target_os = "macos")]
+pub fn deliver_setup_changes() {
+    use core_foundation_sys::runloop::{kCFRunLoopDefaultMode, CFRunLoopRunInMode};
+    // SAFETY: as above.
+    unsafe {
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.0, 0);
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn deliver_setup_changes() {}
+
 /// Is the endpoint with this midir port id (CoreMIDI's unique id, as text) online? `kMIDIPropertyOffline` is 1 for
 /// an endpoint whose device is gone but still listed. Anything unreadable counts as online (never worse than before).
 #[cfg(target_os = "macos")]

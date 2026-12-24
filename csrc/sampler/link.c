@@ -152,6 +152,7 @@ _Static_assert(LIBID_OFFSET >= META_PTR + 12u && LIBID_OFFSET % 4u == 0 && LIBID
 #define INS_OFFSET 0xF18u
 #define INS_WORDS 58u
 #define INS_REPEAT 3u
+#define LOU_WAIT 64u                            /* (load on use) periods a page waits for an inserts' refresh to ride in */
 /* 2026-11-11: the send pages' second page (csrc/fxpage): the Delay engine's change word and five float words, the Reverb engine's the same
  * (dnfw.xdly.design.EX), in the directory page's 0xED0..0xEFF, which was BOUNCE's buffer directory's tail (BUF_DIR .. 0xECF; BOUNCE is gone from
  * the ColdFire). Kept in the mirror's page too, so a load's page carries them */
@@ -558,6 +559,19 @@ u32 as_sent __attribute__((section(".data"))) = 0;     /* 2026-11-20: AMP ON/OFF
 static u32 fxp_pending __attribute__((section(".data"))) = 0;
 static int fxp_sent_active __attribute__((section(".data"))) = 0;
 
+/* (2.0 load on use, smp_tdm) the inserts' packet is due: taken here (*W, *OFF); CAN a request page waits and no other kind
+ * does -> 2 the page goes in its place, the packet being only a refresh (neither change word moved; one of them moves by 1
+ * when its area's words differ from its last packet's), else 1 the inserts' packet goes. In the padding before a hot pin
+ * (cpage.HOT lou_ride): smp_tdm stays within its own */
+__attribute__((noinline)) int lou_ride(const u32 **w, u32 *off, int can)
+{
+    extern u32 ins_chg, ins_chg2;               /* (csrc/inserts: the change words last sent) */
+    extern const u32 *ins_take(u32 *off);
+    u32 c = ins_chg + ins_chg2;
+    *w = ins_take(off);
+    return can && c == ins_chg + ins_chg2 ? 2 : 1;
+}
+
 /* csrc/stocklink (skl_tx_after): a packet sent writes every unit 0..255, all of slots 8..15 in all 32 frames */
 _Static_assert(4u + 2u * RX_WORDS == 252u, "stocklink: a sent packet fills TDM slots 8..15 of every frame");
 
@@ -691,26 +705,33 @@ void smp_tdm(u32 h)
         && mbx_take(mbx_w))
         mbx_left = INS_REPEAT;
     /* (2.0 load on use, csrc/sampler/lou.c) its request page, 4 + 2 m words at LOU_REQ_OFF (wr_ld reads it every block
-     * and acts on a seq once): INS_REPEAT times (a lost packet: the next ones; no answer in 1 s: lou.c asks again) */
+     * and acts on a seq once): INS_REPEAT times (a lost packet: the next ones; no answer in 1 s: lou.c asks again); taken
+     * here, sent below */
     extern u32 lou_take(const u32 **w);
     extern u32 lou_left;                        /* (lou.c's: it plans nothing while the last page still goes out) */
     static u32 lou_n __attribute__((section(".data"))) = 0;
     static const u32 *lou_w __attribute__((section(".data"))) = 0;
-    if (!is_cmd && !ins_left && !fxp_left && !tpg_left && !lvw_left && !asw_left && !f2_left && !mbx_left && !lou_left
-        && smp_tables == 2 && (lou_n = lou_take(&lou_w)) != 0u)
+    if (!lou_left && smp_tables == 2 && (lou_n = lou_take(&lou_w)) != 0u)
         lou_left = INS_REPEAT;
     /* (2026-11-16..17 the TDM link sent PARA's chord rows here; since 2026-11-17 they ride in each voice's own frame
      * words, csrc/para/one.c pv_out: the link's row came a period or more after the voice's note-on) */
-    int is_ins = ins_left;
-    if (is_ins)
-        ins_w = ins_take(&ins_off);             /* (its change word moved if its words differ from the last packet's) */
+    /* (2026-12-23, louisr: a packet of its own cost ~1,900 instructions in its period, 3 times a request; the limit is 300)
+     * the page takes the place of a packet that goes anyway: the inserts' packet (every 8 periods, area 1 then area 2)
+     * when it is only a refresh (lou_ride: the DSP holds its words already; it is dropped as a lost packet would be, the
+     * next refresh 8 periods later). The page then reaches the DSP within ~8 periods of its plan (was the next period).
+     * A page that found no refresh in LOU_WAIT periods (the inserts' words changing at every packet: modulation) goes in
+     * a packet of its own, as before */
+    extern u32 lou_sent_at;                     /* (lou.c's: the period it posted the page) */
+    int can = lou_left && !is_cmd && !(fxp_left | tpg_left | lvw_left | asw_left | f2_left | mbx_left);
+    int slot = ins_left ? lou_ride(&ins_w, &ins_off, can) : can && periods - lou_sent_at >= LOU_WAIT ? 2 : 0;
+    int is_ins = slot & 1;
     int is_fxp = !is_cmd && !is_ins && fxp_left;
     int is_tpg = !is_cmd && !is_ins && !is_fxp && tpg_left;
     int is_lvw = !is_cmd && !is_ins && !is_fxp && !is_tpg && lvw_left;
     int is_asw = !is_cmd && !is_ins && !is_fxp && !is_tpg && !is_lvw && asw_left;
     int is_f2 = !is_cmd && !is_ins && !is_fxp && !is_tpg && !is_lvw && !is_asw && f2_left;
     int is_mbx = !is_cmd && !is_ins && !is_fxp && !is_tpg && !is_lvw && !is_asw && !is_f2 && mbx_left;
-    int is_lou = !is_cmd && !is_ins && !is_fxp && !is_tpg && !is_lvw && !is_asw && !is_f2 && !is_mbx && lou_left;
+    int is_lou = slot >> 1;                     /* (lou_ride: no other kind waits) */
     int is_blank = !is_cmd && !is_ins && !is_fxp && !is_tpg && !is_lvw && !is_asw && !is_f2 && !is_mbx && !is_lou
                    && blank_left;
     if (is_rt)

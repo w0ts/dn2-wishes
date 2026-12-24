@@ -346,18 +346,21 @@ int func_down = 0;
 volatile u32 wish_edits = 0;
 u32 host_kit = 0x1000;
 static int kit_field[2] = {-1, -1};
+static int kit_boost[2] = {-1, -1};     /* (2026-12-23) the reverb BOOST's field, tag 0x0102 */
 int wish_get(u32 item, u32 tag, unsigned char *out, u32 max)
 {
     int k = item == 0x2000;
-    if (tag != 0x0101 || kit_field[k] < 0 || max < 1) return -1;
-    out[0] = (unsigned char)kit_field[k];
+    int *f = tag == 0x0101 ? kit_field : tag == 0x0102 ? kit_boost : 0;
+    if (!f || f[k] < 0 || max < 1) return -1;
+    out[0] = (unsigned char)f[k];
     return 1;
 }
 int wish_put(u32 item, u32 tag, const unsigned char *v, u32 vlen)
 {
     int k = item == 0x2000;
-    if (tag != 0x0101) return -1;
-    kit_field[k] = vlen ? v[0] : -1;
+    int *f = tag == 0x0101 ? kit_field : tag == 0x0102 ? kit_boost : 0;
+    if (!f) return -1;
+    f[k] = vlen ? v[0] : -1;
     wish_edits++;
     return 0;
 }
@@ -395,6 +398,9 @@ int main(void)
         else if (c == 'w') { u32 w[12]; fxp_words(w); printf("w11=%u\n", w[11]); }
         else if (c == 'K') { scanf("%d", &a); host_kit = a ? 0x2000 : 0x1000; }   /* the playing kit: 0 or 1 */
         else if (c == 'f') { printf("f=%d,%d\n", kit_field[0], kit_field[1]); }
+        else if (c == 'C') { scanf("%d", &a); fxp_cell((u32)a); }                     /* .. and cell A, same screen */
+        else if (c == 'b') { printf("b=%d,%d\n", kit_boost[0], kit_boost[1]); }
+        else if (c == 'W') { u32 w[12]; fxp_words(w); printf("w6=%u,%u\n", w[6] >> 24, w[6] & 0xFFFFFF ? 1u : 0u); }
         else if (c == 'M') { scanf("%d", &a); mtr_func_ended = (u32)a; }       /* the meter's word for the next release */
         else if (c == 'S') { scanf("%d %d", &a, &b); dlt_state = a; rvt_state = b; }   /* the TYPEs: ours 1, stock 0 */
         else if (c == 'a') { scanf("%d", &a); printf("took=%d ", item(0, a, 1, 0)); item(0, a, 0x10, 0); }   /* an arrow */
@@ -605,3 +611,39 @@ def test_the_chorus_type_follows_the_playing_kit(tap):
     """JUNO set on kit 0; kit 1 plays STOCK (no field); back on kit 0, JUNO again: TYPE is the kit's, not the project's"""
     assert feed(tap, f"{CHORUS_PAGE} k 5 1 w K 1 w K 0 w f ") == ["took=1", "w11=1", "w11=0", "w11=1", "f=1,-1"]
     assert feed(tap, f"K 1 {CHORUS_PAGE} k 5 1 f K 0 w ") == ["took=1", "f=-1,1", "w11=0"]
+
+
+REVERB_PAGE = "c 123"                                       # stock drew the Reverb page's PRE cell
+
+
+def test_the_reverb_page_takes_knob_h_for_its_boost(tap):
+    """2026-12-23 (the User: "we have knob H that is not used", "0 +12db ... increments of 3db"; then "the button moves too
+    fast, it should move like other buttons"): the Reverb page's H (knob 8) is BOOST, a knob 0..127 like the others, its
+    five steps (0 .. +12 dB) bands of it (knob * 5 >> 7), held at both ends, in the playing kit's wishes record (tag 0x0102;
+    0 removes the field); the Reverb engine's change word carries the step in its high byte, its low part never 0"""
+    assert feed(tap, "W ") == ["w6=0,1"]
+    assert feed(tap, f"{REVERB_PAGE} k 8 1 b W ") == ["took=1", "b=1,-1", "w6=0,1"]            # a click: still 0 dB
+    assert feed(tap, f"{REVERB_PAGE} k 8 25 b W ") == ["took=1", "b=25,-1", "w6=0,1"]          # band 0 ends at 25
+    assert feed(tap, f"{REVERB_PAGE} k 8 26 b W ") == ["took=1", "b=26,-1", "w6=1,1"]          # +3 dB from 26
+    out = feed(tap, f"{REVERB_PAGE} k 8 100 k 8 30 b W ")
+    assert out == ["took=1"] * 2 + ["b=127,-1", "w6=4,1"]                      # +12 dB at most, the knob held at 127
+    out = feed(tap, f"{REVERB_PAGE} k 8 60 k 8 -20 k 8 -50 b W ")
+    assert out == ["took=1"] * 3 + ["b=-1,-1", "w6=0,1"]                       # back to 0 dB: no field
+    assert feed(tap, f"{REVERB_PAGE} k 1 3 k 7 1 b ") == ["took=0", "took=0", "b=-1,-1"]   # the other knobs stock's
+    assert feed(tap, f"{CHORUS_PAGE} k 8 1 b ") == ["took=0", "b=-1,-1"]        # H is stock's off the Reverb page
+    assert feed(tap, f"{REVERB_PAGE} c 0 k 8 1 b ") == ["took=0", "b=-1,-1"]    # the page left
+
+
+def test_the_boost_is_the_kits_and_page_2_keeps_its_h(tap):
+    """BOOST follows the playing kit (kit 1 has no field: 0 dB); on the Reverb page 2 (FDN8 / LONG, a FUNC tap) H is
+    page 2's empty place, not BOOST"""
+    assert feed(tap, f"{REVERB_PAGE} k 8 30 k 8 30 W K 1 W K 0 W b ") == ["took=1", "took=1", "w6=2,1", "w6=0,1",
+                                                                          "w6=2,1", "b=60,-1"]
+    out = feed(tap, f"{FDN_PAGE} d 17 u 17 {FDN_PAGE} C 123 k 8 1 b ")
+    assert out == ["took=1", "b=-1,-1"]                     # (page 2 takes the knob: its H has no parameter)
+
+
+def test_a_boost_alone_makes_the_words_go(tmp_path):
+    """fxp_active: BOOST off 0 dB is a value the DSP needs, so the link sends the words (every other value default)"""
+    src = (ROOT / "csrc" / "fxpage" / "fxp.c").read_text(encoding="utf-8")
+    assert "return chr_get() | rvb_get();" in src

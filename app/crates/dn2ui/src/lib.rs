@@ -8,6 +8,7 @@ pub mod app;
 pub mod comproute_ui;
 pub mod engines;
 pub mod format;
+mod fx_handles;
 #[cfg(feature = "cli")]
 pub mod headless;
 pub mod history;
@@ -21,6 +22,8 @@ pub mod keeper_cli;
 pub mod keynotes;
 pub mod knob;
 pub mod lamps_poll;
+#[cfg(feature = "launchpad")]
+pub mod launchpads;
 pub mod learn;
 pub mod link;
 pub mod livectl;

@@ -53,6 +53,7 @@ every step passes.
 from __future__ import annotations
 
 import argparse
+import collections
 import dataclasses
 import gc
 import importlib
@@ -631,7 +632,7 @@ def main(argv=None):
     p.add_argument("--frame-be", help="a frame as the ColdFire holds it at 0x80005e60 (16-bit BE)")
     p.add_argument("--frames", help="a glob of per-block frames (DSP order), sorted")
     p.add_argument("--no-selmap", action="store_true", help="skip selmap (no WSL)")
-    p.add_argument("--steps", default="rift-light,rift-heavy,rift-guard,rift-fascia,rift-beside,rift-turned,rift-frame,decode,map,voice,guard,stress,chords,smpcost,garbage,wipe,smp,link,rec,flexlevel,mainmark,mainrec,recwhole,pvmix,dacover,cueout,levels,clipinner,fdn8,xdly,jsend,sendfx,inserts,insall,a2f,inspost,insbus,insstop,pitrack,mainmix,insorder,tdm,twin,stock,stockout,cuemain,trkbuf,tableready,mnm-ma,mnm-mb,mnm-drone,mnm-a2,mnm-para-a2,mnm-para-juno,mnm-plaits,drum-kick,drum-snare,drum-hats,drum-tom-clap,drum-cym,drum-retrig,drum-guard,drum-choke,ghost-z,ghost-d,ghost-h,partstale,frame,reserve,mtune,slotedge,pageslip,lockout,scenes,lateguard,park,heldnote,parains,scratch-1,scratch-2,scratch-3,scratch-4")   # v1.12: park (audit F48)   # v0.99: slotedge (every machine-page slot at its edge words)   # v0.96: mtune (the Monomachine machines follow MASTER TUNE)   # 2026-11-16: mnm in its parts (MNM_PARTS); "mnm" runs it whole   # v0.27: shft, gran removed; v0.45: ping removed   # voice: PERC
+    p.add_argument("--steps", default="rift-light,rift-heavy,rift-guard,rift-fascia,rift-beside,rift-turned,rift-frame,decode,map,voice,guard,stress,chords,smpcost,garbage,wipe,smp,link,rec,flexlevel,mainmark,mainrec,recwhole,pvmix,dacover,cueout,levels,clipinner,fdn8,xdly,jsend,sendfx,boost,inserts,insall,a2f,inspost,insbus,insstop,pitrack,mainmix,insorder,tdm,twin,stock,stockout,cuemain,trkbuf,tableready,mnm-ma,mnm-mb,mnm-drone,mnm-a2,mnm-para-a2,mnm-para-juno,mnm-plaits,drum-kick,drum-snare,drum-hats,drum-tom-clap,drum-cym,drum-retrig,drum-guard,drum-choke,ghost-z,ghost-d,ghost-h,partstale,frame,reserve,mtune,slotedge,pageslip,lockout,scenes,lateguard,park,heldnote,parains,scratch-1,scratch-2,scratch-3,scratch-4")   # v1.12: park (audit F48)   # v0.99: slotedge (every machine-page slot at its edge words)   # v0.96: mtune (the Monomachine machines follow MASTER TUNE)   # 2026-11-16: mnm in its parts (MNM_PARTS); "mnm" runs it whole   # v0.27: shft, gran removed; v0.45: ping removed   # voice: PERC
     p.add_argument("--tag", default="", help="names this run's frame WAVs and report: m5_frame_TAG_*.wav, m5_report_TAG.json")
     a = p.parse_args(argv)
     if a.seconds < 2:
@@ -1117,6 +1118,13 @@ def main(argv=None):
             results["4s_sendfx"] = sf_step.run(sys.modules[__name__], snap, m2mach, m5, stock_img, sound, machines)
             gc.collect()
             show(results["4s_sendfx"])
+
+        if "boost" in steps:
+            print("\nstep 4sb: the send reverb's BOOST (H), 0 .. +12 dB on STOCK, FDN8 and LONG (2026-12-23)")
+            bo_step = importlib.import_module("sharc_boost_step")
+            results["4sb_boost"] = bo_step.run(sys.modules[__name__], snap, m2mach, m5, stock_img, sound, machines)
+            gc.collect()
+            show(results["4sb_boost"])
 
         if "tableready" in steps:
             print("\nstep 4t: the tables' READY with this build's checksum (cases a, b, c; 2026-11-12)")
@@ -5482,6 +5490,15 @@ def _twin_copy(state, image) -> None:
     # in the state span step 2 holds to the image)
 
 
+# 2026-12-23: the second pass is entry_mark.asm's test of TWIN and every hook chained after it (mbx, park, the
+# loader's power-on part ldrb): 93 instructions on 2.0 (13 + 11 + 47 + 22), over the 40 of 11-10 once mbx, ldrb and park
+# joined the chain. A copy is 70,144. So the check is the copy itself, not a count: the second pass takes TWIN's jump
+# to wr_emark_done and never runs wr_emark_copy or trackbuf.asm (entry_mark.asm: PLACEMENT IS FIXED).
+EMARK_COPY_SW = dsp.EMARK_SW + 0x22            # 0x16f6a2 wr_emark_copy (4 instructions)
+EMARK_DONE_SW = dsp.EMARK_SW + 0x37            # 0x16f6b7 wr_emark_done
+TRACKBUF_SPAN_SW = 0x100                       # trackbuf.asm: 512 bytes of L1 from TRACKBUF_SW
+
+
 def step_twin(snap, m2mach, m5: Image, stock: Image) -> dict:
     """The twin table (docs/design/dsp-load/dsp-room.md): from the post-init state on the build's image (B zero,
     as the stream fills it), the handler's call site through entry_mark.asm to the call: B ends as
@@ -5501,7 +5518,12 @@ def step_twin(snap, m2mach, m5: Image, stock: Image) -> dict:
     reg = lambda n: (lambda v: v.value if isinstance(v, fx.Const) else None)(r.state.uregs[fx.UREG_CODES[n]])
     kept = all(reg(n) == regs[n] for n in ("R9", "R10", "I0", "I1"))
     r2 = r.fresh_call(dsp.CALL_SITE_SW, regs=regs)
-    how2 = fx.run(r2, 400_000, fx.Fixups(), stop_at=[0x1C9FBC])
+    f2 = fx.Fixups()
+    f2.last = collections.deque()                   # every PC of the second pass, not the last 80
+    how2 = fx.run(r2, 400_000, f2, stop_at=[0x1C9FBC])
+    second = list(f2.last)
+    copied = any(EMARK_COPY_SW <= p < EMARK_COPY_SW + 4 or dsp.TRACKBUF_SW <= p < dsp.TRACKBUF_SW + TRACKBUF_SPAN_SW
+                 for p in second)
     again = [(m2.word(r2.state, dsp.TWIN_B + k) or 0).to_bytes(4, "little") for k in range(0, dsp.TWIN_BYTES, 4)]
     checks = {
         "the build's image loads B as zeros (the stream's fill block)": zero_b,
@@ -5511,10 +5533,11 @@ def step_twin(snap, m2mach, m5: Image, stock: Image) -> dict:
         "R4 holds the displaced load (0x268438)": reg("R4") == 0x268438,
         "R9, R10, I0, I1 as they were": kept,
         "a second pass reaches the call and leaves B as it is": how2[0] == "stop" and again == got_b,
-        "the second pass copies nothing (fewer than 40 instructions)": r2.state.steps - first_steps < 40
-        if r2.state.steps >= first_steps else r2.state.steps < 40,
+        "the second pass copies nothing (TWIN's jump to wr_emark_done; never wr_emark_copy or trackbuf)":
+            EMARK_DONE_SW in second and not copied,
     }
-    return {"ok": all(checks.values()), "checks": checks, "first_pass_instructions": first_steps}
+    return {"ok": all(checks.values()), "checks": checks, "first_pass_instructions": first_steps,
+            "second_pass_instructions": how2[2]}
 
 
 def step_stock(snap, m2mach, m5: Image, stock: Image, sound, machines, blocks) -> dict:

@@ -191,6 +191,30 @@ instance's steady block 12,440 -> 12,106 on test_inserts_bus's scale (which coun
 dsp_cost's scale (which counts both), the load table: bus FDN8 15,006 -> 14,424, the send 17,618 -> 17,365. On the
 DN2 a taken back jump costs more than one instruction, so the saving there may be larger; not measured.
 
+## BOOST: the send reverb's wet level on H (2026-12-23)
+
+The User: "i wish the reverb could be louder compared to the dry signal ... we have knob H that is not used"; "all reverbs
+in the send (so our long, fdn8 and stock) ... a post gain/boost knob"; "0 +12db ... increments of 3db".
+
+- **Knob:** the Reverb page 1's empty place H, whatever its TYPE (STOCK, FDN8, LONG): 0, +3, +6, +9, +12 dB, one step a
+  turn event, drawn as a dial and its dB (`csrc/fxpage/fxp.c` boost_draw; the page is known by stock drawing its PRE cell).
+- **Stored:** the KIT's wishes record, tag 0x0102, a u8 step 1..4; 0 dB removes the field, so a kit saved before plays and
+  shows 0 dB (the chorus TYPE's way, tag 0x0101: no new format).
+- **Sent:** the high byte of the Reverb engine's change word (the send pages' w[6]); its low 24 bits stay the change count,
+  never 0.
+- **DSP:** `wr_rvboost` (`src/dnfw/fdn8/boost.py`, assembled at the end of XDLY's span) is the FX bus's reverb call target in
+  place of `wr_fdn8`. At step 0 it tail-jumps to `wr_fdn8` (4 instructions more, the output bit for bit as before: stockout).
+  At steps 1..4 it calls `wr_fdn8` (which runs FDN8, LONG or stock's reverb as before), then multiplies the reverb's output
+  pair (32 + 32 floats, I/O descriptor 0x257e6c + 0xc) by 1, sqrt2, 2, 2 sqrt2 or 4: the base 1.0 or sqrt2 with the step / 2
+  added to the exponent (SCALB), so every step is the exact float32 product. The bus is float32 to the mix, so nothing wraps;
+  the mix's own output stage limits as for any loud return. About 225 instructions a block at steps 1..4.
+- **Checks:** `sharc:boost` (`scripts/sharc_boost_step.py`): for STOCK, FDN8 and LONG, the boosted output equals the float32
+  model of the unboosted output times the gain, word for word; RMS within 0.1 dB of the step; step 0 never reaches the
+  multiply and is bit-identical; registers the bus keeps unchanged; a flipped word fails it. `sharc:stockout` records each
+  block's step (0 in every scenario). `boostui` (`scripts/emu_boost.py`): the dB drawn per step, the kit field 1..4 and removed
+  at 0, a loaded step shown, TYPE FDN8 alike.
+- **Not done:** no smoothing (a step changes the gain at a block edge); the host's live edit (command 90) does not carry it.
+
 ## Checked, and not
 
 - `test/test_fdn8.py`: the DSL program's model equals `dnfw.fdn8.ref` bit for bit, ring included.

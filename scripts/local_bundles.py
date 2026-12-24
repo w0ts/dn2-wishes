@@ -147,12 +147,15 @@ def lay_out(kind: str, bundle: pathlib.Path, outdir: pathlib.Path) -> str:
             dest = outdir / p.relative_to(bundle)
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(p, dest)
-    new = json.loads((bundle / MANIFEST[kind]).read_text())
+    built = json.loads((bundle / MANIFEST[kind]).read_text())
     man = outdir / MANIFEST[kind]
     old = json.loads(man.read_text()) if man.is_file() else []
+    # a released row of the same build wins over the local one: it carries the gate record and the lamps
+    cleared = {r.get("sha256") for r in old if r.get("gate") and "local_test" not in r}
+    new = [r for r in built if r.get("sha256") not in cleared]
     shas = {r.get("sha256") for r in new}
     man.write_text(json.dumps(new + [r for r in old if r.get("sha256") not in shas], indent=1) + "\n")
-    return new[0]["sha256"]
+    return built[0]["sha256"]
 
 
 def prune(base: pathlib.Path, keep: pathlib.Path) -> None:

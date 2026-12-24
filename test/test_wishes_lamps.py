@@ -102,6 +102,20 @@ def test_the_release_lists_every_shipped_lamp_once_and_fits_the_library(WL):
     assert not any("test" in cmd or "poolfill" in cmd or "trxsd" in cmd or "rect" in cmd for _, cmd in WL.RELEASE_LAMPS)
 
 
+def test_every_release_lamp_has_a_name_and_a_line_of_what_it_adds(WL):
+    """(the User, 2026-12-24) the page shows each lamp's name (12 characters at most, lamp.py) and what it adds: RIFT TEST
+    and RIFT TEST 2 are RIFT 1 and RIFT 2, WISHES is WISHES SYNTH"""
+    sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tools")]
+    import dn2lamps as T
+    names = {lid: T.LAMP_NAMES[T.PACK_IDS[cmd]] for lid, cmd in WL.RELEASE_LAMPS}
+    assert names["wishes"] == "WISHES SYNTH" and (names["rift"], names["rift2"]) == ("RIFT 1", "RIFT 2")
+    assert all(0 < len(n) <= 12 and n.isascii() and "TEST" not in n for n in names.values()), names
+    adds = {lid: T.lamp_adds(lid) for lid, _ in WL.RELEASE_LAMPS}
+    assert adds["rift2"] == "3 machines: LIGATURE, SILT, JUNCTION" and adds["terrain"] == "1 machine: TERRAIN"
+    assert adds["wish-ins"].startswith("11 inserts: RECT, ") and adds["md"] == "MACHINEDRUM and TRX-SD"
+    assert all(a and "\n" not in a for a in adds.values()), adds
+
+
 def _packed(tmp: pathlib.Path, key: str | int, ids=("wishes", "md"), info: bool = True) -> dict:
     tmp.mkdir(parents=True, exist_ok=True)
     out = {}
@@ -110,7 +124,8 @@ def _packed(tmp: pathlib.Path, key: str | int, ids=("wishes", "md"), info: bool 
         p.write_bytes(lamp(lid, key))
         out[lid] = p
     if info:
-        (tmp / "wishes.lamp.info.json").write_text(json.dumps({"id": "wishes", "name": "W", "notes": "n", "license": "AGPL-3.0-or-later",
+        (tmp / "wishes.lamp.info.json").write_text(json.dumps({"id": "wishes", "name": "W", "adds": "7 machines: A, B", "notes": "n",
+                                                               "license": "AGPL-3.0-or-later",
                                                                "source": "https://example.invalid/src"}))
     return out
 
@@ -123,7 +138,7 @@ def test_publish_writes_the_lamps_and_the_row_fields(WL, tmp_path):
     w = f["lamps"][0]
     data = (tmp_path / "site" / w["file"]).read_bytes()
     assert w["file"].startswith("v2.0.0/lamps/wishes-") and w["sha256"] == hashlib.sha256(data).hexdigest()
-    assert w["info"] == {"notes": "n", "license": "AGPL-3.0-or-later", "source": "https://example.invalid/src"}
+    assert w["info"] == {"adds": "7 machines: A, B", "notes": "n", "license": "AGPL-3.0-or-later", "source": "https://example.invalid/src"}
     assert "info" not in f["lamps"][1]
     assert WL.check_row(tmp_path / "site", {"release": "2.0.0", **f}) == []
 

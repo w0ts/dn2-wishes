@@ -170,3 +170,56 @@ wr_xdh_sub_restore.:
       JUMP (M14, I12);
 .wr_xdly..end:
       .type wr_xdly.,STT_FUNC;
+
+// wr_rvboost -- the send reverb's BOOST (dnfw.fdn8.boost; docs/design/effects/fdn8.md "BOOST"): the FX bus's
+// CJUMP to the reverb lands here. Step 0: wr_fdn8 as before. Steps 1..4: wr_fdn8 called, its output pair x the gain.
+.GLOBAL wr_rvboost.;
+wr_rvboost.:
+      R0 = DM(0x84000ee8);              // the Reverb engine's change word: the step in its high byte
+      R0 = LSHIFT R0 BY -24;
+      R0 = PASS R0;
+      IF EQ JUMP 0xbd5000;              // step 0: wr_fdn8, entered as the bus's CJUMP entered it
+      NOP;
+      NOP;
+      NOP;
+      CJUMP 0xbd5000 (DB);              // wr_fdn8 as a C call: the reverb (stock, FDN8, LONG)
+      DM(I7, M7) = R2;
+      DM(I7, M7) = 0xbd19d9;                 // return address - 1: wr_rvboost_back. - 1
+.GLOBAL wr_rvboost_back.;
+wr_rvboost_back.:
+      R0 = DM(0x84000ee8);
+      R0 = LSHIFT R0 BY -24;
+      R8 = 0x4;
+      R0 = MIN(R0, R8);
+      R1 = 0x3f800000;                  // 1.0
+      R4 = 0x3fb504f3;                  // sqrt(2)
+      R8 = 0x1;
+      R8 = R0 AND R8;
+      IF NE R1 = PASS R4;               // an odd step: sqrt(2)
+      R8 = LSHIFT R0 BY -1;
+      F1 = SCALB F1 BY R8;              // x 2^(step >> 1): the gain
+      R0 = DM(0x257e78);                // {out L, out R}
+      I4 = R0;
+      R2 = DM(1, I4);
+      R0 = DM(0, I4);
+      I4 = R0;
+      LCNTR = 0x20, DO wr_rvboost_l. UNTIL LCE;
+      F0 = DM(0, I4);
+      F0 = F0 * F1;
+.GLOBAL wr_rvboost_l.;
+wr_rvboost_l.:
+      DM(I4, M6) = F0;
+      I4 = R2;
+      LCNTR = 0x20, DO wr_rvboost_r. UNTIL LCE;
+      F0 = DM(0, I4);
+      F0 = F0 * F1;
+.GLOBAL wr_rvboost_r.;
+wr_rvboost_r.:
+      DM(I4, M6) = F0;
+      NOP;
+      I12 = DM(M7, I6);                 // the C return to the bus
+      JUMP (M14, I12) (DB);
+      RFRAME;
+      NOP;
+.wr_rvboost..end:
+      .type wr_rvboost.,STT_FUNC;

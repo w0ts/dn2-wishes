@@ -29,7 +29,7 @@ lb_rdy.:
       COMP(R9, R10);
       IF NE JUMP 0xbf48ac;                  // -> lb_ret.
       R9 = DM(0x8bfdfe04);
-      R10 = 0xa160aada;
+      R10 = 0x9f75aa2d;
       COMP(R9, R10);
       IF NE JUMP 0xbf48ac;                  // -> lb_ret.
       R9 = DM(0x8bfdfe08);

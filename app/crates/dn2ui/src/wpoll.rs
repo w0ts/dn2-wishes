@@ -115,7 +115,7 @@ impl WishState {
         }
     }
 
-    /// For the top bar: how many records are known / waiting.
+    /// For the status line: empty when every record is read; else what is still being read or failed.
     pub fn summary(&self) -> String {
         if !self.enabled {
             return "wishes values: off".into();
@@ -123,7 +123,12 @@ impl WishState {
         let got = self.cache.values().filter(|f| matches!(f, Fetch::Got(_))).count();
         let waiting = self.queue.len() + usize::from(self.inflight.is_some());
         let failed = self.cache.values().filter(|f| matches!(f, Fetch::Failed { .. })).count();
-        format!("wishes records: {got} read, {waiting} waiting, {failed} failed")
+        let _ = got;
+        match (waiting, failed) {
+            (0, 0) => String::new(),
+            (w, 0) => format!("reading the DN2's values ({w} to go)"),
+            (_, f) => format!("{f} of the DN2's values could not be read"),
+        }
     }
 }
 

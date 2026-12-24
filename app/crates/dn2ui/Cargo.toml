@@ -8,6 +8,8 @@ description = "The Digitone II editor's screens (egui), shared by the app and th
 [features]
 # the app's command line and the offscreen page renderer
 cli = ["dep:egui_kittest", "dep:image"]
+# a Launchpad plays the DN2 (the app only: not the plugin, nor the editor inside another app)
+launchpad = ["dep:launchpad", "dep:libc"]
 
 [dependencies]
 # The version nice-plug-egui uses (the plugin's window): the app's and the plugin's egui must be the same crate.
@@ -19,6 +21,7 @@ obclient = { path = "../obclient" }
 obusb = { path = "../obusb" }
 dn2d = { path = "../dn2d" }
 serde_json = "1.0.157"
+launchpad = { path = "../launchpad", optional = true }
 wishmidi = { path = "../wishmidi" }
 
 [dev-dependencies]
@@ -27,6 +30,7 @@ image = { version = "0.25.10", default-features = false, features = ["png"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 core-graphics = "0.23"
+libc = { version = "0.2", optional = true }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi"] }

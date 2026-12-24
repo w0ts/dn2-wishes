@@ -15,7 +15,6 @@
 .card h2 { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; margin: 0; }
 .card ul { margin: 0; padding-left: 18px; font-size: var(--fs-2); } .card li { margin: 2px 0; }
 .card .combo { font-size: var(--fs-2); }
-.card .keys { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 .hidden { display: none !important; }
 </style>
 <!--w0ts:switcher-->
@@ -31,266 +30,83 @@
 </main>
 <script>
 "use strict";
-// the keys a card uses, as one line of chips in the panel's order (the User, 2026-11-23: one line, a series of
-// controls as one chip: "Knob A-H", "1-16").
-const KEYS = [
-  ["TRIGPG", "TRIG"], ["SYN", "SYN"], ["FLTR", "FLTR"], ["AMP", "AMP"], ["FX", "FX"], ["MOD", "MOD"],
-  ["VOICE", "VOICE"], ["PRESET", "PRESET"], ["TEMPO", "TEMPO"], ["PTN", "PTN"], ["KB", "KEYBOARD"], ["PLAY", "PLAY"], ["STOP", "STOP"],
-  ["FUNC", "FUNC"], ["NO", "NO"], ["YES", "YES"],
-  ["UP", "▲"], ["DOWN", "▼"], ["LEFT", "◀"], ["RIGHT", "▶"],
-];
-const ENC = "ABCDEFGH".split("");
-
-// a series as ranges: [1,2,3,5] -> "1-3 5"; letters the same way
-function ranges(items, all) {
-  const out = [];
-  for (let i = 0; i < items.length; ) {
-    let j = i;
-    while (j + 1 < items.length && all.indexOf(items[j + 1]) === all.indexOf(items[j]) + 1) j++;
-    out.push(j > i ? `${items[i]}-${items[j]}` : `${items[i]}`);
-    i = j + 1;
-  }
-  return out.join(" ");
-}
-
-function panel(hl) {
-  const on = new Set(hl);
-  if (!on.size) return "";
-  const chips = [];
-  const encs = ENC.filter(e => on.has("ENC" + e));
-  if (encs.length) chips.push("Knob " + ranges(encs, ENC));
-  for (const [id, lab] of KEYS) if (on.has(id)) chips.push(lab);
-  const nums = Array.from({ length: 16 }, (_, i) => i + 1);
-  const trigs = on.has("TRIG") ? nums : nums.filter(n => on.has("TRIG" + n));
-  if (trigs.length) chips.push(ranges(trigs, nums));
-  return `<div class="row keys" role="img" aria-label="keys: ${chips.join(", ")}">${chips.map(c => `<kbd class="hl">${c}</kbd>`).join("")}</div>`;
-}
-
 const k = (t, hl = true) => `<kbd${hl ? ' class="hl"' : ""}>${t}</kbd>`;
 const plus = " + ", then = " → ";
 
 // g: the filter. Every card checked against the code of the newest build (csrc/: inserts/ovw.c, meter/, scope/,
 // matrix/, msel/, inserts/ins.c, fxpage/, sampler/, slides/, para/, hold/, jump/, safemode/, knobs/).
 const CARDS = [
-  // -- overviews: a page key held one second, and the meters
-  { t: "Overviews", g: "Overviews", keys: ["SYN", "FLTR", "AMP", "FX", "MOD", "VOICE", "FUNC"], combo: "hold a page key " + k("SYN") + " " + k("FLTR") + " " + k("AMP") + " " + k("FX") + " " + k("MOD") + " " + k("VOICE") + " 1 s, or " + k("FUNC") + plus + "hold " + k("MOD"),
-    li: ["Let go: the overview closes and the page is as before. A short press of each key is stock's; the scope ([TRIG] held) and the system meter ([TEMPO]) have their own cards.",
-         k("SYN", false) + ": every track's machine with its engine or model under it; a muted track's machine is framed; the title counts the muted tracks.",
-         k("FLTR", false) + ": every track's filter machine; (ANALOG 2 has no filter of its own).",
-         k("AMP", false) + ": per track the voices sounding (nV) and its share of the DSP time (%), the busiest track lit. The title: VOICES n/16, C (the CPU) and D (the DSP) in %.",
-         k("FX", false) + ": every track's two insert slots: a lit icon runs on the DSP, a plain icon is at MIX 0, a blinking FUL is an FDN8 or XDLY with no free instance, a dot is OFF. The title: INSERTS n/32 and the DSP load.",
-         k("MOD", false) + ": the LFOs. Per track a mark for each LFO that has a route, and the count of routes in use and muted. The title: LFO POOL n/256 and MUTED n.",
-         k("VOICE", false) + ": VOICE SETUP of every track: machine, voice mode (PAR = PARA ON, UNI = UNISON, MON = one fixed voice, PLY) and VOICES (DYN or the fixed count); the DYN pool in the title. The VOICE menu does not open; FUNC + VOICE is the RECORDER.",
-         k("FUNC", false) + " + hold " + k("MOD", false) + ": OUTPUTS, 25 live bars: T1-16 (each track's own Overbridge / USB channel), D R C (the send returns), OB L R (Overbridge / USB main), OUT L R (the analog outputs and headphones), IN (the input), REC (the recorder). Only outputs where audio can really clip (fixed point). Each bar is 48 dB, its top that output's own full scale, with a peak tick for the last 3 s. A dotted bar: not in use (T, D R C and OB in Overbridge mode; in USB audio mode only the USB OUT pair; REC only while it records). A block above a bar: it clipped while in use; the title names it, e.g. CLIP 5 R OUT. A short FUNC + [MOD] still opens stock's MIXER.",
-         "The star: a page of SYN, FLTR, AMP, FX or MOD that has an overview shows one extra dot after its page dots, drawn as a small +, so you know there is more under a held key."] },
-  { t: "System meter", g: "Overviews", keys: ["TEMPO"], combo: "tap " + k("TEMPO") + " twice",
-    li: ["DSP, CPU and RAM in large figures and bars over the page; DSP and CPU with a tick at their peak of the last 3 s. Under them what the DSP left out for time since power-on: NOTE (new notes' voices not played), CUT (voices cut short) and FX (inserts and ANALOG 2 filter voices dropped).",
-         "Tap twice, the second press within 0.4 s of letting go of the first (the TEMPO screen the first tap opens, the second closes). Off after power-on. A single tap is still the TEMPO screen; FUNC + [TEMPO] is still tap tempo.",
-         "While it is up it stays through the knobs and the other keys, which do nothing under it. It goes on a second double tap, on NO, or on a page key (TRIG, SYN, FLTR, AMP, FX, MOD, PRESET, SETTINGS, LEVEL, VOICE, ARP), whose page opens as usual. PLAY and STOP work.",
-         "Hold [TEMPO] 1 s with the meter off: the meter shows while it is held.",
-         "Hold [TEMPO] 1 s with the meter on: the USB numbers page (the black box's lines) in its place; held 1 s again, the meter is back.",
-         "Hold [TEMPO] 6 s: the USB black box, seven lines on the state of the USB MIDI path, until you let go; any other key takes it down."] },
-  { t: "Playing without glitches", g: "Overviews", keys: ["TEMPO", "AMP"], combo: "tap " + k("TEMPO") + " twice: watch DSP",
-    li: ["DSP is the figure that counts. Voices start to be taken at about 85 % with light voices, 80 % with heavy ones (PLAITS STRG), 75 % with FM+ PAR chords. A taken voice is an old note that stops early, not a crackle.",
-         "After a power-on, play the set at its fullest, then read NOTE, CUT and FX under the meter: 0, 0 and 0 means nothing was left out.",
-         "Hold " + k("AMP", false) + " 1 s: each track's voices and share of the DSP, the busiest lit. Lower its VOICES, or pick a lighter machine or model.",
-         "One of our machines picked in MACHINE SEL gets VOICES 1 (stock machines stay DYN): a second note on that track ends the first. Set VOICES on the VOICE page.",
-         "Wishes 1.0: leave the Chorus send's TYPE on STCK; changing it crashes the DN2 (fixed in 1.0.1).",
-         "The recipes and how heavy each machine is: <a href=\"glitches.html\">the No Glitches page</a>."] },
-  { t: "Scope", g: "Overviews", keys: ["TRIGPG", "ENCG"], combo: "hold " + k("TRIG") + " 1 s",
-    li: ["The oscilloscope (titled WAVEFORM) of the active track opens over the TRIG page and stays up after [TRIG] is let go; any page key ([TRIG] too), TRK or NO closes it.",
-         "Any encoder but G: the time across the screen, 2-67 ms. G: the vertical zoom, x1/8-x16 or AUTO (the default). Shared by all tracks, kept after power-off.",
-         "A short press of [TRIG] is stock's; FUNC + [TRIG] is still QUANTIZE."] },
-  { t: "Title bar labels", g: "Overviews", keys: [], combo: "the title bar's right end",
-    li: ["DSP: the DSP left a voice out for lack of time, or its load is 99 % or more. CPU: the ColdFire's load is 90 % or more.",
-         "RAM: an FDN8 or XDLY insert found no free instance, or 90 % of the memory is used.",
-         "CLIP: for 3 s after an output in use clipped, or a stage inside a voice (an engine, an insert, XDLY) clipped or limited.",
-         "They blink over the tempo while they hold."] },
-  { t: "MIXER meters", g: "Overviews", keys: ["FUNC", "MOD"], combo: "stock's MIXER: " + k("FUNC") + plus + k("MOD"),
-    li: ["Internal Mixer 2/5 and 3/5: each track's right tick column is its level meter, 3 dB a row, with a peak tick of the last 3 s.",
-         "FX Mixer 4/5: meters beside DEL, REV, CHR and the main OUT L R. External Mixer 5/5: IN LR.",
-         "A \"!\" left of a channel: it clipped while in use (it stays until the page has been up 2 s)."] },
+  // -- overviews
+  { t: "Overviews", g: "Overviews", combo: "hold a page key 1 s",
+    li: ["SYN machines, FLTR filters, AMP voices + DSP per track, FX inserts, MOD LFOs, VOICE voice setup.",
+         k("FUNC", false) + " + hold " + k("MOD", false) + ": output meters."] },
+  { t: "System meter", g: "Overviews", combo: "double tap " + k("TEMPO"),
+    li: ["DSP, CPU, RAM. Hold [TEMPO] 6 s: USB black box."] },
+  { t: "Scope", g: "Overviews", combo: "hold " + k("TRIG") + " 1 s",
+    li: ["Knobs: time. G: zoom."] },
+  { t: "MIXER meters", g: "Overviews", combo: k("FUNC") + plus + k("MOD"),
+    li: ["Level meters in stock's MIXER; ! = clipped."] },
   // -- sound pages
-  { t: "Sample STRT, LEN, LOOP", g: "Sound", keys: [], combo: "push + turn",
-    li: ["A plain turn is the fine control, 0.00-120.00; push and turn moves whole steps.",
-         "ONESHOT: STRT, LEN and LOOP. STRETCH, REPITCH and BOUNCE: STRT and LEN."] },
-  { t: "Parameter slides", g: "Sound", keys: ["TRIG", "ENCE", "ENCF"], combo: "TRIG page 2: hold a " + k("TRIG") + plus + "turn E / F",
-    li: ["E = SLD: on, the parameters this trig p-locks glide to their locked values instead of jumping.",
-         "F = SLEN: NXT (the default: until the track's next trig) or 1/8-64 steps."] },
-  { t: "FILTER 2", g: "Sound", keys: ["FLTR", "UP", "DOWN", "ENCA", "ENCB", "ENCC"], combo: k("FLTR") + then + k("FLTR") + then + k("FLTR"),
-    li: ["A second filter after the track's filter, on every machine: OFF or any of filter 1's types, with filter 1's pages for that type (shown as FLTR 3/4 and 4/4; stock's are 1/4 and 2/4). [FLTR] steps 1/4 → 2/4 → 3/4 → 4/4 → 1/4; ▲▼ walk them.",
-         "Pick its type in MACHINE SEL: ▶ on the FILTER page opens FILTER 2 SEL (◀ goes back; FUNC + SYN cycles MACHINE / FILTER / FILTER 2), or FUNC + turn G on its pages.",
-         "With FILTER 2 on, 2/4's B is ROUT (turn: SER / PAR) and C is FILTER 2's MIX. 4/4: B is empty, C is DRIV. A on 2/4 and 4/4 is each filter's DEL (FUNC held on 3/4 too). The ANALOG types are one filter each: their 3/4 C and D are empty.",
-         "Push a knob: its routes popup (not BASE, WDTH, BW.RT, RSET). Hold a trig + turn: a p-lock. Saved with the sound; a FILTER 2 from an older build is converted when it loads (its ANALOG ones may sound different)."] },
-  { t: "Lists and LIVE SELECT", g: "Sound", keys: ["UP", "DOWN", "LEFT", "RIGHT", "YES", "NO"], combo: "turn a list knob (engine, model, filter type, insert)",
-    li: ["Machine, filter, FILTER 2, insert and FX 1/3 swap lists, and the list popups of the list knobs, are two columns of six cells with icons where one exists (the tunings too, without icons). The sample list and the +DRIVE browser keep their long names.",
-         "A popup opens round the value; the first turn only opens it. It closes 1.5 s after the last turn. ▲▼ move one entry, ◀▶ one page; any other key or knob closes it. A [TRIG] key leaves it open and the track plays, so you can preview.",
-         "LIVE SELECT (SETTINGS > PERSONALIZE, ON by default): the machine or filter under the cursor is put on the track about 0.25 s after the cursor rests. YES keeps it. NO, or leaving without YES, puts back the machine, the filter and the whole sound as they were when the list opened."] },
+  { t: "Sample STRT, LEN, LOOP", g: "Sound", combo: "push + turn",
+    li: ["Whole steps; plain turn is fine."] },
+  { t: "Parameter slides", g: "Sound", combo: "TRIG page 2: hold a " + k("TRIG") + plus + "turn E / F",
+    li: ["E SLD on/off, F SLEN."] },
+  { t: "FILTER 2", g: "Sound", combo: k("FLTR") + then + k("FLTR") + then + k("FLTR"),
+    li: ["FLTR 3/4 and 4/4. Type: ▶ in FILTER SEL. ROUT SER / PAR on 2/4."] },
+  { t: "Lists and LIVE SELECT", g: "Sound", combo: "turn a list knob",
+    li: ["YES keeps, NO puts back. LIVE SELECT in PERSONALIZE."] },
   // -- matrix
-  { t: "Routes popup", g: "Matrix", keys: [], combo: "push a sound knob and let go",
-    li: ["Opens on the release when nothing else happened while the knob was held (a small wobble is ignored). Stock's push gestures stay stock's.",
-         "On the SYN pages of every machine, FLTR, AMP, FX 1/3, ENV2 and TRIG 2/2 PTIM / PORT; not with a trig held, not on a MIDI track.",
-         "Rows LFO1-3, ENV1 (stock's AMP envelope), ENV2, then stock's MOD SETUP: VEL/V, MW/T, PB/T, AT/T, BC/T, KEY/V. Rows in use come first; a row with no route shows its source's level as a dotted line.",
-         "LOCKS at the bottom: this knob's p-locks on the page playing. PER NOTE in the header: the control is read only when a note starts."] },
-  { t: "Routes popup keys", g: "Matrix", keys: ["YES", "NO", "FUNC", "UP", "DOWN"], combo: "routes popup up",
-    li: ["Turn the knob: the lit row's depth (turned to 0, the route goes). Push + turn, or ▲▼: another row. FUNC + ▲▼: the next / previous section.",
-         "YES: mutes the lit route, or unmutes it (an empty row: adds one at +32). NO: closes the popup. FUNC + NO: deletes the lit route. FUNC + NO held 0.6 s: deletes every route into this knob.",
-         "Up to 16 LFO routes a track, 4 per envelope, 4 per MOD SETUP source (NOT IN SETUP where stock's list does not offer the knob).",
-         "It closes (everything kept) on the knob pushed again, another knob, a page key, a track change or 6 s untouched."] },
-  { t: "Reset a knob", g: "Matrix", keys: ["FUNC"], combo: k("FUNC") + plus + "push held 0.6 s",
-    li: ["The knob goes back to its default (never an LFO's DEST).",
-         "On an INSERT page: B-G only (M.SEL and MIX stay).",
-         "A short FUNC + push is stock's (on a MIDI track it switches CHAN, BANK, PROG, CC VAL; on an LFO's DEST, stock's list)."] },
-  { t: "FUNC + turn: steps", g: "Matrix", keys: ["FUNC"], combo: k("FUNC") + plus + "turn a knob",
-    li: ["A plain 0-127 control of ours (the PERC, Monomachine and sample machines' own knobs, ENV2 and LFO 4, FILTER 2) moves in steps of 4: it stops on every multiple of 4 and on the ends 0 and 127. A bipolar knob (ENV2 H, FILTER 2's ENV) steps by 4 each side of its 0, which is always a stop.",
-         "In the routes popup and the LFO DEST popup a route's depth moves in 10 % steps, and 0 is a stop, so a route can still be deleted by turning to 0.",
-         "Let go of FUNC and the knob moves in single values again. A MIDI CC, NRPN, Overbridge, a loaded sound and the sequencer are never stepped. Stock's own FUNC jumps (NOTE octaves, delay times) and the FUNC + turn choices stay as they are; TUNE keeps stock's octave jump."] },
-  { t: "Snap to 0", g: "Matrix", keys: [], combo: "turn a bipolar knob slowly through its 0",
-    li: ["A slow turn across the 0 of a bipolar value (PAN, BAL, TUNE, a filter's envelope depth, LFO depth, EQ gain ...) stops exactly on 0 and holds it for 3 small moves; a fast turn goes through. A turn back leaves it at once. P-locks and the routes popups too.",
-         "With FUNC held there is no hold: 0 is one of the steps (FUNC + turn: steps)."] },
-  { t: "LFO DEST popup", g: "Matrix", keys: ["ENCD", "YES", "NO", "UP", "DOWN"], combo: "LFO page: push or turn D",
-    li: ["This LFO's routes on top, each with its depth and a moving bar, then the destination list.",
-         "D: the lit row's depth (from 0 it adds the route, to 0 it goes). Push + turn or ▲▼: another row; FUNC + ▲▼: by sections.",
-         "YES, NO, FUNC + NO and FUNC + NO held as in the routes popup (FUNC + NO held: every route of this LFO).",
-         "FUNC + push D is stock's DEST list."] },
-  { t: "MODULATION SETUP macros", g: "Shortcuts", keys: ["FUNC", "FLTR", "UP", "DOWN", "LEFT", "RIGHT", "NO"], combo: k("FUNC") + plus + k("FLTR") + " twice within 0.4 s",
-    li: ["One screen for stock's six MOD SETUP sources: KEY TRACK, VELOCITY, AFTERTOUCH, PITCH BEND, MOD WHEEL and BREATH CTL, in two lines under the title, the active one inverted; the destination columns below are stock's own.",
-         "The arrows move to another source; NO goes back to the page you came from; a page key goes to its page. The last source is remembered for all tracks until power-off.",
-         "The knobs, the destination list and undo are stock's. A single FUNC + [FLTR] is still stock's SETUP menu."] },
-  { t: "LFO DEP", g: "Matrix", keys: [], combo: "LFO page: DEP",
-    li: ["DEP is the LFO's attenuverter: every route of that LFO is heard at its own depth x DEP. +63 is 100 %, a negative DEP inverts.",
-         "An old project: the LFO's DEP moves into its first route's depth and DEP becomes 100 %, so it sounds as before."] },
-  { t: "Preset list", g: "Shortcuts", keys: ["PRESET", "YES", "NO"], combo: "tap " + k("PRESET") + " twice within 0.3 s",
-    li: ["Opens LOAD PRESET for the active track at once, whatever the PRESET / KIT menu has selected (stock's menu, then LOAD).",
-         "YES loads the preset as stock does (LOADED shows for a moment) and goes straight back to the screen you came from; NO goes back there too. FUNC + YES and the rest of the list are stock's.",
-         "A single [PRESET] is still the PRESET / KIT menu; opened that way (PRESET, then YES), the list's YES and NO go back to the menu as stock's."] },
-  { t: "Bank step", g: "Shortcuts", keys: ["FUNC", "LEFT", "RIGHT"], combo: "preset list: " + k("FUNC") + plus + k("◀") + " / " + k("▶"),
-    li: ["The previous / next bank (A-H, wrapping), as SEL BANK sets it. ◀ alone still opens SORTING."] },
-  { t: "PERFORM", g: "Shortcuts", keys: ["MOD", "FX", "ENCA", "ENCB", "ENCC", "ENCD", "ENCE", "ENCF", "ENCG", "ENCH", "FUNC", "YES", "NO"], combo: k("MOD") + plus + k("FX") + " together",
-    li: ["Eight performance macros, one on each knob A-H. A macro moves up to five parameters, on any tracks, each by its own depth, on top of what they already play: the sound itself never changes, and at 0 the macro is gone.",
-         "Turn a knob: its macro. Push it (or YES on the last one turned): its MODULATION SETUP. FUNC + a pushed knob: that macro back to 0. FUNC + YES: PERF MUTE (every macro off, and on again).",
-         "MODULATION SETUP: knobs A-E the five targets' depths; ◀▶ the target; F its track, G its parameter (named as the LFO page names them); H tries the macro; H pushed: BIPOLAR or not; YES names the macro; FUNC + NO clears it; NO goes back.",
-         "[MOD] + [FX] again, or NO: PERFORM closes. The macros are saved with the project."] },
-  // -- lists
+  { t: "Reset a knob", g: "Matrix", combo: k("FUNC") + plus + "push held 0.6 s",
+    li: ["Back to default."] },
+  { t: "LFO DEST popup", g: "Matrix", combo: "LFO page: push or turn D",
+    li: ["This LFO's routes."] },
+  { t: "MODULATION SETUP macros", g: "Shortcuts", combo: k("FUNC") + " + double tap " + k("FLTR"),
+    li: ["All six MOD SETUP sources on one screen."] },
+  { t: "Preset list", g: "Shortcuts", combo: "double tap " + k("PRESET"),
+    li: ["LOAD PRESET at once."] },
+  { t: "Bank step", g: "Shortcuts", combo: "preset list: " + k("FUNC") + plus + k("◀") + " / " + k("▶"),
+    li: ["Previous / next bank."] },
+  { t: "PERFORM", g: "Shortcuts", combo: k("MOD") + plus + k("FX"),
+    li: ["Eight macros on A-H. Push a knob: its setup."] },
   // -- inserts and send effects
-  { t: "Page 2 of inserts and sends", g: "Inserts & FX", keys: ["FUNC", "ENCE"], combo: "INSERT or send page: tap " + k("FUNC"),
-    li: ["A FUNC tap (press and release, nothing else) switches page 1 and 2.",
-         "Inserts: FUZZ: GATE; TAPE: AGE, HISS. [FX] goes on to the next FX page.",
-         "Send Delay (TYPE XDLY): SLEW, KNEE, WDTH, INPT. Send Reverb (TYPE FDN8 or LONG): DIFF, WDTH, FREZ. A 1/2 tag shows.",
-         "Send Chorus, E = TYPE: STOCK or JUNO (DPTH the mix, SPD the mode I / II / I+II); saved with the kit."] },
-  { t: "FX 1/3 swaps", g: "Inserts & FX", keys: ["FX", "ENCA", "ENCB", "ENCC", "YES", "NO"], combo: "FX 1/3: push knob A, B or C and hold 0.5 s",
-    li: ["BR (A), OVER (B) and SRR (C) each take stock's effect or one of our cheap inserts: the list shows stock's first, then DIST, FOLD, FUZZ, GATR, HARM, RING, SUB, TAPE.",
-         "Turn the knob, LEVEL / DATA or ▲▼ to move (◀▶ a column); YES or pushing the knob picks; NO leaves it as it was; [FX] closes it and stays. A short push is still the routes popup; FUNC + push and turning are stock's.",
-         "Kept with the sound; a sound left all stock is byte for byte stock's.",
-         "A preset carries the track's inserts (INSERT 1 and 2) and these swaps: loading one sets them, a stock preset sets them OFF."] },
+  { t: "FX 1/3 swaps", g: "Inserts & FX", combo: "FX Page 1: hold A, B or C 0.5 s",
+    li: ["Swap BR / OVER / SRR for one of our effects."] },
   // -- samples
-  { t: "Recorder", g: "Samples", keys: ["FUNC", "VOICE", "YES", "NO"], combo: k("FUNC") + plus + k("VOICE"),
-    li: ["Opens the RECORDER over any page; FUNC + VOICE again, or NO, closes it. Page keys close it too; a running recording goes on.",
-         "YES records now, or stops. A SRC, D THRES, E DEST, F R.LEN (steps at the tempo), G R.STRT, H ARM."] },
-  { t: "After a take: TRIM, NAME, ASSIGN", g: "Samples", keys: ["FUNC", "YES", "NO", "TRIG"], combo: "TRIM" + then + "NAME" + then + "ASSIGN",
-    li: ["TRIM: E START, H END; FUNC + YES held plays START-END; YES keeps; FUNC + NO drops the take.",
-         "The name: the Digitone's own NAME screen.",
-         "ASSIGN SAMPLE TO TRACK: press a [TRIG] to give that track the take (a track that is not a sample track becomes ONESHOT first)."] },
-  { t: "Sample list", g: "Samples", keys: ["TRIG", "YES", "NO", "FUNC", "UP", "DOWN"], combo: "turn SAMP",
-    li: ["The list stays open: ▲▼ or SAMP move, [TRIG] previews. YES or pushing SAMP keeps; NO puts SAMP back; FUNC + YES opens the browser.",
-         "PROJECT RAM has banks A-D: SAMP goes on from A127 to B001; FUNC + ▲▼ jumps a bank.",
-         "After the last bank: the eight FLEX buffers (FLEX BUF n with a take, FLEX EMPTY n without). The track plays the buffer's take; a SAMP p-lock can name a buffer."] },
-  { t: "Sample browser", g: "Samples", keys: ["PRESET", "FUNC", "YES", "NO", "RIGHT"], combo: "hold " + k("PRESET") + " 1 s, or sample list: " + k("FUNC") + plus + k("YES"),
-    li: ["Held [PRESET] opens it for the active track; on a track with no sample machine it only browses. A short [PRESET] is still the PRESET / KIT menu.",
-         "PROJECT RAM and +DRIVE. YES ticks a sample; ▶ opens SAMPLE ACTION (load, rename, move, new folder, delete, select all ...); NO goes up a level.",
-         "FUNC + YES: in PROJECT RAM it plays the sample while held; on +DRIVE it turns auto preview on or off (the sample under the cursor plays)."] },
-  { t: "Slice and Grid", g: "Samples", keys: ["YES", "FUNC", "LEFT", "RIGHT", "ENCE", "ENCG", "ENCH"], combo: "SLICE / GRID page: " + k("YES"),
-    li: ["The slice menu: CREATE SLICE GRID (SLICES, TR.DET; FUNC + E jumps 2/4/8/16/32/64), EDIT SLICE POINTS, ALLOCATE SLICE (linear or random locks).",
-         "Slice editor: ◀▶ pick a slice; FUNC + ▶ splits, FUNC + ◀ removes, FUNC + YES held plays it, FUNC + G moves the whole slice, FUNC + E / H snap START / END to a zero crossing.",
-         "KEYBOARD with SLCE = NOTE: trig key k plays slice k; KEYBOARD + ▲▼ moves the keys on by 16 slices."] },
+  { t: "Recorder", g: "Samples", combo: k("FUNC") + plus + k("VOICE"),
+    li: ["YES records / stops."] },
+  { t: "Sample list", g: "Samples", combo: "turn SAMP",
+    li: ["Banks A-D (FUNC + ▲▼), then the FLEX buffers."] },
+  { t: "Sample browser", g: "Samples", combo: "hold " + k("PRESET") + " 1 s",
+    li: ["PROJECT RAM and +DRIVE."] },
+  { t: "Slice and Grid", g: "Samples", combo: "SLICE / GRID page: " + k("YES"),
+    li: ["Slice menu and editor."] },
   // -- FLEX
-  { t: "FLEX REC", g: "FLEX", keys: ["FUNC", "VOICE", "LEFT", "RIGHT", "TRIG", "YES"], combo: "FLEX track: " + k("FUNC") + plus + k("VOICE"),
-    li: ["Opens FLEX REC; ◀▶ switch REC TRIGS and REC SETUP.",
-         "REC TRIGS: [TRIG] sets a one-shot recorder trig (records once); FUNC + [TRIG] one that records every pass; PAGE the next steps.",
-         "YES twice within 0.4 s arms the spent one-shots again."] },
-  { t: "FLEX REC SETUP", g: "FLEX", keys: ["YES", "NO", "FUNC", "ENCC", "ENCG", "ENCH"], combo: "REC SETUP: " + k("YES"),
-    li: ["YES records now, or at the next Q.REC boundary when set (NO cancels the wait).",
-         "C BUF, G GAIN (0 plays at the source's level), H MUTE: with SRC a track, that track leaves the mix and its FX sends once the buffer holds a take; FLEX still records it.",
-         "FUNC + NO: CLEAR BUF n? (YES empties it). FUNC + YES saves the take as a sample (TRIM, NAME, ASSIGN). Settings are kept per FLEX track."] },
+  { t: "FLEX REC", g: "FLEX", combo: "FLEX track: " + k("FUNC") + plus + k("VOICE"),
+    li: ["Recorder trigs and setup."] },
   // -- sequencer
-  { t: "Direct Jump", g: "Sequencer", keys: ["PTN", "YES", "NO"], combo: "hold " + k("PTN") + plus + k("YES") + " on / " + k("NO") + " off",
-    li: ["ON: a cued pattern (PTN + TRIG) starts at once, from the current position.", "Off by default; a setting of the unit, kept through power-off."] },
-  { t: "Keyboard HOLD", g: "Sequencer", keys: ["PTN", "KB"], combo: "hold " + k("PTN") + plus + k("KEYBOARD"),
-    li: ["Turns HOLD on or off (KB HOLD ON / OFF while PTN is held): stock's sustain pedal on all 16 tracks.",
-         "A held note is never taken by another track's note nor by the VOICE BUDGET."] },
-  { t: "Fill per track", g: "Sequencer", keys: ["PAGE", "TRIG"], combo: k("PAGE") + " tapped, then pressed again and held",
-    li: ["While [PAGE] is held, [TRIG] toggles that track's fill: bright green = fill on, dim = off.",
-         "Let go of [PAGE]: the fills stop. The next time, the last selection comes back."] },
-  { t: "Silent track select", g: "Sequencer", keys: ["TRK"], combo: k("TRK") + " tapped twice",
-    li: ["Toggles PERSONALIZE > TRK SELECT between NORMAL and SILENT; a box says which."] },
-  { t: "FILL per track by MIDI CC", g: "Sequencer", keys: [], combo: "MIDI CC 15 on a track's channel",
-    li: ["CC 15 with a value of 64 or more turns FILL on for that track only; 0..63 turns it off. Trigs with the FILL condition then play on that track, !FILL trigs are held back, as when [PAGE] is held, and the other tracks play as before.",
-         "Send it on a track's MIDI channel (SETTINGS > MIDI CONFIG > CHANNELS); on the AUTO channel it reaches the active track.",
-         "Not saved: [STOP] and a pattern change while playing turn it off, as stock's latched fill. Holding and letting go of [PAGE] leaves it on.",
-         "A USB host can set it too (live control 94 TRACK FILL)."] },
-  { t: "Arpeggiator on MIDI tracks", g: "Sequencer", keys: [], combo: "a MIDI track's ARPEGGIATOR menu",
-    li: ["The ARPEGGIATOR menu opens on a MIDI track. With the arp on, the track's notes (keys and trigs) go through the arp and out over MIDI, one note a step, N.LEN long.",
-         "Arp off: stock MIDI."] },
-  { t: "In key: arp and transpose", g: "Sequencer", keys: ["KB", "FUNC"], combo: k("KB") + plus + k("FUNC") + " + [+] / [-]",
-    li: ["SETTINGS > PERSONALIZE > ARP OFS IN SCALE ON: each arp step's offset counts notes of the track's KEYBOARD SETUP scale from its root, not semitones. ▲ on an active step in the ARPEGGIATOR menu keeps that step in semitones. Off by default.",
-         "[KEYBOARD] + FUNC (or + TRK) + [+] / [-]: the active track moves by notes of its scale, -7 to +7, MIDI tracks too. Kept per track in each pattern.",
-         "From upstream, by w-winter."] },
+  { t: "Direct Jump", g: "Sequencer", combo: "hold " + k("PTN") + plus + k("YES") + " / " + k("NO"),
+    li: ["Cued pattern starts at once."] },
+  { t: "Keyboard HOLD", g: "Sequencer", combo: "hold " + k("PTN") + plus + k("KEYBOARD"),
+    li: ["Sustain on all tracks."] },
+  { t: "Fill per track", g: "Sequencer", combo: "double tap and hold " + k("PAGE") + plus + k("TRIG"),
+    li: ["Also MIDI CC 15 on the track's channel."] },
+  { t: "Silent track select", g: "Sequencer", combo: "double tap " + k("TRK"),
+    li: ["[TRK] red while SILENT."] },
+  { t: "In key: arp and transpose", g: "Sequencer", combo: k("KB") + plus + k("FUNC") + " + [+] / [-]",
+    li: ["Transpose in scale. ARP OFS IN SCALE in PERSONALIZE."] },
   // -- engines
-  { t: "Paraphonic chords", g: "Engines", keys: ["VOICE", "ENCB"], combo: k("VOICE") + ": knob B, PARA",
-    li: ["ANALOG 2 and JUNO: PARA OFF / ON. ON plays a chord of up to 8 notes through one amp envelope (JUNO: and one filter); a 9th note drops the oldest.",
-         "On a PARA ON track the VOICE key lights magenta."] },
-  { t: "Microtuning", g: "Engines", keys: ["ENCH", "YES", "NO"], combo: "KB SETUP: H = TUNE",
-    li: ["Turn H: this track tuned (OFF or a tuning); one tuning per project, saved with it.",
-         "Push H: TUNING (A TUNE, B ROOT, C this track, D all tracks). YES on a USER tuning: EDIT (A NOTE, B CENT, C .1 CENT, D FROM; FUNC + YES copies FROM). NO goes back."] },
+  { t: "Paraphonic chords", g: "Engines", combo: k("VOICE") + ": B = PARA",
+    li: ["ANALOG 2 and JUNO."] },
+  { t: "Microtuning", g: "Engines", combo: "KB SETUP: H = TUNE",
+    li: ["Push H: TUNING."] },
   // -- USB and cue
-  { t: "CUE mode", g: "USB & cue", keys: ["FUNC", "TRIG", "ENCA", "ENCF", "ENCG", "ENCH"], combo: k("FUNC") + " tapped, then pressed again and held",
-    li: ["Only while a host streams the DN2's audio (Overbridge, or USB audio). Otherwise FUNC is stock's.",
-         "[TRIG] toggles a track in or out of the cue (several at once): off the main mix and its sends, heard on the cue only.",
-         "A: MIX, shown as CUE 0..100 %. F: VOL. G: cue on USB / Overbridge. H: MAIN and headphones = CUE or NORMAL.",
-         "<a href=\"cue.html\">The Cue page</a>."] },
-  { t: "JANK page", g: "USB & cue", keys: ["UP", "DOWN", "LEFT", "RIGHT", "YES", "NO"], combo: "SETTINGS > JANK, YES",
-    li: ["A menu that the USB host (jank) draws line by line over the screen and drives with the DN2's own keys. The JANK row is under SYSTEM.",
-         "NO closes it. The arrows, YES, FUNC, the knob pushes and turns go to jank; the [TRIG] keys, KEYBOARD, RECORD, PLAY and STOP stay stock's. Any page key closes it and goes on to stock.",
-         "Without live control: JANK NOT CONNECTED (NO: back); connected but no page yet: WAITING FOR JANK."] },
-  { t: "Launchpad with jank", g: "USB & cue", keys: ["TRIG", "PLAY", "STOP", "RECORD"], combo: "a Launchpad X on jank's hub with the DN2",
-    li: ["jank (the USB host) shows the DN2's sequencer on a Launchpad X and plays it: the DN2 and the Launchpad on one powered hub with jank, USB only.",
-         "Note mode plays the DN2's current track in its scale; the step modes edit 32 steps of a track with a loop selector; the mixer sets volume, pan, sends, mute and solo; the session page cues and chains the 128 patterns.",
-         "The DN2 stays playable: its own keys, pages and knobs work as usual, and a track chosen on the DN2 can be followed on the Launchpad (FOLLOW: Left and Right together).",
-         "Start / stop, record and delete on the Launchpad act as the DN2's own PLAY / STOP, RECORD + PLAY and erase; what is recorded is the DN2's own pattern data (saved only when you save the project).",
-         "Short messages from jank (a scene, a mode) show in a box over the DN2's page for a moment.",
-         "Every Launchpad key and page: <a href=\"controller/manual.html\">the controller manual</a>."] },
-  { t: "USB auto switch", g: "USB & cue", keys: [], combo: "plug jank or the FM-1 in, USB CONFIG on OVERBRIDGE, MIDI or AUDIO/MIDI",
-    li: ["With jank or the FM-1 as the USB host, the DN2 switches to USB CUE by itself for that connection: live, no restart (from USB AUDIO/MIDI not even a reconnection).",
-         "Unplugged (or plugged into a computer instead), it goes back to the USB CONFIG setting. The setting itself is never changed by the switch, and choosing a row in USB CONFIG always wins.",
-         "USB CONFIG has four rows and REMOTE CONTROL: OVERBRIDGE, USB MIDI, USB AUDIO/MIDI, USB CUE. The tick shows the row that is active now: while switched, USB CUE, labelled USB CUE (AUTO).",
-         "Each change shows in the message box over the page for 2 s, half a second after it settles: JANK ON, LAUNCHPAD, JANK OFF (2 s after jank stops), USB CUE, USB OVERBRIDGE / USB MIDI / USB AUDIO/MIDI (back to the setting), USB CLOCK IN (MIDI clock arriving over USB).",
-         "Nothing shows while a stock dialog is up; the change shows once the dialog is gone."] },
-  // -- Multitone
-  { t: "Transfers and slot installs", g: "Multitone", keys: [], combo: "while the web manager sends",
-    li: ["A transfer (samples, a firmware into a slot) puts TRANSFER: ENGINE PAUSED over the page, and the screen's extras (meters, scope, popup redraws) wait. The sequencer and the sound are not touched.",
-         "A slot install adds a second line: INSTALLING SLOT n with its percent, CHECKING SLOT n (the read-back), INSTALLED SLOT n, or INSTALL FAILED.",
-         "About 2 s after the last message the page is back as before."] },
-  { t: "Wishes projects on stock 1.12", g: "Multitone", keys: ["YES", "NO"], combo: "stock 1.12 loads a Wishes project",
-    li: ["LOAD of a project saved by Wishes asks MADE WITH WISHES 1.0 / OPEN READ-ONLY? Y/N before anything loads.",
-         "YES: the project opens and plays; its slot is read-only until power-off (SAVE shows WRITE PROTECTED), SAVE AS to another slot works. NO: nothing loads.",
-         "Stock 1.12 turns the machines it does not know (ANALOG 2, PLAITS, TB-303 ...) into FM TONE when it loads a Wishes sound. With Multitone stage 1, a sound keeps its machine when it is saved, as long as you did not edit it.",
-         "A project last saved by an older Wishes that did not mark its projects yet (before 2026-11-26), or a single Wishes sound, opens without a question; the untouched sounds still keep their machine at a save."] },
-  { t: "Format guard", g: "Multitone", keys: ["YES", "NO"], combo: "power on, when stock is about to format the +Drive",
-    li: ["Stage 1 asks first: FORMAT lets stock format, NO leaves the +Drive untouched and stock goes on without it. 60 s without an answer is NO; the last row counts the seconds down.",
-         "Keys held at power-on do not count; let go of them first.",
-         "To see it without risk: hold STOP and NO at power-on; it shows FORMAT GUARD TEST and YES acts as NO."] },
+  { t: "CUE mode", g: "USB & cue", combo: "double tap and hold " + k("FUNC"),
+    li: ["Active with jank, Optimist, USB audio 4 outputs and Overbridge. <a href=\"cue.html\">Cue page</a>."] },
   // -- settings and start-up
-  { t: "ERASE THIS FIRMWARE'S DATA", g: "Settings", keys: ["YES", "RIGHT", "NO"], combo: "sample browser, on +DRIVE: " + k("▶"),
-    li: ["Erases what Wishes stored on the +Drive: PROJECT RAM (the samples loaded into projects), the projects' sample lists and RAM banks, the inserts, the microtuning and PERFORM records, every sound's Wishes settings (FILTER 2, routes ...), Wishes' settings (DIRECT JUMP) and the cached DSP program.",
-         "It never erases the +Drive samples (the library is shared by every firmware), another firmware or its data, or Elektron's own data (projects, presets). The samples are erased from the web manager: Erase, ERASE SAMPLES.",
-         "▶, then YES on ERASE DATA, YES (the screen asks ERASE WISHES' DATA? +DRIVE SAMPLES AND OTHER FIRMWARES STAY), YES (ARE YOU SURE?). NO or ◀ cancels. Restart the Digitone afterwards: Wishes comes up as on a fresh install, with the +Drive samples still there."] },
-  { t: "Firmware list", g: "Settings", keys: ["PLAY", "UP", "DOWN", "YES", "NO"], combo: "power on, hold " + k("PLAY"),
-    li: ["With Multitone: PLAY held at power-on shows the FIRMWARE list before anything starts; let go of PLAY to use it.",
-         "▲▼ move. YES on a firmware starts it at once and remembers it for the next power-ons. YES on 1.12 + MULTITONE (the last row) goes back to Elektron's OS 1.12. The remembered one is marked *.",
-         "NO, or 60 s without a key: nothing changes, the remembered firmware starts. STOP held at power-on always starts 1.12 + MULTITONE."] },
-  { t: "Recovery", g: "Settings", keys: ["STOP"], combo: "power on, hold " + k("STOP"),
-    li: ["With Multitone: STOP held at power-on always starts 1.12 + MULTITONE, and a firmware that fails to start twice is dropped for 1.12 by itself.",
-         "Wishes 1.0 flashed as the OS (no Multitone): there is no SAFE MODE any more, STOP at power-on starts nothing special. From 1.1.0, Wishes runs only from a Multitone slot."] },
+  { t: "Firmware list", g: "Settings", combo: "hold " + k("PLAY") + " at power on",
+    li: [] },
+  { t: "Recovery", g: "Settings", combo: "hold " + k("STOP") + " at power on",
+    li: [] },
 ];
 
 // the version: the newest release the site publishes (wishes/wishes.json, as the builder reads it); none: no version
@@ -304,7 +120,7 @@ for (const c of CARDS) {
   const el = document.createElement("article");
   el.className = "card";
   el.dataset.g = c.g;
-  el.innerHTML = `<h2>${c.t} <span class="tag">${c.g}</span></h2>${panel(c.keys)}<div class="row combo">${c.combo}</div><ul>${c.li.map(x => `<li>${x}</li>`).join("")}</ul>`;
+  el.innerHTML = `<h2>${c.t} <span class="tag">${c.g}</span></h2><div class="row combo">${c.combo}</div>${c.li.length ? `<ul>${c.li.map(x => `<li>${x}</li>`).join("")}</ul>` : ""}`;
   box.appendChild(el);
 }
 const groups = ["All", ...new Set(CARDS.map(c => c.g))];

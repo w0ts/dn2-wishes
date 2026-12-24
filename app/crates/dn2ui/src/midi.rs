@@ -15,12 +15,15 @@
 //! - 53 PLAY (`Cmd::Play`, `play_live`): the computer keyboard's note on / off on the DN2's active track, under the same
 //!   lease (stock's [TRIG] key path; the DN2 ends every note PLAY started when live control ends).
 //! - Command 90 WISHES EDIT (`Cmd::Wedit`, `wedit_io`): READ a track, SET one item (coalesced), the NOTICES lease.
+//! - A Launchpad (`launchpads`, the app only) sends its live-control requests through this port (`Midi::tap`).
 //!   Nothing else is ever sent over MIDI from the GUI.
 
 use crate::livectl::{LiveCmd, LiveDriver, LiveView};
 use obclient::Link;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
+use wishmidi::tap::Tap;
 use wishmidi::{exchange_usb_mode_reopening, fetch_record, record, Decoded, Error, LiveWire, Reopen, Seq, UsbModeKeeper, UsbModeRequest, UsbModeWire, Wire, WishesLink};
 
 pub enum Cmd {
@@ -54,6 +57,8 @@ pub struct Midi {
     pub rx: Receiver<Evt>,
     /// The UI's side of command 90 (): the latest READs, the pending tickets, the kit poller's hook.
     pub wedit: crate::wedit_io::WeditClient,
+    /// The Launchpad's end of the port.
+    pub tap: Arc<Tap>,
     /// The worker, joined on drop so that its SWITCH BACK (bounded to about 5 s) finishes before the app exits.
     worker: Option<std::thread::JoinHandle<()>>,
 }
@@ -64,13 +69,15 @@ impl Midi {
         let (wtx, rx) = channel::<Evt>();
         let wedit = crate::wedit_io::WeditClient::new();
         let wedit_worker = crate::wedit_io::WeditWorker::new(&wedit);
-        let worker = std::thread::spawn(move || worker(wrx, wtx, ctx, wedit_worker));
-        Midi { tx, rx, wedit, worker: Some(worker) }
+        let tap = Arc::<Tap>::default();
+        let port = Arc::clone(&tap);
+        let worker = std::thread::spawn(move || worker(wrx, wtx, ctx, wedit_worker, &port));
+        Midi { tx, rx, wedit, tap, worker: Some(worker) }
     }
 
     /// No MIDI at all: nothing is opened and what is sent goes nowhere (`App::offline`).
     pub fn off() -> Midi {
-        Midi { tx: channel().0, rx: channel().1, wedit: crate::wedit_io::WeditClient::new(), worker: None }
+        Midi { tx: channel().0, rx: channel().1, wedit: crate::wedit_io::WeditClient::new(), tap: Arc::default(), worker: None }
     }
 
     pub fn send(&self, c: Cmd) {
@@ -179,7 +186,26 @@ impl KeeperDriver {
     }
 }
 
-fn worker(rx: Receiver<Cmd>, tx: Sender<Evt>, ctx: egui::Context, mut wedit: crate::wedit_io::WeditWorker) {
+/// A Launchpad plays and the DN2 was not heard for this long: the port is looked at again.
+const LAUNCHPAD_SILENCE: Duration = Duration::from_secs(5);
+
+/// The port as the Launchpad needs it: shared with it after every open, and opened again when it went dead under it
+/// (the DN2 re-enumerates with each USB mode).
+fn serve_launchpad(link: &mut Option<WishesLink>, tap: &Arc<Tap>) {
+    if !tap.wanted() {
+        return;
+    }
+    // a Launchpad plugged in later shows only once this thread (the first with a MIDI client) takes the news
+    wishmidi::platform::deliver_setup_changes();
+    if tap.silent(LAUNCHPAD_SILENCE) && open(link).and_then(|l| l.ensure_current()).is_err() {
+        *link = None;
+    }
+    if let Some(l) = link {
+        l.share(tap);
+    }
+}
+
+fn worker(rx: Receiver<Cmd>, tx: Sender<Evt>, ctx: egui::Context, mut wedit: crate::wedit_io::WeditWorker, tap: &Arc<Tap>) {
     let mut link: Option<WishesLink> = None;
     let mut seq = Seq::new();
     let mut keeper: Option<KeeperDriver> = None;
@@ -278,6 +304,7 @@ fn worker(rx: Receiver<Cmd>, tx: Sender<Evt>, ctx: egui::Context, mut wedit: cra
         }
         presets.tick(&mut link, &mut live, &ctx);
         wedit.tick(&mut link, &ctx);
+        serve_launchpad(&mut link, tap);
         if live.is_on() {
             if let Some(l) = link.as_mut() {
                 live.tick(l, Instant::now());

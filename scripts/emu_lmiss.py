@@ -61,7 +61,7 @@ SLOT0_SECTOR, SLOT_SECTORS, SECTOR = 0x58000, 0x8000, 512                # drive
 END_MARK_AT, CUT_AT = 12_890_112, 0x10000               # a stored image: its last word, the end mark; where the cut is
 NAME_IN_IMAGE, NAME_IN_PROJECT, NAME_LEN = 8, 12, 16
 DATA_OF = 40                                            # the project's virtual call that gives its data (0x40042C30)
-WT_FX1, WT_GENIE, WT_INSG = 0x0016, 0x0019, 0x001A       # csrc/wishes/wish.h
+WT_FX1, WT_GENIE, WT_INSG, WT_INS = 0x0016, 0x0019, 0x001A, 0x001C       # csrc/wishes/wish.h
 K_YES, K_UP, K_NO, K_DOWN = 10, 11, 12, 14
 LM_TEXT, LM_MAX = 21, 16
 
@@ -213,6 +213,9 @@ def main() -> int:
     c.poke(sound(1) + TYPE_AT, bytes([dead]))
     c.poke(lay["ins_sel"] + 2 * 2, bytes([D.RECT]))
     put_field(2, WT_INSG, bytes([1, 1, 0, D.RECT]) + b"WISHES".ljust(8, b"\0") + b"RECT".ljust(5, b"\0"))
+    # (2026-12-23) since the inserts travel with the sound (csrc/inserts/snd.c), a LOAD sets the track's inserts from its
+    # sound's WT_INS (none: both OFF): track 3's sound carries RECT in its INSERT 1, version 1, MIX 127, the rest 0
+    put_field(2, WT_INS, bytes([1, D.RECT, 127]) + bytes(14))
     put_field(3, WT_FX1, bytes([0, D.FLNG, 0]))             # (fxs.c: the pick is the sound's field)
     c.poke(sound(4) + TYPE_AT, bytes([58]))
     c.poke(sound(5) + TYPE_AT, bytes([41]))                 # (2026-12-18) RIFT's types: named by the base, no record

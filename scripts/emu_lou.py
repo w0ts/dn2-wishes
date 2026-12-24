@@ -489,6 +489,17 @@ def isr_checks(cx, checks, out, put, set_type, set_ins, set_fxs, run_periods, se
     the same periods with none (smp_lamps_units 0: load on use does nothing); the worst period's difference must stay under
     LOU_ISR_MAX in every case, and the plans must still be made (in the UI pass, lou_poll)"""
     pc = cx["period_count"]
+    # (2026-12-23) the session's first SPI frame push (csrc/stocklink skl_fill's one-time lay, ~5,450 instructions) before
+    # anything is measured: it had landed in an "on" window and was counted as load on use's
+    from dnfw.mods import waverider as W        # noqa: PLC0415
+    pushes = W.SPEC["layout"]["skl_pushes"]
+    for k in range(4001):
+        if struct.unpack(">I", bytes(cx["machine"].read(pushes, 4)))[0]:
+            break
+        if k == 4000:
+            raise RuntimeError("louisr: no SPI frame push in 4,000 periods (skl_pushes 0)")
+        run_periods(1)
+    run_periods(8)
 
     def measure(n: int) -> tuple[list[int], list[int]]:
         isr, ui = [], []
@@ -515,27 +526,41 @@ def isr_checks(cx, checks, out, put, set_type, set_ins, set_fxs, run_periods, se
         rows.append({"case": name, "live": live, "isr_on_max": max(on), "isr_off_max": max(off),
                      "excess": max(on) - max(off), "worst_pair": max(a - b for a, b in zip(on, off)),
                      "ui_max": max(ui)})
-    # a change in flight: requests made and sent while measured (every genie off, then all back on)
-    reqs0 = long("lou_reqs")
-    set_type(0, 5)
-    set_ins(1, 0, 0)
-    set_fxs(2, 0, 0)
-    set_ins(4, 0, 0)
-    on, ui = measure(ISR_PERIODS)
-    set_ins(1, 0, D.RECT)
-    set_fxs(2, 0, D.FLNG)
-    set_type(0, 58)
-    on2, ui2 = measure(ISR_PERIODS)
-    made = long("lou_reqs") - reqs0
-    put("smp_lamps_units", 0)
-    off, _ = measure(2 * ISR_PERIODS)
-    put("smp_lamps_units", n_units)
-    rows.append({"case": "changes in flight", "live": bin(long("lou_live")).count("1") - n_fill, "isr_on_max": max(on + on2),
-                 "isr_off_max": max(off), "excess": max(on + on2) - max(off), "requests": made, "ui_max": max(ui + ui2)})
+    # a change in flight: requests made and sent while measured (every genie off, then all back on). (2026-12-23) "off" is
+    # the same changes from the same start with smp_lamps_units 0, not a settled scene after them
+    def in_flight(units: int) -> tuple[list[int], list[int], int, int]:
+        set_ins(4, 0, D.FILT)                   # the start: the last case's scene, settled
+        set_type(0, 58)
+        set_ins(1, 0, D.RECT)
+        set_fxs(2, 0, D.FLNG)
+        run_periods(80)
+        put("smp_lamps_units", units)
+        reqs0 = long("lou_reqs")
+        set_type(0, 5)
+        set_ins(1, 0, 0)
+        set_fxs(2, 0, 0)
+        set_ins(4, 0, 0)
+        on, ui = measure(ISR_PERIODS)
+        set_ins(1, 0, D.RECT)
+        set_fxs(2, 0, D.FLNG)
+        set_type(0, 58)
+        on2, ui2 = measure(ISR_PERIODS)
+        live = bin(long("lou_live")).count("1") - n_fill
+        made = long("lou_reqs") - reqs0
+        put("smp_lamps_units", n_units)
+        return on + on2, ui + ui2, made, live
+
+    on, ui, made, live = in_flight(n_units)
+    off, _, _, _ = in_flight(0)
+    rows.append({"case": "changes in flight", "live": live, "isr_on_max": max(on), "isr_off_max": max(off),
+                 "excess": max(on) - max(off), "worst_pair": max(a - b for a, b in zip(on, off)), "requests": made,
+                 "ui_max": max(ui)})
     out["isr"] = rows
     for r in rows:
         checks[f"louisr {r['case']}: the interrupt's worst period with load on use <= {LOU_ISR_MAX} instructions over "
                f"the same scene without it (measured {r['excess']:+,})"] = r["excess"] <= LOU_ISR_MAX
+        checks[f"louisr {r['case']}: no period with load on use runs more than {LOU_ISR_MAX} instructions over the same "
+               f"period without it (measured {r['worst_pair']:+,})"] = r["worst_pair"] <= LOU_ISR_MAX
     checks["louisr: 0, 1, 2, 3 LIVE reached as set (the plans made and served)"] = (
         [r["live"] for r in rows[:4]] == [0, 1, 2, 3] and rows[4]["live"] == 3)
     checks["louisr: the changes in flight made their requests (planned in the UI pass)"] = made >= 2 and rows[5]["live"] == 3

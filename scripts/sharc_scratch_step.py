@@ -172,12 +172,23 @@ def _one(M5, init, frames, fill, infos, clocked: bool) -> dict:
             "left": left, "model": M5.smp_exact(rr), "cursors": cursors, "top": top[0]}
 
 
+KIT_GONE = ("PLAITS", "DRUM")              # the machines no kit with RIFT plays (their room was RIFT's until 2026-12-23)
+
+
+def room_of(mnm: tuple[str, ...]) -> tuple[str, ...]:
+    """the units a kit's image leaves out: every engine of the lamps that it does not play (the planner's: no one wants them);
+    MACHINEDRUM plays too"""
+    import sharc_rift_step as S
+    from dnfw.waverider import syngenie as SG
+    return tuple(n for n in S.MAKE_ROOM_BESIDE if SG.machine(n) not in mnm)
+
+
 def kits() -> list[tuple[str, tuple[str, ...], str | None, bool, bool]]:
     """(name, the Monomachine machines, RIFT's machine or none, the clock fed, the sample voices at their top steps)"""
     import sharc_rift_step as S
     from dnfw.mnm import machines as MM
     from dnfw.waverider import loader as LD
-    rift, gone = list(LD.RIFT_UNITS), [n for n in MM.NAMES if n in S.MAKE_ROOM_BESIDE]
+    rift, gone = list(LD.RIFT_UNITS), [n for n in MM.NAMES if n in KIT_GONE]
     here = [n for n in MM.NAMES if n not in gone]
     turn = [tuple(here[(5 * k + j) % len(here)] for j in MN) for k in range(max(len(rift), -(-len(here) // 5)))]
     out = [(f"{e.lower()} beside {' '.join(turn[k])}", turn[k], e, False, False) for k, e in enumerate(rift)]
@@ -202,9 +213,10 @@ def run(M5, snap, m2mach, m5img, sound, machines, part: str) -> dict:
     for name, mnm, engine, clocked, high in todo:
         img, infos = m5img, {}
         if engine:
-            stream, infos, _ret = S.build(m5img.stream, (engine,), S.MAKE_ROOM_BESIDE, engine == "FASCIA")   # (MACHINEDRUM plays too)
+            stream, infos, _ret = S.build(m5img.stream, (engine,), room_of(mnm), engine == "FASCIA")
             img = copy.copy(m5img)
             img.stream, img.memory = stream, m5img.memory.__class__.from_stream(stream)
+        S.memmap_objects(infos, room_of(mnm) if engine else ())   # (the recorder's objects as this image holds them)
         frames = _frames(M5, sound, machines, mnm, engine, STRIKES, high)
         got = {}
         for what, fill in _fills().items():

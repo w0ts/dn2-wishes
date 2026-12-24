@@ -34,6 +34,7 @@ Every flash, every version:
 
 | version | date | adds | download | gated |
 |---|---|---|---|---|
+| v2.0.0 | 2026-12-24 | **Wishes 2.0.0** (a Multitone guest on OS 1.12: genies and lamps, 9 lamps from the installer page, more machines than fit before, RIFT's ten machines, RECT/FLNG/FILT back, the Wishes app and plugin for Overbridge, BOOST on the send reverb, PERFORM back, upstream to v1.15; known issues: a FLEX take plays about 4 ms early, LIGATURE beside MACHINEDRUM can cost more than it reserves) | `builds/v2.0.0/` | yes |
 | v1.1.1 | 2026-12-19 | **Wishes 1.1.1** (a Multitone guest on OS 1.12: the Wishes link saved again, so matrix routes and a converted LFO's DEP survive a save; PARA's hanging, missing and released notes; NEW PROJECT and the clears start empty; a held note comes back after VOL 0; FDN8 back to the stock reverb clean; the double PRESET press; the boot project question as a list; upstream to v1.06, PERFORM off as upstream; known issue: a FLEX take plays about 5 ms early; tested on the DN2) | `builds/v1.1.1/` | yes |
 | v1.1.0 | 2026-12-16 | **Wishes 1.1.0** (a Multitone guest on OS 1.12, never flashed as the OS: the send-FX crash fix, double STOP mutes our inserts, FILTER 2 and sample-identity fixes, upstream to v1.01; known issue: a FLEX take plays about 5 ms early; pending DN2 test) | `builds/v1.1.0/` | yes |
 | v0.85 | 2026-12-04 | **Truepitch** (previews in the +DRIVE browser and the slice editor at the sample's own pitch, not a little sharp for 44.1 kHz samples; a quicker +DRIVE browser) | `builds/v0.85-TRUEPITCH/` | yes |
@@ -126,6 +127,54 @@ Every flash, every version:
 | v0.3 | 2026-10-11 | Waverider W2: all page-1 controls, built-in scanner, its names in the LFO lists | `builds/v0.3-Waverider-W2/` | yes |
 | v0.2 | 2026-10-11 | Waverider W5: 11 tables, POS glide, display that follows the sound | none (superseded) | before the gate |
 | v0.1 | 2026-10-06 | Waverider: a wavetable machine in MACHINE SEL | none (superseded) | before the gate |
+
+---
+
+## v2.0.0 — Wishes 2.0.0 (a Multitone guest on OS 1.12)
+
+`DN2mod_v2.0.0_OS1.12.syx` (the gated file `DN2wishes_v2.0.0_rel20_d553387d.syx`, renamed: the sha256 is unchanged)
+sha256 `4d76a8bcfb1afa29242a128257451210da6cd75cf788151d0a227702e8810cef`
+Gate: CLEARED TO FLASH, 2026-12-24 (06:10 UTC), the full `ship_gate.py` on this exact file, 241 gates.
+Source: build commit d553387d (claude/release-2.0).
+Builder page: `wishes/v2.0.0` (code zip 4ac2114d; the zip alone rebuilds this file) with its 9 lamps: WISHES SYNTH,
+DN2MK2 FM+, MACHINEDRUM, WISHES INS, WISHES FX, RIFT 1, RIFT 2, DIGIKIT, TERRAIN (lamp ABI 1.0).
+
+A Multitone guest on OS 1.12, as 1.1.x: never flashed as the OS. Install it from the builder page (Install Wishes: the
+slot, PICK, the restart, then the lamps, the restart and their check, by itself) or the Multitone Manager. If it fails to
+boot twice, stock boots; STOP held at power-on always gives stock. The flash steps at the top of this file do not apply.
+
+Adds, since 1.1.1: **genies and lamps** (our machines, filters, inserts and effects are genies packed in lamps on the
++Drive; the DSP holds only the genies the tracks use; machine numbers above 63; 32 lamps at once; MACHINE SEL lists the
+lamps on the left, FUNC + UP / DOWN jumps a lamp); **RIFT's ten machines** (De-Pattern's DN2-Rift, lamps RIFT 1 and
+RIFT 2); **RECT, FLNG and FILT** back as insert genies; **the Wishes app and plugin for Overbridge** (attached to the
+release, no firmware in them); **BOOST** on the send reverb (knob H, 0 to 12 dB); upstream v1.12 to v1.15 (quiet stock
+voices cost nothing until their next note, GRID's 64th cell, **PERFORM back** with its MODULATION SETUP crash fixed);
+[TRK] red while TRK SELECT is SILENT; PARA chords drive the inserts 3 dB less a doubling; SOLO from a Launchpad or a
+host refused; POOL FULL / NO ROOM / FULL notices; MACHINE SEL's star on machines that cannot play 16 voices; a missing
+lamp asked after LOAD; the system meter shows DSP RAM and LAMPS; about 3 % less of the CPU. Full list: `CHANGELOG.md`,
+`releases/v2.0.0.md`.
+
+Tested on the DN2 (2026-12-24): a clean install from the builder page, from stock 1.12 + Multitone with no lamps:
+Wishes into its slot, PICK, the page's restart, the 9 lamps sent and all accepted, with no error and no hands needed.
+
+**Tests**
+1. Builder page, Install Wishes, from a DN2 without Wishes: the page writes the slot, picks it, restarts the DN2 by
+   itself, sends the lamps, restarts again and shows all 9 accepted (no "switch off and on").
+2. MACHINE SEL: the lamps on the left, their machines on the right; FUNC + UP / DOWN jumps a lamp; a RIFT machine plays.
+3. A project saved with a lamp machine: power off and on, LOAD it: it plays the same.
+4. Reverb page, knob H: BOOST 0 to 12 dB, the reverb louder at each step; saved with the kit.
+5. [MOD] + [FX]: PERFORM opens; a macro moves its parameters.
+6. Install the lamps again from the page: the old ones are deleted first, all 9 accepted once (no duplicates).
+
+**Known issues**
+- Feature step `flexlag` (known issue, the User's OK): a FLEX take plays back about 4 ms early (measured 3.7 ms).
+- LIGATURE beside MACHINEDRUM can cost more DSP than it reserves (64,538 against 53,000 in the gate's RIFT room
+  check), so a very busy frame can run late (fixed in 2.0.1).
+- FASCIA's heaviest sounds play one voice; a sound whose record is missing on the +Drive cannot take a lamp's machine;
+  the system meter is not drawn at 100 % CPU; BOOST jumps between steps; the Windows app and plugin are not signed.
+- RESTART is dropped without a word if the DN2 is busy at that instant (found by reading the code, never seen on the
+  DN2); the page then asks for off and on. A lamp of an id already installed is stored twice when sent by a tool that
+  does not delete first (the builder page does). Both for 2.0.1.
 
 ---
 

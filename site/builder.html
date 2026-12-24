@@ -95,7 +95,7 @@ ol.phases li[hidden] { display: none; }
     <div id="mtInstall"></div>
     <div id="mtInstallFlash"></div>
     <div class="row"><button id="iGo" type="button" disabled>Install Wishes</button><button id="iLampsGo" type="button" class="quiet" hidden disabled title="the lamps of this release, into the DN2 that already runs it">Install the lamps</button></div>
-    <div id="iChoose" hidden><p class="note">The lamps of this release (each adds machines, inserts or FX). Untick any you do not want; they can be installed later with Install the lamps.</p><ul id="iChooseList" class="note"></ul><div class="row"><button id="iChooseGo" type="button">Install the lamps ticked</button><button id="iChooseNo" type="button" class="quiet">Not now</button></div></div>
+    <div id="iChoose" hidden><p class="note">Lamps add machines, inserts and effects to Wishes. Untick any you do not want: Install the lamps adds them later.</p><ul id="iChooseList"></ul><details id="iChooseCredits" class="note" hidden><summary>Credits and licences</summary><div></div></details><div class="row"><button id="iChooseGo" type="button">Install the lamps ticked</button><button id="iChooseNo" type="button" class="quiet">Not now</button></div></div>
     <ul id="iLamps" class="note" hidden></ul>
     <div id="iLampNotes" class="note" hidden></div>
     <pre id="iLog" class="log"></pre>
@@ -347,9 +347,9 @@ function iLampRows(rows, notes) {
   const ul = $("#iLamps");
   ul.replaceChildren(...rows.map((r) => { const li = document.createElement("li"); li.textContent = `${r.name}: ${r.text}`; li.className = r.ok ? "" : "bad"; return li; }));
   ul.hidden = !rows.length;
-  const n = $("#iLampNotes");
-  n.replaceChildren(...notes.map((x) => { const p = document.createElement("p"); p.textContent = `${x.name}: ${x.notes || ""}`; return p; }));
-  n.hidden = !notes.length;
+  const n = $("#iLampNotes"), withNotes = notes.filter((x) => x.notes);      // only lamps that carry a licence notice
+  n.replaceChildren(...withNotes.map((x) => { const p = document.createElement("p"); p.textContent = `${x.name}: ${x.notes}`; return p; }));
+  n.hidden = !withNotes.length;
 }
 // the checklist (plugins.md 12, Q7: the lamps are offered, the user can decline): every lamp ticked; resolves with the
 // ids ticked, or null on Not now
@@ -357,11 +357,20 @@ function iChoose(lamps) {
   const box = $("#iChoose"), ul = $("#iChooseList");
   ul.replaceChildren(...lamps.map((l) => {
     const li = document.createElement("li"), lab = document.createElement("label"), cb = document.createElement("input");
+    const name = document.createElement("b"), adds = document.createElement("span");
     cb.type = "checkbox"; cb.checked = true; cb.value = l.id;
-    lab.append(cb, ` ${l.name}${l.info && l.info.notes ? ` · ${l.info.notes}` : ""}`);
+    name.textContent = l.name;
+    adds.textContent = (l.info && l.info.adds) || "";
+    lab.append(cb, name, adds);
     li.append(lab);
     return li;
   }));
+  // the licences and sources, out of the way: one line each under a closed "Credits"
+  const credits = $("#iChooseCredits"), withNotes = lamps.filter((l) => l.info && l.info.notes);
+  credits.querySelector("div").replaceChildren(...withNotes.map((l) => {
+    const p = document.createElement("p"); p.textContent = `${l.name}: ${l.info.notes}`; return p;
+  }));
+  credits.hidden = !withNotes.length;
   box.hidden = false;
   iBar("Lamps", 0, 0, "Choose the lamps to install, or Not now.");
   return new Promise((done) => {

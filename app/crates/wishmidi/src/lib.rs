@@ -18,6 +18,9 @@
 //! Total Recall's two questions (BUILDINFO 33, command 90 op 3) and the lamps' (LAMPS STATUS 84 op 0, 3) are a fifth type, `recall::RecallRequest`, sent only
 //! through `recall::RecallWire`.
 //!
+//! A Launchpad's requests (`tap::allowed`: live control only, numbered in its own range) go through `tap::Tap`, the one
+//! other way out of the port.
+//!
 //! Layers: `frame` (pack7, the header), `request` (the allow-list), `record` (decoders, on `obclient::wishes`),
 //! `link` (the port, the GET loop, a `Wire` trait the tests simulate), `platform` (CoreMIDI run-loop spin so a
 //! long-running process sees the DN2's port after its USB re-enumeration; `WishesLink::reopen`).
@@ -36,6 +39,7 @@ pub mod record;
 pub mod request;
 pub mod storage;
 pub mod storage_read;
+pub mod tap;
 pub mod usbmode;
 pub mod wedit;
 

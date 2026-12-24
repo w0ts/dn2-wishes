@@ -773,6 +773,12 @@ def host_program() -> str:
     p.emit_subs()
     p.raw(".wr_xdly..end:")
     p.raw("      .type wr_xdly.,STT_FUNC;")
+    # (2026-12-23) the send reverb's BOOST after XDLY's code, in this span's free room (FDN8's own span is full):
+    # dnfw.fdn8.boost. Appended last, so no label above moves
+    from ..fdn8 import boost as _BOOST
+    from ..waverider import dsp as _DSP
+    for line in _BOOST.asm_lines(_DSP.FDN8_SW):
+        p.raw(line)
     return _FLOW.fold_text(p.text())
 
 

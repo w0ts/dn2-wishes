@@ -95,6 +95,7 @@ EXTRA = {
     "setuprows": ("setuprows", True, 600, 6.5, 1),
     "lfo4page": ("lfo4page", True, 900, 4.5, 1),
     "updown": ("updown", True, 600, 4.5, 1),
+    "boostui": ("boostui", True, 600, 4.5, 1),
     "knobnotch": ("knobnotch", True, 600, 4.5, 1),
     "mixmeter": ("mixmeter", True, 600, 4.5, 1),
     "meter": ("meter", True, 40, 4.5, 1),

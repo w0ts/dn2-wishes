@@ -84,6 +84,9 @@ pub struct App {
     reread_at: Option<Instant>,
     lamps: crate::lamps_poll::LampsPoll,
     monitor: Option<Monitor>,
+    /// Before `midi`: dropped first, while the port is still open.
+    #[cfg(feature = "launchpad")]
+    pads: crate::launchpads::Pads,
     midi: Midi,
     /// The dn2-wishes cells' editing (command 90): READs shown, the user's values while a SET is pending, the notice.
     wedit_ui: crate::wedit_ui::WeditUi,
@@ -191,6 +194,10 @@ impl App {
         if !app.host.is_window() {
             return app; // the host (or the app the editor is in) plays the sound; the USB mode is the app's business
         }
+        #[cfg(feature = "launchpad")]
+        {
+            app.pads = crate::launchpads::Pads::new(&app.midi.tap, &app.settings.launchpad);
+        }
         // the saved options: the app's output level, the monitor and the auto USB-mode switch as they were
         app.mix.set_master(master_gain(app.master));
         if app.settings.monitor {
@@ -237,6 +244,8 @@ impl App {
             reread_at: None,
             lamps: Default::default(),
             monitor: None,
+            #[cfg(feature = "launchpad")]
+            pads: crate::launchpads::Pads::off(),
             midi,
             wedit_ui: crate::wedit_ui::WeditUi::new(),
             mx_listed: None,
@@ -333,6 +342,12 @@ impl App {
                 // a machine type changed on the DN2: read the kit again, the pages are rebuilt when it arrives
                 if reread {
                     let _ = c.transport.request_kit();
+                }
+                #[cfg(feature = "launchpad")]
+                {
+                    // the masks are read once the DN2 answered live control: it runs Wishes
+                    let wishes = matches!(self.link, Link::Up(_)) && self.live.seq_mute.is_some();
+                    self.pads.tick(wishes);
                 }
                 self.wishes_tick(Instant::now());
             }
@@ -600,6 +615,10 @@ impl App {
         self.settings.auto_usb = self.auto_usb;
         self.settings.master = self.master;
         self.settings.view = self.selected;
+        #[cfg(feature = "launchpad")]
+        {
+            self.settings.launchpad = self.pads.saved();
+        }
         let (inner, outer, minimized, full) = self.ctx.input(|i| {
             let v = i.viewport();
             (v.inner_rect, v.outer_rect, v.minimized.unwrap_or(false), v.fullscreen.unwrap_or(false))

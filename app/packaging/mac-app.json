@@ -1,0 +1,104 @@
+{
+  "name": "Wishes",
+  "app": "Wishes.app",
+  "file": "Wishes-{version}-macos-arm64",
+  "dmg": {
+    "accent": "#e8467c",
+    "icon": "Wishes.icns",
+    "title": "Wishes",
+    "hint": "Drag Wishes into Applications. Drop the plug-ins your host uses onto their folders.",
+    "width": 660,
+    "height": 730,
+    "iconSize": 80,
+    "items": [
+      {
+        "name": "Wishes.app",
+        "x": 170,
+        "y": 150
+      },
+      {
+        "name": "Applications",
+        "link": "/Applications",
+        "x": 490,
+        "y": 150
+      },
+      {
+        "name": "Wishes.vst3",
+        "x": 170,
+        "y": 330
+      },
+      {
+        "name": "VST3",
+        "link": "/Library/Audio/Plug-Ins/VST3",
+        "x": 490,
+        "y": 330
+      },
+      {
+        "name": "Wishes.component",
+        "x": 170,
+        "y": 440
+      },
+      {
+        "name": "Components",
+        "link": "/Library/Audio/Plug-Ins/Components",
+        "x": 490,
+        "y": 440
+      },
+      {
+        "name": "Wishes.clap",
+        "x": 170,
+        "y": 550
+      },
+      {
+        "name": "CLAP",
+        "link": "/Library/Audio/Plug-Ins/CLAP",
+        "x": 490,
+        "y": 550
+      },
+      {
+        "name": "Open Plug-Ins folder.app",
+        "x": 110,
+        "y": 650
+      },
+      {
+        "name": "Read me.txt",
+        "x": 330,
+        "y": 650
+      },
+      {
+        "name": "Licences.txt",
+        "x": 550,
+        "y": 650
+      }
+    ],
+    "arrows": [
+      {
+        "from": 255,
+        "to": 405,
+        "y": 150
+      },
+      {
+        "from": 255,
+        "to": 405,
+        "y": 330
+      },
+      {
+        "from": 255,
+        "to": 405,
+        "y": 440
+      },
+      {
+        "from": 255,
+        "to": 405,
+        "y": 550
+      }
+    ],
+    "labels": [
+      {
+        "text": "Plug-ins: only the formats your host uses",
+        "x": 330,
+        "y": 245
+      }
+    ]
+  }
+}

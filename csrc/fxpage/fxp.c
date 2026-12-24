@@ -25,7 +25,16 @@
  * chr_set are its only readers and writer. Sent as the twelfth word (w[11]; 0 until sent: STOCK). The page
  * is known by stock drawing its DPTH cell (fxp_cell). With JUNO, DPTH is the MIX and SPD the MODE (I / II / I+II):
  * their values stay stock's, kit-stored; their labels are drawn over and their names and value texts swapped
- * (fxp_chorus_poll; stock 1.12's own pointers as constants, never saved at run time). */
+ * (fxp_chorus_poll; stock 1.12's own pointers as constants, never saved at run time).
+ *
+ * 2026-12-23 (the User: "i wish the reverb could be louder compared to the dry signal ... we have knob H that is not used";
+ * "0 +12db ... increments of 3db"; "reverb boost should just be a bitshift"): the Reverb page 1's empty place H (every
+ * TYPE) is BOOST, the send reverb's wet gain: 0, 3, 6, 9, 12 dB, shown as a dial and its dB. It is the KIT's wishes record (tag
+ * 0x0102, u8 step 1..4; no field: 0 dB, so every kit saved before plays as before), sent in the high byte of the Reverb
+ * engine's change word w[6] (the DSP's wr_rvboost, dnfw.fdn8.boost, does the gain). Its code and the code it touched
+ * (fxp_cell, fxp_chorus_poll) sit in the hot text's padding (FXP_G* sections, cpage.HOT):
+ * .text after the hot routines shorter, .rodata and .data unchanged, so .rodata / .data keep their cache
+ * sets (cpage.HOT rodata_at / data_at). chr_seen: 1 the Chorus page is up, 2 the Reverb page. */
 typedef unsigned int u32;
 typedef unsigned char u8;
 typedef signed char s8;
@@ -52,6 +61,16 @@ extern int wish_get(u32 item, u32 tag, u8 *out, u32 max);              /* csrc/w
 extern int wish_put(u32 item, u32 tag, const u8 *v, u32 vlen);
 extern volatile u32 wish_edits;
 #define CHR_PLACE 4                             /* E */
+#define REV_PRE   123u                          /* the Reverb page's PRE record: its cell drawn = that page is up */
+#define RVB_TAG   0x0102u                       /* the send reverb's BOOST in the kit's wishes record: u8 knob 1..127 */
+#define RVB_PLACE 7                             /* H */
+#define RVB_STEPS 5                             /* 0, 3, 6, 9, 12 dB (dnfw.fdn8.boost STEPS) */
+#define RVB_SHIFT 24                            /* the step's place in the change word w[6] (boost.SHIFT) */
+/* in the hot text's padding (cpage.HOT pins them): see the top */
+#define FXP_GA __attribute__((noinline, section(".text.fxp_ga")))
+#define FXP_GB __attribute__((noinline, section(".text.fxp_gb")))
+#define FXP_GC __attribute__((noinline, section(".text.fxp_gc")))
+#define FXP_GD __attribute__((noinline, section(".text.fxp_gd")))
 
 #include "../waverider/widgets.h"
 extern int smp_values_held(void);
@@ -75,12 +94,12 @@ static int want __attribute__((section(".data"))) = 0;  /* UP / DOWN from a page
                                                          * stock has drawn it (fxp_draw) */
 static int touched __attribute__((section(".data"))) = -1;
 static int inited __attribute__((section(".data"))) = 0;
-static int chr_seen __attribute__((section(".data"))) = 0;     /* stock drew the Chorus page this time */
+static int chr_seen __attribute__((section(".data"))) = 0;     /* stock drew the Chorus (1) / Reverb (2) page this time */
 static int chr_touched __attribute__((section(".data"))) = 0;
 static u32 chr_kit __attribute__((section(".data"))) = 0;       /* chr_get's cache: the kit and wish_edits it read */
 static u32 chr_ed __attribute__((section(".data"))) = 0xFFFFFFFFu;
 static u8 chr_val __attribute__((section(".data"))) = 0;
-static int chr_sent __attribute__((section(".data"))) = 0;     /* the TYPE the last words carried */
+static int chr_sent __attribute__((section(".data"))) = 0;     /* the TYPE | BOOST << 8 the last words carried */
 
 /* the playing kit's chorus TYPE (0 STOCK, 1 JUNO): read again only when the kit or a record changed */
 static int chr_get(void)
@@ -105,6 +124,21 @@ static void chr_set(int v)
         return;
     wish_put(kit, CHR_TAG, &t, v ? 1u : 0u);
     chr_ed = 0xFFFFFFFFu;                       /* read it back */
+}
+
+/* the playing kit's reverb BOOST knob, 0..127 (2026-12-23, the User: "the button moves too fast, it should move like other
+ * buttons": a knob turned through 0..127 like the inserts' TYPE, its five steps bands of it) */
+static FXP_GB int rvb_pos(void)
+{
+    u8 s = 0;
+    u32 kit = CHR_KIT;
+    return kit && wish_get(kit, RVB_TAG, &s, 1) == 1 && s < 128 ? s : 0;
+}
+
+/* the playing kit's reverb BOOST step, 0..4: the knob's band */
+static FXP_GB int rvb_get(void)
+{
+    return rvb_pos() * RVB_STEPS >> 7;
 }
 
 static const char *text(int page, int i, int v);
@@ -223,6 +257,14 @@ static void width(u32 *w, int k, int def, u32 c)
     }
 }
 
+/* the Reverb engine's change word w[6]: the change count (the DSP reads 0 as nothing received, so never 0) with the BOOST
+ * step in its high byte */
+static FXP_GA u32 rvb_w6(void)
+{
+    u32 g = fxp_gen & 0x00FFFFFFu;
+    return (g ? g : 1u) | (u32)rvb_get() << RVB_SHIFT;
+}
+
 void fxp_words(u32 *w)
 {
     init();
@@ -236,12 +278,12 @@ void fxp_words(u32 *w)
     int n = (int)d[4] - 64;                     /* (k - 64) x IN_K: 0 at the default */
     w[5] = n < 0 ? pack(mul(-n, XD_IN_K_Q), FXP_Q) | 0x80000000u : pack(mul(n, XD_IN_K_Q), FXP_Q);
     const u8 *r = fxp_v[1];                     /* the Reverb engine's: sd f wl wr (dnfw.fdn8.design.derive) */
-    w[6] = fxp_gen;
     w[7] = r[0] == FD_DF_DEF ? F_ONE : pack(mul(r[0], FD_DF_K_Q), FXP_Q);
     w[8] = r[2] == FD_FZ_DEF ? 0 : pack(mul(r[2], FD_FZ_K_Q), FXP_Q);
     width(w + 9, r[1], FD_WD_DEF, FD_WD_K_Q);
+    w[6] = rvb_w6();
     w[11] = (u32)chr_get();                     /* the chorus send's TYPE (dnfw.inserts.design.JS_TYPE) */
-    chr_sent = (int)w[11];
+    chr_sent = (int)(w[11] | w[6] >> RVB_SHIFT << 8);
 }
 
 /* page.c wr_poll, once a UI loop: with JUNO, records 105 / 106 named Mix / Mode, their values MIX % and I / II / I+II;
@@ -281,12 +323,12 @@ static void chr_mode(int v, char *b)
     put(b, m[(((v >> 8) & 0x7F) * 3) >> 7]);
 }
 
-void fxp_chorus_poll(void)
+FXP_GB void fxp_chorus_poll(void)
 {
     init();
     int j = chr_get();
-    if (j != chr_sent)
-        fxp_gen++;                              /* TYPE moved (turned, or another kit / record): the link sends */
+    if ((j | rvb_get() << 8) != chr_sent)
+        fxp_gen++;                              /* TYPE or BOOST moved (turned, or another kit / record): the link sends */
     if (j == chr_state)
         return;
     REC_FMT(CHR_DPTH) = (void *)chr_mix;
@@ -304,7 +346,7 @@ int fxp_active(void)
         for (int k = 0; k < 8; k++)
             if (fxp_v[g][k] != table(g + 1)[k].def)
                 return 1;
-    return chr_get();
+    return chr_get() | rvb_get();
 }
 
 /* page.c wr_screen: before stock draws */
@@ -315,10 +357,12 @@ void fxp_begin(void)
 }
 
 /* page.c wr_cell: stock drew cell ID (the Chorus page's DPTH: that page is up) */
-void fxp_cell(u32 id)
+FXP_GD void fxp_cell(u32 id)
 {
     if (id == CHR_DPTH)
         chr_seen = 1;
+    else if (id == REV_PRE)
+        chr_seen = 2;
 }
 
 int fxp_chorus_type(void)
@@ -391,6 +435,18 @@ void fxp_func_used(void)
     armed = 0;
 }
 
+/* a turn of D on the Reverb page 1's BOOST (H): the knob moved by D like any knob, held at 0 and 127; 0 removes the field,
+ * as a kit that never had one (its page 2 takes H first: fxp_pop) */
+static FXP_GC void rvb_turn(int d)
+{
+    u32 kit = CHR_KIT;
+    if (!kit)
+        return;
+    int s = rvb_pos() + d;
+    u8 v = (u8)(s < 0 ? 0 : s > 127 ? 127 : s);
+    wish_put(kit, RVB_TAG, &v, v ? 1u : 0u);
+}
+
 /* rec.c smp_ui_pop, after ins_pop: 1 when the item is ours (it is dropped) */
 int fxp_pop(u8 *it)
 {
@@ -431,7 +487,7 @@ int fxp_pop(u8 *it)
     }
     if (it[0] == IT_KNOB) {
         armed = 0;
-        if (chr_seen && code == CHR_PLACE + 1) {        /* the Chorus page's TYPE: a turn right JUNO, left STOCK */
+        if (chr_seen == 1 && code == CHR_PLACE + 1) {   /* the Chorus page's TYPE: a turn right JUNO, left STOCK */
             int v = (s8)it[8] > 0 ? 1 : (s8)it[8] < 0 ? 0 : chr_get();
             chr_set(v);
             chr_touched = 1;
@@ -440,6 +496,11 @@ int fxp_pop(u8 *it)
         }
         if (fxp_visible() && code >= 1 && code <= 8 && !(fxp_up == PAGE_DELAY && code == 1)) {
             turn((int)code, (s8)it[8]);
+            smp_overlay_dirty = 1;
+            return 1;
+        }
+        if (chr_seen == 2 && code == RVB_PLACE + 1) {   /* the Reverb page 1's BOOST (its page 2 took H above) */
+            rvb_turn((s8)it[8]);
             smp_overlay_dirty = 1;
             return 1;
         }
@@ -535,12 +596,31 @@ static void chorus_draw(void *c)
     }
 }
 
+/* the Reverb page 1's BOOST at H: a dial at the step, its dB as the label (stock's empty box there wiped first; the page
+ * dots' column, x 125..127, is left alone) */
+static FXP_GA void boost_draw(void *c)
+{
+    int s = rvb_get(), db = 3 * s, n = 0;
+    char v[5];
+    if (db >= 10)
+        v[n++] = '1';
+    v[n++] = (char)('0' + db % 10);
+    v[n++] = 'd';
+    v[n++] = 'B';
+    v[n] = 0;
+    fill(c, wg_x(RVB_PLACE) - 1, wg_y(RVB_PLACE), wg_x(RVB_PLACE) + 21, wg_y(RVB_PLACE) + 26, 0);
+    wg_knob(c, RVB_PLACE, (s * 127 + 2) / (RVB_STEPS - 1));
+    wg_label(c, RVB_PLACE, v);
+}
+
 /* page.c wr_screen, after stock's screen (and the other pages' dots) */
 void fxp_draw(void *c)
 {
     init();
-    if (chr_seen)
+    if (chr_seen == 1)
         chorus_draw(c);
+    else if (chr_seen && !fxp_visible())
+        boost_draw(c);                          /* (the Reverb page 1, every TYPE) */
     if (want && seen != fxp_up) {               /* stock stepped its page on UP / DOWN from a page 2: */
         if (seen == want)                       /* that page's page 2 (else: its TYPE was not ours after all) */
             fxp_up = seen;

@@ -12,9 +12,11 @@ use crate::request::{Request, CMD_GET};
 use crate::storage::{self, StorageRequest, StorageWire};
 use crate::usbmode::{self, UsbModeReply, UsbModeRequest};
 use crate::platform;
-use midir::{Ignore, MidiInput, MidiInputConnection, MidiInputPort, MidiOutput, MidiOutputConnection, MidiOutputPort};
+use midir::{Ignore, MidiInput, MidiInputConnection, MidiInputPort, MidiOutput, MidiOutputPort};
+use crate::tap::{Out, Tap};
 use obclient::wishes::Link;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 pub const DEFAULT_PORT: &str = "Elektron Digitone II";
@@ -98,7 +100,9 @@ pub const LIVE_TIMEOUT: Duration = Duration::from_millis(500);
 /// The DN2's MIDI port pair. Sends [`Request`]s (HELLO and GET) through [`Wire`], [`UsbModeRequest`]s only
 /// through [`WishesLink::usb_mode`], and [`LiveRequest`]s only through [`LiveWire`].
 pub struct WishesLink {
-    out: MidiOutputConnection,
+    out: Arc<Out>,
+    /// The Launchpad's end, once [`WishesLink::share`]d.
+    ear: Arc<Mutex<Option<Arc<Tap>>>>,
     // kept alive: the connection delivers the replies
     _input: MidiInputConnection<()>,
     rx: Receiver<Vec<u8>>,
@@ -198,6 +202,9 @@ impl WishesLink {
         let (tx, rx) = channel::<Vec<u8>>();
         // Replies are collected whole: a message may arrive in pieces; F0 starts one, F7 ends it.
         let mut acc: Vec<u8> = Vec::new();
+        let ear: Arc<Mutex<Option<Arc<Tap>>>> = Arc::default();
+        let tapped = Arc::clone(&ear);
+        let hear = move |m: &[u8]| tapped.lock().unwrap_or_else(PoisonError::into_inner).as_ref().is_some_and(|t| t.hear(m));
         let input = scan
             .midi_in
             .connect(
@@ -207,6 +214,7 @@ impl WishesLink {
                     // a message that starts with another status byte (clock, a note, a CC) is not part of a SysEx: a
                     // long reply (a +Drive listing, several KB) can have the DN2's clock between its pieces
                     if bytes.first().is_some_and(|b| *b >= 0x80 && *b != 0xF0 && *b != frame::EOX) {
+                        hear(bytes);
                         return;
                     }
                     if bytes.first() == Some(&0xF0) {
@@ -214,14 +222,17 @@ impl WishesLink {
                     }
                     acc.extend_from_slice(bytes);
                     if acc.last() == Some(&frame::EOX) {
-                        let _ = tx.send(std::mem::take(&mut acc));
+                        let msg = std::mem::take(&mut acc);
+                        if !hear(&msg) {
+                            let _ = tx.send(msg);
+                        }
                     }
                 },
                 (),
             )
             .map_err(|e| Error::Midi(e.to_string()))?;
         let out = scan.midi_out.connect(&scan.out_ports[io], "dn2app wishes out").map_err(|e| Error::Midi(e.to_string()))?;
-        Ok(Self { out, _input: input, rx, name, want: want.to_string(), out_id, in_id, pushes: Vec::new() })
+        Ok(Self { out: Out::new(out), ear, _input: input, rx, name, want: want.to_string(), out_id, in_id, pushes: Vec::new() })
     }
 
     /// Scan again and connect to the port that is there now, dropping the old connection. After the DN2's USB
@@ -243,6 +254,15 @@ impl WishesLink {
                 *self = Self::connect(scan, &self.want.clone())?;
                 Ok(true)
             }
+        }
+    }
+
+    /// The Launchpad sends and hears through this port from now on (called again after every open: `tap` moves here).
+    pub fn share(&self, tap: &Arc<Tap>) {
+        let mut ear = self.ear.lock().unwrap_or_else(PoisonError::into_inner);
+        if !ear.as_ref().is_some_and(|t| Arc::ptr_eq(t, tap)) {
+            tap.set_out(&self.out);
+            *ear = Some(Arc::clone(tap));
         }
     }
 
@@ -453,7 +473,8 @@ pub fn exchange_usb_mode_reopening<W: UsbModeWire + Reopen>(w: &mut W, req: &Usb
 
 /// A sequence number counter, away from the other clients' ranges (travel.py starts at 0x700, dn2tools at 0x500).
 /// Bit 15 stays clear: it is the link's "pause engine" bit (dn2-wishes `csrc/sampler/pause.c` `xfer_wants_pause`
-/// reads it on every command of the channel), so after 0x7FFF the counter goes back to 1.
+/// reads it on every command of the channel), so after 0x7FFF the counter goes back to 1. The Launchpad's numbers are
+/// skipped (`tap`).
 pub struct Seq(u16);
 
 impl Seq {
@@ -462,6 +483,9 @@ impl Seq {
     }
     pub fn next(&mut self) -> u16 {
         self.0 = (self.0.wrapping_add(1) & 0x7FFF).max(1);
+        if crate::tap::LAUNCHPAD_SEQS.contains(&self.0) {
+            self.0 = crate::tap::LAUNCHPAD_SEQS.end() + 1;
+        }
         self.0
     }
 }
@@ -762,5 +786,9 @@ mod tests {
         for other in [include_str!("frame.rs"), include_str!("record.rs"), include_str!("request.rs"), include_str!("usbmode.rs"), include_str!("keeper.rs"), include_str!("live.rs"), include_str!("recall.rs"), include_str!("lamps.rs"), include_str!("storage.rs"), include_str!("wedit.rs")] {
             assert_eq!(sends(non_test(other)), 0, "a send outside link.rs");
         }
+        // the Launchpad's way out: one gated send
+        let tap = non_test(include_str!("tap.rs"));
+        assert!(tap.contains("allowed(msg) && out.is_some_and(|o| o.send(msg).is_ok())"));
+        assert_eq!(tap.matches(".send(").count(), 2, "the gated one, and the connection's own");
     }
 }

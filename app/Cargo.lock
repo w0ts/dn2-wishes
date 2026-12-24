@@ -937,6 +937,8 @@ dependencies = [
  "egui",
  "egui_kittest",
  "image",
+ "launchpad",
+ "libc",
  "obaudio",
  "obclient",
  "obusb",
@@ -1960,6 +1962,15 @@ dependencies = [
  "euclid",
  "polycool",
  "smallvec",
+]
+
+[[package]]
+name = "launchpad"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "midir",
+ "wishmidi",
 ]
 
 [[package]]

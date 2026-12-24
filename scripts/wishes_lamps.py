@@ -40,7 +40,7 @@ LIB_LAMPS_MAX = 32                       # csrc/sampler/lib.c LIB_LAMPS_MAX: lam
 MAGIC, FORMAT, FORMAT_ABI, HDR, FILE_MAX = 0x504D4C57, 1, 2, 64, 0x20000      # dnfw.waverider.lamp
 LAMP_KEYS = frozenset({"lamps", "lamp_abi"})
 ENTRY_KEYS = frozenset({"id", "name", "file", "sha256", "bytes", "version"})
-INFO_KEYS = frozenset({"notes", "license", "source"})
+INFO_KEYS = frozenset({"adds", "notes", "license", "source"})   # adds: what the lamp adds, one line (dn2lamps.lamp_adds)
 
 
 class LampError(Exception):
