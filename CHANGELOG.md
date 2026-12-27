@@ -121,7 +121,7 @@
   batch's gate on main.
 - **Known issues:** the USB product ID is a prototype's; not tested on Windows; stage 1's ERASE does not know the folders past 128 yet.
 
-## Wishes 2.0.1 (24 Dec 2026; release; claude/release-2.0, build commit 9e345958)
+## Wishes 2.0.1 (24 Dec 2026; cleared, then dropped and never released: its two fixes are in 2.1.0; claude/release-2.0, build commit 9e345958)
 
 - **File:** DN2wishes_v2.0.1_rel20_9e345958.syx (SHA-256 ce54434977862e4b9c157f1a85b1ea2bf75959ae35c3693fd2874ce163e0f889);
   the builder page's `wishes/v2.0.1` (code zip 23d553b5) with 2.0.0's 9 lamps, byte for byte.
