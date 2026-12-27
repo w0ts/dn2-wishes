@@ -48,17 +48,21 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import pathlib
 import struct
 
 from ..image import bootstream, sharc_object
 from . import live
+from .. import switches as _switches
 from ..builder import selection as _sel     # dnfw.builder: FX_FDN8 / FX_XDLY off -> the stock hook, no code
 from ..engines.machines import WIDE_SLOTS as _wide_slots
 from ..mnm import core as _mnm_core
 from ..mnm import machines as _mnm_types
 from ..sampler import fastread as _smp_fast
 from ..sampler import machines as _smp_types
+from ..sampler import stereo as _smp_stereo, stretch as _smp_stretch
+from ..sampler import dt2lamp as _smp_dt2
 from ..sampler.machines import POOL_DDR as _SM_POOL_DDR
 
 STOCK_SHA256 = "336e340aa0cdcd34e314cfa44849f709a3134f6bd4cd57dfc7e15702c83115e2"
@@ -92,7 +96,10 @@ STATE_DM, STATE_BYTES = 0x2DDE00, 0x380      # save area, PERC's scratch, idle_l
 # 0x200EA000 stays.
 PERC_L2_LOAD = 0x200BE200
 _LDPROBE = True                              # = ldprobe.ENABLED or loader.ENABLED (checked in l2_spans)
-PERC_L2_SPAN = 0x2AE00 if _LDPROBE else 0x2BE00   # 2.0 load probe, then the loader (stage 2): its top 4 KB, 0x200e9000..0x200ea000;
+_CHAIN = _switches.on("DN2_CHAIN")            # = dnfw.voicechain.live.chain_on() (checked in _chain)
+CHAIN_ROOM = 0x4400 if _CHAIN else 0         # the voice chain's: the end of PERC's span (the lamp pool's block B)
+STEREO_ROOM = _smp_stereo.ROOM if _smp_stereo.on() else 0   # the stereo sample reader's: the end of PERC's span (block B of the lamp pool)
+PERC_L2_SPAN = (0x2AE00 if _LDPROBE else 0x2BE00) - CHAIN_ROOM - STEREO_ROOM   # 2.0 load probe, then the loader (stage 2): its top 4 KB, 0x200e9000..0x200ea000;
                                             #                       # 175.5 KB (2026-11-12, from 0x200be200); 168 KB (2026-11-11: 169,538 B of code with SID, the DPRO machines and VO-6 back; its end is the L2 ceiling 0x200ea000); 160 KB (v0.45 + b4, 2026-11-09: 150,710 B of code, BOUNCE's type and v0.45's PERC changes; 147 KB PLAITS VA+FM+ADD+SWARM+NOISE+PART+STRING+MODAL+BD+SD+HH, 2026-11-09: 149,892 B of code; VA 131,794; TB303: 128,282 B; PLAITS 123,128; 118,986 without SID, the DPRO machines and VO-6, 2026-11-08;
                                              # 142 KB SOPHIE, 140 KB v0.24..v0.42, 80 KB v0.17..v0.23). The span is zero-padded into
                                              # the DSP upload, so it is kept to the code
@@ -165,18 +172,22 @@ MAIN_TAP_L2 = MNM_DT_L2 + MNM_DT_BYTES                 # 0x200A9000
 # PI-RS's strike (674 words) after the main tap, before fdn8.asm; the modes' curve (512 words) in the gap between
 # a2f.asm's span and smp.asm's (ANALOG 2's filter state left it for L1, 2026-11-11)
 PIRS_TAB_L2, PIRS_TAB_BYTES = MAIN_TAP_L2 + 0x200, 4 * 674          # 0x200A9200 .. 0x200A9C88
-PI_CURVE_L2, PI_CURVE_BYTES = 0x200B5600, 4 * 512                   # .. 0x200B5E00 (0x200B5800 until the 2.0 + v1.09 merge)
+# (2.1, the dt2 lamp: dnfw.sampler.dt2lamp; docs/design/dsp-load/engines-lamp.md 2) the sample engines left smp.asm for their
+# lamp's unit: its span is SMP_FREED shorter at its start, and the P-I curve table and jsend.asm move up with it, so block C
+# of the lamp pool (POOL_C_HI = JSEND_L2_LOAD) grows by SMP_FREED in one piece
+SMP_FREED = 0x3200 if _smp_dt2.ENABLED else 0
+PI_CURVE_L2, PI_CURVE_BYTES = 0x200B5600 + SMP_FREED, 4 * 512       # .. SMP_L2_LOAD (0x200B5600 until 2.1; 0x200B5800 until the 2.0 + v1.09 merge)
 MAIN_TAP_BYTES = 0x200
 MD_DELAY_DDR = 0x82200000                    # 16 slots x core.PI_DELAY_STRIDE (the P-I lines until 2026-11-16; zeros, unread)
 # 2026-11-16 (the User's option A, main as the memory arbiter): the P-I delay lines (and VO-6's pulse ring) in L1
-# block 2, above the SHARC runner harness's frame (0x300000..0x301A80, never in a build) and below the PM cache
+# block 2, above the sample reader's coefficients (SMP_TABLES_DM; the runner harness's frame until 2026-12-24) and below the PM cache
 # (0x31C000): 16 slots x 6 KB, the lines alone (dnfw.md.core.PI_LINES_STRIDE; their block scratch is in L1 already).
 # Every access was a DDR one (10 on the shared scale): PI-SD / PI-RS read three and write three words a sample.
 # Nothing is loaded here: a voice clears its slot's lines when its machine starts (dnfw.md.voice), as before.
 MD_DELAY_L1 = 0x302000
 MD_DELAY_STRIDE = 0x1800                     # dnfw.md.core.PI_LINES_STRIDE
 MD_DELAY_L1_END = MD_DELAY_L1 + 16 * MD_DELAY_STRIDE           # 0x31A000
-assert 0x301A80 <= MD_DELAY_L1 and MD_DELAY_L1_END <= 0x31C000
+assert MD_DELAY_L1_END <= 0x31C000
 # 2026-12-18 (the DSP room, option 3; the User: memory only a lamp uses is free while that lamp is unloaded): the lines
 # are an area of MACHINEDRUM's lamp (loader.md_areas: its unit MD-E, dnfw.waverider.lou L1_POOL); no area of the base's.
 # A voice clears its slot's lines when it starts a P-I machine (dnfw.md.voice.clear_lines), so nothing loads or clears them.
@@ -184,6 +195,11 @@ assert 0x301A80 <= MD_DELAY_L1 and MD_DELAY_L1_END <= 0x31C000
 # (MD_STATE_DM + 16 KB) and stock's DM cache (0x2EC000)
 VO6_RING_DM, VO6_RING_BYTES = 0x2EB000, 16 * 256
 assert MD_STATE_DM + 16 * 1024 <= VO6_RING_DM and VO6_RING_DM + VO6_RING_BYTES <= 0x2EC000
+# v16 (2026-12-25, main's area): VO-6's pulse table (T: y:$131..$333) as the integers its taps multiply, FIX(T x 2^25),
+# copied once at power-on (md.core.fixed_in_l2); the taps read it without their two FIX each. Above the startup's
+# non-cacheable window, which stock never touches past (sharc runner trace of stock 1.12, a busy frame)
+VO6_BLIT_L2, VO6_BLIT_BYTES = 0x200FE000, 4 * (0x333 - 0x131 + 1)    # .. 0x200FE80C
+assert L2_NOCACHE + 0x4000 <= VO6_BLIT_L2 and VO6_BLIT_L2 + VO6_BLIT_BYTES <= 0x20100000
 # FDN8 (docs/design/effects/fdn8.md, dnfw.fdn8): the reverb in the stock reverb's slot. Its code in L2 after the
 # main mix's tap (inside 0x20088400..0x200b0000, the range complex-ping's mods proved on units),
 # its state in L1 block 1's last 3 KB (after the Monomachine's render scratch), its ring in
@@ -262,7 +278,7 @@ JSEND_SW = 0xB80000 + (JSEND_L2_LOAD - 0x20000000) // 2       # 0xbda880 (0xbd0c
 # frame's machine word of each stock voice (frame machine 0..3: FM TONE, WAVETONE, FM DRUM, SWARMER) that has been silent
 # with its gate off for PARK_BLOCKS blocks, until its next trigger (scripts/gen_park_asm.py). Upstream's place
 # (SMP_L2_LOAD + SMP_L2_SPAN, 0x200b8000) is insbus.asm's here; the 2.0 + v1.12 merge (2026-12-20) puts it in JSEND's old
-# span after opt-samples' 0x200a0000..0x200a1800: its code and tail, then its state (0xC0 B, zeros; it uses 0xB8) at the
+# span after opt-samples' old 0x200a0000..0x200a1800: its code and tail, then its state (0xC0 B, zeros; it uses 0xB8) at the
 # span's end. In the handler's chain: entry_mark -> mbx -> park -> the loader (or the per-block call),
 # dnfw.waverider.mbx.after_park
 PARK_L2_LOAD = 0x200A1800
@@ -273,7 +289,7 @@ PARK_STATE_L2 = PARK_L2_LOAD + PARK_ROOM                 # 0x200a2740: 0xC0 byte
 PARK_BLOCKS = 8                                          # quiet blocks before a voice is parked (5.3 ms; gen_park_asm)
 # the frame source R12 the handler passes to the per-block call: the SPI2 receive ring's two pages (0x2c29d0, +0x1000;
 # docs/research/sharc/link-research.md, sw 0x1ca020). Upstream's park.asm acts only on R12 in 0x2c0000..0x2c2000 (its
-# runner's old frame place, the codec DAC page, which the runner left on 2026-11-14: sharc_waverider_m4 RX_BASE); here
+# runner's old frame place, the codec DAC page, which the runner left on 2026-11-14); here
 # R12 must lie in the receive ring, which the runner pokes for park.asm's call (sharc_waverider_m4.unpack_call)
 PARK_R12_LO, PARK_R12_HI = 0x2C29D0, 0x2C49D0
 CHORUS_SITE_SW = 0x1C1BE1                    # the FX bus: CALL 0xb84d5c (DB), then its two pushes
@@ -284,7 +300,7 @@ assert PARK_STATE_L2 + PARK_STATE_BYTES <= MNM_SCRATCH_L2
 # STEP_SPAN, dnfw.perc.program SUB_SPAN; on the SHARC runner, 88 cases, not one of their instructions ran in a steady
 # block) in the last free L2 inside the floor, so PERC's own span keeps the code every block runs. The same L2 SRAM
 # and I-cache as PERC's span: the same cost. name -> (load address, span, sw address)
-PERC2A_L2_LOAD, PERC2A_L2_SPAN = 0x2009B400, 0x4C00          # to 0x200a0000 (SMP_TABLES_L2): host bodies
+PERC2A_L2_LOAD, PERC2A_L2_SPAN = 0x2009B400, 0x4C00          # to 0x200a0000: host bodies
 PERC2B_L2_LOAD, PERC2B_L2_SPAN = 0x200A2800, 0x900           # after JSEND's: init bodies, 1,536 B (0x1000 until 2026-12-18: the RIFT walk's span took 0x80, then 0x180, 0x200, 0x100 and 0x200; 0x1400 until the 2.0 + fdn8clear merge: XDLY's host took its last 1 KB; 0x1800 to MNM_SCRATCH_L2 until 2.0's RIFT walk)
 # 2.0 stage 4 (the md lamp, dnfw.waverider.mdgenie; the User's go, 2026-12-15): MACHINEDRUM's host bodies leave perc2a
 # for its unit MD-E, perc2a's other code (the other machines' host bodies and subroutines) goes into perc2b's span, and
@@ -349,13 +365,13 @@ STOCK_REVERB_SW = 0xB836BC
 # below PERC, after FDN8's code (0x200aa000..0x200ae000), so PERC's span can grow up to the
 # non-cacheable window's 64 KB margin (the User's choice for this limit, 2026-11-08: move the
 # sample code down). Until then it followed PERC's span:
-SMP_L2_LOAD = 0x200B5E00                     # (the 2.0 + upstream v1.09 merge, 2026-12-17: 0x200 down for smp.asm's fast PCM reader, 0x100 each from the inserts' and the post pass's host spans, each keeping its 128 B tail) 0x200B6000 2026-11-09 .. 1.1.1; 0x200e0400 (PLAITS VA; 0x200df800 TB303; 0x200de400 PLAITS; 0x200dd400 2026-11-08; 0x200e3800 SOPHIE; 0x200e3000 v0.24..v0.42; 0x200d4000 v0.17..v0.23, 0x200d0000 until v0.16)
+SMP_L2_LOAD = 0x200B5E00 + SMP_FREED         # (2.1: 0x200B9000, the engines in their lamp) (the 2.0 + upstream v1.09 merge, 2026-12-17: 0x200 down for smp.asm's fast PCM reader, 0x100 each from the inserts' and the post pass's host spans, each keeping its 128 B tail) 0x200B6000 2026-11-09 .. 1.1.1; 0x200e0400 (PLAITS VA; 0x200df800 TB303; 0x200de400 PLAITS; 0x200dd400 2026-11-08; 0x200e3800 SOPHIE; 0x200e3000 v0.24..v0.42; 0x200d4000 v0.17..v0.23, 0x200d0000 until v0.16)
 assert MAIN_TAP_L2 + 0x200 <= PIRS_TAB_L2 and PIRS_TAB_L2 + PIRS_TAB_BYTES <= FDN8_L2_LOAD          # (opt-md's gaps)
 assert FDN8_L2_LOAD + FDN8_L2_SPAN <= INS_L2_LOAD
 assert A2F_L2_LOAD + A2F_L2_SPAN <= POOL_C_LO and POOL_C_HI <= PI_CURVE_L2
 assert INS_L2_LOAD + INS_L2_SPAN <= POST_L2_LOAD and POST_L2_LOAD + POST_L2_SPAN <= A2F_L2_LOAD
 assert PI_CURVE_L2 + PI_CURVE_BYTES <= SMP_L2_LOAD
-SMP_L2_SPAN = 0x6600                         # (2026-12-21: +0x100 at its end, to pvmix: the cue output; the bus inserts' code and state 0x100 up into the free 1 KB before the inserts' aux words, so nothing under it moves and the lamps' base key stays) 0x6500 until then (the 2.0 + upstream v1.09 merge, 2026-12-17: 0x200 down for smp.asm's fast PCM reader, 0x100 each from the inserts' and the post pass's host spans, each keeping its 128 B tail) upstream v1.08's fast PCM reader took smp.asm to 24,134 B; 0x6300 = 24.75 KB (1.1.1: upstream v1.04's preview check and v1.05's out_guard took smp.asm to
+SMP_L2_SPAN = 0x6600 - SMP_FREED             # (2.1: 0x3400, the engines in their lamp: smp.asm 10,440 B) (2026-12-21: +0x100 at its end, to pvmix: the cue output; the bus inserts' code and state 0x100 up into the free 1 KB before the inserts' aux words, so nothing under it moves and the lamps' base key stays) 0x6500 until then (the 2.0 + upstream v1.09 merge, 2026-12-17: 0x200 down for smp.asm's fast PCM reader, 0x100 each from the inserts' and the post pass's host spans, each keeping its 128 B tail) upstream v1.08's fast PCM reader took smp.asm to 24,134 B; 0x6300 = 24.75 KB (1.1.1: upstream v1.04's preview check and v1.05's out_guard took smp.asm to
 #                                              23,434 B, past the 22,960 B room: 0x300 from insbus.asm's span); v0.28: 24 KB (the re-latch took the code past 19 KB; 20 KB v0.18..v0.27, 32 KB until v0.16)
 SMP_SW = 0xB80000 + (SMP_L2_LOAD - 0x20000000) // 2          # 0xbdaf00 (the 2.0 + v1.09 merge); 0xbdb000 (below PERC, 2026-11-09; 0xbf0200 PLAITS VA; 0xbefc00 TB303; 0xbef200 PLAITS; 0xbeea00 2026-11-08; 0xbf1c00 SOPHIE; 0xbf1800 v0.24..v0.42; 0xbea000 v0.17..v0.23)
 PVMIX_ROOM = 0x840                           # (2026-12-21: the cue output, pvmix.asm 1,994 B; 0x650 = 1,616 B until then) its place: the last 2,112 B of the sample machines' L2 span (1 KB until the v0.59
@@ -379,8 +395,11 @@ SMP_POOL_DDR = _SM_POOL_DDR                  # the pool's directory, then its fr
 # 2026-11-10), the decimator's four and the gain in L1 after the voices' decimators (the 128 B
 # below RELATCH, free since v0.28)
 SMP_TABLES_DDR = 0x81218000                             # until 2026-11-12
-SMP_TABLES_L2 = 0x200A0000                              # 6,144 B, to 0x200a1800 (MNM_SCRATCH_L2 is 0x200a4000)
-assert PERC2A_L2_LOAD + PERC2A_L2_SPAN <= SMP_TABLES_L2   # perc-layout's span 2a ends where these start
+# 2026-12-24: from L2 (0x200A0000..0x200A1800, STRETCH's since) to the start of L1 block 2 (l1b2_spans): 16 stereo voices read them
+# 12,288 times a block (docs/design/dsp-load/voice-chain.md section 19). Only smp.asm reads them
+SMP_TABLES_DM, SMP_TABLES_BYTES = 0x300000, 6 * 4 * 256   # .. 0x301800
+L1B2_FREE = (SMP_TABLES_DM + SMP_TABLES_BYTES, 0x301A80)  # nothing of a build's (the sampler model's slot buffer, sampler.live.BUF)
+assert L1B2_FREE[1] <= MD_DELAY_L1
 SMP_DEC_DM = SMP_LINK_DM + 0x500                        # 16 x 48 bytes, to 0x2e0080 (W2_RND_DM is 0x2e0100)
 SMP_DTAB_DM = SMP_DEC_DM + 16 * 48                      # 0x2e0080: 20 B (sampler.program.RELATCH is 0x2e0100)
 # 2026-11-12: the reader's taps through an L1 line (sampler.program.LINE_WORDS, 24 words), its tag the word
@@ -447,6 +466,8 @@ MNM_RENDER_BYTES = 0xD00                                     # to 0x2e6100 (core
 # 2026-12-14 (opt16-smp): the sample reader's block path (sampler.fastread: its W, H and frames), transient in the same
 # scratch: the sample voices render alone, after PERC's loop and before the inserts, each writing it before reading it.
 # 2026-12-19: up to the wave bank's cursor only, which DPRO-DDRW and DPRO-DENS keep there from block to block
+# 2026-12-25: DRONE (engines.drone.drone EAR_PAIR) keeps its ears' shared words in pairs in IN's words 0..49, written
+# every half before its ears read them, within its own render (the runner's step scratch holds it to that)
 SMP_FAST_DM = MNM_RENDER_DM
 assert _smp_fast.BYTES <= _mnm_core.DG_AT < _mnm_core.RENDER_BYTES <= MNM_RENDER_BYTES
 GRAN_TABLES_DDR = 0x81214000
@@ -590,6 +611,15 @@ def _code() -> dict:
     return json.loads(CODE.read_text(encoding="utf-8"))
 
 
+def _chain():
+    """the voice chain (dnfw.voicechain.live), or None"""
+    from ..voicechain import live
+    if live.chain_on() != _CHAIN or ("voicechain" in _code()) != _CHAIN:
+        raise DspError("DN2_CHAIN is not what the DSP code was generated with")
+    assert not _CHAIN or (live.ROOM == CHAIN_ROOM and live.AT == PERC_L2_LOAD + PERC_L2_SPAN + STEREO_ROOM)
+    return live if _CHAIN else None
+
+
 def objects() -> dict[str, bytes]:
     """The committed SHARC objects: PERC, the entry JUMP, the stubs, the filters, the machines."""
     spec = _code()
@@ -597,7 +627,7 @@ def objects() -> dict[str, bytes]:
             for name in ("perc", *PERC_SPANS, "smp", "entry_jump", "idle_load", "idle_jump", "block_count",
                          "entry_mark", "emark_jump", "page_slip", "slip_jump", "lookup_ptr", "ping", "trackbuf",
                          "pvmix", "pvmix_jump", "fdn8", "xdly", "inserts", "inspost", "insbus", "insbus_jump", "a2f",
-                         "jsend", "rift", "ampsw", "ampsw_a_jump", "ampsw_b_jump", "mbx", "f2cap", "f2", "ldboot", "ldrb", "ldr", "ldrl1", "park")
+                         "jsend", "rift", "ampsw", "ampsw_a_jump", "ampsw_b_jump", "mbx", "f2cap", "f2", "ldboot", "ldrb", "ldr", "ldrl1", "park", "voicechain", _smp_stereo.SPAN, _smp_stretch.SPAN)
             if name in spec}
 
 
@@ -880,13 +910,16 @@ def l1b2_spans() -> list[tuple[str, int, bytes]]:
     too: they are MACHINEDRUM's lamp's area now, MD_DELAY_L1).
     2026-11-22: FILTER 2's data (zeros; dnfw.filter2). 2026-11-23 (the User): no code of ours in L1 block 2 (it holds
     the DSP's PM data cache): FILTER 2's code went to L2 (f2_l2_spans)"""
-    out: list[tuple[str, int, bytes]] = []
+    poly = _smp_tables()[:-_smp_dtab()]
+    assert len(poly) == SMP_TABLES_BYTES
+    out: list[tuple[str, int, bytes]] = [
+        ("the DT2 sample reader's interpolator coefficients, in L1 block 2 (from the owner's DT2 image)", dm_to_load(SMP_TABLES_DM), poly)]
     obj = objects()
     if "f2" in obj and "f2cap" in obj:
-        from ..filter2 import design as F2
+        from ..filter2 import design as F2, sides as F2L
         assert MD_DELAY_L1_END <= F2.STATE
         out.append(("FILTER 2's state, PAR input, scratch and save area (zeros), in L1 block 2", dm_to_load(F2.STATE),
-                    bytes(F2.DATA_END - F2.STATE)))
+                    bytes(F2L.data_end() - F2.STATE)))
     from ..inserts import program as ins_program  # 2026-11-28 (fx1-swap, four slots): the pre pass's 64 instances' state
     assert MD_DELAY_L1_END <= ins_program.STATE and ins_program.STATE + ins_program.STATE_BYTES <= 0x31B000
     from . import lou as _lou                     # (plugins.md 10.9) the L1 areas' pool: after the inserts' last buffer,
@@ -895,16 +928,24 @@ def l1b2_spans() -> list[tuple[str, int, bytes]]:
                for lo, hi in _lou.L1_POOL)        # ... and MACHINEDRUM's lines' place (2026-12-18)
     out.append(("the inserts' state: 64 (voice slot, insert slot) instances x 32 B (zeros), in L1 block 2",
                 dm_to_load(ins_program.STATE), ins_program.state_l1b2()))
+    if (vc := _chain()) is not None:
+        out += [(what, dm_to_load(at), data) for what, at, data in vc.l1_spans()]
     return out
 
 
 def _check_l1b2(stock: bytes, span_list) -> None:
-    """every L1 block 2 span inside 0x301A80..0x31C000 (above the runner harness's frame, below the PM cache) and on
-    no stock block"""
+    """every L1 block 2 span below the PM cache (0x31C000), off the free part after the coefficients (L1B2_FREE), on no other span and on
+    no stock block; the coefficients alone below that part, and there"""
+    at_ = sorted((at, at + len(p)) for _, at, p in span_list)
+    if any(hi > lo for (_, hi), (lo, _) in zip(at_, at_[1:])):
+        raise DspError("two L1 block 2 spans overlap")
+    table = (dm_to_load(SMP_TABLES_DM), dm_to_load(SMP_TABLES_DM + SMP_TABLES_BYTES))
+    if at_[0] != table:
+        raise DspError(f"L1 block 2 does not start with the reader's coefficients: {at_[0]}")
     blocks = [b for b in bootstream.walk(stock).blocks if b.count]
     for what, at, payload in span_list:
         lo, hi = at, at + len(payload)
-        if not (dm_to_load(0x301A80) <= lo and hi <= dm_to_load(0x31C000)):
+        if (lo, hi) != table and not (dm_to_load(L1B2_FREE[1]) <= lo and hi <= dm_to_load(0x31C000)):
             raise DspError(f"{what} at {lo:#x} leaves L1 block 2's room")
         for b in blocks:
             if b.target < hi and lo < b.target + b.count:
@@ -917,9 +958,15 @@ def _f2_rings() -> list[tuple[str, int, bytes]]:
     as stock's boot clears filter 1's (its init's loop 0xb80546), and never cleared again (dnfw.filter2.stock)"""
     if "f2" not in objects():
         return []
-    from ..filter2 import design as F2
-    return [("FILTER 2's comb rings: 16 voice slots x 8,192 float32 (zeros; 2026-12-10)", F2.RING_DDR,
-             bytes(16 * F2.RING_STRIDE))]
+    from ..filter2 import design as F2, sides as F2L
+    # (2026-12-25, the rings F2.RING_STRIDE apart: slots 0..14 below STOCK_DDR, slot 15's after DDR_HI, filter2.design)
+    return [("FILTER 2's comb rings: voice slots 0..14, 8,192 float32 each (zeros; 2026-12-10)", F2.RING_DDR,
+             bytes(F2.STOCK_DDR - F2.RING_DDR)),
+            ("FILTER 2's comb rings: voice slot 15's, 8,192 float32 (zeros; 2026-12-25)", F2.RING15, bytes(F2.RING_BYTES)), *F2L.ddr_spans()]
+
+
+def _chain_ddr_spans() -> list[tuple[str, int, bytes]]:
+    return vc.ddr_spans() if (vc := _chain()) is not None else []
 
 
 def _worst() -> bytes:
@@ -961,7 +1008,7 @@ def ddr_spans() -> list[tuple[str, int, bytes]]:
         ("sample pool: its empty directory's magic and count (v0.17: no test sounds; the +Drive's load in)",
          SMP_POOL_DDR, _smp_pool()[:8]),
         ("sample pool: the rest of its directory and names (zeros)", SMP_POOL_DDR + 8,
-         bytes(len(_smp_pool()) - 8))] + _f2_rings() + _ldprobe_ddr_spans()
+         bytes(len(_smp_pool()) - 8))] + _f2_rings() + _chain_ddr_spans() + _ldprobe_ddr_spans()
 
 
 def _ldprobe_ddr_spans() -> list[tuple[str, int, bytes]]:
@@ -1041,6 +1088,12 @@ def l2_spans() -> list[tuple[str, int, bytes]]:
         if span - len(code) < 64:
             raise DspError(f"{name}.asm ({len(code)} bytes) leaves fewer than 64 bytes of its L2 span")
         out.append((what, at, code + bytes(span - len(code))))
+    from ..sampler import dt2lamp as _DT          # (2.1) with the engines' lamp, the two spans' code is its unit's
+    if not _DT.on() and (_smp_stereo.SPAN in obj) != bool(STEREO_ROOM):
+        raise DspError("DN2_CHAIN and DN2_STEREO are not what the DSP code was generated with")
+    if STEREO_ROOM:
+        out.append(_smp_stereo.l2_span(obj.get(_smp_stereo.SPAN, b"")))
+    out.append(_smp_stretch.l2_span(obj.get(_smp_stretch.SPAN, b"")))
     # v0.32: the voices' working state (zeros)
     out.append(("Monomachine scratch and the voice order, in L2 (zeros; v0.32)",
                 MNM_SCRATCH_L2, _mnm_scratch()))
@@ -1049,11 +1102,6 @@ def l2_spans() -> list[tuple[str, int, bytes]]:
                     bytes(MNM_DT_BYTES)))
     out.append(("the main mix's tap for the recorder's MAIN, in L2 (zeros; v0.37)", MAIN_TAP_L2,
                 bytes(MAIN_TAP_BYTES)))
-    # 2026-11-12: the DT2 sample reader's interpolator rows (DDR v0.18 .. 2026-11-11)
-    poly = _smp_tables()[:-_smp_dtab()]
-    assert SMP_TABLES_L2 + len(poly) <= MNM_SCRATCH_L2 and MD_STATE_L2 <= SMP_TABLES_L2
-    out.append(("the DT2 sample reader's interpolator coefficients, in L2 (from the owner's DT2 image)",
-                SMP_TABLES_L2, poly))
     code = obj["fdn8"]
     if FDN8_L2_SPAN - len(code) < L2_TAIL:
         raise DspError(f"fdn8.asm ({len(code)} bytes) leaves fewer than 64 bytes of its L2 span")
@@ -1124,6 +1172,8 @@ def l2_spans() -> list[tuple[str, int, bytes]]:
         assert A2F_L2_LOAD + A2F_L2_SPAN <= ins_post.SIDE_L2 and ins_post.SIDE_L2 + ins_post.SIDE_BYTES <= POOL_C_LO
         out.append(("DRONE's BEAT side blocks: 16 slots x 36 words (zeros)", ins_post.SIDE_L2,
                     bytes(ins_post.SIDE_BYTES)))
+    if ("park" in obj) != _switches.on("DN2_PARK"):
+        raise DspError("DN2_PARK is not what the DSP code was generated with")
     if "park" in obj:                            # upstream v1.12 (audit F48, trial AB): park.asm's code, then its state (zeros)
         code = obj["park"]
         if PARK_ROOM - len(code) < L2_TAIL:
@@ -1132,6 +1182,8 @@ def l2_spans() -> list[tuple[str, int, bytes]]:
         out.append(("park.asm (wr_park), in L2 (upstream v1.12, audit F48)", PARK_L2_LOAD, code + bytes(L2_TAIL)))
         out.append(("park.asm's state, in L2 (zeros; upstream v1.12, audit F48)", PARK_STATE_L2, bytes(PARK_STATE_BYTES)))
     out += _ldprobe_l2_spans(obj)               # (2.0 on-demand probe, before FILTER 2's: those stay last)
+    if (vc := _chain()) is not None:
+        out += vc.l2_spans(obj["voicechain"])
     out += f2_l2_spans()                        # (2026-11-23: FILTER 2's code, below the floor)
     return out
 
@@ -1141,7 +1193,7 @@ def _ldprobe_l2_spans(obj) -> list[tuple[str, int, bytes]]:
     from . import ldprobe, loader
     assert not (ldprobe.ENABLED and loader.ENABLED) and (ldprobe.ENABLED or loader.ENABLED) == _LDPROBE
     if loader.ENABLED:                          # 2.0 loader, stage 2 M1: its boot part (wr_ld and its L1 part ship in the tables)
-        assert PERC_L2_LOAD + PERC_L2_SPAN == loader.LDR_DM and loader.LDR_DM + loader.LDR_SPAN == 0x200EA000
+        assert PERC_L2_LOAD + PERC_L2_SPAN + CHAIN_ROOM + STEREO_ROOM == loader.LDR_DM and loader.LDR_DM + loader.LDR_SPAN == 0x200EA000
         img = loader.boot_image(obj["ldrb"])
         if loader.LDR_SPAN - len(img) < 0:
             raise DspError(f"ldrb.asm ({len(img)} bytes) does not fit its L2 span")
@@ -1178,7 +1230,11 @@ def _mnm_scratch() -> bytes:
         words = A2.table_words()
         at = A2.tables_at() - a2f_program.STATE
         assert a2f_program.state_bytes()[at:at + 4 * len(words)] == struct.pack(f"<{len(words)}f", *words)
-    return bytes(MNM_SCRATCH_BYTES)
+    out = bytearray(MNM_SCRATCH_BYTES)
+    if (vc := _chain()) is not None:
+        at, lanes = vc.LANES - MNM_SCRATCH_L2, vc.lanes_bytes()
+        out[at:at + len(lanes)] = lanes
+    return bytes(out)
 
 
 def _check_l2(stock: bytes, span_list) -> None:
@@ -1443,8 +1499,10 @@ def regions() -> list[tuple[str, int, int, str]]:
          4 * len(SM.CUEOUT_WORDS))
     area("VO-6's pulse rings, 64 words a slot (md.core.ring_base; 2026-12-18)", VO6_RING_DM, VO6_RING_BYTES)
     area("SLICE / GRID relatch words (sampler.program.RELATCH)", SP.RELATCH, 16 * 16)
-    area("the fast PCM reader's rows, ticks and flag (sampler.program.PHASE_BASE; upstream v1.08, here past FILTER 2's run "
-         "area since the 2.0 + v1.09 merge)", SP.PHASE_BASE, SP.PHASE_FLAG + 4 - SP.PHASE_BASE)
+    # 2026-12-24: its first 132 B are the stereo sample reader's, in a build that has it. The rest is free, still counted: the ColdFire's
+    # memory meter has this sum built in (cpage, dspmem.figures), so it goes when that code is next generated
+    assert _smp_stereo.KEPT_L1 == 0x31BC30 and _smp_stereo.KEPT_BYTES <= 452
+    area("the stereo sample reader's kept side (sampler.stereo KEPT_L1); free: upstream v1.08's fast PCM reader's scratch", 0x31BC30, 452)
     if "SMP_LINE_DM" in globals():
         area("the sample reader's taps line (SMP_LINE_DM - 8)", SMP_LINE_DM - 8, 0x2E0100 - (SMP_LINE_DM - 8))
     area("the bus FDN8 instances' stores (inserts.bus.FD_L1)", ins_bus.FD_L1, ins_d.FDN8_INSTANCES * ins_bus.FD_L1_BYTES)
@@ -1474,6 +1532,7 @@ def regions() -> list[tuple[str, int, int, str]]:
     area("the lamp pool's block D: PARA's shadows and FDN8's diffusers, their lamps' areas", POOL_D[0], POOL_D[1] - POOL_D[0])
     area("PI-RS's strike table, copied from the decoded tables (md.core.tables_in_l2)", PIRS_TAB_L2, PIRS_TAB_BYTES)
     area("the P-I modes' curve table, copied the same way", PI_CURVE_L2, PI_CURVE_BYTES)
+    area("VO-6's pulse table as integers, copied the same way (md.core.fixed_in_l2)", VO6_BLIT_L2, VO6_BLIT_BYTES)
     if _stockfx.ENABLED:                         # (fx_spans(stock): built in section7 from stock's initial words)
         area("the stock delay's control words and chorus's state (opt-stock, dnfw.waverider.stockfx)", FX_DM, FX_BYTES)
     area("the bus inserts' XDLY stores (inserts.bus HEAD_END..END)", ins_bus.HEAD_END, ins_bus.END - ins_bus.HEAD_END)
@@ -1502,6 +1561,8 @@ def regions() -> list[tuple[str, int, int, str]]:
     for what, off, n in words:
         if off is not None:
             area(what, mnm + off, n, scr)
+    if (vc := _chain()) is not None:
+        area("the voice chain's lanes (dnfw.voicechain.live LANES)", vc.LANES, len(vc.lanes_bytes()), scr)
     from ..rift import walk as _RW                 # 2.0 (the rift lamps): L1 block 0, allotted by the core agent 2026-12-15
     area("the RIFT walk's words (rift.walk: index, slot, return, FRESH, COST, LASTTYPE, STRIKES, STOLEN)", _RW.WORDS,
          _RW.END - _RW.WORDS)
@@ -1532,7 +1593,7 @@ def regions() -> list[tuple[str, int, int, str]]:
     if "f2" in objects():                        # 2026-11-26 (FILTER 2 with Elektron's types): its DDR (dnfw.filter2.design)
         from ..filter2 import design as F2D
         # (2026-12-10: its comb rings, DDR_LO .. STOCK_DDR, are a loaded span of their own, _f2_rings)
-        assert F2D.RING_DDR + 16 * F2D.RING_STRIDE == F2D.STOCK_DDR
+        assert F2D.ring(14) + F2D.RING_BYTES <= F2D.STOCK_DDR and F2D.DDR_HI <= F2D.RING15     # (2026-12-25)
         area("FILTER 2's stock filter states, Legacy scratch and PAR input (filter2.design STOCK_DDR..DDR_HI)",
              F2D.STOCK_DDR, F2D.DDR_HI - F2D.STOCK_DDR)
     area(pool, SMP_POOL_DDR, SM.POOL_BYTES)
@@ -1556,7 +1617,19 @@ def regions() -> list[tuple[str, int, int, str]]:
                          ("the RAM check's low area (PROBE_LO)", SM.PROBE_LO, SM.PROBE_LO + SM.PROBE_BYTES),
                          ("the RAM check's high area (PROBE_HI)", SM.PROBE_HI, SM.PROBE_HI + SM.PROBE_BYTES)):
         area(what, SMP_POOL_DDR + lo, hi - lo, pool)
+    opt_l1, opt_l2 = stockopt_spans()           # 2026-12-25: DN2_STOCKOPT's own code
+    for what, at, payload in opt_l1:
+        area(what, at - LOAD_ALIAS, len(payload) + 64)
+    for what, at, payload in opt_l2:
+        area(what, at, len(payload) + L2_TAIL)
     return out
+
+
+def stockopt_spans() -> tuple[list[tuple[str, int, bytes]], list[tuple[str, int, bytes]]]:
+    """DN2_STOCKOPT's code spans (dnfw.waverider.stockopt) as (what, load address, bytes): L1's, L2's"""
+    from . import stockopt as _stockopt
+    opt = [(x.what, _stockopt.load_address(x.sw), x.code) for x in _stockopt.spans()]
+    return [x for x in opt if x[1] >= LOAD_ALIAS], [x for x in opt if x[1] < LOAD_ALIAS]
 
 
 def _fresh():
@@ -1655,13 +1728,14 @@ def section7(stock: bytes) -> bytes:
         raise DspError("sw 0x1c2958 is not the stock `I5 = 0x25d748`")
     if len(obj["lookup_ptr"]) != 6:
         raise DspError("the lookup pointer patch is not one 48-bit instruction")
-    added = spans()
+    opt_l1, opt_l2 = stockopt_spans()           # 2026-12-25: DN2_STOCKOPT's own code (none when set empty)
+    added = spans() + opt_l1
     _check_free(stock, added)
     l1b2 = l1b2_spans()
     _check_l1b2(stock, l1b2)
     ddr = ddr_spans()
     _check_ddr(stock, ddr)
-    l2 = l2_spans()
+    l2 = l2_spans() + opt_l2
     _check_l2(stock, l2)
     ch = fx_spans(stock)
     _check_l2(stock, ch)
@@ -1686,10 +1760,17 @@ def section7(stock: bytes) -> bytes:
     if "ampsw" in obj:                           # 2026-11-20: AMP ON/OFF (dnfw.waverider.ampsw)
         bootstream.write_span(out, sw_to_load(AMPSW_A_SW), obj["ampsw_a_jump"] + NOP16)
         bootstream.write_span(out, sw_to_load(AMPSW_B_SW), obj["ampsw_b_jump"])
+    if (vc := _chain()) is not None:             # its way in is wr_ping's last JUMP (scripts/gen_ping_asm.py)
+        for sw, old, new in vc.patches():
+            if bootstream.read_span(stock, sw_to_load(sw), len(old)) != old or len(new) != len(old):
+                raise DspError(f"sw {sw:#x} is not the stock instruction the voice chain's JUMP takes the place of")
+            bootstream.write_span(out, sw_to_load(sw), new)
     for site, _name, _old, new in byp_patches():  # 2026-11-29: the swaps replace stock's BR / OVER / SRR (fx-cost)
         bootstream.write_span(out, sw_to_load(site), new)
     for _, at, _, new in fx_patches():
         bootstream.write_span(out, at, new)
+    from . import stockopt as _stockopt          # 2026-12-25: DN2_STOCKOPT's rewrites of the stock machines (none when set empty)
+    _stockopt.apply(stock, out, _stockopt.patches())
     result = drop_twin(bytes(out))            # 2026-11-10: entry_mark.asm copies A over B
     walked = bootstream.walk(result)
     if not walked.complete or walked.stopped_at != len(result):

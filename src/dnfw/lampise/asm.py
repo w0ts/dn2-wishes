@@ -18,6 +18,7 @@ import dataclasses
 import re
 
 from . import dkmodule as DK
+from . import lazy as LZ
 
 BLOCK = 32
 FRAME = 0x25C48C                            # the frame copy (dnfw.rift.perc.program FRAME)
@@ -436,10 +437,13 @@ def data_refs(text: str, m: DK.Module, area1: int) -> str:
 
 def module_text(m: DK.Module, prefix: str, area1: int = 0) -> str:
     """the module's program text and the helpers it calls, rewritten (the docstring's rewrites); its data words' symbols
-    as AREA1's addresses"""
+    as AREA1's addresses; a lazy line's hook (dnfw.lampise.lazy) after its label"""
     parts = [include(p.read_text(encoding="utf-8")) for p in m.dsp]
     parts += [DK.HELPERS[h].read_text(encoding="utf-8") for h in m.helpers]
     text = _split_labels(preprocess("\n".join(_code_only(t) for t in parts)))   # (each file's sections its own: PD ends in its data)
+    plan = LZ.plan_of(m)
+    if plan:
+        text = LZ.insert(text, plan, layout(m).word("lz") // 4)
     for bad in ("I13 =", "I13=", "PCSTK", "IMASK", "MODE1 =", "MODE2 ="):
         if bad in re.sub(r"//.*", "", text):
             raise AsmError(f"the module writes {bad.rstrip(' =')}: not taken")
@@ -455,6 +459,7 @@ class Layout:
     state_bytes: int
     clear_bytes: int
     n_params: int
+    lazy: bool = False                      # a lazy line (dnfw.lampise.lazy): one more shim word, "lz"
 
     @property
     def shim_at(self) -> int:
@@ -467,10 +472,15 @@ class Layout:
     @property
     def stride(self) -> int:
         """a power of two up to 4 KB, else a multiple of 4 KB (reloc.ALIGN_LOG_MAX: an area aligns to 4 KB at most)"""
-        need = self.shim_at + 4 * (7 + self.par_words + 1)
+        need = self.shim_end
         if need <= 1 << 12:
             return 1 << max(4, (need - 1).bit_length())
         return -(-need >> 12) << 12
+
+    @property
+    def shim_end(self) -> int:
+        """the byte after the shim's words: IN_W's, the parameters, the block counter (and "lz")"""
+        return self.shim_at + 4 * (7 + self.par_words + 1 + self.lazy)
 
     @property
     def log2(self) -> int:
@@ -494,8 +504,16 @@ class Layout:
             k = int(name[3:])
             assert 0 <= k < self.par_words
             return self.shim_at + 4 * (7 + k)
+        if name == "lz":
+            assert self.lazy
+            return self.shim_at + 4 * (8 + self.par_words)
         assert name == "blk"
         return self.shim_at + 4 * (7 + self.par_words)
+
+
+def layout(m: DK.Module) -> Layout:
+    """M's voice; a lazy line's (lazy.plan_of) has the "lz" word"""
+    return Layout(m.desc["state_bytes"], m.desc["state_clear_bytes"], len(m.params), LZ.plan_of(m) is not None)
 
 
 def _zero(words: int, label: str) -> list[str]:
@@ -542,7 +560,12 @@ def shim(m: DK.Module, prefix: str, frame_slots: tuple[int, ...], area0: int, wa
     FRAME_SLOTS: the frame slot of each parameter's record (pack.knob_records); AREA0, AREA1, AREA2: the areas' link
     addresses (area 1: the module's data words, when it keeps some; area 2: their values, when more than DATA_INLINE_MAX);
     WALK: dnfw.rift.walk (its words); FIXES: each parameter's Fix or None (none: the raw word)."""
-    L = Layout(m.desc["state_bytes"], m.desc["state_clear_bytes"], len(m.params))
+    L = layout(m)
+    plan = LZ.plan_of(m)
+    note_clear = plan.note_clear_bytes if plan else L.clear_bytes
+    # FRESH zeroes from FRESH_FROM to the shim's last word; without a plan its start goes down into what the note path
+    # zeroes anyway until the words are a multiple of 4 (_zero's 4 stores a pass)
+    fresh_from = L.state_bytes if plan else max(0, L.shim_end - (-(-(L.shim_end - L.clear_bytes) // 16) << 4))
     n = len(m.params)
     assert len(frame_slots) == n and L.clear_bytes <= L.state_bytes
     assert n <= PAR_MIN or list(frame_slots) == list(range(frame_slots[0], frame_slots[0] + n)), "more than 8: a row"
@@ -558,10 +581,13 @@ def shim(m: DK.Module, prefix: str, frame_slots: tuple[int, ...], area0: int, wa
         f"      R0 = DM({walk.FRESH_WORD:#x});            // 1: a new machine on the slot",
         "      R0 = PASS R0;",
         f"      IF EQ JUMP (PC, 0x0);     // -> {e}not_fresh.",
-        # a new machine: every word of the voice zero (state, shim words), then a note-on
-        "      I0 = R4;",
+        # a new machine: the voice's words the note path does not zero (the state it keeps across notes, the shim's
+        # words) zero, then a note-on: every word it reads before it writes it zero, as digikit's load leaves them
+        f"      R13 = {fresh_from};",
+        "      R12 = R13 + R4;",
+        "      I0 = R12;",
         "      R1 = 0;",
-        *_zero(L.stride // 4, f"{e}zero"),
+        *_zero((L.shim_end - fresh_from) // 4, f"{e}zero"),
         f"      JUMP (PC, 0x0);     // -> {e}note.",
         f"{e}not_fresh:",
         f"      R1 = DM({TRIG_WORD:#x});              // the trig word: bit 16 + t",
@@ -576,7 +602,7 @@ def shim(m: DK.Module, prefix: str, frame_slots: tuple[int, ...], area0: int, wa
         "      I0 = R4;",
         "      R1 = 0;",
     ]
-    s += _zero(L.clear_bytes // 4, f"{e}clear")
+    s += _zero(note_clear // 4, f"{e}clear")
     s += [f"      R13 = {L.word('blk')};", "      R12 = R13 + R4;", "      I0 = R12;", "      DM(0, I0) = R1;   // block 0",
           f"      CALL (PC, 0x0);     // -> {e}input.",
           "      R8 = R4;", f"      R13 = {L.word('pitch')};", "      R8 = R13 + R8;          // dk_voice_in",
@@ -586,6 +612,7 @@ def shim(m: DK.Module, prefix: str, frame_slots: tuple[int, ...], area0: int, wa
           f"{e}after_note_on:",
           "      R9 = DM(%#x);" % walk.T_WORD,
           *L.voice(area0),
+          *(LZ.lz_note(plan, L.word("lz")) if plan else []),
           f"{e}block:",
           f"      CALL (PC, 0x0);     // -> {e}input.",
           "      R8 = R4;", f"      R13 = {L.word('pitch')};", "      R8 = R13 + R8;",

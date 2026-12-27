@@ -12,15 +12,16 @@ early move could not write):
 1. every move done: the move record's six bits, dm_ok() 1;
 2. SAFE MODE's record copied to 0x5FFB00 byte for byte;
 3. the DSP program's copy (header and its 2,048 sectors) copied to 0x5FF200 sector for sector;
-4. our tunings' record sectors copied to 0x6E0400 (upstream's place), the stale record there with nothing copied
-   over it cleared, the other sectors there (the inserts' old records) left as they were;
-5. bank lists A: each whole list copied to 0x6E0600.. (body and header), the stale header with nothing over it
-   cleared;
+4. our tunings' record sectors copied to 0x6E0400 (upstream's place), dn2mk2's record there with nothing copied
+   over it kept, the other sectors there (the inserts' old records) left as they were;
+5. bank lists A: each whole list copied to 0x6E0600.. (body and header), dn2mk2's header with nothing over it
+   kept;
 6. the wishes record: every whole cell of the old table filed again by its hash into the 92,160 cells at 0x5D8000,
    byte for byte; a broken cell not copied;
 7. bank lists B: as 5, at 0x6F0800..;
 8. the old places never written, and every write inside a new place or the move record;
-9. a second power-on: the move record read, nothing copied, nothing written.
+9. a second power-on: the move record read, nothing copied, nothing written;
+10. a +Drive only dn2mk2 used: its tunings and bank lists untouched.
 """
 
 from __future__ import annotations
@@ -135,13 +136,13 @@ def run(cx):
     facts["2 SAFE MODE's record copied to 0x5FFB00"] = disk.get(SAFE_NEW) == before[SAFE_OLD]
     facts["3 the DSP program's copy copied to 0x5FF200, sector for sector"] = all(
         disk.get(DSP_NEW + k, bytes(512)) == before.get(DSP_OLD + k, bytes(512)) for k in range(DSP_N))
-    facts["4 our tunings at 0x6E0400 (upstream's place): records copied, the stale one cleared, the rest as it was"] = (
-        all(disk.get(TUNE_NEW + k) == b for k, b in tune.items()) and disk.get(TUNE_NEW + 40) == bytes(512)
+    facts["4 our tunings at 0x6E0400 (upstream's place): records copied, dn2mk2's own kept, the rest as it was"] = (
+        all(disk.get(TUNE_NEW + k) == b for k, b in tune.items()) and disk.get(TUNE_NEW + 40) == before[TUNE_NEW + 40]
         and disk.get(TUNE_NEW + 10) == ins_old)
     a3n = a3 - BLA_OLD + BLA_NEW
-    facts["5 bank lists A at 0x6E0600: the whole list copied, the broken one not, the stale header cleared"] = (
+    facts["5 bank lists A at 0x6E0600: the whole list copied, the broken one not, dn2mk2's own kept"] = (
         all(disk.get(a3n + k, bytes(512)) == before.get(a3 + k, bytes(512)) for k in range(SPAN))
-        and disk.get(BLA_NEW + SPAN * 8, bytes(512)) == bytes(512) and disk.get(stale_bl) == bytes(512))
+        and disk.get(BLA_NEW + SPAN * 8, bytes(512)) == bytes(512) and disk.get(stale_bl) == before[stale_bl])
     cells_ok = all(disk.get(WISH_NEW + xxh32(r, 0x57495348) % WISH_NEW_N) == cell_bytes(r) for r in recs)
     newcells = [s for s in disk if WISH_NEW <= s < WISH_NEW + WISH_NEW_N and disk[s][:4] == b"DN2W"]
     facts["6 the wishes record: every whole cell filed again by its hash into 92,160 cells, the broken one not"] = (
@@ -164,6 +165,26 @@ def run(cx):
     call("dm_run")
     facts["9 a second power-on: the move record read, every bit, nothing written"] = (
         u32("dm_bits") == 0x3F and len(wlog) == n9)
+    # 10 (2026-12-26, the User: "dont destroy their data"): a +Drive only dn2mk2 used: no move record, nothing of ours at the
+    # old places, its tunings and bank lists at the new ones (upstream's own): every byte stays
+    disk.clear()
+    disk[TUNE_NEW + 2 * 5] = u32s(0x444E3254, 1, 5, 3)
+    disk[TUNE_NEW + 2 * 90 + 1] = u32s(0x444E3254, 1, 90, 1)
+    for base, i, p in ((BLA_NEW, 5, 5), (BLB_NEW, 90 - 64, 90), (BLA_NEW, 40, 40)):
+        at = base + SPAN * 2 * i
+        disk[at] = bl_header(p, 2)
+        for k in (1, 2, SPAN - 1):
+            disk[at + k] = junk(p + k)
+    theirs = dict(disk)
+    n10 = len(wlog)
+    put("dm_bits", 0)
+    put("dm_tried", 0)
+    call("dm_run")
+    touched = sorted({s for s in sectors(wlog[n10:])} & set(theirs))
+    notes["10"] = {"touched": [hex(s) for s in touched[:6]], "bits": u32("dm_bits"), "first": u32("dm_first")}
+    facts["10 a +Drive only dn2mk2 used: its tunings and bank lists stay byte for byte, the moves done"] = (
+        all(disk.get(s) == b for s, b in theirs.items()) and not touched and u32("dm_bits") == 0x3F
+        and u32("dm_first") == 1)
     io.pop("log", None)
     disk.clear()
     return {"facts": facts, "notes": notes, "ok": all(facts.values())}

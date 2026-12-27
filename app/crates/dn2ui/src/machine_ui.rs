@@ -6,7 +6,7 @@ use crate::model::Model;
 use crate::theme;
 use crate::pixicons;
 use egui::{self, Align2, FontId, Pos2, Rect, Sense, Vec2};
-use obclient::machines::{dn2_name, is_heavy, is_heavy_in, is_heavy_wide, StarList};
+use obclient::machines::{dn2_name, is_heavy, is_heavy_in, is_heavy_wide, max_voices, max_voices_wide, StarList};
 
 /// The list: one column per lamp (the User, 2026-12-19: "we could display all the synth at once: one lamp per column"),
 /// its icon and name on top, its machines under it in MACHINE SEL's order. Everything is on the screen at once, never in a
@@ -33,10 +33,27 @@ pub fn shown_name(m: &Model, t: u8) -> String {
 /// The DN2's star for a machine type: a wide machine (64..95, given at power-on) has its word's (owner and machine, from
 /// LAMPS STATUS); one the app has no lamp answer for gets none here, as its word is not known.
 fn heavy(m: &Model, t: u8) -> bool {
-    match m.lamps.wide.iter().find(|w| w.ty == t) {
-        Some(w) if (WIDE_FIRST..=WIDE_LAST).contains(&t) => is_heavy_wide(w.owner, w.machine),
-        _ => is_heavy(t),
+    match wide_of(m, t) {
+        Some(w) => is_heavy_wide(w.owner, w.machine),
+        None => is_heavy(t),
     }
+}
+
+/// A starred machine's "MAX n" on the DN2 (voices.csv's count at its init sound), as [`heavy`] finds its star.
+fn max_of(m: &Model, t: u8) -> Option<u8> {
+    match wide_of(m, t) {
+        Some(w) => max_voices_wide(w.owner, w.machine),
+        None => max_voices(t),
+    }
+}
+
+fn wide_of(m: &Model, t: u8) -> Option<&wishmidi::lamps::Wide> {
+    m.lamps.wide.iter().find(|w| w.ty == t).filter(|_| (WIDE_FIRST..=WIDE_LAST).contains(&t))
+}
+
+/// A list entry's hover text: the starred machine's MAX n.
+fn max_tip(m: &Model, t: u8) -> Option<String> {
+    max_of(m, t).map(|n| format!("plays up to {n} voices on the DN2 (MAX {n}), at its init sound"))
 }
 
 /// The runtime types of the wide machines.
@@ -107,7 +124,11 @@ fn picker(ui: &mut egui::Ui, m: &Model, t: u8) -> Option<u8> {
                 ui.vertical(|ui| {
                     lamp_title(ui, name, own);
                     for ty in types {
-                        if pixicons::cell(ui, CELL, pixicons::machine_in(m.catalog(), *ty), &shown_name(m, *ty), *ty == cur, theme::DIM) {
+                        let mut cell = pixicons::cell_response(ui, CELL, pixicons::machine_in(m.catalog(), *ty), &shown_name(m, *ty), *ty == cur, theme::DIM);
+                        if let Some(tip) = max_tip(m, *ty) {
+                            cell = cell.on_hover_text(tip);
+                        }
+                        if cell.clicked() {
                             picked = (*ty != cur).then_some(*ty);
                             ui.close();
                         }
@@ -116,7 +137,7 @@ fn picker(ui: &mut egui::Ui, m: &Model, t: u8) -> Option<u8> {
             }
         });
     });
-    resp.on_hover_text(format!("T{} machine: pick another to change it. NAME* = heavy: 16 voices of it do not fit the DSP", t + 1));
+    resp.on_hover_text(format!("T{} machine: pick another to change it. NAME* = plays fewer than 16 voices on the DN2", t + 1));
     picked
 }
 
@@ -194,12 +215,18 @@ mod tests {
     #[test]
     fn wide_machines_carry_their_words_star() {
         let mut m = Model::new(obclient::Kit::parse(include_bytes!("../../../testdata/kit_probe.raw")).unwrap());
-        let wide = |ty, machine, name: &str| wishmidi::lamps::Wide { ty, owner: 0x3F7F, machine, name: name.into() };
+        // the digikit lamp (owner 0x2005, machines 0..3) as LAMPS STATUS gives it; 0x2000 is a lamp nobody listed
+        let wide = |ty, machine, name: &str| wishmidi::lamps::Wide { ty, owner: 0x2005, machine, name: name.into() };
         let other = wishmidi::lamps::Wide { ty: 69, owner: 0x2000, machine: 3, name: "NEW".into() };
-        m.set_lamps(wishmidi::lamps::Lamps { wide: vec![wide(64, 400, "PD"), wide(67, 403, "PLUCK"), other], ..Default::default() });
-        assert_eq!((shown_name(&m, 64), shown_name(&m, 67), shown_name(&m, 69)), ("PD".into(), "PLUCK*".into(), "NEW*".into()));
-        assert_eq!(shown_name(&m, 55), "PLAITS*", "the fixed types keep theirs");
-        assert_eq!((starred(Some(StarList::Filter2), 3, "EQUALIZER"), starred(Some(StarList::Filter2), 0, "OFF")), ("EQUALIZER*".into(), "OFF".into()));
+        m.set_lamps(wishmidi::lamps::Lamps { wide: vec![wide(64, 0, "PD"), wide(67, 3, "PLUCK"), other], ..Default::default() });
+        assert_eq!((shown_name(&m, 64), shown_name(&m, 67), shown_name(&m, 69)), ("PD".into(), "PLUCK".into(), "NEW*".into()));
+        assert_eq!((max_of(&m, 64), max_of(&m, 67), max_of(&m, 69)), (None, None, None), "PLUCK: 16 on the DN2 (pluckfast); NEW: the star alone");
+        // the fixed types follow voices.csv: PLAITS plays 16 at its init sound, SOPHIE 12, FM+ PAR 8
+        assert_eq!((shown_name(&m, 55), shown_name(&m, 53), shown_name(&m, 19)), ("PLAITS".into(), "SOPHIE*".into(), "FM+ PAR*".into()));
+        assert_eq!(max_tip(&m, 53).as_deref(), Some("plays up to 12 voices on the DN2 (MAX 12), at its init sound"));
+        assert_eq!(max_tip(&m, 55), None);
+        // FILTER 2 follows voices.csv's 0.F2 row: 16 today, no TYPE starred
+        assert_eq!((starred(Some(StarList::Filter2), 3, "EQUALIZER"), starred(Some(StarList::Filter2), 0, "OFF")), ("EQUALIZER".into(), "OFF".into()));
         assert_eq!(starred(None, 3, "EQUALIZER"), "EQUALIZER");
     }
 

@@ -58,7 +58,9 @@ promotes it well past a guess.
 > ~~the SHARC per-track clamp `min(R2, 4)` ... says five~~. Run through the
 > frame unpack, that clamp's input is the frame field at `84 + 2t` (the ColdFire's
 > per-track byte `sound+0xE0`, copied to `0x80003af0 + 153t + 3470`), not the
-> machine type. The DSP's own five-way bound on the machine type is the lookup
+> machine type. (Upstream v1.16, its stability audit pass 25: that byte is the track's
+> VELOCITY TO VOL, and the five records at `0x8045a6c8` are its velocity curves OFF, LOG,
+> LIN, EXP and EXP 2, 128 floats each.) The DSP's own five-way bound on the machine type is the lookup
 > `0x25d748[nibble]` (entries `[5..7]` are 0) and the setup guard `compu(type, 5)`
 > at `0x1c905d`. The row above was right that three structures agree on five, and
 > wrong about which three. Kept as it was read.

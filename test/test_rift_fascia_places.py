@@ -262,5 +262,5 @@ def test_every_line_that_touches_a_shared_place_is_played(monkeypatch):
     shared = GN.layout(NAME)
     shared.A, shared.C = Seen(shared.A, sites, P.ARRAYS), Seen(shared.C, sites, GN.FASCIA_LATE)
     monkeypatch.setattr(GN, "layout", lambda name, places=None: shared)
-    GN.unit(NAME)
+    GN.emit(NAME)
     assert len(sites) > 60 and not sites - played, sorted(sites - played)

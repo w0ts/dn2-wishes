@@ -131,7 +131,8 @@ def test_the_pages_follow_the_dt2_layout():
         # v0.44: BOUNCE's D is BUF (its track's buffer), the rest D SAMP
         assert page[3][0] == (SM.BUF_REC if name == "FLEX" else SM.SAMP_REC), name
         assert page[7][0] == SM.LEV_REC, name
-        assert page[2][0] == 0, name                 # the DT2: C is an empty box on every machine
+        # the DT2: C is an empty box; 2026-12-25: SLICE's and GRID's is OCT, STRETCH's ALGO
+        assert page[2][0] == (SM.OCT_REC if name in ("SLICE", "GRID", "STRETCH") else 0), name
     from dnfw.waverider import pages
     hdr = pages.smp_widgets_header()
     assert "#define W_SAMP" in hdr and "smp_test_wave[4][SMP_WAVE_W]" in hdr
@@ -952,12 +953,16 @@ class _FakeLib:
     """v0.31: the +Drive library's SysEx side, as csrc/sampler/lib.c answers it (cmds 16..23,
     little-endian), to hold the host tool's packing to it."""
 
-    def __init__(self):
+    def __init__(self, stereo=False, state=2):
         self.folders = ["INCOMING", "RECORDED"]
         self.entries = {}
+        self.proto, self.stereo, self.state, self.begun = 10, stereo, state, []
         self.w = None
 
-    def call(self, cmd, payload=b"", timeout=2.0):
+    def width(self, fmt):                               # lib.c w_begin: bytes a frame (csrc/sampler/frame.h)
+        return 4 if fmt == 0 or fmt == 2 and self.stereo else 2
+
+    def call(self, cmd, payload=b"", timeout=2.0, tries=3):
         rq = b"\0\0" + bytes([cmd]) + payload          # lib.c reads after seq and cmd
         if cmd == 17:
             name = rq[3:34].split(b"\0")[0].decode()
@@ -968,18 +973,24 @@ class _FakeLib:
             frames, fmt, folder = struct.unpack_from("<IBB", rq, 3)
             rate = struct.unpack_from("<f", rq, 9)[0]
             k = next(i for i in range(2048) if i not in self.entries)
+            self.begun.append((rq[13:].decode(), fmt))
             self.w = dict(k=k, frames=frames, fmt=fmt, folder=folder, rate=rate,
                           name=rq[13:].decode(), data=bytearray())
             return struct.pack("<II", k, 0x700105)
         if cmd == 19:
             at = struct.unpack_from("<I", rq, 3)[0]
             assert at == len(self.w["data"])
+            if at + len(rq) - 7 > self.w["frames"] * self.width(self.w["fmt"]):
+                raise ValueError("command 19: refused")
             self.w["data"] += rq[7:]
             return struct.pack("<I", len(self.w["data"]))
         if cmd == 20:
             import dn2samples as D
-            w = self.w
-            assert len(w["data"]) == w["frames"] * (2 if w["fmt"] else 4)
+            w, self.w = self.w, None
+            if w["name"] == "STEREO?":
+                assert struct.unpack_from("<I", rq, 3)[0] != D.lib_adler(bytes(w["data"]))
+                raise ValueError("command 20: refused")
+            assert len(w["data"]) == w["frames"] * self.width(w["fmt"])
             assert struct.unpack_from("<I", rq, 3)[0] == D.lib_adler(bytes(w["data"]))
             self.entries[w["k"]] = w
             return struct.pack("<I", w["k"])
@@ -990,9 +1001,11 @@ class _FakeLib:
                 e = self.entries.get(k)
                 out += struct.pack("<HIB", k, e["frames"] if e else 0, e["folder"] if e else 0xFF)
                 out += (e["name"].encode()[:24] if e else b"").ljust(24, b"\0")
+            if self.stereo:
+                out += bytes(self.entries[k]["fmt"] if k in self.entries else 0 for k in range(k0, k0 + 4))
             return out
         if cmd == 16:                                   # INFO (v0.45: the host tool reads the capacity)
-            return struct.pack("<5I", 0, 16384, len(self.entries), 0, 0)
+            return struct.pack("<5I", self.state, 16384, len(self.entries), 0, 0)
         if cmd == 23:
             f0 = rq[3]
             return b"".join((self.folders[f].encode() if f < len(self.folders) else b"").ljust(24, b"\0")
@@ -1021,6 +1034,57 @@ def test_the_host_tool_sends_into_the_drive_library(tmp_path):
     assert "cmd == 18" in c and "w_begin(le32(rq + 3), rq[7], rq[8], le32(rq + 9), rq + 13, n - 13, 0)" in c
 
 
+def _stereo_wav(path, pairs, rate=44100):
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(2)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(b"".join(struct.pack("<hh", *lr) for lr in pairs))
+    return path
+
+
+def test_the_host_tool_keeps_a_stereo_file_when_the_firmware_takes_it(tmp_path):
+    """--stereo: asked as TRANSMIT asks; both sides sent left first, else the mix as before"""
+    import dn2samples as D
+    pairs = [(int(9000 * math.sin(k / 9)), int(-20000 * math.cos(k / 5))) for k in range(777)]
+    wide = _stereo_wav(tmp_path / "wide.wav", pairs)
+    twin = _stereo_wav(tmp_path / "twin.wav", [(a, a) for a, _ in pairs])
+    for stereo in (True, False):
+        lib = _FakeLib(stereo)
+        assert D.keep_stereo(lib, "auto") is stereo and not lib.entries and lib.begun == [("STEREO?", 2)]
+        D.lib_send(lib, [wide, twin], "PADS", 300, D.keep_stereo(lib, "auto"))
+        e, t = lib.entries[0], lib.entries[1]
+        assert e["frames"] == 777 and e["fmt"] == (SM.FMT_I16S if stereo else SM.FMT_I16) and t["fmt"] == SM.FMT_I16
+        assert t["data"] == b"".join(struct.pack("<h", a) for a, _ in pairs)      # (the same sides: one is all of it)
+        if stereo:
+            assert e["data"] == b"".join(struct.pack("<hh", *lr) for lr in pairs)
+        else:
+            assert len(e["data"]) == 2 * 777
+        assert D.keep_stereo(lib, "no") is False
+    with pytest.raises(SystemExit, match="mono samples only"):
+        D.keep_stereo(_FakeLib(False), "yes")
+    for stereo in (True, False):                                      # no library yet: nothing begun (it would make one)
+        lib = _FakeLib(stereo, state=1)
+        assert D.takes_stereo(lib) is stereo and lib.begun == []
+
+
+def test_the_host_tool_builds_a_stereo_pool(tmp_path):
+    import dn2samples as D
+    pairs = [(30 * k - 9000, 9000 - 20 * k) for k in range(501)]
+    p = _stereo_wav(tmp_path / "wide.wav", pairs)
+    pool, _, _ = D.build_pool([p], "grid:4", stereo=True)
+    addr, frames, _rate, word = struct.unpack_from("<IIfI", pool, 8)
+    from dnfw.waverider import dsp as WD
+    at = addr - WD.SMP_POOL_DDR
+    assert (frames, word) == (501, SM.FMT_I16S | 4 << 8)
+    assert pool[at:at + 4 * 501] == b"".join(struct.pack("<hh", *lr) for lr in pairs)
+    assert struct.unpack_from("<3I", pool, at + 4 * 501) == (0, 125, 0)
+    mono, _, _ = D.build_pool([p], "grid:4")
+    assert struct.unpack_from("<I", mono, 20)[0] == SM.FMT_I16 | 4 << 8
+    # one gain for both sides, set by the louder
+    assert D.under_one([(2.0, 0.5), (-0.5, 1.0)]) == [(1.0, 0.25), (-0.25, 0.5)]
+
+
 def _plays_on_dsp(h, slot):
     """the DSP's model plays SAMP slot + 1 on a trig: any sound in four blocks"""
     ONE = SM.TYPE_OF["ONESHOT"]
@@ -1044,7 +1108,7 @@ def test_v038_slot_plays_is_the_dsps_own_rule(case):
     slot = {"below": 1, "at": count, "past": count + 5, "rec": SM.REC_FIRST + 1}.get(case, 2)
     ent = list(kick)
     if case == "fmt":
-        ent[3] = (ent[3] & ~0xFF) | 2
+        ent[3] = (ent[3] & ~0xFF) | (SM.FMT_I16S + 1 if h.L.right else SM.FMT_I16S)     # (2: stereo, with its switches)
     if case == "base":
         ent[0] = pool + 0x800
     if case == "frames":

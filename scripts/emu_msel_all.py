@@ -9,7 +9,10 @@ tools/dn2lamps.py pack_widetest, on the wide test owner), and csrc/msel/mgenie.c
   1. the list holds them all: RIFT's and the wide machines' lamps are in (seven lamps), stock's own copy is the same;
   2. MACHINE SEL up on MACHINEDRUM (5) BEFORE the lamps join and kept up while they do: DOWN, again and again, puts stock's cursor on every row after it, in the
      list's order (MONOMACHINE, TRX-SD, each RIFT machine, each wide machine), the drawn row the same after each key;
-  3. FUNC + DOWN from the first lamp's row walks lamp by lamp to the last lamp (OTHER), and its row is stock's too.
+  3. FUNC + DOWN from the first lamp's row walks lamp by lamp to the last lamp (OTHER), and its row is stock's too;
+  5. (2.1, the User 2026-12-26) on each of those screens the highlighted machine (each lamp's first row) shows "MAX n"
+     right-aligned on its bar exactly when the DN2's count of it is under 16 (dnfw.load.voices, msel.machine_stars):
+     the bar's pixels from msel.max_x(n) to RX1 - 1 hold its text, and a machine of 16 has none there.
 Every check prints PASS or FAIL; the last line is PASS or FAIL. Exit 0 when every check passes.
 
     python scripts/emu_msel_all.py --build BUILD_DIR --snapshot SNAP --work DIR [--json OUT]
@@ -166,6 +169,33 @@ def judge(lay: dict, res: dict, labels: dict, walk_n: int, lamps_n: int) -> tupl
     return facts, detail
 
 
+def max_facts(work: pathlib.Path, lamp_rows: list) -> dict[str, bool]:
+    """fact 5: "MAX n" on the bar of each lamp's first row (the cursor's, y msel.LAMP_TOP: inverted text, dark pixels on the
+    lit bar) exactly when msel_mstar holds 1..15 for it; screens l1.. of the FUNC + DOWN walk"""
+    from PIL import Image
+    from dnfw.waverider import msel as MS
+    star = MS.machine_stars()
+    y0, x1 = MS.LAMP_TOP, MS.ENTRY_X[1] - 1
+    out = {}
+    for i, t in enumerate(lamp_rows[1:], 1):
+        png = work / "png_mselall" / f"l{i}.png"
+        if t is None or not 0 <= t < 64 or not png.exists():
+            continue
+        im = Image.open(png).convert("L")
+        sc = im.width // 128
+
+        def dark(x: int, y: int, im=im, sc=sc) -> bool:
+            return im.getpixel((x * sc + sc // 2, y * sc + sc // 2)) < 128
+        n = star.get(t, 0)
+        want = 0 < n < 16
+        x0 = MS.max_x(n) if want else MS.max_x(10)
+        inked = sum(dark(x, y) for y in range(y0, y0 + 5) for x in range(x0, x1 + 1))
+        lit_left = all(not dark(x, y0 - 1) for x in range(x0, x1 + 1))                # the bar's row above the text
+        out[f"5. lamp {i}'s first row (type {t}): " + (f"MAX {n} on its bar" if want else "nothing at the bar's right")] = (
+            lit_left and (inked > 0) == want)
+    return out
+
+
 def main() -> int:
     p = argparse.ArgumentParser()
     p.add_argument("--build", required=True, help="a directory with the build's section_3_MAIN_OS.bin")
@@ -185,6 +215,9 @@ def main() -> int:
     text, labels = steps(lay, walk_n, lamps_n)
     res = run_menu(a, text, "mselall", ["--isr-frame", str(a.isr_frame)])
     facts, detail = ({"the menu harness finished": False}, {}) if res is None else judge(lay, res, labels, walk_n, lamps_n)
+    if res is not None:
+        mf = max_facts(pathlib.Path(a.work), detail.get("lamp walk", []))
+        facts.update(mf or {"5. a lamp's first row read for MAX n": False})
     for k, v in facts.items():
         print(f"{'PASS' if v else 'FAIL'}: {k}")
     good = all(facts.values())

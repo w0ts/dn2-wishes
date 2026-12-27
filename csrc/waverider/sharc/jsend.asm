@@ -31,13 +31,13 @@ wr_jsend.:
       R0 = DM(-0x7bfff104);
       R1 = 0x1;
       COMP(R0, R1);
-      IF EQ JUMP 0xbda8e3;                   // -> wr_js_else_1.
+      IF EQ JUMP 0xbdc1e3;                   // -> wr_js_else_1.
       R2 = -0x7dab0000;
       I4 = R2;
       R9 = 0x0;
       DM(6, I4) = R9;
-      I12 = 0xbda8dc;                        // return address - 1: wr_js_ret_2. - 1
-      JUMP 0xbdaa36;                         // -> wr_js_sub_restore.
+      I12 = 0xbdc1dc;                        // return address - 1: wr_js_ret_2. - 1
+      JUMP 0xbdc336;                         // -> wr_js_sub_restore.
 .GLOBAL wr_js_ret_2.;
 wr_js_ret_2.:
       I12 = DM(0x2e3e7c);
@@ -45,21 +45,21 @@ wr_js_ret_2.:
 .GLOBAL wr_js_else_1.;
 wr_js_else_1.:
       R9 = 0x0;
-      R0 = DM(0x200accdc);
-      R1 = 0x667000bd;
+      R0 = DM(0x200acce0);
+      R1 = 0x667200bd;
       COMP(R0, R1);
-      IF EQ JUMP 0xbda8f1;                   // -> wr_js_else_3.
+      IF EQ JUMP 0xbdc1f1;                   // -> wr_js_else_3.
       R9 = 0x1;
 .GLOBAL wr_js_else_3.;
 wr_js_else_3.:
       R9 = PASS R9;
-      IF NE JUMP 0xbda90a;                   // -> wr_js_else_4.
+      IF NE JUMP 0xbdc20a;                   // -> wr_js_else_4.
       R2 = -0x7dab0000;
       I4 = R2;
       R9 = 0x0;
       DM(6, I4) = R9;
-      I12 = 0xbda903;                        // return address - 1: wr_js_ret_5. - 1
-      JUMP 0xbdaa36;                         // -> wr_js_sub_restore.
+      I12 = 0xbdc203;                        // return address - 1: wr_js_ret_5. - 1
+      JUMP 0xbdc336;                         // -> wr_js_sub_restore.
 .GLOBAL wr_js_ret_5.;
 wr_js_ret_5.:
       I12 = DM(0x2e3e7c);
@@ -71,7 +71,7 @@ wr_js_else_4.:
       R0 = DM(6, I4);
       R1 = 0x1;
       COMP(R0, R1);
-      IF EQ JUMP 0xbda987;                   // -> wr_js_else_6.
+      IF EQ JUMP 0xbdc287;                   // -> wr_js_else_6.
       R2 = -0x7dab0000;
       I4 = R2;
       R9 = 0x0;
@@ -106,7 +106,7 @@ wr_js_loop_7.:
       DM(I0, M6) = F0;
       DM(I0, M6) = F0;
       R11 = R11 - 1;
-      IF NE JUMP 0xbda937;                   // -> wr_js_loop_7.
+      IF NE JUMP 0xbdc237;                   // -> wr_js_loop_7.
       R1 = -0x7fba6c74;
       I0 = R1;
       R11 = 0x44;
@@ -129,7 +129,7 @@ wr_js_loop_8.:
       DM(I0, M6) = F0;
       DM(I0, M6) = F0;
       R11 = R11 - 1;
-      IF NE JUMP 0xbda952;                   // -> wr_js_loop_8.
+      IF NE JUMP 0xbdc252;                   // -> wr_js_loop_8.
       R1 = -0x7fba5ae8;
       I0 = R1;
       DM(I0, M6) = F0;
@@ -149,7 +149,7 @@ wr_js_loop_9.:
       DM(I0, M6) = F0;
       R13 = R13 + R14, DM(I0, M6) = F0;
       R11 = R11 - 1;
-      IF NE JUMP 0xbda97b;                   // -> wr_js_loop_9.
+      IF NE JUMP 0xbdc27b;                   // -> wr_js_loop_9.
 .GLOBAL wr_js_else_6.;
 wr_js_else_6.:
       R2 = -0x7dab0000;
@@ -192,7 +192,7 @@ wr_js_loop_10.:
       R9 = DM(I1, M6);
       DM(I3, M6) = F9;
       R11 = R11 - 1;
-      IF NE JUMP 0xbda9d4;                   // -> wr_js_loop_10.
+      IF NE JUMP 0xbdc2d4;                   // -> wr_js_loop_10.
       R0 = -0x7daaffb4;
       DM(0x2e3da0) = R0;
       R0 = DM(0x25ce84);
@@ -208,9 +208,9 @@ wr_js_loop_10.:
       F0 = FLOAT R0;
       F0 = F0 * F1;
       DM(0x2e3db0) = R0;
-      R12 = 0xbdaa06;                        // return address - 1: wr_js_jret_11. - 1
+      R12 = 0xbdc306;                        // return address - 1: wr_js_jret_11. - 1
       I12 = R12;
-      JUMP 0xbd666d;                    // JUNO's one copy (inspost.asm wr_ip_juno.)
+      JUMP 0xbd666f;                    // JUNO's one copy (inspost.asm wr_ip_juno.)
 .GLOBAL wr_js_jret_11.;
 wr_js_jret_11.:
       R2 = -0x7dab0000;
@@ -227,8 +227,8 @@ wr_js_jret_11.:
       DM(4, I4) = R8;
       R8 = DM(0x2e3ddc);
       DM(5, I4) = R8;
-      I12 = 0xbdaa2f;                        // return address - 1: wr_js_ret_12. - 1
-      JUMP 0xbdaa36;                         // -> wr_js_sub_restore.
+      I12 = 0xbdc32f;                        // return address - 1: wr_js_ret_12. - 1
+      JUMP 0xbdc336;                         // -> wr_js_sub_restore.
 .GLOBAL wr_js_ret_12.;
 wr_js_ret_12.:
       I12 = DM(M7, I6);

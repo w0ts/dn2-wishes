@@ -46,7 +46,8 @@ RECORDS = {238: (25, 4, 120), 254: (41, 0, 127), 256: (43, 0, 144), 239: (26, 0,
            # WAV2, SRC on DRIF, R.LEN on ATK, CHAN on TYPE (0..2), R.STRT on TBL2 -- all default 0
            247: (27, 0, 1), 248: (37, 0, 3), 243: (32, 0, 120), 252: (38, 0, 127), 253: (40, 0, 127),
            259: (46, 0, 2), 251: (33, 0, 1),
-           244: (35, 0, 7)}                  # v0.44 BOUNCE's BUF: buffer 1..8 (PERC's slot 35, free here)
+           244: (35, 0, 7),                  # v0.44 BOUNCE's BUF: buffer 1..8 (PERC's slot 35, free here)
+           261: (48, 0, 127)}                # 2026-12-25 SLICE's and GRID's OCT (MAST, default 64; OCT_TAG below)
 
 # the eight controls each machine shows, in page order A..H: (record, short, long)
 PAGES = {        # v0.15: the DT2's own SRC layout -- A TUNE, B PLAY, C (empty), D SAMP on top
@@ -56,7 +57,7 @@ PAGES = {        # v0.15: the DT2's own SRC layout -- A TUNE, B PLAY, C (empty),
     "WERP": ((238, "TUNE", "Tune"), (254, "PLAY", "Play Mode"), (0, "-", "Unused"),
              (256, "SAMP", "Sample Slot"), (242, "SEG", "Segment Size"), (255, "MODE", "Segment Mode"),
              (240, "BARS", "Bars"), (241, "LEV", "Sample Level")),
-    "STRETCH": ((238, "TUNE", "Tune"), (254, "PLAY", "Play Mode"), (0, "-", "Unused"),
+    "STRETCH": ((238, "TUNE", "Tune"), (254, "PLAY", "Play Mode"), (261, "ALGO", "Algorithm"),
                 (256, "SAMP", "Sample Slot"), (239, "STRT", "Start"), (258, "LEN", "Length"),
                 (240, "BARS", "Bars"), (241, "LEV", "Sample Level")),
     # v0.49 FLEX: ONESHOT's page with the slot's place taken by BUF (which buffer, 1..8)
@@ -66,24 +67,38 @@ PAGES = {        # v0.15: the DT2's own SRC layout -- A TUNE, B PLAY, C (empty),
     "REPITCH": ((0, "-", "Unused"), (254, "PLAY", "Play Mode"), (0, "-", "Unused"),
                 (256, "SAMP", "Sample Slot"), (239, "STRT", "Start"), (258, "LEN", "Length"),
                 (240, "BARS", "Bars"), (241, "LEV", "Sample Level")),
-    "GRID": ((238, "TUNE", "Tune"), (254, "PLAY", "Play Mode"), (0, "-", "Unused"),
+    "GRID": ((238, "TUNE", "Tune"), (254, "PLAY", "Play Mode"), (261, "OCT", "Base Octave"),
              (256, "SAMP", "Sample Slot"), (257, "SLCE", "Slice Select"), (260, "LEN", "Slice Length"),
              (239, "GRID", "Slice Grid"), (241, "LEV", "Sample Level")),
     # v0.19, the DT2's SLICE (OS 1.15+): the sample's own slices (dn2samples.py makes them)
-    "SLICE": ((238, "TUNE", "Tune"), (254, "PLAY", "Play Mode"), (0, "-", "Unused"),
+    "SLICE": ((238, "TUNE", "Tune"), (254, "PLAY", "Play Mode"), (261, "OCT", "Base Octave"),
               (256, "SAMP", "Sample Slot"), (257, "SLCE", "Slice Select"), (260, "LEN", "Slice Length"),
               (0, "-", "Unused"), (241, "LEV", "Sample Level")),
 }
 # how page.c draws each control (v0.15, after the DT2's widgets)
 WIDGETS = {238: "bipolar", 254: "play", 260: "knob", 256: "samp", 239: "knob", 258: "knob",
            257: "knob", 241: "fader", 242: "seg", 255: "play", 240: "bars",
-           244: "knob"}                           # v0.44 BOUNCE: BUF 1..8 as a knob
+           244: "knob",                           # v0.44 BOUNCE: BUF 1..8 as a knob
+           261: "oct"}                            # 2026-12-25 SLICE, GRID: the base octave's C, in a box; STRETCH: ALGO's name, without one
 # what each control's value means here
 TUNE_REC, PLAY_REC, SAMP_REC, LEV_REC = 238, 254, 256, 241
 BUF_REC = 244                              # v0.44 BOUNCE: its buffer (0..7 -> BUF 1..8)
+OCT_REC = 261                              # 2026-12-25 SLICE, GRID: the note of the first slice (oct_base, below)
 STRT_REC, LEN_REC, LOOP_REC = 239, 258, 257
 GRID_REC, SLICE_REC, SLEN_REC = 239, 257, 260
 BARS_REC, SEG_REC, MODE_REC = 240, 242, 255
+# 2026-12-25 (the User), STRETCH's ALGO (dnfw.sampler.stretch), knob C: OCT's record and slot. A word counts only as this knob writes it,
+# its place here in the high byte and ALGO_MARK (not OCT_TAG) in the low one; every other word (an older project's, SLICE's OCT) is the
+# first. The names are here alone (the ColdFire's come from this table)
+ALGO_REC = OCT_REC
+ALGOS = ("SMOOTH", "BEATS", "PADS")
+ALGO_MARK = 0x5B
+
+
+def algo_word(name: str) -> int:
+    return ALGOS.index(name) << 8 | ALGO_MARK
+
+
 CFAD_REC = 260                                     # ONESHOT's crossfade (v0.14; off the page from v0.15,
                                                    # whose C is the DT2's empty box; GRID's LEN is the same record)
 # v0.18, the DT2's own (its OS 1.17 descriptors and formatters, dt2-coldfire-werp.md):
@@ -93,6 +108,25 @@ CFAD_REC = 260                                     # ONESHOT's crossfade (v0.14;
 # ColdFire's tables have room for, the unused ones past any value (255).
 BARS = (1, 2, 4, 8)                                # BARS 0..100 in four: 0..12, 13..37, 38..62, 63..
 BARS_STEPS = (13, 38, 63, 255, 255, 255, 255)
+# 2026-12-25 (the User), STRETCH's and REPITCH's BARS 16 and 32: 8's value (75) with a mark in the low byte. The mark counts in 8's
+# zone alone (63..100: an LFO over a marked value keeps the mark, csrc/sampler/link.c smp_lfo_fix), any other low byte is 8 bars
+# as before, WERP plays a marked word as 8, and so does an older build, which reads the high byte alone. No knob wrote a low byte
+# here before (the emulator, scripts/emu_bars16.py today); the marks are odd and no third of a unit, so neither a 14-bit NRPN
+# (even) nor a fine step makes one
+BARS_LONG = (16, 32)
+BARS_TOP = 75                                      # the value the knob writes for 8 bars
+BARS_MARKS = (0xA5, 0x5B)                          # 16, 32
+BARS_WORDS = tuple(BARS_TOP << 8 | m for m in BARS_MARKS)
+BARS_LONG_ON = ("STRETCH", "REPITCH")
+
+
+def bars_of(word: int, name: str) -> int:
+    """the bars machine NAME plays for BARS' whole word, as the DSP and the ColdFire read it"""
+    index = sum((word >> 8) >= s for s in BARS_STEPS)
+    if name in BARS_LONG_ON and index == len(BARS) - 1 and word & 0xFF in BARS_MARKS:
+        return BARS_LONG[BARS_MARKS.index(word & 0xFF)]
+    return BARS[index]
+
 SEGS = (32, 16, 8)                                 # 1/32, 1/16, 1/8 of a bar: SEG 0..120 in three
 SEG_STEPS = (40, 80, 255, 255, 255, 255, 255)
 PLAY_MODES = ("REV", "REVL", "FWDL", "FWD")        # PLAY 0..127 in four, FWD at its default (top)
@@ -104,6 +138,7 @@ POOL_MAGIC = 0x31504D53                    # 'SMP1'
 POOL_SLOTS = 128
 ENTRY_WORDS = 4                            # data address, frames, rate (float), format
 FMT_F32, FMT_I16 = 0, 1
+FMT_I16S = 2                               # 2026-12-24, stereo: a word a frame, L int16 low, R high (sampler.pair)
 MAX_SLICES = 64                            # v0.19, SLICE: the format word's bits 8..15, the DT2's 64
 NAMES_OFFSET = 8 + POOL_SLOTS * ENTRY_WORDS * 4      # 2056: the names, which only the ColdFire reads
 NAME_BYTES = 8                             # seven characters and a NUL
@@ -510,3 +545,22 @@ REC_TOP = 0.999969                          # the recorder's clamp (program.reco
 # slice"). v0.18..v0.32 counted from C0, so a C5 trig (72) played slice 5 of 8 where the DT2
 # plays slice 1 (blskk's report, v0.32)
 SLICE_NOTE_BASE = 24
+# 2026-12-25 (the User: "set the base octave for the first slice on C knob"), OCT: with SLCE at NOTE the first slice is on
+# the C of this octave, notes 0, 12 .. 120 (C0..C10 as the DN2 names notes: note / 12, so note 60 is C5 and today's 24 is
+# C2, the "C1" of the texts above). Its record, 261, was read by no sample machine before, so an old project may hold
+# anything there: a lock made while the track was a WAVETONE, ANALOG 2 or RIFT machine stays in the pattern. So a value
+# counts only as this knob writes it: the note in the high byte, OCT_TAG in the low byte. Every other word, the record's
+# default 0x4000 included, is note SLICE_NOTE_BASE, as before. Stock and our other machines write a whole number (low byte 0)
+OCT_TAG = 0xA5
+OCT_TOP = 120
+OCTAVES = OCT_TOP // 12 + 1
+
+
+def oct_word(octave: int) -> int:
+    """the value OCT's knob writes for octave 0..10"""
+    return 12 * max(0, min(OCTAVES - 1, octave)) << 8 | OCT_TAG
+
+
+def oct_base(word: int) -> int:
+    """the note that plays the first slice, from the record's whole word, as the DSP and the ColdFire read it"""
+    return min(OCT_TOP, word >> 8 & 0xFF) if word & 0xFF == OCT_TAG else SLICE_NOTE_BASE

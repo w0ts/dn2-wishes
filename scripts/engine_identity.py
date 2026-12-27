@@ -35,8 +35,8 @@ def _protected(fam: str) -> set[int]:
     if fam == "SOPHIE":
         from dnfw.engines.sophie import sophie as SO
         return {PMx.PARAMS[SO.MODL_K][1]}
-    if fam == "MONOMACHINE":
-        return {PMx.PARAMS[7][1]}
+    if fam in ("MONOMACHINE", "DRUM"):               # (2026-12-25, v16-b: DRUM's TYPE, page 1 H, too: else a case plays
+        return {PMx.PARAMS[7][1]}                    # another type, e.g. DRUM-CRSH-WORST as KICK)
     return set()
 
 

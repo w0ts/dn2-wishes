@@ -20,7 +20,7 @@
         .globl  wish_type_load_stub
 wish_type_load_stub:
         move.b  244(%a3), %d1
-        bpl.s   1f                      | 0..127: a narrow type
+        bpl.s   4f                      | 0..127: a narrow type
         cmpi.b  #0xFF, %d1
         beq.s   1f                      | stock's own "no machine"
         move.l  %a0, -(%sp)
@@ -33,6 +33,20 @@ wish_type_load_stub:
 1:      move.b  %d0, 222(%a2)
         move.b  245(%a3), %d0
         jmp     TYPE_LOAD_SITE + 8
+4:      cmpi.b  #6, %d1                 | (2026-12-26) dn2mk2's Monomachine machines, 6, 7, 14, 15, 16: MONOMACHINE on
+        bcs.s   1b                      | their engine (mk2.c mk2_type); the values are live already
+        cmpi.b  #16, %d1
+        bhi.s   1b
+        move.l  %a0, -(%sp)
+        move.l  %a1, -(%sp)
+        move.l  %a3, -(%sp)
+        move.l  %a2, -(%sp)
+        move.l  %d0, -(%sp)
+        jsr     mk2_type                | (the type within the bound, %a2 live, %a3 stored) -> its type in %d0
+        lea     12(%sp), %sp
+        move.l  (%sp)+, %a1
+        move.l  (%sp)+, %a0
+        bra.s   1b
 
         .globl  wish_type_save_stub
 wish_type_save_stub:

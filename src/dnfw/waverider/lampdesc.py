@@ -182,7 +182,8 @@ class MachineDesc:
         bad = []
         from ..engines.machines import LAMP_TYPES
         from . import syngenie as SG                # (2.0 stage 4) and the dn2mk2 lamp's FM+ (18..20)
-        low = sorted({*LAMP_TYPES, *(t for t in SG.TYPES if t < 32)})
+        from ..sampler import dt2lamp as DT         # (2.1) and the dt2 lamp's sample engines (ONESHOT's 8: the alias)
+        low = sorted({*LAMP_TYPES, *(t for t in SG.TYPES if t < 32), *((DT.KEY_TYPE,) if DT.ENABLED else ())})
         if not (32 <= self.type <= 62 or self.type in low):
             bad.append(f"type {self.type}: 32..62 or a stock-range type a lamp brings {low}")
         if not 1 <= len(self.name) <= 6 or not self.name.isascii():
@@ -479,11 +480,31 @@ def syn_presence(t: int) -> MachineDesc:
                        defaults=(0,) * KNOBS, icon=_icon_bits(msel.OUR_ICONS[name]))
 
 
+def dt2_presence() -> MachineDesc:
+    """(2.1, the dt2 lamp: dnfw.sampler.dt2lamp) the sample engines' one PRESENCE description, on ONESHOT's type (the
+    seven types count as it: the type alias, mgenie.c syn_ready). The base keeps every page, name and MACHINE SEL row;
+    its name is what POOL FULL says (lou.c genie_name), its icon ONESHOT's"""
+    from ..sampler import dt2lamp as DT
+    from . import msel
+    return MachineDesc(type=DT.KEY_TYPE, name=DT.GENIE_NAME, short=DT.GENIE_SHORT, labels=("",) * KNOBS,
+                       defaults=(0,) * KNOBS, icon=_icon_bits(msel.MACHINE_ICONS[DT.KEY_TYPE]))
+
+
 def syn_lamp_machines() -> tuple[MachineDesc, ...]:
     """(2.0 stage 4) the presence descriptions the wishes and dn2mk2 lamps carry (tools/dn2lamps.py pack-wishes,
-    pack-dn2mk2), syngenie.UNITS order; the emulator steps that put the lamps' descriptions in take these"""
+    pack-dn2mk2), syngenie.UNITS order; (2.1) then the dt2 lamp's (pack-dt2). The emulator steps that put the lamps'
+    descriptions in take these"""
+    from ..sampler import dt2lamp as DT
     from . import syngenie as SG
-    return tuple(syn_presence(SG.ENGINES[SG.machine(n)]) for n in SG.UNITS)
+    return (*(syn_presence(SG.ENGINES[SG.machine(n)]) for n in SG.UNITS), *((dt2_presence(),) if DT.on() else ()))
+
+
+def presence_types() -> tuple[int, ...]:
+    """(2.1) the machine types a presence description keeps in MACHINE SEL (csrc/msel/mgenie.c syn_ready): the wishes and
+    dn2mk2 lamps' engines (syngenie.TYPES), then the sample types behind the dt2 lamp; with none of them in, these leave"""
+    from ..sampler import dt2lamp as DT, machines as SM
+    from . import syngenie as SG
+    return (*SG.TYPES, *(SM.TYPES if DT.on() else ()))
 
 
 def lamp_presences(lid: str) -> tuple[MachineDesc, ...]:

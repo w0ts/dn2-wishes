@@ -42,7 +42,7 @@ typedef unsigned short u16;
 typedef unsigned char u8;
 
 #if !defined(LOU_AREA) || !defined(LOU_REQ_OFF) || !defined(LOU_BLOCKS) || !defined(LOU_BLK) || !defined(LOU_KEY_MASK) \
-    || !defined(LD_MAX_UNITS) || !defined(INS_DESC_BYTES)
+    || !defined(LD_MAX_UNITS) || !defined(INS_DESC_BYTES) || !defined(LOU_ALIAS) || !defined(LOU_ALIAS_KEY)
 #error "the constants are passed by the build (dnfw.waverider.cpage)"
 #endif
 
@@ -66,6 +66,8 @@ extern int lou_host_pv;                         /* (the host's preview: a type, 
 #define KEEP_MAX 1500u                          /* ... doubled at each refusal in a row, up to 1 s */
 #define RESEND 1500u                            /* periods without an answer before the request goes again (1 s) */
 #define ST_SERVING 5u
+#define ST_BADLIB 6u                            /* (dnfw.waverider.loader ST_BADLIB, ST_L1, ST_X2) the DSP's loader stopped for good: */
+#define ST_X2 8u                                /* the library refused, or its own code did not sum: no lamp plays */
 #define INS_SLOTS 2
 #define FX_SWAPS 3
 #define NOTE_100MS 20u                          /* POOL FULL in the box: 2 s */
@@ -261,6 +263,13 @@ static int later_held(u32 k)
 /* w_t[k] = the first track (+ 1) whose machine type, insert slot or FX swap uses unit k, 0 if none: one pass over the
  * tracks, each track's six words read once (the planner asked a 16-track scan per unit and track before: ~16 x units
  * scans a plan) */
+/* (2.1, the dt2 lamp) the type alias (dnfw.waverider.lou ALIAS): machine type TY as a machine genie's key sees it: a
+ * sample type (9..13, 17) is the sample engines' one key (LOU_ALIAS_KEY, ONESHOT's 8), any other its own */
+static u32 t_key(u32 ty)
+{
+    return ty < 32u && (LOU_ALIAS >> ty & 1u) ? LOU_ALIAS_KEY : ty;
+}
+
 static void want_all(void)
 {
     u32 n = units_n(), left = 0;
@@ -286,7 +295,7 @@ static void want_all(void)
                 continue;
             u32 key = u_key[k], hit = 0;
             if (key < LOU_INS_KEY)              /* a machine genie: the track's type */
-                hit = ty == key;
+                hit = t_key(ty) == key;
             else if (key < LOU_MACH_ID) {       /* an insert genie: an insert slot or an FX swap */
                 for (int j = 0; j < INS_SLOTS + FX_SWAPS; j++)
                     hit |= y[j] == key - LOU_INS_KEY;
@@ -300,6 +309,8 @@ static void want_all(void)
     }
     u32 lk[4];                                  /* the machines the patterns' sound locks play (locks.c) */
     slk_types(lk);
+    if (lk[0] & LOU_ALIAS)                      /* (the alias) a lock that plays a sample type wants the engines' genie */
+        lk[LOU_ALIAS_KEY >> 5] |= 1u << (LOU_ALIAS_KEY & 31u);
     for (u32 k = 0; k < n; k++)
         if (!w_t[k] && u_key[k] != NOKEY && u_key[k] < 128u && lk[u_key[k] >> 5] >> (u_key[k] & 31u) & 1u)
             w_t[k] = LOCKS_T;
@@ -309,7 +320,7 @@ static void want_all(void)
         return;
     u32 any = 0;
     for (u32 k = 0; k < n; k++)
-        if (u_key[k] != NOKEY && u_key[k] < LOU_INS_KEY && u_key[k] == (u32)pv) {
+        if (u_key[k] != NOKEY && u_key[k] < LOU_INS_KEY && u_key[k] == t_key((u32)pv)) {
             any = 1;
             if (!w_t[k])
                 w_t[k] = (u8)(UI_TRACK_ + 1u);
@@ -379,9 +390,11 @@ static u32 fit(const u32 (*b)[2], u32 nb, u32 bytes, u32 align, u32 gone, int ba
     return 0;
 }
 #include "lou_tab.h"                            /* the room of stock's WAVETONE and SWARMER tables */
-static u32 first_fit(u32 bytes, u32 gone)
+/* (2.1, the main session 2026-12-25) BACK: from the last block back, the tables' room still last: the sample engines'
+ * lamp (22.7 KB of code, no area) leaves the first blocks to the lamps' states (dnfw.waverider.lou.plan, BACK) */
+static u32 first_fit(u32 bytes, u32 gone, int back)
 {
-    u32 at = fit(blk, LOU_BLOCKS, bytes, LOU_PLACE_ALIGN, gone, 0);
+    u32 at = fit(blk, LOU_BLOCKS, bytes, LOU_PLACE_ALIGN, gone, back);
     return at ? at : tab_fit(bytes, LOU_PLACE_ALIGN, gone);
 }
 
@@ -528,7 +541,7 @@ static u32 try_genie(const u8 *pk, u32 np, u32 gone, u32 *waiting)
         for (u32 s = 0; s < LOU_LAMP_SLOTS && slot == LOU_LAMP_SLOTS; s++)
             if (!s_unit[s] && !q_unit[s])       /* (not a slot unloaded now: its UNLOAD may be refused) */
                 slot = s;
-        u32 at = slot < LOU_LAMP_SLOTS && !fail ? first_fit(span(j), gone) : 0u;
+        u32 at = slot < LOU_LAMP_SLOTS && !fail ? first_fit(span(j), gone, u_key[j] == LOU_ALIAS_KEY && LOU_ALIAS) : 0u;
         if (!at) {
             fail = fail ? fail : 1u;
             continue;
@@ -968,6 +981,15 @@ void lou_note_off(int t)
 /* page.c wr_poll, the UI pass: the plan (lou_period), then POOL FULL once for each unit the plan newly refused; (2026-12-19)
  * once after power-on, NO ROOM for the genies the lamps' library had no room for (they are in no list: lamps.c) */
 static u32 room_told D_ = 0;
+
+u32 lou_dead_told D_ = 0;                       /* LAMPS NOT LOADED said, once a power-on */
+/* (issue 10) the DSP's loader stopped with lamps in the library: all of them are silent, whatever LAMPS STATUS says */
+static int lamps_dead(void)
+{
+    u32 st = ISR_(lou_st);
+    return ISR_(smp_tables) == 2 && smp_lamps_units && st >= ST_BADLIB && st <= ST_X2;
+}
+
 void lou_poll(int dialog)
 {
     extern u32 smp_lamps_noroom(char *out);
@@ -975,6 +997,11 @@ void lou_poll(int dialog)
     slk_poll(smp_periods);
     lou_period(smp_periods);                    /* (the plan: here, never in the audio interrupt) */
     note_true();
+    if (!lou_dead_told && !dialog && lamps_dead()) {
+        lou_dead_told = 1;
+        lc_msg_local("LAMPS NOT LOADED", ROOM_100MS);
+        return;
+    }
     if (!room_told && !dialog && serving()) {
         room_told = 1;
         if (smp_lamps_noroom(text)) {

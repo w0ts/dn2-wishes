@@ -1,7 +1,7 @@
 {
 "336e340aa0cdcd34e314cfa44849f709a3134f6bd4cd57dfc7e15702c83115e2": {
 "blocks": 176,
-"made_by": "v0.67.1 c67-vA 9cd23a57 (DN2_ROUTE_PROBE=1, claude/combined-67-nosm f6404350), 2026-11-21",
+"made_by": "v0.67.1 c67-vA 9cd23a57 (DN2_ROUTE_PROBE=1, claude/combined-67-nosm f6404350), re-recorded 2026-12-27 with runner correction G20 ported from 512c136f (G21-G23 not ported)",
 "digests": [
 {
 "chorus in": "5341e6b2646979a70e576530",
@@ -10,7 +10,7 @@
 "delay out": "5341e6b2646979a70e576530",
 "reverb in": "5341e6b2646979a70e576530",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "0949b956851fba80df08c375",
+"main": "5341e6b2646979a70e576530",
 "FX returns": "e5a00aa9991ac8a5ee310984"
 },
 {
@@ -20,7 +20,7 @@
 "delay out": "5341e6b2646979a70e576530",
 "reverb in": "5341e6b2646979a70e576530",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "a792e88b65431db495a0015d",
+"main": "5341e6b2646979a70e576530",
 "FX returns": "e5a00aa9991ac8a5ee310984"
 },
 {
@@ -30,7 +30,7 @@
 "delay out": "5341e6b2646979a70e576530",
 "reverb in": "981d3f8cacd426b4f88a0557",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "fb3b6842114df2a9a39cfe00",
+"main": "bc50967bbf0265c02bf99fee",
 "FX returns": "87b702d26be7d7065ac2a433"
 },
 {
@@ -40,7 +40,7 @@
 "delay out": "5341e6b2646979a70e576530",
 "reverb in": "121716732c65cc653609c5ba",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "2845455d0ed3f83339c3ff4e",
+"main": "e392e4918098623ffbcb89cd",
 "FX returns": "36a4e280f2fcfbb042c6581f"
 },
 {
@@ -50,7 +50,7 @@
 "delay out": "5341e6b2646979a70e576530",
 "reverb in": "c13a692f436bf3288a203298",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "266abd37bd03f0f30d15634c",
+"main": "78ebdd27f9dbc43ea9387662",
 "FX returns": "eb48bc2440c9ef6bd6aaccd2"
 },
 {
@@ -60,7 +60,7 @@
 "delay out": "5341e6b2646979a70e576530",
 "reverb in": "c96b851e46849c3b74ea8603",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "af3bb760bee1059d2ac170ab",
+"main": "d82b6a9d4d3fde17d1c034f4",
 "FX returns": "3161425e519ab371980350b0"
 },
 {
@@ -70,7 +70,7 @@
 "delay out": "5341e6b2646979a70e576530",
 "reverb in": "d0395286a1ee68d9f8d26afe",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "0c84ade6d3c676de442ebe70",
+"main": "9f7f6e5fce0f5771679ee073",
 "FX returns": "48156272460381132b0f212e"
 },
 {
@@ -80,7 +80,7 @@
 "delay out": "5341e6b2646979a70e576530",
 "reverb in": "69c1efcaad8dc258993ba4b7",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "91b799a487f23dba65f62caa",
+"main": "31de3c17165bcba62649fbf3",
 "FX returns": "7fc39f5907015b43e676358b"
 },
 {
@@ -90,7 +90,7 @@
 "delay out": "5341e6b2646979a70e576530",
 "reverb in": "434d26d389a95ab40b662ebd",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "35ce1bf4776d205b2dd7750f",
+"main": "56693c10bf139c392403a872",
 "FX returns": "cdbaa6aec46268756c99d0e4"
 },
 {
@@ -100,7 +100,7 @@
 "delay out": "5341e6b2646979a70e576530",
 "reverb in": "17866f12d1eed28f908036a4",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "66c7b855fda9979d0ea5136b",
+"main": "ff8725aac93eda073b0d75a5",
 "FX returns": "52ddb8b7c75bc0bd658b174b"
 },
 {
@@ -110,7 +110,7 @@
 "delay out": "5341e6b2646979a70e576530",
 "reverb in": "5b77b968b11878242f2738a7",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "90331b143a9e9b2f490d7dc0",
+"main": "1154dd9add2731b751844f46",
 "FX returns": "32e0bc998443c50d5443a9fb"
 },
 {
@@ -120,7 +120,7 @@
 "delay out": "5341e6b2646979a70e576530",
 "reverb in": "b3612f0a61b69d78b93c4c41",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "b62a820d337b38211153c5a6",
+"main": "bf70fa69a799a732bb955b9f",
 "FX returns": "d36aeb706c8831bae1bb4c6f"
 },
 {
@@ -130,7 +130,7 @@
 "delay out": "5341e6b2646979a70e576530",
 "reverb in": "7550ad79746c11b3d78835eb",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "ba1f2bc2a63f0f968314f14f",
+"main": "1c5012c9d5d552a5e903c002",
 "FX returns": "3fc2ccd5d1099b3808250e6b"
 },
 {
@@ -140,7 +140,7 @@
 "delay out": "5341e6b2646979a70e576530",
 "reverb in": "9f16ffade362ef755bbd911f",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "36acc3b329ac149562a657ac",
+"main": "61067e38018abbcc9f9a367f",
 "FX returns": "c5eaef14aa5ec08d06adab94"
 },
 {
@@ -150,7 +150,7 @@
 "delay out": "5341e6b2646979a70e576530",
 "reverb in": "ba7254271fa918e00e8abd4c",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "431d7170a176776f6d514ff8",
+"main": "738b31f6ebb25b85082fcd46",
 "FX returns": "07796d372466b87bf1594f46"
 },
 {
@@ -160,7 +160,7 @@
 "delay out": "5341e6b2646979a70e576530",
 "reverb in": "728ab253a8415257ce076dd6",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "2025fae5aa1141e80671ebdf",
+"main": "6c2708dd4f4d9c4dce27c04c",
 "FX returns": "897bc5c23a44d5c0394cabc0"
 },
 {
@@ -170,7 +170,7 @@
 "delay out": "5341e6b2646979a70e576530",
 "reverb in": "6ddeab141c78f73d8c8b870b",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "576d22676337b8d66419a896",
+"main": "fc490acd4c6dd81693713533",
 "FX returns": "983600080394a17131f86d59"
 },
 {
@@ -180,7 +180,7 @@
 "delay out": "5341e6b2646979a70e576530",
 "reverb in": "c26cb5e9233bf81a33de31f5",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "4ce32cc8d326eaf1521ca21c",
+"main": "b8f4b06b08f548152be818c9",
 "FX returns": "a94e33a4c38291858a47c942"
 },
 {
@@ -190,7 +190,7 @@
 "delay out": "7576b5859d72897c26bb69c1",
 "reverb in": "df9b3a473993ec8d5d7ce24b",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "19d1cd7192270fbc878a2220",
+"main": "91f8abf569c33e7317ef441c",
 "FX returns": "9337f6e6683044a2047d2488"
 },
 {
@@ -200,7 +200,7 @@
 "delay out": "253e0eb5585a8eb1802eb351",
 "reverb in": "e80ced993317f77a86705ba1",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "07492e3c3af2ee5f0b69a291",
+"main": "be8313594e0b3a942fbbdcb6",
 "FX returns": "b3b15391f7d4651aaab6854f"
 },
 {
@@ -210,7 +210,7 @@
 "delay out": "3c84cfff33ccb9462d6d0724",
 "reverb in": "73a17b4a5b8e4477cb2b89f4",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "dd38ed7575fc5fdf0136484c",
+"main": "238587216cdf7c79265482d0",
 "FX returns": "087284c43306d1a2066fcdd5"
 },
 {
@@ -220,7 +220,7 @@
 "delay out": "790d7a145ff61b56e03ca84e",
 "reverb in": "9ef964a7956e0d92b61de7c6",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "5027b0fd500c22813a0083d5",
+"main": "bd0d4b15fff962f482e1fc03",
 "FX returns": "9af5f60733a1420df107e87b"
 },
 {
@@ -230,7 +230,7 @@
 "delay out": "3818de396172b08edb1581b8",
 "reverb in": "f44a1f98a15f7246e00307f3",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "67643fc9d9a029d45aa40b9d",
+"main": "21e1cbb16994ccbe74b27c42",
 "FX returns": "37c9d9b06ee6493c17bfb303"
 },
 {
@@ -240,7 +240,7 @@
 "delay out": "c301393ac5c347f19581f85e",
 "reverb in": "71748325bc9ae78af26ceebd",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "2da54a1f81e154a28d797e89",
+"main": "df895ffcf35b87bf0939cd0b",
 "FX returns": "910df7397b307864dcb2a059"
 },
 {
@@ -250,7 +250,7 @@
 "delay out": "82087c3b005f753f25f40e0f",
 "reverb in": "01100e067f24460a57f689de",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "0acf33bb7aae9991f180fb24",
+"main": "20f1523297339e9b73d77964",
 "FX returns": "661090963ae63ad95100867f"
 },
 {
@@ -260,7 +260,7 @@
 "delay out": "7c4bc36ea5bf0734d3fbc192",
 "reverb in": "f181781f76cdfe3eeb233382",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "b4fd583a665b93a6144b3fa2",
+"main": "1788af915aae940062b235c0",
 "FX returns": "fbca7686b36ddfba5872dff8"
 },
 {
@@ -270,7 +270,7 @@
 "delay out": "4af742d417adc1b488be1bde",
 "reverb in": "f54d214bbfe9f8eb58c62ae6",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "9f3ac48b1f6798aa7341cd40",
+"main": "b3e71d6d4ab60c93ac49d4ef",
 "FX returns": "32128f8557c03b5f23a12335"
 },
 {
@@ -280,7 +280,7 @@
 "delay out": "8e27952728c8ed2f8134c2d5",
 "reverb in": "b0e28bb0f3a3da22264e0d7f",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "dbd8dd13bb566b08d1e2342a",
+"main": "9320d678ee086629509b7e88",
 "FX returns": "2bd0bc37b4db6ec885ae6919"
 },
 {
@@ -290,7 +290,7 @@
 "delay out": "c64801f19c5358a04abdd04b",
 "reverb in": "0d73cca3d964940a6765b653",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "40c81babd480fee060f940ca",
+"main": "a565e8aae3268b9dd0e33569",
 "FX returns": "d31fbbf5986f0f57ee77491a"
 },
 {
@@ -300,7 +300,7 @@
 "delay out": "555e0ce7fdf32eb91e47054c",
 "reverb in": "9d796cd67e02913f16138e01",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "fba87329f26237a84ff12647",
+"main": "c8cee799512fb47984f3282e",
 "FX returns": "a993274bbf703f579b5790b1"
 },
 {
@@ -310,7 +310,7 @@
 "delay out": "7f9d6030a253d1ceb92e80ce",
 "reverb in": "c7c4b05740dd007b179a471c",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "6d45d90ba27dd812667335ec",
+"main": "fe052c6ea1e431c720646e20",
 "FX returns": "8f997868bf7d5a9ae70664ff"
 },
 {
@@ -320,7 +320,7 @@
 "delay out": "7efb59458de5d5b8f8b0112f",
 "reverb in": "aa774492a7ce03f16e65e463",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "300509637992672ed2e65c21",
+"main": "c9a49dc779102e707dda7261",
 "FX returns": "c74a2a14984468e763fe90d6"
 },
 {
@@ -330,7 +330,7 @@
 "delay out": "bd94889914297d4ee1e0555a",
 "reverb in": "73ee0d8e008c55efecf73cd5",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "e13d5f070ab1937a46a8402b",
+"main": "e0819db6a11b367e909f85c5",
 "FX returns": "3f13eabc449d4d2587d61c4e"
 },
 {
@@ -340,7 +340,7 @@
 "delay out": "aa9e3e56cd8df018a2d931aa",
 "reverb in": "05f00f0432cc0f59939e69f5",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "ed92d02c78b27d5a4f92ecb8",
+"main": "026a20800fe27ed5dfb6e725",
 "FX returns": "f11fca2b4acc0c66d8b79cce"
 },
 {
@@ -350,7 +350,7 @@
 "delay out": "02e05bb5d22bb8bc8d7f55b4",
 "reverb in": "0d42e1d28433076528ce3a55",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "f827a209a692814cb775b2c8",
+"main": "f5964e3a95c6c08e07c54a28",
 "FX returns": "7b0ecad6e815931fb6d1b15a"
 },
 {
@@ -360,7 +360,7 @@
 "delay out": "c7eaf811c07d5ce34a4f90d5",
 "reverb in": "45cf8140cfe774f2347683c3",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "5ab5fd5d4399c1fd3e5dd898",
+"main": "892997c67c35961ccf436dd4",
 "FX returns": "05c939d781ced2567b89e9ec"
 },
 {
@@ -370,7 +370,7 @@
 "delay out": "ba8653afd31ee96456c1cb8d",
 "reverb in": "851fa51429c3900ac5fbeed2",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "413cba3ee2c9515e791bcedd",
+"main": "28579ec6a49c1c071bc49d5a",
 "FX returns": "acc358c7f8d94c1ca4a9442e"
 },
 {
@@ -380,7 +380,7 @@
 "delay out": "558785a4eb1f8d11daeeceb5",
 "reverb in": "efc72456b1e93607068b5111",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "5a07fbd32338416316032f30",
+"main": "6c62a598c3dffe77715364b3",
 "FX returns": "5a6da1369b2c6c0ae13e23ed"
 },
 {
@@ -390,7 +390,7 @@
 "delay out": "6a8a1154e6354da64551d336",
 "reverb in": "27e21aeddc06be76e976b907",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "e19e28fc8f4d135eb61487f7",
+"main": "35487c6bf58d5248592006c9",
 "FX returns": "cf2560aa97c1ee3a15e4d3da"
 },
 {
@@ -400,7 +400,7 @@
 "delay out": "977eff9876dccbef51e3ae73",
 "reverb in": "3137d4411ebdcc1704f71bfd",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "8de9a37fcbba62ecc1785c97",
+"main": "e1e6f119dcdfff6d87684346",
 "FX returns": "8874528b9c8f52c703db9e25"
 },
 {
@@ -410,7 +410,7 @@
 "delay out": "ddd7e4ea0736dff0d54d7987",
 "reverb in": "6d22cafe29f9a2e81e269d9e",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "5bab61cfbac686857139cda8",
+"main": "84d8815cda86aa9502e6b564",
 "FX returns": "2015378ef7a0b845c0161282"
 },
 {
@@ -420,7 +420,7 @@
 "delay out": "3bc51f0334c9127689fe4a5b",
 "reverb in": "cfb6358ad842d13ffd526cbe",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "45cd30452281d2ea550572d4",
+"main": "a4150c1c69020bf06d945078",
 "FX returns": "6c7caca7cba03dec23c1c11f"
 },
 {
@@ -430,7 +430,7 @@
 "delay out": "e2d4a9e2c93b4fda4316fb1d",
 "reverb in": "0dba63c4902f30be1ad44a65",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "307d4e1a84cc14f2740fd262",
+"main": "f919ecfe1632f69d5d3da89b",
 "FX returns": "a05525ed27c1c8e195034b4f"
 },
 {
@@ -440,7 +440,7 @@
 "delay out": "6740f1f68e49b6ed9c11d318",
 "reverb in": "b13b787f1b2fb1cc42bb007a",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "d987a41d695812fc9190bcad",
+"main": "eda63d252d9ab65bd6768a27",
 "FX returns": "d542f4ef519c4c48b28ea764"
 },
 {
@@ -450,7 +450,7 @@
 "delay out": "04717be1998c0b756b63b8cb",
 "reverb in": "ac8138fe8d1c283dbe39e20e",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "aba1e792a867a8a8776cd174",
+"main": "b4e03fe2aca4205d464244e9",
 "FX returns": "5abe76ded97a6a5b42d3f3fb"
 },
 {
@@ -460,7 +460,7 @@
 "delay out": "7d4f7f3f2748344eff8eb5a0",
 "reverb in": "975b4c1a787ec62ce3ac5a93",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "033df9ed94a3bdf6c938f9ec",
+"main": "ed679fee2133ac27555fadeb",
 "FX returns": "de902e9a523fb8bd2fc5593b"
 },
 {
@@ -470,7 +470,7 @@
 "delay out": "48c2f3e79971f7d878c1d98e",
 "reverb in": "16b6e9a1fa2f98a2a0ab849b",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "93e398f7e4c62f0bfedc3d40",
+"main": "97e03e314091b86c027c96df",
 "FX returns": "eab97ccaaf129a09b031e4c7"
 },
 {
@@ -480,7 +480,7 @@
 "delay out": "41dd43967d7bf0742b15b94c",
 "reverb in": "9c4dbbe98c0c1c3172d40788",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "48f5055c4e50f661c0925159",
+"main": "06d3df15062eb6d66d29d107",
 "FX returns": "c5876bb016a60ee2b320099c"
 },
 {
@@ -490,7 +490,7 @@
 "delay out": "106ceb38a5866ff01ad040cc",
 "reverb in": "d47c5a7773c896fe888498e1",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "9375e898258ed982402cdcb3",
+"main": "b5643f70a43bb90ad939ff58",
 "FX returns": "b10c6d0ebfb8c62eb607d03f"
 },
 {
@@ -500,7 +500,7 @@
 "delay out": "81a6e56253890a50fb84aa77",
 "reverb in": "cde40d08485779a3d03737c6",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "5f65c40c44b189a98a359003",
+"main": "d23d276a1ca67ac5bdf6bcd6",
 "FX returns": "3a88ab91488904d78eb7174d"
 },
 {
@@ -510,7 +510,7 @@
 "delay out": "52d34eea7ad9f28369ed2ceb",
 "reverb in": "dcf278b5739a6daafb10272a",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "8812d83076e3d36c5e19dfe3",
+"main": "ca5287c8a7edeb5c08e27139",
 "FX returns": "910ba4776f182ea8ba77921f"
 },
 {
@@ -520,7 +520,7 @@
 "delay out": "ed663972bf8ea100d5b3bb37",
 "reverb in": "6cf06696a088368bd986c2d1",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "4fd883c0dfc84d81e638f7ec",
+"main": "25c2f8290379b32710b72b49",
 "FX returns": "854d0ff13a4a64b9c0602263"
 },
 {
@@ -530,7 +530,7 @@
 "delay out": "2ee949e24c7f3d28a61c341a",
 "reverb in": "9d1e5925e5a2d43e07ff3192",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "8293788f2fcb4ea964c85fa6",
+"main": "58498ed65809c07ba390869e",
 "FX returns": "6deb461af1f5a14dfd135ea2"
 },
 {
@@ -540,7 +540,7 @@
 "delay out": "5dcac1a5e884b375e8f10782",
 "reverb in": "7117d7a123b51548fbf98476",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "1bb93bb28fdedb4a28c73463",
+"main": "3f2154467c8f7b4916c22ef8",
 "FX returns": "19026eb9dc1596d69e41aed3"
 },
 {
@@ -550,7 +550,7 @@
 "delay out": "1c83602f0b900a151b1720ad",
 "reverb in": "2a6a19731a0669c753bf65ab",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "b0dc8322b51692441b021870",
+"main": "326588a33832b220f1877bbf",
 "FX returns": "496fcde40d156b5d796ff76a"
 },
 {
@@ -560,7 +560,7 @@
 "delay out": "ef86b2d3277acbda1d48a045",
 "reverb in": "b2c76da692dfe7d14d6bf3ec",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "f81d9ffea7bf86e7575f91aa",
+"main": "cde8bdfdd0131de2aac02306",
 "FX returns": "54f5527086f25396bc290472"
 },
 {
@@ -570,7 +570,7 @@
 "delay out": "c66dde9ecd1eaf36e5add972",
 "reverb in": "d9f07b1fbcaba274b924b21e",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "4613f22680f1212a03533e39",
+"main": "05ff0e4d98e83ae63c06d1c0",
 "FX returns": "ed5ad50a6510b26da32bb18d"
 },
 {
@@ -580,7 +580,7 @@
 "delay out": "66e18c6f75531ca6e38dfe63",
 "reverb in": "ceec6578b2d5469c5c5490eb",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "9d722720ffea0ae9972002d2",
+"main": "868c8df7470854d84858404f",
 "FX returns": "95f421750e8e049ea8c0a4bb"
 },
 {
@@ -590,7 +590,7 @@
 "delay out": "98bbde95442c251c0ca5ebe4",
 "reverb in": "a7cd5795c11aa360c98d1522",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "a27bd8557bfffba397eac66a",
+"main": "eb0d6d59bf6e0060818127d5",
 "FX returns": "9103d65ded71d12d9ca83cbf"
 },
 {
@@ -600,7 +600,7 @@
 "delay out": "37d8be0d48831d77b85169a9",
 "reverb in": "864cb92756987cc56f2c3b57",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "e0bd13b4d9441fb403b1e22e",
+"main": "525ba6fac8fb238b1d566371",
 "FX returns": "fc1fab3147a436db93a5555a"
 },
 {
@@ -610,7 +610,7 @@
 "delay out": "1fef9475b45f79330603e057",
 "reverb in": "8058648931a3edbee0e49c2c",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "808db2420ba52ec074e41182",
+"main": "f7d888b21bbe50a0a810cfe6",
 "FX returns": "e85fe833a6cf43ef6fb12564"
 },
 {
@@ -620,7 +620,7 @@
 "delay out": "8ff90ea25e0e67f0b2978b50",
 "reverb in": "541259eb89f788c62054c656",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "76f9a11cf5092e6b370ff595",
+"main": "70b814665197f6bcb8d28f0e",
 "FX returns": "78f1714455e7c23febdedb61"
 },
 {
@@ -630,7 +630,7 @@
 "delay out": "38fa326ca651d4cda0cf9381",
 "reverb in": "206d586e6c1e3ce58d449336",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "74dc65786341e4a0d4ccff59",
+"main": "24a6dcdfb4674e9ee6cda999",
 "FX returns": "056ccdb06591cb356999ce46"
 },
 {
@@ -640,7 +640,7 @@
 "delay out": "c62f3d9eea5cf2d05f918ee6",
 "reverb in": "0dc6932ee0883b8d37338872",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "e9b545ff4c3deb47b3099119",
+"main": "1e4cc26ca1b6e6013605ae4b",
 "FX returns": "31aadd1f28d271584c355345"
 },
 {
@@ -650,7 +650,7 @@
 "delay out": "32ae1bb8fde4f9d55b70a089",
 "reverb in": "80fbc558bfa79404e575df49",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "9d4b40587ccb1bf7e80a8440",
+"main": "82a221bd78ad14e8792e092a",
 "FX returns": "5ae6d3a8cefa007c2c28b36b"
 },
 {
@@ -660,7 +660,7 @@
 "delay out": "278478b0be6086fa706e1d98",
 "reverb in": "b93f5c5c64060db16a6c7bf2",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "5244b282ebdce4493d2ac471",
+"main": "99a8c864ee8290d32034863b",
 "FX returns": "36c4a5b64550aa1b921f57ca"
 },
 {
@@ -670,7 +670,7 @@
 "delay out": "10d9a89c95ce54c8a775c116",
 "reverb in": "517706d18dae1a33ec5c9d31",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "ea3342bad0c1dec1874412ce",
+"main": "517a66df723fb2451740fab3",
 "FX returns": "633f703342a6103d0591028c"
 },
 {
@@ -680,7 +680,7 @@
 "delay out": "d7551dc9094d52adb5cf9613",
 "reverb in": "3bfee7b73c012ff795062883",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "6801066d3b55563fbcb8bef7",
+"main": "ce08fa6e3646fec2dd37d419",
 "FX returns": "606ee99014b71d94123085ce"
 },
 {
@@ -690,7 +690,7 @@
 "delay out": "5d05ef5a0ae0754ee585d354",
 "reverb in": "3aac2b55c9eb2b3bd32deef0",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "5b82e8788ce66966f537e869",
+"main": "2684763aeab943b09f394bf8",
 "FX returns": "19aeab2e66f66f128a9cd726"
 },
 {
@@ -700,7 +700,7 @@
 "delay out": "a336f7e46cb7dc09c8107a02",
 "reverb in": "3f31a14a49a37f727663b047",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "c0db70d071edf0801653962d",
+"main": "815d91efab3eae41e1a0eda7",
 "FX returns": "a3441d84d0b395ad34985104"
 },
 {
@@ -710,7 +710,7 @@
 "delay out": "4af17a35416437d02e47a980",
 "reverb in": "b1c7351d7811bc6b892c1bd0",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "91051b3f92fb2bc13ec1c175",
+"main": "a524f75b26eafaed9295ae89",
 "FX returns": "18200f1000554b603ec72759"
 },
 {
@@ -720,7 +720,7 @@
 "delay out": "20ccbb42783cbef261302010",
 "reverb in": "b8184d38651a9bdbde97405a",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "0e166274f1668316c9e96f6c",
+"main": "0f9cb537c1331074541664a7",
 "FX returns": "b7137fe5d87f90554a1e871a"
 },
 {
@@ -730,7 +730,7 @@
 "delay out": "2c93ac367384e3d466d382ff",
 "reverb in": "b3695c50ead7d7b4f4973791",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "75ee093e8840e8c7ff99d847",
+"main": "fd3cd11d03062a1e2377a809",
 "FX returns": "1b7ffbad936c8dab6341061c"
 },
 {
@@ -740,7 +740,7 @@
 "delay out": "11f8e6ce5dfd3fa769a01d33",
 "reverb in": "88ffeb0ec13757ee8597fcbc",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "d9e9f6dad1c9709e8c58df55",
+"main": "d71ca418cc89b0fec77e9e79",
 "FX returns": "c697d1ac2d852a377a6c7b11"
 },
 {
@@ -750,7 +750,7 @@
 "delay out": "b7261f27580e7b2468587afa",
 "reverb in": "cea3b71c2ee1a16104041ab7",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "51b5cc8c378483cdb6f0eda8",
+"main": "6102d3287cb5d4cb49277203",
 "FX returns": "b511ec60db26dfdf8ccc6a96"
 },
 {
@@ -760,7 +760,7 @@
 "delay out": "acd6b233ab4db6d6e9e28d17",
 "reverb in": "4c87c7dee9617aa77fe6d678",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "d38befdba10d57277e72a571",
+"main": "169ae954aa34a32460cb61c8",
 "FX returns": "a99e0a14badadd9e7120b94b"
 },
 {
@@ -770,7 +770,7 @@
 "delay out": "2bd2c80554c1c8ec2f532cc9",
 "reverb in": "21bc7a39c68d85c55b863b6f",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "dda71d803b29c7cd11398b4c",
+"main": "99da61af4e38d928deeecc12",
 "FX returns": "bb028a78c8f6f0bbc72fa800"
 },
 {
@@ -780,7 +780,7 @@
 "delay out": "cf52fe1bb99b5722e7520a8a",
 "reverb in": "e4128b4a1c27f294ce76a26b",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "b0308d0b40472df5424275e0",
+"main": "52cca7e1650d26123428177f",
 "FX returns": "410374a08e84ce4ce0fa02a0"
 },
 {
@@ -790,7 +790,7 @@
 "delay out": "42778869d3beefbdee1d040f",
 "reverb in": "d58d05afeee3028089c2fa9e",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "9d86625950712c9b46fa42ad",
+"main": "f7ab6d2f7913bc29a610ecf7",
 "FX returns": "647b1765267baaa901b84886"
 },
 {
@@ -800,7 +800,7 @@
 "delay out": "374c6a45dce45c2fe74d6bb5",
 "reverb in": "cd8cf5fddd766c73cc3720a7",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "fdded97f552334b6be726145",
+"main": "d46c6e05b591cc41e15dc109",
 "FX returns": "101561073dc062c6460bd9a0"
 },
 {
@@ -810,7 +810,7 @@
 "delay out": "a4010c6f895e1ebb7300a1c0",
 "reverb in": "d348467d60c250afc52c0256",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "4ccc88a6e4151e17c7fa9d32",
+"main": "6f062f1f2ad20cad702ba240",
 "FX returns": "c41e663c799289a4c68081c6"
 },
 {
@@ -820,7 +820,7 @@
 "delay out": "b5e1f87bb6c0c13b1923abfe",
 "reverb in": "ee52ea568dcf06fba9b9c222",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "95bd8fbc07fa795b69c691f5",
+"main": "f478e31cfadc6854464cdb8a",
 "FX returns": "5a0a948ffaca9e29e313b326"
 },
 {
@@ -830,7 +830,7 @@
 "delay out": "117dd1206d40e7dd7954ce44",
 "reverb in": "d90544e47b8b0b0208a790f5",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "0a5978fcf0b86d9f8f9e8076",
+"main": "7cc9fc675b60f7e793625da4",
 "FX returns": "a859fcd5645d7ecb25d87127"
 },
 {
@@ -840,7 +840,7 @@
 "delay out": "219bea9e316b21dee64e98bf",
 "reverb in": "b63804acccf34a25d65cd884",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "77a2a39ce42cd8930f09b870",
+"main": "7d0d90977019b9670d208af0",
 "FX returns": "aa6d0f21f851a8b40e8a2507"
 },
 {
@@ -850,7 +850,7 @@
 "delay out": "7f21f3fb5486808789c9610f",
 "reverb in": "6bd4911111ffc7c164b03715",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "766d4008749c501b113c7d79",
+"main": "ea6a5afb2c474e8c1990e7f4",
 "FX returns": "77637b944f24668f7b4b186e"
 },
 {
@@ -860,7 +860,7 @@
 "delay out": "ad3dd650268418c633e59fd0",
 "reverb in": "57d8fb6aae758aaecee8affe",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "b5defbe9550b55d31b042f6d",
+"main": "324acb15d87fe497dfe3cb46",
 "FX returns": "8eb5b194acb16c83b286bcda"
 },
 {
@@ -870,7 +870,7 @@
 "delay out": "69e36f1193aa164e0269dce8",
 "reverb in": "f2dd6697a69d8092577d2178",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "3d4812d895313a60dbb8fa2c",
+"main": "677290a5ed61bff74035666e",
 "FX returns": "4130bbeef5394e1616d56707"
 },
 {
@@ -880,7 +880,7 @@
 "delay out": "ddd6e25b9408509fa76d694c",
 "reverb in": "313a232a7f4a91c9e1196e7d",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "b4219fd867fb81653f2ae664",
+"main": "0cb61e70f0975a9e91d87c08",
 "FX returns": "e0c838744f1220dc0b03c0e6"
 },
 {
@@ -890,7 +890,7 @@
 "delay out": "f8b94f0261483b37dd1efc67",
 "reverb in": "335f158bf28381f0ed4744de",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "9f5f9e3b553e2cbb8f6cc064",
+"main": "c94c02e07ef81b3ac56348c9",
 "FX returns": "3753861cba33d214a84eba74"
 },
 {
@@ -900,7 +900,7 @@
 "delay out": "0b215bdeab125faa400f84c9",
 "reverb in": "2eb340927fa7c4295ba70ade",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "9c89e46a93d64070e9da9319",
+"main": "6bbdedfc65b7aef34fa88f4f",
 "FX returns": "466549f59d140ab45f646092"
 },
 {
@@ -910,7 +910,7 @@
 "delay out": "eb6cb004caaf2fe095f82961",
 "reverb in": "d0ebf47e0ab4c626d45c23f0",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "33d006294cce33c4ece6ba1d",
+"main": "ca2a07128c71e96f320a8158",
 "FX returns": "83062e1dff1229fbd4d45d65"
 },
 {
@@ -920,7 +920,7 @@
 "delay out": "73be6c35e05cbd2a09367fc4",
 "reverb in": "ac9d2511d9d315ee60408bf0",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "c6c1dfcd85d19e849258274c",
+"main": "f2e9f3fd2fd3914ed75e2389",
 "FX returns": "d97ad2bedf556ce4b3751cbc"
 },
 {
@@ -930,7 +930,7 @@
 "delay out": "c7edc0f3f537858082a4fad5",
 "reverb in": "98777d5f0a482d4c79ad8af8",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "f19089cb3c9d4c4aa1c064ee",
+"main": "1a1210a6158dc2b849245830",
 "FX returns": "26ce3b248d9baa4bed09c45d"
 },
 {
@@ -940,7 +940,7 @@
 "delay out": "ffd218f749ba9a47af0ed130",
 "reverb in": "fe41263d506c4412f879db7f",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "1c7ae92d006de45ef12b6943",
+"main": "054cd1ed001b179afd39a827",
 "FX returns": "77ef4906af14da660a0f8fa9"
 },
 {
@@ -950,7 +950,7 @@
 "delay out": "67607ffb54f22c4e7eb5d0ee",
 "reverb in": "e585fbba0cc9c2c1947b2bd2",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "ae352d8ee035516129890137",
+"main": "b2d257d073b2841a2ac12eb7",
 "FX returns": "5bd276772d93ec9a4659fe02"
 },
 {
@@ -960,7 +960,7 @@
 "delay out": "af7e475a47e3daedb78b1f52",
 "reverb in": "5a9a341cea419097af1ba734",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "9413503f12c0e6ad58611f3f",
+"main": "d72187f1fe350d6721ce9d60",
 "FX returns": "b052204eb8375045e609a45e"
 },
 {
@@ -970,7 +970,7 @@
 "delay out": "39553291b23a85ec3a7ab8df",
 "reverb in": "4b51cbc84b4324177660309e",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "ab1f64fee9ae3e44b611750c",
+"main": "9f705bd09ec320c36fdf95ba",
 "FX returns": "2987d21bf229f20187b2849e"
 },
 {
@@ -980,7 +980,7 @@
 "delay out": "969219c9751153ed0ae3a021",
 "reverb in": "4ae5385bffaa6472d7615f74",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "1e4107b5766981638a6052ba",
+"main": "e6b504d7c81da24b404dd51d",
 "FX returns": "48765fba7098de886bc493a8"
 },
 {
@@ -990,7 +990,7 @@
 "delay out": "b20812ce71cccd81cc8c14b1",
 "reverb in": "9a13fa66d5a97e4b887923af",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "d646b00a553a75281d9d48a1",
+"main": "a1bc274b5c7fe61bf4a7cbde",
 "FX returns": "ed59c61aaa6702ffb264d5ed"
 },
 {
@@ -1000,7 +1000,7 @@
 "delay out": "99cdfee65345f26cf9d73705",
 "reverb in": "069db0d091b780a99355037f",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "8a4c1a3eb07061bff47193bf",
+"main": "c4955555c1e8c8959f1a821f",
 "FX returns": "b171f0aac926833d7d8b5357"
 },
 {
@@ -1010,7 +1010,7 @@
 "delay out": "0dee8a1f5db583ea2c3117b4",
 "reverb in": "b34b714cffccc26c835a8040",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "ac94e5e7b6dbce34f1074c69",
+"main": "58f2fbc3bb2ec0de739fb2c0",
 "FX returns": "87f2436314bf3af50e857194"
 },
 {
@@ -1020,7 +1020,7 @@
 "delay out": "d4df631b8bc48b88a2eb1e1b",
 "reverb in": "7a3aa8c2faf2f74e029315d7",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "ed63875c38c39939156f81d0",
+"main": "b1c3b4675c8bfa91c77672f5",
 "FX returns": "a3809f83d6e5eb3daca6e417"
 },
 {
@@ -1030,7 +1030,7 @@
 "delay out": "68cf5bdcedd25155b6ce5a7e",
 "reverb in": "364c9b890d672e9d84dfbe42",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "caf00cec707693c1d889dc52",
+"main": "994acf4e74b69fa69b07ff8b",
 "FX returns": "b03ce0fcbe02f8e00acc6d64"
 },
 {
@@ -1040,7 +1040,7 @@
 "delay out": "12826718d290d7cbb2d0a74a",
 "reverb in": "e98dba85e2b49ed698dc6203",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "ca3c34338464710e2e756cb9",
+"main": "6cf8286b0cd33c5a83e8e043",
 "FX returns": "5b731122e23030f614d7d106"
 },
 {
@@ -1050,7 +1050,7 @@
 "delay out": "1a77cb92d52a1d9a94562992",
 "reverb in": "75eba407fe4f517d5dad22d9",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "9ef51dc6afd3f643d9f1fb62",
+"main": "3de9a44acf433042df79be66",
 "FX returns": "100aa58393c57bd4d6aa52ee"
 },
 {
@@ -1060,7 +1060,7 @@
 "delay out": "d2d68c645ec89595b91334a3",
 "reverb in": "e5bbc00dcd243ac2a1b907df",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "e497e822162eee1e510f8be3",
+"main": "2ca951ae0d3204f446081f9e",
 "FX returns": "66d634b208dc7149fe4e7b0d"
 },
 {
@@ -1070,7 +1070,7 @@
 "delay out": "03476052f712484a2a137869",
 "reverb in": "1eba25ce6ce9cbb4eb1a5c73",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "531e19d0645f7966e383d513",
+"main": "144d83133bd2fde9dc812fd4",
 "FX returns": "222842b365631f90ec1581e2"
 },
 {
@@ -1080,7 +1080,7 @@
 "delay out": "d24298ecd2e8cabf44296228",
 "reverb in": "1414d87513e7adb0d0e2acae",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "f7dcbbd88efc0a92a2db4d5a",
+"main": "99fd09e12a1436cf5ee2f848",
 "FX returns": "e4baee4b23431aea634e6413"
 },
 {
@@ -1090,7 +1090,7 @@
 "delay out": "c7a184ebd81886476f23c84f",
 "reverb in": "4db3703ed2e04055c6426cf4",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "f699be0de00cc007df91c767",
+"main": "20c14130f6565e3a744958a0",
 "FX returns": "7322380e53899d4ec7569b9d"
 },
 {
@@ -1100,7 +1100,7 @@
 "delay out": "92e45a3f4672b840a316753a",
 "reverb in": "162b59f0c21c1f0407220caa",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "75caecbe54a7084a6307c2d7",
+"main": "082d0cc6c9dfc0856f0c3c30",
 "FX returns": "1be91d41ab420832b5f36300"
 },
 {
@@ -1110,7 +1110,7 @@
 "delay out": "ab6a87802285bbdfd1c14153",
 "reverb in": "0a684f510e5092525a5d0d95",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "da994e3e2b0700c1b72dcb92",
+"main": "ac099045da113c3ccc328b11",
 "FX returns": "3cf9db1c3bad246474a9e361"
 },
 {
@@ -1120,7 +1120,7 @@
 "delay out": "507fdbc5f25feaa71676f7d6",
 "reverb in": "02f3427aa3c16303480f4088",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "1b345e66cbffdd0512e2725d",
+"main": "94bb80a608bd19b3bdc6d39f",
 "FX returns": "a3579ca89de86dad4f152765"
 },
 {
@@ -1130,7 +1130,7 @@
 "delay out": "6367129d8b1688e281f7ce30",
 "reverb in": "d1f6e53fd420ea6d49cd0ffd",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "c130f5fe8ba917cad9a7f37d",
+"main": "ad063e1eed7187a2d786b657",
 "FX returns": "02c411e64b3b53f9f0400141"
 },
 {
@@ -1140,7 +1140,7 @@
 "delay out": "727c375a71da2d9b02c00780",
 "reverb in": "bc730f230d265ed02fbcf234",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "e6340c24da8021427598119e",
+"main": "8516ffc2c2fb85aeb8cdc027",
 "FX returns": "245d0c5de06c41d541c29ed1"
 },
 {
@@ -1150,7 +1150,7 @@
 "delay out": "04e05ea9a0439683c1ab5d21",
 "reverb in": "98950b60b30380fd2ab11139",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "635eec49507c812b43a93225",
+"main": "c362811b91818c1f4d5d6ffa",
 "FX returns": "cc9999b3c96118de54a7aa75"
 },
 {
@@ -1160,7 +1160,7 @@
 "delay out": "1e7362f34a8e6d0b46902b84",
 "reverb in": "a0ff01a8069d61d882d99ba7",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "988f808783d3ee03be758472",
+"main": "4bb2c5797fbfcebad2446098",
 "FX returns": "7a6ff4ae3425e81cbedf61c2"
 },
 {
@@ -1170,7 +1170,7 @@
 "delay out": "47f5ef7407f5f2270521d630",
 "reverb in": "b779385d7899d088098f0fda",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "a961c62b67478904ebab8e8b",
+"main": "7f17bc7003319753608e34ae",
 "FX returns": "58f748357fe3b6a8cc9f703e"
 },
 {
@@ -1180,7 +1180,7 @@
 "delay out": "56ff45467f316a19531fc38d",
 "reverb in": "00f017b3da6b0433d6365490",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "64dafff7cedab0aae932cd70",
+"main": "f10f5515be4c1b2011716126",
 "FX returns": "5eea8d0d0f2b1219c80db522"
 },
 {
@@ -1190,7 +1190,7 @@
 "delay out": "323fb75b0ae9c76d506f59ff",
 "reverb in": "4b0b19038f02df67701bc658",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "2fb92b7b60f6738450fa1018",
+"main": "1521a211412903fce169b102",
 "FX returns": "4f1738455c2055e79adeca92"
 },
 {
@@ -1200,7 +1200,7 @@
 "delay out": "eec21774cadb39f82f0994de",
 "reverb in": "96bf4637f6fd22b1d12fde39",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "95904f97a39462604e76a507",
+"main": "4faf429046aeb6b8b643824d",
 "FX returns": "5864120679ebe10a889d34ff"
 },
 {
@@ -1210,7 +1210,7 @@
 "delay out": "f15e6fbe550d12879fbb5d56",
 "reverb in": "55449d505a8847b84b1bb17f",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "9846f7aab07ab715e400b012",
+"main": "a39d9d28a2c70e77adbf3b7f",
 "FX returns": "dda0a85c48744fb1c7b1f297"
 },
 {
@@ -1220,7 +1220,7 @@
 "delay out": "286fd1a5780d1ba7c1d83c04",
 "reverb in": "de50a7eb6c94e4af978d370c",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "020a4acebdf0bfabfaf06bc9",
+"main": "bf95fdf35151f35d8fea2e00",
 "FX returns": "cea0fb1f9e27dbbd0b741c8b"
 },
 {
@@ -1230,7 +1230,7 @@
 "delay out": "b9bb7457801ec7c2f9333244",
 "reverb in": "6f6555852052ce812bf02282",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "8616d45408b915933e245ce0",
+"main": "90d21103fb30ce8e94b7d891",
 "FX returns": "fd838adc8b74762479d4c36b"
 },
 {
@@ -1240,7 +1240,7 @@
 "delay out": "f312ae2228834a7ff91b68fb",
 "reverb in": "e52e7718cde2cb2b2aeba6df",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "6be95a739ee0f06536e188e3",
+"main": "b8a49794f0b88f370e9a02bc",
 "FX returns": "1bbba5d95546fbb3dc248fe7"
 },
 {
@@ -1250,7 +1250,7 @@
 "delay out": "af3e3d608995d91d442ce845",
 "reverb in": "5a9b1800ab632288ca9720a6",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "4676accdcab0fe148fa8ff7e",
+"main": "d3de5059d1b1c45c1a4d1fc0",
 "FX returns": "227799f2e103207ced99c415"
 },
 {
@@ -1260,7 +1260,7 @@
 "delay out": "721a75e9dbcd2c8ec7b18096",
 "reverb in": "9de4078ec76071e6f0666f34",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "09f8de4df791bf329c9c010e",
+"main": "8d01368eb706cf47d2ad73a4",
 "FX returns": "a3a9ddfde4131984b6619ce6"
 },
 {
@@ -1270,7 +1270,7 @@
 "delay out": "0d53f9e9cd0e87757500e9df",
 "reverb in": "684b605e24122c3da9991c0c",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "d70e680ca1b4258a38ebd8dd",
+"main": "79a9a8c85a6ffe304792fd16",
 "FX returns": "af1e66c23f81eadcf9212583"
 },
 {
@@ -1280,7 +1280,7 @@
 "delay out": "6d15046bd45aed28ed9f4063",
 "reverb in": "77a45f863341d83305f8227d",
 "reverb out": "5341e6b2646979a70e576530",
-"main": "957e87b3ef608271c5116925",
+"main": "303c3038237b08a79e4b3bb8",
 "FX returns": "f3acdd79125ed4491d1472fc"
 },
 {
@@ -1290,7 +1290,7 @@
 "delay out": "d44b6cbdfaf0e4341c9d3ce9",
 "reverb in": "00e111168bfe5676dff848da",
 "reverb out": "ae62ff0df2e3f2f75306dba8",
-"main": "53bd29a8d340f3387fcfafe1",
+"main": "762efb5db8d83254d6130535",
 "FX returns": "dd6e4b58cc294f04015dbc8e"
 },
 {
@@ -1300,7 +1300,7 @@
 "delay out": "422b35b115fff859884ee885",
 "reverb in": "423417cd54bc1ac8f72829ee",
 "reverb out": "5eb2ad96d40b67e1482624dd",
-"main": "e192be4763f4798eb16b8f8e",
+"main": "7551b6789260fbd6bfe4a33d",
 "FX returns": "84c4f80a7e06357a3c917466"
 },
 {
@@ -1310,7 +1310,7 @@
 "delay out": "03b60a34cb4dc7e1eaf91a0e",
 "reverb in": "afd0c9e2390c1fc42651e916",
 "reverb out": "46217d630040618e8b2b26ba",
-"main": "bb6d5c017759b76365ea6a3d",
+"main": "79e62ec23a5bfae21803da31",
 "FX returns": "b42f75db3851f0c8d96ebdd2"
 },
 {
@@ -1320,7 +1320,7 @@
 "delay out": "54820b3695af626d54032a5a",
 "reverb in": "0b028292467391e07e358c34",
 "reverb out": "ddca41e2b46a933506fdd1aa",
-"main": "34c63d9159bff6ef8af06ea7",
+"main": "3efcc48e718eb6f8a8402334",
 "FX returns": "256f48c3316f0069de70d9aa"
 },
 {
@@ -1330,7 +1330,7 @@
 "delay out": "90e374aac9e17b4eb3c24141",
 "reverb in": "bcd48a3a5c109318e453ee98",
 "reverb out": "5e438f647f2a648c73435481",
-"main": "574c26bf9a78c022d5db0788",
+"main": "265bb6864c8f68eb5c95ed26",
 "FX returns": "337f0391b09ab3cbbe976106"
 },
 {
@@ -1340,7 +1340,7 @@
 "delay out": "d99c715c1561bc2f17b6af64",
 "reverb in": "8759b6c82fb92f956e368b8a",
 "reverb out": "f73fdf23928d38efccdf128c",
-"main": "5872b839a9aab7bb78372af2",
+"main": "01669cd0d10bf7ad098706cb",
 "FX returns": "2559df90de4705a4a9ca9d42"
 },
 {
@@ -1350,7 +1350,7 @@
 "delay out": "853c616ef7b43d3d53befb62",
 "reverb in": "c90f040eec4bc6b2ff40624e",
 "reverb out": "321d09d720ecc54d17af43ef",
-"main": "f3ae998bef376bb5ad9bcfba",
+"main": "ac8d3bd3b7930b680b29fe60",
 "FX returns": "9101d00b2dc243db1cd304ab"
 },
 {
@@ -1360,7 +1360,7 @@
 "delay out": "ae5d63fb893da76f27d8c150",
 "reverb in": "947a846ed68410943581e841",
 "reverb out": "b5487200804d478ad8004472",
-"main": "eee0e87bb62c5648df65ac19",
+"main": "af8cad06b76d1f5dda32c324",
 "FX returns": "3bebc5fac2eb67dd72b49c0b"
 },
 {
@@ -1370,7 +1370,7 @@
 "delay out": "1f8d0258ec8ce3bec106cfe0",
 "reverb in": "1858fde8f7aa55aa00d3ce84",
 "reverb out": "124a06833d439738886c8115",
-"main": "69dd6e4bae58338aedcbe423",
+"main": "e550fa42d8a7726a342437f8",
 "FX returns": "3d1720c54d2fddb83ac3aec3"
 },
 {
@@ -1380,7 +1380,7 @@
 "delay out": "df967226115c8e157528e478",
 "reverb in": "95d5fa086de894d0172d2a80",
 "reverb out": "06c9f4dd9d542cf314f9112a",
-"main": "4fbf6d8cb7bc51c7d0998fc6",
+"main": "fd604d91be5c98315ebdb991",
 "FX returns": "0ed23858185b47236bc804a9"
 },
 {
@@ -1390,7 +1390,7 @@
 "delay out": "740b4775f42b51ded4ae4d5b",
 "reverb in": "9b133d95f49f6f309d3da4c2",
 "reverb out": "82dbb5341db16b9e17e84aad",
-"main": "5815bce4ac5fae9a96b25590",
+"main": "f86bd19a14f28c5b838d6f18",
 "FX returns": "6b6cfa1c3390cf899ffa89a0"
 },
 {
@@ -1400,7 +1400,7 @@
 "delay out": "4bdec5926f3d103b58704a5c",
 "reverb in": "98b1590c48a8536f41757f9d",
 "reverb out": "7b97b4a9ac128af93ed34a04",
-"main": "2f3af4231084ee51e29490dd",
+"main": "eaa1a68b385531d7910c459b",
 "FX returns": "2ef1c69fbd7667e9c77fb06f"
 },
 {
@@ -1410,7 +1410,7 @@
 "delay out": "9f36ad4935966fde9d76ca84",
 "reverb in": "a3c6d3755b833a868bb8f4ee",
 "reverb out": "382b009b8018146a7ea59eb3",
-"main": "00246c50450175a76759e47b",
+"main": "4f479c96b6974022c6bd4f7c",
 "FX returns": "0e240704bd2b73d07fa23fa5"
 },
 {
@@ -1420,7 +1420,7 @@
 "delay out": "97e4c248aa1ff58a14cd285f",
 "reverb in": "137e289e4a5dab7ca0274bf1",
 "reverb out": "1e476b37a4ec19baced0d2d9",
-"main": "9d5c82504d3f396a0d056f08",
+"main": "5ce46747967c33b804ddadd0",
 "FX returns": "08d092f6b5872edd23a3ad2c"
 },
 {
@@ -1430,7 +1430,7 @@
 "delay out": "741fb28f79f4b5f5b1ed96b1",
 "reverb in": "4a6bb2bb28d21ec74b04d858",
 "reverb out": "a23896266ff09119e4da1587",
-"main": "c78a02e75ce690df84103f8d",
+"main": "106c61ae657ab8990bdb3874",
 "FX returns": "12c42be054254e556403456c"
 },
 {
@@ -1440,7 +1440,7 @@
 "delay out": "4fc16c88bd230096f7eb410c",
 "reverb in": "bf33ef1e43ea0d194f05f43a",
 "reverb out": "6e829992ff7c6aa52b26db78",
-"main": "60a2c275c5b0cb5fe1535503",
+"main": "f2b8855b5bb90e846dd113e6",
 "FX returns": "62a25a0e0b28430b07eaff2b"
 },
 {
@@ -1450,7 +1450,7 @@
 "delay out": "4f7ff21a993eed0bf7b8a219",
 "reverb in": "67b41e9b58d79f2646636149",
 "reverb out": "b6761496b6c59701c964fe88",
-"main": "9e2f578fd828292cc48a78c5",
+"main": "3aedbdc7dd89bee425d07fd0",
 "FX returns": "375e7d9e2ef7832c733bf21d"
 },
 {
@@ -1460,7 +1460,7 @@
 "delay out": "0e22cedf08e87b05c4a5d286",
 "reverb in": "af02853717f72294185f5a59",
 "reverb out": "14b8269cb7ee97a0635fb139",
-"main": "032f66cd7787d25d5e81f2c3",
+"main": "08b218e424a44b023b62abfb",
 "FX returns": "6a22db217d828c1659ed122b"
 },
 {
@@ -1470,7 +1470,7 @@
 "delay out": "503cc1eeb059d47de265b9fb",
 "reverb in": "6a7431076e915af94c0a7724",
 "reverb out": "991d69630edb8f847d0472c7",
-"main": "2a6502229e4c5a9ddc8b6386",
+"main": "21e44c5c0714fcfca0b0aa48",
 "FX returns": "ba5b1679c608584630e6e4fb"
 },
 {
@@ -1480,7 +1480,7 @@
 "delay out": "ee02eb0dd037bce4fbd3e24e",
 "reverb in": "9e0a5fd68fa17f3f0040fd71",
 "reverb out": "bb10cefd24a8163b4532827b",
-"main": "7bc0453056aaf112d72d8fb3",
+"main": "fb69c0833a7117b4a3c9de55",
 "FX returns": "24a680b9474af2e7501b772e"
 },
 {
@@ -1490,7 +1490,7 @@
 "delay out": "011ef43d77f5f7a63e06889a",
 "reverb in": "9086a1821d4cdf051c97ee93",
 "reverb out": "358744e7d9038b009cd9d90e",
-"main": "0e82b846074105b79a9b7940",
+"main": "0efbf8039672958e4d9897f9",
 "FX returns": "dbc1656393ffcb4c2ff4bd8c"
 },
 {
@@ -1500,7 +1500,7 @@
 "delay out": "122248c11530ba2e735022ad",
 "reverb in": "28cfc9a64de290a3bb732778",
 "reverb out": "0c201f96cd99287d1462c380",
-"main": "68bccce9f789ff3638048877",
+"main": "ca1b20b4386b8eec020dad88",
 "FX returns": "79c71ebf6423977f00168fe2"
 },
 {
@@ -1510,7 +1510,7 @@
 "delay out": "d7986e50a009051e80517271",
 "reverb in": "7686d0ea36a2d08be0d4a078",
 "reverb out": "2e2570fbdd21bb7d1f5d6958",
-"main": "7e6f13c9a743ecefce2d3c21",
+"main": "ed8b88922227f2d9eca46f15",
 "FX returns": "86d5af14e28f2030b9ef033d"
 },
 {
@@ -1520,7 +1520,7 @@
 "delay out": "3cad0202956bae8e771761e0",
 "reverb in": "d487cd25bbc4bb7ebfafd1b7",
 "reverb out": "20a5643824a20747bcd4b09b",
-"main": "adddef8345f54ad0018b0657",
+"main": "39aac50e42d530cf53a33fb9",
 "FX returns": "749de6260eb6652b8c0a37f7"
 },
 {
@@ -1530,7 +1530,7 @@
 "delay out": "0b4f546adb2421906153e30e",
 "reverb in": "86983dd56183b0acb7760c32",
 "reverb out": "71d1da595c053cd2f8b45514",
-"main": "7a023ba32106455fe046f794",
+"main": "c9de7d981af2159827875db0",
 "FX returns": "678bff1b240a25f0576b0d84"
 },
 {
@@ -1540,7 +1540,7 @@
 "delay out": "cb2dd8ca7a7ce2d99c76ce4c",
 "reverb in": "8b1feae769b641de98195049",
 "reverb out": "74b3596d5ba645920bcec1a2",
-"main": "bc62c1389865fbf98a1c3394",
+"main": "3af5d3535f1744a80a0474bb",
 "FX returns": "f8a94baa485064db01414747"
 },
 {
@@ -1550,7 +1550,7 @@
 "delay out": "7670118e7315a6ba5a992ced",
 "reverb in": "7a8ae6ec2c7cfe4bc0925e09",
 "reverb out": "c8dd2f95880c191ffcebb71f",
-"main": "28b83e2ecc0d4aeeba66e7b5",
+"main": "94cd174388326269dbd537b3",
 "FX returns": "22ed9aad54e2fcd5a2e56c0b"
 },
 {
@@ -1560,7 +1560,7 @@
 "delay out": "a569e9c66219457600b5e7ea",
 "reverb in": "0526e889fceb67512c14e114",
 "reverb out": "21559535feded9e33340e84a",
-"main": "ed93c111b4b2490a39a8e433",
+"main": "9b3dc1b72cebc8bb7564eea7",
 "FX returns": "ba20721d62bfb3e47d534ab9"
 },
 {
@@ -1570,7 +1570,7 @@
 "delay out": "d7a3fb93bc55be8836657a21",
 "reverb in": "7e832f2effed9b224f36591a",
 "reverb out": "48efda3d434f120798704bd7",
-"main": "f5b58f6e4e96ce65de03fb91",
+"main": "17c608abb39bda588ff7d895",
 "FX returns": "1a118e3ea15f821f64cf7caf"
 },
 {
@@ -1580,7 +1580,7 @@
 "delay out": "a5f7a815935e82177e298347",
 "reverb in": "c4a7f32420ca27ab587c1559",
 "reverb out": "912f32c035dc37618522a8ac",
-"main": "9dd87b3ff2261f5548ccfadf",
+"main": "901249a86c08dad23ea8f562",
 "FX returns": "41aa96a26966b4106fe30b32"
 },
 {
@@ -1590,7 +1590,7 @@
 "delay out": "e3984fed328066e05958922d",
 "reverb in": "e76c5e1ae0edbff16f7c71c3",
 "reverb out": "b8afa1479f1ff736fa33e5c9",
-"main": "f5e0ff055c7007ce37a5fde9",
+"main": "409a7e8244c0879164d6047c",
 "FX returns": "2a0975a7a1b96da023bbe8d5"
 },
 {
@@ -1600,7 +1600,7 @@
 "delay out": "bac9369c8ff73f1ccef1a2fe",
 "reverb in": "ade03c1904a4411dfa340c7d",
 "reverb out": "59b7c6322f6bebaf92ab8ab0",
-"main": "0ac71ff9abc73187489dc103",
+"main": "61f51dd97da5e56308cc17ff",
 "FX returns": "ecff57ef14a5a4b066c93ae4"
 },
 {
@@ -1610,7 +1610,7 @@
 "delay out": "3aec87fa43974e78feabb7b2",
 "reverb in": "55f739dfecbd9f7c52caeba2",
 "reverb out": "bce10a37698dc737525b6ae4",
-"main": "3ba365d434807e6d9404d3e8",
+"main": "826986e356328d10e3c78709",
 "FX returns": "0873fd9285ac892b2aca2f53"
 },
 {
@@ -1620,7 +1620,7 @@
 "delay out": "7fbb1d73ef1db0c8b94f863e",
 "reverb in": "eb677dddf21c0fc0f972832d",
 "reverb out": "895ac37e13ea65a8be50d7e4",
-"main": "9523b442d4c46fbc1d98615c",
+"main": "9dfd562c24207609d9bc7167",
 "FX returns": "a5c8e3d2740285831c8c4ccf"
 },
 {
@@ -1630,7 +1630,7 @@
 "delay out": "3011aa9728c4f5a2b7bbc8af",
 "reverb in": "ebcff1cfcb57b5ccb0128130",
 "reverb out": "4836f59864702df29de7efe6",
-"main": "d1dcc4820b829d0a7e388cbc",
+"main": "d8792aacff09d8baa7c96ee3",
 "FX returns": "a725e18905a8c8edada561ac"
 },
 {
@@ -1640,7 +1640,7 @@
 "delay out": "4709c027a4d01d5594e1c606",
 "reverb in": "a1e413a89c2f77481d8be0ce",
 "reverb out": "47a608f0a818f39848270da3",
-"main": "57692f1c5195c8a527558c80",
+"main": "d22c74d2b700942812af101d",
 "FX returns": "2b6dfb81c22b400131817326"
 },
 {
@@ -1650,7 +1650,7 @@
 "delay out": "c6db9cc9218d583c39eb30c1",
 "reverb in": "fc3942a17cb292cab47dd492",
 "reverb out": "6fb2da7ad987765b759274d1",
-"main": "780a7e8fdef565fd69c3805d",
+"main": "731326fe887bf5221f51735d",
 "FX returns": "c4f77755bc43513dc017c782"
 },
 {
@@ -1660,7 +1660,7 @@
 "delay out": "69f8f9b029ec91b33afd4c56",
 "reverb in": "5f85c4d80781d1593b3de706",
 "reverb out": "7ef54013fb75215b5a740d4a",
-"main": "a3571ba6046840a345764724",
+"main": "5e365baa2fcaa9a6acfb7fc3",
 "FX returns": "ed96a7050dc76c7f3a3ea496"
 },
 {
@@ -1670,7 +1670,7 @@
 "delay out": "b60da5602212f1df48e085bb",
 "reverb in": "7582ea3c76f24ab5f4792089",
 "reverb out": "b756a1dfc9de67f079e56fe6",
-"main": "4d33056cc7605a477ef69a85",
+"main": "7c365fd725de39138e1bb566",
 "FX returns": "65e9b44e28f42bcc2cfa99bd"
 },
 {
@@ -1680,7 +1680,7 @@
 "delay out": "83dc370fa60d34d16efb3acd",
 "reverb in": "a4b05b9909dacd97f98a204f",
 "reverb out": "1a115a2e901cddf7023f9f8c",
-"main": "e85b17e7152a352e3eb17ec2",
+"main": "76f5b8cbcbf8803ff96f23a3",
 "FX returns": "2ca853c336960cd5c08c5191"
 },
 {
@@ -1690,7 +1690,7 @@
 "delay out": "b77eb5823ef37ce25603c559",
 "reverb in": "8e78cfdba2f7fd7b099105cb",
 "reverb out": "09da410c0caeb469e9242bef",
-"main": "959972c2f2ddfa0c832c7491",
+"main": "0e4f94430c66ed7ebd0f0d94",
 "FX returns": "368ce42bb4a53f762f2026df"
 },
 {
@@ -1700,7 +1700,7 @@
 "delay out": "f6a42bbf6679fe08d48abd0a",
 "reverb in": "265822048e42f31a88168789",
 "reverb out": "bdc4b955bd936f1400eb9978",
-"main": "f2671f2d33120c860ea78d99",
+"main": "2bd1456c157c851e91473a2a",
 "FX returns": "6f5a565283b9883745bf022c"
 },
 {
@@ -1710,7 +1710,7 @@
 "delay out": "24f6738f79c129b33f4da84e",
 "reverb in": "5ccaef26fae028b1598f1fcd",
 "reverb out": "a4e3f53905474b5ce55c2798",
-"main": "9084439835d394d4cc2c7333",
+"main": "b6951cd93ee1d0986c7996f0",
 "FX returns": "4dc5c30030c2eb148c1ec9f4"
 },
 {
@@ -1720,7 +1720,7 @@
 "delay out": "4e7242ea8162d7f9f8549f10",
 "reverb in": "1b71db946f173a71ae3668bf",
 "reverb out": "06c7bae205d8519b4f8ea77a",
-"main": "771876b964287a6490d15d80",
+"main": "7e49aebf0a2ee0505c8e7b98",
 "FX returns": "04dc0289d06aa2eb47020daf"
 },
 {
@@ -1730,7 +1730,7 @@
 "delay out": "729cde18541123917e77457b",
 "reverb in": "4bf95a571985d7db6e8defca",
 "reverb out": "928cfb974af3149740bde51d",
-"main": "fbd9b409d9a582c91e2fdcbd",
+"main": "88c4125d88d02b4cc344a736",
 "FX returns": "16194a0d6fc8a2a64f867ab5"
 },
 {
@@ -1740,7 +1740,7 @@
 "delay out": "c9aea869ad554c0995e5df69",
 "reverb in": "f8b2fe75f9b326a3b46d59ff",
 "reverb out": "01851059f93b59b9a38826e4",
-"main": "5882bfaf6b04a71c925813ac",
+"main": "8a98efd8db490aa0141ecd5a",
 "FX returns": "4751b26912b4463180e9c095"
 },
 {
@@ -1750,7 +1750,7 @@
 "delay out": "7d7afabb970d99cea215edbd",
 "reverb in": "b6330591e976d43af8369dff",
 "reverb out": "b2f8d20c48525de15bdf9d2b",
-"main": "675e04f07f04bc35fb80a5f2",
+"main": "ed4f7593aad5c289645ffb5c",
 "FX returns": "76b5fbef345a0c3a87a135e5"
 },
 {
@@ -1760,7 +1760,7 @@
 "delay out": "d24587e3ed0e64800b85829a",
 "reverb in": "0a450b7994f8ad2a005a6a65",
 "reverb out": "164e3e4977ec525042a96557",
-"main": "dc7a52681a146ae951447ad4",
+"main": "ea1b585c826cec83a1be1a85",
 "FX returns": "1d4368be6a6feef4ed3f7109"
 }
 ]

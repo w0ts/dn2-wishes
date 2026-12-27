@@ -18,6 +18,16 @@ DESCS = {d.engine: d for d in D.all_descs()}
 ENGINES = tuple(DESCS)
 
 
+def detents_source() -> str:
+    """csrc/sampler/fmt.c's own smp_detents (the choice controls' count, detents.h), its clock the host's"""
+    text = (ROOT / "csrc/sampler/fmt.c").read_text()
+    start = text.index("int smp_detents(struct detents *c")
+    body = text[start:text.index("\n}\n", start) + 3]
+    clock = "*(volatile u32 *)0x4058F8D4u"
+    assert body.count(clock) == 1
+    return body.replace(clock, "FRAMES_NOW")
+
+
 @pytest.fixture(scope="module")
 def lib(tmp_path_factory):
     cc = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
@@ -25,6 +35,7 @@ def lib(tmp_path_factory):
         pytest.fail("no host C compiler")
     out = tmp_path_factory.mktemp("riftpage")
     (out / "wr_gen.h").write_text(P.c_header())
+    (out / "detents_fmt.h").write_text(detents_source())
     so = out / "librp.so"
     r = subprocess.run([cc, "-shared", "-fPIC", "-O1", "-g", "-std=gnu11", "-Wall", "-Wextra", "-Werror", f"-I{out}",
                         str(ROOT / "test" / "rift_page_host.c"), "-o", str(so)], check=False, capture_output=True,

@@ -105,9 +105,9 @@ wr_mbx_ploop.:
       R11 = R11 - 1;
       IF NE JUMP 0x1701b5;                  // -> wr_mbx_ploop.
       DM(0x2e04bc) = R11;
-      JUMP 0xbdbe89;
+      JUMP 0xbdd790;
 .GLOBAL wr_mbx_lk.;
 wr_mbx_lk.:
       R0 = DM(0x200a7320);
-      JUMP 0xbdbd10;
+      JUMP 0xbdd617;
 .wr_mbx..end:

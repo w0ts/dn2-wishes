@@ -173,4 +173,6 @@ def c_header(t: dict | None = None) -> str:
              arr("load_para_add", t["para"]["add"]),
              f"#define LOAD_PARA_JUNO_BASE {t['para_juno']['base']}u",
              arr("load_para_juno_add", t["para_juno"]["add"])]
+    from . import ovstar                         # (2026-12-26) the SYN and FILTER overviews' star (load.c load_ovs)
+    lines += ovstar.c_lines(t)
     return "\n".join(lines) + "\n"

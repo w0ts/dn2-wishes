@@ -41,7 +41,7 @@ def defines(blocks, tab=TAB) -> list[str]:
         d["LD_" + name] = hex(getattr(LD, name)) + "u"
     for name in ("AREA", "REQ_MAGIC", "SEED", "LOAD", "UNLOAD", "SLOTS", "OPS_MAX", "HDR_WORDS", "PLACE_ALIGN",
                  "SPAN_ALIGN", "REQ_OFF", "INS_KEY", "W_INUSE", "MACH_ID", "MACH_SPAN", "ID_MASK", "PART_SHIFT", "PARTS_MAX", "KEY_PAGE",
-                 "LAMP_SLOTS", "TAB_SLOT", "KEY_MASK", "AREA_OP", "AREA_BIG", "AW_WORDS_MASK", "AW_ALIGN_SHIFT", "AW_FALLBACK", "AW_KIND_SHIFT"):
+                 "LAMP_SLOTS", "TAB_SLOT", "ALIAS", "ALIAS_KEY", "KEY_MASK", "AREA_OP", "AREA_BIG", "AW_WORDS_MASK", "AW_ALIGN_SHIFT", "AW_FALLBACK", "AW_KIND_SHIFT"):
         d["LOU_" + name] = hex(getattr(lou, name)) + "u"
     d["LOU_BLK"], d["LOU_BLOCKS"] = _blk(blocks), str(len(blocks))
     d["LOU_TAB_LO"], d["LOU_TAB_HI"] = (hex(v) + "u" for v in tab)
@@ -68,7 +68,8 @@ def exe(request, tmp_path_factory):
 
 @pytest.mark.parametrize("seed", range(1, 13))             # (2026-12-19: 3 seeds of 100,000 switches before; now side by side)
 def test_random_switches_keep_every_invariant(exe, seed):
-    r = subprocess.run([str(exe), str(seed), "25000"], capture_output=True, text=True, timeout=600)
+    # (2026-12-24: 25,000 before; seed 9, and seed 6 with FILTER 2's right sides in DDR, meet their first shared area after 30,000)
+    r = subprocess.run([str(exe), str(seed), "50000"], capture_output=True, text=True, timeout=600)
     assert r.returncode == 0, r.stdout[-4000:] + r.stderr[-2000:]
     assert " fails 0" in r.stdout
     assert " figures 0 " not in r.stdout and " shared 0 " not in r.stdout, "the meter's lamp space figure: never checked, or never with a shared area: " + r.stdout[-400:]

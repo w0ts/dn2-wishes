@@ -19,6 +19,7 @@
  *      op 3 LOAD    where, u16 source, base_pattern                   -> ver, 3, ticket
  *   93 op 0 STATE   [ver]                          -> ver, 0, 0xFF, flags, track, sound name[16], 4 x result (+ as 92)
  *      op 1 LIST    bank, u16 first slot, count 1..99 -> ver, 1, bank, u16 first, n, n x {u16 slot, flags, machine, name[16]}
+ *                   (+ u8 2 asked, 2026-12-25: ver 2, each entry + u32 tags, as many as fit: n of them)
  *      op 2 SAVE    track, bank, u16 slot, flags, name[16]            -> ver, 2, ticket
  *   a result: ticket, cmd, op, where, u16 target, outcome, code (8 bytes)
  *   statuses: 0 ok, 2 bad args, 5 ask again, 6 not now (a job pending: data = its ticket)
@@ -282,7 +283,8 @@ static u32 list_rx(u32 cmd, const u8 *rq, u32 n, u8 *rp, u32 r, u8 *st)
         *st = ST_AGAIN;
         return r;
     }
-    rp[r++] = VER;
+    u32 tags = cmd == CMD_PRE && n >= 9u && rq[8] == VER2;   /* a host that shows the tags: no file read for them */
+    rp[r++] = tags ? VER2 : VER;
     rp[r++] = OP_LIST;
     rp[r++] = (u8)where;
     put16(rp + r, first);
@@ -307,7 +309,7 @@ static u32 list_rx(u32 cmd, const u8 *rq, u32 n, u8 *rp, u32 r, u8 *st)
             copy(e + 3, (const u8 *)(de + 8u), 16u);
             r += 19u;
         } else {
-            if (i > 256u)
+            if (i > 256u || (tags && r + 24u > LINK_RP))
                 break;
             u32 idx = where * 256u + i - 1u, de = lib + LIB_PDIR + 36u * idx;
             put16(e, i);
@@ -315,6 +317,10 @@ static u32 list_rx(u32 cmd, const u8 *rq, u32 n, u8 *rp, u32 r, u8 *st)
             e[3] = ((const u8 *)de)[32];
             copy(e + 4, (const u8 *)(de + 8u), 16u);
             r += 20u;
+            if (tags) {
+                copy(rp + r, (const u8 *)(de + 24u), 4u);   /* the sound's tag bits, big-endian [D: engine-filter.md] */
+                r += 4u;
+            }
         }
         got++;
     }

@@ -566,7 +566,7 @@ def _tap_fixed(p: Prog, L: C.Layout) -> None:
 TAP_HW = True                               # engines-fast (2026-11-29): the taps in a hardware loop (_blit_hw)
 
 
-def _tap_seg(p: Prog) -> None:
+def _tap_seg(p: Prog, fixed: bool = False) -> None:
     """engines-fast (2026-11-29): R0 taps (not 0) of one arm, a hardware loop, no call, every loop-invariant held:
     the same words as _tap_fixed's. I1 the arm's pointer P (R4, its bytes; R11 the step), its two words w0 = DM(0,
     I1) and w1 = DM(1, I1) times u (R9, R1 = u << 11) and v (R5, R2 = v << 11): x1 T + y0 T' in an order the
@@ -578,15 +578,18 @@ def _tap_seg(p: Prog) -> None:
     compute). The ring's word: lim(r + floor(..)) as a float, r + float(floor(..) / 2^23) limited to [-1, TOP]:
     |floor(..)| < 2^24 and r a word's value, so the sum is the integer sum's value exactly wherever the limiter
     lets it through (else the same bound), never -0. Clobbers R0, R3, R7, R8, R10, R12-R14, I1, I2 (on past the
-    words); R4 moved on."""
+    words); R4 moved on. FIXED (v16, 2026-12-25): I1 walks the table already as those words W (md.core.fixed_in_l2,
+    the same FIX once at power-on), so each tap reads them as they are and R15 is not read."""
     def tap():
         p.ldi(7, 0, 1)
-        p.fix_by(7, 7, 15)                     # W0
+        if not fixed:
+            p.fix_by(7, 7, 15)                 # W0
         p.mul_ssf(13, 1, 7)
         p.mul_ssi(14, 9, 7)
         p.iop(14, 14, "AND", 6)
         p.ldi(10, 1, 1)                        # (rides on the AND)
-        p.fix_by(10, 10, 15)                   # W1
+        if not fixed:
+            p.fix_by(10, 10, 15)               # W1
         p.mul_ssf(8, 2, 10)
         p.iop(13, 13, "+", 8)
         p.ldi(3, 0, 2)                         # the ring's float
@@ -617,8 +620,12 @@ def _tap_seg(p: Prog) -> None:
 
 def _blit_hw(p: Prog, L: C.Layout) -> None:
     """_blit's words (engines-fast, 2026-11-29): each arm's 16 taps as one or two runs of _tap_seg, split where
-    the ring wraps. Arm 0 reads P = T' (T at P + 1), arm 1 P = T (T' at P + 1)."""
-    base = L.VO["blit"] - 4 * 0x131
+    the ring wraps. Arm 0 reads P = T' (T at P + 1), arm 1 P = T (T' at P + 1). v16 (2026-12-25): from the table's
+    integer copy in L2 when the layout has one (L.VO_W), else from the decoded floats."""
+    fixed = L.VO_W is not None
+    # (the copy's index from its first word, so the address literal is the area's own: dsp.regions() maps it)
+    first = 0x131 if fixed else 0
+    base = L.VO_W if fixed else L.VO["blit"] - 4 * 0x131
     for name, v in (("ktop", C.TOP), ("kneg", -1.0)):
         p.fconst(1, v)
         p.st(_a(L, name), 1)
@@ -642,9 +649,9 @@ def _blit_hw(p: Prog, L: C.Layout) -> None:
         p.st(_a(L, "n5"), 3)                   # the taps after it
         p.ld(4, _a(L, "f"))
         if arm == 0:
-            addk(p, 4, 4, 0x311)
+            addk(p, 4, 4, 0x311 - first)
         else:
-            p.iconst(12, 0x152)
+            p.iconst(12, 0x152 - first)
             p.iop(4, 12, "-", 4)
         p.lsh(4, 4, 2)
         addk(p, 4, 4, base)
@@ -657,16 +664,17 @@ def _blit_hw(p: Prog, L: C.Layout) -> None:
             p.lsh(r11, r, 11)
         p.iconst(11, -128 if arm == 0 else 128)
         p.iconst(6, 0xFFFFC)
-        p.iconst(15, 25)
+        if not fixed:
+            p.iconst(15, 25)
         p.iconst(12, _a(L, "ktop"))
         p.seti(0, 12)
-        p.call("vo6_seg", lambda: _tap_seg(p))
+        p.call("vo6_seg", lambda: _tap_seg(p, fixed))
         p.ld(0, _a(L, "n5"))
 
         def wrapped():
             p.ld(12, _a(L, "rb"))
             p.seti(2, 12)
-            p.call("vo6_seg", lambda: _tap_seg(p))
+            p.call("vo6_seg", lambda: _tap_seg(p, fixed))
         p.ifz(0, "NE", wrapped)
 
 
@@ -1085,7 +1093,8 @@ def _bqx_body(p: Prog, L: C.Layout) -> None:
 
 def _biquad(p, L, coefs, src, dst, state):
     """the output biquad (state 'ob', COEFS constants, float) or the consonant's (state 'cb',
-    exact: CO already holds its coefficients' halves, COEFS None)"""
+    exact: CO already holds its coefficients' halves, COEFS None). DST None (v16): the voice's buffer, I4, which
+    the caller then moves on past the 16 words"""
     exact = state == "cb"
     if not exact:
         for k, c in enumerate(coefs):
@@ -1093,7 +1102,10 @@ def _biquad(p, L, coefs, src, dst, state):
             p.st(_a(L, "CO") + 4 * k, 1)
     p.iconst(12, _a(L, src))
     p.seti(5, 12)
-    p.iconst(12, _a(L, dst))
+    if dst is None:                             # v16: straight to the voice's buffer (I4)
+        p.geti(12, 4)
+    else:
+        p.iconst(12, _a(L, dst))
     p.seti(2, 12)
     p.ld(1, L.md.C["mdb"])
     addk(p, 1, 1, 4 * (K.S0 + S[state]))
@@ -2148,6 +2160,11 @@ def _gain_mix(p: Prog, L: C.Layout) -> None:
     p.loop(_a(L, "n1"), 16, one)
 
 
+# v16 (2026-12-25, upstream 77335982's idea): the output biquad writes the voice's buffer itself instead of C30 and a
+# copy loop after it (the same words: the copy moved them unchanged). False: C30 and the copy
+OUT_DIRECT = True
+
+
 def half(p: Prog, L: C.Layout) -> None:
     """One Monomachine block: 16 samples at I4."""
     _formants(p, L)
@@ -2159,10 +2176,16 @@ def half(p: Prog, L: C.Layout) -> None:
     _follower(p, L)
     _agc(p, L)
     _gain_mix(p, L)
-    _biquad(p, L, OUT_EQ, "UNV", "C30", "ob")
-    p.iconst(12, _a(L, "C30"))
-    p.seti(5, 12)
-    p.loop_r(0, 16, lambda: (p.ldpost(1, 5), p.stpost(4, 1)), one=0)
+    if OUT_DIRECT:
+        _biquad(p, L, OUT_EQ, "UNV", None, "ob")
+        p.geti(12, 2)
+        p.seti(4, 12)                           # (I4 past the block's words, as the copy left it)
+        p.iconst(0, 0)
+    else:
+        _biquad(p, L, OUT_EQ, "UNV", "C30", "ob")
+        p.iconst(12, _a(L, "C30"))
+        p.seti(5, 12)
+        p.loop_r(0, 16, lambda: (p.ldpost(1, 5), p.stpost(4, 1)), one=0)
     p.st(_a(L, "n1"), 0)
     ls(p, 1, "lev")
     addk(p, 1, 1, LEV_STEP)

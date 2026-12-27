@@ -9,8 +9,13 @@
  * The drawing (ml_draw, from msel.c sel_draw): under the title bar, the lamps of the list on the left (the cursor's
  * inverted, a dot on the one that holds the track's own type), a dotted line, and on the right the cursor lamp's
  * entries, six at a time, each a 7 x 5 icon and its name (msel.c's cell, wider; "NAME*": the star, plugins.md 7.1), the
- * cursor's inverted, the track's own a dot left of its icon; the scrollbar beside them counts the lamp's entries. FUNC + UP / DOWN (ml_jump): the first
+ * cursor's inverted (2.1, the User 2026-12-26: a starred machine's there with "MAX n" at its right, the voices the DN2
+ * plays of it at its init sound, dnfw.load.voices), the track's own a dot left of its icon; the scrollbar beside them counts the lamp's entries. FUNC + UP / DOWN (ml_jump): the first
  * row of the lamp before / after the cursor's.
+ * (2.1, the User 2026-12-26: "a group without anything is not a group") a lamp with no row in the list (its lamp file
+ * not in, unticked or refused: no lamp at all, the sample engines unticked) does not exist here: it is not drawn in the
+ * lamps' column, which counts and pages the lamps that hold a row, and FUNC + UP / DOWN go past it to the next one that
+ * holds one (before: they stopped in front of it). Every list's lamps (machines, filters, FILTER 2, inserts) the same way.
  */
 typedef unsigned int u32;
 typedef unsigned char u8;
@@ -53,9 +58,12 @@ const struct ml_set msel_f2set = {msel_f2lamp, MSEL_F2LAMPS, msel_f2lamp_of, MSE
 static const char *const swap_lamp[MSEL_ILAMPS] = {"DN2", "WISHES"};   /* the swaps: type 0 is the stock effect */
 const struct ml_set msel_sset = {swap_lamp, MSEL_ILAMPS, msel_ilamp_of, MSEL_ILAMP_TOP, msel_istar};
 
-static int starred(const struct ml_set *s, int type)   /* plugins.md 7.1: 16 voices of it do not fit (static) */
+/* plugins.md 7.1: 16 voices of it do not fit (static). The byte: 0 no star; the filters, inserts and FILTER 2: 1
+ * (FILTER 2's from the DN2's count, voices.csv 0.F2: none at 16); MACHINE SEL's machines (2.1): the DN2's count, 1..15,
+ * or 255 (a wide machine nobody has measured: the star alone) */
+static int starred(const struct ml_set *s, int type)
 {
-    return s->star && type >= 0 && type < s->top && s->star[type];
+    return s->star && type >= 0 && type < s->top ? s->star[type] : 0;
 }
 
 int ml_lamp(const struct ml_set *s, int type)
@@ -92,15 +100,31 @@ static int lamp_at(const s8 *rows, int n, int at, const struct ml_set *s)   /* A
     return -1;
 }
 
+static int first_row(const s8 *rows, int n, const struct ml_set *s, int l)   /* lamp L's first row, -1: it holds none */
+{
+    for (int i = 0; i < n; i++)
+        if (rows[i] >= 0 && ml_lamp(s, rows[i]) == l)
+            return i;
+    return -1;
+}
+
 int ml_jump(const s8 *rows, int n, int at, const struct ml_set *s, int d)
 {
-    int want = lamp_at(rows, n, at, s) + (d < 0 ? -1 : 1);
-    if (want < 0)
-        return at;
-    for (int i = 0; i < n; i++)
-        if (rows[i] >= 0 && ml_lamp(s, rows[i]) == want)
+    int step = d < 0 ? -1 : 1;
+    for (int want = lamp_at(rows, n, at, s) + step; want >= 0 && want < s->n; want += step) {
+        int i = first_row(rows, n, s, want);    /* (2.1) a lamp that holds no row is passed */
+        if (i >= 0)
             return i;
+    }
     return at;
+}
+
+static int shown_before(const s8 *rows, int n, const struct ml_set *s, int l)   /* the lamps before L that hold a row */
+{
+    int k = 0;
+    for (int j = 0; j < l && j < s->n; j++)
+        k += first_row(rows, n, s, j) >= 0;
+    return k;
 }
 
 static void px(void *c, int x, int y, int on)   /* y from the top */
@@ -142,11 +166,15 @@ static void entry(void *c, int y, const char *name, const u8 *icon, int sel, int
     }
 }
 
-static void lamps(void *c, const struct ml_set *s, int lit, int mine)
+static void lamps(void *c, const s8 *rows, int n, const struct ml_set *s, int lit, int mine)
 {
-    int first = lit < 0 ? 0 : lit / ROWS * ROWS;
-    for (int k = 0; k < ROWS && first + k < s->n; k++) {
-        int l = first + k, y = TOP + 8 * k, sel = l == lit;
+    int first = lit < 0 ? 0 : shown_before(rows, n, s, lit) / ROWS * ROWS;
+    for (int l = 0, v = 0; l < s->n && v < first + ROWS; l++) {
+        if (first_row(rows, n, s, l) < 0)       /* (2.1) a lamp that holds no row is not drawn */
+            continue;
+        int k = v++ - first, y = TOP + 8 * k, sel = l == lit;
+        if (k < 0)
+            continue;
         if (sel)
             bar(c, LX0 - 1, y, LX1);
         D_TEXT(c, F_LIST, LX0 + 1, H - 1 - (y + 4), sel ? 8 : 0, "%.7s", s->name[l]);
@@ -172,9 +200,9 @@ static void scrollbar(void *c, int first, int shown)   /* x 124..127, y 12..47: 
  * stage 3 item 8) a machine genie's sound saved with its lamp in shows "?NAME" there (ml_unknown, mgenie.c mg_missing) */
 const char *ml_unknown __attribute__((section(".data")));
 
-static void unknown(void *c, const struct ml_set *s, int lit)
+static void unknown(void *c, const s8 *rows, int n, const struct ml_set *s, int lit)
 {
-    int first = lit < 0 ? 0 : lit / ROWS * ROWS, k = s->n - first;
+    int first = lit < 0 ? 0 : shown_before(rows, n, s, lit) / ROWS * ROWS, k = shown_before(rows, n, s, s->n) - first;
     if (k < 0 || k >= ROWS)
         return;
     int y = TOP + 8 * k;
@@ -200,9 +228,9 @@ void ml_draw(void *c, const s8 *rows, int n, const char *const *name, const u8 (
             shown++;
         }
     fill(c, 0, 7, 127, H - 1, 0);               /* stock's picture, < SYN >, its rows, its scrollbar */
-    lamps(c, s, lit, ml_lamp(s, mine));
+    lamps(c, rows, n, s, lit, ml_lamp(s, mine));
     if (s == &msel_mset && mine >= 0 && ml_lamp(s, mine) < 0)
-        unknown(c, s, lit);
+        unknown(c, rows, n, s, lit);
     if (!shown)
         return;
     int first = s_at / ROWS * ROWS;
@@ -210,8 +238,12 @@ void ml_draw(void *c, const s8 *rows, int n, const char *const *name, const u8 (
         int type = rows[i];
         if (type < 0 || ml_lamp(s, type) != lit)
             continue;
-        if (k >= 0)
-            entry(c, TOP + 8 * k, name[type], icon[type], i == at, type == mine, starred(s, type));
+        if (k >= 0) {
+            int v = starred(s, type);
+            entry(c, TOP + 8 * k, name[type], icon[type], i == at, type == mine, v);
+            if (i == at && s == &msel_mset && v && v < 16)   /* (2.1) MAX n, right-aligned (msel.py max_x), inverted */
+                D_TEXT(c, F_LIST, RX1 - 19 - 4 * (v > 9), H - 1 - (TOP + 8 * k + 4), 8, "MAX %d", v);
+        }
         k++;
     }
     scrollbar(c, first, shown);

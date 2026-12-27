@@ -49,7 +49,7 @@ COUNTDOWN, IN_QUEUED, SX_STATUS, USBCMD = 0x4058F280, 0x4058F224, 0x445090AC, 0x
 SETTING, SELECT_MODE, TICK4 = 0x405CE898, 0x40006C16, 0x4000713E
 OB_IN_ON, OB_OUT_HD, AM_IN_ON, AM_OUT_HD = 0x4030628C, 0x40306264, 0x4058EEDC, 0x4058EEB0
 CMD = 87
-OFFERED = (1 << 2) | (1 << 5) | (1 << 6)
+OFFERED = (1 << 2) | (1 << 5) | (1 << 6) | (1 << 18)     # 18: USB TRANSFER (2026-12-25)
 UN_BACK_OB, UN_BACK_MIDI, UN_BACK_AM = 5, 6, 8
 
 
@@ -191,7 +191,7 @@ def part_wire(a, lay):
     d = Dev(a, lay)
     a0 = d.read()
     note("wire: READ", a0)
-    fact("wire: READ answers 18 bytes, version 1, op 0, mode 6, saved 6, word 6, not temporary, offered 2/5/6",
+    fact("wire: READ answers 18 bytes, version 1, op 0, mode 6, saved 6, word 6, not temporary, offered 2/5/6/18",
          a0.ok and a0.status == 0 and a0.version == 1 and a0.op == 0 and a0.mode == 6 and a0.saved == 6 and a0.word == 6
          and a0.flags & 0x05 == 0 and a0.offered == OFFERED and a0.reason == 0 and a0.action == 0, repr(a0))
     d.w8(lay["set_remote"], 0)

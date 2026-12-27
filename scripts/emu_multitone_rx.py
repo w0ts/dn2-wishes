@@ -33,6 +33,9 @@ in its own context; the replies are captured at stock's sender 0x401236d2. The +
      its CRC) exactly, slot 5's header zero, nothing written outside the root and those two slots
   7  Ping and OsUpgradeStart (the device's question; never a write, never a YES): answered by stock (0xD0, status 0)
   8  every 7D 03 message got exactly one reply (ours), and stock's RPC handler never ran for one
+  9  (1.2.2) RESTART's reset, mt_rx_poll as mt1_poll calls it (scripts/emu_mt_restart.py): wait, busy (rx_busy 1: kept
+     over two passes, then the reset), held (the decision not taken: kept, then the reset), opened (BEGIN2: cancelled),
+     and RESTART after the slot installs above: the pass after 200 ms resets
 
 With --checks (the gate's rx-checks step; docs/design/multitone/format-guard.md 6.2, the receiver's install checks):
 after the INFO above, one install per check of fgsites.h and guestrx.c, each a firmware made from stock 1.12 with
@@ -513,6 +516,24 @@ def main() -> int:
             f.write(bytes(card.overlay[o] for o in offs[i:j + 1]))
             i = j + 1
     out["card"] = str(a.card)
+
+    # 9 (1.2.2) RESTART's second half, mt_rx_poll as mt1_poll calls it (scripts/emu_mt_restart.py), after everything
+    # above (the card is written: a reset clears RAM words only, put back after each). REMOTE CONTROL ON again; held =
+    # the decision not taken (mt1_state.why 0); an install opened = BEGIN2 of slot SMALL_SLOT (4 MiB, under this stage
+    # 1's own limits), closed by END
+    import emu_mt_restart as MR
+    from emu_mt_route import begin2_args
+    wset(0)
+    rs = MR.Restart(machine, sym, mt, ui_poll, check, "restart:")
+
+    def why(v: int) -> None:
+        machine.write(sym["mt1_state"], struct.pack(">I", v))
+    rs.run(lambda: why(0), lambda: why(WHY_NO_PICK), "stage 1's decision not taken",
+           lambda: mt(BEGIN2, begin2_args(0x400000)).get("status"), lambda: mt(END), f"BEGIN2 of slot {SMALL_SLOT}")
+    rs.after(f"the slot installs above (slot {slot}'s the last whole one)")
+    out["restart_poll"] = rs.record
+    for i in range(512):
+        card.overlay.pop(WSET_SECTOR * 512 + i, None)
     return finish(a, out, lk)
 
 
@@ -738,8 +759,10 @@ def route_guest(a, out: dict) -> None:
     check("the guest's ROUTE (emu_mt_route.py): the jump taken only under an early stage 1 (ba801720's build id, "
           "MT_HEAD_EARLY); status 5 under f2c324b1, with no kernel, not booted; and in each of the five cases the "
           "header recorder (hlrec.h, 2026-11-30): a FORGET recorded with who 2 or 3, number 3, the head's build id; LOG; "
-          "then BEGIN2 against the booting stage 1's guest-size limits (services MT_SV_LIMITS, else the compiled ones)",
-          p.returncode == 0 and r.get("ok") is True and len(r.get("checks", {})) == 17,
+          "then BEGIN2 against the booting stage 1's guest-size limits (services MT_SV_LIMITS, else the compiled ones); "
+          "(2.0.1) RESTART in the guest's receiver kept while busy or held, cancelled by an install opened since, reset "
+          "after an install and after lamp writes (8 checks: 25 in all)",
+          p.returncode == 0 and r.get("ok") is True and len(r.get("checks", {})) == 25,
           "; ".join(bad) or p.stdout.strip()[-300:])
 
 

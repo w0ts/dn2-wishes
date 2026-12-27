@@ -153,7 +153,7 @@ def test_the_dest_kinds_are_the_old_tests():
 def test_the_cascade_state_lives_in_its_own_ram_block():
     from dnfw.mods import waverider
     from dnfw.waverider import pages as PG
-    assert PG.MDUI_LOAD + 0x8000 <= PG.MOD_RAM and PG.MOD_RAM + PG.MOD_BYTES <= PG.METER_RAM
+    assert PG.MDUI_LOAD + PG.MDUI_ROOM <= PG.MOD_RAM and PG.MOD_RAM + PG.MOD_BYTES <= PG.METER_RAM
     assert PG.MOD_CASCADE_BYTES < PG.MOD_BYTES
     assert any(x.start == PG.MOD_RAM and x.length == PG.MOD_BYTES for x in waverider.ram())
 

@@ -72,7 +72,8 @@ def test_release_tails_are_stolen_first_and_the_dsp_room_decides():
 
 def test_the_setting_is_a_personalize_row_default_on():
     assert "#define SET_BUDGET_OFF 8u" in LOAD_C                       # bit 3 (bit 2 LIVE SELECT, bit 1 REMOTE CONTROL)
-    assert "return !set_flag(SET_BUDGET_OFF);" in LOAD_C
+    assert "#define BUDGET_OFF_NOW() set_flag(SET_BUDGET_OFF)\n#endif" in LOAD_C   # the normal build reads the setting
+    assert "return !BUDGET_OFF_NOW();" in LOAD_C
     assert "load_row(view);" in LIVE_C                                 # after LIVE SELECT's row
     assert _body("load_box")[-2:] == ["jsr load_on", "jmp 0x400979DE"]
 
@@ -203,3 +204,15 @@ def test_a_sample_voice_is_priced_at_its_steady_block_and_a_note_takes_its_block
     assert "u32 pend = (one + (para_on_track(t) ? 0u : load_extra[t])) * (u32)n;" in pre
     post = re.search(r"void load_post\(.*?\n}\n", LOAD_C, re.S).group(0)
     assert "load_pend += pend_now > freed ? pend_now - freed : 0;" in post
+
+
+def test_a_tail_steal_releases_nothing_more():
+    # 2026-12-26 (mddrop, the User's option 2): MD x16 struck again into its own release tails kept 1 voice of 16 on the
+    # DN2: each note stole a tail, then released the oldest held voice (the DSP renders a released voice through its
+    # release, so that freed nothing)
+    pre = re.search(r"void load_pre\(.*?\n}\n", LOAD_C, re.S).group(0)
+    post = re.search(r"void load_post\(.*?\n}\n", LOAD_C, re.S).group(0)
+    assert "tail_now = keep == tails;" in pre
+    assert pre.index("tail_now = keep == tails;") < pre.index("LIVE_POOL &= keep;")
+    assert "while (!tail_now && (by_room ?" in post
+

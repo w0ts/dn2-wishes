@@ -8,7 +8,7 @@ at each un_poll, and a stock dialog is un_poll's argument forced to 1.
 
     role       LIVE ON {1, 2} (protocol 15, jank as the DAC): status 0, LIVE STATUS protocol 15 with byte 1 = 2, a MIXER request
                answered (not status 4: live control on without a Launchpad), no note push; {1, 16}: status 2 (bit 4 is no role; bit 3 is
-               LC_DACVOL since protocol 17); {1, 64}: status 2 (bit 6); {1, 0}: off
+               LC_DACVOL since protocol 17); {1, 128}: status 2 (bit 7; bit 6 is LC_MENU since protocol 23); {1, 0}: off
                as before (an older jank)
     jank       each transition shows its text once in live control's MESSAGE box (msg.c lc_msg_local called with it, and
                the box on the glass: its frame, the text's columns its width in the font, centred; one screen of each
@@ -336,9 +336,9 @@ def main() -> int:  # noqa: C901, PLR0915
     check("role: no note push with the DAC role alone", rd32(lay["lc_head"]) == rd32(lay["lc_tail"]),
           f"head {rd32(lay['lc_head'])} (was {head0}), tail {rd32(lay['lc_tail'])}")
     step("jank: nothing more while nothing changes", 2000, 0)
-    s, _ = r.rx(44, bytes([1, 64]))
-    check("role: LIVE ON {1, 64} refused (status 2: bit 6 is no role; bit 3 is LC_DACVOL since protocol 17, bit 4 LC_APP "
-          "since 18, bit 5 LC_OBCUE since 21)", s == 2, f"status {s}")
+    s, _ = r.rx(44, bytes([1, 128]))
+    check("role: LIVE ON {1, 128} refused (status 2: bit 7 is no role; bit 3 is LC_DACVOL since protocol 17, bit 4 LC_APP "
+          "since 18, bit 5 LC_OBCUE since 21, bit 6 LC_MENU since 23)", s == 2, f"status {s}")
     s, _ = r.rx(44, bytes([1, 1]))
     step("jank: LAUNCHPAD once (LIVE ON 1)", 1100, 2)
     s, _ = r.rx(44, bytes([1, 2]))

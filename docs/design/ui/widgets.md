@@ -45,7 +45,7 @@ Rules:
 - SOPHIE / PLAITS / TB303: knobs; MODL as a choice box (SWRM, KICK); PLAITS' TUNE as a choice box
   in signed semitones (+7, -12, 0: the User, build #3), FINE as a choice box (+28c); the
   track box shows MACHINE SEL's short name (SOP, PLT, 303).
-- A p-locked control is inverted (as before). SYN held still puts each value in its label.
+- A p-locked control is inverted (as before). SYN held still puts each value in its label, but not a choice's, whose name is in its box (2026-12-25).
 
 Screens: `dn2mk2-scratch/screens-os112/widgets_vs_stock.png` (ours next to stock's TRIG and
 WaveTone pages, 1.12 emulator, a snapshot booted on the build). USB: 808 B smaller than b2-tune

@@ -15,6 +15,14 @@
  * Last, so the cursor indexes of stock's rows do not move; every rebuild (at boot, from the menu's constructor, and when
  * its listener fires) adds it again.
  *
+ * Only while a menu host is connected (protocol 23, 2026-12-22, the User: "could the jank menu entry only appear when a
+ * real yank or optimist (emulating jank) is connected ?"): jk_row adds the row only while live control is on with
+ * LIVE ON's bit 6 (live.h LC_MENU, which the User's jank and Optimist set; Fades and the Wishes app never do). Opening
+ * SETTINGS does not rebuild its rows, so when that changes jk_poll asks the menu's own rebuild 0x4009fbe0 (what its
+ * listener runs) the first UI pass the menu is the screen's top view: at once while SETTINGS is open, else when it
+ * next opens. The cursor comes back through stock's setter, which keeps it on a row (the JANK row gone under it: SYSTEM).
+ * The page open when the host leaves or drops the bit closes (reason 3).
+ *
  * The page is an overlay as TUNING is (page.c wr_screen draws it over the finished frame; the SETTINGS list stays
  * under it): 7 lines of up to 31 characters in the grid label font (TEXT 0x4011573c, 0x44508ed8), 9 px apart (text
  * bottoms 56, 47, .. 2), each at the left, centred or split (left part / right part), line 0 may be a title (a rule
@@ -32,10 +40,12 @@
  * TRK, PAGE, PTN, SONG, LEVEL, VOICE, ARP, PLUS, STACK, MINUS) closes the page (reason 1) and goes on to stock. A stock
  * dialog or the screen saver closes it (page.c dialog_yield, reason 4).
  *
- * Reasons (64): 0 opened from the menu, 1 closed by a key, 2 closed by the host (62 CLOSE), 3 live control lost while
- * open (the page stays, NOT CONNECTED; the OPEN push says open 1, reason 3 when it is back), 4 a stock dialog or the
- * screen saver. OPEN is pushed at every change and again every second while open and no page has come since the open
- * (or since live control came back). The pushes go out from live.c lc_poll (one push a UI pass, the shared push seq). */
+ * Reasons (64): 0 opened from the menu, 1 closed by a key, 2 closed by the host (62 CLOSE), 3 the menu host left while
+ * open (protocol 23: the page closes with the row; live control still on without LC_MENU: OPEN (0, 3) pushed; until
+ * protocol 22 the page stayed, NOT CONNECTED, and the OPEN push said open 1, reason 3 when it was back; that path is
+ * left only for a page opened from a row the menu had not yet rebuilt away), 4 a stock dialog or the screen saver.
+ * OPEN is pushed at every change and again every second while open and no page has come since the open (or since live
+ * control came back). The pushes go out from live.c lc_poll (one push a UI pass, the shared push seq). */
 #include "../devtest/devtest.h"
 
 #define D __attribute__((section(".data")))
@@ -53,6 +63,11 @@
 #define MGR_VIEW 0x4009F89Cu                                /* the rows' 4-byte closure {view}: clone, free, typeid */
 #define ICON_MIDI 0x44645D5Cu                               /* MIDI CONFIG's icon object */
 #define ITEM_BYTES 0x54u
+#define REBUILD ((void (*)(u32))0x4009FBE0u)                /* the rows rebuilt, the cursor kept (its listener's call) */
+#define MENU_VT 0x401EC7C8u                                 /* DigisharcSettingsMenu, ... */
+#define MENU_VIEW_VT 0x401EC864u                            /* ... its View at + 56 (what the screen's view list holds) */
+#define MENU_VIEW 56u
+#define LC_MENU 0x40u                                       /* live.h: LIVE ON's bit 6, the host draws the JANK menu */
 
 #define ST_ARGS 2
 #define ST_LEASE 4
@@ -106,6 +121,10 @@ volatile u8 jk_have D = 0;                                  /* a page came since
 volatile u16 jk_drawn D = 0;                                /* pages shown */
 volatile u32 jk_pages D = 0, jk_keys D = 0, jk_klost D = 0; /* pages received; key events pushed, lost */
 volatile u32 jk_rows D = 0, jk_opens D = 0;                 /* rows made (the checks), opens from the menu */
+volatile u32 jk_rebuilds D = 0;                             /* the menu's rebuild asked here (the row came or went) */
+volatile u8 jk_built D = 0;                                 /* the menu's last rebuild added the row */
+static u8 asked D = 0xFFu;                                  /* the row state the last rebuild here was asked for */
+static u8 was_menu D = 0;
 static u32 open_at D = 0;
 static u8 open_due D = 0;                                   /* an OPEN push to send */
 static u32 open_sent D = 0;
@@ -136,10 +155,20 @@ struct fn { u32 store, pad, mgr, inv; };                    /* a std::function: 
 
 void jk_yes(u32 **store, void *item);
 
-/* jank.S jk_menu_hook, from the SETTINGS rebuild after SYSTEM's row: the JANK row */
+/* a menu host is connected: live control on with LC_MENU (live.c lc_poll clears lc_on when the lease, REMOTE CONTROL
+ * or USB ends it) */
+static u32 menu_host(void)
+{
+    return (lc_on & LC_MENU) != 0u;
+}
+
+/* jank.S jk_menu_hook, from the SETTINGS rebuild after SYSTEM's row: the JANK row, while a menu host is connected */
 void jk_row(u32 view)
 {
     struct fn yes, turn;
+    jk_built = (u8)menu_host();
+    if (!jk_built)
+        return;
     u32 *cl = (u32 *)NEW(4);
     cl[0] = view;
     yes.store = (u32)cl;
@@ -279,6 +308,44 @@ NOJT int jk_pop(u8 *it)
 
 /* -- the UI pass ---------------------------------------------------------------------------------------------- */
 
+static int ram_ptr(u32 p)
+{
+    return p >= 0x44000000u && p < 0x48000000u && !(p & 1u);
+}
+
+/* the SETTINGS menu when its View is the screen's top view (the walk of inserts/ovw.c top_view), else 0 */
+static u32 settings_top(void)
+{
+    u32 s = (u32)wr_screen_obj;
+    if (!ram_ptr(s))
+        return 0;
+    u32 node = *(volatile u32 *)(s + 28);
+    if (!ram_ptr(node) || node == s + 20)
+        return 0;
+    u32 v = *(volatile u32 *)(node + 8);
+    if (!ram_ptr(v) || *(volatile u32 *)v != MENU_VIEW_VT || *(volatile u32 *)(v - MENU_VIEW) != MENU_VT)
+        return 0;
+    return v - MENU_VIEW;
+}
+
+/* the row comes or goes with the menu host: the menu's own rebuild, once per change, when SETTINGS is the top view */
+static void row_follow(u32 want)
+{
+    if (want == jk_built) {
+        asked = 0xFFu;
+        return;
+    }
+    if (asked == want)
+        return;
+    u32 menu = settings_top();
+    if (!menu)
+        return;
+    asked = (u8)want;
+    jk_rebuilds++;
+    REBUILD(menu);
+    dirty = 1;                                              /* the list redrawn (jk_poll's SET_DIRTY) */
+}
+
 static u32 want_shown(void)
 {
     if (!lc_on)
@@ -311,6 +378,13 @@ NOJT void jk_poll(void *screen, int dialog)
         }
     }
     u8 on = lc_on;
+    u8 host = (u8)menu_host();
+    if (host != was_menu) {
+        was_menu = host;
+        if (!host && jk_open)
+            set_open(0, R_LEASE);                           /* the menu host left or dropped the bit: the page goes */
+    }
+    row_follow(host);
     if (on != was_on) {
         was_on = on;
         if (jk_open) {

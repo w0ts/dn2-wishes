@@ -3,8 +3,10 @@
 The User, 2026-12-20: "Installer step, all lamps": the builder page installs every lamp of the release after Wishes, so
 each release's bundle carries them, packed from the same tree in the same process as the traced build of the cleared
 file, while that build's work folder and inputs stand (tools/dn2lamps.py's packers). From 2.0 (ABI 1.0, plugins.md 12,
-2026-12-22) every lamp is an ABI lamp: format 2, base key 0, the lamp ABI it needs at +40 (major << 16 | minor); it loads
-on every build of that major whose minor is at least its own. So the bundle refuses unless one ABI agrees:
+2026-12-22) every lamp is an ABI lamp: format 2, base key 0, the lamp ABI it needs at +40 (major << 16 | minor); from 2.1
+(the User, 2026-12-25) it loads only on a build of exactly that lamp ABI, and a build of another ABI skips it quietly (its
+state "for another Wishes version": other Multitone slots' Wishes use it). Its version is that ABI and a build (1.1.0:
+dnfw.waverider.abipack BUILDS; check_builds). So the bundle refuses unless one ABI agrees:
 
     1. every packed lamp is an ABI lamp needing the tree's lamp ABI (header +40),
     2. the tree's lamp ABI record, its last entry (src/dnfw/waverider/lamp_abi.json; the gate's abi step holds the tree
@@ -32,15 +34,39 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 ABI_RECORD = ROOT / "src" / "dnfw" / "waverider" / "lamp_abi.json"
 
 # the release's lamps, in their order on the DN2 (lamp id, tools/dn2lamps.py command); TERRAIN joined with its packer
-# (claude/merge3, 2026-12-21)
-RELEASE_LAMPS = (("wishes", "pack-wishes"), ("dn2mk2", "pack-dn2mk2"), ("md", "pack-md"), ("wish-ins", "pack-ins"),
-                 ("wish-fx", "pack-fx"), ("rift", "pack-rift"), ("rift2", "pack-rift2"), ("digikit", "pack-digikit"),
-                 ("terrain", "pack-terrain"))
+# (claude/merge3, 2026-12-21). (2.1, the User 2026-12-26) FM+ and RIFT are split by the SYN overview's steady star into
+# their 16-voice lamps and their starred ones (dn2lamps.split_lamps, from the tree's star table at build time): an entry
+# whose command is SPLIT stands for that family's lamps, worked out when RELEASE_LAMPS is first read
+SPLIT = "split"
+RELEASE_GROUPS = (("wishes", "pack-wishes"), ("fm", SPLIT), ("dt2", "pack-dt2"), ("md", "pack-md"), ("wish-ins", "pack-ins"),
+                  ("wish-fx", "pack-fx"), ("rift", SPLIT), ("digikit", "pack-digikit"), ("terrain", "pack-terrain"))
+_RELEASE: list[tuple[str, str]] = []
+
+
+def release_lamps() -> tuple[tuple[str, str], ...]:
+    """RELEASE_GROUPS with each SPLIT family as its lamps (dn2lamps.split_lamps), in their order"""
+    if not _RELEASE:
+        sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tools")]
+        import dn2lamps
+        split = dn2lamps.split_lamps()
+        for lid, cmd in RELEASE_GROUPS:
+            _RELEASE.extend([(i, f"pack-{i}") for i, (_n, fam, _u) in split.items() if fam == lid] if cmd == SPLIT
+                            else [(lid, cmd)])
+    return tuple(_RELEASE)
+
+
+def __getattr__(name: str):
+    if name == "RELEASE_LAMPS":                  # read lazily: the split needs the star table and the machines' sizes
+        return release_lamps()
+    raise AttributeError(name)
 LIB_LAMPS_MAX = 32                       # csrc/sampler/lib.c LIB_LAMPS_MAX: lamp entries the +Drive library holds
 MAGIC, FORMAT, FORMAT_ABI, HDR, FILE_MAX = 0x504D4C57, 1, 2, 64, 0x20000      # dnfw.waverider.lamp
 LAMP_KEYS = frozenset({"lamps", "lamp_abi"})
 ENTRY_KEYS = frozenset({"id", "name", "file", "sha256", "bytes", "version"})
-INFO_KEYS = frozenset({"adds", "notes", "license", "source"})   # adds: what the lamp adds, one line (dn2lamps.lamp_adds)
+INFO_KEYS = frozenset({"adds", "notes", "license", "source", "warn", "short16", "star16"})   # adds: what the lamp adds,
+# one line (dn2lamps.lamp_adds); warn (2.1, the User 2026-12-25): the line the builder page shows while the lamp is
+# unticked (the dt2 lamp's); short16 (2.1): its machines that cannot play 16 voices at their init sound, by those names
+# (dn2lamps.lamp_short16); star16: the same machines by the names the DN2 and the file show (dn2lamps.lamp_star16)
 
 
 class LampError(Exception):
@@ -63,10 +89,10 @@ def header(data: bytes) -> dict:
         raise LampError(f"cut short or padded (the header says {total} B, the file has {len(data)})")
     if zlib.crc32(data[:52]) != head_crc or zlib.crc32(data[HDR:]) != body_crc:
         raise LampError("a CRC failed")
-    major, minor = struct.unpack_from("<HH", data, 16)
+    major, minor, build = struct.unpack_from("<HBB", data, 16)     # (2.1) major u16, minor u8, build u8: "1.1.0"
     key, need = struct.unpack_from("<II", data, 36)
     fmt = struct.unpack_from("<H", data, 4)[0]
-    return {"id": _text(data[8:16]), "name": _text(data[20:32]), "version": f"{major}.{minor}",
+    return {"id": _text(data[8:16]), "name": _text(data[20:32]), "version": f"{major}.{minor}.{build}",
             "key": key, "abi": f"{need >> 16}.{need & 0xFFFF}" if fmt == FORMAT_ABI and key == 0 else None,
             "bytes": len(data)}
 
@@ -94,19 +120,46 @@ def abi_problems(heads: list[dict], abi: str, rec: str | None) -> list[str]:
 
 
 def fits(need: str, have: str) -> bool:
-    """a lamp needing NEED loads on a base of lamp ABI HAVE: the same major, a minor up to the base's"""
-    (a, b), (c, d) = (tuple(int(x) for x in v.split(".")) for v in (need, have))
-    return a == c and b <= d
+    """(2.1) a lamp needing NEED loads on a base of lamp ABI HAVE: exactly that ABI (major and minor); another skips it"""
+    return tuple(int(x) for x in need.split(".")) == tuple(int(x) for x in have.split("."))
 
 
-def pack_release(out: pathlib.Path, lamps: tuple[tuple[str, str], ...] = RELEASE_LAMPS) -> dict[str, pathlib.Path]:
+def version3(v: str) -> tuple[int, ...]:
+    """a lamp version's numbers: "0.1" (a row before 2.1 says two numbers) is (0, 1, 0)"""
+    n = tuple(int(x) for x in str(v).split("."))
+    return n + (0,) if len(n) == 2 else n
+
+
+def same_version(a: str, b: str) -> bool:
+    return version3(a) == version3(b)
+
+
+def check_builds(rows: list[dict]) -> list[str]:
+    """(2.1, the User 2026-12-25: the build "we increment when we update the lamp for the same abi version") no two rows
+    list a lamp of one id and one version with other bytes: a lamp that changed at the same ABI needs its build raised
+    (dnfw.waverider.abipack BUILDS)"""
+    seen: dict[tuple[str, tuple[int, ...]], tuple[str, str]] = {}
+    bad = []
+    for row in reversed(rows):                          # (wishes.json is newest first: the older row is the one kept)
+        for e in row.get("lamps", []) if isinstance(row.get("lamps"), list) else []:
+            if not isinstance(e, dict) or not {"id", "version", "sha256"} <= set(e):
+                continue
+            key = (str(e["id"]), version3(e["version"]))
+            was = seen.setdefault(key, (str(e["sha256"]), str(row.get("release"))))
+            if was[0] != e["sha256"]:
+                bad.append(f"v{row.get('release')} {e['id']} {e['version']}: other bytes than v{was[1]}'s lamp of the same "
+                           "version: raise its build (dnfw.waverider.abipack BUILDS)")
+    return bad
+
+
+def pack_release(out: pathlib.Path, lamps: tuple[tuple[str, str], ...] | None = None) -> dict[str, pathlib.Path]:
     """every lamp of the release into OUT, in THIS process (call it while the traced build's inputs stand: dn2patch set
     the MD ROM, the DN2's section 7 and the rest in the environment) -> {id: its file}. A packer's own refusal
     (SystemExit) or fault is a LampError naming the lamp; what the packers print is kept off the bundle's output."""
     sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tools")]
     import dn2lamps
     files = {}
-    for lid, cmd in lamps:
+    for lid, cmd in lamps or release_lamps():
         path = out / f"{lid}.lamp"
         try:
             with contextlib.redirect_stdout(io.StringIO()):
@@ -184,7 +237,7 @@ def check_row(outdir: pathlib.Path, row: dict) -> list[str]:
         except LampError as err:
             bad.append(f"{what} {e['id']}: {err}")
             continue
-        if (h["id"], h["version"], h["abi"]) != (e["id"], e["version"], abi):
+        if (h["id"], h["abi"]) != (e["id"], abi) or not same_version(h["version"], e["version"]):
             bad.append(f"{what} {e['id']}: the file is {h['id']} {h['version']} needing lamp ABI {h['abi']}, "
                        f"the row says {e['id']} {e['version']} for {abi}")
     return bad

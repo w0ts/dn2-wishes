@@ -340,7 +340,7 @@ def _wide_first(p: Prog) -> None:
     p.seti(3, 4)
     p.fconst(4, 0.5)
     p.ld(5, C["wg"])
-    p.loop_r(11, D.BLOCK // 4 - 1, lambda: MS.emit(p, _wide_first_ops(False), chain=False))
+    p.loop_hw(D.BLOCK // 4 - 1, lambda: MS.emit(p, _wide_first_ops(False), chain=False), cnt=11)   # (2026-12-26, abcfast: a unit's; post_static)
     MS.emit(p, _wide_first_ops(True), chain=False)
     p.ld(4, C["lp"])
     p.seti(0, 4)
@@ -418,7 +418,7 @@ def _wide_ap(p: Prog) -> None:
         p.fop(15, 9, "-", 2)
         p.fop(8, 1, "-", 8)                      # d
         _wide_tail(p)
-    p.loop_r(11, D.BLOCK, one)
+    p.loop_hw(D.BLOCK, one, cnt=11)   # (2026-12-26, abcfast: a unit's; post_static)
     for r, k in ((10, 0), (13, 3), (14, 4), (15, 5)):
         p.st(C[f"s{k}"], r)
 
@@ -617,7 +617,7 @@ def chor_voice(p: Prog) -> None:
     p.lsh(15, 15, 2)
     span(p)                                      # y0, y1 (the span reaches two words further back: copied, unread)
     p.iop(15, 15, "+", 6)                        # LINE's word of pos 0
-    p.loop_r(11, D.BLOCK // 4, lambda: MS.emit(p, _chor_voice_ops(), chain=False))
+    p.loop_hw(D.BLOCK // 4, lambda: MS.emit(p, _chor_voice_ops(), chain=False), cnt=11)   # (2026-12-26, abcfast: a unit's; post_static)
     p.ld(0, C["v"])
     p.iconst(12, 1)
     p.iop(0, 12, "+", 0)
@@ -642,7 +642,7 @@ def chor(p: Prog) -> None:
     def zero():                                  # WL, WR are one run of 64 words (8 a pass: code room, 2026-11-14)
         for _ in range(8):
             p.stpost(0, 0)
-    p.loop_r(11, 2 * D.BLOCK // 8, zero)
+    p.loop_hw(2 * D.BLOCK // 8, zero, cnt=11)   # (2026-12-26, abcfast: a unit's; post_static)
     p.iconst(0, 0)
     p.st(C["v"], 0)
     p.ld(10, C["nv"])
@@ -723,7 +723,7 @@ def _chor_mix(p: Prog) -> None:
     p.ld(6, C["p0"])
     p.fconst(4, 0.5)
     p.ld(5, C["fb"])
-    p.loop_r(11, D.BLOCK // 4 - 1, lambda: MS.emit(p, _chor_mix_ops(False), chain=False))
+    p.loop_hw(D.BLOCK // 4 - 1, lambda: MS.emit(p, _chor_mix_ops(False), chain=False), cnt=11)   # (2026-12-26, abcfast: a unit's; post_static)
     MS.emit(p, _chor_mix_ops(True), chain=False)
 
 
@@ -877,7 +877,7 @@ def juno_tap(p: Prog) -> None:
     p.iop(15, 15, "+", 6)                        # LINE's word of pos 0
     p.ipass(6, 0)                                # d
     p.fconst(3, 0.5)
-    p.loop_r(11, D.BLOCK // 2, lambda: MS.emit(p, _juno_tap_ops(), chain=False))
+    p.loop_hw(D.BLOCK // 2, lambda: MS.emit(p, _juno_tap_ops(), chain=False), cnt=11)   # (2026-12-26, abcfast: a unit's; post_static)
     for dst, src in (("d", "a0"), ("step", "k")):
         p.ld(0, C[src])
         p.st(C[dst], 0)
@@ -1021,7 +1021,7 @@ def juno_lp(p: Prog) -> None:
     p.seti(0, 8)
     p.iconst(8, WR)
     p.seti(1, 8)
-    p.loop_r(11, D.BLOCK // 4, lambda: MS.emit(p, _juno_lp_ops(), chain=False))
+    p.loop_hw(D.BLOCK // 4, lambda: MS.emit(p, _juno_lp_ops(), chain=False), cnt=11)   # (2026-12-26, abcfast: a unit's; post_static)
     for k in range(4):
         p.st(C[f"s{2 + k}"], st[k])
 
@@ -1206,7 +1206,7 @@ def _juno_mix(p: Prog) -> None:
     p.ld(5, C["gl"])
     p.ld(6, C["gr"])
     p.fconst(4, 0.5)
-    p.loop_r(11, D.BLOCK // 4 - 1, lambda: MS.emit(p, _juno_mix_ops(False), chain=False))
+    p.loop_hw(D.BLOCK // 4 - 1, lambda: MS.emit(p, _juno_mix_ops(False), chain=False), cnt=11)   # (2026-12-26, abcfast: a unit's; post_static)
     MS.emit(p, _juno_mix_ops(True), chain=False)
 
 

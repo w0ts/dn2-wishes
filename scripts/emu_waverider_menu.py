@@ -130,14 +130,15 @@ def dn2h_tie(e: bytes) -> int:
 
 
 def dn2h_identity(disk: dict, e: bytes) -> int | None:
-    """the reference identity of entry E's frames on the emulated +Drive (int16 mono), None if not int16"""
+    """the reference identity of entry E's frames on the emulated +Drive (int16, mono or stereo), None if not int16"""
     first, frames, fmt = struct.unpack_from("<I", e)[0], struct.unpack_from("<I", e, 4)[0], e[12]
-    if fmt != 1 or not 0 < frames < 0x40000000:
+    if fmt not in (1, 2) or not 0 < frames < 0x40000000:      # (1 mono, 2 stereo: as many channels, 2 bytes each)
         return None
+    n = 2 * fmt * frames
     sys.path.insert(0, str(HERE.parent / "third_party/multitone/conformance"))
     sampleid = importlib.import_module("mtkit.sampleid")
-    pcm = b"".join(disk.get(first + q, bytes(512)) for q in range((2 * frames + 511) // 512))[:2 * frames]
-    return sampleid.identity(sampleid.pcm_be_from_le(pcm), 1)[0]
+    pcm = b"".join(disk.get(first + q, bytes(512)) for q in range((n + 511) // 512))[:n]
+    return sampleid.identity(sampleid.pcm_be_from_le(pcm), fmt)[0]
 
 
 def dn2h_problems(disk: dict, sector: int, data: bytes) -> list[str]:
@@ -460,6 +461,22 @@ def link16(machine, uc, K, guest_call, syms, scenario, SL, SM, WD):
         status_out()        # the ISR copies the SPI reply over the tail each frame: ours again
         return n
 
+    def settle(most=3000, tail=64):
+        """2.1: the loader's own end, after a scenario's last byte is in: its last chunk's check (asked at once, in
+        the pass that sees the job sent) answered, the loader done or idle, then TAIL periods more: a command goes out
+        CMD_REPEAT (8) times, one a packet (link.c), so the next scenario's power-on starts with nothing of this one
+        on the link (the machine runs the scenarios in turn; measured: without them, the last check's command reached
+        the next scenario's fresh model DSP ahead of its RAM probe). -> periods, or None"""
+        for n in range(most):
+            if long("smp_lstate") in (0, 4):               # L_IDLE, L_DONE
+                for _ in range(tail):
+                    period()
+                    call("smp_boot")
+                return n if long("smp_lstate") in (0, 4) else None
+            period()
+            call("smp_boot")
+        return None
+
     log = []
     out = {"scenario": scenario}
     base = WD.SMP_POOL_DDR
@@ -521,6 +538,8 @@ def link16(machine, uc, K, guest_call, syms, scenario, SL, SM, WD):
         out["ok"] = (periods < 8000 and low_in and out["probe_first"] and out["probes"] >= 1
                      and (high_in if want_high else not high_any) and not route.get("changed")
                      and out["smp_ram"] == (1 if want_high else 2))
+        out["settled_in"] = settle()
+        out["ok"] = out["ok"] and out["settled_in"] is not None
         if dsp["deaf_until"]:
             # late: the probe the DSP heard first was lost, so the ColdFire sent another; the DSP took exactly one
             # (none restarted while it ran), and the verdict came after its blocks, past the DSP's late start
@@ -626,6 +645,8 @@ def link16(machine, uc, K, guest_call, syms, scenario, SL, SM, WD):
                          and not dsp["cmds"] and not route.get("changed") and out["smp_ram"] == 3)
         if scenario == "fast":                  # v0.22: the RAM check came first
             out["ok"] = out["ok"] and dsp["cmds"][0] == SM.CMD_PROBE
+            out["settled_in"] = settle()
+            out["ok"] = out["ok"] and out["settled_in"] is not None
     elif scenario == "slices":
         # v0.23: SLICE's editor's side: a 3 s int16 sample with four hits on the +Drive,
         # loaded; read back (smp_analyse, a chunk a pass: its transients found where the
@@ -658,9 +679,9 @@ def link16(machine, uc, K, guest_call, syms, scenario, SL, SM, WD):
             period()
             call("smp_boot")
             periods += 1
-            if long("smp_lstate") == 4:
-                break
-        loaded = long("smp_lstate") == 4
+            if long("smp_booted") == 2 and long("smp_lstate") == 4:   # (2.1: past this power-on's RAM check:
+                break                                                 # the scenario before may end with its load done)
+        loaded = long("smp_booted") == 2 and long("smp_lstate") == 4
         call("smp_analyse", 0)
         for _ in range(400):
             call("smp_boot")
@@ -1172,8 +1193,8 @@ def link16(machine, uc, K, guest_call, syms, scenario, SL, SM, WD):
               # their own region, csrc/sampler/pools.c, checked by the `pools` scenario)
               # (v0.43: and folders 64..127's header and four sectors, lib.c LIB_HI_AT, written
               # when the library is made; v0.45: the extension's header, lib.c LIB_X_AT, cleared then
-              # so an older library's extension never counts again)
-              and all(s >= LIB or 0x6D0000 <= s < 0x6E0300 or 0x6FF800 <= s < 0x6FF805 or s in (0x5FF102, 0x5FFC00)
+              # so an older library's extension never counts again; 2026-12-25: folders 128..223's, LIB_H2_AT)
+              and all(s >= LIB or 0x6D0000 <= s < 0x6E0300 or 0x6FF800 <= s < 0x6FF805 or 0x6FF808 <= s < 0x6FF80F or s in (0x5FF102, 0x5FFC00)
                       or 0x6F0000 <= s < 0x6F0701 or dn2h_own(io, s) for s in wrote))
         # LOAD TO PROJECT: SNARE B and HAT C into the first empty pool slots (no pool yet:
         # a directory made), each slot's frames on the +Drive's pool image and sent to the DSP
@@ -1681,6 +1702,25 @@ def link16(machine, uc, K, guest_call, syms, scenario, SL, SM, WD):
                              "disk": disk, "io": io, "pool": pool, "syms": syms, "SL": SL, "SM": SM,
                              "base": base, "returned_d0": returned_d0, "sx": sx, "mirror": SM.MIRROR})
         uc.hook_del(hs)
+        out.update(res)
+        out["ok"] = bool(res["ok"]) and not route.get("changed")
+        out["routing_changed"] = route.get("changed", 0)
+    elif scenario == "stereo":
+        # 2026-12-24: stereo samples (docs/design/sampling/stereo-import.md): scripts/emu_stereo.py
+        sys.path.insert(0, str(HERE))
+        sys.path.insert(0, str(HERE.parent / "tools"))
+        import emu_stereo                       # noqa: PLC0415
+        from dn2probe import pack7, unpack7     # noqa: PLC0415
+        for _ in range(200):                    # the snapshot's own boot first (the RAM check)
+            period()
+            call("smp_boot")
+            if long("smp_booted") == 2:
+                break
+        res = emu_stereo.run({"machine": machine, "call": call, "long": long, "period": period, "disk": disk, "io": io,
+                              "pool": pool, "dsp": dsp, "syms": syms, "SM": SM, "base": base, "returned_d0": returned_d0,
+                              "uc": uc, "K": K, "UC_HOOK_CODE": UC_HOOK_CODE, "sender": SYSEX_SENDER,
+                              "scratch": SENTINEL + 0x1000, "pack7": pack7, "unpack7": unpack7})
+        disk.clear()
         out.update(res)
         out["ok"] = bool(res["ok"]) and not route.get("changed")
         out["routing_changed"] = route.get("changed", 0)

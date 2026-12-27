@@ -3,6 +3,7 @@
  * pools.c); only a host tool's slice table is read from the +Drive. */
 #include "recall.h"
 #include "../sampler/banks.h"
+#include "../sampler/frame.h"
 
 extern u8 *smp_pl_dirp(void), *smp_pl_metap(void), *smp_pl_areap(void), *smp_pl_bankp(int b);
 extern u32 smp_pl_slot_sum(int k);
@@ -57,7 +58,7 @@ static int put_slices(struct mrl_w *w, const struct page *p, u32 s, const u8 *e,
         return 0;
     }
     if (!(e[14] & 1u)) {                        /* a host tool's: behind its frames, on the +Drive */
-        u32 off = (le32(e) - SMP_POOL_DDR + le32(e + 4) * (e[12] ? 2u : 4u) + 3u) & ~3u;
+        u32 off = (le32(e) - SMP_POOL_DDR + le32(e + 4) * FRAME_BYTES(e[12]) + 3u) & ~3u;
         t = smp_id_frames(SMP_POOL_DDR, off, 12u * n, buf);
         if (!t)
             return -1;

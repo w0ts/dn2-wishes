@@ -28,8 +28,10 @@ Stock 1.12's allocator (0x4002a6a2), run in the emulator on its own (8 tracks, f
 The rule behind it [D]: the masks of each track (0x4059d970) and of the pool (0x4059d96c) are copied once a tick; a note looks
 in its track's mask, or in the pool when the track has none. PARA's joined notes take no slot (paraphonic-onevoice.md).
 
-A track switched to PERC, SLICE, a Monomachine type or a RIFT type starts on VOICES 1 (csrc/sampler/rec.c `vc_one_voice`) [D].
-So it keeps one slot, and the pool's old stock slots are never overwritten.
+When this was studied, a track switched to PERC, SLICE, a Monomachine type or a RIFT type started on VOICES 1 (csrc/sampler/rec.c
+`vc_one_voice`) [D], so it kept one slot and the pool's old stock slots were never overwritten. Since 2.1 (the User, 2026-12-26)
+the rule covers MACHINEDRUM, SLICE, MONOMACHINE, FM+ and the DRUM, TB-303, PLAITS, SOPHIE and DRONE engines only
+(dnfw.mnm.machines ONE_VOICE_TYPES): a RIFT track keeps the VOICES it had, DYN by default.
 
 The DN2 (build 47482a51, T1-T8 RIFT on VOICES 1, T9-T16 MIDI on DYN, UNISON and REUSE OFF, after a restart) [M]: the same
 eight slots in all four rounds (the same notes, a semitone up, the first notes again). The time before our voices' walk stayed:

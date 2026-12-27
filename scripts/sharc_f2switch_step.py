@@ -172,14 +172,14 @@ def main() -> int:
         state = M.init_on(snap, m2mach, M.Image(dk, img.stream), warm=True)
         if a.fill != "zero":
             rng = random.Random(a.seed)
-            # (2026-12-10: the comb rings, DDR_LO's first 16 x RING_STRIDE, are the DSP image's zeros at power-on,
+            # (2026-12-10: the comb rings, DDR_LO .. STOCK_DDR and RING15 (2026-12-25), are the DSP image's zeros at power-on,
             # dsp._f2_rings, as stock's: not the unit's memory, so not filled; the rest of FILTER 2's DDR is)
-            fill_lo, fill_hi = D.RING_DDR + 16 * D.RING_STRIDE, D.DDR_HI
+            fill_lo, fill_hi = D.STOCK_DDR, D.DDR_HI
             assert D.RING_DDR == D.DDR_LO
             if a.fill == "legxf":
                 adrs = [D.STOCK_DDR + D.STOCK_STRIDE * s + D.LEG_XF + 4 * k for s in range(16) for k in range(10)]
             elif a.fill in ("ring2", "rings"):          # (a diagnosis) slot 2's comb ring alone, or every other slot's
-                adrs = [D.RING_DDR + D.RING_STRIDE * s + 4 * k for s in range(16) if (s == 2) == (a.fill == "ring2")
+                adrs = [D.ring(s) + 4 * k for s in range(16) if (s == 2) == (a.fill == "ring2")
                         for k in range(D.RING_WORDS)]
             else:
                 adrs = range(fill_lo, fill_hi, 4)

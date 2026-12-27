@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>USB TRANSFER test</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;max-width:760px;margin:32px auto;padding:0 16px;background:#fff;color:#1a1a1a}
+button{font:inherit;padding:6px 14px;margin:4px 6px 4px 0}
+label{margin-right:16px}
+pre{background:#f3f3f3;color:#1a1a1a;padding:12px;min-height:220px;white-space:pre-wrap}
+</style></head><body>
+<h1>USB TRANSFER test</h1>
+<p>For a Wishes test build with the USB mode TRANSFER (docs/design/system/usb-transfer-mode.md). Chrome or Edge, one DN2.</p>
+<p><label>Receive only <input id="dryMb" type="number" value="256" min="1" max="1024" style="width:70px"> MB</label>
+<label>Long write <input id="wrMb" type="number" value="256" min="1" max="1024" style="width:70px"> MB</label>
+<label>In flight <input id="depth" type="number" value="4" min="1" max="16" style="width:50px"> blocks</label></p>
+<p><button id="connect">1. Connect MIDI and switch the mode</button><button id="usb">2. Choose the DN2</button>
+<button id="run">3. Run the tests</button><button id="back">4. Switch back</button></p>
+<pre id="log"></pre>
+<script>
+"use strict";
+const HDR = [0xF0, 0, 0x20, 0x3C, 0x7D, 1], VID = 0x1935, PID = 0x5758, BLOCK = 65536, EP = 2;
+const MODE = 6, SAVED = 8;                                 // bytes of 87's answer (usb-temp-mode.md)
+const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const log = (s) => { $("log").textContent += s + "\n"; };
+const le32 = (v) => [v & 255, v >>> 8 & 255, v >>> 16 & 255, v >>> 24 & 255];
+const rd32 = (b, i) => (b[i] | b[i + 1] << 8 | b[i + 2] << 16 | b[i + 3] << 24) >>> 0;
+let midi = null, port = null, usb = null, seq = 1;
+
+const pack7 = (b) => {
+  const out = [];
+  for (let i = 0; i < b.length; i += 7) {
+    const g = b.slice(i, i + 7);
+    out.push(g.reduce((t, x, k) => t | (x & 128 ? 64 >> k : 0), 0), ...g.map((x) => x & 127));
+  }
+  return out;
+};
+const unpack7 = (b) => {
+  const out = [];
+  for (let i = 0; i < b.length; i += 8) for (let k = 0; k < 7 && i + 1 + k < b.length; k++) out.push(b[i + 1 + k] | (b[i] & 64 >> k ? 128 : 0));
+  return out;
+};
+
+/** one command over MIDI -> {status, data} */
+function call(cmd, args = [], ms = 10000) {
+  const id = seq = seq % 0x7000 + 1;
+  return new Promise((ok, no) => {
+    const t = setTimeout(() => { port.in.removeEventListener("midimessage", on); no(new Error(`command ${cmd}: no answer`)); }, ms);
+    const on = (e) => {
+      const d = e.data;
+      if (d.length < 12 || HDR.some((x, i) => d[i] !== x)) return;
+      const b = unpack7(Array.from(d.slice(6, -1)));
+      if ((b[0] << 8 | b[1]) !== id) return;
+      clearTimeout(t); port.in.removeEventListener("midimessage", on);
+      ok({ status: b[3], data: b.slice(4) });
+    };
+    port.in.addEventListener("midimessage", on);
+    port.out.send([...HDR, ...pack7([id >> 8, id & 255, cmd, ...args]), 0xF7]);
+  });
+}
+const must = async (cmd, args, ms) => {
+  const r = await call(cmd, args, ms);
+  if (r.status !== 0) throw new Error(`command ${cmd} refused: status ${r.status}`);
+  return r.data;
+};
+
+/** the DN2's MIDI port that answers our HELLO (87 READ), waiting for it to come (back) */
+async function openMidi(wait = 15000) {
+  midi = midi || await navigator.requestMIDIAccess({ sysex: true });
+  const end = performance.now() + wait;
+  while (performance.now() < end) {
+    for (const o of midi.outputs.values()) {
+      const i = [...midi.inputs.values()].find((x) => x.name === o.name && x.state === "connected");
+      if (!/digitone/i.test(o.name) || o.state !== "connected" || !i) continue;
+      port = { in: i, out: o };
+      try { await i.open(); await o.open(); return await call(87, [0], 700); } catch (e) { port = null; }
+    }
+    await sleep(200);
+  }
+  throw new Error("no DN2 with Wishes answers on MIDI");
+}
+
+/** 32-byte header + the block's two sums (big-endian words) */
+function header(d, n, at) {
+  const v = new DataView(d.buffer, d.byteOffset, d.byteLength);
+  let a = 0, b = 0, i = 0;
+  for (; i + 4 <= d.length; i += 4) { a = a + v.getUint32(i) | 0; b = b + a | 0; }
+  if (i < d.length) { let w = 0; for (let k = 0; k < 4; k++) w = w << 8 | (d[i + k] || 0); a = a + w | 0; b = b + a | 0; }
+  return new Uint8Array([0x57, 0x58, 0x30, 0x31, ...[1, n, at, d.length, a, b, 0].flatMap((x) => le32(x >>> 0))]);
+}
+function adler(d) {
+  let a = 1, b = 0;
+  for (let i = 0; i < d.length;) { const e = Math.min(i + 3800, d.length); for (; i < e; i++) { a += d[i]; b += a; } a %= 65521; b %= 65521; }
+  return (b << 16 | a) >>> 0;
+}
+const status = async () => {
+  const r = await usb.controlTransferIn({ requestType: "vendor", recipient: "interface", request: 0x21, value: 0, index: 2 }, 32);
+  const b = new Uint8Array(r.data.buffer);
+  return { state: b[1], err: b[2], total: rd32(b, 4), done: rd32(b, 12), ticks: rd32(b, 16), worst: rd32(b, 20), now: rd32(b, 28) };
+};
+const ERR = ["", "header", "order or length", "short block", "sum", "+Drive write", "no descriptor", "stopped"];
+
+/** TOTAL bytes, block K made by GET(K) -> seconds until the DN2 says all done */
+async function sendBlocks(total, get, depth) {
+  const flying = [], t0 = performance.now();
+  for (let k = 0, at = 0; at < total; k++, at += BLOCK) {
+    const d = get(k, Math.min(BLOCK, total - at));
+    const p = Promise.all([usb.transferOut(EP, header(d, k, at)), usb.transferOut(EP, d)]);
+    p.catch(() => {});
+    flying.push(p);
+    if (flying.length >= depth) for (const r of await flying.shift()) if (r.status !== "ok") throw new Error(`USB: ${r.status}`);
+  }
+  for (const p of flying) for (const r of await p) if (r.status !== "ok") throw new Error(`USB: ${r.status}`);
+  for (let s = await status(); ; s = await status()) {
+    if (s.state === 2) return { sec: (performance.now() - t0) / 1000, s };
+    if (s.state !== 1) throw new Error(`the DN2 stopped: ${ERR[s.err] || s.err}`);
+    await sleep(2);
+  }
+}
+const begin = async (bytes, name) => must(18, [...le32(bytes / 2), 1, 1, ...le32(0), ...[...name].map((c) => c.charCodeAt(0))]);
+const rate = (n, sec) => `${(n / 1e6 / sec).toFixed(2)} MB/s (${(n / 1048576).toFixed(0)} MB in ${sec.toFixed(1)} s)`;
+
+async function tests() {
+  const depth = +$("depth").value, pat = Array.from({ length: 16 }, () => crypto.getRandomValues(new Uint8Array(BLOCK)));
+  const get = (k, n) => pat[k & 15].subarray(0, n), made = [];
+  const s0 = await status(), t0 = performance.now(); await sleep(1000);
+  const s1 = await status(), perSec = (s1.now - s0.now >>> 0) / ((performance.now() - t0) / 1000);
+  const c0 = (await must(21, [0, 0]));
+  log(`library: ${c0[0] | c0[1] << 8} samples; the DN2's counter: ${(perSec / 1e6).toFixed(2)} MHz`);
+  try {
+    for (const [what, mb, flag] of [["receive only", +$("dryMb").value, 1], ["long write, no sample kept", +$("wrMb").value, 0]]) {
+      const n = mb * 1048576;
+      await begin(n, "XFERTEST"); await must(101, [1, flag]);
+      const r = await sendBlocks(n, get, depth);
+      log(`${what}: ${rate(n, r.sec)}` + (flag ? "" : `; the +Drive alone ${(n / 1e6 / (r.s.ticks / perSec)).toFixed(2)} MB/s, slowest block ${(r.s.worst / perSec * 1000).toFixed(1)} ms`));
+    }
+    for (const n of [200000, 5000002, 40000000]) {
+      const all = new Uint8Array(n); for (let i = 0; i < n; i += 65536) crypto.getRandomValues(all.subarray(i, Math.min(n, i + 65536)));
+      const t = performance.now(), b = await begin(n, `XFER ${n}`);
+      await must(101, [1, 0]);
+      await sendBlocks(n, (k, m) => all.subarray(k * BLOCK, k * BLOCK + m), depth);
+      await must(20, le32(adler(all)), 20000); made.push(b[0] | b[1] << 8);
+      log(`a whole sample, BEGIN to END: ${rate(n, (performance.now() - t) / 1000)}`);
+    }
+    await begin(BLOCK, "XFERBAD"); await must(101, [1, 0]);
+    const h = header(pat[0], 0, 0); h[20] ^= 1;
+    await usb.transferOut(EP, h); await usb.transferOut(EP, pat[0]); await sleep(100);
+    const bad = await status(), next = await usb.transferOut(EP, h);
+    await usb.clearHalt("out", EP);
+    log(`a wrong sum: ${bad.state === 3 && bad.err === 4 ? "refused" : "NOT REFUSED"}, the next send ${next.status}`);
+    await begin(BLOCK, "XFERTEST"); await must(101, [1, 1]); await sendBlocks(BLOCK, get, 1);
+    log("a send after it: ok");
+  } finally {
+    await call(101, [2]);
+    await call(20, le32(0));                              // a send left open is dropped (END refused): nothing is kept
+    for (const k of made) await must(22, [k & 255, k >> 8]);
+    const c = await must(21, [0, 0]);
+    log(`library: ${c[0] | c[1] << 8} samples after the test's were deleted`);
+  }
+}
+
+const step = (id, f) => $(id).addEventListener("click", async () => { try { await f(); log(`${id}: done`); } catch (e) { log(`${id}: FAILED: ${e.message}`); } });
+step("connect", async () => {
+  const r = await openMidi();
+  if (r.data[MODE] !== 18) { await must(87, [1, 18, 0, 0, 0]); await sleep(1500); port = null; await openMidi(); }
+  const m = (await must(87, [0])); log(`mode ${m[MODE]}, saved ${m[SAVED]}`);
+});
+step("usb", async () => {
+  usb = await navigator.usb.requestDevice({ filters: [{ vendorId: VID, productId: PID }] });
+  await usb.open(); if (!usb.configuration) await usb.selectConfiguration(1);
+  await usb.claimInterface(2); log(`${usb.productName}: opened`);
+});
+step("run", tests);
+step("back", async () => { if (usb) await usb.close(); usb = null; await must(87, [2]); await sleep(1500); port = null; await openMidi(); log(`mode ${(await must(87, [0]))[MODE]}`); });
+</script></body></html>

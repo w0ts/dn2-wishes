@@ -51,7 +51,14 @@ def refused(out: str) -> set[int]:
 
 
 def test_the_songs_machines_are_refused_as_the_dn2_refused_them(play):
-    assert refused(play(0x1000, "copy-failed")) == {36, 57}
+    """(2.1) with the sample engines a lamp (dnfw.sampler.dt2lamp) the song's six sample tracks need DT2's 22.7 KB of the
+    pool too. This mode is the tables' copy failed at power-on (lou_host h_nocopy: the DSP never says the tables are LIVE,
+    so lou_tab_seen stays 0 and the room is never lent): the planner then also refuses DT2 (the pool's holes hold 23.7 KB in
+    all, none 22.7 KB long), beside FASCIA and JUNO (the User, 2026-12-26: "it does not fit, we just dont load"). At a
+    normal power-on the tables are LIVE before the first plan (lou_period: lou_tab_seen |= tab_in(), then plan_due) and all
+    16 get in (the next test)"""
+    from dnfw.sampler import dt2lamp as DT
+    assert refused(play(0x1000, "copy-failed")) == ({8, 36, 57} if DT.on() else {36, 57})
 
 
 def test_the_song_gets_all_its_machines_with_the_tables_lent(play):

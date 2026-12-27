@@ -1,5 +1,149 @@
 # DN2 WISHES — CHANGELOG — Digitone II (all builds are based on OS 1.12)
 
+## Wishes 2.1.0 test build 264ba097 (26 Dec 2026; test build, slot 6 of the User's DN2)
+
+- **File:** `DN2wishes_v2.1.0_12-26_264ba097_TEST.syx`, SHA-256 `2bf2af0c409ea2352524116710162f8e692088561f10b02e3aaa598ae18bf42c`;
+  main 69ab1576 with VERSION 2.1.0 (branch claude/v210); the 11 release lamps of main cb0cf046 (byte for byte the same).
+- **Checks:** the guest quick checks: preflight 28 of 28, boot from reset (sandbox).
+- **On the DN2 (26 Dec night, release tests 1-8 of releases/v2.1.0.md):** 3 PASS (15.3 MB in 33.7 s after a software
+  restart), 6 PASS (SILT* MAX 8, steady star), 7 PASS (MACHINEDRUM EFM-SD keeps 16 voices struck again; the guard
+  skipped one voice for time in 2 of 3 runs, other tracks differed from the count's), 8 PASS (VOICES 4 -> 1 -> 4);
+  1, 4, 5 partly (lamps all accepted, notes reach every track, ST sample on the stereo path; no audio: Fades held the
+  DN2's audio), 2 not run.
+- **Not in it:** the inserts' speed-ups (claude/abcfast).
+
+## Wishes 2.1.0 (27 Dec 2026; release; branch release/2.1.0 6b68b858, build commit 177b2f96)
+
+- **File:** `DN2wishes_v2.1.0_12-27_177b2f96.syx`, SHA-256 `1918ca996b960992360f8d3123f94c73c0fcf34f3051906032e594d3adde61a7`,
+  published as `builds/v2.1.0/DN2mod_v2.1.0_OS1.12.syx`; the builder page's `wishes/v2.1.0` (code zip 5a2b9d5a) with this release's 11 lamps,
+  lamp ABI 1.1, lamp version 1.1.0: WISHES SYNTH, WISHES FX, WISHES INS, DN2MK2 SMP+, FM+*, MACHINEDRUM, RIFT, RIFT*,
+  RIFT* 2, DIGIKIT, TERRAIN (no FM+ lamp without the star: every FM+ machine has it).
+- **What it adds, since 2.0.0** (each part has its own entry below):
+  - **Stereo samples** on ONESHOT, WERP, STRETCH, REPITCH, SLICE and GRID, through our voice chain (`DN2_CHAIN`,
+    `DN2_STEREO` on): 16 stereo voices at 72.9 % of the DSP (DN2); the right side costs 4.7 to 7.3 % at 16 voices (DN2).
+  - **Faster machines, bit exact:** nine of RIFT's ten machines; SOPHIE; PLAITS ADD, SD, MDAL; DRUM's metal; FM+'s
+    decimator pairs; VO-6 (pulse table in L2); MACHINEDRUM EFM-CB and the regs+pair step; DRONE's two ears in one
+    pass; the sample reader; FILTER 2 in pairs; the five savings on Elektron's machines (`DN2_STOCKOPT`: WAVETONE,
+    FM TONE, SWARMER, FM DRUM). DN2 bench, 2.0.0 against 2.1.0-rc2 (25 Dec,
+    guard on, one track alone): LIGATURE 3 -> 13 voices, ORGAN 5 -> 12, STRATA 2 -> 10, CONTOUR 9 -> 14, PLAITS SD 7 -> 16,
+    SOPHIE BOOM 3 -> 16, VO-6 12 -> 15. The final build was not benched again on the DN2.
+  - **The voice guard retuned from DN2 measurements** (claude/guard21, f46b7c82): RIFT's asks from the DN2's strike and
+    held costs with a 15 % margin (ORGAN 80k -> 32k, SILT 109k -> 81k, LIGATURE / CONTOUR / STRATA to the 30k floor,
+    JUNCTION about 60 % less a drum, FASCIA 106.5k -> 83.7k); the guard-off limits measured on the DN2
+    (25 Dec, up to the first missed frame); the worst settings kept (`src/dnfw/load/worst_settings.json`).
+    The second search (claude/guard7): the dearest settings of PLAITS MDAL, SOPHIE STAK / KICK, VO-6 and MD TRX-S2, EFM-SD, EFM-CB.
+  - **Machines that play 16 voices, and the star:** from the DN2 counts in `src/dnfw/load/voices.csv` (the lists in
+    releases/v2.1.0.md and FIRMWARE.md are generated from it; MACHINE SEL's star and MAX, the overviews' star, the
+    lamps' split, the app and the no-glitch page all read it). FILTER 2's star follows its row: every type played 16
+    on the DN2 at its worst corner, so no type has a star.
+  - **Added 26 Dec, each measured on the DN2:** PLUCK plays 16 (its note clears only the unwritten range, bit exact);
+    SOPHIE KICK and STAK play 16 (five bit-exact cuts; the SOPHIE unit outgrew its 4 KB, 16 units moved, every lamp
+    repacked); MACHINEDRUM keeps its voices when struck again into its own release tails (the ColdFire voice budget
+    no longer releases held notes for a note that takes a tail's slot; held strikes as before); the 12 MD models at
+    init counted (14 to 16, EFM-CB 12, EFM-RS 10, EFM-CY 5); the one-voice rule from one list (MACHINEDRUM,
+    MONOMACHINE, SLICE, the FM+, DRONE, SOPHIE, TB-303, PLAITS, DRUM; RIFT, the wide machines, ANALOG and JUNO keep
+    the track's VOICES; gate step voices1 asks every type); the overview blink capped at the DN2 count; a lamp file
+    that does not read back is read again, LAMPS NOT LOADED when the DSP refused the library (issue 10). The
+    inserts' speed-ups (claude/abcfast, bit exact): 420 to 584 instructions a voice less in the SHARC runner (FUZZ 3,655 -> 3,139, SUB 4,647 -> 4,063, FILT 2,335 -> 1,916); their costs measured on the DN2 (fx_costs.json).
+  - **The 16-voice star in the SYN and FILTER overviews** (claude/ovstar): steady when the machine cannot play 16 voices
+    at its init sound, blinking when this track's settings cannot fit 16 now; the lamp lists show it too.
+  - **Lamps split by the star:** RIFT (CONTOUR, SPALL, ORGAN, STRATA, CONTACT, CHORUS, LIGATURE), RIFT* (SILT, JUNCTION) and RIFT* 2 (FASCIA); FM+* (FM+ PAR, STAT, DYN; no FM+ lamp without the star); each release lamp's info names
+    its starred machines.
+  - **The sample engines as a lamp, DN2MK2 SMP+** (claude/englamp): ONESHOT, WERP, STRETCH, REPITCH, GRID, SLICE and
+    FLEX leave the base (u_dt2); the recorder, the link, the pool, FLEX's takes and the guard stay in it. Without the lamp
+    the seven types leave MACHINE SEL and sample tracks are silent; when it does not fit it is refused like any lamp
+    (POOL FULL). Placed from the last block back, the tables' room as its fallback. The builder page ticks it, with a
+    warning line when unticked.
+  - **Loading at power-on 1.73x faster** (claude/load21b): 15.3 MB in 37 s instead of 63 s (rc2), measured on the DN2;
+    the loader sends a chunk ahead; the slice analysis and LOAD TO PROJECT's copy do more a pass (not timed on the DN2).
+  - **The stored analysis (DN2Y):** each library sample's overview, fine waveform (1,024 columns) and first 128
+    transients, made once on its first load and kept on the +Drive; made only on the DN2, never from a computer; records
+    of no sample swept once a boot; ERASE THIS FIRMWARE'S DATA clears them. Gate step `peaks`.
+  - **Lamp ABI 1.1** (FILTER 2's stereo imports, PERC's exp2 table, PLAITS' and DRUM's SIMD scratch as pointers): a lamp
+    loads only on a base of exactly its ABI; another ABI's lamp is skipped quietly (state 11, "for another Wishes
+    version"), no error; an install replaces only the same id and ABI. Lamp version = ABI + build: 1.1.0.
+  - **The Lamps page** (Multitone f60ee29): Version and Lamp ABI columns, groups per Wishes version, "Add this release's
+    lamps"; the manager shows each lamp's machines, installed and before install.
+  - **Fast sample transfer** (USB TRANSFER, 5 to 7 MB/s against 0.16 by MIDI, DN2), RENAME, USED IN, 224 folders.
+  - **STRETCH's ALGO** on knob C: SMOOTH, BEATS, PADS; its name once on both screens.
+  - **FILTER 2's ATK works with DEL 0** (fc91eb91).
+  - 2.0.1's two fixes (RESTART kept while busy, the newest lamp of an id replaces the older); upstream v1.16 (VO-6's late
+    consonants); the voice chain's combs 0x8200 apart; DN2_PARK on; the JANK row only with a menu host.
+- **Not in 2.1:** FASCIA's tables copied into L2 (fix 5b, reverted: no gain on the DN2 for 2,808 B of L2); CONTOUR on
+  an L1 copy (no gain on the DN2, dropped).
+- **Checks:** the full `ship_gate.py` on release/2.1.0, CLEARED TO FLASH 27 Dec 2026 17:11 UTC: 252 gates (248 PASS, 288
+  reuse records), one known issue (the feature step `flexlag`). The first full run failed only at the DSP memory map's
+  last step (the 2.1 objects' shared words and new memory were not yet declared); the review declared them
+  (docs/memmap.json, docs/memmap-footprint.json; no clash found; on main the per-image check scripts/memmap_pools.py),
+  the 23 stale memory-map parts were run again, and the second full run cleared (56 min). Before it, 13 tests that no
+  longer matched the code were fixed (tests only; no firmware change).
+- **On the DN2:** installed into slot 6 with the 11 release lamps (27 Dec): it boots, all 11 lamps accepted (51 DSP
+  units, no lamp refused). The 26 Dec test build's release tests: see its entry above.
+- **Known issues:** a FLEX take plays back 3.7 ms early (the gate allows 3 ms; as 2.0.0); FASCIA's heaviest sounds 2 or
+  3 voices (guard off, DN2); MACHINE NOT SAVED; the system meter at 100 % CPU; the Windows app and plugin unsigned, fast
+  transfer untested on Windows.
+
+## Projects made with dn2mk2 (26 Dec 2026; for 2.1, not released)
+
+- **Fixed: the first power-on with Wishes erased data of dn2mk2's projects:** every project's microtuning and its sample lists of banks
+  B to D. They stay now. A +Drive already started with Wishes 2.0.1 or older has lost them.
+- **SID 6581, DPRO WAVE, DPRO DDRW, DPRO DENS and VO-6 sounds of dn2mk2 load as MONOMACHINE** on the same engine, TUNE included, in a project or as a preset
+  on its own (SID opened as MONOMACHINE with a wrong ENGN and TUNE, the other four were silent).
+- **A dn2mk2 project opens read-only, and a window at the LOAD asks to save it as a new project now** (DN2MK2 PROJECT / SAVE AS NEW NOW).
+- **Best effort, not full support:** docs/design/system/dn2mk2-projects.md.
+- **Known issues:** parameter locks and LFOs on dn2mk2's TUNE move ENGN; a Wishes project saved again with stock 1.12 can get the
+  same window; sounds saved by dn2mk2 v1.16 were loaded in the emulator, no real project yet, nothing was tried on the DN2.
+
+## Stereo samples and faster machines on by default (25 Dec 2026; for 2.1, not released)
+
+- **On in every build now:** our voice chain, stereo samples (`DN2_CHAIN`, `DN2_STEREO`), and the five savings on Elektron's machines
+  (`DN2_STOCKOPT`: FM TONE's mix and operators, SWARMER's and WAVETONE's oscillators, FM DRUM's folder). `=0`, or an empty `DN2_STOCKOPT`, builds
+  without them.
+- **Lamp ABI 1.1:** three imports for FILTER 2, after 1.0's. Lamps made for 1.0 fit; a lamp of this build needs 1.1.
+- **SHARC runner:** the corrections G20 to G23 are on in every run; `DNFW_FIXUPS_ON` is gone. A new snapshot (`_g23`) is needed.
+- **FILTER 2's ATK works with DEL at 0** (it did nothing there: the attack was over in one step). A sound with FILTER 2 on, DEL 0 and ATK
+  above 0 now opens at its ATK, as filter 1 does. Not heard on the DN2 yet.
+- **Checks:** unit tests of the changed files only. Nothing here ran in the emulators, the SHARC runner or on the DN2 yet: the gate on main does it.
+- **Known issues:** the lamps' L2 is about 22.5 KB smaller; a FILTER 2 lamp from 2.0 does not know stereo voices.
+
+## Fast sample transfer (25 Dec 2026; in main e3840d5c, not released)
+
+- **Test files on the DN2, with stereo samples on:** DN2wishes_v2.0.1_12-25_faststereo_TEST.syx (SHA-256
+  5dd060d35c7e38c6d7d08e6053bc0c3278bf5f7c836315c7b93578211166e31f, slot 21) and DN2wishes_v2.0.1_12-25_fastlists_TEST.syx (SHA-256
+  c93c6f20535fbaa28d8e23a379555579de178b2ad8e071803ac23747538bc3ad, slot 20); then the stereo session's combined build 06a15ab5.
+- **What it adds:** USB TRANSFER, a USB mode of its own for the manager's sends (docs/design/system/usb-transfer-mode.md); long
+  replies for the lists (link command 102); RENAME (103); USED IN (104): the projects that use each library sample, kept by the
+  DN2; 224 library folders (128 before).
+- **On the DN2:** 5.2 to 7.1 MB/s from Chrome against about 0.16 MB/s by MIDI, stereo kept, read back with 0 different bytes; the User sent
+  a library of more than 1,200 samples, and tried the combined build with USED IN and the folders: "works".
+- **Checks before the merge:** the crash steps, linkfast, linkread, usbxfer, usbstall, wsidecar, pools and erase on 7b30bd98; stockout on
+  d357649e. link16 failed there on its own list of allowed sectors (fixed in 66d10d18), not run again as a whole: with the
+  batch's gate on main.
+- **Known issues:** the USB product ID is a prototype's; not tested on Windows; stage 1's ERASE does not know the folders past 128 yet.
+
+## Wishes 2.0.1 (24 Dec 2026; release; claude/release-2.0, build commit 9e345958)
+
+- **File:** DN2wishes_v2.0.1_rel20_9e345958.syx (SHA-256 ce54434977862e4b9c157f1a85b1ea2bf75959ae35c3693fd2874ce163e0f889);
+  the builder page's `wishes/v2.0.1` (code zip 23d553b5) with 2.0.0's 9 lamps, byte for byte.
+- **What it fixes:** RESTART (7D 03 command 10) kept when its 200 ms pass finds the receiver at work (a request inside its
+  +Drive read) or held, and done at a later pass; an install opened since still cancels it (2.0.0 dropped it and the
+  page asked for off and on). A lamp's END deletes every other lamp of the same id, as DELETE does: the newest replaces
+  the older (the User's choice); power-on keeps its one id, one lamp rule for what an older firmware left. Multitone
+  pin 09e072f; `releases/v2.0.1.md`.
+- **Room:** six small library routines moved into the hot text's padding (five new pins), so .text ends below
+  .rodata's window as 2.0.0's did: every hot routine, .rodata, .data and the image size (720,168 B) as 2.0.0's.
+- **Checks:** the full `ship_gate.py`, CLEARED TO FLASH on this file 2026-12-24 21:35 UTC, 242 gates; known issue the
+  feature step `flexlag` (-3.7 ms, as 2.0.0). New gate step `mtroute` (Multitone's receiver in the build: RESTART
+  kept busy and held, cancelled by an install, reset after one and after lamp writes). Before the fixes (both reverted,
+  the same tree) mtroute's busy and held cases and link16 `lamps`' two replace checks fail; with them they pass.
+- **Test fixes the gate found:** recall-ask and slotchk want the question's line exactly as the kit writes it
+  ("MADE WITH WISHE 2.0.1": 21 characters; 2.0 left room for WISHES); abi-old, the first run with a previous release,
+  counts the lampised units of this build's own lamps (DIGIKIT, TERRAIN) as its own.
+- **Stage 1:** Multitone 1.2.2 (166e1bfc, 1.2.1 + the same RESTART line) CLEARED by the stage-1 gate with this build
+  as its guest, 127 steps.
+- **Known issues:** as 2.0.0 (a FLEX take about 4 ms early; LIGATURE beside MACHINEDRUM over its reserve). Not yet
+  tested on the DN2.
+
 ## Wishes 2.0.0 (24 Dec 2026; release; claude/release-2.0, build commit d553387d)
 
 - **File:** DN2wishes_v2.0.0_rel20_d553387d.syx (SHA-256 4d76a8bcfb1afa29242a128257451210da6cd75cf788151d0a227702e8810cef),

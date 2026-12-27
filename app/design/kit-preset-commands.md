@@ -192,7 +192,8 @@ outcome 10; nothing runs later behind the User's back.
 ### 93 PRESET STORE
 
     op 0 STATE   -   -> ver, 0, 0xFF, flags (bit2, bit3 as 92), active track, its sound's name[16], 4 x result
-    op 1 LIST    bank 0..7, u16 first slot 1..256, count 1..7 (wire 2: 1..99)
+    op 1 LIST    bank 0..7, u16 first slot 1..256, count 1..7 (wire 2: 1..99); + u8 2 (2026-12-25): ver 2, each entry with its
+                 u32 tags after the name, 24 bytes, as many as fit (82): read on from the last slot + 1
        -> ver, 1, bank, u16 first, n, n x {u16 slot, flags, machine, name[16]}               (20 B an entry)
     op 2 SAVE    track (0..15, 255 the active), bank, u16 slot 1..256, flags (bit0 OVERWRITE), name[16]
           name all zero: the sound's own; else the stored preset gets it (the live sound keeps its name)

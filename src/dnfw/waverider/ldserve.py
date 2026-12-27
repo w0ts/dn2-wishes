@@ -478,6 +478,20 @@ def send_words() -> tuple[tuple[int, int], ...]:
             (lou.INS_KEY + D.JUNO, D.JS_STATE + 4 * 6))
 
 
+def _alias() -> list[Line]:
+    """(2.1, the dt2 lamp: dnfw.sampler.dt2lamp) the type alias in x_inuse: a slot's type R9 that counts as the sample
+    engines' key (dt2lamp.alias: 9-13, 17) becomes it (dt2lamp.KEY_TYPE, 8), so the one genie of the seven types is in
+    use while any of them sounds. dt2lamp.alias_mask's bit 31 - t: a shift left by the type makes it the sign (a type
+    of 32 or more, or under 0, shifts no bit of the mask there). Its jump lands on the compare after it (x_ua). R10"""
+    from ..sampler import dt2lamp
+    mask = dt2lamp.alias_mask()
+    if not mask:
+        return []
+    assert not mask & 1 << 31 and dt2lamp.KEY_TYPE not in dt2lamp.alias()
+    return [_li("R10", mask), _l("R10 = LSHIFT R10 BY R9;"), _l("R10 = PASS R10;"), _j("IF GE", "x_ua"),
+            _li("R9", dt2lamp.KEY_TYPE)]
+
+
 def _x_inuse() -> list[Line]:
     """R10 = 1 when key R12 is in use: a machine genie's (its type): a voice slot SOUNDING it: its type last block (PERC's
     TYPES_OFF) the genie's AND not resting (RESTS_OFF under MNM_REST_AT: PERC renders a resting voice no more, its
@@ -522,7 +536,8 @@ def _x_inuse() -> list[Line]:
             _j("IF NE", "x_uf0"), _li("R13", 1), _li("R14", 1),
             _li("R11", 15, "x_uf0"), _li("R12", 0x7FFFFFFF),
             _l("R14 = PASS R14;", "x_uf1"), _j("IF NE", "x_uf2"),
-            _li("R10", PP.MNM_SCRATCH + PP.TYPES_OFF), _call("x_at4"), _l("COMP(R9, R13);"), _j("IF NE", "x_ufn"),
+            _li("R10", PP.MNM_SCRATCH + PP.TYPES_OFF), _call("x_at4"), *_alias(), _l("COMP(R9, R13);", "x_ua" if _alias() else None),
+            _j("IF NE", "x_ufn"),
             _li("R10", walk_mask()), _l("R9 = LSHIFT R13 BY -2;"), _l("R10 = LSHIFT R10 BY R9;"), _l("R10 = PASS R10;"),
             _j("IF LT", "x_ufs"),                       # the RIFT walk's type: by its sound
             _l(f"R9 = DM({rests_back()}, I0);"), _li("R10", PP.MNM_REST_AT), _l("COMP(R9, R10);"),

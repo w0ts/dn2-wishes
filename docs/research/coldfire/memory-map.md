@@ -243,11 +243,11 @@ declares all of them). 1.12's BSS ends at `0x466b84d0`.
 | `0x4670f000`..`0x4670fba0` | 1,352 B | the A2 filters' ColdFire tables | `a2f.coldfire` |
 | `0x46710000`..`0x46710054` | 84 B | the platform runtime's header | `pages.C_END` |
 | `0x469f0000`..`0x46a40000` | — | **emulator harnesses only** (most of them; older ones use `0x467cf000`/`0x467d0000`): their call stack (down from `0x46a00000`/`0x46a20000`) and scratch, never in a build | `emulib.machine.SCRATCH_END` |
-| `0x46a40000`..`0x46af0000` | 720,896 B span | **the C page renderer** (`csrc/waverider` and what it links), 195,108 B on 2026-11-12 | `pages.C_LOAD`, `pages.C_SPAN` |
-| `0x46af0000`..`0x46af1aac` | 6,828 B | the Machinedrum's screen graphics | `pages.MDUI_LOAD` |
+| `0x46a40000`..`0x46af3000` | 733,184 B span | **the C page renderer** (`csrc/waverider` and what it links), 195,108 B on 2026-11-12 | `pages.C_LOAD`, `pages.C_SPAN` |
+| `0x46af3000`..`0x46af4aac` | 6,828 B | the Machinedrum's screen graphics | `pages.MDUI_LOAD` (12 KB higher since 2026-12-25: USB TRANSFER's and USED IN's C, `pages.XFER_ROOM`); with stereo samples (`DN2_STEREO`) the C page renderer's span is 8 KB longer and these start at `0x46af5000` |
 | `0x46af8000`..`0x46af8800` | 2 KB | modulation's state | `pages.MOD_RAM` |
 | `0x46aff000`..`0x46aff100` | 256 B | the system meter's state | `pages.METER_RAM` |
-| `0x46b00000`..`0x47000000` | 5 MB | the sample link's mirror of the pool | `sampler.machines.MIRROR` |
+| `0x46b00000`..`0x47000000` | 5 MB | the sample link's mirror of the pool; in it, for the loader's chunk ahead (2.1.1, `csrc/sampler/link.c` STAGE_B): `+0x230000` 64 KB; the stored analysis (2.1, `csrc/sampler/peaks.c`): `+0x240000` its directory 128 KB, `+0x260000` a 63 KB read buffer, `+0x270000` the sweep's bits 2 KB, `+0x271000` a record 1.5 KB; for USB TRANSFER (2026-12-25, `csrc/usbfs/usbxfer.c`): `+0x124000` 64 KB (`lib.c` LSTAGE, shared), `+0x448000` 64 KB, `+0x458000` its task's stack 8 KB, `+0x45a000` a header's 32 B; for USED IN (`csrc/sampler/usedin.c`): `+0x498000` 385 KB: a bit a sample for each project, the identities looked for | `sampler.machines.MIRROR` |
 | `0x47000000`..`0x47013428` | 78,888 B (up to 512 KB) | the DSP's tables | `sampler.machines.TABLE_LOAD` |
 | `0x47070000`..`0x47280000` | 2,162,688 B | PROJECT RAM banks (v0.65) | `sampler.machines.BANK_RAM` |
 | `0x47700000`.. | 1 MB | the CPU profiler, while PROFILE runs (`0x47100000` until v0.65.1) | `pages.PROF_RAM` |
@@ -285,13 +285,15 @@ each region checked against its bounds before the stock block driver (`0x4012c59
 | `0x5EF001` .. `0x5EF0FF` | free | |
 | `0x5EF100` .. `0x5EF1FF` | the library's sample identities (`DN2H`, registry formats line 23; `csrc/sampler/ident.c`, `docs/design/sampling/sample-identity.md`; 2026-12-10, claude/sidecar2) | 16,384 hashes (`0x5EF100`..`0x5EF17F`), then their ties (`0x5EF180`..`0x5EF1FF`), big-endian u32, one per `DN2L` entry; the hash's sector written first, the tie's last |
 | `0x5EF200` .. `0x5EFA01` | a recalled project in no slot (`DN2R`; `csrc/recall/unsaved.c`, `docs/design/system/recall-records.md`; 2026-12-18, claude/recallrec) | two copies of one header sector (version, sequence, the project's id, tuning, PERFORM, the sections' bytes, CRC and place), then two places of 1,024 sectors for other firmwares' sections. ERASE takes it (region RCL) |
-| `0x5EFA02` .. `0x5FEFFF` | free | (the old bank lists B `0x5F0000..0x5FE7FF` until v0.69.1, read once by the move: keep clear until every unit has moved) |
+| `0x5EFA02` .. `0x5EFFFF` | free | |
+| `0x5F0000` .. `0x5FC000` | the stored sample analysis (`DN2Y`; `csrc/sampler/peaks.c`, `docs/design/sampling/load-speed.md` 14; 2.1) | a header sector, then 16,384 buckets of 3 sectors (overview, fine waveform, 128 transients, by the sample's identity). The old bank lists B `0x5F0000..0x5FE7FF` until v0.69.1, read once by the move: peaks.c writes only once the move record's DM_BLB bit is set. ERASE takes it (job 5, header first) |
+| `0x5FC001` .. `0x5FEFFF` | free | |
 | `0x5FF000` .. `0x5FF101` | the inserts (`csrc/inserts/store.c`, `docs/design/effects/inserts.md`; here since v0.69.1) | 129 records x 2 copies (`DN2I`) |
 | `0x5FF102` | the inserts' move (v0.69.1) | the mark (`DN2M`): the records were copied from `0x6E0400..0x6E0501` once; never erased |
 | `0x5FF200` .. `0x5FFA00` | the DSP program's copy (`csrc/waverider/lzma7cache.c`, `docs/design/system/lzma7.md`; here since v0.69.2) | header (`DN7C`, written last), then the program decoded from section 7 (up to 1 MiB); moved from `0x6E8000` at the first boot (the upload) |
 | `0x5FFB00` | SAFE MODE's boot record (`csrc/safemode/normal.c`, `docs/design/system/safe-mode.md`; here since v0.69.2) | one sector (`DN2B`): pending, safe_tries, the build id, a CRC-32; moved from `0x6E0300` at the first boot (the eMMC-ready point) |
 | `0x5FFC00` | the move record (`csrc/include/dmove.h`, v0.69.2) | `DN2V`, its complement, six bits (SAFE, DSP, tunings, bank lists A, wishes, bank lists B: each moved), a check; never erased |
-| `0x5FFD00` | Wishes' own settings (`csrc/jump/jump.c` `WSET`, 2026-11-25) | `WSET`, version, flags (bit 1 REMOTE CONTROL OFF, 2 LIVE SELECT OFF, 3 VOICE BUDGET OFF, 4..10 the scope's gain and span, 11 AUTO-PREVIEW on (2026-12-02; WSET only, never moved from DN2S)), the check; moved once from `DN2S` (one sector, one owner: Multitone's `spec/data-rule.md`) |
+| `0x5FFD00` | Wishes' own settings (`csrc/jump/jump.c` `WSET`, 2026-11-25) | `WSET`, version, flags (bit 1 REMOTE CONTROL OFF, 2 LIVE SELECT OFF, 3 VOICE BUDGET OFF, 4..10 the scope's gain and span, 11 AUTO-PREVIEW on (2026-12-02; WSET only, never moved from DN2S)), the check; words 6..9 the slots whose project came from dn2mk2 (2026-12-26, `docs/design/system/dn2mk2-projects.md`); moved once from `DN2S` (one sector, one owner: Multitone's `spec/data-rule.md`) |
 | **upstream's** | | |
 | `0x600000` | the sample link (`csrc/sampler/link.c`) | the pool image's header (`DN2Q`) |
 | `0x600001` .. `0x6C8000` | the sample link | the pool image (400 MB, `POOL_BYTES`) |
@@ -320,12 +322,15 @@ take keeps upstream's place (so its data is the same on both firmwares); when an
 hold, ours moves with a one-time copy on the unit. Since v0.69.2 (`csrc/sampler/dmove.c`, `csrc/include/dmove.h`)
 every region of ours is below `0x600000` and every upstream feature sits at upstream's place.
 
+**dn2mk2's own records (2026-12-26).** A move copies ours and never clears a record at a new place
+(`docs/design/system/dn2mk2-projects.md`): the tunings and bank lists of a +Drive only dn2mk2 used stay.
+
 **The moves (v0.69.2).** Once, in an order where each frees the place the next takes: SAFE MODE's record (at the
 eMMC-ready point, `normal.c`) and the DSP program's copy (at the upload, `lzma7cache.c`) at the boot itself; then, at
 the first ask in the UI (`dm_ok`, before the pools read their bank lists, the tunings and the wishes record wait for
 it): the inserts' own move first (`0x6E0400..` is the tunings' new place), our tunings to `0x6E0400`, bank lists A to
 `0x6E0600`, the wishes record filed again into its 92,160 cells at `0x5D8000`, bank lists B to `0x6F0800`. Each copies
-the old place's whole records (a stale upstream record at the new place with nothing copied over it is cleared), sets
+the old place's whole records (until 2.0.1 a record at the new place with nothing copied over it was cleared: dn2mk2's), sets
 its bit in the move record, and never writes an old place. Gate steps `drivemove`, `insmove`, `safeboot` (part m) and
 `test_lzma7cache.py`.
 
@@ -347,7 +352,7 @@ the sample reader, `docs/design/dsp-load/dsp-cost.md`):
 
 | range | what | constant |
 |---|---|---|
-| L2 `0x200a0000..0x200a1800` | the DT2 reader's 256 x 6 interpolator rows (the Machinedrum slots' room, unused since 2026-11-10; `0x200a1800..0x200a4000` still free) | `SMP_TABLES_L2` |
+| L2 `0x200a0000..0x200a4000` | free (`0x200a0000..0x200a1800` held the DT2 reader's 256 x 6 interpolator rows until 2026-12-24: L1 `0x300000..0x301800` now, `SMP_TABLES_DM`) | - |
 | L1 `0x2e0080..0x2e0094` | the reader's decimator coefficients and LEV make-up gain | `SMP_DTAB_DM` |
 | L1 `0x2df7f4..0x2df7fc` | the recorder's GAIN index and factor (v0.50; at 0x2e0080 until the v0.52 merge): the sample machines' scratch words `rgain`, `rgfac` | `sampler.machines.REC_GAIN` |
 | L1 `0x2ddff0..0x2ddffc` | the guard's later insert words (INS_DLP, INS_BUSEND, REST_OUT; v0.52 merge: v0.49's words filled the block at 0x2de000), after PERC's scratch (to 0x2ddfe8) | `perc.guard.INS_LO` |
@@ -385,7 +390,7 @@ listed (`scratch/juno-engine/l1consts.py`) and F1, F2 re-checked against them (R
 
 | range | bytes | owner | what | measured gain (per block) | status |
 |---|---|---|---|---|---|
-| L2 `0x200A0000..0x200A1800` | 6,144 | opt-samples | (their claim) | (theirs) | taken |
+| L2 `0x200A0000..0x200A1800` | 6,144 | STRETCH (2026-12-25; the sample reader's rows until 2026-12-24) | smpsr.asm (5,026 bytes; 5,356 with stereo), then its search's 140 words from `0x200A15C0` | - | `dnfw.sampler.stretch` |
 | L1 `0x2E0080..0x2E0100` | 128 | opt-samples | (their claim) | (theirs) | taken |
 | L1 F2 `0x2E1200..0x2E1700` | 1,280 | DPRO speed (v0.52) | DPRO's interp table (`dsp.MNM_INTERP_DM`; trackbuf's span cut to `0x2E1200`) | measured on v0.52's engines (dsp_cost.py, engine): DPRO-DDRW -2,560 a voice (12,444 -> 9,884), DPRO-DENS -1,280 (5,735 -> 4,455) | used (re-allotted 2026-11-13) |
 | L1 F2 `0x2E1700..0x2E1750` | 80 | opt-host | the inserts' refusal telemetry (round 13): per-type skip counts (`guard.INS_TSKIP`, 16 words) and each insert pass's least room (`guard.INS_ROOM`, 4 words); a span (`dsp.INS_TSKIP_DM`) | (telemetry, not a saving) | used (claude/instel; the arbiter allotted 0x2E1700..0x2E1980, the rest given back) |
@@ -414,6 +419,8 @@ listed (`scratch/juno-engine/l1consts.py`) and F1, F2 re-checked against them (R
 | L2 `0x200B5800..0x200B6000` | 2,048 | opt-md | the P-I modes' curve table (`PI_CURVE_142949`; `dsp.PI_CURVE_L2`), copied the same way: the gap between a2f.asm's span and smp.asm's (ANALOG 2's filter state left it for L1, 2026-11-11) | PI-SD/RS/BD/MT/ML a little each block | used (main as arbiter, 2026-11-14; claude/md16-r5) |
 | L1 block 2 `0x302000..0x31A000` | 98,304 | MD 14k (the User's option A, 2026-11-16) | **since 2026-12-18 an area of MACHINEDRUM's lamp and the L1 lamp pool's second block (`loader.md_areas`, `lou.L1_POOL`); VO-6's rings are at L1 `0x2EB000..0x2EC000` (`dsp.VO6_RING_DM`).** The P-I delay lines and (until then) VO-6's ring, 16 slots x 6 KB (`dsp.MD_DELAY_L1`, `md.core.PI_LINES_STRIDE`; their block scratch is in L1 already), zeros in the upload; above the SHARC runner harness's frame (`0x300000..0x301A80`), below the PM cache (`0x31C000`); never used on the DN2 at this size before | PI-SD 14,616 -> 12,698, PI-RS 13,732 -> 11,814, PI-BD 12,969 -> 11,051, PI-MT 12,858 -> 10,940 (dsp_cost.py, steady) | claude/pi-lines-l1, not in a build; DN2 check last |
 | L1 block 2 `0x31B000..0x31B8A0` | 2,208 | FILTER 2 (claude/f2full, 2026-11-26) | `dnfw.filter2.design` STATE..DATA_END: 16 slots x 12 words (envelope, TYPE tag, comb clear count), X, scratch, the save area, then (2026-11-26) the ANALOG types' state, 16 x 64 B (`A2_STATE`, a2f's slot layout) and the slot's record floats (`REC_SH`, record +0x1c8..+0x208); zeros at boot (a fill block); inside `0x31B000..0x31BC2C`, what ran on units (`design.RUN_END`) | - | built |
+| L1 block 2 `0x31B8A8..0x31BAD4` | 556 | FILTER 2 on a stereo voice or two mono ones at once (2026-12-24) | `dnfw.filter2.sides` DRY: runtime scratch, zeros at boot (the same fill block); with `DN2_CHAIN` (on by default); ends below `design.RUN_END` | - | in no release |
+| DDR `0x81EFE000..0x81F80000` | 532,480 | FILTER 2's right sides (2026-12-24) | `dnfw.filter2.sides` DDR: 16 voices' histories, PAR inputs, ANALOG states, comb delays; zeros at boot; the lamps' DDR pool ends below it; with `DN2_CHAIN` and `DN2_STEREO` (on by default) | - | in no release |
 | L2 `0x200B1800..0x200B2400` | 3,072 | todo-items (2026-11-16) | inspost.asm's span grows `0x1C00 -> 0x1F00` (to `0x200B1B00`; 7,034 of 7,040 B were used); the side blocks (DRONE's BEAT, ANALOG 2's WDTH, 0x900 B) move up from `0x200B1800` to `0x200B1B00..0x200B2400` (the free `0x200B2100..0x200B2400` ate the move; they now end at a2f.asm's start) | (room, not a saving) | allotted (claude/post-room) |
 | L2 `0x200AD800..0x200ADA00` | 512 | fx-opt2 (main, 2026-11-21) | inserts.asm's span grows `0x2300 -> 0x2500` downward (`dsp.INS_L2_LOAD` 0x200ADA00 -> 0x200AD800, `INS_SW` 0xBD6C00, `design.INS_ONE_SW` 0xBD6C03), taken from the end of XDLY's span (now `0x200AC400..0x200AD800`, 5,120 B: xdly.asm 4,882 B, 238 B over its code, 110 B over the 128-B tail `dsp.L2_TAIL`) | (room for TAPE / the shapers' multifunction loops) | used (claude/fx-opt2) |
 | L1 block 2 `0x31A8C0..0x31A940` | 128 | fix5auto (2026-12-07) | the inserts' fresh-pass scratch (`dnfw.inserts.program.XBUF`, 32 floats): a fresh instance's first block runs once over a copy first; runtime scratch, not in the upload, after PRE_TAB, inside the free `0x31A000..0x31B000` | (room, not a saving) | claude/fix5auto, not in a build on a unit |

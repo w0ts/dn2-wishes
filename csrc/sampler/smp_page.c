@@ -23,6 +23,8 @@ typedef unsigned int u32;
 typedef unsigned char u8;
 typedef unsigned short u16;
 #include "banks.h"                              /* v0.65: global slots, the banks */
+#include "frame.h"
+#include "bars.h"
 
 #define GET_VALUE ((int (*)(void *, u32, u8 *))0x4006538E)
 #define SET_PIXEL ((void (*)(void *, int, int, int))0x40113E70)
@@ -387,7 +389,7 @@ static void w_seg(void *c, int x, int y, int n)
 
 static void w_bars(void *c, int x, int y, int idx, const char *text)
 {
-    /* the DT2's BARS icon: 1, 2 or 4 blocks (v0.18: BARS 1, 2, 4, 8; 8 is four too) */
+    /* the DT2's BARS icon: 1, 2 or 4 blocks (v0.18: BARS 1, 2, 4, 8; 8 and up is four too) */
     int n = idx == 0 ? 1 : idx == 1 ? 2 : 4;
     int w = 12;
     int gap = n > 1 ? 2 : 0, each = (w - gap * (n - 1)) / n;
@@ -403,6 +405,13 @@ static int steps_index(int v, const unsigned char *steps)
     while (k < 7 && v >= steps[k])
         k++;
     return k;
+}
+
+/* BARS' choice, 0..5, on a sample machine KIND's page (bars.h) */
+static int bars_at(void *view, int kind)
+{
+    u8 flag;
+    return smp_bars_at((u32)GET_VALUE(view, SMP_BARS_ID, &flag), kind + 4);
 }
 
 /* v0.22, GRID's and SLICE's own widgets, as the DT2 draws them: SLCE a keyboard while
@@ -511,7 +520,7 @@ static void per_note(int kind, u32 id)
 {
     extern void mxp_note(u32 id);
     int sliced = kind == SMP_GRID_KIND || kind == SMP_SLICE_KIND;
-    if (id && (id == SMP_SAMP_ID || id == SMP_BUF_ID || (sliced && (id == SMP_SLICE_ID || id == SMP_GRID_ID))
+    if (id && (id == SMP_SAMP_ID || id == SMP_BUF_ID || (sliced && (id == SMP_SLICE_ID || id == SMP_GRID_ID || id == SMP_OCT_ID))
                || (kind == SMP_WERP_KIND && (id == SMP_SEG_ID || id == SMP_MODE_ID))))
         mxp_note(id);
 }
@@ -523,16 +532,33 @@ __attribute__((optimize("no-jump-tables")))
 static void cell(void *c, void *view, int kind, u32 id, int x, int y, int labelled, int pill)
 {
     int top, v, w = id ? widget_of(id, kind) : W_EMPTY;
+    /* 2026-12-25 (the User, of ALGO: "written twice on two lines ... one is enough"): the widget is the value's own text, so
+     * its caption stays its name while it turns and with SYN held: OCT / ALGO, SLCE on a slice, LEN of slices, SEG, BARS
+     * (SAMP's box has the slot's number, its caption the sample's name) */
+    int says = w == W_OCT || w == W_SEG || (w == W_BARS && id != SMP_GRID_ID);
     if (id)
         v = value(view, id, &top);
     else
         v = top = 0;
     const char *label = id ? NAME_SHORT(id) : "";
     int sliced = kind == SMP_GRID_KIND || kind == SMP_SLICE_KIND;
-    if (sliced && id == SMP_SLICE_ID)
-        w_slce(c, x, y, smp_slice_number(v));   /* 0 NOTE, 1..64 (v1.14) */
-    else if (sliced && id == SMP_SLEN_ID)
+    if (sliced && id == SMP_SLICE_ID) {
+        says = smp_slice_number(v);             /* 0 NOTE (a picture), 1..64 (v1.14) */
+        w_slce(c, x, y, says);
+    } else if (sliced && id == SMP_SLEN_ID) {
+        says = 1;
         w_slen(c, x, y, (v >> 1) + 1);
+    }
+    else if (w == W_OCT) {
+        /* 2026-12-25: the first slice's C in a box, dotted while SLCE picks the slice (no note does, so OCT has no
+         * effect), as LOOP's pointer while PLAY does not loop. STRETCH's ALGO: its name alone
+         * (SMOOTH is wider than the box) */
+        char oct[32];
+        val_text(view, id, oct);
+        if (sliced)
+            box(c, x + 1, y + 3, x + 23, y + 13, value(view, SMP_SLICE_ID, 0) >= 2);
+        LABEL(c, x + 12, y + 6, "%s", oct);
+    }
     else if (kind == SMP_GRID_KIND && id == SMP_GRID_ID) {
         int gi = v / 24;
         w_gridicon(c, x, y, smp_grids[gi > 4 ? 4 : gi]);
@@ -568,7 +594,7 @@ static void cell(void *c, void *view, int kind, u32 id, int x, int y, int labell
             g[2] = 0;
             w_bars(c, x, y, gi * 2, g);
         } else {
-            int bi = steps_index(v, smp_bars_steps);
+            int bi = bars_at(view, kind);
             w_bars(c, x, y, bi, smp_bars[bi]);
         }
     }
@@ -577,7 +603,7 @@ static void cell(void *c, void *view, int kind, u32 id, int x, int y, int labell
      * nothing about which buffer, so a locked BUF keeps its number (01..08) in the label's
      * place for as long as it is shown locked, not only the second after a turn */
     int buf_lock = labelled && id == SMP_BUF_ID && kind == SMP_BOUNCE_KIND && locked(view, id);
-    if (labelled && id && (shows(cell_i) || buf_lock)) {     /* v0.35: SYN held (v0.48: or just turned): the value, as the record's */
+    if (labelled && id && ((shows(cell_i) && !says) || buf_lock)) {     /* v0.35: SYN held (v0.48: or just turned): the value, as the record's */
         char vb[32];                            /* formatter writes it for the header (O14) */
         vb[0] = 0;
         val_text(view, id, vb);
@@ -610,7 +636,7 @@ void smp_knob_page(void *view, void *c, const unsigned short *ids, const char *c
             w_knob_at(c, x, y, v, top, 0);
         }
         MV_LINE(c, x, y, ids[i]);
-        if (shows(i)) {                         /* v0.35: SYN held (v0.48: or just turned): the value (O14) */
+        if (shows(i) && !texts[i]) {            /* v0.35: SYN held (v0.48: or just turned): the value (O14) */
             char vb[32];
             vb[0] = 0;
             val_text(view, ids[i], vb);
@@ -1059,6 +1085,14 @@ int smp_list_visible(void)
     return smp_lst_open && now - lst_seen_at < 3000u;
 }
 
+#if STEREO
+extern int smp_lib_fmt(int k), smp_slot_st(int k);
+static int samp_st(int g) { return g >= 0 && smp_slot_st(g); }   /* global slot G holds a stereo sample */
+static int row_st(int r) { return r > 0 && r < ROW_FLEX && samp_st(G_OF((r - ROW_BANK0) / 127, (r - ROW_BANK0) % 127)); }
+#else
+#define row_st(r) 0
+#endif
+#define ST_CHARS 3                              /* a stereo sample's name is this much shorter: ST stands there */
 #define LIST_W 14                               /* v0.39: the list's characters a name (x 49..123) */
 _Static_assert(LIST_W < 19, "the list's name buffer");
 void smp_list_draw(void *c)
@@ -1087,7 +1121,7 @@ void smp_list_draw(void *c)
             continue;
         char ln[64], nm[19], num[4];
         slot_name(k, ln, 63);
-        fit_name(ln, LIST_W, k == slot ? mq_off(LIST_KEY(row_samp(slot))) : -1, nm);   /* v0.39 */
+        fit_name(ln, LIST_W - (row_st(k) ? ST_CHARS : 0), k == slot ? mq_off(LIST_KEY(row_samp(slot))) : -1, nm);   /* v0.39 */
         if (k >= ROW_FLEX) {                    /* v0.55: a FLEX buffer: B1..B8 */
             num[0] = ' ';
             num[1] = 'B';
@@ -1097,6 +1131,10 @@ void smp_list_draw(void *c)
             num3(num, k <= 0 ? 0 : (k - ROW_BANK0) % 127 + 1);   /* (v0.65: the slot in its bank) */
         TEXT(c, FONT, x0 + 3, y, 0, "%s", num);
         TEXT(c, FONT, x0 + 23, y, 0, "%s", nm);
+#if STEREO
+        if (row_st(k))
+            LABEL(c, x0 + 90, y, "%s", "ST");
+#endif
         if (k == slot)
             box(c, x0 + 1, y - 2, x1 - 4, y + 7, 0);
     }
@@ -1136,12 +1174,21 @@ int smp_fb_last_store __attribute__((section(".data"))) = 0;   /* where the top'
 #define FB_RAM (-5)
 /* v0.43: the +Drive library's folders (lib.c LIB_FOLDERS: 64 until v0.42, 128 since; a
  * static assert in lib.c holds the two together) */
-#define SMP_LIB_FOLDERS 128
+#define SMP_LIB_FOLDERS 224
 #define LB_CAP 16384                            /* v0.45: the library's 16,384 (lib.c) */
 static u32 lb_marks[LB_CAP / 32] __attribute__((section(".data")));
 extern int smp_lib_used(int k), smp_lib_folder_of(int k), smp_lib_slot_of(int k);
 extern const char *smp_lib_name(int k), *smp_lib_folder_name(int f);
 extern int smp_lib_delete(int k), smp_lib_load(int k), smp_lib_pending(void);
+
+#if STEREO                                       /* the browser's row of SLOT (+DRIVE: its entry) is a stereo sample's */
+static int fb_st(int slot) { return smp_fb_store == 1 ? IS_ST(smp_lib_fmt(slot)) : samp_st(slot); }
+#define FB_ST(slot) (!smp_fb_menu && fb_st(slot) ? ST_CHARS : 0)
+#define FB_ST_MARK(c, y, slot) do { if (FB_ST(slot)) LABEL(c, 98, y, "%s", "ST"); } while (0)
+#else
+#define FB_ST(slot) 0
+#define FB_ST_MARK(c, y, slot) do { } while (0)
+#endif
 
 static int lb_in(int k, int folder) { return smp_lib_used(k) && smp_lib_folder_of(k) == folder; }
 /* v0.40: folders inside folders (lib.c's tree): a folder's row stands for all it holds */
@@ -1858,6 +1905,8 @@ void smp_marquee_poll(void)
             slot_name(G_ROW(slot), ln, 63);
             w = smp_fb_menu ? FB_MENU_W : FB_SLOT_W;
         }
+        if (slot >= 0)
+            w -= FB_ST(slot);
         mq_follow(key, nm, w);
     } else if (smp_lst_open && list_slot >= 0) {
         char ln[64];
@@ -1865,7 +1914,7 @@ void smp_marquee_poll(void)
             mq_follow(mq_key, 0, 0);
         else {
             slot_name(samp_row(list_slot), ln, 63);
-            mq_follow(LIST_KEY(list_slot), ln, LIST_W);
+            mq_follow(LIST_KEY(list_slot), ln, LIST_W - (row_st(samp_row(list_slot)) ? ST_CHARS : 0));
         }
     } else
         mq_key = 0xFFFFFFFFu;                   /* closed: it starts again when opened */
@@ -1950,9 +1999,10 @@ void smp_fb_draw(void *c, int sw)              /* v0.65: SW, the track's SAMP wo
             char sn[4];
             int s = smp_lib_slot_of(slot);
             char nm[FB_W + 3];                       /* v0.39: head...tail; the selected one scrolls */
-            fit_name(smp_lib_name(slot), smp_fb_menu ? FB_MENU_W : FB_W, i == smp_fb_cur ? mq_off(fb_key()) : -1, nm);
+            fit_name(smp_lib_name(slot), (smp_fb_menu ? FB_MENU_W : FB_W) - FB_ST(slot), i == smp_fb_cur ? mq_off(fb_key()) : -1, nm);
             TEXT(c, FONT, 3, y, 0, "%s", nm);
             row_text(r, nm);
+            FB_ST_MARK(c, y, slot);
             if (!smp_fb_menu && s >= 0) {
                 num3(sn, (int)G_SLOT(s) + 1);
                 LABEL(c, 109, y, ">%c%s", bl[G_BANK(s)], sn);
@@ -1962,9 +2012,10 @@ void smp_fb_draw(void *c, int sw)              /* v0.65: SW, the track's SAMP wo
         } else {
             char ln[64], nm[FB_W + 3], sn[4];
             slot_name(G_ROW(slot), ln, 63);
-            fit_name(ln, smp_fb_menu ? FB_MENU_W : FB_SLOT_W, i == smp_fb_cur ? mq_off(fb_key()) : -1, nm);
+            fit_name(ln, (smp_fb_menu ? FB_MENU_W : FB_SLOT_W) - FB_ST(slot), i == smp_fb_cur ? mq_off(fb_key()) : -1, nm);
             TEXT(c, FONT, 3, y, 0, "%s", nm);
             row_text(r, nm);
+            FB_ST_MARK(c, y, slot);
             if (!smp_fb_menu) {
                 num3(sn, (int)G_SLOT(slot) + 1);
                 LABEL(c, 109, y, ">%c%s", bl[G_BANK(slot)], sn);  /* the slot it plays from */
@@ -2101,7 +2152,7 @@ static void pop_offer(void *view, int kind, const u32 *ids, int places)
         }
 }
 
-/* upstream v0.80 (owner: SLCE and LEN as the Digitakt II shows them): turning SLCE or LEN on a SLICE or
+/* upstream v0.80 (owner: SLCE and LEN as the Digitakt II shows them): turning SLCE, LEN or OCT on a SLICE or
  * GRID track shows "Slice Select=7" / "Slice Length=1" in the title bar. It is stock's own
  * pop-up (popup_show, the call and "%s=%s" format stock's ParameterPageView uses at 0x4006782a in OS 1.11,
  * and the DT2 OS's), so it looks, slides and times out exactly as every stock read-out; page.c
@@ -2124,7 +2175,7 @@ static void slice_readout(void *view, int kind, const u32 *ids)
         || *(volatile u32 *)0x4058F8D4u - smp_knob_at >= VALUE_SHOW)   /* as the value under the knob */
         return;
     u32 id = ids[i];
-    if (id != SMP_SLICE_ID && id != SMP_SLEN_ID)
+    if (id != SMP_SLICE_ID && id != SMP_SLEN_ID && id != SMP_OCT_ID)
         return;
     shown_n = smp_knob_n;
     u32 p = POPUP_HOLDER;
@@ -2214,7 +2265,7 @@ void smp_page_draw(void *view, void *c, int kind, int wave)
 #undef SLICE_X
     } else if (kind == SMP_WERP_KIND) {         /* the whole sample, its segments marked */
         int n = (32 >> steps_index(value(view, SMP_SEG_ID, 0), smp_seg_steps))
-                << steps_index(value(view, SMP_BARS_ID, 0), smp_bars_steps);   /* the segments: (32 >> SEG) << BARS */
+                << bars_at(view, kind);   /* the segments: (32 >> SEG) << BARS */
         for (int j = 0; j <= n && n <= 32; j++)
             marker(c, x0 + j * (w - 1) / n, cy, j != 0 && j != n);
     } else {
@@ -2224,8 +2275,8 @@ void smp_page_draw(void *view, void *c, int kind, int wave)
         marker(c, x0 + a, cy, 0);
         marker(c, x0 + b, cy, 0);
         if (kind == SMP_STRETCH_KIND || kind == SMP_REPITCH_KIND) {
-            /* v0.25: the region's bars (BARS 1, 2, 4, 8: what STRT..LEN lasts), dotted */
-            int n = 1 << steps_index(value(view, SMP_BARS_ID, 0), smp_bars_steps);
+            /* v0.25: the region's bars (BARS 1..32: what STRT..LEN lasts), dotted */
+            int n = 1 << bars_at(view, kind);
             for (int j = 1; j < n; j++)
                 marker(c, x0 + a + (b - a) * j / n, cy, 1);
         }
@@ -2236,6 +2287,14 @@ void smp_page_draw(void *view, void *c, int kind, int wave)
                 marker(c, x0 + lp, cy, 1);
         }
     }
+#if STEREO
+    if (samp_st(GSLOT(slot))) {                 /* ST on the strip's upper left, over the wave and its marks */
+        for (int y = cy + SMP_WAVE_AMP - 5; y <= cy + SMP_WAVE_AMP + 1; y++)
+            for (int x = x0 + 4; x <= x0 + 14; x++)
+                SET_PIXEL(c, x, y, 0);
+        LABEL(c, x0 + 9, cy + SMP_WAVE_AMP - 4, "%s", "ST");
+    }
+#endif
     if (smp_overview(GSLOT(slot)))
         playhead(c, x0, w, cy);
     else {
@@ -2263,7 +2322,7 @@ void smp_page_draw(void *view, void *c, int kind, int wave)
             LABEL(c, x + 12, 0, "%.5s", NAME_SHORT(ids[i]));
     }
     for (int i = 0; i < 4; i++)                 /* v0.35: the top row's too (unlabelled: on the knobs' line) */
-            if (ids[i] && shows(i)) {
+            if (ids[i] && ids[i] != SMP_OCT_ID && shows(i)) {   /* (OCT, ALGO: said once, cell()) */
                 char vb[32];
                 vb[0] = 0;
                 val_text(view, ids[i], vb);

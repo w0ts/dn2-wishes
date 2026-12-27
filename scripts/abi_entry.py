@@ -4,6 +4,8 @@
     python3 scripts/abi_entry.py --check            what the abi step says of the record and the tree
     python3 scripts/abi_entry.py 1.1 "why"          append a 1.x entry with this tree's lists
     python3 scripts/abi_entry.py 1.0 "why" --replace   rewrite the last entry (only before its version is released)
+    ... --keep mnm+2436:w="why"                     a field of the entry before that this tree's units no longer use and the
+                                                    base still lays out (one --keep each; without it the entry is refused)
     python3 scripts/abi_entry.py --check-lamp FILE.lamp [--source UNIT.json ...]
                                                     an ABI lamp against this build: it loads (lamp.py = lamps.c), and
                                                     every unit's import words cover every base reference its assembly
@@ -111,6 +113,7 @@ def main() -> int:
     ap.add_argument("version", nargs="?")
     ap.add_argument("why", nargs="?")
     ap.add_argument("--replace", action="store_true")
+    ap.add_argument("--keep", action="append", default=[], metavar="BLOCK+OFFSET:HOW=WHY")
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--check-lamp", metavar="FILE")
     ap.add_argument("--source", action="append", default=[], metavar="UNIT.json")
@@ -132,7 +135,17 @@ def main() -> int:
         if abi1._major_minor(entries[-1]["version"])[0] < 1:
             ap.error("--replace rewrites a 1.x entry only")
         entries = entries[:-1]
-    entries.append(abi1.entry(a.version, a.why))
+    keep = {}
+    for k in a.keep:
+        m = re.fullmatch(r"(\w+)\+(\d+):([wp])=(.+)", k)
+        if not m:
+            ap.error(f"--keep {k!r}: BLOCK+OFFSET:HOW=WHY")
+        keep[m[1], int(m[2]), m[3]] = m[4]
+    before = entries[-1] if entries and abi1._major_minor(entries[-1]["version"])[0] == abi1._major_minor(a.version)[0] else None
+    try:
+        entries.append(abi1.entry(a.version, a.why, before, keep))
+    except ValueError as e:
+        ap.error(str(e))
     write(entries)
     json.loads(lamp.ABI_RECORD.read_text(encoding="utf-8"))
     print(f"wrote {a.version} to {lamp.ABI_RECORD.relative_to(ROOT)}")

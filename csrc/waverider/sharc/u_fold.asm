@@ -13,10 +13,10 @@ wr_in_u_fold_run.:
       R0 = DM(0x2e3838);
       R1 = 0x40800000;                  // 4.0
       F0 = F0 * F1;
-      I12 = 0x803013;                        // return address - 1: wr_in_ret_78. - 1
-      JUMP 0xbd5ede;                         // -> wr_in_abi_exp2.
-.GLOBAL wr_in_ret_78.;
-wr_in_ret_78.:
+      I12 = 0x803013;                        // return address - 1: wr_in_ret_84. - 1
+      JUMP 0xbd5f07;                         // -> wr_in_abi_exp2.
+.GLOBAL wr_in_ret_84.;
+wr_in_ret_84.:
       DM(0x2e3870) = R0;
       R0 = DM(0x2e383c);
       R1 = 0x3f010204;                  // 0.5039370059967041
@@ -27,16 +27,16 @@ wr_in_ret_78.:
       R0 = DM(0x2e3844);
       R1 = 0x40aa4d3c;                  // 5.321928024291992
       F0 = F0 * F1;
-      I12 = 0x803031;                        // return address - 1: wr_in_ret_79. - 1
-      JUMP 0xbd5ede;                         // -> wr_in_abi_exp2.
-.GLOBAL wr_in_ret_79.;
-wr_in_ret_79.:
+      I12 = 0x803031;                        // return address - 1: wr_in_ret_85. - 1
+      JUMP 0xbd5f07;                         // -> wr_in_abi_exp2.
+.GLOBAL wr_in_ret_85.;
+wr_in_ret_85.:
       R1 = -0x4297f173;                 // -0.05665450170636177
       F0 = F0 * F1;
-      I12 = 0x80303b;                        // return address - 1: wr_in_ret_80. - 1
-      JUMP 0xbd5ede;                         // -> wr_in_abi_exp2.
-.GLOBAL wr_in_ret_80.;
-wr_in_ret_80.:
+      I12 = 0x80303b;                        // return address - 1: wr_in_ret_86. - 1
+      JUMP 0xbd5f07;                         // -> wr_in_abi_exp2.
+.GLOBAL wr_in_ret_86.;
+wr_in_ret_86.:
       R1 = 0x3f800000;                  // 1.0
       F0 = F1 - F0;
       DM(0x2e3874) = R0;
@@ -45,17 +45,17 @@ wr_in_ret_80.:
       R0 = DM(0x2e384c);
       R1 = 0x3f000000;                  // 0.5
       COMP(F0, F1);
-      IF LE JUMP 0x803059;                   // -> wr_in_else_81.
+      IF LE JUMP 0x803059;                   // -> wr_in_else_87.
       R0 = 0x3f800000;                  // 1.0
       DM(0x2e38ec) = R0;
-.GLOBAL wr_in_else_81.;
-wr_in_else_81.:
+.GLOBAL wr_in_else_87.;
+wr_in_else_87.:
       R0 = DM(0x2e3848);
       DM(0x2e38f0) = R0;
-      I12 = 0x803064;                        // return address - 1: wr_in_ret_82. - 1
-      JUMP 0xbd5eea;                         // -> wr_in_abi_ins_auto_pre.
-.GLOBAL wr_in_ret_82.;
-wr_in_ret_82.:
+      I12 = 0x803064;                        // return address - 1: wr_in_ret_88. - 1
+      JUMP 0xbd5f13;                         // -> wr_in_abi_ins_auto_pre.
+.GLOBAL wr_in_ret_88.;
+wr_in_ret_88.:
       R4 = DM(0x2e382c);
       I0 = R4;
       R4 = 0x2e3a3c;
@@ -69,8 +69,7 @@ wr_in_ret_82.:
       R2 = DM(0x2e3858);
       R15 = 0x0;
       R11 = 0x10;
-.GLOBAL wr_in_loop_83.;
-wr_in_loop_83.:
+      LCNTR = R11, DO wr_in_hwend_89. UNTIL LCE;
       R12 = DM(0, I0);
       F0 = ABS F12;
       R15 = MAX(R15, R0), R5 = DM(0, I2);
@@ -174,22 +173,22 @@ wr_in_loop_83.:
       F1 = F12 * F12;
       F12 = F14 * F4;
       F12 = F0 + F12;
+.GLOBAL wr_in_hwend_89.;
+wr_in_hwend_89.:
       F9 = F9 + F1, DM(I0, M6) = F12;
-      R11 = R11 - 1;
-      IF NE JUMP 0x803086;                   // -> wr_in_loop_83.
       DM(0x2e3850) = R13;
       DM(0x2e3854) = R6;
       DM(0x2e3858) = R2;
       R12 = 0x40800000;
       COMP(R15, R12);
-      IF LE JUMP 0x80319c;                   // -> wr_in_else_84.
+      IF LE JUMP 0x8031d4;                   // -> wr_in_else_90.
       DM(0x2de0f8) = R12;
-.GLOBAL wr_in_else_84.;
-wr_in_else_84.:
-      I12 = 0x8031a1;                        // return address - 1: wr_in_ret_85. - 1
-      JUMP 0xbd5eed;                         // -> wr_in_abi_ins_auto_post.
-.GLOBAL wr_in_ret_85.;
-wr_in_ret_85.:
+.GLOBAL wr_in_else_90.;
+wr_in_else_90.:
+      I12 = 0x8031d9;                        // return address - 1: wr_in_ret_91. - 1
+      JUMP 0xbd5f16;                         // -> wr_in_abi_ins_auto_post.
+.GLOBAL wr_in_ret_91.;
+wr_in_ret_91.:
       R12 = DM(0x2e3930);
       I12 = R12;
       JUMP (M14, I12);                  // back to the genie step's caller

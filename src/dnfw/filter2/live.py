@@ -153,8 +153,7 @@ class Env:
             if t_del[index(dly)] <= self.count:
                 self.stage = 2
         elif self.stage == 2:
-            # (a trigger's own block: stock's ATK word holds the slot's number, a float ~0: index 0)
-            x = _f(self.level + _fb(t_atk[index(0 if trig else atk)]))
+            x = _f(self.level + _fb(t_atk[index(atk)]))      # (ATK from the trigger's own block on: program._step)
             if x > -1.0:
                 self.level = x
             else:

@@ -1285,7 +1285,7 @@ def main() -> int:  # noqa: C901, PLR0915
           and near(usbrows["no cue B64 vol0, dacvol"], exp_f64) and len(ans_dv) >= 6 and ans_dv[4] == 0,
           f"st {s_dv} lc_on {on_dv:#x} {hx(usbrows['dim B0 vol64, dacvol'])} want {hx(main_lr)}, "
           f"{hx(usbrows['no cue B64 vol0, dacvol'])} want {hx(exp_f64)}, answer {ans_dv.hex()}")
-    s_bad, _d = r.rx(44, bytes([1, 0x4A]))               # bit 6: not a role (bit 4 LC_APP since 18, bit 5 LC_OBCUE since 21)
+    s_bad, _d = r.rx(44, bytes([1, 0x8A]))               # bit 7: not a role (bit 4 LC_APP since 18, bit 5 LC_OBCUE since 21, bit 6 LC_MENU since 23)
     on_bad = c.read(lay["lc_on"], 1)[0]
     s_d, _d = r.rx(44, bytes([1, 0x02]))                 # LC_DAC alone again: VOL applied on the DN2
     r.lease = c.long(L8.FRAMES)

@@ -29,7 +29,7 @@ lb_rdy.:
       COMP(R9, R10);
       IF NE JUMP 0xbf48ac;                  // -> lb_ret.
       R9 = DM(0x8bfdfe04);
-      R10 = 0x9f75aa2d;
+      R10 = 0x1fbbb1d3;
       COMP(R9, R10);
       IF NE JUMP 0xbf48ac;                  // -> lb_ret.
       R9 = DM(0x8bfdfe08);
@@ -66,7 +66,7 @@ lb_z.:
       I0 = R9;
       R11 = 871;
       CALL 0xbf48c7;                  // -> lb_sm.
-      R9 = 0xd022c468;
+      R9 = 0xa63593b;
       COMP(R9, R10);
       IF NE JUMP 0xbf48a6;                  // -> lb_bad.
       FLUSH CACHE;

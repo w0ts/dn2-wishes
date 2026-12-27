@@ -65,7 +65,7 @@ STOCK_AREAS = [
     ("L2 below dsp.py floor (unclaimed)", dsp.L2_IMAGE_END, 0x2009B400),
     ("L2 above the bus FDN8 diffusers (the User's reserve)", dsp.POOL_D[1], dsp.L2_NOCACHE),
     ("L2 non-cacheable window", dsp.L2_NOCACHE, 0x20100000),
-    ("L1 block 2 (harness frame / P-I lines / PM cache)", 0x300000, 0x320000),
+    ("L1 block 2 (the reader's coefficients / P-I lines / PM cache)", 0x300000, 0x320000),
 ]
 
 # (2.0 stage 4) the wishes lamp's engine units (dnfw.waverider.syngenie): PERC's machines, run from the pool once LIVE

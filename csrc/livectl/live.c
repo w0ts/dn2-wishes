@@ -102,7 +102,8 @@
                                                                LIVE ON's bit 5 (LC_OBCUE: the cue pair on Overbridge's
                                                                40 / 41, csrc/obfast obf_cue; no new bytes); 22: 94 TRACK FILL
                                                                (tfill.c, per-track fill; no new bytes); 23: LIVE ON's bit 6
-                                                               (LC_MENU, jank.c; the branch claude/jankrow); 24: 57 MUTE
+                                                               (LC_MENU: the host draws the JANK menu; SETTINGS shows the
+                                                               JANK row only while it is held, jank.c; no new bytes); 24: 57 MUTE
                                                                SET's solo removed (which 1: status 2; set.c), LIVE STATUS
                                                                still reports the solo mask (no new bytes) */
 #define ST_ARGS 2
@@ -163,7 +164,7 @@ volatile u8 lc_pend D = 0;
  * usbnote.c shows no note for it, on or off). Live control is on while lc_on != 0: the
  * requests, the lease, the JANK page, the pushes of keys and link requests; the note push only with bit 0. A host that sends
  * neither bit (jank alone before protocol 15) turns live control off, as before */
-volatile u8 lc_on D = 0;                                    /* LC_NOTES | LC_DAC | LC_STEPS | LC_DACVOL | LC_APP | LC_OBCUE, 0 off */
+volatile u8 lc_on D = 0;                                    /* LC_NOTES | LC_DAC | LC_STEPS | LC_DACVOL | LC_APP | LC_OBCUE | LC_MENU, 0 off */
 volatile u32 lc_at D = 0;                                   /* FRAMES at the last live request */
 /* counters (LIVE STATUS) */
 volatile u32 lc_made D = 0, lc_sent D = 0, lc_lost D = 0, lc_msgs D = 0, lc_waits D = 0, lc_dropped D = 0;
@@ -582,7 +583,7 @@ NOJT u32 lc_rx(u32 cmd, const u8 *rq, u32 n, u8 *rp, u32 r, u8 *st)
     if (cmd == 44u) {
         if (sub == 1u) {
             u8 want = n >= 5 ? rq[4] : LC_NOTES;
-            if (want & ~(LC_NOTES | LC_DAC | LC_STEPS | LC_DACVOL | LC_APP | LC_OBCUE)) {
+            if (want & ~(LC_NOTES | LC_DAC | LC_STEPS | LC_DACVOL | LC_APP | LC_OBCUE | LC_MENU)) {
                 *st = ST_ARGS;
                 return r;
             }

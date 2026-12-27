@@ -242,7 +242,7 @@ def abi_records(LD) -> list[list[int]]:
     for k, name in enumerate(LD.all_units()):
         rec = LD.lamp_record(k)
         refs = IM.unit_refs(LD.span_name(name), tables[0])
-        ar, ws = A.link_imports(A.name_sites(rec, tables[3]), refs)
+        ar, ws = A.link_imports(A.name_sites(rec, tables[2]), refs)
         L.abi_unit_entry(ar, ws, rec[1], refs)                  # (refused when a reference has no import word)
         back = A.resolve(ar, ws, *tables)
         if back is None or back[8:8 + rec[3]] != rec[8:8 + rec[3]]:

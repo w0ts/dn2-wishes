@@ -77,7 +77,7 @@ def test_the_tunings_and_perform_are_erased():
 
 def test_never_the_library_nor_the_marks():
     got = jobs()
-    for a, b in ((0x6F0000, 0x6F0701), (0x6FF800, 0x6FF805), (0x700000, 1 << 40), (0x5FFC00, 0x5FFC01),
+    for a, b in ((0x6F0000, 0x6F0701), (0x6FF800, 0x6FF80F), (0x700000, 1 << 40), (0x5FFC00, 0x5FFC01),
                  (0x5FF102, 0x5FF103), (0x4D8000, 0x5D8000)):
         assert not any(a < y and x < b for x, y in got), hex(a)
     inside = C[C.index("static int er_inside("):C.index("/* -- the cells' look")]

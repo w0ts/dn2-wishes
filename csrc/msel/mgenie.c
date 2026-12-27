@@ -228,7 +228,7 @@ static int syn_ready(void)                      /* 1 when a type left msel_list 
     int left = 0;
     for (int g = 0; g < MG_SYN_N; g++) {
         int t = mg_syn_type[g];
-        if (mg_syn_off[g] || mg_desc(t))
+        if (mg_syn_off[g] || mg_desc(mg_syn_key[g]))   /* (2.1) a sample type: ONESHOT's description (the type alias) */
             continue;
         u32 *end = msel_list_end, *w = msel_list;
         for (u32 *p = msel_list; p < end; p++)
@@ -236,7 +236,8 @@ static int syn_ready(void)                      /* 1 when a type left msel_list 
                 *w++ = *p;
         msel_list_end = w;
         msel_mlamp_of[t] = 255;                 /* no lamp holds it (ml_lamp: -1) */
-        mnm_name_short[mg_syn_place[g]] = "?";
+        if (mg_syn_place[g] != 255u)            /* (2.1: a sample type has no place; its box keeps its name) */
+            mnm_name_short[mg_syn_place[g]] = "?";
         mg_syn_off[g] = 1;
         left = 1;
     }
@@ -247,8 +248,9 @@ static int syn_ready(void)                      /* 1 when a type left msel_list 
 u32 smp_wide_word(u32 type);                    /* lamps.c: type byte TYPE's wide machine (WIDE_BIT | owner << 9 | machine) */
 
 /* (2026-12-21, plugins.md 7.1) a wide machine's star: its slot (64..95) is given at power-on, so the star is set here from
- * the machine's word: the base's measured ones (dnfw.waverider.msel wide_star_costs: MSEL_WIDE_WORDS, MSEL_WIDE_STAR),
- * and the star for any other, whose cost nobody has measured (unknown counts as over) */
+ * the machine's word: the lampised ones' (dnfw.waverider.msel wide_stars: MSEL_WIDE_WORDS, MSEL_WIDE_STAR; 2.1: the DN2's
+ * count under 16, the star with "MAX n", 0 for 16), and for any other, which nobody has measured, -1: stored as 255, the
+ * star with no count (unknown counts as over) */
 static int wide_star(u32 word)
 {
     static const u32 words[MSEL_WIDE_KNOWN] = MSEL_WIDE_WORDS;
@@ -256,7 +258,7 @@ static int wide_star(u32 word)
     for (int k = 0; k < MSEL_WIDE_KNOWN; k++)
         if (words[k] == word)
             return star[k];
-    return 1;
+    return -1;
 }
 
 /* (RIFT's lamps, docs/design/dsp-load/rift-lamp.md) a class 3 machine's names, icon and MACHINE SEL row, from its

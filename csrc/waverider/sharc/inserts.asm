@@ -5,10 +5,10 @@
 
 .GLOBAL wr_ins.;
 wr_ins.:
-      JUMP 0xbd58ce;                         // -> wr_in_main.
-      JUMP 0xbd58ce;                         // -> wr_in_main.
-      JUMP 0xbd58ce;                         // -> wr_in_main.
-      JUMP 0xbd58ce;                         // -> wr_in_main.
+      JUMP 0xbd5904;                         // -> wr_in_main.
+      JUMP 0xbd5904;                         // -> wr_in_main.
+      JUMP 0xbd5904;                         // -> wr_in_main.
+      JUMP 0xbd5904;                         // -> wr_in_main.
 .GLOBAL wr_in_one.;
 wr_in_one.:
       R0 = 0x0;
@@ -93,25 +93,25 @@ wr_in_else_3.:
       I4 = R2;
       R2 = 0x2e3834;
       I1 = R2;
+      R9 = 0x0;
+      R2 = 0x3c010204;                  // 0.007874015718698502
       R11 = 0x7;
-.GLOBAL wr_in_loop_4.;
-wr_in_loop_4.:
+      LCNTR = R11, DO wr_in_hwend_4. UNTIL LCE;
       R8 = DM(I4, M6);
-      F8 = FLOAT R8;
-      R9 = 0x3c010204;                  // 0.007874015718698502
-      F8 = F8 * F9;
+      F8 = FLOAT R8 BY R9;
+      F8 = F8 * F2;
+.GLOBAL wr_in_hwend_4.;
+wr_in_hwend_4.:
       DM(I1, M6) = F8;
-      R11 = R11 - 1;
-      IF NE JUMP 0xbd5381;                   // -> wr_in_loop_4.
       R0 = 0x3f800000;                  // 1.0
       DM(0x2e3928) = R0;
       R5 = DM(0x2e38a0);
       R6 = 0xe;
       COMP(R5, R6);
-      IF NE JUMP 0xbd53a5;                   // -> wr_in_else_5.
-      R12 = 0xbd53a4;                        // return address - 1: wr_in_gret_6. - 1
+      IF NE JUMP 0xbd53ad;                   // -> wr_in_else_5.
+      R12 = 0xbd53ac;                        // return address - 1: wr_in_gret_6. - 1
       DM(0x2e3930) = R12;               // RECT values: the genie's return
-      JUMP 0xbd5eb7;                         // -> wr_in_gt_rect_values.
+      JUMP 0xbd5ee0;                         // -> wr_in_gt_rect_values.
 .GLOBAL wr_in_gret_6.;
 wr_in_gret_6.:
 .GLOBAL wr_in_else_5.;
@@ -120,26 +120,31 @@ wr_in_else_5.:
       I0 = R2;
       R3 = 0x0;
       R4 = -0x1;
-      R11 = 0x20;
-.GLOBAL wr_in_loop_7.;
-wr_in_loop_7.:
       R1 = DM(I0, M6);
-      R3 = R3 OR R1;
+      R11 = 0xf;
+      LCNTR = R11, DO wr_in_hwend_7. UNTIL LCE;
+      R3 = R3 OR R1, R2 = DM(I0, M6);
       R4 = R4 AND R1;
-      R11 = R11 - 1;
-      IF NE JUMP 0xbd53b0;                   // -> wr_in_loop_7.
+      R3 = R3 OR R2, R1 = DM(I0, M6);
+.GLOBAL wr_in_hwend_7.;
+wr_in_hwend_7.:
+      R4 = R4 AND R2;
+      R3 = R3 OR R1, R2 = DM(I0, M6);
+      R4 = R4 AND R1;
+      R3 = R3 OR R2;
+      R4 = R4 AND R2;
       R12 = -0x80000000;
       R3 = PASS R3;
-      IF EQ JUMP 0xbd53d0;                   // -> wr_in_else_8.
+      IF EQ JUMP 0xbd53e7;                   // -> wr_in_else_8.
       COMP(R3, R12);
-      IF NE JUMP 0xbd53ce;                   // -> wr_in_else_9.
+      IF NE JUMP 0xbd53e5;                   // -> wr_in_else_9.
       R3 = 0x1;
       COMP(R4, R12);
-      IF NE JUMP 0xbd53cb;                   // -> wr_in_else_10.
+      IF NE JUMP 0xbd53e2;                   // -> wr_in_else_10.
       R3 = -0x80000000;
 .GLOBAL wr_in_else_10.;
 wr_in_else_10.:
-      JUMP 0xbd53d0;                         // -> wr_in_fi_11.
+      JUMP 0xbd53e7;                         // -> wr_in_fi_11.
 .GLOBAL wr_in_else_9.;
 wr_in_else_9.:
       R3 = 0x1;
@@ -157,16 +162,16 @@ wr_in_else_8.:
       R1 = DM(0, I4);
       R2 = 0x0;
       COMP(R3, R12);
-      IF EQ JUMP 0xbd53ee;                   // -> wr_in_else_12.
+      IF EQ JUMP 0xbd5405;                   // -> wr_in_else_12.
       COMP(R1, R0);
-      IF NE JUMP 0xbd53ee;                   // -> wr_in_else_13.
+      IF NE JUMP 0xbd5405;                   // -> wr_in_else_13.
       R2 = 0x1;
 .GLOBAL wr_in_else_13.;
 wr_in_else_13.:
 .GLOBAL wr_in_else_12.;
 wr_in_else_12.:
       R2 = PASS R2;
-      IF NE JUMP 0xbd587c;                   // -> wr_in_else_14.
+      IF NE JUMP 0xbd58ae;                   // -> wr_in_else_14.
       R2 = DM(0x2e382c);
       I0 = R2;
       R0 = DM(0, I0);
@@ -185,28 +190,28 @@ wr_in_else_12.:
       R3 = DM(2, I4);
       R12 = 0x1;
       COMP(R3, R12);
-      IF NE JUMP 0xbd5422;                   // -> wr_in_else_15.
+      IF NE JUMP 0xbd5439;                   // -> wr_in_else_15.
       R0 = 0x1;
 .GLOBAL wr_in_else_15.;
 wr_in_else_15.:
       R0 = PASS R0;
-      IF EQ JUMP 0xbd5443;                   // -> wr_in_else_16.
+      IF EQ JUMP 0xbd545a;                   // -> wr_in_else_16.
       R0 = 0x0;
       R6 = 0x2;
       COMP(R5, R6);
-      IF NE JUMP 0xbd5430;                   // -> wr_in_else_17.
+      IF NE JUMP 0xbd5447;                   // -> wr_in_else_17.
       R0 = 0x1;
 .GLOBAL wr_in_else_17.;
 wr_in_else_17.:
       R6 = 0xf;
       COMP(R5, R6);
-      IF NE JUMP 0xbd5438;                   // -> wr_in_else_18.
+      IF NE JUMP 0xbd544f;                   // -> wr_in_else_18.
       R0 = 0x1;
 .GLOBAL wr_in_else_18.;
 wr_in_else_18.:
       DM(0x2e392c) = R0;
       R0 = PASS R0;
-      IF EQ JUMP 0xbd5443;                   // -> wr_in_else_19.
+      IF EQ JUMP 0xbd545a;                   // -> wr_in_else_19.
       R12 = 0x17a2;
       R1 = R12 + R1;
 .GLOBAL wr_in_else_19.;
@@ -220,42 +225,43 @@ wr_in_else_16.:
       R6 = 0x1;
       R1 = 0x2;
       COMP(R5, R1);
-      IF NE JUMP 0xbd5458;                   // -> wr_in_else_20.
+      IF NE JUMP 0xbd546f;                   // -> wr_in_else_20.
       R6 = 0x0;
 .GLOBAL wr_in_else_20.;
 wr_in_else_20.:
       R1 = 0xf;
       COMP(R5, R1);
-      IF NE JUMP 0xbd5460;                   // -> wr_in_else_21.
+      IF NE JUMP 0xbd5477;                   // -> wr_in_else_21.
       R6 = 0x0;
 .GLOBAL wr_in_else_21.;
 wr_in_else_21.:
       R1 = 0x10;
       COMP(R5, R1);
-      IF NE JUMP 0xbd5468;                   // -> wr_in_else_22.
+      IF NE JUMP 0xbd547f;                   // -> wr_in_else_22.
       R6 = 0x0;
 .GLOBAL wr_in_else_22.;
 wr_in_else_22.:
       R6 = PASS R6;
-      IF EQ JUMP 0xbd5499;                   // -> wr_in_else_23.
+      IF EQ JUMP 0xbd54b6;                   // -> wr_in_else_23.
       R2 = DM(0x2e382c);
       I0 = R2;
       R8 = 0x0;                         // 0.0
-      R11 = 0x20;
-.GLOBAL wr_in_loop_24.;
-wr_in_loop_24.:
       R1 = DM(I0, M6);
-      F1 = F1 * F1;
-      F8 = F8 + F1;
-      R11 = R11 - 1;
-      IF NE JUMP 0xbd5475;                   // -> wr_in_loop_24.
+      R11 = 0x1f;
+      LCNTR = R11, DO wr_in_hwend_24. UNTIL LCE;
+      F2 = F1 * F1, R1 = DM(I0, M6);
+.GLOBAL wr_in_hwend_24.;
+wr_in_hwend_24.:
+      F8 = F8 + F2;
+      F2 = F1 * F1;
+      F8 = F8 + F2;
       R0 = DM(0, I4);
       R1 = 0x43000000;                  // 128.0
       F0 = F0 * F1;
       R1 = 0x34abcc77;                  // 3.199999980552093e-07
       F0 = MAX(F0, F1);
       COMP(F8, F0);
-      IF LE JUMP 0xbd5499;                   // -> wr_in_else_25.
+      IF LE JUMP 0xbd54b6;                   // -> wr_in_else_25.
       R0 = 0x2;
       DM(0x2e3920) = R0;
       R8 = DM(0x2e38f4);
@@ -272,7 +278,7 @@ wr_in_else_23.:
       R9 = 0x1;
       R10 = DM(0x2ddff0);
       R10 = PASS R10;
-      IF EQ JUMP 0xbd54be;                   // -> wr_in_else_26.
+      IF EQ JUMP 0xbd54db;                   // -> wr_in_else_26.
       R8 = EMUCLK;
       R9 = DM(0x2de13c);
       R8 = R8 - R9;
@@ -280,7 +286,7 @@ wr_in_else_23.:
       R8 = R8 + R9;
       R9 = 0x1;
       COMP(R8, R10);
-      IF LE JUMP 0xbd54be;                   // -> wr_in_else_27.
+      IF LE JUMP 0xbd54db;                   // -> wr_in_else_27.
       R9 = 0x0;
 .GLOBAL wr_in_else_27.;
 wr_in_else_27.:
@@ -290,27 +296,27 @@ wr_in_else_26.:
       I4 = R2;
       R3 = DM(2, I4);
       R9 = PASS R9;
-      IF EQ JUMP 0xbd54df;                   // -> wr_in_else_28.
+      IF EQ JUMP 0xbd54fc;                   // -> wr_in_else_28.
       R0 = 0x0;
       R3 = PASS R3;
-      IF EQ JUMP 0xbd54dc;                   // -> wr_in_else_29.
+      IF EQ JUMP 0xbd54f9;                   // -> wr_in_else_29.
       R12 = 0x1;
       R3 = R3 - R12;
       DM(2, I4) = R3;
       R0 = 0x3;
       R3 = PASS R3;
-      IF NE JUMP 0xbd54dc;                   // -> wr_in_else_30.
+      IF NE JUMP 0xbd54f9;                   // -> wr_in_else_30.
       R0 = 0x1;
 .GLOBAL wr_in_else_30.;
 wr_in_else_30.:
 .GLOBAL wr_in_else_29.;
 wr_in_else_29.:
-      JUMP 0xbd54eb;                         // -> wr_in_fi_31.
+      JUMP 0xbd5508;                         // -> wr_in_fi_31.
 .GLOBAL wr_in_else_28.;
 wr_in_else_28.:
       R0 = 0x3;
       R3 = PASS R3;
-      IF NE JUMP 0xbd54e7;                   // -> wr_in_else_32.
+      IF NE JUMP 0xbd5504;                   // -> wr_in_else_32.
       R0 = 0x2;
 .GLOBAL wr_in_else_32.;
 wr_in_else_32.:
@@ -321,10 +327,10 @@ wr_in_fi_31.:
       DM(0x2e38f8) = R0;
       R1 = 0x2;
       COMP(R0, R1);
-      IF LT JUMP 0xbd5535;                   // -> wr_in_else_33.
+      IF LT JUMP 0xbd5552;                   // -> wr_in_else_33.
       R1 = 0x3;
       COMP(R0, R1);
-      IF NE JUMP 0xbd5514;                   // -> wr_in_else_34.
+      IF NE JUMP 0xbd5531;                   // -> wr_in_else_34.
       R1 = 0x0;
       R12 = 0xf;
       R9 = MIN(R1, R12);
@@ -336,7 +342,7 @@ wr_in_fi_31.:
       R12 = 0x1;
       R8 = R8 + R12;
       DM(0, I4) = R8;
-      JUMP 0xbd5535;                         // -> wr_in_fi_35.
+      JUMP 0xbd5552;                         // -> wr_in_fi_35.
 .GLOBAL wr_in_else_34.;
 wr_in_else_34.:
       R8 = DM(0x2de0f4);
@@ -361,11 +367,11 @@ wr_in_else_33.:
       R0 = DM(0x2e38f8);
       R1 = 0x2;
       COMP(R0, R1);
-      IF GE JUMP 0xbd57ba;                   // -> wr_in_else_36.
+      IF GE JUMP 0xbd57dd;                   // -> wr_in_else_36.
       R0 = DM(0x2e3920);
       R1 = 0x2;
       COMP(R0, R1);
-      IF NE JUMP 0xbd556a;                   // -> wr_in_else_37.
+      IF NE JUMP 0xbd558a;                   // -> wr_in_else_37.
       R2 = DM(0x2e382c);
       DM(0x2e3924) = R2;
       I0 = R2;
@@ -373,12 +379,11 @@ wr_in_else_33.:
       I1 = R2;
       DM(0x2e382c) = R2;
       R11 = 0x20;
-.GLOBAL wr_in_loop_38.;
-wr_in_loop_38.:
+      LCNTR = R11, DO wr_in_hwend_38. UNTIL LCE;
       R3 = DM(I0, M6);
+.GLOBAL wr_in_hwend_38.;
+wr_in_hwend_38.:
       DM(I1, M6) = F3;
-      R11 = R11 - 1;
-      IF NE JUMP 0xbd5559;                   // -> wr_in_loop_38.
       R2 = DM(0x2e38e8);
       I4 = R2;
       R0 = 0x0;                         // 0.0
@@ -391,7 +396,7 @@ wr_in_pass_39.:
       R0 = DM(0x2e38f8);
       R1 = 0x1;
       COMP(R0, R1);
-      IF NE JUMP 0xbd5581;                   // -> wr_in_else_40.
+      IF NE JUMP 0xbd55a1;                   // -> wr_in_else_40.
       R0 = 0x0;
       R1 = 0x2e3850;
       I4 = R1;
@@ -400,14 +405,14 @@ wr_in_pass_39.:
 wr_in_loop_41.:
       DM(I4, M6) = F0;
       R11 = R11 - 1;
-      IF NE JUMP 0xbd557c;                   // -> wr_in_loop_41.
+      IF NE JUMP 0xbd559c;                   // -> wr_in_loop_41.
 .GLOBAL wr_in_else_40.;
 wr_in_else_40.:
       R0 = DM(0x2e392c);
       R0 = PASS R0;
-      IF EQ JUMP 0xbd558e;                   // -> wr_in_else_42.
-      I12 = 0xbd558d;                        // return address - 1: wr_in_ret_43. - 1
-      JUMP 0xbd5cf3;                         // -> wr_in_sub_tp0.
+      IF EQ JUMP 0xbd55ae;                   // -> wr_in_else_42.
+      I12 = 0xbd55ad;                        // return address - 1: wr_in_ret_43. - 1
+      JUMP 0xbd5d19;                         // -> wr_in_sub_tp0.
 .GLOBAL wr_in_ret_43.;
 wr_in_ret_43.:
 .GLOBAL wr_in_else_42.;
@@ -417,173 +422,173 @@ wr_in_else_42.:
       R5 = DM(0x2e38a0);
       R6 = 0x1;
       COMP(R5, R6);
-      IF NE JUMP 0xbd55a8;                   // -> wr_in_else_44.
-      R12 = 0xbd55a4;                        // return address - 1: wr_in_gret_45. - 1
+      IF NE JUMP 0xbd55c8;                   // -> wr_in_else_44.
+      R12 = 0xbd55c4;                        // return address - 1: wr_in_gret_45. - 1
       DM(0x2e3930) = R12;               // FUZZ run: the genie's return
-      JUMP 0xbd5ec3;                         // -> wr_in_gt_fuzz_run.
+      JUMP 0xbd5eec;                         // -> wr_in_gt_fuzz_run.
 .GLOBAL wr_in_gret_45.;
 wr_in_gret_45.:
-      JUMP 0xbd567a;                         // -> wr_in_fi_50.
+      JUMP 0xbd569a;                         // -> wr_in_fi_50.
 .GLOBAL wr_in_else_44.;
 wr_in_else_44.:
       R5 = DM(0x2e38a0);
       R6 = 0x2;
       COMP(R5, R6);
-      IF NE JUMP 0xbd55bd;                   // -> wr_in_else_51.
-      R12 = 0xbd55b9;                        // return address - 1: wr_in_gret_52. - 1
+      IF NE JUMP 0xbd55dd;                   // -> wr_in_else_51.
+      R12 = 0xbd55d9;                        // return address - 1: wr_in_gret_52. - 1
       DM(0x2e3930) = R12;               // TAPE run: the genie's return
-      JUMP 0xbd5ec6;                         // -> wr_in_gt_tape_run.
+      JUMP 0xbd5eef;                         // -> wr_in_gt_tape_run.
 .GLOBAL wr_in_gret_52.;
 wr_in_gret_52.:
-      JUMP 0xbd567a;                         // -> wr_in_fi_75.
+      JUMP 0xbd569a;                         // -> wr_in_fi_81.
 .GLOBAL wr_in_else_51.;
 wr_in_else_51.:
       R5 = DM(0x2e38a0);
       R6 = 0x3;
       COMP(R5, R6);
-      IF NE JUMP 0xbd55d2;                   // -> wr_in_else_76.
-      R12 = 0xbd55ce;                        // return address - 1: wr_in_gret_77. - 1
+      IF NE JUMP 0xbd55f2;                   // -> wr_in_else_82.
+      R12 = 0xbd55ee;                        // return address - 1: wr_in_gret_83. - 1
       DM(0x2e3930) = R12;               // FOLD run: the genie's return
-      JUMP 0xbd5ec9;                         // -> wr_in_gt_fold_run.
-.GLOBAL wr_in_gret_77.;
-wr_in_gret_77.:
-      JUMP 0xbd567a;                         // -> wr_in_fi_86.
-.GLOBAL wr_in_else_76.;
-wr_in_else_76.:
+      JUMP 0xbd5ef2;                         // -> wr_in_gt_fold_run.
+.GLOBAL wr_in_gret_83.;
+wr_in_gret_83.:
+      JUMP 0xbd569a;                         // -> wr_in_fi_92.
+.GLOBAL wr_in_else_82.;
+wr_in_else_82.:
       R5 = DM(0x2e38a0);
       R6 = 0x6;
       COMP(R5, R6);
-      IF NE JUMP 0xbd55e7;                   // -> wr_in_else_87.
-      R12 = 0xbd55e3;                        // return address - 1: wr_in_gret_88. - 1
+      IF NE JUMP 0xbd5607;                   // -> wr_in_else_93.
+      R12 = 0xbd5603;                        // return address - 1: wr_in_gret_94. - 1
       DM(0x2e3930) = R12;               // HARM run: the genie's return
-      JUMP 0xbd5ecc;                         // -> wr_in_gt_harm_run.
-.GLOBAL wr_in_gret_88.;
-wr_in_gret_88.:
-      JUMP 0xbd567a;                         // -> wr_in_fi_98.
-.GLOBAL wr_in_else_87.;
-wr_in_else_87.:
+      JUMP 0xbd5ef5;                         // -> wr_in_gt_harm_run.
+.GLOBAL wr_in_gret_94.;
+wr_in_gret_94.:
+      JUMP 0xbd569a;                         // -> wr_in_fi_104.
+.GLOBAL wr_in_else_93.;
+wr_in_else_93.:
       R5 = DM(0x2e38a0);
       R6 = 0x9;
       COMP(R5, R6);
-      IF NE JUMP 0xbd55fc;                   // -> wr_in_else_99.
-      R12 = 0xbd55f8;                        // return address - 1: wr_in_gret_100. - 1
+      IF NE JUMP 0xbd561c;                   // -> wr_in_else_105.
+      R12 = 0xbd5618;                        // return address - 1: wr_in_gret_106. - 1
       DM(0x2e3930) = R12;               // SUB run: the genie's return
-      JUMP 0xbd5ecf;                         // -> wr_in_gt_sub_run.
-.GLOBAL wr_in_gret_100.;
-wr_in_gret_100.:
-      JUMP 0xbd567a;                         // -> wr_in_fi_115.
-.GLOBAL wr_in_else_99.;
-wr_in_else_99.:
+      JUMP 0xbd5ef8;                         // -> wr_in_gt_sub_run.
+.GLOBAL wr_in_gret_106.;
+wr_in_gret_106.:
+      JUMP 0xbd569a;                         // -> wr_in_fi_121.
+.GLOBAL wr_in_else_105.;
+wr_in_else_105.:
       R5 = DM(0x2e38a0);
       R6 = 0xa;
       COMP(R5, R6);
-      IF NE JUMP 0xbd5611;                   // -> wr_in_else_116.
-      R12 = 0xbd560d;                        // return address - 1: wr_in_gret_117. - 1
+      IF NE JUMP 0xbd5631;                   // -> wr_in_else_122.
+      R12 = 0xbd562d;                        // return address - 1: wr_in_gret_123. - 1
       DM(0x2e3930) = R12;               // DIST run: the genie's return
-      JUMP 0xbd5ed2;                         // -> wr_in_gt_dist_run.
-.GLOBAL wr_in_gret_117.;
-wr_in_gret_117.:
-      JUMP 0xbd567a;                         // -> wr_in_fi_124.
-.GLOBAL wr_in_else_116.;
-wr_in_else_116.:
+      JUMP 0xbd5efb;                         // -> wr_in_gt_dist_run.
+.GLOBAL wr_in_gret_123.;
+wr_in_gret_123.:
+      JUMP 0xbd569a;                         // -> wr_in_fi_130.
+.GLOBAL wr_in_else_122.;
+wr_in_else_122.:
       R5 = DM(0x2e38a0);
       R6 = 0xb;
       COMP(R5, R6);
-      IF NE JUMP 0xbd5626;                   // -> wr_in_else_125.
-      R12 = 0xbd5622;                        // return address - 1: wr_in_gret_126. - 1
+      IF NE JUMP 0xbd5646;                   // -> wr_in_else_131.
+      R12 = 0xbd5642;                        // return address - 1: wr_in_gret_132. - 1
       DM(0x2e3930) = R12;               // GATER run: the genie's return
-      JUMP 0xbd5ed5;                         // -> wr_in_gt_gater_run.
-.GLOBAL wr_in_gret_126.;
-wr_in_gret_126.:
-      JUMP 0xbd567a;                         // -> wr_in_fi_142.
-.GLOBAL wr_in_else_125.;
-wr_in_else_125.:
+      JUMP 0xbd5efe;                         // -> wr_in_gt_gater_run.
+.GLOBAL wr_in_gret_132.;
+wr_in_gret_132.:
+      JUMP 0xbd569a;                         // -> wr_in_fi_148.
+.GLOBAL wr_in_else_131.;
+wr_in_else_131.:
       R5 = DM(0x2e38a0);
       R6 = 0xc;
       COMP(R5, R6);
-      IF NE JUMP 0xbd563b;                   // -> wr_in_else_143.
-      R12 = 0xbd5637;                        // return address - 1: wr_in_gret_144. - 1
+      IF NE JUMP 0xbd565b;                   // -> wr_in_else_149.
+      R12 = 0xbd5657;                        // return address - 1: wr_in_gret_150. - 1
       DM(0x2e3930) = R12;               // RING run: the genie's return
-      JUMP 0xbd5ed8;                         // -> wr_in_gt_ring_run.
-.GLOBAL wr_in_gret_144.;
-wr_in_gret_144.:
-      JUMP 0xbd567a;                         // -> wr_in_fi_148.
-.GLOBAL wr_in_else_143.;
-wr_in_else_143.:
-      R5 = DM(0x2e38a0);
-      R6 = 0xe;
-      COMP(R5, R6);
-      IF NE JUMP 0xbd5650;                   // -> wr_in_else_149.
-      R12 = 0xbd564c;                        // return address - 1: wr_in_gret_150. - 1
-      DM(0x2e3930) = R12;               // RECT run: the genie's return
-      JUMP 0xbd5eba;                         // -> wr_in_gt_rect_run.
+      JUMP 0xbd5f01;                         // -> wr_in_gt_ring_run.
 .GLOBAL wr_in_gret_150.;
 wr_in_gret_150.:
-      JUMP 0xbd567a;                         // -> wr_in_fi_157.
+      JUMP 0xbd569a;                         // -> wr_in_fi_154.
 .GLOBAL wr_in_else_149.;
 wr_in_else_149.:
       R5 = DM(0x2e38a0);
+      R6 = 0xe;
+      COMP(R5, R6);
+      IF NE JUMP 0xbd5670;                   // -> wr_in_else_155.
+      R12 = 0xbd566c;                        // return address - 1: wr_in_gret_156. - 1
+      DM(0x2e3930) = R12;               // RECT run: the genie's return
+      JUMP 0xbd5ee3;                         // -> wr_in_gt_rect_run.
+.GLOBAL wr_in_gret_156.;
+wr_in_gret_156.:
+      JUMP 0xbd569a;                         // -> wr_in_fi_163.
+.GLOBAL wr_in_else_155.;
+wr_in_else_155.:
+      R5 = DM(0x2e38a0);
       R6 = 0xf;
       COMP(R5, R6);
-      IF NE JUMP 0xbd5665;                   // -> wr_in_else_158.
-      R12 = 0xbd5661;                        // return address - 1: wr_in_gret_159. - 1
+      IF NE JUMP 0xbd5685;                   // -> wr_in_else_164.
+      R12 = 0xbd5681;                        // return address - 1: wr_in_gret_165. - 1
       DM(0x2e3930) = R12;               // FLNG run: the genie's return
-      JUMP 0xbd5ebd;                         // -> wr_in_gt_flng_run.
-.GLOBAL wr_in_gret_159.;
-wr_in_gret_159.:
-      JUMP 0xbd567a;                         // -> wr_in_fi_166.
-.GLOBAL wr_in_else_158.;
-wr_in_else_158.:
+      JUMP 0xbd5ee6;                         // -> wr_in_gt_flng_run.
+.GLOBAL wr_in_gret_165.;
+wr_in_gret_165.:
+      JUMP 0xbd569a;                         // -> wr_in_fi_172.
+.GLOBAL wr_in_else_164.;
+wr_in_else_164.:
       R5 = DM(0x2e38a0);
       R6 = 0x10;
       COMP(R5, R6);
-      IF NE JUMP 0xbd567a;                   // -> wr_in_else_167.
-      R12 = 0xbd5676;                        // return address - 1: wr_in_gret_168. - 1
+      IF NE JUMP 0xbd569a;                   // -> wr_in_else_173.
+      R12 = 0xbd5696;                        // return address - 1: wr_in_gret_174. - 1
       DM(0x2e3930) = R12;               // FILT run: the genie's return
-      JUMP 0xbd5ec0;                         // -> wr_in_gt_filt_run.
-.GLOBAL wr_in_gret_168.;
-wr_in_gret_168.:
-      JUMP 0xbd567a;                         // -> wr_in_fi_189.
-.GLOBAL wr_in_else_167.;
-wr_in_else_167.:
-.GLOBAL wr_in_fi_189.;
-wr_in_fi_189.:
-.GLOBAL wr_in_fi_166.;
-wr_in_fi_166.:
-.GLOBAL wr_in_fi_157.;
-wr_in_fi_157.:
+      JUMP 0xbd5ee9;                         // -> wr_in_gt_filt_run.
+.GLOBAL wr_in_gret_174.;
+wr_in_gret_174.:
+      JUMP 0xbd569a;                         // -> wr_in_fi_195.
+.GLOBAL wr_in_else_173.;
+wr_in_else_173.:
+.GLOBAL wr_in_fi_195.;
+wr_in_fi_195.:
+.GLOBAL wr_in_fi_172.;
+wr_in_fi_172.:
+.GLOBAL wr_in_fi_163.;
+wr_in_fi_163.:
+.GLOBAL wr_in_fi_154.;
+wr_in_fi_154.:
 .GLOBAL wr_in_fi_148.;
 wr_in_fi_148.:
-.GLOBAL wr_in_fi_142.;
-wr_in_fi_142.:
-.GLOBAL wr_in_fi_124.;
-wr_in_fi_124.:
-.GLOBAL wr_in_fi_115.;
-wr_in_fi_115.:
-.GLOBAL wr_in_fi_98.;
-wr_in_fi_98.:
-.GLOBAL wr_in_fi_86.;
-wr_in_fi_86.:
-.GLOBAL wr_in_fi_75.;
-wr_in_fi_75.:
+.GLOBAL wr_in_fi_130.;
+wr_in_fi_130.:
+.GLOBAL wr_in_fi_121.;
+wr_in_fi_121.:
+.GLOBAL wr_in_fi_104.;
+wr_in_fi_104.:
+.GLOBAL wr_in_fi_92.;
+wr_in_fi_92.:
+.GLOBAL wr_in_fi_81.;
+wr_in_fi_81.:
 .GLOBAL wr_in_fi_50.;
 wr_in_fi_50.:
       R0 = DM(0x2e38bc);
       R0 = PASS R0;
-      IF EQ JUMP 0xbd5783;                   // -> wr_in_else_190.
+      IF EQ JUMP 0xbd57a3;                   // -> wr_in_else_196.
       R0 = DM(0x2e383c);
       R1 = 0x40aa4d3c;                  // 5.321928024291992
       F0 = F0 * F1;
-      I12 = 0xbd568d;                        // return address - 1: wr_in_ret_191. - 1
-      JUMP 0xbd5d0a;                         // -> wr_in_sub_exp2.
-.GLOBAL wr_in_ret_191.;
-wr_in_ret_191.:
+      I12 = 0xbd56ad;                        // return address - 1: wr_in_ret_197. - 1
+      JUMP 0xbd5d30;                         // -> wr_in_sub_exp2.
+.GLOBAL wr_in_ret_197.;
+wr_in_ret_197.:
       R1 = -0x4297f173;                 // -0.05665450170636177
       F0 = F0 * F1;
-      I12 = 0xbd5697;                        // return address - 1: wr_in_ret_192. - 1
-      JUMP 0xbd5d0a;                         // -> wr_in_sub_exp2.
-.GLOBAL wr_in_ret_192.;
-wr_in_ret_192.:
+      I12 = 0xbd56b7;                        // return address - 1: wr_in_ret_198. - 1
+      JUMP 0xbd5d30;                         // -> wr_in_sub_exp2.
+.GLOBAL wr_in_ret_198.;
+wr_in_ret_198.:
       R1 = 0x3f800000;                  // 1.0
       F0 = F1 - F0;
       DM(0x2e3874) = R0;
@@ -599,10 +604,10 @@ wr_in_ret_192.:
       F3 = F0 * F1;
       F2 = F3 - F2;
       DM(0x2e387c) = R2;
-      I12 = 0xbd56c0;                        // return address - 1: wr_in_ret_193. - 1
-      JUMP 0xbd5def;                         // -> wr_in_sub_ins_auto_pre.
-.GLOBAL wr_in_ret_193.;
-wr_in_ret_193.:
+      I12 = 0xbd56e0;                        // return address - 1: wr_in_ret_199. - 1
+      JUMP 0xbd5e15;                         // -> wr_in_sub_ins_auto_pre.
+.GLOBAL wr_in_ret_199.;
+wr_in_ret_199.:
       R4 = DM(0x2e382c);
       I0 = R4;
       I1 = R4;
@@ -616,8 +621,8 @@ wr_in_ret_193.:
       R14 = DM(0x2e385c);
       R15 = DM(0x2e3860);
       R11 = 0x20;
-.GLOBAL wr_in_loop_194.;
-wr_in_loop_194.:
+.GLOBAL wr_in_loop_200.;
+wr_in_loop_200.:
       R0 = DM(I0, M6);
       R1 = DM(0, I2);
       F0 = MAX(F0, F1), R1 = DM(1, I2);
@@ -633,14 +638,14 @@ wr_in_loop_194.:
       F12 = F12 * F1, R1 = DM(2, I2);
       F12 = MAX(F6, F12), R6 = DM(3, I2);
       COMP(F3, F1);
-      IF LE JUMP 0xbd5710;                   // -> wr_in_else_195.
+      IF LE JUMP 0xbd5730;                   // -> wr_in_else_201.
       COMP(F12, F3);
-      IF GT JUMP 0xbd5710;                   // -> wr_in_else_196.
+      IF GT JUMP 0xbd5730;                   // -> wr_in_else_202.
       R6 = 0x0;                         // 0.0
-.GLOBAL wr_in_else_196.;
-wr_in_else_196.:
-.GLOBAL wr_in_else_195.;
-wr_in_else_195.:
+.GLOBAL wr_in_else_202.;
+wr_in_else_202.:
+.GLOBAL wr_in_else_201.;
+wr_in_else_201.:
       F6 = F6 - F13, R1 = DM(4, I2);
       F6 = F6 * F1, R1 = DM(0, I3);
       F13 = F13 + F6, R2 = DM(2, I3);
@@ -650,16 +655,16 @@ wr_in_else_195.:
       F5 = MAX(F5, F6), R1 = DM(5, I2);
       F5 = F5 + F2, R2 = DM(3, I2);
       COMP(F5, F1);
-      IF GE JUMP 0xbd572b;                   // -> wr_in_else_197.
+      IF GE JUMP 0xbd574b;                   // -> wr_in_else_203.
       DM(0x2de0f8) = R1;
-.GLOBAL wr_in_else_197.;
-wr_in_else_197.:
+.GLOBAL wr_in_else_203.;
+wr_in_else_203.:
       F5 = MAX(F5, F1);
       COMP(F5, F2);
-      IF LE JUMP 0xbd5734;                   // -> wr_in_else_198.
+      IF LE JUMP 0xbd5754;                   // -> wr_in_else_204.
       DM(0x2de0f8) = R2;
-.GLOBAL wr_in_else_198.;
-wr_in_else_198.:
+.GLOBAL wr_in_else_204.;
+wr_in_else_204.:
       F5 = MIN(F5, F2), R1 = DM(6, I2);
       F6 = F5 * F5, R2 = DM(7, I2);
       F6 = F6 * F5;
@@ -688,22 +693,22 @@ wr_in_else_198.:
       F3 = F0 + F3;
       DM(I1, M6) = F3;
       R11 = R11 - 1;
-      IF NE JUMP 0xbd56e3;                   // -> wr_in_loop_194.
+      IF NE JUMP 0xbd5703;                   // -> wr_in_loop_200.
       DM(0x2e3850) = R7;
       DM(0x2e3854) = R12;
       DM(0x2e3858) = R13;
       DM(0x2e385c) = R14;
       DM(0x2e3860) = R15;
-      I12 = 0xbd5782;                        // return address - 1: wr_in_ret_199. - 1
-      JUMP 0xbd5e5e;                         // -> wr_in_sub_ins_auto_post.
-.GLOBAL wr_in_ret_199.;
-wr_in_ret_199.:
-.GLOBAL wr_in_else_190.;
-wr_in_else_190.:
+      I12 = 0xbd57a2;                        // return address - 1: wr_in_ret_205. - 1
+      JUMP 0xbd5e84;                         // -> wr_in_sub_ins_auto_post.
+.GLOBAL wr_in_ret_205.;
+wr_in_ret_205.:
+.GLOBAL wr_in_else_196.;
+wr_in_else_196.:
       R0 = DM(0x2e3920);
       R0 = R0 - 1;
       DM(0x2e3920) = R0;
-      IF EQ JUMP 0xbd57ba;                   // -> wr_in_passed_200.
+      IF EQ JUMP 0xbd57dd;                   // -> wr_in_passed_206.
       R2 = DM(0x2e38e8);
       I4 = R2;
       R1 = 0x42970092;                  // 75.50111389160156
@@ -720,15 +725,14 @@ wr_in_else_190.:
       R2 = 0x2e3850;
       I1 = R2;
       R11 = 0x8;
-.GLOBAL wr_in_loop_201.;
-wr_in_loop_201.:
+      LCNTR = R11, DO wr_in_hwend_207. UNTIL LCE;
       R8 = DM(I4, M6);
+.GLOBAL wr_in_hwend_207.;
+wr_in_hwend_207.:
       DM(I1, M6) = F8;
-      R11 = R11 - 1;
-      IF NE JUMP 0xbd57b1;                   // -> wr_in_loop_201.
-      JUMP 0xbd556a;                         // -> wr_in_pass_39.
-.GLOBAL wr_in_passed_200.;
-wr_in_passed_200.:
+      JUMP 0xbd558a;                         // -> wr_in_pass_39.
+.GLOBAL wr_in_passed_206.;
+wr_in_passed_206.:
 .GLOBAL wr_in_else_36.;
 wr_in_else_36.:
       R2 = DM(0x2e38e8);
@@ -736,38 +740,38 @@ wr_in_else_36.:
       R3 = DM(0x2e38f8);
       R1 = 0x2;
       COMP(R3, R1);
-      IF LT JUMP 0xbd57e2;                   // -> wr_in_else_202.
+      IF LT JUMP 0xbd5805;                   // -> wr_in_else_208.
       R1 = 0x2;
       COMP(R3, R1);
-      IF NE JUMP 0xbd57d6;                   // -> wr_in_else_203.
+      IF NE JUMP 0xbd57f9;                   // -> wr_in_else_209.
       R0 = DM(3, I4);
-      I12 = 0xbd57d5;                        // return address - 1: wr_in_ret_204. - 1
-      JUMP 0xbd5e9d;                         // -> wr_in_sub_ins_ramp.
-.GLOBAL wr_in_ret_204.;
-wr_in_ret_204.:
-.GLOBAL wr_in_else_203.;
-wr_in_else_203.:
+      I12 = 0xbd57f8;                        // return address - 1: wr_in_ret_210. - 1
+      JUMP 0xbd5ec3;                         // -> wr_in_sub_ins_ramp.
+.GLOBAL wr_in_ret_210.;
+wr_in_ret_210.:
+.GLOBAL wr_in_else_209.;
+wr_in_else_209.:
       R0 = 0x0;                         // 0.0
       R2 = DM(0x2e38e8);
       I4 = R2;
       DM(3, I4) = R0;
-      JUMP 0xbd580b;                         // -> wr_in_fi_205.
-.GLOBAL wr_in_else_202.;
-wr_in_else_202.:
+      JUMP 0xbd582e;                         // -> wr_in_fi_211.
+.GLOBAL wr_in_else_208.;
+wr_in_else_208.:
       R1 = 0x1;
       COMP(R3, R1);
-      IF NE JUMP 0xbd57f9;                   // -> wr_in_else_206.
+      IF NE JUMP 0xbd581c;                   // -> wr_in_else_212.
       R2 = DM(0x2e382c);
       I0 = R2;
       R1 = DM(0, I0);
       R0 = DM(0x2e38fc);
       F0 = F0 - F1;
-      I12 = 0xbd57f8;                        // return address - 1: wr_in_ret_207. - 1
-      JUMP 0xbd5e9d;                         // -> wr_in_sub_ins_ramp.
-.GLOBAL wr_in_ret_207.;
-wr_in_ret_207.:
-.GLOBAL wr_in_else_206.;
-wr_in_else_206.:
+      I12 = 0xbd581b;                        // return address - 1: wr_in_ret_213. - 1
+      JUMP 0xbd5ec3;                         // -> wr_in_sub_ins_ramp.
+.GLOBAL wr_in_ret_213.;
+wr_in_ret_213.:
+.GLOBAL wr_in_else_212.;
+wr_in_else_212.:
       R2 = DM(0x2e382c);
       I0 = R2;
       R0 = DM(31, I0);
@@ -776,8 +780,8 @@ wr_in_else_206.:
       R2 = DM(0x2e38e8);
       I4 = R2;
       DM(3, I4) = R0;
-.GLOBAL wr_in_fi_205.;
-wr_in_fi_205.:
+.GLOBAL wr_in_fi_211.;
+wr_in_fi_211.:
       R8 = 0x0;
       R0 = DM(0x2e3908);
       R12 = 0x7fffffff;
@@ -785,87 +789,92 @@ wr_in_fi_205.:
       R1 = DM(0x2e38f8);
       R0 = R0 OR R1;
       R0 = PASS R0;
-      IF NE JUMP 0xbd5872;                   // -> wr_in_else_208.
+      IF NE JUMP 0xbd58a4;                   // -> wr_in_else_214.
       R2 = DM(0x2e382c);
       I0 = R2;
       R3 = 0x0;
       R4 = -0x1;
-      R11 = 0x20;
-.GLOBAL wr_in_loop_209.;
-wr_in_loop_209.:
       R1 = DM(I0, M6);
-      R3 = R3 OR R1;
+      R11 = 0xf;
+      LCNTR = R11, DO wr_in_hwend_215. UNTIL LCE;
+      R3 = R3 OR R1, R2 = DM(I0, M6);
       R4 = R4 AND R1;
-      R11 = R11 - 1;
-      IF NE JUMP 0xbd5827;                   // -> wr_in_loop_209.
+      R3 = R3 OR R2, R1 = DM(I0, M6);
+.GLOBAL wr_in_hwend_215.;
+wr_in_hwend_215.:
+      R4 = R4 AND R2;
+      R3 = R3 OR R1, R2 = DM(I0, M6);
+      R4 = R4 AND R1;
+      R3 = R3 OR R2;
+      R4 = R4 AND R2;
       R9 = 0x1;
       R3 = PASS R3;
-      IF NE JUMP 0xbd5872;                   // -> wr_in_else_210.
+      IF NE JUMP 0xbd58a4;                   // -> wr_in_else_216.
       R2 = DM(0x2e3828);
       I4 = R2;
       R2 = 0x2e3850;
       I0 = R2;
       R11 = 0x6;
-.GLOBAL wr_in_loop_211.;
-wr_in_loop_211.:
+.GLOBAL wr_in_loop_217.;
+wr_in_loop_217.:
       R0 = DM(I4, M6);
       R1 = DM(I0, M6);
       COMP(R0, R1);
-      IF EQ JUMP 0xbd5848;                   // -> wr_in_else_212.
+      IF EQ JUMP 0xbd587a;                   // -> wr_in_else_218.
       R9 = 0x0;
-.GLOBAL wr_in_else_212.;
-wr_in_else_212.:
+.GLOBAL wr_in_else_218.;
+wr_in_else_218.:
       R11 = R11 - 1;
-      IF NE JUMP 0xbd5840;                   // -> wr_in_loop_211.
+      IF NE JUMP 0xbd5872;                   // -> wr_in_loop_217.
       R2 = DM(0x2e38e8);
       I4 = R2;
       R2 = 0x2e390c;
       I0 = R2;
       R11 = 0x2;
-.GLOBAL wr_in_loop_213.;
-wr_in_loop_213.:
+.GLOBAL wr_in_loop_219.;
+wr_in_loop_219.:
       R0 = DM(I4, M6);
       R1 = DM(I0, M6);
       COMP(R0, R1);
-      IF EQ JUMP 0xbd5860;                   // -> wr_in_else_214.
+      IF EQ JUMP 0xbd5892;                   // -> wr_in_else_220.
       R9 = 0x0;
-.GLOBAL wr_in_else_214.;
-wr_in_else_214.:
+.GLOBAL wr_in_else_220.;
+wr_in_else_220.:
       R11 = R11 - 1;
-      IF NE JUMP 0xbd5858;                   // -> wr_in_loop_213.
+      IF NE JUMP 0xbd588a;                   // -> wr_in_loop_219.
       R9 = PASS R9;
-      IF EQ JUMP 0xbd5872;                   // -> wr_in_else_215.
+      IF EQ JUMP 0xbd58a4;                   // -> wr_in_else_221.
       R8 = DM(0x2e3800);
       R12 = 0x1;
       R8 = R8 + R12;
       R0 = DM(0x2e3908);
       R8 = R8 OR R0;
-.GLOBAL wr_in_else_215.;
-wr_in_else_215.:
-.GLOBAL wr_in_else_210.;
-wr_in_else_210.:
-.GLOBAL wr_in_else_208.;
-wr_in_else_208.:
+.GLOBAL wr_in_else_221.;
+wr_in_else_221.:
+.GLOBAL wr_in_else_216.;
+wr_in_else_216.:
+.GLOBAL wr_in_else_214.;
+wr_in_else_214.:
       R2 = DM(0x2e3904);
       I4 = R2;
       DM(0, I4) = R8;
-      JUMP 0xbd588a;                         // -> wr_in_fi_216.
+      JUMP 0xbd58c0;                         // -> wr_in_fi_222.
 .GLOBAL wr_in_else_14.;
 wr_in_else_14.:
       R2 = DM(0x2e382c);
       I0 = R2;
       R1 = 0x0;
-      R11 = 0x20;
-.GLOBAL wr_in_loop_217.;
-wr_in_loop_217.:
+      R11 = 0x10;
+      LCNTR = R11, DO wr_in_hwend_223. UNTIL LCE;
       DM(I0, M6) = F1;
-      R11 = R11 - 1;
-      IF NE JUMP 0xbd5885;                   // -> wr_in_loop_217.
-.GLOBAL wr_in_fi_216.;
-wr_in_fi_216.:
+.GLOBAL wr_in_hwend_223.;
+wr_in_hwend_223.:
+      DM(I0, M6) = F1;
+.GLOBAL wr_in_fi_222.;
+wr_in_fi_222.:
       R0 = DM(0x2de0f8);
       R0 = PASS R0;
-      IF EQ JUMP 0xbd58a4;                   // -> wr_in_else_218.
+      IF EQ JUMP 0xbd58da;                   // -> wr_in_else_224.
       R1 = 0x1;
       R12 = DM(0x2e38a4);
       R1 = LSHIFT R1 BY R12;
@@ -874,8 +883,8 @@ wr_in_fi_216.:
       DM(0x2ddfe8) = R1;
       R1 = 0x0;
       DM(0x2de0f8) = R1;
-.GLOBAL wr_in_else_218.;
-wr_in_else_218.:
+.GLOBAL wr_in_else_224.;
+wr_in_else_224.:
       R2 = DM(0x2e3828);
       I4 = R2;
       R8 = DM(0x2e3850);
@@ -911,13 +920,13 @@ wr_in_main.:
       R8 = MAX(R8, R9);
       R9 = DM(0x2de0e8);
       R9 = PASS R9;
-      IF EQ JUMP 0xbd58f4;                   // -> wr_in_isz_219.
+      IF EQ JUMP 0xbd592a;                   // -> wr_in_isz_225.
       R9 = R9 + R8;                     // no longer to come
-.GLOBAL wr_in_isz_219.;
-wr_in_isz_219.:
+.GLOBAL wr_in_isz_225.;
+wr_in_isz_225.:
       DM(0x2ddff0) = R9;
       R9 = PASS R9;
-      IF EQ JUMP 0xbd590b;                   // -> wr_in_irz_220.
+      IF EQ JUMP 0xbd5941;                   // -> wr_in_irz_226.
       R8 = EMUCLK;
       R8 = R9 - R8;                     // the room before this pass's deadline ..
       R9 = DM(0x2de13c);
@@ -925,26 +934,26 @@ wr_in_isz_219.:
       R9 = DM(0x2e1744);
       R8 = MIN(R8, R9);
       DM(0x2e1744) = R8;
-.GLOBAL wr_in_irz_220.;
-wr_in_irz_220.:
+.GLOBAL wr_in_irz_226.;
+wr_in_irz_226.:
       R1 = DM(-0x74007cfc);
       R12 = 0x46583153;
       R2 = 0x0;
       COMP(R1, R12);
-      IF NE JUMP 0xbd5919;                   // -> wr_in_else_221.
+      IF NE JUMP 0xbd594f;                   // -> wr_in_else_227.
       R2 = 0x1;
-.GLOBAL wr_in_else_221.;
-wr_in_else_221.:
+.GLOBAL wr_in_else_227.;
+wr_in_else_227.:
       R0 = DM(-0x7bfff0e8);
       R8 = DM(-0x74007d00);
       R2 = PASS R2;
-      IF EQ JUMP 0xbd5925;                   // -> wr_in_else_222.
+      IF EQ JUMP 0xbd595b;                   // -> wr_in_else_228.
       R0 = R8 + R0;
-.GLOBAL wr_in_else_222.;
-wr_in_else_222.:
+.GLOBAL wr_in_else_228.;
+wr_in_else_228.:
       R1 = DM(0x2e3800);
       COMP(R0, R1);
-      IF EQ JUMP 0xbd5a45;                   // -> wr_in_else_223.
+      IF EQ JUMP 0xbd5a8b;                   // -> wr_in_else_229.
       DM(0x2e3800) = R0;
       R1 = -0x7bfff0e0;
       I4 = R1;
@@ -953,21 +962,20 @@ wr_in_else_222.:
       R6 = LSHIFT R2 BY 3;
       R12 = 0x8;
       R5 = R12 + R6;
-.GLOBAL wr_in_loop_224.;
-wr_in_loop_224.:
+.GLOBAL wr_in_loop_230.;
+wr_in_loop_230.:
       COMP(R5, R6);
-      IF NE JUMP 0xbd5949;                   // -> wr_in_else_225.
+      IF NE JUMP 0xbd597f;                   // -> wr_in_else_231.
       R1 = -0x74007cf8;
       I4 = R1;
-.GLOBAL wr_in_else_225.;
-wr_in_else_225.:
+.GLOBAL wr_in_else_231.;
+wr_in_else_231.:
       R3 = 0x0;
+      R12 = 0x7f;
       R11 = 0x7;
-.GLOBAL wr_in_loop_226.;
-wr_in_loop_226.:
+      LCNTR = R11, DO wr_in_hwend_232. UNTIL LCE;
       R0 = DM(I4, M6);
       R1 = PASS R0;
-      R12 = 0x7f;
       R1 = R1 AND R12;
       DM(I0, M6) = F1;
       R1 = LSHIFT R0 BY -7;
@@ -982,11 +990,10 @@ wr_in_loop_226.:
       R3 = LSHIFT R3 BY -4;
       R1 = LSHIFT R0 BY -28;
       R1 = LSHIFT R1 BY 24;
+.GLOBAL wr_in_hwend_232.;
+wr_in_hwend_232.:
       R3 = R3 OR R1;
-      R11 = R11 - 1;
-      IF NE JUMP 0xbd594d;                   // -> wr_in_loop_226.
       R1 = PASS R3;
-      R12 = 0x7f;
       R1 = R1 AND R12;
       DM(I0, M6) = F1;
       R1 = LSHIFT R3 BY -7;
@@ -999,47 +1006,47 @@ wr_in_loop_226.:
       R1 = R1 AND R12;
       DM(I0, M6) = F1;
       R5 = R5 - 1;
-      IF NE JUMP 0xbd5940;                   // -> wr_in_loop_224.
+      IF NE JUMP 0xbd5976;                   // -> wr_in_loop_230.
       R1 = 0x31a880;
       I1 = R1;
       R0 = 0x0;
-      R11 = 0x10;
-.GLOBAL wr_in_loop_227.;
-wr_in_loop_227.:
+      R11 = 0x8;
+      LCNTR = R11, DO wr_in_hwend_233. UNTIL LCE;
       DM(I1, M6) = F0;
-      R11 = R11 - 1;
-      IF NE JUMP 0xbd5991;                   // -> wr_in_loop_227.
+.GLOBAL wr_in_hwend_233.;
+wr_in_hwend_233.:
+      DM(I1, M6) = F0;
       R1 = 0x2e3000;
       I4 = R1;
       R5 = 0x0;
       R6 = 0x0;
       R7 = 0x0;
       R11 = 0x40;
-.GLOBAL wr_in_loop_228.;
-wr_in_loop_228.:
+.GLOBAL wr_in_loop_234.;
+wr_in_loop_234.:
       R3 = DM(0, I4);
       R12 = 0xf;
       R0 = R3 AND R12;
       R0 = PASS R0;
-      IF NE JUMP 0xbd59b8;                   // -> wr_in_else_229.
+      IF NE JUMP 0xbd5a05;                   // -> wr_in_else_235.
       R3 = PASS R3;
-      IF EQ JUMP 0xbd59b8;                   // -> wr_in_else_230.
+      IF EQ JUMP 0xbd5a05;                   // -> wr_in_else_236.
       R0 = LSHIFT R3 BY -4;
       R12 = 0xf;
       R0 = R12 + R0;
-.GLOBAL wr_in_else_230.;
-wr_in_else_230.:
-.GLOBAL wr_in_else_229.;
-wr_in_else_229.:
+.GLOBAL wr_in_else_236.;
+wr_in_else_236.:
+.GLOBAL wr_in_else_235.;
+wr_in_else_235.:
       R12 = 0x1e;
       R8 = MIN(R0, R12);
-      R4 = 0x1;
-      F4 = FLOAT R4 BY R8;
-      R4 = TRUNC F4;
+      R3 = 0x1;
+      F3 = FLOAT R3 BY R8;
+      R3 = TRUNC F3;
       R12 = 0x1de4e;
-      R4 = R4 AND R12;
+      R4 = R3 AND R12;
       R4 = PASS R4;
-      IF EQ JUMP 0xbd59e1;                   // -> wr_in_else_231.
+      IF EQ JUMP 0xbd5a2f;                   // -> wr_in_else_237.
       R5 = 0x1;
       R2 = I4;
       R12 = 0x2e3000;
@@ -1050,38 +1057,28 @@ wr_in_else_229.:
       R2 = R12 + R2;
       I1 = R2;
       DM(0, I1) = R5;
-.GLOBAL wr_in_else_231.;
-wr_in_else_231.:
-      R12 = 0x1e;
-      R8 = MIN(R0, R12);
-      R4 = 0x1;
-      F4 = FLOAT R4 BY R8;
-      R4 = TRUNC F4;
+.GLOBAL wr_in_else_237.;
+wr_in_else_237.:
       R12 = 0x2030;
-      R4 = R4 AND R12;
+      R4 = R3 AND R12;
       R4 = PASS R4;
-      IF EQ JUMP 0xbd59f4;                   // -> wr_in_else_232.
+      IF EQ JUMP 0xbd5a39;                   // -> wr_in_else_238.
       R6 = 0x1;
-.GLOBAL wr_in_else_232.;
-wr_in_else_232.:
-      R12 = 0x1e;
-      R8 = MIN(R0, R12);
-      R4 = 0x1;
-      F4 = FLOAT R4 BY R8;
-      R4 = TRUNC F4;
+.GLOBAL wr_in_else_238.;
+wr_in_else_238.:
       R12 = 0x180;
-      R4 = R4 AND R12;
+      R4 = R3 AND R12;
       R4 = PASS R4;
-      IF EQ JUMP 0xbd5a07;                   // -> wr_in_else_233.
+      IF EQ JUMP 0xbd5a43;                   // -> wr_in_else_239.
       R7 = 0x1;
-.GLOBAL wr_in_else_233.;
-wr_in_else_233.:
+.GLOBAL wr_in_else_239.;
+wr_in_else_239.:
       R1 = I4;
       R12 = 0x20;
       R1 = R12 + R1;
       I4 = R1;
       R11 = R11 - 1;
-      IF NE JUMP 0xbd59a3;                   // -> wr_in_loop_228.
+      IF NE JUMP 0xbd59f0;                   // -> wr_in_loop_234.
       DM(0x2e3804) = R5;
       DM(0x2e3808) = R6;
       DM(0x2e380c) = R7;
@@ -1089,8 +1086,7 @@ wr_in_else_233.:
       I4 = R1;
       R3 = 0x0;
       R11 = 0x10;
-.GLOBAL wr_in_loop_234.;
-wr_in_loop_234.:
+      LCNTR = R11, DO wr_in_hwend_240. UNTIL LCE;
       R0 = DM(32, I4);
       R3 = R3 OR R0;
       R0 = DM(64, I4);
@@ -1100,32 +1096,35 @@ wr_in_loop_234.:
       R1 = I4;
       R12 = 0x80;
       R1 = R12 + R1;
+.GLOBAL wr_in_hwend_240.;
+wr_in_hwend_240.:
       I4 = R1;
-      R11 = R11 - 1;
-      IF NE JUMP 0xbd5a25;                   // -> wr_in_loop_234.
       R3 = PASS R3;
-      IF EQ JUMP 0xbd5a42;                   // -> wr_in_else_235.
+      IF EQ JUMP 0xbd5a88;                   // -> wr_in_else_241.
       R3 = 0x1;
-.GLOBAL wr_in_else_235.;
-wr_in_else_235.:
+.GLOBAL wr_in_else_241.;
+wr_in_else_241.:
       DM(0x2e3810) = R3;
-.GLOBAL wr_in_else_223.;
-wr_in_else_223.:
+.GLOBAL wr_in_else_229.;
+wr_in_else_229.:
       R0 = DM(0x2e3804);
       R0 = PASS R0;
-      IF EQ JUMP 0xbd5cd0;                   // -> wr_in_else_236.
+      IF EQ JUMP 0xbd5cf6;                   // -> wr_in_else_242.
       R0 = 0x0;
       DM(0x2e3818) = R0;
       R0 = 0x40;
       DM(0x2e3888) = R0;
-.GLOBAL wr_in_trk_237.;
-wr_in_trk_237.:
+.GLOBAL wr_in_trk_243.;
+wr_in_trk_243.:
       R0 = DM(0x2e3818);
       R1 = LSHIFT R0 BY -2;
       DM(0x2e3814) = R1;
       R12 = 0x3;
       R1 = R0 AND R12;
       DM(0x2e381c) = R1;
+      R1 = DM(0x2e381c);
+      R1 = PASS R1;
+      IF NE JUMP 0xbd5bf9;                   // -> wr_in_else_244.
       R0 = DM(0x2e3814);
       R1 = LSHIFT R0 BY -1;
       R1 = LSHIFT R1 BY 2;
@@ -1136,29 +1135,26 @@ wr_in_trk_237.:
       R12 = 0x1;
       R1 = R0 AND R12;
       R1 = PASS R1;
-      IF EQ JUMP 0xbd5a83;                   // -> wr_in_else_238.
+      IF EQ JUMP 0xbd5ad0;                   // -> wr_in_else_245.
       R3 = LSHIFT R3 BY -16;
-.GLOBAL wr_in_else_238.;
-wr_in_else_238.:
+.GLOBAL wr_in_else_245.;
+wr_in_else_245.:
       R12 = 0xffff;
       R3 = R3 AND R12;
       DM(0x2e38a4) = R3;
-      R1 = DM(0x2e381c);
-      R1 = PASS R1;
-      IF NE JUMP 0xbd5bbe;                   // -> wr_in_else_239.
       R2 = 0x0;
       DM(0x2e3918) = R2;
       R3 = DM(0x2e38a4);
       R12 = 0xf;
       COMP(R3, R12);
-      IF GT JUMP 0xbd5bbe;                   // -> wr_in_else_240.
+      IF GT JUMP 0xbd5bf9;                   // -> wr_in_else_246.
       R1 = LSHIFT R3 BY 2;
       R12 = 0x31a880;
       R2 = R12 + R1;
       I4 = R2;
       R1 = DM(0, I4);
       R1 = PASS R1;
-      IF EQ JUMP 0xbd5bbe;                   // -> wr_in_else_241.
+      IF EQ JUMP 0xbd5bf9;                   // -> wr_in_else_247.
       R0 = DM(0x2e3814);
       R1 = LSHIFT R0 BY 2;
       R12 = 0x254a60;
@@ -1167,8 +1163,7 @@ wr_in_else_238.:
       R3 = DM(0, I4);
       DM(0x2e391c) = R3;
       I0 = R3;
-      R2 = 0x31a800;
-      I1 = R2;
+      I1 = R3;
       R8 = DM(0x2e3814);
       R1 = LSHIFT R8 BY 2;
       R12 = 0x2e0e44;
@@ -1180,10 +1175,10 @@ wr_in_else_238.:
       R0 = R0 AND R12;
       R9 = 0x0;
       R0 = PASS R0;
-      IF NE JUMP 0xbd5ae5;                   // -> wr_in_else_242.
+      IF NE JUMP 0xbd5b28;                   // -> wr_in_else_248.
       R9 = 0x1;
-.GLOBAL wr_in_else_242.;
-wr_in_else_242.:
+.GLOBAL wr_in_else_248.;
+wr_in_else_248.:
       R12 = 0x2e0ec4;
       R2 = R12 + R1;
       I4 = R2;
@@ -1227,28 +1222,21 @@ wr_in_else_242.:
       R3 = TRUNC F3;
       R0 = R0 AND R3;
       R0 = PASS R0;
-      IF EQ JUMP 0xbd5b3c;                   // -> wr_in_else_243.
+      IF EQ JUMP 0xbd5b7f;                   // -> wr_in_else_249.
       R5 = PASS R4;
-.GLOBAL wr_in_else_243.;
-wr_in_else_243.:
+.GLOBAL wr_in_else_249.;
+wr_in_else_249.:
       R12 = 0x1;
       R6 = R4 - R12;
       R3 = R5 - R12;
       R6 = R6 OR R3;
       R6 = PASS R6;
-      IF NE JUMP 0xbd5b57;                   // -> wr_in_else_244.
+      IF NE JUMP 0xbd5b92;                   // -> wr_in_else_250.
       R0 = 0x0;
       DM(0x2e3f24) = R0;
-      R11 = 0x20;
-.GLOBAL wr_in_loop_245.;
-wr_in_loop_245.:
-      R0 = DM(I0, M6);
-      DM(I1, M6) = F0;
-      R11 = R11 - 1;
-      IF NE JUMP 0xbd5b4e;                   // -> wr_in_loop_245.
-      JUMP 0xbd5bb9;                         // -> wr_in_fi_246.
-.GLOBAL wr_in_else_244.;
-wr_in_else_244.:
+      JUMP 0xbd5bf4;                         // -> wr_in_fi_251.
+.GLOBAL wr_in_else_250.;
+wr_in_else_250.:
       R13 = LSHIFT R5 BY 2;
       R12 = 0x2e3f2c;
       R13 = R12 + R13;
@@ -1263,7 +1251,7 @@ wr_in_else_244.:
       R2 = 0x3f800000;                  // 1.0
       R3 = 0x3f800000;                  // 1.0
       COMP(R4, R5);
-      IF EQ JUMP 0xbd5bab;                   // -> wr_in_else_247.
+      IF EQ JUMP 0xbd5be6;                   // -> wr_in_else_252.
       R13 = LSHIFT R4 BY 2;
       R12 = 0x2e3f74;
       R13 = R12 + R13;
@@ -1285,32 +1273,32 @@ wr_in_else_244.:
       I4 = R13;
       R0 = DM(0, I4);
       F3 = F3 * F0;
-.GLOBAL wr_in_else_247.;
-wr_in_else_247.:
+.GLOBAL wr_in_else_252.;
+wr_in_else_252.:
       DM(0x2e3f28) = R3;
       R11 = 0x20;
-.GLOBAL wr_in_loop_248.;
-wr_in_loop_248.:
+.GLOBAL wr_in_loop_253.;
+wr_in_loop_253.:
       R0 = DM(I0, M6);
       F0 = F0 * F1;
       F1 = F1 * F2, DM(I1, M6) = F0;
       R11 = R11 - 1;
-      IF NE JUMP 0xbd5bb0;                   // -> wr_in_loop_248.
-.GLOBAL wr_in_fi_246.;
-wr_in_fi_246.:
+      IF NE JUMP 0xbd5beb;                   // -> wr_in_loop_253.
+.GLOBAL wr_in_fi_251.;
+wr_in_fi_251.:
       R2 = 0x1;
       DM(0x2e3918) = R2;
-.GLOBAL wr_in_else_241.;
-wr_in_else_241.:
-.GLOBAL wr_in_else_240.;
-wr_in_else_240.:
-.GLOBAL wr_in_else_239.;
-wr_in_else_239.:
+.GLOBAL wr_in_else_247.;
+wr_in_else_247.:
+.GLOBAL wr_in_else_246.;
+wr_in_else_246.:
+.GLOBAL wr_in_else_244.;
+wr_in_else_244.:
       R5 = 0x0;
       R3 = DM(0x2e38a4);
       R12 = 0xf;
       COMP(R3, R12);
-      IF GT JUMP 0xbd5bf7;                   // -> wr_in_else_249.
+      IF GT JUMP 0xbd5c32;                   // -> wr_in_else_254.
       R0 = DM(0x2e38a4);
       R1 = LSHIFT R0 BY 7;
       R0 = DM(0x2e381c);
@@ -1325,18 +1313,18 @@ wr_in_else_239.:
       R12 = 0xf;
       R5 = R3 AND R12;
       R5 = PASS R5;
-      IF NE JUMP 0xbd5bf7;                   // -> wr_in_else_250.
+      IF NE JUMP 0xbd5c32;                   // -> wr_in_else_255.
       R3 = PASS R3;
-      IF EQ JUMP 0xbd5bf7;                   // -> wr_in_else_251.
+      IF EQ JUMP 0xbd5c32;                   // -> wr_in_else_256.
       R5 = LSHIFT R3 BY -4;
       R12 = 0xf;
       R5 = R12 + R5;
-.GLOBAL wr_in_else_251.;
-wr_in_else_251.:
-.GLOBAL wr_in_else_250.;
-wr_in_else_250.:
-.GLOBAL wr_in_else_249.;
-wr_in_else_249.:
+.GLOBAL wr_in_else_256.;
+wr_in_else_256.:
+.GLOBAL wr_in_else_255.;
+wr_in_else_255.:
+.GLOBAL wr_in_else_254.;
+wr_in_else_254.:
       DM(0x2e38a0) = R5;
       R0 = DM(0x2e3814);
       R1 = LSHIFT R0 BY 2;
@@ -1347,11 +1335,11 @@ wr_in_else_249.:
       R0 = LSHIFT R0 BY 7;
       R0 = LSHIFT R0 BY -31;
       R0 = PASS R0;
-      IF EQ JUMP 0xbd5c18;                   // -> wr_in_else_252.
+      IF EQ JUMP 0xbd5c53;                   // -> wr_in_else_257.
       R1 = 0x0;
       DM(0x2e38a0) = R1;
-.GLOBAL wr_in_else_252.;
-wr_in_else_252.:
+.GLOBAL wr_in_else_257.;
+wr_in_else_257.:
       R5 = DM(0x2e38a0);
       R6 = 0x1e;
       R5 = MIN(R5, R6);
@@ -1361,7 +1349,7 @@ wr_in_else_252.:
       R12 = 0x1de4e;
       R7 = R7 AND R12;
       R7 = PASS R7;
-      IF EQ JUMP 0xbd5c6e;                   // -> wr_in_else_253.
+      IF EQ JUMP 0xbd5c9f;                   // -> wr_in_else_258.
       R0 = DM(0x2e3818);
       R1 = LSHIFT R0 BY 5;
       R12 = 0x31a000;
@@ -1377,21 +1365,15 @@ wr_in_else_252.:
       R2 = R12 + R1;
       I4 = R2;
       R3 = DM(0, I4);
-      R1 = DM(0x2e3918);
-      R1 = PASS R1;
-      IF EQ JUMP 0xbd5c5f;                   // -> wr_in_else_254.
-      R3 = 0x31a800;
-.GLOBAL wr_in_else_254.;
-wr_in_else_254.:
       DM(0x2e382c) = R3;
-      R12 = 0xbd5c6a;                        // return address - 1: wr_in_oret_255. - 1
+      R12 = 0xbd5c9b;                        // return address - 1: wr_in_oret_259. - 1
       DM(0x2e38e4) = R12;
       JUMP 0xbd52cc;                         // -> wr_in_one.
-.GLOBAL wr_in_oret_255.;
-wr_in_oret_255.:
-      JUMP 0xbd5c7f;                         // -> wr_in_fi_256.
-.GLOBAL wr_in_else_253.;
-wr_in_else_253.:
+.GLOBAL wr_in_oret_259.;
+wr_in_oret_259.:
+      JUMP 0xbd5cb0;                         // -> wr_in_fi_260.
+.GLOBAL wr_in_else_258.;
+wr_in_else_258.:
       R0 = DM(0x2e3818);
       R1 = LSHIFT R0 BY 5;
       R12 = 0x31a01c;
@@ -1399,47 +1381,39 @@ wr_in_else_253.:
       I4 = R2;
       R0 = 0x0;
       DM(0, I4) = R0;
-.GLOBAL wr_in_fi_256.;
-wr_in_fi_256.:
+.GLOBAL wr_in_fi_260.;
+wr_in_fi_260.:
       R1 = DM(0x2e381c);
       R12 = 0x3;
       COMP(R1, R12);
-      IF NE JUMP 0xbd5cb9;                   // -> wr_in_else_257.
+      IF NE JUMP 0xbd5cdf;                   // -> wr_in_else_261.
       R1 = DM(0x2e3918);
       R1 = PASS R1;
-      IF EQ JUMP 0xbd5cb9;                   // -> wr_in_else_258.
-      R2 = 0x31a800;
-      I0 = R2;
+      IF EQ JUMP 0xbd5cdf;                   // -> wr_in_else_262.
       R2 = DM(0x2e391c);
+      I0 = R2;
       I1 = R2;
       R1 = DM(0x2e3f24);
       R1 = PASS R1;
-      IF NE JUMP 0xbd5cab;                   // -> wr_in_else_259.
-      R11 = 0x20;
-.GLOBAL wr_in_loop_260.;
-wr_in_loop_260.:
-      R0 = DM(I0, M6);
-      DM(I1, M6) = F0;
-      R11 = R11 - 1;
-      IF NE JUMP 0xbd5ca2;                   // -> wr_in_loop_260.
-      JUMP 0xbd5cb9;                         // -> wr_in_fi_261.
-.GLOBAL wr_in_else_259.;
-wr_in_else_259.:
+      IF NE JUMP 0xbd5cd1;                   // -> wr_in_else_263.
+      JUMP 0xbd5cdf;                         // -> wr_in_fi_264.
+.GLOBAL wr_in_else_263.;
+wr_in_else_263.:
       R2 = DM(0x2e3f28);
       R11 = 0x20;
-.GLOBAL wr_in_loop_262.;
-wr_in_loop_262.:
+.GLOBAL wr_in_loop_265.;
+wr_in_loop_265.:
       R0 = DM(I0, M6);
       F0 = F0 * F1;
       F1 = F1 * F2, DM(I1, M6) = F0;
       R11 = R11 - 1;
-      IF NE JUMP 0xbd5cb0;                   // -> wr_in_loop_262.
-.GLOBAL wr_in_fi_261.;
-wr_in_fi_261.:
-.GLOBAL wr_in_else_258.;
-wr_in_else_258.:
-.GLOBAL wr_in_else_257.;
-wr_in_else_257.:
+      IF NE JUMP 0xbd5cd6;                   // -> wr_in_loop_265.
+.GLOBAL wr_in_fi_264.;
+wr_in_fi_264.:
+.GLOBAL wr_in_else_262.;
+wr_in_else_262.:
+.GLOBAL wr_in_else_261.;
+wr_in_else_261.:
       R0 = DM(0x2e3818);
       R12 = 0x1;
       R0 = R12 + R0;
@@ -1447,23 +1421,23 @@ wr_in_else_257.:
       R0 = DM(0x2e3888);
       R0 = R0 - R12;
       DM(0x2e3888) = R0;
-      IF NE JUMP 0xbd5a56;                   // -> wr_in_trk_237.
-      JUMP 0xbd5ce3;                         // -> wr_in_fi_263.
-.GLOBAL wr_in_else_236.;
-wr_in_else_236.:
+      IF NE JUMP 0xbd5a9c;                   // -> wr_in_trk_243.
+      JUMP 0xbd5d09;                         // -> wr_in_fi_266.
+.GLOBAL wr_in_else_242.;
+wr_in_else_242.:
       R1 = 0x31a01c;
       R0 = 0x0;
       R13 = 0x20;
       R11 = 0x40;
-.GLOBAL wr_in_loop_264.;
-wr_in_loop_264.:
+.GLOBAL wr_in_loop_267.;
+wr_in_loop_267.:
       I4 = R1;
       DM(0, I4) = R0;
       R1 = R13 + R1;
       R11 = R11 - 1;
-      IF NE JUMP 0xbd5cd9;                   // -> wr_in_loop_264.
-.GLOBAL wr_in_fi_263.;
-wr_in_fi_263.:
+      IF NE JUMP 0xbd5cff;                   // -> wr_in_loop_267.
+.GLOBAL wr_in_fi_266.;
+wr_in_fi_266.:
       R8 = EMUCLK;
       R9 = DM(0x2de0f0);
       R8 = R8 - R9;                     // this pass's time
@@ -1477,8 +1451,8 @@ wr_in_sub_tp0.:
       I1 = R1;
       R0 = 0x0;                         // 0.0
       R11 = 0x40;
-.GLOBAL wr_in_loop_265.;
-wr_in_loop_265.:
+.GLOBAL wr_in_loop_268.;
+wr_in_loop_268.:
       DM(I1, M6) = F0;
       DM(I1, M6) = F0;
       DM(I1, M6) = F0;
@@ -1488,7 +1462,7 @@ wr_in_loop_265.:
       DM(I1, M6) = F0;
       DM(I1, M6) = F0;
       R11 = R11 - 1;
-      IF NE JUMP 0xbd5cfc;                   // -> wr_in_loop_265.
+      IF NE JUMP 0xbd5d22;                   // -> wr_in_loop_268.
       JUMP (M14, I12);
 .GLOBAL wr_in_sub_exp2.;
 wr_in_sub_exp2.:
@@ -1497,12 +1471,12 @@ wr_in_sub_exp2.:
       R1 = TRUNC F0;
       F2 = FLOAT R1;
       COMP(F2, F0);
-      IF LE JUMP 0xbd5d1c;                   // -> wr_in_else_266.
+      IF LE JUMP 0xbd5d42;                   // -> wr_in_else_269.
       R1 = R1 - 1;
       R3 = 0x3f800000;                  // 1.0
       F2 = F2 - F3;
-.GLOBAL wr_in_else_266.;
-wr_in_else_266.:
+.GLOBAL wr_in_else_269.;
+wr_in_else_269.:
       F2 = F0 - F2;
       R0 = 0x3af86540;                  // 0.0018951073288917542
       F0 = F0 * F2;
@@ -1532,8 +1506,8 @@ wr_in_sub_fz_peak.:
       R1 = 0x0;                         // 0.0
       F12 = PASS F1;
       R7 = 0x8;
-.GLOBAL wr_in_loop_267.;
-wr_in_loop_267.:
+.GLOBAL wr_in_loop_270.;
+wr_in_loop_270.:
       F2 = ABS F1, F1 = DM(I0, M6);
       F12 = MAX(F12, F2);
       F2 = ABS F1, F1 = DM(I0, M6);
@@ -1543,15 +1517,15 @@ wr_in_loop_267.:
       F2 = ABS F1, F1 = DM(I0, M6);
       F12 = MAX(F12, F2);
       R7 = R7 - 1;
-      IF NE JUMP 0xbd5d4f;                   // -> wr_in_loop_267.
+      IF NE JUMP 0xbd5d75;                   // -> wr_in_loop_270.
       F2 = ABS F1;
       F12 = MAX(F12, F2);
       R1 = 0x40800000;                  // 4.0
       COMP(F12, F1);
-      IF LE JUMP 0xbd5d75;                   // -> wr_in_else_268.
+      IF LE JUMP 0xbd5d9b;                   // -> wr_in_else_271.
       DM(0x2de0f8) = R1;
-.GLOBAL wr_in_else_268.;
-wr_in_else_268.:
+.GLOBAL wr_in_else_271.;
+wr_in_else_271.:
       F0 = MIN(F12, F1);
       JUMP (M14, I12);
 .GLOBAL wr_in_sub_sine.;
@@ -1560,21 +1534,21 @@ wr_in_sub_sine.:
       F0 = FLOAT R0 BY R1;
       R1 = 0x3f000000;                  // 0.5
       COMP(F0, F1);
-      IF LE JUMP 0xbd5d8c;                   // -> wr_in_else_269.
+      IF LE JUMP 0xbd5db2;                   // -> wr_in_else_272.
       R2 = 0x3f800000;                  // 1.0
       F0 = F2 - F0;
-      JUMP 0xbd5d98;                         // -> wr_in_fi_270.
-.GLOBAL wr_in_else_269.;
-wr_in_else_269.:
+      JUMP 0xbd5dbe;                         // -> wr_in_fi_273.
+.GLOBAL wr_in_else_272.;
+wr_in_else_272.:
       R1 = -0x41000000;                 // -0.5
       COMP(F0, F1);
-      IF GE JUMP 0xbd5d98;                   // -> wr_in_else_271.
+      IF GE JUMP 0xbd5dbe;                   // -> wr_in_else_274.
       R2 = -0x40800000;                 // -1.0
       F0 = F2 - F0;
-.GLOBAL wr_in_else_271.;
-wr_in_else_271.:
-.GLOBAL wr_in_fi_270.;
-wr_in_fi_270.:
+.GLOBAL wr_in_else_274.;
+wr_in_else_274.:
+.GLOBAL wr_in_fi_273.;
+wr_in_fi_273.:
       F2 = F0 * F0;
       R1 = 0x3d9f81e9;                  // 0.0778845027089119
       F1 = F1 * F2;
@@ -1593,8 +1567,8 @@ wr_in_fi_270.:
       JUMP (M14, I12);
 .GLOBAL wr_in_sub_tp_sat.;
 wr_in_sub_tp_sat.:
-.GLOBAL wr_in_loop_272.;
-wr_in_loop_272.:
+.GLOBAL wr_in_loop_275.;
+wr_in_loop_275.:
       R6 = DM(I0, M6);
       F12 = ABS F6;
       F6 = MAX(F6, F10);
@@ -1623,7 +1597,7 @@ wr_in_loop_272.:
       F12 = F12 + F0;
       DM(0, I3) = R12;
       R11 = R11 - 1;
-      IF NE JUMP 0xbd5db5;                   // -> wr_in_loop_272.
+      IF NE JUMP 0xbd5ddb;                   // -> wr_in_loop_275.
       JUMP (M14, I12);
 .GLOBAL wr_in_sub_ins_auto_pre.;
 wr_in_sub_ins_auto_pre.:
@@ -1675,10 +1649,10 @@ wr_in_sub_ins_auto_pre.:
       F10 = F0 * F1;
       R1 = DM(0x2e38ec);
       F1 = PASS F1;
-      IF NE JUMP 0xbd5e58;                   // -> wr_in_else_273.
+      IF NE JUMP 0xbd5e7e;                   // -> wr_in_else_276.
       R10 = 0x3f800000;                 // 1.0
-.GLOBAL wr_in_else_273.;
-wr_in_else_273.:
+.GLOBAL wr_in_else_276.;
+wr_in_else_276.:
       R8 = 0x0;                         // 0.0
       R9 = 0x0;                         // 0.0
       JUMP (M14, I12);
@@ -1727,79 +1701,78 @@ wr_in_sub_ins_ramp.:
       I0 = R2;
       I1 = R2;
       R11 = 0x20;
-.GLOBAL wr_in_loop_274.;
-wr_in_loop_274.:
+      LCNTR = R11, DO wr_in_hwend_277. UNTIL LCE;
       F0 = F0 - F1, R2 = DM(I0, M6);
       F2 = F2 + F0;
+.GLOBAL wr_in_hwend_277.;
+wr_in_hwend_277.:
       DM(I1, M6) = F2;
-      R11 = R11 - 1;
-      IF NE JUMP 0xbd5eab;                   // -> wr_in_loop_274.
       JUMP (M14, I12);
       NOP;                              // (never run: hwrules' BRANCH-WIN, the last subroutine's return is right before the table)
 .GLOBAL wr_in_gtab.;
 wr_in_gtab.:
 .GLOBAL wr_in_gt_rect_values.;
 wr_in_gt_rect_values.:
-      JUMP 0xbd5ef3;                         // -> wr_in_gnone.
+      JUMP 0xbd5f1c;                         // -> wr_in_gnone.
 .GLOBAL wr_in_gt_rect_run.;
 wr_in_gt_rect_run.:
-      JUMP 0xbd5ef3;                         // -> wr_in_gnone.
+      JUMP 0xbd5f1c;                         // -> wr_in_gnone.
 .GLOBAL wr_in_gt_flng_run.;
 wr_in_gt_flng_run.:
-      JUMP 0xbd5ef3;                         // -> wr_in_gnone.
+      JUMP 0xbd5f1c;                         // -> wr_in_gnone.
 .GLOBAL wr_in_gt_filt_run.;
 wr_in_gt_filt_run.:
-      JUMP 0xbd5ef3;                         // -> wr_in_gnone.
+      JUMP 0xbd5f1c;                         // -> wr_in_gnone.
 .GLOBAL wr_in_gt_fuzz_run.;
 wr_in_gt_fuzz_run.:
-      JUMP 0xbd5ef3;                         // -> wr_in_gnone.
+      JUMP 0xbd5f1c;                         // -> wr_in_gnone.
 .GLOBAL wr_in_gt_tape_run.;
 wr_in_gt_tape_run.:
-      JUMP 0xbd5ef3;                         // -> wr_in_gnone.
+      JUMP 0xbd5f1c;                         // -> wr_in_gnone.
 .GLOBAL wr_in_gt_fold_run.;
 wr_in_gt_fold_run.:
-      JUMP 0xbd5ef3;                         // -> wr_in_gnone.
+      JUMP 0xbd5f1c;                         // -> wr_in_gnone.
 .GLOBAL wr_in_gt_harm_run.;
 wr_in_gt_harm_run.:
-      JUMP 0xbd5ef3;                         // -> wr_in_gnone.
+      JUMP 0xbd5f1c;                         // -> wr_in_gnone.
 .GLOBAL wr_in_gt_sub_run.;
 wr_in_gt_sub_run.:
-      JUMP 0xbd5ef3;                         // -> wr_in_gnone.
+      JUMP 0xbd5f1c;                         // -> wr_in_gnone.
 .GLOBAL wr_in_gt_dist_run.;
 wr_in_gt_dist_run.:
-      JUMP 0xbd5ef3;                         // -> wr_in_gnone.
+      JUMP 0xbd5f1c;                         // -> wr_in_gnone.
 .GLOBAL wr_in_gt_gater_run.;
 wr_in_gt_gater_run.:
-      JUMP 0xbd5ef3;                         // -> wr_in_gnone.
+      JUMP 0xbd5f1c;                         // -> wr_in_gnone.
 .GLOBAL wr_in_gt_ring_run.;
 wr_in_gt_ring_run.:
-      JUMP 0xbd5ef3;                         // -> wr_in_gnone.
+      JUMP 0xbd5f1c;                         // -> wr_in_gnone.
 .GLOBAL wr_in_abi.;
 wr_in_abi.:
 .GLOBAL wr_in_abi_none.;
 wr_in_abi_none.:
-      JUMP 0xbd5ef3;                         // -> wr_in_gnone.
+      JUMP 0xbd5f1c;                         // -> wr_in_gnone.
 .GLOBAL wr_in_abi_exp2.;
 wr_in_abi_exp2.:
-      JUMP 0xbd5d0a;                         // -> wr_in_sub_exp2.
+      JUMP 0xbd5d30;                         // -> wr_in_sub_exp2.
 .GLOBAL wr_in_abi_fz_peak.;
 wr_in_abi_fz_peak.:
-      JUMP 0xbd5d44;                         // -> wr_in_sub_fz_peak.
+      JUMP 0xbd5d6a;                         // -> wr_in_sub_fz_peak.
 .GLOBAL wr_in_abi_recip.;
 wr_in_abi_recip.:
-      JUMP 0xbd5e83;                         // -> wr_in_sub_recip.
+      JUMP 0xbd5ea9;                         // -> wr_in_sub_recip.
 .GLOBAL wr_in_abi_sine.;
 wr_in_abi_sine.:
-      JUMP 0xbd5d79;                         // -> wr_in_sub_sine.
+      JUMP 0xbd5d9f;                         // -> wr_in_sub_sine.
 .GLOBAL wr_in_abi_ins_auto_pre.;
 wr_in_abi_ins_auto_pre.:
-      JUMP 0xbd5def;                         // -> wr_in_sub_ins_auto_pre.
+      JUMP 0xbd5e15;                         // -> wr_in_sub_ins_auto_pre.
 .GLOBAL wr_in_abi_ins_auto_post.;
 wr_in_abi_ins_auto_post.:
-      JUMP 0xbd5e5e;                         // -> wr_in_sub_ins_auto_post.
+      JUMP 0xbd5e84;                         // -> wr_in_sub_ins_auto_post.
 .GLOBAL wr_in_abi_tp_sat.;
 wr_in_abi_tp_sat.:
-      JUMP 0xbd5db5;                         // -> wr_in_sub_tp_sat.
+      JUMP 0xbd5ddb;                         // -> wr_in_sub_tp_sat.
 .GLOBAL wr_in_gnone.;
 wr_in_gnone.:
       R12 = DM(0x2e3930);

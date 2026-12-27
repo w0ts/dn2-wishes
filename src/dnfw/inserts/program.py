@@ -88,7 +88,7 @@ assert STATE + STATE_BYTES <= 0x31B000           # (FILTER 2's data, dnfw.filter
 # 2026-11-29 (swap-fast): a voice slot's block, copied from its DDR buffer into L1 once before its inserts (all four
 # records) and back after them, when its track has a record the pass runs (PRE_TAB[t], set at the unpack): every
 # insert then reads and writes L1, not DDR (the same words, so the same output bit for bit)
-LBUF = STATE + STATE_BYTES                       # 32 floats
+LBUF = STATE + STATE_BYTES                       # 32 floats (2026-12-26, abcfast: TAPE_SIMD's y between its two passes; the inserts work in place)
 PRE_TAB = LBUF + 4 * D.BLOCK                     # 16 words: track t has a record the pre pass runs (BUILT)
 XBUF = PRE_TAB + 4 * D.TRACKS                    # (2026-12-07, fix5auto) a copy of the block: a fresh AUTO instance's pass 1
 assert XBUF + 4 * D.BLOCK <= 0x31B000
@@ -196,11 +196,15 @@ def fresh_np(p: Prog) -> None:
         p.seti(0, 2)
         p.fconst(8, 0.0)
 
-        def sq():
-            p.ldpost(1, 0)
-            p.fop(1, 1, "*", 1)
-            p.fop(8, 8, "+", 1)
-        p.loop_r(11, D.BLOCK, sq)
+        p.ldpost(1, 0)                           # (2026-12-26, abcfast) the same squares and sums, each load riding on a
+
+        def sq(last: bool = False):              # multiply, in a hardware loop
+            p.fop(2, 1, "*", 1)
+            if not last:
+                p.ldpost(1, 0)
+            p.fop(8, 8, "+", 2)
+        hw(p, D.BLOCK - 1, sq)
+        sq(True)
         p.ldi(0, 0, 4)                           # Pin (I4 at the powers: the caller set it)
         p.fconst(1, D.FRESH_K * D.BLOCK)
         p.fop(0, 0, "*", 1)
@@ -222,7 +226,7 @@ def _fresh_prep(p: Prog) -> None:
     def one_():
         p.ldpost(3, 0)
         p.stpost(1, 3)
-    p.loop_r(11, D.BLOCK, one_)
+    hw(p, D.BLOCK, one_)
     p.ld(2, C["aa"])                             # the powers from zero: pass 1 leaves A x the block's means
     p.seti(4, 2)
     p.fconst(0, 0.0)
@@ -250,7 +254,7 @@ def _fresh_between(p: Prog) -> None:
     def one_():
         p.ldpost(8, 4)
         p.stpost(1, 8)
-    p.loop_r(11, D.STATE_WORDS, one_)
+    hw(p, D.STATE_WORDS, one_)
 
 
 def passes(p: Prog, body) -> None:
@@ -411,7 +415,7 @@ def _fz_peak(p: Prog) -> None:
         for _ in range(4):
             p.par(("abs", 2, 1), ("ld", 1, 0))                    # |x(n - 1)| (0 at the first); x(n)
             p.fop(12, 12, "MAX", 2)                            # the largest
-    p.loop_r(7, D.BLOCK // 4, four, one=7)
+    p.loop_r(7, D.BLOCK // 4, four, one=7)          # (a hardware loop's 48-bit body overfills inserts.asm's L2 span)
     p.fabs_(2, 1)
     p.fop(12, 12, "MAX", 2)                      # x31
     p.fconst(1, D.IN_MAX)
@@ -531,7 +535,7 @@ def fz_loop(p: Prog) -> None:
         p.fop(3, 3, "*", 1)
         p.fop(3, 0, "+", 3)
         p.stpost(1, 3)
-    p.loop_r(11, D.BLOCK, one)
+    hw(p, D.BLOCK, one)
     auto_post(p)
 
 
@@ -944,7 +948,7 @@ def _held_mf(p: Prog, sym: list, regs: dict, state, ns: int = 2, auto: bool = Tr
         p.ld(n[name], C[f"s{k}"])
     p.iconst(n["im"], 0)
     ops = mf_ops(sym, regs)
-    p.loop_r(11, D.BLOCK // ns, lambda: MS.emit(p, ops, chain=False), one=11)
+    hw(p, D.BLOCK // ns, lambda: MS.emit(p, ops, chain=False))
     for name, k in state:
         p.st(C[f"s{k}"], n[name])
     _in_clip(p, n["im"])
@@ -1423,7 +1427,7 @@ def tape(p: Prog) -> None:
         p.fop(2, 2, "*", 3)
         p.fop(2, 0, "+", 2)
         p.stpost(1, 2)
-    p.loop_r(11, D.BLOCK, one)
+    hw(p, D.BLOCK, one)
     p.fpass(8, 13)
     p.st(C["k"], 14)
     tape_out_sum(p)
@@ -1474,39 +1478,45 @@ def _tape_staged(p: Prog) -> None:
     p.iconst(12, D.BLOCK)
     p.iop(11, 11, "MIN", 12)
     p.st(C["thr"], 11)                           # (the walk counts in C["cnt"])
-    if TAPE_MF:                                  # (2026-11-30, tapeclick) AUTO's out sum, y^2, in C['k']
-        p.iconst(12, C["k"])
-        p.seti(3, 12)                            # (stage 1's sum through I3)
-        _tape_sat_setup(p)
-        p.st(C["k"], _rn(TS["im"]))              # (its R1: 0, +0.0)
-    else:
-        p.fconst(15, 0.0)
-        p.st(C["k"], 15)
-        for r, v in ((4, -D.IN_MAX), (5, D.IN_MAX), (7, -D.TP_SAT_MAX), (8, D.TP_SAT_MAX), (9, 27.0), (10, 9.0),
-                     (13, 2.0)):
-            p.fconst(r, v)
-        p.ld(6, C["gd"])
-        p.iconst(14, FP.R.RECIP_MAGIC)
-
     def sat():
         if TAPE_MF:
-            p.call("tp_sat", lambda: p.loop_r(11, None, lambda: MS.emit(p, _tape_sat_ops(), chain=False), one=11))
+            p.call("tp_sat", _tp_sat_body(p))
         else:
             p.call("tp_sat", lambda: p.loop_r(11, None, lambda: _tape_sat(p), one=11))
-    sat()
-    p.ld(0, C["thr"])
-    p.iconst(12, D.BLOCK)
-    p.iop(11, 12, "-", 0)
 
     def wrapped():
         p.ld(2, C["rb"])
         p.seti(2, 2)
         sat()
-    p.ifz(11, "NE", wrapped)
+
+    def scalar():                                # one sample a pass (I0 I1 the buffer, I2 the ring, R11 the first run)
+        if TAPE_MF:                              # (2026-11-30, tapeclick) AUTO's out sum, y^2, in C['k']
+            p.iconst(12, C["k"])
+            p.seti(3, 12)                        # (stage 1's sum through I3)
+            _tape_sat_setup(p)
+            p.st(C["k"], _rn(TS["im"]))          # (its R1: 0, +0.0)
+        else:
+            p.fconst(15, 0.0)
+            p.st(C["k"], 15)
+            for r, v in ((4, -D.IN_MAX), (5, D.IN_MAX), (7, -D.TP_SAT_MAX), (8, D.TP_SAT_MAX), (9, 27.0), (10, 9.0),
+                         (13, 2.0)):
+                p.fconst(r, v)
+            p.ld(6, C["gd"])
+            p.iconst(14, FP.R.RECIP_MAGIC)
+        sat()
+        p.ld(0, C["thr"])
+        p.iconst(12, D.BLOCK)
+        p.iop(11, 12, "-", 0)
+        p.ifz(11, "NE", wrapped)
+        if not TAPE_MF:
+            p.st(C["k"], 15)
+    if TAPE_SIMD:                                # (2026-12-26, abcfast) SIMD reaches internal memory only: a buffer in
+        p.ld(12, C["buf"])                       # DDR (never seen: the voices' are in L1, trackbuf.asm) the scalar way
+        p.ifz(12, "LT", scalar, lambda: _tape_sat_simd(p))
+    else:
+        scalar()
     if TAPE_MF:
         _tape_sat_clips(p)
-    else:
-        p.st(C["k"], 15)
     tape_pgain(p)
     auto_pre(p)                                  # (its sums and gain stay in F8, F9, F10)
     if TAPE_MF:
@@ -1758,6 +1768,89 @@ def _tape_sat_ops() -> list:
                   ("mov", "stk", (), (v["sy2"],), ("I3", 0))]
 
 
+# 2026-12-26 (abcfast, B): stage 1 two samples an instruction, x(n) on PEx and x(n + 1) on PEy (Prog.pair, a hardware loop
+# of 16 passes): _tape_sat_ops' operations on each lane, the same floats bit for bit; the curve's y into LBUF (L1; SIMD
+# moves only reach internal memory, the ring is in DDR), then one scalar pass in sample order: y to the ring (split where it
+# wraps) and AUTO's out sum y^2 added in the same order as the sample loop's (from +0.0). The input's largest |x| bits:
+# each lane its own MAX in R1 / S1, then MAX of the two (an integer MAX: any order gives the same word). The base's tp_sat
+# (a lamp ABI service, wr_in_abi_tp_sat) stays for the lamps built before; this unit no longer calls it
+TAPE_SIMD = True
+TS_CONST = ("nin", "in", "gd", "nsat", "sat", "k27", "k9", "two", "magic", "im")
+TY = {"y": "F0", "yy": "F2", "sum": "F9"}       # the scalar pass's (TS's stage temporaries: free there; R12 is the walk's)
+
+
+@functools.cache
+def _tape_sat2_ops() -> list:
+    """_tape_sat_ops for a lane pair: its moves two words on, the curve's y through I3 (LBUF), no AUTO sum (the pass after)"""
+    out = []
+    for o in _tape_sat_ops()[:-4]:              # (the last four: y^2 and its sum through I3)
+        if o[0] == "mov" and o[1] in ("ld", "st"):
+            ir = {"I0": "I0", "I1": "I2", "I2": "I3"}[o[4]]   # (pair(): I1 only broadcasts; the buffer's store through I2)
+            o = (o[0], o[1] + "2", o[2], o[3], ir)
+        out.append(o)
+    assert [o[1] for o in out if o[0] == "mov"] == ["ld2", "st2", "st2"], out
+    return out
+
+
+@functools.cache
+def _tape_copy_ops() -> list:
+    """the scalar pass's sample: y from LBUF (I0) to the ring (I2), sum += y^2"""
+    v = TY
+    return [("mov", "ld", (v["y"],), (), "I0"),
+            ("mov", "st", (), (v["y"],), "I2"),
+            ("mul", "*", (v["yy"],), (v["y"], v["y"]), None),
+            ("alu", "+", (v["sum"],), (v["sum"], v["yy"]), None)]
+
+
+def _tp_sat_body(p: Prog):
+    """the base's tp_sat (a lamp ABI service): R11 samples of _tape_sat_ops (loop_r: a hardware loop's 48-bit body
+    overfills inserts.asm's L2 span)"""
+    return lambda: p.loop_r(11, None, lambda: MS.emit(p, _tape_sat_ops(), chain=False), one=11)
+
+
+def _tape_sat_simd(p: Prog) -> None:
+    """stage 1 (TAPE_SIMD): I0 / I1 the buffer, I2 the ring's first write place, R11 / C['thr'] the words before its end"""
+    v = {k: _rn(r) for k, r in TS.items()}
+    _tape_sat_setup(p)
+    p.ld(12, C["buf"])
+    p.seti(2, 12)                                # the buffer's store (I2 the ring's again for the pass after)
+    p.iconst(12, LBUF)
+    p.seti(3, 12)
+    p.iconst(11, D.BLOCK // 2)                   # (the loop's count: both lanes hold it, as the run of each lane reads it)
+    keep = tuple(v[k] for k in TS_CONST) + (11,)
+    p.dup(*keep)
+    p.pair(lambda: p.loop_hw(None, lambda: MS.emit(p, _tape_sat2_ops(), chain=False), cnt=11), keep=keep)
+    p.e(f"R12 = S{v['im']};")                    # PEy's largest |x| bits
+    if p.run:
+        p.r[12] = p.s[v["im"]]
+    p.iop(v["im"], v["im"], "MAX", 12)
+    t = {k: _rn(r) for k, r in TY.items()}
+    p.iconst(12, LBUF)
+    p.seti(0, 12)
+    p.ld(0, C["s5"])                             # the ring's first write place again, wp + 1
+    p.iconst(12, 1)
+    p.iop(0, 12, "+", 0)
+    p.iconst(12, D.TP_RING - 1)
+    p.iop(0, 0, "AND", 12)
+    p.lsh(2, 0, 2)
+    p.ld(12, C["rb"])
+    p.iop(2, 12, "+", 2)
+    p.seti(2, 2)
+    p.fconst(t["sum"], 0.0)
+    p.ld(11, C["thr"])
+    p.loop_hw(None, lambda: MS.emit(p, _tape_copy_ops(), chain=False), cnt=11)
+    p.ld(0, C["thr"])
+    p.iconst(12, D.BLOCK)
+    p.iop(11, 12, "-", 0)
+
+    def wrapped():
+        p.ld(2, C["rb"])
+        p.seti(2, 2)
+        p.loop_hw(None, lambda: MS.emit(p, _tape_copy_ops(), chain=False), cnt=11)
+    p.ifz(11, "NE", wrapped)
+    p.st(C["k"], t["sum"])
+
+
 def _tape_sat_setup(p: Prog) -> None:
     """stage 1's block values in TS's registers, R1 (the largest |x|'s bits) 0"""
     v = {k: _rn(r) for k, r in TS.items()}
@@ -1801,7 +1894,7 @@ def _tape_read_mf(p: Prog) -> None:
     p.lsh(v["wp"], v["wp"], 2)
     p.ld(v["ring"], C["rb"])
     p.iconst(v["mask"], 4 * (D.TP_RING - 1))
-    p.loop_r(11, D.BLOCK, lambda: MS.emit(p, _tape_read_ops(), chain=False), one=11)
+    hw(p, D.BLOCK, lambda: MS.emit(p, _tape_read_ops(), chain=False))
     p.st(C["d"], v["d"])
     p.st(C["s0"], v["lp"])
     p.st(C["s4"], v["seed"])
@@ -1994,7 +2087,7 @@ def fold(p: Prog) -> None:
         p.fop(3, 3, "*", 1)
         p.fop(3, 0, "+", 3)
         p.stpost(1, 3)
-    p.loop_r(11, D.BLOCK, one)
+    hw(p, D.BLOCK, one)
     auto_post(p)
 
 
@@ -2067,7 +2160,7 @@ def harm(p: Prog) -> None:
         p.fop(3, 3, "*", 1)
         p.fop(3, 0, "+", 3)
         p.stpost(1, 3)
-    p.loop_r(11, D.BLOCK, one)
+    hw(p, D.BLOCK, one)
     auto_post(p)
 
 
@@ -2163,7 +2256,7 @@ def sub(p: Prog) -> None:
         p.fop(3, 3, "*", 1)
         p.fop(3, 0, "+", 3)
         p.stpost(1, 3)
-    p.loop_r(11, D.BLOCK, one)
+    hw(p, D.BLOCK, one)
 
 
 def ring(p: Prog) -> None:
@@ -2218,7 +2311,7 @@ def ring(p: Prog) -> None:
         p.fop(3, 3, "*", 1)
         p.fop(3, 5, "+", 3)
         p.stpost(1, 3)
-    p.loop_r(11, D.BLOCK, one)
+    hw(p, D.BLOCK, one)
     p.st(C["s0"], 8)
 
 
@@ -2643,28 +2736,47 @@ def gater(p: Prog) -> None:
         p.fop(1, 0, "+", 1)
         p.stpost(1, 1)
         p.iop(8, 8, "+", 9)
-    p.loop_r(11, D.BLOCK, one)
+    hw(p, D.BLOCK, one)
     p.st(C["s0"], 8)
     p.st(C["s1"], 5)
 
 
+def hw(p: Prog, n: int | None, body, cnt: int = 11) -> None:
+    """(2026-12-26, abcfast) BODY N times in a hardware loop (Prog.loop_hw, the firmware's own form: no counter, no jump;
+    the DN2 pays no branch an iteration), its count in R11 (the loops' counter here; loop_r's). BODY straight-line. Only in
+    inserts.asm (prefix "in": reached by a JUMP in the voice chain's hand-on, as a2f.asm and FILTER 2, which loop the same
+    way); the shared helpers emitted into another pass (the post pass, inside stock's FX sends call, whose LCNTR use is not
+    known) keep loop_r there (ONE R11 itself: a BODY may keep R12 across its runs, as the unpack's mask; the model's
+    Prog runs either the same). N None: the count is in R<CNT> already (not 0); after a hardware loop R<CNT> keeps it,
+    after loop_r it is 0: no caller reads it after the loop. The units of the swaps (prefix "in" too) loop this way from
+    2026-12-26 (abcfast, C): their sample loops' msched bodies are straight-line"""
+    if p.prefix == "in":
+        p.loop_hw(n, body, cnt=cnt)
+    else:
+        p.loop_r(cnt, n, body, one=cnt)
+
+
 def track(p: Prog) -> None:
-    """voice slot C['t']: the track it plays (design.ROUTE), that track's bytes, then its insert"""
-    p.ld(0, C["t"])
-    p.lsh(1, 0, -1)
-    p.lsh(1, 1, 2)
-    p.iconst(12, D.ROUTE)
-    p.iop(2, 12, "+", 1)
-    p.seti(4, 2)
-    p.ldi(3, 0, 4)                               # the slot pair's word: even slot low half, odd high
-    p.iconst(12, 1)
-    p.iop(1, 0, "AND", 12)
-    p.ifz(1, "NE", lambda: p.lsh(3, 3, -16))
-    p.iconst(12, 0xFFFF)
-    p.iop(3, 3, "AND", 12)
-    p.st(C["tr"], 3)
-    p.ld(1, C["j"])                              # (2026-11-29, swap-fast) the slot's first record: its block to L1
-    p.ifz(1, "EQ", lambda: block_in(p))
+    """voice slot C['t']: the track it plays (design.ROUTE), that track's bytes, then its insert. 2026-12-26 (abcfast): the
+    track is looked up at the slot's first record only (C['tr'] holds it for the other three: nothing in the walk writes
+    it), about 13 instructions a record fewer"""
+    def first():
+        p.ld(0, C["t"])
+        p.lsh(1, 0, -1)
+        p.lsh(1, 1, 2)
+        p.iconst(12, D.ROUTE)
+        p.iop(2, 12, "+", 1)
+        p.seti(4, 2)
+        p.ldi(3, 0, 4)                           # the slot pair's word: even slot low half, odd high
+        p.iconst(12, 1)
+        p.iop(1, 0, "AND", 12)
+        p.ifz(1, "NE", lambda: p.lsh(3, 3, -16))
+        p.iconst(12, 0xFFFF)
+        p.iop(3, 3, "AND", 12)
+        p.st(C["tr"], 3)
+        block_in(p)                              # (2026-11-29, swap-fast) the slot's first record: its block (paragain)
+    p.ld(1, C["j"])
+    p.ifz(1, "EQ", first)
     record(p, C)
     para_off(p, C)
 
@@ -2685,9 +2797,7 @@ def track(p: Prog) -> None:
         p.iop(2, 12, "+", 1)
         p.seti(4, 2)
         p.ldi(3, 0, 4)
-        p.ld(1, C["lb"])                         # (2026-11-29, swap-fast) the slot's block in L1
-        p.ifz(1, "NE", lambda: p.iconst(3, LBUF))
-        p.st(C["buf"], 3)
+        p.st(C["buf"], 3)                        # (2026-12-26: in place, no LBUF copy)
         call_one(p, lambda: p.jump("", ONE))
     _is_built(p, run, lambda: forget(p))         # (2026-11-14) not run: it starts fresh when it runs again
 
@@ -2753,12 +2863,18 @@ def _or_buf(p: Prog) -> None:
     p.seti(0, 2)
     p.iconst(3, 0)
     p.iconst(4, -1)
+    p.ldpost(1, 0)                               # (2026-12-26, abcfast) word 0; then each load rides on a compute
 
-    def one():
-        p.ldpost(1, 0)
+    def two(last: bool = False):                 # R1 holds word 2k: OR, AND it and word 2k + 1 (R2)
         p.iop(3, 3, "OR", 1)
+        p.ldpost(2, 0)
         p.iop(4, 4, "AND", 1)
-    p.loop_r(11, D.BLOCK, one)
+        p.iop(3, 3, "OR", 2)
+        if not last:
+            p.ldpost(1, 0)                       # word 2k + 2 (none after the last pair: no read past the block)
+        p.iop(4, 4, "AND", 2)
+    hw(p, D.BLOCK // 2 - 1, two)
+    two(True)
 
 
 def _zero_class(p: Prog) -> None:
@@ -2800,7 +2916,7 @@ def quiet(p: Prog, gated) -> None:
         p.ld(2, C["buf"])
         p.seti(0, 2)
         p.iconst(1, 0)
-        p.loop_r(11, D.BLOCK, lambda: p.stpost(0, 1))
+        hw(p, D.BLOCK // 2, lambda: (p.stpost(0, 1), p.stpost(0, 1)))
     p.ifz(2, "EQ", gated, skip)
 
 
@@ -2939,7 +3055,7 @@ def _ramp(p: Prog, buf_at: int) -> None:
         p.ldpost(2, 0)
         p.fop(2, 2, "+", 0)
         p.stpost(1, 2)
-    p.loop_r(11, D.BLOCK, one)
+    hw(p, D.BLOCK, one)
 
 
 def one(p: Prog) -> None:
@@ -3317,15 +3433,15 @@ def values(p: Prog, C: dict) -> None:
     p.seti(4, 2)
     p.iconst(2, C["p0"])
     p.seti(1, 2)
+    p.iconst(9, 0)                               # (2026-12-26, abcfast) the constants once, a hardware loop
+    p.fconst(2, 1 / 127)
 
     def one():
         p.ldpost(8, 4)
-        p.iconst(9, 0)
         p.float_(8, 8, 9)
-        p.fconst(9, 1 / 127)
-        p.fop(8, 8, "*", 9)
+        p.fop(8, 8, "*", 2)
         p.stpost(1, 8)
-    p.loop_r(11, 7, one)
+    hw(p, 7, one)
 
 
 def unpack(p: Prog, C: dict) -> None:
@@ -3334,22 +3450,21 @@ def unpack(p: Prog, C: dict) -> None:
     both areas' (area 2's counting 0 without its magic). Clobbers R0-R3, R5, R6, R8, R11, R12, I0, I4"""
     def group():
         p.iconst(3, 0)                           # X: the words' top nibbles
+        p.iconst(12, 0x7F)                       # (2026-12-26, abcfast) the mask once, a hardware loop
 
         def word():
             p.ldpost(0, 4)
             for sh in (0, 7, 14, 21):
                 p.lsh(1, 0, -sh) if sh else p.ipass(1, 0)
-                p.iconst(12, 0x7F)
                 p.iop(1, 1, "AND", 12)
                 p.stpost(0, 1)
             p.lsh(3, 3, -4)
             p.lsh(1, 0, -28)
             p.lsh(1, 1, 24)
             p.iop(3, 3, "OR", 1)
-        p.loop_r(11, 7, word, one=2)
+        hw(p, 7, word)
         for sh in (0, 7, 14, 21):
             p.lsh(1, 3, -sh) if sh else p.ipass(1, 3)
-            p.iconst(12, 0x7F)
             p.iop(1, 1, "AND", 12)
             p.stpost(0, 1)
 
@@ -3392,7 +3507,7 @@ def set_flags(p: Prog) -> None:
     p.iconst(1, PRE_TAB)                         # (2026-11-29, swap-fast) PRE_TAB[t]: track t has a record the pre
     p.seti(1, 1)                                 # pass runs (block_in: its slots' blocks go to L1)
     p.iconst(0, 0)
-    p.loop_r(11, D.TRACKS, lambda: p.stpost(1, 0))
+    hw(p, D.TRACKS // 2, lambda: (p.stpost(1, 0), p.stpost(1, 0)))
     p.iconst(1, TABLE)
     p.seti(4, 1)
     for r in (5, 6, 7):
@@ -3413,8 +3528,14 @@ def set_flags(p: Prog) -> None:
     def rec():
         p.ldi(3, 0, 4)
         type_of(p, 0, 3)                         # (2026-12-12: FILT's field 0 = 16)
+        p.iconst(12, MASK_TOP)                   # (2026-12-26, abcfast) R3: the type's bit (in_types' bit), once
+        p.iop(8, 0, "MIN", 12)
+        p.iconst(3, 1)
+        p.float_(3, 3, 8)
+        p.trunc(3, 3)
         for r, group in ((5, D.BUILT), (6, D.POST), (7, D.BUS)):
-            in_types(p, 4, 0, 8, group)
+            p.iconst(12, sum(1 << t for t in group))
+            p.iop(4, 3, "AND", 12)
             p.ifz(4, "NE", (lambda: pre_mark()) if r == 5 else (lambda r=r: p.iconst(r, 1)))
         p.geti(1, 4)
         p.iconst(12, 4 * D.FIELDS)
@@ -3437,7 +3558,7 @@ def set_flags(p: Prog) -> None:
         p.iconst(12, 4 * D.FIELDS * D.SLOTS)
         p.iop(1, 12, "+", 1)
         p.seti(4, 1)
-    p.loop_r(11, D.TRACKS, trk, one=12)
+    hw(p, D.TRACKS, trk)
     p.ifz(3, "NE", lambda: p.iconst(3, 1))
     p.st(D.FLAGS + 12, 3)
 
@@ -3472,19 +3593,14 @@ def _walk(p: Prog) -> None:
     _tracks(p, each, D.RECORDS)
 
 
-def _copy32(p: Prog) -> None:
-    """32 words from I0 to I1 (post-modify). Clobbers R0, R11, I0, I1"""
-    def one():
-        p.ldpost(0, 0)
-        p.stpost(1, 0)
-    p.loop_r(11, D.BLOCK, one)
-
-
 def block_in(p: Prog) -> None:
     """2026-11-29 (swap-fast): voice slot C['t'], playing track C['tr'] (track(), at the slot's first record): when that
-    track has a record the pre pass runs (PRE_TAB), the slot's DDR block into LBUF, C['lb'] 1, C['ddr'] the DDR buffer;
-    else C['lb'] 0. (2026-12-22) A PARA chord's leader: the block times paragain's gain in (1 / sqrt(n)). Clobbers
-    R0-R6, R8, R9, R11-R13, I0, I1, I4"""
+    track has a record the pre pass runs (PRE_TAB), C['lb'] 1, C['ddr'] the slot's buffer; else C['lb'] 0. (2026-12-22) A
+    PARA chord's leader: the block times paragain's gain in (1 / sqrt(n)). 2026-12-26 (abcfast): the inserts work on the
+    slot's buffer in place, no copy to LBUF and back. On the DN2 the buffers are in L1 already (trackbuf.asm, since
+    2026-11-10; the runner keeps them in DDR, which is what swap-fast's copy saved there): the copy was 256 instructions a
+    voice slot for nothing. The same words through the same operations: bit for bit. Clobbers R0-R6, R8, R9, R11-R13, I0,
+    I1, I4"""
     p.iconst(2, 0)
     p.st(C["lb"], 2)
     p.ld(3, C["tr"])
@@ -3505,9 +3621,8 @@ def block_in(p: Prog) -> None:
             p.ldi(3, 0, 4)
             p.st(C["ddr"], 3)
             p.seti(0, 3)
-            p.iconst(2, LBUF)
-            p.seti(1, 2)
-            PG.copy_in(p, C["t"], lambda: _copy32(p))   # (2026-12-22) a PARA chord's level into the inserts: paragain
+            p.seti(1, 3)                         # (2026-12-26) in place
+            PG.copy_in(p, C["t"], lambda: None)  # (2026-12-22) a PARA chord's level into the inserts: paragain
             p.iconst(2, 1)
             p.st(C["lb"], 2)
         p.ifz(1, "NE", copy)
@@ -3516,13 +3631,13 @@ def block_in(p: Prog) -> None:
 
 
 def block_out(p: Prog) -> None:
-    """the slot's block back from LBUF to its DDR buffer, when block_in copied it. Clobbers R0, R1, R2, R11, I0, I1"""
+    """a PARA chord leader's gain back out (paragain), in place on the slot's buffer, when block_in took it. Clobbers R0,
+    R1, R2, R11, I0, I1"""
     def back():
-        p.iconst(2, LBUF)
-        p.seti(0, 2)
         p.ld(2, C["ddr"])
+        p.seti(0, 2)
         p.seti(1, 2)
-        PG.copy_out(p, lambda: _copy32(p))       # (2026-12-22) and its gain back out (paragain)
+        PG.copy_out(p, lambda: None)             # (2026-12-22) its gain back out (paragain)
     p.ld(1, C["lb"])
     p.ifz(1, "NE", back)
 
@@ -3579,6 +3694,10 @@ def program(next_sw: int, prefix: str = "in") -> str:
     p.jump_abs("", next_sw, "ping.asm's wr_ping (it returns to the stock chain)")
     if D.BYP_EMIT:
         bypass(p)
+    if TAPE_SIMD and "tp_sat" not in p.subs:     # (2026-12-26, abcfast) no unit of this build calls it (TAPE's stage 1 is
+        p.subs["tp_sat"] = _tp_sat_body(p)       # its own, TAPE_SIMD): the lamps built before still do
+        p.sub_callers.setdefault("tp_sat", set()).add(p.cur_span)
+        p.sub_bias.setdefault("tp_sat", [dict(p.ibias)])
     p.emit_subs()
     genie_table(p)                               # (2.0 stage 3) after the code: every jump to it is absolute
     p.raw(".wr_ins..end:")

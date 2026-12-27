@@ -134,6 +134,8 @@ class After:
                 self.uc.reg_write(UC_M68K_REG_SR, sr)
 
 
+MONOMACHINE = 6                                         # its machine type (dnfw.mnm.machines MONO_TYPE)
+
 def table_read(after, sym, key, param):
     """-> `ext_val[key][param]` out of memory, or None.
 
@@ -173,6 +175,8 @@ def main() -> int:
     p.add_argument("--machine-type", type=int, action="append", default=[],
                    help="after the engine, SAVE and LOAD a sound with this machine type "
                         "(sound+0xDE, stored+244); repeatable")
+    p.add_argument("--machine-as-mono", type=int, action="append", default=[],
+                   help="a machine type LOAD turns into MONOMACHINE (dn2mk2's own, csrc/wishes/mk2.c); repeatable")
     p.add_argument("--machine-max", type=int, default=4,
                    help="the highest machine type the build's LOAD keeps (4 stock, 5 waverider)")
     p.add_argument("--filter-type", type=int, action="append", default=[],
@@ -395,6 +399,8 @@ def main() -> int:
         got = bytes(after.uc.mem_read(back + MACHINE_TYPE, 1))[0]
         values_same = (bytes(after.uc.mem_read(back + 20, 202)) == bytes(s[20:222]))
         want = v if 0 <= v <= args.machine_max else 0
+        if v in args.machine_as_mono and v <= args.machine_max:
+            want = MONOMACHINE                              # (2026-12-26, csrc/wishes/mk2.c: dn2mk2's, converted as it loads)
         ok = on_disk == v and got == want
         print(f"  {'ok  ' if ok else 'FAIL'}  machine type {v}: saved {on_disk}, loaded {got} "
               f"(want {want}); value array {'kept' if values_same else 'changed'} by the round trip")

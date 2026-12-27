@@ -14,6 +14,7 @@
  *
  * Screen rows count from the top here (row r = canvas y 63 - r), as in RIFT's code. */
 #include "wr_gen.h"
+#include "../sampler/detents.h"
 #include "../knobs/knob.h"
 
 #ifndef RP_HOST                                         /* (test/rift_page_host.c gives its own) */
@@ -306,8 +307,7 @@ static int choice_word(int top, int n, int o)           /* the coarse value in t
 int rift_quant(const u8 *s, int old, int value, u32 id)
 {
     static const u8 oct[5] = {0, 32, 64, 96, 127};
-    static int acc D_ = 0;
-    static u32 acc_at D_ = 0, acc_id D_ = 0;
+    static struct detents count D_ = {0, 0, 0};
     int g = rp_of((signed char)s[0xDE]), j = 0;
     const u8 *d = rp_desc;
     if (g < 0)
@@ -327,17 +327,8 @@ int rift_quant(const u8 *s, int old, int value, u32 id)
         if (!smp_click && !func && (dir > 8 || dir < -8))                       /* a jump: the choice it lands in */
             return choice_word(top, n, opt_of(knob_of(top, value >> 8), n)) << 8;
         dir = dir > 0 ? 1 : -1;
-        if (!smp_click && !func) {
-            u32 now = FRAMES_NOW;
-            if (now - acc_at > 3000u || (acc > 0) != (dir > 0) || acc_id != id)         /* 2 s, or a turn back */
-                acc = 0;
-            acc_at = now;
-            acc_id = id;
-            acc += dir;
-            if (acc > -DETENTS && acc < DETENTS)
-                return old;                             /* not yet: the choice stays */
-            acc = 0;
-        }
+        if (!smp_click && !func && !smp_detents(&count, dir, id, DETENTS))
+            return old;                                 /* not yet: the choice stays */
         int c = opt_of(knob_of(top, o), n) + dir;
         return choice_word(top, n, c < 0 ? 0 : c > n - 1 ? n - 1 : c) << 8;
     }

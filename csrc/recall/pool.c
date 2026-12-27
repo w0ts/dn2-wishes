@@ -7,6 +7,7 @@
  * Runs in the UI pass, from pools.c apply(): nothing is moving in the pool. */
 #include "recall.h"
 #include "../sampler/banks.h"
+#include "../sampler/frame.h"
 
 extern u8 *smp_pl_dirp(void), *smp_pl_metap(void), *smp_pl_areap(void), *smp_pl_bankp(int b);
 extern u32 smp_pl_slot_sum(int k), smp_pl_list_sum(int k, const u8 *e), smp_pl_expect(int k, const u8 *e);
@@ -231,7 +232,7 @@ static int put_slot(const struct trc_stage *o, struct work *w, u32 g, const u8 *
         put(o, w, g, q, e, sum);
         return 1;
     }
-    bytes = le32(e + 4) * (e[12] ? 2u : 4u);
+    bytes = le32(e + 4) * FRAME_BYTES(e[12]);
     if (w->lib[g] != NONE && (G_BANK(g) || G_SLOT(g) < REC_FIRST) && le32(e + 4) < REC_OFFSET / 4u
         && DATA_OFFSET + bytes <= REC_OFFSET) {
         put_le32(e, SMP_POOL_DDR + DATA_OFFSET);    /* any place: its frames are not there, the loader finds that and */

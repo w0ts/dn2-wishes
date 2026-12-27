@@ -23,7 +23,8 @@ T = importlib.import_module("test_inserts")
 # never to the sample loops this test holds them to (it failed on combined-67 for that word alone); the TAPE_MF test
 # below compares the alerts block by block; C['y0'] too: the held loops' dead per-sample store, which the msched loops
 # (FOLD_MF) leave out (every reader of the word writes it first)
-SCRATCH = {P.C["k"], P.C["thr"], P.C["y0"], G.CLIPTRK}
+SCRATCH = {P.C["k"], P.C["thr"], P.C["y0"], G.CLIPTRK} | set(range(P.LBUF, P.LBUF + 4 * D.BLOCK, 4))   # (2026-12-26:
+# LBUF, TAPE_SIMD stage 1's y on their way to the ring)
 
 
 def _script(blocks: int, seed: int):

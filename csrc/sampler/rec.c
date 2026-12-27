@@ -25,12 +25,14 @@
  */
 #include "../mtdata/services.h"                  /* USED IN's state (2026-12-10, ident.c) */
 #include "wr_gen.h"
+#include "detents.h"
 
 typedef unsigned int u32;
 typedef unsigned short u16;
 typedef unsigned char u8;
 #include "../wishes/wish.h"                     /* 1.0.1: WT_VOICES_WAS, the VOICES kept (vc_was) */
 #include "banks.h"                             /* v0.65: global slots, the banks */
+#include "frame.h"
 /* v0.78: the VOICE SETUP page's own calls (VoiceMenuView 0x400282c6): the pattern's VoiceConfig,
  * a track's VOICES (0 DYN, n locked) and its setter (clamped to the free voices, then notified) */
 #define VC_UI ((u32 (*)(void))0x4018AC5Au)          /* 1.11 0x4018a97a (port_os112: moved) */
@@ -658,6 +660,8 @@ void rec_poll(void)
 {
     extern void boot_rec_take(void);            /* v0.81: the power-on restore's record (jump.c) */
     boot_rec_take();
+    extern void mk2_poll(void);                 /* 2026-12-26: a dn2mk2 project's window (mk2.c); before the two below write */
+    mk2_poll();
     extern void tn_poll(void);                  /* v0.61: the project's tuning (tune.c) */
     tn_poll();
     extern void pf_poll(void);                  /* v0.69: the project's PERFORM macros (perf.c) */
@@ -797,21 +801,11 @@ static int clamp(int v, int lo, int hi)
  * v0.26 (fmt.c smp_quant's CHOICE_DETENTS). A turn back, or a pause of 2 s, starts the
  * count again; a fast turn's item carries several detents and counts them all */
 #define REC_CHOICE_DETENTS 4
-static int rk_acc __attribute__((section(".data"))) = 0;
-static int rk_index __attribute__((section(".data"))) = 0;
-static u32 rk_at __attribute__((section(".data"))) = 0;
+static struct detents rk_count __attribute__((section(".data"))) = {0, 0, 0};
 
 static int rec_choice_step(int index, int delta)    /* -> the choices to move */
 {
-    u32 now = *(volatile u32 *)0x4058F8D4u;
-    if (rk_index != index || now - rk_at > 3000u || (rk_acc > 0 && delta < 0) || (rk_acc < 0 && delta > 0))
-        rk_acc = 0;
-    rk_index = index;
-    rk_at = now;
-    rk_acc += delta;
-    int n = rk_acc / REC_CHOICE_DETENTS;        /* (toward 0: the remainder kept) */
-    rk_acc -= n * REC_CHOICE_DETENTS;
-    return n;
+    return smp_detents(&rk_count, delta, (u32)index, REC_CHOICE_DETENTS);
 }
 
 /* a knob on the recorder's screen: INDEX 1..8 (A..H), DELTA detents */
@@ -908,18 +902,12 @@ static int closes(u32 code)
  * record 244, through the knob's own path (setValue: undo, the kit, the frame all see it), a
  * buffer per four detents as every choice knob (the owner, v0.26). BUF n is the value
  * ceil(n x span / 8) of the record's range, the first value rt_buf_value reads as n */
-static int bt_acc __attribute__((section(".data"))) = 0;
-static u32 bt_at __attribute__((section(".data"))) = 0;
+static struct detents bt_count __attribute__((section(".data"))) = {0, 0, 0};
 static void buf_turn(int delta)
 {
     extern u32 rt_buf_of(u32 t);
-    u32 t = UI_TRACK_B, now = *(volatile u32 *)0x4058F8D4u;     /* rectrig.c's FRAMES */
-    if (now - bt_at > 3000u || (bt_acc > 0 && delta < 0) || (bt_acc < 0 && delta > 0))
-        bt_acc = 0;
-    bt_at = now;
-    bt_acc += delta;
-    int n = bt_acc / 4;
-    bt_acc -= n * 4;
+    u32 t = UI_TRACK_B;
+    int n = smp_detents(&bt_count, delta, 0, REC_CHOICE_DETENTS);
     if (!n || t > 15u || !KIT)
         return;
     int b = (int)rt_buf_of(t) + n;
@@ -1067,9 +1055,12 @@ void vc_set_track_voices(u32 t, int n)
 /* v0.78: the machine types a track starts on one voice when it is switched to from any other kind
  * (owner: PERC and the Monomachine machines; 2026-11-29, SLICE). Its own function so the gate's step
  * "voices1" can ask the compiled rule for every type */
+/* 2.1 (the User, 2026-12-26): the types from one list, dnfw.mnm.machines ONE_VOICE_TYPES (wr_gen.h vc_one_voice_type):
+ * MACHINEDRUM, SLICE, MONOMACHINE, FM+ and the DRUM, TB-303, PLAITS, SOPHIE and DRONE engines. Until 2.1 it asked
+ * mnm_index, which answers every reserved place (RIFT's machines, TRX-SD) and wide type too */
 int vc_one_voice(int ty)
 {
-    return ty == 5 || ty == 13 || (ty >= 4 && mnm_index(ty - 4) >= 0);
+    return vc_one_voice_type(ty);
 }
 
 /* 1.0.1: track T's VOICES kept when the rule set it to 1 (its sound's field WT_VOICES_WAS: the track, the VOICES):
@@ -1611,6 +1602,13 @@ static void fb_preview(int slot)
         u32 fr = smp_slot_frames(s, &i16);
         if (!i16)
             return;                             /* the preview reads int16 (a float32 slot: none) */
+#if STEREO
+        extern int smp_slot_st(int k), smp_st_preview(int k, u32 s0, u32 e, int loop);
+        if (smp_slot_st(s)) {                   /* stereo: its mono mix, by the +DRIVE preview's way (link.c) */
+            fb_pv = smp_st_preview(s, 0, fr < FB_PV_FRAMES ? fr : FB_PV_FRAMES, 0) == 0 ? 2 : 0;
+            return;
+        }
+#endif
         smp_command(CMD_PREVIEW, (u32)s, 0, fr < FB_PV_FRAMES ? fr : FB_PV_FRAMES, 0);
         fb_pv = 1;
     } else if (smp_fb_store == 1 && smp_lib_preview(slot) == 0) {
@@ -2451,14 +2449,17 @@ u32 smp_ui_pop(void *queue)                   /* -> the item, in d0 as the stock
             return (u32)it;
         }
     }
-    if (!rec_overlay) {                         /* 2026-12-01: MACROS, FUNC + [FLTR] twice and its arrows (csrc/macros) */
+    /* 2026-12-25 (the User: "sample browser got unresponsive. up/down is not working"): the browser covers the screen, so the
+     * page or popup it was opened over takes nothing until it closes (FX 1/3 stepped to 2/3 under it on DOWN) */
+    int pages = !rec_overlay && !smp_fb_open;
+    if (pages) {                                /* 2026-12-01: MACROS, FUNC + [FLTR] twice and its arrows (csrc/macros) */
         extern int mac_pop(const u8 *it);
         if (mac_pop(it)) {
             it[0] = IT_DROP;
             return (u32)it;
         }
     }
-    if (!rec_overlay && it[0] == IT_KEY && (code == K_ENC_A + 4 || code == K_ENC_A + 5)) {
+    if (pages && it[0] == IT_KEY && (code == K_ENC_A + 4 || code == K_ENC_A + 5)) {
         /* v0.50: E or F pushed with a trig held on TRIG page 2 clears SLD / SLEN (slide.c); its
          * release goes with it */
         extern int sl_knob_push(u32 index);
@@ -2474,42 +2475,42 @@ u32 smp_ui_pop(void *queue)                   /* -> the item, in d0 as the stock
             return (u32)it;
         }
     }
-    if (!rec_overlay) {                         /* 2026-11-20: H on stock's AMP page, a drum machine: AMP ON/OFF, not VOL */
+    if (pages) {                                /* 2026-11-20: H on stock's AMP page, a drum machine: AMP ON/OFF, not VOL */
         extern int as_pop(const u8 *it);        /* (csrc/msel/ampsw.c; before the routes popups: no VOL popup there) */
         if (as_pop(it)) {
             it[0] = IT_DROP;
             return (u32)it;
         }
     }
-    if (!rec_overlay) {                         /* an LFO's DEST: its routes (csrc/matrix/dest_pop.c) */
+    if (pages) {                                /* an LFO's DEST: its routes (csrc/matrix/dest_pop.c) */
         extern int ldp_pop(u8 *it);
         if (ldp_pop(it)) {
             it[0] = IT_DROP;
             return (u32)it;
         }
     }
-    if (!rec_overlay) {                         /* 2026-11-28: FX 1/3's A..C held 0.5 s, the swaps' list (csrc/fxswap) */
+    if (pages) {                                /* 2026-11-28: FX 1/3's A..C held 0.5 s, the swaps' list (csrc/fxswap) */
         extern int fxs_pop(const u8 *it);
         if (fxs_pop(it)) {
             it[0] = IT_DROP;
             return (u32)it;
         }
     }
-    if (!rec_overlay) {                         /* FUNC + push: the routes into a knob (csrc/matrix/routes_pop.c) */
+    if (pages) {                                /* FUNC + push: the routes into a knob (csrc/matrix/routes_pop.c) */
         extern int mxp_pop(u8 *it);
         if (mxp_pop(it)) {
             it[0] = IT_DROP;
             return (u32)it;
         }
     }
-    if (!rec_overlay) {                         /* FUNC + turn G on the FLTR page: the filter type's list (csrc/msel) */
+    if (pages) {                                /* FUNC + turn G on the FLTR page: the filter type's list (csrc/msel) */
         extern int flt_pop(const u8 *it, u32 code, int down, int func_held);
         if (flt_pop(it, code, down, smp_func_held)) {
             it[0] = IT_DROP;
             return (u32)it;
         }
     }
-    if (!rec_overlay && it[0] == IT_KNOB) {     /* 2026-11-30 (the User): a list popup's turns, its knob's and
+    if (pages && it[0] == IT_KNOB) {            /* 2026-11-30 (the User): a list popup's turns, its knob's and
                                                  * LEVEL/DATA's, at stock's SETTINGS rate (popup.c wpop_turn) */
         extern int wpop_turn(unsigned code, int d);
         if (!pop_first && wpop_turn(code, (signed char)it[8])) {
@@ -2517,7 +2518,7 @@ u32 smp_ui_pop(void *queue)                   /* -> the item, in d0 as the stock
             return (u32)it;
         }
     }
-    if (!rec_overlay && pop_first && it[0] == IT_KNOB) {   /* 2026-11-11 (the User): "for first knob twist only
+    if (pages && pop_first && it[0] == IT_KNOB) {          /* 2026-11-11 (the User): "for first knob twist only
                                                          * open the popup"; 2026-11-30: all of its counts (the list
                                                          * moves at stock's rate from the next, popup.c wpop_turn) */
         extern int sl_page_up;                  /* (TRIG page 2's slides take E and F themselves) */
@@ -2526,7 +2527,7 @@ u32 smp_ui_pop(void *queue)                   /* -> the item, in d0 as the stock
             return (u32)it;
         }
     }
-    if (!rec_overlay) {                         /* the per-track inserts' page (csrc/inserts) */
+    if (pages) {                                /* the per-track inserts' page (csrc/inserts) */
         extern int ins_pop(u8 *it);
         extern int scope_pop(u8 *it);           /* the oscilloscope (csrc/scope) */
         extern int fxp_pop(u8 *it);             /* the send pages' second page (csrc/fxpage) */
@@ -2542,7 +2543,7 @@ u32 smp_ui_pop(void *queue)                   /* -> the item, in d0 as the stock
             return (u32)it;
         }
     }
-    if (!rec_overlay && it[0] == IT_KNOB) {     /* parameter slides: E and F on TRIG page 2 */
+    if (pages && it[0] == IT_KNOB) {            /* parameter slides: E and F on TRIG page 2 */
         extern int sl_knob(u32 index, int delta);
         if (sl_knob(code, (signed char)it[8])) {
             it[0] = IT_DROP;

@@ -3,8 +3,8 @@
 A unit refers to the base in two ways that the base may move from build to build:
   code   a JUMP or CALL to one of the base's routines (24-bit field: bytes 4, 5, 2 of the 48-bit instruction);
   block  a data word of one of the base's blocks (32-bit field: bytes 4, 5, 2, 3), DM(addr) or a register load.
-Each one is an entry of ABI_IMPORTS: code entries first, then blocks, numbered in the order of IMPORTS. The list is
-append-only in lamp_abi.json's "1.0" entry; what an entry means is frozen: a routine's contract (its registers in and
+Each one is an entry of IMPORTS, numbered in its order: 1.0's code entries, 1.0's blocks, then what each later version adds,
+code or block (LATER). A released lamp holds the numbers, so the list is append-only in lamp_abi.json's 1.x entries; what an entry means is frozen: a routine's contract (its registers in and
 out, what it touches), a block's fields (lamp_abi.json "blocks": the byte offsets lamps read or write, each with its
 size). The addresses are not: lamps.c fills them in at power-on from LD_IMPORTS (this build's `base_table`).
 
@@ -57,8 +57,8 @@ class Block:
     about: str
 
 
-# -- the list, in index order (code entries, then blocks). APPEND ONLY once 1.0 is released ------------------------------
-CODE = (                    # (2026-12-22, the shrink pass: no unit calls service 0, kept: the services are CODE[:8] in ABI_DSP order)
+# -- the list, in index order: 1.0's code entries, 1.0's blocks (both closed: 1.0 is released), then LATER, append-only ---
+CODE_10: tuple[Code, ...] = (                    # (2026-12-22, the shrink pass: no unit calls service 0, kept: the services are CODE[:8] in ABI_DSP order)
     Code("wr_in_abi_none", "inserts", "DSP service 0: none (returns)"),
     Code("wr_in_abi_exp2", "inserts", "DSP service: 2^x"),
     Code("wr_in_abi_fz_peak", "inserts", "DSP service: the fuzz's peak follower"),
@@ -97,7 +97,8 @@ CODE = (                    # (2026-12-22, the shrink pass: no unit calls servic
     Code("stock_delay", "", "stock 1.12's delay, entered as the bus called it (XDLY's way out to stock)", 0xB8482C),
 )
 
-BLOCKS = (
+
+BLOCKS_10: tuple[Block, ...] = (
     Block("stock112", 0x240000, 0x2C000, "stock 1.12's own words: ENGINE, the AMP levels, the engine's input block, the "
           "filter envelope's delays, the frame copy, triggers and note-offs, the frame image's FX routing (fixed while "
           "the base is stock 1.12)"),
@@ -128,8 +129,111 @@ BLOCKS = (
     Block("percl2", 0x200A4000, 0x6000, "PERC's L2 scratch from dnfw.waverider.dsp MNM_SCRATCH_L2: the diffusers' rings, "
           "the scratch words, the P-I tables (PIRS_TAB_L2)"),
     Block("side", 0x200ADB00, 0x800, "the slots' side blocks (dnfw.engines.drone.drone SIDE_L2)"),
-    Block("picurve", 0x200B5600, 0x800, "the P-I curve (dnfw.waverider.dsp PI_CURVE_L2)"),
+    Block("picurve", 0x200B8800, 0x800, "the P-I curve (dnfw.waverider.dsp PI_CURVE_L2)"),   # (2.1: 0x200B5600 until the dt2 lamp)
 )
+
+
+def _later() -> tuple[Code | Block, ...]:
+    """what 1.1 adds (2026-12-25), FILTER 2's unit's: with our voice chain the ANALOG models on two lanes at once (dnfw.filter2.analogs),
+    and with stereo samples too its right sides (dnfw.filter2.sides). A tree made with a switch off has not all of them: its lamp ABI
+    is 1.0 (lamp.abi)"""
+    from ..filter2 import sides
+    from ..voicechain import live as chain
+    if not chain.chain_on():
+        return ()
+    half = Code("wr_a2f_half", "a2f", "a2f.asm's models' one entry (FILTER 2's pairs)")
+    if not sides.on():
+        return (half,)
+    return (half,
+            Block("vcright", chain.BLOCKS, chain.END - chain.BLOCKS, "the voice chain's right sides' blocks, 128 B a voice (dnfw.voicechain.live BLOCKS)"),
+            Block("f2right", sides.DDR, sides.DDR_BYTES, "FILTER 2's right sides in DDR: histories, inputs, ANALOG states, the combs' "
+                  "delays (dnfw.filter2.sides DDR)"),
+            # 2026-12-25 (the User: 1.1 is not released, so it may still grow): SOPHIE's exp2 written out reads the table
+            Block(PERC_EXP2, _dsp().PERC_EXP2_DM, PERC_EXP2_BYTES, "PERC's exp2 table, its L1 copy: 513 f32, 2^x for "
+                  "x in -16..16, 1/16 apart (dnfw.waverider.dsp PERC_EXP2_DM, dnfw.perc.machines table_exp2)"),
+            # 2026-12-25 (claude/englamp step 1, docs/design/dsp-load/engines-lamp.md 3): two places 1.0's units already bind to
+            # with no import, out of sight of the check until import_scope: FILTER 2's L1 data, the sample pool's control words
+            # and the voice chain's L1 words. (The pool's TABLE_AREA, which u_mde reads from PERC's constant pool, is left out:
+            # naming it makes the pool-note rule refuse u_mde until dnfw.perc.cpool keeps that load immediate, a code change)
+            Block(F2_L1, _f2().L1B2_LO, _f2().L1B2_HI - _f2().L1B2_LO, "FILTER 2's L1 data in block 2: the slots' states (16 x "
+                  "48 B) and its other words (dnfw.filter2.design L1B2_LO .. L1B2_HI)"),
+            Block(POOL_CTL, _sm().POOL_DDR + _sm().TABLE_READY, _sm().REC_END - _sm().TABLE_READY, "the sample pool's "
+                  "control words in DDR, TABLE_READY to its end: READY, TAPE's page, the levels' want word, the slices, the "
+                  "preview table, the inserts' area 2 (dnfw.sampler.machines POOL_DDR + TABLE_READY .. + REC_END)"),
+            Block(VC_L1, chain.WORK, chain.L1_END - chain.WORK, "the voice chain's L1 words in block 2: the pairs' work, "
+                  "MASK (the voices with a right side), MATCH (dnfw.voicechain.live WORK .. L1_END)"),
+            *_dt2(), *_ins_lbuf())
+
+
+def _ins_lbuf() -> tuple[Block, ...]:
+    """(1.1, 2026-12-26, claude/abcfast; 1.1 is in no release yet) the insert pass's L1 block scratch LBUF: TAPE's saturation two
+    samples at a time (dnfw.inserts.program TAPE_SIMD) keeps its y there between its SIMD pass and the ring's copy (a SIMD store
+    reaches no DDR ring)"""
+    from ..inserts import program as INS
+    return (Block(INS_LBUF, INS.LBUF, 4 * INS.D.BLOCK, "the insert pass's L1 block scratch, 32 floats: TAPE's y between its "
+                  "two passes (dnfw.inserts.program LBUF)"),)
+
+
+def _dt2() -> tuple[Code | Block, ...]:
+    """(1.1, claude/englamp step 2, docs/design/dsp-load/engines-lamp.md 3) what the sample engines' unit (dnfw.sampler.dt2lamp)
+    names in the base: its way back to out_guard, and the foundation's words it shares with smp.asm and the ColdFire"""
+    from ..sampler import dt2lamp
+    if not dt2lamp.ENABLED:
+        return ()
+    d = _dsp()
+    from ..inserts import program as INS
+    from ..sampler import program as SP, stretch
+    return (Code(dt2lamp.BACK, "smp", "smp.asm: a sample voice's way back, to out_guard (the dt2 unit's last JUMP)"),
+            Block(SMP_VOICE, d.SMP_STATE_DM, 16 * SP.STATE_STRIDE, "the 16 sample voices' state, 128 B each (dnfw.sampler.program V; "
+                  "dnfw.waverider.dsp SMP_STATE_DM)"),
+            Block(SMP_SC, d.SMP_SCRATCH_DM, 0x100, "the sample machines' scratch words (dnfw.sampler.program SC_WORDS, Layout.C; "
+                  "dnfw.waverider.dsp SMP_SCRATCH_DM)"),
+            Block(SMP_DEC, d.SMP_DEC_DM, SP.RELATCH + 16 * 16 - d.SMP_DEC_DM, "the sample voices' decimators (16 x 48 B), the "
+                  "decimator's table and gain (DTAB), the taps line, then RELATCH (16 B a slot) (dnfw.waverider.dsp SMP_DEC_DM .. "
+                  "dnfw.sampler.program RELATCH)"),
+            Block(SMP_TAB, d.SMP_TABLES_DM, SP.POLY_BYTES, "the interpolator's polyphase rows in L1 block 3 (dnfw.sampler.program "
+                  "tables_bytes, dnfw.waverider.dsp SMP_TABLES_DM)"),
+            Block(PRE_TAB, INS.PRE_TAB, 0x40, "the inserts before the chain, a word a track (dnfw.inserts.program PRE_TAB): what "
+                  "keeps a voice mono (dnfw.sampler.stereo.allowed)"),
+            Block(ST_JOB, stretch.TEMPLATE, stretch.AT + stretch.ROOM - stretch.TEMPLATE, "STRETCH's search: its template, "
+                  "sums and JOB words in L2 (dnfw.sampler.stretch TEMPLATE .. AT + ROOM); the base clears JOB each block"),
+            Block(SMP_DIR, d.SMP_POOL_DDR, _sm().DATA_OFFSET, "the sample pool's directory page in DDR: its entries, the "
+                  "buffers' directory (dnfw.sampler.machines POOL_DDR .. + DATA_OFFSET)"))
+
+
+SMP_VOICE, SMP_SC, SMP_DEC, SMP_TAB, PRE_TAB, ST_JOB, SMP_DIR = (
+    "smpvoice", "smpsc", "smpdec", "smptab", "pretab", "stjob", "smpdir")        # (1.1) the dt2 unit's blocks
+
+
+PERC_EXP2 = "percexp2"                      # the block SOPHIE's written-out exp2 reads (dnfw.engines.sophie INLINE_EXP2)
+PERC_EXP2_BYTES = 513 * 4                   # dnfw.perc.machines EXP2_N words (test_imports holds it to the table)
+
+
+def _dsp():
+    from . import dsp
+    return dsp
+
+
+def _f2():
+    from ..filter2 import design
+    return design
+
+
+def _sm():
+    from ..sampler import machines
+    return machines
+
+
+F2_L1 = "f2l1"                              # (1.1) FILTER 2's L1 data (u_filter2's 0x31b000)
+POOL_CTL = "poolctl"                        # (1.1) the sample pool's control words (u_tape's TP_PG_DDR 0x8bfdff00)
+VC_L1 = "vcl1"                              # (1.1) the voice chain's L1 words (u_filter2's MASK 0x301c80)
+INS_LBUF = "inslbuf"                        # (1.1, abcfast) the inserts' L1 scratch LBUF (u_tape's 0x31a800)
+
+
+LATER = _later()
+IMPORTS: tuple[Code | Block, ...] = (*CODE_10, *BLOCKS_10, *LATER)
+CODE = tuple(x for x in IMPORTS if isinstance(x, Code))
+BLOCKS = tuple(x for x in IMPORTS if isinstance(x, Block))
 
 # where each block's anchor comes from (test_imports holds them equal where the module imports)
 ANCHOR_SRC = {
@@ -143,10 +247,17 @@ ANCHOR_SRC = {
     "plaitsbig": "dnfw.engines.plaits.plk:BIG_DDR", "fdn8ring": "dnfw.fdn8.program:RING",
     "f2ddr": "dnfw.filter2.design:DDR_LO",
     "busrings": "dnfw.inserts.design:FDN8_RING_DDR",
+    **({"vcright": "dnfw.voicechain.live:BLOCKS", "f2right": "dnfw.filter2.sides:DDR"} if "vcright" in {x.name for x in LATER} else {}),
+    **({PERC_EXP2: "dnfw.waverider.dsp:PERC_EXP2_DM"} if PERC_EXP2 in {x.name for x in LATER} else {}),
+    **({F2_L1: "dnfw.filter2.design:L1B2_LO", VC_L1: "dnfw.voicechain.live:WORK"} if F2_L1 in {x.name for x in LATER} else {}),
+    **({SMP_VOICE: "dnfw.waverider.dsp:SMP_STATE_DM", SMP_SC: "dnfw.waverider.dsp:SMP_SCRATCH_DM", SMP_DEC: "dnfw.waverider.dsp:SMP_DEC_DM",
+        SMP_TAB: "dnfw.waverider.dsp:SMP_TABLES_DM", PRE_TAB: "dnfw.inserts.program:PRE_TAB",
+        ST_JOB: "dnfw.sampler.stretch:TEMPLATE", SMP_DIR: "dnfw.waverider.dsp:SMP_POOL_DDR"} if SMP_VOICE in {x.name for x in LATER} else {}),
+    **({INS_LBUF: "dnfw.inserts.program:LBUF"} if INS_LBUF in {x.name for x in LATER} else {}),
 }
 
-NAMES = tuple(c.name for c in CODE) + tuple(b.name for b in BLOCKS)
-assert len(set(NAMES)) == len(NAMES) and len(NAMES) <= IDX_MAX
+NAMES = tuple(x.name for x in IMPORTS)
+assert len(set(NAMES)) == len(NAMES) and len(NAMES) <= IDX_MAX and all(b.extent for b in BLOCKS)
 
 
 def index(name: str) -> int:
@@ -154,11 +265,18 @@ def index(name: str) -> int:
 
 
 def is_block(i: int) -> bool:
-    return i >= len(CODE)
+    return isinstance(IMPORTS[i], Block)
 
 
 def block(i: int) -> Block:
-    return BLOCKS[i - len(CODE)]
+    b = IMPORTS[i]
+    assert isinstance(b, Block), b.name
+    return b
+
+
+def extents() -> list[int]:
+    """each import's bytes in index order, 0 for code: how lamps.c (LD_IMPORT_EXT) tells the two kinds apart"""
+    return [x.extent if isinstance(x, Block) else 0 for x in IMPORTS]
 
 
 def link(i: int, off: int = 0) -> int:
@@ -196,12 +314,12 @@ def code_address(c: Code) -> int:
 
 def anchor_table() -> list[int]:
     """the blocks' addresses only (code entries 0): what classifying a data literal needs, without the base's labels"""
-    return [0] * len(CODE) + [b.anchor for b in BLOCKS]
+    return [x.anchor if isinstance(x, Block) else 0 for x in IMPORTS]
 
 
 def base_table() -> list[int]:
     """this build's address of every import, in index order (lamps.c's LD_IMPORTS)"""
-    return [code_address(c) for c in CODE] + [b.anchor for b in BLOCKS]
+    return [x.anchor if isinstance(x, Block) else code_address(x) for x in IMPORTS]
 
 
 # -- a unit's references ----------------------------------------------------------------------------------------------
@@ -230,13 +348,12 @@ def _lit(s: str) -> int:
 def classify(v: int, code: bool, table: list[int]) -> tuple[int, int] | None:
     """literal V (CODE: a JUMP / CALL target) -> (import index, offset), or None: no import has it"""
     if code:
-        hit = [i for i, c in enumerate(CODE) if table[i] == v]
+        hit = [i for i, x in enumerate(IMPORTS) if isinstance(x, Code) and table[i] == v]
         return (hit[0], 0) if len(hit) == 1 else None
     if v in NOT_ADDRESSES:
         return None
-    for k, b in enumerate(BLOCKS):
-        i = len(CODE) + k
-        if table[i] <= v < table[i] + b.extent:
+    for i, x in enumerate(IMPORTS):
+        if isinstance(x, Block) and table[i] <= v < table[i] + x.extent:
             return i, v - table[i]
     return None
 
@@ -253,7 +370,7 @@ NOT_ADDRESSES = frozenset({0x200000, 0x20000000, 0x80000000})   # numbers the ge
                                                                  # bit), never an address
 # (span -> values) numbers a unit loads that fall inside a block: FDN8's LFO phase steps, the Machinedrum ROM's 0x266666.
 # A generator that changes one of them makes unit_refs refuse the unit until it is listed here again (or named an import)
-CONSTANTS = {"u_fdn8": frozenset({0x2E41D8, 0x27801F, 0x21BB10}), "u_mde": frozenset({0x266666}),
+CONSTANTS = {"u_fdn8": frozenset({0x2E41D8, 0x27801F, 0x21BB10}), "u_mde": frozenset({0x266666, 0x399999}),
              "u_plaits": frozenset({0x83C6B450})}           # (PLAITS' noise: x * 0x77520441 + 0x83c6b450)
 
 
@@ -263,10 +380,34 @@ def address_like(v: int) -> bool:
             or 0xB80000 <= v < 0xC00000)
 
 
+# (span -> values) base addresses a unit holds with no import, pinned for all of lamp ABI 1.1 (the User, 2026-12-25: a lamp
+# loads only on a base of its own ABI): a base that moves one fails test_imports. u_mde reads the pool's TABLE_AREA (the
+# Machinedrum tables' copy) from PERC's constant pool; an import would need dnfw.perc.cpool to keep that load immediate. u_mdr
+# reads 0x302000 (dsp.MD_DELAY_L1, the P-I lines) the same way: MD-E's own L1 area, whose size fits one place in lou.L1_POOL
+# (loader.md_areas asserts it), so the units name it outright
+PINNED = {"u_mde": frozenset({0x8BF60000}),                   # sampler.machines POOL_DDR + TABLE_AREA
+          "u_mdr": frozenset({0x302000})}                     # dsp.MD_DELAY_L1 = lou.L1_POOL[1][0]
+L1_B2 = (0x300000, 0x320000)                # L1 blocks 2 and 3 (block 1 ends at 0x2F0000; nothing is mapped between)
+L1_B3 = (0x380000, 0x3A0000)
+POOL_SPAN = (0x84000000, 0x9D000000)        # the sample pool in DDR (dnfw.sampler.machines POOL_DDR, + POOL_BYTES)
+
+
+def import_scope(v: int) -> bool:
+    """(2026-12-25, engines-lamp.md 3) a literal a unit may only hold through an import: address_like's regions, and L1 blocks 2
+    and 3 and the sample pool, which address_like leaves out (the PERC packer's rule, dnfw.perc.packing.is_address, stays
+    address_like: its output does not change). The area link window (reloc.AREA_LINK0 .., inside the pool's range) is a unit's
+    own areas' link values (area relocations), never a base address"""
+    from . import reloc
+    if reloc.AREA_LINK0 <= v < reloc.AREA_LINK0 + (reloc.AREA_MAX << 24):
+        return False
+    return address_like(v) or (v not in NOT_ADDRESSES and (L1_B2[0] <= v < L1_B2[1] or L1_B3[0] <= v < L1_B3[1]
+                                                          or POOL_SPAN[0] <= v < POOL_SPAN[1]))
+
+
 def unit_refs(span: str, table: list[int] | None = None, sharc_dir: pathlib.Path = SHARC) -> list[Ref]:
     """every reference of unit SPAN (u_<slug>) to the base, in code order. Refused (ImportError_): a JUMP / CALL out of the
     unit to an address no code import has; a DM / PM address or a register load of an address-like value
-    (address_like) outside the unit that no block holds; a reference whose instruction does not hold it in its field"""
+    (import_scope) outside the unit that no block holds; a reference whose instruction does not hold it in its field"""
     spec = json.loads((sharc_dir / f"{span}.json").read_text(encoding="utf-8"))
     return refs_of(spec, (sharc_dir / f"{span}.asm").read_text(encoding="utf-8"), span, table)
 
@@ -297,6 +438,9 @@ def refs_of(spec: dict, asm: str, span: str, table: list[int] | None = None) -> 
         if pool and "I6)" in t and classify(_lit(pool.group(1)), False, table) is not None:
             raise ImportError_(f"{span}: {ln.strip()!r}: a base address read from PERC's constant pool (dnfw.perc.cpool "
                                "keeps a unit's address loads immediate: generate it again)")
+        if pool and "I6)" in t and import_scope(_lit(pool.group(1))) and _lit(pool.group(1)) not in PINNED.get(span, ()):
+            raise ImportError_(f"{span}: {ln.strip()!r}: {_lit(pool.group(1)):#x}, a base address read from PERC's constant pool "
+                               "that no import names and PINNED does not list")
         is_code = bool(_CODE_INS.search(t))
         cands: list[tuple[int, str]] = []
         if is_code:
@@ -318,7 +462,7 @@ def refs_of(spec: dict, asm: str, span: str, table: list[int] | None = None) -> 
             continue
         hit = classify(v, is_code, table)
         if hit is None:
-            if is_code or address_like(v):
+            if is_code or import_scope(v):
                 raise ImportError_(f"{span}: {ln.strip()!r}: {v:#x} is outside the unit and no import names it")
             continue
         at = offs[ins]

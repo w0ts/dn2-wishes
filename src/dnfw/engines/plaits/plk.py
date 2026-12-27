@@ -263,29 +263,34 @@ class KTab:
     The words are the constants' own bits: every value the same. write() once a half, before the loop (the render
     scratch is anyone's between halves). Clobbers R0, R12 there."""
 
-    def __init__(self, base: int, ic: int, values) -> None:
+    def __init__(self, base: int, ic: int, values, twice: bool = False) -> None:
+        """TWICE (2026-12-25, v16-b): each word twice in a row (constant k at words 2k and 2k + 1), so that in a SIMD
+        region PEx and PEy read the same constant (PEy reads the word after PEx's)"""
         from ...perc.dsl import bits, f32
         assert ic in (0, 1, 2, 3)
-        self.base, self.ic = base, ic
+        self.base, self.ic, self.twice = base, ic, twice
         self.words = []
         for v in values:
             w = (v[1] & 0xFFFFFFFF) if isinstance(v, tuple) else bits(f32(v))
             if w not in self.words:
                 self.words.append(w)
-        assert len(self.words) <= 32, "a pool's offsets stay in -32..31"
+        assert len(self.words) * (2 if twice else 1) <= 32, "a pool's offsets stay in -32..31"
 
     def write(self, p: Prog) -> None:
         p.iconst(0, self.base)
         p.seti(self.ic, 0)
         for k, w in enumerate(self.words):
             p.iconst(12, w)
-            p.sti(k, self.ic, 12)
+            p.sti(2 * k if self.twice else k, self.ic, 12)
+            if self.twice:
+                p.sti(2 * k + 1, self.ic, 12)
 
     def ld(self, p: Prog, d: int, v) -> None:
         """Rd = the constant V (a float, or ("i", n)): DM(k, Ic)"""
         from ...perc.dsl import bits, f32
         w = (v[1] & 0xFFFFFFFF) if isinstance(v, tuple) else bits(f32(v))
-        p.ldi(d, self.words.index(w), self.ic)
+        k = self.words.index(w)
+        p.ldi(d, 2 * k if self.twice else k, self.ic)
 
     def mulk(self, p: Prog, d: int, a: int, x: float, t: int = 12) -> None:
         self.ld(p, t, x)

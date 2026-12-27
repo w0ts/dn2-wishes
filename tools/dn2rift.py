@@ -15,6 +15,8 @@ frame: two peeks of seven words, each from one frame (a peek runs as the per-blo
 words and this call's MARK0). B: from the call to our splice (MARK; stock's unpacking of the frame and its machines). to the ask: from
 MARK to the last RIFT slot's ask. strikes: the cost of the newest strike block (the walk keeps one, its slot with it), so one voice struck a few times a
 second shows every strike; KILLS: voices cut short by their own deadline (both from the build after rc on; before that the strikes are garbage).
+SLIPS: the frames the DSP did not finish in time (page_slip.asm counts each skipped pass of the audio task; zero at load); STEALS: the voices
+the frame guard ended for time. Both cumulative: read them before and after a take.
 
 read: finds the engine among the loader's slots by its code's size, then reads where its areas are, the walk's words of the track
 (COST, LASTTYPE, STRIKES, STOLEN, KILLS), the frame guard's, the voice's words, the engine's cold words (FASCIA: its controls
@@ -101,7 +103,9 @@ def frame(dsp, lay: dict) -> dict:
     marks = dsp.words(G.MARK, (G.MARK0 - G.MARK) // 4 + 1)
     start, period, _count, _mask, tail, _after, mark = dsp.words(G.START, (G.PREV_MARK - G.START) // 4 + 1)
     struck, kills = dsp.words(lay["LAST_STRIKE"], 1)[0], dsp.words(lay["KILLS"], 1)[0]
-    return {"STRUCK": struck & 0xFFFFFF, "STRUCK_SLOT": (struck >> 24) + 1, "KILLS": kills, "PERIOD": period, "TAIL": tail,
+    slips, steals = dsp.words(G.SLIPS, 1)[0], dsp.words(G.STEALS, 1)[0]          # 2026-12-25: missed frames (page_slip.asm), guard steals
+    return {"STRUCK": struck & 0xFFFFFF, "STRUCK_SLOT": (struck >> 24) + 1, "KILLS": kills, "SLIPS": slips, "STEALS": steals,
+            "LIMIT": dsp.words(G.LIMIT, 1)[0], "PERIOD": period, "TAIL": tail,
             "B": (period - (marks[-1] - marks[0])) & 0xFFFFFFFF, "to_the_ask": (start - mark) & 0xFFFFFFFF, "BEFORE": marks[1], "AFTER": marks[2]}
 
 
@@ -115,6 +119,9 @@ def say_frames(rows: list[dict]) -> None:
     for slot, v in sorted(seen.items()):
         print(f"strikes, slot {slot:2}: least {min(v):9,}  middle {sorted(v)[len(v) // 2]:9,}  most {max(v):9,}   ({len(set(v))} different)")
     print(f"KILLS (voices cut by their deadline) {rows[0]['KILLS']:,} -> {rows[-1]['KILLS']:,}")
+    print(f"SLIPS (frames the DSP did not finish in time: page_slip.asm) {rows[0]['SLIPS']:,} -> {rows[-1]['SLIPS']:,}")
+    print(f"STEALS (voices the guard ended for time) {rows[0]['STEALS']:,} -> {rows[-1]['STEALS']:,}; LIMIT {rows[-1]['LIMIT']:#x}"
+          " (0x10000000: a measuring build, DN2_GUARD=0)")
 
 
 def say_walk(d: dict) -> None:

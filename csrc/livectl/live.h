@@ -20,13 +20,17 @@
  * come with it; everything else as any live control (the writes need live control on, the lease); bit 5 the cue pair on
  * Overbridge (protocol 21, 2026-12-20, the User, for the Fades DJ app: "only when the host asks"): while it is held, in
  * Overbridge mode, channels 40 / 41 (the INPUT pair) carry the cued track raw, or zeros with no cue (csrc/obfast obf_cue);
- * without it (clear, the lease lapsed, live control off) they are stock's input bytes */
+ * without it (clear, the lease lapsed, live control off) they are stock's input bytes; bit 6 the host draws the JANK
+ * menu (protocol 23, 2026-12-22, the User: the JANK row "only when a real jank or optimist (emulating jank) is
+ * connected"): SETTINGS shows its JANK row only while live control is on with it (jank.c jk_row); the User's jank and
+ * Optimist set it, Fades and the Wishes app never do */
 #define LC_NOTES  0x01u
 #define LC_DAC    0x02u
 #define LC_STEPS  0x04u
 #define LC_DACVOL 0x08u
 #define LC_APP    0x10u
 #define LC_OBCUE  0x20u
+#define LC_MENU   0x40u
 
 #define LC_RING 128u                                        /* the notes ready to go: a power of two */
 #define LC_PER_MSG 16u

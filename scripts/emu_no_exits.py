@@ -19,8 +19,11 @@ INSERT page, AMP 2/2, FILTER 2's page and the send page 2: the key's stock page,
   scope      [TRIG] held a second: the scope (csrc/scope) -> TRIG
   send2      the send Delay page, TYPE XDLY, a FUNC tap: its page 2 (csrc/fxpage; NO closes to page 1 since 2026-12-01)
   recorder   FUNC + VOICE: the RECORDER (csrc/sampler/rec.c)
-  jank       [SETTINGS], DOWN to its last row JANK, YES: the JANK page (csrc/livectl/jank.c; NO closes it with live
-             control on too since 2026-12-01, emu_live_ctl9.py checks that case and its OPEN push) -> the SETTINGS list
+  jank       a menu host first (protocol 23, 2026-12-22: the JANK row only while live control is on with LIVE ON's bit 6;
+             LIVE ON {1, 0x41} as emu_live_ctl9.py's host, its note gone), [SETTINGS], DOWN to its last row JANK (the
+             row built, YES counted as an open from the menu), YES: the JANK page (csrc/livectl/jank.c; NO closes it with
+             live control on too since 2026-12-01, emu_live_ctl9.py checks its OPEN push) -> the SETTINGS list; LIVE OFF
+             after it
   macros     FUNC + [FLTR] twice on SYN: MACROS (csrc/macros/mac.c) -> SYN
   lfo4       (2026-12-10) ENV2's E turned to OFF on AMP 2/2 (LFO 4 on), [MOD] to MOD (4/4): LFO 4's page
              (csrc/matrix/l4mod.c) -> MOD (3/4), LFO3's page under it; the track's ENV2 turned back afterwards
@@ -34,6 +37,7 @@ from __future__ import annotations
 import argparse
 import json
 import pathlib
+import struct
 import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -149,15 +153,7 @@ def ours(a, rep: dict) -> None:
         r.up(FUNC, 30)
     case(r, "recorder", lambda: U.enter(r, "SYN"), rec_open, lambda: o.long("rec_overlay") != 0)
 
-    def jank_base():                            # SETTINGS, its cursor on the last row: JANK
-        U.enter(r, "SYN")
-        r.tap(SETTINGS, 8, 120)
-        for _ in range(12):
-            r.tap(DOWN, 8, 16)
-        r.p.run_ticks(60)
-    case(r, "jank", jank_base, lambda: r.tap(YES, 8, 60), lambda: o.byte("jk_open") == 1)
-    rep["jank_reason"] = o.byte("jk_reason")
-    fact("jank: closed by a key (reason 1)", rep["jank_reason"] == 1, str(rep["jank_reason"]))
+    jank(r, o, rep)
 
     def macros_open():                          # FUNC held, [FLTR] tapped twice (csrc/macros/mac.c)
         r.down(FUNC, 4)
@@ -168,6 +164,118 @@ def ours(a, rep: dict) -> None:
     lfo4(r, o, rep)
     faults = list(getattr(r.m, "faults", []))
     fact("no fault (no guest exception)", not faults, str(faults[:3]))
+
+
+class Host:
+    """a live-control host with LIVE ON's LC_MENU bit (emu_live_ctl9.py's host41), only around the jank case: USB reads
+    as up to our C chunk's code alone (emu_live_ctl2.setup's fake), stock's SysEx sender returns at once (our pushes go
+    nowhere), requests through live.c lc_rx as a host's; close() takes all of it back"""
+
+    def __init__(self, r: U.Rig):
+        import emu_live_ctl as L1
+        from unicorn import UC_HOOK_MEM_READ, UcError
+        from unicorn import m68k_const as UK
+        self.r, self.L1 = r, L1
+        uc = r.m.uc
+        syms = json.loads((HERE.parent / "src/dnfw/mods/waverider_code.json").read_text())["c_text_symbols"]
+        lo = syms["put_note"]
+        hi = min(v for v in syms.values() if v > syms["lc_start"])
+        fake = {L1.USB_STATE: 1, L1.USB_HW: 1, L1.SX_ON: 1, L1.USB_QUEUED: 0, L1.USB_WOFF: 0}
+        orig = {}
+        for va in fake:
+            try:
+                orig[va] = bytes(uc.mem_read(va, 4))
+            except UcError:
+                r.m.write(va, bytes(4))
+                orig[va] = bytes(4)
+
+        def on_usb(uc_, access, address, size, value, user):
+            va = address & ~3
+            if va in fake:
+                pc = uc_.reg_read(UK.UC_M68K_REG_PC)
+                uc_.mem_write(va, struct.pack(">I", fake[va]) if lo <= pc < hi else orig[va])
+        self.hooks = [uc.hook_add(UC_HOOK_MEM_READ, on_usb, begin=va, end=va + 3) for va in fake]
+        self.send0 = r.m.read(L1.SYSEX_SEND, 4)
+        r.m.write(L1.SYSEX_SEND, bytes.fromhex("70004e75"))     # moveq #0,d0; rts
+        self.lease = 0
+
+    def frames(self) -> int:
+        return self.r.m.long(self.L1.FRAMES)
+
+    def rx(self, cmd: int, args: bytes) -> tuple[int, bytes]:
+        """one request as a host sends it -> (status, data)"""
+        m, sc = self.r.m, self.L1.SCRATCH
+        rq = bytes([0x12, 0x34, cmd]) + args
+        m.write(sc, rq + bytes(4))
+        rp = sc + 0x100
+        m.write(rp, bytes(160))
+        n = EM.guest(m, self.r.lay["lc_rx"], cmd, sc, len(rq), rp, 4, rp + 3) & 0xFFFF
+        out = m.read(rp, n)
+        self.lease = self.frames()
+        return out[3], out[4:]
+
+    def keep(self) -> None:                     # a live request well inside the 10 s lease (live.c LC_LEASE)
+        if self.frames() - self.lease > 6000:
+            self.rx(44, bytes([0]))
+
+    def quiet(self, fs: int = 4500, cap: int = 30000) -> int:
+        """usbnote.c's note of a live control change comes and goes: run until the MESSAGE box has been down FS frames"""
+        up = self.r.lay["lc_msg_up"]
+        f0 = last = self.frames()
+        while True:
+            self.r.p.run_ticks(10)
+            self.keep()
+            now = self.frames()
+            if self.r.m.read(up, 1)[0]:
+                last = now
+            if now - last >= fs or now - f0 > cap:
+                return now - f0
+
+    def close(self) -> None:
+        for h in self.hooks:
+            self.r.m.uc.hook_del(h)
+        self.r.m.write(self.L1.SYSEX_SEND, self.send0)
+
+
+def jank(r: U.Rig, o: Ours, rep: dict) -> None:
+    """the JANK page from SETTINGS' last row, with a menu host (protocol 23: no row without one)"""
+    h = Host(r)
+    try:
+        s, d = h.rx(44, bytes([1, 0x41]))
+        rep["jank_live_on"] = [s, d[:2].hex()]
+        fact("jank: LIVE ON {1, 0x41} taken (status 0, byte 1 0x41)", s == 0 and d[1:2] == b"\x41", f"{s} {d[:2].hex()}")
+        h.quiet()
+        seen: dict = {}
+
+        def jank_base():                        # SETTINGS, its cursor on the last row: JANK
+            h.keep()
+            U.enter(r, "SYN")
+            h.keep()
+            r.tap(SETTINGS, 8, 120)
+            for _ in range(12):
+                h.keep()
+                r.tap(DOWN, 8, 16)
+            r.p.run_ticks(60)
+            h.keep()
+            seen["built"] = o.byte("jk_built")
+            seen["opens"] = o.long("jk_opens")
+
+        def jank_open():
+            r.tap(YES, 8, 60)
+            seen["opened"] = o.long("jk_opens") - seen["opens"]
+            seen["lc_on"] = o.byte("lc_on")
+        case(r, "jank", jank_base, jank_open, lambda: o.byte("jk_open") == 1)
+        rep["jank_row"] = seen
+        fact("jank: the JANK row in SETTINGS (built), YES on it opened the page from the menu, live control still 0x41",
+             (seen.get("built"), seen.get("opened"), seen.get("lc_on")) == (1, 1, 0x41), str(seen))
+        rep["jank_reason"] = o.byte("jk_reason")
+        fact("jank: closed by a key (reason 1)", rep["jank_reason"] == 1, str(rep["jank_reason"]))
+        s, _d = h.rx(44, bytes([2]))
+        h.quiet()
+        rep["jank_live_off"] = [s, o.byte("lc_on")]
+        fact("jank: LIVE OFF taken, live control off", s == 0 and o.byte("lc_on") == 0, str(rep["jank_live_off"]))
+    finally:
+        h.close()
 
 
 def lfo4(r: U.Rig, o: Ours, rep: dict) -> None:
@@ -227,7 +335,8 @@ def main() -> int:
     code = json.loads((HERE.parent / "src/dnfw/mods/waverider_code.json").read_text())
     lay = {**code.get("c_text_symbols", {}), **code["layout"]}
     need = [n for n in ("mac_up", "l4m_visible", "mtr_on", "mtr_toggles", "mxp_visible", "ldp_p", "ins_up", "amp_sub", "f2_up", "scope_up",
-                        "fxp_up", "dlt_seen", "rec_overlay", "jk_open", "jk_reason") if n not in lay]
+                        "fxp_up", "dlt_seen", "rec_overlay", "jk_open", "jk_reason", "jk_built", "jk_opens", "lc_on", "lc_rx",
+                        "lc_msg_up") if n not in lay]
     rep: dict = {}
     if need:
         fact("the build's layout names the states read", False, str(need))

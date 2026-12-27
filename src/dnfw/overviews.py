@@ -148,13 +148,45 @@ def _head(left: str, right: str, track: int):
     return c
 
 
-def render(left: str, right: str, cells, track: int, blink_on: bool = True):
-    """cells[t][j] = (kind, value) for the 16 tracks' two rows -> rows of 0/1"""
+NO_STAR, STEADY, BLINKING = 0, 1, 2            # (2026-12-26) the SYN and FILTER overviews' star (csrc/load/load.c load_ovs)
+
+
+def _stars(c, stars, track: int, blink_on: bool) -> None:
+    """ovw_draw.c stars: a '*' at x+12, the numbers row, after each starred track's number (unlit on the active one's
+    lit box); a BLINKING one in the blink's on half only. docs/design/ui/overview-star.md"""
+    for t, k in enumerate(stars):
+        if k == STEADY or (k == BLINKING and blink_on):
+            _text(c, 16 * (t % 8) + 12, 10 + 27 * (t // 8), "*", 0 if t == track else 1)
+
+
+def render(left: str, right: str, cells, track: int, blink_on: bool = True, stars=None):
+    """cells[t][j] = (kind, value) for the 16 tracks' two rows -> rows of 0/1; STARS (SYN, FILTER): 16 of NO_STAR,
+    STEADY, BLINKING"""
     c = _head(left, right, track)
     for t in range(16):
         for j in range(2):
             _cell(c, 16 * (t % 8), 10 + 27 * (t // 8) + 7 + 10 * j, cells[t][j], blink_on)
+    if stars is not None:
+        _stars(c, stars, track, blink_on)
     return c
+
+
+def star_of(mtype: int, voice_cost: int, extras: int, load_fx: int, wide_star: bool = False) -> int:
+    """csrc/load/load.c load_ovs: track's star from its machine type (signed byte at sound+0xDE), the budget's price
+    of its voice (load_voice[t]), what a RIFT voice runs beside it (its filter, inserts, FILTER 2) and load_fx"""
+    from . import load as LD
+    from .load import ovstar as OS
+    t = LD.load()
+    if mtype < 5:
+        return NO_STAR
+    if mtype >= OS.TYPES:
+        return STEADY if mtype <= 95 and wide_star else NO_STAR
+    if mtype in OS.steady(t):
+        return STEADY
+    from .engines.machines import RIFT_TYPES
+    c = OS.own_prices(t)[mtype] + extras if mtype in RIFT_TYPES else voice_cost
+    room = max(t["avail"] - load_fx, 0)
+    return BLINKING if c and OS.VOICES * c > room else NO_STAR
 
 
 def _cell7(c, x, r, cell):

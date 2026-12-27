@@ -53,6 +53,12 @@ stole, as every voice was released, and judged by a fixed LOAD_AVAIL the unit's 
 20. a PARA note that reaches load_pre asks UNISON x a chord of one: 3 x (voice + BASE);
 21. three copies of a chord of 4 (one a slot) are priced 3 x (BASE + ADD[4]) over the same three slots PARA OFF: the
     budget prices UNISON x the chord.
+2026-12-26 (mddrop: MACHINEDRUM x16 on the DN2 kept 1 voice of 16 when its notes were struck again while their release
+tails still sounded; the User's option 2. Option 3, a per-machine guard floor, was dropped after the DN2's A/B):
+27. 16 MACHINEDRUM notes (TRX-CY) struck again, a note a tick, while the 16 notes before ring in their release tails
+    (each slot ~17,100 cycles, the DN2's measure) and the DSP's rooms are nearly gone (the DN2's: bus 5,328, voices 7,616):
+    every note steals a tail and keeps it, nothing more is released: 16 held, no keyups (before: 1 held, 15 keyups);
+28. the first strike of 16 MACHINEDRUM notes (EFM-XT) on a track while another track's 16 tails ring: the same.
 Exit 0 when every check passes.
 """
 
@@ -737,6 +743,74 @@ def para_checks(e: Emu, sym, res) -> None:
         e.write(snd0 + MOD_AT, keep[1])
 
 
+MD_TYPE = 5                                         # MACHINEDRUM's machine type (load.c track_cost, guard_floor)
+MD_TRXCY, MD_EFMXT = 36, 61                         # TYPE values: (v x 34) >> 7 = 9 (TRX-CY), 16 (EFM-XT)
+MD_TAIL = 17100                                     # a TRX-CY voice's block on the DN2, held or in its release (md16_probe)
+
+
+def md_track(e: Emu, t: int, typ_value: int) -> bytes:
+    """track T made a MACHINEDRUM track at TYPE value TYP_VALUE (0..127, the frame word's high byte): -> the sound's
+    bytes before (to put back)"""
+    from dnfw.perc import machines as PMx
+    at = sound_at(e, t)
+    was = e.read(at, 1163)
+    e.write(at + SOUND_TYPE, bytes([MD_TYPE]))
+    e.w16(at + 0x14 + 2 * PMx.TYPE_REC[1], typ_value << 8)
+    return was
+
+
+def md_restrike(e: Emu, sym, tails_t: int, t: int, typ_value: int, price: int, bus: int, voices: int,
+                per_tick: bool = True) -> dict:
+    """16 notes held on track TAILS_T, then released (their release tails sound at MD_TAIL each, the DSP's rooms BUS and
+    VOICES as the DN2 reported them with the tails ringing); then 16 notes on track T (TYPE value TYP_VALUE, priced
+    PRICE), a note a tick when PER_TICK: -> how many of the 16 are held after, keyups, steals, tail steals"""
+    snap = e.save(SPANS)
+    wa = md_track(e, tails_t, typ_value)
+    wb = md_track(e, t, typ_value) if t != tails_t else None
+    k = Kit(e, sym, [price] * 16)
+    for i in range(16):
+        k.play(tails_t, 40 + i, hook=False)
+    snd = e.r32(HELD) & 0xFFFF
+    k.release(snd)
+    k.telemetry({v: MD_TAIL for v in range(16) if snd & (1 << v)})
+    idle_rooms(e, sym, bus, voices, 244440)
+    e.w32(sym["load_pend"], 0)
+    c0 = counters(e, sym)
+    t0 = e.r32(sym["load_tails"])
+    for i in range(16):
+        if per_tick:
+            e.w32(TICK, e.r32(TICK) + 1)
+        k.play(t, 60 + i, True, new_tick=per_tick or i == 0)
+    held = e.r32(HELD) & 0xFFFF
+    c1 = counters(e, sym)
+    out = {"sounding_before": snd, "held_after": bin(held).count("1"), "keyups": c1["keyups"] - c0["keyups"],
+           "over": c1["over"] - c0["over"], "tail_steals": e.r32(sym["load_tails"]) - t0}
+    e.write(sound_at(e, tails_t), wa)
+    if wb is not None:
+        e.write(sound_at(e, t), wb)
+    e.restore(snap)
+    return out
+
+
+def md_checks(e: Emu, sym, res) -> None:
+    """27, 28 (2026-12-26, mddrop): MACHINEDRUM notes struck into release tails"""
+    if "load_poll" not in sym:
+        check("27 load.c is in the build", False)
+        return
+    from dnfw import load as LD
+    t = LD.load()
+    trxcy, efmxt = t["md"][9], t["md"][16]
+    r27 = md_restrike(e, sym, 7, 7, MD_TRXCY, trxcy + 5528, 5328, 7616)
+    r27b = md_restrike(e, sym, 7, 7, MD_TRXCY, trxcy + 5528, 5328, 7616, per_tick=False)
+    res["md_restrike"] = {"per_tick": r27, "one_tick": r27b}
+    check("27 16 MD notes struck again while their 16 tails ring, a note a tick: each steals a tail, 16 held, no keyups",
+          r27["held_after"] == 16 and r27["keyups"] == 0 and r27["tail_steals"] == 16, f"{r27}; in one tick {r27b}")
+    r28 = md_restrike(e, sym, 3, 7, MD_EFMXT, efmxt + 5528, 5328, 7616)
+    res["md_first_into_tails"] = r28
+    check("28 a first strike of 16 MD notes into another track's 16 tails: 16 held, no keyups",
+          r28["held_after"] == 16 and r28["keyups"] == 0, f"{r28}")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--snapshot", default=SNAP)
@@ -930,6 +1004,7 @@ def main() -> int:
     sample_checks(e, sym, res)
     burst_report(e, sym, res)
     f2_checks(e, sym, res)
+    md_checks(e, sym, res)
     res["pass"] = all(OK)
     print(("PASS" if all(OK) else "FAIL") + f": {sum(OK)} of {len(OK)} checks")
     if a.json:

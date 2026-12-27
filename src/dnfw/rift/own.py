@@ -15,7 +15,9 @@ def silt(Compiler: Any, stride: int):
     lamp loaded again clears its new lines. All ones: cleared."""
     CLEAN = stride // 4 - CLEAN_BACK
 
-    class Silt(Compiler):
+    from .silt_fast import Samples
+
+    class Silt(Samples, Compiler):
         def fresh(self) -> None:
             p = self.p
             p.ldi(0, CLEAN, 2)
@@ -61,8 +63,10 @@ def silt(Compiler: Any, stride: int):
 
 def junction(Compiler: Any, stride: int):
     """JUNCTION's tail (after its deadline) asks whether the block before was this voice's (DN2-Rift's guard keeps AT, a word
-    a slot): here the voice writes its own word at the end of each of its blocks"""
-    class Junction(Compiler):
+    a slot): here the voice writes its own word at the end of each of its blocks. Its block and its strike: junction_fast"""
+    from .junction_fast import Faster
+
+    class Junction(Faster, Compiler):
         def voice(self, t: int | None) -> None:
             super().voice(t)
             p = self.p
@@ -152,4 +156,52 @@ def fascia(Compiler: Any, stride: int):
     return Fascia
 
 
-OWN = {"SILT": silt, "JUNCTION": junction, "FASCIA": fascia}
+def strata(Compiler: Any, stride: int):
+    """STRATA with its loops packed, on a voice laid out for them (strata_fast)"""
+    from .strata_fast import Fast
+    from .strata_loops import STATE_WORDS
+    assert STATE_WORDS < stride // 4           # (the last word is the quiet rest's)
+
+    class Strata(Fast, Compiler):
+        pass
+    return Strata
+
+
+def organ(Compiler: Any, stride: int):
+    """ORGAN with its samples a stage at a time (organ_fast)"""
+    from .organ_fast import Fast
+
+    class Organ(Fast, Compiler):
+        pass
+    return Organ
+
+
+def chorus(Compiler: Any, stride: int):
+    """CHORUS with a quicker clearing of its line (chorus_fast)"""
+    from .chorus_fast import Fast
+
+    class Chorus(Fast, Compiler):
+        pass
+    return Chorus
+
+
+def ligature(Compiler: Any, stride: int):
+    """its block: ligature_fast"""
+    from .ligature_fast import Faster
+
+    class Ligature(Faster, Compiler):
+        pass
+    return Ligature
+
+
+def spall(Compiler: Any, stride: int):
+    """SPALL's samples in passes (spall_fast.py)"""
+    from .spall_fast import Ticks
+
+    class Spall(Ticks, Compiler):
+        pass
+    return Spall
+
+
+OWN = {"SILT": silt, "SPALL": spall, "JUNCTION": junction, "LIGATURE": ligature, "FASCIA": fascia,
+       "STRATA": strata, "ORGAN": organ, "CHORUS": chorus}

@@ -14,6 +14,10 @@
 #include "wr_gen.h"
 #include "../knobs/knob.h"
 #include "slice_select.h"
+#include "algo.h"
+#include "slice_octave.h"
+#include "bars.h"
+#include "detents.h"
 
 typedef unsigned int u32;
 typedef unsigned short u16;
@@ -163,20 +167,10 @@ static int mnm_quant(int mi, int slot, int old, int value)
         return value;
     int c;
     if (d >= -8 && d <= 8) {
-        static int m_acc __attribute__((section(".data"))) = 0;
-        static u32 m_at __attribute__((section(".data"))) = 0;
-        static int m_slot __attribute__((section(".data"))) = -1;
-        int need = fq_click ? 1 : count <= 8 ? 4 : 1;   /* v0.32: FUNC: one a click */
-        u32 now = *(volatile u32 *)0x4058F8D4u;
-        int dir = d > 0 ? 1 : -1;
-        if (now - m_at > 3000u || (m_acc > 0) != (dir > 0) || m_slot != slot)   /* 2 s */
-            m_acc = 0;
-        m_at = now;
-        m_slot = slot;
-        m_acc += dir;
-        if (m_acc > -need && m_acc < need)
+        static struct detents m_count __attribute__((section(".data"))) = {0, 0, ~0u};
+        int dir = d > 0 ? 1 : -1;               /* v0.32: FUNC: one a click */
+        if (!smp_detents(&m_count, dir, (u32)slot, fq_click ? 1 : count <= 8 ? 4 : 1))
             return old;                         /* not yet: the choice stays */
-        m_acc = 0;
         c = mnm_ch(n, mnm_kn(j, oc)) + dir;
     } else {
         c = mnm_ch(n, mnm_kn(j, nc));          /* a jump: the choice it lands in */
@@ -254,7 +248,71 @@ static int func_kind(u8 *s, int slot, u32 id)
 /* from the setter's write (hooks.S, smp_quant_hook): S = the sound, SLOT, VALUE the
  * value about to be written (coarse << 8 | fine), ID its record -> the value to write */
 int smp_samp_direct __attribute__((section(".data"))) = 0;   /* v0.55: smp_set_samp's own write */
-static int quant_core(u8 *s, int slot, int value, u32 id);
+
+int smp_detents(struct detents *c, int delta, unsigned int key, int need)      /* detents.h */
+{
+    u32 now = *(volatile u32 *)0x4058F8D4u;
+    if (now - c->at > 3000u || c->key != key || (c->acc > 0 && delta < 0) || (c->acc < 0 && delta > 0))
+        c->acc = 0;                             /* 2 s, another control, or a turn back */
+    c->at = now;
+    c->key = key;
+    c->acc += delta;
+    int n = c->acc / need;                      /* (toward 0: the remainder kept) */
+    c->acc -= n * need;
+    return n;
+}
+static struct detents q_count __attribute__((section(".data"))) = {0, 0, ~0u};       /* the choice controls', by slot */
+
+/* a turn of SLOT toward DIR, NEED detents a choice -> the choices to move. A knob's turn counts once however many words it writes
+ * (several trigs held: each lock its own choice on); a click (NEED 1) and a write that is no knob's count each */
+extern u32 smp_knob_n;                          /* rec.c smp_ui_pop: the knob turns, counted */
+static u16 turn_n __attribute__((section(".data"))) = 0;
+static short turn_move __attribute__((section(".data"))) = 0;
+static __attribute__((noinline)) int turn_detents(int slot, int dir, int need)
+{
+    u16 turn = (u16)smp_knob_n;
+    if (turn_n != turn || need == 1 || !kn_driving()) {
+        turn_n = turn;
+        turn_move = (short)smp_detents(&q_count, dir, (u32)slot, need);
+    }
+    return turn_move;
+}
+
+/* 2026-12-25, SLICE's and GRID's OCT: the note that plays the first slice (slice_octave.h) */
+__attribute__((noinline)) int smp_oct_of(unsigned int word)     /* (once in the code: its room is short) */
+{
+    return smp_oct_base(word);
+}
+
+/* a write of OCT (on STRETCH: ALGO, algo.h) over OLD on sound S, its own (smp_quant) or a p-lock's (../knobs/notch.c lock_set: stock writes a lock
+ * without smp_quant, and a word without the mark would be no octave): -> the word to write, -1 when S is no SLICE,
+ * GRID or STRETCH. A knob's: CHOICE_DETENTS detents an octave or an algorithm, FUNC + turn one a click. Any other write (a load, MACHINE SEL's
+ * reset) goes as it comes */
+static int smp_oct_write(const u8 *s, int old, int value)
+{
+    int ty = (signed char)s[SOUND_TYPE];
+    if (ty != SMP_GRID_KIND + 4 && ty != SMP_SLICE_KIND + 4 && ty != SMP_STRETCH_KIND + 4)
+        return -1;
+    if (!kn_driving() || !smp_knob_d)
+        return value;
+    int move = turn_detents(SMP_OCT_SLOT, smp_knob_d > 0 ? 1 : -1, kn_funcing() ? 1 : CHOICE_DETENTS);
+    if (!move)
+        return old;
+    if (ty == SMP_STRETCH_KIND + 4)
+        return smp_algo_step((unsigned int)old, move);
+    return (int)smp_oct_step(smp_oct_of((unsigned int)old), move);      /* (a detent a turn: +-1) */
+}
+
+/* record ID written over OLD on sound S, the sound's own (smp_quant) or a knob's p-lock's (../knobs/notch.c lock_set; OLD the sound's
+ * where the step has none): -> the word to write, -1 for another record. OCT, and STRETCH's and REPITCH's BARS, whose 16 and 32 are
+ * marked words no plain turn would write */
+static int quant_core(u8 *s, int slot, int value, u32 id, int old);
+int smp_lock_write(u8 *s, u32 id, int old, int value)
+{
+    if (id == SMP_OCT_ID)
+        return smp_oct_write(s, old, value);
+    return id == SMP_BARS_ID && SMP_BARS_LONGER(s[SOUND_TYPE]) ? quant_core(s, SMP_BARS_SLOT, value, id, old) : -1;
+}
 
 /* (2026-11-19, the User: virtual notches, csrc/knobs) a knob-driven write of a bipolar value that crosses its 0 lands
  * on it (and is held there a little): stock's records by kn_centre; on our machines, whose records 238..260 mean
@@ -269,10 +327,12 @@ int smp_quant(u8 *s, int slot, int value, u32 id)
     if (kn_driving() && mg_dead((signed char)s[SOUND_TYPE]))
         return old;
     extern int rift_quant(const u8 *s, int old, int value, u32 id);     /* (2026-12-19) RIFT's machines: csrc/rift/page.c */
-    int rq = rift_quant(s, old, value, id);
+    int rq = smp_lock_write(s, id, old, value);
+    if (rq < 0)
+        rq = rift_quant(s, old, value, id);
     if (rq >= 0)
         return rq & 0xFFFF;
-    int v = quant_core(s, slot, value, id);
+    int v = quant_core(s, slot, value, id, old);
     if (!kn_cur)
         return v;
     int ty = (signed char)s[SOUND_TYPE];
@@ -285,7 +345,7 @@ int smp_quant(u8 *s, int slot, int value, u32 id)
     return (int)kn_value(id, old, v, n) & 0xFFFF;
 }
 
-static int quant_core(u8 *s, int slot, int value, u32 id)
+static int quant_core(u8 *s, int slot, int value, u32 id, int old)       /* OLD: the word it is written over */
 {
     if (smp_samp_direct && slot == SMP_SAMP_SLOT) {     /* v0.55: smp_set_samp's own write */
         extern u32 smp_samp_turned;
@@ -298,7 +358,7 @@ static int quant_core(u8 *s, int slot, int value, u32 id)
     if (mono_raw)
         return value;
     int fk = func_kind(s, slot, id);
-    int old0 = *(volatile u16 *)(s + SOUND_VALUES + 2 * slot);
+    int old0 = old;
     if (fk == F_NONE) {                         /* (2026-12-10, the User: "as stock") a plain control: FUNC + turn jumps
                                                  * to its default, as stock SYN's plain knobs (knob.h KN_REC_DEF) */
         if (!kn_funcing())
@@ -334,9 +394,6 @@ static int quant_core(u8 *s, int slot, int value, u32 id)
          * rec.c buf_turn writes (lo + ceil(b x span / 8)), and moves a buffer every
          * CHOICE_DETENTS detents; in between the value, and the knob drawn from it, stay */
         extern unsigned int rt_buf_value(unsigned int v);
-        static int b_acc __attribute__((section(".data"))) = 0;
-        static u32 b_at __attribute__((section(".data"))) = 0;
-        int old = *(volatile u16 *)(s + SOUND_VALUES + 2 * slot);
         int oc = old >> 8, nc = (value >> 8) & 0xFF, d = nc - oc;
         const int *rw = (const int *)(REC_BASE + 60u * SMP_BUF_ID);
         int lo = rw[2] >> 8, span = (rw[3] >> 8) - lo + 1;
@@ -346,16 +403,8 @@ static int quant_core(u8 *s, int slot, int value, u32 id)
         if (d == 0)
             return old;                         /* a fine move: nothing to show */
         if (d >= -8 && d <= 8) {
-            u32 now = *(volatile u32 *)0x4058F8D4u;
-            int dir = d > 0 ? 1 : -1;
-            if (now - b_at > 3000u || (b_acc > 0) != (dir > 0))     /* 2 s, or a turn back */
-                b_acc = 0;
-            b_at = now;
-            b_acc += dir;
-            if (b_acc > -CHOICE_DETENTS && b_acc < CHOICE_DETENTS)
-                return (lo + (b * span + 7) / 8) << 8;              /* not yet: on its own value */
-            b_acc = 0;
-            b += dir;
+            /* (0, not yet: on its own value) */
+            b += smp_detents(&q_count, d > 0 ? 1 : -1, (u32)slot, CHOICE_DETENTS);
         } else
             b = (int)rt_buf_value((unsigned int)nc);                /* a jump: where it landed */
         b = b < 0 ? 0 : b > 7 ? 7 : b;
@@ -392,12 +441,10 @@ static int quant_core(u8 *s, int slot, int value, u32 id)
          * written carries the row's bank in its low byte */
         extern int smp_word_row(unsigned int w), smp_row_step(int r, int d);
         extern unsigned int smp_row_word(int r);
-        int old = *(volatile u16 *)(s + SOUND_VALUES + 2 * slot);
         return (int)smp_row_word(smp_row_step(smp_word_row((unsigned int)old), smp_knob_d));
     }
     /* (v0.65: any other write -- a MIDI CC, a sound or kit loaded -- is written as it comes: a CC
      * names a slot of bank A, as before; a loaded sound keeps the bank it was saved with) */
-    int old = *(volatile u16 *)(s + SOUND_VALUES + 2 * slot);
     int oc = old >> 8, nc = (value >> 8) & 0xFF, d = nc - oc;
     for (int k = 0; k < SMP_NQ; k++) {
         const struct smp_q *q = &smp_q[k];
@@ -405,34 +452,30 @@ static int quant_core(u8 *s, int slot, int value, u32 id)
             continue;
         if (nc == oc)
             return value;                       /* a fine move: as it is */
-        int zo = zone_of(q, oc), z = zone_of(q, nc);
+        int zo = zone_of(q, oc), z = zone_of(q, nc), n = q->n;
+        /* 2026-12-25: STRETCH's and REPITCH's BARS go on to 16 and 32 (bars.h): a host's marked word goes in as it comes */
+        if (slot == SMP_BARS_SLOT && SMP_BARS_LONGER(s[SOUND_TYPE])) {
+            if (!kn_driving() && smp_bars_at((unsigned int)value, s[SOUND_TYPE]) > SMP_BARS_8)
+                return value;
+            zo = smp_bars_at((unsigned int)old, s[SOUND_TYPE]);
+            n = SMP_BARS_N;
+        }
         if (d >= -8 && d <= 8) {
             /* a few detents a choice: v0.25, WERP's SEG three (owner: one detent each made
              * the middle choice easy to skip, and left the knob most of its turn with
              * nothing to do); v0.26, PLAY, MODE, BARS and GRID four (owner: their choices
              * sat in a sliver of the turn). A pause or a turn back starts the count again */
-            static int q_acc __attribute__((section(".data"))) = 0;
-            static u32 q_at __attribute__((section(".data"))) = 0;
-            static int q_slot __attribute__((section(".data"))) = -1;
             int need = fq_click ? 1 : slot == SMP_SEG_SLOT ? SEG_DETENTS
                      : id == SMP_PLAY_REC ? PLAY_DETENTS : CHOICE_DETENTS;
-            u32 now = *(volatile u32 *)0x4058F8D4u;
-            int dir = d > 0 ? 1 : -1;
-            if (now - q_at > 3000u || (q_acc > 0) != (dir > 0) || q_slot != slot)   /* 2 s */
-                q_acc = 0;
-            q_at = now;
-            q_slot = slot;
-            q_acc += dir;
-            if (q_acc > -need && q_acc < need)
+            if (!turn_detents(slot, d > 0 ? 1 : -1, need))
                 return old;                     /* not yet: the choice stays */
-            q_acc = 0;
         }
-        if (d >= -8 && d <= 8) {                /* a detent (or a pushed one): the next choice */
-            z = zo + (d > 0 ? 1 : -1);
+        if ((d >= -8 && d <= 8) || (d > 0 && n > q->n && zo >= SMP_BARS_8)) {
+            z = zo + (d > 0 ? 1 : -1);          /* a detent (or a pushed one): the next choice (past BARS 8 a fast one too) */
             if (z < 0) z = 0;
-            if (z > q->n - 1) z = q->n - 1;
+            if (z > n - 1) z = n - 1;
         }
-        return q->rep[z] << 8;
+        return z >= q->n ? smp_bars_long(z) : q->rep[z] << 8;
     }
     for (int k = 0; k < SMP_NQS; k++) {
         const struct smp_qs *q = &smp_qs[k];
@@ -530,35 +573,29 @@ static int steps_at(int v, const unsigned char *steps)
     return k;
 }
 
-static void f_play(int v, char *buf)
+static void f_play(int v, char *buf)             /* PLAY, and WERP's MODE (both records from 0) */
 {
     static const char *n[4] = {"REV", "REV LOOP", "FWD LOOP", "FWD"};
     int c = coarse(v, SMP_PLAY_REC) >> 5;
     put(buf, n[c > 3 ? 3 : c], 9);
 }
 
-static void f_mode(int v, char *buf)
+static u8 bars_type __attribute__((section(".data"))) = 0;         /* the active track's machine (smp_formats) */
+__attribute__((noinline)) int smp_bars_at(unsigned int word, int ty)
 {
-    static const char *n[4] = {"REV", "REV LOOP", "FWD LOOP", "FWD"};
-    int c = coarse(v, SMP_MODE_REC) >> 5;
-    put(buf, n[c > 3 ? 3 : c], 9);
+    return smp_bars_index(word, ty);
 }
 
 static void f_bars(int v, char *buf)
 {
-    put(buf, smp_bars[steps_at(coarse(v, SMP_BARS_REC), smp_bars_steps)], 4);
+    put(buf, smp_bars[smp_bars_at((unsigned int)v, bars_type)], 4);
 }
 
 static void f_seg(int v, char *buf)
 {
-    int n = 32 >> steps_at(coarse(v, SMP_SEG_REC), smp_seg_steps);   /* v0.18: 1/32, 1/16, 1/8 (the DT2's) */
-    if (n == 1) {
-        put(buf, "1", 2);
-        return;
-    }
-    buf[0] = '1';
+    buf[0] = '1';                               /* v0.18: 1/32, 1/16, 1/8 (the DT2's) */
     buf[1] = '/';
-    put_num(buf + 2, n);
+    put_num(buf + 2, 32 >> steps_at(coarse(v, SMP_SEG_REC), smp_seg_steps));
 }
 
 static void f_grid(int v, char *buf)
@@ -599,6 +636,18 @@ static void f_slen(int v, char *buf)            /* GRID's LEN: how many slices, 
     put_num(buf, (coarse(v, SMP_SLEN_ID) >> 1) + 1);
 }
 
+static char smp_algos[SMP_ALGO_N][8] __attribute__((section(".data"))) = SMP_ALGO_NAMES;       /* (.rodata has no room) */
+
+static void f_oct(int v, char *buf)             /* OCT: the C of the first slice as the DN2 names it (note / 12): C0..C10. ALGO's name */
+{
+    if (bars_type == SMP_STRETCH_KIND + 4) {
+        put(buf, smp_algos[smp_algo_index((unsigned int)v)], 7);
+        return;
+    }
+    buf[0] = 'C';
+    put_num(buf + 1, smp_oct_of((unsigned int)v) / 12);
+}
+
 static void f_buf(int v, char *buf)             /* v0.49 FLEX's BUF: 01..08, an eighth of the knob each */
 {
     extern unsigned int rt_buf_value(unsigned int v);
@@ -633,12 +682,15 @@ static void f_lev(int v, char *buf)
     buf[n] = 0;
 }
 
-/* the records whose text is ours on a sample machine's track; 239, SLCE's and LEN's
- * records only on GRID's (ONESHOT's STRT, LOOP and CFAD are the same records) */
-static const u16 fmt_ids[] = {SMP_PLAY_REC, SMP_MODE_REC, SMP_BARS_REC, SMP_SEG_REC, SMP_GRID_REC,
-                              SMP_SAMP_REC, SMP_SLICE_ID, SMP_SLEN_ID, SMP_BUF_ID, MNM_TUNE_REC, SMP_LEV_REC};
-static void (*const fmt_fns[])(int, char *) = {f_play, f_mode, f_bars, f_seg, f_grid, f_samp,
-                                               f_slce, f_slen, f_buf, f_mtune, f_lev};   /* (v0.22: the recorder's are a screen's now) */
+/* the records whose text is ours on a sample machine's track; 239, SLCE's, LEN's and OCT's
+ * records (the first FMT_SLICES) only on GRID's and SLICE's (ONESHOT's STRT, LOOP and CFAD are the same records) */
+static const u16 fmt_ids[] = {SMP_SLICE_ID, SMP_SLEN_ID, SMP_OCT_ID, SMP_PLAY_REC, SMP_MODE_REC, SMP_BARS_REC, SMP_SEG_REC,
+                              SMP_GRID_REC, SMP_SAMP_REC, SMP_BUF_ID, MNM_TUNE_REC, SMP_LEV_REC};
+static void (*const fmt_fns[])(int, char *) = {f_slce, f_slen, f_oct, f_play, f_play, f_bars, f_seg,
+                                               f_grid, f_samp, f_buf, f_mtune, f_lev};   /* (v0.22: the recorder's are a screen's now) */
+#define FMT_SLICES 3
+#define FMT_MTUNE 10                            /* f_mtune's row */
+_Static_assert(MNM_TUNE_REC == SMP_BARS_REC, "f_mtune's row leaves its record's text to BARS' row");
 #define NFMT (int)(sizeof fmt_ids / sizeof fmt_ids[0])
 static void *stock_fmt[NFMT] __attribute__((section(".data")));
 static int fmt_saved __attribute__((section(".data"))) = 0;
@@ -650,7 +702,7 @@ void smp_fine(int kind);
 extern const char *mu_value(int mi, int j, int k);
 extern int mu_has(int mi, int j);
 static int mf_mi __attribute__((section(".data"))) = -1;
-static void mf(int j, int v, char *buf)
+__attribute__((used)) static void mf(int j, int v, char *buf)
 {
     int k = mnm_kn(j, (v >> 8) & 0xFF);
     const char *t = mf_mi >= 0 ? mu_value(mf_mi, j, k) : 0;
@@ -665,7 +717,15 @@ static void mf(int j, int v, char *buf)
     }
     buf[n] = 0;
 }
+#ifdef __m68k__
+/* (2026-12-25) a formatter is called with the value and the text alone, so each control needs an entry of its own: 4 bytes each, its number
+ * in %d0, into one body that calls mf with it (they were 24 functions of 22 to 24 bytes: .text must end below .rodata's window) */
+__asm__(".text\n\t.even\n"
+        "mf_all:\n\tmove.l 8(%sp),-(%sp)\n\tmove.l 8(%sp),-(%sp)\n\tmove.l %d0,-(%sp)\n\tjsr mf\n\tlea 12(%sp),%sp\n\trts\n");
+#define MFN(j) void mf##j(int v, char *b); __asm__("mf" #j ":\n\tmoveq #" #j ",%d0\n\tbra.w mf_all\n");
+#else
 #define MFN(j) static void mf##j(int v, char *b) { mf(j, v, b); }
+#endif
 MFN(0) MFN(1) MFN(2) MFN(3) MFN(4) MFN(5) MFN(6) MFN(7) MFN(8) MFN(9) MFN(10) MFN(11) MFN(12) MFN(13) MFN(14) MFN(15)
 MFN(16) MFN(17) MFN(18) MFN(19) MFN(20) MFN(21) MFN(22) MFN(23)                 /* 2026-11-11: page 3 */
 static void (*const mnm_fmts[MNM_J])(int, char *) = {mf0, mf1, mf2, mf3, mf4, mf5, mf6, mf7, mf8, mf9, mf10,
@@ -684,16 +744,20 @@ void smp_formats(int kind)
         fmt_saved = 1;
     }
     int smp = SMP_IDX(kind) >= 0;   /* (v0.26: 10.. the Monomachine's; v0.44: 13 BOUNCE) */
+    bars_type = (u8)(kind + 4);
     for (int k = 0; k < NFMT; k++) {
         void *f = stock_fmt[k];
-        if (fmt_ids[k] == MNM_TUNE_REC) {       /* v0.47: on a Monomachine machine's track only */
-            RECORD_FMT(fmt_ids[k]) = MNM_TUNE_MONO && mnm_index(kind) >= 0 ? (void *)fmt_fns[k] : f;
+        if (k == FMT_MTUNE) {                   /* v0.47: on a Monomachine machine's track only. 2026-12-25: BARS' record too
+                                                 * (above: its text, or stock's back), which this row put back to stock's: */
+            if (MNM_TUNE_MONO && mnm_index(kind) >= 0)      /* the header said "75%" for BARS 8 */
+                RECORD_FMT(MNM_TUNE_REC) = (void *)fmt_fns[k];
             continue;
         }
         int grid_only = fmt_ids[k] == SMP_GRID_REC;
-        int slices = fmt_ids[k] == SMP_SLICE_ID || fmt_ids[k] == SMP_SLEN_ID;  /* GRID's, SLICE's */
+        int slices = k < FMT_SLICES;            /* GRID's, SLICE's */
         if (smp && (!grid_only || kind == SMP_GRID_KIND)
-            && (!slices || kind == SMP_GRID_KIND || kind == SMP_SLICE_KIND)
+            && (!slices || kind == SMP_GRID_KIND || kind == SMP_SLICE_KIND
+                || (kind == SMP_STRETCH_KIND && fmt_ids[k] == SMP_OCT_ID))
             && (fmt_ids[k] != SMP_MODE_REC || kind == SMP_WERP_KIND)
             && (fmt_ids[k] != SMP_BUF_ID || kind == SMP_BOUNCE_KIND))     /* v0.46: 244 is stock's elsewhere */
             f = (void *)fmt_fns[k];

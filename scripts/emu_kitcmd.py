@@ -45,6 +45,7 @@ sys.path.insert(0, str(HERE.parent / "src"))
 
 L1 = importlib.import_module("emu_live_ctl")
 L8 = importlib.import_module("emu_live_ctl8")
+pages = importlib.import_module("dnfw.waverider.pages")
 FRAMES, SCRATCH = L1.FRAMES, L1.SCRATCH
 UI_TRACK = 0x42432A6C
 BLK_READ, BLK_WRITE = 0x4012C87A, 0x4012CA60
@@ -61,7 +62,7 @@ KIT_LIVE = 0x4210D08C                                   # KitActive's kit k at +
 PAGE_MAX = 99
 STATE2_BYTES = 66
 RP_BYTES = 2048                                         # the reply buffer here (link.c RP_MAX 1,992)
-C_LO, C_HI = 0x46A40000, 0x46AF0000                     # our C chunk (pages.C_LOAD, + C_SPAN)
+C_LO, C_HI = pages.C_LOAD, pages.C_LOAD + pages.C_SPAN  # our C chunk
 WAIT = 15000
 OWN, NO_BASE = 0xFFFF, 0xFF
 NAMES = {0: "done", 1: "unsaved", 2: "write-protected", 3: "used", 4: "view", 5: "drive", 6: "empty", 7: "pattern",
@@ -625,6 +626,17 @@ def run_wire2(h: Host, k: Checks) -> None:
                 and (e[2] >> 2 & 1) == (h.f(PRE_WP, h.lib, i) & 1) and e[3] == de[32] and e[4:20] == de[8:24]
         k.expect(f"preset bank {'AH'[bank // 7]} (256) in {len(sts)} pages = stock's directory, machines, used, write-protected",
                  ok and len(sts) == 3, f"statuses {sts}, {len(ents)} entries")
+    at, tagged, sts = 1, [], []                             # 2026-12-25: with the tags
+    while at <= 256 and len(sts) < 8:
+        st, d = h.rx(93, 1, bytes([0, at >> 8, at & 255, PAGE_MAX, 2]))
+        sts.append((st, d[0], d[5], len(d)))
+        tagged += [d[6 + 24 * j:30 + 24 * j] for j in range(d[5])]
+        at += d[5] or 256
+    want = [c.read(h.lib + PDIR + 36 * i, 36) for i in range(256)]
+    k.expect(f"preset bank A with tags in {len(sts)} pages: names, machines and tags of stock's directory",
+             len(sts) == 4 and all(s[0] == 0 and s[1] == 2 and s[3] <= 1988 for s in sts) and len(tagged) == 256
+             and all(e[3] == w[32] and e[4:20] == w[8:24] and e[20:24] == w[24:28] for e, w in zip(tagged, want, strict=True)), f"{sts}")
+    k.info["presets_with_tags"] = sum(any(e[20:24]) for e in tagged)
     sts, ents = pages(h, 92, 0, 0, 128)
     pat = h.pattern()
     ok = len(ents) == 128 and all((e[0] << 8 | e[1]) == j and e[3:19] == c.read(h.kit_of(j), 16)

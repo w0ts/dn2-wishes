@@ -85,10 +85,10 @@ def test_lib_c_is_the_model():
     c = (ROOT / "csrc/sampler/lib.c").read_text()
     assert re.search(r"#define LIB_DEPTH (\d+)", c).group(1) == str(LT.DEPTH)
     assert "#define FTAG(f) (FOLD[LIB_FOLDER_BYTES * (u32)(f) + LIB_FOLDER_BYTES - 1u])" in c
-    assert "p = (t & 0x3Fu) + ((t & 0xC0u) == 0xC0u ? 64u : 0u)" in c and "(t & 0x80u) && FNAMED(f)" in c
-    assert "0x80u | (u32)parent : 0xC0u | ((u32)parent - LIB_FOLDERS_LO)" in c
-    # v0.43: 128 folders, the browser's loops the same
-    assert re.search(r"#define LIB_FOLDERS (\d+)", c).group(1) == str(LT.FOLDERS) == "128"
+    assert "return !t ? 0xFFu : t & 0x80u ? t & 0x7Fu : t + 127u;" in c
+    assert "parent < LIB_FOLDERS_OLD ? 0x80u | (u32)parent : (u32)parent - 127u" in c
+    # 2026-12-25: 224 folders (v0.43: 128), the browser's loops the same
+    assert re.search(r"#define LIB_FOLDERS (\d+)", c).group(1) == str(LT.FOLDERS) == "224"
     page = (ROOT / "csrc/sampler/smp_page.c").read_text()
     assert re.search(r"#define SMP_LIB_FOLDERS (\d+)", page).group(1) == str(LT.FOLDERS)
     assert "g < 64" not in page and "f < 64" not in page

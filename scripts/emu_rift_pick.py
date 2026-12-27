@@ -61,6 +61,7 @@ CHOICE_TURNS = 10
 def world(a, name: str):
     """the build A.build on the UI snapshot, RIFT's ten in MACHINE SEL -> (the machine, its panel, the symbols, the ten's
     descriptions, the kit, commit(track, type): a pick as MACHINE SEL's YES makes it)"""
+    import emu_modulation
     from emu_encoder_trace import guest
     from emulib import attkit
     from emulib.image import differences
@@ -85,6 +86,7 @@ def world(a, name: str):
     for va, blob in platform.runtime(sec3):
         m.write(va, blob)
     attkit.store_kit(m)
+    emu_modulation.resume_ui(m, snap, sec3)          # (2026-12-25) the snapshot's UI task to this build's return address
     m.flush()
     panel = Panel(m, png_dir=str(pathlib.Path(a.json or f"out/{name}").with_suffix("")) + "_png")
     panel.settle(5_000_000)

@@ -146,15 +146,32 @@ def resume_ui(m, snap_sec, sec3):
     calls, so its stack holds a return address into the C chunk AS THE SNAPSHOT'S BUILD LAID IT
     OUT. A build whose chunk is laid out otherwise would return into the middle of an
     instruction (an illegal-instruction fault at the first UI pass, measured 2026-11-11). The
-    address is moved to the same call's return in this build: the chunk's one such call."""
+    address is moved to the same call's return in this build: the chunk's one such call.
+
+    2026-12-24: the receive saves the caller's registers too, and smp_ui_pop keeps a function's address (kn_item) in a3 across
+    the wait: the long under that return. Left as the snapshot's build had it, the first pass's jsr (a3) went into the middle
+    of an instruction, and in one build on into stock's memcpy with whatever the stack held (a write at 0x807e1169). It is
+    moved to the same function, if its first bytes are in both chunks once."""
     from dnfw.mods import platform
     from dnfw.waverider import pages
-    def site(sec):
+
+    def chunk(sec):
         for va, blob in platform.runtime(sec):
             if pages.C_LOAD <= va < pages.MDUI_LOAD and blob.count(QRECV_CALL) == 1:   # (v0.48's 0x46ac0000 within)
-                return va + blob.find(QRECV_CALL) + len(QRECV_CALL)
-        return None
-    old, new = site(snap_sec), site(sec3)
+                return va, blob
+        return 0, b""
+
+    def site(va, blob):
+        return va + blob.find(QRECV_CALL) + len(QRECV_CALL) if blob else None
+
+    def same_code(at):
+        """the code at AT, in this build's chunk: its 10 bytes (short of an absolute address, which moves too), once in each"""
+        code = old_blob[at - old_at:][:10]
+        if len(code) < 10 or old_blob.count(code) != 1 or new_blob.count(code) != 1:
+            return None
+        return new_at + new_blob.find(code)
+    (old_at, old_blob), (new_at, new_blob) = chunk(snap_sec), chunk(sec3)
+    old, new = site(old_at, old_blob), site(new_at, new_blob)
     if not old or not new or old == new:
         return
     moved = 0
@@ -169,6 +186,12 @@ def resume_ui(m, snap_sec, sec3):
             if i % 2 == 0:
                 m.write(page + i, struct.pack(">I", new))
                 moved += 1
+                a3 = struct.unpack_from(">I", blob, i - 4)[0] if i >= 4 else 0
+                if a3 % 2 == 0 and old_at <= a3 < old_at + len(old_blob):
+                    to = same_code(a3)
+                    if to:
+                        m.write(page + i - 4, struct.pack(">I", to))
+                    print(f"  its saved a3, a function of the chunk: {a3:#010x} -> {f'{to:#010x}' if to else 'NOT FOUND, left'}", flush=True)
             i = blob.find(want, i + 1)
     print(f"  the UI task's return into the chunk: {old:#010x} -> {new:#010x} ({moved} place(s))", flush=True)
 

@@ -67,7 +67,7 @@ SYMBOLS = ENTRIES + ["mt_state", "mt1_state", "mt_tramp", "mt1_list", "mt_crc_in
                      "mt1_q_dirty", "mt1_q_idle", "mt1_q_late", "mt1_fg", "mt1_fg_guard",
            "rx_next", "rx_why", "mt1_early", "mt1_early_st", "mt1_io_early", "mt1_decide", "mt1_dfr", "e_mmc_st",
            "e_keys_st", "e_panel_st", "e_before", "e_after", "mt1_early_leave", "mt_boot_staged", "mt1_rx_any", "mt1_dbg_poll",
-           "rx_on", "rx_slot", "rx_len", "rp",
+           "rx_on", "rx_slot", "rx_len", "rp", "rx_busy", "rx_restart", "rx_restart_at",   # (1.2.2: emu_mt_restart.py)
            "mt_slotchk_load", "mt1_erase", "mt_slot_sector"]   # (2026-12-12: the dmasecs step calls them)
 # stage 1 as a member of the shared data rule (the shared-data plan's section 14): s1member.c (its identity, the
 # project stamp at settings SAVE, the settings' record and cells, mt1_poll: the member's UI-loop work), the

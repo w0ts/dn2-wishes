@@ -136,45 +136,63 @@ pub fn dn2_name(t: u8) -> Option<&'static str> {
     })
 }
 
-/// The heavy machines and their costs, copied from dn2-wishes' own table (tools/sync_costs.py).
+/// The effect lists' price stars, copied from dn2-wishes' own table (tools/sync_costs.py).
 const COSTS_JSON: &str = include_str!("../../../design/machine_costs.json");
 
-/// Every star list of the DN2, read once from [`COSTS_JSON`].
+/// MACHINE SEL's star bytes, from the DN2's voice counts (dn2-wishes scripts/gen_voices.py, src/dnfw/load/voices.csv).
+const VOICES_JSON: &str = include_str!("../../../design/machine_voices.json");
+
+/// Every star list of the DN2, read once from [`COSTS_JSON`] (FILTER 1, the inserts) and [`VOICES_JSON`] (the machines,
+/// FILTER 2).
 #[derive(Default)]
 struct Stars {
-    machines: Vec<u8>,
+    /// type -> MACHINE SEL's star byte (msel_mstar): 1..15 the star and "MAX n", 255 the star alone; absent: no star.
+    machines: std::collections::HashMap<u8, u8>,
     filter1: Vec<u8>,
     inserts: Vec<u8>,
     filter2: Vec<u8>,
-    /// The wide machines' words that have a cost (any other word gets the star) and those of them with a star.
-    wide_known: Vec<u32>,
-    wide_starred: Vec<u32>,
+    /// Every lampised wide machine's word -> its star byte (0: no star); a word not here gets the star alone (mgenie.c).
+    wide: std::collections::HashMap<u32, u8>,
 }
+
+/// The star byte with no count (dnfw.load.voices.UNKNOWN).
+const UNKNOWN: u8 = 255;
 
 fn stars() -> &'static Stars {
     static STARS: std::sync::OnceLock<Stars> = std::sync::OnceLock::new();
     STARS.get_or_init(|| {
         let v: serde_json::Value = serde_json::from_str(COSTS_JSON).unwrap_or(serde_json::Value::Null);
+        let n: serde_json::Value = serde_json::from_str(VOICES_JSON).unwrap_or(serde_json::Value::Null);
         let types = |a: &serde_json::Value| -> Vec<u8> { a.as_array().map(|a| a.iter().filter_map(|t| t.as_u64()?.try_into().ok()).collect()).unwrap_or_default() };
-        let words = |a: &serde_json::Value| -> Vec<u32> { a.as_array().map(|a| a.iter().filter_map(|t| t.as_u64()?.try_into().ok()).collect()).unwrap_or_default() };
+        fn bytes<K: std::str::FromStr + std::hash::Hash + Eq>(o: &serde_json::Value) -> std::collections::HashMap<K, u8> {
+            o.as_object().map(|o| o.iter().filter_map(|(k, b)| Some((k.parse().ok()?, b.as_u64()?.try_into().ok()?))).collect()).unwrap_or_default()
+        }
         let k = &v["kinds"];
-        let wide_known = k["w"]["cost"].as_object().map(|o| o.keys().filter_map(|w| w.parse().ok()).collect()).unwrap_or_default();
         Stars {
-            machines: types(&v["stars"]),
+            machines: bytes(&n["machines"]),
             filter1: types(&k["f"]["stars"]),
             inserts: types(&k["i"]["stars"]),
-            filter2: types(&k["f2"]["stars"]),
-            wide_known,
-            wide_starred: words(&k["w"]["stars"]),
+            filter2: types(&n["filter2"]),
+            wide: bytes(&n["wide"]),
         }
     })
 }
 
-/// A heavy machine, "NAME*" on the DN2 (the User, 2026-12-17: "with the stars for heavy machines"): in wishes' final set
-/// (msel.py stars(); plugins.md 7.1): 16 voices of it exceed the budget, or nobody has measured one that may. The wide
-/// machines (types 64..95, given at power-on) have their star by their word: [`is_heavy_wide`].
+/// "MAX n" for a star byte (1..15), none for no star or the star alone.
+fn max_of(b: u8) -> Option<u8> {
+    (1..16).contains(&b).then_some(b)
+}
+
+/// A heavy machine, "NAME*" on the DN2: its init sound plays fewer than 16 voices on the DN2 (2.1, the User 2026-12-26:
+/// one table of DN2 counts, voices.csv). The wide machines (types 64..95, given at power-on) have their star by their
+/// word: [`is_heavy_wide`].
 pub fn is_heavy(t: u8) -> bool {
-    stars().machines.contains(&t)
+    stars().machines.get(&t).is_some_and(|b| *b != 0)
+}
+
+/// The voices a starred machine's init sound plays on the DN2 (MACHINE SEL's "MAX n").
+pub fn max_voices(t: u8) -> Option<u8> {
+    stars().machines.get(&t).copied().and_then(max_of)
 }
 
 /// The other lists the DN2 stars, by the value its list stores.
@@ -184,7 +202,8 @@ pub enum StarList {
     Filter1,
     /// An INSERT's TYPE.
     Insert,
-    /// FILTER 2's TYPE (0 OFF, 1..6 FILTER 1's 0..5, 7..11): its cost a voice is the model's beside the dearest stock machine.
+    /// FILTER 2's TYPE (0 OFF, 1..6 FILTER 1's 0..5, 7..11): starred by the DN2's count (voices.csv 0.F2), every TYPE but
+    /// OFF when it is under 16.
     Filter2,
 }
 
@@ -204,10 +223,19 @@ pub fn wide_word(owner: u16, machine: u16) -> u32 {
     0x8000_0000 | u32::from(owner) << 9 | u32::from(machine & 0x1ff)
 }
 
-/// A wide machine's star, as mgenie.c sets it at power-on: its word's, and a word with no measured cost has one.
+/// A wide machine's star byte, as mgenie.c sets it at power-on: its word's, and a word nobody listed gets the star alone.
+fn wide_byte(owner: u16, machine: u16) -> u8 {
+    stars().wide.get(&wide_word(owner, machine)).copied().unwrap_or(UNKNOWN)
+}
+
+/// A wide machine's star, as mgenie.c sets it at power-on: its word's, and a word nobody measured has one.
 pub fn is_heavy_wide(owner: u16, machine: u16) -> bool {
-    let (s, w) = (stars(), wide_word(owner, machine));
-    !s.wide_known.contains(&w) || s.wide_starred.contains(&w)
+    wide_byte(owner, machine) != 0
+}
+
+/// A starred wide machine's "MAX n" (none: no star, or nobody measured it).
+pub fn max_voices_wide(owner: u16, machine: u16) -> Option<u8> {
+    max_of(wide_byte(owner, machine))
 }
 
 /// A type that appears in some machine list or in [`RIFT`] (a sound header carrying any other type is refused).
@@ -254,29 +282,27 @@ mod tests {
     }
 
     #[test]
-    fn the_stars_follow_the_measured_costs() {
-        let v: serde_json::Value = serde_json::from_str(COSTS_JSON).unwrap();
-        let limit = v["star_budget"].as_u64().unwrap() / v["star_voices"].as_u64().unwrap();
-        let cost = v["cost"].as_object().unwrap();
-        for (t, c) in cost {
-            // no number: not measured, counts as over
-            assert_eq!(is_heavy(t.parse().unwrap()), c.as_u64().is_none_or(|c| c > limit), "type {t}");
+    fn the_machine_stars_follow_the_dn2s_counts() {
+        let v: serde_json::Value = serde_json::from_str(VOICES_JSON).unwrap();
+        for (t, b) in v["machines"].as_object().unwrap() {
+            let (t, b): (u8, u64) = (t.parse().unwrap(), b.as_u64().unwrap());
+            assert!(is_heavy(t) && (1..16).contains(&b) && max_voices(t) == Some(b as u8), "type {t}");
         }
-        assert!(RIFT.iter().all(|(t, _)| cost.contains_key(&t.to_string())), "a RIFT machine without an entry would lose its star silently");
-        assert!(is_heavy(55) && is_heavy(36) && !is_heavy(0), "PLAITS, FASCIA; not FM TONE");
-        assert!(!is_heavy(17), "FLEX: no measurement, no star");
+        // voices.csv at 544d41e5: SOPHIE 12, FM+ STAT/PAR/DYN 10/8/10, FASCIA 2, SILT 8, JUNCTION 6
+        assert_eq!((max_voices(53), max_voices(18), max_voices(19), max_voices(36)), (Some(12), Some(10), Some(8), Some(2)));
+        assert!(!is_heavy(55) && max_voices(55).is_none(), "PLAITS plays 16 at its init sound");
+        assert!(!is_heavy(0) && !is_heavy(17), "FM TONE, BOUNCE: 16");
     }
 
     #[test]
     fn filter2_and_the_wide_machines_have_the_dn2s_stars() {
-        // msel.py (b598e4aa): FILTER 2's models 1..11 beside the dearest stock machine are over; OFF is the machine alone
-        assert!(!is_heavy_in(StarList::Filter2, 0));
-        assert!((1..=11).all(|t| is_heavy_in(StarList::Filter2, t)));
-        // the lampised digikit/TERRAIN machines (test owner 0x3F7F, machines 400..404): only PLUCK (403) is over
-        assert_eq!(wide_word(0x3F7F, 403), 2_155_806_611);
-        assert!(is_heavy_wide(0x3F7F, 403));
-        assert!([400, 401, 402, 404].iter().all(|m| !is_heavy_wide(0x3F7F, *m)));
-        assert!(is_heavy_wide(0x2000, 3), "a wide machine nobody measured counts as over (mgenie.c)");
+        // voices.csv 0.F2 (the User, 2026-12-26): 16 FM TONE voices with FILTER 2 at its heaviest play clean: no TYPE starred
+        assert!((0..=11).all(|t| !is_heavy_in(StarList::Filter2, t)));
+        // the lampised digikit (owner 0x2005: PD, ANALOG, BD, PLUCK) and TERRAIN (0x2006): all 16 on the DN2 (PLUCK since
+        // pluckfast, ea413f36), no star
+        assert_eq!(wide_word(0x2005, 3), 2_151_680_515);
+        assert!([(0x2005, 0), (0x2005, 1), (0x2005, 2), (0x2005, 3), (0x2006, 0)].iter().all(|(o, m)| !is_heavy_wide(*o, *m) && max_voices_wide(*o, *m).is_none()));
+        assert!(is_heavy_wide(0x2000, 3) && max_voices_wide(0x2000, 3).is_none(), "a wide machine nobody measured: the star alone (mgenie.c)");
         assert!(!is_heavy_in(StarList::Filter1, 7) && !is_heavy_in(StarList::Insert, 1), "no FILTER 1 or INSERT stars today");
     }
 

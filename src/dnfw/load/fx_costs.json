@@ -1,0 +1,55 @@
+{
+ "about": "Every FX number of the no-glitch page (site/glitches.md, written by scripts/gen_voices.py): the inserts' and the send FX's costs, each row with its source and date. Edit here, then run scripts/gen_voices.py. cycles: DSP cycles a block, per voice for an insert that runs on every voice (runs: voice), once a track for one that runs on the track's bus (runs: track). A DN2 meter reading of p % of the DSP is p * frame / 100 cycles. basis: the words the page says the table was measured with. saving_pct: how much less of the whole DSP ours takes than stock's, at its worst case.",
+ "frame": 666667,
+ "insert": {
+  "basis": "measured on the DN2",
+  "rows": [
+   {"name": "CHOR", "runs": "voice", "cycles": 7992, "source": "DN2, slot 20, claude/abcfast 4eca7d82 (build 6d84c1c9), 2026-12-26: the system meter's D, 16 FM TONE voices held on T1 of BENCH 8, the case minus bare, two reads (TAPE three)", "date": "2026-12-26"},
+   {"name": "DIST", "runs": "voice", "cycles": 5025, "source": "DN2, slot 20, claude/abcfast 4eca7d82 (build 6d84c1c9), 2026-12-26: the system meter's D, 16 FM TONE voices held on T1 of BENCH 8, the case minus bare, two reads (TAPE three)", "date": "2026-12-26"},
+   {"name": "FDN8", "runs": "track", "cycles": 24063, "source": "DN2, slot 20, claude/abcfast 4eca7d82 (build 6d84c1c9), 2026-12-26: the system meter's D, 16 FM TONE voices held on T1 of BENCH 8, the case minus bare, two reads (TAPE three)", "date": "2026-12-26"},
+   {"name": "FILT", "runs": "voice", "cycles": 3129, "source": "DN2, slot 20, claude/abcfast 4eca7d82 (build 6d84c1c9), 2026-12-26: the system meter's D, 16 FM TONE voices held on T1 of BENCH 8, the case minus bare, two reads (TAPE three)", "date": "2026-12-26"},
+   {"name": "FLNG", "runs": "voice", "cycles": 4802, "source": "DN2, slot 20, claude/abcfast 4eca7d82 (build 6d84c1c9), 2026-12-26: the system meter's D, 16 FM TONE voices held on T1 of BENCH 8, the case minus bare, two reads (TAPE three)", "date": "2026-12-26"},
+   {"name": "FOLD", "runs": "voice", "cycles": 4697, "source": "DN2, slot 20, claude/abcfast 4eca7d82 (build 6d84c1c9), 2026-12-26: the system meter's D, 16 FM TONE voices held on T1 of BENCH 8, the case minus bare, two reads (TAPE three)", "date": "2026-12-26"},
+   {"name": "FUZZ", "runs": "voice", "cycles": 4751, "source": "DN2, slot 20, claude/abcfast 4eca7d82 (build 6d84c1c9), 2026-12-26: the system meter's D, 16 FM TONE voices held on T1 of BENCH 8, the case minus bare, two reads (TAPE three)", "date": "2026-12-26"},
+   {"name": "GATR", "runs": "voice", "cycles": 6072, "source": "DN2, slot 20, claude/abcfast 4eca7d82 (build 6d84c1c9), 2026-12-26: the system meter's D, 16 FM TONE voices held on T1 of BENCH 8, the case minus bare, two reads (TAPE three)", "date": "2026-12-26"},
+   {"name": "HARM", "runs": "voice", "cycles": 3861, "source": "DN2, slot 20, claude/abcfast 4eca7d82 (build 6d84c1c9), 2026-12-26: the system meter's D, 16 FM TONE voices held on T1 of BENCH 8, the case minus bare, two reads (TAPE three)", "date": "2026-12-26"},
+   {"name": "JUNO", "runs": "voice", "cycles": 5703, "source": "DN2, slot 20, claude/abcfast 4eca7d82 (build 6d84c1c9), 2026-12-26: the system meter's D, 16 FM TONE voices held on T1 of BENCH 8, the case minus bare, two reads (TAPE three)", "date": "2026-12-26"},
+   {"name": "RECT", "runs": "voice", "cycles": 4930, "source": "DN2, slot 20, claude/abcfast 4eca7d82 (build 6d84c1c9), 2026-12-26: the system meter's D, 16 FM TONE voices held on T1 of BENCH 8, the case minus bare, two reads (TAPE three)", "date": "2026-12-26"},
+   {"name": "RING", "runs": "voice", "cycles": 5784, "source": "DN2, slot 20, claude/abcfast 4eca7d82 (build 6d84c1c9), 2026-12-26: the system meter's D, 16 FM TONE voices held on T1 of BENCH 8, the case minus bare, two reads (TAPE three)", "date": "2026-12-26"},
+   {"name": "SUB", "runs": "voice", "cycles": 7632, "source": "DN2, slot 20, claude/abcfast 4eca7d82 (build 6d84c1c9), 2026-12-26: the system meter's D, 16 FM TONE voices held on T1 of BENCH 8, the case minus bare, two reads (TAPE three)", "date": "2026-12-26"},
+   {"name": "TAPE", "runs": "voice", "cycles": 4813, "source": "DN2, slot 20, claude/abcfast 4eca7d82 (build 6d84c1c9), 2026-12-26: the system meter's D, 16 FM TONE voices held on T1 of BENCH 8, the case minus bare, two reads (TAPE three)", "date": "2026-12-26"},
+   {"name": "WIDE", "runs": "voice", "cycles": 3287, "source": "DN2, slot 20, claude/abcfast 4eca7d82 (build 6d84c1c9), 2026-12-26: the system meter's D, 16 FM TONE voices held on T1 of BENCH 8, the case minus bare, two reads (TAPE three)", "date": "2026-12-26"},
+   {"name": "XDLY", "runs": "track", "cycles": 21825, "source": "DN2, slot 20, claude/abcfast 4eca7d82 (build 6d84c1c9), 2026-12-26: the system meter's D, 16 FM TONE voices held on T1 of BENCH 8, the case minus bare, two reads (TAPE three)", "date": "2026-12-26"}
+  ]
+ },
+ "abc": {
+  "basis": "measured on the DN2",
+  "times_stock": "8 to 19",
+  "times_stock_note": "a summary of the rows below: ours against the dearest stock stage (BR; OVER reads about 0 on the DN2): check it again whenever a row changes",
+  "rows": [
+   {"name": "BR", "stock": true, "runs": "voice", "cycles": 400, "source": "DN2, slot 20, claude/abcfast 4eca7d82 (build 6d84c1c9), 2026-12-26: the system meter's D, 16 FM TONE voices held on T1 of BENCH 8, the case minus bare, two reads (TAPE three)", "date": "2026-12-26"},
+   {"name": "OVER", "stock": true, "runs": "voice", "cycles": 10, "source": "DN2, slot 20, claude/abcfast 4eca7d82 (build 6d84c1c9), 2026-12-26: the system meter's D, 16 FM TONE voices held on T1 of BENCH 8, the case minus bare, two reads (TAPE three)", "date": "2026-12-26"},
+   {"name": "SRR", "stock": true, "runs": "voice", "cycles": 123, "source": "DN2, slot 20, claude/abcfast 4eca7d82 (build 6d84c1c9), 2026-12-26: the system meter's D, 16 FM TONE voices held on T1 of BENCH 8, the case minus bare, two reads (TAPE three)", "date": "2026-12-26"},
+   {"name": "DIST", "runs": "voice", "cycles": 4936, "source": "DN2, slot 20, claude/abcfast 4eca7d82 (build 6d84c1c9), 2026-12-26: the system meter's D, 16 FM TONE voices held on T1 of BENCH 8, the case minus bare, two reads (TAPE three)", "date": "2026-12-26"},
+   {"name": "FILT", "runs": "voice", "cycles": 3120, "source": "DN2, slot 20, claude/abcfast 4eca7d82 (build 6d84c1c9), 2026-12-26: the system meter's D, 16 FM TONE voices held on T1 of BENCH 8, the case minus bare, two reads (TAPE three)", "date": "2026-12-26"},
+   {"name": "FLNG", "runs": "voice", "cycles": 4918, "source": "DN2, slot 20, claude/abcfast 4eca7d82 (build 6d84c1c9), 2026-12-26: the system meter's D, 16 FM TONE voices held on T1 of BENCH 8, the case minus bare, two reads (TAPE three)", "date": "2026-12-26"},
+   {"name": "FOLD", "runs": "voice", "cycles": 4686, "source": "DN2, slot 20, claude/abcfast 4eca7d82 (build 6d84c1c9), 2026-12-26: the system meter's D, 16 FM TONE voices held on T1 of BENCH 8, the case minus bare, two reads (TAPE three)", "date": "2026-12-26"},
+   {"name": "FUZZ", "runs": "voice", "cycles": 4575, "source": "DN2, slot 20, claude/abcfast 4eca7d82 (build 6d84c1c9), 2026-12-26: the system meter's D, 16 FM TONE voices held on T1 of BENCH 8, the case minus bare, two reads (TAPE three)", "date": "2026-12-26"},
+   {"name": "GATR", "runs": "voice", "cycles": 6093, "source": "DN2, slot 20, claude/abcfast 4eca7d82 (build 6d84c1c9), 2026-12-26: the system meter's D, 16 FM TONE voices held on T1 of BENCH 8, the case minus bare, two reads (TAPE three)", "date": "2026-12-26"},
+   {"name": "HARM", "runs": "voice", "cycles": 3819, "source": "DN2, slot 20, claude/abcfast 4eca7d82 (build 6d84c1c9), 2026-12-26: the system meter's D, 16 FM TONE voices held on T1 of BENCH 8, the case minus bare, two reads (TAPE three)", "date": "2026-12-26"},
+   {"name": "RECT", "runs": "voice", "cycles": 5742, "source": "DN2, slot 20, claude/abcfast 4eca7d82 (build 6d84c1c9), 2026-12-26: the system meter's D, 16 FM TONE voices held on T1 of BENCH 8, the case minus bare, two reads (TAPE three)", "date": "2026-12-26"},
+   {"name": "RING", "runs": "voice", "cycles": 5796, "source": "DN2, slot 20, claude/abcfast 4eca7d82 (build 6d84c1c9), 2026-12-26: the system meter's D, 16 FM TONE voices held on T1 of BENCH 8, the case minus bare, two reads (TAPE three)", "date": "2026-12-26"},
+   {"name": "SUB", "runs": "voice", "cycles": 7668, "source": "DN2, slot 20, claude/abcfast 4eca7d82 (build 6d84c1c9), 2026-12-26: the system meter's D, 16 FM TONE voices held on T1 of BENCH 8, the case minus bare, two reads (TAPE three)", "date": "2026-12-26"},
+   {"name": "TAPE", "runs": "voice", "cycles": 4801, "source": "DN2, slot 20, claude/abcfast 4eca7d82 (build 6d84c1c9), 2026-12-26: the system meter's D, 16 FM TONE voices held on T1 of BENCH 8, the case minus bare, two reads (TAPE three)", "date": "2026-12-26"}
+  ]
+ },
+ "send": {
+  "basis": "Measured on the DN2's DSP meter.",
+  "rows": [
+   {"send": "Reverb", "name": "FDN8", "stops_unfed": true, "saving_pct": 2, "source": "the DN2: slot 5, main 544d41e5, the system meter's D, each type against its own rest, send 0 / 127", "date": "2026-12-26"},
+   {"send": "Reverb", "name": "LONG", "stops_unfed": true, "saving_pct": 2.5, "source": "the DN2: slot 5, main 544d41e5, the system meter's D, each type against its own rest, send 0 / 127", "date": "2026-12-26"},
+   {"send": "Delay", "name": "XDLY", "stops_unfed": true, "saving_pct": 2.5, "source": "the DN2: slot 5, main 544d41e5, the system meter's D, each type against its own rest, send 0 / 127", "date": "2026-12-26"},
+   {"send": "Chorus", "name": "JUNO", "stops_unfed": false, "saving_pct": 2.8, "source": "the DN2: slot 5, main 544d41e5, the system meter's D, each type against its own rest, send 0 / 127", "date": "2026-12-26"}
+  ]
+ }
+}

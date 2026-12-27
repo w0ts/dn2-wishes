@@ -337,17 +337,32 @@ def _init(p: Prog, t: int) -> None:
         _ccall(p, TYPES[5]["init"], pushes=(1,), reserve=True)
 
 
+def _ring(p: Prog) -> None:
+    """R0 = design.ring(s): RING_DDR + s x RING_STRIDE (s << 15 + s << 9), slot 15's moved by RING15_STEP (2026-12-25). Uses R2, R12"""
+    assert D.RING_STRIDE == (1 << 15) + (1 << 9)
+    p.ld(2, C["s"])
+    p.lsh(12, 2, 9)
+    p.lsh(0, 2, 15)
+    p.iop(0, 12, "+", 0)
+    p.iconst(12, D.RING_DDR)
+    p.iop(0, 12, "+", 0)
+    p.iconst(12, -15)
+    p.iop(2, 12, "+", 2)
+
+    def last() -> None:
+        p.iconst(12, D.RING15_STEP)
+        p.iop(0, 12, "+", 0)
+    p.ifz(2, "EQ", last)
+
+
 def _comb_init(p: Prog) -> None:
     """the comb's init 0xb80575 on C[st] without its ring clear (0xb80546's loop: our rings are zero from the DSP
     image's load, dsp._f2_rings, and keep what the voice's comb last wrote, as stock's do), FS the engine's first word: its ring (word 16) ours, words 10 12 14 0, 11 = 2000.0, then
     b80e82(state, FS), then 5 = 0, 3 = 4 = word 10, 7 = 8 = 32, 6 = 0.995, 9 = 1/32. (0xb80546 also zeroes the word
     68 words on, past the comb's 18: in our slot's 0x130 B, unused, left out.)"""
+    _ring(p)
     p.ld(4, C["st"])
     p.seti(1, 4)
-    p.ld(0, C["s"])
-    p.lsh(0, 0, 15)
-    p.iconst(12, D.RING_DDR)
-    p.iop(0, 12, "+", 0)
     p.sti(16, 1, 0)
     p.iconst(0, 0)
     p.ld(8, ENGINE)
@@ -406,6 +421,14 @@ def run(p: Prog) -> bool:
     reset, the render (LEGACY: into LEG_SCR, then its crossfade into X)"""
     if p.run:
         return False
+    settings(p)
+    _render(p)
+    return True
+
+
+def settings(p: Prog) -> None:
+    """run()'s first half: the slot's state (C[st]) ready for this block's audio. C[hcnt]: not 0 when its history was made
+    afresh (a new type, or a note a block ago)"""
     p.ld(0, C["s"])
     p.lsh(8, 0, 8)
     p.lsh(9, 0, 5)
@@ -415,11 +438,6 @@ def run(p: Prog) -> bool:
     p.iconst(12, D.STOCK_DDR)
     p.iop(1, 12, "+", 8)
     p.st(C["st"], 1)
-    _go(p)
-    return True
-
-
-def _go(p: Prog) -> None:
     _law(p)
     p.iconst(0, 0)
     p.st(C["hcnt"], 0)
@@ -483,6 +501,10 @@ def _go(p: Prog) -> None:
         p.ld(4, C["st"])
         _tcall(p, "reset")
     p.ifz(10, "NE", reset)
+
+
+def _render(p: Prog) -> None:
+    """stock's render of the slot's type over X (LEGACY: into LEG_SCR, then its crossfade into X)"""
     p.ld(5, C["typ"])
     p.iconst(12, D.X)
     p.iconst(9, 5)

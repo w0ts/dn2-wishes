@@ -33,9 +33,9 @@ on top, and the machine's own four below.
 |---|---|---|---|---|---|---|---|---|
 | ONESHOT | TUNE | PLAY | CFAD | SAMP | STRT | LEN | LOOP | LEV |
 | WERP | TUNE | PLAY | - | SAMP | SEG | MODE | BARS | LEV |
-| STRETCH | TUNE | PLAY | - | SAMP | STRT | LEN | BARS | LEV |
+| STRETCH | TUNE | PLAY | ALGO | SAMP | STRT | LEN | BARS | LEV |
 | REPITCH | - | PLAY | - | SAMP | STRT | LEN | BARS | LEV |
-| GRID | TUNE | PLAY | - | SAMP | SLCE | LEN | GRID | LEV |
+| GRID | TUNE | PLAY | OCT | SAMP | SLCE | LEN | GRID | LEV |
 
 The widgets are drawn in the DT2's shapes (`csrc/sampler/smp_page.c`; its widget classes
 are not in the DN2, so these are our own): TUNE a bipolar box, PLAY and MODE the play
@@ -67,6 +67,7 @@ the bottom row's labels under it and LEV as a pill, as on the DT2.
   to 1) and starts segment k at k/SEG of BARS, each played at its own pitch in **MODE**
   (REV, REV LOOP, FWD LOOP, FWD) until the next starts; PLAY sets the order (REV plays the
   segments last to first) and whether the whole loops.
+- **ALGO** (STRETCH, 2026-12-25): SMOOTH (the default), BEATS for drums, PADS for held sounds; `stretch-capicola.md`, section 13.
 - These are our own readings of the DT2 manual (Appendix A); the DT2's own stretching
   algorithms are not public, so the sound is close in kind, not identical.
 - **CFAD** (ONESHOT, v0.14) crossfades the loop: in FWD LOOP, over the last X frames
@@ -85,7 +86,7 @@ part that plays solid, LOOP's point marked in the loop modes, GRID's slices tick
   the middle (the start, end, loop or slices marked; WERP its segments), as the DT2's
   page 2. The box at the left reads **SMP**. The widgets are redrawn after the DT2's: TUNE
   a box with its value in the middle, the knobs whole rings, the empty place a dotted
-  square, the segment icon, BARS as one, two or four blocks.
+  square, the segment icon, BARS as one, two or four blocks (four from 8 up).
 - **ONESHOT's C is the DT2's empty box.** CFAD (v0.14) is not a DT2 ONESHOT control, so it
   is off the page and off in the DSP (`dnfw.sampler.program.CFAD_ON`).
 - **One detent a choice.** PLAY, WERP's MODE, BARS, SEG, GRID's GRID, SLCE and LEN, and
@@ -476,7 +477,7 @@ repository: they are derived from Elektron's firmware).
   (43 ms) before BARS.
 - **REPITCH** plays the region so that it lasts BARS, whatever the note and TUNE (the
   DT2's takes neither; v0.13..v0.17 transposed it by the note).
-- **GRID**: SLCE 0 is **NOTE**: the note picks the slice ((note - 12) mod the grid) and the
+- **GRID**: SLCE 0 is **NOTE**: the note picks the slice ((note - OCT) mod the grid; "OCT" below) and the
   sample plays at its own pitch; SLCE 1..63 pick a slice as before, past the grid held at
   the last (the DT2 clamps). The header shows NOTE, and GRID's LEN as the number of slices.
 - **WERP** is played as the DT2 plays it (`dt2-coldfire-werp.md`): its ColdFire's segment
@@ -493,7 +494,7 @@ repository: they are derived from Elektron's firmware).
   kept (the DT2's ColdFire sends its declick flag, frame +0x73c, as 0 only then).
 - **Retriggers**: a note while the voice sounds renders the old note first, fading out over
   the block, and adds the new one to it -- what the DT2 does with its second voice a track.
-- **BARS is 1, 2, 4 or 8** (default 4) and **WERP's SEG is a segment's length, 1/32, 1/16
+- **BARS is 1, 2, 4 or 8** (default 4; from 2026-12-25 also 16 and 32 on STRETCH and REPITCH: `stretch-capicola.md`, section 12) and **WERP's SEG is a segment's length, 1/32, 1/16
   or 1/8 of a bar** (default 1/16), as on the DT2 OS 1.17 (its parameter descriptors and
   formatters; `dt2-coldfire-werp.md`): the sample is (32 >> SEG) << BARS segments, each
   lasting its note value at the tempo, so the whole lasts BARS bars. (v0.13..v0.17 had
@@ -507,7 +508,7 @@ repository: they are derived from Elektron's firmware).
 ## v0.19: SLICE
 
 The DT2's sixth machine (OS 1.15 on, its manual A.2.5), machine type 13, listed before GRID
-as on the DT2. Its page: TUNE, PLAY, SAMP; SLCE (NOTE, 1..63), LEN (1..64 slices), LEV.
+as on the DT2. Its page: TUNE, PLAY, OCT, SAMP; SLCE (NOTE, 1..63), LEN (1..64 slices), LEV.
 
 - **The slices are the sample's own**, made on the computer: `tools/dn2samples.py send`
   takes each WAV's **cue points** as its slices (most editors write them; `--slices
@@ -518,7 +519,7 @@ as on the DT2. Its page: TUNE, PLAY, SAMP; SLCE (NOTE, 1..63), LEN (1..64 slices
   loop in frames) follows its frames; the +Drive keeps them with it.
 - **The DSP** (`dnfw.sampler.program.slice_bounds`, the DT2's type 5 handler): SLCE k plays
   slice k (past the last, the last); LEN plays on through the next slices; **NOTE** picks
-  the slice by the note from C1 up, wrapping after the last, at the sample's own pitch
+  the slice by the note from OCT up, wrapping after the last, at the sample's own pitch
   (the DT2: "Slices play from C1 and upwards, wrapping around"). A sample with no slices
   plays nothing on SLICE. The DT2's reader, fades and retrigger as the other machines.
 - **The page** marks the slices on SYN page 2's waveform (their starts, read as the
@@ -603,8 +604,8 @@ seemed dead on samples sent without cue points).
 
 **SLICES on the trig keys.** In KEYBOARD mode, on a SLICE track whose SLCE is NOTE, trig
 key k plays slice k + 1: the KeyboardView's call for a key's notes (`0x40034460(kbd,
-&notes, k)` at `0x40058be8`) goes to `slc_keynotes`, which answers the single note C0 + k
-(SLCE's NOTE mode plays slice (note - 12) mod slices); every other track and mode gets
+&notes, k)` at `0x40058be8`) goes to `slc_keynotes`, which answers the single note OCT + k
+(SLCE's NOTE mode plays slice (note - OCT) mod slices); every other track and mode gets
 stock's notes. Stock does the rest (held keys, MIDI out, live recording: the notes record
 and replay the same slices). The stock TRIG MODE menu has a SLICES entry the DN2 build
 disables (value 1024, refused by its setter); it is left alone. The keys' LEDs still show
@@ -619,10 +620,37 @@ plain keyboard (a chromatic scale has nothing to fold), so the state was free. M
 ROOT are read through stock's own getters (`0x4003bc16`, `0x4003bdb2`, `0x4003bce2` on the
 active track's part of the pattern, `0x4003efa8(0x4018a97a())`), each the track's or the
 pattern's as KB SETUP's PER TRACK switch says; the octave through `0x40050564`. The notes are
-those the engine already maps to the slices (24 + slice), so a pattern recorded this way plays
+those the engine already maps to the slices (OCT + slice), so a pattern recorded this way plays
 the same slices with the keyboard unfolded, and nothing new is saved. Every other state: v0.48's
 notes. Not yet: the screen does not say which 16 slices the keys hold, and the keys' LEDs show
 stock's (unfolded) keyboard. Gate step `slices-fold` (`scripts/emu_slices_fold.py`).
+
+## OCT: the octave of the first slice (SLICE and GRID, 2026-12-25)
+
+The User: "for all the sampler that slice (grid and slice) could we set the base octave for the first slice on C knob on
+page 2 ?" Knob C of the SYN page, on both of its screens (1/2 and 2/2, the waveform): **OCT**, "Base Octave", the octave whose C
+plays the first slice while SLCE is at NOTE. C0 to C10 (notes 0 to 120), four detents an octave. Lower notes wrap as before.
+With SLCE at a slice it does nothing and its box is dotted.
+
+- **The names are the DN2's own** (note / 12: note 60 is C5), so the fixed base until now, note 24, reads **C2** and is the
+  default. Older text here calls that note C1.
+- **The word:** record 261 (sound slot 48), which no other sample machine reads. It is an octave only with the knob's mark:
+  `note << 8 | 0xA5`. Any other word is note 24. The slot's default (0x4000) and what WAVETONE, ANALOG 2 or RIFT left there, in the
+  sound or in a lock, have no such low byte, so old projects play as they did (`machines.oct_word`, `oct_base`;
+  `csrc/sampler/slice_octave.h`). STRETCH's ALGO is the same record with another mark (0x5B), so neither reads the other's word.
+- **Saved** with the sound; a new pick in MACHINE SEL sets the default. **Locks:** stock writes a lock past the setter, so
+  `lock_set` (`csrc/knobs/notch.c`) gives it the marked word; a turn counts once
+  however many trigs are held, so each held trig moves from its own value. **LFOs** do not move it (`smp_lfo_fix`
+  puts the word back). It has no CC or NRPN, and a plain value written from a computer has no mark, so it does nothing.
+- **FUNC + turn** moves one octave a jump, but stock lets only the jumps towards its own default (0x4000) through: up from a
+  low octave, down from a high one.
+- **The DSP** reads the word once a block and at a late lock (`program.relatch`); both `by_note()` take the base from there.
+- **KEYBOARD's slice keys** and the slice editor's pick follow it. A key whose note would pass 127
+  sends the same slice's note one round of slices lower.
+- **Room:** `.text` was 14 B from `.rodata`'s window, so seven copies of the detent counter became one (`smp_detents`) and two
+  cold routines moved into the padding of the pinned part (`cpage.HOT`).
+
+Gate steps `sliceoct` (`scripts/emu_slice_oct.py`) and `slices-fold`; `test/test_slice_octave.py`; the SHARC runner's sample part.
 
 ## v0.25: the playhead, the DT2's sample list and browser, modulated SAMP
 
@@ -633,7 +661,7 @@ stock's (unfolded) keyboard. Gate step `slices-fold` (`scripts/emu_slices_fold.p
   the active track's voice reads. That follows p-locked starts, LFOs on STRT and LEN,
   WERP's segments and STRETCH's head (its position jumps a grain, 43 ms, at a time). While
   it moves, the page asks the UI loop for redraws at the recorder's rate (25 a second).
-  STRETCH and REPITCH also mark the region's bars (BARS: 1, 2, 4, 8), dotted.
+  STRETCH and REPITCH also mark the region's bars (BARS: 1, 2, 4, 8, 16, 32), dotted.
 - **The sample list** (DT2 manual 9.7): turning SAMP brings it up, and it stays. SAMP or
   UP/DOWN move through the slots. The track plays the outlined one, so its [TRIG]
   previews it. YES (or pushing SAMP) keeps it, NO puts SAMP back as it was, and FUNC + YES
@@ -850,7 +878,7 @@ impbox (Discord, 2026-11-10) asked for four things in EDIT SLICE POINTS; `slice.
   (`live_at`, 300 UI ticks), `edit_poll` sends the table with `smp_slices_set`
   (`slc_live_sends` counts them). YES / NO still close the editor as before.
 - **Playing a slice selects it.** A note on a voice of the editor's track whose SLCE is NOTE
-  (below 2) picks slice `(note - 24) mod n`, the DSP's own pick (`slc_follows`). The note is read
+  (below 2) picks slice `(note - OCT) mod n`, the DSP's own pick (`slc_follows`). The note is read
   from the frame (CTL_FRAME), so the keyboard, the trig keys and the sequencer all count. Limit:
   the same note again on the same voice is not seen as new, so it does not re-pick.
 - **Finer zoom.** ZOOM now goes down to a view of 128 frames (`zmax()`), past v0.23's 32x. When
@@ -912,6 +940,10 @@ the +Drive (nothing cached, so nothing stale). Allowed: `0x600000 <= sector < th
 (the bounds lib.c's `lib_in` checks before the stock block driver: the device up, the sector on
 it); anything below `0x600000` (the stock store, the OS) or at/after the end is status 1, a
 quarter past 3 too. READ writes nothing.
+
+**Whole sectors (2026-12-25).** Quarter `0x81`, `0x82` or `0x83`: that many whole sectors from `sector` on, 512 bytes each, in
+one reply (the same 5 bytes first). A twelfth of the questions for a backup. All of them must be inside the region, else
+status 1; a firmware before this answers status 1 too, and the host goes on by quarters.
 
 ### 14 POOL: `u8 op` first, echoed first in the reply
 
@@ -990,7 +1022,50 @@ into that project or another.
 | reply | `u16 k`, then entry k's 64 bytes as the +Drive holds them: `+0 u32 first sector, +4 u32 frames, +8 f32 rate, +12 u8 format, +13 u8 folder, +14 flags, +16 u32 adler-32 of the frames, +20 u32 sectors, +24 name (36), +60 check` |
 
 An empty or unchecked entry is status 1. LIST (21) is unchanged (it carries no sector numbers).
+
+### 102 PAGE: the library in long replies (2026-12-25)
+
+`u8 op, u16 from` -> `u8 op, u16 next, u16 count`, then as many entries as a reply holds (1,992 bytes, link.c `RP_MAX`), the
+empty ones left out. `next` is the next page's `from`, 0xFFFF after the last; `count` is all the library's samples.
+
+| op | an entry |
+|---|---|
+| 0 samples | `u16 k, u32 frames, u8 folder, u8 format, u8 letters`, the whole name (35 letters at most) |
+| 1 folders | `u8 folder, u8 parent` (0xFF: the top)`, u8 letters`, the whole name |
+
+LIST (21), FOLDERS (23), TREE (31) and the names' ends (81, 82) are unchanged: a firmware without PAGE answers "unknown
+command" and the host uses those. Any USB mode; no mode switch. The presets' names, machines and tags: 93 LIST
+(`app/design/kit-preset-commands.md`).
 The frames are `frames x 2` bytes (format 1) from the first sector; their adler-32 is the entry's.
+
+### 103 RENAME: a sample's or a folder's name (2026-12-25)
+
+`u8 op (0 a sample, 1 a folder), u16 k, the name` -> nothing. Status 1: no name, nothing there, an instrument's own folder (0, 1), or
+a folder of that name beside it already.
+
+### 104 USED IN: the projects that use each library sample (2026-12-25)
+
+Little-endian. Status 4: not ready yet (the library or the identities are still being read).
+
+| op | request | reply |
+|---|---|---|
+| 0 READ | `u16 from` | `u8 0, u16 next` (0xFFFF after the last)`, 16 bytes`: the projects whose samples are known (slot s: bit `s & 7` of byte `s >> 3`), then a sample each: `u16 k, 16 bytes` (the projects that use it), or `u16 k + 0x8000` alone (not looked for yet). A sample not listed is used by none of the known projects |
+| 1 IDENTITY | `u16 k, u32 sum, u32 hash` | nothing. A sample's identity worked out by the host (`sample-identity.md`): raw USB blocks go to the +Drive unread, so without it the DN2 reads the sample again in the background (4 KB a pass). Status 1: no such sample, its adler-32 is not `sum`, or `hash` has bit 0 clear |
+
+`csrc/sampler/usedin.c`: from the project slots' sidecars, in RAM only (nothing on the +Drive): all 128 slots within about
+5 s of the power-on, a SAVE at once, else one slot every half second is compared with the one seen. Never "not used" for what
+is not known: a project saved before sidecars existed is unknown until it is saved again. Checked by
+`scripts/emu_wsidecar.py` (case alone) and `test/test_usedin.py`.
+
+### 224 folders (2026-12-25)
+
+INFO's folder count is 224 (it was 128); TREE, FOLDERS and PAGE go on past 127 as before. On the +Drive the folders 128..223 have
+sectors of their own (`0x6FF808`: a header like `0x6FF800`'s with count 224, then 6 sectors), so the older table is unchanged and an
+older firmware reads it as ever. A parent past 127 is kept as `parent - 127` (1..96) in its folder's record. A sample in a folder past 127 keeps
+byte +13 = 0 (INCOMING) and has the folder in byte +14: an older firmware shows it in INCOMING and never takes its sectors for free.
+Multitone's registry (`DN2F`: `0x6FF800..0x6FF804`) does not have these 7 sectors yet: its ranges are what stage 1's ERASE and the
+host both compute, so the line changes together with the next stage 1 (`s1erase.c`, `emu_mt_erase.py`). Until then ERASE of SAMPLES leaves
+them, and ERASE of Wishes' data clears them (those folders go; their samples stay, in INCOMING).
 
 ### The host tool
 

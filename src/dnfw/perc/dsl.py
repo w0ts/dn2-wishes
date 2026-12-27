@@ -93,6 +93,11 @@ POISON = 0x7FBADBAD
 # whether it reaches Sn is inferred from the firmware, not cited from the PRM; the runner's G2), a mode write.
 SIMD_REFUSE = re.compile(r"JUMP|CALL|RTS|LCNTR|\bDO\b|^[IMLB]\d+ =|^[RF]\d+ = -?(0x)?[0-9]|MODE")
 SIMD_ON, SIMD_OFF = "BIT SET MODE1 0x200000;", "BIT CLR MODE1 0x200000;"     # MODE1.PEYEN (bit 21)
+# 2026-12-24 (stereo samples): PEYEN with MODE1.BDCST1 (bit 23): a post-modified load through I1 gives PEy the SAME word. Stock's
+# own sine reads its constants so (sw 0x1c10ef: BIT SET MODE1 0x800000, then R2 = DM(I1, M6)). Such a region may also set I0..I7 from a
+# register both lanes hold alike, and run hardware loops, as stock's own SIMD regions do (sw 0x1c1b54, 0x1c2045)
+PAIR_ON, PAIR_OFF = "BIT SET MODE1 0xA00000;", "BIT CLR MODE1 0xA00000;"
+PAIR_REFUSE = re.compile(r"JUMP|CALL|RTS|^[MLB]\d+ =|^[RF]\d+ = -?(0x)?[0-9]|MODE")
 
 
 class _LaneMem:
@@ -107,6 +112,11 @@ class _LaneMem:
     def get(self, a: int) -> int:
         a = (a + self.off) & 0xFFFFFFFF
         self.reads.add(a)
+        return self.mem.get(a)
+
+    def same(self, a: int) -> int:
+        """a broadcast load: PEx's own word in both lanes"""
+        self.reads.add(a & 0xFFFFFFFF)
         return self.mem.get(a)
 
     def put(self, a: int, v: int) -> None:
@@ -129,6 +139,7 @@ class Prog:
         self.spans: dict[str, list[str]] = {}
         self.r = [0] * 16                 # R0..R15 (F aliases R)
         self.i = [0] * 8                  # I0..I7 (byte addresses)
+        self.m = [0] * 5 + [0, 1, -1]     # M0..M7, run mode: M5..M7 the ABI's constants, M0..M4 set by sampler.packed
         self.n_label = 0
         self.prefix = prefix
         self.steps = 0
@@ -161,6 +172,7 @@ class Prog:
         self.loop0_subs: dict[str, list[str]] = {}   # subroutine -> the loop0 sites that call it
         self.s = [POISON] * 16            # 2026-11-12 (simd): PEy's S0..S15, run mode
         self._simd = False                # inside simd()'s body
+        self._pair = False                # ... and it is a pair() region (broadcast through I1, index writes, hardware loops)
         self._trace: list[str] | None = None    # run mode, inside simd(): the instructions run
 
     # -- emit helpers -------------------------------------------------------------------
@@ -176,7 +188,9 @@ class Prog:
         self._last_mv, self._mv = self._mv, None
         self._seq += 1
         if self._simd:
-            assert not SIMD_REFUSE.search(text), f"not in a SIMD region (simd()): {text}"
+            assert not (PAIR_REFUSE if self._pair else SIMD_REFUSE).search(text), f"not in a SIMD region (simd()): {text}"
+            assert not (self._pair and re.search(r"DM\(I1, (?!M6)|DM\(-?\d+, I1\)|DM\(I1, M6\) =", text)), \
+                f"through I1 a pair() region only broadcasts (post-modified loads): {text}"
             if self._trace is not None:
                 self._trace.append(text)
         if not self.run:
@@ -197,7 +211,7 @@ class Prog:
         if m and "," not in text.split("=", 1)[1].replace(", I", "").replace(", M", "") \
                 and "(" not in text.split("=", 1)[0]:
             self.known.pop(int(m.group(1)), None)
-        elif text.startswith(("DM(", "COMP(")) or re.match(r"^I\d+ = R\d+;$", text):
+        elif text.startswith(("DM(", "COMP(")) or re.match(r"^[IS]\d+ = R\d+;$", text):
             pass
         else:
             self.known.clear()
@@ -571,6 +585,8 @@ class Prog:
         """Ii = Rs. BIAS (words, 2026-11-10 shrink): Rs already holds the base + 4 x BIAS, and
         from here on ldi / sti / par's ldk, stk through Ii take offsets from the base (bk)."""
         self.e(f"I{i} = R{s};", note)
+        if self._trace is not None:
+            self._trace.append(f"I{i} {self.r[s]:#x}")     # pair(): both lanes must give the same address
         if bias is not None:
             self.ibias[i] = bias
         else:
@@ -605,24 +621,49 @@ class Prog:
         if self.run:
             self.r[d] = self.i[i] & 0xFFFFFFFF
 
-    def stpost(self, i: int, s: int, note: str = "") -> None:
-        """DM(Ii, M6) = Fs: store, then Ii moves one word on (M6 = 1)."""
-        if not (i in PAR_I and self._merge(f"DM(I{i}, M6) = F{s};", store=s)):
-            self.e(f"DM(I{i}, M6) = F{s};", note)
+    def stpost(self, i: int, s: int, note: str = "", step: int = 1) -> None:
+        """DM(Ii, M6) = Fs: store, then Ii moves one word on (M6 = 1), or STEP words (an immediate)."""
+        m = "M6" if step == 1 else step
+        if step != 1:
+            assert i in PAR_I and -32 <= step < 32
+            if not self._merge(f"DM(I{i}, {m}) = F{s};", store=s):
+                self.e(f"R{s} = PASS R{s}, DM(I{i}, {m}) = R{s};", note)      # (an immediate step needs a compute: Type 4a)
+        elif not (i in PAR_I and self._merge(f"DM(I{i}, {m}) = F{s};", store=s)):
+            self.e(f"DM(I{i}, {m}) = F{s};", note)
             if i in PAR_I:
-                self._lone(f"DM(I{i}, M6) = F{s};", note, None)
+                self._lone(f"DM(I{i}, {m}) = F{s};", note, None)
         if self.run:
             self.mem.put(self.i[i], self.r[s])
-            self.i[i] += 4
+            self.i[i] += 4 * step
 
-    def ldpost(self, d: int, i: int, note: str = "") -> None:
-        if not (i in PAR_I and self._merge(f"R{d} = DM(I{i}, M6);", load=d)):
-            self.e(f"R{d} = DM(I{i}, M6);", note)
+    def ldpost(self, d: int, i: int, note: str = "", step: int = 1) -> None:
+        m = "M6" if step == 1 else step
+        if step != 1:
+            assert i in PAR_I and -32 <= step < 32
+            if not self._merge(f"R{d} = DM(I{i}, {m});", load=d):
+                c = (d + 1) % 16
+                self.e(f"R{c} = PASS R{c}, R{d} = DM(I{i}, {m});", note)
+        elif not (i in PAR_I and self._merge(f"R{d} = DM(I{i}, {m});", load=d)):
+            self.e(f"R{d} = DM(I{i}, {m});", note)
             if i in PAR_I:
-                self._lone(f"R{d} = DM(I{i}, M6);", note, d)
+                self._lone(f"R{d} = DM(I{i}, {m});", note, d)
         if self.run:
-            self.r[d] = self.mem.get(self.i[i])
-            self.i[i] += 4
+            self.r[d] = self._post(i)
+            self.i[i] += 4 * step
+
+    def _post(self, i: int) -> int:
+        """run mode: the word at Ii (in a pair() region through I1: PEx's, for both lanes)"""
+        if self._pair and i == 1 and isinstance(self.mem, _LaneMem):
+            return self.mem.same(self.i[i])
+        return self.mem.get(self.i[i])
+
+    def dup(self, *regs: int) -> None:
+        """Sd = Rd for each of REGS (outside a SIMD region): PEy's copy of a value both lanes use (2026-12-24)"""
+        self._no_simd()
+        for d in regs:
+            self.e(f"S{d} = R{d};")
+            if self.run:
+                self.s[d] = self.r[d]
 
     # -- 2026-11-10 (poly16): a conditional compute, ABS, plain FLOAT -------------------
     def fop_lt(self, d: int, a: int, op: str, b: int, note: str = "") -> None:
@@ -718,17 +759,18 @@ class Prog:
                                    operands F0-F3 x F4-F7 and the ALU's F8-F11, F12-F15
                                    (selas does NOT check these: it encodes garbage);
           ("*", ...) or ("+", ...) alone is a single op (any registers);
-          ("abs", d, a): Fd = ABS Fa alone (2026-11-21, dist-onset: fabs_'s, with a move).
+          ("abs", d, a): Fd = ABS Fa alone (2026-11-21, dist-onset: fabs_'s, with a move);
+          ("ssi", d, a, b): Rd = Ra * Rb (SSI) alone (2026-12-24: mul_ssi's, with a move).
         Move (at most one, I0-I7): ("ld", d, i) Fd = DM(Ii, M6), Ii one word on; ("st", i, s)
           DM(Ii, M6) = Fs; ("ldk", d, k, i) Fd = DM(k, Ii); ("stk", k, i, s) DM(k, Ii) = Fs,
-          -32 <= k < 32."""
-        comp = [o for o in ops if o[0] in ("op", "*", "+", "-", "+-", "abs")]
-        moves = [o for o in ops if o[0] in ("ld", "st", "ldk", "stk")]
+          -32 <= k < 32; ("ld2", d, i), ("st2", i, s): as ld and st, Ii two words on (not on a multifunction)."""
+        comp = [o for o in ops if o[0] in ("op", "*", "+", "-", "+-", "abs", "ssi")]
+        moves = [o for o in ops if o[0] in ("ld", "st", "ldk", "stk", "ld2", "st2")]
         assert len(comp) + len(moves) == len(ops), ops
         assert len(moves) <= 1, "one memory move a compute (no PM bus here)"
         for m in moves:                         # 2026-11-10: I0..I3 only (PAR_I, below)
             i = {"ld": m[2] if len(m) > 2 else None, "st": m[1], "ldk": m[3] if len(m) > 3 else None,
-                 "stk": m[2]}[m[0]]
+                 "stk": m[2], "ld2": m[2] if len(m) > 2 else None, "st2": m[1]}[m[0]]
             assert i in PAR_I, f"a compute's move through I{i}: selmap reads it as a 4-byte instruction"
         texts, writes, results = [], [], []
         ops_f = {"+": lambda x, y: x + y, "-": lambda x, y: x - y, "*": lambda x, y: x * y,
@@ -746,6 +788,12 @@ class Prog:
             writes.append(d)
             if self.run:
                 results.append((d, 0xFFFFFFFF if math.isnan(self.F(a)) else self.r[a] & 0x7FFFFFFF))
+        elif len(comp) == 1 and comp[0][0] == "ssi":
+            _, d, a, b = comp[0]
+            texts.append(f"R{d} = R{a} * R{b} (SSI)")
+            writes.append(d)
+            if self.run:
+                results.append((d, (s32(self.r[a]) * s32(self.r[b])) & 0xFFFFFFFF))
         elif single:
             c = comp[0]
             d, a, op, b = (c[1], c[2], c[3], c[4]) if c[0] == "op" else (c[1], c[2], c[0], c[3])
@@ -790,20 +838,21 @@ class Prog:
                         results.append((d, fval(op, a, b)))
         load = None
         for m in moves:
-            if m[0] in ("ld", "st"):
-                i = m[2] if m[0] == "ld" else m[1]
+            if m[0] in ("ld", "st", "ld2", "st2"):
+                i = m[2] if m[0][:2] == "ld" else m[1]
+                by, words = ("M6", 1) if len(m[0]) == 2 else ("2", 2)
                 assert 0 <= i < 8
-                if m[0] == "ld":
-                    texts.append(f"F{m[1]} = DM(I{i}, M6)")
+                if m[0][:2] == "ld":
+                    texts.append(f"F{m[1]} = DM(I{i}, {by})")
                     writes.append(m[1])
                     if self.run:
-                        load = (m[1], self.mem.get(self.i[i]))
-                        self.i[i] += 4
+                        load = (m[1], self._post(i))
+                        self.i[i] += 4 * words
                 else:
-                    texts.append(f"DM(I{i}, M6) = F{m[2]}")
+                    texts.append(f"DM(I{i}, {by}) = F{m[2]}")
                     if self.run:
                         self.mem.put(self.i[i], self.r[m[2]])
-                        self.i[i] += 4
+                        self.i[i] += 4 * words
             else:
                 k, i = (m[2], m[3]) if m[0] == "ldk" else (m[1], m[2])
                 k = self.bk(i, k)
@@ -819,7 +868,7 @@ class Prog:
                         self.mem.put(self.i[i] + 4 * k, self.r[m[3]])
         assert len(writes) == len(set(writes)), f"two results in one register: {texts}"
         self.e(", ".join(texts) + ";")
-        if comp and not single and comp[0][0] != "abs" and not self.run:
+        if comp and not single and comp[0][0] not in ("abs", "ssi") and not self.run:
             from . import mf                    # (a multifunction line must be one selas and mf.verify can check)
             assert mf.parse(self.lines[-1]) is not None, self.lines[-1]
         if self.run:
@@ -864,10 +913,30 @@ class Prog:
         self.e(SIMD_OFF)
         self.e("NOP;")
 
+    def pair(self, body, keep=()) -> None:
+        """2026-12-24 (stereo samples: L on PEx, R on PEy): BODY in SIMD mode with broadcast loads through I1 (PAIR_ON): a
+        post-modified load through I1 gives both lanes the same word (a coefficient both sides use); every other
+        move gives PEy the next word, as simd()'s. BODY may also set I0..I7 from a register both lanes hold alike and
+        run loop_hw (its count in a register, both lanes alike). KEEP: the registers whose S half dup() (or an earlier
+        region) set; the others start as POISON. After it self.s holds PEy's registers."""
+        assert not self._simd, "a SIMD region in a SIMD region"
+        self.e(PAIR_ON)
+        self.e("NOP;")
+        self._pair = True
+        if not self.run:
+            self._simd = True
+            body()
+            self._simd = False
+        else:
+            self._simd_run(body, keep)
+        self._pair = self._simd = False
+        self.e(PAIR_OFF)
+        self.e("NOP;")
+
     def _no_simd(self) -> None:
         assert not self._simd, "no control flow in a SIMD region (simd())"
 
-    def _simd_run(self, body) -> None:
+    def _simd_run(self, body, keep=()) -> None:
         start = (self._alu, self._mg, self._mv, self._last_mv, self._seq, self.steps)
         i0, mem = list(self.i), self.mem
 
@@ -887,7 +956,7 @@ class Prog:
 
         mx, tx, ix = lane(0)
         end = (self._alu, self._mg, self._mv, self._last_mv, self._seq, self.steps)
-        rx, self.r = self.r, [POISON] * 16
+        rx, self.r = self.r, [self.s[d] if d in keep else POISON for d in range(16)]
         my, ty, iy = lane(4)
         self.s, self.r = self.r, rx
         self._alu, self._mg, self._mv, self._last_mv, self._seq, self.steps = end
@@ -1003,7 +1072,7 @@ class Prog:
         N_FROM None (2026-11-22, fdn8-hw): the count is in R<cnt> already, and is not 0 (LCNTR = 0 would run the
         body 2^32 times); unlike loop_r, R<cnt> keeps it after the loop. selas emits every body instruction in
         its 48-bit form (its DO-loop rule), so the VISA end rule holds without padding moves."""
-        self._no_simd()
+        assert not self._simd or (self._pair and n_from is None), "a hardware loop in a SIMD region: pair(), its count in a register"
         if n_from is not None:
             assert n_from >= 2
             self.iconst(cnt, n_from)

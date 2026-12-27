@@ -9,7 +9,9 @@ and AMP in turn:
   1. tapped: the page changes on the release (stock's own step, untouched);
   2. held 0.5 s: stock's value view (the screen changes), no overview; let go: no step;
   3. held 1.3 s: the overview, pixel for pixel dnfw.overviews.render with the data read back from the emulator's RAM
-     (the sounds, the voice records, the per-slot costs, the VOICE BUDGET's stock costs); again 0.5 s later (redrawn);
+     (the sounds, the voice records, the per-slot costs, the VOICE BUDGET's stock costs); again 0.5, 0.75 and 1 s later
+     (redrawn; 2026-12-26: SYN's and FILTER's stars, steady on a SILT track, blinking on SPALL with a filter, both
+     halves of the blink seen, none on a 16-voice machine);
   4. let go: closed, no step (the page of step 1).
 After SYN's turn, SYN held a second and NO pressed: closed; let go, the page changed as stock 1.12's does for the same
 keys from its SYN page (a second run, stock on its own snapshot). The overview's redraws went alone over the
@@ -46,8 +48,15 @@ REC_TAIL = 2000 // 16                   # dnfw.load TAIL: a slot's cost / 16 ove
 
 # (track, type, filter, engine word): machines, filters and engines given to tracks 2..16 (index 1..15)
 KIT = [(1, 1, 1, None), (2, 2, 2, None), (3, 3, 3, None), (4, 4, 0, None), (5, 5, 0, 0x2000), (6, 6, 4, 0x7F00),
-       (7, 18, 5, 0x4000), (8, 20, 7, 0x0000), (9, 22, 8, 0x5000), (10, 23, 9, None), (11, 19, 10, None),
-       (12, 21, 11, None), (13, 8, 0, None), (14, 17, 0, None), (15, 12, 1, None)]
+       (7, 18, 5, 0x4000), (8, 20, 7, 0x0000), (9, 22, 8, 0x5000), (10, 23, 9, None), (11, 42, 10, None),
+       (12, 21, 11, None), (13, 8, 0, None), (14, 38, 0, None), (15, 12, 1, None)]
+# (2026-12-26) the SYN and FILTER overviews' star (docs/design/ui/overview-star.md): track 14 SILT (RIFT's, 9 on the DN2
+# at its init sound: steady; ORGAN until its init count came, 16), track 11 SPALL with the DIOD filter (16 on the DN2, so no steady star; the kit check's
+# price of 16 with the filter over the room: blinking), track 13 ONESHOT and the stock machines (16 fit: none). Until then
+# track 14 was FLEX; (2.1, 2026-12-26) track 11 was FM+PAR until the DN2's count (8) gave it the steady star. (2.1,
+# "Cap prices at the DN2 count") SPALL alone no longer blinks (its price capped at 18,540, avail // 16); with the filter
+# (3,781) on top 16 x 22,321 is still over the room: the blink of a capped machine's settings
+STAR_TRACKS = {14: "steady", 11: "blinking", 13: "none"}
 MUTED_BITS = (1 << 3) | (1 << 9)
 LFO_SET = [(2, 0), (5, 1), (5, 2)]      # (track, LFO): a stock DEST set (slot value 0x0500: DEST 5)
 SLOTS_SOUNDING = [(0, 7, 0x0400, 1), (1, 7, 0x0400, 0), (2, 9, 0x1000, 1), (3, 1, 0, 1)]   # (slot, track, cost, held)
@@ -153,9 +162,12 @@ def pokes(lay) -> list[str]:
 
 
 def reads(lay) -> list[str]:
-    """what the model needs, read when the overview is up"""
+    """what the model needs, read when the overview is up (the star's: load.c's per-track voices, its send FX, and what a
+    RIFT voice runs beside it: INSERT 1 and the swaps, FILTER 2's TYPE)"""
     return ["sounds", f"mem:{VOICES:#x}:320", f"mem:{HELD:#x}:4", f"mem:{lay['smp_tlm_cost']:#x}:32",
-            f"mem:{lay['load_stock']:#x}:32", f"mem:{UI_TRACK:#x}:1", f"mem:{MUTE:#x}:8", f"mem:{PTN_MUTE:#x}:2"]
+            f"mem:{lay['load_stock']:#x}:32", f"mem:{UI_TRACK:#x}:1", f"mem:{MUTE:#x}:8", f"mem:{PTN_MUTE:#x}:2",
+            f"mem:{lay['load_voice']:#x}:32", f"mem:{lay['load_fx']:#x}:4", f"mem:{lay['ins_sel']:#x}:32",
+            f"mem:{lay['fxs_pick']:#x}:48", f"mem:{lay['f2_type']:#x}:16"]
 
 
 KEYS = (("syn", K_SYN), ("fltr", K_FLTR), ("mod", K_MOD), ("amp", K_AMP))
@@ -168,7 +180,8 @@ def steps(lay) -> list[str]:
         s += [f"png:{n}_pre", f"press:{k}", ticks(10), f"release:{k}", ticks(20), f"png:{n}_tap",
               f"press:{k}", ticks(60), f"png:{n}_h05", f"release:{k}", ticks(20), f"png:{n}_r05",
               f"press:{k}", ticks(150), f"png:{n}_ovw"] + reads(lay) + [
-              ticks(60), f"png:{n}_ovw2", f"release:{k}", ticks(20), f"png:{n}_after"]
+              ticks(60), f"png:{n}_ovw2", ticks(30), f"png:{n}_ovw3", ticks(30), f"png:{n}_ovw4",
+              f"release:{k}", ticks(20), f"png:{n}_after"]
         if n == "syn":                          # on SYN's page: held a second, NO, let go (as stock_steps)
             s += NO_SEQ
     s += [f"mem:{lay['ovw_alone']:#x}:4", f"mem:{lay['ovw_opens']:#x}:4"]
@@ -193,10 +206,13 @@ def model(n: str, m: dict) -> tuple[list, int]:
     ptn = struct.unpack(">H", bytes.fromhex(m[f"{PTN_MUTE:#x}"]))[0]
     muted = [bool((mute | ptn) >> t & 1 or (solo & 0xFFFF and not solo >> t & 1)) for t in range(16)]
     x1 = 128
+    stars = None
     if n == "syn":
         left, right, cells = O.syn_cells([syn_names(s) for s in snds], muted)
+        stars = star_marks(snds, m)
     elif n == "fltr":
         left, right, cells = O.flt_cells([flt_names(s) for s in snds])
+        stars = star_marks(snds, m)
     elif n == "mod":
         nomidi = [struct.unpack_from(">b", s, 0xDE)[0] not in (-1, 4) and struct.unpack_from(">b", s, 0xDE)[0] >= 0
                   for s in snds]
@@ -217,7 +233,29 @@ def model(n: str, m: dict) -> tuple[list, int]:
             cyc[t] += stock[t] if stock[t] else (cost[v] * 16 if busy else 0)
         left, right, cells = O.amp_cells(voices, cyc, -1, -1)
         x1 = 64                                 # the title's right end: the meter's C (not modelled), D
-    return O.render(left, right, cells, track), x1
+    return [O.render(left, right, cells, track, blink, stars) for blink in (True, False)], x1, stars
+
+
+def extras(snd: bytes, t: int, m: dict) -> int:
+    """load.c voice_extras: track T's filter type, INSERT 1 and the swaps (not the bus inserts), FILTER 2 by TYPE"""
+    from dnfw import load as LD
+    from dnfw.inserts import design as ID
+    tb = LD.load()
+    ins = bytes.fromhex(m[f"{lay_g['ins_sel']:#x}"])
+    fxs = bytes.fromhex(m[f"{lay_g['fxs_pick']:#x}"])
+    f2 = bytes.fromhex(m[f"{lay_g['f2_type']:#x}"])
+    c = tb["filter"].get(str(snd[0xDF]), 0) if snd[0xDF] < 16 else 0
+    for y in (ins[2 * t], *fxs[3 * t:3 * t + 3]):
+        if y < len(ID.NAMES) and y not in ID.BUS:
+            c += tb["ins"].get(str(y), 0)
+    return c + (tb["f2"][f2[t]] if f2[t] < len(tb["f2"]) else 0)
+
+
+def star_marks(snds: list, m: dict) -> list[int]:
+    """each track's star as csrc/load/load.c load_ovs decides it (dnfw.overviews.star_of), from the RAM read"""
+    voice = struct.unpack(">16H", bytes.fromhex(m[f"{lay_g['load_voice']:#x}"]))
+    fx = struct.unpack(">I", bytes.fromhex(m[f"{lay_g['load_fx']:#x}"]))[0]
+    return [O.star_of(struct.unpack_from(">b", s, 0xDE)[0], voice[t], extras(s, t, m), fx) for t, s in enumerate(snds)]
 
 
 lay_g: dict = {}
@@ -273,14 +311,22 @@ def main() -> int:
             return shots[f"{n}_{x}"]
         # the RAM read while this overview was up: the reads() keys, the last of each before ITS png (in order)
         m = _reads_for(order, n)
-        pic, x1 = model(n, m)
-        d1, d2 = diff(g("ovw"), pic, x1), diff(g("ovw2"), pic, x1)
+        pics, x1, stars = model(n, m)
+        pic = pics[0]
+        # (2026-12-26) the blink's two halves: each shot is one of them, pixel for pixel
+        halves = [[diff(g(x), q, x1) for q in pics] for x in ("ovw", "ovw2", "ovw3", "ovw4")]
+        d1, d2 = min(halves[0]), max(min(h) for h in halves[1:])
         diffs[n] = (d1, d2)
+        if stars is not None:
+            seen = {h.index(0) for h in halves if 0 in h}
+            facts[f"{n}: the stars (steady, blinking: both halves seen; {STAR_TRACKS})"] = (
+                seen == {0, 1} and all({"steady": O.STEADY, "blinking": O.BLINKING, "none": O.NO_STAR}[w] == stars[t]
+                                       for t, w in STAR_TRACKS.items()))
         facts[f"{n} tapped: the page changes on the release"] = body(g("tap")) != body(g("pre"))
         facts[f"{n} held 0.5 s: the value view, no overview"] = g("h05") != g("tap") and diff(g("h05"), pic) > 300
         facts[f"{n} ... let go: no step"] = body(g("r05")) == body(g("tap"))
         facts[f"{n} held 1.3 s: the overview, pixel for pixel"] = d1 == 0
-        facts[f"{n} ... redrawn 0.5 s later, the same"] = d2 == 0
+        facts[f"{n} ... redrawn 0.5 s, 0.75 s and 1 s later, the same"] = d2 == 0
         facts[f"{n} let go: closed, no step"] = body(g("after")) == body(g("tap"))
     facts["SYN held, NO: the overview closes"] = diff(shots["no_closed"], shots["no_ovw"]) > 300
     # (stock's own SYN + NO acts on its page: 98 pixels on stock and ours alike, measured; the release adds nothing)
@@ -314,7 +360,7 @@ def _reads_for(order: list, n: str) -> dict:
     k = [x for x, _ in KEYS].index(n)
     i0 = idx[k]
     out = {}
-    for key, v in order[i0:i0 + 8]:
+    for key, v in order[i0:i0 + len(reads(lay_g))]:
         out[key.split("@")[0]] = v
     return out
 

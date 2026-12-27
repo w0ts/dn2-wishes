@@ -473,6 +473,46 @@ first voice is mostly stock machines rendered in silence [M]:
   default panel, note 60, velocity 100 [M]: KICK 1.46, SNARE 1.46, HAT 1.38, CLAP 1.43, CYMBAL 1.38, TOM 1.45 (the asks take the higher of the
   middle and the 95 % block). CONTACT and FASCIA are not compared yet.
 
+## The ten machines faster (2026-12-25, claude/rift-speed)
+
+The User: "all of them in parallel, bit exact". Nine of the ten are cheaper, and every output word is DN2-Rift's. **Nothing here is measured on the
+DN2 yet:** the numbers are the SHARC runner's (R) or the host model's (H: instructions + 0.95 x (4 L2 + 10 DDR)), and neither shows a stall.
+
+| Cycles a voice a block [M] | | Strike before | now | Held before | now | Code B before | now |
+|---|---|---:|---:|---:|---:|---:|---:|
+| STRATA, defaults | H | 47,641 | 10,115 | 42,489 | 7,931 | 8,202 | 17,474 |
+| STRATA, everything on | H | 61,986 | 14,426 | 56,833 | 12,241 | | |
+| ORGAN, defaults | H | 14,306 | 8,485 | 13,045 | 7,813 | 14,186 | 15,210 |
+| ORGAN, everything on, note 100 | H | 46,237 | 27,656 | | 27,024 | | |
+| LIGATURE, defaults | R | 34,534 | 12,169 | 29,696 | 8,752 | 20,078 | 16,960 |
+| LIGATURE, dearest panel | R | 52,262 | 18,690 | 48,000 | 15,569 | | |
+| JUNCTION, kick, defaults | R | 41,985 | 21,712 | 25,557 | 11,942 | 20,060 | 20,576 |
+| JUNCTION, cymbal, the step's dearest panel | R | 109,408 | 43,244 | 109,466 | 31,737 | | |
+| SILT, defaults | R | 32,200 | 19,298 | | | 32,772 | 44,736 |
+| SILT, the guard's dearest panel | R | 68,701 | 48,732 | | 47,187 | | |
+| FASCIA, defaults | R | 72,900 | 54,289 | 55,316 | 41,444 | 41,702 | 41,438 |
+| FASCIA, heaviest panel | R | 218,218 | 149,981 | 185,044 | 131,996 | | |
+| CONTOUR, defaults | R | 16,557 | 12,509 | 16,521 | 12,610 | 4,656 | 4,604 |
+| SPALL, defaults | R | 13,600 | 5,525 | | 5,372 | 5,548 | 7,458 |
+| SPALL, everything on | R | 17,400 | 6,811 | | 6,982 | | |
+| CHORUS, first note on a track | H | 57,932 | 51,764 | 10,482 | 10,482 | 3,662 | 3,718 |
+
+CONTACT is as it was (cheap). A dearer SILT panel found since (five modes) takes 52,910. The table "Do the ten fit?" above has the sizes before.
+
+- **DN2-Rift's sources stay untouched** (`src/dnfw/rift/<engine>/`): they are the reference. The faster versions are ours, `<engine>_fast.py` and what
+  they import, put in by `own.py`. FASCIA's and CONTOUR's finished text goes through `packer/` instead.
+- **Tools:** `packed.py` (hand-packed text, run in Python and emitted) and `pair.py` (two versions compared block by block); `modulo.py` with
+  `scripts/rift_schedule.py` (overlapped loops); `dual.py` (dual-data loops: STRATA, two partials at once); `pack.py` with `scripts/rift_pack.py`
+  (straight-line code); `packer/` (a finished unit's text optimised; after an edit of its source run `python -m dnfw.rift.packer.units`).
+- **The packer gains nothing on an engine already packed by hand** (tried on DRONE, JUNO and ANALOG 2): RIFT's generator writes one operation an
+  instruction and keeps every value in memory, and that is what it removes.
+- **The proof of each:** thousands of random stories against DN2-Rift's program (every output word and the voice's state, garbage in the scratch),
+  the runner's cases bit for bit, the hardware rules, and variants broken on purpose that are caught.
+- **SILT's size:** four samples at a time everywhere took 62,416 B; now only where its dearest panel goes. It needs one run of L2 that long.
+- **Open:** the DN2's own numbers. Until then `asks.py`, `fascia_room.py` and the stars keep the old, higher costs, so the guard leaves voices out
+  that would fit (16 ORGAN with every rank on: 13 sound, done at 0.497 of the frame). [E] at 1.4 to 1.6 x the runner, ORGAN, STRATA, CONTOUR, SPALL and
+  LIGATURE come under the some 21,000 cycles a voice that 16 on one track need at their defaults.
+
 ## Order and state
 
 **2026-12-19, claude/rift10: the whole frame** (scripts/sharc_rift_frame.py, the SHARC runner with the clock fed). 16 voices of a machine with

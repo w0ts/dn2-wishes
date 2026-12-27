@@ -62,6 +62,6 @@ def test_the_voice_is_whole_in_its_state():
     assert refs and all(GN.area_of(v, u.areas) for v in refs)
     L = GN.layout("SPALL")
     hot = [GN.area_of(v, u.areas)[1] for v in refs if GN.area_of(v, u.areas)[0] == 1]
-    assert max(hot) + 4 <= L.fl.rets_end - L.scratch <= GN.HOT_BYTES
+    assert L.fl.rets_end - L.scratch <= max(hot) + 4 <= GN.HOT_BYTES         # (spall_fast.py's words follow the return words)
     assert u.areas[0].total() == 2048 and u.areas[1].key == GN.HOT_KEY
     assert "wr_rift_u_spall.:" in u.text

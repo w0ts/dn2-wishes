@@ -43,6 +43,12 @@ def with_runtime(build7: bytes) -> bytes:
     return BS.insert_before_final(build7, extra)
 
 
+def stereo_span_in(obj: dict) -> bool:
+    """(2.1) the build has the stereo reader's span: not with the engines' lamp (dnfw.sampler.dt2lamp: its unit holds it)"""
+    from dnfw.sampler import stereo
+    return stereo.SPAN in obj
+
+
 def ranges() -> list[tuple[int, int, str]]:
     """(sw from, sw to, what) of our code and of a window round each patch of the stock's"""
     from dnfw.waverider import dsp
@@ -80,6 +86,17 @@ def ranges() -> list[tuple[int, int, str]]:
     for name, (_at, _span, sw) in dsp.PERC_SPANS.items():   # 2026-11-12 (perc-layout): PERC's event code
         if name in obj:
             out.append((sw, sw + len(obj[name]) // 2, f"{name}.asm"))
+    if stereo_span_in(obj):                      # 2026-12-24: smp.asm's second span, the stereo sample reader
+        from dnfw.sampler import stereo
+        out.append((stereo.code_sw(), stereo.code_sw() + len(obj[stereo.SPAN]) // 2, f"{stereo.SPAN}.asm"))
+    if "smpsr" in obj:                           # 2026-12-25: smp.asm's STRETCH
+        from dnfw.sampler import stretch
+        out.append((stretch.code_sw(), stretch.code_sw() + len(obj[stretch.SPAN]) // 2, f"{stretch.SPAN}.asm"))
+    if dsp.CHAIN_ROOM:                           # 2026-12-24: the voice chain (dnfw.voicechain.live) and its two JUMPs, at stock's
+        from dnfw.voicechain import design as VD, live as VL, ramps as VR
+        sw = 0xB80000 + (VL.CODE - 0x20000000) // 2
+        out += [(sw, sw + len(obj["voicechain"]) // 2, "voicechain.asm"),
+                (VR.PAN_SW, VD.TAIL_SW + 48, "the voice chain's JUMPs at stock's pan and after it")]
     if "a2f" in obj:                             # 2026-11-10: the A2 filter machines' pass
         out.append((dsp.A2F_SW, dsp.A2F_SW + len(obj["a2f"]) // 2, "a2f.asm"))
     if "ampsw" in obj:                           # 2026-11-20: AMP ON/OFF's two hooks (dnfw.waverider.ampsw)
@@ -99,6 +116,11 @@ def ranges() -> list[tuple[int, int, str]]:
         out.append((sw - 48, sw + 48, f"round {name}"))
     for sw, *_ in dsp.fx_patches():              # 2026-11-12 (opt-stock): the stock FX's re-pointed immediates
         out.append((sw - 48, sw + 48, f"round the re-pointed stock FX instruction at {sw:#x}"))
+    from dnfw.waverider import stockopt          # 2026-12-25: DN2_STOCKOPT's rewrites of stock code (and their spans), if set
+    for p in stockopt.patches():
+        out.append((p.sw - 48, p.end + 48, f"round DN2_STOCKOPT's rewrite at {p.sw:#x}"))
+    for s in stockopt.spans():
+        out.append((s.sw, s.sw + len(s.code) // 2, s.what))
     return out
 
 

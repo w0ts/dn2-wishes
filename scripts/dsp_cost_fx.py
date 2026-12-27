@@ -99,19 +99,28 @@ def noise(rnd):
 
 # -- the A2 filters, per voice slot ------------------------------------------------------------------
 
+# 2026-12-26 (the SVF study, main): a model's price is its dearer corner. Until then only REC (noise at -6 dBFS, RES 93,
+# the cutoff at 62): the SVF's knees (its states' tanh past 1 and 2, models.py) cost per sample taken, so it read 3,240
+# there and 5,376 at the dear corner. The dear corner is FILTER 2's measure's (scripts/sharc_f2_cost.py: the dear side of
+# the knobs): LP24, RES 127, ENV 127, the cutoff at its top, the input at full scale (noise +-1.0, 0 dBFS). The other
+# models are flat (within 0.2 %). [M: louder than full scale the SVF rises further, to 8,556 a voice with every knee taken
+# (noise +-512); not priced: an input over 0 dBFS is not this corner]
+A2F_DEAR = (dict(mode1=32 / 127, res=1.0, env=1.0, freq=1.0), 2.0)   # (the record's floats, the noise's scale: +-1.0)
+
+
 def a2f() -> dict:
     import test_a2f_slots as T
     from dnfw.engines.analog2.filters import design as DS, live as AL, program as AP
     gate(AP, "run")
     out = {}
 
-    def run(ftype: int | None, n: int) -> float:
+    def run(ftype: int | None, n: int, rec: dict, amp: float = 1.0) -> float:
         img = AL.Image()
         img.route([0 if s < n else 0x7FFF for s in range(16)])
         if ftype is not None:
             for s in range(n):                  # the frame's filter type, record and note are per voice slot (2026-11-12)
                 img.ftype(s, ftype)
-                img.record(s, **T.REC)
+                img.record(s, **rec)
                 img.note(s, 48.0)
         rnd = random.Random(5)
 
@@ -120,13 +129,16 @@ def a2f() -> dict:
             if b == 0:
                 img.trig(range(n))
             for s in range(16):
-                img.buffer(s, noise(rnd) if s < n else [0.0] * 32)
+                img.buffer(s, [amp * x for x in noise(rnd)] if s < n else [0.0] * 32)
             AL.run(img.mem)
         return steady(block)
-    idle = run(None, 0)
+    idle = run(None, 0, T.REC)
     out["(pass, no A2 voice)"] = {"idle": round(idle)}
+    dear, amp = A2F_DEAR
     for t, name in DS.TYPES.items():
-        out["A2 " + name] = {"per_voice": round((run(t, N) - idle) / N), "idle": round(idle)}
+        at = {"REC": run(t, N, T.REC), "dear": run(t, N, {**T.REC, **dear}, amp)}
+        out["A2 " + name] = {"per_voice": round((max(at.values()) - idle) / N), "idle": round(idle),
+                             "corners": {k: round((v - idle) / N) for k, v in at.items()}}
     return out
 
 
@@ -141,10 +153,21 @@ def a2f() -> dict:
 # The same on a slot with no note (DIOD 9,302 against 9,301 sounding: wr_f2 runs every ON slot). Until then: the stock
 # types from a SER one-slot run (2,439..3,965, the ON part 3,543), the ANALOG types filter 1's ANALOG machine's model
 # rows (5,702..7,256 with the margin): 1.4..2.6 x under.
-F2_RUNNER_FIXED = 584
-F2_RUNNER = {1: (5_457, 5_875), 2: (5_898, 6_466), 3: (5_326, 6_003), 4: (6_853, 7_000), 5: (5_427, 5_911),
-             6: (6_860, 7_013), 7: (10_889, 11_095), 8: (5_980, 5_996), 9: (6_068, 6_103), 10: (6_195, 6_228),
-             11: (5_746, 5_784)}
+# 2026-12-26 (2.1, the User keeps every TYPE): every TYPE again in the runner on the 2.1 tree (main 9773962b; FILTER 2's
+# ANALOG types two lanes at once since 11a60be2), each at its dearest corner (scripts/sharc_f2_cost.py, the sandbox: PAR,
+# RES 127, DRIV 127, ENV 127, MIX 64; FREQ 0, 20, 50, 90, 127, and 35, 65 for SVF; a 30-block held note for 7..11; G 0,
+# 32, 64, 127 for the stock types, LEGACY's TYPE 0, 1, 2; SER for SVF; the combs after their warm-up). Only SVF moves with
+# the corner: its dearest is FREQ 0 (6,864 / 6,993; FREQ 50 6,386 / 6,272, 127 5,805 / 6,348 held; SER 5,051); the others
+# are flat within 11 a slot. A TYPE's price is its 4-slot run / 4, the fixed part's quarter in it. F2_RUNNER_FIXED (f2_on)
+# is the most one lone slot costs over that, of every TYPE's 1-slot run (3/4 of the run's fixed part, SVF's 4,394: the
+# pairs make "a slot + a fixed part" inexact): exact for one voice, a little over for more, never under. The 2.0 rows
+# below (2026-12-21, fixed 584) were 19..59 % over a slot and the fixed part 2,712 under.
+F2_RUNNER_FIXED = 3_296
+F2_RUNNER = {1: (3_831, 4_248), 2: (4_760, 5_307), 3: (4_358, 5_034), 4: (5_082, 5_470), 5: (4_227, 4_710),
+             6: (5_085, 5_479), 7: (6_864, 6_993), 8: (4_773, 4_807), 9: (4_767, 4_837), 10: (4_931, 4_963),
+             11: (4_670, 4_704)}
+# (2026-12-21 rows, kept for the record: fixed 584; 1: 5,457/5,875, 2: 5,898/6,466, 3: 5,326/6,003, 4: 6,853/7,000,
+# 5: 5,427/5,911, 6: 6,860/7,013, 7: 10,889/11,095, 8: 5,980/5,996, 9: 6,068/6,103, 10: 6,195/6,228, 11: 5,746/5,784)
 # 2026-12-21 (the 2.0 release, branch claude/relfix): every TYPE measured again in the runner on the 2.0 tree's DSP
 # (claude/tabroom e21fe2ec + the DSP map's fix), as on 2026-12-09, now with FILTER 2's pass and the A2 models' units LIVE
 # as the loader leaves them (sharc_f2_cost.py: loader.preloaded). The rows of 2026-12-20 below (7..11 derived) and the

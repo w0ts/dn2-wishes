@@ -37,7 +37,7 @@ wr_ld.:
       JUMP 0xbf4f19;                  // -> ld_out.
 .GLOBAL ld_tabs.;
 ld_tabs.:
-      CALL 0xbcc980;
+      CALL 0xbcca80;
       JUMP 0xbf4f19;                  // -> ld_out.
 .GLOBAL ld_wait.;
 ld_wait.:
@@ -278,7 +278,7 @@ ix_w.:
       I0 = R9;
       R9 = 0x20098300;
       I1 = R9;
-      R11 = 0x520;
+      R11 = 0x5a0;
 .GLOBAL ix_c.;
 ix_c.:
       R9 = DM(I0, M6);
@@ -287,10 +287,10 @@ ix_c.:
       IF NE JUMP 0xbf4b1f;                  // -> ix_c.
       R9 = 0x20098300;
       I0 = R9;
-      R11 = 0x520;
+      R11 = 0x5a0;
       R10 = 0x0;
       CALL 0xbf4fc5;                  // -> ld_sm.
-      R9 = 0x32b3daaf;
+      R9 = 0xc706136f;
       COMP(R9, R10);
       IF NE JUMP 0xbf4b5f;                  // -> ix_x2bad.
       R9 = 0x26f800;

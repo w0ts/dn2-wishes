@@ -793,6 +793,7 @@ def scenario_popup(a, report, sym):
     the lit route (an empty row: nothing), FUNC + NO every route into FREQ; FUNC + push while up does nothing; FUNC +
     a long push with the popup closed resets FREQ to its record's default. The rows are sorted at each open (the used
     ones first: scenario popsort); the walks below follow that order"""
+    from dnfw.waverider import pages
     from emulib.panel import DOWN, NO, UP, YES
     from unicorn import UC_HOOK_CODE
     rig = popup_rig(a, sym, "popup")
@@ -808,7 +809,7 @@ def scenario_popup(a, report, sym):
             sp = uc.reg_read(__import__("unicorn").m68k_const.UC_M68K_REG_A7)
             words = struct.unpack(">96I", bytes(uc.mem_read(sp, 384)))
             crash["sp"] = sp
-            crash["ours"] = [(i, hex(w)) for i, w in enumerate(words) if 0x46A40000 <= w < 0x46AF0000][:12]
+            crash["ours"] = [(i, hex(w)) for i, w in enumerate(words) if pages.C_LOAD <= w < pages.C_LOAD + pages.C_SPAN][:12]
             crash["words"] = [hex(w) for w in words[:40]]
     m.uc.hook_add(UC_HOOK_CODE, on_halt, begin=0x4011EDEC, end=0x4011EDEC)
     m.flush()                                           # (a code hook sees only blocks translated after it: emulib.machine.flush)

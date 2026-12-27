@@ -14,7 +14,7 @@ wr_in_u_fuzz_run.:
       R1 = 0x41000000;                  // 8.0
       F0 = F0 * F1;
       I12 = 0x802013;                        // return address - 1: wr_in_ret_46. - 1
-      JUMP 0xbd5ede;                         // -> wr_in_abi_exp2.
+      JUMP 0xbd5f07;                         // -> wr_in_abi_exp2.
 .GLOBAL wr_in_ret_46.;
 wr_in_ret_46.:
       DM(0x2e3870) = R0;
@@ -58,7 +58,7 @@ wr_in_else_47.:
 .GLOBAL wr_in_else_48.;
 wr_in_else_48.:
       I12 = 0x802076;                        // return address - 1: wr_in_ret_49. - 1
-      JUMP 0xbd5ee1;                         // -> wr_in_abi_fz_peak.
+      JUMP 0xbd5f0a;                         // -> wr_in_abi_fz_peak.
 .GLOBAL wr_in_ret_49.;
 wr_in_ret_49.:
       R12 = DM(0x2e3930);

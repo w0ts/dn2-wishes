@@ -23,26 +23,42 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 from dnfw.sampler import live as SL       # noqa: E402
 from dnfw.sampler import program as P     # noqa: E402
+from dnfw.sampler import dt2lamp, stereo, stretch  # noqa: E402
 from dnfw.waverider import dsp            # noqa: E402
 
 OUT = ROOT / "csrc" / "waverider" / "sharc" / "smp.asm"
 
 
 def build() -> str:
-    return P.program(SL.layout(), dsp.RIFT_SW)     # entered from PERC's tail; on to the RIFT walk (2.0), then the inserts
+    return build_spans()["smp"]
+
+
+def build_spans() -> dict[str, str]:
+    """entered from PERC's tail; on to the RIFT walk (2.0), then the inserts"""
+    return P.program_spans(SL.layout(), dsp.RIFT_SW)
 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--no-resolve", action="store_true")
     a = ap.parse_args(argv)
-    text = build()
+    texts = build_spans()
     if not a.no_resolve:
         import sharc_resolve_jumps as R  # noqa: PLC0415  (selas)
+        from dnfw.waverider import loader as LD   # noqa: PLC0415  (2.1: the sample engines' unit, at its library place)
+        sws = {"smp": dsp.SMP_SW, stereo.SPAN: stereo.code_sw(), stretch.SPAN: stretch.code_sw(), **LD.unit_spans()}
         with tempfile.TemporaryDirectory() as tmp:
-            text, be, offs = R.resolve(text, dsp.SMP_SW, pathlib.Path(tmp))
-        print(f"resolved at sw {dsp.SMP_SW:#x}: {len(offs)} instructions, {len(be)} bytes")
-    OUT.write_text(text, encoding="utf-8", newline="\n")
+            done = R.resolve_many({n: (t, sws[n]) for n, t in texts.items()}, pathlib.Path(tmp))
+        for name, (_text, be, offs) in done.items():
+            print(f"{name}: resolved at sw {sws[name]:#x}: {len(offs)} instructions, {len(be)} bytes")
+        texts = {name: text for name, (text, _be, _offs) in done.items()}
+    for name, part in texts.items():
+        OUT.with_name(f"{name}.asm").write_text(part, encoding="utf-8", newline="\n")
+    if dt2lamp.on():                           # (2.1) the engines' spans are the unit's: no stale smpst/smpsr left behind
+        for gone in (stereo.SPAN, stretch.SPAN):
+            for ext in (".asm", ".json"):
+                OUT.with_name(gone + ext).unlink(missing_ok=True)
+    text = texts["smp"]
     pv = P.pvmix_program(SL.layout())          # v0.25: the recorder's preview
     if not a.no_resolve:
         with tempfile.TemporaryDirectory() as tmp:

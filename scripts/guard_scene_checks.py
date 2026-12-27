@@ -11,21 +11,30 @@ before our voices, and each fails when nothing was left out. Measured with 90,00
   a sample note not owed) loses all three.
 - F51: the changed tracks stay silent. The control (v1.10, owed notes kept through a change) sounds on ONESHOT at block 26 and on
   DPRO-DENS at blocks 28 and 29. The load ends at the change: under it the tracks would be silent because they never run.
-- lateguard: 27 voice-blocks left out; the control (the band before v1.05) raises LIMIT from 206,745 to 556,836."""
+- lateguard: 27 voice-blocks left out; the control (the band before v1.05) raises LIMIT from 206,745 to 556,836.
+2.1 (2026-12-27, the 2.1.0 gate on the sandbox): the three steps run on the preloaded image (MACHINEDRUM and the sample voice are
+lamp units; the bare image only had their silent stubs). lateguard at EXTRA leaves 9 voice-blocks out (control 31). lockout needs
+more: at LOCKOUT_EXTRA 90,000, 120,000 and 150,000 it left none out; at 180,000 TRX-SD 4 and TRX-CY 5 (one track lost a block); at
+220,000 TRX-SD 4 and TRX-CY 22, every track still running 17 to 24 of 24 blocks after the change: 220,000, for the margin.
+F40 and F51 (SCENES_EXTRA, CASES[6:10]): at 90,000, 150,000 and 220,000 every re-struck note begins but none is left out
+(f40_loaded fails) and the TRX-BD change owes no note (f51 fails); at 300,000 F40 leaves tracks 10-12 out at block 1 and 7-12 at
+blocks 25 and 49, every one beginning on time, and every F51 case owes notes that stay silent (14 free blocks): 300,000."""
 from __future__ import annotations
 
 import json
 
 EXTRA = 90_000                                 # cycles before our voices, every block: a heavier stock side
+LOCKOUT_EXTRA = 220_000                        # lockout's own (2.1, sized on the preloaded image: above)
+SCENES_EXTRA = 300_000                         # F40's and F51's own (2.1, sized on the preloaded image: above)
 ROOM_BLOCKS = 8                                # F51: blocks after the change with room for one more voice, at least
 
 _AGAIN = "steady count=1 after=TRX-BD samples=8 again=24"
 _BECOME = "steady count=8 after=TRX-BD samples=8 again=24 become=1,2,3,4,5,6,7,8"
-_LOAD = f"at=26 extra={EXTRA} release=26"
+_LOAD = f"at=26 extra={SCENES_EXTRA} release=26"
 CASES = ("steady after=VO-6 count=1 samples=6", "steady after=TRX-CH samples=6 link=1 verify=20000",
          "loops samples=8 after=TRX-CH len=100", "change after=TRX-SD samples=6",
          "steady after=TRX-CH samples=6 load=1 change=10", "steady after=TRX-CH samples=8 load=1 change=10",
-         f"{_AGAIN} extra={EXTRA}",
+         f"{_AGAIN} extra={SCENES_EXTRA}",
          f"{_AGAIN} become=11,12 to=TRX-BD {_LOAD}",           # (audit trial AA, F51)
          f"{_BECOME} to=ONESHOT {_LOAD}", f"{_BECOME} to=DPRO-DENS {_LOAD}")
 

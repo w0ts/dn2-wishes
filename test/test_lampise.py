@@ -139,6 +139,37 @@ def test_pluck_keeps_its_line_in_its_state():
     assert [a.size for a in P.areas(m)] == [20480, 8]
 
 
+def test_pluck_clears_its_line_where_it_reads_it():
+    """(2.1, lampise.lazy) no clear at the note, the hook once after _pk_run, S set after note_on, a fresh voice zeroes
+    only the shim's words (the bench holds it bit for bit, the voice poisoned)"""
+    m = DK.read(DK.vendored("digikit/pluck"))
+    L = A.layout(m)
+    assert L.lazy and (L.stride, L.word("lz"), L.shim_end) == (20480, 16576, 16580)
+    t = P.text(m, 0x90000000, 0x91000000)
+    assert "lp_pluck_clear:" not in t and t.count("lp_pluck_lz_done:") == 1
+    run = t.index("lp_pluck_pk_run:")
+    assert t.index("lampise lazy line clear", run) < t.index("I1 = R8;", run)
+    after = t[t.index("lp_pluck_after_note_on:"):t.index("lp_pluck_block:")]
+    assert "R13 = 4095;" in after and "R12 = 16576;" in after
+    fresh = t[t.index("1: a new machine"):t.index("lp_pluck_not_fresh:")]
+    assert "R13 = 16512;" in fresh and "R10 = 17;" in fresh       # 68 B: the shim's 17 words
+
+
+def test_a_changed_pluck_source_is_refused(monkeypatch):
+    from dnfw.lampise import lazy as LZ
+    m = DK.read(DK.vendored("digikit/pluck"))
+    monkeypatch.setitem(LZ.PLANS, "digikit/pluck", LZ.dataclasses.replace(LZ.PLANS["digikit/pluck"], sha256="0" * 64))
+    with pytest.raises(LZ.LazyError):
+        A.layout(m)
+
+
+def test_a_fresh_voice_zeroes_what_the_note_path_does_not(pd):
+    t = P.text(pd, 0x90000000)
+    fresh = t[t.index("1: a new machine"):t.index("lp_pd_not_fresh:")]
+    assert "R13 = 4;" in fresh and "R10 = 6;" in fresh             # bytes 4 .. 100: state kept, shim words, 4 a pass
+    assert not A.layout(pd).lazy
+
+
 def test_pd_has_no_modify_left(pd):
     t = A.module_text(pd, "lp_pd_")
     assert "MODIFY" not in re.sub(r"//.*", "", t).upper()

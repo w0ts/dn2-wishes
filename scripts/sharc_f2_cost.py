@@ -14,7 +14,9 @@ the knobs); only the ON bits differ:
             slot costs with no note (wr_f2 runs on every ON slot: its ON bit is its track's, csrc/filter2/f2.c)
 
 `steady` = the mean of STEADY_B, `trig` = the max of the blocks after the second note (its reset: a block after the
-note, filter2.md), `start` = the max after the first. The combs (TYPE 4, 6) clear their 32 KB ring for 16 blocks
+note, filter2.md), `start` = the max after the first. (2026-12-26, the 2.1 price: each TYPE at its worst corner) --freq
+sets FILTER 2's cutoff (50 until then), --hold N plays the second note N blocks later: the held note's blocks 4..N+3 are
+`steady` (a resonant note held long, its states grown), `held_max` their max. The combs (TYPE 4, 6) clear their 32 KB ring for 16 blocks
 after a new TYPE (the slot dry meanwhile): their schedule starts WARM blocks later. Nothing is judged: numbers for
 scripts/dsp_cost_fx.py's F2 rows (gen_load_table.py, dnfw.load "f2").
 """
@@ -53,10 +55,16 @@ def main() -> int:
     ap.add_argument("--ser", action="store_true", help="SER instead of PAR on the ON slots")
     ap.add_argument("--g", type=int, default=32, help="the type's third knob (ANALOG: MODE; 32 LP24)")
     ap.add_argument("--res", type=int, default=127)
+    ap.add_argument("--freq", type=float, default=50.0, help="FILTER 2's cutoff, 0..127 (50 until 2026-12-26)")
+    ap.add_argument("--hold", type=int, default=4, help="blocks between the notes' held part (4: as before)")
     ap.add_argument("--fixed", action="store_true", help="also slot 0 alone ON: splits FILTER 2 ON's once-a-block part "
                                                           "from a slot's (4 ON = FIXED + 4 s, 1 ON = FIXED + s)")
     ap.add_argument("--json", default=None)
     a = ap.parse_args()
+    global NOTES, STEADY_B, TRIG_B, BLOCKS
+    if a.hold != 4:                             # (the second note later: the held note's blocks grow)
+        NOTES, STEADY_B = (1, 4 + a.hold), tuple(range(4, 4 + a.hold))
+        TRIG_B, BLOCKS = tuple(range(5 + a.hold, 8 + a.hold)), 8 + a.hold
     import dsp_cost as DC
     import sharc_waverider_m5 as M
     from dnfw.filter2 import design as D
@@ -95,7 +103,7 @@ def main() -> int:
         return frame
 
     def words(on, typ):
-        knobs = dict(freq=50.0, res=a.res, typ=typ, g=a.g, env=127, key=64, drive=127, mix=64, sus=90, rel=60)
+        knobs = dict(freq=a.freq, res=a.res, typ=typ, g=a.g, env=127, key=64, drive=127, mix=64, sus=90, rel=60)
         par = 0 if a.ser else on
         out = [D.MAGIC | 1, (on & 0xFFFF) | (par & 0xFFFF) << 16]     # (PAR on every ON slot unless --ser)
         for s in range(16):
@@ -127,10 +135,11 @@ def main() -> int:
         def row(d, n):
             per = [x / n for x in d]
             return {"steady": round(sum(per[b] for b in STEADY_B) / len(STEADY_B)),
+                    "held_max": round(max(per[b] for b in STEADY_B)),
                     "trig": round(max(per[b] for b in TRIG_B)), "start": round(max(per[b] for b in START_B)),
                     "blocks": [round(x) for x in per]}
         rep = {"image_section7": img.sha, "slots": len(SOUNDING), "rows": {}, "base": {},
-           "knobs": {"par": not a.ser, "g": a.g, "res": a.res}}
+           "knobs": {"par": not a.ser, "g": a.g, "res": a.res, "freq": a.freq, "hold": a.hold}}
         try:
             types = [int(x) for x in a.types.split(",") if x.strip()]
             for warm in sorted({COMB_WARM if t in COMBS else 0 for t in types}):

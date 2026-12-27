@@ -54,3 +54,4 @@ def test_the_lamps_tab(site):
     names = {c["name"] for c in run_check(LAMPS_CHECK, url)["checks"]}
     assert "no LAMPS STATUS (command 84 unknown): the Lamps tab stays hidden" in names
     assert "LAMPS STATUS answers: the Lamps tab shows" in names
+    assert "2.0's lamp: for another Wishes, shown neutrally, never as an error" in names     # (2026-12-25, several versions)

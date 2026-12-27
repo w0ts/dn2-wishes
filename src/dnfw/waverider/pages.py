@@ -47,6 +47,15 @@ from __future__ import annotations
 
 from ..engines.machines import WIDE_SLOTS as _WIDE_SLOTS
 
+
+def stereo_on() -> bool:
+    """2026-12-24 (docs/design/sampling/stereo-import.md): stereo samples in the library and the pool (format 2, one word a
+    frame): what the tree's generated code says (dnfw.switches), on since 2026-12-25. Off (generated with
+    DN2_STEREO=0), a stereo sample is refused and every byte is as without it"""
+    from .. import switches
+    return switches.on("DN2_STEREO")
+
+
 LOAD = 0x4670C000                 # RAM above BSS, clear of every declared range (docs/guides/tools/mods-compatibility.md)
 # v0.13: the C page renderer is a CODE chunk of its own, well above the others (it outgrew
 # the room after this assembly, LOAD + 0x600 .. PING's chunk)
@@ -56,6 +65,14 @@ C_SPAN = 0xB0000                   # 2026-11-12: down from 0x46ac0000, 704 KB up
                                   # to them at 0x46ae0000, and v0.40's renderer was within 2.5 KB of it;
                                   # REC trigs took it past). 64 KB until v0.28; all unclaimed RAM above
                                   # BSS (docs/research/coldfire/memory-map.md); the pool's mirror starts at 0x46b00000
+STEREO_ROOM = 0x2000 if stereo_on() else 0    # 2026-12-24: stereo's C (2.0 KB) is past the 728 B left of the span: 8 KB more,
+                                  # from the MD graphics' room (6.8 KB used of 32), which start that much higher (4 KB until
+                                  # 2026-12-25: with OCT .rodata ends past .data's place in its 2 KB window, cpage.HOT, so
+                                  # .data is a window higher)
+XFER_ROOM = 0x3000                # 2026-12-25: USB TRANSFER's C (csrc/usbfs/usbxfer.c) and USED IN's (csrc/sampler/usedin.c: .text ends
+                                  # past .rodata's place in its 2 KB window, so .rodata and .data are a window higher), from the
+                                  # MD graphics' room too
+C_SPAN += STEREO_ROOM + XFER_ROOM
 C_END = 0x46710000                # the platform runtime starts here
 ACTIVE_TRACK = 0x42432A6C         # byte: the UI's active track, 0..15
 KIT_POINTER = 0x800052A0          # the live kit; sound t at + 52 + 1163 t
@@ -599,6 +616,11 @@ def mnm_c_header() -> str:
         "/* a wide machine's type (SLOT_KIND) */",
         "    return -1;",
         "}",
+        "/* the one-voice rule's types (dnfw.mnm.machines ONE_VOICE_TYPES; csrc/sampler/rec.c vc_one_voice) */",
+        "static inline int vc_one_voice_type(int ty)",
+        "{",
+        f"    return {' || '.join(f'ty == {t}' for t in sorted(_mnm_types.ONE_VOICE_TYPES))};",
+        "}",
         f"#define MNM_WAVES {MNM_WAVES}",
         f"#define MNM_PCH {MNM_PCH}",
         # v0.63: the tables every reader shares are weak, not static: one copy in the image
@@ -764,6 +786,7 @@ def mnm_mono_lines() -> list[str]:
         f"#define MNM_MONO_TYPE {_mnm.MONO_TYPE}",
         f"#define MNM_MONO_N {max(1, n)}",
         f"#define MNM_MONO_J {k}                    /* ENGN: page 1 H */",
+        f"#define MNM_MONO_TUNE_J {j}              /* the engine's TUNE: page 2 H */",
         f"#define MNM_N0 {len(_mnm.CF_MACHINES)}                   /* the types' places; a host's others after them */",
         f"#define MNM_HOSTS {max(1, len(hosts))}                 /* {', '.join(h.NAME + ' by ' + h.SEL for h in hosts) or 'none'} */",
         f"#define MNM_HOST_PLACES {max(1, len(places))}",
@@ -1023,6 +1046,11 @@ def smp_c_header() -> str:
             f"#define SMP_STRT_ID {_smp.STRT_REC}\n#define SMP_LEN_ID {_smp.LEN_REC}\n"
             f"#define SMP_LOOP_ID {_smp.LOOP_REC}\n#define SMP_GRID_ID {_smp.GRID_REC}\n"
             f"#define SMP_SLICE_ID {_smp.SLICE_REC}\n#define SMP_SLEN_ID {_smp.SLEN_REC}\n"
+            f"#define SMP_OCT_ID {_smp.OCT_REC}\n#define SMP_OCT_SLOT {_smp.RECORDS[_smp.OCT_REC][0]}\n"
+            f"#define SMP_OCT_TAG {_smp.OCT_TAG}u\n#define SMP_OCT_TOP {_smp.OCT_TOP}\n"
+            f"#define SMP_SLICE_BASE {_smp.SLICE_NOTE_BASE}\n"
+            f"#define SMP_ALGO_MARK {_smp.ALGO_MARK:#x}u\n#define SMP_ALGO_N {len(_smp.ALGOS)}\n"
+            f"#define SMP_ALGO_NAMES {{{', '.join(q + n + q for n in _smp.ALGOS)}}}\n"
             f"#define SMP_GRID_KIND {SMP_FIRST_KIND + _smp.NAMES.index('GRID')}\n"
             f"#define SMP_WERP_KIND {SMP_FIRST_KIND + _smp.NAMES.index('WERP')}\n"
             f"#define SMP_SLICE_KIND {SMP_FIRST_KIND + _smp.NAMES.index('SLICE')}\n"
@@ -1044,9 +1072,11 @@ def smp_c_header() -> str:
             "#define FX_MUTE 6\n#define FX_N 7\n"
             f"static const char smp_rec_chan[3][4] = {{{', '.join(q + m + q for m in ('L+R', 'L', 'R'))}}};\n"
             f"__attribute__((weak)) const char smp_rec_src[{len(_smp.SRC_NAMES)}][8] = {{{', '.join(q + m + q for m in _smp.SRC_NAMES)}}};\n"
-            f"__attribute__((weak)) const char smp_bars[8][4] = {{{', '.join(q + b + q for b in ('1', '2', '4', '8', '8', '8', '8', '8'))}}};\n"
+            f"__attribute__((weak)) const char smp_bars[8][4] = {{{', '.join(q + b + q for b in ('1', '2', '4', '8', *map(str, _smp.BARS_LONG), '', ''))}}};\n"
             f"__attribute__((weak)) const unsigned char smp_bars_steps[7] = {{{', '.join(map(str, _smp.BARS_STEPS))}}};\n"
             f"__attribute__((weak)) const unsigned char smp_seg_steps[7] = {{{', '.join(map(str, _smp.SEG_STEPS))}}};\n"
+            f"#define SMP_BARS_TOP {_smp.BARS_TOP}\n#define SMP_BARS_MARK16 {_smp.BARS_MARKS[0]}u\n#define SMP_BARS_MARK32 {_smp.BARS_MARKS[1]}u\n"
+            f"#define SMP_BARS_SLOT {_smp.RECORDS[_smp.BARS_REC][0]}\n#define SMP_STRETCH_TYPE {_smp.TYPE_OF['STRETCH']}u\n"
             f"static const char smp_play[4][5] = {{{', '.join(q + m + q for m in _smp.PLAY_MODES)}}};\n"
             f"__attribute__((weak)) const unsigned char smp_grids[{len(_smp.GRIDS)}] = {{{', '.join(map(str, _smp.GRIDS))}}};\n"
             + smp_widgets_header() + smp_quant_header() +
@@ -1102,7 +1132,7 @@ def smp_widgets_header() -> str:
     import json
     import pathlib
     from ..sampler import live as smp_live
-    kinds = ("none", "bipolar", "play", "empty", "samp", "knob", "fader", "seg", "bars")
+    kinds = ("none", "bipolar", "play", "empty", "samp", "knob", "fader", "seg", "bars", "oct")
     w = _smp.WIDGETS
     font = json.loads((pathlib.Path(__file__).resolve().parents[1] / "font3x5.json").read_text())["glyphs"]
     glyphs = ", ".join("{" + ", ".join(str(int(r, 2)) for r in font[ch]) + "}" for ch in SMP_GLYPHS)
@@ -1146,16 +1176,17 @@ def perc_c_header() -> str:
             + md_c_header())
 
 
-MDUI_LOAD = 0x46AF0000                          # the Machinedrum's screen graphics (dnfw.md.ui; 6.8 KB;
+MDUI_LOAD = 0x46AF0000 + STEREO_ROOM + XFER_ROOM            # the Machinedrum's screen graphics (dnfw.md.ui; 6.8 KB;
                                                 # v0.41: up 64 KB, past the renderer's larger span)
-assert C_LOAD + C_SPAN <= MDUI_LOAD and MDUI_LOAD + 0x8000 <= 0x46B00000, "renderer, MD graphics, the pool's mirror"
+MDUI_ROOM = 0x8000 - STEREO_ROOM - XFER_ROOM
+assert C_LOAD + C_SPAN <= MDUI_LOAD and MDUI_LOAD + MDUI_ROOM <= 0x46B00000, "renderer, MD graphics, the pool's mirror"
 METER_RAM = 0x46AFF000                          # the system meter's state (csrc/meter), 256 B: its counters change
 METER_BYTES = 0x100                             # at every context switch, so they live outside every CODE chunk
-assert MDUI_LOAD + 0x8000 <= METER_RAM and METER_RAM + METER_BYTES <= 0x46B00000, "MD graphics, meter, mirror"
+assert MDUI_LOAD + MDUI_ROOM <= METER_RAM and METER_RAM + METER_BYTES <= 0x46B00000, "MD graphics, meter, mirror"
 MOD_RAM = 0x46AF8000                            # 2026-11-11: csrc/modulation's state (the LFO cascade's
 MOD_BYTES = 0x800                               # shadow cells, written in the audio ISR; the moving controls'
 MOD_CASCADE_BYTES = 0x500                       # cells): RAM above BSS, like the meter's
-assert MDUI_LOAD + 0x8000 <= MOD_RAM and MOD_RAM + MOD_BYTES <= METER_RAM, "MD graphics, modulation, meter"
+assert MDUI_LOAD + MDUI_ROOM <= MOD_RAM and MOD_RAM + MOD_BYTES <= METER_RAM, "MD graphics, modulation, meter"
 # 2026-11-11, remoteui-5: the CPU profiler's state and sample ring (csrc/devtest/prof.c), written only while
 # PROFILE runs. Above the DSP's tables (sampler.machines.TABLE_LOAD 0x47000000, up to 512 KB) and 14 MB under
 # the boot stack's top (0x48000000; the tasks run on their own stacks in BSS, docs/research/coldfire/coldfire-tasks.md)
@@ -1201,7 +1232,8 @@ DMA_SECS = ("GUESTRX",            # csrc/multitone/guestrx.c sec: the 7D 03 rece
             "PERF",               # csrc/sampler/perf.c rec: PERFORM's record
             "TUNE",               # csrc/sampler/tune.c rec: the microtuning record
             "LMISS",              # csrc/msel/lmiss.c hdr: the project before a LOAD, its slot header (2.0, the missing-lamp box)
-            "RECALL")             # csrc/recall/unsaved.c sec: a recalled project in no slot
+            "RECALL",             # csrc/recall/unsaved.c sec: a recalled project in no slot
+            "MK2")                # csrc/wishes/mk2.c sec: a slot's header, its stamp, its inserts' record (2026-12-26)
 DMA_SEC = {n: DMA_SEC_BASE + 0x200 * k for k, n in enumerate(DMA_SECS)}
 DMA_SEC_BYTES = 0x200 * len(DMA_SECS)
 _DMA_STAGING = (_smp.BANK_RAM + 0x80000 + 0x3A000, _smp.BANK_RAM + 0x80000 + 0x3F000)   # (the tail, below +0x3F000)

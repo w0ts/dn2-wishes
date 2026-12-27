@@ -122,6 +122,8 @@ def _md_ui() -> tuple[int, bytes, str] | None:
     is drawn as before."""
     from ..md import rom as md_rom, ui as md_ui
     from ..waverider import pages
+    if bool(SPEC.get("stereo")) != pages.stereo_on():       # the graphics' place is compiled into the C (pages.STEREO_ROOM)
+        raise ModError("waverider_code.json and DN2_STEREO disagree: generate the code with that setting, or leave the variable out (dnfw.switches)")
     if not md_rom.available():
         return None
     return (pages.MDUI_LOAD, md_ui.blob(),

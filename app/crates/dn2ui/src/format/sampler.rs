@@ -28,6 +28,8 @@ pub enum Smp {
     Play,
     /// BARS: 1, 2, 4, 8 from 13, 38, 63 on.
     Bars,
+    /// STRETCH's and REPITCH's BARS: the same, and 16 and 32, 8's zone with a mark in the low byte.
+    LongBars,
     /// SEG: 1/32, 1/16, 1/8 from 40, 80 on.
     Seg,
     /// GRID: 4, 8, 16, 32, 64 slices, 24 values each.
@@ -47,6 +49,8 @@ pub enum Smp {
 const PLAY: [&str; 4] = ["REV", "REV LOOP", "FWD LOOP", "FWD"];
 const BARS_STEPS: [u8; 3] = [13, 38, 63];
 const BARS: [&str; 4] = ["1", "2", "4", "8"];
+/// 16 and 32 bars: 8's zone with this low byte (dnfw.sampler.machines BARS_MARKS); any other low byte is 8 bars.
+const BARS_LONG: [(u8, &str); 2] = [(0xa5, "16"), (0x5b, "32")];
 const SEG_STEPS: [u8; 2] = [40, 80];
 const GRIDS: [u8; 5] = [4, 8, 16, 32, 64];
 const BUF_N: i32 = 8;
@@ -59,6 +63,10 @@ pub fn text(s: Smp, lo: u8, raw: u16) -> String {
     match s {
         Smp::Play => PLAY[(c >> 5).clamp(0, 3) as usize].into(),
         Smp::Bars => BARS[steps(&BARS_STEPS)].into(),
+        Smp::LongBars => match BARS_LONG.iter().find(|(mark, _)| *mark == raw as u8) {
+            Some((_, name)) if steps(&BARS_STEPS) == BARS_STEPS.len() => (*name).into(),
+            _ => text(Smp::Bars, lo, raw),
+        },
         Smp::Seg => match 32 >> steps(&SEG_STEPS) {
             1 => "1".into(),
             n => format!("1/{n}"),
@@ -90,6 +98,7 @@ pub fn rule(machine: u8, record: i32, lo: u8, top: u8) -> Rule {
     match record {
         254 => s(Smp::Play),
         255 if machine == WERP => s(Smp::Play),
+        240 if matches!(machine, STRETCH | REPITCH) => s(Smp::LongBars),
         240 => s(Smp::Bars),
         242 => s(Smp::Seg),
         239 if machine == GRID => s(Smp::Grid),

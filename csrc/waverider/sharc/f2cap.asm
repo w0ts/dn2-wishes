@@ -17,7 +17,7 @@ wr_f2c_else_1.:
       DM(0x31b388) = R1;
       R0 = LSHIFT R1 BY -16;
       R0 = PASS R0;
-      IF EQ JUMP 0xbc4275;                   // -> wr_f2c_else_2.
+      IF EQ JUMP 0xbc42b4;                   // -> wr_f2c_else_2.
       R0 = 0x0;
       DM(0x31b380) = R0;
       R0 = 0x10;
@@ -64,6 +64,42 @@ wr_f2c_else_4.:
       R0 = R0 - R12;
       DM(0x31b384) = R0;
       IF NE JUMP 0xbc4225;                   // -> wr_f2c_ml_3.
+      R8 = DM(0x301c80);
+      R1 = DM(0x31b388);
+      R1 = LSHIFT R1 BY -16;
+      R8 = R8 AND R1;
+      R8 = PASS R8;
+      IF EQ JUMP 0xbc42b4;                   // -> wr_f2c_else_6.
+      R9 = 0x200e8800;
+      R10 = 0x81ef1800;
+      R11 = 0x80;
+      M4 = 0x2;
+.GLOBAL wr_f2c_capv_7.;
+wr_f2c_capv_7.:
+      R0 = FEXT R8 BY 0:1;
+      R0 = PASS R0;
+      IF EQ JUMP 0xbc42ab;                   // -> wr_f2c_capn_8.
+      I2 = R9;
+      I3 = R10;
+      BIT SET MODE1 0x200000;
+      NOP;
+      R12 = 0x10;
+      LCNTR = R12, DO wr_f2c_hwend_9. UNTIL LCE;
+      R4 = DM(I2, M4);
+.GLOBAL wr_f2c_hwend_9.;
+wr_f2c_hwend_9.:
+      DM(I3, M4) = R4;
+      BIT CLR MODE1 0x200000;
+      NOP;
+.GLOBAL wr_f2c_capn_8.;
+wr_f2c_capn_8.:
+      R9 = R9 + R11;
+      R10 = R10 + R11;
+      R8 = LSHIFT R8 BY -1;
+      R8 = PASS R8;
+      IF NE JUMP 0xbc428d;                   // -> wr_f2c_capv_7.
+.GLOBAL wr_f2c_else_6.;
+wr_f2c_else_6.:
 .GLOBAL wr_f2c_else_2.;
 wr_f2c_else_2.:
       JUMP 0x170280;                    // ping.asm's wr_ping (it returns to the stock chain)

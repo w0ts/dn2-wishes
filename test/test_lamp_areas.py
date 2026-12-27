@@ -9,7 +9,7 @@ import pytest
 from dnfw.waverider import lamp as L
 from dnfw.waverider import loader as LD
 from dnfw.waverider import reloc as RL
-from test_lamp import KEY, ROOM, jump48, library, record
+from .test_lamp import KEY, ROOM, jump48, library, record
 
 TAB = bytes(range(1, 11))                                   # a const area's 10 bytes (padded to 12 in the record)
 AREAS = [RL.Area(RL.A_L2, RL.F_PERVOICE | RL.F_FALLBACK, 5, 100), RL.Area(RL.A_CONST, 0, 2, len(TAB), TAB)]

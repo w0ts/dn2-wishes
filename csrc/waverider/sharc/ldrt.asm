@@ -8,20 +8,20 @@ x_tabs.:
       R9 = DM(-7, I3);
       R10 = 0x4;
       COMP(R9, R10);
-      IF EQ JUMP 0xbcca00;                  // -> tb_2.
+      IF EQ JUMP 0xbccb00;                  // -> tb_2.
       R10 = 0x1;
       R10 = R9 AND R10;
-      IF NE JUMP 0xbcc9c4;                  // -> tb_st.
+      IF NE JUMP 0xbccac4;                  // -> tb_st.
       CALL 0xbcc1a4;
       R9 = PASS R9;
-      IF NE JUMP 0xbccb57;                  // -> tb_end.
+      IF NE JUMP 0xbccc57;                  // -> tb_end.
       R9 = DM(-7, I3);
       R9 = PASS R9;
-      IF NE JUMP 0xbcc9a8;                  // -> tb_b.
+      IF NE JUMP 0xbccaa8;                  // -> tb_b.
       R14 = 0x2002f0c0;
       R15 = 0x8060f0c0;
       R12 = 0x48940;
-      JUMP 0xbcc9b1;                  // -> tb_go.
+      JUMP 0xbccab1;                  // -> tb_go.
 .GLOBAL tb_b.;
 tb_b.:
       R14 = 0x2002f100;
@@ -45,23 +45,23 @@ tb_st.:
       R9 = DM(0x310a71b0);
       R10 = 0x2;
       R10 = R9 AND R10;
-      IF NE JUMP 0xbcc9e3;                  // -> tb_off.
+      IF NE JUMP 0xbccae3;                  // -> tb_off.
       R10 = 0x700;
       R10 = R9 AND R10;
-      IF EQ JUMP 0xbcc9ee;                  // -> tb_dn.
+      IF EQ JUMP 0xbccaee;                  // -> tb_dn.
       R9 = DM(0, I3);
       R9 = R9 + 1;
       DM(0, I3) = R9;
       R10 = 0x18;
       COMP(R9, R10);
-      IF GE JUMP 0xbcc9e3;                  // -> tb_off.
+      IF GE JUMP 0xbccae3;                  // -> tb_off.
       RTS;
 .GLOBAL tb_off.;
 tb_off.:
       R9 = 0;
       DM(0x310a7108) = R9;
       DM(0x310a7188) = R9;
-      JUMP 0xbccb57;                  // -> tb_end.
+      JUMP 0xbccc57;                  // -> tb_end.
 .GLOBAL tb_dn.;
 tb_dn.:
       R9 = 0;
@@ -69,8 +69,8 @@ tb_dn.:
       DM(0x310a7188) = R9;
       CALL 0xbcc186;
       R10 = PASS R10;
-      IF EQ JUMP 0xbccb57;                  // -> tb_end.
-      JUMP 0xbcc9b4;                  // -> tb_nx.
+      IF EQ JUMP 0xbccc57;                  // -> tb_end.
+      JUMP 0xbccab4;                  // -> tb_nx.
 .GLOBAL tb_2.;
 tb_2.:
       R13 = DM(-32, I3);
@@ -91,20 +91,20 @@ tb_c.:
       R9 = DM(I0, M6);
       R10 = DM(I1, M6);
       COMP(R9, R10);
-      IF NE JUMP 0xbccb57;                  // -> tb_end.
+      IF NE JUMP 0xbccc57;                  // -> tb_end.
       R10 = DM(I2, M6);
       COMP(R9, R10);
-      IF NE JUMP 0xbccb57;                  // -> tb_end.
+      IF NE JUMP 0xbccc57;                  // -> tb_end.
       R12 = R12 + R9;
       R11 = R11 - 1;
-      IF NE JUMP 0xbcca1b;                  // -> tb_c.
+      IF NE JUMP 0xbccb1b;                  // -> tb_c.
       DM(-31, I3) = R12;
       R10 = 0x910;
       R13 = R13 + R10;
       DM(-32, I3) = R13;
       R10 = 0x12200;
       COMP(R13, R10);
-      IF GE JUMP 0xbcca3c;                  // -> tb_e0.
+      IF GE JUMP 0xbccb3c;                  // -> tb_e0.
       RTS;
 .GLOBAL tb_e0.;
 tb_e0.:
@@ -118,9 +118,9 @@ tb_f0.:
       R9 = DM(I0, M6);
       R10 = DM(I2, M6);
       COMP(R9, R10);
-      IF NE JUMP 0xbccb57;                  // -> tb_end.
+      IF NE JUMP 0xbccc57;                  // -> tb_end.
       R11 = R11 - 1;
-      IF NE JUMP 0xbcca48;                  // -> tb_f0.
+      IF NE JUMP 0xbccb48;                  // -> tb_f0.
 .GLOBAL tb_e1.;
 tb_e1.:
       R9 = 0x20077900;
@@ -133,9 +133,9 @@ tb_f1.:
       R9 = DM(I0, M6);
       R10 = DM(I2, M6);
       COMP(R9, R10);
-      IF NE JUMP 0xbccb57;                  // -> tb_end.
+      IF NE JUMP 0xbccc57;                  // -> tb_end.
       R11 = R11 - 1;
-      IF NE JUMP 0xbcca5e;                  // -> tb_f1.
+      IF NE JUMP 0xbccb5e;                  // -> tb_f1.
       R9 = 0x80660000;
       I0 = R9;
       R9 = 0x544e5557;
@@ -224,7 +224,7 @@ tb_w.:
       R15 = R14 AND R10;
       R9 = R15 OR R13;
       COMP(R9, R14);
-      IF NE JUMP 0xbccb57;                  // -> tb_end.
+      IF NE JUMP 0xbccc57;                  // -> tb_end.
       R10 = NOT R10;
       R9 = 0x605e605e;
       R9 = R9 AND R10;
@@ -232,7 +232,7 @@ tb_w.:
       R15 = R15 OR R13;
       DM(I2, M6) = R15;
       R11 = R11 - 1;
-      IF NE JUMP 0xbccb01;                  // -> tb_w.
+      IF NE JUMP 0xbccc01;                  // -> tb_w.
       R12 = DM(-24, I3);
       R9 = LSHIFT R12 BY 2;
       R10 = 0x8bfdec00;

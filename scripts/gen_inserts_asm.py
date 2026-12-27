@@ -98,6 +98,8 @@ def main(argv=None) -> int:
     # the A2 models (wr_a2f_half), so its text is made once a2f.asm is resolved
     F2 = importlib.import_module("dnfw.filter2.design")
     FP2 = importlib.import_module("dnfw.filter2.program")
+    F2L = importlib.import_module("dnfw.filter2.sides")
+    F2R = F2L.right()                           # a stereo voice's right side (None: no stereo samples in the build)
     F2CAP_OUT = ROOT / "csrc" / "waverider" / "sharc" / "f2cap.asm"
     F2_OUT = ROOT / "csrc" / "waverider" / "sharc" / "f2.asm"
     f2_on = F2.BUILT and bool(AD.BUILT_MODELS)
@@ -106,9 +108,9 @@ def main(argv=None) -> int:
     elif A2F_OUT.exists():
         A2F_OUT.unlink()
     if f2_on:
-        jobs.append((FP2.cap_program(dsp.PING_SW), F2.CAP_SW, F2CAP_OUT))
+        jobs.append((FP2.cap_program(dsp.PING_SW, right=F2R), F2.CAP_SW, F2CAP_OUT))
         if F2.GENIE:                            # (stage 4 family 5) f2.asm the host; the pass a unit (below)
-            jobs.append((FP2.host_program(), F2.F2_SW, F2_OUT))
+            jobs.append((FP2.host_program(right=F2R), F2.F2_SW, F2_OUT))
         else:
             jobs.append((lambda done: FP2.program(label_sw(*done[A2F_OUT], AP.SLOT)), F2.F2_SW, F2_OUT))
     else:
@@ -163,7 +165,8 @@ def main(argv=None) -> int:
             raise SystemExit("u_filter2.asm needs a2f.asm and f2.asm resolved: run without --no-resolve")
         R = importlib.import_module("sharc_resolve_jumps")
         (span, at), = LD.f2_unit_spans().items()
-        text = FP2.unit_program(label_sw(*done[A2F_OUT], AP.SLOT), label_sw(*done[F2_OUT], FP2.GNONE))
+        text = FP2.unit_program(label_sw(*done[A2F_OUT], AP.SLOT), label_sw(*done[F2_OUT], FP2.GNONE), right=F2R, twos=F2L.twos(),
+                                half_sw=label_sw(*done[A2F_OUT], AP.HALF) if F2L.twos() else None)
         with tempfile.TemporaryDirectory() as tmp:
             text, be, offs = R.resolve(text, at, pathlib.Path(tmp))
         print(f"{span}: resolved at sw {at:#x}: {len(offs)} instructions, {len(be)} bytes")

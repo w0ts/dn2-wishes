@@ -27,6 +27,7 @@ from typing import Any
 from . import walk as W
 from .own import OWN
 from .perc import program as PP
+from .perc.dsl import imm
 
 AREA_LINK0 = 0x90000000                    # dnfw.waverider.reloc.area_link (claude/lamp-core, plugins.md 10.9)
 AREA_SPAN = 1 << 24
@@ -130,7 +131,7 @@ class Engine:
     loud_step: int = 32                    # the quiet rest: a voice quiet itself rests after 64 x this many blocks (1.4 s: JUNCTION's
     #                                        and FASCIA's pauses are up to 817 blocks; SILT 8, 0.34 s: up to 290, and its quiet
     #                                        voices cost the most; SPALL 256, 11 s: 3,883 and more)
-    near_jumps: bool = False               # its jumps count from their own place: no relocation each (FASCIA had 1,619 of 1,024)
+    near_jumps: bool = False               # its jumps count from their own place: no relocation each (FASCIA had 1,619 of 1,024, SILT 1,099)
     cold: tuple[str, ...] = ()             # its Layout's words and arrays that do not fit the hot area: the least used, after
     #                                        the voices in area 0 (L2; one copy, for a block has one voice at a time)
     words_after: tuple[str, ...] = ()      # the program's sizes of what follows its words there (JUNCTION's voice in L1)
@@ -203,7 +204,7 @@ def _fascia_controls() -> tuple[str, ...]:
 
 ENGINES = {"CONTOUR": Engine("contour", "CG", "uctr", 64),      # 15 words a voice
            "SPALL": Engine("spall", "SG", "uspl", 128, loud_step=256),         # 25 words a voice
-           "ORGAN": Engine("organ", "OG", "uorg", 272, rets=8, late="pending"),         # 66 words a voice
+           "ORGAN": Engine("organ", "OG", "uorg", 272, rets=8, late="pending", words_after=("BLOCK",) * 3),       # 66 words a voice, 3 a sample
            "STRATA": Engine("strata", "TG", "usta", 1184, rets=8, copy=True),      # 295 words a voice
            "CONTACT": Engine("contact", "CG", "ucnt", 32, fx=True, own_words=2, words=(W.FX_OWN_CONTACT,)),        # 4 words a voice
            "CHORUS": Engine("chorus", "HG", "uchr", 32, fx=True, own_words=2, words=(W.FX_OWN_CHORUS,), ddr=0x4400),   # + a line a track
@@ -215,7 +216,7 @@ ENGINES = {"CONTOUR": Engine("contour", "CG", "uctr", 64),      # 15 words a voi
                           late="wait", loud_step=8, ddr=0xC000, window=True, cold=SILT_COLD,
                           # the nut line, 8 KiB after the bridge's, lies in filament lines 5 and 6 (SILT plays 4 at most: live.QN_MASS,
                           # QN_SOLO). The first place cost some 20,000 cycles in half of the blocks, and in every block at QUAL DEEP
-                          moved=((2048, 9216),)),
+                          moved=((2048, 9216),), near_jumps=True),
            # 230 words a voice and METAL's 117
            "JUNCTION": Engine("junction", "JG", "ujnc", 1408, rets=28, state=("VOICE_WORDS", "MET_WORDS"),
                               words_after=("VOICE_WORDS", "MET_WORDS"),
@@ -231,8 +232,11 @@ def links_of(places: dict[int, int] | None = None) -> dict[int, int]:
 
 
 def tables_of(name: str, plain: bool = False) -> bytes:
-    """area 2: the engine's tables; FASCIA's are followed by the sine's (DN2-Rift reads SHFT's). PLAIN: for fascia_plain"""
+    """area 2: the engine's tables; FASCIA's are followed by the sine's (DN2-Rift reads SHFT's). PLAIN: for DN2-Rift's own program"""
     e = ENGINES[name]
+    if name == "ORGAN" and not plain:
+        from .organ_fast import tables
+        return tables()
     data = e.program.tables_bytes()
     if name != "FASCIA":
         return data
@@ -547,7 +551,7 @@ def _genie_cg(name: str):
                 self.fx_loop()
                 super().render()
                 return
-            if not e.copy:
+            if not e.copy or getattr(self, "whole", False):      # (strata_fast: the hot area's room is its own)
                 return super().render()
             self.copy_voice(True)
             super().render()
@@ -836,7 +840,29 @@ def run(name: str, L, mem, t: int):
 
 def unit(name: str, places: dict[int, int] | None = None) -> Unit:
     """the engine's unit; PLACES (area -> address): assembled with its areas there (the runner's image), else at their
-    link windows (a lamp's)"""
+    link windows (a lamp's). FASCIA's and CONTOUR's code goes through dnfw.rift.packer first"""
+    from .packer import units as PU
+    if name not in PU.PLANS:
+        return emit(name, places)
+    u = emit(name)
+    text = PU.packed(name, u.text, u.entry, ENGINES[name].near_jumps)
+    return dataclasses.replace(u, text=moved(text, u.areas, places) if places else text)
+
+
+def moved(text: str, areas, places: dict[int, int]) -> str:
+    """TEXT with its areas at PLACES instead of their link windows (what the loader's data relocations do to the code)"""
+    def there(m: re.Match) -> str:
+        hit = area_of((-int(m[2], 16) if m[1] else int(m[2], 16)) & 0xFFFFFFFF, areas)
+        return m[0] if hit is None else imm(places.get(hit[0], area_link(hit[0])) + hit[1])
+    out = []
+    for ln in text.splitlines(keepends=True):
+        code, slashes, note = ln.partition("//")
+        out.append(_HEX.sub(there, code) + slashes + note)
+    return "".join(out)
+
+
+def emit(name: str, places: dict[int, int] | None = None) -> Unit:
+    """the unit as the engine's program writes it"""
     e = ENGINES[name]
     P = e.program
     L = layout(name, places)
@@ -870,6 +896,7 @@ UNITS = {n: functools.partial(unit, n) for n in ENGINES}
 
 
 # -- data relocations ------------------------------------------------------------------------------------------------
+TYPE_4 = 0b011                                      # compute, DM(k, Ii) <-> dreg: an instruction's first three bits
 _HEX = re.compile(r"(-?)0x([0-9a-fA-F]+)")          # selas writes a word over 0x7fffffff as its negative
 
 
@@ -898,11 +925,12 @@ def text_refs(text: str, areas) -> list[int]:
 def data_relocs(be: bytes, offsets: list[int], areas, text: str) -> list[int]:
     """the relocation words of the unit's data references (DATA_BIT | j << 28 | the instruction's byte offset), from
     its assembled object (BE: parcels big-endian, as sharc_object; OFFSETS: each instruction's byte offset): every
-    48-bit instruction whose low 32 bits are inside an area. They must be the assembly's literals, in order"""
+    48-bit instruction whose low 32 bits are inside an area, but a compute with a short move (type 4: no literal; four of SILT's
+    packed ones read as area 3). They must be the assembly's literals, in order"""
     ends = list(offsets[1:]) + [len(be)]
     got, vals = [], []
     for o, e in zip(offsets, ends):
-        if e - o != 6:
+        if e - o != 6 or be[o] >> 5 == TYPE_4:
             continue
         v = int.from_bytes(be[o + 2:o + 6], "big")
         hit = area_of(v, areas)

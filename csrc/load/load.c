@@ -71,6 +71,12 @@ extern pv_chord pv_ch[16];                      /* csrc/para/one.c: a chord per 
                                                  * 0, 1 itself and carries the others; bit 2 LIVE SELECT's) */
 
 extern int set_flag(u32 bit);                   /* jump.c */
+/* 2026-12-25: a measuring build (DN2_GUARD=0, dnfw.perc.guard) has no VOICE BUDGET, whatever the setting says */
+#ifdef DN2_GUARD_OFF
+#define BUDGET_OFF_NOW() 1
+#else
+#define BUDGET_OFF_NOW() set_flag(SET_BUDGET_OFF)
+#endif
 extern volatile u16 smp_tlm_cost[16];           /* link.c: the DSP's cost of each slot / 16, the last idle packet's */
 extern volatile u16 smp_room_now[4];            /* link.c: each insert pass's room before its deadline, the last packet's:
                                                  * (room + 2^19) / 16, 0xFFFF none (2026-11-13) */
@@ -154,6 +160,12 @@ static u32 extra_got __attribute__((section(".data"))) = 0;   /* track_cost: the
 static u32 one_now __attribute__((section(".data"))) = 0;
 static u32 floor_now __attribute__((section(".data"))) = 0;
 static u32 sum_now __attribute__((section(".data"))) = 0;
+/* 2026-12-26 (mddrop, the User's option 2): the note was made to steal a release tail (keep == tails). Its slot's tail
+ * gives way to the note, about cost for cost; a held voice released for it would free nothing, as the DSP renders a
+ * released voice through its release (measured on the DN2: TRX-CY's tails at ~17,100 cycles each for ~1.5 s after the
+ * note-off). So load_post releases nothing more for such a note (the guard stays the safety net). Before, at 16 notes
+ * struck again while their tails still sounded, each note released the oldest held one: 1 voice held of 16 */
+static u8 tail_now __attribute__((section(".data"))) = 0;
 static u16 cost_was[16] __attribute__((section(".data"))) = {0};
 static u16 voice_was[16] __attribute__((section(".data"))) = {0};
 /* 2026-11-22 (the system meter's CUT, csrc/meter/skips.c): stock's own steals. Before each note-on's allocation, the
@@ -216,6 +228,23 @@ static u32 mnm_cost(int p)
     return p >= 0 && p < LOAD_MNM_N ? load_mnm[p] : LOAD_MNM_MAX;
 }
 
+/* what track T's voice runs beside its machine, cycles: its filter type, INSERT 1 and the swaps of BR OVER SRR, its
+ * FILTER 2 (track_cost's, 2026-11-22..28; the overviews' star prices a RIFT voice with it too, 2026-12-26) */
+static u32 voice_extras(int t)
+{
+    volatile u8 *s = SOUND(t);
+    u32 c = 0;
+    int f = s[0xDF];
+    if (f >= 0 && f < 16)
+        c += load_filter[f];
+    for (int j = 0; j < 4; j++) {   /* (2026-11-28) INSERT 1, then the swaps of BR OVER SRR (csrc/fxswap) */
+        int y = j ? fxs_pick[t][j - 1] : ins_sel[t][0];
+        if (y < LOAD_INS_N && !(LOAD_BUS_MASK & (1u << y)))
+            c += load_ins[y];
+    }
+    return c + f2_slot(t);                      /* (2026-11-22) FILTER 2, by its TYPE (2026-11-26; csrc/filter2/f2.c) */
+}
+
 /* a voice of track T, cycles; *STOCK set for a stock machine (whose slots cost it always) */
 static u32 track_cost(int t, int *stock)
 {
@@ -243,24 +272,15 @@ static u32 track_cost(int t, int *stock)
             extra_got = load_type_extra[ty];
         }
     }
-    if (c) {                                    /* the filter, the inserts a voice runs */
-        int f = s[0xDF];
-        if (f >= 0 && f < 16)
-            c += load_filter[f];
-        for (int j = 0; j < 4; j++) {   /* (2026-11-28) INSERT 1, then the swaps of BR OVER SRR (csrc/fxswap) */
-            int y = j ? fxs_pick[t][j - 1] : ins_sel[t][0];
-            if (y < LOAD_INS_N && !(LOAD_BUS_MASK & (1u << y)))
-                c += load_ins[y];
-        }
-        c += f2_slot(t);                        /* (2026-11-22) FILTER 2, by its TYPE (2026-11-26; csrc/filter2/f2.c) */
-    }
+    if (c)                                      /* the filter, the inserts a voice runs, its FILTER 2 */
+        c += voice_extras(t);
     return c > 65535u ? 65535u : c;
 }
 
 /* page.c wr_poll, once a UI loop: the costs the interrupt adds up */
 void load_poll(void)
 {
-    load_off = (u8)set_flag(SET_BUDGET_OFF);
+    load_off = (u8)BUDGET_OFF_NOW();
     if (!KIT)
         return;
     u32 fx = 0;
@@ -322,6 +342,28 @@ int load_ovw(int t, u32 *cycles)
     }
     *cycles = c;
     return n;
+}
+
+/* the SYN and FILTER overviews' star (2026-12-26, docs/design/ui/overview-star.md): 0 none; 1 steady, track T's machine
+ * cannot play 16 voices at its init sound (dnfw.load.ovstar's table; a wide machine: MACHINE SEL's star); 2 blinking,
+ * it can, but not with this track's settings and the project's send FX and bus inserts now. The lists' test (load_fit):
+ * 16 x a voice over LOAD_AVAIL, less load_fx; all 16 slots the track's. A RIFT voice (no price in the budget) is its
+ * init price (the guard's ask) and what it runs beside it. Stock's machines, MIDI: none (stock plays its 16 itself) */
+int load_ovs(int t)
+{
+    extern unsigned char msel_mstar[];          /* csrc/msel (dnfw.waverider.msel): MACHINE SEL's star by type */
+    if (!KIT || t < 0 || t > 15)
+        return 0;
+    int ty = (signed char)SOUND(t)[0xDE];
+    if (ty < 5)                                 /* stock's machines, MIDI, none */
+        return 0;
+    if (ty >= LOAD_OVS_TYPES)                   /* a wide machine (64..95, given at power-on) */
+        return ty <= 95 && msel_mstar[ty] ? 1 : 0;
+    if (load_ovs_def[ty])
+        return 1;
+    u32 c = load_ovs_own[ty] ? load_ovs_own[ty] + voice_extras(t) : load_voice[t];
+    u32 room = LOAD_AVAIL > load_fx ? LOAD_AVAIL - load_fx : 0u;
+    return c && (u32)LOAD_VOICES * c > room ? 2 : 0;
 }
 
 /* how many voices of a variant costing C fit with the kit's stock slots and sends (the lists' tag, informational) */
@@ -532,7 +574,8 @@ void load_pre(const u32 *a)
         load_pend += pend;                      /* (2026-12-07: it takes the rooms all the same: the tick's next note sees it) */
         return;
     }
-    if (keep == tails)
+    tail_now = keep == tails;
+    if (tail_now)
         load_tails++;
     load_over++;
     need_now = one * (u32)n;
@@ -568,8 +611,9 @@ void load_post(u32 taken, u8 *fp)
     u32 now = TICK;
     extern u32 hold_latch(void);
     u32 lat = hold_latch();                     /* DRONE HOLD's and HOLD's latches (hold.c) */
-    while (by_room ? !room_fits(need_now, one_now, floor_now, bus, voices, (int)freed)
-                   : sum + need_now > LOAD_AVAIL) {   /* a heavy note: the next oldest held voices released */
+    while (!tail_now && (by_room ? !room_fits(need_now, one_now, floor_now, bus, voices, (int)freed)
+                                 : sum + need_now > LOAD_AVAIL)) {   /* a heavy note: the next oldest held voices
+                                                                       * released (never for a tail's steal: tail_now) */
         int best = -1;
         u32 at = 0;
         for (int v = 0; v < 16; v++) {
@@ -629,7 +673,7 @@ u32 load_rows __attribute__((section(".data"))) = 0;
 
 int load_on(void)
 {
-    return !set_flag(SET_BUDGET_OFF);
+    return !BUDGET_OFF_NOW();
 }
 
 static void load_put(int on)

@@ -42,6 +42,17 @@ class PlanTest(unittest.TestCase):
         self.assertEqual(pl.ops, [lou.Op(lou.LOAD, 0, 5, 0x1000), lou.Op(lou.LOAD, 1, 6, 0x1300)])
         self.assertEqual(pl.refused, [])
 
+    def test_back_places_from_the_last_block_the_tables_room_still_last(self) -> None:
+        """(2.1) the dt2 lamp's code (BACK) goes from the last block back, so the first blocks stay for the lamps' states;
+        the tables' room TAB is still the last place tried after the blocks (csrc/sampler/lou.c first_fit)"""
+        pl = lou.plan([5, 6], {}, {5: 0x300, 6: 0x200}, self.POOL, back=frozenset({5}))
+        self.assertEqual(pl.ops, [lou.Op(lou.LOAD, 0, 5, 0x8000), lou.Op(lou.LOAD, 1, 6, 0x1000)])
+        self.assertEqual(lou.backward([*self.POOL, lou.TAB]), [self.POOL[1], self.POOL[0], lou.TAB])
+
+    def test_the_sample_type_is_placed_back(self) -> None:
+        on = bool(lou.ALIAS)
+        self.assertEqual(lou.back_of({3: lou.ALIAS_KEY, 4: 5}), frozenset({3} if on else ()))
+
     def test_unloads_first_and_reuses_the_room_not_the_slot(self) -> None:
         """the unloaded unit's room is taken by the next LOAD; its slot is not (an UNLOAD the DSP refuses leaves it held:
         a LOAD into it would then be refused too, and the ColdFire could not tell the slot's unit)"""
@@ -223,10 +234,10 @@ class LayoutTest(unittest.TestCase):
         self.assertEqual(lou.span(8), 32)
         self.assertEqual(lou.span(9), 64)
 
-    def test_grow_is_at_most_4_kb(self) -> None:
-        """the main session's rule (2026-12-14: 2 KB; 2026-12-15: 4 KB, for the areas): the loader takes at most 4 KB of
-        the pool's first block"""
-        self.assertLessEqual(lou.GROW, 0x1000)
+    def test_grow_is_at_most_4_5_kb(self) -> None:
+        """the main session's rule (2026-12-14: 2 KB; 2026-12-15: 4 KB, for the areas; 2.1, 2026-12-25: 0x1200 for the dt2
+        site + type alias): the loader takes at most 0x1200 bytes of the pool's first block"""
+        self.assertLessEqual(lou.GROW, 0x1200)
         self.assertEqual(lou.GROW % lou.PLACE_ALIGN, 0)
 
 

@@ -437,7 +437,11 @@ On the DN2 (2.0 test build, 9 lamps) TERRAIN's unit (48,168 B) was refused for r
   64 KB piece is rebuilt by `smp_lamps_lib_get` from the lamp's file, read again into the profiler's ring (past the header
   kept at its start) and checked by both CRCs, its wide units patched as the build counted them. Units lie in LAMP ORDER,
   so each file is read once. A file that does not read back gives zeros there (`smp_lamps_lib_bad` counts the pieces):
-  the DSP's body sum refuses the library, the lamps stay out, the samples load as ever.
+  the DSP's body sum refuses the library, the lamps stay out, the samples load as ever. (2026-12-26, issue 10) A file
+  that does not read back is read again, three tries in all (`LIB_TRIES`), before that; and when the DSP's loader stopped (its page's
+  ST 6, 7 or 8) with lamps in the library, the box says `LAMPS NOT LOADED` once a power-on (lou.c `lamps_dead`; ST 7 can come later, at a LOAD; a
+  failed boot part, BOOT_BAD, sends no page and gets no box): LAMPS
+  STATUS still says "accepted", which is the ColdFire's side only.
 - **The other bounds raised with it:** `loader.MAX_UNITS` 64 -> 192 (`lou.UIDX_WORDS` 200, lou.c's masks follow), the
   genie records `LAMP_GEN_MAX` 128 -> 256 (in the tables' chunk), insert/machine descriptions `DESC_MAX` 48 -> 64, class 3
   descriptions `DESC3_MAX` 48 -> 64. The class 3 pool stays 24,576 B: the page renderer's span (0xB0000) is the bound
@@ -658,6 +662,9 @@ correctly (if it does, a unit's internal calls need no relocation).
     right column = the rows of the cursor's lamp (six shown, with the existing scrollbar).
   - FUNC + UP/DOWN hands stock as many UP/DOWN as it takes to reach the first row of the previous / next lamp. This
     is the same trick FUNC + SYN uses today to switch pages.
+  - (2.1, the User 2026-12-26: "a group without anything is not a group") a lamp that holds no row (its lamp file not
+    in, unticked or refused) is not drawn in the left column and FUNC + UP/DOWN goes past it (csrc/msel/mlamp.c
+    ml_jump, lamps; every list: machines, filters, FILTER 2, inserts).
   - Reused as they are: cell(), scrollbar(), title(), the entry callbacks, msel_key's FUNC handling, LIVE SELECT,
     the page dots.
   - Rewritten: grid() and sel_draw() (~150 of msel.c's 1,195 lines [E]). The emulator test that walks every row
@@ -727,11 +734,16 @@ correctly (if it does, a unit's internal calls need no relocation).
   whole string; 22,356 runner instructions with the knobs moving, also over), the star. A wide machine's type is given
   at power-on, so `csrc/msel/mgenie.c` fill3 sets its star there from the machine's word (`MSEL_WIDE_WORDS`, `MSEL_WIDE_STAR`); a wide
   machine not in that table gets the star (unknown counts as over, the rule above). [M: the runner; not on a DN2]
-- **FILTER 2 (2026-12-21, the User: "filter 2 should have stars"):** FILTER 2 runs on a voice beside that voice's
-  machine, so a model's 16 voices are 16 voices of a machine with it on each. Its star's cost a voice = the model's own
-  (load table "f2") + the dearest stock DN2 machine's voice (FM TONE, `msel.F2_BESIDE`) + FILTER 2 ON's fixed part
-  shared by 16. Every model gets the star (none fits beside FM TONE on 16 voices); OFF, the machine alone, has none.
-  [M: `scripts/emu_coupled_f2.py`, FILTER 2 ON on every voice, overran the frame for MODL 2-11, d 1.05-1.135]
+- **FILTER 2 (2026-12-21, the User: "filter 2 should have stars"; 2026-12-26: set by a DN2 count at the worst corner,
+  not by the model's cost):** FILTER 2 runs on a voice beside that voice's machine, so its star is a DN2 count of 16 FM
+  TONE voices with FILTER 2 on each: the table of DN2 counts' one FILTER 2 row (`src/dnfw/load/voices.csv` 0.F2,
+  `dnfw.load.voices.filter2`, `msel.filter2_stars`). Under 16, every TYPE but OFF gets the star; at 16, none. One row
+  for every TYPE, not one a TYPE: every TYPE played 16 at its default knobs (main-8cdf310f/bench-8 T01-T11) and the
+  dearest at their heaviest corner (SVF FREQ 0, LOWPASS 4, COMB + with PAR; RES, DRIV, ENV 127, MIX 64: 16 each,
+  f2c-544d/bench-8), so one count says it; a TYPE that comes out under 16 one day gets its own row. **2.1: no FILTER 2
+  TYPE has the star.** [M: the DN2, 2026-12-26] The cost star it replaces (the model + the dearest stock machine +
+  FILTER 2 ON's fixed part / 16, every model over) was the emulator's [`scripts/emu_coupled_f2.py`, d 1.05-1.135];
+  the DN2 plays them clean.
 - **What happens past the budget is today's guard:** before each voice the guard checks that the voice's expected
   cost still fits under the frame's limit; a voice that does not fit is silent for that block (its buffer zeroed, its
   state kept) and counted (SKIPS; the slots skipped since the ColdFire last heard, SKIPMASK, go to the ColdFire in
@@ -2359,12 +2371,36 @@ yes):
 
   A new state, **10 "needs ABI x.y"**, replaces `LS_BASE` for ABI lamps. The power-on notice reads
   `LAMP rift: NEEDS ABI 1.3` [E: wording to try].
+  **2.1 (the User, 2026-12-25) replaces this rule:** "refuse. wrong abi. why make it more complexe that it needs to be",
+  and "at power we load the lamps we can. we should not display an error if we have lamps for an old version of wishes".
+  An ABI lamp loads only on a base of exactly its lamp ABI (major and minor). Different Multitone slots run different
+  Wishes, so 2.0.0's 1.0 lamps and 2.1's 1.1 lamps share the +Drive: a lamp of another ABI is skipped quietly, state
+  **11 "for another Wishes version"** (`LS_OTHER`), no error, no notice, nothing of it in; it is never in, so the one id,
+  one lamp rule (`LS_DUP`) never counts it. State 10 is 2.0.0's only. Installing a lamp (lib.c's END,
+  `smp_lamp_replace`) deletes the older lamps of its id **and its lamp ABI word** (+40) only: the 1.0 lamp of the id
+  stays. A lamp's version (+16) is its lamp ABI and a build: major u16, minor u8, build u8 ("1.1.0"; the build goes up
+  when the lamp changes at the same ABI: `abipack.BUILDS`, held by `wishes_lamps.check_builds`); a lamp before 2.1 says
+  0.1, the same bytes as u16, u16. The gate's `abi-old` step holds it: the published 1.0 lamps skipped, this build's
+  lamps all in beside them.
 - **Versioning (`lamp_abi.json`)**: the 0.x entries stay as history. Entry "1.0" holds `imports` (name, kind, meaning), `blocks` (field lists), `sites` (the
   site kinds), `formats` (row 13's limits), `contract` (row 14, as text with a hash), `dsp_services`. It holds **no
   base key**: the key goes to each build's gate record. Rules: append an import, a block field or a site kind = minor + 1;
   change or remove one = major + 1 (a 2.0 ABI; 1.x lamps then refused with "needs ABI 1.x"). A build that changes
   nothing in the list keeps its minor. Wishes X.Y.Z → lamp X.Y in Q7's installer rule becomes "lamps of ABI 1.x on every
   Wishes 2.*".
+- **1.1 (2026-12-25, for Wishes 2.1)** adds three imports, all FILTER 2's: `wr_a2f_half` (code), `vcright` and `f2right` (blocks): voice-chain.md
+  section 24 and "FILTER 2 in stereo". A lamp holds imports by number, so they come after 1.0's 59 (36 code, then 23 blocks): numbers 59, 60, 61. A code
+  import can now follow a block, so `lamps.c` tells the kinds apart by the extent (0: code), not by where the blocks begin. (Until then
+  the tree put the new code import before the blocks, only with the switch on, in no release: every block of a 1.0 lamp would have been one number off.) A base made with
+  `DN2_CHAIN=0` or `DN2_STEREO=0` lacks them and says 1.0 (`lamp.abi`).
+  A fourth, the block `percexp2` (number 62, PERC's exp2 table, its L1 copy at `dsp.PERC_EXP2_DM`, 513 words), came the same day,
+  1.1 being in no release yet (the User): SOPHIE's exp2 written out in its sample loop (`sophie.INLINE_EXP2`) reads the table by
+  address. A base without the switches lacks it too, and SOPHIE's exp2 there stays PERC's call (`sophie.exp2_inline`).
+  The last, the block `inslbuf` (number 74, the inserts' L1 scratch `inserts.program.LBUF`, 32 floats), came on 2026-12-26, 1.1
+  still in no release (main's go): TAPE's saturation two samples at a time (`program.TAPE_SIMD`) keeps its y there between its
+  SIMD pass and the ring's copy, since a SIMD store cannot reach the DDR ring. No other code uses those words (the DSP claims'
+  inserts area; the lamps' L1 pool starts after XBUF). A 1.1 lamp packed before it keeps every number and loads; a TAPE unit
+  packed after it needs 75 imports, so an older 2.1 base refuses that unit.
 
 ### 12.3 Steps, each with its check (one agent, wall clock [E])
 
@@ -2474,3 +2510,8 @@ The pipeline adds about 4.5 days [E]. Lamp installs stay CRC-checked on the DN2 
 2. **No w0ts/lamps repository** ("just keep them in wishes repo. simpler."): the published lamp files, their gate
    records and `lamps.json` live in dn2-wishes and are served by its own Pages site (the `wishes-pages` workflow,
    which sends the CORS header). The Publish row above writes into that site instead of a separate repository.
+
+**A field our units stop using stays (2026-12-25).** A lamp built for 1.0 may still write it, so the entry keeps it, with the reason why the
+base still lays it out: a block's `kept` list, written by `scripts/abi_entry.py 1.1 "why" --replace --keep mnm+2436:w="..."`. Without a
+`--keep` for each such field the entry is refused, and the gate's abi step fails: a field that disappears is otherwise one that moved.
+

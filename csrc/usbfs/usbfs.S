@@ -26,6 +26,19 @@ usbfs_unplug_hook:
         clr.l   0x4058f288
         rts
 
+| Hook X (2026-12-25, USB TRANSFER), at 0x40005ff6, the first instruction of stock's control request handler (was: movea.w
+| 0x4664bf16,%a0 -- 6 bytes, now a jsr). Nothing is saved yet there, d0, d1, a0, a1 are free. usbxfer.c answers the requests stock
+| does not know (only while xf_on): then back to the handler's caller; else the move replayed and stock goes on.
+        .globl  xf_request_hook
+xf_request_hook:
+        jsr     xf_request
+        tst.l   %d0
+        bne.s   1f
+        movea.w 0x4664bf16, %a0
+        rts
+1:      addq.l  #4, %sp
+        rts
+
 | Hook M (2026-12-18), at 0x40006c28 in stock's mode switch 0x40006c16, the one place the USB mode changes (was: move.l %d2,
 | 0x4058f2a8 -- 6 bytes, now a jsr): stock's USB CONFIG rows and every switch of ours come through it, past stock's test that the
 | mode is a new one. Replays the move; when the mode left is 6 (Overbridge), a DAW's hold on the clock ends (usbfs.c

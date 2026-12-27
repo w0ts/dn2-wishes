@@ -321,21 +321,29 @@ s32 kn_centre(u32 id)
 typedef s32 (*get_fn)(u32, u32, u32);
 typedef u32 (*set_fn)(u32, u32, u32, u32);
 
+extern int smp_lock_write(u8 *s, u32 id, int old, int value);
+#define OCT_REC  261u                                   /* dnfw.sampler.machines.OCT_REC, BARS_REC */
+#define BARS_REC 240u
+
 static u32 lock_set(u32 self, u32 id, u32 value, u32 step, u32 get, u32 set, u32 base_off)
 {
     s32 n = kn_cur ? kn_centre(id) : -1;
-    if (n >= 0) {
+    int marked = kn_cur && (id == OCT_REC || id == BARS_REC);       /* OCT's octaves, BARS 16 and 32: marked words (fmt.c) */
+    if (n >= 0 || marked) {
         s32 old = ((get_fn)get)(self, id, step);
+        u32 in = *(volatile u32 *)(self + 16u), vals = 0;       /* (as the setters: the values from self + 16's */
+        if (in >= 0x40000000u)                                  /* vtable + 40) */
+            vals = (*(u32 (**)(u32))(*(volatile u32 *)in + 40u))(in);
         if (old < 0 || old > 0xFFFF) {                  /* no lock on that step yet: the base value */
-            s32 slot = SLOT_OF(id);                     /* (as the setters: the values from self + 16's vtable + 40) */
-            u32 in = *(volatile u32 *)(self + 16u), vals = 0;
-            if (in >= 0x40000000u)
-                vals = (*(u32 (**)(u32))(*(volatile u32 *)in + 40u))(in);
+            s32 slot = SLOT_OF(id);
             old = slot >= 0 && slot <= 100 && vals >= 0x40000000u ? *(volatile u16 *)(vals + base_off + 2u * (u32)slot)
                                                                   : -1;
         }
         kn_locks++;
-        if (old >= 0)
+        if (old >= 0 && marked && vals) {
+            s32 v = smp_lock_write((u8 *)vals, id, old, (s32)value);
+            value = v >= 0 ? (u32)v : value;
+        } else if (old >= 0)
             value = (u32)kn_value(id | KN_KEY_LOCK, old, (s32)(value & 0xFFFFu), n);
     }
     return ((set_fn)set)(self, id, value, step);

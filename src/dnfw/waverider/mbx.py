@@ -28,6 +28,8 @@ from __future__ import annotations
 
 import pathlib
 
+from .. import switches
+
 SAVE_R9, SAVE_R10, SAVE_R11, SAVE_I0, SAVE_I1, LAST = 0x2DE150, 0x2DE154, 0x2DE158, 0x2DE15C, 0x2DE160, 0x2DE164   # free words in the state block
 RAW_WORDS = 7
 SMP_LABELS = ("wr_smp_tx_done", "wr_smp_lk_back")      # smp.asm's two labels the answer packet's code goes to
@@ -172,7 +174,7 @@ def _program() -> list[tuple[str | None, str, str | None]]:
     return prog
 
 
-PARK = True                          # upstream v1.12 (audit F48): park.asm runs between this and the loader
+PARK = switches.on("DN2_PARK")       # upstream v1.12 (audit F48): park.asm runs between this and the loader
 
 
 def after_park() -> int:

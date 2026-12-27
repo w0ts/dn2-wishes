@@ -40,6 +40,12 @@ each services area:
   lim:real     this tree's own services chunk (dnfw.mods.multitone SPEC sv), its record's img_max set to RAISED (check
                word and chunk CRC redone): RAISED - 512 taken (the reader reads the real layout)
   lim:real112  the same chunk as built (img_max 4 MiB): RAISED - 512 refused, 4 MiB taken
+
+RESTART (7D 03 command 10; Wishes 2.0.1, scripts/emu_mt_restart.py) in Wishes' receiver, on a machine of its own (booted
+as a guest, REMOTE CONTROL ON, this tree's services chunk): an INFO's root read runs with rx_busy 1 (read at stock's
+block read: the state the busy case sets); wait, busy, held (ERASE MOD DATA's lock), opened (BEGIN2 of slot 5, then its
+END) as emu_mt_restart.py says; then RESTART after that install's END, and after lamp writes (two lamps of one id
+through the sample link, 7D 01 BEGIN / WRITE / END, each END status 0): each time the pass after 200 ms resets.
 """
 
 from __future__ import annotations
@@ -238,6 +244,88 @@ def limits(a, bdir: pathlib.Path) -> None:
               f"{big} {mx} {st.get('errors')}")
 
 
+def restart(a, bdir: pathlib.Path) -> None:
+    """RESTART in Wishes' receiver (the docstring's last paragraph; scripts/emu_mt_restart.py)"""
+    import emu_erase as E
+    import emu_mt_restart as MR
+    from emu_multitone_rx import mt_decode, mt_request
+    from emu_safemode_rpc import pack7, unpack7
+    from emulib.machine import SNAP
+    from unicorn import UC_HOOK_CODE
+    lay = json.loads((HERE.parent / "src/dnfw/mods/waverider_code.json").read_text())["layout"]
+    disk = E.Disk()
+    machine, st = E.harness(argparse.Namespace(build=str(bdir), snapshot=a.snapshot or SNAP), disk)
+    uc = machine.uc
+    machine.write(STATE_AT, struct.pack(">I", 1))
+    machine.write(MT_LOAD, struct.pack(">4I", MAGIC_HEAD, 0x12345678, STATE_AT, HEAD_EARLY))
+    machine.write(SV_AT, services_area("real112"))
+    machine.write(lay["set_remote"], b"\x01")             # REMOTE CONTROL ON (u8)
+    machine.flush()
+    seq = [0x800]
+
+    def mt(cmd: int, args: bytes = b"") -> dict:
+        seq[0] += 1
+        got = [d for d in (mt_decode(r) for r in send(machine, mt_request(seq[0], cmd, args))) if d]
+        return got[0] if len(got) == 1 and got[0].get("seq") == seq[0] else {}
+
+    busy_at_read: list[int] = []
+
+    def at_read(uc_, address, size, user):
+        busy_at_read.append(struct.unpack(">I", machine.read(lay["rx_busy"], 4))[0])
+    h = uc.hook_add(UC_HOOK_CODE, at_read, begin=E.BLK_READ, end=E.BLK_READ)
+    machine.flush()
+    info = mt(INFO)
+    uc.hook_del(h)
+    machine.flush()
+    check("restart: an INFO's root read (stock's block read) runs with rx_busy 1, the state the busy case sets",
+          info.get("status") == 0 and bool(busy_at_read) and all(v == 1 for v in busy_at_read),
+          f"status {info.get('status')}, rx_busy at the reads {busy_at_read}")
+
+    def poll() -> None:
+        E.guest_call(machine, lay["mt_rx_poll"], limit=200_000_000)
+
+    def lock(v: int) -> None:
+        machine.write(lay["smp_er_lock"], struct.pack(">i", v))
+
+    rs = MR.Restart(machine, lay, mt, poll, check, "restart:")
+    rs.run(lambda: lock(1), lambda: lock(0), "ERASE MOD DATA's lock",
+           lambda: mt(BEGIN2, begin2_args(IMG_MAX)).get("status"), lambda: mt(4), "BEGIN2 of slot 5")
+    rs.after("an install's END (BEGIN2 of slot 5, END with nothing sent: refused, the install closed)")
+
+    def sx(cmd: int, payload: bytes = b"") -> int | None:   # the sample link (7D 01), as scripts/emu_lamps.py sends it
+        msg = bytes([0xF0, 0, 0x20, 0x3C, 0x7D, 1]) + pack7(struct.pack(">HB", 7, cmd) + payload) + b"\xF7"
+        got = send(machine, msg)
+        return unpack7(got[-1][6:-1])[3] if got else None
+
+    from dnfw.waverider import lamp as L
+    from dnfw.waverider import loader as LD
+
+    def lamp(name: str, code: list[int]) -> bytes:
+        r = [LD.UNIT_MAGIC, 230, LD.POOL_DM, len(code), 0, sum(code) & 0xFFFFFFFF, 0, 0] + code
+        return L.pack(L.Lamp(id="RESTART", name=name, base_key=0x12345678, entries=(L.unit_entry(r, 0),)))
+
+    def adler(b: bytes) -> int:
+        x, y = 1, 0
+        for c in b:
+            x = (x + c) % 65521
+            y = (y + x) % 65521
+        return y << 16 | x
+
+    machine.write(lay["smp_lib_state"], bytes(4))
+    sx(16)
+    ends = []
+    for name, code in (("RSOLD", [1, 2, 3]), ("RSNEW", [4, 5, 6, 7])):
+        f = lamp(name, code)
+        b = sx(18, struct.pack("<IBBI", len(f), L.FMT, 0, 0) + name.encode())
+        w = [sx(19, struct.pack("<I", o) + f[o:o + 300]) for o in range(0, len(f), 300)]
+        ends.append((b, set(w), sx(20, struct.pack("<I", adler(f)))))
+    report["restart:lamps"] = {"sends": [[x[0], sorted(x[1]), x[2]] for x in ends], "errors": st.get("errors")}
+    check("restart: two lamps of one id sent through the sample link (BEGIN, WRITE, END: each status 0)",
+          all(x == (0, {0}, 0) for x in ends) and not st.get("errors"), json.dumps(report["restart:lamps"]))
+    rs.after("lamp writes (two lamps of one id: the newer replaces the older at its END)")
+    report["restart"] = rs.record
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("guest", type=pathlib.Path, help="the Wishes build (.syx)")
@@ -292,6 +380,7 @@ def main() -> int:
               good and r0.get("status") == 0 and f0 == 0 and not st.get("errors"), json.dumps(rec)[:300])
         hdrlog(name, mt, disk, head and why == 1, build if head else 0)
     limits(a, bdir)
+    restart(a, bdir)
     report["ok"] = not failures
     if a.json:
         a.json.write_text(json.dumps(report, indent=1, default=str))

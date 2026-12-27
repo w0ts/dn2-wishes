@@ -10,10 +10,10 @@ wr_in_u_ring_run.:
       R0 = DM(0x2e3838);
       R1 = 0x40d49a78;                  // 6.643856048583984
       F0 = F0 * F1;
-      I12 = 0x80580c;                        // return address - 1: wr_in_ret_145. - 1
-      JUMP 0xbd5ede;                         // -> wr_in_abi_exp2.
-.GLOBAL wr_in_ret_145.;
-wr_in_ret_145.:
+      I12 = 0x80580c;                        // return address - 1: wr_in_ret_151. - 1
+      JUMP 0xbd5f07;                         // -> wr_in_abi_exp2.
+.GLOBAL wr_in_ret_151.;
+wr_in_ret_151.:
       R1 = 0x4a0dfea2;                  // 2326440.5
       F0 = F0 * F1;
       R0 = TRUNC F0;
@@ -35,8 +35,7 @@ wr_in_ret_145.:
       R15 = DM(0x2e3850);
       R1 = 0x0;
       R11 = 0x20;
-.GLOBAL wr_in_loop_146.;
-wr_in_loop_146.:
+      LCNTR = R11, DO wr_in_hwend_152. UNTIL LCE;
       R13 = DM(0, I0);
       F10 = ABS F13;
       R1 = MAX(R1, R10), R6 = DM(0, I2);
@@ -68,16 +67,16 @@ wr_in_loop_146.:
       F8 = F9 - F14;
       F7 = F8 * F10;
       F0 = F14 + F7;
+.GLOBAL wr_in_hwend_152.;
+wr_in_hwend_152.:
       R15 = R15 + R3, DM(I0, M6) = F0;
-      R11 = R11 - 1;
-      IF NE JUMP 0x80583f;                   // -> wr_in_loop_146.
       DM(0x2e3850) = R15;
       R12 = 0x40800000;
       COMP(R1, R12);
-      IF LE JUMP 0x8058a2;                   // -> wr_in_else_147.
+      IF LE JUMP 0x8058af;                   // -> wr_in_else_153.
       DM(0x2de0f8) = R12;
-.GLOBAL wr_in_else_147.;
-wr_in_else_147.:
+.GLOBAL wr_in_else_153.;
+wr_in_else_153.:
       R12 = DM(0x2e3930);
       I12 = R12;
       JUMP (M14, I12);                  // back to the genie step's caller

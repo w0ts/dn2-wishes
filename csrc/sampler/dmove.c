@@ -47,6 +47,7 @@ extern int ins_move_now(void);                          /* inserts/store.c: its 
 extern int wish_file_cell(const u8 *cell);              /* wishes/store.c: a whole old cell filed -> 0 ok */
 
 u32 dm_bits D_ = 0;                                     /* what has moved (the move record's bits) */
+u32 dm_first D_ = 0;                                    /* the moves were not all done before this power-on: Wishes is new to this +Drive */
 u32 dm_tried D_ = 0, dm_runs D_ = 0, dm_fails D_ = 0;   /* (for the gate) */
 u32 dm_copied[6] D_ = {0, 0, 0, 0, 0, 0};               /* sectors (cells for the wishes) copied, per move */
 
@@ -124,24 +125,19 @@ static int move_dsp(void)                               /* 2: the copy, when its
     return 0;
 }
 
-static int move_tune(void)                              /* 3: each record sector; a stale one at the new place cleared */
+/* 2026-12-26 (the User: "dont destroy their data"): nothing at the new places is ever cleared. The tunings and bank lists there
+ * with none of ours copied over them are dn2mk2's projects' own (its places, its format: they load as they are). Until
+ * 2.0.1 a move cleared each as stale, on every +Drive at its first power-on with Wishes */
+static int move_tune(void)                              /* 3: each record sector */
 {
     for (u32 k = 0; k < DM_TUNE_N; k++) {
         if (rd(DM_TUNE_OLD + k, 1))
             return -1;
-        if (W()[0] == TN_MAGIC) {
-            if (wr(DM_TUNE_NEW + k, 1))
-                return -1;
-            dm_copied[2]++;
+        if (W()[0] != TN_MAGIC)
             continue;
-        }
-        if (rd(DM_TUNE_NEW + k, 1))
+        if (wr(DM_TUNE_NEW + k, 1))
             return -1;
-        if (W()[0] == TN_MAGIC) {
-            zero(128);
-            if (wr(DM_TUNE_NEW + k, 1))
-                return -1;
-        }
+        dm_copied[2]++;
     }
     return 0;
 }
@@ -159,19 +155,11 @@ static int move_bl(u32 old, u32 new_, int p0, u32 slot)   /* 4, 6: each whole li
             u32 at = DM_BL_SPAN * (2u * (u32)i + c);
             if (rd(old + at, 1))
                 return -1;
-            if (bl_whole(p0 + i)) {
-                if (span(old + at + 1u, new_ + at + 1u, DM_BL_SPAN - 1u) || rd(old + at, 1) || wr(new_ + at, 1))
-                    return -1;
-                dm_copied[slot] += DM_BL_SPAN;
+            if (!bl_whole(p0 + i))
                 continue;
-            }
-            if (rd(new_ + at, 1))
+            if (span(old + at + 1u, new_ + at + 1u, DM_BL_SPAN - 1u) || rd(old + at, 1) || wr(new_ + at, 1))
                 return -1;
-            if (W()[0] == BL_MAGIC) {                   /* (an upstream list there, from its firmware: never ours) */
-                zero(128);
-                if (wr(new_ + at, 1))
-                    return -1;
-            }
+            dm_copied[slot] += DM_BL_SPAN;
         }
     return 0;
 }
@@ -202,6 +190,7 @@ static void run(void)
     if (rd(DM_RECORD, 1))
         return;
     dm_bits = dm_bits_of(W());
+    dm_first = dm_bits != 0x3Fu;
     static int (*const step[6])(void) = {move_safe, move_dsp, move_tune, 0, move_wish, 0};
     for (u32 s = 0; s < 6u; s++) {
         u32 bit = 1u << s;

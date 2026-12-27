@@ -38,6 +38,7 @@ static u32_h kinds[321][17];                            /* stock's entry a recor
 #define CV_BITS(c) (((canvas_t *)(c))->bits)
 static void host_label(int x, int y, const char *s);
 #include "../csrc/rift/page.c"
+#include "detents_fmt.h"                    /* csrc/sampler/fmt.c smp_detents (test_rift_page.py detents_source) */
 
 int smp_knob_code, smp_knob_d, smp_func_held, smp_click, host_held, host_drive;
 u32 smp_knob_at, wr_draws;

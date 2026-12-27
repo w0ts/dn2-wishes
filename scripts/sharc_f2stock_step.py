@@ -27,6 +27,12 @@ its own (BAND, filter 1's and FILTER 2's the same): X is set to filter 1's filte
 the band is a check of its own: FILTER 2's band render gets the input filter 1's band got that block; its output and
 its 8 words after it == filter 1's, bit for bit, every block, at the same place (PRE / POST); not on slot 13.
 
+2026-12-25: with our voice chain in the image (dnfw.voicechain, the default) filter 1 and its band run inside wr_vc, two
+voices at once on one block of pairs: what they take and give is read there (sharc_chain_taps), their words where stock
+keeps them (the chain does too). FILTER 2 runs two slots with the same loop and BW.RT at once too (dnfw.filter2.twos: here
+3 + 7, 4 + 6): the same is done on its pairs. Every slot's filter 1 must have been seen, every block. A build without the chain is
+watched at stock's own functions, as before.
+
 PASS when every check holds every block and no run halts.
 
     DT2_SECTIONS=../sec112 python scripts/sharc_f2stock_step.py --image STOCK.syx [--json OUT] [--blocks N]
@@ -80,11 +86,14 @@ def main() -> int:
     p.add_argument("--json", default=None)
     a = p.parse_args()
     import gen_inserts_asm as GEN
+    import sharc_chain_taps as CT
     import sharc_waverider_m5 as M
     from dnfw.engines.analog2.filters import program as AP
     from dnfw.filter2 import design as D
     from dnfw.filter2 import program as P
     from dnfw.filter2 import stock as ST
+    from dnfw.voicechain import design as VD
+    from dnfw.voicechain import live as VC
     from dnfw.waverider import dsp
     FR, m2, fx = M.FR, M.m2, M.fx
     if "f2" not in dsp.objects() or "a2f" not in dsp.objects():
@@ -115,7 +124,16 @@ def main() -> int:
     kn = {s: dict(BASE, **over) for s, (_, over) in CASES.items()}
     typ = {s: t for s, (t, _) in CASES.items()}
     cf = {s: (0 if s == CLEAR_SLOT else D.cf_type(t)) for s, t in typ.items()}
+    taps = CT.taps() if VC.chain_on() else None      # None: stock's own chain runs filter 1
+    # with the chain filter 1 is its loops: MULTI-MODE's does not write the three words where stock's function (still
+    # FILTER 2's for one slot alone) leaves its last sample's inner values, and which nothing reads
+    ignored = {**IGNORED, 1: VD.MM_SCRATCH} if taps else IGNORED
     renders = {ST.TYPES[t]["render"] for t in ST.TYPES}
+
+    pair_at = {}                                    # FILTER 2's two slots at once: label's role -> sw
+    if taps:
+        unit = (sharc / f"{_LD.span_name(_LD.F2_UNITS[0]) if _LD.F2_UNITS else 'f2'}.asm").read_text()
+        pair_at = {role: sw_of("f2", label) for role, label in CT.twos_labels(unit)._asdict().items()}
 
     def frame(b):
         f = M.base_frame(sound, machines, t0=4, trigger=False)
@@ -168,7 +186,8 @@ def main() -> int:
         slot_of = {b: s for s, b in enumerate(bufp)}
         ring13 = ()
         for b in range(a.blocks):
-            cur = {"in1": {}, "out1": {}, "st1": {}, "a2in": {}, "x": {}, "last": None, "bw": {}, "bwlast": None}
+            cur = {"in1": {}, "out1": {}, "st1": {}, "a2in": {}, "x": {}, "last": None, "bw": {}, "bwlast": None,
+                   "chain band": set(), "pair band": set()}
 
             def f2_slot(r):
                 return m2.word(r.state, D.C["s"]) or 0
@@ -183,6 +202,8 @@ def main() -> int:
                     if s in cur["in1"]:                  # check, at_bw)
                         put_x(r, cur["in1"][s])
                     return
+                if taps:                                 # (one of the chain's own calls: chain_filter_in has it)
+                    return
                 s = slot_of.get(m2.word_reg(r, "R8"))
                 if s is not None and s in CASES and typ[s] <= 6 and s not in cur["in1"]:
                     cur["in1"][s] = rd(r.state, bufp[s], 32)
@@ -194,6 +215,35 @@ def main() -> int:
                 if s is not None:
                     cur["out1"][s] = rd(r.state, bufp[s], 32)
                     cur["last"] = None
+
+            def chain_lanes(r):
+                """the block of pairs of our chain's job: the cases' slots in it -> their samples"""
+                got = CT.lanes(lambda adr, n: rd(r.state, adr, n))
+                return {s: x for s, x in got.items() if s in CASES}
+
+            def chain_filter_in(r):
+                for s, x in chain_lanes(r).items():
+                    if typ[s] <= 6 and s != CLEAR_SLOT:
+                        cur["in1"][s] = x
+                        cur["st1"][s] = CT.filter_state(ST.TYPES[typ[s]]["render"], s)
+
+            def chain_filter_out(r):
+                for s, x in chain_lanes(r).items():
+                    if s in cur["in1"]:
+                        cur["out1"][s] = x
+
+            def chain_band_in(r):
+                for s, x in chain_lanes(r).items():
+                    cur["bw"].setdefault(s, {})["in"] = x
+                    cur["chain band"].add(s)
+
+            def chain_band_out(post):
+                def hook(r):                             # (also passed when the job has no band here)
+                    for s, x in chain_lanes(r).items():
+                        if s in cur["chain band"]:
+                            cur["chain band"].discard(s)
+                            cur["bw"][s] |= {"out1": x, "st1": rd(r.state, F1_BW + F1_BW_STRIDE * s, 8), "post1": post}
+                return hook
 
             def at_a2(r):
                 if m2.word(r.state, AP.C["bufb"]) == D.X:    # FILTER 2's ANALOG: X = a2f's input for filter 1
@@ -245,12 +295,44 @@ def main() -> int:
                         for i, w in enumerate(cur["a2in"].get(s, [0] * 32)):
                             m2.poke(r.state, D.F2_IN + 128 * s + 4 * i, w)
 
+            def pair_slots(r):
+                return enumerate(CT.twos_lanes(lambda adr, n: rd(r.state, adr, n)))
+
+            def put_lane(r, side, words):
+                for adr, w in zip(CT.lane_words(side), words, strict=True):
+                    m2.poke(r.state, adr, w)
+
+            def lane(r, side):
+                return [m2.word(r.state, adr) or 0 for adr in CT.lane_words(side)]
+
+            def pair_filter_out(r):                      # (before the band POST, as at_premix)
+                cur["x"] |= {s: lane(r, side) for side, s in pair_slots(r)}
+
+            def pair_band_in(r):                         # the same inputs as filter 1's band and filter
+                for side, s in pair_slots(r):
+                    put_lane(r, side, cur["bw"].get(s, {}).get("in", [0] * 32))
+                    cur["pair band"].add(s)
+
+            def pair_filter_in(r):
+                for side, s in pair_slots(r):
+                    if s in cur["in1"]:
+                        put_lane(r, side, cur["in1"][s])
+
+            def pair_band_out(post):
+                def hook(r):                             # (also passed when the pair has no band here)
+                    for side, s in pair_slots(r):
+                        if s in cur["pair band"]:
+                            cur["pair band"].discard(s)
+                            cur["bw"][s] |= {"out2": lane(r, side), "post2": post,
+                                             "st2": rd(r.state, D.BW_DDR + D.BW_STRIDE * s, 8)}
+                return hook
+
             def at_premix(r):
                 cur["x"][m2.word(r.state, D.C["s"]) or 0] = rd(r.state, D.X, 32)
 
             def at_end(r):
                 cur["post13"] = rd(r.state, bufp[CLEAR_SLOT], 32)
-                cur["ring13"] = tuple(rd(r.state, D.RING_DDR + D.RING_STRIDE * CLEAR_SLOT, D.RING_WORDS))
+                cur["ring13"] = tuple(rd(r.state, D.ring(CLEAR_SLOT), D.RING_WORDS))
                 cur["s2"], cur["s1"] = {}, {}
                 for s in CASES:
                     t = typ[s]
@@ -265,7 +347,7 @@ def main() -> int:
                             xf2 = rd(r.state, stock_state(s) + D.LEG_XF, 10)
                             cur["s1"][s] += [xf1[k] for k in LEG_XF_WORDS]
                             cur["s2"][s] += [xf2[k] for k in LEG_XF_WORDS]
-                        for k in IGNORED.get(t, ()):
+                        for k in ignored.get(t, ()):
                             for c in (cur["s1"][s], cur["s2"][s]):
                                 c[k] = 0
                     else:
@@ -275,6 +357,18 @@ def main() -> int:
             hooks.update({RET_ALL: at_ret, a2_slot: at_a2, D.CAP_SW: at_cap, D.F2_SW: at_f2, premix_stock: at_premix,
                           premix_a2: at_premix, D.RESUME_SW: at_end, P.BW_RENDER: at_bw})
             hooks.update({adr: at_bw_ret(post) for adr, post in {**F1_BW_RET, **f2_bw_ret}.items()})
+            if taps:
+                before_end, filter_in = chain_band_out(False), chain_filter_in
+
+                def at_filter(r):                        # (the band before the filter ends where the filter starts)
+                    before_end(r)
+                    filter_in(r)
+                assert taps.before.end == taps.filter_in
+                hooks.update({taps.before.start: chain_band_in, taps.filter_in: at_filter, taps.filter_out: chain_filter_out,
+                              taps.after.start: chain_band_in, taps.after.end: chain_band_out(True),
+                              pair_at["band"]: pair_band_in, pair_at["filters"]: pair_filter_in,
+                              pair_at["filtered"]: pair_filter_out,
+                              pair_at["before"]: pair_band_out(False), pair_at["after"]: pair_band_out(True)})
             rr = M.run_blocks(state, lambda _b, b=b: frame(b), 1, extra_hooks=hooks)
             if not rr.get("ok") or "post13" not in cur:
                 checks["every block returns"] = False

@@ -23,13 +23,20 @@ LAST, WAS = 2, 3                           # our words from the stride's end (1:
 # The parts of a block's cost, cycles: least squares over 592 panels, every choice, the stages on and off (host model 2026-12-19,
 # x 1.10 for the SHARC runner's count), BASE raised by 9,900 and 13,200: a strike's real cost was then at most 1.087 of its sum
 # (over it in 17 of the 592), a going block's at most 1.145 (in 49). By option, in the panel's order (machines.CHOICES)
-# A strike takes more on the DN2 [M, 2026-12-19, build g]: 98,300 for a sum of 85,200 (the default panel), 199,400 for 180,300 (bowed), 243,700 for
-# 215,500 (every stage on). The strike's numbers are the runner's x ON_DN2
-ON_DN2 = 1.25
+# On the DN2 [M, 2026-12-25, 2.1.0-rc2 7ba91f19, an empty project, FASCIA alone at its defaults, note 72 velocity 100, its own words]: a strike
+# takes 71,960 to 73,210 (the host model: 66,954), a going block 46,600 to 47,500 (the model: 49,881). (The earlier 98,300 of 2026-12-19 and
+# 117,524 of BENCH 7 were the D peak over the idle: re-strikes and the track's chain in them.) A strike's ask is the DN2's x 1.15 (the User's
+# margin): its base and its parts are scaled apart (STRIKE_DN2), as the sum's parts grow slower than the cost: by the host model x the DN2's
+# 1.086 x 1.15 over 168 panels (the default, the worst settings of src/dnfw/load/worst_settings.json, the LOUD panel, 160 drawn), the least
+# default ask that covers every one: 83,590 at the defaults, 309,400 at the dearest strike (267,000 needed). One factor would ask 123,500 at the
+# defaults for the same cover. The 2026-12-19 strikes are covered too: bowed 233,000 for 199,400, every stage on 288,200 for 243,700.
+# A going block's parts stay the runner's: a held voice asks its last cost and a sixteenth (50,500 at the defaults); the parts count only when
+# the panel moves under it, and lower ones would leave the dear panels' going blocks short (the dearest held: 181,000 for the model's 183,052)
+STRIKE_DN2 = (0.33, 1.57)                  # the strike's (base, parts) x
 
 
 def _on_dn2(strike: tuple[int, ...]) -> tuple[int, ...]:
-    return tuple(round(v * ON_DN2) for v in strike)
+    return tuple(round(v * STRIKE_DN2[1]) for v in strike)
 
 
 _PARTS = {
@@ -43,11 +50,12 @@ _PARTS = {
     "DRIVEN": {"strike": (19400, 21600, 13900, 14800, 19700, 20200, 22200, 16700, 21700),
                "going": (22500, 24300, 17700, 11600, 20700, 21000, 23000, 17400, 21900)}}
 COSTS = {key: {"strike": _on_dn2(by["strike"]), "going": by["going"]} for key, by in _PARTS.items()}
-BASE = {"strike": round(40_400 * ON_DN2), "going": 18_800}
+RUNNER_BASE = {"strike": 40_400, "going": 18_800}
+BASE = {"strike": round(RUNNER_BASE["strike"] * STRIKE_DN2[0]), "going": RUNNER_BASE["going"]}
 _ON = {"SHIFT": (20100, 19700), "WATR": (20400, 18400), "RING": (5200, 5500), "FORM": (5700, 6100), "FOLD": (2100, 1400), "CHAR": (2400, 1600),
       "CLIK": (6400, 3800), "BUZZ": (3700, 4200), "ATK": (9700, 14100), "TZFM": (6200, 6900), "LPG": (900, 1100), "MORPH": (500, 5200),
       "DUST": (1100, 2200), "COUP": (2000, 10900)}             # a knob off its rest (0; SHIFT's is 64): (strike, going)
-ON = {knob: (round(strike * ON_DN2), going) for knob, (strike, going) in _ON.items()}
+ON = {knob: (round(strike * STRIKE_DN2[1]), going) for knob, (strike, going) in _ON.items()}
 REST = {"SHIFT": 64}
 AT = ("strike", "going")
 # The state in DDR, where the planner puts it beside MACHINEDRUM: x 1.3125 (the SHARC runner, 2026-12-19: the heaviest strike 283,790
@@ -74,15 +82,23 @@ def part_at(key: str, at: str) -> int:
 
 def cost_of(panel: dict[str, int], at: str, far: bool = False) -> int:
     """what a block with this panel (its knobs by name) is expected to cost; FAR: the voice's state in DDR (parts)"""
-    c = _sum_of(panel, at)
+    return _far(_sum_of(panel, at, BASE, COSTS, ON), far)
+
+
+def runner_cost_of(panel: dict[str, int], at: str, far: bool = False) -> int:
+    """the same sum in the SHARC runner's cycles: the parts with no DN2 factor (sharc_rift_step holds a block to it)"""
+    return _far(_sum_of(panel, at, RUNNER_BASE, _PARTS, _ON), far)
+
+
+def _far(c: int, far: bool) -> int:
     return c + sum(c >> -k for k in FAR_SHIFTS) if far else c
 
 
-def _sum_of(panel: dict[str, int], at: str) -> int:
-    pick = {c: min(panel[c] * len(COSTS[c][at]) >> 7, len(COSTS[c][at]) - 1) for c in ("TYPA", "TYPB", "BODA", "BODB")}
+def _sum_of(panel: dict[str, int], at: str, base: dict[str, int], costs: dict, on: dict) -> int:
+    pick = {c: min(panel[c] * len(costs[c][at]) >> 7, len(costs[c][at]) - 1) for c in ("TYPA", "TYPB", "BODA", "BODB")}
     driven = any(FP.TYPES[pick[c]] in ("BOW", "BLOW") for c in ("TYPA", "TYPB"))
-    return BASE[at] + sum(COSTS[c][at][k] for c, k in pick.items()) + driven * COSTS["DRIVEN"][at][pick["BODA"]] + \
-        sum(v[AT.index(at)] for c, v in ON.items() if panel[c] != REST.get(c, 0))
+    return base[at] + sum(costs[c][at][k] for c, k in pick.items()) + driven * costs["DRIVEN"][at][pick["BODA"]] + \
+        sum(v[AT.index(at)] for c, v in on.items() if panel[c] != REST.get(c, 0))
 
 
 class Room:

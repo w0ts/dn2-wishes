@@ -29,6 +29,8 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
+from dnfw import switches  # noqa: E402
+from dnfw.sampler import dt2lamp, stereo, stretch  # noqa: E402
 from dnfw.waverider import dsp  # noqa: E402
 
 SHARC = ROOT / "csrc" / "waverider" / "sharc"
@@ -102,6 +104,10 @@ def main(argv=None) -> int:
             perc = assemble("perc", dsp.PERC_SW, work)
             spans = {n: assemble(n, sw, work) for n, (_a, _s, sw) in dsp.PERC_SPANS.items()}   # perc-layout
             smp = assemble("smp", dsp.SMP_SW, work)
+            if not dt2lamp.on():                                 # (2.1: with the engines' lamp, both are its unit's)
+                if stereo.on():                                  # 2026-12-24: smp.asm's second span
+                    assemble(stereo.SPAN, stereo.code_sw(), work)
+                assemble(stretch.SPAN, stretch.code_sw(), work)  # 2026-12-25: STRETCH, its own span
             idle = assemble("idle_load", dsp.IDLE_SW, work)
             count = assemble("block_count", dsp.COUNT_SW, work)
             emark = assemble("entry_mark", dsp.EMARK_SW, work)
@@ -120,7 +126,7 @@ def main(argv=None) -> int:
             a2f = assemble("a2f", dsp.A2F_SW, work) if _a2f_built() else None
             f2s = {n: assemble(n, sw, work) for n, sw in dsp.f2_objects().items()} if _f2_built() else {}
             pjump = one_jump(PVMIX_LINE, dsp.PVMIX_SITE_SW, work)
-            park = assemble("park", dsp.PARK_SW, work)   # upstream v1.12 (scripts/gen_park_asm.py writes its source)
+            park = assemble("park", dsp.PARK_SW, work) if switches.on("DN2_PARK") else None   # upstream v1.12 (scripts/gen_park_asm.py writes its source)
             ejump = one_jump(EMARK_LINE, dsp.CALL_SITE_SW, work)
             lptr = one_jump(LOOKUP_LINE, dsp.LOOKUP_SITE_SW, work)
             jump = one_jump(ENTRY_LINE, dsp.ENTRY_SW, work)
@@ -152,7 +158,7 @@ def main(argv=None) -> int:
             a2f = committed("a2f") if _a2f_built() else None
             f2s = {n: committed(n) for n in dsp.f2_objects()} if _f2_built() else {}
             pjump = old["pvmix_jump"]
-            park = committed("park")
+            park = committed("park") if switches.on("DN2_PARK") else None
             ejump = old["emark_jump"]
             lptr = old["lookup_ptr"]
             if "entry_jump" not in old or "idle_jump" not in old:
@@ -193,12 +199,19 @@ def main(argv=None) -> int:
             "rift": {k: v for k, v in rift.items() if k != "instruction_offsets"},
             "ampsw": {k: v for k, v in ampsw.items() if k != "instruction_offsets"},
             "mbx": {k: v for k, v in mbx.items() if k != "instruction_offsets"},
-            "park": {k: v for k, v in park.items() if k != "instruction_offsets"},   # upstream v1.12 (audit F48)
             "ampsw_a_jump": ajump, "ampsw_b_jump": bjump2}
+    if park is not None:                                 # upstream v1.12 (audit F48)
+        spec["park"] = {k: v for k, v in park.items() if k != "instruction_offsets"}
     if a2f is not None:                                  # 2026-11-09: the A2 filter machines' pass (dnfw.engines.analog2.filters)
         spec["a2f"] = {k: v for k, v in a2f.items() if k != "instruction_offsets"}
     for n, sp in f2s.items():                            # 2026-11-22: FILTER 2 (dnfw.filter2)
         spec[n] = {k: v for k, v in sp.items() if k != "instruction_offsets"}
+    if importlib.import_module("dnfw.voicechain.live").chain_on():  # (scripts/gen_voicechain.py assembles it)
+        spec["voicechain"] = {k: v for k, v in committed("voicechain").items() if k != "instruction_offsets"}
+    if not dt2lamp.on():                                 # (2.1) with the engines' lamp, both spans are its unit's
+        spec[stretch.SPAN] = {k: v for k, v in committed(stretch.SPAN).items() if k != "instruction_offsets"}
+        if stereo.on():
+            spec[stereo.SPAN] = {k: v for k, v in committed(stereo.SPAN).items() if k != "instruction_offsets"}
     if importlib.import_module("dnfw.waverider.ldprobe").ENABLED:   # 2.0 on-demand probe's gate (scripts/gen_ldprobe.py assembles it)
         spec["ldboot"] = {k: v for k, v in committed("ldboot").items() if k != "instruction_offsets"}
     if importlib.import_module("dnfw.waverider.loader").ENABLED:   # 2.0 loader, stage 2 (scripts/gen_loader.py assembles it;

@@ -132,7 +132,7 @@ def _selas(src: pathlib.Path, work: pathlib.Path):
     data = obj.read_bytes()
     syms = sharc_object.symbols(data)
     offs = [2 * syms[f"x_i{j}"] for j in range(k)]
-    be = fix_shift_imm(sharc_object.code(data, "seg_pmco"), offs)
+    be = fix_post_imm(fix_shift_imm(sharc_object.code(data, "seg_pmco"), offs), offs, texts)
     mf.verify(be, offs, texts)          # (perf, 2026-11-11) multifunction lines: selas's compute field, checked
     check_modify(be, offs, texts)       # (2026-11-12) MODIFY lines: the SHARC+ word, checked
     return be, offs
@@ -183,6 +183,28 @@ def fix_shift_imm(be: bytes, offs: list[int]) -> bytes:
         insn = out[o:o + 6]
         if len(insn) == 6 and insn[0] == 0x02 and insn[1] == 0x3E and insn[2] == 0 and insn[3] == 0                 and insn[4] & 0x80:
             out[o + 2] = 0x78
+    return bytes(out)
+
+
+POST_IMM = re.compile(r"DM\s*\(\s*I([0-7])\s*,\s*(-?\d+)\s*\)")
+
+
+def fix_post_imm(be: bytes, offs: list[int], texts: list[str]) -> bytes:
+    """2026-12-24: a post-modify by an immediate, `compute, Fd = DM(Ii, 2)`: selas writes `DM(I0, 2)` and `DM(2, I0)` alike, the
+    second (the index never moves). Type 4a says which in its bit 38 (byte 1, 0x40: U): stock 1.12's `F1 = F0 + F1, DM(I2, 2) = R12`
+    (sw 0x1c2061) is 64fe 1608 1101, and all 162 of stock's have it set. Set here; a line selas did not make a Type 4a of
+    with that index and step (a move with no compute: Type 15b, which has no such form) is refused."""
+    out = bytearray(be)
+    for k, text in enumerate(texts):
+        m = POST_IMM.search(text.split("//", 1)[0])
+        if not m:
+            continue
+        i, step, o = int(m[1]), int(m[2]), offs[k]
+        w = int.from_bytes(out[o:o + 6], "big")
+        data = (w >> 32 & 1) << 5 | w >> 27 & 0x1F
+        if w >> 44 != 0x6 or w >> 41 & 7 != i or w >> 40 & 1 or w >> 38 & 1 or data != step & 0x3F:
+            raise SystemExit(f"a post-modify by an immediate selas did not write as Type 4a: '{text.strip()}' as {w:012x}")
+        out[o + 1] |= 0x40
     return bytes(out)
 
 

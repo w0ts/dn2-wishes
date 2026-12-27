@@ -69,12 +69,17 @@ def test_class3_defaults_are_rifts_words():
 
 
 def test_class3_constants():
-    """msel.mgenie3_c: RIFT's types, their Removed places, and FM Tone's records the knobs ride (FM_OWNED)"""
+    """msel.mgenie3_c: RIFT's types, their Removed places, and the records the knobs ride: FM Tone's (FM_OWNED), the wide machines'"""
+    from dnfw.engines.machines import WIDE_RECORD_MAP
     from dnfw.waverider import msel
     out = "\n".join(msel.mgenie3_c())
     assert "#define MG3_N 10" in out and "MG3_LAMP" not in out          # (RIFT's lamp row: mgenie.c new_lamp)
     fm = [r for lo, hi in FM.FM_OWNED for r in range(lo, hi + 1)]
-    assert "mg3_fm_ids[MG3_FM_N] = {" + ", ".join(map(str, fm)) + "}" in out
+    ids = list(map(int, out.split("mg3_fm_ids[MG3_FM_N] = {")[1].split("}")[0].split(",")))
+    assert f"#define MG3_FM_N {len(ids)}\n" in out and len(set(ids)) == len(ids)
+    assert ids[:len(fm)] == fm                                          # then what a wide machine's knobs ride (wide-40.md):
+    wide = {r for m, r in WIDE_RECORD_MAP.values() if m != 1}           # other machines' records, but WaveTone's (1)
+    assert wide and set(ids[len(fm):]) == wide - set(fm)
     assert all(k.record in fm or 238 <= k.record < 263 for d in D.all_descs() for k in d.knobs)
 
 

@@ -13,4 +13,30 @@ nav.site { gap: var(--sp-3); }
 #iChooseList label { display: grid; grid-template-columns: auto minmax(8em, max-content) 1fr; column-gap: 0.75em; align-items: baseline; cursor: pointer; }
 #iChooseList input { width: auto; margin: 0; }
 #iChooseList span { opacity: 0.75; }
+#iChooseList p.warn { margin: 0.2em 0 0 0; color: var(--err, #c33); }
 #iChooseCredits p { margin: 0.3em 0; }
+/* the No Glitches page's tables (site/glitches.md, written by scripts/gen_voices.py): .vt a table of counts or costs;
+   tr.m a machine line, tr.t a line under it (.ind its indent mark); td.grp the lamp (or the send); td.n a figure (.f2:
+   a figure with words, left-aligned); the bands .v16 (16 voices or cheap), .v12 (12-14), .v8 (8-10), .v0 (fewer than 8),
+   .vq (not measured); td.vh a machine line with no figure of its own; .star MACHINE SEL's star; .also a dim aside */
+.wrapt { overflow-x: auto; }
+.vt { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--fs-3); margin: var(--sp-3) 0 var(--sp-4); }
+.vt th { text-align: left; font-weight: 600; color: var(--dim); font-size: var(--fs-2); padding: 6px 10px; border-bottom: 1px solid var(--line); }
+.vt td { padding: 6px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.vt td.grp { color: var(--dim); font-size: var(--fs-2); font-weight: 600; letter-spacing: .04em; background: var(--panel); }
+.vt td.n { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; width: 4em; }
+.vt tr:last-child td { border-bottom: 0; }
+.v16 { background: color-mix(in srgb, #5fae8c 17%, transparent); }
+.v12 { background: color-mix(in srgb, #c7ad5a 20%, transparent); }
+.v8  { background: color-mix(in srgb, #d6925e 20%, transparent); }
+.v0  { background: color-mix(in srgb, #c9746c 22%, transparent); }
+.vq  { background: var(--off); }
+.vt td.vh { background: transparent; }
+.vt td .also { color: var(--text-muted, #777); font-size: 0.92em; white-space: normal; }
+.star { font-weight: 700; margin-left: 2px; color: var(--accent-text); }
+.vt th, .vt td { white-space: nowrap; }
+.vt td.n.f2 { width: 100%; text-align: left; }
+.vt tr.t td { font-size: var(--fs-2); padding-top: 3px; padding-bottom: 3px; border-bottom-color: transparent; }
+.vt tr.t td .ind { padding-left: 22px; position: relative; color: var(--ink); }
+.vt tr.t td .ind::before { content: ""; position: absolute; left: 8px; top: -2px; width: 8px; height: 10px; border-left: 1px solid var(--dim); border-bottom: 1px solid var(--dim); opacity: .6; }
+.vt tr.m td { border-top: 1px solid var(--line); border-bottom-color: transparent; }

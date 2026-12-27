@@ -80,7 +80,7 @@ POOL0, POOL_END = 0x600000, 0x6C8001
 FLOOR = 0x5D8000                                # erase.c ER_FLOOR (v0.69.2: the wishes record; 0x5E0000, 0x600000 before)
 PL0, PL_END = 0x6D0000, 0x6E0300
 SET = 0x6FF000
-HI, HI_END = 0x6FF800, 0x6FF805                 # v0.43: the library's folders 64..127 (lib.c)
+HI, HI_END = 0x6FF800, 0x6FF80F                 # v0.43: the library's folders 64..127 (lib.c); 2026-12-25: 128..223 from 0x6FF808
 LIB0, LIB_DATA = 0x700000, 0x700105
 XA, XA_END = 0x6F0000, 0x6F0701                 # v0.45: the library's entries 2,048..16,383 (lib.c LIB_X_AT)
 INS0, INS_END = 0x5FF000, 0x5FF102             # 2026-11-11: the inserts' records (inserts/store.c), 129 x 2 copies
@@ -96,6 +96,7 @@ DM = 0x5FFC00                                  # v0.69.2: the move record (dmove
 WSET = 0x5FFD00                                # 2026-11-25: Wishes' own settings (jump.c), one sector
 TUNE, TUNE_END = 0x6E0400, 0x6E0500            # 2026-12-10: the microtuning records (DN2T, tune.c), erased since
 RCL, RCL_END = 0x5EF200, 0x5EFA02               # 2026-12-18: a recalled project in no slot (DN2R, recall/unsaved.c)
+PK, PK_END = 0x5F0000, 0x5FC001                 # 2.1: the stored analysis (DN2Y, sampler/peaks.c), header first
 PERF, PERF_END = 0x6E0500, 0x6E0600            # 2026-12-10: the PERFORM records (DN2P, perf.c), erased since
 INS_MARK = INS_END                             # the inserts' move mark (DN2M), never erased (as the move record DM)
 # 2026-12-10, from the registry (dnfw.multitone.mtfw): what ERASE THIS FIRMWARE'S DATA must not name
@@ -138,7 +139,7 @@ def regions(dev):
     # 2026-12-10: + the microtuning and PERFORM records (DN2T, DN2P)
     return [(POOL0, POOL_END), (PL0, PL_END), (SB, SB + 1), (INS0, INS_END), (DN7C, DN7C_END), (WS, WS_END),
             (S7, S7_END), (BLA, BLA_END), (BLB, BLB_END), (SET, SET + 1), (WSET, WSET + 1), (TUNE, TUNE_END),
-            (PERF, PERF_END), (RCL, RCL_END)]
+            (PERF, PERF_END), (RCL, RCL_END), (PK, PK_END)]
 
 
 def registry_formats():
@@ -409,12 +410,13 @@ def fill(disk, rng):
         return bytes(rng.randrange(1, 255) for _ in range(512))
     mod = [POOL0, POOL0 + 1, POOL0 + 2, POOL0 + 777, 0x6C8000, PL0, PL0 + 1, PL0 + 2, 0x6D00FF, 0x6D0100, 0x6D0101,
            0x6D0100 + 256 * 7, 0x6D0100 + 256 * 257, 0x6E02FF, SB, INS0, INS0 + 1, INS0 + 256, INS_END - 1, DN7C, DN7C + 1, DN7C_END - 1, WS, WS + 1, WS + 0x7777, WS_END - 1, S7, S7 + 1, S7 + 1176, S7_END - 1, BLA, BLA + 1, BLA + 464, BLA_END - 1, BLB, BLB + 465, BLB_END - 1, SET,
-           TUNE, TUNE + 1, TUNE + 129, TUNE_END - 1, PERF, PERF + 1, PERF + 77, PERF_END - 1, RCL, RCL + 1, RCL + 2, RCL_END - 1]   # (2026-12-10: + DN2T, DN2P)
+           TUNE, TUNE + 1, TUNE + 129, TUNE_END - 1, PERF, PERF + 1, PERF + 77, PERF_END - 1, RCL, RCL + 1, RCL + 2, RCL_END - 1,
+           PK, PK + 1, PK + 3 * 777 + 2, PK_END - 1]   # (2026-12-10: + DN2T, DN2P; 2.1: + DN2Y)
     mod += [rng.randrange(POOL0, POOL_END) for _ in range(60)]
-    other = [0x0, 0x800, 0x1000, 0x2000, 0x58000, 0x457FFF, 0x458000, 0x500000, 0x5D7FFF, S7_END, RCL - 1, RCL_END, 0x5EFFFF, 0x5F0000, 0x5FE7FF, INS0 - 1,
+    other = [0x0, 0x800, 0x1000, 0x2000, 0x58000, 0x457FFF, 0x458000, 0x500000, 0x5D7FFF, S7_END, RCL - 1, RCL_END, 0x5EFFFF, PK - 1, PK_END, 0x5FE7FF, INS0 - 1,
              INS_END, DN7C - 1, DN7C_END, SB - 1, SB + 1, DM, 0x5FFFFF, 0x6C8001, 0x6CFFFF, 0x6E0300, 0x6E03FF, BLA_END, 0x6EFFFF, 0x6F0701, 0x6F07FF, 0x6FF001, 0x6FF7FF, 0x6FF805, 0x6FFFFF]
     # 2026-11-28: the library stays (shared: the samples), headers, extension, folders and frames
-    other += [XA, XA + 1, XA + 1792, HI, HI + 4, LIB0, LIB0 + 1, LIB0 + 256, 0x700104, LIB_DATA, LIB_DATA + 1,
+    other += [XA, XA + 1, XA + 1792, HI, HI + 4, HI + 8, HI + 9, HI_END - 1, HI_END, LIB0, LIB0 + 1, LIB0 + 256, 0x700104, LIB_DATA, LIB_DATA + 1,
               ceil(disk.dev) - 1] + [s for s in (0x800000, 0x1000000) if s < ceil(disk.dev)]
     other += [rng.randrange(LIB0, ceil(disk.dev)) for _ in range(30)]
     other += [rng.randrange(0, FLOOR) for _ in range(60)]
@@ -594,17 +596,23 @@ def run_ui(a, lay, SMx):
           merged == joined(want), f"{[[hex(x) if isinstance(x, int) else x for x in m] for m in merged]}")
     order = [s for s, _ in trims[:36]]
     nws = (WS_END - WS + 2047) // 2048                  # v0.69.2: the wishes record's calls (45 for 92,160 cells)
+    npk = (PK_END - PK + 2047) // 2048                  # 2.1: the stored analysis' calls (25: its header first)
+    pk_want = [(s, min(2048, PK_END - s)) for s in range(PK, PK_END, 2048)]
+    w = 37 + npk                                        # (the stored analysis after PERFORM: erase.c job 5)
     check("headers first: the pool's, the lists' region, the settings, the tunings and PERFORM (2026-12-10), the "
-          "inserts' records, the DSP program's copy, the wishes record's cells (2026-11-11), then the frames "
-          "(2026-11-28: no library)",
-          len(trims) > 98 + nws and order[0] == POOL0 and order[1] == PL0 and SET in order[:36]
+          "stored analysis from its header (2.1), the inserts' records, the DSP program's copy, the wishes record's "
+          "cells (2026-11-11), then the frames (2026-11-28: no library)",
+          len(trims) > w + 61 + nws and order[0] == POOL0 and order[1] == PL0 and SET in order[:36]
           and trims[35] == (TUNE, TUNE_END - TUNE) and trims[36] == (PERF, PERF_END - PERF)
-          and trims[37] == (INS0, INS_END - INS0)
-          and trims[38] == (DN7C, 2048) and trims[39] == (DN7C + 2048, DN7C_END - DN7C - 2048)
-          and [s for s, _ in trims[40:40 + nws]] == list(range(WS, WS_END, 2048))
-          and [s for s, _ in trims[40 + nws:40 + nws + 29]] == list(range(BLA, BLA_END, 2048))
-          and [s for s, _ in trims[69 + nws:98 + nws]] == list(range(BLB, BLB_END, 2048)) and trims[98 + nws][0] == POOL0 + 1,
-          str([hex(x) for x in order[:3]]))
+          and trims[37:w] == pk_want
+          and trims[w] == (INS0, INS_END - INS0)
+          and trims[w + 1] == (DN7C, 2048) and trims[w + 2] == (DN7C + 2048, DN7C_END - DN7C - 2048)
+          and [s for s, _ in trims[w + 3:w + 3 + nws]] == list(range(WS, WS_END, 2048))
+          and [s for s, _ in trims[w + 3 + nws:w + 32 + nws]] == list(range(BLA, BLA_END, 2048))
+          and [s for s, _ in trims[w + 32 + nws:w + 61 + nws]] == list(range(BLB, BLB_END, 2048))
+          and trims[w + 61 + nws][0] == POOL0 + 1,
+          str([hex(x) for x in order[:3]]) + f"; at 35..{w + 2}: "
+          + str([f"{s:#x}+{c}" for s, c in trims[35:w + 3]][:6]) + " ...")
     check("not one write from the first TRIM on", first_t is not None and not [x for x in log[first_t:] if x[0] == "W"],
           f"{len(writes)} write(s) in all")
     check("the verify's reads inside the regions", reads and all(in_regions(s, n, DEVICE) for s, n in reads),

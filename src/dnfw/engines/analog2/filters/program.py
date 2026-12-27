@@ -834,10 +834,23 @@ def unit_program(X: M.Ctx, model: str, prefix: str = "a2f") -> str:
     q.raw(".SECTION/PM seg_pmco;")
     q.raw("")
     q.place(LD.ins_entry_label(model, "run"))
+    from ....voicechain import live as VC
+    both = q.label("both") if VC.chain_on() else None
+    if both:
+        from . import twos
+        q.ld(0, twos.COUNT)
+        q.e("R0 = PASS R0;", "two lanes at once (FILTER 2's)")
+        q.jump("NE", both)
     M.arm(model)(q, X)
     q.e(f"I12 = DM({imm(HALF_RET)});")
     q.e("NOP;")                                   # (a DAG register loaded, then a jump through it: an instruction apart)
     q.e("JUMP (M14, I12);", "back to half's caller (HALF_RET)")
+    if both:
+        q.place(both)
+        twos.arm(q, model)
+        q.e(f"I12 = DM({imm(HALF_RET)});")
+        q.e("NOP;")
+        q.e("JUMP (M14, I12);", "back to half's caller (HALF_RET)")
     q.emit_subs()
     return _FLOW.fold_text(q.text())
 

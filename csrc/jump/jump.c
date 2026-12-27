@@ -142,6 +142,10 @@ u32 set_cue __attribute__((section(".data"))) = 0;      /* the word (0: none rea
 u32 set_cue_gen __attribute__((section(".data"))) = 0;  /* bumped when a read found one: cue.c takes it */
 static u8 cue_put_early __attribute__((section(".data"))) = 0;   /* put before the read: the read keeps ours */
 
+/* 2026-12-26 (csrc/wishes/mk2.c): a bit a slot, its project came from dn2mk2: one of dn2mk2's, or ours saved from one. WSET's
+ * words 6..9. An earlier build writes them as 0: none */
+u32 set_mk2[4] __attribute__((section(".data"))) = {0, 0, 0, 0};
+
 void set_cue_put(u32 vol, u32 mix)
 {
     set_cue = SET_CUE_TAG | (vol & 255u) << 8 | (mix & 255u);   /* (vol's bit 7: MAIN, mix's: USB, cue.c) */
@@ -211,6 +215,8 @@ void jmp_poll(void)
                     set_cue = sector[4];        /* the cue's MIX and VOL (cue.c takes them at its next poll) */
                     set_cue_gen++;
                 }
+                for (int k = 0; k < 4; k++)
+                    set_mk2[k] = sector[6 + k];
             }
         }
         if (!wvalid) {
@@ -243,12 +249,15 @@ void jmp_poll(void)
         sector[3] = set_check(sector);
         sector[4] = set_cue;                    /* the cue's word, kept as read (or put) */
         sector[5] = set_cue ? ~set_cue : 0u;
+        for (int k = 0; k < 4; k++)
+            sector[6 + k] = set_mk2[k];
         if (BLK_WRITE(WSET_SECTOR, 512u, sector) != 0)
             return;                             /* tried again next pass */
         jmp_writes++;
         sector[0] = SET_MAGIC;
         sector[1] = SET_VERSION;
-        sector[4] = sector[5] = 0;              /* the cue's word is WSET's alone (DN2S as before: words 4.. 0) */
+        for (int k = 4; k < 10; k++)            /* WSET's alone (DN2S as before: words 4.. 0) */
+            sector[k] = 0;
         sector[2] = dn2s_rest | (jmp_on ? SET_JUMP : 0);
         sector[3] = set_check(sector);
         if (BLK_WRITE(SET_SECTOR, 512u, sector) != 0)

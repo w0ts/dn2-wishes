@@ -222,6 +222,7 @@ def half(p: Prog, L: C.Layout) -> None:
 
         def hat():
             HA.half(p, L)
+            HA.metal_pass(p, L)                  # (v16-b: the half's metal; I1 at its row)
             SV.point(p)                          # opt16-drum: I0 for the Svfs' schedules (dnfw.engines.drum.svfs)
             M.kt_loop(p, L, "hat", lambda q: HA.sample(q, L))
 
@@ -231,6 +232,7 @@ def half(p: Prog, L: C.Layout) -> None:
 
         def cym():
             CY.half(p, L)
+            HA.metal_pass(p, L)
             SV.point(p)
             M.kt_loop(p, L, "cym", lambda q: CY.sample(q, L))
         on_type(snare, hat, tom, lambda: M.kt_loop(p, L, "kick", lambda q: KI.sample(q, L)),

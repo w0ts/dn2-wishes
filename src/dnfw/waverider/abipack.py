@@ -38,10 +38,15 @@ def build_sources() -> dict[tuple[int, ...], str]:
 def unit_entry(rec: list[int], genie: int, refs: list[IM.Ref]) -> L.Entry:
     """a keyed lamp record REC (as this build links it) and its assembly's references REFS -> its ABI entry (checked)"""
     try:
-        ar, ws = A.link_imports(A.name_sites(list(rec), _tables()[3]), refs)
+        ar, ws = A.link_imports(A.name_sites(list(rec), _tables()[2]), refs)
     except (A.AbiError, ValueError) as e:
         raise AbiPackError(str(e)) from e
     return L.abi_unit_entry(ar, ws, genie, refs)
+
+
+def _names(version: tuple[int, int]) -> set[str]:
+    """what lamp ABI VERSION lets a lamp use (lamp_abi.json's entry)"""
+    return next((names for v, names in L.abi_imports() if v == version), set())
 
 
 def abify(lamp: L.Lamp, extra: dict[tuple[int, ...], list[IM.Ref]] | None = None,
@@ -50,6 +55,7 @@ def abify(lamp: L.Lamp, extra: dict[tuple[int, ...], list[IM.Ref]] | None = None
     this tree's lamp ABI, lamp.abi()). EXTRA: refs of units this build's generators do not make (lampised), by code"""
     import struct
     extra = extra or {}
+    need = L.abi() if need is None else need
     remember(extra)
     srcs = build_sources()
     out = []
@@ -68,9 +74,25 @@ def abify(lamp: L.Lamp, extra: dict[tuple[int, ...], list[IM.Ref]] | None = None
         else:
             raise AbiPackError(f"{lamp.id}: a unit (genie {e.genie:#x}) whose code is no unit of this build's: its "
                                "references cannot be known, so it is not packed")
+        if bad := sorted({IM.NAMES[r.index] for r in refs} - _names(need)):
+            raise AbiPackError(f"{lamp.id}: a unit (genie {e.genie:#x}) uses {', '.join(bad)}, which lamp ABI "
+                               f"{need[0]}.{need[1]} does not have")
         out.append(unit_entry(rec, e.genie, refs))
-    return L.Lamp(id=lamp.id, name=lamp.name, base_key=0, entries=tuple(out), version=lamp.version,
-                  order_hint=lamp.order_hint, libs=lamp.libs, abi=L.abi() if need is None else need)
+    return L.Lamp(id=lamp.id, name=lamp.name, base_key=0, entries=tuple(out), version=(*need, build_of(lamp.id)),
+                  order_hint=lamp.order_hint, libs=lamp.libs, abi=need)
+
+
+# (2.1, the User 2026-12-25: "use abi version, with a build suffix. 1.1.0 (the zero is the build suffix we increment when we
+# update the lamp for the same abi version)") an ABI lamp's version is the lamp ABI it needs and its build: each lamp id's
+# build at this tree's lamp ABI, 0 unless listed. When a lamp's bytes change at an ABI a release already shipped it at, its
+# build goes up by one here (scripts/wishes_lamps.py check_builds refuses the same id and version with other bytes); a
+# new lamp ABI starts every lamp at 0 again (empty this table then)
+BUILDS: dict[str, int] = {}
+
+
+def build_of(lamp_id: str) -> int:
+    """lamp LAMP_ID's build at this tree's lamp ABI (BUILDS)"""
+    return BUILDS.get(lamp_id, 0)
 
 
 _PACKED: dict[tuple[int, ...], list[IM.Ref]] = {}       # (this process) the lampised units' references abify was given
@@ -95,8 +117,8 @@ def source_refs(spec_path, asm_path=None) -> tuple[tuple[int, ...], list[IM.Ref]
 
 
 def check_lamp(data: bytes, sources: dict[tuple[int, ...], list[IM.Ref]] | None = None) -> tuple[list[str], list[str]]:
-    """an ABI lamp file DATA against this build -> (problems, notes). It must be an ABI lamp of this base's major and a
-    minor up to its own; every unit must resolve here (lamp.py's intake = lamps.c's); and every unit's import words must
+    """an ABI lamp file DATA against this build -> (problems, notes). It must be an ABI lamp of exactly this base's lamp
+    ABI (2.1); every unit must resolve here (lamp.py's intake = lamps.c's); and every unit's import words must
     cover every reference its assembly makes (abirec.incomplete): the unit is found among this build's units, the
     lampised units packed in this process, or SOURCES (another tool's: source_refs), by its code resolved here"""
     import struct

@@ -21,6 +21,7 @@
  *   the wishes record's cells          0x5D8000 .. 0x5EE7FF   (DN2W, csrc/wishes/store.c: kept when a cell holds
  *                                      another firmware's section)
  *   a recalled project (unsaved.c)     0x5EF200 .. 0x5EFA01   (DN2R, 2026-12-18)
+ *   the stored analysis (peaks.c)      0x5F0000 .. 0x5FC000   (DN2Y, 2.1: its header first; made again after)
  *   the settings sectors (jump.c)      0x6FF000, 0x5FFD00     (DN2S, WSET)
  *   (never the move record 0x5FFC00 nor the inserts' move mark 0x5FF102: a move would run again)
  *   (not the library: shared, the samples; 2026-11-28 only Multitone's SAMPLES erase names it, at power-on)
@@ -95,8 +96,8 @@ typedef unsigned char u8;
 #define BL_B 0x6F0800u                                              /* .. and 64..127 */
 #define BL_B_END (BL_B + 2u * 64u * 464u)
 #define LIB_SECTOR 0x700000u                                        /* lib.c */
-#define LIB_HI_AT 0x6FF800u                                         /* v0.43, lib.c: folders 64..127 */
-#define LIB_HI_END (LIB_HI_AT + 1u + 4u)
+#define LIB_HI_AT 0x6FF800u                                         /* v0.43, lib.c: folders 64..127, 2026-12-25: 128..223 */
+#define LIB_HI_END (0x6FF808u + 1u + 6u)
 #define LIB_X_AT 0x6F0000u                                          /* v0.45, lib.c: entries 2,048..16,383 */
 #define LIB_X_END (LIB_X_AT + 1u + 1792u)
 #define LIB_DATA (LIB_SECTOR + 1u + 256u + 4u)                      /* lib.c: superblock, index, folders */
@@ -117,6 +118,8 @@ typedef unsigned char u8;
 #define PERF_END (PERF_AT + 256u)                                   /* perf.c PF_END */
 #define RCL_AT 0x5EF200u                                            /* 2026-12-18: a recalled project in no slot (DN2R, recall/unsaved.c AT) */
 #define RCL_END (RCL_AT + 2u + 2048u)                               /* unsaved.c END: two headers, two places of 512 KB */
+#define PK_AT 0x5F0000u                                             /* 2.1: the stored analysis (DN2Y, peaks.c PK_AT) */
+#define PK_END (PK_AT + 1u + 3u * 16384u)                           /* peaks.c PK_END: the header, 16,384 x 3 sectors */
 #define ER_CHUNK 2048u                                              /* stock FORMAT's call */
 #define ER_TRIES 5u                     /* v0.40: a call (TRIM or a verify read) tried at most 5 times */
 #define ER_PAUSE_FR 300u                /* 200 ms between tries (or ER_PAUSE_PASSES passes ... */
@@ -138,6 +141,7 @@ _Static_assert(INS_AT >= WISH_END && INS_END == 0x5FF102u && DN7C_AT > INS_END &
                "v0.69.2: the inserts' records (their mark at INS_END), the DSP program's copy, SAFE MODE's record: below the pool image (the move record 0x5FFC00 is never erased)");
 _Static_assert(S7_AT >= WISH_END && S7_AT_END <= 0x5F0000u && S7_AT_END <= INS_AT,
                "2026-11-22: stock's DSP program between the wishes record and the old bank lists B");
+_Static_assert(PK_AT >= RCL_END && PK_END <= 0x5FE800u && PK_END <= INS_AT, "2.1: the stored analysis, in the bank lists' old place");
 _Static_assert(RCL_AT >= S7_AT_END + 0x1FFu && RCL_END <= 0x5F0000u,
                "2026-12-18: the recalled project's, past the sample identities (DN2H), below the old bank lists B");
 _Static_assert(BL_A >= 0x6E0500u && BL_A_END <= LIB_X_AT && BL_B >= LIB_X_END && BL_B_END <= SET_SECTOR,
@@ -198,9 +202,10 @@ static void er_job(int j, u32 *a, u32 *b)
     case 2: *a = SET_SECTOR; *b = SET_SECTOR + 1u; return;          /* the settings */
     case 3: *a = TUNE_AT; *b = TUNE_END; return;                    /* 2026-12-10: the microtuning records */
     case 4: *a = PERF_AT; *b = PERF_END; return;                    /* 2026-12-10: the PERFORM records */
-    case 5: *a = *b = 0; return;                                    /* 2026-11-28: the library is shared (the
-                                                                     * samples): only Multitone's SAMPLES erase
-                                                                     * names it (stage 1, s1erase.c) */
+    case 5: *a = PK_AT; *b = PK_END; return;                        /* 2.1: the stored analysis (its header first).
+                                                                     * (2026-11-28 until 2.1 nothing: the library is
+                                                                     * shared, the samples; only Multitone's SAMPLES
+                                                                     * erase names it, stage 1, s1erase.c) */
     case 6: *a = INS_AT; *b = INS_END; return;                      /* 2026-11-11: the inserts' records */
     case 7: *a = DN7C_AT; *b = DN7C_END; return;                    /* 2026-11-11: the DSP program's copy */
     case 8: *a = WISH_AT; *b = WISH_END; return;                    /* the wishes record's cells (no header: a cell
@@ -247,6 +252,8 @@ static int er_inside(u32 s, u32 n)
     if (s == WSET_AT && n == 1u)                /* 2026-11-25: Wishes' own settings */
         return 1;
     if (s >= RCL_AT && s + n <= RCL_END)        /* 2026-12-18: a recalled project in no slot */
+        return 1;
+    if (s >= PK_AT && s + n <= PK_END)          /* 2.1: the stored analysis (DN2Y) */
         return 1;
     if (s >= TUNE_AT && s + n <= PERF_END)      /* 2026-12-10: the tunings and PERFORM (DN2T, DN2P) */
         return 1;
@@ -385,8 +392,8 @@ static int er_trim(u32 s, u32 n)
  * lists, 2026-11-11 the inserts' records, the DSP program's copy: its header first, the wishes record's cells;
  * 2026-12-10 the tunings and PERFORM) */
 #define ER_SPREAD 64u
-static u32 er_nhead(void) { return 1u + 2u + 2u * 129u + 1u + 1u; }   /* 2026-11-28: no library headers */
-#define ER_SPANS_CHECKED 12u                     /* the spread ranges (spread_job) */
+static u32 er_nhead(void) { return 1u + 2u + 2u * 129u + 1u + 1u + 1u; }   /* 2026-11-28: no library headers; 2.1: + DN2Y's */
+#define ER_SPANS_CHECKED 13u                     /* the spread ranges (spread_job) */
 
 static u32 er_check_sector(u32 k)
 {
@@ -403,9 +410,11 @@ static u32 er_check_sector(u32 k)
         return SET_SECTOR;
     if (k == 3u + 259u)
         return WSET_AT;                         /* 2026-11-25 */
+    if (k == 3u + 260u)
+        return PK_AT;                           /* 2.1: the stored analysis' header */
     k -= h;
     u32 j = k / ER_SPREAD, i = k % ER_SPREAD, a, b;
-    static const u8 spread_job[ER_SPANS_CHECKED] = {11, 1, 6, 7, 8, 9, 10, 12, 13, 3, 4, 14};   /* (2026-11-28: not 14) */   /* (WSET: a header, er_check_sector) */   /* the pool's frames, the lists, the library,
+    static const u8 spread_job[ER_SPANS_CHECKED] = {11, 1, 6, 7, 8, 9, 10, 12, 13, 3, 4, 14, 5};   /* (2026-11-28: not 14) */   /* (WSET: a header, er_check_sector) */   /* the pool's frames, the lists, the library,
                                                                   * the inserts, the DSP program's copy, the wishes,
                                                                   * v0.65 the bank lists */
     er_job(spread_job[j < ER_SPANS_CHECKED ? j : ER_SPANS_CHECKED - 1u], &a, &b);   /* (2026-11-21: + SAFE MODE's one sector; 2026-11-22: + stock's

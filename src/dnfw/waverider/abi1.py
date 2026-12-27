@@ -5,6 +5,8 @@ A 1.x entry holds no base key. It holds what a lamp of that ABI may use of the b
   blocks        each block's fields lamps use: [offset, how] ("w" a word by its address, "p" a pointer the unit loads:
                 the words from there as the base lays them out); a stock block (imports.STOCK_BLOCKS) lists none:
                 stock 1.12 lays it out
+                a block's "kept" (2026-12-25): [offset, how, why], fields an earlier entry of the major has and this tree's
+                units no longer use; the base still lays them out, for the lamps built with them. WHY says what holds that
   pool          PERC's constant pool words lamps read (DM(k, I6)): [k, value], pinned by dnfw.perc.cpool
   sites         the patch sites a lamp names (dnfw.waverider.sites): name, stride, what it is
   dsp_services  the DSP service table's names (as 0.x's)
@@ -12,7 +14,8 @@ A 1.x entry holds no base key. It holds what a lamp of that ABI may use of the b
   contract      the registers' rules a unit keeps (its text and the text's sha256)
 Rules (`problems`): within a major, each entry extends the one before (an import, a field, a pool word, a site appended:
 minor + 1); a change or a removal is a major. The tree's lists must be the last entry's: a tree that uses something the
-last entry lacks needs a new entry; a tree that lost an entry's import, field or pool word changed the ABI.
+last entry lacks needs a new entry; a tree that lost an entry's import, field or pool word changed the ABI, but for a field the
+entry keeps, with its reason.
 """
 from __future__ import annotations
 
@@ -55,8 +58,7 @@ def tree_lists() -> dict:
         f = used.get(b.name, {})
         fields = [] if b.name in IM.STOCK_BLOCKS else sorted([off, how] for off, how in f)
         blocks[b.name] = {"fields": fields}
-    imports = ([{"name": c.name, "kind": "code", "about": c.about} for c in IM.CODE]
-               + [{"name": b.name, "kind": "block", "about": b.about} for b in IM.BLOCKS])
+    imports = [{"name": x.name, "kind": "block" if IM.is_block(i) else "code", "about": x.about} for i, x in enumerate(IM.IMPORTS)]
     from . import sites as ST
     return {"imports": imports, "blocks": blocks, "pool": sorted([k, v] for k, v in IM.pool_reads().items()),
             "sites": ST.entry_sites(), "dsp_services": list(D.ABI_DSP), "formats": formats(),
@@ -70,6 +72,25 @@ def _major_minor(v: str) -> tuple[int, int]:
 
 def _fields(e: dict) -> dict[str, set[tuple[int, str]]]:
     return {n: {(int(o), h) for o, h in b["fields"]} for n, b in e.get("blocks", {}).items()}
+
+
+def _kept(e: dict) -> dict[str, set[tuple[int, str]]]:
+    return {n: {(int(o), h) for o, h, _why in b.get("kept", [])} for n, b in e.get("blocks", {}).items()}
+
+
+def kept_problems(e: dict) -> list[str]:
+    """entry E's kept fields: each one of its fields, inside its block, with a reason"""
+    from . import imports as IM
+    size, fields, bad = {b.name: b.extent for b in IM.BLOCKS}, _fields(e), []
+    for n, b in e.get("blocks", {}).items():
+        for off, how, why in b.get("kept", []):
+            if (int(off), how) not in fields[n]:
+                bad.append(f"{e['version']} keeps block {n}'s ({off}, {how}), which is not one of its fields")
+            if not 0 <= int(off) < size.get(n, 0):
+                bad.append(f"{e['version']} keeps block {n}'s ({off}, {how}), outside the block")
+            if not str(why).strip():
+                bad.append(f"{e['version']} keeps block {n}'s ({off}, {how}) without a reason")
+    return bad
 
 
 def extends(a: dict, b: dict) -> list[str]:
@@ -106,19 +127,22 @@ def problems(versions: list[dict], tree: dict | None = None, pool_words: list[in
     if not ones:
         return ["no 1.x entry"]
     last = ones[-1]
+    bad += kept_problems(last)
     if tree is not None:
         if [(x["name"], x["kind"]) for x in tree["imports"]] != [(x["name"], x["kind"]) for x in last["imports"]]:
             bad.append(f"the tree's imports are not {last['version']}'s: append an entry (a new import is a minor, a "
                        "changed or removed one a major)")
-        ft, fl = _fields(tree), _fields(last)
+        ft, fl, fk = _fields(tree), _fields(last), _kept(last)
         for n, f in ft.items():
             if f - fl.get(n, set()):
                 bad.append(f"block {n}: the tree's units use fields {sorted(f - fl.get(n, set()))[:6]} {last['version']} "
                            "lacks: a new field is a minor; a moved one a major")
         for n, f in fl.items():
-            if f - ft.get(n, set()):
-                bad.append(f"block {n}: {last['version']}'s fields {sorted(f - ft.get(n, set()))[:6]} no longer used by "
-                           "the tree's units: a field that moved breaks every lamp of the ABI")
+            lost = f - ft.get(n, set()) - fk.get(n, set())
+            if lost:
+                bad.append(f"block {n}: {last['version']}'s fields {sorted(lost)[:6]} no longer used by "
+                           "the tree's units: a field that moved breaks every lamp of the ABI (one the base still lays out: "
+                           "scripts/abi_entry.py --keep)")
         pt, pl = {int(k): int(v) for k, v in tree["pool"]}, {int(k): int(v) for k, v in last["pool"]}
         if any(pl.get(k) != v for k, v in pt.items()):
             bad.append(f"the units read pool words {last['version']} does not pin")
@@ -135,5 +159,17 @@ def problems(versions: list[dict], tree: dict | None = None, pool_words: list[in
     return bad
 
 
-def entry(version: str, why: str) -> dict:
-    return {"version": version, "why": why, **tree_lists()}
+def entry(version: str, why: str, before: dict | None = None, keep: dict[tuple[str, int, str], str] | None = None,
+          tree: dict | None = None) -> dict:
+    """the tree's lists as entry VERSION. BEFORE: the entry it extends; its fields the tree no longer uses must each be in KEEP
+    (block, offset, how) -> why the base still lays it out, and stay listed; one that is not raises ValueError"""
+    lists, keep = tree_lists() if tree is None else tree, dict(keep or {})
+    ft = _fields(lists)
+    lost = {(n, *f) for n, fs in _fields(before or {}).items() for f in fs - ft.get(n, set())}
+    if lost != set(keep):
+        raise ValueError(f"fields of {(before or {}).get('version')} this tree no longer uses: {sorted(lost)}; kept with a reason: "
+                         f"{sorted(keep)}")
+    blocks = {n: {**b, "fields": sorted([list(x) for x in b["fields"]] + [[o, h] for m, o, h in keep if m == n]),
+                  **({"kept": sorted([o, h, why] for (m, o, h), why in keep.items() if m == n)} if any(m == n for m, _o, _h in keep) else {})}
+              for n, b in lists["blocks"].items()}
+    return {"version": version, "why": why, **lists, "blocks": blocks}

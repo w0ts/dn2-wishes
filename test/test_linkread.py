@@ -147,6 +147,10 @@ def test_wav_bytes_reads_back_with_the_wave_module(tmp_path):
     with wave.open(str(p)) as w:
         assert (w.getnchannels(), w.getsampwidth(), w.getframerate()) == (1, 2, 24000)
         assert w.readframes(4) == frames
+    p.write_bytes(R.wav_bytes(frames[:len(frames) // 4 * 4], R.FMT_I16S, 0.5))       # left and right: two channels
+    with wave.open(str(p), "rb") as w:
+        assert (w.getnchannels(), w.getsampwidth(), w.getframerate()) == (2, 2, 24000)
+        assert w.readframes(w.getnframes()) == frames[:len(frames) // 4 * 4]
     f32 = R.wav_bytes(struct.pack("<2f", 0.5, -0.25), R.FMT_F32, 1.0)
     assert f32[20:22] == b"\x03\x00" and struct.unpack_from("<I", f32, 24)[0] == 48000
 

@@ -413,7 +413,7 @@ def _check_rows(outdir: pathlib.Path, rows: list, test: bool) -> list[str]:
             bad.append(f"{what}: no brick-risk record clears {sha[:16]}...")
         elif not test and (not cleared(record, sha) or record.get("scope")):
             bad.append(f"{what}: no gate record clears {sha[:16]}...")
-    return bad
+    return bad + WL.check_builds([r for r in rows if isinstance(r, dict)])   # (2.1) a changed lamp raised its build
 
 
 def check_site(outdir: pathlib.Path) -> int:

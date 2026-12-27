@@ -6,21 +6,22 @@ runner instructions, over every case of scripts/lampise_check.py and both slots 
 dnfw.waverider.msel wide_star_costs puts them on the load table's scale ((n + per_voice) x (1 + margin)), the same way as
 RIFT's. Measured in the farm's bench container (claude/stars, 2026-12-21) [M: the runner; not measured on a DN2]:
 
-- PD 4,597, ANALOG 4,922, BD 3,783: every case within a few instructions (the note block).
-- PLUCK 80,692: the case "low note, knobs zero", the block that fills its string's line for a low note (digikit's own code
-  66,540 in that block); 22,356 with the knobs moving, 18,812 with the defaults.
-- TERRAIN 9,836: knobs moving every block (the first block of a note, 9,293 with the defaults; 4,980 a steady block).
+- PD 4,587, ANALOG 4,920, BD 3,773 (2.1, a fresh voice zeroing only what the note path does not): the note block.
+- PLUCK 66,901 (2.1, claude/pluckfast 2026-12-26, its line cleared lazily: dnfw.lampise.lazy; 80,692 before): the case
+  "low note, knobs zero", the block that fills its string's line for a low note (digikit's own code 66,540 in that block);
+  8,563 with the knobs moving, 5,019 with the defaults (18,812 before), a ringing block about 1,180.
+- TERRAIN 9,442 (9,836 before 2.1): knobs moving every block (the first block of a note, 8,895 with the defaults; 4,980 a steady block).
 
 Rerun: scripts/lampise_check.py in the bench container, then copy each module's highest unit_instructions_max here.
 """
 from __future__ import annotations
 
 RUNNER = {
-    "fadedlimes/pd": 4_597,
-    "fadedlimes/analog": 4_922,
-    "fadedlimes/bd": 3_783,
-    "digikit/pluck": 80_692,
-    "em/terreno": 9_836,
+    "fadedlimes/pd": 4_587,
+    "fadedlimes/analog": 4_920,
+    "fadedlimes/bd": 3_773,
+    "digikit/pluck": 66_901,
+    "em/terreno": 9_442,
 }
 
 

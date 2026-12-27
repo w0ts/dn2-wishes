@@ -12,6 +12,8 @@
  * not run Wishes 2.0 stops with a plain reason; a lamp that fails its CRC at the check's power-on is sent again once.
  * (ABI 1.0, 2026-12-22) the lamps are ABI lamps (format 2, key 0, the lamp ABI at +40); the model DN2 accepts a lamp whose
  * ABI it fits (state 10 otherwise, 5 for an old keyed lamp); the checklist: some lamps unticked, or all declined.
+ * (2026-12-25, several Wishes versions) the ABI must be the DN2's exactly; a lamp of another ABI is another Wishes' and is
+ * kept, never asked about; MT_LAMPS runs it on Multitone's claude/lamps21 component (or the pin once it moves).
  * Prints one JSON report and exits 1 if a check fails.
  *
  * MT_LAMPS=path/to/multitone-lamps.js runs it on another copy of Multitone's component (a change not yet in the pin).
@@ -147,9 +149,8 @@ async function main() {
     const r = await W.run(ctx);
     check("after PICK: restart, our old lamp deleted, every lamp sent, restart, each accepted",
       r.rows.length === 2 && r.rows.every((x) => x.ok) && dev.d.deleted.includes(3) && dev.d.boots === 3, JSON.stringify(r.rows) + " boots " + dev.d.boots);
-    check("dead lamps not ours (another base, another lamp ABI): asked one by one, kept on no",
-      ctx.asked.length === 2 && /TERRA/.test(ctx.asked[0]) && /NEWER.*needs lamp ABI 1\.4/.test(ctx.asked[1]) && !dev.d.deleted.includes(4)
-      && !dev.d.deleted.includes(6), ctx.asked.join("|"));
+    check("a dead lamp not ours (another base): asked, kept on no; a lamp of another lamp ABI (another Wishes'): kept, never asked",
+      ctx.asked.length === 1 && /TERRA/.test(ctx.asked[0]) && !dev.d.deleted.includes(4) && !dev.d.deleted.includes(6), ctx.asked.join("|"));
     const ours = dev.d.recs.filter((x) => x.id === "wishes" || x.id === "md").map((x) => x.order), mine = dev.d.recs.find((x) => x.id === "mine");
     check("ours first in the order", ours.join() === "0,1" && mine.order >= 2, JSON.stringify(dev.d.recs.map((x) => [x.id, x.order])));
     check("the steps are shown, the notices passed on", ctx.steps.boot === "done" && ctx.steps.lamps === "done" && ctx.steps.check === "done"
@@ -214,9 +215,14 @@ async function main() {
     try { await W.run(ctxOf(old, row)); } catch (e) { err2 = e; }
     check("a Wishes of another lamp ABI: refused, nothing sent", err2 && /runs lamp ABI 0\.22, these lamps need 1\.0/.test(err2.message)
       && !old.d.lib.length, err2 && err2.message);
+    let err3 = null;
     const newer = dn2({ abi: "1.3", key: OLD });
-    const r3 = await W.run(ctxOf(newer, row));
-    check("a later 1.x Wishes (another base key): the lamps go in", r3.rows.length === 2 && r3.rows.every((x) => x.ok), JSON.stringify(r3.rows));
+    try { await W.run(ctxOf(newer, row)); } catch (e) { err3 = e; }
+    check("a later 1.x Wishes (lamp ABI 1.3): refused, nothing sent (the exact ABI: the User, 2026-12-25)",
+      err3 && /runs lamp ABI 1\.3, these lamps need 1\.0/.test(err3.message) && !newer.d.lib.length, err3 && err3.message);
+    const same = dn2({ abi: "1.0", key: OLD });
+    const r4 = await W.run(ctxOf(same, row));
+    check("a Wishes of the same lamp ABI and another base key: the lamps go in", r4.rows.length === 2 && r4.rows.every((x) => x.ok), JSON.stringify(r4.rows));
   }
   {
     const dev = dn2({ corrupt: { boot: 3, id: "md" } });

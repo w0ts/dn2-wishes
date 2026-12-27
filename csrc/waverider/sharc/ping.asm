@@ -42,6 +42,6 @@ wr_ping.:
       // the two instructions the entry JUMP replaced (0x1c9448, 0x1c944a)
       I5 = DM(-24, I6);
       R10 = DM(-34, I6);
-      JUMP 0x1c944c;
+      JUMP 0xbf2600;
 .wr_ping..end:
       .type wr_ping.,STT_FUNC;

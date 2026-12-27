@@ -204,6 +204,8 @@ def lamp_songs(b, facts, h, fresh, note, made):
     facts["a song of this build with lamps' machines: loaded without a question"] = (
         states[-1:] == [2] and not x["window"] and not x["copies kept"] and ES.all_are(x["now"], "G", ES.INSIDE))
 
+    made_line = SC.made_line(bytes(b.m.read(b.syms["wish_mt_desc"] + 8, 40)))   # this build's line ("MADE WITH WISHE 2.0.1")
+
     def asked(name, types):
         before = fresh()
         h.set(made(types))
@@ -211,7 +213,7 @@ def lamp_songs(b, facts, h, fresh, note, made):
         h.answer(h.view(), 0)
         b.passes(2)
         h.states()
-        return y["window"] and y["untouched"] and y["line"].startswith("MADE WITH WISHES")
+        return y["window"] and y["untouched"] and y["line"] == made_line
     facts["a song with a machine no build declares: asked"] = asked("a machine type nobody declares", (0, SC.UNDECLARED))
     at = b.syms["wish_mt_desc"]
     now = SC.undeclare(b.m, at, SC.lamp_types())

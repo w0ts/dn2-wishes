@@ -9,6 +9,8 @@ An operation is (kind, op, writes, reads, ireg):
     ("mov", "ldk", (d,), (), (i, k))                          Fd = DM(k, Ii)
     ("mov", "st", (), (s,), i)                                DM(Ii, M6) = Fs, Ii one word on
     ("mov", "stk", (), (s,), (i, k))                          DM(k, Ii) = Fs (2026-11-12, simd)
+    ("mov", "ld2", (d,), (), i), ("mov", "st2", (), (s,), i)  as ld and st, Ii two words on (2026-12-25, v16-b: a
+                                                              SIMD lane pair's rows); never on a multifunction
 Registers are "F0".."F15". Each value is computed exactly as written: the schedule only reorders within what the
 dependencies allow (a read after the write it needs, a write after every earlier read of the register (the same
 instruction is fine: the core reads every operand before it writes), writes in program order, the moves through
@@ -64,6 +66,10 @@ def _alu_pair(o):
     return None
 
 
+_POST = {"ld": 1, "st": 1, "ld2": 2, "st2": 2}     # the post-modified moves, and their words on
+_LOADS, _STORES = ("ld", "ldk", "ld2"), ("st", "stk", "st2")
+
+
 def _ireg(o) -> str:
     return o[4][0] if isinstance(o[4], tuple) else o[4]
 
@@ -74,7 +80,7 @@ def _regs(o) -> tuple[tuple, tuple]:
     if kind != "mov":
         return tuple(w), tuple(r)
     i = _ireg(o)
-    return tuple(w) + ((i,) if op in ("ld", "st") else ()), tuple(r) + (i,)
+    return tuple(w) + ((i,) if op in _POST else ()), tuple(r) + (i,)
 
 
 def _words(ops: list) -> list:
@@ -91,8 +97,8 @@ def _words(ops: list) -> list:
         i = _ireg(o)
         at = on.get(i, 0) + (o[4][1] if o[1] in ("ldk", "stk") else 0)
         out.append((i, base.get(i, -1), at))
-        if o[1] in ("ld", "st"):
-            on[i] = on.get(i, 0) + 1
+        if o[1] in _POST:
+            on[i] = on.get(i, 0) + _POST[o[1]]
     return out
 
 
@@ -127,7 +133,7 @@ def schedule(ops: list, chain: bool = True, i_lat: int = 1) -> list[list[int]]:
             if chain:
                 deps[i].append((j, 1))
                 break
-            stores = ops[i][1] in ("st", "stk") or ops[j][1] in ("st", "stk")
+            stores = ops[i][1] in _STORES or ops[j][1] in _STORES
             same = words[i][1] != words[j][1] or words[i][2] == words[j][2]
             if stores and same:
                 deps[i].append((j, 1))
@@ -157,9 +163,11 @@ def schedule(ops: list, chain: bool = True, i_lat: int = 1) -> list[list[int]]:
         rs = {r for i in pick for r in _regs(ops[i])[1]}
         for m in sorted((i for i in ready if ops[i][0] == "mov"), key=lambda i: i):
             o = ops[m]
-            if o[1] in ("ld", "ldk") and set(o[2]) & (ws | rs):
+            if o[1] in _LOADS and set(o[2]) & (ws | rs):
                 continue
-            if o[1] in ("st", "stk") and set(o[3]) & ws:
+            if o[1] in _STORES and set(o[3]) & ws:
+                continue
+            if o[1] in ("ld2", "st2") and (len(pick) > 1 or (pick and ops[pick[0]][0] == "x")):
                 continue
             if _ireg(o) in ws or _ireg(o) in rs:
                 continue
@@ -211,25 +219,25 @@ def emit(p, ops: list, chain: bool = True, i_lat: int = 1) -> int:
             o = comp[0]
             parts.append(("op", _n(o[2][0]), _n(o[3][0]), o[1], _n(o[3][1])))
         for m in moves:
-            if m[1] == "ld":
-                parts.append(("ld", _n(m[2][0]), _ireg_num(m)))
+            if m[1] in ("ld", "ld2"):
+                parts.append((m[1], _n(m[2][0]), _ireg_num(m)))
             elif m[1] == "ldk":
                 parts.append(("ldk", _n(m[2][0]), m[4][1], _ireg_num(m)))
             elif m[1] == "stk":
                 parts.append(("stk", m[4][1], _ireg_num(m), _n(m[3][0])))
             else:
-                parts.append(("st", _ireg_num(m), _n(m[3][0])))
+                parts.append((m[1], _ireg_num(m), _n(m[3][0])))
         if len(parts) == 1 and parts[0][0] == "op":
             _, d, a, op, b = parts[0]
             p.fop(d, a, op, b)
-        elif len(parts) == 1 and parts[0][0] == "ld":
-            p.ldpost(parts[0][1], parts[0][2])
+        elif len(parts) == 1 and parts[0][0] in ("ld", "ld2"):
+            p.ldpost(parts[0][1], parts[0][2], step=_POST[parts[0][0]])
         elif len(parts) == 1 and parts[0][0] == "ldk":
             p.ldi(parts[0][1], parts[0][2], parts[0][3])
         elif len(parts) == 1 and parts[0][0] == "stk":
             p.sti(parts[0][1], parts[0][2], parts[0][3])
-        elif len(parts) == 1 and parts[0][0] == "st":
-            p.stpost(parts[0][1], parts[0][2])
+        elif len(parts) == 1 and parts[0][0] in ("st", "st2"):
+            p.stpost(parts[0][1], parts[0][2], step=_POST[parts[0][0]])
         else:
             p.par(*parts)
     return len(slots)
@@ -237,11 +245,11 @@ def emit(p, ops: list, chain: bool = True, i_lat: int = 1) -> int:
 
 def _move(p, m) -> None:
     i = _ireg_num(m)
-    if m[1] == "ld":
-        p.ldpost(_n(m[2][0]), i)
+    if m[1] in ("ld", "ld2"):
+        p.ldpost(_n(m[2][0]), i, step=_POST[m[1]])
     elif m[1] == "ldk":
         p.ldi(_n(m[2][0]), m[4][1], i)
     elif m[1] == "stk":
         p.sti(m[4][1], i, _n(m[3][0]))
     else:
-        p.stpost(i, _n(m[3][0]))
+        p.stpost(i, _n(m[3][0]), step=_POST[m[1]])

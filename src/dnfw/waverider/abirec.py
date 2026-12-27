@@ -142,10 +142,10 @@ def incomplete(rec: list[int], words: list[int], refs: list[IM.Ref]) -> list[str
 
 
 # -- lamps.c's resolution, in Python ------------------------------------------------------------------------------------
-def resolve(rec: list[int], words: list[int], table: list[int], extents: list[int], ncode: int,
+def resolve(rec: list[int], words: list[int], table: list[int], extents: list[int],
             tab: list[tuple[int, int]], strides: list[int] | None = None) -> list[int] | None:
     """an ABI record REC and its import WORDS -> the record with this build's addresses (TABLE: each import's address;
-    EXTENTS: each block's bytes, 0 for code; NCODE the code imports' count; TAB the site table), or None refused"""
+    EXTENTS: each block's bytes, 0 for code; TAB the site table), or None refused"""
     strides = [k.stride for k in ST.KINDS] if strides is None else strides
     if len(rec) < HDR:
         return None
@@ -186,7 +186,7 @@ def resolve(rec: list[int], words: list[int], table: list[int], extents: list[in
     last = -6
     for w in words:
         i, at, data = (w >> IM.IDX_SHIFT) & IM.IDX_MAX, w & IM.OFF_MASK, bool(w & IM.IMP_DATA)
-        if i >= len(table) or data != (i >= ncode) or at % 2 or at + 6 > 4 * n or at < last + 6:
+        if i >= len(table) or data != (extents[i] != 0) or at % 2 or at + 6 > 4 * n or at < last + 6:
             return None
         if any(abs(k - at) < 6 for k in near):
             return None
@@ -221,7 +221,6 @@ def _site_real(link: int, tab: list[tuple[int, int]], strides: list[int], word: 
     return base + strides[kind] * (off // ls)
 
 
-def build_tables() -> tuple[list[int], list[int], int, list[tuple[int, int]]]:
-    """this build's (import addresses, extents, code imports' count, site table): lamps.c's LD_IMPORTS, LD_IMPORT_EXT,
-    LD_NCODE, LD_SITES"""
-    return (IM.base_table(), [0] * len(IM.CODE) + [b.extent for b in IM.BLOCKS], len(IM.CODE), ST.table())
+def build_tables() -> tuple[list[int], list[int], list[tuple[int, int]]]:
+    """this build's (import addresses, extents, site table): lamps.c's LD_IMPORTS, LD_IMPORT_EXT, LD_SITES"""
+    return (IM.base_table(), IM.extents(), ST.table())

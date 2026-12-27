@@ -14,6 +14,7 @@
     python tools/dn2lamps.py pack-dn2mk2 -o dn2mk2.lamp        (2.0 stage 4) the "dn2mk2" lamp: upstream's FM+ STAT, PAR, DYN
                                                                (AGPL-3.0), each its unit and its presence description; its
                                                                notice and source link in OUT.info.json (the index's notes)
+    python tools/dn2lamps.py pack-dt2 -o dt2.lamp              (2.1) the "dt2" lamp, DN2MK2 SMP+: the seven sample engines
     python tools/dn2lamps.py pack-ins -o ins.lamp              (item 6) the insert genies' lamp (id INS_LAMP_ID): every
                                                                insert genie of the base (RECT, FLNG, FILT), each its unit
                                                                and its description; --genies RECT,FLNG: those alone
@@ -52,9 +53,10 @@ A lamp is used at power-on only: install, then power the DN2 off and on.
 
 (ABI 1.0, plugins.md 12, 2026-12-22) Every pack-* command writes an ABI lamp: format 2, base key 0, the lamp ABI this tree
 has at +40 (lamp.abi(), lamp_abi.json's last entry), each unit an entry of version 3 whose references to the base are
-import words and whose patch sites are named (dnfw.waverider.abipack). It loads on every Wishes whose lamp ABI has its
-major and at least its minor (lamps.c writes that build's addresses in at power-on); another is refused whole, state
-"needs another lamp ABI" in `status`. The packer refuses a unit whose import words leave out any reference its assembly
+import words and whose patch sites are named (dnfw.waverider.abipack). From 2.1 (the User, 2026-12-25) it loads only on a
+Wishes of exactly its lamp ABI (lamps.c writes that build's addresses in at power-on); another Wishes skips it quietly,
+state "for another Wishes version" in `status` (no error: another Multitone slot's Wishes uses it). Its version is its
+lamp ABI and a build (1.1.0; abipack.BUILDS). The packer refuses a unit whose import words leave out any reference its assembly
 makes to the base (the left-out import word: abirec.incomplete); `scripts/abi_entry.py --check-lamp FILE` holds a lamp
 file to the same rule. pack-poolfill alone stays keyed (a test lamp for this build only: its grown code is no unit's).
 """
@@ -193,12 +195,34 @@ def pack_wishes(names: tuple[str, ...] = (), lid: str = "wishes") -> bytes:
     return packed(L.Lamp(id=lid, name=LAMP_NAMES[lid], base_key=L.base_key(), entries=tuple(entries)))
 
 
-LAMP_NAMES = {"wishes": "WISHES SYNTH", "dn2mk2": "DN2MK2 FM+"}   # (the User, 2026-12-24: was WISHES)
+def pack_dt2() -> bytes:
+    """(2.1, docs/design/dsp-load/engines-lamp.md) the "dt2" lamp, DN2MK2 SMP+: the sample engines (ONESHOT, WERP, STRETCH,
+    REPITCH, GRID, SLICE, FLEX), one unit (dnfw.sampler.dt2lamp UNIT) under one presence description on ONESHOT's type
+    (lampdesc.dt2_presence; the other six types count as it). Without it the seven types are not in MACHINE SEL, a track on
+    one is silent and its track box reads "?" (csrc/msel/mgenie.c syn_ready); the recorder, the link and the pool stay"""
+    from dnfw.sampler import dt2lamp as DT
+    from dnfw.waverider import lampdesc as LDS
+    from dnfw.waverider import loader as LD
+    if not DT.on():
+        raise SystemExit("pack-dt2: the sample engines are the base's in this build (dnfw.sampler.dt2lamp)")
+    entries = L.genie_entries(LD.lamp_record(LD.unit_index(DT.UNIT)), LDS.machine_entry(LDS.dt2_presence()))
+    return packed(L.Lamp(id=DT.LAMP, name=LAMP_NAMES[DT.LAMP], base_key=L.base_key(), entries=tuple(entries)))
+
+
+LAMP_NAMES = {"wishes": "WISHES SYNTH", "dn2mk2": "DN2MK2 FM+", "dt2": "DN2MK2 SMP+"}   # (the User, 2026-12-24: was WISHES;
+# 2026-12-25: dt2 "DN2MK2 SMP+", "+ because we added a lot")
 # (2.0 stage 4, the User 2026-12-15) what a lamp's info carries (a repository index's "notes", plugins.md 4.1): dn2mk2's
 # FM+ is upstream's code under AGPL-3.0, so its notice and where its corresponding source is. Nothing is published upstream
 INFO = {"dn2mk2": {"notes": "FM+ STAT, PAR and DYN from De-Pattern's dn2mk2-firmware, AGPL-3.0. Corresponding source: "
                               "https://github.com/w0ts/dn2-wishes (THIRD-PARTY.md)", "license": "AGPL-3.0-or-later",
-                    "source": "https://github.com/w0ts/dn2-wishes"}}
+                    "source": "https://github.com/w0ts/dn2-wishes"},
+        # (2.1) the sample engines: upstream's sampler (De-Pattern's dn2mk2-firmware, AGPL-3.0), with Wishes' own additions
+        "dt2": {"warn": "Without it there are no sample machines: ONESHOT, WERP, STRETCH, REPITCH, GRID, SLICE and FLEX "
+                        "leave MACHINE SEL and their tracks are silent (the recorder and the samples stay).",
+                "notes": "ONESHOT, WERP, STRETCH, REPITCH, GRID, SLICE and FLEX: the sample engines of De-Pattern's "
+                         "dn2mk2-firmware with Wishes' additions, AGPL-3.0. Corresponding source: "
+                         "https://github.com/w0ts/dn2-wishes (THIRD-PARTY.md)", "license": "AGPL-3.0-or-later",
+                "source": "https://github.com/w0ts/dn2-wishes"}}
 
 
 # RIFT's ten machines pass one lamp's LAMP_FILE_MAX (2026-12-18): two lamps, by size
@@ -229,6 +253,111 @@ def pack_rift(lid: str = "rift") -> bytes:
         d = by_type[LD.RIFT_TYPE[g]]
         entries += L.genie_entries(LD.lamp_record(LD.unit_index(g)), LDS.machine3_entry(RD.machine3(d)))
     return packed(L.Lamp(id=lid, name=name, base_key=L.base_key(), entries=tuple(entries)))
+
+
+# (2.1, the User 2026-12-26) RIFT's and FM+'s machines in two kinds of lamps: those that play 16 voices at their init
+# sound, and those that cannot ("RIFT*", "FM+*"), so users can install only the 16-voice-ready ones. The grouping is the
+# SYN overview's steady star (dnfw.load.ovstar, read at build time: never a list kept here); a group past one lamp's
+# FILE_MAX goes on in a second lamp of it ("RIFT 2", "RIFT* 2"), the machines in their base order. A machine keeps its
+# type in any lamp, so a project finds it. Ids new in 2.1 (the 2.0 lamps were rift, rift2 and dn2mk2): FAMILY's 16-voice
+# lamps FAM16, FAM16B, .., its starred FAMX, FAMXB, ..; their version the lamp ABI and build 0 (1.1.0)
+SPLIT_FAMILIES = {"rift": ("RIFT", "rift16", "riftx"), "fm": ("FM+", "fm16", "fmx")}
+SPLIT_MORE = ("", "b", "c")                    # a group's first, second and third lamp
+SPLIT_IDS = tuple(i + m for _n, a, b in SPLIT_FAMILIES.values() for i in (a, b) for m in SPLIT_MORE)
+SPLIT_NOTES = {"rift": "RIFT by the DN2-Rift project (De-Pattern), AGPL-3.0. Licence and third-party notices: src/dnfw/rift "
+                       "(LICENSE, THIRD-PARTY.md, NOTICE.md) in the corresponding source: https://github.com/w0ts/dn2-wishes",
+               "fm": "from De-Pattern's dn2mk2-firmware, AGPL-3.0. Corresponding source: https://github.com/w0ts/dn2-wishes "
+                     "(THIRD-PARTY.md)"}
+_SPLIT: dict[str, tuple[str, str, tuple[str, ...]]] = {}
+
+
+def _family_units(fam: str) -> tuple[tuple[str, int], ...]:
+    """FAMILY's machines in their base order, each with its machine type"""
+    if fam == "rift":
+        from dnfw.waverider import loader as LD
+        return tuple((u, LD.RIFT_TYPE[u]) for u in LD.RIFT_UNITS)
+    from dnfw.mnm import machines as M
+    from dnfw.waverider import syngenie as SG
+    types = {m.NAME: ty for m, ty in zip(M.CF_ALL, M.CF_TYPES)}
+    return tuple((n, types[n]) for n in SG.LAMPS[SG.FM_LAMP])
+
+
+def _split_entries(fam: str, units: tuple[str, ...]) -> list:
+    from dnfw.waverider import lampdesc as LDS
+    from dnfw.waverider import loader as LD
+    entries = []
+    if fam == "rift":
+        from dnfw.rift import desc as RD
+        by_type = {d.type: d for d in RD.all_descs()}
+        for g in units:
+            entries += L.genie_entries(LD.lamp_record(LD.unit_index(g)), LDS.machine3_entry(RD.machine3(by_type[LD.RIFT_TYPE[g]])))
+        return entries
+    from dnfw.waverider import syngenie as SG
+    for n in units:
+        entries += L.genie_entries(LD.lamp_record(LD.unit_index(SG.unit(n))), LDS.machine_entry(LDS.syn_presence(SG.ENGINES[n])))
+    return entries
+
+
+def _chunks(fam: str, units: tuple[str, ...]) -> list[tuple[str, ...]]:
+    """UNITS in lamps of FILE_MAX at most, in order: a lamp's size is its header and each unit's own part (measured: a
+    lamp of several machines is exactly the sum of one-machine lamps less their headers)"""
+    out: list[list[str]] = []
+    size = 0
+    for u in units:
+        own = len(L.pack(L.Lamp(id="size", name="SIZE", base_key=0, entries=tuple(_split_entries(fam, (u,)))))) - L.HDR
+        if not out or size + own > L.FILE_MAX:
+            out.append([])
+            size = L.HDR + 4096              # (room for what abify adds: its import words, the ABI header)
+        out[-1].append(u)
+        size += own
+    return [tuple(c) for c in out]
+
+
+def split_lamps() -> dict[str, tuple[str, str, tuple[str, ...]]]:
+    """(2.1) lamp id -> (its name, its family, its machines), in the release's order: each family's 16-voice lamps, then
+    its starred ones. Worked out once a process (the star table, the machines' sizes)"""
+    if _SPLIT:
+        return _SPLIT
+    from dnfw.load import ovstar as OS
+    star = OS.steady()
+    for fam, (name, ready, short) in SPLIT_FAMILIES.items():
+        units = _family_units(fam)
+        for gid, gname, group in ((ready, name, tuple(u for u, ty in units if ty not in star)),
+                                  (short, name + "*", tuple(u for u, ty in units if ty in star))):
+            if not group:
+                continue
+            chunks = _chunks(fam, group)
+            if len(chunks) > len(SPLIT_MORE):
+                raise SystemExit(f"{gid}: {len(chunks)} lamps, {len(SPLIT_MORE)} at most")
+            for k, c in enumerate(chunks):
+                _SPLIT[gid + SPLIT_MORE[k]] = (gname + (f" {k + 1}" if k else ""), fam, c)
+    return _SPLIT
+
+
+def lamp_name(lid: str) -> str:
+    """lamp LID's name (LAMP_NAMES; a split lamp's from split_lamps)"""
+    return split_lamps()[lid][0] if lid in SPLIT_IDS else LAMP_NAMES[lid]
+
+
+def lamp_info(lid: str) -> dict:
+    """lamp LID's notice, licence and source (INFO; a split lamp's: its machines and its family's notice)"""
+    if lid not in SPLIT_IDS:
+        return INFO.get(lid, {})
+    _name, fam, units = split_lamps()[lid]
+    return {"notes": f"{', '.join(units)}: {SPLIT_NOTES[fam]}", "license": "AGPL-3.0-or-later",
+            "source": "https://github.com/w0ts/dn2-wishes"}
+
+
+def pack_split(lid: str) -> bytes:
+    """(2.1) the split lamp LID (split_lamps); refused when this tree's star table gives it no machine"""
+    lamps = split_lamps()
+    if lid not in lamps:
+        raise SystemExit(f"{lid}: no such lamp with this tree's star table (its lamps: {', '.join(lamps)})")
+    name, fam, units = lamps[lid]
+    data = packed(L.Lamp(id=lid, name=name, base_key=L.base_key(), entries=tuple(_split_entries(fam, units))))
+    if len(data) > L.FILE_MAX:
+        raise SystemExit(f"{lid}: {len(data):,} B, more than one lamp's {L.FILE_MAX:,} B")
+    return data
 
 
 DIGIKIT_ID, DIGIKIT_NAME = "digikit", "DIGIKIT"
@@ -302,6 +431,9 @@ def lamp_adds(lid: str, genies: tuple[str, ...] = ()) -> str:
         return f"{_count(len(names), 'machine', 'machines')}: {', '.join(names)}"
     if lid == "md":
         return f"MACHINEDRUM and {LDS.TRXSD.name}"
+    if lid == "dt2":
+        from dnfw.sampler import machines as SM
+        return f"{_count(len(SM.NAMES), 'machine', 'machines')}: {', '.join(SM.NAMES)}"
     if lid == INS_LAMP_ID:
         names = genies or LD.VOICE_UNITS
         return f"{_count(len(names), 'insert', 'inserts')}: {', '.join(names)}"
@@ -315,6 +447,11 @@ def lamp_adds(lid: str, genies: tuple[str, ...] = ()) -> str:
     if lid in RIFT_LAMPS:
         units = [u for u in LD.RIFT_UNITS if u in RIFT_LAMPS[lid][1]]
         return f"{_count(len(units), 'machine', 'machines')}: {', '.join(units)}"
+    if lid in SPLIT_IDS:                                            # (2.1) the split lamps
+        from dnfw.mnm import machines as M
+        _name, fam, units = split_lamps()[lid]
+        names = [u if fam == "rift" else M.LIST_NAMES[u][0].upper() for u in units]
+        return f"{_count(len(names), 'machine', 'machines')}: {', '.join(names)}"
     if lid in (DIGIKIT_ID, TERRAIN_ID):
         from dnfw.lampise import dkmodule as DK
         from dnfw.lampise import pack as P
@@ -324,9 +461,68 @@ def lamp_adds(lid: str, genies: tuple[str, ...] = ()) -> str:
     raise KeyError(lid)
 
 
+def lamp_short16(lid: str, genies: tuple[str, ...] = ()) -> list[str]:
+    """(2.1, the User 2026-12-26: users pick the 16-voice-ready lamps) the machines of lamp LID that cannot play 16 voices
+    at their init sound, by the names lamp_adds gives them (its info's "short16"): the firmware's own steady star of the
+    SYN and FILTER overviews (dnfw.load.ovstar, read at build time; a lampised wide machine: MACHINE SEL's star, as the
+    firmware's: 2.1, the DN2's count under 16 in dnfw.load.voices, or no count yet). Inserts and FX: none (not machines)"""
+    from dnfw.load import ovstar as OS
+    star = OS.steady()
+    if lid in ("wishes", "dn2mk2"):
+        from dnfw.mnm import machines as M
+        from dnfw.waverider import syngenie as SG
+        types = {**{m.NAME: ty for m, ty in zip(M.CF_ALL, M.CF_TYPES)}, **{h.NAME: h.TYPE for h in M.HOSTS}}
+        return [M.LIST_NAMES[n][0].upper() for n in genies or SG.LAMPS[lid] if types.get(n) in star]
+    if lid == "md":
+        from dnfw.engines.machines import GENIE_TYPES
+        from dnfw.waverider import lampdesc as LDS
+        trx = next(ty for ty, n in GENIE_TYPES.items() if n == LDS.TRXSD.name)
+        return [n for n, ty in (("MACHINEDRUM", 5), (LDS.TRXSD.name, trx)) if ty in star]
+    if lid in SPLIT_IDS:                                            # (2.1) a starred lamp: every machine of it
+        return lamp_adds(lid).split(": ", 1)[1].split(", ") if split_lamps()[lid][0].split(" ")[0].endswith("*") else []
+    if lid in RIFT_LAMPS:
+        from dnfw.engines.machines import RIFT_TYPES
+        from dnfw.waverider import loader as LD
+        by = {n: ty for ty, n in RIFT_TYPES.items()}
+        return [u for u in LD.RIFT_UNITS if u in RIFT_LAMPS[lid][1] and by[u] in star]
+    if lid in (DIGIKIT_ID, TERRAIN_ID):
+        from dnfw.lampise import cost as LC
+        from dnfw.lampise import dkmodule as DK
+        from dnfw.lampise import pack as P
+        from dnfw.waverider import msel
+        over = {w for w, b in msel.wide_stars().items() if b}
+        words = {m: w for w, m in _wide_words().items()}
+        mods = [DK.read(DK.vendored(mid)) for mid in (P.DIGIKIT_LAMP if lid == DIGIKIT_ID else P.TERRAIN_LAMP)]
+        assert all(m.id in LC.RUNNER for m in mods), "a lampised machine without a measured cost"
+        return [m.name.upper() if m.id in P.NAMES else P.names(m)[0] for m in mods if words[m.id] in over]
+    return []
+
+
+def lamp_star16(data: bytes) -> list[str]:
+    """(2.1) the names, as the DN2 and the file show them (dnfw.waverider.lamp.contents), of lamp file DATA's machines with
+    the steady star: a machine by its type (dnfw.load.ovstar), a wide machine by its number (MACHINE SEL's star). The
+    Manager's Lamps tab stars a genie list's machines by these (its info's "star16")"""
+    from dnfw.load import ovstar as OS
+    star = OS.steady()
+    got = L.contents(data)
+    over: set = set()
+    if any(c.kind == 4 for c in got):
+        from dnfw.waverider import msel
+        over = {w for w, b in msel.wide_stars().items() if b}           # (2.1) MSEL_WIDE_STAR, dnfw.load.voices
+    return [c.name for c in got if (c.kind in (2, 3) and c.type in star) or (c.kind == 4 and c.word in over)]
+
+
+def _wide_words() -> dict[int, str]:
+    """each lampised machine's wide word -> its module id (dnfw.lampise.cost.runner_by_word's words)"""
+    from dnfw.lampise import pack as P
+    from dnfw.waverider import lampdesc as LDS
+    return {LDS.wide_word(owner, first + k): m for mods, owner, first in P.LAMPS.values() for k, m in enumerate(mods)}
+
+
 # the release's lamps by their pack command (their info.json beside the file: "adds", and the notice where INFO has one)
-PACK_IDS = {"pack-wishes": "wishes", "pack-dn2mk2": "dn2mk2", "pack-md": "md", "pack-ins": INS_LAMP_ID, "pack-fx": FX_LAMP_ID,
-            "pack-rift": "rift", "pack-rift2": "rift2", "pack-digikit": DIGIKIT_ID, "pack-terrain": TERRAIN_ID}
+PACK_IDS = {"pack-wishes": "wishes", "pack-dn2mk2": "dn2mk2", "pack-dt2": "dt2", "pack-md": "md", "pack-ins": INS_LAMP_ID, "pack-fx": FX_LAMP_ID,
+            "pack-rift": "rift", "pack-rift2": "rift2", "pack-digikit": DIGIKIT_ID, "pack-terrain": TERRAIN_ID,
+            **{f"pack-{i}": i for i in SPLIT_IDS}}
 LAMP_NAMES.update({"md": "MACHINEDRUM", INS_LAMP_ID: INS_NAME, FX_LAMP_ID: FX_LAMP_NAME})
 
 
@@ -417,9 +613,13 @@ def status(link) -> None:
         lkey = struct.unpack_from("<I", r, 36)[0]
         need = struct.unpack_from("<I", r, 48)[0] if len(r) >= 52 else 0
         extra = f", built for {lkey:#010x}" if state == L.LS_BASE else ""
-        extra += f", needs lamp ABI {need >> 16}.{need & 0xFFFF}" if need else ""
+        extra += f", lamp ABI {need >> 16}.{need & 0xFFFF}" if need else ""
         extra += f", refused entries mask {mask:#x}" if mask else ""
-        print(f"  entry {k:4d}  {name:12s} order {order:3d}  {L.STATE_TEXT.get(state, state)}: {gin} of {genies} genies in{extra}")
+        ver = L.version_text(r, 6)
+        if state in L.QUIET_STATES:             # (2.1) another Wishes version's lamp: skipped, no error
+            print(f"  entry {k:4d}  {name:12s} {ver:8s} order {order:3d}  {L.STATE_TEXT[state]}{extra}: not loaded here")
+            continue
+        print(f"  entry {k:4d}  {name:12s} {ver:8s} order {order:3d}  {L.STATE_TEXT.get(state, state)}: {gin} of {genies} genies in{extra}")
         for g in lamp_genies(link, i):
             why = f" ({L.WHY_TEXT.get(g['why'], g['why'])})" if g["why"] else ""
             state_text = {L.GS_IN: "in", L.GS_OUT: "REFUSED", L.GS_NODESC: "in, description refused"}.get(g["state"], g["state"])
@@ -529,7 +729,8 @@ def run_command(link, command: str, args: list[str], chunk: int = 512) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0], formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("command", choices=("pack-md", "pack-trxsd", "pack-rect", "pack-wishes", "pack-dn2mk2", "pack-ins", "pack-fx", "pack-rift", "pack-rift2", "pack-digikit", "pack-terrain", "pack-widetest", "pack-poolfill", "install", "status",
+    ap.add_argument("command", choices=("pack-md", "pack-trxsd", "pack-rect", "pack-wishes", "pack-dn2mk2", "pack-dt2", "pack-ins", "pack-fx", "pack-rift", "pack-rift2",
+                                        *(f"pack-{i}" for i in SPLIT_IDS), "pack-digikit", "pack-terrain", "pack-widetest", "pack-poolfill", "install", "status",
                                         "order", "delete"))
     ap.add_argument("args", nargs="*")
     ap.add_argument("-o", "--out", default="trxsd.lamp")
@@ -542,14 +743,17 @@ def main(argv: list[str] | None = None) -> int:
         packers = {"pack-trxsd": pack_trxsd, "pack-rect": lambda: pack_rect(a.test_label),
                    "pack-wishes": lambda: pack_wishes(tuple(a.genies.split(",")) if a.genies else ()),
                    "pack-dn2mk2": lambda: pack_wishes(tuple(a.genies.split(",")) if a.genies else (), "dn2mk2"),
+                   "pack-dt2": pack_dt2,
                    "pack-ins": lambda: pack_genies(tuple(a.genies.split(",")), INS_NAME) if a.genies else pack_ins(),
+                   **{f"pack-{i}": (lambda i=i: pack_split(i)) for i in SPLIT_IDS},
                    "pack-fx": pack_fx, "pack-rift": pack_rift, "pack-rift2": lambda: pack_rift("rift2"), "pack-digikit": pack_digikit, "pack-terrain": pack_terrain, "pack-widetest": pack_widetest, "pack-md": pack_md, "pack-poolfill": pack_poolfill}
         data = packers[a.command]()
         pathlib.Path(a.out).write_bytes(data)
         lid = PACK_IDS.get(a.command)
         if lid:                                                 # what it adds and its notice, beside it (the index's notes)
             genies = tuple(a.genies.split(",")) if a.genies and a.command in ("pack-wishes", "pack-dn2mk2", "pack-ins") else ()
-            info = {"id": lid, "name": LAMP_NAMES[lid], "adds": lamp_adds(lid, genies), **INFO.get(lid, {})}
+            info = {"id": lid, "name": lamp_name(lid), "adds": lamp_adds(lid, genies), "short16": lamp_short16(lid, genies),
+                    "star16": lamp_star16(data), **lamp_info(lid)}
             pathlib.Path(a.out + ".info.json").write_text(json.dumps(info, indent=1))
         print(f"{a.out}: {len(data):,} B, {what_lamp(data)}")
         return 0

@@ -14,9 +14,10 @@ frame's masks: the trigger (34 + 38: a note and the filter envelope's start) and
   E3  the release sweep and the gate off in the delay and in the attack: a trigger at 2, a gate off at 4, a retrigger
       at 20, a gate off at 21
 
-Measured 2026-11-25 (the law's two quirks, held here as stock's): stock takes a frame's trigger and gate off one block
-after the frame reaches the DSP (wr_f2 keeps the masks a block); on a trigger's own block stock's ATK word holds the
-slot's number, so an attack that starts there (DEL 0) takes T_ATK[0], the whole step at once.
+Measured 2026-11-25 (held here as stock's): stock takes a frame's trigger and gate off one block after the frame reaches the
+DSP (wr_f2 keeps the masks a block). Until 2026-12-25 a second one was held: an attack that starts on the trigger's own block
+(DEL 0) took the whole step at once, whatever ATK. That was the runner's: it wrote stock's one-word store of the stage
+(0xb808b3) as two words, the second over ATK (sharc_dn2_fixups G20).
 
 PASS when, every block, for every slot: FILTER 2's envelope level after wr_f2 (its state, design.ELVL) == stock's
 filter envelope level (0x2502A0 + 0x30 s + 0x18), bit for bit, and its stage == stock's (word 0); and stock's level ==

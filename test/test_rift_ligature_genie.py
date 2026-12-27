@@ -66,7 +66,7 @@ def test_the_unit():
     assert L_.fl.hot_end - L_.scratch <= GN.HOT_BYTES
     used = {t for k in range(L.NP) for (t, *_r) in L.patch_rows(k)[0]}
     assert not used & {L.TICK, L.CDIV, L.DUST, L.CHAOS, L.CRUSH, L.VCA, L.ENV, L.LISSA}    # Engine.unused
-    assert "wr_ulig_rt_l_tick" in u.text
+    assert "wr_ulig_rt_l_tick" not in u.text                             # (ligature_fast has no code for them)
 
 
 def test_patch_is_a_list_of_the_factory_patches():

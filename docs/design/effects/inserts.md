@@ -1,7 +1,11 @@
 # Per-track inserts (OS 1.12 fork, not released)
 
-**Two insert slots per track** (2026-11-10, the User; one until then), Overtone's idea
-(complex-ping/overtone, read only; nothing of its code taken): in each slot **M.SEL** picks the insert,
+**One FX insert per track** (INSERT 1), and the **a/b/c inserts**: FX page 1's three stock slots (knobs A, B, C,
+stock's BR, OVER and SRR), each of which one of ours can replace per track (below, "FX 1/3's swaps"); the same code,
+the same cost per type. From 2026-11-10 to 2026-11-28 a track had two FX insert slots (INSERT 2, the User; one
+before): what this page says about slot 2 is that time's design, kept as its record (`design.py`: "2026-11-28: INSERT 2
+gone"). Overtone's idea
+(complex-ping/overtone, read only; nothing of its code taken): in the slot **M.SEL** picks the insert,
 **MIX** mixes it in (dry / wet), and it has up to six knobs of its own. The eight, in build order: FUZZ,
 TAPE, FOLD, CHOR, WIDE, HARM (2026-11-09), **FDN8 and XDLY** (2026-11-10: the send reverb's and the send
 delay's engines, per track), then **SUB, DIST, GATER and RING** (2026-11-10, ported from Optimist: below,

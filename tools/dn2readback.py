@@ -22,11 +22,15 @@ DATA_OFFSET, NAMES_OFFSET, NAME_BYTES, SLOTS = 0x1000, 0x808, 8, 128
 META_PTR, META_PTR_MAGIC, META_MAGIC = 0xC08, 0x52544D53, 0x54454D53
 META_SLOTS_AT, META_SLOT_BYTES, META_NAME_BYTES = 12 + 64 * 32, 40, 36
 L_META_AT, META_ROOM = 10, 0x2000           # a list's sectors: header, sums, directory (2..9), meta (10..25), area
-FMT_F32, FMT_I16 = 0, 1
+FMT_F32, FMT_I16, FMT_I16S = 0, 1, 2        # float32, int16, int16 left and right
 POOL_KEYS = ("project", "flags", "list_flags", "copy", "sector", "sectors", "seq", "generation", "owner",
              "bank_sector", "bank_sectors", "image_sector", "image_sectors", "pool_ddr", "data_offset")
 FLAG_TEXT = ((1, "lists on"), (2, "its own list"), (4, "loads the shared (legacy) list"), (8, "loaded now"),
              (16, "loaded and changed since its list"), (32, "banks B..D list"), (64, "a PUT is running"))
+
+
+def frame_bytes(fmt: int) -> int:
+    return 2 if fmt == FMT_I16 else 4
 
 
 def read_sector(link, sector: int) -> bytes:
@@ -78,10 +82,11 @@ def adler(b: bytes, s: int = 1) -> int:
 
 
 def wav_bytes(frames: bytes, fmt: int, rate_ratio: float) -> bytes:
-    """a mono WAV: 16-bit PCM (FMT_I16) or 32-bit float (FMT_F32), at the sample's own rate"""
+    """a WAV: 16-bit PCM, mono (FMT_I16) or stereo (FMT_I16S), or mono 32-bit float (FMT_F32), at the sample's own rate"""
     rate = max(1, round(rate_ratio * DSP_RATE))
-    width, tag = (2, 1) if fmt == FMT_I16 else (4, 3)
-    fmt_chunk = struct.pack("<HHIIHH", tag, 1, rate, rate * width, width, 8 * width)
+    ch, width = 2 if fmt == FMT_I16S else 1, frame_bytes(fmt)
+    tag = 3 if fmt == FMT_F32 else 1
+    fmt_chunk = struct.pack("<HHIIHH", tag, ch, rate, rate * width, width, 8 * width // ch)
     body = frames + bytes(len(frames) & 1)
     return (b"RIFF" + struct.pack("<I", 4 + 8 + len(fmt_chunk) + 8 + len(body)) + b"WAVE"
             + b"fmt " + struct.pack("<I", len(fmt_chunk)) + fmt_chunk
@@ -91,7 +96,7 @@ def wav_bytes(frames: bytes, fmt: int, rate_ratio: float) -> bytes:
 def lib_get(link, k: int, out: pathlib.Path) -> dict:
     """a library sample as a WAV, checked against its entry's adler-32"""
     e = lib_entry(link, k)
-    n = e["frames"] * (2 if e["fmt"] else 4)
+    n = e["frames"] * frame_bytes(e["fmt"])
     data = read_sectors(link, e["start"], (n + 511) // 512)[:n]
     if adler(data) != e["sum"]:
         raise ValueError(f"ENTRY {k}: the frames read back do not match its check")
@@ -120,7 +125,7 @@ def slots_of(dirpage: bytes, meta: bytes | None = None) -> list[dict]:
 def image_frames(link, slot: dict, ddr: int) -> bytes:
     """a slot's frames, read from the pool image (byte 0 of the image is sector IMAGE_SECTOR + 1)"""
     off = slot["addr"] - ddr
-    n = slot["frames"] * (2 if slot["fmt"] == FMT_I16 else 4)
+    n = slot["frames"] * frame_bytes(slot["fmt"])
     first = IMAGE_SECTOR + 1 + off // 512
     count = (off % 512 + n + 511) // 512
     return read_sectors(link, first, count)[off % 512:off % 512 + n]

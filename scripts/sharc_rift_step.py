@@ -56,9 +56,13 @@ BUFFERS = 0x254A60                         # the voices' buffer pointers (fascia
 # unloaded first). No case here plays an engine of the lamps (syngenie.UNITS) or MACHINEDRUM (mdgenie.UNITS): all of them
 # leave (the 2.0 memmap review, 2026-12-23: with MD-R, PLAITS and DRUM alone gone, PARA's 32 KB stayed in block D and
 # LIGATURE + SILT had no room, SILT's and LIGATURE's state beside MACHINEDRUM went to DDR). The insert genies stay
-MAKE_ROOM = ("MD-R", "MD-E", "PLAITS", "DRUM", "ANALOG2", "TB303", "SOPHIE", "DRONE", "JUNO-SYN", "FM+PAR", "FM+STAT", "FM+DYN")
+MAKE_ROOM = ("MD-R", "MD-E", "PLAITS", "DRUM", "ANALOG2", "TB303", "SOPHIE", "DRONE", "JUNO-SYN", "FM+PAR", "FM+STAT", "FM+DYN",
+             "DT2")                        # (2.1) and the sample engines (the dt2 lamp, dnfw.sampler.dt2lamp): no case plays a sample
 FAR = "its state in DDR"                   # (7.) the guard cases so named: place_unit's FAR
 NOTHING = "expecting nothing"              # (7.) FASCIA's own admission switched off (fascia_room.py: every part 0): its deadline alone
+DT2_IN = "the dt2 lamp in"                 # (7., 2.1) the sample engines' unit left in the image beside it: its code where the
+#                                            runner's preloaded image puts it (largest first, in block B), not where the DN2 does (block D,
+#                                            test_dt2_beside_fascia.py), so its state may go to DDR there; the frame must hold either way
 BESIDE = ("FASCIA", "STRATA", "JUNCTION", "SILT", "LIGATURE", "ORGAN")   # the heaviest, by their strikes
 # (the User, 2026-12-23: "record it") a guard case whose strike costs more than its ask was made for, a known issue of 2.0: the
 # case's name -> the most its strike may cost (measured, the emulator's cycles: one more fails). Only the ask check; every
@@ -68,15 +72,34 @@ BESIDE = ("FASCIA", "STRATA", "JUNCTION", "SILT", "LIGATURE", "ORGAN")   # the h
 KNOWN_OVER = {"guard: 4 ligature beside 8 P-I and 4 VO-6, DENS, a new note each block": 64_538}
 TURN = ("FASCIA", "JUNCTION", "LIGATURE", "ORGAN", "SILT", "STRATA")     # whose everything costs far more than their defaults
 TURNED = 6
-MAKE_ROOM_BESIDE = tuple(n for n in MAKE_ROOM if n not in ("MD-E", "MD-R"))   # (7., "beside") MACHINEDRUM plays too
+MAKE_ROOM_BESIDE = tuple(n for n in MAKE_ROOM if n not in ("MD-E", "MD-R", "DT2"))   # (sharc_scratch_step's kits: MACHINEDRUM and the
+#                                            sample voices play too)
+
+
+def room(keep: tuple[str, ...] = ()) -> tuple[str, ...]:
+    """(2.1, 2026-12-26) every unit of the runner's preloaded image (loader.preload_units: the insert genies, the lamps' engines,
+    MACHINEDRUM, the sample engines) but KEEP, the ones a case plays: all of them leave, as the DN2's pool holds only what the
+    tracks use. Before, the insert genies stayed where the preloaded image put them, every unit at once, largest first: with the
+    2.1 pool's larger block A, PLAITS took it and FILTER2 went to the middle of block B, and FASCIA's state, which had fitted
+    beside its code there with 768 B to spare, went to DDR"""
+    from dnfw.waverider import loader as LD
+    return tuple(LD.all_units()[k] for k in LD.preload_units() if LD.all_units()[k] not in keep)
+
+
+def room_of(name: str) -> tuple[str, ...]:
+    """the units guard case NAME takes out: all but what it plays (beside: MACHINEDRUM; the dt2 lamp in: DT2)"""
+    return room(("MD-E", "MD-R") if "beside" in name else ("DT2",) if DT2_IN in name else ())
 
 
 def check_room() -> None:
-    """MAKE_ROOM is every engine of the lamps and MACHINEDRUM's two parts, as this build has them"""
+    """MAKE_ROOM is every engine of the lamps (the sample engines' unit too, 2.1) and MACHINEDRUM's two parts, as this build has
+    them"""
+    from dnfw.waverider import loader as LD
     from dnfw.waverider import mdgenie as MG
     from dnfw.waverider import syngenie as SG
-    if set(MAKE_ROOM) != {*SG.UNITS, *MG.UNITS}:
-        raise SystemExit(f"rift step: MAKE_ROOM {sorted(MAKE_ROOM)} is not the lamps' engines and MACHINEDRUM {sorted({*SG.UNITS, *MG.UNITS})}")
+    want = {*SG.UNITS, *MG.UNITS, *LD.DT2_UNITS}
+    if {n for n in MAKE_ROOM if n in LD.all_units()} != want:
+        raise SystemExit(f"rift step: MAKE_ROOM {sorted(MAKE_ROOM)} is not the lamps' engines and MACHINEDRUM {sorted(want)}")
 
 
 def _free_l2(need: int, used: list[tuple[int, int]], room: tuple[str, ...], big_last: bool = False) -> int:
@@ -173,7 +196,8 @@ def place_unit(name: str, used: list[tuple[int, int]], ddr: list[int], room: tup
     from dnfw.image import bootstream as BS
     from dnfw.rift import genie as GN
     from dnfw.waverider import dsp
-    probe = GN.unit(name)                     # its size, assembled once at the link windows
+    with _nothing() if nothing else contextlib.nullcontext():   # (its table of costs too: area 2 is the probe's)
+        probe = GN.unit(name)                 # its size, assembled once at the link windows
     size = len(_assemble(probe.text, dsp.RIFT_SW)[2])
     state, tables = probe.areas[0].total(), probe.areas[2].data
     lines = [a.total() for a in probe.areas[3:]]   # (area 3: lines in DDR)
@@ -245,7 +269,7 @@ def lend_state(state, tables: dict[int, int]) -> None:
     assert lou.TAB_LINES[0] + d == lou.TAB_LOOK
 
 
-def build(stream: bytes, names: tuple[str, ...], room: tuple[str, ...] = MAKE_ROOM, far: bool = False,
+def build(stream: bytes, names: tuple[str, ...], room: tuple[str, ...], far: bool = False,
           nothing: bool = False) -> tuple[bytes, dict, int]:
     """STREAM (the image with the insert genies LIVE) with the units NAMES LIVE on their types -> (stream, {name: info},
     the walk's return address)"""
@@ -484,9 +508,11 @@ def drum_records(knobs: list[int]) -> dict[str, int]:
     return {c: w >> 8 for c, w in zip(GN.ENGINES["JUNCTION"].machines.CONTROLS, RB.words("JUNCTION", knobs))}
 
 
-# (7., 2026-12-19) a fresh project on the DN2: every slot still on a stock voice, so the RIFT walk starts late and the stock's tail is long [M, test build
-# g: 226,000 to 227,800 and 216,000 to 223,000]. The clock and the limit of these cases stand there. An ask over what is left is a machine that never plays
-FRESH, FRESH_START, FRESH_TAIL = "in a fresh project", 227_000, 223_000
+# (7.) a fresh project on the DN2, empty: the RIFT walk's start and the guard's LIMIT there. 2026-12-19, test build g: 226,000 to 227,800 and a tail
+# of 216,000 to 223,000. 2026-12-25 [M, 2.1.0-rc2 7ba91f19 in slot 22, tools/dn2rift.py frame]: the walk starts at 47,400 to 49,000 (stock's 23,800
+# before our splice, then 24,300 to the ask), LIMIT 384,100 to 388,700. The clock and the limit of these cases stand at the worst of those reads
+# (LIMIT = FRAME - FRESH_TAIL - FRAME // 8 = 384,034). An ask over what is left is a machine that never plays
+FRESH, FRESH_START, FRESH_TAIL = "in a fresh project", 49_000, 199_300
 
 
 def fresh_cases(sound) -> list[tuple]:
@@ -540,7 +566,10 @@ def guard_cases(sound) -> list[tuple]:
             (f"guard: 4 fascia, the heaviest panel, {NOTHING}", 10, notes("FASCIA", 4, (1, 7)), "FASCIA", 4, 0),
             # (its state is the largest: beside MACHINEDRUM the planner puts it in DDR)
             (f"guard: 4 fascia, its vibraphone, {FAR}", 10, notes("FASCIA", 4, (1, 7), True), "FASCIA", 4, 3),
-            (f"guard: 4 fascia, the heaviest panel, {FAR}", 10, notes("FASCIA", 4, (1, 7)), "FASCIA", 4, 0)]
+            (f"guard: 4 fascia, the heaviest panel, {FAR}", 10, notes("FASCIA", 4, (1, 7)), "FASCIA", 4, 0),
+            # (2.1: the dt2 lamp loaded with a FASCIA track; the guard prices the state where it is, the frame must hold)
+            (f"guard: 4 fascia, its vibraphone, {DT2_IN}", 10, notes("FASCIA", 4, (1, 7), True), "FASCIA", 4, 3),
+            (f"guard: 4 fascia, the heaviest panel, {DT2_IN}", 10, notes("FASCIA", 4, (1, 7)), "FASCIA", 4, 0)]
 
 
 def beside_cases(M5, sound, machines) -> list[tuple]:
@@ -839,7 +868,7 @@ def _run_guard(M5, init, case, infos, ret_sw) -> dict:
     if asks:
         from dnfw.rift import bench as RB
         from dnfw.rift import fascia_room as FR
-        floor = int(OVER / FR.ON_DN2 * FR.cost_of(RB.seen(engine, RB.words(engine, RB.panel(engine) if "vibraphone" in name or FRESH in name or name.endswith("16 fascia") else loud(engine))), "strike",
+        floor = int(OVER * FR.runner_cost_of(RB.seen(engine, RB.words(engine, RB.panel(engine) if "vibraphone" in name or FRESH in name or name.endswith("16 fascia") else loud(engine))), "strike",
                                         FAR in name or infos[engine].get("state_in_ddr", False)))
     known = floor < worst <= KNOWN_OVER.get(name, 0)
     issue = (f"KNOWN ISSUE: {name}: a block costs {worst:,}, more than the {floor:,} its ask was made for (KNOWN_OVER: at most "
@@ -904,9 +933,9 @@ def run(M5, snap, m2mach, m5img, sound, machines, part: str | None = None) -> di
         raise SystemExit(f"rift step: no case plays {sorted(untested)}")
 
     @functools.lru_cache(maxsize=1)
-    def image_of(engines: tuple[str, ...], room: tuple[str, ...] = MAKE_ROOM, far: bool = False, nothing: bool = False):
+    def image_of(engines: tuple[str, ...], room: tuple[str, ...] | None = None, far: bool = False, nothing: bool = False):
         """the image with the units ENGINES LIVE, placed in that order (all of them at once have no room in L2), and their places"""
-        stream, infos, ret_sw = build(m5img.stream, engines, room, far, nothing)
+        stream, infos, ret_sw = build(m5img.stream, engines, all_out if room is None else room, far, nothing)
         img = copy.copy(m5img)
         img.stream, img.memory = stream, m5img.memory.__class__.from_stream(stream)
         for k, i in infos.items():
@@ -937,6 +966,8 @@ def run(M5, snap, m2mach, m5img, sound, machines, part: str | None = None) -> di
     guards = [c for c in guards if part in (None, part_of(c)) and (not only or only in c[0])]
     sizes: dict[str, int] = {}
     res: dict = {}
+    all_out = room()                             # (every preloaded unit out: the walk's and the guard's cases play none but the
+    #                                              beside and dt2 ones (room_of); the frame's play every insert and send: MAKE_ROOM)
     def no_room(case, *args) -> bool:
         """(2026-12-23) a case whose units the L2 pool has no room for fails alone, so one pass names every such case"""
         try:
@@ -953,20 +984,27 @@ def run(M5, snap, m2mach, m5img, sound, machines, part: str | None = None) -> di
         if no_room(case, order):
             continue
         img, infos, ret_sw = image_of(order)
-        memmap_objects(infos, MAKE_ROOM)
+        memmap_objects(infos, all_out)
         res[case[0]] = _run_case(M5, init_of(img, infos), case, infos, ret_sw)
         gc.collect()                             # (a case's machine: without it nine cases passed 4 GB, 2026-12-18)
     for case in guards:
-        room = MAKE_ROOM_BESIDE if "beside" in case[0] else MAKE_ROOM
-        if no_room(case, (case[3],), room, FAR in case[0], NOTHING in case[0]):
+        out = room_of(case[0])
+        if no_room(case, (case[3],), out, FAR in case[0], NOTHING in case[0]):
             continue
-        img, infos, ret_sw = image_of((case[3],), room, FAR in case[0], NOTHING in case[0])
-        memmap_objects(infos, room)
+        img, infos, ret_sw = image_of((case[3],), out, FAR in case[0], NOTHING in case[0])
+        memmap_objects(infos, out)
         res[case[0]] = _run_guard(M5, init_of(img, infos, warm=True), case, infos, ret_sw)
+        res[case[0]]["areas_at"] = at = [hex(v) for v in infos[case[3]]["areas"].values()]   # (L2 0x20..., DDR 0x81...)
+        if case[3] == "FASCIA" and FAR not in case[0] and DT2_IN not in case[0]:   # (a layout shift fails here, loudly, not
+            state = list(infos[case[3]]["areas"].values())[0]                        # by changing what the case tests)
+            res[case[0]]["checks"] = {**res[case[0]].get("checks", {}), "FASCIA's state is in L2": 0x20000000 <= state < 0x21000000}
+            if not 0x20000000 <= state < 0x21000000:
+                print(f"    rift {case[0]}: FAIL, FASCIA's state is not in L2 ({at[0]}): the image's layout moved", flush=True)
+                res[case[0]]["ok"] = False
         gc.collect()
     todo += guards
     for case in [c for c in F.cases(names) if part in (None, "rift-frame") and (not only or only in c[0])]:
-        img, infos, _ret = image_of((case[1],)) if case[1] else (m5img, {}, 0)
+        img, infos, _ret = image_of((case[1],), MAKE_ROOM) if case[1] else (m5img, {}, 0)   # (every insert and send plays: they stay)
         memmap_objects(infos, MAKE_ROOM if case[1] else ())
         res[case[0]] = F.run_case(M5, M5.init_on(snap, m2mach, img, warm=True), case, infos.get(case[1]), sound, machines)
         todo.append(case)

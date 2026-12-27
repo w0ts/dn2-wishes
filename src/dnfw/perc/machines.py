@@ -213,6 +213,9 @@ class Layout:
             assert (4 * MDK.TABLE_LAYOUT["PIRS_TAB"][1], 4 * MDK.TABLE_LAYOUT["PI_CURVE_142949"][1]) == \
                 (dsp.PIRS_TAB_BYTES, dsp.PI_CURVE_BYTES)
             MDK.tables_in_l2(self.md, {"PIRS_TAB": dsp.PIRS_TAB_L2, "PI_CURVE_142949": dsp.PI_CURVE_L2})
+            # v16 (2026-12-25): VO-6's pulse table as the integers its taps read, in L2 (dsp.VO6_BLIT_L2)
+            MDK.fixed_in_l2(self.md, self.md.mnm.VO["blit"], dsp.VO6_BLIT_L2, dsp.VO6_BLIT_BYTES // 4, 25)
+            self.md.mnm.VO_W = dsp.VO6_BLIT_L2
             # 2026-12-18 (the DSP room): VO-6's pulse ring apart from the P-I lines
             assert dsp.VO6_RING_BYTES == 16 * 4 * MDK.RING_WORDS
             self.md.ring = dsp.VO6_RING_DM

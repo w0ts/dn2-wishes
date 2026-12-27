@@ -5,7 +5,8 @@ scripts/sandbox_crash.sh (2026-11-25). Runs ON the server, with its own python3 
     sandbox_crash_run.py RUN [--units a,b,...] [--mem-gb G] [--cpus N]
 
 RUN holds tree/ (the tree, as on the Mac), build.syx, snap/ (stock 1.12's boot400M.snap and ui1200M.snap; the
-build's own ui800M-v014.snap is made here first unless it is there already). Each unit is ONE `ship_gate.py --only
+build's own ui800M-v014.snap is made here first unless it is there already; one that is there is not trusted: ship_gate
+checks its saved section 3 against the build's and makes it again when it differs, scripts/gate_snapshot.py). Each unit is ONE `ship_gate.py --only
 STEPS` in its own copy of the tree (RUN/copies/UNIT, mounted at the tree's path, so its reuse records name the
 tree's files) in its own capped container (scripts/sandbox_bench.sh: `docker run --cpus --memory` inside
 `systemd-run --user --scope -p MemoryMax`, nice 19). Nothing is judged here: each unit's verdict is ship_gate's own
@@ -76,6 +77,12 @@ EXTRA = {
     "fx1swap": ("fx1swap", True, 600, 4.5, 1),
     # the slice keys in order (v0.90, the upstream merge 2026-12-09): ColdFire emulator, gate_times.json 600 s, 4.0 GiB
     "slices-fold": ("slices-fold", True, 1200, 4.0, 1),
+    # SLICE's and GRID's OCT (claude/slice-oct, 2026-12-25): ColdFire emulator, 2.0 GiB measured
+    "sliceoct": ("sliceoct", True, 1200, 4.0, 1),
+    # BARS 16 and 32 (claude/st-search, 2026-12-25): ColdFire emulator, 2.0 GiB measured
+    "bars16": ("bars16", True, 1200, 4.0, 1),
+    # STRETCH's ALGO (claude/st-algo, 2026-12-25): the same walks as bars16, on ALGO's words
+    "algo": ("algo", True, 1200, 4.0, 1),
     # the lists in two columns at stock's SETTINGS rate (claude/lists2col): its own step and the list steps it touches,
     # times and peaks from gate_times.json (lists: 2026-11-30 on the Mac, 8 s and 2.0 GiB against the stock snapshot)
     "lists": ("lists", True, 120, 4.5, 1),
@@ -99,6 +106,7 @@ EXTRA = {
     "knobnotch": ("knobnotch", True, 600, 4.5, 1),
     "mixmeter": ("mixmeter", True, 600, 4.5, 1),
     "meter": ("meter", True, 40, 4.5, 1),
+    "browserkeys": ("browserkeys", True, 840, 2.5, 1),   # (2026-12-25) the sample browser over every page (gate_times.json 420 s x 2)
     "longkeys": ("longkeys", True, 950, 2.1, 1),   # (measured on the server 2026-12-16, as preset2x and link16)
     "preset2x": ("preset2x", True, 1000, 2.2, 1),   # (2026-12-17: its YES part, gate_times.json)
     "link16": ("link16", True, 1150, 2.0, 1),
@@ -116,6 +124,8 @@ EXTRA = {
     "usbfs": ("usbfs", True, 196, 3.2, 1),
     "usbnote": ("usbnote", False, 1766, 2.0, 1),
     "usbtmp": ("usbtmp", True, 78, 3.2, 1),
+    # (2026-12-25) USB TRANSFER, the same rig: its six parts alone 14 + 8 + 69 + 33 + 33 + 66 s, 2 GiB each
+    "usbxfer": ("usbxfer", True, 225, 3.2, 1),
     # (2026-12-02, sram-p0) the modulation step (gate_times.json: 191 s, 13.2 GB on the Mac) and the SRAM pool step
     # (boot, a 16-step UI fuzz at the interrupt's rate and three matrix scenarios under the SRAM watch: the matrix's peak)
     "modulation": ("modulation", True, 400, 13.2, 1),
@@ -208,6 +218,7 @@ EXTRA = {
     "pools": ("pools", True, 360, 4.5, 1),
     "banks": ("banks", True, 600, 4.0, 1),
     "linkread": ("linkread", True, 360, 4.5, 1),
+    "stereo": ("stereo", True, 360, 4.5, 1),       # (2026-12-25: linkread's time and peak, not measured here)
     "samplist": ("samplist", True, 92, 4.5, 1),
     "keepsamp": ("keepsamp", True, 40, 4.5, 1),
     "drive": ("drive", True, 268, 4.5, 1),

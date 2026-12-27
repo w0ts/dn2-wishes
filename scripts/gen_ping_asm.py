@@ -27,6 +27,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from dnfw.ping import live as L                     # noqa: E402
 from dnfw.shft import live as SL                    # noqa: E402
+from dnfw.voicechain import live                    # noqa: E402
 from dnfw.waverider import dsp                      # noqa: E402
 
 OUT = ROOT / "csrc" / "waverider" / "sharc" / "ping.asm"
@@ -272,7 +273,10 @@ def build() -> str:
     emit("      // the two instructions the entry JUMP replaced (0x1c9448, 0x1c944a)")
     emit("      I5 = DM(-24, I6);")
     emit("      R10 = DM(-34, I6);")
-    emit("      JUMP 0x1c944c;")
+    if live.chain_on():                         # our voice chain in the place of stock's (dnfw.voicechain.live)
+        emit(f"      JUMP {live.spec()['labels']['wr_vc']:#x};")
+    else:
+        emit("      JUMP 0x1c944c;")
     emit(".wr_ping..end:")
     emit("      .type wr_ping.,STT_FUNC;")
     return "\n".join(lines) + "\n"

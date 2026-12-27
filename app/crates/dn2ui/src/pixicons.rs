@@ -113,6 +113,11 @@ pub fn paint(p: &egui::Painter, c: Pos2, px: f32, icon: &Icon, color: Color32) {
 
 /// A list cell with an icon before its text; the picked one is filled. True when it was clicked.
 pub fn cell(ui: &mut egui::Ui, size: Vec2, icon: Option<Icon>, text: &str, on: bool, color: Color32) -> bool {
+    cell_response(ui, size, icon, text, on, color).clicked()
+}
+
+/// [`cell`], its response kept (for a hover text).
+pub fn cell_response(ui: &mut egui::Ui, size: Vec2, icon: Option<Icon>, text: &str, on: bool, color: Color32) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
     let p = ui.painter_at(rect);
     if on || resp.hovered() {
@@ -126,7 +131,7 @@ pub fn cell(ui: &mut egui::Ui, size: Vec2, icon: Option<Icon>, text: &str, on: b
     }
     let font = egui::FontId::proportional(if size.y >= 30.0 { 15.0 } else { 13.0 });
     p.text(Pos2::new(rect.left() + 16.0 + box_w, rect.center().y), egui::Align2::LEFT_CENTER, text, font, color);
-    resp.clicked()
+    resp
 }
 
 #[cfg(test)]

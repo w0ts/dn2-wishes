@@ -67,7 +67,7 @@ dropped on 2026-11-26: the FM-1 hosts the Launchpad itself).
 | sub | args | |
 |---|---|---|
 | 0 STATUS | `u8 0` | the status below (answers with REMOTE CONTROL OFF too) |
-| 1 ON | `u8 1, u8 what` | `what` bit 0 = push the notes; bit 1 jank is the DAC (protocol 15); bit 2 = push each track's playhead, 79 STEP PUSH (protocol 16); bit 3 = the host's DAC follows the cue's VOL, which the DN2 then leaves out of the USB gains (protocol 17, `docs/design/sampling/cue-usb.md` section 12); bit 4 = the host is the User's own app (protocol 18, 2026-12-17, the User: "No popup for the app"): the DN2 shows no USB note (`csrc/usbfs/usbnote.c`) for this live control, neither when it starts nor when it ends, whatever other bits come with it; everything else as any live control (the writes need it on, the lease); other bits: status 2. `what` 0 = off. Notes still queued from an earlier session are dropped first |
+| 1 ON | `u8 1, u8 what` | `what` bit 0 = push the notes; bit 1 jank is the DAC (protocol 15); bit 2 = push each track's playhead, 79 STEP PUSH (protocol 16); bit 3 = the host's DAC follows the cue's VOL, which the DN2 then leaves out of the USB gains (protocol 17, `docs/design/sampling/cue-usb.md` section 12); bit 4 = the host is the User's own app (protocol 18, 2026-12-17, the User: "No popup for the app"): the DN2 shows no USB note (`csrc/usbfs/usbnote.c`) for this live control, neither when it starts nor when it ends, whatever other bits come with it; everything else as any live control (the writes need it on, the lease); bit 5 = the cue pair on Overbridge (protocol 21); bit 6 = the host draws the JANK menu (protocol 23, `LC_MENU`, below: SETTINGS shows its JANK row only while it is held); other bits: status 2. `what` 0 = off. Notes still queued from an earlier session are dropped first |
 | 2 OFF | `u8 2` | |
 
 Status data (31 bytes; more with each stage, below): `u8 live protocol (1; 2 with stage 2, 3 with stage 4, 4 with
@@ -1024,6 +1024,18 @@ Dispatch: 44..65 except 47 and 63. LIVE STATUS reports protocol 8.
   indexes and the restored cursor; every rebuild adds it again. Guards (`coldfire.py` `LC_GUARDS`): the 6 bytes, the
   instructions around the site, the rebuild's entry, the row constructor, the add, SYSTEM's YES and its manager, the icon,
   `std::function`'s destructor (it does nothing for an empty function).
+- **Only with a menu host (protocol 23, 2026-12-22; the User: "could the jank menu entry only appear when a real yank or
+  optimist (emulating jank) is connected ?").** LIVE ON's bit 6, `LC_MENU` (`0x40`), says "this host draws the JANK
+  menu": the User's jank and Optimist keep it in their LIVE ON bits (`jank-menu-host.md`); Fades (Launchpad, cue) and the
+  Wishes app never set it. `jk_row` adds the row only while live control is on (REMOTE CONTROL ON, the lease alive) with
+  that bit; LIVE STATUS byte 0 says 23 or more (24 since 57 MUTE SET lost SOLO), byte 1 echoes the bits. Opening SETTINGS does not rebuild its rows, so when the
+  bit comes or goes `jk_poll` (the UI pass) asks the menu's own rebuild `0x4009fbe0` (what its listener `0x4009ffa4`
+  runs), once, the first pass SETTINGS' View is the screen's top view: **live while SETTINGS is open**, else at its next
+  open. The cursor comes back through the menu's setter (vtable + 28, `0x401168b8`), which clamps an index past the end
+  to the last row, so the cursor on JANK lands on SYSTEM. A JANK page open when the host leaves (LIVE OFF, the lease, USB,
+  REMOTE CONTROL OFF) or drops the bit closes, reason 3 (pushed as OPEN (0, 3) only while live control is still on);
+  until protocol 22 it stayed open saying NOT CONNECTED. No host: the build's SETTINGS is stock's, pixel for pixel.
+  Guards: the constructor's two vtables, the setter, its clamp, the listener (`coldfire.py` `LC_GUARDS`).
 - A snapshot booted by stock (`ui1200M`, the livectl step's) holds stock's rows only: the check asks the menu's own
   rebuild once, as its listener does, and JANK appears. The build's own boot builds it from the constructor (the boot,
   machines, engine and fuzz steps run through it).
@@ -1166,12 +1178,15 @@ for one). While a start is pending the PLAY LED asks a compose every 250 ms. Not
 All from the stock-booted snapshot (`ui1200M`), every SysEx captured at stock's sender.
 
 - `jank` (the build) and `jankref` (the stock image): SETTINGS opened by its key, the menu's own rebuild asked (the
-  cursor kept), UP to the top, then DOWN: the cursor 0..7 and the rows' pixels (the scroll bar, x ≥ 120, aside) equal in
-  both runs; on the build one more DOWN reaches JANK (8), the last row; the JANK row exists only after the rebuild
-  (`jk_rows` 0 → 1).
-- `jank`, after that: 62 / 64 before LIVE ON (4); YES with live control off: the page open (reason 0), NOT CONNECTED
-  drawn and nothing else, UP / DOWN taken (the menu's cursor still 8), nothing pushed, NO closes (reason 1) and the
-  SETTINGS list is back pixel for pixel; LIVE ON (protocol 8, 116 bytes); ten bad pages (2); 63 and 66 as requests (2);
+  cursor kept), UP to the top, then DOWN: the cursor and the rows' pixels (the scroll bar, x ≥ 120, aside) equal in
+  both runs, every step (protocol 23: no host, no JANK row, `jk_rows` 0). Then on the build: LIVE ON `{1, 0x01}`: still
+  no row, no rebuild; LIVE ON `{1, 0x41}` with SETTINGS open: one rebuild at once (`jk_rebuilds` 1, `jk_rows` 1), the
+  cursor kept, one more DOWN reaches JANK (8). Later: LIVE OFF while the page is open (closed, reason 3, nothing pushed,
+  the row gone, the cursor on SYSTEM, the list stock's), LIVE ON `{1, 0x41}` (the row back, no OPEN push), the bit
+  dropped with `{1, 0x01}` while open (closed, OPEN (0, 3) pushed, the row gone), the lease run out while open (closed,
+  the row gone), the host coming with SETTINGS closed (no rebuild then, the row when it opens). The NOT CONNECTED
+  screen is no longer reached from the menu (its old checks are gone).
+- `jank`, after that: 62 / 64 before LIVE ON (4); LIVE ON (protocol 24, 131 bytes) as above; ten bad pages (2); 63 and 66 as requests (2);
   YES: one OPEN push (1, 0); a second on: WAITING drawn alone, OPEN pushed again; a page (title, six lines, the third
   selected, no cursor, a line of 31 "@" and one of 31 "1"): the rule a full row, the title drawn, the selected
   band at least 60 % lit and its edge columns dark, the long lines ending at column 121..126, column 127 dark but for
@@ -1186,8 +1201,7 @@ All from the stock-booted snapshot (`ui1200M`), every SysEx captured at stock's 
   LEFT, RIGHT, YES, NO, FUNC, A's push tapped, DOWN held 400 periods, a [TRIG] key: the KEY pushes are exactly the turns
   (summing to −1), then each key's press and release in order, one press and one release for the held key, nothing for
   the [TRIG] key; the menu's cursor unchanged, the page still open; the TRIG page key: closed (reason 1), pushed, SETTINGS
-  gone (stock took the key); reopened, 62 CLOSE: OPEN (1, 0) then (0, 2); LIVE OFF while open: NOT CONNECTED, reason 3,
-  nothing pushed; LIVE ON: OPEN (1, 3) pushed; FRAMES moved 10 s: live control off, NOT CONNECTED; NO closes; the screen
+  gone (stock took the key); reopened, 62 CLOSE: OPEN (1, 0) then (0, 2); the host's ends listed above; the screen
   saver (stock's own count, set just short): the TimeoutView up, the page closed (reason 4, pushed), the glass black and
   still black 600 periods on, a key wakes it with the page closed; every push's seq one more than the last.
 - `link` (the build): 65 before LIVE ON (4), bad ops (2), READ; then each row of the table above twice from the same

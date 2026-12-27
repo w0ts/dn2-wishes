@@ -25,6 +25,7 @@ typedef unsigned short u16;
 #define ENTRY  (*(volatile u32 *)0x4058F2A4u)           /* the current mode's table entry */
 #define PORTSC (*(volatile u32 *)0xFC0B0184u)           /* the controller's port status: bits 27:26 PSPD (00 full, 01 low, 10 high) */
 #define STOCK_ENTRY5 (0x40287AF0u + 5u * 40u)
+#define STOCK_ENTRY2 (0x40287AF0u + 2u * 40u)
 
 extern void usbfs_setup(void);                          /* usbfs.S: stock's 0x400040a6 with the full-speed constants */
 
@@ -162,7 +163,7 @@ void usbfs_ob_left(void)
 /* (2026-12-05) USB AUDIO/MIDI and USB CUE are both mode 5, so stock's switch does nothing between them; a high-speed host
  * would keep the configuration it read (2 or 4 channels). The host is made to enumerate again, as stock's switch does for
  * a new mode: its teardown, then its deferred attach (the next SETUPs pick the configuration) */
-static void usbcue_again(void)
+void usbcue_again(void)
 {
     DETACH();
     ATTACH();
@@ -242,6 +243,9 @@ pick:
         ENTRY = want;
         patch_cfg(fs ? 1u : c4 ? 2u : 0u);
     }
+    extern u32 xf_on, xf_entry[10];                     /* (2026-12-25) USB TRANSFER (usbxfer.c): mode 2 with our entry */
+    if (mode == 2u && (cur == STOCK_ENTRY2 || cur == (u32)xf_entry))
+        ENTRY = xf_on ? (u32)xf_entry : STOCK_ENTRY2;
     usbcue4 = c4;                                       /* written once (the audio interrupt reads it; never a 0 between two 1s) */
     usbfs_on = chose == CHOSE_FS;
     usbfs_rec.chose_fs += chose == CHOSE_FS;

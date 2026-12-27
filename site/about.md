@@ -31,6 +31,8 @@ Ours are machine types 51 to 57 in MACHINE SEL, and RIFT's ten machines (below) 
 
 ### Ours
 
+A track switched to DRONE, SOPHIE, TB-303, PLAITS or DRUM starts on VOICES 1; raise it for chords. JUNO and ANALOG keep the track's VOICES.
+
 <table>
 <tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-juno-dark.png"><img src="docs/img/icons/machine-juno.png" width="54" height="42" alt="JUNO"></picture></td><td><b>JUNO</b></td><td>The Juno-106 voice: DCO with saw, pulse and sub, noise, ladder filter, high-pass. From Optimist.</td></tr>
 <tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-analog-dark.png"><img src="docs/img/icons/machine-analog.png" width="54" height="42" alt="ANALOG"></picture></td><td><b>ANALOG</b></td><td>Two oscillators, a swarm, hard sync, noise and drive, through the track's filter (the five analog filter models are FILTER SEL types, below). From Optimist (after Leo Kuroshita's eng_analog).</td></tr>
@@ -96,6 +98,8 @@ A track switched to one of these starts on VOICES 1; raise it for chords.
 </table>
 
 ### From the Machinedrum
+
+A track switched to MACHINEDRUM starts on VOICES 1.
 
 <table>
 <tr><td width="60"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icons/machine-machinedrum-dark.png"><img src="docs/img/icons/machine-machinedrum.png" width="54" height="42" alt="MACHINEDRUM"></picture></td><td><b>MACHINEDRUM</b></td><td>The Machinedrum's TRX, EFM, GND and P-I machines (34), chosen by TYPE, with its track effects. From dn2mk2, ported from the Machinedrum's own firmware (UW OS 1.63).</td></tr>

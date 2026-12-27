@@ -18,6 +18,9 @@ emulator, on the snapshot's project with the settings poked, against a vector of
    NORMAL; FOLDED with another scale; FOLDED CHROMATIC with ROOT D; GRID with SLCE at a slice;
    SLICE with no slices; an FM track (type 0) and a ONESHOT track in the rule's state.
 
+5. (2026-12-25) OCT, the note of the first slice: GRID 16 and 64 and SLICE 5 at C0, C5 and C10, and with words the
+   knob never wrote: key k gives OCT's note + k, past note 127 the same slice N notes lower.
+
 The octave byte is the track's part of the pattern (+1169), found in a first run as stock's own
 getter (0x40050564) reads it. Prints `slices-fold: {...}` and exits 0 only when every fact holds.
 """
@@ -37,7 +40,7 @@ sys.path.insert(0, str(HERE.parent / "src"))
 KIT = 0x4210D08C            # 1.12's (the gate's snapshots; 1.11 was 0x4210C08C: BSS moved +0x1000), as emu_fuzz_ui.py
 PROJ = 0x412376CC           # the snapshot's pattern settings: +29 SCALE, +30 MODE, +31 ROOT, +33 per track
 SOUND = 1163
-TYPE, SLCE, GRIDV, SAMP = 0xDE, 108, 72, 106
+TYPE, SLCE, GRIDV, SAMP, OCT = 0xDE, 108, 72, 106, 116
 KEYNOTES = 0x40034460
 OCT_READ = 0x40050588       # stock's octave getter at its byte read (a0 the track's part)
 GRIDS = {4: 0x00, 8: 0x18, 16: 0x30, 32: 0x48, 64: 0x60}
@@ -76,9 +79,10 @@ def main() -> int:
     def snd(t, off, data):
         return f"poke:{KIT + 52 + SOUND * t + off:#x}:{data}"
 
-    def track(ty, slce=0, grid=0x60, slot=SLOT):
+    def track(ty, slce=0, grid=0x60, slot=SLOT, octw=0x4000):
         return [x for t in range(16) for x in (snd(t, TYPE, f"{ty:02x}"), snd(t, SLCE, f"{slce:02x}00"),
-                                                snd(t, GRIDV, f"{grid:02x}00"), snd(t, SAMP, f"{slot + 1:02x}00"))]
+                                                snd(t, GRIDV, f"{grid:02x}00"), snd(t, SAMP, f"{slot + 1:02x}00"),
+                                                snd(t, OCT, f"{octw:04x}"))]
 
     def kb(mode=1, scale=0xFF, root=0):
         return [f"poke:{PROJ + 33:#x}:00", f"poke:{PROJ + 29:#x}:{scale:02x}",
@@ -126,6 +130,12 @@ def main() -> int:
         for k in (0, 7, 15):
             key(k, "mod", ("grid", 64, o))
     octave(5)
+    # 5. OCT
+    for word in (*(SM.oct_word(o) for o in (0, 5, 10)), 0x2400, 0x7F01):
+        for kind, n in (("GRID", 16), ("GRID", 64), ("SLICE", 5)):
+            steps.extend(track(SM.TYPE_OF[kind], grid=GRIDS.get(n, 0x60), octw=word) + [f"poke:{entry + 13:#x}:{5:02x}"])
+            for k in range(16):
+                key(k, "mod", ("oct", n, word))
     # 4. controls: ours against stock's, the same arguments
     controls = [("NORMAL", track(SM.TYPE_OF["GRID"]) + kb(mode=0)),
                 ("FOLDED, scale 1", kb(mode=1, scale=1)),
@@ -165,6 +175,15 @@ def main() -> int:
             want = [24 + idx] if o >= 5 and idx < n else []
             if g["notes"] != want:
                 bad.append(f"{lab} key {g['k'] + 1}: {g['notes']} (want {want})")
+    oct_bad = []
+    for g in got:
+        if g["label"][0] == "oct":
+            _o, n, word = g["label"]
+            note = SM.oct_base(word) + g["k"]
+            want = [] if g["k"] >= n else [note if note < 128 else note - n * -(-(note - 127) // n)]
+            if g["notes"] != want:
+                oct_bad.append(f"{n} slices, {word:#06x}, key {g['k'] + 1}: {g['notes']} (want {want})")
+    facts["OCT: key k is its note + k, inside 0..127; a word the knob did not write is note 24, as before"] = not oct_bad
     facts["the rule: key k is slice k + 16 an octave, none past the last"] = not bad
     s40 = {(g["label"][2], g["k"]): g["notes"] for g in got if g["label"][:2] == ("slice", 40)}
     facts["40 slices: page 2 key 1 slice 17, page 3 key 8 slice 40, key 9 none"] = (
@@ -182,7 +201,7 @@ def main() -> int:
     facts["the controls gave notes at all (stock ran)"] = any(g["notes"] for g in ctl if g["how"] == "stock")
     ok = all(facts.values())
     print("slices-fold: " + json.dumps({"ok": ok, "facts": facts, "octave_byte": hex(octb),
-                                        "rule_misses": bad[:12], "control_misses": ctl_bad[:12],
+                                        "rule_misses": bad[:12], "oct_misses": oct_bad[:12], "control_misses": ctl_bad[:12],
                                         "keys": len(plan)}))
     return 0 if ok else 1
 

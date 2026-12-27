@@ -36,6 +36,7 @@ typedef unsigned int u32;
 typedef unsigned short u16;
 typedef unsigned char u8;
 #include "banks.h"                              /* v0.65: global slots, the banks */
+#include "frame.h"
 #include "../recall/stage.h"                    /* (2026-12-18) a recalled project's list */
 #define D_ __attribute__((section(".data")))
 
@@ -138,6 +139,9 @@ _Static_assert(RES_MAX >= (u32)PL_N * (POOL_SLOTS + 1u) + 128u * 3u * 127u, "eve
 struct linfo { u8 valid, copy, flags, pad; u32 seq; u32 spare[2]; };   /* 16 B: no 8-byte index (ColdFire) */
 
 extern int smp_dir_ok, smp_meta_ok;
+extern int mk2_ro(int p);                       /* mk2.c: slot P is open read-only */
+extern int mk2_look;                            /* ... or may be in a moment (-1: none) */
+extern void mk2_opened(int p, int how);         /* ... and the look at a slot just opened */
 extern u32 smp_hi;
 extern u8 *smp_pl_dirp(void);
 extern u8 *smp_pl_metap(void);
@@ -674,6 +678,11 @@ _Static_assert(0x420000u + 16384u * 4u <= SMP_MIRROR_BYTES, "the library's sorte
 extern int smp_lib_cap(void), smp_lib_used(int k), smp_lib_fmt(int k);
 extern u32 smp_lib_sum(int k), smp_lib_frames(int k);
 static u32 lx_n D_ = 0;
+#if STEREO                                       /* stereo: bit 30 (a sample's frames are below 2^30: the pool is 400 MB) */
+#define LX_KEY(fr, fmt) (((fr) & 0x3FFFFFFFu) | (u32)((fmt) != 0) << 31 | (u32)IS_ST(fmt) << 30)
+#else
+#define LX_KEY(fr, fmt) (((fr) & 0x7FFFFFFFu) | (u32)((fmt) != 0) << 31)
+#endif
 
 static void lx_build(void)
 {
@@ -684,7 +693,7 @@ static void lx_build(void)
     for (int k = 0; k < cap; k++)
         if (smp_lib_used(k)) {
             LXS[lx_n] = smp_lib_sum(k);
-            LXF[lx_n] = (smp_lib_frames(k) & 0x7FFFFFFFu) | (u32)(smp_lib_fmt(k) != 0) << 31;
+            LXF[lx_n] = LX_KEY(smp_lib_frames(k), smp_lib_fmt(k));
             lx_n++;
         }
     for (u32 gap = lx_n / 2u; gap > 0; gap /= 2u)
@@ -703,7 +712,7 @@ static void lx_build(void)
 /* the library holds a sample of SUM with FR frames of format FMT */
 static int lx_has(u32 sum, u32 fr, u32 fmt)
 {
-    u32 lo = 0, hi = lx_n, want = (fr & 0x7FFFFFFFu) | (u32)(fmt != 0) << 31;
+    u32 lo = 0, hi = lx_n, want = LX_KEY(fr, fmt);
     while (lo < hi) {
         u32 mid = (lo + hi) / 2u;
         if (LXS[mid] < sum)
@@ -743,7 +752,7 @@ static void res_build(void)
             u32 addr = le32(e), fr = le32(e + 4), fmt = e[12];
             if (addr < SMP_POOL_DDR + DATA_OFFSET || !fr)
                 continue;
-            u32 lo = addr - SMP_POOL_DDR, n = fr * (fmt ? 2u : 4u);
+            u32 lo = addr - SMP_POOL_DDR, n = fr * FRAME_BYTES(fmt);
             u32 ns = e[13] > 64 ? 64u : e[13];
             if (ns && !(e[14] & 1))
                 n = (((lo + n + 3u) & ~3u) - lo) + 12u * ns;
@@ -767,7 +776,7 @@ static void res_build(void)
                     u32 addr = le32(e), fr = le32(e + 4), fmt = e[12];
                     if (addr < SMP_POOL_DDR + DATA_OFFSET || !fr)
                         continue;
-                    u32 lo = addr - SMP_POOL_DDR, n = fr * (fmt ? 2u : 4u);
+                    u32 lo = addr - SMP_POOL_DDR, n = fr * FRAME_BYTES(fmt);
                     u32 ns = e[13] > 64 ? 64u : e[13];
                     if (ns && !(e[14] & 1))
                         n = (((lo + n + 3u) & ~3u) - lo) + 12u * ns;
@@ -900,7 +909,7 @@ static u32 dir_extent_end(const u8 *d)
         u32 addr = le32(e), fr = le32(e + 4);
         if (addr < SMP_POOL_DDR + DATA_OFFSET || !fr)
             continue;
-        u32 end = addr - SMP_POOL_DDR + fr * (e[12] ? 2u : 4u) + 12u * 64u;
+        u32 end = addr - SMP_POOL_DDR + fr * FRAME_BYTES(e[12]) + 12u * 64u;
         if (end > top && end <= POOL_BYTES)
             top = end;
     }
@@ -1057,6 +1066,14 @@ static int apply(int kind, int slot)
 /* the owner's list := the pool as it is (the owner's decision 2: at once) */
 static int write_owner(void)
 {
+    if (smp_pl_owner >= 0 && smp_pl_owner == mk2_look) {
+        dirty = 1;                              /* the poll writes it once that is known */
+        return -1;
+    }
+    if (smp_pl_owner >= 0 && mk2_ro(smp_pl_owner)) {    /* (2026-12-26) a project opened read-only: its lists stay as they */
+        dirty = 0;                              /* are; SAVE AS makes the pool the new slot's (smp_pl_poll) */
+        return 0;
+    }
     if (smp_pl_owner >= 0) {
         int fl = snapshot();
         if (fl < 0 || list_write(smp_pl_owner, fl) != 0)
@@ -1131,6 +1148,7 @@ int smp_pl_boot(void)
             return 0;
         smp_pl_on = 1;
         smp_pl_boot_case = 1;
+        mk2_opened(act, 1);
         seen_loads = seen_news = 0;
         return 0;
     }
@@ -1140,6 +1158,7 @@ int smp_pl_boot(void)
         bl_read(p);
     smp_pl_on = 1;
     seen_loads = seen_news = 0;
+    mk2_opened(act, 1);                         /* (2026-12-26) before anything below writes the owner's list */
     if (!LINFO[PL_LEGACY].valid) {              /* after a send from the computer: the new pool */
         int fl = snapshot();
         if (fl >= 0)
@@ -1282,6 +1301,7 @@ void smp_pl_poll(void)
         int s = kind == 2 ? smp_pj_newslot : smp_pj_slot;
         if (s < -1 || s > 127)
             s = -1;
+        mk2_opened(s, kind == 2 ? 2 : 0);       /* (2026-12-26) a dn2mk2 project: read-only, the window */
         if (smp_pl_state != 1 && smp_pl_state != 2)
             quiesce();
         sw_kind = kind;
@@ -1545,7 +1565,7 @@ int smp_pl_put_begin(int p, u32 bytes, u32 crc)
 
 static void put_entry_check(void)               /* a directory entry: inside the pool, or empty */
 {
-    u32 addr = le32(put_e), fr = le32(put_e + 4), w = put_e[12] ? 2u : 4u;
+    u32 addr = le32(put_e), fr = le32(put_e + 4), w = FRAME_BYTES(put_e[12]);
     if (!addr || !fr)
         return;
     if (addr < SMP_POOL_DDR + DATA_OFFSET || addr - SMP_POOL_DDR >= POOL_BYTES || fr > POOL_BYTES / w

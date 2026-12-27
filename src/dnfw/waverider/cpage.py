@@ -37,7 +37,9 @@ LINK_SOURCES = [SOURCE.parents[1] / "sampler" / "link.c", SOURCE.parents[1] / "s
                 SOURCE.parents[1] / "sampler" / "lampgen.c",          # 2.0 LAMPS STATUS op 3: the genies' records
                 SOURCE.parents[1] / "sampler" / "lou.c",              # 2.0 load on use: the pool's plan, wr_ld's requests
                 SOURCE.parents[1] / "sampler" / "locks.c",            # ... the machines the patterns' sound locks play
+                SOURCE.parents[1] / "sampler" / "usedin.c",           # ... which projects use each library sample, for the link (2026-12-25)
                 SOURCE.parents[1] / "sampler" / "ident.c",            # the sample identity, the sidecar, USED IN (2026-12-10)
+                SOURCE.parents[1] / "sampler" / "peaks.c",            # 2.1: the stored analysis by the sample's identity (DN2Y)
                 SOURCE.parents[1] / "mtdata" / "svstub.c",            # ... stage 1's services: the check, its limits (MT_SV_LIMITS)
                 SOURCE.parents[1] / "mtdata" / "svstub.S",            # ... its forwarders, 8 bytes each (none with SV_OWN)
                 *((SOURCE.parents[1] / "mtdata" / "sidecar.c",        # 2026-12-13 (SV_OWN): Wishes' own copy of the services'
@@ -140,6 +142,7 @@ LINK_SOURCES = [SOURCE.parents[1] / "sampler" / "link.c", SOURCE.parents[1] / "s
                 SOURCE.parents[1] / "mtdata" / "stamp.c",             # ... the project stamp and its check
                 SOURCE.parents[1] / "mtdata" / "wtype.c",             # ... wide machine types (2026-12-18)
                 SOURCE.parents[1] / "wishes" / "wide.c",              # ... their runtime types (2026-12-18)
+                SOURCE.parents[1] / "wishes" / "mk2.c",               # ... a dn2mk2 project: converted, read-only, said (2026-12-26)
                 SOURCE.parents[1] / "wishes" / "stampw.c",            # ... Wishes' side: its descriptor, the stamp at SAVE
                 SOURCE.parents[1] / "mtdata" / "boot.c",              # ... the boot check, the +Drive stamps (2026-11-26)
                 SOURCE.parents[1] / "mtdata" / "boot112.c",           # ... on stock 1.12: the hold, LOAD / NEW, the stamps
@@ -188,6 +191,7 @@ LINK_SOURCES = [SOURCE.parents[1] / "sampler" / "link.c", SOURCE.parents[1] / "s
                 SOURCE.parents[1] / "usbfs" / "usbfs.c",            # full-speed USB AUDIO/MIDI: stage 1, enumeration (docs/design/system/usb-fs-audio.md)
                 SOURCE.parents[1] / "usbfs" / "usbfs.S",
                 SOURCE.parents[1] / "usbfs" / "usbnote.c",          # what the USB link switched to, in live control's MESSAGE box (2026-12-02)
+                SOURCE.parents[1] / "usbfs" / "usbxfer.c",          # USB TRANSFER: a mode of our own, raw blocks (2026-12-25, docs/design/system/usb-transfer-mode.md)
                 SOURCE.parents[1] / "usbfs" / "usbtmp.c",           # 87 USB MODE: a host's temporary USB mode (2026-12-17, docs/design/system/usb-temp-mode.md)
                 SOURCE.parents[1] / "recall" / "mtrl.c",            # Total Recall with our data (2026-12-18, docs/design/system/recall-records.md)
                 SOURCE.parents[1] / "recall" / "collect.c",
@@ -204,10 +208,11 @@ LINK_SOURCES = [SOURCE.parents[1] / "sampler" / "link.c", SOURCE.parents[1] / "s
 # Each name is one routine (.text.NAME) or one whole assembly file (*_DIR_STEM.o); keep it to routines the frame
 # runs, a new hot routine goes in at its weight.
 HOT = cbuild.HotLayout(
-    text=("*(.text.mx_eval)", "*(.text.fxp_gd)", "*_modulation_hooks.o(.text)", "*(.text.fxp_ga)", "*(.text.smp_tdm)", "*_stocklink_hooks.o(.text)",
-          "*(.text.pv_final)", "*_wishes_hooks.o(.text)", "*(.text.pack_group)", "*(.text.f2_prep)",
+    text=("*(.text.mx_eval)", "*(.text.fxp_gd)", "*(.text.lib_ga)", "*_modulation_hooks.o(.text)", "*(.text.fxp_ga)", "*(.text.smp_tdm)", "*(.text.lib_gd)", "*_stocklink_hooks.o(.text)", "*(.text.lib_gb)",
+          "*(.text.pv_final)", "*_wishes_hooks.o(.text)", "*(.text.pack_group)", "*(.text.f2_prep)", "*(.text.lib_gc)",
+          "*(.text.smp_question_up)",
           # (1.1.1's ". = __hot_start + 0x477c" after pv_final, its fix for pv_final 84 B shorter, is the pins' job here)
-          "*(.text.f2_frame)", "*(.text.ms_frame)", "*(.text.places_out)", "*(.text.smp_mod_apply)", "*(.text.fxp_gc)",
+          "*(.text.f2_frame)", "*(.text.ms_frame)", "*(.text.places_out)", "*(.text.smp_mod_apply)", "*(.text.fxp_gc)", "*(.text.lib_ge)",
           "*(.text.sl_smooth)", "*(.text.pv_out)", "*_sampler_hooks.o(.text)", "*(.text.skc_packet)",
           "*(.text.rt_frame)", "*(.text.ins_period)", "*(.text.lh_args)", "*(.text.lh_lists)",
           "*(.text.smp_pos_in)", "*(.text.smp_lfo_fix)", "*(.text.mx_m_of)", "*(.text.swap_type)",
@@ -223,6 +228,7 @@ HOT = cbuild.HotLayout(
           "*_hold_hooks.o(.text)", "*(.text.cue_fade)", "*(.text.fxs_frame)", "*(.text.ins_take)",
           "*(.text.scope_tap)", "*(.text.ins_next_group)", "*_meter_hooks.o(.text)",
           "*(.text.ins_defaults)", "*(.text.fall_samples)", "*(.text.lou_take)", "*(.text.lou_in)",
+          "*(.text.smp_list_up)",
           "*(.text.obf_bad)",     # (2026-12-18) a host's broken block: hardly ever run, last, in a word branch's reach
           "*(.text.wish_voice_type)"),  # (2026-12-22, speed20) each voice's type, all-MIDI kits: wishes_hooks.o is full
     # (2026-12-17, load-2.0 cut 3) each entry above at this offset from __hot_start, where 2.0 (claude/v2-next ee723b8c)
@@ -233,12 +239,20 @@ HOT = cbuild.HotLayout(
     # modulation_hooks, fxp_gc after smp_mod_apply, fxp_gb after pf_apply; csrc/fxpage/fxp.c FXP_G*): every hot routine
     # where it was, and the reverb BOOST's ColdFire part adds nothing to .text after the hot entries, so .rodata / .data
     # keep their offsets (rodata_at / data_at below) and their measured cache sets.
+    # (2.0.1, lamp replace) five entries of cold code in the padding before five pins (csrc/sampler/lib.c LIB_G*:
+    # lib_ga after fxp_gd, lib_gd after smp_tdm, lib_gb after stocklink_hooks, lib_gc after f2_prep, lib_ge after
+    # fxp_gc): six small library routines out of the cold text, so the lamp replace (lamps.c smp_lamp_replace) adds
+    # nothing past 2.0.0's .text end below .rodata's window. Every hot routine where it was, .rodata / .data at
+    # their offsets.
+    # (2026-12-25, SLICE's and GRID's OCT) two more small cold routines in the padding, smp_question_up (rec.c) after lib_gc
+    # and smp_list_up (the sample list) after lou_in, for the same reason: OCT's code would have ended .text 26 B past
+    # .rodata's window. Every other entry, .rodata and .data where they were.
     # (2026-12-23, loufix) link.c lou_ride (load on use's page in place of an inserts' refresh) in the padding after
     # obfast's hooks: smp_tdm keeps its pin's room.
-    pins=(0x0, 0xc76, 0xcd8, 0x2870, 0x2956, 0x36e4, 0x4576, 0x4864, 0x49ba, 0x4e34, 0x4f24, 0x5218, 0x547c, 0x567e,
-          0x597a, 0x59f2, 0x5b84, 0x5c70, 0x5ef4, 0x608c, 0x642c, 0x662c, 0x670e, 0x676c, 0x67e4, 0x6832, 0x684a,
+    pins=(0x0, 0xc76, 0xc96, 0xcd8, 0x2870, 0x2956, 0x36cc, 0x36e4, 0x4526, 0x4576, 0x4864, 0x49ba, 0x4e34, 0x4f00, 0x4f10, 0x4f24,
+          0x5218, 0x547c, 0x567e, 0x597a, 0x59d6, 0x59f2, 0x5b84, 0x5c70, 0x5ef4, 0x608c, 0x642c, 0x662c, 0x670e, 0x676c, 0x67e4, 0x6832, 0x684a,
           0x68a0, 0x68ca, 0x6a56, 0x6b34, 0x6be0, 0x6cd8, 0x6d22, 0x6dba, 0x7080, 0x70d2, 0x728a, 0x74ea, 0x753c, 0x7542, 0x762e, 0x765c, 0x76ba,
-          0x774e, 0x7812, 0x78b2, 0x7a16, 0x7a22, 0x7abc, 0x7bd8, 0x7c24, 0x7c46, 0x7cf0, 0x7d40),
+          0x774e, 0x7812, 0x78b2, 0x7a16, 0x7a22, 0x7abc, 0x7bd8, 0x7c24, 0x7c46, 0x7cd4, 0x7cf0, 0x7d40),
     rodata=("*_matrix_matrix.o(.rodata .rodata.*)", "*_modulation_hooks.o(.rodata .rodata.*)",
             "*_modulation_cascade.o(.rodata .rodata.*)"),
     data=("*_matrix_matrix.o(.data .data.*)", "*_modulation_hooks.o(.data .data.*)",
@@ -279,7 +293,7 @@ LINK_ENTRIES = ["rc_batch", "rc_batched", "rc_native", "pf_ui", "pf_refused", "p
                  "slc_pop", "slc_poll", "slc_stock_asked", "slc_fails", "slc_linked", "smp_norm_state",
                  "smp_pl_quiesce", "smp_analysis_slot", "smp_slot_frames", "wr_draws", "smp_pos_in", "smp_playhead",
                  # v0.40: folders inside folders (lib.c, smp_page.c)
-                 "smp_lib_fpar", "smp_fb_titletext", "smp_fb_delete",
+                 "smp_fb_titletext", "smp_fb_delete",
                  # 2.0 lamps (lamps.c; gate: link16 lamps)
                  "smp_lamps_build", "smp_lamps_noroom", "smp_lamps_lib", "smp_lamps_key", "smp_lamps_units", "smp_lamps_ngen", "smp_lamps_n",
                  "smp_lamps_desc", "smp_lamps_ndesc",          # (2.0 stage 3 item 3) the insert descriptions taken
@@ -288,6 +302,7 @@ LINK_ENTRIES = ["rc_batch", "rc_batched", "rc_native", "pf_ui", "pf_refused", "p
                  "lou_period", "lou_poll", "lou_in", "lou_st", "lou_done", "lou_live", "lou_loading", "lou_why",
                  "lou_inuse", "lou_refd", "lou_pages", "lou_req", "lou_req_n", "lou_seq", "lou_reqs", "lou_full",
                  "lou_type_refused", "u_key", "note_new", "lc_msg_end",   # (2026-12-19) POOL FULL on the machine's page, and its box
+                 "lou_dead_told", "smp_lamps_reread", "smp_lamps_lib_bad",   # (issue 10)
                  "lou_notes",
                  # (2026-12-16) the preset list's preview wanted (lou.c "The preset preview"; gate: pvlamp)
                  "lou_pv_type", "lou_pv_wants", "lou_new",
@@ -386,6 +401,7 @@ WISH_ENTRIES = ["wish_memcpy_stub", "wish_voice_copy", "wish_voice_type", "wish_
                 # REMOVE FIRMWARE (csrc/sampler/eraseall.c)
                 "mt_slotchk_load_hook", "mt_ro_wp_hook", "mt_slotchk_poll", "mt_ro_bits", "mt_sc_state", "mt_sc_slot",
                 "mt_sc_why", "mt_sc_checks", "mt_sc_asks", "mt_sc_yes", "mt_sc_no", "mt_sc_loads", "mt_sc_skips",
+                "mk2_type", "mk2_opened", "mk2_poll", "mk2_ro", "mk2_converted", "set_mk2", "mk2_found", "mk2_said", "dm_first",  # 2026-12-26 (csrc/wishes/mk2.c)
                 "mt_ro_refusals", "mt_sc_line", "wish_mt_desc", "smp_er_mode", "smp_er_slot", "smp_er_start_mode", "smp_er_all_n", "smp_er_forget", "smp_er_booted",
                 "smp_er_req_slot", "smp_er_pick", "smp_er_fw"]   # knob notches (csrc/knobs)                      # DEP the attenuverter (csrc/matrix/atten.c)
 # the preset browser's ENGINE filter (csrc/presets, dnfw.waverider.engfilt): its hooks and the state the checks read
@@ -442,7 +458,8 @@ USBFS_ENTRIES = ["usbfs_speed_hook", "usbfs_speed", "usbfs_setup", "usbfs_entry"
                  "usbfs_out_tok", "usbfs_out_slot", "usbfs_out_len", "usbfs_fb_value", "usbfs_fb_tok", "usbfs_fb_len", "usbfs_out_rd", "usbfs_note",      # stage 2: the audio path
                  "usbfs_mode_hook", "usbfs_ob_left",    # a host sync's hold ends with mode 6 (2026-12-18)
                  "usbfs_hand_hook", "usbfs_hand", "usbcue_hands", "usbcue_on", "usbcue_chosen", "usbcue_choose",   # USB CUE (2026-12-05)
-                 "usbcue4", "usbcue_out4", "usbfs_silent"]                                              # ... its 4 channels
+                 "usbcue4", "usbcue_out4", "usbfs_silent",
+                 "xf_request_hook", "xf_request", "xf_on", "xf_entry", "xf_state", "xf_err", "xf_main", "xf_work", "xf_rx"]   # USB TRANSFER (2026-12-25)                                              # ... its 4 channels
 # live control (csrc/livectl, docs/design/live-control/live-control.md): the sequencer's two hooks, the requests, the state the checks read
 LC_ENTRIES = ["lc_tick", "lc_start", "lc_note", "lc_poll", "lc_ins", "lc_isr", "lc_mout", "lc_built", "lc_due",
               "lc_rt_isr", "lc_rt_mout", "lc_rt_rdy", "lc_rt_seen", "lc_rt_posts", "lc_rt_late", "lc_rt_age_max",
@@ -454,7 +471,7 @@ LC_ENTRIES = ["lc_tick", "lc_start", "lc_note", "lc_poll", "lc_ins", "lc_isr", "
               "lc_seq_poll", "lc_qdone", "lc_qrefused", "lc_ptnv",
               "jk_menu_hook", "jk_row", "jk_yes", "jk_pop", "jk_poll", "jk_draw", "jk_visible", "jk_yield", "jk_push",
               "jk_off", "jk_open", "jk_reason", "jk_have", "jk_drawn", "jk_pages", "jk_keys", "jk_klost", "jk_rows",
-              "jk_opens", "lk_pop", "slk_poll", "lk_push", "lk_led", "lk_on", "lk_pend", "lk_id", "lk_acked", "lk_reqs",
+              "jk_opens", "jk_built", "jk_rebuilds", "lk_pop", "slk_poll", "lk_push", "lk_led", "lk_on", "lk_pend", "lk_id", "lk_acked", "lk_reqs",
               "lk_pushes", "lk_claims", "lk_says", "lk_ms", "lc_push",
               # the USB black box (csrc/livectl/usbbox.c, docs/research/coldfire/usb-stall.md)
               "ubx_rx", "ubx_sample", "ubx_send_ok", "ubx_req", "ubx_view", "ubx_draw", "ubx_draws", "ubx_rx_n",
@@ -553,7 +570,7 @@ def page_defines() -> dict:
     from . import lou as _lou                    # 2.0 load on use (csrc/sampler/lou.c): the request page, its answer
     assert SM.POOL_DDR % _ld.PAD_ALIGN == 0      # (lamps.c pads each record from its offset in the pool)
     for name in ("AREA", "REQ_MAGIC", "SEED", "LOAD", "UNLOAD", "SLOTS", "OPS_MAX", "HDR_WORDS", "PLACE_ALIGN",
-                 "SPAN_ALIGN", "REQ_OFF", "INS_KEY", "W_INUSE", "LAMP_SLOTS", "TAB_SLOT"):
+                 "SPAN_ALIGN", "REQ_OFF", "INS_KEY", "W_INUSE", "LAMP_SLOTS", "TAB_SLOT", "ALIAS", "ALIAS_KEY"):
         defines["LOU_" + name] = hex(getattr(_lou, name)) + "u"
     defines["LOU_TAB_LO"], defines["LOU_TAB_HI"] = (hex(v) + "u" for v in _lou.TAB)     # (csrc/sampler/lou_tab.h)
     _blk = _lou.blocks()                         # the pool's blocks in L2 (DM byte addresses), as many as it has
@@ -579,8 +596,8 @@ def page_defines() -> dict:
     from . import lamp as _lamp                  # the base's lamp ABI version (lamp_abi.json), in LAMPS STATUS
     defines["LD_ABI"] = hex(_lamp.abi()[0] << 16 | _lamp.abi()[1]) + "u"
     from . import abi1 as _abi1, abirec as _abr, imports as _im, sites as _st   # (ABI 1.0) lamps.c abi_resolve's tables
-    _imp, _ext, _ncode, _sites = _abr.build_tables()
-    defines["LD_NIMPORTS"], defines["LD_NCODE"], defines["LD_NSITES"] = str(len(_imp)), str(_ncode), str(len(_sites))
+    _imp, _ext, _sites = _abr.build_tables()
+    defines["LD_NIMPORTS"], defines["LD_NSITES"] = str(len(_imp)), str(len(_sites))
     defines["LD_IMPORTS"] = "{" + ", ".join(f"{v:#x}u" for v in _imp) + "}"
     defines["LD_IMPORT_EXT"] = "{" + ", ".join(f"{v:#x}u" for v in _ext) + "}"
     defines["LD_SITES"] = "{" + ", ".join(f"{a:#x}u" for a, _n in _sites) + "}"      # (two arrays: the V4e has no
@@ -607,7 +624,8 @@ def page_defines() -> dict:
     defines["INS_DESC_BYTES"] = hex(_lds.BYTES) + "u"
     from ..engines.machines import FIXED_LAMP_TYPES as _ftypes   # the types kept for lamps' machines (TRX-SD, RIFT's, MACHINEDRUM):
     from . import syngenie as _sg                # (2.0 stage 4) and the wishes lamp's engines' (presence descriptions)
-    _kept = {*_ftypes, *_sg.TYPES}               # another is refused
+    from ..sampler import dt2lamp as _dt2        # (2.1) and the dt2 lamp's one, ONESHOT's type (the type alias)
+    _kept = {*_ftypes, *_sg.TYPES, *((_dt2.KEY_TYPE,) if _dt2.on() else ())}   # another is refused
     defines["MACH_GENIE_HI"] = hex(sum(1 << (t - 32) for t in _kept if t >= 32)) + "u"
     defines["MACH_GENIE_LO"] = hex(sum(1 << t for t in _kept if t < 32)) + "u"
     _recs3 = _lds.MACHINE_RECORDS                # (10.9 #6) the records a class 3 knob may name (lamps.c desc3_bad)
@@ -655,8 +673,14 @@ def page_defines() -> dict:
         defines["DN2_LFO_HALFRATE"] = 1           # half the voices' LFOs a frame (cascade.c lh_args): an option
     if PG.route8_on():
         defines["DN2_ROUTE8"] = 1                 # the route tables in 8 bytes a route (matrix.c): an option
+    from ..perc import guard as _guard
+    if _guard.guard_off():
+        defines["DN2_GUARD_OFF"] = 1             # a measuring build: every voice limit off, VOICE BUDGET too (load.c)
     if PG.route_probe_on():
         defines["DN2_ROUTE_PROBE"] = 1            # mx_probe before mx_eval (matrix.c, hooks.S): a test build's
+    defines["STEREO"] = int(PG.stereo_on())       # stereo samples (csrc/sampler/frame.h): the tree's switch (dnfw.switches)
+    if PG.stereo_on():
+        defines["MT_IDS_STEREO"] = 1              # their identities (the kit's ids.c, from the kit that knows it)
     # where stock reads the parameter records and the LFOs' live state: every one of our C sources reads them
     # through these (2026-11-29: LFO4, which moved both behind DN2_LFO4, was removed)
     defines.update({k: f"{v:#x}u" for k, v in PG.stock_bases().items()})

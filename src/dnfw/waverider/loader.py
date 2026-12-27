@@ -42,6 +42,7 @@ import struct
 
 from . import syngenie as SG
 from . import mdgenie as MG
+from ..sampler import dt2lamp as DT
 
 ENABLED = True
 UNITS = ("TRX-SD",)                         # M1: the machines built a second time as units (voice.ALL names)
@@ -328,7 +329,10 @@ def all_units() -> tuple[str, ...]:
     """every unit this build makes, in place order: the machine units (UNITS), the genies called through a host's
     genie table (TABLE_UNITS: the insert genies, the A2 models, FILTER 2), (2.0 stage 4) the wishes lamp's engines
     (dnfw.waverider.syngenie), RIFT's (RIFT_UNITS), then (2.0 stage 4) MACHINEDRUM's two (dnfw.waverider.mdgenie)"""
-    return UNITS + TABLE_UNITS + SG.UNITS + RIFT_UNITS + (MG.UNITS if MG.ENABLED else ())
+    return UNITS + TABLE_UNITS + SG.UNITS + RIFT_UNITS + (MG.UNITS if MG.ENABLED else ()) + DT2_UNITS
+
+
+DT2_UNITS = (DT.UNIT,) if DT.ENABLED else ()   # (2.1) the sample engines' unit (dnfw.sampler.dt2lamp), placed last
 
 
 def check_names() -> None:
@@ -368,8 +372,14 @@ def is_rift(k: int) -> bool:
 
 
 def is_md(k: int) -> bool:
-    """(2.0 stage 4) unit k is one of MACHINEDRUM's (mdgenie.UNITS), placed last"""
-    return k >= len(UNITS) + len(TABLE_UNITS) + len(SG.UNITS) + len(RIFT_UNITS)
+    """(2.0 stage 4) unit k is one of MACHINEDRUM's (mdgenie.UNITS), before the sample engines'"""
+    lo = len(UNITS) + len(TABLE_UNITS) + len(SG.UNITS) + len(RIFT_UNITS)
+    return lo <= k < lo + (len(MG.UNITS) if MG.ENABLED else 0)
+
+
+def is_dt2(k: int) -> bool:
+    """(2.1) unit k is the sample engines' (dnfw.sampler.dt2lamp), placed last"""
+    return bool(DT2_UNITS) and k == len(all_units()) - 1
 
 
 def unit_steps(k: int) -> tuple[str, ...]:
@@ -385,6 +395,8 @@ def unit_steps(k: int) -> tuple[str, ...]:
         return tuple(st for st in STEPS if mach in V.syn_owned(st))
     if is_rift(k):
         return (RIFT_STEP,)
+    if is_dt2(k):
+        return (DT.STEP,)
     return MG.STEPS[name] if is_md(k) else STEPS
 
 
@@ -495,7 +507,22 @@ def _base_sws() -> dict[str, int]:
     sws = {"perc": dsp.PERC_SW, **{h: host_sw(h) for h in HOSTS}, **{n: sw for n, (_a, _s, sw) in dsp.PERC_SPANS.items()}}
     if RIFT_UNITS:
         sws["rift"] = dsp.RIFT_SW
+    if DT2_UNITS:                               # (2.1) the sample engines' site
+        sws["smp"] = dsp.SMP_SW
     return sws
+
+
+def dt2_built() -> bool:
+    """smp.asm on disk has the sample engines' site: false only in a first generation after the dt2 lamp came in (PERC's
+    generator, which builds ldr2's ranges, runs before smp.asm's; the gate's "DSP objects current" fails until a second
+    run gives the same objects, as for MACHINEDRUM's stubs: _stubs_built)"""
+    return f"{DT.SITE}.:" in (SHARC / "smp.asm").read_text(encoding="utf-8")
+
+
+def dt2_site_sw() -> int:
+    """(2.1) the sw of the sample engines' site in smp.asm (dnfw.sampler.dt2lamp SITE: a 48-bit JUMP)"""
+    from . import dsp
+    return _label_sw("smp", dsp.SMP_SW)[DT.SITE]
 
 
 _STUB = re.compile(r"^(wr_pk_md_genie_(render|trig|host|init)_\d+)\.:")
@@ -572,9 +599,12 @@ def table_ranges() -> list[tuple[int, int]]:
             sw, n = gtab_sw(host)
             lo, hi = l2_dm(sw), l2_dm(sw + 3 * n)
             out.append((lo & ~3, (hi + 3) & ~3))
-    if RIFT_UNITS:                                              # (RIFT) the walk's genie table, last
+    if RIFT_UNITS:                                              # (RIFT) the walk's genie table
         sw, n = rift_gtab_sw()
         lo, hi = l2_dm(sw), l2_dm(sw + 3 * n)
+        out.append((lo & ~3, (hi + 3) & ~3))
+    if DT2_UNITS and dt2_built():                               # (2.1) the sample engines' site, last
+        lo, hi = l2_dm(dt2_site_sw()), l2_dm(dt2_site_sw() + 3)
         out.append((lo & ~3, (hi + 3) & ~3))
     return out
 
@@ -583,7 +613,7 @@ def ins_range_at() -> int:
     """the insert pass's genie table's index in table_ranges(): the last range, or with RIFT's units the one before the
     walk's table"""
     assert INS_UNITS
-    return len(table_ranges()) - 1 - (1 if RIFT_UNITS else 0)
+    return len(table_ranges()) - 1 - (1 if RIFT_UNITS else 0) - (1 if DT2_UNITS else 0)
 
 
 def rift_gtab_sw() -> tuple[int, int]:
@@ -633,6 +663,8 @@ def unit_entries(k: int) -> dict[str, int]:
         return {step: labs[ins_entry_label(name, step)] for step in ins_steps(name)}
     if is_rift(k):                                              # (RIFT) its entry: wr_rift_u_<slug>
         return {RIFT_STEP: labs[f"wr_rift_u_{slug(name)}"]}
+    if is_dt2(k):                                               # (2.1) the voice's entry
+        return {DT.STEP: labs[DT.ENTRY]}
     out = {}
     for step in unit_steps(k):
         hit = [sw for lab, sw in labs.items() if re.fullmatch(rf"wr_pk_u_{slug(name)}_{step}_\d+", lab)]
@@ -676,6 +708,8 @@ def _sites(k: int) -> list[tuple[str, int, int]]:
     if is_rift(k):                                              # (RIFT) its type's entry in the walk's table
         labs = _label_sw("rift", dsp.RIFT_SW)
         return [(RIFT_STEP, labs[f"wr_rift_gt_{RIFT_TYPE[all_units()[k]]}"], "rift")]
+    if is_dt2(k):                                               # (2.1) the voice's site in smp.asm
+        return [(DT.STEP, dt2_site_sw(), "smp")]
     if is_syn(k):                                               # (2.0 stage 4) an engine's own entries
         mach = [M.NAME for M in V.ALL].index(SG.machine(all_units()[k]))
         return [(step, table_entries()[step][0] + 3 * mach, table_entries()[step][1]) for step in unit_steps(k)]
@@ -722,7 +756,7 @@ def patches(k: int) -> list[tuple[int, int, int]]:
     elif is_md(k) and all_units()[k] == MG.RENDER:              # (2.0 stage 4) MD-R, last: type 5 to PERC's slot
         assert dsp.lookup16()[4 + 4 * MG.TYPE:8 + 4 * MG.TYPE] == struct.pack("<I", dsp.MIDI_ENGINE_SLOT)
         out.append((lookup_dm(MG.TYPE), 0, LOOKUP_ON))
-    elif not is_insert(k) and not is_rift(k) and not is_md(k):  # (item 7) last: its type to PERC's slot
+    elif not is_insert(k) and not is_rift(k) and not is_md(k) and not is_dt2(k):  # (item 7) last: its type to PERC's slot
         t = MACHINE_GENIES[all_units()[k]]
         assert t in dsp.RESERVED_TYPES and dsp.lookup16()[4 + 4 * t:8 + 4 * t] == struct.pack("<I", dsp.MIDI_ENGINE_SLOT)
         out.append((lookup_dm(t), 0, LOOKUP_ON))
@@ -748,6 +782,8 @@ def genie_id(k: int) -> int:
         return lou.genie_word(lou.MACH_ID + SG.ENGINES[SG.machine(all_units()[k])])
     if is_md(k):                                # (2.0 stage 4) MACHINEDRUM: one genie, MD-E part 0, MD-R part 1
         return lou.genie_word(lou.MACH_ID + MG.TYPE, MG.part(all_units()[k]))
+    if is_dt2(k):                               # (2.1) the sample engines: ONESHOT's type (9-13 and 17 count as 8)
+        return lou.genie_word(lou.MACH_ID + DT.KEY_TYPE)
     return lou.genie_word(lou.MACH_ID + MACHINE_GENIES[UNITS[k]])
 
 
@@ -944,16 +980,19 @@ def preload_units() -> list[int]:
     lamp's engines (syngenie.UNITS order, largest first), then MACHINEDRUM's, MD-E before MD-R (its patches end with type
     5's lookup word)"""
     md = [unit_index(n) for n in MG.UNITS] if MG.ENABLED else []     # part order: MD-E, MD-R
-    return [len(UNITS) + i for i in range(len(TABLE_UNITS))] + [unit_index(n) for n in SG.UNITS] + md
+    return ([len(UNITS) + i for i in range(len(TABLE_UNITS))] + [unit_index(n) for n in SG.UNITS] + md
+            + [unit_index(n) for n in DT2_UNITS])
 
 
-def preloaded(stream: bytes) -> bytes:
+def preloaded(stream: bytes, unpatched: tuple[str, ...] = ()) -> bytes:
     """the SHARC runner's image with every insert genie and (2.0 stage 4) every engine of the wishes lamp as load on use
     leaves them LIVE (the lamps installed, every genie in use): each unit's code relocated to its place in L2's pool
     (dnfw.waverider.lou: the planner's first-fit, in preload_units order) and its patches applied (the genie table, the
     engines' dispatch entries and lookup words); for the runner only (it decodes code from its loaded image:
     scripts/sharc_loader_step.py runs the loader itself). The base keeps no built-in copy of an insert genie or an engine,
-    so the steps that play one run on this image. No genie runs from DDR (the User, 2026-12-14)"""
+    so the steps that play one run on this image. No genie runs from DDR (the User, 2026-12-14).
+    (2.1) UNPATCHED: units placed as the others but with none of their patches applied, as with their lamp not in (the
+    runner's smplamp step: DT2's site keeps the stub, the sample voices silent; every other place stays where it is)"""
     from ..image import bootstream as BS
     from . import reloc
     if not (ENABLED and preload_units()):
@@ -966,6 +1005,8 @@ def preloaded(stream: bytes) -> bytes:
         assert out is not None, all_units()[k]
         n, npat = unit_record(k)[3], unit_record(k)[4]
         extra += BS.block(place, out[4 * UNIT_HDR:4 * (UNIT_HDR + n)])
+        if all_units()[k] in unpatched:
+            continue
         for j in range(npat):
             addr, mask, value = struct.unpack_from("<3I", out, 4 * (UNIT_HDR + n + 3 * j))
             words[addr] = (words.get(addr, base_word(addr)) & mask) | value
@@ -1004,6 +1045,9 @@ def preloaded_sw(span: str, sw: int) -> int:
     return sw - ddr_sw(unit_place(k)) + 0xB80000 + (preload_places()[k] - 0x20000000) // 2
 
 
+RUNNER_SPILL = (0x20089000, 0x20098200)     # between FILTER 2's code and the floor (dsp.L2_LOW): the SHARC runner's images only
+
+
 def preload_places() -> dict[int, int]:
     """unit k -> its L2 place in preloaded(), in preload_units order (the order its patches are applied): the planner's
     first-fit (lou.fit) over an empty pool, the largest unit first. (The 2.0 + effects merge, 2026-12-17: the insert,
@@ -1015,9 +1059,13 @@ def preload_places() -> dict[int, int]:
     ks = preload_units()
     spans = {k: lou.span(unit_record(k)[3]) for k in ks}
     taken = [(p, p + a.total()) for k in ks for p, a in zip(preload_areas()[k], unit_areas(k)[0])]
+    # (2026-12-24) with the voice chain in the build the pool is 17 KB smaller: all 34 at once, which only this image holds, go on
+    # into the reserve above stock's image. The DN2 lends stock's tables' room (lou.TAB) then; it never places a unit there
+    from . import dsp
+    blocks = [*lou.blocks(), RUNNER_SPILL] if dsp.CHAIN_ROOM else lou.blocks()
     at: dict[int, int] = {}
     for k in sorted(ks, key=lambda u: -spans[u]):
-        p = lou.fit(taken, spans[k], lou.blocks())
+        p = lou.fit(taken, spans[k], blocks)
         assert p is not None, f"the preloaded genies do not fit the pool together: {all_units()[k]} ({spans[k]} B)"
         taken.append((p, p + spans[k]))
         at[k] = p

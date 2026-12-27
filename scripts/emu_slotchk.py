@@ -37,9 +37,11 @@ import pathlib
 import random
 import struct
 import sys
+import zipfile
 import zlib
 
 HERE = pathlib.Path(__file__).resolve().parent
+ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "src"))
 
@@ -54,6 +56,8 @@ MT_TYPES, TYPES_AT = 3, 52                                  # mtdata.h: why it a
 UNDECLARED = 45                                             # RIFT's block, but no engine's: no build declares it
 STAMP0 = 0x4D8002                                               # MT_STAMP_SLOT(0)
 MT_PART0, MT_PART = 0x4D8000, 0x4000
+ACTIVE_SLOT = 0x405CE899                                        # the live project's slot, a signed byte
+FRAMES_AT, TUNE_AT = 0x4058F8D4, 0x6E0400                       # stock's frame counter; csrc/sampler/tune.c TN_AT
 DEVICE = 0xA00000                                               # the ceiling at 0x800000 (emu_erase's link devices)
 
 failures: list[str] = []
@@ -71,6 +75,23 @@ def ident(number, version, brand, name):
     p = [int(x) for x in version.split(".")] + [0, 0, 0]
     v = p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3]
     return struct.pack(">HHI", number, 0, v) + brand.encode().ljust(16, b"\0") + name.encode().ljust(16, b"\0")
+
+
+def made_line(last):
+    """the question's line for the identity LAST (40 bytes: version at 4, name at 24), as mt_slot_line writes it (the
+    kit's slotchk.c): "MADE WITH " + the name, cut to what leaves room for " " + the version, in stock's 21 a line.
+    The version drops its third number when it is 0 ("2.0"), so 2.0.1 cuts WISHES to WISHE (2026-12-24, 2.0.1's gate:
+    a test that wanted "MADE WITH WISHES" held only for versions such as 2.0)"""
+    v = struct.unpack(">I", last[4:8])[0]
+    ver = f"{v >> 24}.{v >> 16 & 0xFF}" + (f".{v >> 8 & 0xFF}" if v >> 8 & 0xFF else "")
+    room, head = 21, "MADE WITH "
+    name_room = room - len(head) - len(ver) - 1 if room - len(head) > len(ver) + 1 else 0
+    name = "".join(chr(c - 32) if 0x61 <= c <= 0x7A else (chr(c) if 0x20 <= c < 0x7F else "?")
+                   for c in last[24:40].split(b"\0")[0][:min(16, name_room)])
+    line = head + name
+    if len(line) < room:
+        line += " "
+    return (line + ver)[:room]
 
 
 def ksec(last, types=(0, 1)):
@@ -174,17 +195,17 @@ def lamp_songs(machine, panel, disk, lay, wishes, load, began, i32):
         ok, why, line = asked(n)
         check(f"a project of this build with lamps' machines (types {types}): it loads, nothing asked", ok and not why and began[-1][0] == n,
               f"began {ok}, why {why}, line {line!r}")
-    made = "MADE WITH " + wishes[24:40].split(b"\0")[0].decode().upper()
+    made = made_line(wishes)
     ok, why, line = asked(10)
-    check(f"a project with type {UNDECLARED}, which no build declares: asked", not ok and why == MT_TYPES and line.startswith(made),
-          f"began {ok}, why {why}, line {line!r}")
+    check(f"a project with type {UNDECLARED}, which no build declares: asked", not ok and why == MT_TYPES and line == made,
+          f"began {ok}, why {why}, line {line!r}, wanted {made!r}")
     at = lay["wish_mt_desc"]
     now = undeclare(machine, at, lamps)
     changed = bytes(machine.read(at, len(now))) != now
     ok, why, line = asked(11)
     machine.write(at, now)
     check("the same RIFT project on a build that does not declare its machines (as 1.1.1): asked",
-          changed and not ok and why == MT_TYPES and line.startswith(made), f"began {ok}, why {why}, line {line!r}")
+          changed and not ok and why == MT_TYPES and line == made, f"began {ok}, why {why}, line {line!r}, wanted {made!r}")
 
 
 def run_load(a, lay):
@@ -290,6 +311,144 @@ def run_load(a, lay):
         lamp_songs(machine, panel, disk, lay, wishes, load, began, i32)
     report["screens"] = {"question": shot, "after": panel.screen("slotchk_after")}
     check("no fault", len(E.faults(machine)) == f0, str(len(E.faults(machine)) - f0))
+
+
+KIT, KIT_TRACK, KIT_STRIDE, LIVE_TYPE = 0x800052A0, 52, 1163, 0xDE
+SOUND_LOAD, SOUND_SAVE, STORED_BYTES, STORED_TYPE = 0x400DD34E, 0x400DD80A, 359, 244
+SLOT_TUNE, SLOT_ENGN, VALUES = 38, 29, 0x14                 # our TUNE's and ENGN's words in a live sound (csrc/wishes/mk2.c)
+INS_RECORD = 0x5FF000                                       # csrc/inserts/store.c: slot n's two copies
+
+
+def run_mk2(a, lay):
+    """dn2mk2's project (2026-12-26, csrc/wishes/mk2.c): a slot nobody stamped with a track on one of its machines is read-only
+    and stock's window asks to save it as a new project, at the LOAD; ours, stock's and an old Wishes' are not; stock's own
+    sound loader turns its Monomachine machines into MONOMACHINE"""
+    from emulib.panel import YES, Panel
+    disk = E.Disk(DEVICE)
+    for n, nm in ((12, b"MK2"), (13, b"OURS"), (14, b"STOCK"), (15, b"OLDWISH"), (16, b"MK2LIST"), (17, b"RESAVED")):
+        disk.put(slot_sector(n), head(nm))
+    image = (pathlib.Path(a.build) / "section_3_MAIN_OS.bin").read_bytes()
+    at = image.find(b"MTFW\x00\x01")
+    k = ksec(image[at + 8:at + 48])
+    disk.put(STAMP0 + 13, stamp(k, zlib.crc32(head(b"OURS"))))
+    disk.put(STAMP0 + 17, stamp(k, 1))                          # stamped, saved since by a firmware that does not stamp
+    disk.put(INS_RECORD + 2 * 15, struct.pack(">I", 0x444E3249).ljust(512, b"\0"))
+    machine, _st = E.harness(a, disk)
+    watch_exceptions(machine)
+    panel = Panel(machine, png_dir=a.png_dir or "out/slotchk")
+    u32 = lambda n: struct.unpack(">I", machine.read(lay[n], 4))[0]          # noqa: E731
+    f0 = len(E.faults(machine))
+    panel.settle(20_000_000)
+    kit = machine.long(KIT)
+
+    def sound(t):
+        return kit + KIT_TRACK + KIT_STRIDE * t
+
+    kept = [machine.read(sound(t) + LIVE_TYPE, 1) for t in range(16)]
+    marks = []                                                  # (faults so far after each check)
+
+    def on_tracks(types):
+        for t in range(16):
+            machine.write(sound(t) + LIVE_TYPE, bytes([types[t] if t < len(types) else 0]))
+
+    def opened(slot, types, boot=0, before=None):
+        """slot's LOAD (BOOT: power-on) has ended with TYPES on its first tracks (BEFORE: the last kit's, still there at that
+        moment) -> (found, windows opened, its bit in the read-only set)"""
+        on_tracks(types if before is None else before)
+        n, said = u32("mk2_found"), u32("mk2_said")
+        E.guest_call(machine, lay["mk2_opened"], slot, boot)
+        on_tracks(types)
+        machine.write(FRAMES_AT, struct.pack(">I", machine.long(FRAMES_AT) + 1600))     # a second later
+        panel.settle(6_000_000)
+        ro = struct.unpack(">5I", machine.read(lay["mt_ro_bits"], 20))
+        marks.append((slot, len(E.faults(machine)) - f0))
+        return u32("mk2_found") - n, u32("mk2_said") - said, ro[slot >> 5] >> (slot & 31) & 1
+
+    for slot, types, what in ((13, (6, 5, 17), "ours, stamped"), (14, (0, 1, 2, 3, 4), "stock's, unstamped, stock's machines"),
+                              (15, (5, 17), "a Wishes' older than the stamps (its inserts' record)")):
+        got = opened(slot, types)
+        check(f"dn2mk2: slot {slot}, {what}: nothing said, not read-only", got == (0, 0, 0) and QUESTION_CLASS not in views(machine), str(got))
+    got = opened(14, (0, 1), before=(6, 17))
+    check("dn2mk2: the last project's machines, still there as the LOAD ends, tell nothing", got == (0, 0, 0), str(got))
+    shot = None
+    for slot, types, what in ((12, (0, 5), "unstamped, a track on PERC"), (17, (0, 6), "stamped once, its stamp not tied to it any more")):
+        got = opened(slot, types)
+        v = views(machine)
+        shot = panel.screen(f"mk2_window_{slot}")
+        check(f"dn2mk2: slot {slot}, {what}: read-only, stock's window up at the LOAD", got == (1, 1, 1) and v[-1:] == [QUESTION_CLASS],
+              f"{got}, views {[hex(x) for x in v]}, png {shot}")
+        panel.tap(YES, after=8_000_000)
+        panel.settle(6_000_000)
+        check(f"dn2mk2: slot {slot}: YES closes the window, once", QUESTION_CLASS not in views(machine) and u32("mk2_said") == (1 if slot == 12 else 2))
+    fs = E.guest_call(machine, MMCFS)
+    wp = [E.guest_call(machine, WP, fs, n) & 0xFF for n in (12, 14)]
+    check("dn2mk2: stock's isWriteProtected: 1 for the project's slot, 0 for stock's", wp == [1, 0], str(wp))
+    got = opened(17, (0,))
+    check("dn2mk2: slot 17 loaded again: the window again", got[1:] == (1, 1) and views(machine)[-1:] == [QUESTION_CLASS], str(got))
+    panel.tap(YES, after=8_000_000)
+    machine.write(lay["mt_ro_bits"], bytes(20))                 # a power cycle: the session's set is empty
+    got = opened(17, (0,), boot=1)
+    check("dn2mk2: after a power cycle the open project is read-only again, and the window says so", got == (1, 1, 1), str(got))
+    panel.tap(YES, after=8_000_000)
+    ro = struct.unpack(">I", machine.read(lay["mt_ro_bits"], 4))[0]
+    machine.write(lay["mt_ro_bits"], struct.pack(">I", ro | 1 << 12))
+    # the tuning's record of a read-only slot: an edit is not written there
+    mark = len(disk.log)
+    machine.write(lay["tn_owner"], struct.pack(">i", 12))
+    E.guest_call(machine, lay["tn_set"], 1, 0, 1)
+    machine.write(FRAMES_AT, struct.pack(">I", machine.long(FRAMES_AT) + 9000))
+    panel.settle(8_000_000)
+    wrote = [x[1] for x in disk.log[mark:] if x[0] == "W" and TUNE_AT + 24 <= x[1] < TUNE_AT + 26]
+    check("dn2mk2: an edited tuning is not written over the project's own", not wrote, str(wrote[:4]))
+    # stock's sound loader: a stored sound's machine byte made each of dn2mk2's
+    buf = machine.alloc(1024)
+    src = machine.alloc(1024)
+    from dnfw.perc.program import MONO_THRESHOLDS
+
+    def words(t):
+        return tuple(struct.unpack(">H", machine.read(sound(t) + VALUES + 2 * n, 2))[0] for n in (SLOT_ENGN, SLOT_TUNE))
+
+    # the sounds dn2mk2 v1.16 saved itself, on a project of ours (a preset on its own is converted too)
+    E.guest_call(machine, lay["mk2_opened"], 13, 0)
+    for name, raw in json.loads((ROOT / "test/data/mk2/sounds.json").read_text())["sounds"].items():
+        base = bytes.fromhex(raw)
+        theirs, engine = base[STORED_TYPE], {6: 0, 7: 1, 14: 2, 15: 3, 16: 4}[base[STORED_TYPE]]
+        machine.write(buf, base)
+        E.guest_call(machine, SOUND_LOAD, sound(1), buf)
+        engn, tune = words(1)
+        got = machine.read(sound(1) + LIVE_TYPE, 1)[0], sum(engn >> 8 >= v for v in MONO_THRESHOLDS)
+        want = (base[44 + 2 * SLOT_ENGN] * 127 + 50) // 100 << 8
+        check(f"dn2mk2: stock's loader: {name} (type {theirs}) is MONOMACHINE on engine {engine}, its stored sound as it was",
+              got == (6, engine) and tune == want and machine.read(buf, STORED_BYTES) == base, f"{got}, ENGN {engn:#x}, TUNE {tune:#x}")
+        if theirs == 6:                                         # saved as ours with TUNE all the way down, loaded again
+            machine.write(sound(1) + VALUES + 2 * SLOT_TUNE, bytes(2))
+            E.guest_call(machine, SOUND_SAVE, src, sound(1), 0)
+            E.guest_call(machine, SOUND_LOAD, sound(2), src)
+            check(f"dn2mk2: {name} converted, TUNE turned to 0, saved and loaded: as it was", words(2) == (engn, 0), str(words(2)))
+    # ours: the shipped DDRW preset with TUNE all the way down
+    from dnfw.wishes import pst
+    with zipfile.ZipFile(ROOT / "presets/MNM/MNM 08 DDRW PAD.dn2pst") as z:
+        ours = bytearray(pst.body_of(z.read(next(n for n in z.namelist() if n not in ("manifest.json", pst.ENTRY))))[pst.PREFIX:])
+    ours[44 + 2 * SLOT_TUNE:46 + 2 * SLOT_TUNE] = bytes(2)
+    ours[4:8] = struct.pack(">I", 3)                           # (the file's 2: stock makes it 3 before this loader)
+    for slot, how in ((13, "a project of ours"), (17, "a dn2mk2 project")):
+        E.guest_call(machine, lay["mk2_opened"], slot, 0)
+        machine.write(buf, bytes(ours))
+        E.guest_call(machine, SOUND_LOAD, sound(1), buf)
+        check(f"dn2mk2: in {how} our DDRW with TUNE at 0 stays DDRW", words(1) == (0x3200, 0), str([hex(x) for x in words(1)]))
+    opened(17, (0, 0, 6))
+    panel.tap(YES, after=8_000_000)
+    slot = struct.unpack(">b", machine.read(ACTIVE_SLOT, 1))[0]
+    machine.write(ACTIVE_SLOT, bytes([20]))                     # SAVE AS into slot 20
+    panel.settle(6_000_000)
+    bits = struct.unpack(">4I", machine.read(lay["set_mk2"], 16))
+    check("dn2mk2: saved as another project, that slot is known to come from dn2mk2, and is not read-only",
+          bits[0] >> 20 & 1 == 1 and not machine.read(lay["mt_ro_bits"], 4)[1] & 0x10, f"{bits[0]:#x}")
+    machine.write(ACTIVE_SLOT, struct.pack(">b", slot))
+    for t in range(16):
+        machine.write(sound(t) + LIVE_TYPE, kept[t])
+    report.setdefault("screens", {})["mk2"] = shot
+    check("dn2mk2: no fault", len(E.faults(machine)) == f0, f"{E.faults(machine)[f0:][:4]}, after each LOAD {marks}")
 
 
 def spans_resolved(dev):
@@ -450,7 +609,7 @@ def main() -> int:
     p = argparse.ArgumentParser()
     p.add_argument("--build", required=True)
     p.add_argument("--snapshot", required=True)
-    p.add_argument("--scenario", choices=("load", "erase", "all"), default="all")
+    p.add_argument("--scenario", choices=("load", "erase", "mk2", "all"), default="all")
     p.add_argument("--json", default=None)
     p.add_argument("--png-dir", default=None)
     p.add_argument("--layout", default=str(HERE.parent / "src/dnfw/mods/waverider_code.json"))
@@ -463,6 +622,8 @@ def main() -> int:
         run_load(a, lay)
     if a.scenario in ("erase", "all"):
         run_erase(a, lay)
+    if a.scenario in ("mk2", "all") and "mk2_opened" in lay:    # (Wishes' own; stage 1 has none)
+        run_mk2(a, lay)
     report["failures"] = failures
     report["ok"] = not failures
     if a.json:

@@ -462,50 +462,129 @@ def knee(p: Prog, d: int, e: int) -> None:
 
 
 def sample(p: Prog, L) -> None:
-    """One sample at I4 (ref.Hat.sample). Clobbers R0-R15, I1, I12."""
+    """One sample at I4 (ref.Hat.sample). Clobbers R0-R15, I12."""
     metal(p)
     _after_metal(p, L)
 
 
+# 2026-12-25 (v16-b, 16 voices): the metal and the noise of the whole half before its samples (metal_pass: the hats'
+# and the cymbal's), each sample's x and noise side by side in the render scratch, read back through I1 by the sample
+# (metal). The squares in SIMD (a pair() region: squares 0, 1, 4 on PEx, 2, 3, 5 on PEy; the phases and the
+# increments in registers for the half, not loaded and stored each sample), each lane's part of the sum (s0 + s1 +
+# s4, s2 + s3 + s5) and of the ring (s0 s1, s2 s3) there; then the metal, the noise and x as before. Every square is
+# +-1, so every partial sum is a small integer, exact: the sum's bits are the original order's; the ring's adds are in
+# the original order. The same values, bit for bit.
+SQ_ROW, XN_ROW = 63, 160                       # L.XB + 4 x: the lanes' parts (6 words a sample), the noise and x (2)
+# (words 61, 62 and 159 take a loop's first store of the sample before it; 159..164 the PEy phases: all free here,
+# the type's constants row (L.XB 0..63, dmath.kt_loop) is written after)
+assert SQ_ROW + 6 * 16 == XN_ROW - 1 and XN_ROW + 32 <= 192
+LANES = ((0, 1, 4), (2, 3, 5))                 # PEx's squares, PEy's
+
+
 def metal(p: Prog) -> None:
-    """F8 = x (T_X too), the metal and the noise (the hats' and the cymbal's: one copy, a leaf, stage 4); F9 = the
-    noise's own sample. Clobbers R0-R14, I12."""
-    p.call("dr_metal", lambda: _metal_body(p))
-
-
-def _metal_body(p: Prog) -> None:
-    # the six squares: phase += inc (wrapping), +1 under the duty's word, -1 above (F0..F5)
-    p.iconst(6, R.HAT_T & 0xFFFFFFFF)
-    p.iconst(7, SIGN_BIT)
-    for i in range(6):
-        ld(p, 8, S_PH[i])
-        ld(p, 9, D_INC[i])
-        p.iop(8, 8, "+", 9)
-        sv(p, S_PH[i], 8)
-        p.iconst(i, ONE_BITS)
-        p.comp_iop_if(8, 6, "GE", i, i, "-", 7)
-    # metal: their mean, toward the ring-modulated pairs' by RING
-    p.fop(10, 0, "+", 1)
-    for i in range(2, 6):
-        p.fop(10, 10, "+", i)
-    p.fop(11, 0, "*", 1)
-    p.fop(13, 2, "*", 3)
-    p.fop(11, 11, "+", 13)
-    p.fop(13, 4, "*", 5)
-    p.fop(11, 11, "+", 13)
-    # x = (the squares' sum KA + the pairs' sum KB) + noise NOIS
-    ld(p, 13, D_KA)
-    p.fop(10, 10, "*", 13)
-    ld(p, 13, D_KB)
-    p.fop(11, 11, "*", 13)
-    p.fop(10, 10, "+", 11)
-    sv(p, T_Y, 10)
-    M.noise(p, 9, S_RNG)
-    ld(p, 11, D_MIX)
-    p.fop(11, 9, "*", 11)
-    ld(p, 10, T_Y)
-    p.fop(8, 10, "+", 11)
+    """F8 = x (T_X too), F9 = the noise's own sample: the sample's from metal_pass's row (I1 on)."""
+    p.ldpost(9, 1)
+    p.ldpost(8, 1)
     sv(p, T_X, 8)
+
+
+def metal_pass(p: Prog, L) -> None:
+    """The half's metal (metal_pass's note above; the hats' and the cymbal's: one copy, a leaf); then I1 at the first
+    sample's x. Clobbers R0-R15, I1, I2, I12."""
+    p.call("dr_metal", lambda: _metal_body(p, L))
+    p.iconst(0, L.XB + 4 * XN_ROW)
+    p.seti(1, 0)
+
+
+def _squares(p: Prog, L) -> None:
+    """The six squares through the half (ref: phase += inc, wrapping; +1 under the duty's word, -1 above), LANES; per
+    sample the lanes' ring parts (words 0, 1), last squares (2, 3) and sums (4, 5) of the row at SQ_ROW (each sum
+    stored with the next sample's first instruction); the phases kept. Clobbers R0-R15, I2."""
+    for lane in (1, 0):                          # PEy's first
+        for r, k in enumerate(LANES[lane]):
+            ld(p, 8 + r, S_PH[k])
+            ld(p, r, D_INC[k])
+        if lane:
+            p.dup(0, 1, 2, 8, 9, 10)
+    p.iconst(3, R.HAT_T & 0xFFFFFFFF)
+    p.iconst(4, SIGN_BIT)
+    p.iconst(5, ONE_BITS)
+    p.iconst(13, 16)
+    p.dup(3, 4, 5, 13)
+    p.iconst(12, L.XB + 4 * SQ_ROW)
+    p.seti(2, 12)
+
+    def body():
+        def one():
+            for r in range(3):
+                p.iop(8 + r, 8 + r, "+", r)
+                if r == 0:
+                    p.sti(-2, 2, 14)             # the sample before's sum
+            for r, q in enumerate((6, 7, 11)):
+                p.ipass(q, 5)
+                p.comp_iop_if(8 + r, 3, "GE", q, q, "-", 4)
+            p.fop(12, 6, "*", 7)                 # the ring's part
+            p.sti(2, 2, 11)                      # the last square
+            p.fop(14, 6, "+", 7)
+            p.stpost(2, 12, step=6)
+            p.fop(14, 14, "+", 11)               # the sum's part
+        p.loop_hw(None, one, cnt=13)
+        p.sti(-2, 2, 14)                         # the last sample's sum
+        for r in range(3):
+            p.sti(2 * r, 2, 8 + r)               # the phases (I2 at the row's end: PEx's, PEy's side by side)
+    p.pair(body, keep=(0, 1, 2, 3, 4, 5, 8, 9, 10, 13))
+    for r in range(3):
+        sv(p, S_PH[LANES[0][r]], 8 + r)
+        p.ldi(12, 2 * r + 1, 2)
+        sv(p, S_PH[LANES[1][r]], 12)
+
+
+def _metal_body(p: Prog, L) -> None:
+    _squares(p, L)
+    # each sample's metal (their mean toward the ring-modulated pairs' by RING), its noise (dmath.noise, its state in
+    # R14), x; each x stored with the next sample's first instruction
+    ld(p, 6, D_KA)
+    ld(p, 7, D_KB)
+    ld(p, 14, S_RNG)
+    p.iconst(12, 1664525)
+    p.iconst(13, 1013904223)
+    p.iconst(15, -31)
+    p.iconst(0, L.XB + 4 * SQ_ROW)
+    p.seti(2, 0)
+    p.iconst(0, L.XB + 4 * XN_ROW)
+    p.seti(1, 0)
+    p.iconst(8, p.ioff(3, 4 * (MK.S0 + D_MIX)))
+    p.geti(0, 3)
+    p.iop(8, 8, "+", 0)
+    p.seti(0, 8)                                 # NOIS's mix word
+    p.iconst(5, 16)
+    p.ldpost(0, 2)                               # the first sample's ring parts (each sample loads the next's)
+    p.ldpost(1, 2)
+
+    def one():
+        p.par(("ssi", 14, 14, 12), ("ld", 2, 2))  # (the last squares)
+        p.iop(14, 14, "+", 13)
+        p.ldpost(3, 2)
+        p.float_(9, 14, 15)                      # the noise
+        p.ldpost(4, 2)                           # (the sums' parts)
+        p.fop(10, 0, "+", 1)
+        p.ldpost(5, 2)
+        p.par(("op", 2, 2, "*", 3), ("ldk", 3, 0, 0))   # (F3: MIX)
+        p.fop(10, 10, "+", 2)                    # the ring
+        p.sti(-1, 1, 11)                         # the sample before's x
+        p.fop(10, 10, "*", 7)                    # x KB
+        p.fop(11, 4, "+", 5)                     # the sum
+        p.fop(11, 11, "*", 6)                    # x KA
+        p.stpost(1, 9, step=2)                   # the noise
+        p.fop(8, 11, "+", 10)                    # the metal (T_Y's)
+        p.ldpost(0, 2)                           # (the next sample's)
+        p.par(("op", 3, 9, "*", 3), ("ld", 1, 2))
+        p.fop(11, 8, "+", 3)                     # x
+    p.loop_hw(None, one, cnt=5)
+    p.sti(-1, 1, 11)                             # the last x
+    sv(p, S_RNG, 14)
+    sv(p, T_Y, 8)                                # (the last sample's, as before)
+    sv(p, T_X, 11)
 
 
 def _after_metal(p: Prog, L) -> None:

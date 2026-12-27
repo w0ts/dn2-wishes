@@ -40,5 +40,6 @@ def test_every_block_is_entered_from_the_first_blocks_i7(monkeypatch):
     r = _Runner(0x2FFFB8)
     for _ in range(500):                       # well past the old halt at ~351 blocks
         r = m4.unpack_call(r, b"\0" * 8)
-    assert {c["I6"] for c in r.calls} == {0x2FFFB8}
-    assert {c["I7"] for c in r.calls} == {0x2FFFB8 - 16}
+    first = 0x2FFFB8 - m4.STACK_LOW            # (2026-12-24: the harness's stack starts lower, below the reader's L1 tables)
+    assert {c["I6"] for c in r.calls} == {first}
+    assert {c["I7"] for c in r.calls} == {first - 16}

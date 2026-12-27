@@ -13,32 +13,32 @@ wr_in_u_harm_run.:
       R0 = DM(0x2e383c);
       R1 = 0x40800000;                  // 4.0
       F0 = F0 * F1;
-      I12 = 0x803813;                        // return address - 1: wr_in_ret_89. - 1
-      JUMP 0xbd5ede;                         // -> wr_in_abi_exp2.
-.GLOBAL wr_in_ret_89.;
-wr_in_ret_89.:
+      I12 = 0x803813;                        // return address - 1: wr_in_ret_95. - 1
+      JUMP 0xbd5f07;                         // -> wr_in_abi_exp2.
+.GLOBAL wr_in_ret_95.;
+wr_in_ret_95.:
       R1 = -0x423e9e8a;                 // -0.09442417323589325
       F0 = F0 * F1;
-      I12 = 0x80381d;                        // return address - 1: wr_in_ret_90. - 1
-      JUMP 0xbd5ede;                         // -> wr_in_abi_exp2.
-.GLOBAL wr_in_ret_90.;
-wr_in_ret_90.:
+      I12 = 0x80381d;                        // return address - 1: wr_in_ret_96. - 1
+      JUMP 0xbd5f07;                         // -> wr_in_abi_exp2.
+.GLOBAL wr_in_ret_96.;
+wr_in_ret_96.:
       R1 = 0x3f800000;                  // 1.0
       F0 = F1 - F0;
       DM(0x2e3870) = R0;
       R0 = DM(0x2e3844);
       R1 = 0x40aa4d3c;                  // 5.321928024291992
       F0 = F0 * F1;
-      I12 = 0x803832;                        // return address - 1: wr_in_ret_91. - 1
-      JUMP 0xbd5ede;                         // -> wr_in_abi_exp2.
-.GLOBAL wr_in_ret_91.;
-wr_in_ret_91.:
+      I12 = 0x803832;                        // return address - 1: wr_in_ret_97. - 1
+      JUMP 0xbd5f07;                         // -> wr_in_abi_exp2.
+.GLOBAL wr_in_ret_97.;
+wr_in_ret_97.:
       R1 = -0x4297f173;                 // -0.05665450170636177
       F0 = F0 * F1;
-      I12 = 0x80383c;                        // return address - 1: wr_in_ret_92. - 1
-      JUMP 0xbd5ede;                         // -> wr_in_abi_exp2.
-.GLOBAL wr_in_ret_92.;
-wr_in_ret_92.:
+      I12 = 0x80383c;                        // return address - 1: wr_in_ret_98. - 1
+      JUMP 0xbd5f07;                         // -> wr_in_abi_exp2.
+.GLOBAL wr_in_ret_98.;
+wr_in_ret_98.:
       R1 = 0x3f800000;                  // 1.0
       F0 = F1 - F0;
       DM(0x2e3874) = R0;
@@ -50,17 +50,17 @@ wr_in_ret_92.:
       DM(0x2e38ec) = R0;
       R0 = DM(0x2e384c);
       COMP(F0, F1);
-      IF LE JUMP 0x803861;                   // -> wr_in_else_93.
+      IF LE JUMP 0x803861;                   // -> wr_in_else_99.
       R0 = 0x3f800000;                  // 1.0
       DM(0x2e38ec) = R0;
-.GLOBAL wr_in_else_93.;
-wr_in_else_93.:
+.GLOBAL wr_in_else_99.;
+wr_in_else_99.:
       R0 = DM(0x2e3848);
       DM(0x2e38f0) = R0;
-      I12 = 0x80386c;                        // return address - 1: wr_in_ret_94. - 1
-      JUMP 0xbd5eea;                         // -> wr_in_abi_ins_auto_pre.
-.GLOBAL wr_in_ret_94.;
-wr_in_ret_94.:
+      I12 = 0x80386c;                        // return address - 1: wr_in_ret_100. - 1
+      JUMP 0xbd5f13;                         // -> wr_in_abi_ins_auto_pre.
+.GLOBAL wr_in_ret_100.;
+wr_in_ret_100.:
       R4 = DM(0x2e382c);
       I0 = R4;
       R4 = 0x2e39e8;
@@ -73,8 +73,7 @@ wr_in_ret_94.:
       R0 = DM(0x2e385c);
       R2 = 0x0;
       R11 = 0x10;
-.GLOBAL wr_in_loop_95.;
-wr_in_loop_95.:
+      LCNTR = R11, DO wr_in_hwend_101. UNTIL LCE;
       R7 = DM(0, I0);
       F4 = ABS F7;
       R2 = MAX(R2, R4), R12 = DM(0, I2);
@@ -145,23 +144,23 @@ wr_in_loop_95.:
       F6 = F1 * F1;
       F5 = F1 + F5;
       F8 = F8 + F6, DM(I0, M6) = F5;
+.GLOBAL wr_in_hwend_101.;
+wr_in_hwend_101.:
       F9 = F9 + F14;
-      R11 = R11 - 1;
-      IF NE JUMP 0x80388c;                   // -> wr_in_loop_95.
       DM(0x2e3850) = R15;
       DM(0x2e3854) = R13;
       DM(0x2e3858) = R3;
       DM(0x2e385c) = R0;
       R12 = 0x40800000;
       COMP(R2, R12);
-      IF LE JUMP 0x80394c;                   // -> wr_in_else_96.
+      IF LE JUMP 0x80397a;                   // -> wr_in_else_102.
       DM(0x2de0f8) = R12;
-.GLOBAL wr_in_else_96.;
-wr_in_else_96.:
-      I12 = 0x803951;                        // return address - 1: wr_in_ret_97. - 1
-      JUMP 0xbd5eed;                         // -> wr_in_abi_ins_auto_post.
-.GLOBAL wr_in_ret_97.;
-wr_in_ret_97.:
+.GLOBAL wr_in_else_102.;
+wr_in_else_102.:
+      I12 = 0x80397f;                        // return address - 1: wr_in_ret_103. - 1
+      JUMP 0xbd5f16;                         // -> wr_in_abi_ins_auto_post.
+.GLOBAL wr_in_ret_103.;
+wr_in_ret_103.:
       R12 = DM(0x2e3930);
       I12 = R12;
       JUMP (M14, I12);                  // back to the genie step's caller

@@ -24,6 +24,7 @@
  */
 #define SLIDE_C
 #include "wr_gen.h"
+#include "../sampler/detents.h"
 
 typedef unsigned int u32;
 typedef unsigned short u16;
@@ -793,20 +794,7 @@ void sl_screen(int phase, int covered)
  * pause of 2 s, starts the count again; a fast turn's item carries several detents and counts
  * them all. SLD is a switch (the turn's direction sets it) and keeps one detent */
 #define SL_CHOICE_DETENTS 4
-static int slk_acc __attribute__((section(".data"))) = 0;
-static u32 slk_at __attribute__((section(".data"))) = 0;
-
-static int sl_choice_step(int delta)            /* -> the choices to move */
-{
-    u32 now = *(volatile u32 *)0x4058F8D4u;     /* the 1.5 kHz ticks */
-    if (now - slk_at > 3000u || (slk_acc > 0 && delta < 0) || (slk_acc < 0 && delta > 0))
-        slk_acc = 0;
-    slk_at = now;
-    slk_acc += delta;
-    int n = slk_acc / SL_CHOICE_DETENTS;        /* (toward 0: the remainder kept) */
-    slk_acc -= n * SL_CHOICE_DETENTS;
-    return n;
-}
+static struct detents slk_count __attribute__((section(".data"))) = {0, 0, 0};
 
 /* an encoder turned (smp_ui_pop): E or F while the page is up -> 1, taken */
 int sl_knob(u32 index, int delta)
@@ -825,7 +813,7 @@ int sl_knob(u32 index, int delta)
     if (!k)
         v = delta > 0 ? 1 : 0;
     else {
-        int step = sl_choice_step(delta);       /* v0.41: four detents a choice */
+        int step = smp_detents(&slk_count, delta, 0, SL_CHOICE_DETENTS);       /* v0.41: four detents a choice */
         if (!step)
             return 1;
         /* v0.66: the choices NXT, 1/8 .. 64 (NXT first, the value with no lock) */
@@ -871,9 +859,7 @@ int sl_knob_push(u32 index)
  * set: a step held (in GRID RECORDING, as for any p-lock), knob H steps its REC lock
  * through OFF, REC 1, REC 2, four detents a choice; every held step gets it, as SLD/SLEN.
  * Any track: the lock lives on the held step of the active track, whatever its machine. */
-static int srk_acc D = 0;
-static u32 srk_at D = 0;
-static u32 srk_key D = 0xFFFFFFFFu;             /* the held step the count is for */
+static struct detents srk_count D = {0, 0, 0xFFFFFFFFu};        /* its key: the held step the count is for */
 u8 *sl_rec_table D;                             /* the table the last REC turn wrote (for the checks) */
 
 int sl_rec_held(u32 *val)                       /* a step held -> 1, *VAL its REC (0xffff none) */
@@ -916,14 +902,7 @@ int sl_rec_knob(int delta)                      /* -> 1: a step is held and H wa
     struct held h;
     if (!held(&h))
         return 0;
-    u32 now = FRAMES, key = h.track << 8 | h.first;
-    if (key != srk_key || now - srk_at > 3000u || (srk_acc > 0 && delta < 0) || (srk_acc < 0 && delta > 0))
-        srk_acc = 0;                            /* (another step held: counted from nothing) */
-    srk_key = key;
-    srk_at = now;
-    srk_acc += delta;
-    int n = srk_acc / SL_CHOICE_DETENTS;
-    srk_acc -= n * SL_CHOICE_DETENTS;
+    int n = smp_detents(&srk_count, delta, h.track << 8 | h.first, SL_CHOICE_DETENTS);
     if (!n)
         return 1;
     u32 cur = sl_lock_get(h.table, h.track, h.first, 2);

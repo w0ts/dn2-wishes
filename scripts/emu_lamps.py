@@ -11,7 +11,8 @@ gate's `link16` step). csrc/sampler/lamps.c is held to dnfw.waverider.lamp, the 
   changed (CRC), one for another base, one that needs a lib, one linked at TRX-SD's place (item 4: placed first-fit
   elsewhere and moved there, in), junk, and (the
   gate's hostile lamps, plugins.md 9) one cut short, one whose unit lies past the pool, and one with TRX-SD's lamp's
-  id (refused: one id, one lamp in);
+  id (refused: one id, one lamp in; 2.0.1: it goes in under an id of its own and its first sector is then made the one
+  an older firmware left, TRX-SD's id and its header's CRC, as END now replaces a lamp of the same id);
 - LAMP ORDER (85) puts the second lamp first, in the index (one sector written); at the next power-on its genie wins
   the machine and TRX-SD's lamp loses it;
 - DELETE of that lamp, and the next power-on is the first one's again;
@@ -32,11 +33,19 @@ gate's `link16` step). csrc/sampler/lamps.c is held to dnfw.waverider.lamp, the 
 - (2026-12-12, the gate's hostile lamps) a +Drive read that fails (the driver's -1 for every read of TRX-SD's lamp):
   that lamp LS_READ, nothing of it taken and its id not held, every other lamp as lamp.py makes of the rest (the
   same-id lamp and the one over TRX-SD's place in now);
+- (issue 10) a lamp's second read, as the library is sent, refused once: read again, the library word for word lamp.py's; the
+  box LAMPS NOT LOADED when the DSP refused the library (reread, dead_box);
 - (2026-12-19) every lamp of ours at once (all_lamps): the seven lamps all in, word for word lamp.py's; then one lamp too
   many, read last and read first: exactly what has no room is refused, the others stay in, a refused genie's description
   too (it is in no list), and the box's text names it (NO ROOM: NAME).
+- (2.0.1, the User's choice: the newest lamp of an id replaces the older; lib.c w_lamp_replace) every lamp deleted, then
+  REPOLD, OTHER2 and REPNEW (REPOLD's id) sent: REPNEW's END deletes REPOLD exactly as DELETE (22) does (its 64 bytes
+  of the index sector zeroed, every other entry there as it was, one more index write), REPNEW and OTHER2 untouched;
+  at the next power-on one lamp of that id, REPNEW, in, the library and the states lamp.py's of OTHER2 and REPNEW;
+  (2.1, the User 2026-12-25) REPABI, an ABI lamp of REPOLD's id for another lamp ABI (2.0.0's 1.0 lamp beside 2.1's), sent
+  first, stays: only the same id AND the same lamp ABI word is replaced; at power-on it is skipped quietly (LS_OTHER);
 - (ABI 1.0, 2026-12-22) ABI lamps (scripts/emu_lamps_abi.py): TRX-SD's unit as an ABI lamp in, word for word lamp.py's;
-  a later minor, another major refused; an import past the list, of the other kind, on another import's field, a site
+  (2.1) an older minor, a later one, another major skipped (LS_OTHER); an import past the list, of the other kind, on another import's field, a site
   past its table, a version 2 unit in an ABI lamp: that unit refused; keyed lamps (format 1, and 2 with the key) in.
 (The DSP's side is scripts/sharc_loader_step.py's.)
 """
@@ -181,6 +190,7 @@ def all_lamps(cx: dict, sx, send, power_on, same, filler, room: int, out: dict, 
         and [s[1] for s in st] == [L.STATE_TEXT[L.LS_OK]] * (len(ours) + n_fill) + [L.STATE_TEXT[L.LS_PART]]
         and out["too_many_last"]["text"] == "NO ROOM: FILLER")
     checks.update(box_and_profiler(cx, sx, out))
+    checks.update(dead_box(cx, out))
     for k in ks:                                         # the seven after it: the library's end goes to RIFT's second lamp
         sx(85, struct.pack("<HI", k, 1))
     po = power_on("one too many, first")
@@ -197,6 +207,51 @@ def all_lamps(cx: dict, sx, send, power_on, same, filler, room: int, out: dict, 
         and out["too_many_first"]["text"].startswith("NO ROOM: " + names[0]))
     for k in ks_fill:                                    # FILL01.. out again: the +Drive as the scenarios after this one knew it
         sx(22, struct.pack("<H", k))                     # (our seven and FILLER; lou's power-on waits 6,000 periods)
+    return checks
+
+
+LIB_INDEX, PER_SECTOR = 0x700001, 8              # lib.c LIB_INDEX (LIB_SECTOR + 1), 512 / LIB_ENTRY (entries below 2,048)
+
+
+def replace_lamp(cx: dict, sx, send, power_on, same, lamp, rec, free: int, out: dict, L) -> dict[str, bool]:
+    """(2.0.1) the newest lamp of an id replaces the older at its END (the docstring's 2.0.1 item); (2.1) one of its id for
+    another lamp ABI stays"""
+    import emu_lamps_abi
+    disk, checks = cx["disk"], {}
+    for c in power_on("before replace")["status"]:
+        sx(22, struct.pack("<H", c["k"]))
+    abi_other = emu_lamps_abi.other_abi_lamp("REPLACE", "REPABI")
+    k_abi = send("REPABI", L.FMT, len(abi_other), 0, abi_other)
+    old = lamp("REPOLD", rec(232, free + 0x220, [1, 2]), lid="REPLACE")
+    other = lamp("OTHER2", rec(233, free + 0x240, [3]), lid="OTHER2")
+    new = lamp("REPNEW", rec(234, free + 0x260, [4, 5, 6]), lid="REPLACE")
+    k_old, k_other = send("REPOLD", L.FMT, len(old), 0, old), send("OTHER2", L.FMT, len(other), 0, other)
+    sector = (LIB_INDEX + k_old // PER_SECTOR) if k_old is not None else None
+    before = disk.get(sector, bytes(512)) if sector is not None else b""
+    w0 = cx["io"]["writes"]
+    k_new = send("REPNEW", L.FMT, len(new), 0, new)
+    writes = cx["io"]["writes"] - w0
+    after = disk.get(sector, bytes(512)) if sector is not None else b""
+    data_writes = -(-len(new) // 0x10000)           # (lib.c w_flush: one write a 64 KB stage)
+    slots = range(PER_SECTOR)
+    o = 64 * (k_old % PER_SECTOR) if k_old is not None else 0
+    ok_sector = (k_old is not None and k_new is not None and after[o:o + 64] == bytes(64) and before[o:o + 64] != bytes(64)
+                 and all(after[64 * j:64 * j + 64] == before[64 * j:64 * j + 64] for j in slots
+                         if 64 * j != o and not (sector == LIB_INDEX + k_new // PER_SECTOR and j == k_new % PER_SECTOR)))
+    out["replace"] = {"k": [k_old, k_other, k_new], "sector": sector, "writes": writes, "data_writes": data_writes}
+    out["replace"]["k_abi"] = k_abi
+    checks["(2.0.1) REPNEW's END deletes REPOLD (its id) as DELETE does: its 64 bytes of the index sector zeroed, every "
+           "other entry there as it was (2.1: REPABI's, its id for another lamp ABI, too), one index write more than a "
+           "lamp's END"] = (ok_sector and k_other is not None and k_abi is not None and writes == data_writes + 2)
+    po = power_on("replace")
+    ok = same(po, [(abi_other, 0), (other, 0), (new, 0)], "power-on, the newer lamp of an id")
+    st = out["power-on, the newer lamp of an id"]["states"]
+    checks["(2.0.1) at the next power-on one lamp of that id, REPNEW, in; OTHER2 in; (2.1) REPABI kept and skipped "
+           "quietly (for another Wishes version); the library lamp.py's"] = (
+        ok and [(x[0], x[1]) for x in st] == [("REPABI", L.STATE_TEXT[L.LS_OTHER]), ("OTHER2", L.STATE_TEXT[L.LS_OK]),
+                                              ("REPNEW", L.STATE_TEXT[L.LS_OK])])
+    for c in po["status"]:
+        sx(22, struct.pack("<H", c["k"]))
     return checks
 
 
@@ -279,6 +334,67 @@ def read_fail(cx: dict, power_on, same, idx: list[tuple[bytes, int]], out: dict,
                 L.STATE_TEXT[L.LS_OK], L.STATE_TEXT[L.LS_PART]) for s in st)}
 
 
+def reread(cx: dict, power_on, same, idx: list[tuple[bytes, int]], out: dict) -> dict[str, bool]:
+    """(issue 10) the library's body is read from the files a second time as it is sent (lamps.c cache_lamp): the first read
+    into its ring refused once: read again, the library word for word lamp.py's; without the retry its bytes were zeros
+    and the DSP refused every lamp"""
+    uc, K, m = cx["uc"], cx["K"], cx["machine"]
+    from dnfw.sampler import machines as SM
+    from dnfw.waverider import lamp as L
+    lamp_buf = SM.TABLE_LOAD + SM.TABLE_RAM_MAX - 32 * 160 - L.FILE_MAX
+    heads = {s for s, d in cx["disk"].items() if d == idx[0][0][:512]}
+    state = {"left": 1, "fail": False, "refused": 0}
+
+    def at_read(uc_, address, size, user):
+        sec, n, b = struct.unpack(">3I", bytes(uc.mem_read(uc.reg_read(K.UC_M68K_REG_A7) + 4, 12)))
+        state["fail"] = state["left"] > 0 and b != lamp_buf and n >= 512 and any(sec <= s < sec + n // 512 for s in heads)
+
+    def at_rts(uc_, address, size, user):
+        if state["fail"]:
+            state.update(fail=False, left=0, refused=state["refused"] + 1)
+            uc.reg_write(K.UC_M68K_REG_D0, 0xFFFFFFFF)
+    before = cx["long"]("smp_lamps_reread")
+    bad = cx["long"]("smp_lamps_lib_bad")
+    hooks = [uc.hook_add(cx["UC_HOOK_CODE"], f, begin=a, end=a) for f, a in ((at_read, BLK_READ), (at_rts, BLK_READ + 2))]
+    m.flush()
+    try:
+        ok = same(power_on("reread"), idx, "power-on, a lamp's second read refused once")
+    finally:
+        for h in hooks:
+            uc.hook_del(h)
+        m.flush()
+    again, zeros = cx["long"]("smp_lamps_reread"), cx["long"]("smp_lamps_lib_bad")
+    out["reread"] = {"refused": state["refused"], "again": [before, again], "bad": [bad, zeros]}
+    return {"(issue 10) a lamp's second read refused once: read again, the library lamp.py's word for word, no zeros sent":
+            ok and state["refused"] == 1 and again > before and zeros == bad}
+
+
+def dead_box(cx: dict, out: dict) -> dict[str, bool]:
+    """(issue 10) lou.c's box when the DSP refused the library (ST 6): once, not while it loads (ST 1, 9) or serves (5), not
+    under a dialog. After box_and_profiler: a serving pass here takes the power-on's one NO ROOM box"""
+    uc, K, m, syms, call = cx["uc"], cx["K"], cx["machine"], cx["syms"], cx["call"]
+    shown: list[str] = []
+
+    def at_msg(uc_, address, size, user):
+        text = struct.unpack(">I", bytes(uc.mem_read(uc.reg_read(K.UC_M68K_REG_A7) + 4, 4)))[0]
+        shown.append(bytes(uc.mem_read(text, 24)).split(b"\0")[0].decode("ascii", "replace"))
+    was = {n: cx["long"](n) for n in ("smp_tables", "lou_st", "lou_dead_told")}
+    hook = uc.hook_add(cx["UC_HOOK_CODE"], at_msg, begin=syms["lc_msg_local"], end=syms["lc_msg_local"])
+    steps = []
+    m.write(syms["lou_dead_told"], struct.pack(">I", 0))
+    for tables, st, dialog in ((1, 6, 0), (2, 1, 0), (2, 5, 0), (2, 9, 0), (2, 6, 1), (2, 6, 0), (2, 6, 0)):
+        m.write(syms["smp_tables"], struct.pack(">I", tables))
+        m.write(syms["lou_st"], struct.pack(">I", st))
+        call("lou_poll", dialog)
+        steps.append(len(shown))
+    uc.hook_del(hook)
+    for n, v in was.items():
+        m.write(syms[n], struct.pack(">I", v))
+    out["dead_box"] = [steps, shown]
+    return {"(issue 10) the DSP refused the library: LAMPS NOT LOADED once, not while it loads or serves, not under a dialog":
+            steps == [0, 0, 0, 0, 0, 1, 1] and shown == ["LAMPS NOT LOADED"]}
+
+
 def machine_genie(cx: dict, out: dict) -> dict[str, bool]:
     """(2.0 stage 3 item 7) after a power-on with TRX-SD's description (csrc/msel/mgenie.c mg_ready): its place in the page
     tables (labels, knobs, page 1's defaults as dnfw.waverider.pages writes a machine's, its names), MACHINE SEL's name,
@@ -303,7 +419,8 @@ def machine_genie(cx: dict, out: dict) -> dict[str, bool]:
     from dnfw.waverider import syngenie as SG      # (2.0 stage 4) no wishes lamp here: our engines left the list
     from dnfw.waverider import mdgenie as MG       # (2.0 stage 4) nor the md lamp: type 5 left the list too
     want_list = [x for n, ts in CF.MACHINE_LAMPS
-                 for x in (*(y for y in ts if y not in SG.TYPES and not (MG.ENABLED and y == MG.TYPE)), *((t,) if n == CF.MD_LAMP else ()))]
+                 for x in (*(y for y in ts if y not in LDS.presence_types() and not (MG.ENABLED and y == MG.TYPE)),
+                           *((t,) if n == CF.MD_LAMP else ()))]   # (2.1: and the sample types, no dt2 lamp)
     j8 = len(PG.MNM_RECS)                       # MNM_J, a machine's controls: mnm_lo's length
     want_list += [WIDE_FIRST + k for k in range(long("smp_wide_n"))]     # (2026-12-18) OTHER (was LAMPS), the last lamp: wide_machines
     labels = [cstr(syms["mnm_labels"] + (PG.MNM_LABEL_CHARS + 1) * (j8 * mi + j), PG.MNM_LABEL_CHARS + 1) for j in range(8)]
@@ -615,8 +732,18 @@ def run(cx: dict) -> dict:
         sx(16)
         kick = bytes(rng.randrange(256) for _ in range(2 * 700))
         k_kick = send("KICK", 1, 700, 0x3F800000, kick)
-        ks = [send(nm, L.FMT, len(f), 0, f) for nm, f in files]
+        # (2.0.1) END deletes an older lamp of the same id (lib.c w_lamp_replace): SAMEID goes in under an id of its own,
+        # then its first sector is made the one an older firmware (2.0.0) left, TRX-SD's id and its header's CRC
+        same_own = lamp("SAMEID", rec(207, free + 0xE0, [9]), lid="SAMEID")
+        ks = [send(nm, L.FMT, len(f), 0, same_own if nm == "SAMEID" else f) for nm, f in files]
+        own_head = (same_own + bytes(512))[:512]
+        at_same = [sct for sct, d in disk.items() if d == own_head]
+        if len(at_same) == 1:
+            disk[at_same[0]] = (files[9][1] + bytes(512))[:512]
+        out["sameid_sector"] = at_same
         checks["the lamps go in through BEGIN / WRITE / END"] = k_kick is not None and None not in ks
+        checks["(2.0.1) SAMEID's first sector made an older firmware's: TRX-SD's id, its header's CRC"] = (
+            len(at_same) == 1 and files[9][0] == "SAMEID" and same_own[64:] == files[9][1][64:])
         _s, info = sx(16)
         n_samples = struct.unpack_from("<I", info, 8)[0] if len(info) >= 12 else -1
         _s, lst = sx(21, struct.pack("<H", 0))
@@ -679,10 +806,13 @@ def run(cx: dict) -> dict:
         # 5. the +Drive refuses TRX-SD's lamp's reads (the driver's -1, as a CMD18 error): LS_READ, the rest as lamp.py's
         idx = [(f, orders.get(j, 0)) for j, (_nm, f) in enumerate(files) if j != 1]
         checks.update(read_fail(cx, power_on, same, idx, out, L))
+        checks.update(reread(cx, power_on, same, idx, out))
         checks.update(tool_round(cx, sx, power_on, same, files, ks, k_kick, out))
         # 5b. (ABI 1.0, plugins.md 12) ABI lamps: imports and sites resolved, the hostile ones refused (emu_lamps_abi)
         import emu_lamps_abi
         checks.update(emu_lamps_abi.run(cx, sx, send, power_on, same, rec, base_key, out))
+        # 5c. (2.0.1) the newest lamp of an id replaces the older
+        checks.update(replace_lamp(cx, sx, send, power_on, same, lamp, rec, free, out, L))
         # 6. (2026-12-19) every lamp of ours at once, and one too many
         checks.update(all_lamps(cx, sx, send, power_on, same, lambda name, g, n: lamp(name, rec(g, 0, [9] * n)), room, out, L))
         out["checks"] = checks

@@ -7,10 +7,11 @@ rebuild 0x4009fbe0 once, with SETTINGS open, as its listener 0x4009ffa4 does). E
 captured (the pushes). Runs:
 
     --part menu          (build) the JANK row, the page, its keys, its pushes, its closings:
-                         - the rebuild adds JANK last (jk_rows 1), the cursor kept; DOWN walks PROJECT .. SYSTEM as stock's
-                           and once more onto JANK (index 8), the menu's last row;
-                         - YES opens the page (jk_open 1, reason 0); live control off: "JANK NOT CONNECTED", the arrows
-                           taken from stock (the menu's cursor still 8), NO closes it (reason 1) and the list is back;
+                         - protocol 23 (2026-12-22): the row only while a menu host is connected (LIVE ON's bit 6,
+                           LC_MENU). No host: the rebuild adds nothing (jk_rows 0), the walk is stock's, pixel for pixel;
+                           LIVE ON {1, 0x01}: still no row (no rebuild asked); LIVE ON {1, 0x41} with SETTINGS open: the
+                           menu's rebuild asked once at once (jk_rebuilds 1, jk_rows 1), the cursor kept, one more DOWN
+                           reaches JANK (index 8), the menu's last row;
                          - live control on: YES opens, an OPEN push (open 1, reason 0); a second on: "WAITING FOR JANK...",
                            OPEN pushed again; 62 JANK PAGE draws: the title and its rule, the selected line inverted
                            (no cursor), a line past column 126 cut, no title / no selection; bad pages refused (2),
@@ -28,9 +29,12 @@ captured (the pushes). Runs:
                            the SETTINGS list back, its cursor on JANK (the User 2026-12-01, "no should exit");
                          - every push's seq follows the last one's (47, 63, 64 share it);
                          - a page key closes the page (reason 1, pushed) and reaches stock (SETTINGS leaves the screen);
-                           62 CLOSE (reason 2); LIVE OFF while open: NOT CONNECTED (reason 3), LIVE ON: OPEN 1 / 3 pushed;
-                           the lease run out (FRAMES moved 10 s): NOT CONNECTED; the screen saver: closed (reason 4),
-                           the glass black, a key wakes it onto the SETTINGS list.
+                           62 CLOSE (reason 2); LIVE OFF while open: the page closed (reason 3, nothing pushed), the row
+                           gone at once (the cursor on SYSTEM, the list stock's pixel for pixel); LIVE ON {1, 0x41}: the row
+                           back, nothing pushed; the bit dropped (LIVE ON {1, 0x01}) while open: closed, OPEN (0, 3)
+                           pushed, the row gone; the lease run out (FRAMES moved 10 s) while open: closed, the row gone;
+                           SETTINGS closed while the host comes: the row added when it next opens; the screen saver:
+                           closed (reason 4), the glass black, a key wakes it onto the SETTINGS list.
     --part menu --stock  the stock image: the same SETTINGS walk (the rebuild asked the same way): the cursor indexes and
                          the rows' pixels (the scroll bar aside) must equal the build's for PROJECT .. SYSTEM.
     --part link          (build) LINK MODE, each row of its table run twice from the same state, link mode off (the
@@ -310,8 +314,9 @@ def menu_walk(r: Rig, fails: list, rep: dict) -> int:
     print(f"  rebuild: {rep['rebuild']}", flush=True)
     if cur1 != cur0 or r.c.faults():
         fails.append(f"the rebuild: {rep['rebuild']}")
-    if not r.a.stock and (rows0 != 0 or rep["rebuild"]["rows_after"] != 1):
-        fails.append(f"the JANK row: {rows0} before the rebuild (stock-built), {rep['rebuild']['rows_after']} after (1)")
+    if not r.a.stock and (rows0 != 0 or rep["rebuild"]["rows_after"] != 0 or r.b("jk_built") != 0):
+        fails.append(f"the JANK row with no host: {rows0} before the rebuild (stock-built), {rep['rebuild']['rows_after']} "
+                     f"after, built {r.b('jk_built')} (none: protocol 23, no menu host)")
     for _ in range(12):                                 # to the top
         r.tap(K_UP, 16)
     walk = []
@@ -322,10 +327,71 @@ def menu_walk(r: Rig, fails: list, rep: dict) -> int:
         r.tap(K_DOWN, 16)
     rep["walk"] = walk
     print(f"  walk: {[x[0] for x in walk]}", flush=True)
-    want = list(range(9)) + [8] if not r.a.stock else list(range(8)) + [7, 7]
+    want = list(range(8)) + [7, 7]                      # (protocol 23: no host, no JANK row: the build's walk is stock's)
     if [x[0] for x in walk] != want:
         fails.append(f"the walk's cursor {[x[0] for x in walk]}, not {want}")
     return menu
+
+
+def list_hash(r: Rig) -> str:
+    """the SETTINGS list's pixels, the scroll bar (x >= 120) aside (as menu_walk's)"""
+    return h(bytes(sorted(x * 64 + y for x, y in r.glass() if x < 120).__repr__(), "ascii"))
+
+
+def quiet(r: Rig, fs: int = 4500, cap: int = 30000) -> None:
+    """usbnote.c's notes (a live control change) come and go: run until the MESSAGE box has been down for FS frames"""
+    up = r.lay.get("lc_msg_up")
+    f0 = last = r.c.long(FRAMES)
+    while up:
+        r.run(10)
+        now = r.c.long(FRAMES)
+        if r.c.read(up, 1)[0]:
+            last = now
+        if now - last >= fs or now - f0 > cap:
+            break
+
+
+def row_state(r: Rig, menu: int) -> dict:
+    return {"built": r.b("jk_built"), "rows": r.w("jk_rows"), "rebuilds": r.w("jk_rebuilds"), "cursor": r.cursor(menu),
+            "settings": r.menu() == menu, "open": r.b("jk_open"), "reason": r.b("jk_reason")}
+
+
+def bottom(r: Rig, menu: int) -> int:
+    """DOWN to the menu's last row -> its index"""
+    for _ in range(10):
+        r.tap(K_DOWN, 16)
+    return r.cursor(menu)
+
+
+def host_cases(r: Rig, fails: list, rep: dict, menu: int) -> None:
+    """protocol 23: no row with a host without LC_MENU; with it, the row at once (SETTINGS open), the cursor kept"""
+    c = r.c
+    s, d = r.rx(44, bytes([1, 0x01]))
+    r.lease = c.long(FRAMES)
+    if s != 0 or d[0] != 24 or len(d) != 131 or d[1] != 0x01:
+        fails.append(f"LIVE ON {{1, 0x01}}: status {s}, protocol {d[:1].hex()} (24), byte 1 {d[1:2].hex()}, {len(d)} bytes (131)")
+    note_passed(r, fails, rep)                          # LAUNCHPAD, over the list
+    r.run(100)
+    a = row_state(r, menu)
+    a["bottom"] = bottom(r, menu)
+    rep["host01"] = a
+    print(f"  LIVE ON {{1, 0x01}}: {a}", flush=True)
+    if (a["built"], a["rows"], a["rebuilds"], a["bottom"], a["settings"]) != (0, 0, 0, 7, True):
+        fails.append(f"a host without LC_MENU (0x01): {a} (no row, no rebuild, the last row SYSTEM 7)")
+    s, d = r.rx(44, bytes([1, 0x41]))
+    r.lease = c.long(FRAMES)
+    r.c.periods(30)
+    b = row_state(r, menu)
+    if s != 0 or d[0] != 24 or d[1] != 0x41:
+        fails.append(f"LIVE ON {{1, 0x41}}: status {s}, {d[:2].hex()} (protocol 24, byte 1 0x41)")
+    quiet(r)
+    b["bottom"] = bottom(r, menu)
+    b["faults"] = len(c.faults())
+    rep["host41"] = b
+    print(f"  LIVE ON {{1, 0x41}}: {b}", flush=True)
+    if (b["built"], b["rows"], b["rebuilds"], b["cursor"], b["bottom"], b["settings"], b["faults"]) != (1, 1, 1, 7, 8, True, 0):
+        fails.append(f"a host with LC_MENU (0x41), SETTINGS open: {b} (the row at once by one rebuild, the cursor kept "
+                     f"on SYSTEM, then JANK the last row 8)")
 
 
 def menu_part(r: Rig, fails: list, rep: dict) -> None:
@@ -342,31 +408,8 @@ def menu_part(r: Rig, fails: list, rep: dict) -> None:
     menu = menu_walk(r, fails, rep)
     if not menu:
         return
-    # live control off: YES opens NOT CONNECTED; the arrows taken; NO closes
-    list_glass = r.glass()
-    r.pushes()
-    r.tap(K_YES, 30)
-    g = r.glass()
-    r.shot("lc9_notconnected")
-    rep["off"] = {"open": r.b("jk_open"), "reason": r.b("jk_reason"), "opens": r.w("jk_opens"),
-                  "text": [band(g, gy(39), gy(34)), band(g, gy(25), gy(20))], "else": len(g) - band(g, gy(39), gy(34))
-                  - band(g, gy(25), gy(20))}
-    r.tap(K_UP, 16)
-    r.tap(K_DOWN, 16)
-    rep["off"]["cursor"] = r.cursor(menu)
-    rep["off"]["pushes"] = len(r.pushes())
-    r.tap(K_NO, 30)
-    rep["off"]["closed"] = [r.b("jk_open"), r.b("jk_reason"), r.glass() == list_glass]
-    print(f"  live control off: {rep['off']}", flush=True)
-    o = rep["off"]
-    if (o["open"], o["reason"], o["opens"]) != (1, 0, 1) or min(o["text"]) < 20 or o["else"] or o["cursor"] != 8 \
-            or o["pushes"] or o["closed"] != [0, 1, True]:
-        fails.append(f"JANK with live control off: {o}")
-    # live control on
-    s, d = r.rx(44, bytes([1, 1]))
-    r.lease = c.long(FRAMES)
-    if s != 0 or d[0] != 24 or len(d) != 131:
-        fails.append(f"LIVE ON: status {s}, protocol {d[:1].hex()} (24), {len(d)} bytes (131)")
+    rep["list7"] = rep["walk"][7][1]                    # the list with no row, the cursor on SYSTEM (stock's)
+    host_cases(r, fails, rep, menu)
     for bad in (bytes([4, 255, 255, 0]), bytes([0, 255, 255, 8]), bytes([0, 255, 255, 1, 32]) + b"A" * 32,
                 bytes([0, 255, 255, 1, 1, 0x7F]), bytes([0, 255, 255, 1, 1, 0x1F]), bytes([0, 1, 255, 1, 1, 0x41]),
                 bytes([0, 255, 32, 1, 1, 0x41]), bytes([0, 255, 255, 1, 1, 0x41, 0x41]), bytes([0, 255, 255, 2, 1, 0x41]),
@@ -378,7 +421,6 @@ def menu_part(r: Rig, fails: list, rep: dict) -> None:
         s, _ = r.rx(cmd, b"")
         if s != 2:
             fails.append(f"request {cmd} (a push's number): status {s}, not 2")
-    note_passed(r, fails, rep)                          # LAUNCHPAD, over the list, before the page is opened
     r.pushes()
     r.tap(K_YES, 20)
     p = r.pushes()
@@ -499,38 +541,99 @@ def menu_part(r: Rig, fails: list, rep: dict) -> None:
     if s or rep["close"]["open"] or rep["close"]["reason"] != 2 or [(q[1], q[3][:2]) for q in p] != \
             [(PUSH_OPEN, bytes([1, 0])), (PUSH_OPEN, bytes([0, 2]))]:
         fails.append(f"62 CLOSE: {rep['close']}")
-    # LIVE OFF while open, then on again; then the lease run out
+    # LIVE OFF while open: closed (reason 3), nothing pushed, the row gone at once; LIVE ON {1, 0x41}: the row back
     r.tap(K_YES, 20)
     r.rx(62, bytes([0, 255, 255, 1, 4]) + b"MENU")
     r.c.periods(6)
     r.pushes()
+    rb = r.w("jk_rebuilds")
     r.rx(44, bytes([2]))
     r.run(30)
-    g = r.glass()
-    r.shot("lc9_lease_off")
-    lost = {"open": r.b("jk_open"), "reason": r.b("jk_reason"), "text": band(g, gy(39), gy(34)), "pushes": len(r.pushes())}
-    r.rx(44, bytes([1, 1]))
+    off = row_state(r, menu)
+    off["pushes"] = len(r.pushes())
+    quiet(r)
+    off["list"] = list_hash(r) == rep["list7"]
+    r.shot("lc9_host_off")
+    off["rebuilds"] -= rb
+    rep["host_off"] = off
+    print(f"  LIVE OFF while open: {off}", flush=True)
+    if (off["open"], off["reason"], off["pushes"], off["built"], off["rebuilds"], off["cursor"], off["settings"], off["list"]) \
+            != (0, 3, 0, 0, 1, 7, True, True):
+        fails.append(f"LIVE OFF while open: {off} (closed, reason 3, nothing pushed, the row gone, the cursor on SYSTEM, "
+                     f"the list stock's)")
+    r.rx(44, bytes([1, 0x41]))
     r.lease = c.long(FRAMES)
     r.run(30)
-    p = r.pushes()
-    lost["back"] = [bytes([q[1]]).hex() + q[3].hex() for q in p]
-    r.rx(62, bytes([0, 255, 255, 1, 4]) + b"BACK")
+    back = row_state(r, menu)
+    back["pushes"] = [bytes([q[1]]).hex() + q[3].hex() for q in r.pushes()]
+    back["rebuilds"] -= rb
+    quiet(r)
+    back["bottom"] = bottom(r, menu)
+    rep["host_back"] = back
+    print(f"  LIVE ON again: {back}", flush=True)
+    if (back["open"], back["built"], back["rebuilds"], back["bottom"]) != (0, 1, 2, 8) \
+            or any(x.startswith("c0") for x in back["pushes"]):
+        fails.append(f"LIVE ON {{1, 0x41}} again: {back} (the row back, the page closed, no OPEN push)")
+    # the bit dropped while open (LIVE ON {1, 0x01}): closed, OPEN (0, 3) pushed (live control still on), the row gone
+    r.tap(K_YES, 20)
+    r.rx(62, bytes([0, 255, 255, 1, 4]) + b"MENU")
     r.c.periods(6)
-    lost["have"] = r.b("jk_have")
+    r.pushes()
+    rb = r.w("jk_rebuilds")
+    r.rx(44, bytes([1, 0x01]))
+    r.lease = c.long(FRAMES)
+    r.run(30)
+    drop = row_state(r, menu)
+    drop["pushes"] = [bytes([q[1]]).hex() + q[3].hex() for q in r.pushes()]
+    drop["rebuilds"] -= rb
+    rep["host_drop"] = drop
+    print(f"  bit 6 dropped while open: {drop}", flush=True)
+    if (drop["open"], drop["reason"], drop["built"], drop["rebuilds"], drop["cursor"], drop["settings"]) != (0, 3, 0, 1, 7, True) \
+            or [x[:6] for x in drop["pushes"] if x.startswith("c0")] != ["c00003"]:
+        fails.append(f"LC_MENU dropped while open: {drop} (closed, OPEN (0, 3) pushed, the row gone)")
+    # the lease run out while open: closed, the row gone
+    r.rx(44, bytes([1, 0x41]))
+    r.lease = c.long(FRAMES)
+    r.run(30)
+    quiet(r)
+    bottom(r, menu)
+    r.tap(K_YES, 20)
+    r.rx(62, bytes([0, 255, 255, 1, 4]) + b"MENU")
+    r.c.periods(6)
+    r.pushes()
+    lease = {"was_open": r.b("jk_open")}
     c.put32(FRAMES, c.long(FRAMES) + 15001)             # ten seconds with no request: the lease runs out
     r.c.periods(8)
-    g = r.glass()
-    lost["expired"] = [r.c.read(r.lay["lc_on"], 1)[0], r.b("jk_open"), band(g, gy(39), gy(34))]
-    rep["lease"] = lost
-    print(f"  lease: {lost}", flush=True)
-    if (lost["open"], lost["reason"]) != (1, 3) or lost["text"] < 20 or lost["pushes"] or \
-            [x[:6] for x in lost["back"]] != ["c00103"] or lost["have"] != 1 or lost["expired"][:2] != [0, 1] \
-            or lost["expired"][2] < 20:
-        fails.append(f"live control lost while open: {lost}")
-    r.tap(K_NO, 20)                                     # nobody to ask: NO closes
-    # the screen saver closes it
-    r.rx(44, bytes([1, 1]))
+    lease.update(row_state(r, menu))
+    lease["lc_on"] = r.c.read(r.lay["lc_on"], 1)[0]
+    lease["pushes"] = len(r.pushes())
+    rep["lease"] = lease
+    print(f"  lease: {lease}", flush=True)
+    if (lease["was_open"], lease["lc_on"], lease["open"], lease["reason"], lease["built"], lease["cursor"], lease["pushes"]) \
+            != (1, 0, 0, 3, 0, 7, 0):
+        fails.append(f"the lease run out while open: {lease} (closed, reason 3, the row gone, nothing pushed)")
+    # SETTINGS closed while the host comes: no rebuild then; the row added when SETTINGS next opens
+    r.tap(K_NO, 30)
+    quiet(r)
+    gone = not r.menu()
+    rb = r.w("jk_rebuilds")
+    r.rx(44, bytes([1, 0x41]))
     r.lease = c.long(FRAMES)
+    r.run(60)
+    later = {"closed": gone, "rebuilds_closed": r.w("jk_rebuilds") - rb, "built_closed": r.b("jk_built")}
+    quiet(r)
+    menu = open_settings(r, fails)
+    if not menu:
+        return
+    later.update(row_state(r, menu))
+    later["rebuilds"] -= rb
+    later["bottom"] = bottom(r, menu)
+    rep["reopen"] = later
+    print(f"  the host came with SETTINGS closed: {later}", flush=True)
+    if (later["closed"], later["rebuilds_closed"], later["built_closed"], later["built"], later["rebuilds"], later["bottom"]) \
+            != (True, 0, 0, 1, 1, 8):
+        fails.append(f"the host came with SETTINGS closed: {later} (no rebuild then, the row when it opens)")
+    # the screen saver closes it (the cursor on JANK, the host on)
     r.tap(K_YES, 20)
     r.rx(62, bytes([0, 255, 255, 1, 4]) + b"MENU")
     r.c.periods(6)

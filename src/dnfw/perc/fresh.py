@@ -30,8 +30,13 @@ Diagnostics (read only; L2 words in the Monomachine scratch, zeros at every DSP 
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from .dsl import Prog
 from ..md import core as MDK
+
+if TYPE_CHECKING:
+    from ..voicechain.design import Right
 
 FRAME = 0x25C48C                          # the frame copy (dnfw.perc.machines.FRAME)
 TRIG_WORD = 0x25C4AC                      # its +32: high half the note-on bits (+34)
@@ -271,11 +276,12 @@ def _release(p: Prog, ours_mask: int, ours_range: tuple[int, int]) -> None:
     p.if_(0, "GE", 12, long_stale, other, kind="i")
 
 
-def fade(p: Prog) -> None:
+def fade(p: Prog, right: Right | None = None) -> None:
     """2026-11-26 (link-wd): the release's gain, after every voice of ours rendered and FILTER 2 ran (wr_f2's exit,
     before stock's AMP loop: dnfw.filter2.program): each slot in FADE_MASK times a ramp from FADE_G down by
     1 / FADE_BLOCKS over the block (one step a sample, held at 0), each in IN_MASK times a ramp from 1/32 to 1 (then
     out of it). Nothing else is touched; with both masks 0 (always, while frames arrive) two loads and a test.
+    RIGHT (a build with the stereo samples): a stereo voice's right block by the same ramp, its own copy of the loop.
     Clobbers R0..R13, I0, I1."""
     p.comment("2026-11-26 (link-wd): our released voices faded (dnfw.perc.fresh.fade)")
     p.ld(0, FADE_MASK)
@@ -297,6 +303,8 @@ def fade(p: Prog) -> None:
         p.iconst(12, BUFFERS)
         p.seti(1, 12)
         p.iconst(9, 1)                         # R9: this slot's bit
+        if right is not None:
+            p.iconst(5, right.blocks)          # R5: this slot's right block
 
         def slot():
             p.ldpost(10, 1)                    # R10: the slot's buffer
@@ -304,8 +312,8 @@ def fade(p: Prog) -> None:
             p.iop(0, 0, "AND", 9)
 
             def ramp(g_reg: int, step_reg: int):
-                def run():
-                    p.seti(0, 10)
+                def block(at_reg: int):
+                    p.seti(0, at_reg)
                     p.fpass(7, g_reg)
 
                     def sample():
@@ -314,6 +322,13 @@ def fade(p: Prog) -> None:
                         p.fop(8, 8, "*", 7)
                         p.stpost(0, 8)
                     p.loop_r(11, 32, sample)
+
+                def run():
+                    block(10)
+                    if right is not None:
+                        p.ld(0, right.mask)
+                        p.iop(0, 0, "AND", 9)
+                        p.ifz(0, "NE", lambda: block(5))
                 return run
 
             def faded():
@@ -330,6 +345,9 @@ def fade(p: Prog) -> None:
                 p.ifz(0, "NE", fade_in)
             p.ifz(0, "NE", faded, maybe_in)
             p.lsh(9, 9, 1)
+            if right is not None:
+                p.iconst(12, 4 * 32)
+                p.iop(5, 12, "+", 5)
         p.loop_r(13, 16, slot)
         p.iconst(0, 0)
         p.st(IN_MASK, 0)

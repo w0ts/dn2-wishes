@@ -1,5 +1,5 @@
 {
- "about": "Words meant to be shared between owners (stock and our objects), each with why. scripts/sharc_memmap.py reports any overlap outside these as a clash. Reviewed 2026-12-10 from the first pass (rec, mainrec, pvmix, plate). Every entry names the owners allowed; a different owner on the same words is still a clash. Second pass (voice, guard, mnm, smp, chords, 2026-12-10): no overlap with stock outside the entries above; the rest are our objects' designed shares, named here. Third pass (Wishes 1.1.0, 2026-12-15): the objects added since v0.99 (a2f, ampsw, inserts, inspost, insbus, jsend, f2, f2cap, trackbuf, fdn8, xdly, perc2a, perc2b, entry_mark, mbx), each entry from the design note or the code that says so. perc2a and perc2b are PERC's own event code in their own L2 spans (scripts/gen_perc_asm.py writes all three from one program), so PERC's areas name all three. Fourth pass (Wishes 2.0, 2026-12-23): the preloaded units (u_NAME: the insert, post, bus and filter genies, FILTER 2, the lamps' engines, MACHINEDRUM's two) are their hosts' own code moved out (inserts, inspost, fdn8, xdly, a2f, f2, PERC): a unit is named only where its host's area is, beside its host; the rest from the code that says so, each entry's 2.0 note.",
+ "about": "Words meant to be shared between owners (stock and our objects), each with why. scripts/sharc_memmap.py reports any overlap outside these as a clash. Reviewed 2026-12-10 from the first pass (rec, mainrec, pvmix, plate). Every entry names the owners allowed; a different owner on the same words is still a clash. Second pass (voice, guard, mnm, smp, chords, 2026-12-10): no overlap with stock outside the entries above; the rest are our objects' designed shares, named here. Third pass (Wishes 1.1.0, 2026-12-15): the objects added since v0.99 (a2f, ampsw, inserts, inspost, insbus, jsend, f2, f2cap, trackbuf, fdn8, xdly, perc2a, perc2b, entry_mark, mbx), each entry from the design note or the code that says so. perc2a and perc2b are PERC's own event code in their own L2 spans (scripts/gen_perc_asm.py writes all three from one program), so PERC's areas name all three. Fourth pass (Wishes 2.0, 2026-12-23): the preloaded units (u_NAME: the insert, post, bus and filter genies, FILTER 2, the lamps' engines, MACHINEDRUM's two) are their hosts' own code moved out (inserts, inspost, fdn8, xdly, a2f, f2, PERC): a unit is named only where its host's area is, beside its host; the rest from the code that says so, each entry's 2.0 note. Fifth pass (Wishes 2.1.0, 2026-12-27, the release gate's 75 parts): the voice chain on the stereo blocks, the L1 track buffers, FILTER 2 on the stereo mask, the sampler's kept-side flag and STRETCH's search words beside u_dt2, one DDR track-buffer entry with every owner (+ the insert genies GATER, RING, SUB); and one entry a loader pool block for the RIFT units' and the lamps' meetings there, each backed by scripts/memmap_pools.py (record by record, image by image: no two owners resident together on a word; each RIFT unit's words inside its own grants), every 2.1 note naming its code.",
  "shared": [
   {
    "lo": "0x268438",
@@ -13,16 +13,17 @@
   {
    "lo": "0x2c08e8",
    "hi": "0x2c18e8",
-   "name": "the fast link's transmit ring (sampler.machines.TDM_TX, v0.16): ours writes slots 14..15 of each frame, stock's link reads the ring",
+   "name": "the fast link's transmit ring (sampler.machines.TDM_TX, v0.16): ours writes slots 14..15 of each frame, stock's link reads the ring; 2.1 (the dt2 lamp, docs/design/dsp-load/engines-lamp.md): + u_dt2, smp.asm's voice code moved into the sample engines' unit (smp.asm reaches it through its one voice site; its host's own code, beside its host)",
    "owners": [
     "smp",
-    "stock"
+    "stock",
+    "u_dt2"
    ]
   },
   {
    "lo": "0x804acf90",
    "hi": "0x804ad790",
-   "name": "the 16 track buffers in DDR (0x804acf90 + 0x80 t, docs/waverider-dsp-silence.md; until trackbuf.asm moves them to L1): our machines write their slot's block, the per-track inserts (inserts.design.BUFFERS), ANALOG 2's filter machines (a2f) and FILTER 2 (f2, filter2.design.BUFFERS) work on it in place after stock's filter, trackbuf.asm copies it once, stock's chain and mix read and write it; park.asm (upstream v1.12, audit F48) reads a quiet stock voice's block there before it parks the voice; 2.0: + u_diod, u_ladr, u_ms20, u_ota, u_svf, u_tape, the host's own code moved into units (each called only through its host's genie table or PERC's dispatch, on the host's state: sharc_code.json's host objects shrank by the units' code, loader.host_of, syngenie, mdgenie)",
+   "name": "the 16 track buffers in DDR (0x804acf90 + 0x80 t, docs/waverider-dsp-silence.md; until trackbuf.asm moves them to L1): our machines write their slot's block, the per-track inserts (inserts.design.BUFFERS), ANALOG 2's filter machines (a2f) and FILTER 2 (f2, filter2.design.BUFFERS) work on it in place after stock's filter, trackbuf.asm copies it once, stock's chain and mix read and write it; park.asm (upstream v1.12, audit F48) reads a quiet stock voice's block there before it parks the voice; 2.0: + u_diod, u_ladr, u_ms20, u_ota, u_svf, u_tape, the host's own code moved into units (each called only through its host's genie table or PERC's dispatch, on the host's state: sharc_code.json's host objects shrank by the units' code, loader.host_of, syngenie, mdgenie); 2.1: + voicechain (dnfw.voicechain), which runs stock's stages on each voice's block in place, between the machines and the amp; 2.1 (the dt2 lamp, docs/design/dsp-load/engines-lamp.md): + u_dt2, smp.asm's voice code moved into the sample engines' unit (smp.asm reaches it through its one voice site; its host's own code, beside its host)",
    "owners": [
     "a2f",
     "f2",
@@ -33,11 +34,13 @@
     "stock",
     "trackbuf",
     "u_diod",
+    "u_dt2",
     "u_ladr",
     "u_ms20",
     "u_ota",
     "u_svf",
-    "u_tape"
+    "u_tape",
+    "voicechain"
    ]
   },
   {
@@ -52,12 +55,13 @@
   {
    "lo": "0x2de000",
    "hi": "0x2de140",
-   "name": "the output guard's words (perc.guard: LIMIT..MARK0): PERC keeps them, the sample machines read and charge their costs; block_count keeps BLOCKS and MARK in the same words (the guard's clock); page_slip keeps SLIPS (+0x34, upstream v1.05), the audio task's skipped passes; 2.0: WIDE (u_wide) reads the block counter BLOCKS (block_count.asm, its only writer); 2.0: + u_plaits, the host's own code moved into units (each called only through its host's genie table or PERC's dispatch, on the host's state: sharc_code.json's host objects shrank by the units' code, loader.host_of, syngenie, mdgenie)",
+   "name": "the output guard's words (perc.guard: LIMIT..MARK0): PERC keeps them, the sample machines read and charge their costs; block_count keeps BLOCKS and MARK in the same words (the guard's clock); page_slip keeps SLIPS (+0x34, upstream v1.05), the audio task's skipped passes; 2.0: WIDE (u_wide) reads the block counter BLOCKS (block_count.asm, its only writer); 2.0: + u_plaits, the host's own code moved into units (each called only through its host's genie table or PERC's dispatch, on the host's state: sharc_code.json's host objects shrank by the units' code, loader.host_of, syngenie, mdgenie); 2.1 (the dt2 lamp, docs/design/dsp-load/engines-lamp.md): + u_dt2, smp.asm's voice code moved into the sample engines' unit (smp.asm reaches it through its one voice site; its host's own code, beside its host)",
    "owners": [
     "block_count",
     "page_slip",
     "perc",
     "smp",
+    "u_dt2",
     "u_plaits",
     "u_wide"
    ]
@@ -74,62 +78,68 @@
   {
    "lo": "0x2def00",
    "hi": "0x2df700",
-   "name": "the sample voices' state, 16 x 128 bytes (dsp.SMP_STATE_DM): the sample machines keep it, PERC reads each slot's first word (the reserve against PERC's time, v0.91)",
+   "name": "the sample voices' state, 16 x 128 bytes (dsp.SMP_STATE_DM): the sample machines keep it, PERC reads each slot's first word (the reserve against PERC's time, v0.91); 2.1 (the dt2 lamp, docs/design/dsp-load/engines-lamp.md): + u_dt2, smp.asm's voice code moved into the sample engines' unit (smp.asm reaches it through its one voice site; its host's own code, beside its host)",
    "owners": [
     "perc",
-    "smp"
+    "smp",
+    "u_dt2"
    ]
   },
   {
    "lo": "0x200a4000",
    "hi": "0x200a8000",
-   "name": "the Monomachine scratch, keys, costs and voice order (dsp.MNM_SCRATCH_L2): PERC keeps it, the sample machines read the costs (v0.91's reserve); 2.0: + u_drum, the host's own code moved into units (each called only through its host's genie table or PERC's dispatch, on the host's state: sharc_code.json's host objects shrank by the units' code, loader.host_of, syngenie, mdgenie)",
+   "name": "the Monomachine scratch, keys, costs and voice order (dsp.MNM_SCRATCH_L2): PERC keeps it, the sample machines read the costs (v0.91's reserve); 2.0: + u_drum, the host's own code moved into units (each called only through its host's genie table or PERC's dispatch, on the host's state: sharc_code.json's host objects shrank by the units' code, loader.host_of, syngenie, mdgenie); 2.1 (the dt2 lamp, docs/design/dsp-load/engines-lamp.md): + u_dt2, smp.asm's voice code moved into the sample engines' unit (smp.asm reaches it through its one voice site; its host's own code, beside its host)",
    "owners": [
     "perc",
     "smp",
-    "u_drum"
+    "u_drum",
+    "u_dt2"
    ]
   },
   {
    "lo": "0x2df700",
    "hi": "0x2df800",
-   "name": "the sample machines' scratch words (dsp.SMP_SCRATCH_DM, program.SC_WORDS): the sample machines keep them, the preview mix (pvmix, part of the sample machines' own code span) reads and writes its pv* words there",
+   "name": "the sample machines' scratch words (dsp.SMP_SCRATCH_DM, program.SC_WORDS): the sample machines keep them, the preview mix (pvmix, part of the sample machines' own code span) reads and writes its pv* words there; 2.1 (the dt2 lamp, docs/design/dsp-load/engines-lamp.md): + u_dt2, smp.asm's voice code moved into the sample engines' unit (smp.asm reaches it through its one voice site; its host's own code, beside its host)",
    "owners": [
+    "pvmix",
     "smp",
-    "pvmix"
+    "u_dt2"
    ]
   },
   {
    "lo": "0x2e0080",
    "hi": "0x2e00a4",
-   "name": "the recorder's GAIN, MON and the stepped preview's words (sampler.machines.REC_GAIN, REC_MON, PV_DM): the sample machines write them, the preview mix reads them",
+   "name": "the recorder's GAIN, MON and the stepped preview's words (sampler.machines.REC_GAIN, REC_MON, PV_DM): the sample machines write them, the preview mix reads them; 2.1 (the dt2 lamp, docs/design/dsp-load/engines-lamp.md): + u_dt2, smp.asm's voice code moved into the sample engines' unit (smp.asm reaches it through its one voice site; its host's own code, beside its host)",
    "owners": [
+    "pvmix",
     "smp",
-    "pvmix"
+    "u_dt2"
    ]
   },
   {
    "lo": "0x200a9000",
    "hi": "0x200a9200",
-   "name": "the MAIN tap (sampler.machines.MAIN_TAP): the preview mix copies the main mix there, the recorder's MAIN source reads it",
+   "name": "the MAIN tap (sampler.machines.MAIN_TAP): the preview mix copies the main mix there, the recorder's MAIN source reads it; 2.1 (the dt2 lamp, docs/design/dsp-load/engines-lamp.md): + u_dt2, smp.asm's voice code moved into the sample engines' unit (smp.asm reaches it through its one voice site; its host's own code, beside its host)",
    "owners": [
+    "pvmix",
     "smp",
-    "pvmix"
+    "u_dt2"
    ]
   },
   {
    "lo": "0x84000000",
    "hi": "0x9d000000",
-   "name": "the sample pool (dsp.SMP_POOL_DDR, POOL_BYTES): the recorder writes a take's frames, the voices and the preview mix read them",
+   "name": "the sample pool (dsp.SMP_POOL_DDR, POOL_BYTES): the recorder writes a take's frames, the voices and the preview mix read them; 2.1 (the dt2 lamp, docs/design/dsp-load/engines-lamp.md): + u_dt2, smp.asm's voice code moved into the sample engines' unit (smp.asm reaches it through its one voice site; its host's own code, beside its host)",
    "owners": [
+    "pvmix",
     "smp",
-    "pvmix"
+    "u_dt2"
    ]
   },
   {
    "lo": "0x254a60",
    "hi": "0x254aa4",
-   "name": "the voice slots' buffer pointers, 16 + the extra block's (perc.program.BUFFERS; trackbuf.asm writes them once, 17th pointer included; ampsw.asm points a drum slot with AMP OFF at its DUMMY and puts it back): stock's chain, PERC, the sample machines, the inserts, a2f and FILTER 2 read them; park.asm (upstream v1.12) reads the 16 to see a voice's block quiet",
+   "name": "the voice slots' buffer pointers, 16 + the extra block's (perc.program.BUFFERS; trackbuf.asm writes them once, 17th pointer included; ampsw.asm points a drum slot with AMP OFF at its DUMMY and puts it back): stock's chain, PERC, the sample machines, the inserts, a2f and FILTER 2 read them; park.asm (upstream v1.12) reads the 16 to see a voice's block quiet; 2.1: + voicechain, which reads the pointers to find each voice's block; 2.1 (the dt2 lamp, docs/design/dsp-load/engines-lamp.md): + u_dt2, smp.asm's voice code moved into the sample engines' unit (smp.asm reaches it through its one voice site; its host's own code, beside its host)",
    "owners": [
     "a2f",
     "ampsw",
@@ -139,7 +149,9 @@
     "perc",
     "smp",
     "stock",
-    "trackbuf"
+    "trackbuf",
+    "u_dt2",
+    "voicechain"
    ]
   },
   {
@@ -155,45 +167,49 @@
   {
    "lo": "0x2e1c00",
    "hi": "0x2e2500",
-   "name": "the track buffers and the extra block in L1 (dsp.TRACKAUX_DM, TRACKBUF_DM; trackbuf.asm): trackbuf.asm copies them from DDR once, before the first block; stock's chain then uses them; park.asm (upstream v1.12, audit F48) reads a quiet stock voice's block there before it parks the voice",
+   "name": "the track buffers and the extra block in L1 (dsp.TRACKAUX_DM, TRACKBUF_DM; trackbuf.asm): trackbuf.asm copies them from DDR once, before the first block; stock's chain then uses them; park.asm (upstream v1.12, audit F48) reads a quiet stock voice's block there before it parks the voice; 2.1 (the 2.1.0 memmap review): + voicechain (dnfw.voicechain), which runs stock's stages on each voice's block in place, between the machines and the amp, as on the DDR buffers (the trkbuf step's build)",
    "owners": [
     "park",
     "stock",
-    "trackbuf"
+    "trackbuf",
+    "voicechain"
    ]
   },
   {
    "lo": "0x257ee8",
    "hi": "0x258ee8",
-   "name": "each voice slot's stereo block after the pan (inserts.design.STEREO, docs/design/effects/inserts.md \"After the pan\"): stock's chain writes it, the post inserts (CHOR, WIDE) work on it in place before the sends read it; 2.0: + u_chor, u_juno, u_wide, the host's own code moved into units (each called only through its host's genie table or PERC's dispatch, on the host's state: sharc_code.json's host objects shrank by the units' code, loader.host_of, syngenie, mdgenie)",
+   "name": "each voice slot's stereo block after the pan (inserts.design.STEREO, docs/design/effects/inserts.md \"After the pan\"): stock's chain writes it, the post inserts (CHOR, WIDE) work on it in place before the sends read it; 2.0: + u_chor, u_juno, u_wide, the host's own code moved into units (each called only through its host's genie table or PERC's dispatch, on the host's state: sharc_code.json's host objects shrank by the units' code, loader.host_of, syngenie, mdgenie); 2.1 (the 2.1.0 memmap review): + voicechain, whose pan (voicechain.live wr_vp, in the place of stock's) writes the blocks first; the post pass, entered at the FX sends' call (inserts.post SENDS_SW), then works on them in place and the sends read them, one after the other in the block",
    "owners": [
     "inspost",
     "stock",
     "u_chor",
     "u_juno",
-    "u_wide"
+    "u_wide",
+    "voicechain"
    ]
   },
   {
    "lo": "0x258f68",
    "hi": "0x259f68",
-   "name": "the routing's per-track blocks (inserts.design.BUS_BLOCKS, docs/research/sharc/link-research.md 5): stock sums the voices into them, the bus inserts (insbus, running FDN8 instances) work on them in place, the recorder's TRK sources and level meters read them (sampler.program LV_TRK_A); 2.0: pvmix reads a cued track's block for the cue output (CMD_CUEOUT, sampler.program cue_out, read only) and adds it to the main mix; 2.0: + u_fdn8, the host's own code moved into units (each called only through its host's genie table or PERC's dispatch, on the host's state: sharc_code.json's host objects shrank by the units' code, loader.host_of, syngenie, mdgenie)",
+   "name": "the routing's per-track blocks (inserts.design.BUS_BLOCKS, docs/research/sharc/link-research.md 5): stock sums the voices into them, the bus inserts (insbus, running FDN8 instances) work on them in place, the recorder's TRK sources and level meters read them (sampler.program LV_TRK_A); 2.0: pvmix reads a cued track's block for the cue output (CMD_CUEOUT, sampler.program cue_out, read only) and adds it to the main mix; 2.0: + u_fdn8, the host's own code moved into units (each called only through its host's genie table or PERC's dispatch, on the host's state: sharc_code.json's host objects shrank by the units' code, loader.host_of, syngenie, mdgenie); 2.1 (the dt2 lamp, docs/design/dsp-load/engines-lamp.md): + u_dt2, smp.asm's voice code moved into the sample engines' unit (smp.asm reaches it through its one voice site; its host's own code, beside its host)",
    "owners": [
     "fdn8",
     "insbus",
     "pvmix",
     "smp",
     "stock",
+    "u_dt2",
     "u_fdn8"
    ]
   },
   {
    "lo": "0x25b068",
    "hi": "0x25b268",
-   "name": "the delay send's return blocks (link-research.md: channels 34..35; sampler.program LV_RET_B): the stock delay or XDLY in its slot writes the bus's output pair (docs/design/effects/xdly.md), the bus and the recorder's meters read it; 2.0: + u_xdly, the host's own code moved into units (each called only through its host's genie table or PERC's dispatch, on the host's state: sharc_code.json's host objects shrank by the units' code, loader.host_of, syngenie, mdgenie)",
+   "name": "the delay send's return blocks (link-research.md: channels 34..35; sampler.program LV_RET_B): the stock delay or XDLY in its slot writes the bus's output pair (docs/design/effects/xdly.md), the bus and the recorder's meters read it; 2.0: + u_xdly, the host's own code moved into units (each called only through its host's genie table or PERC's dispatch, on the host's state: sharc_code.json's host objects shrank by the units' code, loader.host_of, syngenie, mdgenie); 2.1 (the dt2 lamp, docs/design/dsp-load/engines-lamp.md): + u_dt2, smp.asm's voice code moved into the sample engines' unit (smp.asm reaches it through its one voice site; its host's own code, beside its host)",
    "owners": [
     "smp",
     "stock",
+    "u_dt2",
     "u_xdly",
     "xdly"
    ]
@@ -201,36 +217,39 @@
   {
    "lo": "0x25b368",
    "hi": "0x25b568",
-   "name": "the reverb send's return blocks (link-research.md: channels 36..37): the stock reverb or FDN8 in its slot writes the bus's output pair (docs/design/effects/fdn8.md), the bus and the recorder's meters read it; 2.0: + u_fdn8, the host's own code moved into units (each called only through its host's genie table or PERC's dispatch, on the host's state: sharc_code.json's host objects shrank by the units' code, loader.host_of, syngenie, mdgenie)",
+   "name": "the reverb send's return blocks (link-research.md: channels 36..37): the stock reverb or FDN8 in its slot writes the bus's output pair (docs/design/effects/fdn8.md), the bus and the recorder's meters read it; 2.0: + u_fdn8, the host's own code moved into units (each called only through its host's genie table or PERC's dispatch, on the host's state: sharc_code.json's host objects shrank by the units' code, loader.host_of, syngenie, mdgenie); 2.1 (the dt2 lamp, docs/design/dsp-load/engines-lamp.md): + u_dt2, smp.asm's voice code moved into the sample engines' unit (smp.asm reaches it through its one voice site; its host's own code, beside its host)",
    "owners": [
     "fdn8",
     "smp",
     "stock",
+    "u_dt2",
     "u_fdn8"
    ]
   },
   {
    "lo": "0x25b668",
    "hi": "0x25b868",
-   "name": "the chorus send's return blocks (link-research.md: channels 38..39): the stock chorus or JUNO in its slot (jsend, running post.juno's code in inspost.asm: docs/design/effects/inserts.md \"The chorus send\") writes the bus's output pair, the bus and the recorder's meters read it; 2.0: + u_juno, the host's own code moved into units (each called only through its host's genie table or PERC's dispatch, on the host's state: sharc_code.json's host objects shrank by the units' code, loader.host_of, syngenie, mdgenie)",
+   "name": "the chorus send's return blocks (link-research.md: channels 38..39): the stock chorus or JUNO in its slot (jsend, running post.juno's code in inspost.asm: docs/design/effects/inserts.md \"The chorus send\") writes the bus's output pair, the bus and the recorder's meters read it; 2.0: + u_juno, the host's own code moved into units (each called only through its host's genie table or PERC's dispatch, on the host's state: sharc_code.json's host objects shrank by the units' code, loader.host_of, syngenie, mdgenie); 2.1 (the dt2 lamp, docs/design/dsp-load/engines-lamp.md): + u_dt2, smp.asm's voice code moved into the sample engines' unit (smp.asm reaches it through its one voice site; its host's own code, beside its host)",
    "owners": [
     "inspost",
     "jsend",
     "smp",
     "stock",
+    "u_dt2",
     "u_juno"
    ]
   },
   {
    "lo": "0x25c4ac",
    "hi": "0x25c4b0",
-   "name": "the frame copy's note-on word (perc.fresh TRIG_WORD): the frame guard clears our slots' repeated note-ons in it before every reader of ours (perc.fresh docstring); stock's slots are left as they are; 2.0: inserts reads the note-on bit (inserts.paragain: a PARA chord's level starts at its own n on a note-on), read only",
+   "name": "the frame copy's note-on word (perc.fresh TRIG_WORD): the frame guard clears our slots' repeated note-ons in it before every reader of ours (perc.fresh docstring); stock's slots are left as they are; 2.0: inserts reads the note-on bit (inserts.paragain: a PARA chord's level starts at its own n on a note-on), read only; 2.1 (the dt2 lamp, docs/design/dsp-load/engines-lamp.md): + u_dt2, smp.asm's voice code moved into the sample engines' unit (smp.asm reaches it through its one voice site; its host's own code, beside its host)",
    "owners": [
     "a2f",
     "inserts",
     "perc",
     "smp",
-    "stock"
+    "stock",
+    "u_dt2"
    ]
   },
   {
@@ -404,7 +423,7 @@
   {
    "lo": "0x2ddfe8",
    "hi": "0x2de100",
-   "name": "the clip, insert-pass and guard words (perc.guard CLIPTRK, INS_LO..INS_LO_END, GUARD..END): every pass of ours charges its time and clips there (guard.ins_start, CLIP_HIT, CLIPTRK), the sample machines' idle packet reads and clears them, block_count keeps BLOCKS and MARK; 2.0: the RIFT walk, last in the voice chain, writes OURS_END (guard OURS_END, EMUCLK as our voices finished) where smp.asm's tail did (smp.asm no longer writes it); the guard's readers as before; 2.0: + u_plaits, u_tape, u_xdly, the host's own code moved into units (each called only through its host's genie table or PERC's dispatch, on the host's state: sharc_code.json's host objects shrank by the units' code, loader.host_of, syngenie, mdgenie)",
+   "name": "the clip, insert-pass and guard words (perc.guard CLIPTRK, INS_LO..INS_LO_END, GUARD..END): every pass of ours charges its time and clips there (guard.ins_start, CLIP_HIT, CLIPTRK), the sample machines' idle packet reads and clears them, block_count keeps BLOCKS and MARK; 2.0: the RIFT walk, last in the voice chain, writes OURS_END (guard OURS_END, EMUCLK as our voices finished) where smp.asm's tail did (smp.asm no longer writes it); the guard's readers as before; 2.0: + u_plaits, u_tape, u_xdly, the host's own code moved into units (each called only through its host's genie table or PERC's dispatch, on the host's state: sharc_code.json's host objects shrank by the units' code, loader.host_of, syngenie, mdgenie); 2.1 (the dt2 lamp, docs/design/dsp-load/engines-lamp.md): + u_dt2, smp.asm's voice code moved into the sample engines' unit (smp.asm reaches it through its one voice site; its host's own code, beside its host)",
    "owners": [
     "a2f",
     "block_count",
@@ -415,6 +434,7 @@
     "perc2a",
     "rift",
     "smp",
+    "u_dt2",
     "u_plaits",
     "u_tape",
     "u_xdly",
@@ -424,7 +444,7 @@
   {
    "lo": "0x2de13c",
    "hi": "0x2de140",
-   "name": "MARK0 (perc.guard MARK0): entry_mark.asm stores EMUCLK as the handler calls the per-block routine; every pass of ours measures its deadline from it",
+   "name": "MARK0 (perc.guard MARK0): entry_mark.asm stores EMUCLK as the handler calls the per-block routine; every pass of ours measures its deadline from it; 2.1 (the dt2 lamp, docs/design/dsp-load/engines-lamp.md): + u_dt2, smp.asm's voice code moved into the sample engines' unit (smp.asm reaches it through its one voice site; its host's own code, beside its host)",
    "owners": [
     "a2f",
     "entry_mark",
@@ -432,7 +452,8 @@
     "inserts",
     "inspost",
     "perc",
-    "smp"
+    "smp",
+    "u_dt2"
    ]
   },
   {
@@ -448,11 +469,12 @@
   {
    "lo": "0x2dda8c",
    "hi": "0x2dda90",
-   "name": "a2f's pass counter (a2f.asm, after each slot's admit): a2f counts, the sample machines' idle packet reads it for the ColdFire (smp.asm); 2.0: the A2 filter models (units of a2f) read it (their 'ge'); 2.0: + u_diod, u_ladr, u_ms20, u_ota, u_svf, the host's own code moved into units (each called only through its host's genie table or PERC's dispatch, on the host's state: sharc_code.json's host objects shrank by the units' code, loader.host_of, syngenie, mdgenie)",
+   "name": "a2f's pass counter (a2f.asm, after each slot's admit): a2f counts, the sample machines' idle packet reads it for the ColdFire (smp.asm); 2.0: the A2 filter models (units of a2f) read it (their 'ge'); 2.0: + u_diod, u_ladr, u_ms20, u_ota, u_svf, the host's own code moved into units (each called only through its host's genie table or PERC's dispatch, on the host's state: sharc_code.json's host objects shrank by the units' code, loader.host_of, syngenie, mdgenie); 2.1 (the dt2 lamp, docs/design/dsp-load/engines-lamp.md): + u_dt2, smp.asm's voice code moved into the sample engines' unit (smp.asm reaches it through its one voice site; its host's own code, beside its host)",
    "owners": [
     "a2f",
     "smp",
     "u_diod",
+    "u_dt2",
     "u_ladr",
     "u_ms20",
     "u_ota",
@@ -462,10 +484,11 @@
   {
    "lo": "0x2df954",
    "hi": "0x2df980",
-   "name": "the preview's peak words (pvmix.asm 0x2df958, 0x2df978): the preview mix writes them, the sample machines' packet reads them",
+   "name": "the preview's peak words (pvmix.asm 0x2df958, 0x2df978): the preview mix writes them, the sample machines' packet reads them; 2.1 (the dt2 lamp, docs/design/dsp-load/engines-lamp.md): + u_dt2, smp.asm's voice code moved into the sample engines' unit (smp.asm reaches it through its one voice site; its host's own code, beside its host)",
    "owners": [
     "pvmix",
-    "smp"
+    "smp",
+    "u_dt2"
    ]
   },
   {
@@ -483,13 +506,14 @@
   {
    "lo": "0x2e1740",
    "hi": "0x2e1750",
-   "name": "each insert pass's least room (perc.guard INS_ROOM, k 0 a2f, 1 pre, 2 post, 3 bus): each pass keeps its word, the sample machines' idle packet reads and resets them",
+   "name": "each insert pass's least room (perc.guard INS_ROOM, k 0 a2f, 1 pre, 2 post, 3 bus): each pass keeps its word, the sample machines' idle packet reads and resets them; 2.1 (the dt2 lamp, docs/design/dsp-load/engines-lamp.md): + u_dt2, smp.asm's voice code moved into the sample engines' unit (smp.asm reaches it through its one voice site; its host's own code, beside its host)",
    "owners": [
     "a2f",
     "insbus",
     "inserts",
     "inspost",
-    "smp"
+    "smp",
+    "u_dt2"
    ]
   },
   {
@@ -539,7 +563,7 @@
   {
    "lo": "0x2e5400",
    "hi": "0x2e6100",
-   "name": "the Monomachine render scratch (dsp.MNM_RENDER_DM, dsp.regions): PERC's voices rewrite it every render and keep nothing there; after the voices the post pass's taps line (inserts.post.LINE), the bus pass's unit scratch (inserts.bus.UNIT_L1: the FDN8 / XDLY instances' descriptor, input and wet) and its own words (inserts.bus.WORDS_L1) use it, each written before it is read in the same block; 2.0: nobody's memory, transient: the sample voices' block path (sampler.fastread W, H, BUF) writes before it reads in its own turn after PERC's loop, as every user does; the gate step scratch (scripts/sharc_scratch_step.py) overwrites it around every voice and finds no block changed; 2.0: + u_analog2, u_chor, u_drone, u_drum, u_fdn8, u_fmdyn, u_fmpar, u_fmstat, u_juno, u_junosyn, u_mdr, u_plaits, u_sophie, u_tb303, u_wide, u_xdly, the host's own code moved into units (each called only through its host's genie table or PERC's dispatch, on the host's state: sharc_code.json's host objects shrank by the units' code, loader.host_of, syngenie, mdgenie)",
+   "name": "the Monomachine render scratch (dsp.MNM_RENDER_DM, dsp.regions): PERC's voices rewrite it every render and keep nothing there; after the voices the post pass's taps line (inserts.post.LINE), the bus pass's unit scratch (inserts.bus.UNIT_L1: the FDN8 / XDLY instances' descriptor, input and wet) and its own words (inserts.bus.WORDS_L1) use it, each written before it is read in the same block; 2.0: nobody's memory, transient: the sample voices' block path (sampler.fastread W, H, BUF) writes before it reads in its own turn after PERC's loop, as every user does; the gate step scratch (scripts/sharc_scratch_step.py) overwrites it around every voice and finds no block changed; 2.0: + u_analog2, u_chor, u_drone, u_drum, u_fdn8, u_fmdyn, u_fmpar, u_fmstat, u_juno, u_junosyn, u_mdr, u_plaits, u_sophie, u_tb303, u_wide, u_xdly, the host's own code moved into units (each called only through its host's genie table or PERC's dispatch, on the host's state: sharc_code.json's host objects shrank by the units' code, loader.host_of, syngenie, mdgenie); 2.1 (the dt2 lamp, docs/design/dsp-load/engines-lamp.md): + u_dt2, smp.asm's voice code moved into the sample engines' unit (smp.asm reaches it through its one voice site; its host's own code, beside its host)",
    "owners": [
     "fdn8",
     "insbus",
@@ -552,6 +576,7 @@
     "u_chor",
     "u_drone",
     "u_drum",
+    "u_dt2",
     "u_fdn8",
     "u_fmdyn",
     "u_fmpar",
@@ -633,23 +658,25 @@
   {
    "lo": "0x200a4000",
    "hi": "0x200a8000",
-   "name": "the Monomachine scratch, keys, costs and voice order (dsp.MNM_SCRATCH_L2): PERC's, one machine's code in three spans; the sample machines read the costs",
+   "name": "the Monomachine scratch, keys, costs and voice order (dsp.MNM_SCRATCH_L2): PERC's, one machine's code in three spans; the sample machines read the costs; 2.1 (the dt2 lamp, docs/design/dsp-load/engines-lamp.md): + u_dt2, smp.asm's voice code moved into the sample engines' unit (smp.asm reaches it through its one voice site; its host's own code, beside its host)",
    "owners": [
     "perc",
     "perc2a",
     "perc2b",
-    "smp"
+    "smp",
+    "u_dt2"
    ]
   },
   {
    "lo": "0x200a7200",
    "hi": "0x200a7324",
-   "name": "the frame guard's words (perc.fresh HEAD..FRESH_END): PERC's guard keeps them; FILTER 2's exit fades the released slots (FADE_MASK, IN_MASK, FADE_G: perc.fresh.fade), the sample machines' link packet and the debug monitor read and clear LK_DUE (dnfw.sampler.program tdm_tx, mbx.asm)",
+   "name": "the frame guard's words (perc.fresh HEAD..FRESH_END): PERC's guard keeps them; FILTER 2's exit fades the released slots (FADE_MASK, IN_MASK, FADE_G: perc.fresh.fade), the sample machines' link packet and the debug monitor read and clear LK_DUE (dnfw.sampler.program tdm_tx, mbx.asm); 2.1 (the dt2 lamp, docs/design/dsp-load/engines-lamp.md): + u_dt2, smp.asm's voice code moved into the sample engines' unit (smp.asm reaches it through its one voice site; its host's own code, beside its host)",
    "owners": [
     "f2",
     "mbx",
     "perc",
-    "smp"
+    "smp",
+    "u_dt2"
    ]
   },
   {
@@ -726,12 +753,13 @@
   {
    "lo": "0x268a38",
    "hi": "0x268a3c",
-   "name": "stock's output page word DM(0x268a38) (upstream v1.05, audit F28): page_slip.asm flips it on a skipped pass of the audio task's loop, as a block that ran would; stock's block flips and reads it; the sample machines (smp.asm) and the recorder's preview (pvmix.asm) read it to find the page they write",
+   "name": "stock's output page word DM(0x268a38) (upstream v1.05, audit F28): page_slip.asm flips it on a skipped pass of the audio task's loop, as a block that ran would; stock's block flips and reads it; the sample machines (smp.asm) and the recorder's preview (pvmix.asm) read it to find the page they write; 2.1 (the dt2 lamp, docs/design/dsp-load/engines-lamp.md): + u_dt2, smp.asm's voice code moved into the sample engines' unit (smp.asm reaches it through its one voice site; its host's own code, beside its host)",
    "owners": [
     "page_slip",
     "pvmix",
     "smp",
-    "stock"
+    "stock",
+    "u_dt2"
    ]
   },
   {
@@ -768,10 +796,11 @@
   {
    "lo": "0x2dda7c",
    "hi": "0x2dda84",
-   "name": "a2f's slot counts nfil, ndry (filters.program C['nfil'], C['ndry']): a2f counts the slots it filtered / passed dry; smp copies their low halves into its report (read only)",
+   "name": "a2f's slot counts nfil, ndry (filters.program C['nfil'], C['ndry']): a2f counts the slots it filtered / passed dry; smp copies their low halves into its report (read only); 2.1 (the dt2 lamp, docs/design/dsp-load/engines-lamp.md): + u_dt2, smp.asm's voice code moved into the sample engines' unit (smp.asm reaches it through its one voice site; its host's own code, beside its host)",
    "owners": [
     "a2f",
-    "smp"
+    "smp",
+    "u_dt2"
    ]
   },
   {
@@ -790,13 +819,14 @@
   {
    "lo": "0x200a7080",
    "hi": "0x200a70c0",
-   "name": "the voice order (perc.program ORDER_OFF in the Monomachine scratch): PERC writes the order; smp and the RIFT walk read it to take their slots in that order (read only)",
+   "name": "the voice order (perc.program ORDER_OFF in the Monomachine scratch): PERC writes the order; smp and the RIFT walk read it to take their slots in that order (read only); 2.1 (the dt2 lamp, docs/design/dsp-load/engines-lamp.md): + u_dt2, smp.asm's voice code moved into the sample engines' unit (smp.asm reaches it through its one voice site; its host's own code, beside its host)",
    "owners": [
     "perc",
     "perc2a",
     "perc2b",
     "rift",
-    "smp"
+    "smp",
+    "u_dt2"
    ]
   },
   {
@@ -811,9 +841,9 @@
    ]
   },
   {
-   "lo": "0x200b5600",
-   "hi": "0x200b5e00",
-   "name": "the P-I modes' curve in L2 (dsp.PI_CURVE_L2, imports block picurve): PERC copies it at power-on; MACHINEDRUM's render (u_mdr, PERC's code until 2.0) reads it",
+   "lo": "0x200b8800",
+   "hi": "0x200b9000",
+   "name": "the P-I modes' curve in L2 (dsp.PI_CURVE_L2, imports block picurve): PERC copies it at power-on; MACHINEDRUM's render (u_mdr, PERC's code until 2.0) reads it; 2.1: 0x3200 up with smp.asm's shorter span (dnfw.waverider.dsp SMP_FREED; 0x200b5600 until then)",
    "owners": [
     "perc",
     "perc2a",
@@ -825,6 +855,16 @@
    "lo": "0x2eb000",
    "hi": "0x2ec000",
    "name": "VO-6's pulse ring, 16 x 256 B (dsp.VO6_RING_DM): PERC's own: VO-6 renders from it (perc), its event code (perc2b) writes it; perc2a and perc2b are PERC's",
+   "owners": [
+    "perc",
+    "perc2a",
+    "perc2b"
+   ]
+  },
+  {
+   "lo": "0x200fe000",
+   "hi": "0x200fe80c",
+   "name": "VO-6's pulse table as integers in L2 (dsp.VO6_BLIT_L2, md.core.fixed_in_l2; v16, 2026-12-25): PERC copies it at power-on, VO-6's taps (perc) read it; above the startup's non-cacheable window, which stock never touches (the runner's trace of stock 1.12, a busy frame); perc2a and perc2b are PERC's",
    "owners": [
     "perc",
     "perc2a",
@@ -871,11 +911,12 @@
   {
    "lo": "0x25b368",
    "hi": "0x25b468",
-   "name": "the reverb send's return pair, out L then out R, 32 floats each (2.0 review, part boost): xdly.asm's wr_rvboost (the Reverb engine's BOOST step, the change word's high byte at 0x84000ee8) multiplies {out L, out R} (pointers at DM(0x257e78)) in place after the reverb (stock's or FDN8's) has written them; the bus and the meters read them after",
+   "name": "the reverb send's return pair, out L then out R, 32 floats each (2.0 review, part boost): xdly.asm's wr_rvboost (the Reverb engine's BOOST step, the change word's high byte at 0x84000ee8) multiplies {out L, out R} (pointers at DM(0x257e78)) in place after the reverb (stock's or FDN8's) has written them; the bus and the meters read them after; 2.1 (the dt2 lamp, docs/design/dsp-load/engines-lamp.md): + u_dt2, smp.asm's voice code moved into the sample engines' unit (smp.asm reaches it through its one voice site; its host's own code, beside its host)",
    "owners": [
     "fdn8",
     "smp",
     "stock",
+    "u_dt2",
     "u_fdn8",
     "xdly"
    ]
@@ -883,7 +924,7 @@
   {
    "lo": "0x2de0f8",
    "hi": "0x2de0fc",
-   "name": "CLIP_HIT (perc.guard CLIP_HIT, inside the guard words above): every pass of ours marks a clip there; 2.0 review: + u_drum, DRUM's render (PERC's code until 2.0, called through PERC's dispatch) marks it as u_plaits does (part drum-kick)",
+   "name": "CLIP_HIT (perc.guard CLIP_HIT, inside the guard words above): every pass of ours marks a clip there; 2.0 review: + u_drum, DRUM's render (PERC's code until 2.0, called through PERC's dispatch) marks it as u_plaits does (part drum-kick); 2.1 (the dt2 lamp, docs/design/dsp-load/engines-lamp.md): + u_dt2, smp.asm's voice code moved into the sample engines' unit (smp.asm reaches it through its one voice site; its host's own code, beside its host)",
    "owners": [
     "a2f",
     "block_count",
@@ -895,6 +936,7 @@
     "rift",
     "smp",
     "u_drum",
+    "u_dt2",
     "u_plaits",
     "u_tape",
     "u_xdly",
@@ -904,7 +946,7 @@
   {
    "lo": "0x804acf90",
    "hi": "0x804ad790",
-   "name": "the 16 track buffers in DDR, as the entry above; 2.0 review: + u_filt, u_flng, u_fold, u_harm, insert genies (the inserts' own code moved into units, called through wr_in_gtab) that work on the slot's block in place as u_tape does",
+   "name": "the 16 track buffers in DDR, as the entry above; 2.0 review: + u_filt, u_flng, u_fold, u_harm, insert genies (the inserts' own code moved into units, called through wr_in_gtab) that work on the slot's block in place as u_tape does; 2.1: + voicechain (dnfw.voicechain), which runs stock's stages on each voice's block in place, between the machines and the amp; 2.1 (the dt2 lamp, docs/design/dsp-load/engines-lamp.md): + u_dt2, smp.asm's voice code moved into the sample engines' unit (smp.asm reaches it through its one voice site; its host's own code, beside its host)",
    "owners": [
     "a2f",
     "f2",
@@ -915,6 +957,7 @@
     "stock",
     "trackbuf",
     "u_diod",
+    "u_dt2",
     "u_filt",
     "u_flng",
     "u_fold",
@@ -923,45 +966,50 @@
     "u_ms20",
     "u_ota",
     "u_svf",
-    "u_tape"
+    "u_tape",
+    "voicechain"
    ]
   },
   {
    "lo": "0x84000f04",
    "hi": "0x84000f08",
-   "name": "the sample link's command word (sampler.machines CMD_OFFSET + 4, in the pool's directory page): the multi-track cue (inserts.bus.cue, CUE_CMD + 4, 2026-12-22) reads it every block for CMD_CUEMASK; smp's recorder and pvmix as before",
+   "name": "the sample link's command word (sampler.machines CMD_OFFSET + 4, in the pool's directory page): the multi-track cue (inserts.bus.cue, CUE_CMD + 4, 2026-12-22) reads it every block for CMD_CUEMASK; smp's recorder and pvmix as before; 2.1 (the dt2 lamp, docs/design/dsp-load/engines-lamp.md): + u_dt2, smp.asm's voice code moved into the sample engines' unit (smp.asm reaches it through its one voice site; its host's own code, beside its host)",
    "owners": [
     "insbus",
     "pvmix",
-    "smp"
+    "smp",
+    "u_dt2"
    ]
   },
   {
    "lo": "0x2e1700",
    "hi": "0x2e170c",
-   "name": "the inserts' per-type skip counts (perc.guard INS_TSKIP, dsp.INS_TSKIP_DM): the pre and post passes count a block left out; the sample machines' idle packet sends them to the ColdFire (sampler.program units 42..57; parts scratch-*)",
+   "name": "the inserts' per-type skip counts (perc.guard INS_TSKIP, dsp.INS_TSKIP_DM): the pre and post passes count a block left out; the sample machines' idle packet sends them to the ColdFire (sampler.program units 42..57; parts scratch-*); 2.1 (the dt2 lamp, docs/design/dsp-load/engines-lamp.md): + u_dt2, smp.asm's voice code moved into the sample engines' unit (smp.asm reaches it through its one voice site; its host's own code, beside its host)",
    "owners": [
     "inserts",
     "inspost",
-    "smp"
+    "smp",
+    "u_dt2"
    ]
   },
   {
    "lo": "0x2e1710",
    "hi": "0x2e1718",
-   "name": "INS_TSKIP as the entry above: the post pass's counts, read by the idle packet (units 42..57)",
+   "name": "INS_TSKIP as the entry above: the post pass's counts, read by the idle packet (units 42..57); 2.1 (the dt2 lamp, docs/design/dsp-load/engines-lamp.md): + u_dt2, smp.asm's voice code moved into the sample engines' unit (smp.asm reaches it through its one voice site; its host's own code, beside its host)",
    "owners": [
     "inspost",
-    "smp"
+    "smp",
+    "u_dt2"
    ]
   },
   {
    "lo": "0x2e1734",
    "hi": "0x2e1738",
-   "name": "INS_TSKIP as the entry above: the post pass's counts, read by the idle packet (units 42..57)",
+   "name": "INS_TSKIP as the entry above: the post pass's counts, read by the idle packet (units 42..57); 2.1 (the dt2 lamp, docs/design/dsp-load/engines-lamp.md): + u_dt2, smp.asm's voice code moved into the sample engines' unit (smp.asm reaches it through its one voice site; its host's own code, beside its host)",
    "owners": [
     "inspost",
-    "smp"
+    "smp",
+    "u_dt2"
    ]
   },
   {
@@ -976,7 +1024,7 @@
   {
    "lo": "0x254a60",
    "hi": "0x254aa0",
-   "name": "the voice slots' buffer pointers (perc.program.BUFFERS), 2.0 review: the RIFT engines' units (r_*: each RIFT machine's code in a unit of its own, the rift step's objects since 2026-12-23, sharc_rift_step memmap_objects) read their slot's pointer, as every machine of ours (read only)",
+   "name": "the voice slots' buffer pointers (perc.program.BUFFERS), 2.0 review: the RIFT engines' units (r_*: each RIFT machine's code in a unit of its own, the rift step's objects since 2026-12-23, sharc_rift_step memmap_objects) read their slot's pointer, as every machine of ours (read only); 2.1: + voicechain, which reads the pointers to find each voice's block; 2.1 (the dt2 lamp, docs/design/dsp-load/engines-lamp.md): + u_dt2, smp.asm's voice code moved into the sample engines' unit (smp.asm reaches it through its one voice site; its host's own code, beside its host)",
    "owners": [
     "a2f",
     "ampsw",
@@ -997,13 +1045,15 @@
     "rift",
     "smp",
     "stock",
-    "trackbuf"
+    "trackbuf",
+    "u_dt2",
+    "voicechain"
    ]
   },
   {
    "lo": "0x25c4ac",
    "hi": "0x25c4b0",
-   "name": "the frame copy's note-on word (walk.TRIG_WORD, perc.fresh TRIG_WORD), 2.0 review: the RIFT engines' units (r_*: each RIFT machine's code in a unit of its own, the rift step's objects since 2026-12-23, sharc_rift_step memmap_objects) read their slot's note-on bit (read only)",
+   "name": "the frame copy's note-on word (walk.TRIG_WORD, perc.fresh TRIG_WORD), 2.0 review: the RIFT engines' units (r_*: each RIFT machine's code in a unit of its own, the rift step's objects since 2026-12-23, sharc_rift_step memmap_objects) read their slot's note-on bit (read only); 2.1 (the dt2 lamp, docs/design/dsp-load/engines-lamp.md): + u_dt2, smp.asm's voice code moved into the sample engines' unit (smp.asm reaches it through its one voice site; its host's own code, beside its host)",
    "owners": [
     "a2f",
     "inserts",
@@ -1020,7 +1070,8 @@
     "r_STRATA",
     "rift",
     "smp",
-    "stock"
+    "stock",
+    "u_dt2"
    ]
   },
   {
@@ -1098,36 +1149,39 @@
   {
    "lo": "0x2de000",
    "hi": "0x2de004",
-   "name": "the output guard's words (perc.guard), 2.0 review: the RIFT engines' units (r_*: each RIFT machine's code in a unit of its own, the rift step's objects since 2026-12-23, sharc_rift_step memmap_objects): FASCIA, JUNCTION and SILT read LIMIT and MARK0 (they stop themselves at their deadline), FASCIA reads START and sets FRESH as a PLAITS start does (fascia_room.py), CHORUS, CONTACT and JUNCTION read BLOCKS (walk.BLOCKS, block_count.asm's counter)",
+   "name": "the output guard's words (perc.guard), 2.0 review: the RIFT engines' units (r_*: each RIFT machine's code in a unit of its own, the rift step's objects since 2026-12-23, sharc_rift_step memmap_objects): FASCIA, JUNCTION and SILT read LIMIT and MARK0 (they stop themselves at their deadline), FASCIA reads START and sets FRESH as a PLAITS start does (fascia_room.py), CHORUS, CONTACT and JUNCTION read BLOCKS (walk.BLOCKS, block_count.asm's counter); 2.1 (the dt2 lamp, docs/design/dsp-load/engines-lamp.md): + u_dt2, smp.asm's voice code moved into the sample engines' unit (smp.asm reaches it through its one voice site; its host's own code, beside its host)",
    "owners": [
     "perc",
     "r_FASCIA",
     "r_JUNCTION",
     "r_SILT",
     "rift",
-    "smp"
+    "smp",
+    "u_dt2"
    ]
   },
   {
    "lo": "0x2de00c",
    "hi": "0x2de010",
-   "name": "the output guard's words (perc.guard), 2.0 review: the RIFT engines' units (r_*: each RIFT machine's code in a unit of its own, the rift step's objects since 2026-12-23, sharc_rift_step memmap_objects): FASCIA, JUNCTION and SILT read LIMIT and MARK0 (they stop themselves at their deadline), FASCIA reads START and sets FRESH as a PLAITS start does (fascia_room.py), CHORUS, CONTACT and JUNCTION read BLOCKS (walk.BLOCKS, block_count.asm's counter)",
-   "owners": [
-    "perc",
-    "r_FASCIA",
-    "rift",
-    "smp"
-   ]
-  },
-  {
-   "lo": "0x2de0e4",
-   "hi": "0x2de0e8",
-   "name": "the output guard's words (perc.guard), 2.0 review: the RIFT engines' units (r_*: each RIFT machine's code in a unit of its own, the rift step's objects since 2026-12-23, sharc_rift_step memmap_objects): FASCIA, JUNCTION and SILT read LIMIT and MARK0 (they stop themselves at their deadline), FASCIA reads START and sets FRESH as a PLAITS start does (fascia_room.py), CHORUS, CONTACT and JUNCTION read BLOCKS (walk.BLOCKS, block_count.asm's counter)",
+   "name": "the output guard's words (perc.guard), 2.0 review: the RIFT engines' units (r_*: each RIFT machine's code in a unit of its own, the rift step's objects since 2026-12-23, sharc_rift_step memmap_objects): FASCIA, JUNCTION and SILT read LIMIT and MARK0 (they stop themselves at their deadline), FASCIA reads START and sets FRESH as a PLAITS start does (fascia_room.py), CHORUS, CONTACT and JUNCTION read BLOCKS (walk.BLOCKS, block_count.asm's counter); 2.1 (the dt2 lamp, docs/design/dsp-load/engines-lamp.md): + u_dt2, smp.asm's voice code moved into the sample engines' unit (smp.asm reaches it through its one voice site; its host's own code, beside its host)",
    "owners": [
     "perc",
     "r_FASCIA",
     "rift",
     "smp",
+    "u_dt2"
+   ]
+  },
+  {
+   "lo": "0x2de0e4",
+   "hi": "0x2de0e8",
+   "name": "the output guard's words (perc.guard), 2.0 review: the RIFT engines' units (r_*: each RIFT machine's code in a unit of its own, the rift step's objects since 2026-12-23, sharc_rift_step memmap_objects): FASCIA, JUNCTION and SILT read LIMIT and MARK0 (they stop themselves at their deadline), FASCIA reads START and sets FRESH as a PLAITS start does (fascia_room.py), CHORUS, CONTACT and JUNCTION read BLOCKS (walk.BLOCKS, block_count.asm's counter); 2.1 (the dt2 lamp, docs/design/dsp-load/engines-lamp.md): + u_dt2, smp.asm's voice code moved into the sample engines' unit (smp.asm reaches it through its one voice site; its host's own code, beside its host)",
+   "owners": [
+    "perc",
+    "r_FASCIA",
+    "rift",
+    "smp",
+    "u_dt2",
     "u_plaits"
    ]
   },
@@ -1148,7 +1202,7 @@
   {
    "lo": "0x2de13c",
    "hi": "0x2de140",
-   "name": "the output guard's words (perc.guard), 2.0 review: the RIFT engines' units (r_*: each RIFT machine's code in a unit of its own, the rift step's objects since 2026-12-23, sharc_rift_step memmap_objects): FASCIA, JUNCTION and SILT read LIMIT and MARK0 (they stop themselves at their deadline), FASCIA reads START and sets FRESH as a PLAITS start does (fascia_room.py), CHORUS, CONTACT and JUNCTION read BLOCKS (walk.BLOCKS, block_count.asm's counter)",
+   "name": "the output guard's words (perc.guard), 2.0 review: the RIFT engines' units (r_*: each RIFT machine's code in a unit of its own, the rift step's objects since 2026-12-23, sharc_rift_step memmap_objects): FASCIA, JUNCTION and SILT read LIMIT and MARK0 (they stop themselves at their deadline), FASCIA reads START and sets FRESH as a PLAITS start does (fascia_room.py), CHORUS, CONTACT and JUNCTION read BLOCKS (walk.BLOCKS, block_count.asm's counter); 2.1 (the dt2 lamp, docs/design/dsp-load/engines-lamp.md): + u_dt2, smp.asm's voice code moved into the sample engines' unit (smp.asm reaches it through its one voice site; its host's own code, beside its host)",
    "owners": [
     "a2f",
     "entry_mark",
@@ -1160,7 +1214,8 @@
     "r_JUNCTION",
     "r_SILT",
     "rift",
-    "smp"
+    "smp",
+    "u_dt2"
    ]
   },
   {
@@ -2160,7 +2215,7 @@
   {
    "lo": "0x804acf90",
    "hi": "0x804ad790",
-   "name": "the 16 track buffers in DDR, 2.0 review: the RIFT engines' units (r_*: each RIFT machine's code in a unit of its own, the rift step's objects since 2026-12-23, sharc_rift_step memmap_objects) write their track's block, as every machine of ours; the readers and the per-track passes as before",
+   "name": "the 16 track buffers in DDR, 2.0 review: the RIFT engines' units (r_*: each RIFT machine's code in a unit of its own, the rift step's objects since 2026-12-23, sharc_rift_step memmap_objects) write their track's block, as every machine of ours; the readers and the per-track passes as before; 2.1: + voicechain (dnfw.voicechain), which runs stock's stages on each voice's block in place, between the machines and the amp; 2.1 (the dt2 lamp, docs/design/dsp-load/engines-lamp.md): + u_dt2, smp.asm's voice code moved into the sample engines' unit (smp.asm reaches it through its one voice site; its host's own code, beside its host); 2.1 (the 2.1.0 memmap review): this entry now names every owner of the other two (the words' owners in one record are any of them) and + u_gater, u_ring, u_sub, insert genies (inserts.design GENIE: SUB, GATER, RING, Optimist's ports) that work on the slot's block in place as u_tape does",
    "owners": [
     "a2f",
     "f2",
@@ -2182,15 +2237,20 @@
     "stock",
     "trackbuf",
     "u_diod",
+    "u_dt2",
     "u_filt",
     "u_flng",
     "u_fold",
+    "u_gater",
     "u_harm",
     "u_ladr",
     "u_ms20",
     "u_ota",
+    "u_ring",
+    "u_sub",
     "u_svf",
-    "u_tape"
+    "u_tape",
+    "voicechain"
    ]
   },
   {
@@ -3487,6 +3547,122 @@
    "owners": [
     "r_CHORUS",
     "r_SILT"
+   ]
+  },
+  {
+   "lo": "0x24f320",
+   "hi": "0x2502a0",
+   "name": "the voices' stage states before and after the filter, 16 each (voicechain.design.STAGES: DC, OVER, BR, SRR): our chain runs in the place of stock's loops over them. It writes only the words a stage carries to its next block (design.HISTORY) and scratch words nothing reads in the records; stock's parameter code writes the settings, which ours only reads (checked word by word on the stockout scenarios rotate A, B and C of 7e5cdf9e with the recorder that sees the SIMD stores, 2026-12-25)",
+   "owners": [
+    "stock",
+    "voicechain"
+   ]
+  },
+  {
+   "lo": "0x2505a0",
+   "hi": "0x2547a0",
+   "name": "the voices' filter states, 16 of each type, and the base-width filter's (voicechain.design.FILTERS, STAGES['BW']): as the entry above, ours in stock's place. With the combs' delays 0x8200 apart ours also sets each comb's delay pointer (word 0x40) every block, to the same value",
+   "owners": [
+    "stock",
+    "voicechain"
+   ]
+  },
+  {
+   "lo": "0x804ad790",
+   "hi": "0x8052d790",
+   "name": "the combs' delays in stock's own 512 KB (16 x 0x8000 at stock's boot; voices 0..14 0x8200 apart since the comb fix, voicechain.design.LEFT_RING0): the comb of the chain that runs reads and writes the voice's own delay, stock's functions clear it",
+   "owners": [
+    "stock",
+    "voicechain"
+   ]
+  },
+  {
+   "lo": "0x301c80",
+   "hi": "0x301c84",
+   "name": "the stereo voices' mask (voicechain.live.MASK): the sample machines set a voice's bit when it plays a stereo sample, the voice chain reads it; 2.1 (the dt2 lamp, docs/design/dsp-load/engines-lamp.md): + u_dt2, smp.asm's voice code moved into the sample engines' unit (smp.asm reaches it through its one voice site; its host's own code, beside its host); 2.1 (the 2.1.0 memmap review): + f2, which reads it to filter both sides of a stereo voice (dnfw.filter2.sides) (voicechain.live: the sampler writes MASK and the right blocks, the chain and FILTER 2 read them)",
+   "owners": [
+    "f2",
+    "smp",
+    "u_dt2",
+    "voicechain"
+   ]
+  },
+  {
+   "lo": "0x257ee8",
+   "hi": "0x258ee8",
+   "name": "the 16 voices' stereo blocks after the pan (0x257ee8 + 0x100 v, L then R, through the pointers at 0x258ee8; docs/research/sharc/link-research.md): the voice chain's pan (voicechain.ramps, right) writes them in the place of stock's, stock's sends and output read them",
+   "owners": [
+    "stock",
+    "voicechain"
+   ]
+  },
+  {
+   "lo": "0x31bcb0",
+   "hi": "0x31bcb4",
+   "name": "the stereo sample reader's kept-side flag (sampler.stereo KEPT_L1 + 128: pair.left_kept), 2.1 (the 2.1.0 memmap review): smp.asm clears it at each block's start (wr_sm_fi_174, beside MASK), the sample engines' unit (u_dt2, smp.asm's voice code moved into the dt2 lamp) reads it in its voice's turn; the host's own word, beside its host",
+   "owners": [
+    "smp",
+    "u_dt2"
+   ]
+  },
+  {
+   "lo": "0x200a17e0",
+   "hi": "0x200a17e8",
+   "name": "STRETCH's search's two words in L2 (dsp.regions: STRETCH's search's words, the dt2 lamp's), 2.1 (the 2.1.0 memmap review): smp.asm clears them at each block's start (wr_sm_fi_174), the sample engines' unit (u_dt2) reads them in its voice's turn; the host's own words, beside its host",
+   "owners": [
+    "smp",
+    "u_dt2"
+   ]
+  },
+  {
+   "lo": "0x20099500",
+   "hi": "0x200a1500",
+   "name": "the lamp pool's block A (lou.blocks); 2.1 (the 2.1.0 memmap review, 2026-12-27): the units are placed by the loader into the pool one at a time (the rift and scratch steps build one image a case or a kit and place its units as the device's planner does, the preloaded lamps' areas only where those lamps are out), and the per-part check scripts/memmap_pools.py found no part in which two of them are resident and both touch the same word: every meeting here is of units granted the word in different images (each RIFT unit's words inside its own grants, no two grants over one byte in one image); the merge ORs the records, so it sees them on one word. Owners as the merged records name them",
+   "owners": [
+    "r_CONTACT",
+    "r_CONTOUR",
+    "r_ORGAN",
+    "r_SPALL"
+   ]
+  },
+  {
+   "lo": "0x200c9100",
+   "hi": "0x200e4900",
+   "name": "the lamp pool's block C (lou.blocks); 2.1 (the 2.1.0 memmap review, 2026-12-27): the units are placed by the loader into the pool one at a time (the rift and scratch steps build one image a case or a kit and place its units as the device's planner does, the preloaded lamps' areas only where those lamps are out), and the per-part check scripts/memmap_pools.py found no part in which two of them are resident and both touch the same word: every meeting here is of units granted the word in different images (each RIFT unit's words inside its own grants, no two grants over one byte in one image); the merge ORs the records, so it sees them on one word. Owners as the merged records name them",
+   "owners": [
+    "r_FASCIA",
+    "r_LIGATURE",
+    "r_SILT"
+   ]
+  },
+  {
+   "lo": "0x200ea000",
+   "hi": "0x200f9000",
+   "name": "the lamp pool's block D (lou.blocks; PARA's area, u_analog2, u_junosyn and PERC's PARA, only where those lamps are out, as the 2.0 entries above say); 2.1 (the 2.1.0 memmap review, 2026-12-27): the units are placed by the loader into the pool one at a time (the rift and scratch steps build one image a case or a kit and place its units as the device's planner does, the preloaded lamps' areas only where those lamps are out), and the per-part check scripts/memmap_pools.py found no part in which two of them are resident and both touch the same word: every meeting here is of units granted the word in different images (each RIFT unit's words inside its own grants, no two grants over one byte in one image); the merge ORs the records, so it sees them on one word. Owners as the merged records name them",
+   "owners": [
+    "perc",
+    "perc2b",
+    "r_JUNCTION",
+    "r_LIGATURE",
+    "r_SILT",
+    "r_STRATA",
+    "u_analog2",
+    "u_fdn8",
+    "u_junosyn"
+   ]
+  },
+  {
+   "lo": "0x81600000",
+   "hi": "0x81ef1000",
+   "name": "the planner's DDR pool (lou.DDR_POOL); 2.1 (the 2.1.0 memmap review, 2026-12-27): the units are placed by the loader into the pool one at a time (the rift and scratch steps build one image a case or a kit and place its units as the device's planner does, the preloaded lamps' areas only where those lamps are out), and the per-part check scripts/memmap_pools.py found no part in which two of them are resident and both touch the same word: every meeting here is of units granted the word in different images (each RIFT unit's words inside its own grants, no two grants over one byte in one image); the merge ORs the records, so it sees them on one word. Owners as the merged records name them",
+   "owners": [
+    "r_CHORUS",
+    "r_FASCIA",
+    "r_JUNCTION",
+    "r_LIGATURE",
+    "r_ORGAN",
+    "r_SILT",
+    "r_STRATA"
    ]
   }
  ]

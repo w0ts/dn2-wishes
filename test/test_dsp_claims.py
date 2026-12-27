@@ -34,10 +34,38 @@ def _pool_a_claims() -> list[tuple]:
     lo, hi = lou.POOL_A
     over_perc2a = hi > perc2a[1]
     a = ("2.0 load on use: ldr2 and the pool's block A (stock FX's allotment, stockfx off"
-         + ("; and perc2a's former span, the md lamp's room)" if over_perc2a else ")"), lo, hi,
+         + ("; and perc2a's former span, the md lamp's room" if over_perc2a else "")
+         + ("; 2.1: and STRETCH's code room, the dt2 lamp's)" if hi > 0x200A0000 else ")"), lo, hi,
          ("dnfw.waverider.lou", "dnfw.waverider.loader", "dnfw.waverider.storeprobe", "dnfw.waverider.dsp",
-          "dnfw.waverider.stockfx", "dnfw.fx", *(("dnfw.perc",) if over_perc2a else ())), True)
+          "dnfw.waverider.stockfx", "dnfw.fx", *(("dnfw.perc",) if over_perc2a else ()),
+          *(("dnfw.sampler.stretch.AT",) if hi > 0x200A0000 else ())), True)   # (2.1) the room's old start, the block's end
     return [a] if over_perc2a else [a, perc2a]
+
+
+_F = dsp.SMP_FREED                               # (2.1) 0x3200 with the dt2 lamp, else 0
+
+
+def _stretch_claims() -> list[tuple]:
+    """2026-12-25: STRETCH's code and its search's words; (2.1, the dt2 lamp) the code is the unit's and its room block A's (in
+    _pool_a_claims), the words the base's"""
+    from dnfw.sampler import dt2lamp, stretch
+    if dt2lamp.ENABLED:
+        return [("STRETCH's search's words (2.1: STRETCH is the dt2 lamp's)", stretch.TEMPLATE, 0x200A1800, ("dnfw.sampler.stretch",), True)]
+    return [("smpsr.asm (STRETCH), its search's words", 0x200A0000, 0x200A1800, ("dnfw.sampler.stretch",), True)]
+
+
+def _chain_claims() -> list[tuple]:
+    """2026-12-24: the voice chain (DN2_CHAIN) and the stereo sample reader (DN2_STEREO too), at the end of PERC's span, which is
+    shorter by them; without the switches the room is PERC's and the chain's addresses are in NOT_AREAS"""
+    lo = dsp.PERC_L2_LOAD + dsp.PERC_L2_SPAN
+    out = []
+    if dsp.STEREO_ROOM:
+        out.append(("smpst.asm (the stereo sample reader), its right decimators (2.1: the decimators alone, the reader is the dt2 "
+                    "lamp's)", lo, lo + dsp.STEREO_ROOM, ("dnfw.sampler.stereo",), True))
+        lo += dsp.STEREO_ROOM
+    if dsp.CHAIN_ROOM:
+        out.append(("voicechain.asm, the right sides' state and blocks", lo, lo + dsp.CHAIN_ROOM, ("dnfw.voicechain.live",), True))
+    return out
 
 
 # (name, lo, hi, owners, spans): owners are module names (any constant of theirs may lie inside) or, for
@@ -45,6 +73,10 @@ def _pool_a_claims() -> list[tuple]:
 CLAIMS = [
     # L1 block 2 (2026-11-16; 0x300000..0x301A80 is the SHARC runner harness's frame, never in a build)
     # (2026-12-18: MACHINEDRUM's lamp's area, in lou.L1_POOL; VO-6's ring has its own place, block 1 below)
+    ("the sample reader's interpolator coefficients (2026-12-24; from L2 0x200A0000)", 0x300000, 0x301800,
+     ("dnfw.waverider.dsp.SMP_TABLES_DM", "dnfw.waverider.dsp.L1B2_FREE"), True),
+    ("the voice chain's work memory, its mask, its match words (2026-12-24; not loaded with DN2_CHAIN=0)", 0x301A80, 0x301E60,
+     ("dnfw.voicechain.live",), True),
     ("the P-I delay lines, 16 slots x 6 KB", 0x302000, 0x31A000,
      ("dnfw.waverider.dsp.MD_DELAY_L1", "dnfw.waverider.dsp.MD_DELAY_L1_END"), False),
     ("VO-6's pulse rings, 16 slots x 256 B", 0x2EB000, 0x2EC000, ("dnfw.waverider.dsp.VO6_RING_DM",), False),
@@ -56,10 +88,12 @@ CLAIMS = [
     ("the inserts' fresh-pass scratch, XBUF", 0x31A8C0, 0x31A940, ("dnfw.inserts.program",), True),
     # (the 2.0 + upstream v1.09 merge, 2026-12-17) FILTER 2's data to the most it may grow to (filter2.design RUN_END
     # 0x31BC2C), then upstream v1.08's fast PCM reader's scratch (rows, ticks, flag: 964 B; upstream's 0x2E0200 is mbx.asm's)
-    ("FILTER 2's data", 0x31B000, 0x31BC30, ("dnfw.filter2.design", "dnfw.filter2.program"), True),
-    ("the fast PCM reader's scratch (upstream v1.08)", 0x31BC30, 0x31C000, ("dnfw.sampler.program",), False),
+    ("FILTER 2's data", 0x31B000, 0x31BC30, ("dnfw.filter2.design", "dnfw.filter2.program", "dnfw.filter2.sides"), True),
+    ("the stereo sample reader's kept side (2026-12-24; used with both switches only)", 0x31BC30, 0x31BCC0, ("dnfw.sampler.stereo",), False),
     # L1 block 1, REGION
-    ("a2f state", 0x2DD600, 0x2DDE00, ("dnfw.engines.analog2.filters.program", "dnfw.waverider.dsp.A2F_STATE_DM"), True),
+    # (2026-12-25) its last 200 bytes but the return words: a model on two lanes, FILTER 2's pairs (filters.twos; filter2.analogs fills them)
+    ("a2f state", 0x2DD600, 0x2DDE00, ("dnfw.engines.analog2.filters.program", "dnfw.engines.analog2.filters.twos",
+                                       "dnfw.filter2.analogs", "dnfw.waverider.dsp.A2F_STATE_DM"), True),
     ("save area, PERC scratch, guard, idle", 0x2DDE00, 0x2DE180,
      ("dnfw.perc.program", "dnfw.perc.guard", "dnfw.waverider.dsp.STATE_DM", "dnfw.waverider.dsp.PERC_SCRATCH_DM",
       "dnfw.waverider.dsp.IDLE_STATE_DM", "dnfw.waverider.dsp.TWIN_FLAG_DM",
@@ -126,7 +160,9 @@ CLAIMS = [
      ("dnfw.perc.pairs",), True),
     ("the inserts' state", 0x2E3000, 0x2E3A80, ("dnfw.inserts.program", "dnfw.inserts.design",
                                                  "dnfw.waverider.dsp.INS_STATE_DM"), True),
-    ("the stereo inserts' state", 0x2E3A80, 0x2E4050, ("dnfw.inserts.post", "dnfw.waverider.dsp.POST_STATE_DM"), True),
+    # (2026-12-24: split where post.py's own assert puts the border: WD_TAB's end is paragain.AREA)
+    ("the stereo inserts' state", 0x2E3A80, 0x2E3EE4, ("dnfw.inserts.post", "dnfw.waverider.dsp.POST_STATE_DM"), True),
+    ("PARA's gain ramps of the stereo inserts", 0x2E3EE4, 0x2E4050, ("dnfw.inserts.paragain",), False),
     ("the bus FDN8 instances' stores (run time)", 0x2E4050, 0x2E4C70, ("dnfw.inserts.bus",), False),
     # 2026-11-22 (HALF): TRANSIENT, FDN8's block only, written before read (dnfw.fdn8.stages: X S F, program.BUF_L1;
     # XDLY's x / xb, xdly.program._xx, borrow them while XDLY runs; HALF's decimator sums and output in F / S)
@@ -149,7 +185,8 @@ CLAIMS = [
     # opt-stock: the stock delay's control words and the chorus's state, moved from DDR 0x80459130 (5,532 B, FX_L2;
     # CHORUS_L2 inside it); the rest of the allotment reserved for the reverb's hot words
     *_pool_a_claims(),
-    ("opt-samples", 0x200A0000, 0x200A1800, ("dnfw.sampler", "dnfw.waverider.dsp"), True),
+    # 2026-12-25: STRETCH (the sample reader's coefficients until 2026-12-24; they are in L1 block 2)
+    *_stretch_claims(),
     # 2026-12-20 (the 2.0 + upstream v1.12 merge): park.asm's code, then its state, in JSEND's old span (jsend.asm: block C's top)
     ("park.asm and its state (upstream v1.12, audit F48)", 0x200A1800, 0x200A2800,
      ("dnfw.waverider.dsp.PARK_L2_LOAD", "dnfw.waverider.dsp.PARK_STATE_L2"), True),
@@ -164,11 +201,13 @@ CLAIMS = [
      ("dnfw.fdn8.program", "dnfw.waverider.dsp.MNM_SCRATCH_L2", "dnfw.perc.program.MNM_SCRATCH",
       "dnfw.perc.fresh.SCRATCH",
       "dnfw.rift.perc.program.MNM_SCRATCH"), True),   # (2.0: RIFT's shim of ours, test_rift_shims holds it equal)        # (2026-11-26: the frame guard names the scratch's base too)
-    ("the Monomachine L2 scratch (the voices' bookkeeping, the inserts' aux words)", 0x200A6550, 0x200A8000,
+    ("the Monomachine L2 scratch (the voices' bookkeeping, the inserts' aux words)", 0x200A6550, 0x200A7580,
      ("dnfw.perc.program", "dnfw.rift.perc.program.ORDER",      # (2.0: RIFT's shim of our ORDER)
       "dnfw.inserts.design.POST_AUX_L2",
       "dnfw.inserts.design.POST_GW_L2", "dnfw.inserts.design.POST_AUX_END",
       "dnfw.perc.fresh"), False),               # (2026-11-26: the frame guard's words, FRESH_OFF: dsp.regions holds them)
+    ("the voice chain's lanes (dnfw.voicechain.live, 2026-12-24; not loaded with DN2_CHAIN=0)", 0x200A7580, 0x200A8000,
+     ("dnfw.voicechain.live",), True),
     ("the DPRO tables", 0x200A8000, 0x200A9000, ("dnfw.waverider.dsp.MNM_DT_L2",), True),
     ("the main mix's tap", 0x200A9000, 0x200A9200, ("dnfw.sampler.machines", "dnfw.waverider.dsp.MAIN_TAP_L2"), True),
     ("opt-md: PI-RS's strike table (copied at power-on)", 0x200A9200, 0x200A9C88,
@@ -177,26 +216,29 @@ CLAIMS = [
     ("ampsw.asm (AMP ON/OFF's hooks)", 0x200A9C90, 0x200AA000,
      ("dnfw.waverider.ampsw", "dnfw.waverider.dsp.AMPSW_L2_LOAD"), True),
     # 2026-12-16 (2.0 stage 4 family 6): FDN8 and XDLY are units; their hosts and the other effects packed down to here
-    ("fdn8.asm", 0x200AA000, 0x200AA800, ("dnfw.waverider.dsp.FDN8_L2_LOAD",), True),
-    ("inserts.asm", 0x200AA800, 0x200ABF00, ("dnfw.waverider.dsp.INS_L2_LOAD",), True),
+    ("fdn8.asm", 0x200AA000, 0x200AA580, ("dnfw.waverider.dsp.FDN8_L2_LOAD",), True),
+    ("inserts.asm", 0x200AA580, 0x200ABF00, ("dnfw.waverider.dsp.INS_L2_LOAD",), True),
     ("inspost.asm", 0x200ABF00, 0x200ACE00, ("dnfw.waverider.dsp.POST_L2_LOAD",), True),
     # DRONE's BEAT and ANALOG 2's WDTH write the slot's side block (one machine a slot at a time)
     ("a2f.asm (2026-12-16: the models are units, stage 4 family 4)", 0x200ACE00, 0x200ADB00,
      ("dnfw.engines.analog2.filters.program", "dnfw.waverider.dsp.A2F_L2_LOAD"), True),
     ("the side blocks (DRONE's BEAT, ANALOG 2's WDTH)", 0x200ADB00, 0x200AE400,
      ("dnfw.inserts.post", "dnfw.engines.drone.drone", "dnfw.engines.analog2.analog2"), True),
-    ("load on use's block C (stage 4: the effects' old spans)", 0x200AE400, 0x200B5100,
+    # (2.1, the dt2 lamp: dnfw.sampler.dt2lamp) smp.asm SMP_FREED shorter at its start, jsend.asm and the P-I curve table up with
+    # it, block C SMP_FREED longer
+    ("load on use's block C (stage 4: the effects' old spans; 2.1: smp.asm's freed start)", 0x200AE400, 0x200B5100 + _F,
      ("dnfw.waverider.lou", "dnfw.waverider.dsp.POOL_C_LO"), True),
     # 2026-12-20 (the 2.0 + upstream v1.12 merge): jsend.asm at block C's top (its old span is park.asm's)
-    ("juno-chorus: jsend.asm", 0x200B5100, 0x200B5600,
+    ("juno-chorus: jsend.asm", 0x200B5100 + _F, 0x200B5600 + _F,
      ("dnfw.waverider.dsp.JSEND_L2_LOAD", "dnfw.inserts", "dnfw.waverider.dsp.POOL_C_HI"), True),   # (POOL_C_HI: block C's exclusive top)
-    ("opt-md: the P-I modes' curve table (copied at power-on)", 0x200B5600, 0x200B5E00,
+    ("opt-md: the P-I modes' curve table (copied at power-on)", 0x200B5600 + _F, 0x200B5E00 + _F,
      ("dnfw.waverider.dsp.PI_CURVE_L2",), False),
-    ("smp.asm and pvmix", 0x200B5E00, 0x200BC400,
+    ("smp.asm and pvmix", 0x200B5E00 + _F, 0x200BC400,
      ("dnfw.waverider.dsp.SMP_L2_LOAD", "dnfw.waverider.dsp.PVMIX_L2_LOAD"), True),
     ("insbus.asm", 0x200BC400, 0x200BD280, ("dnfw.waverider.dsp.INSBUS_L2_LOAD",), True),
     ("the bus inserts' state", 0x200BD280, 0x200BE100, ("dnfw.inserts", "dnfw.waverider.dsp.INSBUS_STATE_L2"), True),
     ("perc.asm", dsp.PERC_L2_LOAD, dsp.PERC_L2_LOAD + dsp.PERC_L2_SPAN, ("dnfw.waverider.dsp.PERC_L2_LOAD",), True),
+    *_chain_claims(),
     # 2.0 on-demand probe (claude/dsp-ondemand): PERC's top 4 KB: the L2 stub, the sled, the gate (dnfw.waverider.ldprobe)
     # 2026-12-12 (stage 2): the loader's place once the probe is off: wr_ld, then its L1 part's words (dnfw.waverider.loader)
     ("the load probe: stub, sled, gate; the loader", 0x200E9000, 0x200EA000,
@@ -237,6 +279,9 @@ NOT_AREAS = {
     "dnfw.safemode.STOCK_LEN": "a length: stock 1.12's MAIN OS bytes (SAFE MODE's restore table), a ColdFire size",
     "dnfw.mods.multitone.STOCK_LEN": "a length: stock 1.12's MAIN OS bytes, unpacked (Multitone's stock-base check), a ColdFire size",
 }
+if not dsp.CHAIN_ROOM:
+    NOT_AREAS |= {f"dnfw.voicechain.live.{n}": "the voice chain: not loaded with DN2_CHAIN=0 (PERC's span)"
+                  for n in ("AT", "CODE", "MEMORY", "BLOCKS", "END")}
 HARNESS = ("dnfw.md.bench", "dnfw.mnm.bench")      # the model's bench layouts, not the DSP's
 
 

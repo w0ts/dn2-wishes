@@ -67,10 +67,18 @@ The shim (asm.shim, plain assembly text, its entry the code's first instruction)
 1. t = T_WORD; the voice = area 0 + t × stride (stride = the module's state, then 16 words of ours: `dk_voice_in`, 8
    parameter words, the block counter; a power of two up to 4 KB, else a multiple of 4 KB: 128 B for PD, ANALOG and
    BD, 20,480 B for PLUCK, whose 16 KB delay line is in its state). t × stride by shifts and adds (no multiply).
-2. FRESH: zero the whole voice, then the note path. Else the trig bit 16 + t: the note path; else straight to the block.
-   Zeroing: unrolled up to 8 words, else a counted loop of 4 stores a pass (1.5 instructions a word).
+2. FRESH: zero what the note path does not (2.1: the state past `state_clear_bytes`, and the shim's words; before, the
+   whole voice, 20 KB for PLUCK), then the note path. Else the trig bit 16 + t: the note path; else straight to the
+   block. Zeroing: unrolled up to 8 words, else a counted loop of 4 stores a pass (1.5 instructions a word).
 3. The note path (digikit's adapter): zero `state_clear_bytes`, block = 0, build the input, enter `note_on` with
    R4 state, R8 `dk_voice_in`, R12 the parameters, I13 = its return address - 1.
+   **PLUCK's lazy line (2.1, `dnfw.lampise.lazy`)**: its note path zeroes nothing. Read in pluck.s (its sha256 pinned in
+   the plan): note_on writes every row word it or render reads, and fills the line's last N0 + 1 samples (S = 4095 - N0
+   on); render writes 0 .. w - 1 since the note. A block reads x' = w + 4095 - N and the 32 samples after it; only
+   samples in U = [w, S - 1] can be unwritten by this note, and only when N > N0 + w (the pitch went down). A hook after
+   `_pk_run` (N of the block known) zeroes the reads that fall in U, 33 samples at most and none at a steady pitch; the
+   shim's word `lz` holds S (set after note_on) and goes 0 once w + 32 >= S. Every read is then of a word this note
+   wrote or zeroed, as after the adapter's clear.
 4. The block: build the input again, enter `render` the same way; then block += 1 and `I12 = DM(RET_WORD); JUMP (M14,
    I12)` back to the walk.
 5. The input: pitch = the frame's note half (note << 8 | fine), velocity = vel << 8, block, out = the slot's buffer,
@@ -122,6 +130,11 @@ machines from 400; knobs on WaveTone's full-range records 241, 253..258, 260 (0.
      digikit's adapter calls it) and the lamp unit (through the walk's contract, from a frame) give the same 32 floats every
      block, bit for bit, slots 0 and 5, four cases (defaults; knobs moving every block; all up with retriggers; a low
      note at zero), 24 blocks each; and at least half the cases sound (peak > 1e-4), so it is not silence against silence.
+     2.1 (2026-12-26) adds: the voice NaN in every word before its first note (what is read unwritten shows); the
+     defaults over 130 blocks (PLUCK's line is first read some 128 blocks on); a retrigger on a string that has filled its
+     line, the pitch then falling to note 0 (200 blocks: PLUCK reads further back than the new note wrote); and 16 notes
+     struck in one block, every slot's voice after the other as the walk calls them, each against digikit's code on its
+     own state, 130 blocks (the frame's trig word keeps slot 15's note in its low half).
 
 Results (2026-12-20, one bench run of all four: 32 of 32 run cases bit for bit, container peak 118 MB):
 
@@ -139,6 +152,26 @@ as well: the line is first read N samples (about 4,090, 128 blocks) after the no
 
 Not done here: a DN2 round (no install from this branch), the cost the guard learns on the device (digikit's own
 module.toml: 5,386 cycles a voice on DN2), the TERRAIN-size pages.
+
+**2.1, PLUCK's lazy line (claude/pluckfast, 2026-12-26)** [M: the bench, all five modules, every case bit for bit with
+the voice poisoned; the DN2]:
+
+| | unit instructions, before | after | digikit's own |
+|---|---|---|---|
+| PLUCK note block, defaults (a new machine's first block) | 18,808 | 5,015 | 4,660 |
+| PLUCK note block, knobs moving | 22,352 | 8,559 | 8,204 |
+| PLUCK retrigger (note 72) | 16,844 | 2,997 | 2,696 |
+| PLUCK note 0 (fills 4,091 samples: note_on's own loops) | 80,688 | 66,897 | 66,540 |
+| PLUCK, worst other block of a note's first 130 (the hook clearing as the pitch falls) | | 1,283 | |
+| PLUCK, 16 init notes struck in one block / a ringing block of 16 | (16 x 18.8k) | 80,212 / 18,800 | |
+| PD / ANALOG / BD / TERRAIN dearest block (a fresh voice zeroing only what the note path does not) | 4,597 / 4,922 / 3,783 / 9,836 | 4,587 / 4,920 / 3,773 / 9,442 | |
+
+On the DN2 (slot 5, main 544d41e5, code CRC ce254617, guard on; BENCH 6 track 3, worktrees/bench-plan bench_plus): with
+the new digikit lamp PLUCK plays **16 voices, clean, twice** (x16 D max 508,000 and 474,000; x16 staggered 551,334 and
+554,667; idle 308k); with main's lamp, the same slot and kit, 4 (x5 skips, x16 D max 617,334). PLUCK's row in
+voices.csv is 16. What still limits it: a low note's note_on fills N + 1 samples (with its mean and comb loops, about 16
+instructions a sample: 66.5k at note 0), digikit's own code, which a bit-exact unit cannot spread; 16 low notes at once
+would be some 1.07M instructions in one block. At its init note (60) a strike is 4,660 of digikit's own.
 
 ## 6. Limits [M]
 

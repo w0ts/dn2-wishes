@@ -128,6 +128,28 @@ post-fix), or replaces the step outright:
       the warm snapshot is rebuilt (INIT_REV). Runner step 4k (trkbuf)
       checks the clear: two blocks' markers, only the last one's in the
       buffers.
+  G19 (2026-12-24, stereo voices) MODE1 bit 23 (BDCST1): in SIMD a post-modified DM load through I1 gives both PEs the same
+      word. Stock uses it once, in its sine (0x1c10ef: `R2 = DM(I1, M6)`, its constants). ("broadcast load (G19)")
+  G20 (2026-12-24, stereo voices; in every run since 2026-12-25) a Type 4b whose (l, x, w) is (1, 1, 1) moves one normal
+      word, not a long word (the manual's table for 3b, which G3 follows). Stock's code says so: the equalizer keeps its first
+      setting in R1 (0xb81a48) across eight `R0 = DM(I0, 7)` of this form and then uses it (F1, 0xb81ad1): as long words
+      they overwrite R1 and the first setting is never used; 23 of the image's 102 such moves name an odd register; the form
+      the table calls a normal word occurs once, in data; the rate reduction's loop writes one sample with it and the next with
+      a 4a (0xb8264e..); and G14 had to give it a normal word's step. On the DN2 (2026-12-24, voice-chain.md section 14) the
+      equalizer written from this reading gave stock's own output, 65,000 words with notes, 0 different.
+  G21 (2026-12-25, stock machines; in every run since 2026-12-25) a 16-bit (or byte) Type 4b in SIMD: PEy's word is one access
+      width on (2 bytes for a short word), as G12 has it for 3d and 4d, not a normal word on. Stock's parameter unpack
+      (0x1c2712) reads the machine parameters in pairs so: at + 4, every second one came from its neighbour (FM TONE's A DEC
+      took A END's value, A LEV was never seen); at + 2 each of FM TONE's 38 parameters reaches exactly one record word.
+      (docs/research/sharc/stock-machines.md, section 1.) Not checked on the DN2.
+  G22 (2026-12-25, stock machines; in every run since 2026-12-25) a long-word Type 3a load or store with post-modify moves its
+      index by normal words (x 4), not long words (x 8): the manual scales (lw) as (nw) in byte space (PRM p.6-10, as G14
+      already does for 4b and 3b). WAVETONE's rate halver walked past its 64-sample input at x 8 (+-1.0, the sign changing
+      every sample); at x 4 a clean sine, continuous over blocks. Only through an index into L1's normal-word space or DDR.
+  G23 (2026-12-25, stock machines; in every run since 2026-12-25) not the runner: the test frames. A frame whose master
+      tuning word (byte 0xa58, unsigned 16 bits, tenths of a hertz) is 0 gets 4400 (440.0 Hz), what the ColdFire always
+      sends. At 0 every stock oscillator runs at 0 Hz: FM TONE and FM DRUM are silent, SWARMER plays another pitch
+      (`tuned`, applied by sharc_waverider_m4.unpack_call).
   G18 (2026-12-10, dspaudit) a shift by a register (`Rn = LSHIFT|ASHIFT Rx BY
       Ry`, `Rn = Rn OR LSHIFT Rx BY Ry`; SHIFTOP 0x00, 0x04, 0x20) takes its
       amount from Ry's signed low byte (`_signed(Ry & 0xFF, 8)`). The manual
@@ -262,11 +284,42 @@ def cond_of(f) -> int:
 
 # the warm snapshot (sharc_waverider_voice.py's engine init) depends on these fixups: its file name carries this, so
 # a snapshot built under older ones is never taken (G13 changed what the init leaves in slots 1..15)
-INIT_REV = "_g17"
-# a bisection aid: DNFW_FIXUPS_OFF=G12,G13a,G13b,G13d,G14,G14d,G16 runs those as before them (a snapshot built so is named apart)
+INIT_REV = "_g23"
+# a bisection aid: DNFW_FIXUPS_OFF=G12,G13a,G13b,G13d,G14,G14d,G16,G20,G21,G22,G23 runs those as before them (a snapshot built so
+# is named apart)
 OFF = {x for x in os.environ.get("DNFW_FIXUPS_OFF", "").split(",") if x}
 if OFF:
     INIT_REV += "_off_" + "_".join(sorted(OFF))
+# 2026-12-25: G20 to G23 are part of every run (until then a run named them in DNFW_FIXUPS_ON; the snapshots before are `_g17`).
+# The variable is refused, so that no run believes it has a correction that this file does not know
+if os.environ.get("DNFW_FIXUPS_ON"):
+    raise SystemExit("DNFW_FIXUPS_ON is gone: G20 to G23 are on in every run (DNFW_FIXUPS_OFF leaves one out)")
+
+
+def g22_index(old: int, step: int) -> int | None:
+    """G22: a long-word 3a's index after its post-modify by STEP (M's 32 bits), in normal words; None outside L1's normal-word
+    space and DDR (the runner's own step stays)"""
+    if not (NW_LO * 4 <= old < NW_HI * 4 or DDR_LO <= old < DDR_HI):
+        return None
+    step &= 0xFFFFFFFF
+    return (old + 4 * (step - (1 << 32) if step >> 31 else step)) & 0xFFFFFFFF
+
+
+MASTER_TUNE, TUNE_440 = 0xA58, 4400            # G23: the frame's master tuning (tenths of a hertz) and the ColdFire's 440.0 Hz
+
+
+def tuned(frame: bytes) -> bytes:
+    """G23: FRAME with 440.0 Hz in its master tuning word when it holds 0 (not with DNFW_FIXUPS_OFF=G23)"""
+    if "G23" in OFF or len(frame) < MASTER_TUNE + 2 or struct.unpack_from("<H", frame, MASTER_TUNE)[0]:
+        return frame
+    out = bytearray(frame)
+    struct.pack_into("<H", out, MASTER_TUNE, TUNE_440)
+    return bytes(out)
+
+
+def one_word_4b(t, f) -> bool:
+    """G20: a Type 4b whose (l, x, w) is (1, 1, 1), read as one normal word"""
+    return "G20" not in OFF and t == "4b" and bool(F(f, "l") and F(f, "x") and F(f, "w"))
 
 
 def blank_modify(f) -> bool:
@@ -303,12 +356,26 @@ def simd(state) -> bool:
     return _simd_active(state) is True
 
 
+def broadcast(state, f) -> bool:
+    """G19 (2026-12-24): MODE1.BDCST1 (bit 23) set and F a post-modified DM load through I1: both PEs get the same word. Stock's
+    sine (sw 0x1c10ef) reads its constants so. In SISD mode it is not modelled (S keeps what it held)."""
+    mode1 = state.uregs.get(UREG_CODES["MODE1"])
+    if not (isinstance(mode1, Const) and mode1.value >> 23 & 1):
+        return False
+    names = {k.split("[")[0] for k in f}
+    if "dmi" in names:                          # the 16-bit Type 3c: DM, post-modified
+        return F(f, "dmi") == 1 and not F(f, "d")
+    if not {"i", "d", "u"} <= names or ("g" in names and F(f, "g")):
+        return False
+    return F(f, "i") == 1 and bool(F(f, "u")) and not F(f, "d")
+
+
 # forms whose PEy the runner already models (compute, or memory companion)
 SIMD_NATIVE = {"2c", "2a_short", "14a", "3b", "15a"}
 # memory forms with no PEy companion transfer in the runner
 MEM_NO_COMPANION = {"3a", "4a", "4b", "15b", "3c", "3d", "4d"}
 # G12: the forms whose companion is one access width on (G1's others: the next word, + 4)
-BY_WIDTH = {"3d", "4d"}
+BY_WIDTH = {"3d", "4d"} | ({"4b"} if "G21" not in OFF else set())
 # G17: the native companion forms whose store of a register with no PEy complement the runner leaves PEx-only
 G17_NATIVE = {"3b", "15a"}
 WIDTH_BYTES = {"byte": 1, "byte-sign-extended": 1, "short-word": 2, "short-word-sign-extended": 2}
@@ -392,13 +459,19 @@ class Fixups:
             return None
         f = insn.fields
         pc = s.pc_sw
+        if one_word_4b(t, f):
+            self.note("4b one word (G20)", pc)
+            plain = dataclasses.replace(insn, fields={**f, "l": 0})
+            return ("replace", (lambda r: self.two_pass(r, plain, memory=True)) if in_simd else (lambda r: self.plain(r, plain)))
         blank = t == "7a" and blank_modify(f) and getattr(s, "assume_nw32", False) and "G13a" not in OFF \
             and l1_target(s, f)
+        if in_simd and "G19" not in OFF and broadcast(s, f):
+            return ("replace", lambda r: self.two_pass(r, insn, memory=True, same=True))
         if in_simd and t in G17_NATIVE and "G17" not in OFF and F(f, "d") and not F(f, "l") \
                 and not self.is_long(t, f) and fm._cureg_code(F(f, "ureg")) is None:
             return ("replace", lambda r: self.two_pass(r, insn, memory=True))
         if in_simd and t not in SIMD_NATIVE and t not in ("17a", "17b"):
-            if t in MEM_NO_COMPANION and not self.is_long(t, f) and not ("G12" in OFF and t in BY_WIDTH):
+            if t in MEM_NO_COMPANION and not self.is_long(t, f) and not ("G12" in OFF and t in ("3d", "4d")):
                 return ("replace", lambda r: self.two_pass(r, insn, memory=True))
             if t in FLOW:
                 if "compute[22:16]" in f:
@@ -415,6 +488,8 @@ class Fixups:
                 return ("replace", lambda r: self.modify_7b(r, insn, scale))
         if t in LOOP_ABORT_FORMS:
             return self.loop_abort(insn, s, pc) if F(f, "a") else None
+        if t == "3a" and "G22" not in OFF:
+            return self.long_3a(f, s, pc)
         if t in ("4b", "3b"):
             return self.long_word(t, f, s, pc)
         if t == "13a":
@@ -424,6 +499,14 @@ class Fixups:
         if t in COND_UNSUPPORTED and cond_of(f) not in (COND_NATIVE if t == "7a" else {31}):
             return ("replace", lambda r: self.conditional(r, insn))
         return None
+
+    def plain(self, runner, insn):
+        """G20: INSN as the runner itself does it"""
+        out = st._execute(runner.state, insn)
+        if len(out) != 1 or out[0].stopped:
+            raise sr.Halt("G20 failed", runner.state.pc_sw, insn.type_name, str(out[0].stopped if out else ""))
+        runner.state = out[0]
+        runner.instructions += 1
 
     def unscaled(self, runner, insn):
         """G13: a MODIFY with no width selector, M added as bytes"""
@@ -528,6 +611,24 @@ class Fixups:
             self.note("jump (LA) loop abort (G10)", pc)
         return post
 
+    # -- G22 -----------------------------------------------------------------------------
+    def long_3a(self, f, s, pc):
+        """G22: a long-word 3a's post-modify, in normal words (the runner's own step does the transfer)"""
+        if not (F(f, "l") and F(f, "u")) or F(f, "g"):
+            return None
+        ireg, step = 16 + F(f, "i"), s.uregs[32 + F(f, "m")]
+        old = s.uregs[ireg]
+        if not (isinstance(old, Const) and isinstance(step, Const)):
+            return None
+        new = g22_index(old.value, step.value)
+        if new is None or (cond_of(f) != 31 and seq._predicate(s, cond_of(f)) is not True):
+            return None
+
+        def post(r) -> None:
+            r.state.uregs[ireg] = Const(new)
+            self.note("lw 3a post-modify in normal words (G22)", pc)
+        return post
+
     # -- G3 ------------------------------------------------------------------------------
     def long_word(self, t, f, s, pc):
         if not self.is_long(t, f):
@@ -578,7 +679,7 @@ class Fixups:
         return post
 
     # -- G1 ------------------------------------------------------------------------------
-    def two_pass(self, runner, insn, memory=False, flow=False, unscaled=False):
+    def two_pass(self, runner, insn, memory=False, flow=False, unscaled=False, same=False):
         s = runner.state
         if unscaled:                                # G13 in SIMD: both passes add M as bytes
             s = runner.state = dataclasses.replace(s, assume_nw32=False)
@@ -600,7 +701,7 @@ class Fixups:
             step = 4
             if insn.type_name in BY_WIDTH:
                 step = WIDTH_BYTES.get(ACCESS_WIDTHS.get((F(f, "l"), F(f, "x"), F(f, "w"))), 4)
-            uy[idx] = Const((iv.value + step) & 0xFFFFFFFF)
+            uy[idx] = Const((iv.value + (0 if same else step)) & 0xFFFFFFFF)     # (SAME: G19)
             code = F(f, "dreg") if "dreg[3:0]" in f else F(f, "ureg")
             comp = fm._cureg_code(code) is not None
         # PEy's multiplier result registers are MSF/MSB: give them to the
@@ -643,7 +744,7 @@ class Fixups:
             x = dataclasses.replace(x, assume_nw32=True)
         runner.state = x
         runner.instructions += 1
-        self.note("simd two-pass (G1)", s.pc_sw)
+        self.note("broadcast load (G19)" if same else "simd two-pass (G1)", s.pc_sw)
 
 
 def as_2c(insn):

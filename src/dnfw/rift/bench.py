@@ -93,7 +93,7 @@ class GenieDsp:
         self.P = GN.ENGINES[name].program
         plain = name == "FASCIA" and not genie     # (the genie's arrays share their places, its controls are elsewhere)
         self.L = GN.fascia_plain() if plain else GN.layout(name, places)
-        data = GN.tables_of(name, plain)
+        data = GN.tables_of(name, not genie)
         self.base = {self.L.tables + 4 * k: struct.unpack_from("<I", data, 4 * k)[0] for k in range(len(data) // 4)}
         for t in range(16):
             self.base[FP_.BUFFERS + 4 * t] = BUF0 + 128 * t

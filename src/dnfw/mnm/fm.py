@@ -536,9 +536,89 @@ def decimate(p: Prog, L: C.Layout, s: int) -> None:
 
 
 Q_WORD = 6                                  # the decimator's 0.25, a word after its six (inside the machine's 96)
+# v16 (2026-12-25): the even and the odd allpass chains as the two lanes of a pair() region (PEx the even samples, PEy
+# the odd ones: each pair of words, input and state, is one SIMD move), 10 instructions an output, then the sum
+# (C + D) x 0.25 in a short loop of its own (a lane cannot read the other's word). False: the 19-instruction loop.
+DEC_PAIR = True
 
 
 def _decimate(p: Prog, L: C.Layout) -> None:
+    if DEC_PAIR:
+        return _decimate_pair(p, L)
+    _decimate_one(p, L)
+
+
+def _decimate_pair(p: Prog, L: C.Layout) -> None:
+    """v16: the same operations on the same floats as _decimate_one, per lane (the even chain on PEx, the odd on PEy):
+    a = sat(E + c0 (xe - A)), C' = sat((a - C) c2 + A) (the odd b, D' with c1, c3, O, B, D), then out = (C' + D') x 0.25.
+    The pairs C'|D' go to IN's first 34 words (the first operator's output and two of the second's, read by the carrier
+    already): pair 0 a dummy (the store of a turn rides on the next output's first instruction), pairs 1..16 the
+    outputs. Registers swap each output (two a turn): the input pair F8 / F9 (the last input is the other), A|B F12 /
+    F11, C|D F13 / F15. The last turn's next-pair load reads two words past the input (the render scratch, as before)."""
+    E, O, A, B, CC, D = range(6)
+    IN = L.IN + 4 * 96
+    p.fconst(2, TOP)
+    p.fconst(3, -1.0)
+    p.fconst(4, DEC[1] * C.Q23)                  # PEy's c1, c3 first (dup), then PEx's c0, c2
+    p.fconst(6, DEC[3] * C.Q23)
+    p.geti(7, 2)                                 # R7 the state's address, R5 the pairs', R1 the turns
+    p.iconst(5, L.IN)
+    p.iconst(1, 8)
+    p.dup(2, 3, 4, 6, 7, 5, 1)
+    p.fconst(4, DEC[0] * C.Q23)
+    p.fconst(6, DEC[2] * C.Q23)
+    p.iconst(13, IN)
+    p.seti(0, 13)                                # I0 the input
+
+    def one(x: int, last: int, abo: int, abn: int, cdo: int, cdn: int, pad: bool) -> None:
+        def mv():                                # a harmless move (the loop's last 11 instructions 48-bit, hwrules):
+            return (("stk", -2, 2, cdo),) if pad else ()     # the pair just stored, stored again
+        p.par(("op", 0, x, "-", abo), ("st2", 2, cdo))       # x - A | x - B; the last output's C'|D'
+        p.par(("op", 14, 0, "*", 4), *mv())                  # x c0 | x c1
+        p.par(("op", abn, last, "+", 14), *mv())             # + E | + O
+        p.par(("op", abn, abn, "MIN", 2), ("ld2", last, 0))  # sat; the next input pair
+        p.par(("op", abn, abn, "MAX", 3), *mv())             # a | b
+        p.par(("op", 0, abn, "-", cdo), *mv())               # a - C | b - D
+        p.par(("op", 14, 0, "*", 6), *mv())                  # x c2 | x c3
+        p.par(("op", cdn, 14, "+", abo), *mv())              # + A | + B (the old)
+        p.par(("op", cdn, cdn, "MIN", 2), *mv())             # sat
+        p.par(("op", cdn, cdn, "MAX", 3), *(("stk", -2, 2, cdo),))   # C' | D'
+
+    def two() -> None:
+        one(8, 9, 12, 11, 13, 15, False)
+        one(9, 8, 11, 12, 15, 13, True)
+
+    def region() -> None:
+        _ld(p, 9, E)                             # E|O, A|B, C|D, the first input pair
+        _ld(p, 12, A)
+        _ld(p, 13, CC)
+        p.ldpost(8, 0, step=2)
+        p.seti(2, 5)                             # I2 the pairs
+        p.loop_hw(None, two, cnt=1)
+        p.stpost(2, 13, step=2)                  # the last output's pair (with a PASS: an immediate step needs a compute)
+        p.seti(2, 7)
+        _st(p, E, 9)                             # the last input pair, A|B, C|D
+        _st(p, A, 12)
+        _st(p, CC, 13)
+    p.pair(region, keep=(1, 2, 3, 4, 5, 6, 7))
+    p.iconst(13, L.IN + 8)
+    p.seti(0, 13)                                # I0 pair 1
+    p.geti(13, 4)
+    p.seti(1, 13)                                # I1 the output (I4, given back after the loop)
+    p.fconst(4, 0.25)
+    p.ldpost(8, 0)
+    p.ldpost(12, 0)
+
+    def out() -> None:
+        p.par(("op", 1, 8, "+", 12), ("ld", 8, 0))           # C' + D'; the next pair
+        p.par(("op", 1, 1, "*", 4), ("ld", 12, 0))           # x 0.25
+        p.stpost(1, 1)
+    p.loop_hw(16, out, cnt=14)
+    p.geti(13, 1)
+    p.seti(4, 13)
+
+
+def _decimate_one(p: Prog, L: C.Layout) -> None:
     """2026-11-29 (fm-fast): the same operations on the same floats as before (scripts/fm_identity.py: each allpass
     y = sat(x[-1] + c (x - y[-1])), the output (C + D) x 0.25), in a hardware loop of 19 instructions an output
     (38 before): the coefficients in F4..F7 and the limiter's bounds in F2 / F3 for the whole loop; the states A..D

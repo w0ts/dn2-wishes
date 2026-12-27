@@ -25,6 +25,7 @@ from __future__ import annotations
 import dataclasses
 import json
 
+from ..filter2 import sides as _F2L
 from ..sampler import machines as SM
 
 REQ_MAGIC = 0x51524C57                      # "WLRQ" in memory
@@ -100,6 +101,18 @@ from . import mdgenie as _mdgenie
 # stock FX's unused allotment (stockfx off), on 0x100 above the floor; (2.0 stage 4, the md lamp) and perc2a's former span
 # after it, to 0x200A0000 (dnfw.waverider.dsp PERC2A_L2_LOAD + PERC2A_L2_SPAN): MD-E's room
 POOL_A = (0x20098300, 0x200A0000 if _mdgenie.ENABLED else 0x2009B400)
+# (2.1, the dt2 lamp: dnfw.sampler.dt2lamp) STRETCH's code room after it (0x200A0000 ..), the unit's now, up to STRETCH's job
+# words (which the base keeps: dnfw.sampler.stretch TEMPLATE)
+from ..sampler import dt2lamp as _dt2, stretch as _stretch
+if _dt2.ENABLED and _mdgenie.ENABLED:
+    assert POOL_A[1] == _stretch.AT
+    POOL_A = (POOL_A[0], _stretch.TEMPLATE // PLACE_ALIGN * PLACE_ALIGN)
+# (2.1, the dt2 lamp) the type alias (dnfw.sampler.dt2lamp.alias): bit t of ALIAS for each machine type that counts as
+# ALIAS_KEY, the sample engines' one genie key, where lou.c matches a track's type to a machine genie's key (want_all: the
+# tracks, the sound locks, the preset preview) and mgenie.c syn_ready finds the description (in_use below, ldserve x_inuse)
+ALIAS = sum(1 << t for t in _dt2.alias())
+ALIAS_KEY = _dt2.KEY_TYPE
+assert ALIAS < 1 << 32 and not ALIAS >> ALIAS_KEY & 1
 TAIL = 128                                  # bytes of zeros kept after PERC's code (dsp.L2_TAIL) before block B
 
 
@@ -113,22 +126,25 @@ def blocks() -> list[tuple[int, int]]:
     lo_a, hi_a = POOL_A
     assert dsp.L2_IMAGE_END + 0x10000 <= lo_a and hi_a <= stockfx.FX_ALLOT[1] or (
         _mdgenie.ENABLED and stockfx.FX_ALLOT[1] == dsp.PERC2A_L2_LOAD and "perc2a" not in dsp.PERC_SPANS
-        and hi_a == dsp.PERC2A_L2_LOAD + dsp.PERC2A_L2_SPAN)
+        and hi_a == (_stretch.TEMPLATE // PLACE_ALIGN * PLACE_ALIGN if _dt2.ENABLED
+                     else dsp.PERC2A_L2_LOAD + dsp.PERC2A_L2_SPAN))
     lo_a += grow_bytes()
     perc = json.loads(dsp.CODE.read_text(encoding="utf-8"))["perc"]
     perc_end = dsp.PERC_L2_LOAD + len(perc["object_parcels_be"]) // 2
     lo_b = -(-(perc_end + TAIL) // PLACE_ALIGN) * PLACE_ALIGN
-    assert dsp.PERC_L2_LOAD + dsp.PERC_L2_SPAN == LD.LDR_DM
+    hi_b = dsp.PERC_L2_LOAD + dsp.PERC_L2_SPAN
+    assert hi_b + dsp.CHAIN_ROOM + dsp.STEREO_ROOM == LD.LDR_DM    # (the voice chain and the stereo reader, when a build has it, are between the two)
     lo_c, hi_c = dsp.POOL_C
     assert lo_c % PLACE_ALIGN == 0 and hi_c % PLACE_ALIGN == 0 and lo_c <= hi_c
-    out = [(lo, hi) for lo, hi in ((lo_a, hi_a), (lo_b, LD.LDR_DM), (lo_c, hi_c), dsp.POOL_D) if lo < hi]
+    out = [(lo, hi) for lo, hi in ((lo_a, hi_a), (lo_b, hi_b), (lo_c, hi_c), dsp.POOL_D) if lo < hi]
     assert all(h1 <= l2 or h2 <= l1 for i, (l1, h1) in enumerate(out) for l2, h2 in out[i + 1:]), "the blocks overlap"
     return out
 
 
-GROW = 0x1000                               # bytes of block A given to the loader's code, ldr2 (the main session's rule, 2026-12-14:
-                                            # at most 2 KB; 4 KB since 2026-12-15 for the areas, the main session; ldserve)
-assert GROW % PLACE_ALIGN == 0 and GROW <= 0x1000
+GROW = 0x1200                               # bytes of block A given to the loader's code, ldr2 (the main session's rule, 2026-12-14:
+                                            # at most 2 KB; 4 KB since 2026-12-15 for the areas, the main session; ldserve; 2.1,
+                                            # the main session, 2026-12-25: 0x1200 for the dt2 site + type alias)
+assert GROW % PLACE_ALIGN == 0 and GROW <= 0x1200
 
 
 # -- the tables' room (2026-12-19, docs/design/dsp-load/dsp-room-2026-12-17.md section 11; dnfw.waverider.ldtables) --------
@@ -254,7 +270,7 @@ class Slot:
 # fit. L2 areas share the code's blocks; DDR areas a pool of their own; L1 areas a pool of none yet (the main session
 # allots L1); const areas need no room (the DSP reads them in the record, in the store)
 AREA_OP = 3                                 # an op: area j of the LOAD that follows (slot, j, its place)
-DDR_POOL = ((0x81600000, 0x82000000),)      # after GRAN's buffers (0x81400000 + 16 x 0x20000), before MD's tables
+DDR_POOL = ((0x81600000, _F2L.ddr_pool_end(0x82000000)),)      # after GRAN's buffers (0x81400000 + 16 x 0x20000), before MD's tables
 L1_POOL = ((0x31A940, 0x31B000),            # (the main session, 2026-12-15) L1 block 2's free run: after the inserts'
                                             # XBUF (dnfw.inserts.program), before FILTER 2's data (dsp.py checks both)
            (0x302000, 0x31A000))            # (2026-12-18, the DSP room's option 3) MACHINEDRUM's P-I lines (dsp.MD_DELAY_L1):
@@ -361,6 +377,17 @@ def place_areas(needs: tuple[Need, ...], taken: list[tuple[int, int]], pool,
     return out
 
 
+def backward(pool) -> list[tuple[int, int]]:
+    """POOL's blocks last first, the tables' room TAB (when in it) still last (csrc/sampler/lou.c first_fit, BACK)"""
+    return [*reversed([b for b in pool if b != TAB]), *([TAB] if TAB in pool else [])]
+
+
+def back_of(keys: dict[int, int]) -> frozenset[int]:
+    """the units placed from the last block back (plan's BACK), from KEYS (unit -> its key, lamps.c's g_key): those keyed
+    to the sample type the dt2 lamp holds (ALIAS_KEY, csrc/sampler/lou.c's LOU_ALIAS_KEY), when the alias is on"""
+    return frozenset(u for u, k in keys.items() if ALIAS and k == ALIAS_KEY)
+
+
 @dataclasses.dataclass
 class Plan:
     ops: list[Op]
@@ -380,7 +407,7 @@ def first_fit(taken: list[tuple[int, int]], nbytes: int, pool: list[tuple[int, i
 def plan(wanted: list[int], slots: dict[int, Slot], spans: dict[int, int], pool: list[tuple[int, int]],
          keep: frozenset[int] = frozenset(), retry: frozenset[int] = frozenset(),
          genies: dict[int, tuple[int, ...]] | None = None,
-         areas: dict[int, tuple[Need, ...]] | None = None) -> Plan:
+         areas: dict[int, tuple[Need, ...]] | None = None, back: frozenset[int] = frozenset()) -> Plan:
     """WANTED: the units the tracks and inserts use, in track order (a unit once); SLOTS: slot -> what the pool holds
     (LIVE or being loaded); SPANS: unit -> its room (span); KEEP: slots whose unload the DSP refused lately (in use: left as
     they are, their room taken); RETRY: slots whose unload the DSP refused before (finding D, 2026-12-14): asked again, but
@@ -395,7 +422,10 @@ def plan(wanted: list[int], slots: dict[int, Slot], spans: dict[int, int], pool:
     first, each in a request of its own (its UNLOAD may be refused while a voice sounds the genie).
     AREAS (plugins.md 10.9): unit -> its areas that take room. Each part's areas are placed after its code (place_areas);
     one that does not fit refuses the genie as its code would. Its AREA ops come right before its LOAD. A genie whose
-    ops would pass OPS_MAX waits for a later request (not refused)"""
+    ops would pass OPS_MAX waits for a later request (not refused).
+    BACK (2.1, the main session 2026-12-25): units whose code is placed from the last block back (the tables' room TAB
+    still last): the sample engines' lamp (dnfw.sampler.dt2lamp, back_of), 22.7 KB of code with no area, so it leaves the
+    first blocks to the lamps' states as the large areas do (AREA_BIG)"""
     genies = genies or {}
     areas = areas or {}
 
@@ -428,7 +458,7 @@ def plan(wanted: list[int], slots: dict[int, Slot], spans: dict[int, int], pool:
         loads = 0
         placed: list | None | _Wait = None
         for u in need:
-            at = fit(taken + room, spans[u], pool) if len(free) > loads else None
+            at = fit(taken + room, spans[u], backward(pool) if u in back else pool) if len(free) > loads else None
             if at is None:
                 break
             placed = place_areas(areas.get(u, ()), taken + room + [(at, at + spans[u])], pool, mine_g, leaving)
@@ -458,8 +488,9 @@ KEEP_MAX = 1500                             # ... doubled at each refusal in a r
 def in_use(key: int, types: list[int], rests: list[int], rest_at: int) -> bool:
     """(ldserve x_inuse, a machine genie's KEY: its type) a voice slot SOUNDS the genie: its type last block (PERC's
     TYPES_OFF) is KEY and it is not resting (RESTS_OFF under REST_AT, PERC's MNM_REST_AT: its note's sound died
-    away after the AMP, PERC renders it no more). A silent voice whose word still names the genie does not hold it"""
-    return any(t == key and r < rest_at for t, r in zip(types, rests))
+    away after the AMP, PERC renders it no more). A silent voice whose word still names the genie does not hold it.
+    (2.1) A sample type counts as the sample engines' key (dnfw.sampler.dt2lamp.key_type: the type alias)"""
+    return any(_dt2.key_type(t) == key and r < rest_at for t, r in zip(types, rests))
 
 
 def walk_in_use(key: int, types: list[int], peaks: list[float], level: float = 2.0 ** -16) -> bool:

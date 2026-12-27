@@ -161,7 +161,7 @@ def areas(m: DK.Module) -> list:
     """area 0: the voices (L2, per voice, to DDR when L2 is full); area 1, when the module keeps data words: them and the
     shim's flag, once for all voices (L2, zero at load, to DDR when full)"""
     from ..waverider import reloc
-    L = A.Layout(m.desc["state_bytes"], m.desc["state_clear_bytes"], len(m.params))
+    L = A.layout(m)
     out = [reloc.Area(reloc.A_L2, reloc.F_PERVOICE | reloc.F_FALLBACK, L.log2, L.stride)]
     if m.data:
         out.append(reloc.Area(reloc.A_L2, reloc.F_FALLBACK, 2, 4 * (len(m.data) + 1)))

@@ -2,6 +2,34 @@
 
 One section per upstream version, newest first: its date, tag or source commit, the published firmware's sha256 (FIRMWARE.md), the room it leaves in the OS's 2 MiB USB upgrade buffer (measured on the published `.syx` with that tag's `dnfw.safety.usb_upgrade_bytes`), what it brought (FIRMWARE.md's table, its own words), and what it changed for our series. Each new upstream release adds its section here.
 
+## v1.16 · VOWELS
+
+- **Released:** 2026-12-23 (FIRMWARE.md: gate 2026-12-23)
+- **Commit:** tag `v1.16` = `d81c7142` (source `7d508f08`, branch `fix/voices-back`)
+- **Firmware:** `DN2mod_v1.16_VOWELS_OS1.11.syx`, sha256 `de031df44a9d7a08bc7d8e0e822d4fce951a5393c51f0ae72dd306a363a3712a` (FIRMWARE.md's)
+- **USB upgrade buffer:** not measured (the published file not fetched)
+- **What it brought:**
+  - MnM VO-6's late consonants sound (audit F62, trial AI): CONS 37-42, 49-67 and 74-79 begin their vowel 41 to 68
+    blocks after the strike, as the Monomachine's do, and the voice's rest (32 silent blocks; 64 for PERC's AMP-tail
+    rest) ended the note first. A note that has not sounded yet rests only after 128 silent blocks (85 ms)
+  - VOICES given back (Q-D-35, audit F63): the VOICES a track had before PERC, SLICE or a Monomachine machine set it to
+    1 is kept in working memory and given back when the track goes to another kind of machine, on the same pattern and
+    with no project loaded or made since
+  - Gate: `voices1` runs D to G (the value given back, nothing kept, another pattern, another project); the SHARC
+    runner's `voice` rest case hushes after the note is heard (audit F64: a fault in the test)
+  - Docs: the per-track byte the SHARC clamps to 0..4 is VELOCITY TO VOL (stability audit pass 25)
+- **Release note** (`releases/v1.16.md`)
+- **For us:** Merged into the 2.0 line (claude/up116, 2026-12-25). F62: `dnfw.md.voice`'s part taken as upstream has
+  it (a strike sets the voice's quiet count to 32 - 128, so a note not yet heard renders for 128 silent blocks before
+  it rests); PERC's slot rest (`dnfw.perc.program.mnm_ages`) stays ours: since 2026-12-19 (the rest rule) a silent
+  block under an open AMP envelope counts 1 of its 2,048, so it never ended a late consonant, and upstream's
+  `MNM_PRE_BLOCKS` and its runner hush changes (F64) are not taken. The runner's `mnm` step gets upstream's VO-6
+  CONS 60 check as its own unit `vo6-late` (part `mnm-mb`). F63: ours kept: since 1.0.1 the VOICES found is kept in
+  the sound's wishes record (`WT_VOICES_WAS`, `rec.c vc_keep`/`vc_was`), so it lives in the pattern's own kit and
+  goes with its project; upstream's `vc_back` arrays, their keep-list names and `voices1` D to G are not taken (our
+  `voices1` has its own D to J). VO-6 itself stays ours (since v1.12). `docs/waverider-m5-dsp.md` stays pruned; its
+  VELOCITY TO VOL note is in `docs/design/machines/machine-list.md`.
+
 ## v1.15 · MACROS
 
 - **Released:** 2026-12-22 (FIRMWARE.md: gate 2026-12-22)

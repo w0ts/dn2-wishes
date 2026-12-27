@@ -313,45 +313,57 @@ def half(p: Prog, L) -> None:
     K.ld(p, 10, U_F0)
     # 2026-11-14 (plaits16, r52): the 24 modes' constants from a pool in the render scratch (XB row KT_ROW, after the
     # excitation's and the outputs' rows) through I2: each load rides on the compute before it. The same values.
-    kt = K.KTab(L.XB + 4 * KT_ROW, 2, KT_VALUES)
+    # 2026-12-25 (v16-b, 16 voices): two passes. Pass 1, mode by mode: the running words' recurrences and each mode's
+    # frequency, q and amplitude into the render scratch (XB row F_ROW, free until _render: 6 words a pair, each
+    # value of the pair's two modes side by side); pass 2, two modes at once in SIMD (mode m on PEx, m + 1 on PEy):
+    # each mode's coefficients from its three values (the pool twice: KTab twice, so both lanes read each constant).
+    # The same operations on the same operands in the same order, each mode's: bit for bit.
+    kt = K.KTab(L.XB + 4 * KT_ROW, 2, KT_VALUES, twice=True)
     kt.write(p)
+    p.iconst(0, L.XB + 4 * F_ROW)
+    p.seti(0, 0)
 
-    def coefs():
-        p.fop(4, 1, "*", 2)
-        kt.ld(p, 12, 0.499)
-        p.fop(4, 4, "MIN", 12)                   # mode_frequency
+    def modes():                                 # pass 1: a pair's two modes
+        for lane in (0, 1):
+            o = -6 * lane                        # (I0 a pair on after lane 0's amplitude)
+            p.fop(4, 1, "*", 2)
+            kt.ld(p, 12, 0.499)
+            p.fop(4, 4, "MIN", 12)               # mode_frequency
+            p.sti(o + F_F + lane, 0, 4)
+            p.sti(o + F_Q + lane, 0, 8)          # q
+            p.ldpost(5, 5)                       # the amplitude
+            if lane:
+                p.sti(o + F_A + lane, 0, 5)
+            else:
+                p.stpost(0, 5, step=6)
+            p.fop(2, 2, "+", 3)                  # stretch += stiffness; stiffness *= k
+            _soften(p, 3, kt)
+            p.fop(1, 1, "+", 10)                 # harmonic += f0
+            p.fop(8, 8, "*", 9)                  # q *= q_loss
+    p.loop(L.W["n5"], N_MODES // 2, modes)
+    p.iconst(0, L.XB + 4 * F_ROW)
+    p.seti(0, 0)
+
+    def coefs():                                 # pass 2: (in SIMD) a pair's coefficients, I1 the pair's words
+        p.ldi(4, F_F, 0)                         # f
+        p.ldi(8, F_Q, 0)                         # q
         _tan_fast(p, 5, 4, kt)
-        p.sti(2 * MG, 1, 5)
+        p.stpost(1, 5, step=2 * MW)              # g (I1 on to the next pair: the others 2 MW words back)
         p.fop(6, 4, "*", 8)
         kt.addk(p, 6, 6, 1.0)
         _recip_k(p, 6, 6, kt)                    # r = 1 / (1 + f q)
         _h(p, 7, 6, 5, kt)
-        p.sti(2 * MH, 1, 7)
+        p.sti(2 * MH - 2 * MW, 1, 7)
         p.fop(6, 6, "+", 5)
-        p.sti(2 * MRG, 1, 6)
+        p.sti(2 * MRG - 2 * MW, 1, 6)
         p.fop(4, 4, "+", 4)
         kt.ld(p, 12, 1.0)
         p.fop(4, 12, "-", 4)                     # 1 - 2 f
-        p.ldpost(5, 5)
+        p.ldpost(5, 0, step=6)                   # the amplitude (I0 on to the next pair)
         p.fop(5, 5, "*", 4)
-        p.sti(2 * MA, 1, 5)
-        p.fop(2, 2, "+", 3)                      # stretch += stiffness; stiffness *= k
-        _soften(p, 3, kt)
-        p.fop(1, 1, "+", 10)                     # harmonic += f0
-        p.fop(8, 8, "*", 9)                      # q *= q_loss
-        # the next mode's coefficients: a pair's two modes interleave (2026-11-12, simd: PEy reads the word after
-        # PEx's), so one word on after an even mode, the next pair's first word after an odd one
-        p.geti(0, 1)
-        p.iconst(12, 4)
-        p.iop(13, 0, "AND", 12)                  # 4 after an odd mode (YB 8-byte aligned), else 0
-        p.lsh(5, 13, 4)
-        p.lsh(6, 13, 1)
-        p.iop(13, 5, "-", 6)                     # 56 or 0
-        p.iop(0, 13, "+", 0)
-        p.iop(0, 12, "+", 0)                     # + 4
-        p.seti(1, 0)
-    assert L.YB % 8 == 0
-    p.loop(L.W["n5"], N_MODES, coefs)
+        p.sti(2 * MA - 2 * MW, 1, 5)
+    assert L.YB % 8 == 0 and MG == 0 and F_A == 0
+    p.loop(L.W["n5"], N_MODES // 2, lambda: p.simd(coefs))
     K.sv(p, U_HM, 1)
     K.sv(p, U_SF, 2)
     K.sv(p, U_ST, 3)
@@ -373,6 +385,9 @@ X_ROW = 0                                        # L.XB + 4 x: the excitation's 
 KT_ROW = 128                                     # 2026-11-14: the coefficients' constants (plk.KTab)
 KT_VALUES = (0.499, FAST_B, FAST_A, PI_F, 1.0, 0.98, 0.0, 0.93, ("i", 0x7EF311C7), 2.0)
 O_ROW = 32                                       # the batch's outputs: [2 x sample + lane] a pair, 2 pairs
+F_ROW = 0                                        # (v16-b, before _render) the modes' amplitude, f, q: 6 words a pair
+F_A, F_F, F_Q = 0, 2, 4
+assert F_ROW + 6 * N_MODES // 2 <= KT_ROW
 
 
 def _render(p: Prog, L) -> None:

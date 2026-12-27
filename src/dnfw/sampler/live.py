@@ -8,19 +8,21 @@ import struct
 
 from ..perc import machines as PM
 from ..perc import program as PP
-from ..perc.dsl import Mem, bits, flt
+from ..perc.dsl import Mem, Prog, bits, flt
 from . import machines as SM
 from . import program as P
+from . import stretch
 
-BUF = 0x00300000
+BUF = 0x00301800                          # the model's slot buffer, after the coefficients (dsp.SMP_TABLES_DM); never in a build
 
 
 def layout() -> P.Layout:
     from ..perc import live as PL
     from ..waverider import dsp
+    from . import stereo
     return P.Layout(state=dsp.SMP_STATE_DM, scratch=dsp.SMP_SCRATCH_DM, pool=dsp.SMP_POOL_DDR,
-                    exp2=PL.layout().T["exp2"], tables=dsp.SMP_TABLES_L2, dec=dsp.SMP_DEC_DM,
-                    dtab=dsp.SMP_DTAB_DM, line=dsp.SMP_LINE_DM, fast=dsp.SMP_FAST_DM)
+                    exp2=PL.layout().T["exp2"], tables=dsp.SMP_TABLES_DM, dec=dsp.SMP_DEC_DM,
+                    dtab=dsp.SMP_DTAB_DM, line=dsp.SMP_LINE_DM, fast=dsp.SMP_FAST_DM, right=stereo.sides())
 
 
 def pool_bytes(samples, base: int, rates=None, fmts=None, names=None, slices=None, hole=None) -> bytes:
@@ -40,7 +42,9 @@ def pool_bytes(samples, base: int, rates=None, fmts=None, names=None, slices=Non
         # table -- start, end, loop in frames -- follows its frames on a word
         assert len(sl) <= SM.MAX_SLICES
         one = bytearray()
-        if f == 1:
+        if f == SM.FMT_I16S:                     # a list of (left, right)
+            one += struct.pack(f"<{2 * len(s)}h", *(max(-32768, min(32767, round(x * 32768))) for lr in s for x in lr))
+        elif f == 1:
             one += struct.pack(f"<{len(s)}h", *(max(-32768, min(32767, round(x * 32768))) for x in s))
         else:
             one += struct.pack(f"<{len(s)}f", *s)
@@ -142,7 +146,8 @@ def slot_plays(word, base: int, slot: int, bank: int = 0) -> bool:
     off = addr - base
     if off < SM.DATA_OFFSET or off >= SM.POOL_BYTES:
         return False
-    if frames == 0 or frames >= 1 << 31 or frames > SM.POOL_BYTES // 4 or fmt > 1:
+    from . import stereo
+    if frames == 0 or frames >= 1 << 31 or frames > SM.POOL_BYTES // 4 or fmt > (SM.FMT_I16S if stereo.on() else 1):
         return False
     return off + frames * (2 if fmt == SM.FMT_I16 else 4) <= SM.POOL_BYTES
 
@@ -266,6 +271,7 @@ class Harness:
                     self.mem.put(SM.TRK_BUF + SM.TRK_STRIDE * tk + 4 * k, bits(l[k]))
                     self.mem.put(SM.TRK_BUF + SM.TRK_STRIDE * tk + 0x80 + 4 * k, bits(r[k]))
             P.run_recorder(self.L, self.mem)
+        stretch.new_block(Prog("run", mem=self.mem, fast=True))
         p, _ = P.run_voice(self.L, None, t, mtype, mem=self.mem)
         self.steps += p.steps
         return [flt(self.mem.get(BUF + 4 * k)) for k in range(32)]

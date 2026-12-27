@@ -225,7 +225,12 @@ C = {n: SCRATCH + 4 * k for k, n in enumerate(_NAMES)}
 # type is the Equalizer's 300 B), Legacy's render scratch (its output before the crossfade), PAR's input (until
 # 2026-11-26 in L1 block 2: moved out to keep FILTER 2's L1 data inside the range that has run on units)
 DDR_LO = 0x82C00000
-RING_DDR, RING_STRIDE, RING_WORDS = DDR_LO, 0x8000, 0x2000
+RING_DDR, RING_STRIDE, RING_WORDS = DDR_LO, 0x8200, 0x2000
+RING_BYTES = 4 * RING_WORDS
+# 2026-12-25 (voice-chain.md section 25, the combs' cache clash): the slots' rings RING_STRIDE apart, not 0x8000 (voicechain.design
+# COMB_SPACING: 8 cache sets a slot, no two rings starting in one set of the 16 KiB, 2-way data cache); slots 0..14 in the first
+# 512 KB, slot 15's at RING15, after DDR_HI (16 rings of 32 KB fill 512 KB only 32 KB apart). All inside the lamps' f2ddr block
+# (F2_BLOCK_BYTES, waverider.imports): its fields stay where they are
 # 2026-12-10 (the User's DN2: a click on each voice's first comb note): the rings are zero from the DSP image's load at
 # power-on (dsp._f2_rings), as stock's boot clears filter 1's, and never cleared again; a voice taking a comb type runs
 # the comb's init without its clear at once (stock.py _comb_init). (2026-11-26 .. 12-10: a ring was cleared 512 words a
@@ -241,6 +246,31 @@ F2_IN = DDR_LO + 0x82000                        # 16 x 32 floats: PAR's input, t
 BW_DDR, BW_STRIDE = F2_IN + 16 * 128, 0x20
 DDR_HI = BW_DDR + 16 * BW_STRIDE
 assert LEG_SCR + 128 <= F2_IN and LEG_XF + 40 <= STOCK_STRIDE
+F2_BLOCK_BYTES = 0x90000                        # the lamps' f2ddr block from DDR_LO (waverider.imports)
+SIDE_SHIFT = 0x100                              # the right sides' rings (filter2.sides): 4 sets on from the left ones'
+
+
+def _ring_set(at: int) -> int:
+    return at & 0x1FFF                          # (where in the cache's 8 KiB turn)
+
+
+RING15 = DDR_HI + ((_ring_set(RING_DDR + RING_STRIDE * 15) - _ring_set(DDR_HI)) & 0x1FFF)
+RING15_STEP = RING15 - (RING_DDR + RING_STRIDE * 15)      # what slot 15's ring is moved by: a number, no address
+DDR_END = RING15 + RING_BYTES
+
+
+def ring(s: int) -> int:
+    """slot S's comb ring"""
+    return RING_DDR + RING_STRIDE * s + (RING15_STEP if s == 15 else 0)
+
+
+def side_ring(rings: int, s: int) -> int:
+    """slot S's right side's ring, the sides' rings from RINGS (filter2.sides)"""
+    return rings + SIDE_SHIFT + RING_STRIDE * s
+
+
+assert RING_DDR + RING_STRIDE * 14 + RING_BYTES <= STOCK_DDR and DDR_END <= DDR_LO + F2_BLOCK_BYTES
+assert len({_ring_set(ring(s)) for s in range(16)}) == 16 and RING_STRIDE % 64 == 0
 # wr_f2 runs inside Elektron's chain: every register it uses saved here and put back (R0-R15, I0-I4, I12, ASTAT)
 SAVE_R = SCRATCH + 4 * len(_NAMES)
 SAVE_I = SAVE_R + 4 * 16

@@ -246,8 +246,30 @@ def entry(p) -> None:
     p.iconst(8, LIMIT_DEFAULT)
     p.st(LIMIT, 8)
     p.place(ok)
+    if guard_off():                            # 2026-12-25, a measuring build only (DN2_GUARD=0): no voice left out
+        p.iconst(8, OFF_LINE)
+        p.st(LIMIT, 8)
+        p.st(INS_DEADLINE, 8)
     p.iconst(8, 0)
     p.st(INS_ACC, 8)                           # 2026-11-10: the inserts' time, this frame's from here
+
+
+# 2026-12-25 (the User: "to measure we need to put the guard off, measure, then set the guard for 2.1 from our measures"):
+# DN2_GUARD=0 when the code is generated makes a MEASURING build. After the limit is worked out each frame, LIMIT and
+# INS_DEADLINE are set to OFF_LINE, 400 frames on: every test against them passes, so no voice is ever left out or stolen
+# for time (PERC, the Monomachine and our engines, the samples, RIFT's walk and its asks, FASCIA's own room, the
+# deadlines JUNCTION, SILT and FASCIA read), no insert or FILTER 2 block is passed through, and the ColdFire's VOICE
+# BUDGET is off (csrc/load/load.c, DN2_GUARD_OFF). TAIL, the meter, the idle packet and the counters go on as before.
+# A frame the DSP does not finish in time is then possible: page_slip.asm counts each skipped pass in SLIPS
+# (GUARD + 0x34) and keeps the output page right. Unset or "1": nothing is emitted and the build is the guarded one,
+# byte for byte. Never for a release.
+OFF_LINE = 0x10000000
+
+
+def guard_off() -> bool:
+    """the code is generated for measuring, with every voice limit off (DN2_GUARD=0)"""
+    import os
+    return os.environ.get("DN2_GUARD", "1") == "0"
 
 
 def tail_limit(p) -> None:

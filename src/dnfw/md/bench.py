@@ -70,7 +70,8 @@ def table_mem(L: K.Layout) -> dict[int, int]:
     may share the tables' address with the shipped part elsewhere, a ready word or tables copied
     to L2 (the bench's and PERC's live harness do), and each must get its own."""
     # (the 2.0 + upstream v1.12 merge: and where hostP and zpack are, upstream's key for the same order effect)
-    key = (L.tables, L.T[K.SHIPPED], L.T.get("hostP"), L.T.get("zpack"), L.ready, tuple(sorted(L.T_src.items())))
+    key = (L.tables, L.T[K.SHIPPED], L.T.get("hostP"), L.T.get("zpack"), L.ready, tuple(sorted(L.T_src.items())),
+           tuple(sorted(L.T_fix.items())))
     if key not in _TABLE_MEM:
         m: dict[int, int] = {}
         data = K.tables_bytes()

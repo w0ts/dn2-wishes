@@ -91,6 +91,13 @@ fn sampler_texts() {
     assert_eq!(t(Smp::Bars, 0, 13), "2");
     assert_eq!(t(Smp::Bars, 0, 38), "4");
     assert_eq!(t(Smp::Bars, 0, 100), "8");
+    let on = |machine, raw| sampler::rule(machine, 240, 0, 100).text(raw);
+    for machine in [10, 11] {
+        assert_eq!([0x0c00, 0x3200, 0x4b00, 0x4ba5, 0x4b5b].map(|w| on(machine, w)), ["1", "4", "8", "16", "32"]);
+        assert_eq!([0x4b40, 0x4ba4, 0x4c00, 0x6400].map(|w| on(machine, w)), ["8"; 4], "any other low byte");
+        assert_eq!([0x3ea5, 0x325b, 0x3fa5, 0x645b].map(|w| on(machine, w)), ["4", "4", "16", "32"], "the mark counts in 8's zone");
+    }
+    assert_eq!([0x4ba5, 0x4b5b].map(|w| on(9, w)), ["8"; 2], "WERP ends at 8");
     assert_eq!(t(Smp::Seg, 4, 4), "1/32");
     assert_eq!(t(Smp::Seg, 4, 44), "1/16");
     assert_eq!(t(Smp::Seg, 4, 124), "1/8");

@@ -98,9 +98,23 @@ def test_every_added_span_is_in_block_1s_free_tail_and_outside_every_stock_block
     for what, at, payload in dsp.spans():
         lo, hi = at - dsp.LOAD_ALIAS, at - dsp.LOAD_ALIAS + len(payload)
         assert 0x2DD52C <= lo and hi <= dsp.DM_CACHE_16K, what  # above stock, below the startup's 16 KB DM cache
-        assert not (0x300000 <= lo < 0x320000), what            # nothing left in block 2
+        assert not (0x300000 <= lo < 0x320000), what            # nothing left in block 2: what goes there is in dsp.l1b2_spans
         for b in stock_blocks:
             assert not (b.target < at + len(payload) and at < b.target + b.count), what
+
+
+def test_l1_block_2_holds_the_readers_coefficients_first_and_nothing_twice(stock7):
+    # 2026-12-24: the coefficients at its start, then a part that is nobody's (the sampler model's buffer), then the rest
+    spans = sorted((at - dsp.LOAD_ALIAS, at - dsp.LOAD_ALIAS + len(p)) for _, at, p in dsp.l1b2_spans())
+    assert spans[0] == (dsp.SMP_TABLES_DM, dsp.SMP_TABLES_DM + dsp.SMP_TABLES_BYTES) == (0x300000, dsp.L1B2_FREE[0])
+    assert all(hi <= lo for (_, hi), (lo, _) in zip(spans, spans[1:]))
+    assert all(dsp.L1B2_FREE[1] <= lo and hi <= 0x31C000 for lo, hi in spans[1:])
+    dsp._check_l1b2(stock7, dsp.l1b2_spans())
+    table, rest = dsp.l1b2_spans()[0], dsp.l1b2_spans()[1:]
+    for wrong in (rest, [("moved", table[1] + 4, table[2]), *rest], [*dsp.l1b2_spans(), ("in the free part", dsp.dm_to_load(dsp.L1B2_FREE[0]), bytes(4))],
+                  [*dsp.l1b2_spans(), ("on another", rest[0][1], bytes(4))]):
+        with pytest.raises(dsp.DspError):
+            dsp._check_l1b2(stock7, wrong)
 
 
 def test_loaded_image_holds_our_bytes(built):
@@ -188,6 +202,17 @@ def test_the_five_patches_and_nothing_else_in_the_stock_blocks(stock7, built):
         assert bootstream.read_span(stock7, ab, 6) == dsp.AMPSW_B_STOCK
         assert bootstream.read_span(built, ab, 6) == dsp.objects()["ampsw_b_jump"]
         amp = [(aa, 8), (ab, 6)]
+    # 2026-12-25 (7d9c8822: the voice chain and DN2_STOCKOPT's savings on by default): the chain's way in
+    # (dnfw.voicechain.live.patches) and the savings' in-place rewrites of stock machine code (dnfw.waverider.stockopt;
+    # their output word for word stock's: scripts/stockopt_proof.py, CLAUDE.md "Elektron's own DSP code"), each where
+    # stock has the bytes it replaces
+    from dnfw.voicechain import live as VC
+    from dnfw.waverider import stockopt as SO
+    rewrites = [(dsp.sw_to_load(sw), old, new) for sw, old, new in (VC.patches() if VC.chain_on() else [])]
+    rewrites += [(SO.load_address(p.sw), p.stock, p.new) for p in SO.patches()]
+    for at, old, new in rewrites:
+        assert bootstream.read_span(stock7, at, len(old)) == old and bootstream.read_span(built, at, len(new)) == new
+    amp += [(at, len(new)) for at, _old, new in rewrites]
     # 2026-11-14 (the 1.12 gate): compared by the address each byte loads to, the blocks applied in order, not by
     # offset in the stream: shrink turns the twin table B's block into a fill (dsp.TWIN_B, filled from TWIN_A at
     # run time by entry_mark.asm), so the stream is shorter and every byte after B moved. The stock blocks' loaded
@@ -216,6 +241,16 @@ def test_ddr_spans_are_clear_of_the_stock_image_and_the_engine():
     from dnfw.md import core as MDK
     ddr = dsp.ddr_spans()
     ddr = [d for d in ddr if not d[0].startswith("FILTER 2's comb rings")]     # (2026-12-10: test_f2_rings)
+    from dnfw.filter2 import sides                         # 2026-12-24: its right sides, with the stereo samples (zeros)
+    right = [d for d in ddr if d in sides.ddr_spans()]
+    assert len(right) == int(sides.on()) and all(not any(p) and sides.DDR <= a and a + len(p) <= sides.VC.DDR_LOW for _, a, p in right)
+    ddr = [d for d in ddr if d not in right]
+    # 2026-12-25: the voice chain's right combs' delays: loaded as zeros, or a stereo voice on a comb plays what the memory held
+    # (the same day, voice-chain.md section 25: with voice 15's left delay below them, VC.DDR_LOW .. VC.RINGS_END)
+    from dnfw.voicechain import live as VC
+    combs = [d for d in ddr if VC.DDR_LOW <= d[1] < VC.RINGS_END]
+    assert [(at, len(p), any(p)) for _, at, p in combs] == ([(VC.DDR_LOW, VC.RING_BYTES, False)] if VC.chain_on() else [])
+    ddr = [d for d in ddr if d not in combs]
     from dnfw.waverider import ldprobe
     probe = [d for d in ddr if d[0].endswith("(ldprobe)")]                     # (2.0 on-demand probe: its stub, its sled)
     assert [a for _, a, _ in probe] == ([ldprobe.DDR_DEST] if ldprobe.ENABLED else [])
@@ -276,6 +311,12 @@ def test_ddr_spans_are_clear_of_the_stock_image_and_the_engine():
         at = dsp.dm_to_load(A2.tables_at())
         span = next((a, p) for _w, a, p in dsp.spans() if a <= at < a + len(p))
         assert bytes(span[1][at - span[0]:at - span[0] + n]) == _st.pack(f"<{len(words)}f", *words)
+    if dsp.CHAIN_ROOM:                                    # 2026-12-24: the voice chain's lanes, with their first values, at its end
+        from dnfw.voicechain import live as VC
+        lo, hi = VC.LANES - dsp.MNM_SCRATCH_L2, VC.LANES_END - dsp.MNM_SCRATCH_L2
+        lanes = VC.lanes_bytes()
+        assert len(lanes) <= hi - lo and scratch[lo:hi] == lanes + bytes(hi - lo - len(lanes))
+        scratch[lo:hi] = bytes(hi - lo)
     assert not any(scratch) and dsp.MD_STATE_L2 + 16 * MDK.MD_STRIDE <= dsp.MNM_SCRATCH_L2
     assert 0x20088400 <= dsp.MD_STATE_L2 and dsp.MNM_SCRATCH_L2 + dsp.MNM_SCRATCH_BYTES <= 0x200B0000
     # v0.43: the Monomachine render scratch in L1, after GRAN's state, inside the region (zeros
@@ -316,15 +357,15 @@ def test_the_sample_machines_scratch_fits_its_span():
 
 
 def test_the_sample_readers_coefficients_are_loaded_where_it_reads_them():
-    # 2026-11-12: the interpolator's rows in L2 (the Machinedrum slots' old room, inside the range
-    # proven on units), the decimator's four and the gain in L1 after the voices' decimators
+    # 2026-12-24: the interpolator's rows at the start of L1 block 2 (L2 0x200A0000 since 2026-11-12), the decimator's four and the gain
+    # in L1 after the voices' decimators
     from dnfw.sampler import live as SLv
     from dnfw.sampler import program as SP
     L, tb = SLv.layout(), SP.tables_bytes()
-    assert L.T["poly"] == dsp.SMP_TABLES_L2 and L.T["decim"] == dsp.SMP_DTAB_DM and L.T["gain"] == dsp.SMP_DTAB_DM + 16
+    assert L.T["poly"] == dsp.SMP_TABLES_DM and L.T["decim"] == dsp.SMP_DTAB_DM and L.T["gain"] == dsp.SMP_DTAB_DM + 16
     l2 = {a: p for _, a, p in dsp.l2_spans()}
-    assert l2[dsp.SMP_TABLES_L2] == tb[:SP.POLY_BYTES]
-    assert 0x20088400 <= dsp.SMP_TABLES_L2 and dsp.SMP_TABLES_L2 + SP.POLY_BYTES <= dsp.MNM_SCRATCH_L2
+    assert {a: p for _, a, p in dsp.l1b2_spans()}[dsp.dm_to_load(dsp.SMP_TABLES_DM)] == tb[:SP.POLY_BYTES]
+    assert SP.POLY_BYTES == dsp.SMP_TABLES_BYTES and tb[:SP.POLY_BYTES] not in l2.values()
     l2s = sorted((a, a + len(p)) for _, a, p in dsp.l2_spans())
     assert all(hi <= lo for (_, hi), (lo, _) in zip(l2s, l2s[1:]))   # no two L2 spans overlap (upstream PR 3811c0b8)
     l1 = {a: p for _, a, p in dsp.spans()}
@@ -352,9 +393,25 @@ def test_perc_code_is_in_l2_above_the_stock_image_and_below_the_uncached_window(
     low = dsp.f2_l2_spans()
     assert data[len(data) - len(low):] == low
     assert dsp.L2_IMAGE_END < dsp.L2_LOW[0] and dsp.L2_LOW[1] == dsp.L2_IMAGE_END + 0x10000
+    # 2026-12-25 (7d9c8822: the stereo samples and the voice chain on by default): their L2 rooms are cut from the top of
+    # PERC's old span, the stereo reader's (dsp.STEREO_ROOM) first, then the chain's (dsp.CHAIN_ROOM), the loader's boot
+    # part above them (dsp._ldprobe_l2_spans); not from the room below PERC
+    from dnfw.sampler import stereo as ST
+    from dnfw.voicechain import live as VC
+    top = dsp.PERC_L2_LOAD + dsp.PERC_L2_SPAN
+    rooms = {}
+    if dsp.STEREO_ROOM:
+        rooms[ST.l2_span(dsp.objects().get(ST.SPAN, b""))] = (top, top + dsp.STEREO_ROOM)   # (2.1: the dt2 lamp: no reader)
+    if dsp.CHAIN_ROOM:
+        rooms.update(dict.fromkeys(VC.l2_spans(dsp.objects()["voicechain"]),
+                                   (top + dsp.STEREO_ROOM, top + dsp.STEREO_ROOM + dsp.CHAIN_ROOM)))
+    assert set(rooms) <= set(data)
     for _w, at, payload in data:
         if (_w, at, payload) in low:
             assert dsp.L2_LOW[0] <= at and at + len(payload) <= dsp.L2_LOW[1]
+        elif (_w, at, payload) in rooms:
+            lo, hi = rooms[(_w, at, payload)]
+            assert lo <= at and at + len(payload) <= hi, _w
         elif _w.endswith("(ldprobe)") or _w.startswith(("ldboot.asm", "ldrb.asm")):   # 2.0 probe, then the loader: PERC's old top 4 KB
             assert dsp.PERC_L2_LOAD + dsp.PERC_L2_SPAN <= at and at + len(payload) <= 0x200EA000
         else:
@@ -381,7 +438,7 @@ def test_perc_code_is_in_l2_above_the_stock_image_and_below_the_uncached_window(
         if b.count and 0x20000000 <= b.target < 0x20100000:
             assert b.target + b.count <= dsp.L2_IMAGE_END
     assert dsp.PERC_SW == 0xBDF100 and dsp.l2_sw_to_load(dsp.PERC_SW) == dsp.PERC_L2_LOAD
-    assert dsp.SMP_SW == 0xBDAF00 and dsp.l2_sw_to_load(dsp.SMP_SW) == dsp.SMP_L2_LOAD
+    assert dsp.SMP_SW == 0xBDAF00 + dsp.SMP_FREED // 2 and dsp.l2_sw_to_load(dsp.SMP_SW) == dsp.SMP_L2_LOAD   # (2.1: SMP_FREED)
     from dnfw.waverider import mdgenie
     spans = {"perc2b": 0xBD1400} if mdgenie.ENABLED else {"perc2a": 0xBCDA00, "perc2b": 0xBD1400}   # (2.0 stage 4)
     assert {n: sw for n, (_a, _s, sw) in dsp.PERC_SPANS.items()} == spans
@@ -551,6 +608,60 @@ def _code_lines(name):
     return [ln for ln in lines if ln and not ln.startswith(".") and not ln.endswith(":")]
 
 
+_SMP_LOOP = r"LCNTR = R\d+, DO (wr_sm_hwend_\d+)\. UNTIL LCE;"
+
+
+def _smp_names() -> tuple[str, ...]:
+    """the sample machines' code: smp.asm, and (2.1) the dt2 lamp's unit, whose voice ran inline in smp.asm before"""
+    from dnfw.sampler import dt2lamp as DT
+    return ("smp", DT.SPAN) if DT.on() else ("smp",)
+
+
+def _smp_lines() -> list[str]:
+    return [ln for n in _smp_names() for ln in _code_lines(n)]
+
+
+def _smp_source() -> str:
+    return "".join((SHARC / f"{n}.asm").read_text(encoding="utf-8") for n in _smp_names())
+
+
+_SIMD = ("BIT SET MODE1 0xA00000;", "BIT CLR MODE1 0xA00000;")
+
+
+def _smp_loops() -> int:
+    """the hardware loops of the sample machines' code: smp.asm's seven before 2.1; (2.1) with the dt2 lamp the engines'
+    code is the lamp's unit, smp.asm keeps none, and the unit holds the seven, STRETCH's 25 (smpsr's before) and the
+    stereo reader's 6 (smpst's), which this check reads now too"""
+    from dnfw.sampler import dt2lamp as DT
+    return 7 + 25 + 6 if DT.on() else 7
+
+
+def _smp_check(lines: list[str], source: str, restored: set[str]) -> None:
+    """smp.asm's LINES (SOURCE with its labels) write only what PING's tail puts back (RESTORED). Its loops: seven hardware loops, the
+    sample reader's five (2026-12-24, dnfw.sampler.packed: the frames, the ticks, the decimator, a fade, a retrigger's sum) and STRETCH's
+    two (2026-12-25, wr_sm_sub_st_beats, ALGO BEATS: a tick's peak and largest step, then the hit's place in it), in the firmware's own form, as PERC's before it and A2F's after it"""
+    ends = [m.group(1) for ln in lines if (m := re.fullmatch(_SMP_LOOP, ln))]
+    assert len(ends) == _smp_loops() == len(set(ends)), ends
+    for end in ends:
+        assert len(re.findall(rf"^\s*{end}\.:\s*$", source, re.M)) == 1, end
+    # (2.1) the dt2 lamp's unit holds STRETCH's and the stereo reader's code too (smpsr, smpst, which this check did not
+    # read before): their SIMD stretches, each BIT SET MODE1 0xA00000 (PEYEN, BDCST1) closed by its BIT CLR before the next
+    simd = [ln for ln in lines if ln in _SIMD]
+    assert simd == [*_SIMD] * (len(simd) // 2), simd
+    for ln in (ln for ln in lines if not re.fullmatch(_SMP_LOOP, ln) and ln not in _SIMD):
+        # v0.18: I0 (the DT2 decimator's coefficients), I3 (its interpolator's row) and I5 (its state): saved by PERC.
+        # 2026-12-19 (af017225, the sample reader a block at a time): I0 and I3 post-modified too, which L0 = L3 = 0 allows, as
+        # for the inserts (test_inserts_hand_on_to_ping_and_write_only_saved_registers); I5 stays pre-modified only, DM(k, I5),
+        # which no circular buffer (L) touches. Nothing here writes an L or B register.
+        # 2026-12-24: M4 too (the packed reader's step); a write beside a compute counts as one at the line's start
+        for reg in re.findall(r"\b([IMLB]\d+) = ", ln):
+            assert reg in restored, ln
+        assert not re.search(r"\b(R1[6-9]|R[2-9]\d|F1[6-9]|USTAT|MODE1|MODE2|LCNTR)\b", ln), ln
+        assert not re.search(r"DM\(I5, M", ln), ln
+        assert not re.search(r"\b[LB]\d+ = ", ln), ln
+        assert not re.search(r"\bCALL\b|\bDO\b|\bRTS\b", ln), ln
+
+
 def test_smp_hands_on_to_the_inserts_and_writes_only_saved_registers():
     # v0.13: PERC -> the sample machines -> (2026-11-09) the inserts -> (v0.26) PING, whose tail
     # restores what PERC saved
@@ -560,19 +671,27 @@ def test_smp_hands_on_to_the_inserts_and_writes_only_saved_registers():
         assert f"JUMP {dsp.RIFT_SW:#x};" in lines and f"JUMP {dsp.INS_SW:#x};" in _code_lines("rift")
     else:
         assert f"JUMP {dsp.INS_SW:#x};" in lines
-    import re
-    for ln in lines:
-        m = re.match(r"(I|M|L|B)(\d+) =", ln)
-        if m:
-            # v0.18: I0 (the DT2 decimator's coefficients), I3 (its interpolator's row) and I5
-            # (its state): saved by PERC. 2026-12-19 (af017225, the sample reader a block at a time): I0 and I3 post-modified
-            # too, which L0 = L3 = 0 allows, as for the inserts (test_inserts_hand_on_to_ping_and_write_only_saved_registers);
-            # I5 stays pre-modified only, DM(k, I5), which no circular buffer (L) touches. Nothing here writes an L or B register
-            assert f"{m.group(1)}{m.group(2)}" in ("I0", "I1", "I2", "I3", "I4", "I5", "I12"), ln
-        assert not re.search(r"\b(R1[6-9]|R[2-9]\d|F1[6-9]|USTAT|MODE1|MODE2|LCNTR)\b", ln), ln
-        assert not re.search(r"DM\(I5, M", ln), ln
-        assert not re.search(r"\b[LB]\d+ = ", ln), ln
-    assert not any(re.search(r"\bCALL\b|\bDO\b|\bRTS\b", ln) for ln in lines)
+    _smp_check(_smp_lines(), _smp_source(), _ping_restores())
+
+
+@pytest.mark.parametrize("planted", (
+    "F12 = FLOAT R7, M5 = R0;", "M5 = R0;", "F12 = FLOAT R7, I6 = R0;", "F12 = FLOAT R7, L0 = R0;", "F0 = DM(I5, M6);",
+    "LCNTR = R2, DO wr_sm_hwend_99999. UNTIL LCE;", "LCNTR = 0x20, DO wr_sm_hwend_1. UNTIL LCE;", "LCNTR = R2;", "CALL 0x1c2712;",
+    "RTS;", "BIT SET MODE1 0x200000;"))
+def test_smp_check_finds_a_planted_line(planted):
+    source = _smp_source()
+    label = "\nwr_sm_hwend_99999.:\n"                       # (the eighth loop has its end, so only their number is wrong)
+    with pytest.raises(AssertionError):
+        _smp_check([*_smp_lines(), planted], source + label, _ping_restores())
+
+
+def test_smp_check_wants_each_loops_end_once():
+    source = _smp_source()
+    end = re.search(_SMP_LOOP, source).group(1)
+    for wrong in (source.replace(f"\n{end}.:", "\n"), source + f"\n{end}.:\n"):
+        assert wrong != source
+        with pytest.raises(AssertionError):
+            _smp_check(_smp_lines(), wrong, _ping_restores())
 
 
 def _ping_restores() -> set[str]:
@@ -590,6 +709,24 @@ def _ping_restores() -> set[str]:
         if m and 0x2DDE00 <= int(m.group(2), 16) < 0x2DDE70:
             assert perc.get(m.group(1)) == int(m.group(2), 16), ln          # reloaded from its own save word
             out.add(m.group(1))
+    return out
+
+
+def _without_dual_mode(lines, loop):
+    """2026-12-24 (FILTER 2 with our voice chain): LINES less the dual-data mode's switches and the hardware loops named LOOP, the firmware's
+    own form (held by scripts/gate_hwrules.py and gate_hwrules_units.py). The mode is off at the start and the end, each switch is
+    followed by the NOP it needs (the combs' `M3 = R7`, a register without a second lane, counts as one: the voice chain's own code, as it
+    ran on the DN2 2026-12-24)"""
+    import re
+    on, out = False, []
+    for ln, after in zip(lines, [*lines[1:], ""]):
+        if ln in ("BIT SET MODE1 0x200000;", "BIT CLR MODE1 0x200000;"):
+            assert (ln.split()[1] == "SET") != on and after in ("NOP;", *(("M3 = R7;",) if on else ())), (ln, after)
+            on = not on
+            continue
+        if not re.fullmatch(rf"LCNTR = (R\d+|0x[0-9a-f]+), DO {loop}_\d+\. UNTIL LCE;", ln):
+            out.append(ln)
+    assert not on
     return out
 
 
@@ -615,9 +752,12 @@ def test_inserts_hand_on_to_ping_and_write_only_saved_registers():
         assert f"JUMP {dsp.PING_SW:#x};" in _code_lines("a2f")
     # 2026-11-29 (a2f-fast 0f3b5976): A2F's DIOD samples and its quiet test's buffer in hardware loops, the firmware's
     # own form (as PERC's, held by scripts/gate_hwrules.py, whose spans include a2f.asm): those loops only
-    hw = re.compile(r"LCNTR = R\d+, DO wr_a2f_hwend_\d+\. UNTIL LCE;")
+    # 2026-12-26 (abcfast): the inserts' straight-line loops too (the input scan, the squares, the copies, the unpack)
+    hw = re.compile(r"LCNTR = R\d+, DO wr_(a2f|in)_hwend_\d+\. UNTIL LCE;")
     for name in chain:
-        lines = [ln for ln in _code_lines(name) if not (name == "a2f" and hw.fullmatch(ln))]
+        lines = [ln for ln in _code_lines(name) if not (name in ("a2f", "inserts") and hw.fullmatch(ln))]
+        if name == "f2cap" and dsp.STEREO_ROOM:             # 2026-12-24: it copies the right renders too
+            lines = _without_dual_mode(lines, "wr_f2c_hwend")
         for ln in lines:
             m = re.match(r"(I|M|L|B)(\d+) =", ln)
             if m:
@@ -652,7 +792,14 @@ def test_f2_saves_what_it_uses_and_hands_back_to_the_chain():
     if unit:
         out = raw.index(next(ln for ln in raw if ln.startswith("JUMP 0x")))     # the genie table's one entry
         raw = raw[:out] + [ln for ln in unit if not ln.startswith(f"JUMP {LD._label_sw('f2', LD.host_sw('f2'))['wr_f2_gnone']:#x};")] + raw[out + 1:]
-    assert sum(1 for ln in raw if hw.fullmatch(ln)) == 1           # (2 until 2026-12-10: the comb ring's clear)
+    moves = {"M0", "M1", "M2", "M3", "I5"} if dsp.CHAIN_ROOM else set()     # 2026-12-24: two voices or two sides at once (filter2.sides)
+    if moves:
+        raw = _without_dual_mode(raw, "wr_f2_hwend")
+        for m in range(4):                                  # M0..M3: kept before the pairs and before the stereo voices, put back after each
+            n = 2 if dsp.STEREO_ROOM else 1
+            assert raw.count(f"R0 = M{m};") == raw.count(f"M{m} = R0;") == n, m
+    else:
+        assert sum(1 for ln in raw if hw.fullmatch(ln)) == 1       # (2 until 2026-12-10: the comb ring's clear)
     lines = [absolute(ln) for ln in raw if not hw.fullmatch(ln)]
     set_i5 = f"I5 = {F2.BASE:#x};"
     saved = {f"R{k}" for k in range(16)} | {f"I{i}" for i in F2.SAVED_I} | {"M4"}
@@ -660,7 +807,7 @@ def test_f2_saves_what_it_uses_and_hands_back_to_the_chain():
         + [f"DM({F2.SAVE_R + 4 * k:#x}) = R{k};" for k in range(15)] \
         + [f"DM({F2.SAVE_I + 4 * j:#x}) = I{i};" for j, i in enumerate(F2.SAVED_I)]
     assert lines[:len(head)] == head
-    assert lines.count(set_i5) == 1                         # I5 = BASE at the entry only
+    assert moves or lines.count(set_i5) == 1                # I5 = BASE at the entry only (with the pairs: again after a filter that uses I5)
     assert f"JUMP {F2.RESUME_SW:#x};" in lines and all(x in lines for x in F2.DISPLACED)
     k = lines.index(f"JUMP {F2.RESUME_SW:#x};")
     assert lines[k - 2:k] == list(F2.DISPLACED) and lines[k - 3] == f"ASTAT = DM({F2.SAVE_ASTAT:#x});"
@@ -672,7 +819,7 @@ def test_f2_saves_what_it_uses_and_hands_back_to_the_chain():
     for ln in lines:
         m = re.match(r"(I|M|L|B)(\d+) =", ln)
         if m and ln not in F2.DISPLACED and ln != set_i5:
-            assert f"{m.group(1)}{m.group(2)}" in saved, ln
+            assert f"{m.group(1)}{m.group(2)}" in saved | moves, ln
         assert not re.search(r"\b(R1[6-9]|R[2-9]\d|F1[6-9]|USTAT|MODE1|MODE2|LCNTR)\b", ln), ln
     assert not any(re.search(r"\bCALL\b|\bDO\b|\bRTS\b", ln) for ln in lines)
     a2f = [ln for ln in _code_lines("a2f")]
@@ -692,6 +839,11 @@ def test_inspost_saves_what_it_uses_and_hands_on_to_the_sends():
         if m:
             assert f"{m.group(1)}{m.group(2)}" in saved, ln
         assert not re.search(r"\b(R1[6-9]|R[2-9]\d|F1[6-9]|USTAT|MODE1|MODE2|LCNTR)\b", ln), ln
+    # (2026-12-26, abcfast) inspost.asm itself still holds no DO; the post units (CHOR, JUNO, WIDE: lamps) loop in hardware
+    # since: the SHARC runner (scripts/prof_abc_runner.py, post_entry_loops_calls / post_static) finds the loop stack empty
+    # and the PC stack 2 deep at every entry of the pass (20 cases x 7 blocks), the engine's CJUMP at SENDS_SITE_SW its one
+    # way in, and no stock hardware loop spanning that site or the two return addresses; a unit's loop is one level, ended
+    # before the pass jumps on to the sends
     assert not any(re.search(r"\bCALL\b|\bDO\b|\bRTS\b", ln) for ln in lines)
     assert lines[:16] == [f"DM({post.C[f'sv{k}']:#x}) = R{k};" for k in range(16)]
 
@@ -731,15 +883,17 @@ def test_perc_saves_what_ping_restores_and_hands_on_to_resonator():
     # 2026-11-29 (fm-fast): FM+'s decimator in one more (its software loop before).
     # 2026-11-29 (engines-fast 300bba70): VO-6's pulse taps and resonators in five more, the same form.
     # 2026-12-19 (b18abf6c, opt16-syn): PLAITS' SD, a mode of its shell at a time: one more, the same form, in u_plaits, a genie's
-    # unit (held by scripts/gate_hwrules_units.py, as every genie's code). Those 24 only, each where it is counted here: any other
-    # DO, CALL or RTS still fails. (2.0 stage 4) FM+'s own loops are in the dn2mk2 lamp's units now
+    # unit (held by scripts/gate_hwrules_units.py, as every genie's code). (2.0 stage 4) FM+'s own loops are in the dn2mk2 lamp's
+    # units now. 2026-12-25 (v16, 16 voices, bit exact): FM+'s decimator (PERC's fm_decimate) as a paired pass and its sum, one
+    # more; v16-b's PLAITS re-codes (ADD, SD, MDAL) three more in u_plaits; DRUM's metal (hats, cymbal) two in u_drum, the same form.
+    # Those 30 only, each where it is counted here: any other DO, CALL or RTS still fails.
     from dnfw.waverider import syngenie as SG
     units = {n: _code_lines(n) for n in map(SG.span, SG.UNITS)}
     # (2.0 stage 4) MACHINEDRUM's own loops moved with its render code into MD-R's unit (u_mdr): counted with PERC's
     from dnfw.waverider import mdgenie as MG
     units = {"perc": lines, **units, **({n: _code_lines(n) for n in ("u_mdr", "u_mde")} if MG.ENABLED else {})}
     loops = {n: [ln for ln in code if re.search(r"\bDO\b", ln)] for n, code in units.items()}
-    assert {n: len(at) for n, at in loops.items() if at} == {"perc": 10, "u_mdr": 11, "u_fmpar": 2, "u_plaits": 1}, loops
+    assert {n: len(at) for n, at in loops.items() if at} == {"perc": 11, "u_mdr": 11, "u_fmpar": 2, "u_plaits": 4, "u_drum": 2}, loops
     assert all(re.fullmatch(r"LCNTR = R\d+, DO wr_pk_hwend_\d+\. UNTIL LCE;", ln) for at in loops.values() for ln in at), loops
     assert not any(re.search(r"\bCALL\b|\bRTS\b", ln) for code in units.values() for ln in code)
 
@@ -764,8 +918,10 @@ def test_every_branch_to_a_label_lands_inside_its_own_code():
         lo = int(spec["load_sw"], 16) if isinstance(spec["load_sw"], str) else spec["load_sw"]
         return lo, lo + len(bytes.fromhex(spec["object_parcels_be"])) // 2
     perc = ("perc", *dsp.PERC_SPANS)
-    for name in (*perc, "smp", "ping", "pvmix", "block_count"):
-        ranges = [span(n) for n in (perc if name in perc else (name,))]
+    from dnfw.sampler import dt2lamp      # (2.1) with the engines' lamp, STRETCH and the stereo reader are its unit's
+    smp = ("smp",) if dt2lamp.on() else ("smp", "smpsr", *(("smpst",) if dsp.STEREO_ROOM else ()))      # STRETCH; 2026-12-24: the stereo sample reader (dnfw.sampler.stereo)
+    for name in (*perc, *smp, "ping", "pvmix", "block_count"):
+        ranges = [span(n) for n in (perc if name in perc else smp if name in smp else (name,))]
         src = (SHARC / f"{name}.asm").read_text(encoding="utf-8")
         for m in re.finditer(r"JUMP\s+(0x[0-9a-fA-F]+);\s*//\s*->\s*\w+\.", src):
             assert any(lo <= int(m.group(1), 16) < hi for lo, hi in ranges), (name, m.group(0))
@@ -992,6 +1148,8 @@ def test_loader_library_format():
         # MACH_ID + its type, its part), whose type is the unit's in MACHINE_GENIES
         from dnfw.waverider import mdgenie as MG
         types[MG.TYPE] = MG.UNITS[mach >> lou.PART_SHIFT] if LD.is_md(k) else None   # (2.0 stage 4) a part's unit
+        if LD.is_dt2(k):                                # (2.1) the sample engines' lamp: ONESHOT's type (dt2lamp.KEY_TYPE)
+            types[lou.key_of(mach)] = name
         # (stage 4 family 4) an A2 model's lou.FILT_KEY + its ColdFire filter type
         from dnfw.engines.analog2.filters import design as AD
         who = (LD.F2_UNITS[0] if LD.is_f2(k) and mach == lou.genie_word(lou.F2_KEY)   # (family 5) FILTER 2: lou.F2_KEY
@@ -999,7 +1157,8 @@ def test_loader_library_format():
                else types.get(lou.key_of(mach)))
         assert (magic, who, mach) == (LD.UNIT_MAGIC, name, LD.genie_id(k))
         assert ws[at + LD.UNIT_HDR:at + LD.UNIT_HDR + n] == code and csum == sum(code) & 0xFFFFFFFF
-        lookup = not LD.is_insert(k) and not LD.is_rift(k) and (not LD.is_md(k) or name == MG.RENDER)   # a type's lookup word, last
+        lookup = (not LD.is_insert(k) and not LD.is_rift(k) and not LD.is_dt2(k)        # a type's lookup word, last (2.1: the
+                  and (not LD.is_md(k) or name == MG.RENDER))                             # dt2 lamp: smp.asm's site only)
         assert len(LD.unit_steps(k)) + lookup <= p <= LD.MAX_PATCHES
         pts = ws[at + LD.UNIT_HDR + n:at + LD.UNIT_HDR + n + 3 * p]
         for j in range(p):

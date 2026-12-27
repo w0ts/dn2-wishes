@@ -1,5 +1,378 @@
 [
  {
+  "release": "2.1.0",
+  "mod_version": "2.1.0",
+  "os": "1.12",
+  "file": "DN2wishes_v2.1.0.syx",
+  "sha256": "1918ca996b960992360f8d3123f94c73c0fcf34f3051906032e594d3adde61a7",
+  "gate": "v2.1.0/DN2wishes_v2.1.0.syx.gate.json",
+  "zip": "v2.1.0/code-5a2b9d5a2dd2.zip",
+  "zip_sha256": "5a2b9d5a2dd227a6c3713d529f8301c56e725636eb1f401b69a9fa824a776dec",
+  "inputs": [
+   "dn2",
+   "dt2",
+   "md",
+   "mnm"
+  ],
+  "dn2_sha256": "7e5b8a733d4ab1fdf7e5d22757f7d8eddaa3cbf71d0858874a791844c02ceb35",
+  "budgets": {
+   "dsp_upload": {
+    "used": 884718,
+    "limit": 1048575
+   },
+   "guest_image": {
+    "used": 4063904,
+    "limit": 4194304
+   },
+   "guest_ranges": {
+    "used": 655388,
+    "limit": 3079680
+   },
+   "usb": {
+    "used": 2135342,
+    "limit": 2097152
+   }
+  },
+  "lamp_abi": "1.1",
+  "lamps": [
+   {
+    "id": "wishes",
+    "name": "WISHES SYNTH",
+    "file": "v2.1.0/lamps/wishes-7223b0b53e02.lamp",
+    "sha256": "7223b0b53e02fda871d975f3f9f082835a19b387846bccc3efc2b06763389f3b",
+    "bytes": 79680,
+    "version": "1.1.0",
+    "info": {
+     "adds": "7 machines: PLAITS, DRUM, ANALOG 2, TB-303, SOPHIE, DRONE, JUNO",
+     "short16": [],
+     "star16": []
+    }
+   },
+   {
+    "id": "fmx",
+    "name": "FM+*",
+    "file": "v2.1.0/lamps/fmx-416be294a7d4.lamp",
+    "sha256": "416be294a7d4bac669e1a96d90b16d730cc0798872866985321b29dabf2d707c",
+    "bytes": 5184,
+    "version": "1.1.0",
+    "info": {
+     "adds": "3 machines: FM+ PAR, FM+ STAT, FM+ DYN",
+     "short16": [
+      "FM+ PAR",
+      "FM+ STAT",
+      "FM+ DYN"
+     ],
+     "star16": [
+      "FM+ PA",
+      "FM+ ST",
+      "FM+ DY"
+     ],
+     "notes": "FM+PAR, FM+STAT, FM+DYN: from De-Pattern's dn2mk2-firmware, AGPL-3.0. Corresponding source: https://github.com/w0ts/dn2-wishes (THIRD-PARTY.md)",
+     "license": "AGPL-3.0-or-later",
+     "source": "https://github.com/w0ts/dn2-wishes"
+    }
+   },
+   {
+    "id": "dt2",
+    "name": "DN2MK2 SMP+",
+    "file": "v2.1.0/lamps/dt2-435da93d804c.lamp",
+    "sha256": "435da93d804c38aee994be203d6b2fa872a811f2180f87ea23c390347a16a644",
+    "bytes": 27628,
+    "version": "1.1.0",
+    "info": {
+     "adds": "7 machines: ONESHOT, WERP, STRETCH, REPITCH, GRID, SLICE, FLEX",
+     "short16": [],
+     "star16": [],
+     "warn": "Without it there are no sample machines: ONESHOT, WERP, STRETCH, REPITCH, GRID, SLICE and FLEX leave MACHINE SEL and their tracks are silent (the recorder and the samples stay).",
+     "notes": "ONESHOT, WERP, STRETCH, REPITCH, GRID, SLICE and FLEX: the sample engines of De-Pattern's dn2mk2-firmware with Wishes' additions, AGPL-3.0. Corresponding source: https://github.com/w0ts/dn2-wishes (THIRD-PARTY.md)",
+     "license": "AGPL-3.0-or-later",
+     "source": "https://github.com/w0ts/dn2-wishes"
+    }
+   },
+   {
+    "id": "md",
+    "name": "MACHINEDRUM",
+    "file": "v2.1.0/lamps/md-b0a7eef4aa24.lamp",
+    "sha256": "b0a7eef4aa24f2d0d6b7ba9a1657be23fdbd48ce82dd1972db024d2d26175c76",
+    "bytes": 82832,
+    "version": "1.1.0",
+    "info": {
+     "adds": "MACHINEDRUM and TRX-SD",
+     "short16": [],
+     "star16": []
+    }
+   },
+   {
+    "id": "wish-ins",
+    "name": "WISHES INS",
+    "file": "v2.1.0/lamps/wish-ins-ac9b2950acf4.lamp",
+    "sha256": "ac9b2950acf4469d13d5a4858ba6300c43b77d0064f34ed4431a4fde33bd1668",
+    "bytes": 11344,
+    "version": "1.1.0",
+    "info": {
+     "adds": "11 inserts: RECT, FLNG, FILT, FUZZ, TAPE, FOLD, HARM, SUB, DIST, GATER, RING",
+     "short16": [],
+     "star16": []
+    }
+   },
+   {
+    "id": "wish-fx",
+    "name": "WISHES FX",
+    "file": "v2.1.0/lamps/wish-fx-c9de5fded93d.lamp",
+    "sha256": "c9de5fded93dec944b99df40c18312e6579bdf809070938e7ea42d364211728f",
+    "bytes": 60148,
+    "version": "1.1.0",
+    "info": {
+     "adds": "FX and filters: CHOR, WIDE, JUNO, the FDN8 reverb, the XDLY delay, FILTER 2 and 5 filter models (SVF, LADR, OTA, DIOD, MS20)",
+     "short16": [],
+     "star16": []
+    }
+   },
+   {
+    "id": "rift16",
+    "name": "RIFT",
+    "file": "v2.1.0/lamps/rift16-31858132effb.lamp",
+    "sha256": "31858132effb9711661adc6e105741fddf2e0c57c18b3a4edf3c7787c26f1134",
+    "bytes": 104060,
+    "version": "1.1.0",
+    "info": {
+     "adds": "7 machines: CONTOUR, SPALL, ORGAN, STRATA, CONTACT, CHORUS, LIGATURE",
+     "short16": [],
+     "star16": [],
+     "notes": "CONTOUR, SPALL, ORGAN, STRATA, CONTACT, CHORUS, LIGATURE: RIFT by the DN2-Rift project (De-Pattern), AGPL-3.0. Licence and third-party notices: src/dnfw/rift (LICENSE, THIRD-PARTY.md, NOTICE.md) in the corresponding source: https://github.com/w0ts/dn2-wishes",
+     "license": "AGPL-3.0-or-later",
+     "source": "https://github.com/w0ts/dn2-wishes"
+    }
+   },
+   {
+    "id": "riftx",
+    "name": "RIFT*",
+    "file": "v2.1.0/lamps/riftx-9c7b9adb9ed1.lamp",
+    "sha256": "9c7b9adb9ed133b2be844fa74ae0d3b91ef41862301b860eaba74a5f94f8276a",
+    "bytes": 86892,
+    "version": "1.1.0",
+    "info": {
+     "adds": "2 machines: SILT, JUNCTION",
+     "short16": [
+      "SILT",
+      "JUNCTION"
+     ],
+     "star16": [
+      "SILT",
+      "JUNCTN"
+     ],
+     "notes": "SILT, JUNCTION: RIFT by the DN2-Rift project (De-Pattern), AGPL-3.0. Licence and third-party notices: src/dnfw/rift (LICENSE, THIRD-PARTY.md, NOTICE.md) in the corresponding source: https://github.com/w0ts/dn2-wishes",
+     "license": "AGPL-3.0-or-later",
+     "source": "https://github.com/w0ts/dn2-wishes"
+    }
+   },
+   {
+    "id": "riftxb",
+    "name": "RIFT* 2",
+    "file": "v2.1.0/lamps/riftxb-5996c081e441.lamp",
+    "sha256": "5996c081e441bf725567450b0854766b83405ad47c989e6bf08353753afe94c8",
+    "bytes": 47436,
+    "version": "1.1.0",
+    "info": {
+     "adds": "1 machine: FASCIA",
+     "short16": [
+      "FASCIA"
+     ],
+     "star16": [
+      "FASCIA"
+     ],
+     "notes": "FASCIA: RIFT by the DN2-Rift project (De-Pattern), AGPL-3.0. Licence and third-party notices: src/dnfw/rift (LICENSE, THIRD-PARTY.md, NOTICE.md) in the corresponding source: https://github.com/w0ts/dn2-wishes",
+     "license": "AGPL-3.0-or-later",
+     "source": "https://github.com/w0ts/dn2-wishes"
+    }
+   },
+   {
+    "id": "digikit",
+    "name": "DIGIKIT",
+    "file": "v2.1.0/lamps/digikit-77c0b04e8c56.lamp",
+    "sha256": "77c0b04e8c56df7f3b7a13fe690f8bc69927e98b37cd306cb4eba152d69fb602",
+    "bytes": 9724,
+    "version": "1.1.0",
+    "info": {
+     "adds": "4 machines: PD, ANALOG, BD, PLUCK",
+     "short16": [],
+     "star16": [],
+     "notes": "PD (Phase Dist), ANALOG and BD (Bass Drum) by fadedlimes, PLUCK by digikit: machine modules of ElekLabs' digikit (https://github.com/ElekLabs/digikit, commit 40e1f995add1), AGPL-3.0, lampised at build time. Licence and notices: src/dnfw/lampise/vendor/digikit (LICENSE, VENDOR.json) and THIRD-PARTY.md in the corresponding source: https://github.com/w0ts/dn2-wishes",
+     "license": "AGPL-3.0-or-later",
+     "source": "https://github.com/w0ts/dn2-wishes"
+    }
+   },
+   {
+    "id": "terrain",
+    "name": "TERRAIN",
+    "file": "v2.1.0/lamps/terrain-467f3c9f1e0a.lamp",
+    "sha256": "467f3c9f1e0ac1e5c99a405c55ed0e8613b16bcffacdbfd45f37964f79f49a43",
+    "bytes": 48884,
+    "version": "1.1.0",
+    "info": {
+     "adds": "1 machine: TERRAIN",
+     "short16": [],
+     "star16": [],
+     "notes": "TERRAIN (TERRN) by em: the terreno machine module of terrain-dn2 (https://github.com/ycmdynp9vw-coder/terrain-dn2, commit 1722b406929f), derived from digikit by Em D (https://github.com/ElekLabs/digikit), AGPL-3.0, lampised at build time. Licence and notices: src/dnfw/lampise/vendor/terrain-dn2 (LICENSE, NOTICE, VENDOR.json) and THIRD-PARTY.md in the corresponding source: https://github.com/w0ts/dn2-wishes",
+     "license": "AGPL-3.0-or-later",
+     "source": "https://github.com/w0ts/dn2-wishes"
+    }
+   }
+  ]
+ },
+ {
+  "release": "2.0.1",
+  "mod_version": "2.0.1",
+  "os": "1.12",
+  "file": "DN2wishes_v2.0.1.syx",
+  "sha256": "ce54434977862e4b9c157f1a85b1ea2bf75959ae35c3693fd2874ce163e0f889",
+  "gate": "v2.0.1/DN2wishes_v2.0.1.syx.gate.json",
+  "zip": "v2.0.1/code-23d553b56263.zip",
+  "zip_sha256": "23d553b562635089a5fc3aa93b2a0d0ca2719053c6e7608cb8a76d87058385d9",
+  "inputs": [
+   "dn2",
+   "dt2",
+   "md",
+   "mnm"
+  ],
+  "dn2_sha256": "7e5b8a733d4ab1fdf7e5d22757f7d8eddaa3cbf71d0858874a791844c02ceb35",
+  "budgets": {
+   "dsp_upload": {
+    "used": 883820,
+    "limit": 1048575
+   },
+   "guest_image": {
+    "used": 4044040,
+    "limit": 4194304
+   },
+   "guest_ranges": {
+    "used": 653780,
+    "limit": 3079680
+   },
+   "usb": {
+    "used": 2123424,
+    "limit": 2097152
+   }
+  },
+  "lamp_abi": "1.0",
+  "lamps": [
+   {
+    "id": "wishes",
+    "name": "WISHES SYNTH",
+    "file": "v2.0.1/lamps/wishes-60ceab616361.lamp",
+    "sha256": "60ceab616361ccf438e7176a53ff642b4c04a07a48eed2d1674cbb2b9b7ce7df",
+    "bytes": 77844,
+    "version": "0.1",
+    "info": {
+     "adds": "7 machines: PLAITS, DRUM, ANALOG 2, TB-303, SOPHIE, DRONE, JUNO"
+    }
+   },
+   {
+    "id": "dn2mk2",
+    "name": "DN2MK2 FM+",
+    "file": "v2.0.1/lamps/dn2mk2-fb2513c29a46.lamp",
+    "sha256": "fb2513c29a46fc8c8adf2f7f64947b721501314f72ff4799f4e637ec187053fe",
+    "bytes": 5180,
+    "version": "0.1",
+    "info": {
+     "adds": "3 machines: FM+ PAR, FM+ STAT, FM+ DYN",
+     "notes": "FM+ STAT, PAR and DYN from De-Pattern's dn2mk2-firmware, AGPL-3.0. Corresponding source: https://github.com/w0ts/dn2-wishes (THIRD-PARTY.md)",
+     "license": "AGPL-3.0-or-later",
+     "source": "https://github.com/w0ts/dn2-wishes"
+    }
+   },
+   {
+    "id": "md",
+    "name": "MACHINEDRUM",
+    "file": "v2.0.1/lamps/md-7f108650234f.lamp",
+    "sha256": "7f108650234fcc10b072a4eb094ca7c1c313effae0480f445866d1a4bf198d81",
+    "bytes": 83308,
+    "version": "0.1",
+    "info": {
+     "adds": "MACHINEDRUM and TRX-SD"
+    }
+   },
+   {
+    "id": "wish-ins",
+    "name": "WISHES INS",
+    "file": "v2.0.1/lamps/wish-ins-3bdc41f6a464.lamp",
+    "sha256": "3bdc41f6a46435a2a8e2fcc9d427d503744be088adfe23e7761f4f4b327eae4d",
+    "bytes": 10572,
+    "version": "0.1",
+    "info": {
+     "adds": "11 inserts: RECT, FLNG, FILT, FUZZ, TAPE, FOLD, HARM, SUB, DIST, GATER, RING"
+    }
+   },
+   {
+    "id": "wish-fx",
+    "name": "WISHES FX",
+    "file": "v2.0.1/lamps/wish-fx-0bcaefb4deb8.lamp",
+    "sha256": "0bcaefb4deb8a3af5365be70d690abe226a4949eee324995dad64bd755890987",
+    "bytes": 36324,
+    "version": "0.1",
+    "info": {
+     "adds": "FX and filters: CHOR, WIDE, JUNO, the FDN8 reverb, the XDLY delay, FILTER 2 and 5 filter models (SVF, LADR, OTA, DIOD, MS20)"
+    }
+   },
+   {
+    "id": "rift",
+    "name": "RIFT 1",
+    "file": "v2.0.1/lamps/rift-e8c6bcde7eda.lamp",
+    "sha256": "e8c6bcde7edaed819242fc433e4644cf74016da409b6b7bbbf65c3e3dde29fb2",
+    "bytes": 114148,
+    "version": "0.1",
+    "info": {
+     "adds": "7 machines: CONTOUR, SPALL, ORGAN, STRATA, CONTACT, CHORUS, FASCIA",
+     "notes": "CONTOUR, SPALL, ORGAN, STRATA, CONTACT, CHORUS, FASCIA: RIFT by the DN2-Rift project (De-Pattern), AGPL-3.0. Licence and third-party notices: src/dnfw/rift (LICENSE, THIRD-PARTY.md, NOTICE.md) in the corresponding source: https://github.com/w0ts/dn2-wishes",
+     "license": "AGPL-3.0-or-later",
+     "source": "https://github.com/w0ts/dn2-wishes"
+    }
+   },
+   {
+    "id": "rift2",
+    "name": "RIFT 2",
+    "file": "v2.0.1/lamps/rift2-b0d497b3f117.lamp",
+    "sha256": "b0d497b3f1173a49a9342317f7b5ee60297bb9577229e85661c306433f3ffd0b",
+    "bytes": 106416,
+    "version": "0.1",
+    "info": {
+     "adds": "3 machines: LIGATURE, SILT, JUNCTION",
+     "notes": "LIGATURE, SILT, JUNCTION: RIFT by the DN2-Rift project (De-Pattern), AGPL-3.0. Licence and third-party notices: src/dnfw/rift (LICENSE, THIRD-PARTY.md, NOTICE.md) in the corresponding source: https://github.com/w0ts/dn2-wishes",
+     "license": "AGPL-3.0-or-later",
+     "source": "https://github.com/w0ts/dn2-wishes"
+    }
+   },
+   {
+    "id": "digikit",
+    "name": "DIGIKIT",
+    "file": "v2.0.1/lamps/digikit-585363d57b23.lamp",
+    "sha256": "585363d57b23c10343b73b46d63c29c36126332c2f62b5c615418e488a448ce4",
+    "bytes": 9556,
+    "version": "0.1",
+    "info": {
+     "adds": "4 machines: PD, ANALOG, BD, PLUCK",
+     "notes": "PD (Phase Dist), ANALOG and BD (Bass Drum) by fadedlimes, PLUCK by digikit: machine modules of ElekLabs' digikit (https://github.com/ElekLabs/digikit, commit 40e1f995add1), AGPL-3.0, lampised at build time. Licence and notices: src/dnfw/lampise/vendor/digikit (LICENSE, VENDOR.json) and THIRD-PARTY.md in the corresponding source: https://github.com/w0ts/dn2-wishes",
+     "license": "AGPL-3.0-or-later",
+     "source": "https://github.com/w0ts/dn2-wishes"
+    }
+   },
+   {
+    "id": "terrain",
+    "name": "TERRAIN",
+    "file": "v2.0.1/lamps/terrain-c3409f96d40c.lamp",
+    "sha256": "c3409f96d40c356ea7d10f700b761861c8055758539e851c8843370e6adf362f",
+    "bytes": 48876,
+    "version": "0.1",
+    "info": {
+     "adds": "1 machine: TERRAIN",
+     "notes": "TERRAIN (TERRN) by em: the terreno machine module of terrain-dn2 (https://github.com/ycmdynp9vw-coder/terrain-dn2, commit 1722b406929f), derived from digikit by Em D (https://github.com/ElekLabs/digikit), AGPL-3.0, lampised at build time. Licence and notices: src/dnfw/lampise/vendor/terrain-dn2 (LICENSE, NOTICE, VENDOR.json) and THIRD-PARTY.md in the corresponding source: https://github.com/w0ts/dn2-wishes",
+     "license": "AGPL-3.0-or-later",
+     "source": "https://github.com/w0ts/dn2-wishes"
+    }
+   }
+  ]
+ },
+ {
   "release": "2.0.0",
   "mod_version": "2.0.0",
   "os": "1.12",

@@ -199,6 +199,16 @@ def run(cx):
     notes["edges"] = edges
     facts["READ refused (1): 0x5FFFFF, the device's end, past it, quarter 4, short, not ready; end-1 read"] = (
         all(v == 1 for v in edges.values()) and got[long_end - 1] is not None)
+    # 2026-12-25: whole sectors, up to three a reply
+    for s_ in (0x700001, 0x700002, long_end - 2, long_end - 3):
+        disk.setdefault(s_, bytes(rng.randrange(256) for _ in range(512)))
+    ok = all(read(s_, 0x80 + k) == (0, struct.pack("<IB", s_, 0x80 + k) + b"".join(disk[s_ + j] for j in range(k)))
+             for s_, k in ((0x700000, 1), (0x700000, 2), (0x700000, 3), (long_end - 3, 3)))
+    over = {"past the end": read(long_end - 2, 0x83)[0], "below ours": read(STORE - 1, 0x83)[0], "none": read(STORE, 0x80)[0],
+            "four": read(STORE, 0x84)[0]}
+    notes["whole sectors refused"] = over
+    facts["READ of 1, 2 and 3 whole sectors == the +Drive's, up to the last; past the end, none or four refused (1)"] = (
+        ok and all(v == 1 for v in over.values()))
     facts["READ writes nothing"] = io["writes"] == w0
 
     # -- POOL LIST: shared (legacy), own (a list made here, read by the firmware), owner, 255 ---------

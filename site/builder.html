@@ -95,7 +95,7 @@ ol.phases li[hidden] { display: none; }
     <div id="mtInstall"></div>
     <div id="mtInstallFlash"></div>
     <div class="row"><button id="iGo" type="button" disabled>Install Wishes</button><button id="iLampsGo" type="button" class="quiet" hidden disabled title="the lamps of this release, into the DN2 that already runs it">Install the lamps</button></div>
-    <div id="iChoose" hidden><p class="note">Lamps add machines, inserts and effects to Wishes. Untick any you do not want: Install the lamps adds them later.</p><ul id="iChooseList"></ul><details id="iChooseCredits" class="note" hidden><summary>Credits and licences</summary><div></div></details><div class="row"><button id="iChooseGo" type="button">Install the lamps ticked</button><button id="iChooseNo" type="button" class="quiet">Not now</button></div></div>
+    <div id="iChoose" hidden><p class="note">Lamps add machines, inserts and effects to Wishes. Untick any you do not want: Install the lamps adds them later.</p><ul id="iChooseList"></ul><p id="iChooseStar" class="note" hidden>* cannot play 16 voices at its default settings.</p><details id="iChooseCredits" class="note" hidden><summary>Credits and licences</summary><div></div></details><div class="row"><button id="iChooseGo" type="button">Install the lamps ticked</button><button id="iChooseNo" type="button" class="quiet">Not now</button></div></div>
     <ul id="iLamps" class="note" hidden></ul>
     <div id="iLampNotes" class="note" hidden></div>
     <pre id="iLog" class="log"></pre>
@@ -351,6 +351,15 @@ function iLampRows(rows, notes) {
   n.replaceChildren(...withNotes.map((x) => { const p = document.createElement("p"); p.textContent = `${x.name}: ${x.notes}`; return p; }));
   n.hidden = !withNotes.length;
 }
+// a lamp's "adds" line with a star after each machine of info.short16 (2.1: it cannot play 16 voices at its init sound;
+// dn2lamps.lamp_short16, the firmware's own table)
+function iStarred(info) {
+  const adds = (info && info.adds) || "", short = new Set((info && Array.isArray(info.short16) && info.short16) || []);
+  if (!short.size) return adds;
+  const at = adds.indexOf(": ");
+  const head = at < 0 ? "" : adds.slice(0, at + 2), list = at < 0 ? adds : adds.slice(at + 2);
+  return head + list.split(", ").map((n) => (short.has(n) ? `${n}*` : n)).join(", ");
+}
 // the checklist (plugins.md 12, Q7: the lamps are offered, the user can decline): every lamp ticked; resolves with the
 // ids ticked, or null on Not now
 function iChoose(lamps) {
@@ -360,11 +369,21 @@ function iChoose(lamps) {
     const name = document.createElement("b"), adds = document.createElement("span");
     cb.type = "checkbox"; cb.checked = true; cb.value = l.id;
     name.textContent = l.name;
-    adds.textContent = (l.info && l.info.adds) || "";
+    adds.textContent = iStarred(l.info);
     lab.append(cb, name, adds);
     li.append(lab);
+    // (2.1, the User 2026-12-25) a lamp whose info has a warning (dt2: the sample machines) says it while unticked
+    if (l.info && l.info.warn) {
+      const warn = document.createElement("p");
+      warn.className = "warn"; warn.textContent = l.info.warn; warn.hidden = true;
+      cb.addEventListener("change", () => { warn.hidden = cb.checked; });
+      li.append(warn);
+    }
     return li;
   }));
+  // (2.1) the machines that cannot play 16 voices at their init sound: a star, as the SYN overview's (info.short16)
+  const star = $("#iChooseStar");
+  star.hidden = !lamps.some((l) => l.info && Array.isArray(l.info.short16) && l.info.short16.length);
   // the licences and sources, out of the way: one line each under a closed "Credits"
   const credits = $("#iChooseCredits"), withNotes = lamps.filter((l) => l.info && l.info.notes);
   credits.querySelector("div").replaceChildren(...withNotes.map((l) => {

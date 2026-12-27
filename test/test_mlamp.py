@@ -87,6 +87,23 @@ def test_lamp_jump_and_screen():
     assert [l_ for l_, _ in sc["lamps"]] == list(range(min(len(lamps), M.LAMP_ROWS)))
 
 
+def test_an_empty_lamp_is_passed_and_not_drawn():
+    """(2.1, the User 2026-12-26: "a group without anything is not a group") a lamp with no row in the list is not in the
+    lamps' column and FUNC + UP / DOWN go past it, both ways (mlamp.c ml_jump, lamps; msel.py the gate's model)"""
+    rows, lamps = M.machine_rows(), M.machine_lamps()
+    gone = set(lamps[1][1]) | set(lamps[2][1])                                  # the second and third lamps empty
+    left = [t for t in rows if t not in gone]
+    left = [t for i, t in enumerate(left) if t >= 0 or (0 < i < len(left) - 1 and left[i - 1] >= 0 and left[i + 1] >= 0)]
+    first3 = left.index(lamps[3][1][0])
+    assert M.lamp_jump(left, lamps, 0, 1) == first3                             # lamp 0 -> lamp 3
+    assert M.lamp_jump(left, lamps, first3, -1) == 0                            # and back
+    sc = M.lamp_screen(left, lamps, first3)
+    assert [l_ for l_, _ in sc["lamps"]] == [l_ for l_ in range(len(lamps)) if l_ not in (1, 2)][:M.LAMP_ROWS]
+    assert dict(sc["lamps"])[3] == M.LAMP_TOP + 8                               # drawn second, no gap
+    for need in ("first_row(rows, n, s, want)", "if (first_row(rows, n, s, l) < 0)", "shown_before(rows, n, s, lit)"):
+        assert need in MLAMP, need
+
+
 def test_mlamp_geometry_is_msels():
     """the gate reads the screens by msel.py's numbers: they are mlamp.c's"""
     for name, v in (("LX0", M.LAMP_X[0]), ("LX1", M.LAMP_X[1]), ("RX0", M.ENTRY_X[0]), ("RX1", M.ENTRY_X[1]),
@@ -98,51 +115,60 @@ def test_mlamp_geometry_is_msels():
 
 def test_the_star_is_sixteen_voices_over_the_budget():
     """plugins.md 7.1: "NAME*" when STAR_VOICES x the dearest measured cost exceeds STAR_BUDGET (a placeholder until
-    upstream's guard readout); a built-in type with no measurement has none"""
+    upstream's guard readout); a built-in type with no measurement has none. (2.1) The filters and inserts keep it; a
+    machine's star and FILTER 2's are the DN2's counts (dnfw.load.voices, test_voices.py)"""
     costs = M.star_costs()
     h = M.c_header()
-    for kind in ("m", "f", "i", "f2"):
+    assert "f2" not in costs                                                    # (2026-12-26) no cost star for FILTER 2
+    for kind in ("f", "i"):
         star = [int(v) for v in re.search(rf"msel_{kind}star\[\d+\] = \{{(.*?)\}};", h).group(1).split(",")]
         want = M.stars(costs[kind])
         assert {t for t, v in enumerate(star) if v} == {t for t in want if t < len(star)}, kind
         assert all(costs[kind][t] is None or M.STAR_VOICES * costs[kind][t] > M.STAR_BUDGET for t in want)
     m = costs["m"]
-    assert 55 in M.stars(m)                                                     # PLAITS (its dearest model, PART)
+    assert 55 in M.stars(m)                                                     # PLAITS's dearest model (no longer its star)
     assert 0 not in M.stars(m) and 4 not in M.stars(m)                         # FM TONE, MIDI
     assert not M.stars(costs["f"]) and not M.stars(costs["i"])                  # no filter or insert over it today
     assert f"#define MSEL_STAR_BUDGET {M.STAR_BUDGET}u" in h
 
 
-def test_filter2_is_starred_beside_the_dearest_stock_machine():
-    """(2026-12-21, the User: "filter 2 should have stars") FILTER 2 runs on a voice beside its machine: a model's star cost
-    is its own + the dearest stock DN2 machine's voice + FILTER 2 ON's fixed part shared by 16; OFF is the machine alone"""
-    from dnfw import load as LD
-    t = LD.load()
-    f2 = M.star_costs()["f2"]
-    beside = max(t["type"][str(ty)] for ty in M.F2_BESIDE)
-    assert f2[0] == beside and 0 not in M.stars(f2)                             # OFF: the stock machine alone fits
-    for ty, c in enumerate(t["f2"][1:], 1):
-        assert f2[ty] == c + beside + -(-t["f2_on"] // M.STAR_VOICES) > c
-    assert set(range(1, len(t["f2"]))) <= M.stars(f2)                           # every model on 16 voices: over
+def test_filter2_is_starred_by_the_dn2s_count():
+    """(the User, 2026-12-26: FILTER 2's star is set by a DN2 count at the worst corner, not by the model's cost)
+    msel_f2star is voices.csv's FILTER 2 row for every TYPE but OFF: 16 FM TONE voices with FILTER 2 at its heaviest play
+    clean, so no TYPE has the star; a count under 16 would star every TYPE but OFF"""
+    from dnfw.load import voices as V
+    h = M.c_header()
+    star = [int(v) for v in re.search(r"msel_f2star\[\d+\] = \{(.*?)\};", h).group(1).split(",")]
+    assert V.filter2() == V.FULL and M.filter2_stars() == set() and not any(star)
+    assert len(star) >= M.F2_TYPES and not hasattr(M, "f2_star_costs") and not hasattr(M, "F2_BESIDE")
+
+
+def test_filter2_under_16_stars_every_type_but_off(monkeypatch):
+    from dnfw.load import voices as V
+    monkeypatch.setattr(V, "filter2", lambda: 14)
+    assert M.filter2_stars() == set(range(1, M.F2_TYPES))
+    star = [int(v) for v in re.search(r"msel_f2star\[\d+\] = \{(.*?)\};", M.c_header()).group(1).split(",")]
+    assert {t for t, v in enumerate(star) if v} == set(range(1, M.F2_TYPES)) and set(star) == {0, 1}
 
 
 def test_the_wide_machines_star_from_their_word():
-    """(2026-12-21) types 64..95 are given at power-on: mgenie.c fill3 sets msel_mstar from MSEL_WIDE_WORDS / _STAR (the lampised
-    machines' measured costs, dnfw.lampise.cost) and gives every other wide machine the star (unknown counts as over)"""
+    """(2026-12-21) types 64..95 are given at power-on: mgenie.c fill3 sets msel_mstar from MSEL_WIDE_WORDS / _STAR (2.1:
+    the lampised machines' DN2 counts, dnfw.load.voices) and gives every other wide machine the star alone (255: unknown
+    counts as over)"""
     from dnfw.lampise import cost as LC
     from dnfw.lampise import pack as P
     from dnfw.waverider import lampdesc as LDS
     h = M.c_header()
-    w = M.star_costs()["w"]
+    w = M.wide_stars()
     mods = {**{m: (0x2005, k) for k, m in enumerate(P.DIGIKIT_LAMP)}, **{m: (0x2006, k) for k, m in enumerate(P.TERRAIN_LAMP)}}
     assert set(LC.RUNNER) == set(mods)                                          # every lampised machine measured
     assert set(w) == {LDS.wide_word(o, n) for o, n in mods.values()}
     assert f"#define MSEL_WIDE_KNOWN {len(w)}" in h
     words = re.search(r"#define MSEL_WIDE_WORDS \{(.*)\}", h).group(1).split(", ")
     star = re.search(r"#define MSEL_WIDE_STAR \{(.*)\}", h).group(1).split(", ")
-    assert words == [f"{x:#010x}u" for x in sorted(w)] and star == [str(int(x in M.stars(w))) for x in sorted(w)]
+    assert words == [f"{x:#010x}u" for x in sorted(w)] and star == [str(w[x]) for x in sorted(w)]
     src = (ROOT / "csrc" / "msel" / "mgenie.c").read_text()
-    assert "msel_mstar[t] = (unsigned char)wide_star(smp_wide_word((u32)t));" in src and "return 1;" in src
+    assert "msel_mstar[t] = (unsigned char)wide_star(smp_wide_word((u32)t));" in src and "return -1;" in src
 
 
 def test_every_machine_has_a_cost_or_is_named_here():

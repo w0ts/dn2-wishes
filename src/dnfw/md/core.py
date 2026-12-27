@@ -96,6 +96,7 @@ class Layout:
         self.ring: int | None = None
         self.T = {name: tables + off for name, (off, _n) in TABLE_LAYOUT.items()}
         self.T_src: dict[str, int] = {}        # tables_in_l2: each moved table's decoded place
+        self.T_fix: dict[int, tuple[int, int, int]] = {}   # fixed_in_l2: at -> (decoded place, words, BY)
         # v0.26: what ships (the host's pitch table, zpack) arrives over the fast link at
         # SHIPPED, and READY holds TABLE_MAGIC once it is all there (None: in place, ready)
         if shipped is not None:
@@ -658,13 +659,24 @@ def tables_in_l2(L: Layout, at: dict) -> None:
         L.T[name] = at[name]
 
 
+def fixed_in_l2(L: Layout, src: int, at: int, words: int, by: int) -> None:
+    """v16 (2026-12-25, VO-6's pulse table): WORDS decoded floats from SRC copied to AT as the integers FIX(x BY BY),
+    once, with the tables_in_l2 copies. Exact: every decoded word is a signed 24-bit integer w times 2^-23, so with
+    23 <= BY <= 30 the result is w x 2^(BY - 23), an integer under 2^31, and FIX rounds nothing. The reader then skips
+    the FIX it made on every read."""
+    assert 23 <= by <= 30 and at not in L.T_fix
+    L.T_fix[at] = (src, words, by)
+
+
 def l2_copy_spans(L: Layout) -> list[tuple[int, int]]:
-    """the tables_in_l2 copies' byte spans [lo, hi)"""
-    return [(L.T[n], L.T[n] + 4 * TABLE_LAYOUT[n][1]) for n in L.T_src]
+    """the tables_in_l2 and fixed_in_l2 copies' byte spans [lo, hi)"""
+    return ([(L.T[n], L.T[n] + 4 * TABLE_LAYOUT[n][1]) for n in L.T_src]
+            + [(at, at + 4 * n) for at, (_src, n, _by) in L.T_fix.items()])
 
 
 def _l2_copy(p: Prog, L: Layout) -> None:
-    """the tables_in_l2 copies (once, the block the tables become whole). Clobbers R0, R4, R12, I1, I2."""
+    """the tables_in_l2 and fixed_in_l2 copies (once, the block the tables become whole). Clobbers R0, R4, R12, R13,
+    I1, I2."""
     for name, src in L.T_src.items():
         p.iconst(4, src)
         p.seti(1, 4)
@@ -675,6 +687,18 @@ def _l2_copy(p: Prog, L: Layout) -> None:
             p.ldpost(4, 1)
             p.stpost(2, 4)
         p.loop(L.C["n3"], TABLE_LAYOUT[name][1], word)
+    for at, (src, n, by) in L.T_fix.items():
+        p.iconst(4, src)
+        p.seti(1, 4)
+        p.iconst(4, at)
+        p.seti(2, 4)
+        p.iconst(13, by)
+
+        def fixed():
+            p.ldpost(4, 1)
+            p.fix_by(4, 4, 13)
+            p.stpost(2, 4)
+        p.loop(L.C["n3"], n, fixed)
 
 
 def table_fill(p: Prog, L: Layout) -> None:
@@ -765,7 +789,7 @@ def table_fill(p: Prog, L: Layout) -> None:
         p.iconst(12, Z_PER_BLOCK)
         p.iop(0, 12, "+", 0)
         p.st(C["fill"], 0)
-        if L.T_src:                            # whole now: the L2 copies (tables_in_l2)
+        if L.T_src or L.T_fix:                 # whole now: the L2 copies (tables_in_l2, fixed_in_l2)
             p.iconst(12, Z_N)
             p.e("COMP(R0, R12);")
             p._branch(lambda: p.r[0] == Z_N, "EQ", lambda: _l2_copy(p, L), None)

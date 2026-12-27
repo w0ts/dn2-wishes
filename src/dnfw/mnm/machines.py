@@ -297,6 +297,19 @@ assert not set(RESERVED) & set(TYPES)
 assert all(TYPES.count(t) == 1 for t in MACHINE_TYPES if t != MONO_TYPE), "two machines of ours on one type"
 assert max(ALL_TYPE_SLOTS) <= _ours.TOP <= _ours.REGISTRY_TOP < 126, "the stored-sound LOAD's bound, TOP + 2, is a moveq (dnfw.waverider.coldfire)"
 assert not set(_smp.TYPES) & (set(TYPES) | set(RESERVED)), "a machine type of ours is a sample machine's (v0.44 BOUNCE: 17)"
+# The one-voice rule (csrc/sampler/rec.c vc_one_voice, generated as wr_gen.h vc_one_voice_type; the gate's voices1 run C):
+# a track switched to one of these types from any other kind starts on VOICES 1, and leaving them gives back the VOICES it had.
+# v0.78 (owner, 2026-11-28/29): PERC (MACHINEDRUM, 5), SLICE and the Monomachine machines. 2.1 (the User, 2026-12-26:
+# "single voice makes sense for drums, tb-303, plaits, sophie and drone, but not for juno and analog"): MACHINEDRUM, SLICE,
+# MONOMACHINE, FM+ (STAT, PAR, DYN) and the Wishes DRUM, TB-303, PLAITS, SOPHIE and DRONE engines. Nothing else: not ANALOG
+# 2, JUNO, RIFT's machines, TRX-SD, the wide (lamp) machines, nor any reserved type (until 2.1 the rule asked mnm_index,
+# which answers every reserved place and wide type too: RIFT on the DN2 started on one voice)
+ONE_VOICE_ENGINES = (_ours.drum, _ours.tb303, _ours.plaits, _ours.sophie, _ours.drone)
+ONE_VOICE_TYPES = frozenset(
+    {next(t for t, n in _ours.LAMP_TYPES.items() if n == "MACHINEDRUM"), _smp.TYPE_OF["SLICE"]}
+    | ({MONO_TYPE} & set(TYPES)) | set(FM_TYPES)
+    | {t for M, t, _p in _ALL if M in ONE_VOICE_ENGINES and t in TYPES})
+assert not ONE_VOICE_TYPES & set(RESERVED) and all(t < _ours.WIDE_FIRST for t in ONE_VOICE_TYPES)
 # MACHINE SEL's names (long, short), as the DN2 lists its own
 LIST_NAMES = {"SOPHIE": ("Sophie", "SOP"), "PLAITS": ("Plaits", "PLT"), "TB303": ("TB-303", "303"),
               "DRONE": ("Drone", "DRN"), "ANALOG2": ("Analog 2", "AN2"), "JUNO": ("Juno", "JNO"),

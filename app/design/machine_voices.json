@@ -1,0 +1,21 @@
+{
+ "source": "scripts/gen_voices.py from src/dnfw/load/voices.csv (dnfw.load.voices.star_byte); do not edit",
+ "full": 16,
+ "unknown": 255,
+ "machines": {
+  "18": 10,
+  "19": 8,
+  "20": 10,
+  "36": 2,
+  "38": 8,
+  "40": 6
+ },
+ "filter2": [],
+ "wide": {
+  "2151680512": 0,
+  "2151680513": 0,
+  "2151680514": 0,
+  "2151680515": 0,
+  "2151681024": 0
+ }
+}

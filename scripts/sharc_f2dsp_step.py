@@ -190,7 +190,6 @@ def main() -> int:
                 for adr, w in ((G.MARK0, 0), (G.OURS_END, 0), (G.INS_ACC, 0), (G.REST_OUT, 0), (G.TAIL, guard["tail"](cur["b"])),
                                (G.INS_DEADLINE, guard["deadline"](cur["b"]))):
                     m2.poke(r.state, adr, w)
-                cur["reads"] = 0
 
             def fn(mem):
                 prog = P.run(mem, pkt, D.slots_ddr(), band_io=band[cur["b"]] if band else None)
@@ -207,9 +206,10 @@ def main() -> int:
             cur["env_dsp"] = envs(lambda adr: m2.word(r.state, adr) or 0)
             cur["regs_out"] = regs(r, KEEP_R + KEEP_I)
 
-        def clock(r):                            # the k-th read of EMUCLK inside wr_f2 (one per ON slot's admission): T0 + STEP x k
-            k = cur.get("reads", 0)
-            cur["reads"] = k + 1
+        def clock(r):                            # EMUCLK inside wr_f2: T0 + STEP x the slots it has filtered so far this block
+            # (until 2026-12-25 x the reads before: the same while every slot was admitted alone, not since dnfw.filter2.twos
+            # asks for two slots at once, then again for each slot of a pair it did not let in)
+            k = sum(now != was for now, was in zip(bufs_of(r.state), cur["pre"], strict=True))
             r.state.uregs[fx.UREG_CODES["R8"]] = fx.Const(guard["t0"] + guard["step"] * k)
 
         state, halt = init, None

@@ -1714,6 +1714,21 @@ def program(L: M.Layout, rings_sw: int, prefix: str = "pk") -> str:
     return program_spans(L, rings_sw, prefix)["perc"]
 
 
+# 2026-12-25 (v16, 16 voices): loop counts in free registers (dnfw.perc.regs) and computes paired with moves (dnfw.perc.pair),
+# over every span joined, after the constant pool and before the outliner. Off only for a measurement or a control.
+V16_PASSES = True
+
+
+def v16_passes(folded: dict[str, list[str]], L: M.Layout, stats: dict | None = None) -> dict[str, list[str]]:
+    """the spans' lines with dnfw.perc.regs, then dnfw.perc.pair, applied (the same program: the SHARC runner holds it to
+    the model). The fence: the Monomachine render scratch's named words start after its arrays (dnfw.mnm.core.Layout)."""
+    from . import pair as PR
+    from . import regs as RG
+    st = stats if stats is not None else {}
+    out = RG.whole(folded, st, fences=(min(L.md.mnm.W.values()),))
+    return {name: PR.pair("\n".join(lines) + "\n", st).splitlines() for name, lines in out.items()}
+
+
 def program_spans(L: M.Layout, rings_sw: int, prefix: str = "pk", pool: list | None = None) -> dict[str, str]:
     """2026-11-12 (perc-layout): every span's text: "perc" (perc.asm) and the other L2 spans (perc2a.asm,
     perc2b.asm), which hold code only events run; one program, its jumps between spans 48-bit absolute.
@@ -1723,6 +1738,11 @@ def program_spans(L: M.Layout, rings_sw: int, prefix: str = "pk", pool: list | N
     p = _emit(L, rings_sw, prefix)
     # 2026-11-20 (DRUM's room): the R12 loads nothing reads, folded over all three spans at once (dnfw.perc.flow)
     texts = {"perc": p.text(), **p.span_texts()}
+    # (2.1, the packer) the engines' unit spans whose family is switched on, packed (dnfw.perc.packing): they keep their own
+    # constants, so the fold, the pool and the outliner below leave them alone. Every switch off: {} (the build as it was)
+    from . import packing as PACK
+    packed = PACK.spans(texts)
+    texts = {name: text for name, text in texts.items() if name not in packed}
     folded, _n = FLOW.fold({name: text.splitlines() for name, text in texts.items()})
     # 2026-11-21 (DSP room): then the constant pool, over all three spans at once (dnfw.perc.cpool)
     # (2026-12-22, lamp ABI 1.0) a unit's loads of a base block's address stay immediates: lamps.c resolves them (imports)
@@ -1730,6 +1750,8 @@ def program_spans(L: M.Layout, rings_sw: int, prefix: str = "pk", pool: list | N
     table = IM.anchor_table()
     folded, words, _moved = CP.apply(folded, keep=lambda name, v: name.startswith("u_")
                                      and IM.classify(v, False, table) is not None)
+    if V16_PASSES:
+        folded = v16_passes(folded, L)
     # 2026-11-28 (DSP room for the debug monitor): then the event code's repeated runs as leaf subroutines
     from . import outline as OL
     from ..waverider import mdgenie as MG
@@ -1749,6 +1771,7 @@ def program_spans(L: M.Layout, rings_sw: int, prefix: str = "pk", pool: list | N
     if pool is not None:
         pool[:] = words
     texts = {name: "\n".join(lines) + "\n" for name, lines in folded.items()}
+    texts.update(packed)
     out = {"perc": texts.pop("perc")}
     for name, text in sorted(texts.items()):
         what = ("a unit of the 2.0 loader (dnfw.waverider.loader): a machine's steps, run from DDR once loaded"

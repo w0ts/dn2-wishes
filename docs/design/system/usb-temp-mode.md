@@ -44,11 +44,11 @@ Reply: `u16 seq, u8 87|0x80, u8 status`, then always these 18 bytes:
 | 10 | busy | the reason a switch would be refused now (0 none) |
 | 11 | last | the last switch's result (0 made, else the reason it was dropped or ended) |
 | 12-13 | u16 lease | seconds left (0: none) |
-| 14-17 | u32 offered | bit m: mode m can be asked (bits 2, 5, 6) |
+| 14-17 | u32 offered | bit m: mode m can be asked (bits 2, 5, 6; since 2026-12-25 also 18) |
 
 Status: 0 taken, 2 bad arguments or a mode not offered, 4 busy (the reason says why).
 
-Modes: 2, 5, 6 can be asked. 16 (USB CUE) is only reported; with USB CUE saved, mode 5 cannot be asked (it would be USB
+Modes: 2, 5, 6 can be asked, and 18, USB TRANSFER (2026-12-25, `usb-transfer-mode.md`: stock's mode word stays 2, our own entry). 16 (USB CUE) is only reported; with USB CUE saved, mode 5 cannot be asked (it would be USB
 CUE). 17 is kept for the 42-channel mode. 0, 1, 3, 4: status 2 reason 1.
 
 Reasons: 0 none; 1 mode not offered; 2 bad arguments; 4 full-speed host or the automatic switch on; 5 a sample link transfer

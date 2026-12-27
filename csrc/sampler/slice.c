@@ -17,11 +17,14 @@
  */
 #include "wr_gen.h"
 #include "slice_select.h"
+#include "slice_octave.h"
+extern int smp_oct_of(unsigned int word);         /* fmt.c: smp_oct_base, once */
 
 typedef unsigned int u32;
 typedef unsigned short u16;
 typedef unsigned char u8;
 #include "banks.h"                              /* v0.65: global slots, the banks */
+#include "frame.h"
 
 #define SET_PIXEL ((void (*)(void *, int, int, int))0x40113E70)
 #define LABEL_FONT 0x40291ca0u
@@ -125,6 +128,7 @@ u32 slc_live_sends __attribute__((section(".data"))) = 0;
  * the editor's track, their notes as the frame last had them */
 #define VOICE_TRACK ((volatile u32 *)0x80005308u)
 #define CTL_FRAME ((volatile u16 *)0x80005E60u)
+#define VOICE_OCT(v) (*(volatile u16 *)(0x80003AF0u + 34u + 202u * (u32)(v) + 2u * SMP_OCT_SLOT))  /* link.c TARGET_CELL */
 static u16 pl_note[16] __attribute__((section(".data")));
 u32 slc_follows __attribute__((section(".data"))) = 0;
 u32 slc_snaps __attribute__((section(".data"))) = 0;
@@ -359,7 +363,14 @@ static int fine_view(void)                      /* (the UI loop's edit_poll, nev
         return 0;
     if (fine_ready())
         return 1;
+#if STEREO
+    extern int smp_fine_loud;                   /* drawn from the louder side of each frame, as the waveforms are */
+    smp_fine_loud = 1;
+#endif
     const u8 *p = smp_frames_read(slot, view0, v);
+#if STEREO
+    smp_fine_loud = 0;
+#endif
     if (!p)
         return 0;
     for (u32 x = 0; x < 126u; x++) {
@@ -710,7 +721,7 @@ static void edit_poll(void)
         if ((w >> 8) == (pl_note[v] >> 8))
             continue;
         pl_note[v] = w;
-        int n = (int)((w + 128u) >> 8) - 24;    /* dnfw.sampler.program.slice_bounds: from C1 */
+        int n = (int)((w + 128u) >> 8) - smp_oct_of(VOICE_OCT(v));   /* dnfw.sampler.program.slice_bounds: from OCT */
         int k = n % slc_ns;
         if (k < 0)
             k += slc_ns;
@@ -875,13 +886,31 @@ static void edit_knob(int idx, int d)
 extern u32 smp_command(u32 cmd, u32 src, u32 chan, u32 thres, u32 dest_frames);
 /* (pv_on, pv_at, pv_loop: with the editor's state, above) */
 
+#if STEREO
+extern int smp_slot_st(int k), smp_st_preview(int k, u32 s, u32 e, int loop);
+extern void smp_lib_preview_stop(void);
+static int pv_st __attribute__((section(".data"))) = 0;      /* the preview playing is a stereo sample's mix */
+#endif
+
 static void slice_preview(int on)
 {
     if (on && slc_ns && slot >= 0) {
         u32 *sl = &slc_sl[3 * slc_cur];
+#if STEREO
+        if (smp_slot_st(slot)) {                /* a stereo sample: its mono mix (link.c) */
+            pv_st = pv_on = smp_st_preview(slot, sl[0], sl[1], pv_loop) == 0;
+            pv_at = FRAMES;
+            return;
+        }
+#endif
         smp_command(CMD_PREVIEW, (u32)slot, sl[0], sl[1], (u32)pv_loop);   /* v0.30: and its mode */
         pv_on = 1;
         pv_at = FRAMES;
+#if STEREO
+    } else if (pv_st) {
+        smp_lib_preview_stop();
+        pv_st = pv_on = 0;
+#endif
     } else if (pv_on) {
         smp_command(CMD_PREVIEW, (u32)(slot < 0 ? 0 : slot), 0, 0, 0);
         pv_on = 0;
@@ -1143,7 +1172,7 @@ u32 slc_kb_c __attribute__((section(".data"))) = 0;
  * pattern (0x4018ac5a on 1.12), the active track's part of it (0x4003efa8), MODE (0x4003bc16: 1
  * FOLDED), SCALE (0x4003bdb2: -1 CHROMATIC), ROOT (0x4003bce2: 0 C), each the track's or the
  * pattern's as its PER TRACK switch says; the octave (0x40050564 of 0x4003f00c: 5 the
- * middle, its low byte). The notes stay those the engine already maps (24 + slice): a pattern
+ * middle, its low byte). The notes are those the engine maps (OCT's note, 24 as made, + slice): a pattern
  * recorded this way plays the same slices unfolded. */
 #define KB_PAT ((u32 (*)(void))0x4018AC5Au)     /* 1.12 (1.11: 0x4018A97A, moved +0x2E0: port_os112) */
 #define KB_TRK ((u32 (*)(u32))0x4003EFA8u)
@@ -1156,7 +1185,7 @@ u32 slc_kb_c __attribute__((section(".data"))) = 0;
 #define KB_MID_OCT 5
 u32 slc_fold_n __attribute__((section(".data"))) = 0;      /* keys answered by the rule (the gate counts) */
 
-static int fold_slot(u32 k)                     /* key K's slice under the rule; -1 stock's notes */
+static int fold_note(u32 k)                     /* key K's note under the rule; -1 stock's notes, -2 silent */
 {
     u32 t = ACTIVE_TRACK;
     if (!KIT || t > 15)
@@ -1175,7 +1204,10 @@ static int fold_slot(u32 k)                     /* key K's slice under the rule;
     int o = (signed char)KB_OCT(KB_OSRC(pat)) - KB_MID_OCT;
     int idx = (int)k + 16 * o;
     slc_fold_n++;
-    return o >= 0 && idx < n ? idx : 64;        /* 64: past the last slice, or below the middle octave: silent */
+    if (o < 0 || idx >= n)
+        return -2;                              /* past the last slice, or below the middle octave: silent */
+    /* the DSP: (note - OCT's note) mod n, so slice idx itself */
+    return smp_oct_note(smp_oct_of(*(volatile u16 *)(snd + 20u + 2u * SMP_OCT_SLOT)), idx, n);
 }
 
 u32 slc_keynotes(u32 kbd, u32 *vec, u32 k)
@@ -1187,11 +1219,11 @@ u32 slc_keynotes(u32 kbd, u32 *vec, u32 k)
      * keyboard's C one slice off a C trig's, and on the last slice). The DSP turns the note
      * into its slice. Kept as the site's target (coldfire.py KEYNOTES_SITE): stock's call */
     slc_kb_c = k;
-    int idx = k < 16u ? fold_slot(k) : -1;
-    if (idx >= 0) {
-        if (idx >= SLMAX || !vec || !vec[0] || vec[2] < vec[0] + 4u)
-            return 0;                           /* past the last slice: silent (no notes) */
-        *(u32 *)vec[0] = 24u + (u32)idx;        /* the DSP: (note - 24) mod n, so slice idx itself */
+    int note = k < 16u ? fold_note(k) : -1;
+    if (note != -1) {
+        if (note < 0 || !vec || !vec[0] || vec[2] < vec[0] + 4u)
+            return 0;                           /* silent (no notes) */
+        *(u32 *)vec[0] = (u32)note;
         vec[1] = vec[0] + 4u;
         return 1;
     }

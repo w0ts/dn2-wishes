@@ -158,6 +158,7 @@ Our features: what was asked, how it was designed, how it was built. One folder 
 - [paraphonic-study.md](design/dsp-load/paraphonic-study.md): A paraphonic mode for our synths: feasibility study (2026-11-14, opt-md)
 - [paraphonic.md](design/dsp-load/paraphonic.md): PARA: paraphonic mode for ANALOG 2 (pilot) and JUNO (2026-11-15)
 - [rest-rule.md](design/dsp-load/rest-rule.md): When a voice rests: the note is over, not the track silent (2026-12-19)
+- [voice-chain.md](design/dsp-load/voice-chain.md): Our own voice chain, mono and stereo (design, 2026-12-24)
 - [voice-pairs.md](design/dsp-load/voice-pairs.md): SIMD voice pairs: two voices of one track rendered at once (2026-11-12)
 
 ### Effects and filters (`design/effects/`)
@@ -240,6 +241,7 @@ Our features: what was asked, how it was designed, how it was built. One folder 
 
 - [banks.md](design/system/banks.md): PROJECT RAM banks (v0.65)
 - [code-caves.md](design/system/code-caves.md): Adding code without moving anything: the code cave
+- [dn2mk2-projects.md](design/system/dn2mk2-projects.md): Projects and sounds made with dn2mk2 (2026-12-26)
 - [erase-mod-data.md](design/system/erase-mod-data.md): ERASE MOD DATA (v0.39)
 - [lzma7.md](design/system/lzma7.md): Section 7 stored as LZMA (2026-11-11, branch lzma-dsp)
 - [os112-port.md](design/system/os112-port.md): Port to stock Digitone II OS 1.12: scope and map

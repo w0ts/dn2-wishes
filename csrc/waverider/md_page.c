@@ -724,18 +724,13 @@ int mnm_page_draw(void *view, void *c, int mi, int page)
         int k = mnm_k_shown(view, mi, j), n = mnm_choices[mi][j];
         char vb[8];
         extern int smp_values_held(void);
-        if (smp_values_held()) {                   /* v0.35: SYN held: the value (O14): a knob's */
-            if (w == MW_KNOB || !n) {           /* number, a choice's name */
-                const char *u = mnm_unit_text(mi, j, k);       /* 2026-11-10: in its unit */
-                if (u) {
-                    name = u;
-                } else {
-                    fmt_int(vb, k, 0);
-                    name = vb;
-                }
+        if (smp_values_held() && (w == MW_KNOB || !n)) {   /* v0.35: SYN held: a knob's value (O14); a choice's name stands in */
+            const char *u = mnm_unit_text(mi, j, k);       /* its box, once (2026-12-25). 2026-11-10: in its unit */
+            if (u) {
+                name = u;
             } else {
-                int cnt = mnm_choice_count(n), ch = mnm_choice_of(n, k);
-                name = mnm_value_text(mi, j, ch > cnt - 1 ? cnt - 1 : ch);
+                fmt_int(vb, k, 0);
+                name = vb;
             }
         }
         wg_label(c, s, name);

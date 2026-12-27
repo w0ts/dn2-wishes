@@ -39,7 +39,7 @@ and was kept on the +Drive only after `save`; this tool still speaks that to tho
 They go to a region of the +Drive the DN2 itself never uses (above 3 GiB), so your
 projects, presets and kits are not touched; `forget` marks the copy empty. A WAV is read as
 it is: 8, 16, 24 or 32-bit PCM or 32-bit float, any rate (played at its own pitch on
-C4), stereo mixed to mono. Up to 122 slots (SAMP 1..122; 124..127 are the recorder's) and
+C4), stereo mixed to mono unless the firmware takes stereo samples (--stereo). Up to 122 slots (SAMP 1..122; 124..127 are the recorder's) and
 about 18 minutes of 16-bit mono at 44.1 kHz in all (96 MB; 5 MB before v0.16).
 
     request  F0 00 20 3C 7D 01 <pack7: u16 seq, u8 cmd, payload> F7
@@ -90,8 +90,39 @@ def parse(sx):
     return {"seq": seq, "cmd": cmd, "status": status, "payload": msg[4:]}
 
 
-def read_wav(path):
-    """-> (mono floats in -1..1, sample rate)"""
+def channels(vals, ch, stereo):
+    """interleaved VALS of CH channels -> the frames: a float each (their mix); STEREO, of a two-channel file whose
+    sides differ: (left, right) each"""
+    if ch == 1:
+        return vals
+    if stereo and ch == 2 and vals[::2] != vals[1::2]:
+        return list(zip(vals[::2], vals[1::2]))
+    return [sum(vals[i:i + ch]) / ch for i in range(0, len(vals), ch)]
+
+
+def mixed(s):
+    """a sample's mono mix (the frames as they are, if mono)"""
+    return [(a + b) / 2 for a, b in s] if is_stereo(s) else s
+
+
+def is_stereo(s):
+    return bool(s) and isinstance(s[0], tuple)
+
+
+def fmt_of(s):
+    return SM.FMT_I16S if is_stereo(s) else SM.FMT_I16
+
+
+def under_one(s):
+    """S, scaled to a peak of 1 if it is over (both sides by one gain)"""
+    peak = max(max(abs(a), abs(b)) for a, b in s) if is_stereo(s) else max(abs(x) for x in s)
+    if peak <= 1.0:
+        return s
+    return [(a / peak, b / peak) for a, b in s] if is_stereo(s) else [x / peak for x in s]
+
+
+def read_wav(path, stereo=False):
+    """-> (floats in -1..1, sample rate): a frame each, mono; STEREO keeps a stereo file's (left, right)"""
     with wave.open(str(path), "rb") as w:
         ch, width, rate, n = w.getnchannels(), w.getsampwidth(), w.getframerate(), w.getnframes()
         raw = w.readframes(n)
@@ -108,19 +139,17 @@ def read_wav(path):
         vals = [x / 2147483648.0 for x in ints]
     else:
         raise ValueError(f"{path}: {width * 8}-bit samples are not read here")
-    if ch > 1:
-        vals = [sum(vals[i:i + ch]) / ch for i in range(0, len(vals), ch)]
-    return vals, rate
+    return channels(vals, ch, stereo), rate
 
 
-def read_wav_any(path):
+def read_wav_any(path, stereo=False):
     try:
-        return read_wav(path)
+        return read_wav(path, stereo)
     except wave.Error:
-        return read_float_wav(path)
+        return read_float_wav(path, stereo)
 
 
-def read_float_wav(path):
+def read_float_wav(path, stereo=False):
     """32-bit float WAVs (format 3), which the wave module refuses"""
     data = pathlib.Path(path).read_bytes()
     if data[:4] != b"RIFF" or data[8:12] != b"WAVE":
@@ -137,9 +166,7 @@ def read_float_wav(path):
         raise ValueError(f"{path}: not PCM or 32-bit float")
     ch, rate = fmt[1], fmt[2]
     vals = list(struct.unpack(f"<{len(body) // 4}f", body))
-    if ch > 1:
-        vals = [sum(vals[i:i + ch]) / ch for i in range(0, len(vals), ch)]
-    return vals, rate
+    return channels(vals, ch, stereo), rate
 
 
 def read_cues(path):
@@ -205,8 +232,8 @@ def wav_list(items):
     return out
 
 
-def build_pool(paths, slice_mode="cue", big=True):
-    """BIG (sample link 4, v0.22 or later): up to 400 MB, around the recordings' area"""
+def build_pool(paths, slice_mode="cue", big=True, stereo=False):
+    """BIG (sample link 4, v0.22 or later): up to 400 MB, around the recordings' area; STEREO keeps stereo files so"""
     from dnfw.sampler import live as SL, machines as SM
     from dnfw.waverider import dsp
     if len(paths) > SM.USER_SLOTS:
@@ -214,17 +241,15 @@ def build_pool(paths, slice_mode="cue", big=True):
                          "(124..127 are the recorder's)")
     samples, rates, names, cuts = [], [], [], []
     for p in paths:
-        s, r = read_wav_any(p)
+        s, r = read_wav_any(p, stereo)
         if not s:
             raise SystemExit(f"{p}: no frames")
-        peak = max(abs(x) for x in s)
-        if peak > 1.0:
-            s = [x / peak for x in s]
+        s = under_one(s)
         samples.append(s)
-        cuts.append(slicing(slice_mode, p, s, r))
+        cuts.append(slicing(slice_mode, p, mixed(s), r))
         rates.append(r / DSP_RATE)
         names.append(pathlib.Path(p).stem.upper()[:SM.NAME_BYTES - 1])
-    pool = SL.pool_bytes(samples, dsp.SMP_POOL_DDR, rates, [SM.FMT_I16] * len(samples), names, cuts,
+    pool = SL.pool_bytes(samples, dsp.SMP_POOL_DDR, rates, [fmt_of(s) for s in samples], names, cuts,
                          hole=SM.USER_HOLE if big else None)
     room = SM.POOL_BYTES if big else SM.REC_OFFSET
     if len(pool) > room:
@@ -372,31 +397,65 @@ def lib_adler(b: bytes, s: int = 1) -> int:
     return b_ << 16 | a_
 
 
-def lib_send(link, paths, folder, chunk):
-    """v0.31: each WAV into the +Drive's library, in FOLDER (made if new): int16 mono, at
-    its own rate, as the pool holds them. Nothing changes in the project's pool: LOAD TO
+def _taken(link, cmd, payload, timeout=2.0):
+    """one command, sent once: True, or False when the instrument answers "refused" """
+    try:
+        link.call(cmd, payload, timeout, tries=1)
+    except ValueError as e:
+        if not str(e).endswith(f": {STATUS_TEXT[1]}"):
+            raise
+        return False
+    return True
+
+
+def takes_stereo(link):
+    """does the instrument take stereo samples? The question De-Pattern's TRANSMIT asks: a 2-frame stereo sample begun,
+    its 8 bytes sent (a mono firmware counts 4 and refuses), then ended with a check that cannot match: nothing kept.
+    With no library on the +Drive yet a BEGIN would make one: then LIST's length tells (a stereo firmware adds the four
+    formats)"""
+    if link.call(L_INFO)[:1] != b"\x02":
+        return len(link.call(L_LIST, struct.pack("<H", 0))) >= 132
+    if not _taken(link, L_BEGIN, struct.pack("<IBBf", 2, SM.FMT_I16S, 0, 1.0) + b"STEREO?", timeout=10.0):
+        return False
+    yes = _taken(link, L_WRITE, struct.pack("<I", 0) + bytes(8))
+    _taken(link, L_END, struct.pack("<I", 0xFFFFFFFF))
+    return yes
+
+
+def keep_stereo(link, want):
+    """--stereo WANT (auto, yes, no) for what LINK answers"""
+    if want == "no" or (want == "auto" and link.proto < 5):
+        return False
+    takes = link.proto >= 5 and takes_stereo(link)
+    if want == "yes" and not takes:
+        raise SystemExit("this firmware takes mono samples only (--stereo no, or leave it out: stereo files are mixed)")
+    return takes
+
+
+def lib_send(link, paths, folder, chunk, stereo=False):
+    """v0.31: each WAV into the +Drive's library, in FOLDER (made if new): int16 mono (STEREO: a stereo file's two
+    sides, left first), at its own rate, as the pool holds them. Nothing changes in the project's pool: LOAD TO
     PROJECT on the instrument (+DRIVE in the browser) puts a sample in a slot."""
     f = link.call(L_FOLDER, folder.upper().encode("ascii", "replace")[:31])[0]
     if f == 0xFF:
         raise SystemExit(f"folder {folder!r}: refused (64 folders at most)")
     for p in paths:
-        s, r = read_wav_any(p)
+        s, r = read_wav_any(p, stereo)
         if not s:
             print(f"  {p}: no frames, skipped")
             continue
-        peak = max(abs(x) for x in s)
-        if peak > 1.0:
-            s = [x / peak for x in s]
-        data = struct.pack(f"<{len(s)}h", *(max(-32768, min(32767, round(x * 32768))) for x in s))
+        s = under_one(s)
+        flat = [x for lr in s for x in lr] if is_stereo(s) else s
+        data = struct.pack(f"<{len(flat)}h", *(max(-32768, min(32767, round(x * 32768))) for x in flat))
         name = pathlib.Path(p).stem.upper()[:35].encode("ascii", "replace")
-        b = link.call(L_BEGIN, struct.pack("<IBBf", len(s), 1, f, r / DSP_RATE) + name)
+        b = link.call(L_BEGIN, struct.pack("<IBBf", len(s), fmt_of(s), f, r / DSP_RATE) + name)
         idx, at = struct.unpack_from("<II", b)
         t0 = time.time()
         for o in range(0, len(data), chunk):
             link.call(L_WRITE, struct.pack("<I", o) + data[o:o + chunk])
         link.call(L_END, struct.pack("<I", lib_adler(data)), timeout=10.0)
         dt = time.time() - t0
-        print(f"  {name.decode():35s} {len(s) / r:6.2f} s  -> entry {idx} ({len(data) / max(dt, 1e-3) / 1024:.0f} KB/s)")
+        print(f"  {name.decode():35s} {len(s) / r:6.2f} s{' stereo' if is_stereo(s) else ''}  -> entry {idx} ({len(data) / max(dt, 1e-3) / 1024:.0f} KB/s)")
 
 
 def lib_list(link):
@@ -478,9 +537,12 @@ def main(argv=None):
     ap.add_argument("--slices", default="cue",
                     help="send/build: each WAV's slices for the SLICE machine: cue (its cue points, "
                          "if any; the default), grid:N, onsets, none")
+    ap.add_argument("--stereo", choices=("auto", "yes", "no"), default="auto",
+                    help="lib-send/send/build: keep a stereo file's two sides: auto (the default) if the firmware takes "
+                         "stereo samples (build: no), yes (refuse otherwise), no (mix to mono)")
     a = ap.parse_args(argv)
     if a.command == "build":
-        pool, names, _ = build_pool(wav_list(a.files), a.slices)
+        pool, names, _ = build_pool(wav_list(a.files), a.slices, stereo=a.stereo == "yes")
         pathlib.Path(a.out or "pool.bin").write_bytes(pool)
         print(f"{len(names)} sample(s), {len(pool):,} bytes -> {a.out or 'pool.bin'}")
         return 0
@@ -515,7 +577,7 @@ def main(argv=None):
                        0xFFFFFFFF: "the +Drive refused"}.get(st, st), f": {n} of {cap} samples; "
                       f"the region is about {free_gb:.1f} GB")
             elif a.command == "lib-send":
-                lib_send(link, wav_list(a.files), a.folder, a.chunk)
+                lib_send(link, wav_list(a.files), a.folder, a.chunk, keep_stereo(link, a.stereo))
             elif a.command == "lib-list":
                 for idx, fo, nm, fr in lib_list(link):
                     print(f"  {idx:4d}  {fo:16s} {nm:35s} {fr / DSP_RATE:7.2f} s")
@@ -549,7 +611,7 @@ def main(argv=None):
             link.call(CLEAR)
             print("cleared: the instrument stops sending; the DSP keeps what it has")
         elif proto >= 3:
-            pool, names, _ = build_pool(wav_list(a.files), a.slices, big=proto >= 4)
+            pool, names, _ = build_pool(wav_list(a.files), a.slices, big=proto >= 4, stereo=keep_stereo(link, a.stereo))
             cmd_send3(link, pool, names, a.chunk)
         else:
             pool, names, _ = build_pool(wav_list(a.files), a.slices)

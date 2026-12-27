@@ -246,7 +246,7 @@ def main() -> int:
     out = {"pass": good, "facts": facts, "walk": seq, "drawn": [drawn(f"{k} {i}") for i, k in enumerate(WALK)],
            "open": [stock_type.get("open"), drawn("open")], "list": lst, "stock_vec": [begin, end, cap],
            "guard": [mem.get("guard snapshot"), mem.get("guard copied")], "types": types, "titles": titles,
-           "knobs": knobs}
+           "knobs": knobs, "alone": ALONE}
     print(json.dumps({k: v for k, v in out.items() if k != "facts"}))
     if a.json:
         pathlib.Path(a.json).write_text(json.dumps(out, indent=1))
@@ -281,12 +281,13 @@ def syn_lamp_facts(a, lay: dict, work: pathlib.Path) -> dict[str, bool]:
     lst = list(struct.unpack(f">{n}I", bytes.fromhex(mems[1])[:4 * n]))
     lamp_of = bytes.fromhex(mems[2])
     short = struct.unpack(f">{len(MMN.CF_TYPES)}I", bytes.fromhex(mems[3]))
-    syn = {short[MMN.CF_TYPES.index(t)] for t in SG.TYPES}
+    gone = LDS.presence_types()                 # (2.1) and the sample types (no dt2 lamp either)
+    syn = {short[MMN.CF_TYPES.index(t)] for t in gone if t in MMN.CF_TYPES}   # (a sample type: no place, its name kept)
     want = [x for nm, ts in CF.MACHINE_LAMPS
-            for x in (*(t for t in ts if t not in SG.TYPES and not (MG.ENABLED and t == MG.TYPE)), *((LDS.TRXSD.type,) if nm == CF.MD_LAMP else ()))]
+            for x in (*(t for t in ts if t not in gone and not (MG.ENABLED and t == MG.TYPE)), *((LDS.TRXSD.type,) if nm == CF.MD_LAMP else ()))]
     return {"8. no wishes lamp: our seven engines left msel_list, TRX-SD joined, the rest as built": lst == want,
             "8. no wishes lamp: each engine in no lamp (255), its short name one string (\"?\")":
-                all(lamp_of[t] == 255 for t in SG.TYPES) and len(syn) == 1}
+                all(lamp_of[t] == 255 for t in gone) and len(syn) == 1}
 
 
 def md_lamp_facts(a, lay: dict, work: pathlib.Path) -> dict[str, bool]:
@@ -314,26 +315,37 @@ def md_lamp_facts(a, lay: dict, work: pathlib.Path) -> dict[str, bool]:
     lst = list(struct.unpack(f">{n}I", bytes.fromhex(mems[1])[:4 * n]))
     missing = [c["d0"] for c in res["direct_calls"]][-1]
     want = [x for n, ts in CF.MACHINE_LAMPS                     # 5 out; TRX-SD (its description given) after its lamp's rows
-            for x in (*(t for t in ts if t != MG.TYPE and t not in SG.TYPES), *((LDS.TRXSD.type,) if n == CF.MD_LAMP else ()))]
+            for x in (*(t for t in ts if t != MG.TYPE and t not in LDS.presence_types()), *((LDS.TRXSD.type,) if n == CF.MD_LAMP else ()))]
     return {"8. no md lamp: MACHINEDRUM (5) left msel_list, TRX-SD joined, the rest as built": lst == want,
             "8. no md lamp: mg_md_missing() is 1 (the track box reads \"?\")": missing == 1}
 
 
+ALONE: dict = {}                                 # fact 9's walk: where it starts, the rows stock's cursor gave, the rows wanted
+
+
 def one_lamp_facts(a, lay: dict, work: pathlib.Path) -> dict[str, bool]:
     """(the User, 2026-12-19: MD and MNM are one lamp) a power-on with no lamp at all: MONOMACHINE stands alone in the old
-    machines' lamp (coldfire.MD_LAMP), so FUNC + DOWN from DT2 reaches it and FUNC + UP goes back (with a lamp of its own
-    MD was empty then, and FUNC + UP / DOWN stopped in front of it)"""
+    machines' lamp (coldfire.MD_LAMP), so FUNC + DOWN from the row before it reaches it and FUNC + UP goes back to the
+    first row of the lamp before (with a lamp of its own MD was empty then, and FUNC + UP / DOWN stopped in front of it).
+    The row before it is DT2's first, or with the sample engines a lamp (2.1, dnfw.sampler.dt2lamp: with no lamp DT2's
+    rows leave too, as WISHES's and DN2MK2's) the last row of the last lamp before it that keeps one. (2.1, the User
+    2026-12-26) the empty lamps between are passed and not drawn: fact 10 counts the lamps' column's rows"""
     from dnfw.mnm import machines as MMN
     from dnfw.waverider import coldfire as CF
     from dnfw.waverider import mdgenie as MG
     lamps = dict(CF.MACHINE_LAMPS)
     if not MG.ENABLED or lamps[CF.MD_LAMP] != (CF.MD_TYPE, MMN.MONO_TYPE):
         return {}
-    dt2 = lamps["DT2"][0]
+    from dnfw.sampler import dt2lamp as DT
+    from dnfw.sampler import machines as SM
+    from dnfw.waverider import syngenie as SG
+    gone = {*SG.TYPES, *(SM.TYPES if DT.on() else ()), CF.MD_TYPE}
+    before = [t for n, ts in CF.MACHINE_LAMPS[:[n for n, _ in CF.MACHINE_LAMPS].index(CF.MD_LAMP)] for t in ts if t not in gone]
+    dt2 = before[-1] if DT.on() else lamps["DT2"][0]
     row = f"call:{MSEL_ROW_TYPE:#x}:view@{MSEL_VT:#x}"
     s = ["wait:3", f"poke:{lay['smp_lamps_ndesc']:#x}:00000000", f"call:{lay['mg_ready']:#x}",
          f"poke:{TYPE_AT:#x}:{dt2:02x}", f"wait:4,tap:2,wait:6,func-src,wait:20,{row}",
-         f"func-down,wait:8,{row},png:alone", f"down,wait:8,{row}", f"func-up,wait:8,{row}", "no,wait:20"]
+         f"func-down,wait:8,{row},png:alone", f"down,wait:8,{row}", f"func-up,wait:8,{row},png:alone_up", "no,wait:20"]
     rj = work / "alone.json"
     cmd = [a.python, "-u", str(HERE / "emu_waverider_menu.py"), "--root", str(ROOT), "--build", a.build,
            "--snapshot", a.snapshot, "--steps", ",".join(s), "--png-dir", str(work / "png"), "--json", str(rj)]
@@ -341,9 +353,36 @@ def one_lamp_facts(a, lay: dict, work: pathlib.Path) -> dict[str, bool]:
     (work / "alone.log").write_text(r.stdout + r.stderr)
     if r.returncode != 0 or not rj.exists():
         return {"9. no lamp at all: the harness finished": False}
-    rows = [c["d0"] for c in json.loads(rj.read_text())["direct_calls"]][1:]
-    return {f"9. no lamp at all: FUNC + DOWN from DT2 reaches MONOMACHINE, alone in {CF.MD_LAMP}; FUNC + UP goes back":
-                rows == [dt2, MMN.MONO_TYPE, MMN.MONO_TYPE, dt2]}
+    res = json.loads(rj.read_text())
+    rows = [c["d0"] for c in res["direct_calls"]][1:]
+    held = [n for n, ts in CF.MACHINE_LAMPS if [t for t in ts if t not in gone]]    # the lamps that keep a row
+    drawn = {k: lamp_rows_drawn(res["screens"].get(k)) for k in ("alone", "alone_up")}
+    # FUNC + UP lands on the first row of the lamp before (mlamp.c ml_jump): DT2's first was the row it came from, DN2's is 0
+    back = [t for t in lamps[held[held.index(CF.MD_LAMP) - 1]] if t not in gone][0]
+    want = [dt2, MMN.MONO_TYPE, MMN.MONO_TYPE, back]
+    ALONE.update(start=dt2, rows=rows, want=want, held=held, drawn=drawn)
+    return {f"9. no lamp at all: FUNC + DOWN from the row before reaches MONOMACHINE, alone in {CF.MD_LAMP}; FUNC + UP goes "
+            "back to the first row of the lamp before": rows == want,
+            f"10. no lamp at all: the lamps' column shows only the lamps that hold a machine ({', '.join(held)}), no empty one, "
+            "on both screens (2.1, the User: a group without anything is not a group)":
+                all(v == len(held) for v in drawn.values())}
+
+
+def lamp_rows_drawn(png) -> int:
+    """the lamps' column's rows that hold any lit pixel, from the top, until the first empty one (mlamp.c lamps: LAMP_TOP
+    + 8 k, the bar 2 above to 5 below); -1: no picture. An empty row before a drawn one counts as a gap: -2"""
+    import numpy as np
+    from PIL import Image
+    from dnfw.waverider import msel as MS
+    if not png or not pathlib.Path(png).is_file():
+        return -1
+    im = np.array(Image.open(png).convert("L")) > 128
+    k = im.shape[1] // 128
+    x0, x1 = MS.LAMP_X
+    lit = [bool(im[(MS.LAMP_TOP + 8 * r - 2) * k:(MS.LAMP_TOP + 8 * r + 6) * k, x0 * k:(x1 - 3) * k].any())
+           for r in range(MS.LAMP_ROWS)]
+    n = lit.index(False) if False in lit else len(lit)
+    return n if not any(lit[n:]) else -2
 
 
 if __name__ == "__main__":

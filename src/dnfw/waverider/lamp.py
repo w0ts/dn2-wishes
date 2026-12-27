@@ -28,11 +28,15 @@ KIND_UNIT = 1
 KIND_DESC = 2                               # (2.0 stage 3 item 3) an insert genie's description (dnfw.waverider.lampdesc)
 
 # a lamp's state (LAMPS STATUS)
-LS_OK, LS_PART, LS_READ, LS_FORM, LS_CRC, LS_BASE, LS_BIG, LS_LIB, LS_UNSEEN, LS_DUP, LS_ABI = range(11)
+# LS_ABI: 2.0.0's only (a lamp of another major or a later minor); since 2.1 a lamp of another lamp ABI is LS_OTHER: for
+# another Wishes version, skipped quietly (no error, no notice: the User, 2026-12-25, "at power we load the lamps we can")
+LS_OK, LS_PART, LS_READ, LS_FORM, LS_CRC, LS_BASE, LS_BIG, LS_LIB, LS_UNSEEN, LS_DUP, LS_ABI, LS_OTHER = range(12)
 STATE_TEXT = {LS_OK: "accepted", LS_PART: "accepted, some genies refused", LS_READ: "the +Drive refused the read",
               LS_FORM: "not a lamp file", LS_CRC: "a CRC failed", LS_BASE: "built for another base",
               LS_BIG: "too large", LS_LIB: "a lib it needs is missing", LS_UNSEEN: "not read",
-              LS_DUP: "a lamp with this id is in already", LS_ABI: "needs another lamp ABI"}
+              LS_DUP: "a lamp with this id is in already", LS_ABI: "needs another lamp ABI",
+              LS_OTHER: "for another Wishes version"}
+QUIET_STATES = frozenset({LS_OTHER})        # states that are no error: a lamp another slot's Wishes uses
 
 
 STATUS_BYTES = 160                          # lamps.c LAMP_STAT_BYTES: a lamp's status record
@@ -63,8 +67,16 @@ def abi_versions() -> list[tuple[tuple[int, int], int | None]]:
 
 
 def abi() -> tuple[int, int]:
-    """this base's lamp ABI version: the record's last entry (LAMPS STATUS reports it; cpage's LD_ABI)"""
-    return abi_versions()[-1][0]
+    """this base's lamp ABI version (LAMPS STATUS reports it; cpage's LD_ABI): the record's last entry whose imports this tree
+    has. That is the last entry in the tree as it is committed; one made with DN2_CHAIN=0 or DN2_STEREO=0 has not all of 1.1's"""
+    from . import imports
+    have = set(imports.NAMES)
+    return [v for v, names in abi_imports() if names <= have][-1]
+
+
+def abi_imports() -> list[tuple[tuple[int, int], set[str]]]:
+    """each entry's version and its imports' names (none before 1.0)"""
+    return [(v, {x["name"] for x in e.get("imports", ())}) for (v, _k), e in zip(abi_versions(), _abi_entries())]
 
 
 def abi_services() -> list[tuple[str, ...] | None]:
@@ -134,7 +146,7 @@ class Lamp:
     name: str
     base_key: int
     entries: tuple[Entry, ...]
-    version: tuple[int, int] = (0, 1)
+    version: tuple[int, ...] = (0, 1)       # (major, minor[, build]): +16 major u16, +18 minor u8, +19 build u8
     order_hint: int = 0
     libs: tuple[tuple[str, int, int], ...] = field(default_factory=tuple)
     abi: tuple[int, int] | None = None      # (ABI 1.0) an ABI lamp (format 2, key 0): the lamp ABI it needs
@@ -145,6 +157,28 @@ def _name(s: str, n: int) -> bytes:
     if len(b) > n:
         raise ValueError(f"{s!r}: more than {n} characters")
     return b.ljust(n, b"\0")
+
+
+def version_bytes(version: tuple[int, ...]) -> bytes:
+    """(2.1, the User 2026-12-25) a lamp's version, +16: major (u16), minor (u8), build (u8; 0 when not given). An ABI
+    lamp's is its lamp ABI and a build that goes up when the lamp changes at the same ABI: 1.1.0. The bytes of a version
+    of two numbers (0.1, every lamp before 2.1) are the old u16, u16 ones; a reader of two u16 shows X.Y for X.Y.0"""
+    if len(version) not in (2, 3):
+        raise ValueError(f"version {version}: (major, minor) or (major, minor, build)")
+    major, minor, build = (*version, 0)[:3]
+    if not (0 <= major <= 0xFFFF and 0 <= minor <= 0xFF and 0 <= build <= 0xFF):
+        raise ValueError(f"version {version}: major 0..65535, minor and build 0..255")
+    return struct.pack("<HBB", major, minor, build)
+
+
+def version_of(data: bytes, at: int = 16) -> tuple[int, int, int]:
+    """a lamp file's (or a status record's, AT 6) version: (major, minor, build)"""
+    return struct.unpack_from("<HBB", data, at)
+
+
+def version_text(data: bytes, at: int = 16) -> str:
+    """"1.1.0" """
+    return "%d.%d.%d" % version_of(data, at)
 
 
 def pack(lamp: Lamp) -> bytes:
@@ -163,7 +197,7 @@ def pack(lamp: Lamp) -> bytes:
     total = HDR + len(rest)
     abi = 0 if lamp.abi is None else lamp.abi[0] << 16 | lamp.abi[1]
     head = (struct.pack("<IHH", MAGIC, FORMAT if lamp.abi is None else FORMAT_ABI, HDR) + _name(lamp.id, 8)
-            + struct.pack("<HH", *lamp.version)
+            + version_bytes(lamp.version)
             + _name(lamp.name, 12) + struct.pack("<BBH", lamp.order_hint, len(lamp.libs), len(lamp.entries))
             + struct.pack("<IIII", 0 if lamp.abi is not None else lamp.base_key & 0xFFFFFFFF, abi, total,
                           zlib.crc32(rest)))
@@ -305,6 +339,34 @@ def _desc_name(r: bytes) -> str:
         if not 0x20 <= c < 0x7F:
             break
         out += chr(c)
+    return out
+
+
+@dataclass(frozen=True)
+class Content:
+    """(2.1, the User 2026-12-26: see what is in a lamp before installing it) one description a lamp file carries"""
+    kind: int                               # the description's class: 1 insert, 2 and 3 machine, 4 wide machine
+    type: int                               # its type byte (a wide machine: its class 3 type)
+    name: str                               # its name as the DN2 shows it (_desc_name)
+    word: int = 0                           # a wide machine's number (its last 4 bytes), else 0
+
+
+def contents(data: bytes) -> list[Content]:
+    """lamp file DATA -> its descriptions in the file's order, read from the bytes alone (no DN2; site/parts/lamps.html and
+    wishes-lamps.js read them the same way); ValueError when DATA is not a lamp file or an entry lies outside it"""
+    if len(data) < HDR or struct.unpack_from("<I", data)[0] != MAGIC:
+        raise ValueError("not a lamp file")
+    libs, n = data[33], struct.unpack_from("<H", data, 34)[0]
+    out = []
+    for k in range(n):
+        kind, _z, _g, _v, _i, off, ln, _crc, _r = struct.unpack_from("<BBHHHIIII", data, HDR + LIB * libs + ENTRY * k)
+        if off + ln > len(data):
+            raise ValueError(f"entry {k} outside the file")
+        r = data[off:off + ln]
+        if kind != KIND_DESC or len(r) < 8:
+            continue
+        word = struct.unpack_from("<I", r, len(r) - 4)[0] if r[4] == 4 and len(r) >= 28 else 0
+        out.append(Content(r[4], r[5], _desc_name(r), word))
     return out
 
 
@@ -506,6 +568,8 @@ def _desc_why(r: bytes, descs: list[bytes], wide: Wide | None = None) -> int:
     from ..engines.machines import FIXED_LAMP_TYPES as kept     # one set for classes 2 and 3, as lamps.c's one mask (MACH_GENIE_HI / LO)
     from ..inserts import design as D
     from . import lampdesc as LDS, syngenie as SG
+    from ..sampler import dt2lamp as DT
+    DT2_KEY = (DT.KEY_TYPE,) if DT.on() else ()   # (2.1) ONESHOT's type: the dt2 lamp's one description (cpage.py MACH_GENIE_LO)
 
     def machine(x: bytes) -> bool:
         return x[4] in (LDS.CLASS_MACHINE, LDS.CLASS_MACHINE3)
@@ -545,7 +609,7 @@ def _desc_why(r: bytes, descs: list[bytes], wide: Wide | None = None) -> int:
         return W_DESC
     try:
         if r[4] == LDS.CLASS_MACHINE:
-            ok = LDS.parse_machine(r).type in {*kept, *SG.TYPES}   # (2.0 stage 4) the engines
+            ok = LDS.parse_machine(r).type in {*kept, *SG.TYPES, *DT2_KEY}   # (2.0 stage 4) the engines; (2.1) the dt2 lamp's
         else:
             ok = LDS.parse(r).type in D.GENIE
     except ValueError:
@@ -602,8 +666,8 @@ def _one(f: bytes, st: Status, base_key: int, taken: list, body: bytes, room: in
     if zlib.crc32(f[:52]) != crc_head or zlib.crc32(f[HDR:total]) != crc_body:
         return LS_CRC, body
     is_abi = fmt == FORMAT_ABI and key == 0
-    if is_abi and (labi >> 16 != base_abi[0] or labi & 0xFFFF > base_abi[1]):
-        return LS_ABI, body
+    if is_abi and labi != (base_abi[0] << 16 | base_abi[1]):     # (2.1) exactly this base's lamp ABI, else skipped
+        return LS_OTHER, body
     if not is_abi and key != base_key & 0xFFFFFFFF:
         return LS_BASE, body
     if libs:

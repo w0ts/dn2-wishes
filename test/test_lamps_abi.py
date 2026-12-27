@@ -31,7 +31,7 @@ def records(tables):
     out = []
     for k, name in enumerate(LD.all_units()):
         rec = LD.lamp_record(k)
-        ar, ws = A.abi_record(rec, LD.span_name(name), tables[3], tables[0])
+        ar, ws = A.abi_record(rec, LD.span_name(name), tables[2], tables[0])
         out.append((name, rec, ar, ws))
     return out
 
@@ -46,7 +46,7 @@ def test_an_abi_record_holds_no_base_address(records, tables):
             i, at = (w >> IM.IDX_SHIFT) & IM.IDX_MAX, w & IM.OFF_MASK
             v = A._get(code, at, IM.is_block(i))
             assert v != table[i] and (v == IM.CODE_LINK + i if not IM.is_block(i)
-                                      else 0 <= v - IM.link(i) < IM.BLOCKS[i - len(IM.CODE)].extent), name
+                                      else 0 <= v - IM.link(i) < IM.block(i).extent), name
         pats = [ar[8 + n + 3 * j] for j in range(ar[4])]
         assert all(ST.in_window(a) for a in pats), (name, [hex(a) for a in pats])
 
@@ -69,17 +69,44 @@ def _state(f, tables, base_abi=None):
     return st[0].state, [g.why for g in st[0].genie_list]
 
 
-def test_the_minor_and_major_rules(records, tables):
-    """an ABI lamp fits a base of its major whose minor is at least its own: older minor in, newer refused, another major
-    refused (LS_ABI); a 0.x base takes none"""
+def test_only_the_bases_own_lamp_abi_loads(records, tables):
+    """(2.1, the User 2026-12-25: "refuse. wrong abi.") an ABI lamp loads only on a base of exactly its lamp ABI; an older
+    minor, a later one, another major: skipped quietly (LS_OTHER, "for another Wishes version"), nothing of it in"""
     name, rec, ar, ws = records[0]
     f10 = _lamp(name, ar, ws, rec[1], (1, 0))
-    assert _state(f10, tables, (1, 0))[0] == L.LS_OK
-    assert _state(f10, tables, (1, 3))[0] == L.LS_OK                     # an older minor: in
-    assert _state(_lamp(name, ar, ws, rec[1], (1, 4)), tables, (1, 3))[0] == L.LS_ABI
-    assert _state(_lamp(name, ar, ws, rec[1], (2, 0)), tables, (1, 3))[0] == L.LS_ABI
-    assert _state(f10, tables, (2, 0))[0] == L.LS_ABI
-    assert _state(f10, tables, (0, 24))[0] == L.LS_ABI
+    assert _state(f10, tables, (1, 0)) == (L.LS_OK, [0])
+    assert _state(f10, tables, (1, 3)) == (L.LS_OTHER, [])                # an older minor: another Wishes version's
+    assert _state(_lamp(name, ar, ws, rec[1], (1, 4)), tables, (1, 3)) == (L.LS_OTHER, [])
+    assert _state(_lamp(name, ar, ws, rec[1], (2, 0)), tables, (1, 3)) == (L.LS_OTHER, [])
+    assert _state(f10, tables, (2, 0)) == (L.LS_OTHER, [])
+    assert _state(f10, tables, (0, 24)) == (L.LS_OTHER, [])
+    assert L.LS_OTHER in L.QUIET_STATES and L.STATE_TEXT[L.LS_OTHER] == "for another Wishes version"
+
+
+def test_two_abis_of_one_id_side_by_side(records, tables):
+    """2.0.0's 1.0 lamp and 2.1's 1.1 lamp of the same id on one +Drive: on a 1.1 base the 1.1 one is in and the 1.0 one
+    skipped, whichever comes first in LAMP ORDER (the skipped one is never in, so LS_DUP does not count it); on a 1.0 base
+    the other way round. The library is the one the fitting lamp makes alone"""
+    name, rec, ar, ws = records[0]
+    old, new = _lamp("SAMEID", ar, ws, rec[1], (1, 0)), _lamp("SAMEID", ar, ws, rec[1], (1, 1))
+    for base, fit in (((1, 1), new), ((1, 0), old)):
+        alone = L.library([(fit, 0)], KEY, 0x200000, lib_at=0x81000000, base_abi=base, tables=tables)[0]
+        for files in ([(old, 0), (new, 1)], [(old, 1), (new, 0)]):
+            lib, st = L.library(files, KEY, 0x200000, lib_at=0x81000000, base_abi=base, tables=tables)
+            want = [L.LS_OK if f is fit else L.LS_OTHER for f, _o in files]
+            assert [s.state for s in st] == want and lib == alone, (base, [o for _f, o in files])
+
+
+def test_an_abi_lamps_version_is_its_abi_and_a_build():
+    """(2.1, the User: "1.1.0 (the zero is the build suffix ...)") +16 major u16, +18 minor u8, +19 build u8; two numbers
+    pack as the old u16, u16 (every lamp before 2.1: 0.1)"""
+    f = L.pack(L.Lamp(id="V", name="V", base_key=0, abi=(1, 1), version=(1, 1, 3),
+                      entries=(L.Entry(L.KIND_UNIT, 0, bytes(4)),)))
+    assert f[16:20] == bytes([1, 0, 1, 3]) and L.version_of(f) == (1, 1, 3) and L.version_text(f) == "1.1.3"
+    assert L.version_bytes((0, 1)) == struct.pack("<HH", 0, 1) and L.version_bytes((1, 1)) == L.version_bytes((1, 1, 0))
+    for bad in ((1, 256, 0), (1, 1, 256), (1,), (1, 1, 1, 1)):
+        with pytest.raises(ValueError):
+            L.version_bytes(bad)
 
 
 def test_hostile_imports_and_sites_are_refused(tables):
@@ -184,9 +211,56 @@ def test_lamps_c_resolves_as_abirec(lamps_c, records, tables):
 
 
 def test_lamps_c_abi_rule(lamps_c):
+    """(2.1) exactly the base's lamp ABI, as lamp.py"""
     base = lamps_c["base"].host_base_abi()
     assert lamps_c["base"].host_abi_fits(base) and not lamps_c["base"].host_abi_fits(base + 1)
-    assert not lamps_c["base"].host_abi_fits(base + 0x10000)
+    assert not lamps_c["base"].host_abi_fits(base - 1) and not lamps_c["base"].host_abi_fits(base + 0x10000)
     m3 = lamps_c["minor3"]
-    assert all(m3.host_abi_fits(0x10000 + k) for k in range(4)) and not m3.host_abi_fits(0x10004)
+    assert m3.host_abi_fits(0x10003) and not any(m3.host_abi_fits(0x10000 + k) for k in (0, 1, 2, 4))
     assert not m3.host_abi_fits(0x20000) and not m3.host_abi_fits(0x00018)
+    assert lamps_c["base"].host_ls_other() == L.LS_OTHER and lamps_c["base"].host_ls_abi() == L.LS_ABI
+
+
+# -- (2.1) csrc/sampler/lamps.c smp_lamp_replace: only the same id AND the same lamp ABI word (+40) ---------------------
+def _head(lid: str, abi: tuple[int, int] | None) -> bytes:
+    """a lamp file's first sector as smp_lamp_replace reads it on THIS host: its first word compared as it lies in memory
+    ('WLMP' read big-endian on the ColdFire), so on a little-endian host the magic's four bytes are reversed and the
+    header's CRC-32 made over them (link16's lamps scenario runs the same code on the ColdFire with real files)"""
+    import zlib
+    f = bytearray(L.pack(L.Lamp(id=lid, name=lid, base_key=0 if abi else KEY, abi=abi,
+                                entries=(L.Entry(L.KIND_UNIT, 0, bytes(4)),))).ljust(512, b"\0")[:512])
+    f[0:4] = f[0:4][::-1]
+    struct.pack_into("<I", f, 52, zlib.crc32(bytes(f[:52])))
+    return bytes(f)
+
+
+def _replace(lib, lamps: list[tuple[int, bytes]], new_entry: int) -> tuple[list[int], list[int]]:
+    """the library LAMPS ((entry, first sector), in entry order), smp_lamp_replace(NEW_ENTRY) -> (entries deleted, left)"""
+    lib.host_lib_clear()
+    for k, h in lamps:
+        lib.host_lib_add(k, h)
+    buf = ctypes.create_string_buffer(512)
+    lib.host_replace(new_entry, buf)
+    return ([lib.host_lib_deleted(j) for j in range(lib.host_lib_ndeleted())],
+            [lib.host_lib_entry(i) for i in range(lib.host_lib_n())])
+
+
+def test_installing_a_lamp_keeps_its_id_of_another_lamp_abi(lamps_c):
+    """the User, 2026-12-25 ("we will for sure have 1.0 and 1.1 version when we build 2.1"): installing 2.1's 1.1 lamp of
+    an id deletes the older 1.1 lamp of that id (the 2.0.1 replace) and keeps 2.0.0's 1.0 one, which 2.0.0's slot needs;
+    a keyed lamp of the id (ABI word 0) is only replaced by a keyed one"""
+    lib = lamps_c["base"]
+    lib.host_lib_add.argtypes = [ctypes.c_int, ctypes.c_char_p]
+    old10, old11, other, new11 = (_head("wishes", (1, 0)), _head("wishes", (1, 1)), _head("md", (1, 1)),
+                                  _head("wishes", (1, 1)))
+    deleted, left = _replace(lib, [(3, old10), (5, old11), (6, other), (9, new11)], 9)
+    assert (deleted, left) == ([5], [3, 6, 9])                   # the 1.0 lamp of the id stays beside the new 1.1 one
+    deleted, left = _replace(lib, [(3, old10), (9, new11)], 9)
+    assert (deleted, left) == ([], [3, 9])
+    deleted, left = _replace(lib, [(2, _head("wishes", None)), (3, old10), (4, _head("wishes", None))], 4)
+    assert (deleted, left) == ([2], [3, 4])                      # keyed: ABI word 0, replaced by a keyed one only
+    deleted, left = _replace(lib, [(3, old10), (5, old11), (7, old11), (9, new11)], 9)
+    assert (deleted, left) == ([7, 5], [3, 9])                   # (down the list: every older 1.1 one)
+    deleted, left = _replace(lib, [(3, old10), (5, old11)], 3)
+    assert (deleted, left) == ([], [3, 5])                       # a 1.0 install (2.0.0's page) keeps the 1.1 one too
+    lib.host_lib_clear()

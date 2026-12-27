@@ -48,8 +48,9 @@
 #define UT_UNSENT  150u                                     /* frames (100 ms): an accept not sent by then is dropped */
 #define UT_GIVE_UP 3000u                                    /* frames (2 s) past UT_DELAY: a switch that cannot be made */
 #define UT_LEASE_MAX 3600u
-#define UT_OFFERED ((1u << 2) | (1u << 5) | (1u << 6))      /* USB MIDI, USB AUDIO/MIDI, OVERBRIDGE */
+#define UT_OFFERED ((1u << 2) | (1u << 5) | (1u << 6) | (1u << 18))   /* USB MIDI, USB AUDIO/MIDI, OVERBRIDGE, TRANSFER */
 #define CODE_CUE   16u
+#define CODE_XFER  18u                                      /* 2026-12-25: USB TRANSFER (usbxfer.c), stock's word 2 with our entry */
 
 /* reasons (the answer's byte 2, READ's bytes 10 and 11) */
 enum { R_NONE = 0, R_MODE = 1, R_ARGS = 2, R_FULLSPEED = 4, R_LINK = 5, R_INSTALL = 6, R_ELEKTRON = 7, R_PAUSE = 8,
@@ -59,6 +60,7 @@ enum { R_NONE = 0, R_MODE = 1, R_ARGS = 2, R_FULLSPEED = 4, R_LINK = 5, R_INSTAL
 u32 ut_mode D = 0;                                          /* the temporary mode's stock word (0: none) */
 u32 ut_back D = 0;                                          /* the word the temporary mode went back to (usbnote.c) */
 u32 ut_pend D = 0;                                          /* a switch accepted: the word it goes to (0: none) */
+u32 ut_pend_xf D = 0;                                       /* ... 1: with USB TRANSFER's entry */
 u32 ut_pend_temp D = 0;                                     /* ... 1: it becomes the temporary mode, 0: it goes back */
 u32 ut_pend_force D = 0;                                    /* ... the streaming checks skipped */
 u32 ut_pend_why D = 0;                                      /* ... the result it records when made (0, or R_LEASE) */
@@ -69,7 +71,8 @@ u32 ut_lease_at D = 0;                                      /* FRAMES | 1 at the
 u32 ut_last D = 0;                                          /* the last switch's result (a reason) */
 u32 ut_reqs D = 0, ut_switches D = 0, ut_backs D = 0, ut_refused D = 0, ut_dropped D = 0, ut_ends D = 0;   /* (the checks) */
 
-extern u32 usbfs_saved;
+extern u32 usbfs_saved, xf_on;
+extern void xf_ready(void), usbcue_again(void);
 extern u32 usbcue_on(void), usbcue_chosen(void);
 extern u8 set_remote;
 extern int smp_link_sending(void), smp_lib_busy(void), smp_lib_pending(void), smp_pl_put_active(void), smp_bulk_recent(void);
@@ -85,7 +88,7 @@ static int age(u32 stamp)                                  /* frames since a FRA
 
 static u32 code_of(u32 word)                                /* the stock word now -> the wire's mode code */
 {
-    return word == 5u && usbcue_on() ? CODE_CUE : word;
+    return word == 5u && usbcue_on() ? CODE_CUE : word == 2u && xf_on ? CODE_XFER : word;
 }
 
 static u32 saved_word(void)                                 /* the mode USB CONFIG holds (USB CUE is mode 5) */
@@ -162,8 +165,10 @@ static u32 ut_answer(u8 *rp, u32 r, u32 op, u32 why, u32 action)
     return r + 4u;
 }
 
-static void pend(u32 word, u32 temp, u32 force, u32 why)
+static void pend(u32 code, u32 temp, u32 force, u32 why)
 {
+    u32 word = code == CODE_XFER ? 2u : code;
+    ut_pend_xf = code == CODE_XFER;
     ut_pend_temp = temp;
     ut_pend_force = force;
     ut_pend_why = why;
@@ -175,7 +180,7 @@ static void pend(u32 word, u32 temp, u32 force, u32 why)
 /* SWITCH: -> the reason (0 taken), *ACTION 1 when a re-enumeration follows */
 NOJT static u32 req_switch(u32 code, u32 flags, u32 lease, u32 *action)
 {
-    u32 now = MODE, saved = saved_word();
+    u32 now = code_of(MODE), saved = saved_word();
     *action = 0u;
     if (!(code < 32u && (UT_OFFERED >> code & 1u)))
         return R_MODE;
@@ -277,7 +282,16 @@ static void ut_make(void)
         ut_backs++;
     }
     ut_last = ut_pend_why;
-    SELECT_MODE(to);
+    u32 was = xf_on;
+    if (ut_pend_xf)
+        xf_ready();
+    if (to != MODE) {                                       /* the teardown runs first, with the entry that is on */
+        SELECT_MODE(to);
+        xf_on = ut_pend_xf;
+    } else if (was != ut_pend_xf) {                         /* USB MIDI <-> USB TRANSFER: stock's word stays 2 */
+        xf_on = ut_pend_xf;
+        usbcue_again();
+    }
 }
 
 /* page.c wr_poll, once a UI pass */
@@ -320,6 +334,7 @@ void ut_unplug(void)
         return;
     u32 back = saved_word();
     ut_mode = 0u;
+    xf_on = 0u;
     ut_lease = 0u;
     ut_back = back;
     ut_last = R_UNPLUG;
@@ -330,6 +345,10 @@ void ut_unplug(void)
 /* usbfs.c usbfs_hand (hook S): a USB CONFIG row chosen by hand wins; nothing is switched back over it */
 void ut_hand(void)
 {
+    if (xf_on) {                                            /* (USB MIDI chosen: stock's switch sees no change) */
+        xf_on = 0u;
+        usbcue_again();
+    }
     if (ut_mode || ut_pend)
         ut_last = R_HAND;
     ut_mode = 0u;

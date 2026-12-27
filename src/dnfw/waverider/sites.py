@@ -48,6 +48,7 @@ KINDS = (
     Kind("gtab.fdn8", JUMP, "FDN8's genie table"),
     Kind("gtab.xdly", JUMP, "XDLY's genie table"),
     Kind("walk", JUMP, "the RIFT walk's genie table: index = the type - 36, then the wide slots"),
+    Kind("smp", JUMP, "(1.1) smp.asm's sample voice site (index 0): the sample engines' unit, dnfw.sampler.dt2lamp"),
 )
 NAMES = tuple(k.name for k in KINDS)
 
@@ -77,6 +78,7 @@ def table() -> list[tuple[int, int]]:
         out.append((LD.l2_dm(sw) if n else 0, n))
     sw, n = LD.rift_gtab_sw() if LD.RIFT_UNITS else (0, 0)
     out.append((LD.l2_dm(sw) if n else 0, n))
+    out.append((LD.l2_dm(LD.dt2_site_sw()), 1) if LD.DT2_UNITS and LD.dt2_built() else (0, 0))
     assert len(out) == len(KINDS)
     return out
 

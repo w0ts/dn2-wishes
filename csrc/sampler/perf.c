@@ -403,8 +403,11 @@ static int load(int p, int apply)
 
 static int store(int p)
 {
+    extern int mk2_ro(int p);
     if (p < 0 || p > 127 || smp_er_lock || !ready())
         return -1;
+    if (mk2_ro(p))
+        return 0;                               /* (2026-12-26, mk2.c) open read-only: its record stays; SAVE AS stores it */
     for (u32 k = 0; k < 512u; k++)
         rec[k] = 0;
     put32(rec, PF_MAGIC);

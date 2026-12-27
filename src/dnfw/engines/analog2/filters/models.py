@@ -353,6 +353,37 @@ def svf_k(p: Prog, X: Ctx, d: int) -> None:
     p.if_(0, "GT", 12, past)
 
 
+def svf_ops(s) -> None:
+    """one sample of a stage on the scheduler S (dnfw.mnm.sched), but for the states' knees: F10 the output (not yet stored)"""
+    s.ld(0, 0, 0)                            # x
+    s.sub(10, 0, 2)                          # v3 = x - ic2
+    s.mul(13, 3, 1)
+    s.mul(14, 4, 10)
+    s.add(13, 13, 14)                        # v1 = a1 ic1 + a2 v3
+    s.mul(14, 4, 1)
+    s.mul(15, 5, 10)
+    s.add(14, 14, 15)
+    s.add(14, 2, 14)                         # v2 = ic2 + (a2 ic1 + a3 v3)
+    s.add(15, 13, 13)
+    s.sub(1, 15, 1)                          # ic1 = 2 v1 - ic1
+    s.add(15, 14, 14)
+    s.sub(2, 15, 2)                          # ic2 = 2 v2 - ic2
+    s.ld(10, 0, 3)
+    s.mul(10, 10, 0)
+    s.mul(15, 9, 13)
+    s.add(10, 10, 15)
+    s.ld(15, 3, 3)
+    s.mul(15, 15, 14)
+    s.add(10, 10, 15)                        # (cx x + cb v1) + cl v2
+    s.ld(15, 4, 3)
+    s.fop(10, 10, "MIN", 15)
+    s.ld(15, 5, 3)
+    s.fop(10, 10, "MAX", 15)
+    s.add(3, 3, 6)                           # (the ramp's steps: read by the next sample only; the knees
+    s.add(4, 4, 7)                           # never touch F3-F8)
+    s.add(5, 5, 8)
+
+
 def _svf_stage(p: Prog, X: Ctx) -> None:
     """one SVF stage over the half: k, row (the mix row's address) and zp set"""
     _ld(p, X, 9, "k")
@@ -412,33 +443,7 @@ def _svf_stage(p: Prog, X: Ctx) -> None:
     def fast():
         from ....mnm.sched import Sched
         s = Sched(pairs=MFP)
-        s.ld(0, 0, 0)                            # x
-        s.sub(10, 0, 2)                          # v3 = x - ic2
-        s.mul(13, 3, 1)
-        s.mul(14, 4, 10)
-        s.add(13, 13, 14)                        # v1 = a1 ic1 + a2 v3
-        s.mul(14, 4, 1)
-        s.mul(15, 5, 10)
-        s.add(14, 14, 15)
-        s.add(14, 2, 14)                         # v2 = ic2 + (a2 ic1 + a3 v3)
-        s.add(15, 13, 13)
-        s.sub(1, 15, 1)                          # ic1 = 2 v1 - ic1
-        s.add(15, 14, 14)
-        s.sub(2, 15, 2)                          # ic2 = 2 v2 - ic2
-        s.ld(10, 0, 3)
-        s.mul(10, 10, 0)
-        s.mul(15, 9, 13)
-        s.add(10, 10, 15)
-        s.ld(15, 3, 3)
-        s.mul(15, 15, 14)
-        s.add(10, 10, 15)                        # (cx x + cb v1) + cl v2
-        s.ld(15, 4, 3)
-        s.fop(10, 10, "MIN", 15)
-        s.ld(15, 5, 3)
-        s.fop(10, 10, "MAX", 15)
-        s.add(3, 3, 6)                           # (the ramp's steps: read by the next sample only; the knees
-        s.add(4, 4, 7)                           # never touch F3-F8)
-        s.add(5, 5, 8)
+        svf_ops(s)
         s.raw(lambda q: fabs(q, 15, 1), (1,), (15,))
         s.ld(12, _kc("k1"), 1)
         s.emit(p)
@@ -792,15 +797,56 @@ def _clamp_sched(s, y: int) -> None:
     s.fop(y, y, "MAX", 12)
 
 
+def ladder_sample(p: Prog, ota: bool, acc: int | None) -> None:
+    """one sample of _ladder_fast's loop (LADR, or OTA), F9 its output (not yet stored); ACC: _tanh_sched's"""
+    from ....mnm.sched import Sched
+    s = Sched(pairs=MFP)
+    s.ld(0, 0, 0)
+    s.ld(8, _wk("cin"), 2)
+    s.mul(0, 0, 8)                           # x
+    s.mul(8, 5, 1)
+    s.add(8, 8, 2)
+    s.mul(8, 5, 8)
+    s.add(8, 8, 3)
+    s.mul(8, 5, 8)
+    s.add(8, 8, 4)
+    s.mul(8, 6, 8)                           # S = H (G (G (G z1 + z2) + z3) + z4)
+    s.mul(9, 7, 8)
+    s.sub(9, 0, 9)
+    s.ld(10, _wk("inv"), 2)
+    s.mul(9, 9, 10)                          # t = (x - k S) inv
+    if ota:                                  # tanh's argument: G4 t + S
+        s.ld(10, _wk("G4"), 2)
+        s.mul(15, 10, 9)
+        s.add(15, 15, 8)
+    else:
+        s.raw(lambda q: q.fpass(15, 9), (9,), (15,))
+    s = _tanh_sched(p, s, acc)               # _tanh_body's operations, its constants from the words
+    if ota:                                  # u = x - k tanh(G4 t + S)
+        s.mul(15, 7, 15)
+        s.sub(15, 0, 15)
+    for z, yin, y in ((1, 15, 8), (2, 8, 13), (3, 13, 14), (4, 14, 10)):   # four one-poles
+        s.sub(9, yin, z)
+        s.mul(9, 9, 5)
+        s.add(y, 9, z)
+        s.add(z, y, 9)
+    s.ld(9, 0, 3)
+    s.mul(9, 9, 15)
+    for k, y in ((1, 8), (2, 13), (3, 14), (4, 10)):
+        s.ld(12, k, 3)
+        s.mul(12, 12, y)
+        s.add(9, 9, 12)
+    _clamp_sched(s, 9)
+    s.emit(p)
+
+
 def _ladder_fast(p: Prog, X: Ctx) -> None:
     """_ladder_loop's operations on the same values in the same order (so bit for bit), with: the LADR / OTA choice
     made once, outside the loop (a loop each); cin, inv, G4 and the constants (LCONSTS) read through I2 (X_MID), so
     their loads ride on the computes; the straight runs between the clip flags' branches scheduled (dnfw.mnm.sched,
     no multifunction pairs)."""
-    from ....mnm.sched import Sched
     both = "LADR" in X.models and "OTA" in X.models
     only_ota = "OTA" in X.models and not both
-    w = lambda name: WORDS.index(name) - X_MID   # noqa: E731
     _rowi(p, X, "lmix")
     _states_in(p, X, (1, 2, 3, 4))
     _ld(p, X, 5, "G")
@@ -818,44 +864,7 @@ def _ladder_fast(p: Prog, X: Ctx) -> None:
             _hw16(p, body, acc)
 
     def one(ota: bool):
-        s = Sched(pairs=MFP)
-        s.ld(0, 0, 0)
-        s.ld(8, w("cin"), 2)
-        s.mul(0, 0, 8)                           # x
-        s.mul(8, 5, 1)
-        s.add(8, 8, 2)
-        s.mul(8, 5, 8)
-        s.add(8, 8, 3)
-        s.mul(8, 5, 8)
-        s.add(8, 8, 4)
-        s.mul(8, 6, 8)                           # S = H (G (G (G z1 + z2) + z3) + z4)
-        s.mul(9, 7, 8)
-        s.sub(9, 0, 9)
-        s.ld(10, w("inv"), 2)
-        s.mul(9, 9, 10)                          # t = (x - k S) inv
-        if ota:                                  # tanh's argument: G4 t + S
-            s.ld(10, w("G4"), 2)
-            s.mul(15, 10, 9)
-            s.add(15, 15, 8)
-        else:
-            s.raw(lambda q: q.fpass(15, 9), (9,), (15,))
-        s = _tanh_sched(p, s, acc)               # _tanh_body's operations, its constants from the words
-        if ota:                                  # u = x - k tanh(G4 t + S)
-            s.mul(15, 7, 15)
-            s.sub(15, 0, 15)
-        for z, yin, y in ((1, 15, 8), (2, 8, 13), (3, 13, 14), (4, 14, 10)):   # four one-poles
-            s.sub(9, yin, z)
-            s.mul(9, 9, 5)
-            s.add(y, 9, z)
-            s.add(z, y, 9)
-        s.ld(9, 0, 3)
-        s.mul(9, 9, 15)
-        for k, y in ((1, 8), (2, 13), (3, 14), (4, 10)):
-            s.ld(12, k, 3)
-            s.mul(12, 12, y)
-            s.add(9, 9, 12)
-        _clamp_sched(s, 9)
-        s.emit(p)
+        ladder_sample(p, ota, acc)
         p.stpost(0, 9)
     if both:
         _ld(p, X, 10, "ota")

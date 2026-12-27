@@ -515,6 +515,11 @@ def pair_at(p: Prog, L: K.Layout, name: str, o: dict, base: int) -> None:
     p.call(name, lambda: pair(p, L, o, 1))
 
 
+def shifted(o: dict, base: int) -> dict:
+    """the pair O's offsets moved on by BASE state words (its flags kept): pair() through I3 at BASE, as pair_at's I1"""
+    return {k: (v + base if isinstance(v, int) and not isinstance(v, bool) else v) for k, v in o.items()}
+
+
 def menv_dec(p: Prog, o: dict, ix: int = 3) -> None:
     """menv = hi(mpy(MDEC, menv)). Clobbers R1-R3, R5, R6, R11-R13."""
     ld(p, 11, o["menv"], ix)
@@ -1056,6 +1061,10 @@ CF_PAIR = dict(phm=0, phc=2, fbc=4, menv=6, P=7, f2=8, incm=10, mod=12, cfb=14,
                menv_shared=True)
 CF_ENV = dict(menv=6, mdec=40)
 CB = dict(e1=46, e2=47, d1=48, d2=49, l1=50, l2=51)
+# v16 (2026-12-25, the 16-voice budget): EFM-CB's two pairs written out in its sample loop (two copies of pair()'s code,
+# through I3 at their bases) instead of calls of the shared efm_cf_pair through I1 (C['b'] set and I1 reloaded each call):
+# the same operations on the same words. False: the calls, as EFM-HH keeps
+CB_INLINE = True
 
 
 def cf_block(p: Prog, bases, kmod: int, kcfb: int) -> None:
@@ -1133,9 +1142,13 @@ class EFMCB:
         # opt16-drum (2026-12-14): the pairs' mean kept in F4 over menv_dec, the envelopes summed in F7, F8, F14 (which
         # menv_dec leaves), the product (operands swapped: the same float) kept in F4 over env_dec; the count in R0
         def one():
-            pair_at(p, L, "efm_cf_pair", CF_PAIR, 0)
-            ss(p, TMP, 4)
-            pair_at(p, L, "efm_cf_pair", CF_PAIR, 20)
+            for base in (0, 20):
+                if CB_INLINE:                      # v16 (2026-12-25): both pairs in the loop, through I3
+                    pair(p, L, shifted(CF_PAIR, base))
+                else:
+                    pair_at(p, L, "efm_cf_pair", CF_PAIR, base)
+                if base == 0:
+                    ss(p, TMP, 4)
             s(p, 5, TMP)
             p.fop(4, 4, "+", 5)
             K.mul_k(p, 4, 4, 0.5)

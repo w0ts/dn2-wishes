@@ -4,7 +4,8 @@ header, held to dnfw.waverider.lamp / abirec (the reference), and the hostile la
 
 - an ABI lamp of TRX-SD's unit (format 2, key 0, ABI 1.0; a version 3 entry: its references to the base as import links,
   its sites named): in, its record in the library this build's, word for word lamp.py's;
-- an ABI lamp of a later minor (needs 1.<minor + 1>) and one of another major: refused whole, LS_ABI;
+- (2.1) an ABI lamp of an older minor (2.0.0's 1.0 on a 1.1 base), a later minor, another major, 0.x: skipped quietly,
+  LS_OTHER ("for another Wishes version"), nothing of it in;
 - an import word whose index is past the base's list, one of the other kind, one on a field that does not hold its link,
   a site past its kind's table: that unit refused (W_IMPORT), the lamp PART; a version 2 unit in an ABI lamp: W_RECORD;
 - a keyed lamp (format 1, the base's key) still in; a format 2 lamp with the key, too.
@@ -43,15 +44,28 @@ def _hostile(L, A, IM, LD, base_abi):
         far[8 + n + 3 * p + j] = moved
     return [
         ("ABI1", lamp("ABI1", ar, words), L.LS_OK),
-        ("ABINEXT", lamp("ABINEXT", ar, words, (base_abi[0], base_abi[1] + 1)), L.LS_ABI),
-        ("ABIMAJ", lamp("ABIMAJ", ar, words, (base_abi[0] + 1, 0)), L.LS_ABI),
-        ("ABIZERO", lamp("ABIZERO", ar, words, (0, 24)), L.LS_ABI),
+        ("ABINEXT", lamp("ABINEXT", ar, words, (base_abi[0], base_abi[1] + 1)), L.LS_OTHER),
+        ("ABIMAJ", lamp("ABIMAJ", ar, words, (base_abi[0] + 1, 0)), L.LS_OTHER),
+        ("ABIZERO", lamp("ABIZERO", ar, words, (0, 24)), L.LS_OTHER),
+        ("ABIPREV", lamp("ABIPREV", ar, words, (base_abi[0], base_abi[1] - 1) if base_abi[1] else (0, 25)),
+         L.LS_OTHER),
         ("IMPPAST", lamp("IMPPAST", ar, [past] + words[1:]), L.LS_PART),
         ("IMPKIND", lamp("IMPKIND", ar, [w0 ^ IM.IMP_DATA] + words[1:]), L.LS_PART),
         ("IMPOTHER", lamp("IMPOTHER", ar, [other] + words[1:]), L.LS_PART),
         ("SITEPAST", lamp("SITEPAST", far, words), L.LS_PART if jumps else L.LS_OK),
         ("ABIV2", lamp("ABIV2", ar, words, version=2), L.LS_PART),
     ]
+
+
+def other_abi_lamp(lid: str, name: str) -> bytes:
+    """(2.1) TRX-SD's unit as an ABI lamp of id LID for another lamp ABI than this base's (2.0.0's 1.0 on a 1.1 base): a lamp
+    another Multitone slot's Wishes uses"""
+    from dnfw.waverider import abirec as A, lamp as L, loader as LD
+    base = L.abi()
+    rec = LD.lamp_record(LD.all_units().index("TRX-SD"))
+    ar, words = A.abi_record(rec, LD.span_name("TRX-SD"))
+    need = (base[0], base[1] - 1) if base[1] else (base[0] + 1, 0)
+    return L.pack(L.Lamp(id=lid, name=name, base_key=0, abi=need, entries=(L.raw_abi_entry(ar, words, rec[1]),)))
 
 
 def run(cx: dict, sx, send, power_on, same, rec, base_key: int, out: dict) -> dict[str, bool]:
@@ -77,7 +91,7 @@ def run(cx: dict, sx, send, power_on, same, rec, base_key: int, out: dict) -> di
     checks["ABI 1.0: the library and the states are lamp.py's (abi_resolve = abirec.resolve)"] = same(po, files, "power-on, ABI lamps")
     st = out["power-on, ABI lamps"]["states"]
     out["abi_cases"] = [(nm, s[1]) for (nm, _f, _w), s in zip(cases, st)]
-    checks["ABI 1.0: TRX-SD's ABI lamp in; a later minor, another major, 0.x refused (LS_ABI); an index past the list, the "
+    checks["ABI 1.0: TRX-SD's ABI lamp in; (2.1) an older minor, a later one, another major, 0.x skipped (LS_OTHER); an index past the list, the "
            "other kind, another import's field, a site past its table, a version 2 unit: PART; keyed lamps in"] = (
         len(st) == len(cases) and [s[1] for s in st] == [L.STATE_TEXT[w] for _nm, _f, w in cases])
     whys = {c["name"]: [g["why"] for s3, r3 in c["op3"] if s3 == 0 for g in L.parse_genies_reply(r3)[2]]

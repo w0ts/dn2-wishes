@@ -18,7 +18,7 @@ import json
 import pathlib
 
 FONT = json.loads((pathlib.Path(__file__).resolve().parents[1] / "font3x5.json").read_text())["glyphs"]
-CHARS = " %+-./0123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZ"     # the overviews' names too (dnfw.overviews)
+CHARS = " %+-./0123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZ*"    # the overviews' names too (dnfw.overviews); * their star (2026-12-26)
 # by type number (dnfw.inserts.design NAMES; csrc/inserts/ins.c NAME): OFF FUZZ TAPE FOLD CHOR WIDE HARM FDN8 XDLY
 # SUB DIST GATR RING JUNO RECT FLNG FILT
 NAME3 = ["", "FUZ", "TAP", "FLD", "CHO", "WID", "HRM", "FDN", "XDL", "SUB", "DST", "GAT", "RNG", "JUN", "RCT", "FLG", "FLT"]

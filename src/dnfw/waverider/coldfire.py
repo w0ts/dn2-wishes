@@ -783,6 +783,9 @@ USBFS_SITES = (
     # 2026-12-18: stock's mode switch 0x40006c16 (the USB CONFIG rows and every switch of ours): Overbridge left, a host's hold ends
     (0x40006C28, "23c24058f2a8", "usbfs_mode_hook", True,
      "stock's USB mode switch, the mode word (movel %d2,0x4058f2a8): mode 6 left, a host sync's hold on the clock ends", None),
+    # 2026-12-25: USB TRANSFER (csrc/usbfs/usbxfer.c): BOS, the Microsoft set and our status, only while its mode is on
+    (0x40005FF6, "30794664bf16", "xf_request_hook", True,
+     "the control request handler's first instruction (moveaw 0x4664bf16,%a0): the requests stock does not know", None),
     # stage 2 (2026-11-29, docs/design/system/usb-fs-audio.md section 2): the audio path's constants, each a stub that replays the
     # window and gives the full-speed value while usbfs_on (set by P) is 1
     (0x40003D1E, "70067aff42b94058eed0", "usbfs_in_reset", True, "IN fill: the restart's frames per packet (6 -> 48)", None),
@@ -1098,6 +1101,18 @@ LC_GUARDS = (                             # what the shims rely on and jump back
     (0x4009F89C, "2f0b72012f0a246f000c206f0010202f0014", "... that manager: op 0 typeid, 1 pointer, 2 clone (NEW 4), 3 free"),
     (0x4009FD6E, "487944645d5c", "... MIDI CONFIG's icon object 0x44645d5c (JANK's)"),
     (0x40188366, "206f0004226800084a89", "... std::function's destructor: no manager (an empty function), nothing done"),
+    # protocol 23 (2026-12-22, jank.c row_follow): the row only with a menu host; jk_poll asks the rebuild itself, with
+    # SETTINGS the top view (its two vtables), and the cursor setter keeps the cursor on a row when JANK goes
+    (0x400A0018, "24bc401ec7c8", "protocol 23 JANK row: SETTINGS' constructor stores its vtable 0x401ec7c8 ..."),
+    (0x400A0026, "203c401ec864", "... and its View's 0x401ec864 ..."),
+    (0x400A0038, "25400038", "... at + 56 (jank.c settings_top)"),
+    (0x401EC7E4, "401168b8", "... the menu's vtable + 28: the cursor setter 0x401168b8"),
+    (0x401168F8, "2f022f0a4ebaff78508f4a00660c2f022f0a4ebaff8a508f2400",
+     "... which, for an index that is not a row, takes 0x40116896's clamp"),
+    (0x40116896, "2f02242f000c2f2f00084ebaffc0588f4a826d08b4806c06200260024280",
+     "... below 0: 0, past the end: 0x40116862's count - 1"),
+    (0x40116862, "206f000422502f082069000c4e90588f53804e75", "... the rows' count (vtable + 12) - 1"),
+    (0x4009FFA4, "206f000420502f5000046000fc30", "... the listener: the rebuild of its closure's view (what jk_poll asks)"),
     # stage 10 (2026-11-29, csrc/livectl/set.c, live.c): PAGES, stock's played-page set (TRIG 9-16 with PAGE held)
     (0x4003B5B0, "4feffff048d70c0c", "stage 10 PAGES: stock's set of the played pages (pattern model, mask & 0xff) ..."),
     (0x4003B5D0, "15430938", "... it stores the mask at the pattern model + 0x938 (2360) ..."),
@@ -1847,10 +1862,13 @@ def compose(stock: bytes, assemble, compile_c) -> dict:
          "isWriteProtected: a slot opened read-only this session answers 1 (stock's own refusals)", MT_WP_STOCK)
     for name in ("mt_slotchk_load_hook", "mt_ro_wp_hook", "mt_slotchk_poll", "mt_ro_bits", "mt_sc_state", "mt_sc_slot",
                  "mt_sc_why", "mt_sc_checks", "mt_sc_asks", "mt_sc_yes", "mt_sc_no", "mt_sc_loads", "mt_sc_skips",
+                 "mk2_type", "mk2_opened", "mk2_poll", "mk2_ro", "mk2_converted", "set_mk2", "mk2_found", "mk2_said", "dm_first",
                  "mt_ro_refusals", "mt_sc_line", "wish_mt_desc", "smp_er_mode", "smp_er_slot", "smp_er_start_mode", "smp_er_all_n",
                  "smp_er_forget", "smp_er_booted", "smp_er_req_slot", "smp_er_pick", "smp_er_fw", "smp_er_lock",
                  "smp_er_err", "smp_er_checks", "smp_er_nchecks", "smp_fb_open", "smp_fb_menu"):
         layout[name] = csyms[name]              # 2026-11-26: the slot check and the erases (scripts/emu_slotchk.py)
+    for name in ("mt_rx_poll", "rx_busy", "rx_on", "rx_restart", "rx_restart_at"):
+        layout[name] = csyms[name]              # (2.0.1) RESTART kept while the receiver is at work (scripts/emu_mt_route.py)
 
     # 2026-12-18: Total Recall with our data (docs/design/system/recall-records.md)
     edit(RECALL_PACK_SITE, bytes.fromhex("4eb9") + _long(csyms["trc_get"]),
@@ -2006,7 +2024,7 @@ def compose(stock: bytes, assemble, compile_c) -> dict:
         edit(va, site_bytes(stock_hex, csyms[sym], call, tail), f"usbfs: {what} ({sym})", bytes.fromhex(stock_hex))
     if pages.usb_fs_on():                   # stage 1's state, read by the emulator proof and by PEEK on the unit
         for name in ("usbfs_speed", "usbfs_setup", "usbfs_entry", "usbfs_rec", "usbfs_on", "usbfs_in_prime", "usbfs_saved",
-                     "usbcue4", "usbcue_out4", "usbfs_silent"):
+                     "usbcue4", "usbcue_out4", "usbfs_silent", "xf_on", "xf_entry", "xf_state", "xf_err", "xf_main", "xf_work"):
             layout[name] = csyms[name]
 
     for va, want, why in SLIDE_DRAW_GUARDS:
@@ -2085,7 +2103,7 @@ def compose(stock: bytes, assemble, compile_c) -> dict:
                  "lc_preset_poll", "lc_preset_rx", "pt_pop", "pt_visible", "pt_draw", "pt_loads", "pt_refused",   # stage 13
                  "lc_set_poll", "lc_sets", "lc_srefused",                                           # stage 6
                  "jk_menu_hook", "jk_row", "jk_yes", "jk_pop", "jk_poll", "jk_draw", "jk_open", "jk_reason", "jk_have",
-                 "jk_drawn", "jk_pages", "jk_keys", "jk_klost", "jk_rows", "jk_opens",                # stage 9
+                 "jk_drawn", "jk_pages", "jk_keys", "jk_klost", "jk_rows", "jk_opens", "jk_built", "jk_rebuilds",   # stage 9 (+ protocol 23)
                  "lk_pop", "lk_poll", "lk_on", "lk_pend", "lk_id", "lk_acked", "lk_reqs", "lk_pushes", "lk_claims",
                  "lk_says", "lk_ms"):
         layout[name] = csyms[name]
@@ -2359,7 +2377,7 @@ def compose(stock: bytes, assemble, compile_c) -> dict:
                  "slc_pop", "slc_poll", "slc_stock_asked", "slc_fails", "slc_linked", "smp_norm_state",
                  "smp_pl_quiesce", "smp_analysis_slot", "smp_slot_frames", "wr_draws", "smp_pos_in", "smp_playhead",
                  # v0.40: folders inside folders
-                 "smp_lib_fpar", "smp_fb_titletext", "smp_fb_delete",
+                 "smp_fb_titletext", "smp_fb_delete",
                  # 2.0 lamps (csrc/sampler/lamps.c; gate: link16 lamps)
                  "smp_lamps_build", "smp_lamps_noroom", "smp_lamps_lib", "smp_lamps_key", "smp_lamps_units", "smp_lamps_ngen", "smp_lamps_n",
                  "smp_lamps_desc", "smp_lamps_ndesc",          # (2.0 stage 3 item 3) the insert descriptions taken
@@ -2370,6 +2388,7 @@ def compose(stock: bytes, assemble, compile_c) -> dict:
                  "lou_period", "lou_poll", "lou_in", "lou_st", "lou_done", "lou_live", "lou_loading", "lou_why",
                  "lou_inuse", "lou_refd", "lou_pages", "lou_req", "lou_req_n", "lou_seq", "lou_reqs", "lou_full",
                  "lou_type_refused", "u_key", "note_new", "lc_msg_end",   # (2026-12-19) POOL FULL on the machine's page, and its box
+                 "lou_dead_told", "smp_lamps_reread", "smp_lamps_lib_bad",   # (issue 10)
                  "lou_notes",
                  "lou_pool_pct", "lou_fast_bytes",           # the meter's " RAM" row (2026-12-16/17; gate: pvlamp)
                  "lou_pv_type", "lou_pv_wants", "lou_new",   # (2026-12-16) the preset list's preview wanted (gate: pvlamp)

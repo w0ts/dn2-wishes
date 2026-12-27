@@ -100,15 +100,14 @@ wr_ip_loop_91.:
       R4 = DM(0x2e3e0c);
       I0 = R4;
       I12 = 0x8070d0;                        // return address - 1: wr_ip_ret_92. - 1
-      JUMP 0xbd65c6;                         // -> wr_ip_sub_span.
+      JUMP 0xbd65c8;                         // -> wr_ip_sub_span.
 .GLOBAL wr_ip_ret_92.;
 wr_ip_ret_92.:
       R15 = R15 + R6;
       R6 = PASS R0;
       R3 = 0x3f000000;                  // 0.5
       R11 = 0x10;
-.GLOBAL wr_ip_loop_93.;
-wr_ip_loop_93.:
+      LCNTR = R11, DO wr_ip_hwend_93. UNTIL LCE;
       F6 = F6 + F1;
       R14 = TRUNC F6;
       R12 = LSHIFT R14 BY 2;
@@ -154,9 +153,9 @@ wr_ip_loop_93.:
       F0 = F9 + F5;
       F9 = F0 * F2;
       F9 = F9 + F12;
+.GLOBAL wr_ip_hwend_93.;
+wr_ip_hwend_93.:
       R15 = R15 + R7, DM(I0, M6) = F9;
-      R11 = R11 - 1;
-      IF NE JUMP 0x8070d8;                   // -> wr_ip_loop_93.
       R0 = DM(0x2e3e10);
       DM(0x2e3e14) = R0;
       R0 = DM(0x2e3e04);
@@ -179,8 +178,7 @@ wr_ip_loop_93.:
       R8 = 0x2e3d00;
       I1 = R8;
       R11 = 0x8;
-.GLOBAL wr_ip_loop_94.;
-wr_ip_loop_94.:
+      LCNTR = R11, DO wr_ip_hwend_94. UNTIL LCE;
       F12 = F0 * F4, F9 = DM(0, I0);
       F8 = F2 * F4, F1 = F9 - F14, F10 = DM(0, I1);
       F9 = F1 * F6, F3 = F10 - F15;
@@ -239,9 +237,9 @@ wr_ip_loop_94.:
       F13 = F5 + F5;
       F0 = F1 - F0;
       F2 = F9 - F2;
+.GLOBAL wr_ip_hwend_94.;
+wr_ip_hwend_94.:
       F15 = F13 - F15;
-      R11 = R11 - 1;
-      IF NE JUMP 0x80717f;                   // -> wr_ip_loop_94.
       DM(0x2e3dd0) = R0;
       DM(0x2e3dd4) = R14;
       DM(0x2e3dd8) = R2;
@@ -271,8 +269,7 @@ wr_ip_loop_94.:
       R6 = DM(0x2e3e20);
       R4 = 0x3f000000;                  // 0.5
       R11 = 0x7;
-.GLOBAL wr_ip_loop_95.;
-wr_ip_loop_95.:
+      LCNTR = R11, DO wr_ip_hwend_95. UNTIL LCE;
       R10 = DM(0, I0);
       F14 = F10 * F5, F15 = DM(0, I1);
       F1 = F10 + F15, F0 = DM(-32, I3);
@@ -301,9 +298,9 @@ wr_ip_loop_95.:
       F8 = F1 * F4, DM(I0, M6) = F12;
       F12 = F15 * F5, DM(I2, M6) = F8;
       F15 = F12 + F13;
+.GLOBAL wr_ip_hwend_95.;
+wr_ip_hwend_95.:
       DM(I1, M6) = F15;
-      R11 = R11 - 1;
-      IF NE JUMP 0x80725c;                   // -> wr_ip_loop_95.
       R10 = DM(0, I0);
       F14 = F10 * F5, F15 = DM(0, I1);
       F1 = F10 + F15, F0 = DM(-32, I3);

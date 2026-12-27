@@ -126,7 +126,7 @@ def test_the_unit():
 def test_no_routine_reads_r12_its_return_address_went_through():
     """FASCIA's routines keep their return address by way of R12 (GenieCG.emit_rts): each one's first use of R12 writes it, and so
     does the first one after its return"""
-    lines = [ln.split("//")[0].strip() for ln in GN.unit(NAME).text.splitlines()]
+    lines = [ln.split("//")[0].strip() for ln in GN.emit(NAME).text.splitlines()]
     lines = [ln for ln in lines if ln]
 
     def first_use(at: int) -> str:

@@ -374,7 +374,7 @@ def half(p: Prog, L) -> None:
 
 
 def sample(p: Prog, L) -> None:
-    """One sample at I4 (ref.Cymbal.sample). Clobbers R0-R15, I1, I12."""
+    """One sample at I4 (ref.Cymbal.sample); I1 on metal_pass's row (v16-b: kept). Clobbers R0-R15, I12."""
     HA.metal(p)                                  # F8 x, F9 the noise's sample (kept there: opt16-drum)
     # the bell pair (bp x their weights) into F7, the body (bp x r) into F4: the three Svfs on x (F8) as one
     # multifunction schedule through I0 (opt16-drum: dnfw.engines.drum.svfs, the same operations; I0 set by drum.half)

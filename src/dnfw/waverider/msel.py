@@ -219,16 +219,25 @@ def mgenie_c() -> list[str]:
 def _syn_lamp_c() -> list[str]:
     """(2.0 stage 4, the wishes lamp: dnfw.waverider.syngenie) the engines' types behind their lamp and each one's place in
     the page tables (dnfw.mnm.machines CF_TYPES): mgenie.c syn_ready takes a type out of MACHINE SEL's list at power-on, and
-    puts "?" in its track box, when no lamp gave its description (class 2, presence only)"""
+    puts "?" in its track box, when no lamp gave its description (class 2, presence only). (2.1) The sample types the same
+    way, behind the dt2 lamp (dnfw.sampler.dt2lamp): its one description is ONESHOT's type, the others count as it (the
+    type alias: mg_syn_key, the type whose description holds type mg_syn_type). A sample type has no place in the page
+    tables (its names are the base's machine name table's, coldfire.MACHINE_NAMES): mg_syn_place 255, its track box keeps
+    its name"""
     from ..mnm import machines as MM
+    from ..sampler import dt2lamp as DT, machines as SM
     from . import syngenie as SG
-    ts = SG.TYPES
+    ts = SG.TYPES + (tuple(SM.TYPES) if DT.on() else ())
     if not ts:
         return ["#define MG_SYN_N 0"]
-    assert all(t in MM.CF_TYPES and MM.CF_MACHINES[MM.CF_TYPES.index(t)] is not MM.Removed for t in ts)
+    assert len(set(ts)) == len(ts)
+    assert all(t in MM.CF_TYPES and MM.CF_MACHINES[MM.CF_TYPES.index(t)] is not MM.Removed for t in SG.TYPES)
+    assert not set(ts) - set(SG.TYPES) & set(MM.CF_TYPES) and len(MM.CF_TYPES) < 255
     return [f"#define MG_SYN_N {len(ts)}",
             "static const unsigned char mg_syn_type[MG_SYN_N] = {" + ", ".join(map(str, ts)) + "};",
-            "static const unsigned char mg_syn_place[MG_SYN_N] = {" + ", ".join(str(MM.CF_TYPES.index(t)) for t in ts)
+            "static const unsigned char mg_syn_key[MG_SYN_N] = {" + ", ".join(str(DT.key_type(t)) for t in ts) + "};",
+            "static const unsigned char mg_syn_place[MG_SYN_N] = {"
+            + ", ".join(str(MM.CF_TYPES.index(t) if t in MM.CF_TYPES else 255) for t in ts)
             + "};"]
 
 
@@ -375,10 +384,12 @@ def c_header() -> str:
             f"#define MSEL_STOCK_VEC {C.LIST_VEC:#x}u", f"#define MSEL_STOCK_GUARD {C.LIST_GUARD:#x}u",
             "#define MSEL_LIST_INIT {" + ", ".join(map(str, C.LIST_NEW)) + "}"]
     sc = star_costs()
+    star = {"m": machine_stars(), "f": dict.fromkeys(stars(sc["f"]), 1), "i": dict.fromkeys(stars(sc["i"]), 1),
+            "f2": dict.fromkeys(filter2_stars(), 1)}             # (2.1) machines and FILTER 2: the DN2's counts
     for kind, lamps, rows in (("m", (*machine_lamps(), (RIFT_LAMP, ()), (WIDE_LAMP, ())), mrows), ("f", filter_lamps(), frows), ("i", fx_lamps(), irows),
                               ("f2", f2_lamps(), [t for t, _, _ in f2_rows()])):
-        out += _lamp_c(kind, lamps, rows, stars(sc[kind]))
-    out += wide_stars_c(sc["w"])
+        out += _lamp_c(kind, lamps, rows, star[kind])
+    out += wide_stars_c()
     out.append(f"#define MSEL_STAR_BUDGET {STAR_BUDGET}u   /* PLACEHOLDER, not measured on the unit (dnfw.waverider.msel) */")
     out += mgenie_c()
     f2 = f2_rows()                              # FILTER 2 SEL: its rows' TYPEs in list order; names, icons by TYPE
@@ -429,23 +440,7 @@ def star_costs() -> dict[str, dict[int, int | None]]:
     m.update({ty: round((asks.dearest_strike(ty) + t["per_voice"]) * (1 + t["margin"])) for ty in RIFT_TYPES})
     f = {int(k): v for k, v in t["filter"].items()}
     i = {int(k): v for k, v in t["ins"].items()}
-    return {"m": m, "f": f, "i": i, "f2": f2_star_costs(t), "w": wide_star_costs(t)}
-
-
-# (2026-12-21, the User: "filter 2 should have stars") FILTER 2 never runs alone: it runs on a voice, beside that voice's
-# machine, so its 16 voices are 16 voices of a machine with FILTER 2 on each. Its star's cost a voice is the model's own
-# (table.json "f2", the runner's dearer of its steady and its note block) + the dearest stock DN2 machine's voice
-# (F2_BESIDE: the star promises that 16 voices of any stock machine with this model fit) + FILTER 2 ON's fixed part shared
-# by the 16 ("f2_on"). OFF (TYPE 0) is the stock machine alone and has no star. [M: emu_coupled_f2, FILTER 2 ON on every
-# voice, overran the frame for MODL 2-11 (d 1.05-1.135)]
-F2_BESIDE = (0, 1, 2, 3, 4)                     # the stock DN2 machines (FM TONE, WAVETONE, FM DRUM, SWARMER, MIDI)
-
-
-def f2_star_costs(t: dict) -> dict[int, int]:
-    """FILTER 2 TYPE -> a voice's cost with it on (F2_BESIDE above): the model + the dearest stock machine + f2_on / 16"""
-    beside = max(int(t["type"][str(ty)]) for ty in F2_BESIDE)
-    fixed = -(-int(t["f2_on"]) // STAR_VOICES)
-    return {ty: (c + beside + fixed if c else beside) for ty, c in enumerate(t["f2"])}
+    return {"m": m, "f": f, "i": i, "w": wide_star_costs(t)}
 
 
 def wide_star_costs(t: dict) -> dict[int, int]:
@@ -456,14 +451,63 @@ def wide_star_costs(t: dict) -> dict[int, int]:
     return {w: round((n + t["per_voice"]) * (1 + t["margin"])) for w, n in LC.runner_by_word().items()}
 
 
-def wide_stars_c(costs: dict[int, int]) -> list[str]:
-    """MSEL_WIDE_WORDS and MSEL_WIDE_STAR (parallel: the ColdFire has no 8-byte scaled index): every wide machine with a
-    measured cost and its star, for mgenie.c's fill3 (a word not in them: the star). The types 64..95 are given at
-    power-on, so their star is set there, from the machine's word"""
-    star, words = stars(costs), sorted(costs)
+# (2.1, the User 2026-12-26: "MAX 12" beside the star, from ONE table of DN2 counts) MACHINE SEL's machine star is the
+# DN2's count (dnfw.load.voices): msel_mstar[type] holds the published count when it is under 16 (the star, and "MAX n"
+# on the highlighted row, csrc/msel/mlamp.c), 0 for 16, 255 for the star with no count (a wide machine nobody measured).
+# The filters and inserts keep the cost star (1); FILTER 2's star (1) is the DN2's count too (filter2_stars). MAX_X: where "MAX n" starts, its last pixel at RX1 - 1;
+# a starred name and its star end before it (STARRED_NAME_MAX characters, 4 pixels each, from RX0 + 10)
+MAX_TEXT = "MAX %d"
+STARRED_NAME_MAX = 11
+
+
+def max_x(n: int) -> int:
+    """mlamp.c entry: the left pixel of "MAX n" (n 1..15), right-aligned to RX1 - 1"""
+    return ENTRY_X[1] - (23 if n > 9 else 19)
+
+
+def listed_machines() -> dict[int, str]:
+    """every machine type MACHINE SEL can list (0..63) -> the name it shows: the built-in rows, the genie (TRX-SD) and
+    RIFT's machines (named by the base, mgenie.c mg3_full)"""
+    from ..engines.machines import GENIE_TYPES, RIFT_TYPES
+    names = machine_names()
+    return {**{t: names[t] for t in machine_rows() if t >= 0}, **GENIE_TYPES, **RIFT_TYPES}
+
+
+def machine_stars() -> dict[int, int]:
+    """type -> msel_mstar's byte (dnfw.load.voices.star_byte), every listed machine checked against the table"""
+    from ..load import voices as V
+    listed = listed_machines()
+    V.check(listed)
+    out = {ty: V.star_byte(n) for ty, n in V.by_type().items()}
+    long_ = [listed[ty] for ty, b in out.items() if b and len(listed[ty]) > STARRED_NAME_MAX]
+    assert not long_, f"a starred name past {STARRED_NAME_MAX} characters runs into MAX n: {long_}"
+    return out
+
+
+def filter2_stars() -> set[int]:
+    """the FILTER 2 TYPEs with FILTER 2 SEL's star (msel_f2star 1). The User, 2026-12-26: set by a DN2 count at the worst
+    corner, not by the model's cost (the 2026-12-21 cost star, the model + the dearest stock machine + f2_on / 16, is
+    gone): dnfw.load.voices's FILTER 2 row, every TYPE but OFF when it is under 16. 16 today (FILTER 2 at its heaviest on
+    16 FM TONE voices): none"""
+    from ..load import voices as V
+    return V.f2_stars(range(F2_TYPES))
+
+
+def wide_stars() -> dict[int, int]:
+    """a lampised wide machine's word -> its star byte (dnfw.load.voices); a word not here gets UNKNOWN at power-on"""
+    from ..load import voices as V
+    return {w: V.star_byte(n, wide=True) for w, n in V.wide_words().items()}
+
+
+def wide_stars_c() -> list[str]:
+    """MSEL_WIDE_WORDS and MSEL_WIDE_STAR (parallel: the ColdFire has no 8-byte scaled index): every lampised wide machine
+    and its star byte, for mgenie.c's fill3 (a word not in them: 255, the star with no count). The types 64..95 are given
+    at power-on, so their star is set there, from the machine's word"""
+    star = wide_stars()
+    words = sorted(star)
     return [f"#define MSEL_WIDE_KNOWN {len(words)}",
             "#define MSEL_WIDE_WORDS {" + ", ".join(f"{w:#010x}u" for w in words) + "}",
-            "#define MSEL_WIDE_STAR {" + ", ".join(str(int(w in star)) for w in words) + "}"]
+            "#define MSEL_WIDE_STAR {" + ", ".join(str(star[w]) for w in words) + "}"]
 
 
 def stars(costs: dict[int, int | None]) -> set[int]:
@@ -471,10 +515,11 @@ def stars(costs: dict[int, int | None]) -> set[int]:
     return {ty for ty, c in costs.items() if c is None or STAR_VOICES * c > STAR_BUDGET}
 
 
-def _lamp_c(kind: str, lamps, rows: list[int], star: set[int] = frozenset()) -> list[str]:
+def _lamp_c(kind: str, lamps, rows: list[int], star: dict[int, int] | None = None) -> list[str]:
     """a list's lamps for csrc/msel/mlamp.c: msel_KINDlamp (names), msel_KINDlamp_of[type] (its lamp, 255 none),
-    msel_KINDstar[type] (1: the star); every row's type in one lamp, and the lamps in the rows' order (a lamp's rows
-    together)"""
+    msel_KINDstar[type] (STAR's byte, 0: no star); every row's type in one lamp, and the lamps in the rows' order (a
+    lamp's rows together)"""
+    star = star or {}
     listed = [t for t in rows if t >= 0]
     assert all(sum(t in ts for _, ts in lamps) == 1 for t in listed), (kind, listed)
     order = [_lamp_of(lamps, t) for t in listed]
@@ -492,7 +537,7 @@ def _lamp_c(kind: str, lamps, rows: list[int], star: set[int] = frozenset()) -> 
             + ", ".join(str(k if k >= 0 else 255) for k in of) + "};",
             # (m: writable, mgenie.c fill3 sets a wide machine's star at power-on, from MSEL_WIDE_WORDS, MSEL_WIDE_STAR)
             f"{decl if kind == 'm' else 'static const unsigned char '}msel_{kind}star[{top}] = {{"
-            + ", ".join("1" if ty in star else "0" for ty in range(top)) + "};"]
+            + ", ".join(str(star.get(ty, 0)) for ty in range(top)) + "};"]
 
 
 # csrc/msel/mlamp.c's geometry (the gate's msel and insel steps read the screens by it)
@@ -511,9 +556,10 @@ def lamp_screen(rows: list[int], lamps, at: int) -> dict:
     lit = _lamp_of(lamps, rows[at]) if at < len(rows) else -1
     mine = [i for i, t in enumerate(rows) if t >= 0 and _lamp_of(lamps, t) == lit]
     first = mine.index(at) // LAMP_ROWS * LAMP_ROWS if at in mine else 0
-    lfirst = max(lit, 0) // LAMP_ROWS * LAMP_ROWS
+    held = _held(rows, lamps)                    # (2.1) a lamp that holds no row is not drawn
+    lfirst = (held.index(lit) if lit in held else 0) // LAMP_ROWS * LAMP_ROWS
     return {"lit": lit, "shown": len(mine), "first": first,
-            "lamps": [(l_, LAMP_TOP + 8 * k) for k, l_ in enumerate(range(lfirst, min(len(lamps), lfirst + LAMP_ROWS)))],
+            "lamps": [(l_, LAMP_TOP + 8 * k) for k, l_ in enumerate(held[lfirst:lfirst + LAMP_ROWS])],
             "entries": [(i, LAMP_TOP + 8 * k) for k, i in enumerate(mine[first:first + LAMP_ROWS])]}
 
 
@@ -522,7 +568,16 @@ def lamp_jump(rows: list[int], lamps, at: int, d: int) -> int:
     j = at if at >= 0 else 0
     while j < len(rows) and rows[j] < 0:
         j += 1
-    want = (_lamp_of(lamps, rows[j]) if j < len(rows) else -1) + (-1 if d < 0 else 1)
-    if want < 0:
+    cur, held = (_lamp_of(lamps, rows[j]) if j < len(rows) else -1), _held(rows, lamps)
+    ahead = [l_ for l_ in held if (l_ < cur if d < 0 else l_ > cur)]  # (2.1) a lamp that holds no row is passed
+    if not ahead:
         return at
-    return next((i for i, t in enumerate(rows) if t >= 0 and _lamp_of(lamps, t) == want), at)
+    want = ahead[-1] if d < 0 else ahead[0]
+    return next(i for i, t in enumerate(rows) if t >= 0 and _lamp_of(lamps, t) == want)
+
+
+def _held(rows: list[int], lamps) -> list[int]:
+    """(2.1, the User 2026-12-26: "a group without anything is not a group") the lamps, in order, that hold a row of ROWS:
+    mlamp.c draws, counts and reaches only these"""
+    have = {_lamp_of(lamps, t) for t in rows if t >= 0}
+    return [k for k in range(len(lamps)) if k in have]

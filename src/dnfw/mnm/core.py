@@ -86,7 +86,8 @@ class Layout:
         # v0.43: the render scratch (IN .. DG, RENDER_BYTES) at RENDER (L1) when given; the
         # bookkeeping (perc.program's keys, costs, order, rests, strikes) stays at SCRATCH
         self.render = r = scratch if render is None else render
-        self.IN = r                           # 192 floats: the decimator's input
+        self.IN = r                           # 192 floats: the decimator's input (2026-12-25: and DRONE's pairs,
+                                              # words 0..49, engines.drone.drone EAR_PAIR: written before read in its render)
         self.XB = r + 4 * 192                 # 192 ints: SID's phases
         self.YB = r + 4 * 384                 # 192 ints
         self.COEF = r + 4 * 576               # 10 floats
@@ -123,6 +124,7 @@ class Layout:
             self.DT["interp"] = self.INTERP_AT
         self.DIGI = tables + DIGI_OFF               # the Digibank stand-in the DSP builds (ints)
         # v0.26, VO-6 (dnfw.mnm.vo6): its tables after the DPRO ones (rom.vo6_words)
+        self.VO_W = None                            # v16: VO-6's pulse table as FIX(T x 2^25) (md.core.fixed_in_l2)
         self.VO = {}
         for name, n in VO_TABLES:
             self.VO[name] = t
@@ -143,7 +145,8 @@ class Layout:
 
 
 # the Digibank build's cursor (Layout.DG) in the render scratch: the only words of it that last from block to block. Below it
-# the scratch is free between voices (the sample reader's frames: dnfw.sampler.fastread, held to this by dsp.py)
+# the scratch is free between voices (the sample reader's frames: dnfw.sampler.fastread, held to this by dsp.py; DRONE's
+# ear pairs in IN's words 0..49, 2026-12-25: each half writes them before its ears read them, nothing kept)
 DG_AT = 4 * (592 + 64 + 160)
 # v0.43: the bytes of the render scratch Layout lays out (IN .. DG), what dsp.MNM_RENDER_BYTES holds
 RENDER_BYTES = DG_AT + 4 * 4

@@ -40,7 +40,7 @@ def _effect(pats) -> dict[int, int]:
 
 def moved_tables(table, tab):
     """every code import 0x40 sw + 3 i on, every block 0x10000 + 0x100 i bytes on, every site kind 0x800 + 0x40 kind on"""
-    mt = [v + (0x40 + 3 * i if i < len(IM.CODE) else 0x10000 + 0x100 * i) for i, v in enumerate(table)]
+    mt = [v + (0x40 + 3 * i if not IM.is_block(i) else 0x10000 + 0x100 * i) for i, v in enumerate(table)]
     mtab = [(a + 0x800 + 0x40 * k if n else 0, n) for k, (a, n) in enumerate(tab)]
     return mt, mtab
 
@@ -59,7 +59,7 @@ def moved_text(text: str, refs, mt) -> str:
 
 
 def refusals(ar, words, tables) -> dict[str, bool]:
-    table, ext, ncode, tab = tables
+    table, ext, tab = tables
     out = {}
     if not words:
         return out
@@ -73,13 +73,13 @@ def refusals(ar, words, tables) -> dict[str, bool]:
         "twice the same instruction": [w0, w0] + words[1:],
         "another import's index on the field": [(w0 & ~(IM.IDX_MAX << IM.IDX_SHIFT))
                                                 | ((i0 + 1) % len(table)) << IM.IDX_SHIFT
-                                                | (IM.IMP_DATA if (i0 + 1) % len(table) >= ncode else 0)] + words[1:],
+                                                | (IM.IMP_DATA if ext[(i0 + 1) % len(table)] else 0)] + words[1:],
     }
     for why, ws in bad.items():
-        out[f"refused: {why}"] = A.resolve(ar, ws, table, ext, ncode, tab) is None
+        out[f"refused: {why}"] = A.resolve(ar, ws, table, ext, tab) is None
     small = [(a, min(n, 0)) for a, n in tab]                   # no site of any kind: every site link refused
     if any(ST.SITE_LINK <= x < ST.SITE_LINK + (len(ST.KINDS) << ST.KIND_SHIFT) for x in ar[LD.UNIT_HDR + ar[3]:]):
-        out["refused: a site past its kind's table"] = A.resolve(ar, words, table, ext, ncode, small) is None
+        out["refused: a site past its kind's table"] = A.resolve(ar, words, table, ext, small) is None
     return out
 
 
@@ -88,7 +88,7 @@ def prove(selas: bool) -> dict[str, bool]:
         import sharc_waverider_m3 as m3
         from dnfw.image import sharc_object
     tables = A.build_tables()
-    table, ext, ncode, tab = tables
+    table, ext, tab = tables
     mt, mtab = moved_tables(table, tab)
     out: dict[str, bool] = {}
     with tempfile.TemporaryDirectory() as tmp:
@@ -99,7 +99,7 @@ def prove(selas: bool) -> dict[str, bool]:
             refs = IM.unit_refs(span, table)
             ar, words = A.abi_record(rec, span, tab, table)
             n = rec[3]
-            back = A.resolve(ar, words, table, ext, ncode, tab)
+            back = A.resolve(ar, words, table, ext, tab)
             ok = back is not None
             if ok:
                 _n, _p, _nr, code, pats, rs, rest = A._parse(back)
@@ -107,7 +107,7 @@ def prove(selas: bool) -> dict[str, bool]:
                 ok = (back[:4] == rec[:4] and back[5:8] == rec[5:8] and code == code0      # (word 4: the patches' count)
                       and _effect(pats) == _effect(pats0) and rs == rs0 and rest == rest0)
             out[f"{name}: resolved at this build's tables = its lamp record ({len(words)} imports)"] = ok
-            moved = A.resolve(ar, words, mt, ext, ncode, mtab)
+            moved = A.resolve(ar, words, mt, ext, mtab)
             if moved is None:
                 out[f"{name}: resolved at moved tables"] = False
                 continue

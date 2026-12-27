@@ -22,6 +22,7 @@ sys.path.insert(0, str(ROOT / "src"))
 import gen_smp_asm as GS                                         # noqa: E402
 import gen_waverider_sharc as G                                  # noqa: E402
 import sharc_waverider_m3 as m3                                  # noqa: E402
+from dnfw.sampler import dt2lamp, stereo, stretch                                  # noqa: E402
 from dnfw.waverider import dsp, mbx                              # noqa: E402
 
 SHARC = ROOT / "csrc" / "waverider" / "sharc"
@@ -30,6 +31,10 @@ SHARC = ROOT / "csrc" / "waverider" / "sharc"
 def one_round(work: pathlib.Path) -> tuple[int, int, int, int]:
     GS.main([])                                                  # smp.asm, pvmix.asm (resolved at their load addresses)
     G.assemble("smp", dsp.SMP_SW, work)
+    if not dt2lamp.on():                                         # (2.1: with the engines' lamp, both spans are its unit's)
+        if stereo.on():
+            G.assemble(stereo.SPAN, stereo.code_sw(), work)
+        G.assemble(stretch.SPAN, stretch.code_sw(), work)
     G.assemble("pvmix", dsp.PVMIX_SW, work)
     first = work / "mbx.asm"
     first.write_text(mbx.asm_text(dsp.MBX_SW), encoding="utf-8", newline="\n")

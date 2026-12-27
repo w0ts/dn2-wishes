@@ -13,19 +13,19 @@
       JUMP 0xbcc2af;                  // -> x_rptr.
       JUMP 0xbcc2c7;                  // -> x_rel.
       JUMP 0xbcc329;                  // -> x_inuse.
-      JUMP 0xbcc41d;                  // -> x_key.
-      JUMP 0xbcc47e;                  // -> x_room.
-      JUMP 0xbcc4d8;                  // -> x_dmabusy.
-      JUMP 0xbcc4fc;                  // -> x_dmago.
-      JUMP 0xbcc528;                  // -> x_patch.
-      JUMP 0xbcc555;                  // -> x_trel.
-      JUMP 0xbcc596;                  // -> x_meas.
-      JUMP 0xbcc5e3;                  // -> x_azero.
-      JUMP 0xbcc61a;                  // -> x_aop.
-      JUMP 0xbcc64a;                  // -> x_areas.
-      JUMP 0xbcc7a7;                  // -> x_aclr.
-      JUMP 0xbcc80e;                  // -> x_drel.
-      JUMP 0xbcc85e;                  // -> x_croom.
+      JUMP 0xbcc428;                  // -> x_key.
+      JUMP 0xbcc489;                  // -> x_room.
+      JUMP 0xbcc4e3;                  // -> x_dmabusy.
+      JUMP 0xbcc507;                  // -> x_dmago.
+      JUMP 0xbcc533;                  // -> x_patch.
+      JUMP 0xbcc560;                  // -> x_trel.
+      JUMP 0xbcc5a1;                  // -> x_meas.
+      JUMP 0xbcc5ee;                  // -> x_azero.
+      JUMP 0xbcc625;                  // -> x_aop.
+      JUMP 0xbcc655;                  // -> x_areas.
+      JUMP 0xbcc7b2;                  // -> x_aclr.
+      JUMP 0xbcc819;                  // -> x_drel.
+      JUMP 0xbcc869;                  // -> x_croom.
 .GLOBAL x_slot.;
 x_slot.:
       R10 = R9 + R9;
@@ -126,9 +126,9 @@ x_inrange.:
       R10 = 0x3;
       R10 = R9 AND R10;
       IF NE JUMP 0xbcc27b;                  // -> x_no.
-      R10 = 0x20099280;
+      R10 = 0x20099478;
       I2 = R10;
-      R11 = 0x10;
+      R11 = 0x11;
 .GLOBAL x_rl.;
 x_rl.:
       R10 = DM(I2, M6);
@@ -251,7 +251,7 @@ x_rot.:
 x_inuse.:
       R15 = R12;
       R10 = DM(7, I4);
-      CALL 0xbcc45d;                  // -> x_live.
+      CALL 0xbcc468;                  // -> x_live.
       R10 = PASS R10;
       IF NE JUMP 0xbcc1ff;                  // -> x_rts.
       R10 = 0x100;
@@ -328,41 +328,48 @@ x_uf0.:
 .GLOBAL x_uf1.;
 x_uf1.:
       R14 = PASS R14;
-      IF NE JUMP 0xbcc3d2;                  // -> x_uf2.
+      IF NE JUMP 0xbcc3dd;                  // -> x_uf2.
       R10 = 0x200a7340;
-      CALL 0xbcc412;                  // -> x_at4.
+      CALL 0xbcc41d;                  // -> x_at4.
+      R10 = 0x7c4000;
+      R10 = LSHIFT R10 BY R9;
+      R10 = PASS R10;
+      IF GE JUMP 0xbcc3c1;                  // -> x_ua.
+      R9 = 0x8;
+.GLOBAL x_ua.;
+x_ua.:
       COMP(R9, R13);
-      IF NE JUMP 0xbcc40b;                  // -> x_ufn.
+      IF NE JUMP 0xbcc416;                  // -> x_ufn.
       R10 = 0x70ff00;
       R9 = LSHIFT R13 BY -2;
       R10 = LSHIFT R10 BY R9;
       R10 = PASS R10;
-      IF LT JUMP 0xbcc3f4;                  // -> x_ufs.
+      IF LT JUMP 0xbcc3ff;                  // -> x_ufs.
       R9 = DM(-144, I0);
       R10 = 0x800;
       COMP(R9, R10);
       IF LT JUMP 0xbcc280;                  // -> x_yes.
-      JUMP 0xbcc40b;                  // -> x_ufn.
+      JUMP 0xbcc416;                  // -> x_ufn.
 .GLOBAL x_uf2.;
 x_uf2.:
       R9 = LSHIFT R11 BY 6;
       R10 = 0x2dd630;
-      CALL 0xbcc415;                  // -> x_at.
+      CALL 0xbcc420;                  // -> x_at.
       R10 = 0x6;
       R9 = R9 + R10;
       COMP(R9, R13);
-      IF EQ JUMP 0xbcc3f4;                  // -> x_ufs.
+      IF EQ JUMP 0xbcc3ff;                  // -> x_ufs.
       R9 = LSHIFT R11 BY 4;
       R10 = 0x8bff8204;
-      CALL 0xbcc415;                  // -> x_at.
+      CALL 0xbcc420;                  // -> x_at.
       R9 = LSHIFT R9 BY -28;
       R9 = MIN(R9, R14);
       COMP(R9, R13);
-      IF NE JUMP 0xbcc40b;                  // -> x_ufn.
+      IF NE JUMP 0xbcc416;                  // -> x_ufn.
 .GLOBAL x_ufs.;
 x_ufs.:
       R10 = 0x254a60;
-      CALL 0xbcc412;                  // -> x_at4.
+      CALL 0xbcc41d;                  // -> x_at4.
       I0 = R9;
       R10 = 0x37800000;
       R15 = 0x20;
@@ -373,7 +380,7 @@ x_ufp.:
       COMP(R9, R10);
       IF GE JUMP 0xbcc280;                  // -> x_yes.
       R15 = R15 - 1;
-      IF NE JUMP 0xbcc401;                  // -> x_ufp.
+      IF NE JUMP 0xbcc40c;                  // -> x_ufp.
 .GLOBAL x_ufn.;
 x_ufn.:
       R11 = R11 - 1;
@@ -404,7 +411,7 @@ x_key.:
       R14 = R10 AND R14;
       R15 = 0x200;
       COMP(R14, R15);
-      IF NE JUMP 0xbcc43e;                  // -> x_kp.
+      IF NE JUMP 0xbcc449;                  // -> x_kp.
       R10 = R10 - R15;
 .GLOBAL x_kp.;
 x_kp.:
@@ -415,9 +422,9 @@ x_kp.:
       IF EQ JUMP 0xbcc1ff;                  // -> x_rts.
       R10 = 0x4;
       COMP(R14, R10);
-      IF GE JUMP 0xbcc458;                  // -> x_k0.
+      IF GE JUMP 0xbcc463;                  // -> x_k0.
       R10 = 0x0;
-      CALL 0xbcc45d;                  // -> x_live.
+      CALL 0xbcc468;                  // -> x_live.
       R10 = PASS R10;
       IF NE JUMP 0xbcc1ff;                  // -> x_rts.
 .GLOBAL x_k0.;
@@ -434,7 +441,7 @@ x_live.:
 x_lv.:
       R9 = DM(5, I0);
       COMP(R9, R15);
-      IF NE JUMP 0xbcc472;                  // -> x_lx.
+      IF NE JUMP 0xbcc47d;                  // -> x_lx.
       R9 = DM(7, I0);
       COMP(R9, R10);
       IF GT JUMP 0xbcc280;                  // -> x_yes.
@@ -444,21 +451,21 @@ x_lx.:
       R9 = R9 + R11;
       I0 = R9;
       R14 = R14 - 1;
-      IF NE JUMP 0xbcc466;                  // -> x_lv.
+      IF NE JUMP 0xbcc471;                  // -> x_lv.
       JUMP 0xbcc27b;                  // -> x_no.
 .GLOBAL x_room.;
 x_room.:
       R9 = 0xff;
       R9 = R13 AND R9;
-      IF NE JUMP 0xbcc496;                  // -> x_noplace.
+      IF NE JUMP 0xbcc4a1;                  // -> x_noplace.
       R14 = DM(-32, I3);
       R14 = R14 + R13;
       DM(15, I3) = R15;
       R15 = 0x10000000;
-      CALL 0xbcc76d;                  // -> x_inpool.
+      CALL 0xbcc778;                  // -> x_inpool.
       R15 = DM(15, I3);
       R9 = PASS R9;
-      IF EQ JUMP 0xbcc49b;                  // -> x_pok.
+      IF EQ JUMP 0xbcc4a6;                  // -> x_pok.
 .GLOBAL x_noplace.;
 x_noplace.:
       R9 = 0x8;
@@ -472,10 +479,10 @@ x_pok.:
 x_ov.:
       R9 = DM(0, I0);
       R9 = PASS R9;
-      IF EQ JUMP 0xbcc4c8;                  // -> x_ovn.
+      IF EQ JUMP 0xbcc4d3;                  // -> x_ovn.
       R9 = DM(1, I0);
       COMP(R9, R12);
-      IF NE JUMP 0xbcc4b3;                  // -> x_ov1.
+      IF NE JUMP 0xbcc4be;                  // -> x_ov1.
       R9 = 0x6;
       RTS;
 .GLOBAL x_ov1.;
@@ -484,11 +491,11 @@ x_ov1.:
       R9 = DM(3, I0);
       R9 = R9 + R10;
       COMP(R13, R9);
-      IF GE JUMP 0xbcc4c8;                  // -> x_ovn.
+      IF GE JUMP 0xbcc4d3;                  // -> x_ovn.
       R9 = DM(-32, I3);
       R9 = R9 + R13;
       COMP(R9, R10);
-      IF LE JUMP 0xbcc4c8;                  // -> x_ovn.
+      IF LE JUMP 0xbcc4d3;                  // -> x_ovn.
       R9 = 0x9;
       RTS;
 .GLOBAL x_ovn.;
@@ -498,7 +505,7 @@ x_ovn.:
       R9 = R9 + R10;
       I0 = R9;
       R11 = R11 - 1;
-      IF NE JUMP 0xbcc4a2;                  // -> x_ov.
+      IF NE JUMP 0xbcc4ad;                  // -> x_ov.
       R9 = 0x0;
       RTS;
 .GLOBAL x_dmabusy.;
@@ -508,13 +515,13 @@ x_dmabusy.:
       R9 = R9 OR R11;
       R11 = 1;
       R9 = R9 AND R11;
-      IF NE JUMP 0xbcc4f7;                  // -> x_db1.
+      IF NE JUMP 0xbcc502;                  // -> x_db1.
       R9 = DM(0x310a7130);
       R11 = DM(0x310a71b0);
       R9 = R9 OR R11;
       R11 = 1792;
       R9 = R9 AND R11;
-      IF NE JUMP 0xbcc4f7;                  // -> x_db1.
+      IF NE JUMP 0xbcc502;                  // -> x_db1.
       R9 = 0x0;
       RTS;
 .GLOBAL x_db1.;
@@ -543,7 +550,7 @@ x_dmago.:
 x_patch.:
       CALL 0xbcc21f;                  // -> x_pats.
       R14 = PASS R14;
-      IF EQ JUMP 0xbcc550;                  // -> x_pok1.
+      IF EQ JUMP 0xbcc55b;                  // -> x_pok1.
       R13 = R14;
 .GLOBAL x_pc.;
 x_pc.:
@@ -552,9 +559,9 @@ x_pc.:
       R10 = DM(I0, M6);
       CALL 0xbcc25b;                  // -> x_inrange.
       R10 = PASS R10;
-      IF EQ JUMP 0xbcc552;                  // -> x_rts2.
+      IF EQ JUMP 0xbcc55d;                  // -> x_rts2.
       R13 = R13 - 1;
-      IF NE JUMP 0xbcc530;                  // -> x_pc.
+      IF NE JUMP 0xbcc53b;                  // -> x_pc.
       I0 = R12;
 .GLOBAL x_pw.;
 x_pw.:
@@ -568,7 +575,7 @@ x_pw.:
       R9 = R9 OR R11;
       DM(0, I2) = R9;
       R14 = R14 - 1;
-      IF NE JUMP 0xbcc540;                  // -> x_pw.
+      IF NE JUMP 0xbcc54b;                  // -> x_pw.
 .GLOBAL x_pok1.;
 x_pok1.:
       R10 = 0x1;
@@ -585,7 +592,7 @@ x_tr.:
       R9 = DM(-32, I3);
       R10 = DM(6, I1);
       COMP(R9, R10);
-      IF GE JUMP 0xbcc550;                  // -> x_pok1.
+      IF GE JUMP 0xbcc55b;                  // -> x_pok1.
       CALL 0xbcc2af;                  // -> x_rptr.
       R9 = R9 + 1;
       DM(-32, I3) = R9;
@@ -593,18 +600,18 @@ x_tr.:
       R10 = DM(-2, I3);
       R10 = LSHIFT R10 BY 2;
       COMP(R12, R10);
-      IF LT JUMP 0xbcc55c;                  // -> x_tr.
+      IF LT JUMP 0xbcc567;                  // -> x_tr.
       R9 = 0x2;
       CALL 0xbcc256;                  // -> x_tin.
       R10 = PASS R10;
-      IF EQ JUMP 0xbcc58e;                  // -> x_tbad.
+      IF EQ JUMP 0xbcc599;                  // -> x_tbad.
       R9 = 0x5;
       CALL 0xbcc256;                  // -> x_tin.
       R10 = PASS R10;
-      IF EQ JUMP 0xbcc58e;                  // -> x_tbad.
+      IF EQ JUMP 0xbcc599;                  // -> x_tbad.
       CALL 0xbcc2c7;                  // -> x_rel.
       R10 = PASS R10;
-      IF NE JUMP 0xbcc55c;                  // -> x_tr.
+      IF NE JUMP 0xbcc567;                  // -> x_tr.
 .GLOBAL x_tbad.;
 x_tbad.:
       CALL 0xbcc23a;                  // -> x_unpatch.
@@ -614,29 +621,29 @@ x_tbad.:
 x_meas.:
       R9 = DM(5, I3);
       R9 = PASS R9;
-      IF EQ JUMP 0xbcc5d3;                  // -> sv_m1.
+      IF EQ JUMP 0xbcc5de;                  // -> sv_m1.
       R10 = DM(0x2de028);
       R10 = R10 - R9;
       R11 = DM(7, I3);
       R12 = 0x2;
       R11 = R11 AND R12;
-      IF NE JUMP 0xbcc5c6;                  // -> sv_mcold.
+      IF NE JUMP 0xbcc5d1;                  // -> sv_mcold.
       R11 = DM(6, I3);
       R12 = 0x1;
       R11 = R11 AND R12;
-      IF NE JUMP 0xbcc5bb;                  // -> sv_mbusy.
+      IF NE JUMP 0xbcc5c6;                  // -> sv_mbusy.
       R11 = DM(8, I3);
       COMP(R10, R11);
-      IF LE JUMP 0xbcc5d3;                  // -> sv_m1.
+      IF LE JUMP 0xbcc5de;                  // -> sv_m1.
       DM(8, I3) = R10;
-      JUMP 0xbcc5d3;                  // -> sv_m1.
+      JUMP 0xbcc5de;                  // -> sv_m1.
 .GLOBAL sv_mbusy.;
 sv_mbusy.:
       R11 = DM(9, I3);
       COMP(R10, R11);
-      IF LE JUMP 0xbcc5d3;                  // -> sv_m1.
+      IF LE JUMP 0xbcc5de;                  // -> sv_m1.
       DM(9, I3) = R10;
-      JUMP 0xbcc5d3;                  // -> sv_m1.
+      JUMP 0xbcc5de;                  // -> sv_m1.
 .GLOBAL sv_mcold.;
 sv_mcold.:
       R11 = DM(11, I3);
@@ -644,7 +651,7 @@ sv_mcold.:
       DM(11, I3) = R11;
       R11 = DM(10, I3);
       COMP(R10, R11);
-      IF LE JUMP 0xbcc5d3;                  // -> sv_m1.
+      IF LE JUMP 0xbcc5de;                  // -> sv_m1.
       DM(10, I3) = R10;
 .GLOBAL sv_m1.;
 sv_m1.:
@@ -664,16 +671,16 @@ x_azero.:
 x_az1.:
       R9 = DM(0, I0);
       R9 = PASS R9;
-      IF NE JUMP 0xbcc5fd;                  // -> x_az2.
+      IF NE JUMP 0xbcc608;                  // -> x_az2.
       R9 = R11;
-      CALL 0xbcc60e;                  // -> x_apair.
+      CALL 0xbcc619;                  // -> x_apair.
       R10 = 0x0;
       R9 = 0x10;
 .GLOBAL x_az3.;
 x_az3.:
       DM(I2, M6) = R10;
       R9 = R9 - 1;
-      IF NE JUMP 0xbcc5f8;                  // -> x_az3.
+      IF NE JUMP 0xbcc603;                  // -> x_az3.
 .GLOBAL x_az2.;
 x_az2.:
       R9 = I0;
@@ -683,7 +690,7 @@ x_az2.:
       R11 = R11 + 1;
       R10 = 0x20;
       COMP(R11, R10);
-      IF LT JUMP 0xbcc5ea;                  // -> x_az1.
+      IF LT JUMP 0xbcc5f5;                  // -> x_az1.
       RTS;
 .GLOBAL x_apair.;
 x_apair.:
@@ -696,20 +703,20 @@ x_apair.:
 x_aop.:
       R9 = DM(0, I4);
       R9 = PASS R9;
-      IF EQ JUMP 0xbcc625;                  // -> x_ao1.
+      IF EQ JUMP 0xbcc630;                  // -> x_ao1.
       R9 = 0x4;
       RTS;
 .GLOBAL x_ao1.;
 x_ao1.:
       R9 = 0x4;
       COMP(R12, R9);
-      IF LT JUMP 0xbcc630;                  // -> x_ao2.
+      IF LT JUMP 0xbcc63b;                  // -> x_ao2.
       R9 = 0x12;
       RTS;
 .GLOBAL x_ao2.;
 x_ao2.:
       R9 = DM(-4, I3);
-      CALL 0xbcc60e;                  // -> x_apair.
+      CALL 0xbcc619;                  // -> x_apair.
       R9 = LSHIFT R12 BY 4;
       R10 = I2;
       R10 = R10 + R9;
@@ -728,7 +735,7 @@ x_areas.:
       DM(14, I3) = R9;
       R10 = 0x4;
       COMP(R9, R10);
-      IF GT JUMP 0xbcc75f;                  // -> x_abad.
+      IF GT JUMP 0xbcc76a;                  // -> x_abad.
       R10 = DM(4, I1);
       R11 = R10 + R10;
       R10 = R11 + R10;
@@ -749,16 +756,16 @@ x_areas.:
       DM(12, I3) = R9;
 .GLOBAL x_aj.;
 x_aj.:
-      CALL 0xbcc8d6;                  // -> x_aent.
+      CALL 0xbcc8e1;                  // -> x_aent.
       R10 = DM(14, I3);
       COMP(R9, R10);
-      IF LT JUMP 0xbcc68e;                  // -> x_aj1.
+      IF LT JUMP 0xbcc699;                  // -> x_aj1.
       R10 = 0x0;
       DM(0, I2) = R10;
       DM(1, I2) = R10;
       DM(2, I2) = R10;
       DM(3, I2) = R10;
-      JUMP 0xbcc748;                  // -> x_anext.
+      JUMP 0xbcc753;                  // -> x_anext.
 .GLOBAL x_aj1.;
 x_aj1.:
       R10 = DM(13, I3);
@@ -769,7 +776,7 @@ x_aj1.:
       R14 = DM(1, I0);
       R10 = 0xffff;
       R12 = R15 AND R10;
-      CALL 0xbcc764;                  // -> x_alog.
+      CALL 0xbcc76f;                  // -> x_alog.
       R10 = 0x1;
       R10 = LSHIFT R10 BY R11;
       R10 = R10 - 1;
@@ -778,14 +785,14 @@ x_aj1.:
       R14 = R14 AND R10;
       R10 = 0x100000;
       R10 = R15 AND R10;
-      IF EQ JUMP 0xbcc6b5;                  // -> x_aj2.
+      IF EQ JUMP 0xbcc6c0;                  // -> x_aj2.
       R14 = LSHIFT R14 BY 4;
 .GLOBAL x_aj2.;
 x_aj2.:
       R10 = LSHIFT R15 BY -28;
       R11 = 0x4;
       COMP(R10, R11);
-      IF NE JUMP 0xbcc6ce;                  // -> x_aj3.
+      IF NE JUMP 0xbcc6d9;                  // -> x_aj3.
       R13 = DM(15, I3);
       R10 = DM(1, I0);
       R11 = 0x3;
@@ -795,29 +802,29 @@ x_aj2.:
       R10 = R10 + R13;
       DM(15, I3) = R10;
       R14 = R14 + R13;
-      JUMP 0xbcc73e;                  // -> x_aset.
+      JUMP 0xbcc749;                  // -> x_aset.
 .GLOBAL x_aj3.;
 x_aj3.:
       R13 = DM(0, I2);
       R13 = PASS R13;
-      IF EQ JUMP 0xbcc75f;                  // -> x_abad.
-      CALL 0xbcc764;                  // -> x_alog.
+      IF EQ JUMP 0xbcc76a;                  // -> x_abad.
+      CALL 0xbcc76f;                  // -> x_alog.
       R10 = 0x1;
       R10 = LSHIFT R10 BY R11;
       R10 = R10 - 1;
       R10 = R13 AND R10;
-      IF NE JUMP 0xbcc75f;                  // -> x_abad.
+      IF NE JUMP 0xbcc76a;                  // -> x_abad.
       R14 = R14 + R13;
-      CALL 0xbcc76d;                  // -> x_inpool.
+      CALL 0xbcc778;                  // -> x_inpool.
       R9 = PASS R9;
-      IF NE JUMP 0xbcc75f;                  // -> x_abad.
+      IF NE JUMP 0xbcc76a;                  // -> x_abad.
       R9 = DM(-1, I3);
       COMP(R9, R14);
-      IF GE JUMP 0xbcc6f6;                  // -> x_ac1.
+      IF GE JUMP 0xbcc701;                  // -> x_ac1.
       R10 = DM(-32, I3);
       R9 = R9 + R10;
       COMP(R9, R13);
-      IF GT JUMP 0xbcc75f;                  // -> x_abad.
+      IF GT JUMP 0xbcc76a;                  // -> x_abad.
 .GLOBAL x_ac1.;
 x_ac1.:
       R9 = 0x8bfde000;
@@ -827,24 +834,24 @@ x_ac1.:
 x_as.:
       R9 = DM(0, I0);
       R9 = PASS R9;
-      IF EQ JUMP 0xbcc721;                  // -> x_asn.
+      IF EQ JUMP 0xbcc72c;                  // -> x_asn.
       R10 = DM(-4, I3);
       COMP(R11, R10);
-      IF EQ JUMP 0xbcc721;                  // -> x_asn.
+      IF EQ JUMP 0xbcc72c;                  // -> x_asn.
       R9 = DM(2, I0);
       COMP(R9, R14);
-      IF GE JUMP 0xbcc716;                  // -> x_asp.
+      IF GE JUMP 0xbcc721;                  // -> x_asp.
       R10 = DM(3, I0);
       R9 = R9 + R10;
       COMP(R9, R13);
-      IF GT JUMP 0xbcc75a;                  // -> x_aover.
+      IF GT JUMP 0xbcc765;                  // -> x_aover.
 .GLOBAL x_asp.;
 x_asp.:
       R9 = R11;
-      CALL 0xbcc60e;                  // -> x_apair.
-      CALL 0xbcc89b;                  // -> x_ovl.
+      CALL 0xbcc619;                  // -> x_apair.
+      CALL 0xbcc8a6;                  // -> x_ovl.
       R9 = PASS R9;
-      IF NE JUMP 0xbcc75a;                  // -> x_aover.
+      IF NE JUMP 0xbcc765;                  // -> x_aover.
 .GLOBAL x_asn.;
 x_asn.:
       R9 = I0;
@@ -854,15 +861,15 @@ x_asn.:
       R11 = R11 + 1;
       R10 = 0x20;
       COMP(R11, R10);
-      IF LT JUMP 0xbcc6fd;                  // -> x_as.
+      IF LT JUMP 0xbcc708;                  // -> x_as.
       R9 = DM(-4, I3);
-      CALL 0xbcc60e;                  // -> x_apair.
-      CALL 0xbcc89b;                  // -> x_ovl.
+      CALL 0xbcc619;                  // -> x_apair.
+      CALL 0xbcc8a6;                  // -> x_ovl.
       R9 = PASS R9;
-      IF NE JUMP 0xbcc75a;                  // -> x_aover.
+      IF NE JUMP 0xbcc765;                  // -> x_aover.
 .GLOBAL x_aok.;
 x_aok.:
-      CALL 0xbcc8d6;                  // -> x_aent.
+      CALL 0xbcc8e1;                  // -> x_aent.
 .GLOBAL x_aset.;
 x_aset.:
       DM(0, I2) = R13;
@@ -877,7 +884,7 @@ x_anext.:
       DM(12, I3) = R9;
       R10 = 0x4;
       COMP(R9, R10);
-      IF LT JUMP 0xbcc678;                  // -> x_aj.
+      IF LT JUMP 0xbcc683;                  // -> x_aj.
       R9 = 0x0;
       DM(12, I3) = R9;
       RTS;
@@ -901,27 +908,27 @@ x_inpool.:
       R10 = R10 + R10;
       R11 = 0x400000;
       R11 = R15 AND R11;
-      IF EQ JUMP 0xbcc77a;                  // -> x_ip0.
+      IF EQ JUMP 0xbcc785;                  // -> x_ip0.
       R10 = R10 + 1;
 .GLOBAL x_ip0.;
 x_ip0.:
       R11 = 0x1;
       R11 = LSHIFT R11 BY R10;
-      R10 = 0x20099220;
+      R10 = 0x20099418;
       I2 = R10;
       R10 = 0x8;
 .GLOBAL x_ipl.;
 x_ipl.:
       R9 = DM(I2, M6);
       R9 = R9 AND R11;
-      IF EQ JUMP 0xbcc797;                  // -> x_ips.
+      IF EQ JUMP 0xbcc7a2;                  // -> x_ips.
       R15 = DM(I2, M6);
       R9 = DM(I2, M6);
       COMP(R13, R15);
-      IF LT JUMP 0xbcc799;                  // -> x_ipn.
+      IF LT JUMP 0xbcc7a4;                  // -> x_ipn.
       COMP(R14, R9);
-      IF LE JUMP 0xbcc7a2;                  // -> x_ipok.
-      JUMP 0xbcc799;                  // -> x_ipn.
+      IF LE JUMP 0xbcc7ad;                  // -> x_ipok.
+      JUMP 0xbcc7a4;                  // -> x_ipn.
 .GLOBAL x_ips.;
 x_ips.:
       R9 = DM(I2, M6);
@@ -929,7 +936,7 @@ x_ips.:
 .GLOBAL x_ipn.;
 x_ipn.:
       R10 = R10 - 1;
-      IF NE JUMP 0xbcc785;                  // -> x_ipl.
+      IF NE JUMP 0xbcc790;                  // -> x_ipl.
       R9 = 0x1;
       RTS;
 .GLOBAL x_ipok.;
@@ -941,7 +948,7 @@ x_aclr.:
       R9 = DM(12, I3);
       R10 = DM(14, I3);
       COMP(R9, R10);
-      IF LT JUMP 0xbcc7ba;                  // -> x_acl1.
+      IF LT JUMP 0xbcc7c5;                  // -> x_acl1.
       R9 = 0x0;
       DM(12, I3) = R9;
       DM(-32, I3) = R9;
@@ -957,18 +964,18 @@ x_acl1.:
       R10 = LSHIFT R15 BY -28;
       R11 = 0x4;
       COMP(R10, R11);
-      IF EQ JUMP 0xbcc800;                  // -> x_acnx.
+      IF EQ JUMP 0xbcc80b;                  // -> x_acnx.
       R11 = 0x200000;
       R11 = R15 AND R11;
-      IF NE JUMP 0xbcc800;                  // -> x_acnx.
-      CALL 0xbcc8d6;                  // -> x_aent.
+      IF NE JUMP 0xbcc80b;                  // -> x_acnx.
+      CALL 0xbcc8e1;                  // -> x_aent.
       R13 = DM(0, I2);
       R14 = DM(1, I2);
       R14 = R14 - R13;
       R14 = LSHIFT R14 BY -2;
       R12 = DM(-32, I3);
       R11 = R14 - R12;
-      IF LE JUMP 0xbcc800;                  // -> x_acnx.
+      IF LE JUMP 0xbcc80b;                  // -> x_acnx.
       R10 = 0x200;
       R11 = MIN(R11, R10);
       R10 = LSHIFT R12 BY 2;
@@ -981,7 +988,7 @@ x_acl1.:
 x_acz.:
       DM(I0, M6) = R10;
       R11 = R11 - 1;
-      IF NE JUMP 0xbcc7f6;                  // -> x_acz.
+      IF NE JUMP 0xbcc801;                  // -> x_acz.
       R10 = 0x0;
       RTS;
 .GLOBAL x_acnx.;
@@ -1013,7 +1020,7 @@ x_drel.:
       COMP(R10, R11);
       IF GT JUMP 0xbcc27b;                  // -> x_no.
       R9 = DM(-4, I3);
-      CALL 0xbcc60e;                  // -> x_apair.
+      CALL 0xbcc619;                  // -> x_apair.
       R10 = LSHIFT R13 BY 4;
       R11 = I2;
       R11 = R11 + R10;
@@ -1047,12 +1054,12 @@ x_croom.:
 x_cr1.:
       R9 = DM(0, I0);
       R9 = PASS R9;
-      IF EQ JUMP 0xbcc87f;                  // -> x_crn.
+      IF EQ JUMP 0xbcc88a;                  // -> x_crn.
       R9 = R11;
-      CALL 0xbcc60e;                  // -> x_apair.
-      CALL 0xbcc89b;                  // -> x_ovl.
+      CALL 0xbcc619;                  // -> x_apair.
+      CALL 0xbcc8a6;                  // -> x_ovl.
       R9 = PASS R9;
-      IF NE JUMP 0xbcc892;                  // -> x_crov.
+      IF NE JUMP 0xbcc89d;                  // -> x_crov.
 .GLOBAL x_crn.;
 x_crn.:
       R9 = I0;
@@ -1062,9 +1069,9 @@ x_crn.:
       R11 = R11 + 1;
       R10 = 0x20;
       COMP(R11, R10);
-      IF LT JUMP 0xbcc86e;                  // -> x_cr1.
+      IF LT JUMP 0xbcc879;                  // -> x_cr1.
       R9 = 0x0;
-      JUMP 0xbcc894;                  // -> x_crx.
+      JUMP 0xbcc89f;                  // -> x_crx.
 .GLOBAL x_crov.;
 x_crov.:
       R9 = 0x9;
@@ -1081,26 +1088,26 @@ x_ovl.:
 x_ol.:
       R9 = DM(0, I2);
       R9 = PASS R9;
-      IF EQ JUMP 0xbcc8c8;                  // -> x_oln.
+      IF EQ JUMP 0xbcc8d3;                  // -> x_oln.
       COMP(R9, R13);
-      IF NE JUMP 0xbcc8b5;                  // -> x_olc.
+      IF NE JUMP 0xbcc8c0;                  // -> x_olc.
       R9 = PASS R12;
-      IF EQ JUMP 0xbcc8b3;                  // -> x_olk.
+      IF EQ JUMP 0xbcc8be;                  // -> x_olk.
       R9 = DM(2, I2);
       COMP(R9, R12);
-      IF EQ JUMP 0xbcc8c8;                  // -> x_oln.
+      IF EQ JUMP 0xbcc8d3;                  // -> x_oln.
 .GLOBAL x_olk.;
 x_olk.:
       R9 = DM(0, I2);
 .GLOBAL x_olc.;
 x_olc.:
       COMP(R9, R14);
-      IF GE JUMP 0xbcc8c8;                  // -> x_oln.
+      IF GE JUMP 0xbcc8d3;                  // -> x_oln.
       R9 = DM(1, I2);
       R9 = PASS R9;
-      IF EQ JUMP 0xbcc8c8;                  // -> x_oln.
+      IF EQ JUMP 0xbcc8d3;                  // -> x_oln.
       COMP(R9, R13);
-      IF LE JUMP 0xbcc8c8;                  // -> x_oln.
+      IF LE JUMP 0xbcc8d3;                  // -> x_oln.
       R9 = 0x1;
       RTS;
 .GLOBAL x_oln.;
@@ -1109,13 +1116,13 @@ x_oln.:
       R9 = R9 + R15;
       I2 = R9;
       R10 = R10 - 1;
-      IF NE JUMP 0xbcc89f;                  // -> x_ol.
+      IF NE JUMP 0xbcc8aa;                  // -> x_ol.
       R9 = 0x0;
       RTS;
 .GLOBAL x_aent.;
 x_aent.:
       R9 = DM(-4, I3);
-      CALL 0xbcc60e;                  // -> x_apair.
+      CALL 0xbcc619;                  // -> x_apair.
       R9 = DM(12, I3);
       R10 = LSHIFT R9 BY 4;
       R11 = I2;

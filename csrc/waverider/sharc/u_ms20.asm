@@ -6,9 +6,12 @@
 
 .GLOBAL wr_a2f_u_ms20_run.;
 wr_a2f_u_ms20_run.:
+      R0 = DM(0x2ddd38);
+      R0 = PASS R0;                     // two lanes at once (FILTER 2's)
+      IF NE JUMP 0x80c115;                   // -> wr_a2fms20_both_1.
       R0 = DM(0x2ddb34);                // cv
       R0 = PASS R0;
-      IF NE JUMP 0x80c04c;                   // -> wr_a2fms20_else_1.
+      IF NE JUMP 0x80c053;                   // -> wr_a2fms20_else_2.
       R0 = DM(0x2dda90);                // res
       R12 = 0x3c945beb;                 // 0.018110236153006554
       F0 = F0 * F12;
@@ -16,10 +19,10 @@ wr_a2f_u_ms20_run.:
       R15 = DM(0x2dda8c);               // ge
       R12 = 0x3f800000;                 // 1.0
       F15 = F12 + F15;
-      I12 = 0x80c01e;                        // return address - 1: wr_a2fms20_ret_2. - 1
-      JUMP 0x80c10e;                         // -> wr_a2fms20_sub_a2rc.
-.GLOBAL wr_a2fms20_ret_2.;
-wr_a2fms20_ret_2.:
+      I12 = 0x80c025;                        // return address - 1: wr_a2fms20_ret_3. - 1
+      JUMP 0x80c32e;                         // -> wr_a2fms20_sub_a2rc.
+.GLOBAL wr_a2fms20_ret_3.;
+wr_a2fms20_ret_3.:
       DM(0x2ddb28) = R15;               // t0
       R14 = DM(0x2dda8c);               // ge
       F14 = F14 * F15;
@@ -31,17 +34,17 @@ wr_a2fms20_ret_2.:
       F15 = F0 * F14;
       F15 = F15 * F13;
       F15 = F12 - F15;
-      I12 = 0x80c03e;                        // return address - 1: wr_a2fms20_ret_3. - 1
-      JUMP 0x80c10e;                         // -> wr_a2fms20_sub_a2rc.
-.GLOBAL wr_a2fms20_ret_3.;
-wr_a2fms20_ret_3.:
+      I12 = 0x80c045;                        // return address - 1: wr_a2fms20_ret_4. - 1
+      JUMP 0x80c32e;                         // -> wr_a2fms20_sub_a2rc.
+.GLOBAL wr_a2fms20_ret_4.;
+wr_a2fms20_ret_4.:
       DM(0x2ddb20) = R15;               // dn
       R0 = DM(0x2ddaac);                // k
       R14 = DM(0x2ddad8);               // G
       F14 = F14 * F0;
       DM(0x2ddb18) = R14;               // Gk
-.GLOBAL wr_a2fms20_else_1.;
-wr_a2fms20_else_1.:
+.GLOBAL wr_a2fms20_else_2.;
+wr_a2fms20_else_2.:
       R0 = DM(0x2dda94);                // mode
       R8 = 0x2ddce4;
       R2 = LSHIFT R0 BY 4;
@@ -61,8 +64,8 @@ wr_a2fms20_else_1.:
       R8 = 0x2ddb38;
       I1 = R8;
       R11 = 0x10;
-.GLOBAL wr_a2fms20_loop_4.;
-wr_a2fms20_loop_4.:
+.GLOBAL wr_a2fms20_loop_5.;
+wr_a2fms20_loop_5.:
       F9 = F2 * F5, F8 = DM(16, I2);
       F8 = F8 * F2, F0 = DM(0, I0);
       F8 = F1 - F8, F12 = DM(0, I1);
@@ -73,16 +76,16 @@ wr_a2fms20_loop_4.:
       F15 = F8 * F7;
       F15 = F15 - F9;
       COMP(F15, F12);
-      IF LE JUMP 0x80c097;                   // -> wr_a2fms20_else_5.
-      DM(0x2de0f8) = R12;
-.GLOBAL wr_a2fms20_else_5.;
-wr_a2fms20_else_5.:
-      F15 = MIN(F15, F12), F12 = DM(1, I1);
-      COMP(F15, F12);
-      IF GE JUMP 0x80c0a1;                   // -> wr_a2fms20_else_6.
+      IF LE JUMP 0x80c09e;                   // -> wr_a2fms20_else_6.
       DM(0x2de0f8) = R12;
 .GLOBAL wr_a2fms20_else_6.;
 wr_a2fms20_else_6.:
+      F15 = MIN(F15, F12), F12 = DM(1, I1);
+      COMP(F15, F12);
+      IF GE JUMP 0x80c0a8;                   // -> wr_a2fms20_else_7.
+      DM(0x2de0f8) = R12;
+.GLOBAL wr_a2fms20_else_7.;
+wr_a2fms20_else_7.:
       F15 = MAX(F15, F12), F12 = DM(2, I1);
       F13 = F15 * F15;
       F14 = F12 * F13, F12 = DM(3, I1);
@@ -131,12 +134,241 @@ wr_a2fms20_else_6.:
       F9 = MAX(F9, F12);
       DM(I0, M6) = F9;
       R11 = R11 - 1;
-      IF NE JUMP 0x80c07b;                   // -> wr_a2fms20_loop_4.
+      IF NE JUMP 0x80c082;                   // -> wr_a2fms20_loop_5.
       R0 = DM(0x2ddaa0);                // zp
       I2 = R0;
       DM(0, I2) = R1;
       DM(1, I2) = R2;
       DM(3, I2) = R3;
+      I12 = DM(0x2dddfc);
+      NOP;
+      JUMP (M14, I12);                  // back to half's caller (HALF_RET)
+.GLOBAL wr_a2fms20_both_1.;
+wr_a2fms20_both_1.:
+      R0 = DM(0x2ddd3c);
+      R1 = 0x60;
+      R0 = R0 - R1;
+      I1 = R0;                          // the frame
+      R0 = DM(0x2dddf0);
+      R8 = 0x2ddce4;
+      R2 = LSHIFT R0 BY 4;
+      R8 = R8 + R2;
+      I2 = R8;
+      R0 = DM(0, I2);
+      DM(-10, I1) = R0;
+      R0 = DM(1, I2);
+      DM(-8, I1) = R0;
+      R0 = DM(2, I2);
+      DM(-6, I1) = R0;
+      R0 = DM(3, I2);
+      DM(-4, I1) = R0;
+      R0 = DM(0x2dddf4);
+      R8 = 0x2ddce4;
+      R2 = LSHIFT R0 BY 4;
+      R8 = R8 + R2;
+      I2 = R8;
+      R0 = DM(0, I2);
+      DM(-9, I1) = R0;
+      R0 = DM(1, I2);
+      DM(-7, I1) = R0;
+      R0 = DM(2, I2);
+      DM(-5, I1) = R0;
+      R0 = DM(3, I2);
+      DM(-3, I1) = R0;
+      R0 = DM(0x2ddd60);
+      I2 = R0;
+      R0 = DM(0, I2);
+      DM(-2, I1) = R0;
+      R0 = DM(1, I2);
+      DM(0, I1) = R0;
+      R0 = DM(3, I2);
+      DM(4, I1) = R0;
+      R0 = DM(0x2ddd64);
+      I2 = R0;
+      R0 = DM(0, I2);
+      DM(-1, I1) = R0;
+      R0 = DM(1, I2);
+      DM(1, I1) = R0;
+      R0 = DM(3, I2);
+      DM(5, I1) = R0;
+      BIT SET MODE1 0x200000;
+      NOP;
+      R0 = 0x40400000;                  // k3
+      DM(-24, I1) = R0;
+      R0 = 0xc0400000;                  // km3
+      DM(-22, I1) = R0;
+      R0 = 0x41100000;                  // k9
+      DM(-20, I1) = R0;
+      R0 = 0x41d80000;                  // k27
+      DM(-18, I1) = R0;
+      R0 = 0x7ef311c7;                  // kmag
+      DM(-16, I1) = R0;
+      R0 = 0x42000000;                  // kout
+      DM(-14, I1) = R0;
+      R0 = 0xc2000000;                  // koutn
+      DM(-12, I1) = R0;
+      BIT CLR MODE1 0x200000;
+      NOP;
+      M4 = 0x2;
+.GLOBAL wr_a2fms20_ml_8.;
+wr_a2fms20_ml_8.:
+      R0 = DM(0x2ddd3c);
+      I0 = R0;
+      R1 = 0x80;
+      R0 = R0 + R1;
+      DM(0x2ddd3c) = R0;
+      BIT SET MODE1 0x200000;
+      NOP;
+      R0 = DM(0x2ddd50);
+      R1 = DM(0x2ddd58);
+      DM(0x2ddd48) = R0;
+      DM(0x2ddd50) = R1;
+      R0 = DM(0x2ddd40);                // res
+      R12 = 0x3c945beb;                 // 0.018110236153006554
+      F0 = F0 * F12;
+      DM(0x2ddd68) = R0;                // k
+      R15 = DM(0x2ddd48);               // ge
+      R12 = 0x3f800000;                 // 1.0
+      F15 = F12 + F15;
+      I12 = 0x80c1d6;                        // return address - 1: wr_a2fms20_ret_9. - 1
+      JUMP 0x80c32e;                         // -> wr_a2fms20_sub_a2rc.
+.GLOBAL wr_a2fms20_ret_9.;
+wr_a2fms20_ret_9.:
+      DM(0x2ddd78) = R15;               // t0
+      R14 = DM(0x2ddd48);               // ge
+      F14 = F14 * F15;
+      DM(0x2ddd70) = R14;               // G
+      R12 = 0x3f800000;                 // 1.0
+      F13 = F12 - F14;
+      DM(0x2ddd80) = R13;               // omG
+      R0 = DM(0x2ddd68);                // k
+      F15 = F0 * F14;
+      F15 = F15 * F13;
+      F15 = F12 - F15;
+      I12 = 0x80c1f6;                        // return address - 1: wr_a2fms20_ret_10. - 1
+      JUMP 0x80c32e;                         // -> wr_a2fms20_sub_a2rc.
+.GLOBAL wr_a2fms20_ret_10.;
+wr_a2fms20_ret_10.:
+      DM(0x2ddd88) = R15;               // dn
+      R0 = DM(0x2ddd68);                // k
+      R14 = DM(0x2ddd70);               // G
+      F14 = F14 * F0;
+      DM(0x2ddd90) = R14;               // Gk
+      BIT CLR MODE1 0x200000;
+      NOP;
+      I2 = 0x2ddd68;
+      R0 = I1;
+      R1 = 0xffffffd8;
+      R0 = R0 + R1;
+      I3 = R0;
+      BIT SET MODE1 0x200000;
+      NOP;
+      R1 = DM(-2, I1);
+      R2 = DM(0, I1);
+      R3 = DM(4, I1);
+      R4 = DM(0x2ddd70);                // G
+      R5 = DM(0x2ddd78);                // t0
+      R6 = DM(0x2ddd68);                // k
+      R10 = 0x10;
+      R11 = 0x0;                        // a lane's last clip
+      LCNTR = R10, DO wr_a2fms20_hwend_11. UNTIL LCE;
+      F9 = F2 * F5, F8 = DM(10, I2);
+      F8 = F8 * F2, F0 = DM(0, I0);
+      F8 = F1 - F8, F12 = DM(-24, I1);
+      F7 = F4 * F0;
+      F8 = F8 * F5;
+      F7 = F7 + F8, F8 = DM(8, I2);
+      F7 = F7 * F8, F8 = DM(6, I2);
+      F15 = F8 * F7;
+      F15 = F15 - F9;
+      COMP(F15, F12);
+      IF GT F11 = PASS F12;
+      F15 = MIN(F15, F12), F12 = DM(-22, I1);
+      COMP(F15, F12);
+      IF LT F11 = PASS F12;
+      F15 = MAX(F15, F12), F12 = DM(-20, I1);
+      F13 = F15 * F15;
+      F14 = F12 * F13, F12 = DM(-18, I1);
+      F14 = F12 + F14;
+      F13 = F12 + F13, F12 = DM(-16, I1);
+      F13 = F15 * F13;
+      R15 = R12 - R14;
+      F12 = F14 * F15;
+      F12 = F15 * F12;
+      F15 = F15 + F15;
+      F15 = F15 - F12;
+      F12 = F14 * F15;
+      F12 = F15 * F12;
+      F15 = F15 + F15;
+      F15 = F15 - F12;
+      F12 = F14 * F15;
+      F12 = F15 * F12;
+      F15 = F15 + F15;
+      F15 = F15 - F12, F12 = DM(-14, I1);
+      F15 = F13 * F15;
+      F15 = F6 * F15;
+      F7 = F0 + F15;
+      F8 = F4 * F7;
+      F10 = F1 * F5;
+      F8 = F8 + F10;
+      F10 = F4 * F8;
+      F10 = F10 + F9, F9 = DM(0, I3);
+      F13 = F8 + F8;
+      F1 = F13 - F1;
+      F13 = F10 + F10;
+      F2 = F13 - F2;
+      F13 = F10 - F3;
+      F13 = F13 * F4;
+      F8 = F8 - F10;
+      F14 = F13 + F3;
+      F8 = F8 + F8;
+      F3 = F14 + F13, F13 = DM(2, I3);
+      F9 = F9 * F7;
+      F13 = F13 * F8;
+      F9 = F9 - F13, F13 = DM(4, I3);
+      F13 = F13 * F10;
+      F9 = F9 - F13, F13 = DM(6, I3);
+      F13 = F13 * F14;
+      F9 = F9 + F13;
+      F9 = MIN(F9, F12), F12 = DM(-12, I1);
+      F9 = MAX(F9, F12);
+.GLOBAL wr_a2fms20_hwend_11.;
+wr_a2fms20_hwend_11.:
+      DM(I0, M4) = F9;
+      DM(-2, I1) = R1;
+      DM(0, I1) = R2;
+      DM(4, I1) = R3;
+      BIT CLR MODE1 0x200000;
+      NOP;
+      R0 = S11;
+      R0 = PASS R0;
+      IF EQ R0 = PASS R11;
+      R0 = PASS R0;
+      IF EQ JUMP 0x80c2fa;                   // -> wr_a2fms20_else_12.
+      DM(0x2de0f8) = R0;
+.GLOBAL wr_a2fms20_else_12.;
+wr_a2fms20_else_12.:
+      R0 = DM(0x2ddd38);
+      R12 = 0x1;
+      R0 = R0 - R12;
+      DM(0x2ddd38) = R0;
+      IF NE JUMP 0x80c1a4;                   // -> wr_a2fms20_ml_8.
+      R0 = DM(0x2ddd60);
+      I2 = R0;
+      R0 = DM(-2, I1);
+      DM(0, I2) = R0;
+      R0 = DM(0, I1);
+      DM(1, I2) = R0;
+      R0 = DM(4, I1);
+      DM(3, I2) = R0;
+      R0 = DM(0x2ddd64);
+      I2 = R0;
+      R0 = DM(-1, I1);
+      DM(0, I2) = R0;
+      R0 = DM(1, I1);
+      DM(1, I2) = R0;
+      R0 = DM(5, I1);
+      DM(3, I2) = R0;
       I12 = DM(0x2dddfc);
       NOP;
       JUMP (M14, I12);                  // back to half's caller (HALF_RET)

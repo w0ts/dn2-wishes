@@ -378,8 +378,8 @@ def _install(p: Prog, L: C.Layout) -> None:
     p.loop(L.W["n5"], S_INC, lambda: p.stpost(5, 6))
     for g in range(4):
         p.iconst(0, PH0 * g)
-        _sv(p, E_PH + g, 0)
-        _sv(p, EAR + E_PH + g, 0)
+        _sv(p, _e(E_PH + g), 0)
+        _sv(p, _e(E_PH + g, 1), 0)
         p.iconst(0, DPH0 * g)
         _sv(p, S_DPH + g, 0)
         _ld(p, 1, D_FQ + g)
@@ -426,6 +426,9 @@ def _beat(p: Prog, L: C.Layout) -> None:
     def turned_on():                             # (E_ST too: the half rewrites it)
         _base(p, L, 2, 0)
         p.seti(1, 2)
+        if EAR_PAIR:                             # (word 2k to 2k + 1)
+            p.loop(L.W["n5"], E_Y, lambda: (p.ldpost(2, 1), p.stpost(1, 2)))
+            return
         _base(p, L, 2, EAR)
         p.seti(5, 2)
         p.loop(L.W["n5"], E_Y, lambda: (p.ldpost(2, 1), p.stpost(5, 2)))
@@ -459,6 +462,15 @@ def pitch(p: Prog, L: C.Layout) -> None:
     p.ifz(0, "EQ", lambda: _install(p, L))
 
 
+def _sh(p: Prog, k: int, s: int) -> None:
+    """the ear's coefficient K = Fs: its slot word, or EAR_PAIR both words of its pair (I0: _half_i0 first)"""
+    if EAR_PAIR:
+        p.sti(_po(k), 0, s)
+        p.sti(_po(k) + 1, 0, s)
+    else:
+        _sv(p, k, s)
+
+
 def _half_ctl(p: Prog) -> None:
     """The controls' followers a half on; the half's coefficients from their means."""
     for k in range(5):
@@ -480,21 +492,21 @@ def _half_ctl(p: Prog) -> None:
     p.fop(3, 5, "-", 12)
     p.fconst(12, 0.0)
     p.fop(3, 3, "MAX", 12)                       # k3 = max(t - 1, 0)
-    _sv(p, D_C1, 4)
+    _sh(p, D_C1, 4)
     p.fop(1, 1, "*", 4)
-    _sv(p, D_CA0, 1)
-    _sv(p, D_CA2, 1)
+    _sh(p, D_CA0, 1)
+    _sh(p, D_CA2, 1)
     p.fop(3, 3, "*", 4)
-    _sv(p, D_CB0, 3)
+    _sh(p, D_CB0, 3)
     p.fop(2, 2, "*", 4)
-    _sv(p, D_CB2, 2)
+    _sh(p, D_CB2, 2)
     _k(p, 6, 6, "*", 0.5)                        # CHAR: y (1 + h - h y^2), h = chr / 2
-    _sv(p, D_H, 6)
+    _sh(p, D_H, 6)
     _k(p, 6, 6, "+", 1.0)
-    _sv(p, D_H1, 6)
+    _sh(p, D_H1, 6)
     _k(p, 8, 8, "*", 30236.0 / 32768.0)          # TONE's one-pole: (128 + tone x 30236) / 2^15
     _k(p, 8, 8, "+", 128.0 / 32768.0)
-    _sv(p, D_G1, 8)
+    _sh(p, D_G1, 8)
 
 
 def _half_steps(p: Prog, L: C.Layout) -> None:
@@ -508,6 +520,9 @@ def _half_steps(p: Prog, L: C.Layout) -> None:
     _k(p, 7, 7, "*", 1.0 / 256.0)
     _base(p, L, 0, 0)
     p.seti(1, 0)
+    if EAR_PAIR:                                 # I2: generator g's E_ST words, the left ear's and the right's
+        _base(p, L, 0, _e(E_ST))
+        p.seti(2, 0)
 
     def gen():                                   # I1: generator g's words
         p.ldi(1, S_INC, 1)
@@ -539,10 +554,16 @@ def _half_steps(p: Prog, L: C.Layout) -> None:
         _k(p, 1, 1, "*", 2.0 ** 32)
         p.trunc(1, 1)
         p.iop(2, 1, "-", 9)
-        p.sti(E_ST, 1, 2)
+        if EAR_PAIR:
+            p.stpost(2, 2)
+        else:
+            p.sti(E_ST, 1, 2)
         p.ipass(13, 9)
         p.iop(2, 13, "+", 1)
-        p.sti(EAR + E_ST, 1, 2)
+        if EAR_PAIR:
+            p.stpost(2, 2)
+        else:
+            p.sti(EAR + E_ST, 1, 2)
         p.ldi(2, K_DR, 1)                        # 16 x trunc(rate (8 + g) / 8)
         p.fop(2, 2, "*", 10)
         p.trunc(2, 2)
@@ -563,10 +584,43 @@ EAR_SCHED = True                                 # (perf, 2026-11-12) _ear_sched
 I0_AT = 75                                       # I0 = the slot's word I0_AT while a half runs (_half_i0)
 T_O = 86                                         # the four generators' outputs until they become E_PREV
 K_ONE, K_Q0 = 90, 91                             # 1.0 and SIN_Q[0] (_half_i0)
+# 2026-12-25 (dual-data, after the RIFT session's dnfw.rift.dual): BEAT on runs both ears in one dual-data pass, PEx the
+# left and PEy the right (dnfw.perc.dsl simd), each lane the scalar ear's operations, so bit for bit its result. An ear's
+# word k is then slot word 2k + ear (PEy reads the next word); what both ears read (the half's coefficients, the
+# constants: a SIMD region loads none) is in pairs, and each ear's T_O its own word of a pair, in the render scratch's IN
+# words (dnfw.mnm.core Layout.IN: the Monomachine types' decimator input, free between voices; DRONE renders at I4), I0
+# at PR_I0 words into them while a half runs. False: the code as it was. BEAT off runs the same pass (PEy unused): no routine.
+EAR_PAIR = True
+CONSTS = ((K_ONE, 1.0), (K_Q0, SIN_Q[0]), ("zero", 0.0), ("m31", -31), ("q1", SIN_Q[1]), ("q2", SIN_Q[2]),
+          ("q3", SIN_Q[3]), ("quarter", 0.25), ("dc", 1.0 - 2.0 ** -9), ("up", 2.0 ** -16), ("down", -(2.0 ** -16)))
+PAIRED = (D_CA0, D_CB0, D_C1, D_CA2, D_CB2, D_H, D_H1, D_G1, *(k for k, _x in CONSTS), *(("o", g) for g in range(4)))
+PR_I0 = 32                                       # I0 = IN + PR_I0 words: the pairs' words within -32..31
 
 
-def _half_i0(p: Prog) -> None:
-    """I0 = the slot's word I0_AT (D_CA0 .. D_G1 and T_O within its -32..31); K_ONE, K_Q0. Clobbers R8, R9."""
+def _e(k: int, ear: int = 0) -> int:
+    """an ear's word K: its slot word"""
+    return 2 * k + ear if EAR_PAIR else EAR * ear + k
+
+
+def _po(name) -> int:
+    """EAR_PAIR: the word (through I0) of PAIRED's NAME; PEy's is the next one"""
+    return 2 * PAIRED.index(name) - PR_I0
+
+
+def _half_i0(p: Prog, L: C.Layout) -> None:
+    """I0 = the slot's word I0_AT (D_CA0 .. D_G1 and T_O within its -32..31); K_ONE, K_Q0. Clobbers R8, R9.
+    EAR_PAIR: I0 = the pairs (IN + PR_I0 words), the constants in both words of theirs."""
+    if EAR_PAIR:
+        p.iconst(8, L.IN + 4 * PR_I0)
+        p.seti(0, 8, "I0 = DRONE's pairs (the render scratch's IN)")
+        for k, x in CONSTS:
+            if isinstance(x, int):
+                p.iconst(8, x)
+            else:
+                p.fconst(8, x)
+            p.sti(_po(k), 0, 8)
+            p.sti(_po(k) + 1, 0, 8)
+        return
     p.geti(8, 3)
     p.iconst(9, p.ioff(3, 4 * (C.K.S0 + I0_AT)))
     p.iop(8, 8, "+", 9)
@@ -581,31 +635,44 @@ def _ear_sched(p: Prog) -> None:
     (dnfw.mnm.sched): the generators in two register sets, so one's loads and integer steps ride on the other's
     computes; the slot's words through I0 (_half_i0), the sine's first coefficient and 1.0 from slot words too
     (K_ONE, K_Q0), each generator's output in T_O until all four have read the previous ones; its phase step
-    moved up (it reads nothing the sine writes)."""
+    moved up (it reads nothing the sine writes). EAR_PAIR: the ear's words 2k, the shared ones and the constants from
+    their pairs (_po), so the same text runs both ears in a dual-data region."""
     from ...mnm.sched import Sched
     s = Sched()
-    o = lambda k: k - I0_AT                      # noqa: E731
-    s.const(7, 0.0)
-    s.const(12, SIN_Q[1])
-    s.const(13, SIN_Q[2])
-    s.const(14, SIN_Q[3])
-    s.raw(lambda q: q.iconst(9, -31), (), (9,))
+    if EAR_PAIR:
+        o, w2 = _po, (lambda k: 2 * k)
+
+        def cst(d: int, name, _x) -> None:
+            s.ld(d, _po(name), 0)
+    else:
+        o, w2 = (lambda k: k - I0_AT), (lambda k: k)
+
+        def cst(d: int, _name, x) -> None:
+            if isinstance(x, int):
+                s.raw(lambda q: q.iconst(d, x), (), (d,))
+            else:
+                s.const(d, x)
+    cst(7, "zero", 0.0)
+    cst(12, "q1", SIN_Q[1])
+    cst(13, "q2", SIN_Q[2])
+    cst(14, "q3", SIN_Q[3])
+    cst(9, "m31", -31)
     for g, srcs in SRC:
         a, b, c, d, ph = (0, 1, 2, 3, 8) if g % 2 == 0 else (4, 5, 6, 10, 11)
         for j, (src, w) in enumerate(srcs):
             x, k = (a, b) if j == 0 else (c, d)
-            s.ld(x, E_PREV + src, 1)
+            s.ld(x, w2(E_PREV + src), 1)
             s.ld(k, o(w), 0)
             s.mul(x, x, k)
         if len(srcs) > 1:
             s.add(a, a, c)
         s.raw(lambda q, a=a: q.trunc(a, a), (a,), (a,))
-        s.ld(ph, E_PH + g, 1)
+        s.ld(ph, w2(E_PH + g), 1)
         s.raw(lambda q, a=a, ph=ph: q.iop(a, ph, "+", a), (ph, a), (a,))
         s.raw(lambda q, a=a: q.float_(a, a, 9), (a, 9), (a,))     # s = 2 x phase, -1..1
-        s.ld(b, E_ST + g, 1)
+        s.ld(b, w2(E_ST + g), 1)
         s.raw(lambda q, b=b, ph=ph: q.iop(ph, ph, "+", b), (ph, b), (ph,))
-        s.st(E_PH + g, 1, ph)
+        s.st(w2(E_PH + g), 1, ph)
         s.mul(b, a, a)                           # sin(pi s) = s (1 - s^2) Q(s^2)
         s.ld(d, o(K_ONE), 0)
         s.sub(d, d, b)
@@ -624,36 +691,36 @@ def _ear_sched(p: Prog) -> None:
         s.ld(a, o(D_H1), 0)
         s.sub(a, a, b)
         s.mul(a, c, a)
-        s.st(o(T_O + g), 0, a)
+        s.st(o(("o", g)) if EAR_PAIR else o(T_O + g), 0, a)
         s.add(7, 7, a)
     for g in range(4):
-        s.ld(2 + (g & 1), o(T_O + g), 0)
-        s.st(E_PREV + g, 1, 2 + (g & 1))
-    s.const(12, 0.25)
+        s.ld(2 + (g & 1), o(("o", g)) if EAR_PAIR else o(T_O + g), 0)
+        s.st(w2(E_PREV + g), 1, 2 + (g & 1))
+    cst(12, "quarter", 0.25)
     s.mul(7, 7, 12)                              # the mean
-    s.ld(0, E_DCI, 1)                            # the DC block: x - x1 + y1 (1 - 2^-9)
-    s.st(E_DCI, 1, 7)
+    s.ld(0, w2(E_DCI), 1)                            # the DC block: x - x1 + y1 (1 - 2^-9)
+    s.st(w2(E_DCI), 1, 7)
     s.sub(1, 7, 0)
-    s.ld(2, E_DCO, 1)
-    s.const(13, 1.0 - 2.0 ** -9)
+    s.ld(2, w2(E_DCO), 1)
+    cst(13, "dc", 1.0 - 2.0 ** -9)
     s.mul(2, 2, 13)
     s.add(1, 1, 2)
-    s.const(14, 2.0 ** -16)
+    cst(14, "up", 2.0 ** -16)
     s.add(1, 1, 14)                              # Optimist's floored dco >> 9: +1/2 LSB a sample
-    s.st(E_DCO, 1, 1)
-    s.ld(0, E_LOW, 1)                            # TONE's one-pole
+    s.st(w2(E_DCO), 1, 1)
+    s.ld(0, w2(E_LOW), 1)                            # TONE's one-pole
     s.sub(1, 1, 0)
     s.ld(2, o(D_G1), 0)
     s.mul(1, 1, 2)
     s.add(0, 0, 1)
-    s.const(15, -(2.0 ** -16))
+    cst(15, "down", -(2.0 ** -16))
     s.add(0, 0, 15)                              # its floored product: -1/2 LSB a sample
-    s.st(E_LOW, 1, 0)
+    s.st(w2(E_LOW), 1, 0)
     s.emit(p)
     # 2026-11-21 (the User: "just make it quieter! not a limiter... a synth in its normal settings must not clip"):
     # Optimist's soft knee (16000/32768, a protection for its Q15 output) is gone; the ear's output is the low-pass's,
     # linear, and DRONE's level (perc.program LEVEL_DB) keeps its loudest setting clear of the outputs' full scale
-    p.sti(E_Y, 1, 0)
+    p.sti(w2(E_Y), 1, 0)
 
 
 def _ear_body(p: Prog) -> None:
@@ -724,24 +791,51 @@ def _ear(p: Prog, word: int) -> None:
     p.call("drone_ear", lambda: _ear_body(p))
 
 
+def _pair(p: Prog) -> None:
+    """EAR_PAIR: both ears, one sample, at once (PEx the left's words at I1, PEy the right's, the next word each): one
+    copy (drone_pair), which BEAT OFF calls too (PEy's ear then unused)"""
+    p.call("drone_pair", lambda: p.simd(lambda: _ear_sched(p)))
+
+
+def _mid_side(p: Prog) -> None:
+    """F6 the left ear's sample, F0 the right's: mid at I4, side at I5, |mid| into D_ABS"""
+    p.fop(1, 6, "+", 0)                          # mid
+    p.fop(2, 6, "-", 0)                          # side
+    p.stpost(4, 1)
+    p.stpost(5, 2)
+    p.fconst(12, 0.0)
+    p.fop(2, 12, "-", 1)
+    p.fop(1, 1, "MAX", 2)
+    _ld(p, 2, D_ABS)
+    p.fop(2, 2, "+", 1)
+    _sv(p, D_ABS, 2)
+
+
 def half(p: Prog, L: C.Layout) -> None:
     """16 samples at I4 (and, BEAT on, 16 side samples)."""
+    assert EAR_SCHED or not EAR_PAIR, "EAR_PAIR is _ear_sched's"
     if EAR_SCHED:
-        _half_i0(p)
+        _half_i0(p, L)
     _half_ctl(p)
     _half_steps(p, L)
     _base(p, L, 0, 0)
     _sv(p, T_E0, 0)
-    _base(p, L, 0, EAR)
+    _base(p, L, 0, _e(0, 1))
     _sv(p, T_E1, 0)
     _ld(p, 0, S_BI)
 
     def mono():
         def one():
-            _ear(p, T_E0)
-            p.ldi(0, E_Y, 1)
+            if EAR_PAIR:                         # (the pair pass too: PEy's ear unused)
+                _pair(p)
+            else:
+                _ear(p, T_E0)
+            p.ldi(0, _e(E_Y), 1)
             p.fop(0, 0, "+", 0)
             p.stpost(4, 0)
+        if EAR_PAIR:
+            _ld(p, 0, T_E0)
+            p.seti(1, 0)
         p.loop(L.W["n4"], 16, one)
 
     def beat():
@@ -754,24 +848,26 @@ def half(p: Prog, L: C.Layout) -> None:
         p.fconst(0, 0.0)
         _sv(p, D_ABS, 0)
 
+        def two_pair():                          # both ears at once (I1: the left's words)
+            _pair(p)
+            p.ldi(6, 2 * E_Y, 1)
+            p.ldi(0, 2 * E_Y + 1, 1)
+            _mid_side(p)
+
         def two():
             _ear(p, T_E0)
-            p.ldi(0, E_Y, 1)
+            p.ldi(0, _e(E_Y), 1)
             p.st(L.W["tmp2"], 0)
             _ear(p, T_E1)
-            p.ldi(0, E_Y, 1)
+            p.ldi(0, _e(E_Y), 1)
             p.ld(6, L.W["tmp2"])
-            p.fop(1, 6, "+", 0)                  # mid
-            p.fop(2, 6, "-", 0)                  # side
-            p.stpost(4, 1)
-            p.stpost(5, 2)
-            p.fconst(12, 0.0)
-            p.fop(2, 12, "-", 1)
-            p.fop(1, 1, "MAX", 2)
-            _ld(p, 2, D_ABS)
-            p.fop(2, 2, "+", 1)
-            _sv(p, D_ABS, 2)
-        p.loop(L.W["n4"], 16, two)
+            _mid_side(p)
+        if EAR_PAIR:
+            _ld(p, 0, T_E0)
+            p.seti(1, 0)
+            p.loop(L.W["n4"], 16, two_pair)
+        else:
+            p.loop(L.W["n4"], 16, two)
         _side_base(p, L, 0)
         p.seti(5, 0)
         p.ldi(1, 32, 5)

@@ -15,6 +15,8 @@ A module passes when all four hold:
    frame holds each knob's record word, digikit's code gets the word the shim makes of it (pack.fix_of: a list scaled,
    a narrower range clamped); the unit's constants area (its data words) poked as the lamp's loader leaves it; both
    codes get the same sums from asm.short_adds (bytes digikit's runner decodes as selas wrote them, lampise.md 7).
+   (2.1) The unit's voice is NaN in every word before its first note; the cases include 130 and 200 blocks (PLUCK's line,
+   a retrigger with the pitch falling) and a 16-voice run (16 notes in one block, each voice against its own state).
 Prints PASS or FAIL a step; exit 0 when every module passes. A JSON report: out/lampise/<module>.json.
 """
 from __future__ import annotations
@@ -45,6 +47,8 @@ STUB_SW = 0x190000                          # an RTS both return to: the runner 
 # (2026-12-20: 64 KB a code span, TERRAIN's code is about 40 KB; 16 KB before)
 DM_FROM, DM_TO = 0x280000, 0x3A0000         # L1's DM byte addresses (sharc_waverider_render expect_1c0790)
 SLOTS = (0, 5)
+VOICES = 16                                 # (2.1) the 16-voice run: every slot's voice in area 0, and digikit's 16 states
+POISON = 0x7FC0DEAD                         # (2.1) a NaN in every word of a voice before its first note: what is read unwritten shows
 
 
 @dataclasses.dataclass(frozen=True)
@@ -98,13 +102,21 @@ class Spots:
         return (self.unit_out + 0x800 + 0xFFF) & ~0xFFF
 
     @property
+    def ref_room(self) -> int:
+        return -(-self.state_bytes // 0x100) << 8
+
+    def ref16(self, k: int) -> int:
+        """digikit's state of voice K in the 16-voice run, after area 0's 16 voices"""
+        return self.area0 + VOICES * self.stride + k * self.ref_room
+
+    @property
     def end(self) -> int:
-        return self.area0 + (max(SLOTS) + 1) * self.stride
+        return self.ref16(VOICES)
 
 
 def spots(dk, base_memory, m: DK.Module) -> Spots:
     """the first DM span from DM_FROM (4 KB steps) the 1.11 stream loads nothing into, big enough for M's run"""
-    L = A.Layout(m.desc["state_bytes"], m.desc["state_clear_bytes"], len(m.params))
+    L = A.layout(m)
     for base in range(DM_FROM, DM_TO, 0x1000):
         s = Spots(base, m.desc["state_bytes"], L.stride, len(m.data))
         if s.end > DM_TO:
@@ -113,6 +125,7 @@ def spots(dk, base_memory, m: DK.Module) -> Spots:
             return s
     raise SystemExit(f"no free DM span for {m.id}'s run")
 BLOCKS = 24
+LONG = 130                                  # (2.1) a note's first 130 blocks: PLUCK's line is first read some 128 blocks on
 REGS = {"M5": 0, "M6": 1, "M7": 0xFFFFFFFF, "M13": 0, "M14": 1, "M15": 0xFFFFFFFF,
         **{f"L{k}": 0 for k in range(6)}, **{f"L{k}": 0 for k in range(8, 16)}}
 
@@ -239,7 +252,17 @@ def cases(m: DK.Module) -> list[dict]:
         {"name": "all knobs up, retrigger at 9 and 17", "knobs": [[127] * n] * BLOCKS, "notes": {0, 9, 17},
          "note": 72, "fine": 0x80, "vel": 1},
         {"name": "low note, knobs zero", "knobs": [[0] * n] * BLOCKS, "notes": {0, 3}, "note": 0, "fine": 0, "vel": 64},
+        # (2.1) the dearest block of a note's first LONG blocks, and a retrigger on a string that has filled its line, the
+        # pitch then falling to note 0 (PLUCK reads further back than the new note wrote: lampise.lazy's case)
+        {"name": f"defaults, {LONG} blocks", "knobs": [dflt] * LONG, "notes": {0}, "note": 60, "fine": 0, "vel": 100},
+        {"name": "retrigger a sounding string, the pitch falling", "knobs": [dflt] * (LONG + 70), "notes": {0, LONG},
+         "note": [24] * LONG + [96, 96] + [max(0, 90 - 6 * k) for k in range(68)], "fine": 0, "vel": 127},
     ]
+
+
+def note_at(case: dict, b: int) -> int:
+    """the case's note at block B (one note, or one a block)"""
+    return case["note"][b] if isinstance(case["note"], list) else case["note"]
 
 
 class Run:
@@ -296,12 +319,14 @@ def frame_words(case, b: int, t: int, slots_of, sp: Spots, m: DK.Module | None =
     for k, slot in enumerate(slots_of):
         v = case["knobs"][b][k]
         half(A.RECORDS_OFFSET + 2 * slot + A.FRAME_STRIDE * t, slot_word(m, v, slot) if m else v << 8)
-    half(A.NOTE_OFFSET + 2 * t, case["note"] << 8 | case["fine"])
+    half(A.NOTE_OFFSET + 2 * t, note_at(case, b) << 8 | case["fine"])
     half(A.VEL_OFFSET + 2 * t, case["vel"] << 8)
-    w[A.TRIG_WORD] = (1 << 16 + t) if b in case["notes"] else 0
+    w[A.TRIG_WORD] = w.get(A.TRIG_WORD, 0) & 0xFFFF | ((1 << 16 + t) if b in case["notes"] else 0)   # (its low half: slot 15's note)
     w[A.WALK.T_WORD] = t
     w[A.WALK.RET_WORD] = STUB_SW - 1
     w[A.WALK.FRESH_WORD] = int(b == 0)
+    if b == 0:                                  # (2.1) the voice's words as a machine before it left them: NaN
+        w.update({sp.area0 + t * sp.stride + 4 * k: POISON for k in range(sp.stride // 4)})
     w[A.BUFFERS + 4 * t] = sp.unit_out + 128 * t
     if b == 0:                                  # the lamp's load: area 1 zero (its flag: not set up yet), area 2 its values
         w.update({sp.area1 + 4 * k: 0 for k in range(len(case["data"]) + 1)})
@@ -321,12 +346,12 @@ def run(m: DK.Module, dk, ref_src: str, ref_offs: list[int], memory, sp: Spots) 
         for t in SLOTS:
             ref, ours = Run(dk, memory, at[m.render]), Run(dk, memory, UNIT_SW)
             blk, bad, peak, ref_block = 0, [], 0.0, []
-            for b in range(BLOCKS):
+            for b in range(len(case["knobs"])):
                 done = len(ref.instructions)
                 ours.call(UNIT_SW, {}, frame_words(case, b, t, slots_of, sp, m))
                 knobs = module_words(m, case["knobs"][b])
                 vin = {sp.ref_in + 4 * k: v for k, v in enumerate(
-                    (case["note"] << 8 | case["fine"], case["vel"] << 8, 0, sp.ref_out, t, 0, 1))}
+                    (note_at(case, b) << 8 | case["fine"], case["vel"] << 8, 0, sp.ref_out, t, 0, 1))}
                 par = {sp.ref_par + 4 * k: v for k, v in enumerate(knobs)}
                 regs = {"R4": sp.ref_state, "R8": sp.ref_in, "R12": sp.ref_par, "I13": STUB_SW}
                 if b == 0:                              # digikit's load: the whole state zero, the data words their values
@@ -344,13 +369,59 @@ def run(m: DK.Module, dk, ref_src: str, ref_offs: list[int], memory, sp: Spots) 
                     bad.append(b)
                 peak = max(peak, *(abs(struct.unpack("<f", struct.pack("<I", x))[0]) for x in got))
                 ref_block.append(sum(ref.instructions[done:]) - (ref.instructions[done] if b == 0 else 0))
-            out.append({"case": case["name"], "slot": t, "blocks": BLOCKS, "differ_at": bad[:8], "peak": round(peak, 6),
-                        "unit_instructions_max": max(ours.instructions), "digikit_instructions_max": max(ref_block),
+            notes = [ours.instructions[b] for b in sorted(case["notes"])]
+            out.append({"case": case["name"], "slot": t, "blocks": len(case["knobs"]), "differ_at": bad[:8],
+                        "peak": round(peak, 6), "unit_instructions_max": max(ours.instructions),
+                        "unit_note_blocks": notes, "unit_other_max": max(n for b, n in enumerate(ours.instructions)
+                                                                         if b not in case["notes"]),
+                        "digikit_instructions_max": max(ref_block),
                         "sounds": peak > 1e-4, "ok": not bad})
     # bit for bit everywhere, and not a comparison of silences: at least half the cases sound (PLUCK's low note first
     # reads its line N samples, some 128 blocks, after the note: silent in 24 blocks, as digikit's own code is)
     sounding = sum(c["sounds"] for c in out)
     return {"cases": out, "sounding": f"{sounding}/{len(out)}", "ok": all(c["ok"] for c in out) and 2 * sounding >= len(out)}
+
+
+def run16(m: DK.Module, dk, ref_src: str, ref_offs: list[int], memory, sp: Spots) -> dict:
+    """(2.1) VOICES notes struck in one block, the defaults, note 60, LONG blocks: every voice in its slot, one after the
+    other as the walk calls them (the module's data words shared: PLUCK's noise goes on from voice to voice), each against
+    digikit's code on its own state, bit for bit; the unit's instructions summed over the voices, a block"""
+    labels = RS.labels(ref_src)
+    at = {name: REF_SW + ref_offs[k] // 2 for name, k in labels.items()}
+    d = m.desc
+    slots_of = tuple(k.frame_slot for k in P.knobs(m))
+    dflt = [p.default for p in m.params]
+    case = {"name": f"{VOICES} notes in one block, defaults", "knobs": [dflt] * LONG, "notes": {0}, "note": 60, "fine": 0,
+            "vel": 100, "data": m.data}
+    area1 = {sp.area1 + 4 * k for k in range(len(m.data) + 1)}
+    ref, ours = Run(dk, memory, at[m.render]), Run(dk, memory, UNIT_SW)
+    bad, sums, by_voice = [], [], []
+    for b in range(LONG):
+        total = 0
+        for t in range(VOICES):
+            w = frame_words(case, b, t, slots_of, sp, m)
+            if t:                                   # area 1 is zero at the lamp's load only, before the first voice
+                w = {a: v for a, v in w.items() if a not in area1}
+            ours.call(UNIT_SW, {}, w)
+            total += ours.instructions[-1]
+            if b == 0:
+                by_voice.append(ours.instructions[-1])
+            vin = {sp.ref_in + 4 * k: v for k, v in enumerate((60 << 8, 100 << 8, 0, sp.ref_out, t, 0, 1))}
+            par = {sp.ref_par + 4 * k: v for k, v in enumerate(module_words(m, dflt))}
+            regs = {"R4": sp.ref16(t), "R8": sp.ref_in, "R12": sp.ref_par, "I13": STUB_SW}
+            if b == 0:
+                zero = {sp.ref16(t) + 4 * k: 0 for k in range(-(-d["state_bytes"] // 4))}
+                if not t:
+                    zero.update({sp.ref_data + off: v for (_n, v), off in zip(m.data, A.data_area(m).values())})
+                ref.call(STUB_SW, {}, zero)
+                clear = {sp.ref16(t) + 4 * k: 0 for k in range(d["state_clear_bytes"] // 4)}
+                ref.call(at[m.note_on], regs, {**vin, **par, **clear, sp.ref_in + 8: 0})
+            ref.call(at[m.render], regs, {**vin, **par, sp.ref_in + 8: b})
+            if ours.floats(sp.unit_out + 128 * t) != ref.floats(sp.ref_out):
+                bad.append([b, t])
+        sums.append(total)
+    return {"case": case["name"], "blocks": LONG, "differ_at": bad[:8], "unit_note_block": sums[0], "unit_note_by_voice": by_voice,
+            "unit_other_max": max(sums[1:]), "ok": not bad}
 
 
 def check(module_id: str, dk) -> dict:
@@ -375,6 +446,9 @@ def check(module_id: str, dk) -> dict:
         rep["run"] = run(m, dk, _ref_src, ref_offs, memory, sp)
         for c in rep["run"]["cases"]:
             print(f"  4. run:     {'PASS' if c['ok'] else 'FAIL'} {c}", flush=True)
+        rep["run"]["sixteen"] = c16 = run16(m, dk, _ref_src, ref_offs, memory, sp)
+        rep["run"]["ok"] = rep["run"]["ok"] and c16["ok"]
+        print(f"  4. run:     {'PASS' if c16['ok'] else 'FAIL'} {c16}", flush=True)
         (work / "unit.asm").write_text(u["src"], encoding="utf-8")
         (OUT / f"{m.machine}_unit.asm").write_text(u["src"], encoding="utf-8")
     rep["ok"] = all(rep[s]["ok"] for s in ("unit", "hwrules", "lamp", "run"))

@@ -86,10 +86,14 @@ UNPACK_CALLER = 0x1C9FC2        # where sw 0x1c9e76 resumes after it
 # 0x2C0478 + (page << 8), the codec DAC page (256 B): the 2,688-byte frame poked there ran over the ADC pages and the
 # TDM TX ring from 0x2C08E8, so the stock output stage (sw 0x1c244d) wrote track audio over the frame's tail, and
 # the engine read it back as field +0xa7c (sw 0x1c309c): a non-zero track 1 sample there set the output loop's
-# gain to 0 (sw 0x1c30bc) and zeroed MIX_BUF (mainrec, blocks 16-17). Now two pages 0x1000 apart at the start of L1
-# block 2, which no stock or firmware code or data uses (docs/research/coldfire/memory-map.md: a harness-only row). The unit's own
-# R12 here is not measured.
-RX_BASE, RX_STRIDE, RX_PAGE = 0x300000, 0x1000, 0x2C08E8
+# gain to 0 (sw 0x1c30bc) and zeroed MIX_BUF (mainrec, blocks 16-17). Then two pages 0x1000 apart at the start of L1
+# block 2, until 2026-12-24: the sample reader's coefficients are there now (dsp.SMP_TABLES_DM). Since then the SPI2 receive ring's two
+# pages, where park.asm asks the unit's frame to be (dsp.PARK_R12_LO..HI: read from the code, not measured).
+RX_BASE, RX_STRIDE, RX_PAGE = dsp.PARK_R12_LO, 0x1000, 0x2C08E8
+# the caller's stack: the init's I6 is 0x300000 (sharc_waverider_voice.STACK) and the call reads the arguments above its frame, to
+# 0x9c bytes above the caller's I7 (sw 0x1c26b7..0x1c26c2), so past 0x300000, in L1 block 2. The first call lowers I7 by STACK_LOW, and
+# clears what lies above it. On the unit the stack is stock's own (B7 0x26F000), not here
+STACK_LOW = 0x100
 RX_INDEX = 0x268A38             # the double-buffer index both are offset by
 UNPACK_LOCAL = 0x284800         # a scratch stand-in for the caller's 10-word local
 # what the caller's local holds on the unit: the driver (cmd 3, sw 0x1c9f90..0x1c9fa5, SIMD) copies its 10-word list of the
@@ -217,6 +221,7 @@ def unpack_call(state_runner, frame: bytes, i7: int | None = None):
     our scratch in block 1, where the stores of a full TX packet hit the frame -- the
     'return target 0x1' halt at block 459 of emu_coupled_flex, v0.49 to v0.51; on the unit
     the engine task's caller restores its stack every call)"""
+    frame = fx.tuned(frame)                  # G23: 440.0 Hz where the frame says 0
     s = state_runner.state
     idx = m2.word(s, RX_INDEX) or 0
     # 2026-11-12 (opt-md): every block from the caller's same I7. A block's run stops on the routine's return
@@ -226,7 +231,9 @@ def unpack_call(state_runner, frame: bytes, i7: int | None = None):
     # The caller's I7 is the first block's, carried on each block's runner.
     i7 = getattr(state_runner, "entry_i7", None)
     if i7 is None:
-        i7 = m2.word_reg(state_runner, "I7")
+        i7 = m2.word_reg(state_runner, "I7") - STACK_LOW
+        for k in range(0, STACK_LOW, 4):
+            m2.poke(s, i7 + k, 0)
     rx = RX_BASE + idx * RX_STRIDE
     if PARK and (m2.word(s, dsp.PARK_L2_LOAD) or 0):
         # upstream v1.12 (audit F48, trial AB): the handler runs entry_mark, mbx, then park.asm, on the frame in R12 before

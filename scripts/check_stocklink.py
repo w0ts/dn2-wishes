@@ -734,6 +734,8 @@ def check_usbwin(p: Pair, rng, n, neg=False):
             # teardown, and goes on at 0x40006bc6, which reads none of them)
             free = ("d1", "a0", "a1") if sym == "usbfs_mode_hook" else ()
             until += 2 if free else 0
+            if sym == "xf_request_hook":                 # (2026-12-25) the request handler's entry, on to its first compare: stock
+                until, free = 0x40006018, ("a1",)        # loads d0, d1, d2 and a0 there; a1 is the caller's to lose
             for m in p.m:
                 m.begin()
                 for a, v in words.items():
@@ -1884,6 +1886,7 @@ SITE_CHECKS = {"skl_fill": ("fill", "ring"), "skl_rcopy": ("fill", "rcopy", "rfl
                "skl_isr_install": ("tx",), "skl_usbout": ("usbout",),
                "obf_build_pair": ("obbuild", "obcue"), "obf_in_loop": ("obin", "obbad"), "skl_rxclr": ("rxclr",), "obf_clr": ("obin",),
                "skl_wd": ("fill", "wd"), "usbfs_speed_hook": ("usbspeed",), "usbfs_unplug_hook": ("usbwin",), "usbfs_mode_hook": ("usbwin",),
+               "xf_request_hook": ("usbwin",),
                **{s: ("usbwin",) for s in ("usbfs_in_reset", "usbfs_in_slot", "usbfs_in_rate", "usbfs_in_start", "usbfs_cb_mask", "usbfs_out_tok", "usbfs_out_slot", "usbfs_out_len", "usbfs_fb_value", "usbfs_fb_tok", "usbfs_fb_len", "usbfs_silent", "usbfs_out_rd")}}
 GATE_N = {"fill": 600, "rcopy": 2000, "tx": 4000, "usbout": 800, "obbuild": 1500, "obcue": 600, "obin": 1500, "obbad": 600, "rxclr": 600,
           "wd": 3000, "ring": 500, "rflip": 1500, "rsites": 1800, "usbspeed": 3000, "usbwin": 300, "obring": 1500}

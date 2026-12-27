@@ -7,6 +7,8 @@
  *             sector takes four requests; each reads the whole sector again (nothing cached,
  *             nothing stale). Only inside our region: sector 0x600000 up to the device's end,
  *             with the bounds lib.c's lib_in uses before the stock block driver is called.
+ *             2026-12-25: quarter 0x81..0x83 -> that many whole sectors from SECTOR on (512 bytes each) in one
+ *             long reply (link.c RP_MAX), each still read by itself; an older firmware refuses it (status 1).
  *   14 POOL   u8 op: 0 LIST p, 1 PUT BEGIN, 2 PUT WRITE, 3 PUT END, 4 REREAD p (pools.c).
  *
  * Statuses: 0 ok, 1 refused (an argument, a bound, a list that does not check), 3 the +Drive
@@ -28,6 +30,8 @@ typedef unsigned char u8;
 #define LR_FLOOR 0x600000u                                          /* our region's first sector (the pool image) */
 #define LR_BUF ((u8 *)(SMP_MIRROR + 0x140000u + 0xB0400u))          /* pools.c's PLR + 0xB0400: 512 bytes, ours */
 #define LR_PART 128u
+#define LR_MANY 3u                                                  /* whole sectors in one reply */
+_Static_assert(4u + 5u + 512u * LR_MANY <= 1992u, "a reply of whole sectors fits link.c's RP_MAX");
 
 extern int smp_link_sending(void), smp_lib_busy(void), rec_busy(void), smp_lib_pending(void);
 extern int smp_pl_busy(void), smp_pl_put_active(void);
@@ -50,10 +54,10 @@ static int lr_busy(void)
            || smp_er_lock || smp_er_state == 1 || smp_er_state == 2 || smp_er_state == 3;
 }
 
-/* lib.c's lib_in, from our region's first sector: the device up, the sector and its count on it */
-static int lr_in(u32 sector)
+/* lib.c's lib_in, from our region's first sector: the device up, the sectors all on it */
+static int lr_in(u32 sector, u32 count)
 {
-    return BLK_READY && sector >= LR_FLOOR && sector < BLK_SECTORS && 1u <= BLK_SECTORS - sector;
+    return BLK_READY && sector >= LR_FLOOR && sector < BLK_SECTORS && count <= BLK_SECTORS - sector;
 }
 
 static u32 lr_read(const u8 *rq, u32 n, u8 *rp, u32 r, u8 *st)
@@ -61,7 +65,8 @@ static u32 lr_read(const u8 *rq, u32 n, u8 *rp, u32 r, u8 *st)
     u32 sector = n >= 8 ? le32(rq + 3) : 0xFFFFFFFFu, q = n >= 8 ? rq[7] : 0xFFu;
     put_le32(rp + r, sector); r += 4;
     rp[r++] = (u8)q;
-    if (n < 8 || q > 3u || !lr_in(sector)) {
+    u32 many = q > 0x80u && q <= 0x80u + LR_MANY ? q - 0x80u : 0u, at = r;
+    if (n < 8 || (q > 3u && !many) || !lr_in(sector, many ? many : 1u)) {
         *st = 1;
         return r;
     }
@@ -69,13 +74,15 @@ static u32 lr_read(const u8 *rq, u32 n, u8 *rp, u32 r, u8 *st)
         *st = 4;
         return r;
     }
-    if (BLK_READ(sector, 512u, LR_BUF) != 0) {
-        *st = 3;
-        return r;
+    for (u32 s = 0; s < (many ? many : 1u); s++) {
+        if (BLK_READ(sector + s, 512u, LR_BUF) != 0) {
+            *st = 3;
+            return at;
+        }
+        smp_lr_reads++;
+        for (u32 k = 0; k < (many ? 512u : LR_PART); k++)
+            rp[r++] = LR_BUF[(many ? 0u : LR_PART * q) + k];
     }
-    smp_lr_reads++;
-    for (u32 k = 0; k < LR_PART; k++)
-        rp[r++] = LR_BUF[LR_PART * q + k];
     return r;
 }
 

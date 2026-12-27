@@ -30,6 +30,10 @@ import struct
 
 PARTS = ("scratch-1", "scratch-2", "scratch-3", "scratch-4")
 BLOCKS, STRIKES = 12, (1, 7)
+OWED_EXTRA = 200_000            # the owed-notes kit (clocked): cycles before our voices, every block, a heavier stock side, so
+# its JUNCTION kit leaves a note out. 2.1 (2026-12-27, the 2.1.0 clearing on the sandbox, every check of the kit): at 0 and 60,000
+# nothing is left out (2.1's faster voices); 120,000 leaves 3 out; 200,000 leaves 18 out, track 14 silent, all pass; 300,000 leaves
+# 88 out with ten tracks silent and the sample voices are no longer bit-exact to their model (not looked into yet)
 MN, SMP, RIFT, MD = range(0, 5), range(5, 11), range(11, 14), (14, 15)
 
 
@@ -120,7 +124,7 @@ def _one(M5, init, frames, fill, infos, clocked: bool) -> dict:
 
     def at_clock(r) -> None:
         if clocked:
-            r.state.uregs[M5.fx.UREG_CODES["R8"]] = M5.fx.Const(((now["b"] + 1) * S.FRAME + cycles(r)) & 0xFFFFFFFF)
+            r.state.uregs[M5.fx.UREG_CODES["R8"]] = M5.fx.Const(((now["b"] + 1) * S.FRAME + OWED_EXTRA + cycles(r)) & 0xFFFFFFFF)
         was, counts["on"] = counts["on"], False          # (the test's own reads and writes cost the voices nothing)
         cursors.add(tuple(m2.word(r.state, a) for a in cursor))
         if fill:
@@ -139,7 +143,7 @@ def _one(M5, init, frames, fill, infos, clocked: bool) -> dict:
         if clocked:
             base = (now["b"] + 1) * S.FRAME
             m2.poke(r.state, G.MARK0, base & 0xFFFFFFFF)
-            m2.poke(r.state, G.MARK, (base + cycles(r)) & 0xFFFFFFFF)
+            m2.poke(r.state, G.MARK, (base + OWED_EXTRA + cycles(r)) & 0xFFFFFFFF)
 
     def entry_of(engine):
         return lambda r: S._ready(m2, r.state, engine, layouts[engine], m2.word(r.state, W.T_WORD) or 0, ready)
@@ -151,7 +155,7 @@ def _one(M5, init, frames, fill, infos, clocked: bool) -> dict:
 
     def at_own(r) -> None:                       # (a genie's own deadline: inside a voice, so the scratch stays as it is)
         if clocked:
-            r.state.uregs[M5.fx.UREG_CODES["R8"]] = M5.fx.Const(((now["b"] + 1) * S.FRAME + cycles(r)) & 0xFFFFFFFF)
+            r.state.uregs[M5.fx.UREG_CODES["R8"]] = M5.fx.Const(((now["b"] + 1) * S.FRAME + OWED_EXTRA + cycles(r)) & 0xFFFFFFFF)
     end = max(M5._after_emuclk("rift"))
 
     def at_end(r) -> None:

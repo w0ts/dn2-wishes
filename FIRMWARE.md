@@ -34,6 +34,8 @@ Every flash, every version:
 
 | version | date | adds | download | gated |
 |---|---|---|---|---|
+| v2.1.0 | 2026-12-27 | **Wishes 2.1.0** (stereo samples; faster machines, bit exact; the voice guard set from DN2 measurements; the sample machines as the lamp DN2MK2 SMP+; power-on loading 1.73x faster; waveforms kept on the +Drive; lamp ABI 1.1, lamp versions 1.1.0; the star in the overviews; known issue: a FLEX take 3.7 ms early) | `builds/v2.1.0/` (not pushed yet) | yes |
+| v2.0.1 | 2026-12-24 | **Wishes 2.0.1** (2.0.0 + two fixes: RESTART kept while the DN2 is busy or held, the newest lamp of an id replaces the older; the same 9 lamps; known issues as 2.0.0) | `builds/v2.0.1/` (not pushed yet) | yes |
 | v2.0.0 | 2026-12-24 | **Wishes 2.0.0** (a Multitone guest on OS 1.12: genies and lamps, 9 lamps from the installer page, more machines than fit before, RIFT's ten machines, RECT/FLNG/FILT back, the Wishes app and plugin for Overbridge, BOOST on the send reverb, PERFORM back, upstream to v1.15; known issues: a FLEX take plays about 4 ms early, LIGATURE beside MACHINEDRUM can cost more than it reserves) | `builds/v2.0.0/` | yes |
 | v1.1.1 | 2026-12-19 | **Wishes 1.1.1** (a Multitone guest on OS 1.12: the Wishes link saved again, so matrix routes and a converted LFO's DEP survive a save; PARA's hanging, missing and released notes; NEW PROJECT and the clears start empty; a held note comes back after VOL 0; FDN8 back to the stock reverb clean; the double PRESET press; the boot project question as a list; upstream to v1.06, PERFORM off as upstream; known issue: a FLEX take plays about 5 ms early; tested on the DN2) | `builds/v1.1.1/` | yes |
 | v1.1.0 | 2026-12-16 | **Wishes 1.1.0** (a Multitone guest on OS 1.12, never flashed as the OS: the send-FX crash fix, double STOP mutes our inserts, FILTER 2 and sample-identity fixes, upstream to v1.01; known issue: a FLEX take plays about 5 ms early; pending DN2 test) | `builds/v1.1.0/` | yes |
@@ -127,6 +129,143 @@ Every flash, every version:
 | v0.3 | 2026-10-11 | Waverider W2: all page-1 controls, built-in scanner, its names in the LFO lists | `builds/v0.3-Waverider-W2/` | yes |
 | v0.2 | 2026-10-11 | Waverider W5: 11 tables, POS glide, display that follows the sound | none (superseded) | before the gate |
 | v0.1 | 2026-10-06 | Waverider: a wavetable machine in MACHINE SEL | none (superseded) | before the gate |
+
+---
+
+## v2.1.0 — Wishes 2.1.0 (a Multitone guest on OS 1.12)
+
+`DN2mod_v2.1.0_OS1.12.syx` (the gated file `DN2wishes_v2.1.0_12-27_177b2f96.syx`, renamed: the sha256 is unchanged)
+sha256 `1918ca996b960992360f8d3123f94c73c0fcf34f3051906032e594d3adde61a7`
+Gate: CLEARED TO FLASH, 27 Dec 2026 17:11 UTC, the full `ship_gate.py` on this exact file (252 gates; known issue `flexlag`).
+Source: build commit 177b2f96; release branch release/2.1.0 6b68b858.
+Builder page: `wishes/v2.1.0` (code zip 5a2b9d5a; the zip alone rebuilds this file) with this release's 11 lamps, lamp ABI 1.1, lamp version 1.1.0: WISHES SYNTH, WISHES FX, WISHES INS, DN2MK2 SMP+, FM+*, MACHINEDRUM, RIFT, RIFT*, RIFT* 2, DIGIKIT, TERRAIN.
+
+A Multitone guest on OS 1.12, as 2.0.0: never flashed as the OS. Install it from the builder page (Install Wishes, then
+this release's lamps) or the Multitone Manager. If it fails to boot twice, stock boots; STOP held at power-on always
+gives stock. **2.0's lamps (ABI 1.0) do not load on 2.1**: they are skipped quietly, "for another Wishes version", and
+stay for a 2.0.0 slot; install 2.1's lamps.
+
+Adds, since 2.0.0: **stereo samples** on ONESHOT, WERP, STRETCH, REPITCH, SLICE and GRID (16 stereo voices fit);
+**faster machines, the same sound bit for bit** (nine of RIFT's ten machines, SOPHIE, PLAITS, DRUM's metal, FM+, VO-6,
+MACHINEDRUM, DRONE, the sample reader, FILTER 2 in pairs, and Elektron's WAVETONE, FM TONE, SWARMER and FM DRUM);
+**the voice guard set from DN2 measurements**; **the sample machines as a lamp, DN2MK2 SMP+** (ticked on the builder
+page; without it, or when it does not fit, sample tracks are silent); **power-on loading 1.73x faster** (15.3 MB in 37 s
+instead of 63 s, DN2); **waveforms kept** (each library sample's overview, fine waveform and first 128 transients, made
+once on its first load; ERASE THIS FIRMWARE'S DATA clears them); **lamp ABI 1.1**, lamp versions 1.1.0; **the Lamps
+page** (Version and Lamp ABI columns, groups per Wishes version, "Add this release's lamps"; each lamp's machines,
+installed or not); **the 16-voice star in the SYN and FILTER overviews** (steady: the machine cannot play 16 voices at
+its init sound; blinking: this track's settings cannot fit 16 now) and in the lamp lists; **lamps split by the star**
+(RIFT / RIFT*, FM+ / FM+*); fast sample transfer (5 to 7 MB/s, RENAME, USED IN, 224 folders); STRETCH's ALGO (SMOOTH,
+BEATS, PADS); FILTER 2's ATK with DEL 0; 2.0.1's two fixes; upstream v1.16. Full list: `CHANGELOG.md`,
+`releases/v2.1.0.md`.
+
+- **Machines that play 16 voices:** FM TONE, FM DRUM, WAVETONE, SWARMER, SOPHIE, PLAITS, TB-303, DRONE, ANALOG, DRUM, JUNO, ONESHOT, WERP, STRETCH, REPITCH, SLICE, GRID, BOUNCE, MACHINEDRUM, MONOMACHINE, TRX-SD, ORGAN, LIGATURE, CONTOUR, SPALL, CONTACT, CHORUS, STRATA, digikit's PD, digikit's ANALOG, digikit's BD, digikit's PLUCK, TERRAIN
+- **Machines with the star (fewer than 16):** FM+ STAT 10, FM+ PAR 8, FM+ DYN 10, FASCIA 2, SILT 8, JUNCTION 6
+- **RIFT:** CONTOUR, SPALL, ORGAN, STRATA, CONTACT, CHORUS, LIGATURE. **RIFT\*:** SILT, JUNCTION; RIFT* 2: FASCIA. **FM+\*:** FM+ PAR, FM+ STAT, FM+ DYN.
+
+(The lists come from the final steady-star table after the guard's second retune.)
+
+**Voices per machine, 2.0 against 2.1.** Measured on the DN2: one track alone, VOICES DYN, its notes held over MIDI
+(drums struck again), the rest of the project silent; the count is the most voices that played with none left out.
+2.0 = Wishes 2.0.0 (25 Dec); 2.1 = 2.1.0-rc2 (25 Dec; the final build was not benched again). The kit's own sound unless the row says "defaults".
+
+| machine | 2.0 | 2.1 |
+|---|---:|---:|
+| Elektron's FM TONE, FM DRUM, WAVETONE, SWARMER | 16 | 16 |
+| FM TONE + FILTER 2 (every type) | 16 | 16 |
+| ONESHOT, WERP, STRETCH, REPITCH, SLICE, GRID (mono) | 16 | 16 |
+| ONESHOT, WERP, STRETCH, REPITCH, SLICE, GRID (stereo) | - | 16 |
+| TB-303 | 16 | 16 |
+| DRONE | 16 | 16 |
+| ANALOG + FDN8 | 16 | 16 |
+| SOPHIE FUSE | 15 | 16 |
+| SOPHIE STAK | 12 | 16 |
+| SOPHIE SPLT | 13 | 16 |
+| SOPHIE SHRD | 14 | 16 |
+| SOPHIE PIPE | 14 | 16 |
+| SOPHIE BOOM | 3 | 16 |
+| SOPHIE KICK | 2 | 16 |
+| PLAITS ADD | 12 | 16 |
+| PLAITS MDAL | 12 | 14 |
+| PLAITS SD | 7 | 16 |
+| FM+ STAT | 11 | 11 |
+| FM+ PAR | 7 | 8 |
+| FM+ DYN | 10 | 11 |
+| DRUM CRSH | 15 | 16 |
+| DRUM CLHH, OPHH, RIDE | 16 | 16 |
+| VO-6 | 12 | 16 |
+| MACHINEDRUM TRX-BD | 16 | 16 |
+| MACHINEDRUM TRX-S2 | 11 | 15 |
+| MACHINEDRUM EFM-SD | 11 | 16 |
+| MACHINEDRUM EFM-CB | 9 | 12 |
+| FASCIA (defaults) | 1 | 3 |
+| ORGAN | 5 | 12 |
+| SILT | 3 | 4 |
+| LIGATURE | 3 | 13 |
+| CONTOUR | 9 | 14 |
+| SPALL | 16 | 16 |
+| CONTACT | 16 | 16 |
+| CHORUS | 16 | 16 |
+| STRATA | 2 | 14 |
+| JUNCTION KICK | 3 | 5 |
+| JUNCTION TOM | 2 | 5 |
+| JUNCTION HAT | 3 | 6 |
+| JUNCTION SNARE | 1 | 4 |
+| JUNCTION CLAP | 2 | 5 |
+| JUNCTION CYMBAL | 1 | 4 |
+
+**Tests**
+1. The User's Live song of 2026-12-19 (all 16 tracks): every track sounds, and LAMPS STATUS shows no lamp refused.
+2. FILTER 2's ATK with DEL 0: a synth track, filter 1 open, FILTER 2 on LOWPASS 4, FREQ low, ENV far up, SUS max, ATK
+   about 100, DEL 0; hold a note: the filter opens slowly (2.1.0-rc2 opened at once).
+3. Power-on load time: the same project (15.3 MB of samples) loads in about 37 s (2.0: 63 s; the 2.1.0 test build: 33.7 s after a restart).
+4. The Lamps page: 2.1's lamps in their own group with Version 1.1.0 and Lamp ABI 1.1; 2.0's lamps in theirs, grey,
+   "for another Wishes version", no error; "Add this release's lamps" installs 2.1's set and leaves 2.0's.
+5. Stereo samples: a stereo sample on ONESHOT, then on each other sample machine: both sides heard; 16 voices play.
+6. The star and MAX: MACHINE SEL on SILT shows "SILT*" and "MAX 8" on its bar (on SPALL: no star, no MAX); a SILT track
+   shows a steady star in the SYN overview; an unstarred machine whose settings cost more than 16 voices' room blinks.
+7. BOUNCE (FLEX with a recorded take): hold 16 notes; how many play (not measured on the DN2: no bench kit held it).
+
+**Known issues**
+- The gate's one known issue, the feature step `flexlag`: a FLEX take plays back 3.7 ms early (3 ms allowed), as 2.0.0. Carried from 2.0.0: a sound whose record is
+  missing on the +Drive cannot take a lamp's machine; the system meter is not drawn at 100 % CPU; BOOST jumps between
+  steps; the Windows app and plugin are not signed.
+- FASCIA's heaviest sounds play 2 or 3 voices (measured on the DN2 with the guard off).
+- Fast sample transfer is not tested on Windows.
+
+---
+
+## v2.0.1 — Wishes 2.0.1 (a Multitone guest on OS 1.12)
+
+`DN2mod_v2.0.1_OS1.12.syx` (the gated file `DN2wishes_v2.0.1_rel20_9e345958.syx`, renamed: the sha256 is unchanged)
+sha256 `ce54434977862e4b9c157f1a85b1ea2bf75959ae35c3693fd2874ce163e0f889`
+Gate: CLEARED TO FLASH, 2026-12-24 (21:35 UTC), the full `ship_gate.py` on this exact file, 242 gates (277 passes
+reused, every input unchanged: gate_parallel.py on sandbox, then the one full run).
+Source: build commit 9e345958 (claude/release-2.0); gated on 4c12fcaf (the same code, two test fixes the gate found).
+Builder page: `wishes/v2.0.1` (code zip 23d553b5; the zip alone rebuilds this file) with 2.0.0's 9 lamps, byte for byte.
+
+A Multitone guest on OS 1.12, as 2.0.0: never flashed as the OS. Install it from the builder page or the Multitone
+Manager. If it fails to boot twice, stock boots; STOP held at power-on always gives stock.
+
+Fixes, since 2.0.0: **RESTART** (the page's 7D 03 command 10) is kept when its pass finds the receiver at work (another
+request's +Drive read) or held, and done at a later pass; an install opened since still cancels it (2.0.0 dropped it
+and the page asked for off and on). **A lamp of an id already installed**: its END deletes the older one, as DELETE
+does, so the newest is kept; power-on keeps its one-id one-lamp rule for what an older firmware left. Multitone pin
+09e072f. `releases/v2.0.1.md`.
+
+**Tests**
+1. Builder page, Install Wishes over 2.0.0: the page writes the slot, picks it and restarts the DN2 by itself (no
+   "switch off and on"); the lamps are all accepted.
+2. Install the lamps again from the page: all 9 accepted once, no duplicates in the Lamps tab.
+3. MACHINE SEL: a lamp machine and a RIFT machine play as in 2.0.0.
+
+**Known issues**
+- Feature step `flexlag` (known issue, the User's OK): a FLEX take plays back about 4 ms early (measured 3.7 ms), as
+  2.0.0.
+- LIGATURE beside MACHINEDRUM can cost more DSP than it reserves, so a very busy frame can run late (not in 2.0.1).
+- FASCIA's heaviest sounds play one voice; a sound whose record is missing on the +Drive cannot take a lamp's machine;
+  the system meter is not drawn at 100 % CPU; BOOST jumps between steps; the Windows app and plugin are not signed.
+- Not yet tested on the DN2.
 
 ---
 

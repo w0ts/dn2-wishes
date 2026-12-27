@@ -599,6 +599,19 @@ def _post(p: Prog, L: C.Layout) -> None:
         p.fconst(3, 0.8)
         p.fconst(0, 0.0)                         # 2026-11-20 (clip-inner): the half's largest and smallest word into
         p.fconst(1, 0.0)                         # Clip16 (F0, F1)
+        p.fconst(15, 2.0)                        # 2026-12-25 (v16-b): the reciprocal's 2.0 held (F15)
+
+        def over():
+            """s *= 1 / peak (F7): perc.machines.recip's operations (the seed 0x7ef311c7 - bits, three Newton steps),
+            inline (v16-b: was a call, the peak stored and loaded around it), its 2.0 from F15."""
+            _limit_flag(p)
+            p.iconst(12, 0x7EF311C7)
+            p.iop(14, 12, "-", 7)
+            for _ in range(3):
+                p.fop(13, 7, "*", 14)
+                p.fop(13, 15, "-", 13)
+                p.fop(14, 14, "*", 13)
+            p.fop(4, 4, "*", 14)
 
         def one():
             p.ldpost(4, 1)
@@ -609,8 +622,7 @@ def _post(p: Prog, L: C.Layout) -> None:
             p.fop_if("GT", 8, 9, "PASS")
             p.fop(6, 8, "*", 6)
             p.fop(7, 7, "+", 6)
-            p.if_(7, "GT", 10, lambda: (_limit_flag(p), C.vws(p, "i1", 7), recip(p, 14, 7), p.fop(4, 4, "*", 14),
-                                         C.vw(p, 7, "i1")))
+            p.if_(7, "GT", 10, over)
             p.fop(4, 4, "*", 3)
             p.fop(0, 0, "MAX", 4)
             p.fop(1, 1, "MIN", 4)

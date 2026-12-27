@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
-"""Copy dn2-wishes' machine costs and heavy-machine stars into design/machine_costs.json (the app embeds it).
+"""Copy dn2-wishes' price stars of the effect lists into design/machine_costs.json (the app embeds it).
 
-Every list the DN2 stars (msel.c_header): the machines ("m"), FILTER 1's types ("f"), the INSERT types ("i"), FILTER 2's
-TYPEs ("f2"), and the lampised wide machines by their word ("w": 0x80000000 | owner << 9 | machine; a wide machine whose
-word has no cost gets the star on the DN2, csrc/msel/mgenie.c).
+The lists the DN2 stars by price (msel.c_header): FILTER 1's types ("f") and the INSERT types ("i"). The machines'
+stars, the wide machines' included, and FILTER 2's are the DN2's voice counts instead (2.1; FILTER 2's: the User,
+2026-12-26): wishes' scripts/gen_voices.py writes them into design/machine_voices.json from src/dnfw/load/voices.csv.
 
 The rule, the costs and the final set are wishes' own (dnfw.waverider.msel star_costs / stars, docs/design/dsp-load/
-plugins.md 7.1), asked from its code, so the app shows the stars the DN2 shows: "NAME*" when 16 voices of a machine do
-not fit. A cost of null is a machine nobody has measured that wishes counts as over; a machine not in the file has no star.
+plugins.md 7.1), asked from its code, so the app shows the stars the DN2 shows: "NAME*" when 16 instances do not fit.
 
     python3 tools/sync_costs.py [path/to/a/dn2-wishes/checkout]     (reads it only, writes nothing there)
 
@@ -24,9 +23,8 @@ ASK = """
 import json
 from dnfw.waverider import msel
 sc = msel.star_costs()
-c = sc["m"]
-kinds = {k: {"cost": {str(t): v for t, v in sorted(sc[k].items())}, "stars": sorted(msel.stars(sc[k]))} for k in ("f", "i", "f2", "w")}
-print(json.dumps({"budget": msel.STAR_BUDGET, "voices": msel.STAR_VOICES, "cost": c, "stars": sorted(msel.stars(c)), "kinds": kinds}))
+kinds = {k: {"cost": {str(t): v for t, v in sorted(sc[k].items())}, "stars": sorted(msel.stars(sc[k]))} for k in ("f", "i")}
+print(json.dumps({"budget": msel.STAR_BUDGET, "voices": msel.STAR_VOICES, "kinds": kinds}))
 """
 
 
@@ -41,12 +39,11 @@ def main() -> int:
     git = lambda *a: subprocess.run(["git", "-C", str(wishes), *a], capture_output=True, text=True).stdout.strip()
     rev = git("log", "-1", "--format=%h %cs") + (", with uncommitted changes" if git("status", "--porcelain", "--", "src") else "")
     doc = {"source": f"dn2-wishes dnfw.waverider.msel star_costs(), stars() ({rev})", "star_budget": t["budget"],
-           "star_voices": t["voices"], "stars": t["stars"],
-           "cost": {k: t["cost"][k] for k in sorted(t["cost"], key=int)}, "kinds": t["kinds"]}
+           "star_voices": t["voices"], "kinds": t["kinds"]}
     out = Path(__file__).resolve().parents[1] / "design/machine_costs.json"
     out.write_text(json.dumps(doc, indent=1) + "\n")
     more = ", ".join(f"{k} {v['stars']}" for k, v in t["kinds"].items())
-    print(f"{out}: {len(doc['cost'])} machine types, stars on {doc['stars']}; {more} ({rev})")
+    print(f"{out}: stars on {more} ({rev})")
     return 0
 
 

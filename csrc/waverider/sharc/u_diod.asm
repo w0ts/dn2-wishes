@@ -6,9 +6,12 @@
 
 .GLOBAL wr_a2f_u_diod_run.;
 wr_a2f_u_diod_run.:
+      R0 = DM(0x2ddd38);
+      R0 = PASS R0;                     // two lanes at once (FILTER 2's)
+      IF NE JUMP 0x80b9f3;                   // -> wr_a2fdiod_both_1.
       R0 = DM(0x2ddb34);                // cv
       R0 = PASS R0;
-      IF NE JUMP 0x80b8d2;                   // -> wr_a2fdiod_else_1.
+      IF NE JUMP 0x80b8d9;                   // -> wr_a2fdiod_else_2.
       R0 = DM(0x2dda90);                // res
       R12 = 0x3e3162c6;                 // 0.17322835326194763
       F0 = F0 * F12;
@@ -34,10 +37,10 @@ wr_a2f_u_diod_run.:
       F2 = F0 * F0;
       DM(0x2ddb30) = R2;                // t2
       F15 = PASS F1;
-      I12 = 0x80b84b;                        // return address - 1: wr_a2fdiod_ret_2. - 1
-      JUMP 0x80b9ec;                         // -> wr_a2fdiod_sub_a2rc.
-.GLOBAL wr_a2fdiod_ret_2.;
-wr_a2fdiod_ret_2.:
+      I12 = 0x80b852;                        // return address - 1: wr_a2fdiod_ret_3. - 1
+      JUMP 0x80bcc1;                         // -> wr_a2fdiod_sub_a2rc.
+.GLOBAL wr_a2fdiod_ret_3.;
+wr_a2fdiod_ret_3.:
       DM(0x2ddaf0) = R15;               // ip1
       R0 = DM(0x2ddaec);                // gd
       F1 = F0 * F15;
@@ -46,10 +49,10 @@ wr_a2fdiod_ret_2.:
       F2 = F2 * F15;
       R15 = DM(0x2ddb2c);               // t1
       F15 = F15 - F2;
-      I12 = 0x80b864;                        // return address - 1: wr_a2fdiod_ret_3. - 1
-      JUMP 0x80b9ec;                         // -> wr_a2fdiod_sub_a2rc.
-.GLOBAL wr_a2fdiod_ret_3.;
-wr_a2fdiod_ret_3.:
+      I12 = 0x80b86b;                        // return address - 1: wr_a2fdiod_ret_4. - 1
+      JUMP 0x80bcc1;                         // -> wr_a2fdiod_sub_a2rc.
+.GLOBAL wr_a2fdiod_ret_4.;
+wr_a2fdiod_ret_4.:
       DM(0x2ddaf4) = R15;               // ip2
       R0 = DM(0x2ddaec);                // gd
       F1 = F0 * F15;
@@ -58,10 +61,10 @@ wr_a2fdiod_ret_3.:
       F2 = F2 * F15;
       R15 = DM(0x2ddb2c);               // t1
       F15 = F15 - F2;
-      I12 = 0x80b87d;                        // return address - 1: wr_a2fdiod_ret_4. - 1
-      JUMP 0x80b9ec;                         // -> wr_a2fdiod_sub_a2rc.
-.GLOBAL wr_a2fdiod_ret_4.;
-wr_a2fdiod_ret_4.:
+      I12 = 0x80b884;                        // return address - 1: wr_a2fdiod_ret_5. - 1
+      JUMP 0x80bcc1;                         // -> wr_a2fdiod_sub_a2rc.
+.GLOBAL wr_a2fdiod_ret_5.;
+wr_a2fdiod_ret_5.:
       DM(0x2ddaf8) = R15;               // ip3
       R0 = DM(0x2ddaec);                // gd
       F1 = F0 * F15;
@@ -71,10 +74,10 @@ wr_a2fdiod_ret_4.:
       R12 = 0x3f800000;                 // 1.0
       F15 = F12 + F0;
       F15 = F15 - F2;
-      I12 = 0x80b898;                        // return address - 1: wr_a2fdiod_ret_5. - 1
-      JUMP 0x80b9ec;                         // -> wr_a2fdiod_sub_a2rc.
-.GLOBAL wr_a2fdiod_ret_5.;
-wr_a2fdiod_ret_5.:
+      I12 = 0x80b89f;                        // return address - 1: wr_a2fdiod_ret_6. - 1
+      JUMP 0x80bcc1;                         // -> wr_a2fdiod_sub_a2rc.
+.GLOBAL wr_a2fdiod_ret_6.;
+wr_a2fdiod_ret_6.:
       DM(0x2ddafc) = R15;               // ip4
       R0 = DM(0x2ddaec);                // gd
       F1 = F0 * F15;
@@ -93,13 +96,13 @@ wr_a2fdiod_ret_5.:
       F15 = F1 * F0;
       R12 = 0x3f800000;                 // 1.0
       F15 = F12 + F15;
-      I12 = 0x80b8ce;                        // return address - 1: wr_a2fdiod_ret_6. - 1
-      JUMP 0x80b9ec;                         // -> wr_a2fdiod_sub_a2rc.
-.GLOBAL wr_a2fdiod_ret_6.;
-wr_a2fdiod_ret_6.:
+      I12 = 0x80b8d5;                        // return address - 1: wr_a2fdiod_ret_7. - 1
+      JUMP 0x80bcc1;                         // -> wr_a2fdiod_sub_a2rc.
+.GLOBAL wr_a2fdiod_ret_7.;
+wr_a2fdiod_ret_7.:
       DM(0x2ddad4) = R15;               // inv
-.GLOBAL wr_a2fdiod_else_1.;
-wr_a2fdiod_else_1.:
+.GLOBAL wr_a2fdiod_else_2.;
+wr_a2fdiod_else_2.:
       R0 = DM(0x2dda94);                // mode
       R8 = 0x2ddc80;
       R2 = LSHIFT R0 BY 2;
@@ -120,7 +123,7 @@ wr_a2fdiod_else_1.:
       R10 = 0x2ddb38;
       I1 = R10;
       R12 = 0x10;
-      LCNTR = R12, DO wr_a2fdiod_hwend_7. UNTIL LCE;
+      LCNTR = R12, DO wr_a2fdiod_hwend_8. UNTIL LCE;
       F10 = DM(6, I2);
       F6 = F1 * F10, F14 = DM(7, I2);
       F7 = F5 * F6, F12 = DM(8, I2);
@@ -191,8 +194,8 @@ wr_a2fdiod_else_1.:
       F10 = F12 * F10, F12 = DM(5, I1);
       F10 = MIN(F10, F12), F12 = DM(6, I1);
       F10 = MAX(F10, F12);
-.GLOBAL wr_a2fdiod_hwend_7.;
-wr_a2fdiod_hwend_7.:
+.GLOBAL wr_a2fdiod_hwend_8.;
+wr_a2fdiod_hwend_8.:
       DM(I0, M6) = F10;
       R0 = DM(0x2ddaa0);                // zp
       I2 = R0;
@@ -200,6 +203,311 @@ wr_a2fdiod_hwend_7.:
       DM(1, I2) = R2;
       DM(2, I2) = R3;
       DM(3, I2) = R4;
+      I12 = DM(0x2dddfc);
+      NOP;
+      JUMP (M14, I12);                  // back to half's caller (HALF_RET)
+.GLOBAL wr_a2fdiod_both_1.;
+wr_a2fdiod_both_1.:
+      R0 = DM(0x2ddd3c);
+      R1 = 0x60;
+      R0 = R0 - R1;
+      I1 = R0;                          // the frame
+      R0 = DM(0x2dddf0);
+      R8 = 0x2ddc80;
+      R2 = LSHIFT R0 BY 2;
+      R8 = R8 + R2;
+      R2 = LSHIFT R0 BY 4;
+      R8 = R8 + R2;
+      I2 = R8;
+      R0 = DM(0, I2);
+      DM(-10, I1) = R0;
+      R0 = DM(1, I2);
+      DM(-8, I1) = R0;
+      R0 = DM(2, I2);
+      DM(-6, I1) = R0;
+      R0 = DM(3, I2);
+      DM(-4, I1) = R0;
+      R0 = DM(4, I2);
+      DM(-2, I1) = R0;
+      R0 = DM(0x2dddf4);
+      R8 = 0x2ddc80;
+      R2 = LSHIFT R0 BY 2;
+      R8 = R8 + R2;
+      R2 = LSHIFT R0 BY 4;
+      R8 = R8 + R2;
+      I2 = R8;
+      R0 = DM(0, I2);
+      DM(-9, I1) = R0;
+      R0 = DM(1, I2);
+      DM(-7, I1) = R0;
+      R0 = DM(2, I2);
+      DM(-5, I1) = R0;
+      R0 = DM(3, I2);
+      DM(-3, I1) = R0;
+      R0 = DM(4, I2);
+      DM(-1, I1) = R0;
+      R0 = DM(0x2ddd60);
+      I2 = R0;
+      R0 = DM(0, I2);
+      DM(0, I1) = R0;
+      R0 = DM(1, I2);
+      DM(2, I1) = R0;
+      R0 = DM(2, I2);
+      DM(4, I1) = R0;
+      R0 = DM(3, I2);
+      DM(6, I1) = R0;
+      R0 = DM(0x2ddd64);
+      I2 = R0;
+      R0 = DM(0, I2);
+      DM(1, I1) = R0;
+      R0 = DM(1, I2);
+      DM(3, I1) = R0;
+      R0 = DM(2, I2);
+      DM(5, I1) = R0;
+      R0 = DM(3, I2);
+      DM(7, I1) = R0;
+      BIT SET MODE1 0x200000;
+      NOP;
+      R0 = 0x40400000;                  // k3
+      DM(-24, I1) = R0;
+      R0 = 0xc0400000;                  // km3
+      DM(-22, I1) = R0;
+      R0 = 0x41100000;                  // k9
+      DM(-20, I1) = R0;
+      R0 = 0x41d80000;                  // k27
+      DM(-18, I1) = R0;
+      R0 = 0x7ef311c7;                  // kmag
+      DM(-16, I1) = R0;
+      R0 = 0x42000000;                  // kout
+      DM(-14, I1) = R0;
+      R0 = 0xc2000000;                  // koutn
+      DM(-12, I1) = R0;
+      BIT CLR MODE1 0x200000;
+      NOP;
+      M4 = 0x2;
+.GLOBAL wr_a2fdiod_ml_9.;
+wr_a2fdiod_ml_9.:
+      R0 = DM(0x2ddd3c);
+      I0 = R0;
+      R1 = 0x80;
+      R0 = R0 + R1;
+      DM(0x2ddd3c) = R0;
+      BIT SET MODE1 0x200000;
+      NOP;
+      R0 = DM(0x2ddd50);
+      R1 = DM(0x2ddd58);
+      DM(0x2ddd48) = R0;
+      DM(0x2ddd50) = R1;
+      R0 = DM(0x2ddd40);                // res
+      R12 = 0x3e3162c6;                 // 0.17322835326194763
+      F0 = F0 * F12;
+      DM(0x2ddd68) = R0;                // k
+      R12 = 0x3f000000;                 // 0.5
+      F1 = F12 * F0;
+      R12 = 0x3f800000;                 // 1.0
+      F1 = F12 + F1;
+      DM(0x2ddd70) = R1;                // cin
+      R12 = 0x3dba2e8c;                 // 0.09090909361839294
+      F1 = F0 * F12;
+      R12 = 0x3f800000;                 // 1.0
+      F1 = F12 + F1;
+      DM(0x2ddd78) = R1;                // gout
+      R0 = DM(0x2ddd48);                // ge
+      R12 = 0x3f560bfd;                 // 0.8361204266548157
+      F0 = F0 * F12;
+      DM(0x2ddd80) = R0;                // gd
+      F1 = F0 + F0;
+      R12 = 0x3f800000;                 // 1.0
+      F1 = F12 + F1;
+      DM(0x2ddd88) = R1;                // t1
+      F2 = F0 * F0;
+      DM(0x2ddd90) = R2;                // t2
+      F15 = PASS F1;
+      I12 = 0x80baf9;                        // return address - 1: wr_a2fdiod_ret_10. - 1
+      JUMP 0x80bcc1;                         // -> wr_a2fdiod_sub_a2rc.
+.GLOBAL wr_a2fdiod_ret_10.;
+wr_a2fdiod_ret_10.:
+      DM(0x2ddd98) = R15;               // ip1
+      R0 = DM(0x2ddd80);                // gd
+      F1 = F0 * F15;
+      DM(0x2dddb8) = R1;                // h1
+      R2 = DM(0x2ddd90);                // t2
+      F2 = F2 * F15;
+      R15 = DM(0x2ddd88);               // t1
+      F15 = F15 - F2;
+      I12 = 0x80bb12;                        // return address - 1: wr_a2fdiod_ret_11. - 1
+      JUMP 0x80bcc1;                         // -> wr_a2fdiod_sub_a2rc.
+.GLOBAL wr_a2fdiod_ret_11.;
+wr_a2fdiod_ret_11.:
+      DM(0x2ddda0) = R15;               // ip2
+      R0 = DM(0x2ddd80);                // gd
+      F1 = F0 * F15;
+      DM(0x2dddd8) = R1;                // gp2
+      R2 = DM(0x2ddd90);                // t2
+      F2 = F2 * F15;
+      R15 = DM(0x2ddd88);               // t1
+      F15 = F15 - F2;
+      I12 = 0x80bb2b;                        // return address - 1: wr_a2fdiod_ret_12. - 1
+      JUMP 0x80bcc1;                         // -> wr_a2fdiod_sub_a2rc.
+.GLOBAL wr_a2fdiod_ret_12.;
+wr_a2fdiod_ret_12.:
+      DM(0x2ddda8) = R15;               // ip3
+      R0 = DM(0x2ddd80);                // gd
+      F1 = F0 * F15;
+      DM(0x2ddde0) = R1;                // gp3
+      R2 = DM(0x2ddd90);                // t2
+      F2 = F2 * F15;
+      R12 = 0x3f800000;                 // 1.0
+      F15 = F12 + F0;
+      F15 = F15 - F2;
+      I12 = 0x80bb46;                        // return address - 1: wr_a2fdiod_ret_13. - 1
+      JUMP 0x80bcc1;                         // -> wr_a2fdiod_sub_a2rc.
+.GLOBAL wr_a2fdiod_ret_13.;
+wr_a2fdiod_ret_13.:
+      DM(0x2dddb0) = R15;               // ip4
+      R0 = DM(0x2ddd80);                // gd
+      F1 = F0 * F15;
+      DM(0x2ddde8) = R1;                // t0
+      R0 = DM(0x2dddb8);                // h1
+      R1 = DM(0x2dddd8);                // gp2
+      F0 = F1 * F0;
+      DM(0x2dddc0) = R0;                // h2
+      R1 = DM(0x2ddde0);                // gp3
+      F0 = F1 * F0;
+      DM(0x2dddc8) = R0;                // h3
+      R1 = DM(0x2ddde8);                // t0
+      F0 = F1 * F0;
+      DM(0x2dddd0) = R0;                // h4
+      R1 = DM(0x2ddd68);                // k
+      F15 = F1 * F0;
+      R12 = 0x3f800000;                 // 1.0
+      F15 = F12 + F15;
+      I12 = 0x80bb7c;                        // return address - 1: wr_a2fdiod_ret_14. - 1
+      JUMP 0x80bcc1;                         // -> wr_a2fdiod_sub_a2rc.
+.GLOBAL wr_a2fdiod_ret_14.;
+wr_a2fdiod_ret_14.:
+      DM(0x2dddf0) = R15;               // inv
+      BIT CLR MODE1 0x200000;
+      NOP;
+      I2 = 0x2ddd98;
+      R0 = I1;
+      R1 = 0xffffffd8;
+      R0 = R0 + R1;
+      I3 = R0;
+      BIT SET MODE1 0x200000;
+      NOP;
+      R1 = DM(0, I1);
+      R2 = DM(2, I1);
+      R3 = DM(4, I1);
+      R4 = DM(6, I1);
+      R5 = DM(0x2ddd80);                // gd
+      R10 = 0x10;
+      R11 = 0x0;                        // a lane's last clip
+      LCNTR = R10, DO wr_a2fdiod_hwend_15. UNTIL LCE;
+      F10 = DM(0, I2);
+      F6 = F1 * F10, F14 = DM(2, I2);
+      F7 = F5 * F6, F12 = DM(4, I2);
+      F7 = F2 + F7, F10 = DM(6, I2);
+      F7 = F7 * F14, F0 = DM(0, I0);
+      F8 = F5 * F7, F14 = DM(22, I2);
+      F8 = F3 + F8;
+      F8 = F8 * F12, F12 = DM(-12, I2);
+      F9 = F5 * F8;
+      F9 = F4 + F9;
+      F9 = F9 * F10, F10 = DM(-10, I2);
+      F15 = F0 * F10, F10 = DM(8, I2);
+      F13 = F12 * F9, F12 = DM(-24, I1);
+      F15 = F15 - F13;
+      F15 = F15 * F14;
+      F15 = MIN(F15, F12), F12 = DM(-22, I1);
+      F15 = MAX(F15, F12), F12 = DM(-20, I1);
+      F13 = F15 * F15;
+      F14 = F12 * F13, F12 = DM(-18, I1);
+      F14 = F12 + F14;
+      F13 = F12 + F13, F12 = DM(-16, I1);
+      F13 = F15 * F13;
+      R15 = R12 - R14;
+      F12 = F14 * F15;
+      F12 = F15 * F12;
+      F15 = F15 + F15;
+      F15 = F15 - F12;
+      F12 = F14 * F15;
+      F12 = F15 * F12;
+      F15 = F15 + F15;
+      F15 = F15 - F12;
+      F12 = F14 * F15, F14 = DM(14, I2);
+      F12 = F15 * F12;
+      F15 = F15 + F15;
+      F15 = F15 - F12, F12 = DM(10, I2);
+      F15 = F13 * F15, F13 = DM(12, I2);
+      F10 = F10 * F15;
+      F14 = F14 * F15;
+      F6 = F6 + F10, F10 = DM(18, I2);
+      F13 = F13 * F15;
+      F9 = F9 + F14;
+      F12 = F12 * F15;
+      F8 = F8 + F13, F13 = DM(8, I2);
+      F10 = F10 * F9;
+      F7 = F7 + F12, F12 = DM(16, I2);
+      F8 = F8 + F10;
+      F12 = F12 * F8;
+      F7 = F7 + F12;
+      F13 = F13 * F7;
+      F10 = F7 + F7;
+      F12 = F8 + F8;
+      F6 = F6 + F13;
+      F2 = F10 - F2, F10 = DM(0, I3);
+      F3 = F12 - F3, F12 = DM(2, I3);
+      F13 = F9 + F9;
+      F14 = F6 + F6;
+      F4 = F13 - F4, F13 = DM(4, I3);
+      F10 = F10 * F15;
+      F12 = F12 * F6;
+      F1 = F14 - F1, F14 = DM(6, I3);
+      F10 = F10 + F12, F12 = DM(8, I3);
+      F13 = F13 * F7;
+      F10 = F10 + F13;
+      F14 = F14 * F8;
+      F10 = F10 + F14;
+      F12 = F12 * F9;
+      F10 = F10 + F12, F12 = DM(-8, I2);
+      F10 = F12 * F10, F12 = DM(-14, I1);
+      F10 = MIN(F10, F12), F12 = DM(-12, I1);
+      F10 = MAX(F10, F12);
+.GLOBAL wr_a2fdiod_hwend_15.;
+wr_a2fdiod_hwend_15.:
+      DM(I0, M4) = F10;
+      DM(0, I1) = R1;
+      DM(2, I1) = R2;
+      DM(4, I1) = R3;
+      DM(6, I1) = R4;
+      BIT CLR MODE1 0x200000;
+      NOP;
+      R0 = DM(0x2ddd38);
+      R12 = 0x1;
+      R0 = R0 - R12;
+      DM(0x2ddd38) = R0;
+      IF NE JUMP 0x80ba9a;                   // -> wr_a2fdiod_ml_9.
+      R0 = DM(0x2ddd60);
+      I2 = R0;
+      R0 = DM(0, I1);
+      DM(0, I2) = R0;
+      R0 = DM(2, I1);
+      DM(1, I2) = R0;
+      R0 = DM(4, I1);
+      DM(2, I2) = R0;
+      R0 = DM(6, I1);
+      DM(3, I2) = R0;
+      R0 = DM(0x2ddd64);
+      I2 = R0;
+      R0 = DM(1, I1);
+      DM(0, I2) = R0;
+      R0 = DM(3, I1);
+      DM(1, I2) = R0;
+      R0 = DM(5, I1);
+      DM(2, I2) = R0;
+      R0 = DM(7, I1);
+      DM(3, I2) = R0;
       I12 = DM(0x2dddfc);
       NOP;
       JUMP (M14, I12);                  // back to half's caller (HALF_RET)

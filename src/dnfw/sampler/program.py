@@ -16,6 +16,7 @@ from __future__ import annotations
 from ..perc import machines as PM
 from ..perc import program as PP
 from ..perc.dsl import Prog, s32
+from . import dt2lamp as DT
 from . import machines as SM
 
 V = dict(on=0, mach=1, pos=2, frac=3, lo=4, hi=5, loop=6, mode=7, base=8, frames=9, rate=10,
@@ -47,16 +48,16 @@ SC_WORDS = ("t", "count", "tr", "trig", "sbase", "type", "rate", "kill",
             # frames so far, their limit, source, threshold, its frames' base, the track
             "rst", "rent", "rpos", "rmax", "rsrc", "rthr", "rbase", "rchan", "rpk",
             "rseq", "rmode",
-            "tr0", "note", "segnext",                  # v0.18: TUNE's transposition alone; the note; WERP's boundary                           # v0.15: the last command's sequence; armed on 0 THRES, 1 PLAY
+            "tr0", "note", "segnext",                  # (tr0: fastread.shared's return address); the note; WERP's boundary                           # v0.15: the last command's sequence; armed on 0 THRES, 1 PLAY
             "rgain", "rgfac",                   # v0.50: the recorder's GAIN index and factor (machines.REC_GAIN; v0.52 merge)
             "rmon")                             # v0.59 MON (machines.REC_MON = REC_GAIN + 8): the 64th word, the span's last
-GRAIN = 2048                              # STRETCH's grain, output samples (43 ms); two, half apart
 TEMPO_OFFSET = 216                        # the frame's tempo word: BPM x 120 (docs/design/modulation/modulation-display.md)
 
 
 class Layout:
     def __init__(self, state: int, scratch: int, pool: int, exp2: int, tables: int = 0, dec: int = 0,
-                 dtab: int | None = None, line: int = 0, fast: int = 0, dcoef: int | None = None):
+                 dtab: int | None = None, line: int = 0, fast: int = 0, dcoef: int | None = None, right=None):
+        self.right = right                   # 2026-12-24: the right sides of stereo samples (sampler.pair.Sides); None: a mono reader
         self.state, self.pool, self.exp2, self.dec = state, pool, exp2, dec
         self.line = line                     # 2026-11-12: the taps' L1 line (LINE_WORDS), its tag the word before; 0: none
         self.fast = fast                     # 2026-12-14: the block path's L1 scratch (sampler.fastread); 0: none
@@ -130,7 +131,7 @@ def ctl(p: Prog, d: int, rec: int, k146: int) -> None:
 # after the trigger, the note latches the slice before and plays it. So for the note's
 # first RELATCH_BLOCKS blocks, a change of SLCE or of the note is taken as the note again
 # (C['trig'] = 1: the old start fades over the block, the right slice starts). Each slot:
-# SLCE, the note cell's word, the blocks since its note (in the room W2's random table
+# SLCE, the note cell's word, the blocks since its note, OCT's note (in the room W2's random table
 # had, which v0.28 left free). The owner's account of it (2026-10-27): in KEYBOARD mode,
 # the first press of a new key plays the slice before "real quick", then its own; later
 # presses of that key are right: the key's note reaches the DSP after its trigger. 24
@@ -148,6 +149,21 @@ def relatch(p: Prog, L: Layout) -> None:
     p.seti(5, 12, "this slot's latch words")
     PP.t146(p, 10, 9)
     ctl(p, 6, SM.SLICE_REC, 10)              # SLCE now (R6)
+    # 2026-12-25, OCT: the note that plays the first slice (SM.oct_base: a word without OCT_TAG in its low byte is
+    # SLICE_NOTE_BASE), kept for slice_base(); over SLCE in R6, so a lock of it that comes late is taken as SLCE's is
+    PP.half(p, 8, PM.frame_offset(SM.RECORDS[SM.OCT_REC][0]), 10)
+    p.iconst(12, 0xFF)
+    p.iop(7, 8, "AND", 12)
+    p.iconst(12, SM.OCT_TAG)
+
+    def tagged():
+        p.lsh(8, 8, -8)
+        p.iconst(12, SM.OCT_TOP)
+        p.iop(8, 8, "MIN", 12)
+    p.if_(7, "EQ", 12, tagged, lambda: p.iconst(8, SM.SLICE_NOTE_BASE), kind="i")
+    p.sti(3, 5, 8)
+    p.lsh(7, 8, 8)
+    p.iop(6, 6, "OR", 7)
     p.ld(9, C["t"])
     p.lsh(12, 9, 2)
     p.iconst(11, PP.NOTE_CELLS)
@@ -285,11 +301,7 @@ def voice(p: Prog, L: Layout, t: int | None = None) -> None:
     p.fop(8, 8, "*", 12)
     p.ld(5, C["tune"])
     p.fop(8, 8, "+", 5)
-    PM.exp2(p, L, 9, 8)
-    p.st(C["tr"], 9)
-    p.ld(8, C["tune"])                       # v0.18: TUNE alone (GRID's NOTE mode)
-    PM.exp2(p, L, 9, 8)
-    p.st(C["tr0"], 9)
+    p.st(C["tr"], 8)                         # (octaves: sounding_on takes one 2^x, of this or of TUNE alone)
     # v0.18: a note while the voice sounds: the old note is rendered first, fading out over
     # the block, and the new one is added to it (the DT2 gives a retrigger a second voice,
     # and fades the first): two passes, the first only for that
@@ -340,8 +352,9 @@ def voice(p: Prog, L: Layout, t: int | None = None) -> None:
 
     def sounding_on():
         p.ld(4, C["tr"])
-        v(p, 0, "fixed")
-        p.ifz(0, "NE", lambda: p.ld(4, C["tr0"]))
+        v(p, 0, "fixed")                         # v0.18: TUNE alone (GRID's NOTE mode)
+        p.ifz(0, "NE", lambda: p.ld(4, C["tune"]))
+        PM.exp2(p, L, 4, 4)
         v(p, 5, "rate")
         p.fop(4, 4, "*", 5)
         p.st(C["rate"], 4)
@@ -357,13 +370,60 @@ def voice(p: Prog, L: Layout, t: int | None = None) -> None:
         p.iconst(12, SM.TYPE_OF["REPITCH"])
         # REPITCH: the region in BARS, no TUNE, no note (as the DT2's)
         p.if_(0, "EQ", 12, lambda: (p.ld(4, C["sr"]), p.st(C["rate"], 4)), kind="i")
+        if L.right:                           # 2026-12-24: a mono note over a stereo one's fade
+            from . import pair
+            pair.over(p, L, rendered)
+        else:
+            rendered()
+
+    def rendered():
+        from . import stretch
         v(p, 0, "mach")
         # 2026-12-14 (opt16-smp): one copy of render for WERP and the other readers (it was emitted twice, once
         # under a WERP test that then ran the same code as the others)
         p.iconst(12, SM.TYPE_OF["STRETCH"])
         p.e("COMP(R0, R12);")
-        p._branch(lambda: p.r[0] == p.r[12], "EQ", lambda: render_stretch(p, L), lambda: render(p, L))
+        p._branch(lambda: p.r[0] == p.r[12], "EQ", lambda: stretch.render(p, L), lambda: render(p, L))
     p.loop(C["lp"], 2, a_pass)
+
+
+def lamp_voice(p: Prog, L: Layout) -> None:
+    """the slot's voice (2.1, dnfw.sampler.dt2lamp): inline in run mode and with the engines built in; else the voice's site,
+    a JUMP the dt2 unit's patch points at its entry (as built, at the stub right after it: the block zeroed, the voice off),
+    the voice emitted into the unit, which jumps back to BACK. Both ways reach BACK as the inline voice reached out_guard"""
+    if p.run or not DT.on():
+        voice(p, L)
+        return
+    before = dict(p.ibias)
+    p.place(DT.SITE)
+    p.jump("", DT.NONE)
+    with p.span(DT.SPAN):
+        p.comment("---- the sample engines (the dt2 lamp's unit) ----")
+        p.place(DT.ENTRY)
+        voice(p, L)
+        p.jump("", DT.BACK)
+    after = dict(p.ibias)
+    p.ibias = before
+    p.place(DT.NONE)                         # no lamp: what a sample machine with no engine plays
+    silence_slot(p, L)
+    assert p.ibias == after, f"the stub leaves the I biases {p.ibias}, the unit {after}"
+    p.ibias = after
+    p.place(DT.BACK)
+
+
+def silence_slot(p: Prog, L: Layout) -> None:
+    """(2.1) the slot's block zeroed and its voice off (the dt2 lamp's stub: no engine loaded). Clobbers R0, R6, R9, R11, R12,
+    I1, I2, I4"""
+    buffer(p, L)
+    p.iconst(6, 0)
+    p.loop(L.C["count"], 32, lambda: p.stpost(4, 6))
+    p.ld(9, L.C["t"])
+    p.lsh(12, 9, 7)
+    p.iconst(11, L.state)
+    p.iop(12, 11, "+", 12)
+    p.seti(2, 12)
+    p.iconst(0, 0)
+    vs(p, "on", 0)
 
 
 def out_guard(p: Prog, L: Layout) -> None:
@@ -393,6 +453,9 @@ def out_guard(p: Prog, L: Layout) -> None:
         p.fop(0, 0, "MAX", 6)
         p.stpost(4, 0)
     p.loop_r(15, 32, sample)
+    if L.right:                              # 2026-12-24: a stereo voice's right side as well
+        from . import pair
+        pair.out_of_line(p, "guard", lambda: pair.if_right(p, L, lambda: (pair.right_block(p, L, 4), p.loop_r(15, 32, sample))))
 
     def blown():
         p.ld(0, G.BLOWN_COUNT)
@@ -415,6 +478,9 @@ def out_guard(p: Prog, L: Layout) -> None:
         buffer(p, L)
         p.iconst(6, 0)
         p.loop_r(15, 32, lambda: p.stpost(4, 6))
+        if L.right:
+            pair.right_block(p, L, 4)
+            p.loop_r(15, 32, lambda: p.stpost(4, 6))
         p.ld(9, C["t"])
         p.lsh(12, 9, 7)
         p.iconst(11, L.state)
@@ -422,7 +488,8 @@ def out_guard(p: Prog, L: Layout) -> None:
         p.seti(2, 12)
         p.iconst(0, 0)
         vs(p, "on", 0)
-    p.if_(14, "EQ", 7, blown, kind="i")
+    end = (lambda: pair.out_of_line(p, "blown", blown)) if L.right else blown
+    p.if_(14, "EQ", 7, end, kind="i")
 
 
 def out(p: Prog, L: Layout, x: int) -> None:
@@ -664,7 +731,11 @@ def entry_check(p: Prog, L: Layout) -> None:
     p.iconst(12, 0xFF)
     p.iop(9, 8, "AND", 12)
     p.ifz(9, "EQ", lambda: p.lsh(11, 11, 1))  # float32: 4
-    p.iconst(12, 1)
+    if L.right:                               # 2026-12-24: a stereo frame, two int16, is 4 bytes too
+        p.iconst(12, SM.FMT_I16S)
+        p.if_(9, "EQ", 12, lambda: p.lsh(11, 11, 1), kind="i")
+    else:
+        p.iconst(12, 1)
     p.if_(9, "GT", 12, bad, kind="i")
     p.iop(11, 10, "+", 11)                    # its end's offset
     p.iconst(12, SM.POOL_BYTES)
@@ -753,6 +824,17 @@ def slice_selection(p: Prog, d: int = 4) -> None:
     p.lsh(d, d, -1)
 
 
+def slice_base(p: Prog, L: Layout, d: int) -> None:
+    """2026-12-25: Rd (R8..R15) = the note that plays the first slice, as relatch() read it this block (its slot's fourth
+    latch word). Clobbers R11, R12, I1."""
+    p.ld(d, L.C["t"])
+    p.lsh(12, d, 4)
+    p.iconst(11, RELATCH)
+    p.iop(12, 11, "+", 12)
+    p.seti(1, 12)
+    p.ldi(d, 3, 1)
+
+
 def slice_bounds(p: Prog, L: Layout) -> None:
     """v0.19, SLICE (the DT2's, its type 5 handler): lo, hi, loop from the sample's own slice
     table (V['nsl'] slices of start, end, loop in frames, after its frames, on a word:
@@ -773,13 +855,13 @@ def slice_bounds(p: Prog, L: Layout) -> None:
         slice_selection(p)                     # 0..127 -> 0..64 (v1.14)
         v(p, 6, "nsl")
 
-        def by_note():                         # (note - 24) mod nsl: from C1, as the DT2 (v0.33; C0 before)
+        def by_note():                         # (note - base) mod nsl: base 24 (v0.33), or OCT's
             p.iconst(0, 1)
             vs(p, "fixed", 0)
+            slice_base(p, L, 9)
             p.ld(5, C["note"])
             p.trunc(4, 5)
-            p.iconst(12, -SM.SLICE_NOTE_BASE)
-            p.iop(4, 12, "+", 4)
+            p.iop(4, 4, "-", 9)
             tofloat(p, 2, 4)
             tofloat(p, 3, 6)
             PM._recip_inline(p, 5, 3, 13)
@@ -818,7 +900,11 @@ def slice_bounds(p: Prog, L: Layout) -> None:
         v(p, 6, "frames")
         v(p, 8, "fmt")
         p.lsh(7, 6, 2)
-        p.ifz(8, "NE", lambda: p.lsh(7, 6, 1))
+        if L.right:                            # (a stereo frame: 4 bytes)
+            p.iconst(12, SM.FMT_I16)
+            p.if_(8, "EQ", 12, lambda: p.lsh(7, 6, 1), kind="i")
+        else:
+            p.ifz(8, "NE", lambda: p.lsh(7, 6, 1))
         p.iconst(12, 3)
         p.iop(7, 12, "+", 7)
         p.iconst(12, -4)
@@ -943,13 +1029,13 @@ def region(p: Prog, L: Layout) -> None:
         p.iconst(0, 0)
         vs(p, "fixed", 0)
 
-        def by_note():                       # NOTE: (note - 24) mod n picks it (from C1, as the DT2; v0.33), the pitch stays
+        def by_note():                       # NOTE: (note - base) mod n picks it (base 24, v0.33, or OCT's), the pitch stays
             p.iconst(0, 1)
             vs(p, "fixed", 0)
+            slice_base(p, L, 9)
             p.ld(5, C["note"])
             p.trunc(4, 5)
-            p.iconst(12, -SM.SLICE_NOTE_BASE)
-            p.iop(4, 12, "+", 4)
+            p.iop(4, 4, "-", 9)
             p.iconst(12, -1)
             p.iop(12, 12, "+", 6)            # n - 1 (n is a power of two)
             p.iop(4, 4, "AND", 12)
@@ -1076,7 +1162,8 @@ def region(p: Prog, L: Layout) -> None:
 
 def fetch(p: Prog, d: int, k: int) -> None:
     """Fd = the latched sample's frame Rk (R10 = its base): a float32, or (fmt 1) an
-    int16 / 32768, read as the half of its 32-bit word. Clobbers R8, R12, R13, I1."""
+    int16 / 32768, read as the half of its 32-bit word.
+    Clobbers R8, R12, R13, I1."""
     v(p, 8, "fmt")
 
     def f32():
@@ -1101,6 +1188,7 @@ def fetch(p: Prog, d: int, k: int) -> None:
         p.iop(d, d, "AND", 12)           # the half alone, on top: a signed 32-bit value
         p.iconst(12, -31)
         p.float_(d, d, 12)               # / 2^31 = the int16 / 32768 (no ASHIFT: the runner lacks it)
+
     p.ifz(8, "NE", i16, f32)
 
 
@@ -1237,131 +1325,6 @@ def _tick(p: Prog, L: Layout) -> None:
     _floor16(p, 0, 1)
 
 
-# Temporary storage for a single render. The sampler runs one voice and one channel at a time.
-# Upstream v1.08 puts it right after the 16 relatch records (0x2E0200..0x2E03C4); in Wishes that is the debug
-# monitor's (mbx.asm, 0x2E0200..0x2E0500), so it lives in L1 block 2 after FILTER 2's data and the room that data
-# may grow to (dnfw.filter2.design RUN_END 0x31BC2C), below the PM cache (0x31C000): 964 B of 976 (the 2.0 + v1.09
-# merge, 2026-12-17; test/test_dsp_claims.py "the fast PCM reader's scratch")
-PHASE_BASE = 0x31BC30
-PHASE_ROWS = PHASE_BASE
-PHASE_TICKS = PHASE_ROWS + 8 * POLY_TAPS * 4
-PHASE_END = PHASE_TICKS + 64 * 4
-PHASE_FLAG = PHASE_END                    # v1.08: 1 while this render reads PHASE_TICKS
-assert PHASE_FLAG + 4 <= 0x31C000
-
-
-def _batch_i16(p: Prog, L: Layout, ticks: int | None = None) -> None:
-    """Produce one contiguous block's 64 oversampled ticks, or leave it to tick().
-    R8 returns 1 only when the whole block was produced. The forward mono
-    reader can reuse six samples across phases and reuse the coefficient
-    rows across positions. Restrict this to exact binary steps from phase
-    zero so all 64 positions are identical to advance(), including the end.
-    The retrigger's two passes still have their own voice and fade state.
-    Keeps I2 (voice), I4 (output) and I5 (decimator). Only I1 streams
-    through the scratch blocks. The caller can leave circular lengths
-    on I0 and I3, so use fixed displacements for all their reads.
-    TICKS (2026-12-19, sampler.fastread.block): where the 64 ticks go instead of PHASE_TICKS; step 1 is then left to
-    the block path, which is the faster there (one ONESHOT voice: 5,863 cycles a block against 7,001)."""
-    C = L.C
-    p.iconst(8, 0)
-    v(p, 0, "frac")
-    v(p, 1, "fmt")
-    p.iconst(12, SM.FMT_I16)
-    p.iop(1, 1, "-", 12)
-    p.iop(0, 0, "OR", 1)
-    v(p, 1, "mode")
-    p.iconst(12, 2)
-    p.if_(1, "LT", 12, lambda: p.iconst(0, 1), kind="i")
-    v(p, 1, "on")
-    p.ifz(1, "EQ", lambda: p.iconst(0, 1))
-
-    def candidate():
-        p.ld(0, C["rate"])
-        p.iconst(11, 0)
-        for phases in ((1, 2, 4, 8) if ticks is None else (2, 4, 8)):      # (at step 1 the block path is the faster)
-            p.fconst(12, 1.0 / phases)
-
-            def matches(phases=phases):
-                p.iconst(11, 64 // phases)          # source positions
-                p.iconst(14, phases)               # ticks per source position
-                p.iconst(13, 24 * (256 // phases)) # bytes between coefficient rows
-            p.if_(0, "EQ", 12, matches, kind="i")
-
-        def exact_rate():
-            v(p, 9, "pos")
-            p.ld(10, C["b"])
-            p.if_(9, "LT", 10, lambda: p.iconst(11, 0), kind="i")
-            p.iop(9, 9, "+", 11)
-            p.iconst(12, POLY_TAPS - 1)
-            p.iop(12, 12, "+", 9)                  # exclusive end of last six taps
-            p.ld(10, C["c"])
-            p.if_(12, "GT", 10, lambda: p.iconst(11, 0), kind="i")
-            p.ifz(11, "NE", produce)
-        p.ifz(11, "NE", exact_rate)
-
-    def produce():
-        v(p, 8, "pos")
-        vs(p, "pos", 9)                           # exactly 64 advances, frac remains zero
-        p.lsh(8, 8, 1)
-        v(p, 12, "base")
-        p.iop(8, 8, "+", 12)
-        p.iconst(10, L.T["poly"])
-        p.iconst(12, PHASE_ROWS)
-        p.seti(1, 12)
-        p.ipass(15, 14)
-
-        def copy_row():
-            p.seti(3, 10)
-            for k in range(POLY_TAPS):
-                p.ldi(0, k, 3)
-                p.stpost(1, 0)
-            p.iop(10, 10, "+", 13)
-        p.loop_r(15, None, copy_row)
-        p.iconst(12, PHASE_TICKS if ticks is None else ticks)
-        p.seti(1, 12)
-
-        def position():
-            p.iconst(12, -4)
-            p.iop(12, 8, "AND", 12)
-            p.seti(0, 12)
-            p.iconst(12, 2)
-            p.iop(13, 8, "AND", 12)
-            p.iop(8, 8, "+", 12)
-            p.iconst(10, -65536)
-            p.iconst(12, -31)
-
-            def pcm(first):
-                for k in range(POLY_TAPS):
-                    j = first + k
-                    if not k or j % 2 == 0:
-                        p.ldi(6, j // 2, 0)
-                    if j % 2:
-                        p.iop(k, 6, "AND", 10)
-                    else:
-                        p.lsh(k, 6, 16)
-                    p.float_(k, k, 12)
-            p.ifz(13, "EQ", lambda: pcm(0), lambda: pcm(1))
-            p.iconst(13, PHASE_ROWS)
-            p.ipass(15, 14)
-
-            def phase():
-                p.seti(3, 13)
-                p.fconst(7, 0.0)
-                for k in range(POLY_TAPS):
-                    p.ldi(6, k, 3)
-                    p.fop(6, k, "*", 6)
-                    p.fop(7, 7, "+", 6)
-                p.iconst(12, 4 * POLY_TAPS)
-                p.iop(13, 13, "+", 12)
-                # Keep all six source registers live for the next phase.
-                _floor16(p, 9, 10)
-                p.stpost(1, 7)
-            p.loop_r(15, None, phase)
-        p.loop_r(11, None, position)
-        p.iconst(8, 1)
-    p.ifz(0, "EQ", candidate)
-
-
 def _floor16(p: Prog, i: int, f: int) -> None:
     """The DT2's floor(32768 y) / 32768, in F7, with two caller-supplied temporaries."""
     p.fconst(12, 32768.0)
@@ -1461,6 +1424,9 @@ def dec_reset(p: Prog, L: Layout) -> None:
     p.iconst(0, 0)
     for k in range(DEC_WORDS):
         p.sti(k, 5, 0)
+    if L.right:
+        from . import pair
+        pair.out_of_line(p, "reset", lambda: pair.reset(p, L))
 
 
 def dec_at(p: Prog, L: Layout) -> None:
@@ -1532,7 +1498,13 @@ def render(p: Prog, L: Layout) -> None:
         # every other block sample by sample; both then through one output loop (fastread: the same output and
         # state as per_sample, bit for bit, the note's first block, its end fade and a retrigger's passes too)
         from . import fastread as FRD
-        FRD.block(p, L)
+        if L.right:                           # 2026-12-24: a stereo sample's two sides at once
+            from . import pair
+            v(p, 0, "fmt")
+            p.iconst(12, SM.FMT_I16S)
+            p.if_(0, "EQ", 12, lambda: pair.out_of_line(p, "pair", lambda: pair.block(p, L)), lambda: FRD.block(p, L), kind="i")
+        else:
+            FRD.block(p, L)
     else:
         per_sample(p, L)
     p.iconst(0, 0)
@@ -1549,7 +1521,7 @@ def per_sample(p: Prog, L: Layout) -> None:
     without the block path's scratch (L.fast 0) or FAST off: the reference test_sampler_fast holds fastread to"""
     C = L.C
 
-    def ordinary_pair():
+    def sample():
         for word in ("x", "y"):
             v(p, 0, "on")
 
@@ -1558,14 +1530,6 @@ def per_sample(p: Prog, L: Layout) -> None:
                 advance(p, L)
 
             p.ifz(0, "NE", play, lambda word=word: (p.fconst(0, 0.0), p.st(C[word], 0)))
-
-    def sample():
-        def batch():
-            for word in ("x", "y"):
-                p.ldpost(0, 1)
-                p.st(C[word], 0)
-        p.ld(0, PHASE_FLAG)                   # one loop for both readers (smp.asm's 24 KB room)
-        p.ifz(0, "NE", batch, ordinary_pair)
         decimate(p, L, "x", "y", 0)
         p.ld(3, C["tmp"])
         p.fop(0, 0, "*", 3)
@@ -1582,10 +1546,6 @@ def per_sample(p: Prog, L: Layout) -> None:
             vs(p, "fig", 6)
         p.ifz(5, "NE", fade_in)
         out(p, L, 0)
-    p.call("batch_i16", lambda: _batch_i16(p, L))   # v1.08: kittito's T20/T25 fast PCM reader
-    p.st(PHASE_FLAG, 8)
-    p.iconst(12, PHASE_TICKS)
-    p.seti(1, 12)                             # decimate, faded and out preserve I1
     p.loop(C["count"], 32, sample)
 
 
@@ -1667,7 +1627,8 @@ def advance(p: Prog, L: Layout) -> None:
 
 def tempo(p: Prog, L: Layout) -> None:
     """C['sr'] = the region's frames over BARS at the tempo, in output samples: the
-    source frames a sample. BARS (0..100) picks 1, 2, 4 or 8 bars; the tempo is the frame's
+    source frames a sample. BARS (0..100) picks 1, 2, 4 or 8 bars, a marked word 16 or 32
+    on STRETCH and REPITCH (SM.bars_of); the tempo is the frame's
     word at 216, BPM x 120 (120 BPM if it reads 0). Also C['dir'] (+1 or -1, PLAY), C['play']
     and, for WERP, C['nseg'], C['smode'], and the DT2's segment clock: C['nin'] its step a
     block ((BPM x 120 x 16) >> BARS) and C['nout'] a segment's length (691,200,000 >>
@@ -1684,6 +1645,21 @@ def _tempo(p: Prog, L: Layout) -> None:
     for k in SM.BARS_STEPS[:len(SM.BARS) - 1]:
         p.iconst(12, k)
         p.if_(4, "GE", 12, lambda: (p.iconst(12, 1), p.iop(5, 12, "+", 5)), kind="i")
+    PP.half(p, 6, PM.frame_offset(SM.RECORDS[SM.BARS_REC][0]), 10)
+    v(p, 0, "mach")
+
+    def long():                              # 2026-12-25: 16 and 32, 8's zone with a mark (SM.bars_of); WERP's segments end at 8
+        p.iconst(12, 0xFF)
+        p.iop(6, 6, "AND", 12)
+        for k, mark in enumerate(SM.BARS_MARKS):
+            p.iconst(12, mark)
+            p.if_(6, "EQ", 12, lambda k=k: p.iconst(5, len(SM.BARS) + k), kind="i")
+
+    def top():
+        p.iconst(12, SM.TYPE_OF["WERP"])
+        p.if_(0, "NE", 12, long, kind="i")
+    p.iconst(12, len(SM.BARS) - 1)
+    p.if_(5, "EQ", 12, top, kind="i")
     p.st(C["b"], 5)                          # BARS' index (WERP's segments, below)
     p.iconst(8, 1)
     p.float_(8, 8, 5)                        # bars = 2^idx
@@ -1795,39 +1771,6 @@ def read_at(p: Prog, L: Layout, d: int, x: int) -> None:
     p.fop(d, 3, "+", 4)
 
 
-GRAIN_XF = 128                            # STRETCH's crossfade after a jump, output samples
-T_MIN, T_MAX = 0.125, 4.0                 # STRETCH's time rate, clamped (the DT2's 0x3e000000 .. 0x40800000)
-
-
-def read2(p: Prog, L: Layout, d: int, i: int, f: int) -> None:
-    """Fd = s[Ri] (1 - Ff) + s[Ri + 1] Ff, the next frame held at the sample's end: the
-    DT2 STRETCH's two-tap read (one copy: a leaf subroutine on R9, F3 -> F4). Ri inside
-    0 .. frames - 1. Clobbers R0-R3, R6, R8-R13, I1, I12; keeps Ri in C['x'], Ff in C['y']."""
-    assert (d, i, f) == (4, 9, 3)
-    p.call("read2", lambda: _read2(p, L, d, i, f))
-
-
-def _read2(p: Prog, L: Layout, d: int, i: int, f: int) -> None:
-    C = L.C
-    p.st(C["x"], i)
-    p.st(C["y"], f)
-    v(p, 10, "base")
-    fetch(p, 0, i)
-    p.ld(9, C["x"])
-    p.iconst(12, 1)
-    p.iop(11, 12, "+", 9)
-    v(p, 6, "frames")
-    p.iconst(12, -1)
-    p.iop(12, 12, "+", 6)
-    p.iop(11, 11, "MIN", 12)
-    v(p, 10, "base")
-    fetch(p, 1, 11)
-    p.ld(2, C["y"])
-    p.fop(1, 1, "-", 0)
-    p.fop(1, 1, "*", 2)
-    p.fop(d, 0, "+", 1)
-
-
 def end_fade(p: Prog, L: Layout, ahead: int = 64) -> None:
     """V['fade'] = 1 when the voice, not looping, passes its region's end within AHEAD
     output samples (the DT2's look-ahead, two blocks: such a block is faded 1 -> 0 and the
@@ -1887,180 +1830,6 @@ def faded(p: Prog, L: Layout, x: int) -> None:
         vs(p, "fg", 6)
     p.ifz(5, "NE", ramp)
 
-
-def render_stretch(p: Prog, L: Layout) -> None:
-    """STRETCH as the DT2's (its reader at 0x1c5576, docs/design/sampling/sampler.md): one read head moves
-    at the note's pitch (C['rate'] frames a sample); every 2048 samples it jumps by
-    (T - rate) 2048 frames, T the time rate that makes the region last BARS (C['sr'],
-    clamped to 1/8 .. 4), so that on average it moves at T; for 128 samples after a jump
-    the old head (where the head would have been) crossfades linearly into the new one.
-    Two-tap linear reads, the old head with the new one's fraction. The region loops at
-    its own start (the DT2's STRETCH has no LOOP)."""
-    C = L.C
-    buffer(p, L)
-    # 2026-11-16 (v0.56.1, FLEXPOOL: STRETCH plays the FLEX buffers too): a TRK take (SLA_HEAD) plays TAKE_HEAD
-    # louder, as in render(); LEV with it in C['tmp'] for the block (no make-up: the two-tap reads sum to 1)
-    p.ld(0, C["lev"])
-    v(p, 9, "sla")
-    p.lsh(9, 9, 1)
-    p.ifz(9, "LT", lambda: (p.fconst(12, SM.TAKE_HEAD), p.fop(0, 0, "*", 12)))
-    main_makeup(p, L, 0)                      # v0.66: a MAIN / IN take's +MAIN_PLAY_DB
-    p.st(C["tmp"], 0)
-    # the jump this block: (T - rate) 2048, by the play direction
-    p.ld(0, C["sr"])
-    p.fconst(12, T_MIN)
-    p.fop(0, 0, "MAX", 12)
-    p.fconst(12, T_MAX)
-    p.fop(0, 0, "MIN", 12)
-    p.ld(1, C["rate"])
-    p.fop(0, 0, "-", 1)
-    p.fconst(12, float(GRAIN))
-    p.fop(0, 0, "*", 12)
-    p.ld(9, C["dir"])
-    p.ifz(9, "LT", lambda: (p.fconst(12, 0.0), p.fop(0, 12, "-", 0)))
-    vs(p, "jj", 0)
-    v(p, 0, "on")
-
-    def grain():
-        v(p, 4, "ph0")                          # the grain counter
-        p.iconst(12, GRAIN)
-
-        def jump():
-            p.iconst(12, -GRAIN)
-            p.iop(4, 12, "+", 4)
-            vs(p, "ph0", 4)
-            v(p, 2, "jj")                       # pos + frac += jj, then into [low, hi)
-            v(p, 1, "frac")
-            p.fop(2, 2, "+", 1)
-            p.fpass(3, 2)
-            PM.frac(p, 2)                       # F2: the new fraction (R0, R1, R12)
-            vs(p, "frac", 2)
-            p.fop(2, 3, "-", 2)                 # whole frames moved
-            p.fconst(12, 0.5)
-            p.ifz(2, "LT", lambda: p.fconst(12, -0.5), kind="f")
-            p.fop(2, 2, "+", 12)
-            p.trunc(2, 2)
-            v(p, 9, "pos")
-            p.iop(9, 9, "+", 2)
-            v(p, 10, "hi")
-            v(p, 11, "low")
-            p.ipass(12, 10)
-            p.iop(12, 12, "-", 11)              # the span
-            v(p, 7, "mode")                     # PLAY 1, 2 are the loops: (mode + 1) & 2
-            p.iconst(13, 1)
-            p.iop(13, 13, "+", 7)
-            p.iconst(14, 2)
-            p.iop(13, 13, "AND", 14)
-            p.st(C["a"], 13)
-
-            def over():
-                p.iop(9, 9, "-", 12)
-                p.ld(13, C["a"])
-                p.ifz(13, "EQ", lambda: (p.iconst(0, 0), vs(p, "on", 0)))
-
-            def under():
-                p.iop(9, 9, "+", 12)
-                p.ld(13, C["a"])
-                p.ifz(13, "EQ", lambda: (p.iconst(0, 0), vs(p, "on", 0)))
-            p.if_(9, "GE", 10, over, kind="i")
-            p.if_(9, "LT", 11, under, kind="i")
-            p.iop(9, 9, "MAX", 11)
-            p.iconst(12, -1)
-            p.iop(12, 12, "+", 10)
-            p.iop(9, 9, "MIN", 12)
-            vs(p, "pos", 9)
-            p.fconst(0, 0.0)
-            vs(p, "gp0", 0)                     # the new head's gain
-            p.fconst(0, 1.0)
-            vs(p, "gp1", 0)                     # the old head's
-        p.if_(4, "GE", 12, jump, kind="i")
-        v(p, 4, "ph0")
-        p.iconst(12, GRAIN_XF)
-
-        def ramping():
-            p.fconst(0, 1.0 / (GRAIN_XF - 1))
-            vs(p, "dg", 0)
-
-        def steady():
-            p.fconst(0, 0.0)
-            vs(p, "dg", 0)
-            vs(p, "gp1", 0)
-            p.fconst(0, 1.0)
-            vs(p, "gp0", 0)
-        p.if_(4, "LT", 12, ramping, steady, kind="i")
-        v(p, 4, "ph0")
-        p.iconst(12, 32)
-        p.iop(4, 12, "+", 4)
-        vs(p, "ph0", 4)
-        end_fade(p, L)
-    p.ifz(0, "NE", grain)
-
-    def sample():
-        v(p, 0, "on")
-
-        def play():
-            v(p, 9, "pos")
-            v(p, 3, "frac")
-            read2(p, L, 4, 9, 3)                # the head
-            v(p, 0, "gp0")
-            p.fop(4, 4, "*", 0)
-            p.st(C["acc"], 4)
-            # the old head: floor(pos + frac - jj), the head's fraction; into 0 .. frames - 1
-            v(p, 0, "frac")
-            v(p, 1, "jj")
-            p.fop(0, 0, "-", 1)
-            p.fpass(2, 0)
-            PM.frac(p, 2)                       # F2 = x - floor(x) (R0, R1, R12)
-            v(p, 0, "frac")
-            v(p, 1, "jj")
-            p.fop(0, 0, "-", 1)
-            p.fop(0, 0, "-", 2)                 # floor(x), whole
-            p.fconst(12, 0.5)
-            p.ifz(0, "LT", lambda: p.fconst(12, -0.5), kind="f")
-            p.fop(0, 0, "+", 12)
-            p.trunc(0, 0)
-            v(p, 9, "pos")
-            p.iop(9, 9, "+", 0)
-            v(p, 6, "frames")
-            p.iconst(12, 0)
-            p.if_(9, "LT", 12, lambda: p.iop(9, 9, "+", 6), kind="i")
-            p.if_(9, "GE", 6, lambda: p.iop(9, 9, "-", 6), kind="i")
-            p.iconst(12, 0)
-            p.iop(9, 9, "MAX", 12)
-            p.iconst(12, -1)
-            p.iop(12, 12, "+", 6)
-            p.iop(9, 9, "MIN", 12)
-            v(p, 3, "frac")
-            read2(p, L, 4, 9, 3)
-            v(p, 0, "gp1")
-            p.fop(4, 4, "*", 0)
-            p.ld(5, C["acc"])
-            p.fop(4, 4, "+", 5)
-            # the gains move on every sample (held inside 0 .. 1)
-            v(p, 0, "gp0")
-            v(p, 1, "dg")
-            p.fop(0, 0, "+", 1)
-            p.fconst(12, 1.0)
-            p.fop(0, 0, "MIN", 12)
-            vs(p, "gp0", 0)
-            v(p, 0, "gp1")
-            p.fop(0, 0, "-", 1)
-            p.fconst(12, 0.0)
-            p.fop(0, 0, "MAX", 12)
-            vs(p, "gp1", 0)
-            p.ld(3, C["tmp"])                   # LEV (x TAKE_HEAD for a TRK take, x MAIN_PLAY_DB for MAIN / IN: above)
-            p.fop(4, 4, "*", 3)
-            faded(p, L, 4)
-            out(p, L, 4)
-            advance(p, L)
-
-        def rest():
-            p.iconst(6, 0)
-            out(p, L, 6)
-        p.ifz(0, "NE", play, rest)
-    p.loop(C["count"], 32, sample)
-    v(p, 0, "fade")
-    p.ifz(0, "NE", lambda: (p.iconst(0, 0), vs(p, "on", 0)))
 
 
 def werp_clock(p: Prog, L: Layout) -> None:
@@ -3806,8 +3575,29 @@ def run_recorder(L: Layout, mem):
 
 
 def program(L: Layout, next_sw: int, prefix: str = "sm") -> str:
-    """smp.asm: entered by PERC's tail; on to NEXT_SW when done (2.0: the RIFT walk, rift.asm, which marks our voices'
-    end and goes on to the inserts)."""
+    """smp.asm, the first of program_spans"""
+    return program_spans(L, next_sw, prefix)["smp"]
+
+
+def _type_run(types: list[int]) -> tuple[int, int] | None:
+    """(2.1) the longest run lo..hi-1 of consecutive TYPES (8..13: ONESHOT .. SLICE), when it has 3 or more, else None:
+    the slot loop's type test takes it by two compares (control flow only: what a voice renders is unchanged)"""
+    ts, best = sorted(set(types)), None
+    k = 0
+    while k < len(ts):
+        j = k
+        while j + 1 < len(ts) and ts[j + 1] == ts[j] + 1:
+            j += 1
+        if j - k + 1 >= 3 and (best is None or j - k + 1 > best[1] - best[0]):
+            best = (ts[k], ts[j] + 1)
+        k = j + 1
+    return best
+
+
+def program_spans(L: Layout, next_sw: int, prefix: str = "sm") -> dict[str, str]:
+    """smp.asm ("smp"): entered by PERC's tail; on to NEXT_SW when done (2.0: the RIFT walk, rift.asm, which marks our voices'
+    end and goes on to the inserts). 2026-12-24: with L.right, the stereo reader and what seldom runs in a second span
+    (dnfw.sampler.stereo.SPAN); 2026-12-25: STRETCH in its own (dnfw.sampler.stretch.SPAN). Jumps between them are absolute."""
     p = Prog("emit", prefix=prefix)
     p.raw("// smp.asm -- the Digitakt II's sample machines on the DN2 (docs/design/sampling/sampler.md).")
     p.raw("// GENERATED by scripts/gen_smp_asm.py from dnfw.sampler (one program for this")
@@ -3823,6 +3613,11 @@ def program(L: Layout, next_sw: int, prefix: str = "sm") -> str:
     probe(p, L)
     levels(p, L)                             # 2026-11-20: the mixer meters' peaks and clip bits
     tdm_tx(p, L)
+    if L.right:
+        from . import pair
+        pair.new_block(p, L)
+    from . import stereo, stretch
+    stretch.new_block(p)
     p.iconst(0, 0)
     p.st(PP.SMP_I_ADDR, 0)
     top = p.label("slot")
@@ -3846,7 +3641,20 @@ def program(L: Layout, next_sw: int, prefix: str = "sm") -> str:
     other = p.label("other")
     ours = [SM.TYPE_OF[n] for n in SM.ENGINED]
     body = p.label("body")
+    run = _type_run(ours)
+    if run:                                  # (2.1, engines-lamp.md 6: pays for the voice's two jumps) a range test, then
+        lo, hi = run                         # the types outside the run one by one: at most 10 instructions, not 22
+        rest = p.label("rest")
+        p.iconst(12, lo)
+        p.e("COMP(R0, R12);")
+        p.jump("LT", rest)
+        p.iconst(12, hi)
+        p.e("COMP(R0, R12);")
+        p.jump("LT", body)
+        p.place(rest)
     for ty in ours:
+        if run and run[0] <= ty < run[1]:
+            continue
         p.iconst(12, ty)
         p.e("COMP(R0, R12);")
         p.jump("EQ", body)
@@ -3869,7 +3677,7 @@ def program(L: Layout, next_sw: int, prefix: str = "sm") -> str:
         p.seti(2, 12)
         p.iconst(0, 0)
         vs(p, "on", 0)
-    G.around(p, L.C["t"], G.COST_SMP, PP.BUFFERS, lambda: (voice(p, L), out_guard(p, L)),   # v0.27: if it fits in the frame; v1.05 guarded
+    G.around(p, L.C["t"], G.COST_SMP, PP.BUFFERS, lambda: (lamp_voice(p, L), out_guard(p, L)),   # v0.27: if it fits in the frame; v1.05 guarded
              struck=G.STRUCK, stop=stop, floor=G.SMP_FLOOR,
              trig=PP.MNM_SCRATCH + PP.TRIG_EFF_OFF, idle_floor=G.SMP_IDLE_FLOOR,   # audit trial E (F33): ringing on, not 30,000
              owed=PP.MNM_SCRATCH + PP.OWED_OFF, owed_ages=PP.MNM_SCRATCH + PP.OWED_AGES_OFF, frame_trig=PP.TRIG_WORD,   # audit trial V (F40)
@@ -3895,12 +3703,26 @@ def program(L: Layout, next_sw: int, prefix: str = "sm") -> str:
     p.e("COMP(R0, R12);")
     p.jump("LT", top)
     p.e(f"JUMP {next_sw:#x};", "2.0: rift.asm's wr_rift (dnfw.rift.walk: RIFT's genies, then our voices' end mark), then the inserts")
-    p.emit_subs()
+    # (a subroutine only one of the other spans calls goes in it, but for STRETCH's larger ones; 2.1: with the engines in
+    # their lamp, one only the unit calls goes in the unit: dnfw.sampler.dt2lamp)
+    if DT.on():
+        p.emit_subs(own=lambda span: span == DT.SPAN)
+    else:
+        p.emit_subs(stretch.homes(p))
     p.raw(".wr_smp..end:")
     p.raw("      .type wr_smp.,STT_FUNC;")
     # 2026-11-20 (DRUM's room): the R12 loads nothing reads, folded (dnfw.perc.flow)
     from ..perc import flow as _FLOW
-    return _FLOW.fold_text(p.text())
+    what = {stereo.SPAN: "smp.asm's second span (dnfw.sampler.stereo): the stereo sample reader",
+            stretch.SPAN: "smp.asm's STRETCH (dnfw.sampler.stretch)",
+            DT.SPAN: "the sample engines, the dt2 lamp's unit (dnfw.sampler.dt2lamp)"}
+
+    def head(n: str) -> list[str]:
+        return [f"// {n}.asm -- {what[n]}. GENERATED with smp.asm by", "// scripts/gen_smp_asm.py; do not edit by hand.", "",
+                ".SECTION/PM seg_pmco;", ""]
+    folded, _counts = _FLOW.fold({"smp": p.text().splitlines(), **{n: head(n) + t.splitlines() for n, t in p.span_texts().items()}},
+                                 g5=False)
+    return {name: "\n".join(lines) + "\n" for name, lines in folded.items()}
 
 
 def run_voice(L: Layout, read, t: int, mtype: int, mem=None):

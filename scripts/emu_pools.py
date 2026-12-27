@@ -83,8 +83,17 @@ def adler(b, s=1):
     return b_ << 16 | a_
 
 
+def frame_bytes(fmt):
+    """bytes a frame of a sample's format word (csrc/sampler/frame.h)"""
+    return 2 if fmt & 0xFF == 1 else 4
+
+
 def run(cx):
     import os
+    # 2026-12-24 (docs/design/sampling/stereo-import.md): POOLS_STEREO=1, on a build made with DN2_STEREO, runs all of it with
+    # the library's two samples stereo (format 2, 4 bytes a frame) beside the image's mono ones
+    lib_fmt = 2 if os.environ.get("POOLS_STEREO") == "1" else 1
+    lib_w = frame_bytes(lib_fmt)
     stop = int(os.environ.get("POOLS_STOP", "99"))     # (debugging: end after section N)
     m, call, long, period = cx["machine"], cx["call"], cx["long"], cx["period"]
     disk, io, pool, dsp, syms = cx["disk"], cx["io"], cx["pool"], cx["dsp"], cx["syms"]
@@ -122,15 +131,15 @@ def run(cx):
 
     import random
     rng = random.Random(38)
-    libx = bytes(rng.randrange(256) for _ in range(2 * 1500))
-    liby = bytes(rng.randrange(256) for _ in range(2 * 800))
+    libx = bytes(rng.randrange(256) for _ in range(lib_w * 1500))
+    liby = bytes(rng.randrange(256) for _ in range(lib_w * 800))
 
     def lent(start, frames, folder, name, data):
         e = bytearray(64)
         struct.pack_into("<III", e, 0, start, frames, 0x3F800000)
-        e[12], e[13] = 1, folder
+        e[12], e[13] = lib_fmt, folder
         struct.pack_into("<I", e, 16, adler(data))
-        struct.pack_into("<I", e, 20, (frames * 2 + 511) // 512)
+        struct.pack_into("<I", e, 20, (frames * lib_w + 511) // 512)
         e[24:24 + len(name)] = name.encode()
         struct.pack_into("<I", e, 60, adler(bytes(e[:60])) ^ 0x4C494245)
         return bytes(e)
@@ -209,7 +218,7 @@ def run(cx):
                 # the bytes it must hold: a library sample's by its name (wherever it was
                 # placed), the image's own by its address (they keep it through renames)
                 data = by_name.get(want_n[k]) or known.get(e[0])
-                ok = data is not None and e[1] * 2 <= len(data) and dsp_bytes(e[0], 2 * e[1]) == data[:2 * e[1]]
+                ok = data is not None and e[1] * frame_bytes(e[3]) <= len(data) and dsp_bytes(e[0], frame_bytes(e[3]) * e[1]) == data[:frame_bytes(e[3]) * e[1]]
             if not ok and len(watch["bad"]) < 8:
                 watch["bad"].append((k, [hex(x) for x in e], want_n.get(k), watch.get("where"), watch.get("phase"),
                                      i32("smp_pl_state"), i32("smp_lstate"), long("smp_pl_switches")))
@@ -466,8 +475,8 @@ def run(cx):
     l9 = list_dir(9)
     y_ent = entries(image_dir())[1]
     known[y_ent[0]] = liby
-    xa, xb = x_ent[0] - base, x_ent[0] - base + 2 * 1500
-    ya, yb = y_ent[0] - base, y_ent[0] - base + 2 * 800
+    xa, xb = x_ent[0] - base, x_ent[0] - base + lib_w * 1500
+    ya, yb = y_ent[0] - base, y_ent[0] - base + lib_w * 800
     facts["4b changes in 9 (slot 2 emptied, LIBY loaded): 9's own list; LIBY clear of 7's LIBX"] = (
         l9 is not None and pool_names(l9[0]) == {0: "KICK", 1: "LIBY TW", 2: "HAT"}
         and (yb <= (xa & ~511) or ya >= ((xb + 511) & ~511)) and dsp_pool() == {0: "KICK", 1: "LIBY TW", 2: "HAT"}
@@ -713,7 +722,7 @@ def run(cx):
     for k, e in enumerate(entries(d)):
         if e[0] >= base + SM.DATA_OFFSET and e[1]:
             data = known.get(e[0])
-            got = on_disk(STORE_SECTOR + 1 + (e[0] - base) // 512, (2 * e[1] + 1023) // 512)
+            got = on_disk(STORE_SECTOR + 1 + (e[0] - base) // 512, (frame_bytes(e[3]) * e[1] + 1023) // 512)
             off = (e[0] - base) % 512
             frames_ok = frames_ok and data is not None and got[off:off + len(data)] == data
     facts["12 every write inside the image or the lists' region; the image whole as v0.37 reads it"] = (
@@ -814,7 +823,7 @@ def run(cx):
         X = SM.REC_OFFSET - 0x10000                 # LIBX's copy here in the other list; all else of both areas held
         xa = base + X
         ents = [struct.pack("<IIII", base + SM.DATA_OFFSET, (X - SM.DATA_OFFSET) // 2, 0x3F800000, 1),
-                struct.pack("<IIII", xa, 1500, 0x3F800000, 1),
+                struct.pack("<IIII", xa, 1500, 0x3F800000, lib_fmt),
                 struct.pack("<IIII", base + X + 0x1000, (SM.REC_OFFSET - X - 0x1000) // 2, 0x3F800000, 1),
                 struct.pack("<IIII", base + SM.REC_END, (SM.POOL_BYTES - SM.REC_END) // 2, 0x3F800000, 1)]
         m.write(ld + 8 + 16 * 60, b"".join(ents))
@@ -887,13 +896,13 @@ def run(cx):
             settle()
             disk[sec14] = bytes(b ^ 0x55 for b in disk[sec14])   # (put back: the old place is no one's now)
             e1 = entries(image_dir())[k14]
-            got14 = on_disk(STORE_SECTOR + 1 + (e1[0] - base) // 512, (2 * 1500 + 1023) // 512)
+            got14 = on_disk(STORE_SECTOR + 1 + (e1[0] - base) // 512, (lib_w * 1500 + 1023) // 512)
             o14 = (e1[0] - base) % 512
             known[e1[0]] = libx
             r14.update(queued=long("smp_bk_queued") - q0, back=long("smp_bk_back") - b0,
                        lost=long("smp_bk_lost") - l0, why=hex(long("smp_bk_why")), told=long("smp_bk_told") - t0,
                        mismatch=long("smp_pl_mismatch") - mis14, again=long("smp_pl_again") - ag14, moved=e1[0] != e0[0], same_rest=e1[1:] == e0[1:],
-                       whole=got14[o14:o14 + 2 * 1500] == libx, plays=dsp_pool().get(k14, "").startswith("LIBX"),
+                       whole=got14[o14:o14 + lib_w * 1500] == libx, plays=dsp_pool().get(k14, "").startswith("LIBX"),
                        named=pool_names(image_dir()).get(k14, ""), steps=i, at=[hex(e0[0]), hex(e1[0])])
     notes["14b"] = r14
     facts["14b v0.92: a loaded project's sample whose room another took comes back from the library, whole, and plays"] = (

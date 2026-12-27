@@ -150,15 +150,39 @@ def note(state, address, width, write: bool) -> None:
     counts[("ours" if o != "stock" else "stock", write)] += 1
 
 
+def attributed(pre):
+    """Fixups.pre, what it returns run under the instruction it is for: a fixup in a step's place (every two-pass SIMD load and
+    store) or after it (the long words) never goes through Runner.step, and its accesses were the harness's until 2026-12-25"""
+    def under(fn, pc: int):
+        def run(runner):
+            before, EXEC[0] = EXEC[0], pc
+            try:
+                return fn(runner)
+            finally:
+                EXEC[0] = before
+        return run
+
+    def traced_pre(self, runner, insn):
+        act = pre(self, runner, insn)
+        if act is None:
+            return None
+        pc = runner.state.pc_sw
+        return (act[0], under(act[1], pc)) if isinstance(act, tuple) else under(act, pc)
+    traced_pre.__wrapped_memmap__ = pre
+    return traced_pre
+
+
 def install(runner_cls) -> None:
+    import sharc_dn2_fixups as fixups
+    fixups.Fixups.pre = attributed(getattr(fixups.Fixups.pre, "__wrapped_memmap__", fixups.Fixups.pre))
     step = getattr(runner_cls.step, "__wrapped_memmap__", runner_cls.step)
 
     def traced_step(self):
-        EXEC[0] = self.state.pc_sw
+        before, EXEC[0] = EXEC[0], self.state.pc_sw
         try:
             return step(self)
         finally:
-            EXEC[0] = None
+            EXEC[0] = before
     traced_step.__wrapped_memmap__ = step
     runner_cls.step = traced_step
     import sharc_core.memory as mem

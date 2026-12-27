@@ -1,0 +1,114 @@
+# The voices each machine plays, measured on the DN2: ONE source (the User, 2026-12-26). Read by dnfw.load.voices:
+# MACHINE SEL's MAX n and star, the SYN and FILTER overviews' steady star, the lamp split and the lamps' star16 / short16;
+# scripts/gen_voices.py writes the no-glitch page's lists and the release notes' from it. Edit this file, then run
+# scripts/gen_voices.py (and gen_waverider_code.py for the ColdFire's copy).
+#
+# One row per machine as MACHINE SEL lists it, at its INIT sound (id: its type; w:LAMP/MODULE for a wide machine, its
+# lampise module), then the types, models and drums inside a machine and other measured sounds (id: TYPE.WHAT; the page
+# lists only: they never set MAX or the star; but 0.F2, the one FILTER 2 row, gives FILTER 2 SEL's star to every TYPE
+# when it is under 16). measured: the most voices that played with none left out, one track alone, the guard on (? : not
+# measured yet); the generator publishes it rounded down to 16, 14, 12, 10 or 8, and under
+# 8 as measured. sound: init (the machine's init sound), bench (the bench kit's own sound, heavier than init), none (no
+# DSP voice). run: the bench's result, worktrees/bench-plan/runs/RUN/KIT/TRACK (the bench tools, bench_plus.py).
+# TYPE.BENCH: a RIFT machine at the bench kit's own sound (its loud panel). A note with "swings": two runs differed by
+# more than 2 at the guard cut, the lower kept (the page marks it).
+id,lamp,name,measured,sound,run,date,note
+0,DN2,FM TONE,16,init,main-8cdf310f/bench-stockopt/T01,2026-12-26,
+2,DN2,FM DRUM,16,init,main-8cdf310f/bench-stockopt/T05,2026-12-26,
+1,DN2,WAVETONE,16,init,main-8cdf310f/bench-stockopt/T09,2026-12-26,
+3,DN2,SWARMER,16,init,main-8cdf310f/bench-stockopt/T13,2026-12-26,
+4,DN2,MIDI,16,none,,2026-12-26,no DSP voice: never measured (main 2026-12-26)
+53,WISHES,SOPHIE,16,init,sf-10505b4a/sf-kick-held/T15,2026-12-26,init model KICK, one held strike: 16 and 16 (@r2), none left out (sophiefast 10505b4a); re-struck every 0.25 s 14 and 16, the ColdFire voice budget dropping notes while tails sound
+55,WISHES,PLAITS,16,init,main-8cdf310f/bench-2/T01,2026-12-26,init model WS
+54,WISHES,TB-303,16,init,main-8cdf310f/bench-1/T06,2026-12-26,
+52,WISHES,DRONE,16,bench,main-8cdf310f/bench-1/T07,2026-12-26,HOLD OFF
+51,WISHES,ANALOG,16,init,main-8cdf310f-dyn/bench-13-dyn/T11,2026-12-26,
+56,WISHES,DRUM,16,init,main-8cdf310f-dyn/bench-13-dyn/T13,2026-12-26,init type KICK
+57,WISHES,JUNO,16,init,main-8cdf310f-dyn/bench-13-dyn/T12,2026-12-26,
+18,DN2MK2,FM+ STAT,11,init,main-8cdf310f/bench-2/T13,2026-12-26,
+19,DN2MK2,FM+ PAR,8,init,main-8cdf310f/bench-2/T14,2026-12-26,
+20,DN2MK2,FM+ DYN,11,init,main-8cdf310f/bench-2/T15,2026-12-26,
+8,DT2,ONESHOT,16,init,main-8cdf310f/bench-7-st/T05,2026-12-26,mono T05 and stereo T11
+9,DT2,WERP,16,init,main-8cdf310f/bench-7-st/T06,2026-12-26,mono T06 and stereo T12
+10,DT2,STRETCH,16,init,main-8cdf310f/bench-7-st/T07,2026-12-26,mono T07 and stereo T13
+11,DT2,REPITCH,16,init,main-8cdf310f/bench-7-st/T08,2026-12-26,mono T08 and stereo T14
+13,DT2,SLICE,16,init,main-8cdf310f/bench-7-st/T09,2026-12-26,mono T09 and stereo T15
+12,DT2,GRID,16,init,main-8cdf310f/bench-7-st/T10,2026-12-26,mono T10 and stereo T16
+17,DT2,BOUNCE,16,init,flex-544d/bench-15-bounce/T16,2026-12-26,16; 16; 16 (3 runs: base; @r2; @r3) on the 2 s take of T1 (FM TONE) in BUF 1; main 544d41e5
+5,MD+MNM,MACHINEDRUM,16,init,main-8cdf310f/bench-4/T01,2026-12-26,init type TRX-BD
+6,MD+MNM,MONOMACHINE,16,init,main-8cdf310f/bench-3/T09,2026-12-26,init engine SID 6581
+58,MD+MNM,TRX-SD,16,init,main-8cdf310f/bench-2/T16,2026-12-26,
+36,RIFT,FASCIA,2,init,main-8cdf310f-dyn/bench-13-dyn/T01,2026-12-26,2; repeat 2
+37,RIFT,ORGAN,16,init,main-8cdf310f-dyn/bench-13-dyn/T02,2026-12-26,
+38,RIFT,SILT,9,init,main-8cdf310f-dyn/bench-13-dyn/T03,2026-12-26,9; repeat 10 (@r2): the lower
+39,RIFT,LIGATURE,16,init,main-8cdf310f-dyn/bench-13-dyn/T04,2026-12-26,
+40,RIFT,JUNCTION,6,init,main-8cdf310f-dyn/bench-13-dyn/T10,2026-12-26,init drum KICK; 6, repeat 6
+41,RIFT,CONTOUR,16,init,main-8cdf310f-dyn/bench-13-dyn/T05,2026-12-26,
+42,RIFT,SPALL,16,init,main-8cdf310f-dyn/bench-13-dyn/T06,2026-12-26,
+43,RIFT,CONTACT,16,init,main-8cdf310f-dyn/bench-13-dyn/T07,2026-12-26,
+44,RIFT,CHORUS,16,init,main-8cdf310f-dyn/bench-13-dyn/T08,2026-12-26,
+47,RIFT,STRATA,16,init,main-8cdf310f-dyn/bench-13-dyn/T09,2026-12-26,
+w:fadedlimes/pd,OTHER,PD,16,init,main-8cdf310f/bench-3/T14,2026-12-26,
+w:fadedlimes/analog,OTHER,ANALOG,16,init,main-8cdf310f/bench-3/T15,2026-12-26,
+w:fadedlimes/bd,OTHER,BD,16,init,main-8cdf310f/bench-3/T16,2026-12-26,
+w:digikit/pluck,OTHER,PLUCK,16,init,pluckfast-544d41e5/bench-6/T03,2026-12-26,16 clean twice in BENCH 6 with its line cleared lazily (claude/pluckfast; main's lamp 4 on the same slot)
+w:em/terreno,OTHER,TERRN,16,init,main-8cdf310f/bench-6/T04,2026-12-26,its saved BANK
+53.STAK,WISHES,SOPHIE STAK,16,init,sf-10505b4a/sf-stak-held/T15,2026-12-26,at its init (only MODL turned), one held strike: 16 and 16 (@r2) (sophiefast 10505b4a); re-struck 14 and 15
+53.SPLT,WISHES,SOPHIE SPLT,16,bench,main-8cdf310f/bench-1/T12,2026-12-26,
+53.SHRD,WISHES,SOPHIE SHRD,16,bench,main-8cdf310f/bench-1/T13,2026-12-26,
+53.PIPE,WISHES,SOPHIE PIPE,16,bench,main-8cdf310f/bench-1/T14,2026-12-26,
+53.BOOM,WISHES,SOPHIE BOOM,16,bench,main-8cdf310f/bench-1/T15,2026-12-26,
+55.ADD,WISHES,PLAITS ADD,16,bench,main-8cdf310f/bench-2/T04,2026-12-26,
+55.MDAL,WISHES,PLAITS MDAL,14,bench,main-8cdf310f/bench-2/T09,2026-12-26,
+55.SD,WISHES,PLAITS SD,16,bench,main-8cdf310f/bench-2/T11,2026-12-26,
+56.CRSH,WISHES,DRUM CRSH,16,bench,main-8cdf310f/bench-3/T04,2026-12-26,
+56.CLHH,WISHES,DRUM CLHH,16,bench,main-8cdf310f/bench-3/T05,2026-12-26,
+56.OPHH,WISHES,DRUM OPHH,16,bench,main-8cdf310f/bench-3/T06,2026-12-26,
+56.RIDE,WISHES,DRUM RIDE,16,bench,main-8cdf310f/bench-3/T07,2026-12-26,
+6.VO-6,MD+MNM,VO-6,16,bench,main-8cdf310f/bench-3/T13,2026-12-26,
+5.TRX-S2,MD+MNM,MACHINEDRUM TRX-S2,15,init,main-cb0cf046/bench-16-mdinit/T01,2026-12-26,15; 16; 15 (3 runs; the lowest kept); FILTER 2 OFF; main cb0cf046
+5.EFM-SD,MD+MNM,MACHINEDRUM EFM-SD,16,init,main-cb0cf046/bench-16-mdinit/T02,2026-12-26,16; 16; 16 (3 runs; the lowest kept); FILTER 2 OFF; main cb0cf046
+5.EFM-CB,MD+MNM,MACHINEDRUM EFM-CB,12,init,main-cb0cf046/bench-16-mdinit/T03,2026-12-26,12; 12; 12 (3 runs; the lowest kept); FILTER 2 OFF; main cb0cf046
+40.CYMBAL,RIFT,JUNCTION CYMBAL,4,bench,main-8cdf310f/bench-6/T14,2026-12-26,
+40.CLAP,RIFT,JUNCTION CLAP,5,bench,main-8cdf310f/bench-6/T15,2026-12-26,
+40.SNARE,RIFT,JUNCTION SNARE,4,bench,main-8cdf310f/bench-6/T16,2026-12-26,
+40.HAT,RIFT,JUNCTION HAT,6,bench,main-8cdf310f/bench-7-st/T01,2026-12-26,
+40.TOM,RIFT,JUNCTION TOM,5,bench,main-8cdf310f/bench-7-st/T02,2026-12-26,
+36.PANEL,RIFT,FASCIA (bench panel),16,bench,main-8cdf310f/bench-6/T05,2026-12-26,DOUBT: 1.7 % a voice against 13.8 % at its defaults
+0.F2,DN2,FM TONE + FILTER 2 (every type),16,bench,main-8cdf310f/bench-8/T01,2026-12-26,T01-T11: each FILTER 2 type on FM TONE at its default knobs, 16 each; at the heaviest corner (SVF FREQ 0, LOWPASS 4, COMB + with PAR; RES DRIV ENV 127, MIX 64) 16 each (f2c-544d/bench-8 T07 T02 T05)
+51.FDN8,WISHES,ANALOG + FDN8,16,bench,main-8cdf310f/bench-9/T03,2026-12-26,
+53.FUSE,WISHES,SOPHIE FUSE,16,bench,main-8cdf310f/bench-1/T10,2026-12-26,MODL FUSE, DCAY up
+55.VA,WISHES,PLAITS VA,16,bench,main-8cdf310f/bench-2/T02,2026-12-26,
+55.FM,WISHES,PLAITS FM,13,bench,main-8cdf310f/bench-2/T03,2026-12-26,13; repeat 13
+55.SWRM,WISHES,PLAITS SWRM,16,bench,main-8cdf310f/bench-2/T05,2026-12-26,
+55.NOIS,WISHES,PLAITS NOIS,16,bench,main-8cdf310f/bench-2/T06,2026-12-26,
+55.PART,WISHES,PLAITS PART,11,bench,main-8cdf310f/bench-2/T07,2026-12-26,11; repeat 11
+55.STRG,WISHES,PLAITS STRG,10,bench,main-8cdf310f/bench-2/T08,2026-12-26,10; repeat 10
+55.BD,WISHES,PLAITS BD,16,bench,main-8cdf310f/bench-2/T10,2026-12-26,
+55.HH,WISHES,PLAITS HH,16,bench,main-8cdf310f/bench-2/T12,2026-12-26,
+56.KICK,WISHES,DRUM KICK,16,bench,main-8cdf310f/bench-3/T01,2026-12-26,DCAY 127
+56.CLAP,WISHES,DRUM CLAP,16,bench,main-8cdf310f/bench-3/T02,2026-12-26,
+56.SNAR,WISHES,DRUM SNAR,16,bench,main-8cdf310f/bench-3/T03,2026-12-26,
+56.TOM,WISHES,DRUM TOM,16,bench,main-8cdf310f/bench-3/T08,2026-12-26,
+6.DPRO-WAVE,MD+MNM,DPRO-WAVE,16,bench,main-8cdf310f/bench-3/T10,2026-12-26,
+6.DPRO-DDRW,MD+MNM,DPRO-DDRW,16,bench,main-8cdf310f/bench-3/T11,2026-12-26,
+6.DPRO-DENS,MD+MNM,DPRO-DENS,16,bench,main-8cdf310f/bench-3/T12,2026-12-26,
+5.EFM-XT,MD+MNM,MACHINEDRUM EFM-XT,16,init,main-cb0cf046/bench-16-mdinit/T04,2026-12-26,16; 16; 16 (3 runs; the lowest kept); FILTER 2 OFF; main cb0cf046
+5.EFM-RS,MD+MNM,MACHINEDRUM EFM-RS,10,init,main-cb0cf046/bench-16-mdinit/T05,2026-12-26,10; 10; 10 (3 runs; the lowest kept); FILTER 2 OFF; main cb0cf046
+5.EFM-HH,MD+MNM,MACHINEDRUM EFM-HH,15,init,main-cb0cf046/bench-16-mdinit@r2/T06,2026-12-26,16; 15; 16 (3 runs; the lowest kept); FILTER 2 OFF; main cb0cf046
+5.EFM-CY,MD+MNM,MACHINEDRUM EFM-CY,5,init,main-cb0cf046/bench-16-mdinit@r3/T07,2026-12-26,6; 6; 5 (3 runs; the lowest kept); FILTER 2 OFF; main cb0cf046
+5.TRX-CY,MD+MNM,MACHINEDRUM TRX-CY,16,init,main-cb0cf046/bench-16-mdinit/T08,2026-12-26,16; 16; 16 (3 runs; the lowest kept); FILTER 2 OFF; main cb0cf046
+5.PI-BD,MD+MNM,MACHINEDRUM PI-BD,16,init,main-cb0cf046/bench-16-mdinit/T09,2026-12-26,16; 16; 16 (3 runs; the lowest kept); FILTER 2 OFF; main cb0cf046
+5.PI-SD,MD+MNM,MACHINEDRUM PI-SD,15,init,main-cb0cf046/bench-16-mdinit/T10,2026-12-26,15; 15; 15 (3 runs; the lowest kept); FILTER 2 OFF; main cb0cf046
+5.PI-RS,MD+MNM,MACHINEDRUM PI-RS,15,init,main-cb0cf046/bench-16-mdinit@r3/T11,2026-12-26,16; 16; 15 (3 runs; the lowest kept); FILTER 2 OFF; main cb0cf046
+5.PI-HH,MD+MNM,MACHINEDRUM PI-HH,15,init,main-cb0cf046/bench-16-mdinit/T12,2026-12-26,15; 16; 16 (3 runs; the lowest kept); FILTER 2 OFF; main cb0cf046
+36.BENCH,RIFT,FASCIA,3,bench,main-8cdf310f/bench-7-st/T04,2026-12-26,its defaults in the bench kit
+37.BENCH,RIFT,ORGAN,12,bench,main-8cdf310f/bench-6/T06,2026-12-26,the RIFT step's loud panel
+38.BENCH,RIFT,SILT,4,bench,main-8cdf310f/bench-6/T07,2026-12-26,the RIFT step's loud panel
+39.BENCH,RIFT,LIGATURE,13,bench,main-8cdf310f/bench-6/T08,2026-12-26,the RIFT step's drone panel
+40.BENCH,RIFT,JUNCTION,5,bench,main-8cdf310f/bench-7-st/T03,2026-12-26,KICK on the RIFT step's kick panel
+41.BENCH,RIFT,CONTOUR,14,bench,main-8cdf310f/bench-6/T09,2026-12-26,the RIFT step's loud panel
+42.BENCH,RIFT,SPALL,16,bench,main-8cdf310f/bench-6/T10,2026-12-26,
+43.BENCH,RIFT,CONTACT,16,bench,main-8cdf310f/bench-6/T11,2026-12-26,
+44.BENCH,RIFT,CHORUS,16,bench,main-8cdf310f/bench-6/T12,2026-12-26,
+47.BENCH,RIFT,STRATA,14,bench,main-8cdf310f/bench-6/T13,2026-12-26,16 played one by one

@@ -540,6 +540,9 @@ def main() -> int:
     # (-64..+63, 0 in tune), not stock's percentage; FUNC + turn steps by semitones (32)
     if "smp_quant" in lay:
         REC240 = rec_base + 60 * 240
+        # (2.1, a951deb3: record 240 is BARS' too, and BARS' text now stays on a sample machine's track: the RECORDER
+        # above ran on ONESHOT, so 240 held ours here. Stock's text is what a stock machine's track gives)
+        call(lay["smp_formats"], 0)
         stock_t = machine.long(REC240 + 0x34)
         call(lay["smp_formats"], 2)                          # SID 6581 (type 6, kind 2)
         f_t = machine.long(REC240 + 0x34)

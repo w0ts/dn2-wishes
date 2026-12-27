@@ -1,7 +1,13 @@
 """dnfw.rift.asks: what a struck RIFT voice asks the frame guard for, in the DN2's cycles"""
+import pathlib
+import sys
+
 from dnfw.rift import asks as A
 from dnfw.rift import walk as W
 from dnfw.rift.junction import machines as JM
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "scripts"))
+import sharc_rift_step as RS  # the fresh project's numbers (FRESH_START, FRESH_TAIL)
 
 
 def records(**kw) -> dict[str, int]:
@@ -9,13 +15,31 @@ def records(**kw) -> dict[str, int]:
     return {"TYPE": 0, "QUAL": 127, "JUNC": 0, "O4": 64, "O2": 64, **kw}
 
 
-def test_no_ask_is_under_what_the_dn2_takes():
-    for ty, (runner, factor) in A.MACHINES.items():
-        assert A.floor_of(ty) >= runner * factor and A.floor_of(ty) % 1000 == 0
-    dearest = {"KICK": 47_500, "SNARE": 73_800, "HAT": 67_900, "CLAP": 84_800, "CYMBAL": 109_400, "TOM": 55_800}     # (the runner)
-    for first, name, factor, _row in A.DRUMS:
-        assert A.floor_of(A.DRUM_MACHINE, records(TYPE=first, QUAL=0, JUNC=50, O4=127, O2=127)) >= dearest[name] * factor
-    assert A.floor_of(A.DRUM_MACHINE, records(TYPE=96, QUAL=0, JUNC=50)) >= 99_671 * 1.37                           # (CYMBAL's dearest without its layer)
+def _record() -> dict:
+    import json
+    import pathlib
+    return json.loads((pathlib.Path(__file__).resolve().parents[1] / "src/dnfw/load/worst_settings.json").read_text())["machines"]
+
+
+def test_each_ask_covers_its_worst_setting_on_the_dn2_with_the_margin():
+    """the asks name their entry of the worst settings' record: an entry found dearer there makes its ask too small"""
+    worst = _record()
+    for ty, (model, factor, entry) in A.MACHINES.items():
+        assert model >= worst[entry]["dearest_strike"][0]["strike"] and factor >= 1, entry
+        assert A.floor_of(ty) >= model * factor * A.MARGIN and A.floor_of(ty) % 1000 == 0
+    assert A.MARGIN == 1.15
+
+
+def test_each_drum_asks_its_worst_settings_on_the_dn2_with_the_margin():
+    from dnfw.rift import bench as RB
+    worst = _record()
+    for _first, name, factor, _row in A.DRUMS:
+        assert factor >= 1
+        for row in worst[f"JUNCTION {name}"]["dearest_strike"]:
+            knobs = [k["value"] for k in row["knobs"]]
+            records = {c: w >> 8 for c, w in zip(JM.CONTROLS, RB.words("JUNCTION", knobs))}
+            assert A.drum_of(records)[1] == name
+            assert A.floor_of(A.DRUM_MACHINE, records) >= row["strike"] * factor * A.MARGIN, (name, row["strike"])
 
 
 def test_a_drum_asks_from_its_first_type_record_to_the_next_ones():
@@ -38,11 +62,12 @@ def test_a_part_is_on_where_the_genie_reads_it_so():
 
 
 def test_every_machine_at_its_default_panel_fits_a_fresh_project():
-    """free there [M, the DN2, test build g]: the walk starts at 227,000, the limit is 361,000 at least; 10,000 in reserve"""
+    """free there [M, the DN2, 2.1.0-rc2, an empty project, 2026-12-25]: the walk starts at 49,000 at most, the limit is 384,000 at least
+    (sharc_rift_step FRESH_START, FRESH_TAIL); 10,000 in reserve"""
     from dnfw.rift import bench as RB
     from dnfw.rift import fascia_room as FR
     from dnfw.rift import genie as GN
-    free = 361_000 - 227_000 - 10_000
+    free = RS.FRAME - RS.FRESH_TAIL - RS.FRAME // 8 - RS.FRESH_START - 10_000
     for name, e in GN.ENGINES.items():
         if name not in ("FASCIA", "JUNCTION"):
             assert A.floor_of(e.program.TYPE) <= free, name

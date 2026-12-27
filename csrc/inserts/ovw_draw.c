@@ -243,6 +243,20 @@ static void layout(void *c, const char *left, const char *right, const struct ce
             cell(c, 16 * (t & 7), 10 + 27 * (t >> 3) + 7 + 10 * j, &cells[t][j], blink_on);
 }
 
+/* (2026-12-26, the User; docs/design/ui/overview-star.md) SYN's and FILTER's star after a track's number: steady, its
+ * machine cannot play 16 voices at its init sound; blinking (BLINK_TICKS), it can, but not with this track's settings
+ * now (load.c load_ovs). At x+12..x+14 of the numbers row, unlit on the active track's lit box */
+static void stars(void *c)
+{
+    extern int load_ovs(int t);
+    int blink_on = !((TICK / BLINK_TICKS) & 1u), cur = UI_TRACK & 15;
+    for (int t = 0; t < 16; t++) {
+        int k = load_ovs(t);
+        if (k == 1 || (k == 2 && blink_on))
+            text(c, 16 * (t & 7) + 12, 10 + 27 * (t >> 3), "*", t != cur);
+    }
+}
+
 /* -- the five overviews' cells ------------------------------------------------------------------------------------ */
 
 static const char *const NAME3[] = {"", "FUZ", "TAP", "FLD", "CHO", "WID", "HRM", "FDN", "XDL", "SUB", "DST", "GAT",
@@ -307,6 +321,7 @@ static void syn_view(void *c, struct cell (*cells)[2])
     char r[12];
     num(put(r, "MUTED "), n);
     layout(c, "MACHINES", r, (const struct cell (*)[2])cells);
+    stars(c);
 }
 
 static void flt_view(void *c, struct cell (*cells)[2])
@@ -325,6 +340,7 @@ static void flt_view(void *c, struct cell (*cells)[2])
         cells[t][0].s = a;
     }
     layout(c, "FILTERS", "", (const struct cell (*)[2])cells);
+    stars(c);
 }
 
 static void lfo_view(void *c, struct cell (*cells)[2])

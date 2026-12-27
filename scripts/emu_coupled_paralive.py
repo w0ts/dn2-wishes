@@ -32,7 +32,8 @@ one stand-in, written here as an idle packet would write it (check C). Checks, e
     ColdFire writes goes through the DSP's own PARA pass (dnfw.perc.program para_prepass in its model, the program the
     SHARC runs): in every chord and every copy each joined note of the frame's row has its shadow, of that chord's and
     place's number. (Until then one chord a run was all any check played through both, and the rows the DSP-only checks
-    write by hand had the number 1)
+    write by hand had the number 1.) The plain runs play on VOICES 1, one slot, so its numbers wrap (2.1: JUNO and
+    ANALOG 2 keep the track's VOICES; on DYN every chord took the next slot and no number wrapped)
  J  (2026-12-18, the User: a note let go stops while the others go on) keys C, E, G let go one by one in four orders: each
     note's place plays on in the DSP's PARA pass for 33 ms after its key-up and is gone by 60 ms, the first note's own
     render too (its fade begun), the others play on, the chord held; three keys lifted within 30 ms: every place stays for
@@ -484,6 +485,11 @@ def in_a_row(L: Live, name: str, rep: dict) -> None:
     k1, k2 = KEY_CODES[0], KEY_CODES[2]
     quiet, busy = 200, 20000 // 16
     state = {"cost": quiet}
+    # (2.1, 8ec29577, the User 2026-12-26: "not for juno and analog": MACHINE SEL leaves JUNO and ANALOG 2 on the track's
+    # VOICES, DYN here, where until then the one-voice rule put them on VOICES 1. On DYN each chord takes the next slot,
+    # 40 chords give a slot 2 or 3 and no number wraps. The plain runs need one slot, so the track goes on VOICES 1
+    # through the page's own setter, as the one-voice rule did; UNISON 3 below runs on DYN with the numbers wrapped)
+    SN.set_track_voices(c, L.lay, TRACK, 1)
 
     def each(cc):
         costs = [state["cost"]] * 16

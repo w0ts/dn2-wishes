@@ -107,7 +107,7 @@ class MachineInUseTest(unittest.TestCase):
     def test_as_the_references(self) -> None:
         rnd = random.Random(0x1219)
         seen = {(w, r): 0 for w in (False, True) for r in (0, 1)}
-        own = (5, 20, 48, 58, 62)                          # (PERC counts their rests)
+        own = (5, 8, 11, 17, 20, 48, 58, 62)               # (PERC counts their rests; 8, 11, 17: 2.1 the sample types)
         for _ in range(1500):
             near = (*rnd.sample(own, 2), *rnd.sample(RW.ENTRY_TYPES, 2))
             types = [rnd.choice((0, 2, *near)) for _ in range(16)]
@@ -120,6 +120,26 @@ class MachineInUseTest(unittest.TestCase):
             self.assertEqual(got, int(want), (key, types, rests, peaks))
             seen[walk, got] += 1
         self.assertGreater(min(seen.values()), 50, "both answers, both kinds")
+
+    def test_the_sample_types_hold_the_engines_genie(self) -> None:
+        """(2.1, the dt2 lamp) the type alias: a sounding voice of any sample type (8..13, 17) holds the one genie, key 8;
+        a key of another sample type is held by nothing (no genie has it), the other types are not aliased"""
+        from dnfw.sampler import dt2lamp, machines as SM
+        if not dt2lamp.ENABLED:
+            self.skipTest("the sample engines are the base's")
+        for t in SM.TYPES:
+            for s in (0, 9, 15):
+                types = [t if u == s else 0 for u in range(16)]
+                for rests, want in (([0] * 16, 1), ([PP.MNM_REST_AT] * 16, 0)):
+                    mem = self.machines(types, rests, [0.0] * 16)
+                    self.assertEqual(in_use(dt2lamp.KEY_TYPE, mem)["R10"], want, (t, s))
+                    self.assertEqual(int(lou.in_use(dt2lamp.KEY_TYPE, types, rests, PP.MNM_REST_AT)), want)
+                    if t != dt2lamp.KEY_TYPE:
+                        self.assertEqual(in_use(t, mem)["R10"], 0, (t, s))
+        for t in (7, 14, 16, 18, 40, 127):
+            types = [t] * 16
+            self.assertEqual(in_use(dt2lamp.KEY_TYPE, self.machines(types, [0] * 16, [0.0] * 16))["R10"], 0, t)
+            self.assertEqual(dt2lamp.key_type(t), t)
 
     def test_its_cost_is_bounded(self) -> None:
         """the dearest: every slot on a wide machine, every buffer silent to its last word"""

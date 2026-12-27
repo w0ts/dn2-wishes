@@ -33,7 +33,7 @@ from dnfw.cli.files import read_image                   # noqa: E402
 from dnfw.firmware.load import load                     # noqa: E402
 from dnfw.patch.assemble import assemble, available     # noqa: E402
 from dnfw.waverider import coldfire as CF               # noqa: E402
-from dnfw.waverider import cpage                        # noqa: E402
+from dnfw.waverider import cpage, pages                 # noqa: E402
 
 STOCK = ROOT / "00_Resources/00_Firmware/Digitone_II_OS1.12_dist.zip"
 OUT_JSON = ROOT / "src/dnfw/mods/waverider_code.json"
@@ -90,6 +90,8 @@ def main() -> int:
         # 2026-11-11: the C chunk's functions by address (the CPU profiler's symbolizer, tools/dn2tools)
         "c_text_symbols": built.get("c_text_symbols", {}),
     }
+    if pages.stereo_on():                        # 2026-12-24: the build must be made with it too (dnfw.mods.waverider)
+        code["stereo"] = True
     if "flt_chunk" in built:                     # 2026-11-10: the A2 filter machines' FLTR list (dnfw.engines.analog2.filters.coldfire)
         from dnfw.engines.analog2.filters import coldfire as FC      # noqa: PLC0415
         code["flt_chunk"] = {"load": built["flt_chunk"]["load"], "code": built["flt_chunk"]["code"].hex()}

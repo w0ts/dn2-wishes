@@ -77,6 +77,7 @@ static const struct mt_ids_host host = {
     smp_fb_unused_scan,
 };
 
+extern void smp_uin_init(void), smp_uin_poll(const struct mt_io *io, struct mt_ids *st);          /* usedin.c */
 static int up D_ = 0;                   /* the block set up this boot */
 
 static void set_up(void)
@@ -89,6 +90,7 @@ static void set_up(void)
     st->version = mt112_self(&me) ? 0u : (u32)me.id[4] << 24 | (u32)me.id[5] << 16 | (u32)me.id[6] << 8 | me.id[7];
     st->pool_n = SMP_ALL;
     st->note_slot = st->sp_slot = st->sp_redo = st->sp_last = st->x_slot = -1;
+    smp_uin_init();
     up = 1;
 }
 
@@ -105,6 +107,32 @@ void smp_sp_note(u32 slot)
     if (up)
         IDS->note_slot = (int)slot;
 }
+
+/* -- for the stored analysis (peaks.c, DN2Y): the identities its records are keyed by ---------------------------- */
+
+/* pool slot K's identity -> 1 known (*HASH, 0: none), 0 not yet, -1 an empty slot; library entry K's -> 1 held, 0 not
+ * yet, -1 none. Wishes' own engine only (SV_OWN): the services' table has no such entry, so without it: not yet */
+int smp_id_pool_hash(int k, u32 *hash)
+{
+#ifdef MT_SV_OWN
+    return up ? mt_ids_pool_hash(&host, IDS, k, hash) : 0;
+#else
+    (void)k; (void)hash;
+    return 0;
+#endif
+}
+
+int smp_id_lib_hash(int k, u32 *hash)
+{
+#ifdef MT_SV_OWN
+    return up ? mt_ids_lib_hash(&host, IDS, k, hash) : 0;
+#else
+    (void)k; (void)hash;
+    return 0;
+#endif
+}
+
+int smp_id_ready(void) { return up && IDS->id_state == 1; }
 
 /* -- USED IN (smp_page.c draws it, rec.c's keys) ------------------------------------------------------------------ */
 
@@ -132,4 +160,5 @@ void smp_id_poll(void)
     if (IDS->note_slot >= 0 && !NEED(&use_sidecar))
         IDS->note_slot = -1;                                 /* a SAVE, no services: told, nothing written */
     mt_ids_poll(&host, IDS);
+    smp_uin_poll(&io, IDS);                                  /* 2026-12-25: who uses what, for the link (usedin.c) */
 }

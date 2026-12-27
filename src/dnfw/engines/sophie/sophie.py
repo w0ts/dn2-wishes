@@ -118,6 +118,26 @@ def _unit(p: Prog, d: int, k: int) -> None:
 
 
 SIN_FAST = True                                  # engines-fast (2026-11-29): _sinw_body, its constants from the row
+# v16 (2026-12-25, 16 voices): the sine, reciprocal and exp2 bodies written out where the sample loop runs them on every
+# path of the target models (FUSE, SHRD, PIPE, BOOM) and on every model's shared path (m1, m2, both soft clips, the sweep),
+# instead of a call: the same instructions on the same operands, without the call's four and its two jumps (one of them
+# the return through I12, an indirect jump). STAK, SPLT, KICK and m3 still call so_sinw. False: the calls as before.
+INLINE = True
+# v16 (2026-12-25): exp2 written out too: its body reads PERC's exp2 table (dsp.PERC_EXP2_DM) by address, through lamp
+# ABI 1.1's import of it (imports.PERC_EXP2, the User: 1.1 is not released, so it may still grow). A tree without that
+# import (DN2_CHAIN=0 or DN2_STEREO=0: ABI 1.0) keeps PERC's call (exp2_inline). False: PERC's call everywhere.
+INLINE_EXP2 = True
+# 2.1 (2026-12-26, sophiefast; the User: 16 voices of KICK and STAK, "2.1, if bit exact"): the sines v16 left as calls
+# written out too: STAK's three operators and m3, SPLT's two and m3, KICK's body, fold and texture. The same body on the
+# same operands as so_sinw's, without the call's instructions and its two jumps (the return through I12). With it no
+# path of the sample loop calls so_sinw, so its copy is not emitted. False: those sines call so_sinw as before.
+INLINE_REST = True
+
+
+def exp2_inline() -> bool:
+    """the written-out exp2: INLINE, INLINE_EXP2 and the base's import of the table (a 1.0 tree has none)"""
+    from ...waverider import imports as IM
+    return INLINE and INLINE_EXP2 and IM.PERC_EXP2 in IM.NAMES
 
 
 class _KTab64:
@@ -147,21 +167,24 @@ class _KTab64:
         p.ldi(d, self.words.index(w) - 32, self.ic)
 
 
-def _sinw_body(p: Prog, kt, base: int) -> None:
+def _sinw_body(p: Prog, kt, base: int, pos: bool = False) -> None:
     """F15 = sin(2 pi F15), any F15: PERC's sin_(wrap=True) (frac, then interp on the 256-a-turn table), the same
     operations on the same operands: frac's `x < float(trunc x)` test as the sign of x - float(trunc x) (exact, so
     the same test) and the - 1 as a conditional compute (no jump); interp's constants (256, 0, 256 - 0.001, the
-    table) from the row KT through I2, each a move on the compute before it. Clobbers R0-R3, R12, R13, I1."""
+    table) from the row KT through I2, each a move on the compute before it. POS: F15 is never below 0, so trunc is
+    floor and the test (which would never take its - 1) is left out. Clobbers R0-R3, R12, R13, I1."""
     p.trunc(0, 15)
     p.float0(1, 0)
-    kt.ld(p, 12, 1.0)                            # (rides on the FLOAT)
-    p.fop(13, 15, "-", 1)
-    p.fop_if("LT", 1, 1, "-", 12)                # floor
+    if not pos:
+        kt.ld(p, 12, 1.0)                        # (rides on the FLOAT)
+        p.fop(13, 15, "-", 1)
+        p.fop_if("LT", 1, 1, "-", 12)            # floor
     p.fop(15, 15, "-", 1)                        # frac
     kt.ld(p, 12, 256.0)
     p.fop(15, 15, "*", 12)
-    kt.ld(p, 12, 0.0)
-    p.fop(15, 15, "MAX", 12)
+    if not SIN_NOMAX:
+        kt.ld(p, 12, 0.0)
+        p.fop(15, 15, "MAX", 12)
     kt.ld(p, 12, 256.0 - 0.001)
     p.fop(15, 15, "MIN", 12)
     p.trunc(0, 15)
@@ -178,21 +201,78 @@ def _sinw_body(p: Prog, kt, base: int) -> None:
     p.fop(15, 2, "+", 3)
 
 
+def _exp2_body_kt(p: Prog, kt, base: int) -> None:
+    """F15 = 2^F15: PERC's exp2 body (dnfw.perc.machines._exp2_body and interp), the same operations on the same operands,
+    its constants (16, the scale 16, 0, the top, the table) read from the row KT. Clobbers R0-R3, R12, I1."""
+    PM = _pm()
+    kt.ld(p, 12, -PM.EXP2_LO)
+    p.fop(15, 15, "+", 12)
+    kt.ld(p, 12, float(PM.EXP2_STEPS))
+    p.fop(15, 15, "*", 12)
+    kt.ld(p, 12, ("i", 0))
+    p.fop(15, 15, "MAX", 12)
+    kt.ld(p, 12, float(PM.EXP2_N - 1) - 0.001)
+    p.fop(15, 15, "MIN", 12)
+    p.trunc(0, 15)
+    p.float0(1, 0)
+    p.lsh(0, 0, 2)
+    kt.ld(p, 12, ("i", base))
+    p.iop(0, 12, "+", 0)
+    p.seti(1, 0)
+    p.ldi(2, 0, 1)
+    p.fop(1, 15, "-", 1)
+    p.ldi(3, 1, 1)
+    p.fop(3, 3, "-", 2)
+    p.fop(3, 1, "*", 3)
+    p.fop(15, 2, "+", 3)
+
+
+def exp2(p: Prog, L: C.Layout, d: int, x: int) -> None:
+    """Fd = 2^Fx (PERC's exp2): written out from the row in the sample loop (INLINE), else PERC's call. Clobbers R0-R3,
+    R12, R15, I1 (I12 too as a call)."""
+    kt = _KT[0]
+    if not (exp2_inline() and SIN_FAST and kt is not None):
+        _pm().exp2(p, L.perc, d, x)
+        return
+    if x != 15:
+        p.fpass(15, x)
+    _exp2_body_kt(p, kt, L.perc.T["exp2"])
+    if d != 15:
+        p.fpass(d, 15)
+
+
+def _exp2_row(L: C.Layout) -> tuple:
+    """the row's words _exp2_body_kt reads (exp2_inline), none otherwise"""
+    if not exp2_inline():
+        return ()
+    PM = _pm()
+    return (-PM.EXP2_LO, float(PM.EXP2_STEPS), ("i", 0), float(PM.EXP2_N - 1) - 0.001, ("i", L.perc.T["exp2"]))
+
+
+# v16 (2026-12-25): the sine's MAX(frac x 256, 0) dropped: frac = x - f is never below 0 (f = trunc x, less 1 exactly
+# when x - f < 0, so f <= x and x - f rounds to >= 0; x - f = 0 gives +0 or -0, and both read entry 0 the same), so the
+# MAX never changes its operand. The MIN stays (x - f rounds up to 1.0 for a tiny negative x). False: the MAX as before.
+SIN_NOMAX = True
+
+
 def _recip_body(p: Prog, kt) -> None:
     """F15 = 1 / F15: PERC's recip (the seed 0x7ef311c7 - bits, three Newton steps), the same operations, the seed
     and the 2.0s read from the row KT (moves on the computes before them). Clobbers R12-R14."""
     kt.ld(p, 12, ("i", 0x7EF311C7))
     p.iop(14, 12, "-", 15)
-    for _ in range(3):
+    for n in range(3):
         p.fop(13, 15, "*", 14)
         kt.ld(p, 12, 2.0)
         p.fop(13, 12, "-", 13)
-        p.fop(14, 14, "*", 13)
-    p.fpass(15, 14)
+        p.fop(15 if RECIP_F15 and n == 2 else 14, 14, "*", 13)
+    if not RECIP_F15:
+        p.fpass(15, 14)
 
 
-def sinw(p: Prog, L: C.Layout, d: int, x: int) -> None:
-    """Fd = sin(2 pi Fx), any Fx. Clobbers R0-R3, R12, R15, I1, I12."""
+def sinw(p: Prog, L: C.Layout, d: int, x: int, inline: bool = False, pos: bool = False) -> None:
+    """Fd = sin(2 pi Fx), any Fx; INLINE (with the module's INLINE): the body written out, no call. POS: Fx is never
+    below 0 (the carrier's phase alone, WRAP_POS), so a written-out body leaves out floor's test (SIN_POS). Clobbers
+    R0-R3, R12, R15, I1, I12."""
     kt = _KT[0]
     if not (SIN_FAST and kt is not None):
         _pm().sin_(p, L.perc, d, x, wrap=True)
@@ -200,7 +280,10 @@ def sinw(p: Prog, L: C.Layout, d: int, x: int) -> None:
     if x != 15:
         p.fpass(15, x)
     base = L.perc.sin
-    p.call("so_sinw", lambda: _sinw_body(p, kt, base))
+    if (inline or INLINE_REST) and INLINE:
+        _sinw_body(p, kt, base, pos and SIN_POS and WRAP_POS)
+    else:
+        p.call("so_sinw", lambda: _sinw_body(p, kt, base))
     if d != 15:
         p.fpass(d, 15)
 
@@ -220,14 +303,19 @@ def frac(p: Prog, x: int) -> None:
 
 
 def softclip(p: Prog, d: int, x: int) -> None:
-    """Fd = x / (1 + |x|). Clobbers R4, R5, R12-R15, I12; d, x not R4/R5/R15."""
-    _k(p, 4, 0.0)
-    p.fop(4, 4, "-", x)
-    p.fop(4, 4, "MAX", x)                        # |x|
+    """Fd = x / (1 + |x|) (INLINE: the reciprocal written out). Clobbers R4, R5, R12-R15, I12; d, x not R4/R5/R15."""
+    if CLIP_ABS:
+        p.fabs_(4, x)                            # |x|
+    else:
+        _k(p, 4, 0.0)
+        p.fop(4, 4, "-", x)
+        p.fop(4, 4, "MAX", x)                    # |x|
     _addk(p, 15, 4, 1.0)                         # (perf, 2026-11-12: in and out through F15, no copies)
     p.fpass(5, x)
     kt = _KT[0]
-    if SIN_FAST and kt is not None:              # (engines-fast: PERC's recip body, its constants from the row)
+    if SIN_FAST and kt is not None and INLINE:
+        _recip_body(p, kt)
+    elif SIN_FAST and kt is not None:            # (engines-fast: PERC's recip body, its constants from the row)
         p.call("so_recip", lambda: _recip_body(p, kt))
     else:
         _pm().recip(p, 15, 15)
@@ -451,6 +539,23 @@ def _vs_emit(p: Prog, s, key: str) -> None:
             p.ibias[3] = b3
 
 
+# 2.1 (2026-12-26, sophiefast): the carrier's and m1's phases wrapped without floor's - 1. Both are never below 0: the trig
+# sets them to 0 (and S_ON is 0 before the first trig, so no sample runs on init's zeros alone ... which are 0 too), and
+# every sample adds a positive step (the carrier's inc, at least 18 / SR by its MAX; m1's D_R1 x inc, D_R1 = 0.47 + 7.6 c^2,
+# 1.31 + 6 c or 0.60 + 4.2 c with COLR's c in 0..128/127, so above 0.4); x >= 0 then, trunc x is floor x, x - float(trunc x)
+# is never below 0 and the test's - 1 never ran. m2 and m3 start at the trig's noise (+-0.12 / TAU, +-0.08 / TAU) and keep
+# it. False: the test on all four as before.
+WRAP_POS = True
+# 2.1 (sophiefast): the soft clip's |x| as ABS x (was MAX(0 - x, x): the same word for every number x but -0, where both
+# give a zero and 1 + |x| is 1.0 either way), and the reciprocal's third Newton step written into F15 (was F14, then a
+# PASS into F15: the same product). False: as before.
+CLIP_ABS = True
+RECIP_F15 = True
+# 2.1 (sophiefast): a written-out sine of the carrier's phase alone (KICK's and BOOM's body: S_CAR, 0 <= x < 1 by
+# WRAP_POS) without floor's test, which never takes its - 1 there. False: the test in every sine.
+SIN_POS = True
+
+
 def _envelopes_vs(p: Prog) -> None:
     s = _vs(p)
 
@@ -497,8 +602,9 @@ def _advance_vs(p: Prog) -> None:
         x = s.f("+", ld(ph), d)
         r0 = s.raw(lambda p_, d_, a: p_.trunc(d_, a), [x], move=True)
         f1 = s.raw(lambda p_, d_, a: p_.float0(d_, a), [r0], move=True)
-        s.flag("-", x, f1)
-        f1 = s.iff("LT", f1, f1, "-", one)
+        if not (WRAP_POS and ph in (S_CAR, S_M1)):
+            s.flag("-", x, f1)
+            f1 = s.iff("LT", f1, f1, "-", one)
         st(ph, s.f("-", x, f1))
     _vs_emit(p, s, "so_adv")
 
@@ -536,7 +642,7 @@ def _advance(p: Prog, L: C.Layout) -> None:
     _ld(p, 4, D_SWP)
     _ld(p, 5, S_PEN)
     p.fop(15, 4, "*", 5)
-    _pm().exp2(p, L.perc, 15, 15)
+    exp2(p, L, 15, 15)
     if VSCHED and _KT[0] is not None:
         _advance_vs(p)
         return
@@ -566,18 +672,20 @@ def _mods(p: Prog, L: C.Layout) -> None:
     p.fop(4, 4, "*", 5)
     _ld(p, 5, S_M1)
     p.fop(15, 4, "+", 5)                         # (perf, 2026-11-12: the sines in and out through F15)
-    sinw(p, L, 15, 15)
+    sinw(p, L, 15, 15, inline=True)
     _sv(p, T_M1, 15)
     _ld(p, 5, D_M25)
     p.fop(4, 15, "*", 5)
     _ld(p, 5, S_M2)
     p.fop(15, 4, "+", 5)
-    sinw(p, L, 15, 15)
+    sinw(p, L, 15, 15, inline=True)
     _sv(p, T_M2, 15)
     def m3():
         _ld(p, 15, S_M3)
         sinw(p, L, 15, 15)
         _sv(p, T_M3, 15)
+    if HOIST:                                    # (v16: m3, b and the index in the bodies that read them)
+        return
     # (perf, 2026-11-12) m3 is read by STAK and SPLT alone (this sample's T_M3): the others skip its sine (S_M3 still
     # moves on in _advance, so a model changed mid-note finds the same phase)
     _ld(p, 0, D_MOD)
@@ -598,9 +706,38 @@ def _mods(p: Prog, L: C.Layout) -> None:
     _sv(p, T_IDX, 5)
 
 
-def _op(p: Prog, L: C.Layout, d: int, car_mul: float, idx_mul: float, m: int | None) -> None:
-    """Fd = sin(car x CAR_MUL + index x IDX_MUL x m) (turns). Clobbers R0-R3, R6, R7, R12,
-    R15, I1, I12."""
+# v16 (2026-12-25): the index (IX1 b + IX0) and m3 made in the model's own body, where the model is known: b is the pitch
+# envelope for FUSE, STAK, SPLT, SHRD and the metal one for PIPE and BOOM (the KICK reads neither), m3 the sine of this
+# sample's S_M3, read by STAK and SPLT alone. The same operations on the same operands as _mods made them before, so
+# the four tests of D_MOD a sample go (two of them branches every model took). The targets keep the index in F7 / F9
+# instead of T_IDX. False: _mods makes them as before.
+HOIST = True
+
+
+def _idx(p: Prog, d: int, b: int, t: int) -> None:
+    """Fd = the index, IX1 x b + IX0, b the slot word B (S_PEN or S_MEN); Rt a scratch register (not d)"""
+    _ld(p, d, D_IX1)
+    _ld(p, t, b)
+    p.fop(d, d, "*", t)
+    _ld(p, t, D_IX0)
+    p.fop(d, d, "+", t)
+
+
+def _m3_idx(p: Prog, L: C.Layout) -> None:
+    """(HOIST) STAK's and SPLT's: T_IDX from the pitch envelope, then T_M3 = sin(S_M3)"""
+    if not HOIST:
+        return
+    _idx(p, 5, S_PEN, 6)
+    _sv(p, T_IDX, 5)
+    _ld(p, 15, S_M3)
+    sinw(p, L, 15, 15)
+    _sv(p, T_M3, 15)
+
+
+def _op(p: Prog, L: C.Layout, d: int, car_mul: float, idx_mul: float, m: int | None, inline: bool = False,
+        idx7: bool = False) -> None:
+    """Fd = sin(car x CAR_MUL + index x IDX_MUL x m) (turns); IDX7: the index is in F7 already (not T_IDX). Clobbers
+    R0-R3, R6, R7, R12, R15, I1, I12."""
     if m is None and car_mul == 1.0:             # (perf, 2026-11-12: the argument made in F15, no copy in)
         _ld(p, 15, S_CAR)
     else:
@@ -608,13 +745,28 @@ def _op(p: Prog, L: C.Layout, d: int, car_mul: float, idx_mul: float, m: int | N
         if car_mul != 1.0:
             _mulk(p, 6 if m is not None else 15, 6, car_mul)
     if m is not None:
-        _ld(p, 7, T_IDX)
+        if not idx7:
+            _ld(p, 7, T_IDX)
         if idx_mul != 1.0:
             _mulk(p, 7, 7, idx_mul)
         _ld(p, 0, m)
         p.fop(7, 7, "*", 0)
         p.fop(15, 6, "+", 7)
-    sinw(p, L, d, 15)
+    sinw(p, L, d, 15, inline, pos=m is None and car_mul > 0.0)     # (the carrier alone: never below 0, WRAP_POS)
+
+
+# v16 (2026-12-25): a model's output stays in F8 for the sample's end (both soft clips read it there) instead of a store
+# to T_OUT and two loads back; KICK still keeps its own T_OUT while it builds it. False: through T_OUT as before.
+OUT_REG = True
+
+
+def _out(p: Prog, r: int) -> None:
+    """the model's output, Fr: F8 (OUT_REG) or T_OUT"""
+    if OUT_REG:
+        if r != 8:
+            p.fpass(8, r)
+    else:
+        _sv(p, T_OUT, r)
 
 
 def _fuse(p: Prog, L: C.Layout) -> None:
@@ -623,15 +775,19 @@ def _fuse(p: Prog, L: C.Layout) -> None:
     _ld(p, 9, T_M1)
     _mulk(p, 9, 9, 0.28)
     p.fop(8, 8, "+", 9)
-    _ld(p, 9, T_IDX)
+    if HOIST:
+        _idx(p, 9, S_PEN, 10)
+    else:
+        _ld(p, 9, T_IDX)
     p.fop(8, 8, "*", 9)
     _ld(p, 9, S_CAR)
     p.fop(15, 8, "+", 9)
-    sinw(p, L, 15, 15)
-    _sv(p, T_OUT, 15)
+    sinw(p, L, 15, 15, inline=True)
+    _out(p, 15)
 
 
 def _stak(p: Prog, L: C.Layout) -> None:
+    _m3_idx(p, L)
     _op(p, L, 8, 1.0, 0.62, T_M1)
     _op(p, L, 9, 0.501, 0.35, T_M2)
     _mulk(p, 9, 9, 0.55)
@@ -640,10 +796,11 @@ def _stak(p: Prog, L: C.Layout) -> None:
     _mulk(p, 9, 9, 0.32)
     p.fop(8, 8, "+", 9)
     _mulk(p, 8, 8, 0.56)
-    _sv(p, T_OUT, 8)
+    _out(p, 8)
 
 
 def _splt(p: Prog, L: C.Layout) -> None:
+    _m3_idx(p, L)
     _op(p, L, 8, 1.0, 1.0, T_M1)
     _mulk(p, 8, 8, 0.62)
     _op(p, L, 9, 1.003, -0.71, T_M2)
@@ -652,7 +809,7 @@ def _splt(p: Prog, L: C.Layout) -> None:
     _ld(p, 9, T_M3)
     _mulk(p, 9, 9, 0.18)
     p.fop(8, 8, "+", 9)
-    _sv(p, T_OUT, 8)
+    _out(p, 8)
 
 
 def _noise_z(p: Prog, d: int) -> None:
@@ -673,12 +830,15 @@ def _shrd(p: Prog, L: C.Layout) -> None:
     p.iconst(12, 0)
     p.float_(6, 6, 12)
     _mulk(p, 6, 6, 1.0 / 32.0)                   # the 32-step stair
-    _ld(p, 7, T_IDX)
+    if HOIST:
+        _idx(p, 7, S_PEN, 0)
+    else:
+        _ld(p, 7, T_IDX)
     _mulk(p, 7, 7, 0.55)
     _ld(p, 0, T_M1)
     p.fop(7, 7, "*", 0)
     p.fop(15, 6, "+", 7)
-    sinw(p, L, 8, 15)
+    sinw(p, L, 8, 15, inline=True)
     _ld(p, 9, D_MET)
     _mulk(p, 10, 9, -0.25)
     _addk(p, 10, 10, 0.85)
@@ -687,14 +847,16 @@ def _shrd(p: Prog, L: C.Layout) -> None:
     p.fop(10, 10, "*", 9)
     _mulk(p, 10, 10, 0.42)
     p.fop(8, 8, "+", 10)
-    _sv(p, T_OUT, 8)
+    _out(p, 8)
 
 
 def _pipe(p: Prog, L: C.Layout) -> None:
-    _op(p, L, 8, 1.0, 1.0, T_M1)                 # body
+    if HOIST:
+        _idx(p, 7, S_MEN, 0)
+    _op(p, L, 8, 1.0, 1.0, T_M1, inline=True, idx7=HOIST)    # body
     _ld(p, 9, D_MET)
     _mulk(p, 9, 9, 0.5)
-    _ld(p, 10, T_B)
+    _ld(p, 10, S_MEN if HOIST else T_B)
     _mulk(p, 10, 10, 0.125)
     p.fop(9, 9, "+", 10)
     _addk(p, 9, 9, 0.3125)                       # the ring mix
@@ -704,21 +866,23 @@ def _pipe(p: Prog, L: C.Layout) -> None:
     _addk(p, 10, 10, 1.0)                        # (1 - mix) + m1 mix
     p.fop(8, 8, "*", 10)
     _mulk(p, 8, 8, 1.25)
-    _sv(p, T_OUT, 8)
+    _out(p, 8)
 
 
 def _boom(p: Prog, L: C.Layout) -> None:
-    _op(p, L, 8, 1.0, 1.0, None)                 # body
-    _op(p, L, 9, 1.0, 1.0, T_M1)                 # edge
+    _op(p, L, 8, 1.0, 1.0, None, inline=True)    # body
+    if HOIST:
+        _idx(p, 7, S_MEN, 0)
+    _op(p, L, 9, 1.0, 1.0, T_M1, inline=True, idx7=HOIST)    # edge
     _ld(p, 10, D_MET)
-    _ld(p, 11, T_B)
+    _ld(p, 11, S_MEN if HOIST else T_B)
     p.fop(10, 10, "*", 11)
     _mulk(p, 10, 10, 0.5)
     _addk(p, 10, 10, 0.0625)                     # the edge's mix
     p.fop(9, 9, "-", 8)
     p.fop(9, 9, "*", 10)
     p.fop(8, 8, "+", 9)
-    _sv(p, T_OUT, 8)
+    _out(p, 8)
 
 
 def _kick(p: Prog, L: C.Layout) -> None:
@@ -762,7 +926,7 @@ def _kick(p: Prog, L: C.Layout) -> None:
     _addk(p, 10, 10, 0.012)
     p.fop(9, 9, "*", 10)
     p.fop(8, 8, "+", 9)
-    _sv(p, T_OUT, 8)
+    _out(p, 8)
 
 
 BODIES = ((FUSE, _fuse), (STAK, _stak), (SPLT, _splt), (SHRD, _shrd), (PIPE, _pipe),
@@ -834,11 +998,13 @@ def _sample(p: Prog, L: C.Layout) -> None:
         _advance(p, L)
         _mods(p, L)
         _model(p, L)
-        _ld(p, 8, T_OUT)
+        if not OUT_REG:
+            _ld(p, 8, T_OUT)
         _mulk(p, 9, 8, 1.4)
-        softclip(p, 9, 9)
+        softclip(p, 9, 9)                        # (F8 kept: softclip clobbers R4, R5, R12-R15)
         _sv(p, S_FBZ, 9)                         # the operator feedback (Raw)
-        _ld(p, 8, T_OUT)
+        if not OUT_REG:
+            _ld(p, 8, T_OUT)
         _ld(p, 9, S_AMP)
         p.fop(8, 8, "*", 9)
         _ld(p, 9, S_ATK)
@@ -864,7 +1030,8 @@ def half(p: Prog, L: C.Layout) -> None:
     def run():
         from ..plaits.plk import KTab
         if SIN_FAST:                            # (engines-fast: 64 words, the sine's three more)
-            _KT[0] = _KTab64(L.XB, 2, KT_VALUES + (256.0, 256.0 - 0.001, ("i", L.perc.sin), ("i", 0x7EF311C7), 2.0))
+            _KT[0] = _KTab64(L.XB, 2, KT_VALUES + (256.0, 256.0 - 0.001, ("i", L.perc.sin), ("i", 0x7EF311C7), 2.0)
+                             + _exp2_row(L))
         else:
             _KT[0] = KTab(L.XB, 2, KT_VALUES)   # (the render scratch's XB row: anyone's between halves)
         _KT[0].write(p)

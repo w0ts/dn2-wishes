@@ -136,6 +136,50 @@ def cross(m, guest, fn: dict, sv: bytes) -> dict:
     return out
 
 
+def who_uses_what(m, guest, fn, disk, SP, slot5: int, res: dict) -> None:
+    """2026-12-25 (csrc/sampler/usedin.c): a library sample, a project in slot 7 whose sidecar lists it, one in slot 9 without a
+    sidecar; the UI loop's passes while the audio frames go by; then the link's 104 says who uses the sample"""
+    from mtkit import sampleid as SID
+    rq, rp, st = 0x46FFF000, 0x46FFF400, 0x46FFFC00             # (the mirror's last bytes: nothing of ours)
+    pcm = bytes(range(200)) * 2
+
+    def link(entry: str, cmd: int, payload: bytes) -> tuple[int, bytes]:
+        q = struct.pack(">HB", 7, cmd) + payload
+        m.write(rq, q)
+        m.write(st, b"\0")
+        m.flush()
+        n = guest(m, fn[entry], *((cmd,) if entry == "smp_lib_rx" else ()), rq, len(q), rp, 0, st)
+        return m.read(st, 1)[0], bytes(m.read(rp, n))
+    a32 = zlib.adler32(pcm)
+    sent = [link("smp_lib_rx", 18, struct.pack("<IBBI", 200, 1, 0, 0x3F800000) + b"KICK")[0],
+            link("smp_lib_rx", 19, struct.pack("<I", 0) + pcm)[0], link("smp_lib_rx", 20, struct.pack("<I", a32))[0]]
+    h, size = SID.identity(SID.pcm_be_from_le(pcm), 1)
+    head = disk[slot5]
+    for s, name in ((7, b"SEVEN"), (9, b"NINE")):
+        disk[(s + 11) * 0x8000] = head[:8] + name.ljust(16, b"\0") + head[24:]
+    side = SP.build(SP.Sidecar(place=7, tie=zlib.crc32(disk[(7 + 11) * 0x8000]), writer=3,
+                               entries=(SP.Entry(h, size, SP.POOL, 1, 0, b"KICK"),)))
+    side = side.ljust((len(side) + 511) // 512 * 512, b"\0")
+    for k in range(0, len(side), 512):
+        disk[PLACE0 + 64 * 7 + k // 512] = side[k:k + 512]
+    before = link("smp_uin_rx", 104, bytes(3))
+    frames = 1000
+    for _ in range(150):
+        frames += 60
+        m.write(0x4058F8D4, struct.pack(">I", frames))
+        m.flush()
+        guest(m, fn["smp_id_poll"])
+    code, r = link("smp_uin_rx", 104, bytes(3))
+    bits = lambda b: [8 * i + j for i, x in enumerate(b) for j in range(8) if x >> j & 1]
+    unknown = [s for s in range(128) if s not in bits(r[3:19])]
+    res["used_in"] = {"sent": sent, "before": [before[0], before[1][:24].hex()], "status": code, "unknown": unknown, "rows": r[19:].hex()}
+    check("104 USED IN: right after the sample came, it is not known (never 'not used')", sent == [0, 0, 0] and before[0] == 0
+          and before[1][19:] == b"\x00\x80", json.dumps(res["used_in"]))
+    check("104 USED IN: after the background sweep, the sample's projects: slot 7; slot 9 (no record) is not known, the other "
+          "slots are", code == 0 and r[:3] == b"\0\xff\xff" and unknown == [9] and len(r) == 37
+          and r[19:21] == b"\0\0" and bits(r[21:37]) == [7], json.dumps(res["used_in"]))
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("stock", type=pathlib.Path)
@@ -242,6 +286,8 @@ def main() -> int:
               tie is not None and struct.pack(">I", tie) in got[:64], f"tie {tie and f'{tie:08x}'} head {got[:64].hex()}")
         check(f"{a.case} (own engine): USED IN ran Wishes' own mt_ids_uin_start", own_uin[0] >= 2, str(own_uin[0]))
         check(f"{a.case} (own engine): no service of the chunk called", not called, json.dumps(called))
+        if a.case == "alone" and "smp_uin_rx" in fn:
+            who_uses_what(m, W.guest, fn, disk, SP, first, res)
         if a.case == "mt11":
             res["cross"] = cross(m, W.guest, fn, sv)
     elif a.case == "alone":

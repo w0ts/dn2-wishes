@@ -830,7 +830,7 @@ static int song(const char *path, int nocopy)
     for (u32 k = 0; k < LOU_BLOCKS; k++)
         room += blk[k][1] - blk[k][0];
     tab_use = 1;
-    for (u32 b = LOU_PLACE_ALIGN; first_fit(b, 0); b += LOU_PLACE_ALIGN)
+    for (u32 b = LOU_PLACE_ALIGN; first_fit(b, 0, 0); b += LOU_PLACE_ALIGN)
         big = b;
     printf("\nrequests %u tables %s used %u of %u largest-free %u held %d checks-failed %lu\n", lou_reqs, d_tab ? "in" : "out", pool_used(), room, big,
            __builtin_popcount(lou_live & ~(1u << LOU_TAB_SLOT)), fails);

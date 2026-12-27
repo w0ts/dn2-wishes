@@ -22,8 +22,13 @@
  *   genie's description, 72 bytes (dnfw.waverider.lampdesc: 'WDSC', class, type, masks, name, labels, defaults, swap
  *   holds, swap MIX, icon), taken into smp_lamps_desc for the insert pages and lists (csrc/inserts/genies.c).
  *
- * An ABI lamp (ABI 1.0, plugins.md 12; format 2, key 0) fits every base whose lamp ABI (LD_ABI, lamp_abi.json) has its
- * major and at least its minor; another is refused whole (LS_ABI, "needs ABI x.y"). Its units are entries of version 3:
+ * An ABI lamp (ABI 1.0, plugins.md 12; format 2, key 0) loads only on a base of exactly its lamp ABI (LD_ABI,
+ * lamp_abi.json: the same major AND minor; the User, 2026-12-25: "refuse. wrong abi."). A lamp of another ABI is skipped
+ * quietly (LS_OTHER, "for another Wishes version"): different Multitone slots run different Wishes, so their lamps share the
+ * +Drive (1.0's beside 1.1's); it is no error and no notice, and it never stands in the way of a lamp of its id that fits
+ * (it is never in, so the one id, one lamp rule, LS_DUP, never counts it). (2.0.0 took a lamp of an older minor too, and
+ * said LS_ABI for the rest.) Its version (+16) is its ABI and a build (1.1.0: major u16, minor u8, build u8; the build
+ * goes up when the lamp changes at the same ABI; shown only). Its units are entries of version 3:
  * the record holds no base address. Each reference to the base holds an import's link value (the import's index in
  * this base's ABI_IMPORTS: a routine's 24-bit field LD_CODE_LINK + i, a data block's 32-bit field LD_DATA_LINK +
  * (i << LD_DATA_SHIFT) + its offset), named by one import word after the record (the entry's u16 at 6 counts them:
@@ -36,9 +41,9 @@
  * body's copy (cache_lamp) resolves the file's bytes again the same way.
  *
  * What is refused (LAMPS STATUS says why; the rest plays on):
- *   the whole lamp  a read the +Drive refused; a header that is not a lamp's; a CRC; another base's key; an ABI
- *                   lamp of another major or a later minor; a lib it
- *                   needs (M2: no lamp provides a lib yet, so any lib it names is missing)
+ *   the whole lamp  a read the +Drive refused; a header that is not a lamp's; a CRC; another base's key; a lib it
+ *                   needs (M2: no lamp provides a lib yet, so any lib it names is missing). (Not refused: skipped) an ABI
+ *                   lamp of another lamp ABI, LS_OTHER
  *   one genie       an entry outside the file or with a bad CRC; a unit record that does not check (its magic, sizes,
  *                   code sum, its link place inside the pool); a relocation that does not check (reloc.py); a
  *                   machine an earlier unit has; no room left in the library; a description that does not check (desc_take), or of a type an earlier
@@ -64,7 +69,7 @@ typedef unsigned char u8;
 #if !defined(TABLE_LOAD) || !defined(TABLE_RAM_MAX) || !defined(TABLE_ROOM) || !defined(LD_POOL_DM) || !defined(LD_ABI) \
     || !defined(INS_GENIE_MASK) || !defined(LD_RELOC_MAX) || !defined(INS_DESC_BYTES) || !defined(MACH_GENIE_HI) || !defined(MACH_DESC3_BYTES) || !defined(MACH_REC3_LO) || !defined(MACH_WREC2) || !defined(MACH_DESC3_KNOBS) \
     || !defined(LAMP_LIB_RAM) || !defined(LAMP_LIB_BYTES) || !defined(LOU_AREA) || !defined(LD_PAD_ALIGN) || !defined(TABLE_AREA) || !defined(LD_WIDE_GTAB) || !defined(WIDE_N) \
-    || !defined(LIB_AREA) || !defined(LIB_STORE) || !defined(LD_NIMPORTS) || !defined(LD_NCODE) || !defined(LD_IMPORTS) \
+    || !defined(LIB_AREA) || !defined(LIB_STORE) || !defined(LD_NIMPORTS) || !defined(LD_IMPORTS) \
     || !defined(LD_IMPORT_EXT) || !defined(LD_SITES) || !defined(LD_SITE_N) || !defined(LD_SITE_STRIDE) || !defined(LD_NSITES) || !defined(LD_IMPORTS_MAX)
 #error "the constants are passed by the build (dnfw.waverider.cpage)"
 #endif
@@ -143,7 +148,9 @@ _Static_assert(DESC3_BYTES == DESC3_HDR + DESC3_KNOB * DESC3_KNOBS + DESC3_CNAME
 #define LS_LIB 7                                /* a lib it needs is missing */
 #define LS_UNSEEN 8                             /* past LAMP_MAX: not read */
 #define LS_DUP 9                                /* a lamp with the same id is in already (earlier in LAMP ORDER) */
-#define LS_ABI 10                               /* (ABI 1.0) an ABI lamp of another major, or of a minor this base lacks */
+#define LS_ABI 10                               /* (2.0.0 only: never given since 2.1, LS_OTHER) */
+#define LS_OTHER 11                             /* (2.1) an ABI lamp of another lamp ABI: for another Wishes version, skipped
+                                                   quietly (no error, no notice) */
 
 /* the status record (LAMP_STAT_BYTES each, lamp index order): 0 entry k (u16), 2 state, 3 genies (kind-1 entries),
  * 4 genies in, 5 libs, 6 version major, 8 minor (u16), 10 order hint, 11 0, 12 order (LAMP ORDER), 16 id (8),
@@ -234,6 +241,29 @@ static u32 crc32(const u8 *p, u32 n)            /* CRC-32 (zlib's), a nibble at 
 }
 
 static u16 le16(const u8 *p) { return (u16)(p[0] | p[1] << 8); }
+
+/* (2.0.1, the User's choice) the newest lamp of an id replaces the older. lib.c's END of a lamp, entry K, once its
+ * index sector is written: its first sector read into F (lib.c's LSTAGE, free after the last chunk's write); when it
+ * starts a lamp ('WLMP' and its header's CRC-32 at +52), every OTHER lamp entry whose first sector holds 'WLMP', the
+ * same id (+8, 8 bytes) and (2.1) the same lamp ABI word (+40; 0 a keyed lamp's) is deleted exactly as DELETE (22) deletes
+ * it. A lamp of the id for another lamp ABI stays: another slot's Wishes needs it (the User, 2026-12-25). The new entry is complete first, the old ones go
+ * after: a power cut between them leaves both, which power-on holds to one id, one lamp (LS_DUP, as for duplicates an
+ * older firmware left). A read that fails deletes nothing it would have decided. The lamp list is in entry order and a
+ * delete takes its index out (lib.c used_all): the walk goes down, so the indices below N keep their lamps. The id and
+ * the magic are compared as they lie in memory (the magic 'WLMP' read big-endian). Small on purpose: in the hot text's
+ * padding (cpage.HOT), as 2.0.0's .text had 58 bytes before .rodata's window */
+extern int smp_lib_delete(int k);
+void smp_lamp_replace(int k, u8 *f)
+{
+    const u32 *w = (const u32 *)f;
+    int n = smp_lib_lamps(), i = smp_lib_lamp_of(k);
+    if (i < 0 || smp_lib_lamp_read(i, 0, 512u, f) || crc32(f, 52u) != le32(f + 52) || w[0] != 0x574C4D50u)
+        return;
+    u32 a = w[2], b = w[3], c = w[10];
+    while (n-- > 0)
+        if (n != i && !smp_lib_lamp_read(n, 0, 512u, f) && w[0] == 0x574C4D50u && w[2] == a && w[3] == b && w[10] == c)
+            smp_lib_delete(smp_lib_lamp_entry(n));
+}
 
 static void copy(u8 *d, const u8 *s, u32 n)
 {
@@ -509,7 +539,7 @@ static int abi_resolve(u8 *r, u32 len, const u8 *imp, u32 ni)
     for (u32 t = 0; t < ni; t++) {              /* the imports: rising, each alone on its instruction */
         u32 iw = le32(imp + 4u * t), i = (iw >> LD_IMP_IDX_SHIFT) & LD_IMP_IDX_MAX, at = iw & LD_IMP_OFF_MASK;
         u32 data = iw >> 31, v = 0;
-        if (i >= LD_NIMPORTS || data != (i >= LD_NCODE) || (at & 1u) || at + 6u > 4u * n || (t && at < last + 6u))
+        if (i >= LD_NIMPORTS || data != (imp_ext[i] != 0u) || (at & 1u) || at + 6u > 4u * n || (t && at < last + 6u))
             return 1;
         last = at;
         while (q < nr && rkey(le32(rel + 4u * q)) + 6u <= at)
@@ -802,10 +832,10 @@ static u32 unit_out(u32 gen0, u8 lo, u8 hi)
     return 0;
 }
 
-/* (ABI 1.0) an ABI lamp that needs lamp ABI A (major << 16 | minimum minor) fits this base: its major, a minor up to ours */
+/* (2.1, the User 2026-12-25) an ABI lamp of lamp ABI A (major << 16 | minor) fits this base: exactly its ABI */
 static int abi_fits(u32 a)
 {
-    return (a >> 16) == (LD_ABI >> 16) && (a & 0xFFFFu) <= (LD_ABI & 0xFFFFu);
+    return a == LD_ABI;
 }
 
 static int lamp_one(int i, u8 *st)
@@ -836,8 +866,8 @@ static int lamp_one(int i, u8 *st)
     copy(st + 48, f + LAMP_HDR, LAMP_LIB * libs);
     int abi = form == 2u && le32(f + 36) == 0u; /* (ABI 1.0) an ABI lamp: its ABI, not a base key */
     put_le32(st + ST_ABI, abi ? le32(f + 40) : 0u);
-    if (abi && !abi_fits(le32(f + 40)))
-        return LS_ABI;
+    if (abi && !abi_fits(le32(f + 40)))         /* another Wishes version's lamp: skipped, quietly */
+        return LS_OTHER;
     if (!abi && le32(f + 36) != smp_lamps_key)
         return LS_BASE;
     if (libs)                                   /* M2: no lamp provides a lib yet */
@@ -922,26 +952,19 @@ _Static_assert(LIB_CACHE + LAMP_FILE_MAX <= LAMP_LIB_RAM + LAMP_LIB_BYTES, "a la
 static int lib_cached D_ = -1;                  /* the lamp whose file the ring holds, -1 none */
 static int lib_failed D_ = -1;                  /* the lamp whose file did not read back, -1 none */
 
-static int cache_lamp(int i)                    /* -> 0 lamp I's file in the ring as the library has its units, else -1 */
+#define LIB_TRIES 3                             /* (issue 10) one bad read would keep EVERY lamp out (the body has one sum) */
+u32 smp_lamps_reread D_ = 0;                    /* (the checks) files read again after a read that did not check */
+
+static int cache_read(int i)                    /* one try at cache_lamp: the file read whole, so nothing of a try before stays */
 {
-    if (lib_cached == i)
-        return 0;
-    if (lib_failed == i)
-        return -1;
-    lib_cached = -1;
     u8 *f = (u8 *)(unsigned long)LIB_CACHE;
     u32 bytes = smp_lib_lamp_bytes(i);
     if (bytes < LAMP_HDR || bytes > LAMP_FILE_MAX || smp_lib_lamp_read(i, 0, bytes, f) != 0 || le32(f + 44) != bytes
-        || crc32(f, 52u) != le32(f + 52) || crc32(f + LAMP_HDR, bytes - LAMP_HDR) != le32(f + 48)) {
-        lib_failed = i;
+        || crc32(f, 52u) != le32(f + 52) || crc32(f + LAMP_HDR, bytes - LAMP_HDR) != le32(f + 48))
         return -1;
-    }
-    for (u32 k = 0; k < smp_lamps_units; k++) {  /* (ABI 1.0) its ABI units resolved again, as unit_take did */
-        if (u_lamp[k] == (u8)i && u_abi[k] && abi_resolve(f + u_foff[k], u_len[k], f + u_foff[k] + u_len[k], u_ni[k])) {
-            lib_failed = i;
+    for (u32 k = 0; k < smp_lamps_units; k++)   /* (ABI 1.0) its ABI units resolved again, as unit_take did */
+        if (u_lamp[k] == (u8)i && u_abi[k] && abi_resolve(f + u_foff[k], u_len[k], f + u_foff[k] + u_len[k], u_ni[k]))
             return -1;
-        }
-    }
     for (u32 k = 0; k < smp_lamps_units; k++) {
         if (u_lamp[k] != (u8)i || !u_slot[k])
             continue;
@@ -954,8 +977,25 @@ static int cache_lamp(int i)                    /* -> 0 lamp I's file in the rin
             put_le32(pat + 4u * j, w[j]);
         put_le32(pat + 24u + 4u * (nr - 1u), a);
     }
-    lib_cached = i;
     return 0;
+}
+
+static int cache_lamp(int i)                    /* -> 0 lamp I's file in the ring as the library has its units, else -1 */
+{
+    if (lib_cached == i)
+        return 0;
+    if (lib_failed == i)
+        return -1;
+    lib_cached = -1;
+    for (int t = 0; t < LIB_TRIES; t++) {
+        smp_lamps_reread += t > 0;
+        if (cache_read(i) == 0) {
+            lib_cached = i;
+            return 0;
+        }
+    }
+    lib_failed = i;
+    return -1;
 }
 
 /* link.c (K_LIB): the library's bytes [OFF, OFF + N) (its header, then the body; zeros past its end) into DST -> 0, else -1:

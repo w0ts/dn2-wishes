@@ -30,6 +30,11 @@ disagreeing about a sound -- is here.
 
 The stock image is the control: the same steps with types -1..4.
 
+2026-12-27 (2.1): a build whose LOAD converts dn2mk2's Monomachine sounds (csrc/wishes/mk2.c `mk2_type`,
+docs/design/system/dn2mk2-projects.md) restores types 7, 14, 15 and 16 (dn2mk2's DPRO WAVE, DDRW, DENS and VO-6; RETIRED
+here since 2026-11-11) as MONOMACHINE (6) on that engine, by design: step 4 wants 6 for them, with ENGN on their engine
+in the re-serialised record. Every other type must still come back as itself.
+
 **type.** A machine change reaches the mirror only through a queued job (`Sound::updateMirror`
 with no info: the setter `0x4004cc08` writes the live type, then queues `SAVE(mirror, sound)`,
 body `0x4004af2c`); a parameter edit is written at once. Here: MACHINE SEL's own commit
@@ -76,6 +81,10 @@ KIT_MAGIC_AT = 0x28AB
 TRAILER_AT = 0xC4B000
 WIDE = (0x80, 0xBF, 0xC0, 0xC1, 0xFE)      # wide machine types' bytes (csrc/wishes/wish.h WT_UNKNOWN)
 WISH_RAM, WISH_MAP = 0x47280000, 0x500000   # the wishes record's table (a sound kept on such a byte has an entry)
+MONOMACHINE = 6                             # dnfw.mnm.machines MONO_TYPE
+MK2_ENGINES = {7: 1, 14: 2, 15: 3, 16: 4}   # dn2mk2's types LOAD turns into MONOMACHINE -> its engine (mk2.c mk2_type)
+ENGN_AT = 102                               # ENGN's value (0..100) in a stored record: page 1 H, the live slot 29 (measured
+                                            # 2026-12-27 on the four converted records: 30, 50, 70, 90, each its engine's middle)
 
 
 def sound_off(kit, track):
@@ -164,9 +173,14 @@ def main() -> int:
     if snap_img.exists():                  # the snapshot was booted on a build of its own: back to stock
         m.apply([(va, stock[va - 0x40000400:va - 0x40000400 + len(b)])
                  for va, b in differences(stock, snap_img.read_bytes()) if va + len(b) <= 0x40000400 + len(stock)])
+    as_mono: dict[int, int] = {}
     if a.stock:
         last = 4 if a.types_last is None else a.types_last   # a larger one: the negative control
     else:
+        lay = json.loads((HERE.parent / "src/dnfw/mods/waverider_code.json").read_text())["layout"]
+        if "mk2_type" in lay:               # (the tree's code is the build's: code-fresh, rebuild)
+            as_mono = dict(MK2_ENGINES)
+            from dnfw.perc.program import MONO_THRESHOLDS as thresholds
         image = (pathlib.Path(a.build) / "section_3_MAIN_OS.bin").read_bytes()
         m.apply(differences(stock, image))
         if len(image) > len(stock):
@@ -245,11 +259,19 @@ def main() -> int:
         m.flush()
         call(m, SERIALISE, IMAGE, PROJECT, 0, 0xFFFFFFFF, progress)
         bad = []
+        res["as_mono"] = sorted(as_mono)
         for (kit, tr), t in want.items():
+            back = MONOMACHINE if t in as_mono else t
             got = rd(sound_off(kit, tr) + TYPE_AT, 1)[0]
             ver = struct.unpack(">I", rd(sound_off(kit, tr) + SVER_AT, 4))[0]
-            if got != (t & 0xFF) or ver != 3:
-                bad.append({"kit": kit, "track": tr, "want": t, "got": got - 256 if got > 127 else got, "ver": ver})
+            if got != (back & 0xFF) or ver != 3:
+                bad.append({"kit": kit, "track": tr, "want": back, "got": got - 256 if got > 127 else got, "ver": ver})
+            elif t in as_mono:                  # MONOMACHINE on dn2mk2's engine (dnfw.perc.program MONO_THRESHOLDS)
+                engn = rd(sound_off(kit, tr) + ENGN_AT, 1)[0]
+                engine = sum(engn >= th for th in thresholds)
+                if engine != as_mono[t]:
+                    bad.append({"kit": kit, "track": tr, "want": back, "got": got, "ver": ver,
+                                "engine": engine, "want_engine": as_mono[t], "engn": engn})
         kits = []
         for kit in range(n_snd // 16):
             kv = struct.unpack(">I", rd(KITS_AT + KIT_BYTES * kit + 4, 4))[0]

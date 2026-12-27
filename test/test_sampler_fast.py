@@ -84,21 +84,55 @@ def test_the_block_path_is_the_per_sample_path(seed):
         assert x == y, f"{case[0]} block {b}: voice state differs"
 
 
+def _loop_case(seed: int):
+    """ONESHOT, PLAY FWD LOOP, in a sample of a few hundred frames: a block goes round the loop up to many times, and starts before it"""
+    g = random.Random(1000 + seed)
+    n = g.choice((97, 200, 331, 700))
+    samples = [[0.9 * math.sin(0.05 * k * k / n) + 0.05 * g.uniform(-1, 1) for k in range(n)]]
+    recs = {SM.TUNE_REC: g.choice((60, 57, 67, 72, 84)), SM.PLAY_REC: 80, SM.SAMP_REC: 1, SM.LEV_REC: 100,
+            SM.STRT_REC: g.choice((0, 0, 7, 31)), SM.LEN_REC: g.choice((12, 40, 90, 127)), SM.LOOP_REC: g.choice((0, 13, 25, 61)),
+            SM.SLEN_REC: 0}
+    return "ONESHOT", seed % 2, samples, g.choice((0.5, 1.0, 1.37)), None, recs, [60.0, 67.0, 55.0], [1, 9]
+
+
+@pytest.mark.parametrize("seed", range(24))
+def test_a_block_round_a_loop_is_the_per_sample_path(seed):
+    case = _loop_case(seed)
+    fast, slow = _run(case, True, 20), _run(case, False, 20)
+    assert any(any(x) for x in slow[0][2:]), "the loop is silent: nothing is compared"
+    assert fast == slow
+
+
+def test_loops_take_the_block_path():
+    """a loop's end, however often a block passes it, and the frames before the loop: no block of a voice in a loop of 16 frames or
+    more runs sample by sample"""
+    total = 0
+    for seed in range(24):
+        real, slow = FRD.per_sample_ticks, []
+
+        def spy(p, L, slow=slow, real=real):
+            slow.append((p.mem.get(L.C["c"]), p.mem.get(L.C["b"])))
+            real(p, L)
+        FRD.per_sample_ticks = spy
+        try:
+            taken = _taken(_loop_case(seed), 20)
+        finally:
+            FRD.per_sample_ticks = real
+        assert all(c - b < 16 for c, b in slow), (seed, slow[:3])
+        total += len(taken)
+    assert total >= 300
+
+
 def _taken(case, blocks):
-    """the blocks whose ticks ran a block at a time, by block: (those by fastread.ticks, those by upstream's reader)"""
-    taken, theirs = [], []
-    real, batch = FRD.ticks, P._batch_i16
+    """the blocks whose ticks ran a block at a time (fastread.ticks), one entry a pass"""
+    taken = []
+    real = FRD.ticks
     now = [0]
 
     def spy(p, L):
         taken.append(now[0])
         real(p, L)
-
-    def batch_spy(p, L, *where):
-        batch(p, L, *where)
-        if p.r[8]:
-            theirs.append(now[0])
-    FRD.ticks, P._batch_i16 = spy, batch_spy
+    FRD.ticks = spy
     name, fmt, samples, rate, slices, recs, notes, trigs = case
     try:
         P.FAST = True
@@ -114,8 +148,8 @@ def _taken(case, blocks):
                 k += 1
             h.block(SM.TYPE_OF[name], notes[min(k, 2)], trig)
     finally:
-        FRD.ticks, P._batch_i16 = real, batch
-    return taken, theirs
+        FRD.ticks = real
+    return taken
 
 
 _HELD = ("ONESHOT", 1, [[0.5 * math.sin(0.01 * k) for k in range(40000)]], 0.5, None,
@@ -130,29 +164,20 @@ def _at(rate, notes):
 
 
 def test_a_held_note_takes_the_block_path():
-    """a held note's blocks never run sample by sample: at steps 1/2, 1/4 and 1/8 upstream's reader makes them (test_pcmfast), at
-    step 1, between the steps and from a float sample the block path"""
-    for rate in (1.0, 0.5, 0.25):
-        taken, theirs = _taken(_at(rate, [60.0] * 3), 20)
-        assert not taken and len(theirs) >= 15, rate
-    for rate, note in ((2.0, 60.0), (1.0, 67.0), (1.0, 55.0)):
-        taken, theirs = _taken(_at(rate, [note] * 3), 20)
-        assert not theirs and len(taken) >= 15, (rate, note)
+    """a held note's blocks never run sample by sample, whatever its step (1/2, 1/4 and 1/8 were upstream's reader's: test_pcmfast)"""
+    for rate, note in ((1.0, 60.0), (0.5, 60.0), (0.25, 60.0), (2.0, 60.0), (1.0, 67.0), (1.0, 55.0)):
+        assert len(_taken(_at(rate, [note] * 3), 20)) >= 15, (rate, note)
     name, _fmt, *rest = _at(1.0, [60.0] * 3)
-    taken, theirs = _taken((name, SM.FMT_F32, *rest), 20)
-    assert not theirs and len(taken) >= 15
+    assert len(_taken((name, SM.FMT_F32, *rest), 20)) >= 15
 
 
 def test_first_block_and_retrigger_take_the_block_path():
     """stage 2: the note's first block (its fade in) and a retrigger's two passes (the old note's fade, the new
     one's first block and sum) run their ticks a block at a time too: the worst frame (16 notes struck at once)
-    is not left on the per-sample path. Each pass takes the reader of its own step: here the old note's is the block path's
-    (a fifth up), the new one's upstream's (an octave up)"""
-    taken, theirs = _taken(_at(0.5, [60.0, 67.0, 72.0]), 10)
-    assert 1 in taken                         # the first note's first block
-    assert taken.count(6) == 1 and theirs.count(6) == 1
-    taken, theirs = _taken(_at(0.5, [60.0, 67.0, 67.0]), 10)
-    assert taken.count(6) == 2 and not theirs
+    is not left on the per-sample path"""
+    taken = _taken(_at(0.5, [60.0, 67.0, 72.0]), 10)
+    assert taken.count(1) == 1                # the first note's first block
+    assert taken.count(6) == 2
 
 
 def _top(step, blocks: int = 12) -> int:

@@ -6,13 +6,16 @@
 
 .GLOBAL wr_a2f_u_ota_run.;
 wr_a2f_u_ota_run.:
+      R0 = DM(0x2ddd38);
+      R0 = PASS R0;                     // two lanes at once (FILTER 2's)
+      IF NE JUMP 0x80b08e;                   // -> wr_a2fota_both_1.
       R0 = DM(0x2ddb34);                // cv
       R0 = PASS R0;
-      IF NE JUMP 0x80b07b;                   // -> wr_a2fota_else_1.
+      IF NE JUMP 0x80b082;                   // -> wr_a2fota_else_2.
       R0 = DM(0x2dda98);                // model
       R1 = 0x2;
       COMP(R0, R1);
-      IF NE JUMP 0x80b02f;                   // -> wr_a2fota_else_2.
+      IF NE JUMP 0x80b036;                   // -> wr_a2fota_else_3.
       R0 = DM(0x2dda90);                // res
       R12 = 0x3d077551;                 // 0.03307086601853371
       F0 = F0 * F12;
@@ -24,9 +27,9 @@ wr_a2f_u_ota_run.:
       DM(0x2ddad0) = R1;                // cin
       R1 = 0x1;
       DM(0x2ddae4) = R1;                // ota
-      JUMP 0x80b044;                         // -> wr_a2fota_fi_3.
-.GLOBAL wr_a2fota_else_2.;
-wr_a2fota_else_2.:
+      JUMP 0x80b04b;                         // -> wr_a2fota_fi_4.
+.GLOBAL wr_a2fota_else_3.;
+wr_a2fota_else_3.:
       R0 = DM(0x2dda90);                // res
       R12 = 0x3d145beb;                 // 0.03622047230601311
       F0 = F0 * F12;
@@ -35,15 +38,15 @@ wr_a2fota_else_2.:
       DM(0x2ddad0) = R1;                // cin
       R1 = 0x0;
       DM(0x2ddae4) = R1;                // ota
-.GLOBAL wr_a2fota_fi_3.;
-wr_a2fota_fi_3.:
+.GLOBAL wr_a2fota_fi_4.;
+wr_a2fota_fi_4.:
       R15 = DM(0x2dda8c);               // ge
       R12 = 0x3f800000;                 // 1.0
       F15 = F12 + F15;
-      I12 = 0x80b051;                        // return address - 1: wr_a2fota_ret_4. - 1
-      JUMP 0x80b087;                         // -> wr_a2fota_sub_a2rc.
-.GLOBAL wr_a2fota_ret_4.;
-wr_a2fota_ret_4.:
+      I12 = 0x80b058;                        // return address - 1: wr_a2fota_ret_5. - 1
+      JUMP 0x80b2f1;                         // -> wr_a2fota_sub_a2rc.
+.GLOBAL wr_a2fota_ret_5.;
+wr_a2fota_ret_5.:
       DM(0x2ddb28) = R15;               // t0
       R14 = DM(0x2dda8c);               // ge
       F14 = F14 * F15;
@@ -58,17 +61,278 @@ wr_a2fota_ret_4.:
       R13 = DM(0x2ddaac);               // k
       F15 = F13 * F15;
       F15 = F12 + F15;
-      I12 = 0x80b077;                        // return address - 1: wr_a2fota_ret_5. - 1
-      JUMP 0x80b087;                         // -> wr_a2fota_sub_a2rc.
-.GLOBAL wr_a2fota_ret_5.;
-wr_a2fota_ret_5.:
-      DM(0x2ddad4) = R15;               // inv
-.GLOBAL wr_a2fota_else_1.;
-wr_a2fota_else_1.:
-      I12 = 0x80b080;                        // return address - 1: wr_a2fota_ret_6. - 1
-      JUMP 0x80b0a2;                         // -> wr_a2fota_sub_a2lad.
+      I12 = 0x80b07e;                        // return address - 1: wr_a2fota_ret_6. - 1
+      JUMP 0x80b2f1;                         // -> wr_a2fota_sub_a2rc.
 .GLOBAL wr_a2fota_ret_6.;
 wr_a2fota_ret_6.:
+      DM(0x2ddad4) = R15;               // inv
+.GLOBAL wr_a2fota_else_2.;
+wr_a2fota_else_2.:
+      I12 = 0x80b087;                        // return address - 1: wr_a2fota_ret_7. - 1
+      JUMP 0x80b30c;                         // -> wr_a2fota_sub_a2lad.
+.GLOBAL wr_a2fota_ret_7.;
+wr_a2fota_ret_7.:
+      I12 = DM(0x2dddfc);
+      NOP;
+      JUMP (M14, I12);                  // back to half's caller (HALF_RET)
+.GLOBAL wr_a2fota_both_1.;
+wr_a2fota_both_1.:
+      R0 = DM(0x2ddd3c);
+      R1 = 0x60;
+      R0 = R0 - R1;
+      I1 = R0;                          // the frame
+      R0 = DM(0x2dddf0);
+      R8 = 0x2ddc1c;
+      R2 = LSHIFT R0 BY 2;
+      R8 = R8 + R2;
+      R2 = LSHIFT R0 BY 4;
+      R8 = R8 + R2;
+      I2 = R8;
+      R0 = DM(0, I2);
+      DM(-10, I1) = R0;
+      R0 = DM(1, I2);
+      DM(-8, I1) = R0;
+      R0 = DM(2, I2);
+      DM(-6, I1) = R0;
+      R0 = DM(3, I2);
+      DM(-4, I1) = R0;
+      R0 = DM(4, I2);
+      DM(-2, I1) = R0;
+      R0 = DM(0x2dddf4);
+      R8 = 0x2ddc1c;
+      R2 = LSHIFT R0 BY 2;
+      R8 = R8 + R2;
+      R2 = LSHIFT R0 BY 4;
+      R8 = R8 + R2;
+      I2 = R8;
+      R0 = DM(0, I2);
+      DM(-9, I1) = R0;
+      R0 = DM(1, I2);
+      DM(-7, I1) = R0;
+      R0 = DM(2, I2);
+      DM(-5, I1) = R0;
+      R0 = DM(3, I2);
+      DM(-3, I1) = R0;
+      R0 = DM(4, I2);
+      DM(-1, I1) = R0;
+      R0 = DM(0x2ddd60);
+      I2 = R0;
+      R0 = DM(0, I2);
+      DM(0, I1) = R0;
+      R0 = DM(1, I2);
+      DM(2, I1) = R0;
+      R0 = DM(2, I2);
+      DM(4, I1) = R0;
+      R0 = DM(3, I2);
+      DM(6, I1) = R0;
+      R0 = DM(0x2ddd64);
+      I2 = R0;
+      R0 = DM(0, I2);
+      DM(1, I1) = R0;
+      R0 = DM(1, I2);
+      DM(3, I1) = R0;
+      R0 = DM(2, I2);
+      DM(5, I1) = R0;
+      R0 = DM(3, I2);
+      DM(7, I1) = R0;
+      BIT SET MODE1 0x200000;
+      NOP;
+      R0 = 0x40400000;                  // k3
+      DM(-24, I1) = R0;
+      R0 = 0xc0400000;                  // km3
+      DM(-22, I1) = R0;
+      R0 = 0x41100000;                  // k9
+      DM(-20, I1) = R0;
+      R0 = 0x41d80000;                  // k27
+      DM(-18, I1) = R0;
+      R0 = 0x7ef311c7;                  // kmag
+      DM(-16, I1) = R0;
+      R0 = 0x42000000;                  // kout
+      DM(-14, I1) = R0;
+      R0 = 0xc2000000;                  // koutn
+      DM(-12, I1) = R0;
+      BIT CLR MODE1 0x200000;
+      NOP;
+      M4 = 0x2;
+.GLOBAL wr_a2fota_ml_8.;
+wr_a2fota_ml_8.:
+      R0 = DM(0x2ddd3c);
+      I0 = R0;
+      R1 = 0x80;
+      R0 = R0 + R1;
+      DM(0x2ddd3c) = R0;
+      BIT SET MODE1 0x200000;
+      NOP;
+      R0 = DM(0x2ddd50);
+      R1 = DM(0x2ddd58);
+      DM(0x2ddd48) = R0;
+      DM(0x2ddd50) = R1;
+      R0 = DM(0x2ddd40);                // res
+      R12 = 0x3d077551;                 // 0.03307086601853371
+      F0 = F0 * F12;
+      DM(0x2ddd68) = R0;                // k
+      R12 = 0x3f000000;                 // 0.5
+      F1 = F12 * F0;
+      R12 = 0x3f800000;                 // 1.0
+      F1 = F12 + F1;
+      DM(0x2ddd70) = R1;                // cin
+      R1 = 0x1;
+      DM(0x2ddd78) = R1;                // ota
+      R15 = DM(0x2ddd48);               // ge
+      F15 = F12 + F15;
+      I12 = 0x80b176;                        // return address - 1: wr_a2fota_ret_9. - 1
+      JUMP 0x80b2f1;                         // -> wr_a2fota_sub_a2rc.
+.GLOBAL wr_a2fota_ret_9.;
+wr_a2fota_ret_9.:
+      DM(0x2ddd88) = R15;               // t0
+      R14 = DM(0x2ddd48);               // ge
+      F14 = F14 * F15;
+      DM(0x2ddd80) = R14;               // G
+      R12 = 0x3f800000;                 // 1.0
+      F13 = F12 - F14;
+      DM(0x2ddd90) = R13;               // H
+      F15 = F14 * F14;
+      F15 = F15 * F14;
+      F15 = F15 * F14;
+      DM(0x2ddd98) = R15;               // G4
+      R13 = DM(0x2ddd68);               // k
+      F15 = F13 * F15;
+      F15 = F12 + F15;
+      I12 = 0x80b19c;                        // return address - 1: wr_a2fota_ret_10. - 1
+      JUMP 0x80b2f1;                         // -> wr_a2fota_sub_a2rc.
+.GLOBAL wr_a2fota_ret_10.;
+wr_a2fota_ret_10.:
+      DM(0x2ddda0) = R15;               // inv
+      BIT CLR MODE1 0x200000;
+      NOP;
+      I2 = 0x2ddd70;
+      R0 = I1;
+      R1 = 0xffffffd8;
+      R0 = R0 + R1;
+      I3 = R0;
+      BIT SET MODE1 0x200000;
+      NOP;
+      R1 = DM(0, I1);
+      R2 = DM(2, I1);
+      R3 = DM(4, I1);
+      R4 = DM(6, I1);
+      R5 = DM(0x2ddd80);                // G
+      R6 = DM(0x2ddd90);                // H
+      R7 = DM(0x2ddd68);                // k
+      R10 = 0x10;
+      R11 = 0x0;                        // a lane's last clip
+      LCNTR = R10, DO wr_a2fota_hwend_11. UNTIL LCE;
+      F0 = DM(0, I0);
+      F8 = DM(0, I2);
+      F0 = F0 * F8, F10 = DM(12, I2);
+      F8 = F5 * F1, F12 = DM(-24, I1);
+      F8 = F8 + F2;
+      F8 = F5 * F8;
+      F8 = F8 + F3;
+      F8 = F5 * F8;
+      F8 = F8 + F4;
+      F8 = F6 * F8;
+      F9 = F7 * F8;
+      F9 = F0 - F9;
+      F9 = F9 * F10, F10 = DM(10, I2);
+      F15 = F10 * F9;
+      F15 = F15 + F8;
+      COMP(F15, F12);
+      IF GT F11 = PASS F12;
+      F15 = MIN(F15, F12), F12 = DM(-22, I1);
+      COMP(F15, F12);
+      IF LT F11 = PASS F12;
+      F15 = MAX(F15, F12), F12 = DM(-20, I1);
+      F13 = F15 * F15;
+      F14 = F12 * F13, F12 = DM(-18, I1);
+      F14 = F12 + F14;
+      F13 = F12 + F13, F12 = DM(-16, I1);
+      F13 = F15 * F13;
+      R15 = R12 - R14;
+      F12 = F14 * F15;
+      F12 = F15 * F12;
+      F15 = F15 + F15;
+      F15 = F15 - F12;
+      F12 = F14 * F15;
+      F12 = F15 * F12;
+      F15 = F15 + F15;
+      F15 = F15 - F12;
+      F12 = F14 * F15;
+      F12 = F15 * F12;
+      F15 = F15 + F15;
+      F15 = F15 - F12, F12 = DM(2, I3);
+      F15 = F13 * F15;
+      F15 = F7 * F15;
+      F15 = F0 - F15;
+      F9 = F15 - F1;
+      F9 = F9 * F5;
+      F8 = F9 + F1;
+      F1 = F8 + F9;
+      F9 = F8 - F2;
+      F9 = F9 * F5;
+      F13 = F9 + F2;
+      F2 = F13 + F9;
+      F9 = F13 - F3;
+      F9 = F9 * F5;
+      F14 = F9 + F3;
+      F3 = F14 + F9;
+      F9 = F14 - F4;
+      F9 = F9 * F5;
+      F10 = F9 + F4;
+      F4 = F10 + F9, F9 = DM(0, I3);
+      F9 = F9 * F15;
+      F12 = F12 * F8;
+      F9 = F9 + F12, F12 = DM(4, I3);
+      F12 = F12 * F13;
+      F9 = F9 + F12, F12 = DM(6, I3);
+      F12 = F12 * F14;
+      F9 = F9 + F12, F12 = DM(8, I3);
+      F12 = F12 * F10;
+      F9 = F9 + F12, F12 = DM(-14, I1);
+      F9 = MIN(F9, F12), F12 = DM(-12, I1);
+      F9 = MAX(F9, F12);
+.GLOBAL wr_a2fota_hwend_11.;
+wr_a2fota_hwend_11.:
+      DM(I0, M4) = F9;
+      DM(0, I1) = R1;
+      DM(2, I1) = R2;
+      DM(4, I1) = R3;
+      DM(6, I1) = R4;
+      BIT CLR MODE1 0x200000;
+      NOP;
+      R0 = S11;
+      R0 = PASS R0;
+      IF EQ R0 = PASS R11;
+      R0 = PASS R0;
+      IF EQ JUMP 0x80b2b5;                   // -> wr_a2fota_else_12.
+      DM(0x2de0f8) = R0;
+.GLOBAL wr_a2fota_else_12.;
+wr_a2fota_else_12.:
+      R0 = DM(0x2ddd38);
+      R12 = 0x1;
+      R0 = R0 - R12;
+      DM(0x2ddd38) = R0;
+      IF NE JUMP 0x80b135;                   // -> wr_a2fota_ml_8.
+      R0 = DM(0x2ddd60);
+      I2 = R0;
+      R0 = DM(0, I1);
+      DM(0, I2) = R0;
+      R0 = DM(2, I1);
+      DM(1, I2) = R0;
+      R0 = DM(4, I1);
+      DM(2, I2) = R0;
+      R0 = DM(6, I1);
+      DM(3, I2) = R0;
+      R0 = DM(0x2ddd64);
+      I2 = R0;
+      R0 = DM(1, I1);
+      DM(0, I2) = R0;
+      R0 = DM(3, I1);
+      DM(1, I2) = R0;
+      R0 = DM(5, I1);
+      DM(2, I2) = R0;
+      R0 = DM(7, I1);
+      DM(3, I2) = R0;
       I12 = DM(0x2dddfc);
       NOP;
       JUMP (M14, I12);                  // back to half's caller (HALF_RET)
@@ -115,10 +379,10 @@ wr_a2fota_sub_a2lad.:
       I1 = R8;
       R10 = DM(0x2ddae4);               // ota
       R10 = PASS R10;
-      IF EQ JUMP 0x80b172;                   // -> wr_a2fota_else_7.
+      IF EQ JUMP 0x80b3dc;                   // -> wr_a2fota_else_13.
       R11 = 0x10;
-.GLOBAL wr_a2fota_loop_8.;
-wr_a2fota_loop_8.:
+.GLOBAL wr_a2fota_loop_14.;
+wr_a2fota_loop_14.:
       F0 = DM(0, I0);
       F8 = DM(-2, I2);
       F0 = F0 * F8, F10 = DM(-1, I2);
@@ -135,16 +399,16 @@ wr_a2fota_loop_8.:
       F15 = F10 * F9;
       F15 = F15 + F8;
       COMP(F15, F12);
-      IF LE JUMP 0x80b102;                   // -> wr_a2fota_else_9.
+      IF LE JUMP 0x80b36c;                   // -> wr_a2fota_else_15.
       DM(0x2de0f8) = R12;
-.GLOBAL wr_a2fota_else_9.;
-wr_a2fota_else_9.:
+.GLOBAL wr_a2fota_else_15.;
+wr_a2fota_else_15.:
       F15 = MIN(F15, F12), F12 = DM(1, I1);
       COMP(F15, F12);
-      IF GE JUMP 0x80b10c;                   // -> wr_a2fota_else_10.
+      IF GE JUMP 0x80b376;                   // -> wr_a2fota_else_16.
       DM(0x2de0f8) = R12;
-.GLOBAL wr_a2fota_else_10.;
-wr_a2fota_else_10.:
+.GLOBAL wr_a2fota_else_16.;
+wr_a2fota_else_16.:
       F15 = MAX(F15, F12), F12 = DM(2, I1);
       F13 = F15 * F15;
       F14 = F12 * F13, F12 = DM(3, I1);
@@ -196,13 +460,13 @@ wr_a2fota_else_10.:
       F9 = MAX(F9, F12);
       DM(I0, M6) = F9;
       R11 = R11 - 1;
-      IF NE JUMP 0x80b0de;                   // -> wr_a2fota_loop_8.
-      JUMP 0x80b1fe;                         // -> wr_a2fota_fi_11.
-.GLOBAL wr_a2fota_else_7.;
-wr_a2fota_else_7.:
+      IF NE JUMP 0x80b348;                   // -> wr_a2fota_loop_14.
+      JUMP 0x80b468;                         // -> wr_a2fota_fi_17.
+.GLOBAL wr_a2fota_else_13.;
+wr_a2fota_else_13.:
       R11 = 0x10;
-.GLOBAL wr_a2fota_loop_12.;
-wr_a2fota_loop_12.:
+.GLOBAL wr_a2fota_loop_18.;
+wr_a2fota_loop_18.:
       F0 = DM(0, I0);
       F8 = DM(-2, I2);
       F0 = F0 * F8, F10 = DM(-1, I2);
@@ -218,16 +482,16 @@ wr_a2fota_loop_12.:
       F9 = F9 * F10;
       F15 = PASS F9;
       COMP(F15, F12);
-      IF LE JUMP 0x80b195;                   // -> wr_a2fota_else_13.
+      IF LE JUMP 0x80b3ff;                   // -> wr_a2fota_else_19.
       DM(0x2de0f8) = R12;
-.GLOBAL wr_a2fota_else_13.;
-wr_a2fota_else_13.:
+.GLOBAL wr_a2fota_else_19.;
+wr_a2fota_else_19.:
       F15 = MIN(F15, F12), F12 = DM(1, I1);
       COMP(F15, F12);
-      IF GE JUMP 0x80b19f;                   // -> wr_a2fota_else_14.
+      IF GE JUMP 0x80b409;                   // -> wr_a2fota_else_20.
       DM(0x2de0f8) = R12;
-.GLOBAL wr_a2fota_else_14.;
-wr_a2fota_else_14.:
+.GLOBAL wr_a2fota_else_20.;
+wr_a2fota_else_20.:
       F15 = MAX(F15, F12), F12 = DM(2, I1);
       F13 = F15 * F15;
       F14 = F12 * F13, F12 = DM(3, I1);
@@ -277,9 +541,9 @@ wr_a2fota_else_14.:
       F9 = MAX(F9, F12);
       DM(I0, M6) = F9;
       R11 = R11 - 1;
-      IF NE JUMP 0x80b174;                   // -> wr_a2fota_loop_12.
-.GLOBAL wr_a2fota_fi_11.;
-wr_a2fota_fi_11.:
+      IF NE JUMP 0x80b3de;                   // -> wr_a2fota_loop_18.
+.GLOBAL wr_a2fota_fi_17.;
+wr_a2fota_fi_17.:
       R0 = DM(0x2ddaa0);                // zp
       I2 = R0;
       DM(0, I2) = R1;
