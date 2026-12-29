@@ -96,12 +96,13 @@ def cf_type(t: int) -> int:
 
 def pack_slot(freq: float, res: int, model: int = 0, mode: int = 0, env: int = 64, key: int = 0, drive: int = 0,
               mix: int = 127, atk: int = 0, dec: int = 64, sus: int = 0, rel: int = 64, dly: int = 0, rset: int = 0,
-              typ: int | None = None, g: int | None = None, base: int = 0, wdth: int = 127, bwrt: int = 0
-              ) -> tuple[int, int, int, int]:
+              typ: int | None = None, g: int | None = None, base: int = 0, wdth: int = 127, bwrt: int = 0,
+              tag: int = 0) -> tuple[int, int, int, int]:
     """slot words (2026-11-26): w0 = FREQ x 256 (0..0x7F00, 15 bits) | RES << 15 | G << 22 | RSET << 29 | BW.RT << 30;
     w1 = ENV (0..127, 64 none) | KEY.T << 7 | DRIV << 14 | MIX << 21 | TYPE << 28;
     w2 = ATK | DEC << 7 | SUS << 14 | REL << 21 (ANALOG: ATK DEC; SUS REL unread, FRQ2 RES2 until 2026-12-20);
-    w3 = DEL | BASE << 7 | WDTH << 14 (ANALOG: DEL its envelope's delay, MOD2 until 2026-12-20). G: the type's third knob (MULTI-MODE TYPE, EQ Q, COMB LPF, LEGACY TYPE, ANALOG MODE).
+    w3 = DEL | BASE << 7 | WDTH << 14 | TAG << 21 (ANALOG: DEL its envelope's delay, MOD2 until 2026-12-20; TAG: the
+    voice's track + 1, TAG_NONE no track, 0 untagged). G: the type's third knob (MULTI-MODE TYPE, EQ Q, COMB LPF, LEGACY TYPE, ANALOG MODE).
     MODEL (1..5: an ANALOG model, the words before 2026-11-26) gives TYPE 6 + MODEL, MODE its G, when TYP is None"""
     t = typ if typ is not None else (6 + model if model else 0)
     gv = g if g is not None else mode
@@ -109,7 +110,7 @@ def pack_slot(freq: float, res: int, model: int = 0, mode: int = 0, env: int = 6
     w0 = f | (res & 0x7F) << 15 | (gv & 0x7F) << 22 | (rset & 1) << 29 | (bwrt & 1) << 30
     w1 = (env & 0x7F) | (key & 0x7F) << 7 | (drive & 0x7F) << 14 | (mix & 0x7F) << 21 | (t & 0xF) << 28
     w2 = (atk & 0x7F) | (dec & 0x7F) << 7 | (sus & 0x7F) << 14 | (rel & 0x7F) << 21
-    w3 = (dly & 0x7F) | (base & 0x7F) << 7 | (wdth & 0x7F) << 14
+    w3 = (dly & 0x7F) | (base & 0x7F) << 7 | (wdth & 0x7F) << 14 | (tag & 0x1F) << TAG_SHIFT
     return w0, w1, w2, w3
 
 
@@ -136,6 +137,16 @@ OFF_WORD, OFF_SHIFT = 0x25C4B4, 0               # the frame's +40 (its gate off)
 NOTE_WORD, NOTE_SHIFT = 0x25C4AC, 16            # the frame's +34 (the note trigger): bit 16 + s. 2026-11-26 (measured in
                                                 # the runner): a block after it stock resets the slot's filters
                                                 # (0x1c9642, every type's reset); FILTER 2's stock state too
+# (2026-12-29, F2ATK: the User's DN2, a note on FILTER 2 with SUS 127 not filtered at all) a voice's words reach the DSP a
+# block after its note at best (the link), and the envelope takes the frame's trigger a block after the frame: a later word
+# meant the trigger ran on the voice's old words (another track's: ATK 0), the level at 1.0 at once, held there by SUS.
+# Now the ColdFire tags each voice's words with its track (w3 bits TAG_SHIFT.., track + 1; TAG_NONE: no track of the
+# kit; 0: untagged, as every word before, taken at once), and the DSP holds a trigger while the tag is not the track the
+# frame's slot map gives the slot, at most TRIG_WAIT blocks (then taken as before)
+FRAME = 0x25C48C                                # the frame copy (dnfw.perc.fresh FRAME)
+TRACK_OF = 0xA5A                                # its slot map: halfword s = the track slot s plays (dnfw.rift TRACK_OF)
+TAG_SHIFT, TAG_NONE = 21, 17
+TRIG_WAIT = 32                                  # blocks (21 ms)
 REC_SCALE_BITS = 0x38010204                     # 1 / 32512, the record unpack's (0x1c2b23)
 T_ATK = 0x26AD80                                # 128 floats: the attack's step a block (-1, -1/3, -1/6 ..)
 T_CO = 0x26AF80                                 # 128 floats: decay's and release's coefficient, negated (0 .. -1)
@@ -205,8 +216,9 @@ ELVL, ESTG, ECNT = 6, 7, 8                      # the envelope: its level (negat
 HOLD = 0                                        # 2026-12-06 (issue #7): the deadline test's hold: blocks a refused slot must fit
                                                 # again before FILTER 2 runs on it once more (F2_HOLD)
 TTAG = 9                                        # 2026-11-26: the TYPE the slot's state was made for (0 none: a new TYPE
-                                                # starts it afresh); words 10 (a comb ring's chunks still to clear until
-                                                # 2026-12-10) and 11 spare
+                                                # starts it afresh); word 11 spare
+PEND = 10                                       # (2026-12-29) a held trigger: the blocks it may still wait + 1 (0 none);
+                                                # a comb ring's chunks still to clear until 2026-12-10
 # 2026-12-06 (issue #7, the User's DN2: FILTER 2 DIOD on a chord of 8 notes took D from 74 to 96 %, 16 notes 100 %): each ON slot's
 # pass is run only when expected to end before the frame's deadline (dnfw.perc.guard INS_DLP, as a2f's and the inserts' are), a refused
 # slot waits F2_HOLD blocks of fitting before it runs again (no flicker). The bounds, cycles a slot's pass is expected to take on

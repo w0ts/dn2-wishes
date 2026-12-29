@@ -76,17 +76,31 @@ SECTIONS
 {{
   . = 0x{base:08x};
   __image_start = .;
-  .text : {{ KEEP(*(.text.entry)){hot_text} *(.text .text.*) }}
+  .text : {{ KEEP(*(.text.entry)){hot_text} *({x}.text {x}.text.*) }}
   __text_end = .;
-  .rodata {rodata_place}{{ {hot_rodata}*(.rodata .rodata.*) }}
+  .rodata {rodata_place}{{ {hot_rodata}*({x}.rodata {x}.rodata.*) }}
   __rodata_end = .;
-  .data {data_place}{{ __data_start = .; {hot_data}*(.data .data.*) }}
+  .data {data_place}{{ __data_start = .; {hot_data}*({x}.data {x}.data.*) }}
   . = ALIGN(4);
   __image_end = .;
-  .bss (NOLOAD) : ALIGN(4) {{ __bss_start = .; *(.bss .bss.*) . = ALIGN(4); __bss_end = .; }}
-  /DISCARD/ : {{ *(.comment) *(.note*) *(.eh_frame*) *(.gnu*) }}
+  .bss (NOLOAD) : ALIGN(4) {{ __bss_start = .; *({x}.bss {x}.bss.*) . = ALIGN(4); __bss_end = .; }}
+{cold}  /DISCARD/ : {{ *(.comment) *(.note*) *(.eh_frame*) *(.gnu*) }}
 }}
 """
+
+# (2026-12-27, cfcold) the cold half of a link (HotLayout.cold): the named objects' code, constants, data and BSS at an
+# address of their own, after everything else in the script so that the hot entries (placed first in .text) win
+COLD_SCRIPT = """\
+  .ctext 0x{cold_base:08x} : {{ __cold_start = .; {ct} }}
+  __ctext_end = .;
+  .crodata : ALIGN(4) {{ {cr} }}
+  __crodata_end = .;
+  .cdata : ALIGN(4) {{ __cdata_start = .; {cd} }}
+  . = ALIGN(4);
+  __cold_image_end = .;
+  .cbss (NOLOAD) : ALIGN(4) {{ __cbss_start = .; {cb} . = ALIGN(4); __cbss_end = .; }}
+"""
+COLD_SECTIONS = (".ctext", ".crodata", ".cdata")
 
 
 
@@ -123,6 +137,12 @@ class HotLayout:
     pins: tuple[int, ...] = ()
     rodata_at: int = 0
     data_at: int = 0
+    # (2026-12-27, cfcold) the cold half: object patterns (`*_DIR_STEM.o`) whose code, constants, data and BSS link at
+    # `cold_base` instead (a second CODE chunk, csrc/runtime/loader.S copies and zeroes it like the first). The hot
+    # entries above stay where they are even when their object is cold; a hot rodata / data pattern's object may not be
+    # cold (_cold_parts refuses it)
+    cold: tuple[str, ...] = ()
+    cold_base: int = 0
 
 
 def _hot_text(hot: HotLayout) -> str:
@@ -154,10 +174,29 @@ def hot_pin_error(hot: HotLayout, symbols: dict[str, int]) -> str | None:
     return None
 
 
+def _cold_parts(hot: HotLayout | None) -> tuple[str, str]:
+    """-> (the EXCLUDE_FILE prefix for the resident rules, the cold sections' script) of a layout; ("", "") with no cold half"""
+    if hot is None or not hot.cold:
+        return "", ""
+    if hot.cold_base % 16:
+        raise ValueError(f"cold base {hot.cold_base:#x} is not on 16 bytes")
+    clash = [p for p in hot.cold for q in (*hot.rodata, *hot.data) if q.startswith(p + "(")]
+    if clash:
+        raise ValueError(f"cold objects with hot data or constants: {clash}")
+    files = " ".join(hot.cold)
+
+    def rule(kind: str) -> str:
+        return " ".join(f"{p}(.{kind} .{kind}.*)" for p in hot.cold)
+    return (f"EXCLUDE_FILE({files}) ",
+            COLD_SCRIPT.format(cold_base=hot.cold_base, ct=rule("text"), cr=rule("rodata"), cd=rule("data"),
+                               cb=rule("bss")))
+
+
 def _linker_script(base: int, hot: HotLayout | None) -> str:
+    x, cold = _cold_parts(hot)
     if hot is None:
         return LINKER_SCRIPT.format(base=base, hot_text="", hot_rodata="", hot_data="", rodata_place=": ALIGN(4) ",
-                                    data_place=": ALIGN(4) ")
+                                    data_place=": ALIGN(4) ", x=x, cold=cold)
     if hot.align < 4 or hot.align & (hot.align - 1):
         raise ValueError(f"hot alignment {hot.align} is not a power of two >= 4")
     text = _hot_text(hot)
@@ -170,7 +209,7 @@ def _linker_script(base: int, hot: HotLayout | None) -> str:
     return LINKER_SCRIPT.format(base=base, hot_text=f" . = ALIGN(16); __hot_start = .;{text} . = ALIGN(16); __hot_end = .;",
                                 hot_rodata="".join(f"{p} " for p in hot.rodata),
                                 hot_data="".join(f"{p} " for p in hot.data),
-                                rodata_place=addr(hot.rodata_at), data_place=addr(hot.data_at))
+                                rodata_place=addr(hot.rodata_at), data_place=addr(hot.data_at), x=x, cold=cold)
 
 
 class CompilerMissing(AssemblerMissing):
@@ -212,6 +251,10 @@ class Linked:
     # 2026-11-18 (dnfw.mods.ramcheck): where the link put a 32-bit absolute address outside the code (an initialised
     # pointer: the linker's R_68K_32 relocations, kept with -q); empty when objdump is missing
     abs32: tuple[int, ...] = ()
+    # (2026-12-27, cfcold) the cold half (HotLayout.cold): its image loads at `cold_base`, then `cold_bss` zero bytes
+    cold_base: int = 0
+    cold_image: bytes = b""
+    cold_bss: int = 0
 
     def routines(self) -> dict[str, int]:
         """-> only the symbols that are code, and so can be said to have run."""
@@ -272,7 +315,7 @@ def _abs32(tool: CToolchain, elf: Path) -> tuple[int, ...]:
             section = m.group(1)
             continue
         m = re.match(r"([0-9a-fA-F]{8}) R_68K_32\b", line.strip())
-        if m and not section.startswith(".text") and section in vma:
+        if m and not section.startswith((".text", ".ctext")) and section in vma:
             out.append(vma[section] + int(m.group(1), 16))
     return tuple(sorted(set(out)))
 
@@ -331,19 +374,52 @@ def available() -> bool:
     return find_toolchain() is not None
 
 
+def undefined(sources: list[Path], *, include: list[Path] = (), defines: dict[str, int | str] | None = None,
+              cflags: tuple[str, ...] = (), toolchain: CToolchain | None = None) -> set[str]:
+    """(2.2.0, POOL22) the symbols SOURCES use and do not define, compiled as `build` would: what a ColdFire module needs
+    the base's link to keep (dnfw.waverider.cfparts, cpage.compile_page's entries)"""
+    tool = toolchain or require_toolchain()
+    flags = list(CFLAGS) + list(cflags)
+    flags += [f"-I{tool.path_for(Path(p))}" for p in include]
+    flags += [f"-D{k}={v}" for k, v in (defines or {}).items()]
+    need, have = set(), set()
+    with tempfile.TemporaryDirectory(prefix="dnfw_cu_") as tmp:
+        for i, src in enumerate(sources):
+            obj = Path(tmp) / f"{i}_{Path(src).stem}.o"
+            r = tool.run(tool.gcc, [*flags, "-c", tool.path_for(Path(src)), "-o", tool.path_for(obj)])
+            if r.returncode:
+                raise AssemblyError(f"{Path(src).name}: {_clean(r.stderr) or 'compile failed'}")
+            r = tool.run(tool.nm, [tool.path_for(obj)])
+            if r.returncode:
+                raise AssemblyError(_clean(r.stderr) or "nm failed")
+            for line in r.stdout.splitlines():
+                parts = line.split()
+                if len(parts) == 2 and parts[0] == "U":
+                    need.add(parts[1])
+                elif len(parts) == 3 and parts[1].isupper():
+                    have.add(parts[2])
+    return need - have
+
+
 def build(sources: list[Path], *, base: int, entries: list[str] = (),
           include: list[Path] = (), defines: dict[str, int | str] | None = None,
-          toolchain: CToolchain | None = None, hot: HotLayout | None = None) -> Linked:
+          toolchain: CToolchain | None = None, hot: HotLayout | None = None,
+          base_symbols: dict[str, int] | None = None, cflags: tuple[str, ...] = ()) -> Linked:
     """Compile and link `sources` (.c and .S) to run at `base`.
 
     `entries` are the symbols something outside the code reaches -- hooks, an
     init. Unreferenced sections are dropped, so anything not reachable from
     them (or from a `.text.entry` section) is not in the image.
+
+    `base_symbols` (lamp ABI 1.2, a keyed ColdFire module: dnfw.waverider.cflamp.build): names the code may use that
+    live outside it, at fixed addresses (the base's C link), as linker PROVIDEs: used only where the sources leave
+    them undefined. `cflags`: compiler flags added after CFLAGS (a ColdFire module's -fno-optimize-sibling-calls:
+    dnfw.waverider.cfparts).
     """
     if base % 4:
         raise ValueError(f"base 0x{base:08x} is not longword-aligned")
     tool = toolchain or require_toolchain()
-    flags = list(CFLAGS)
+    flags = list(CFLAGS) + list(cflags)
     flags += [f"-I{tool.path_for(Path(p))}" for p in include]
     flags += [f"-D{k}={v}" for k, v in (defines or {}).items()]
     with tempfile.TemporaryDirectory(prefix="dnfw_cc_") as tmp:
@@ -357,7 +433,8 @@ def build(sources: list[Path], *, base: int, entries: list[str] = (),
             objects.append(tool.path_for(obj))
 
         script = d / "link.ld"
-        script.write_text(_linker_script(base, hot), newline="\n")
+        provides = "".join(f"PROVIDE({n} = 0x{a:08x});\n" for n, a in sorted((base_symbols or {}).items()))
+        script.write_text(provides + _linker_script(base, hot), newline="\n")
         elf = d / "out.elf"
         r = tool.run(tool.gcc, [f"-mcpu={CPU}", "-nostdlib", "-static", "-Wl,--no-warn-rwx-segments", "-Wl,-q",
                                 "-Wl,--gc-sections", *(f"-Wl,--undefined={e}" for e in entries),
@@ -366,10 +443,16 @@ def build(sources: list[Path], *, base: int, entries: list[str] = (),
         if r.returncode:
             raise AssemblyError(_clean(r.stderr) or "link failed")
 
-        binout = d / "out.bin"
-        r = tool.run(tool.objcopy, ["-O", "binary", "-R", ".bss", tool.path_for(elf), tool.path_for(binout)])
+        binout, coldout = d / "out.bin", d / "cold.bin"
+        r = tool.run(tool.objcopy, ["-O", "binary", "-R", ".bss", "-R", ".cbss",
+                                    *(a for c in COLD_SECTIONS for a in ("-R", c)), tool.path_for(elf), tool.path_for(binout)])
         if r.returncode:
             raise AssemblyError(_clean(r.stderr) or "objcopy failed")
+        if hot is not None and hot.cold:
+            r = tool.run(tool.objcopy, ["-O", "binary", *(a for c in COLD_SECTIONS for a in ("-j", c)),
+                                        tool.path_for(elf), tool.path_for(coldout)])
+            if r.returncode:
+                raise AssemblyError(_clean(r.stderr) or "objcopy (the cold half) failed")
 
         r = tool.run(tool.nm, ["--defined-only", tool.path_for(elf)])
         if r.returncode:
@@ -398,5 +481,16 @@ def build(sources: list[Path], *, base: int, entries: list[str] = (),
         moved = hot and hot_pin_error(hot, symbols)
         if moved:
             raise AssemblyError(f"the hot layout moved: {moved} (cbuild.HotLayout.pins)")
+        cold, cold_bss = b"", 0
+        if hot is not None and hot.cold:
+            if symbols.get("__cold_start") != hot.cold_base:
+                raise AssemblyError(f"the cold half starts at {symbols.get('__cold_start')}, not {hot.cold_base:#x}")
+            cold = coldout.read_bytes() if coldout.exists() else b""
+            want = symbols["__cold_image_end"] - hot.cold_base
+            if len(cold) > want:
+                raise AssemblyError(f"the cold image is {len(cold)} B, past __cold_image_end ({want} B)")
+            cold += bytes(want - len(cold))
+            cold_bss = symbols["__cbss_end"] - symbols["__cold_image_end"]
         return Linked(base, image, symbols["__bss_end"] - symbols["__bss_start"],
-                      symbols, kinds, _abs32(tool, elf))
+                      symbols, kinds, _abs32(tool, elf), hot.cold_base if hot is not None and hot.cold else 0,
+                      cold, cold_bss)

@@ -132,7 +132,7 @@ def test_the_harnesses_scratch_ends_where_the_renderer_starts():
     ends = [n.value.value for n in ast.parse(src).body if isinstance(n, ast.Assign)
             and any(getattr(t, "id", None) == "SCRATCH_END" for t in n.targets)]
     assert ends == [pages.C_LOAD]
-    assert pages.C_LOAD + pages.C_SPAN <= pages.MDUI_LOAD
+    assert pages.MDUI_LOAD + pages.MDUI_ROOM <= pages.C_LOAD or pages.C_LOAD + pages.C_SPAN <= pages.MDUI_LOAD
 
 
 def test_no_wave_display_chunk_since_perc():

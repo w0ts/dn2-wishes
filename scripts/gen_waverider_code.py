@@ -84,11 +84,19 @@ def main() -> int:
                    for va, want, why in CF.GUARDS + CF.JUMP_GUARDS + CF.SLIDE_DRAW_GUARDS + CF.METER_GUARDS],
         "layout": {k: v for k, v in sorted(built["layout"].items())},
         "chunk": {"load": built["chunk"]["load"], "code": built["chunk"]["code"].hex()},
-        "c_chunk": {"load": built["c_chunk"]["load"], "code": built["c_chunk"]["code"].hex()},
+        "c_chunk": {"load": built["c_chunk"]["load"], "code": built["c_chunk"]["code"].hex(),
+                    "bss": built["c_chunk"].get("bss", 0)},     # 2026-12-27 (cfcold): zeroed by the loader after the image
+        # 2026-12-27 (cfcold, layer A): the C link's cold half (cpage.COLD), its own chunk, BSS zeroed the same way
+        "c_cold_chunk": {"load": built["c_cold_chunk"]["load"], "code": built["c_cold_chunk"]["code"].hex(),
+                         "bss": built["c_cold_chunk"]["bss"]},
         "machines_chunk": {"load": built["machines_chunk"]["load"],
                            "code": built["machines_chunk"]["code"].hex()},
         # 2026-11-11: the C chunk's functions by address (the CPU profiler's symbolizer, tools/dn2tools)
         "c_text_symbols": built.get("c_text_symbols", {}),
+        # (2.2.0, POOL22) the C link's global symbols and its wr_gen.h: our lamps' keyed ColdFire modules are linked
+        # against them (dnfw.waverider.cfparts)
+        "c_symbols": dict(sorted(built.get("c_symbols", {}).items())),
+        "c_header": built.get("c_header", ""),
     }
     if pages.stereo_on():                        # 2026-12-24: the build must be made with it too (dnfw.mods.waverider)
         code["stereo"] = True

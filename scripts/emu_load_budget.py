@@ -194,7 +194,7 @@ def install(e: Emu) -> dict:
         else:
             i += 1
     for load, code, _what in W._chunks():
-        e.write(load, code)
+        e.write(load, code + bytes(W.chunk_bss(load)))        # (cfcold) its BSS zeroed, as the loader does
     if hasattr(e.m, "flush"):
         e.m.flush()
     print(f"  installed {n} edited runs and {len(W._chunks())} chunks", flush=True)

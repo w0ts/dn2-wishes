@@ -32,7 +32,7 @@ typedef unsigned int u32;
 typedef unsigned short u16;
 
 #ifndef SKC_HOST
-#define D __attribute__((section(".data")))
+#define D
 #else
 #define D
 #endif

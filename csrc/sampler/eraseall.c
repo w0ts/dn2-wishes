@@ -24,7 +24,7 @@
 
 typedef unsigned int u32;
 typedef unsigned char u8;
-#define D_ __attribute__((section(".data")))
+#define D_
 
 #ifndef MT_ERASE_ALL
 #error "MT_ERASE_ALL: dnfw.multitone.mtfw.erase_all_initializer(), passed by dnfw.waverider.cpage"
@@ -212,7 +212,7 @@ static char fw_name[MT_PARTS][FW_NAME] D_ = {{0}};
 #ifdef WR_SEC_ERASEALL                                  /* stock's block read fills it by DMA: outside the C chunk (pages.py DMA_SEC, 2026-12-12) */
 static u8 *const fw_sec = (u8 *)WR_SEC_ERASEALL;
 #else
-static u8 fw_sec[512] __attribute__((section(".data"), aligned(16)));
+static u8 fw_sec[512] __attribute__((aligned(16)));
 #endif
 
 /* every slot's header read once the row is first chosen (63 sector reads): which hold a firmware, and its name */

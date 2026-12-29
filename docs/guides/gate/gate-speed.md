@@ -317,3 +317,70 @@ as do speed20 49909a91 and up115 6de6d577 each with their own. So: a hand-made b
 every time the build changes, as `scripts/sandbox_crash.sh` does (or passes `--snap` a folder made for that file).
 Before trusting a fuzz failure, check that `ui800M-v014.snap.section_3_MAIN_OS.bin` is byte-identical to the MAIN OS
 section exported from the build under test (`scripts/export_sections_for_digikit.py BUILD.syx -o DIR`).
+
+## 2026-12-27: the merge rule's steps come from `scripts/gate_affected.py`
+
+CLAUDE.md rule 1 says a merge to `main` needs "the tests relevant to the change". In the 2.1.0 clearing 13 steps failed,
+every one a test a feature had made stale on purpose (mirror after the dn2mk2 import, paralive after the one-voice list,
+noexits after the JANK row, flexcore after BARS 16/32 ...), and each was found hours into the release gate. Before a
+merge, run:
+
+    python scripts/gate_affected.py main..claude/x --records DIR [DIR ...]
+
+with the newest reuse records at hand (a tree's `out/gate_cache`, or a `gate_parallel.py` run's `records/`, copied from
+the sandbox), and run the `ship_gate.py ... --only ...` line it prints, which starts with the preflight steps. Each step
+it names says why: `record` (a file of the range is one of the step's own traced inputs; only the step's own record
+counts, not the records a gate_parallel copy was made with), `block` (the range changed the step's own lines of
+`ship_gate.py`, or a SHARC runner step's own block in `sharc_waverider_m5.py`), `import` (its harness imports a changed
+`src/` module), `symbol` / `file` (a firmware change under `csrc/` touches a function, label or #define, or a file, that
+its harness names). A file most steps read (`ship_gate.py`, `sharc_waverider_m5.py`, the compiled code, the modules
+ship_gate imports) names no step by itself: it is printed with `!!` and its count, as is every firmware folder, file or
+symbol that too many harnesses name. `--all` adds the steps that only name a changed file's folder. With no records it
+falls back to a static map (each step's scripts from `ship_gate.py`'s text and what they import) and says so.
+
+The firmware is the weak part, and the tool says it: every emulator step reads the build, so a `csrc/` change voids every
+emulator pass, and only the names in a harness link a step to the code it checks. Checked on the four commits above, from
+the 2.1.0 records and from the static map alike: each names its stale step (mirror by `SOUND_AT`, the kit-sound offset
+both mk2.c and emu_mirror.py use; paralive by `csrc/sampler/rec.c`, named by emu_coupled_stocknote.py, which paralive
+imports; noexits by `csrc/livectl/jank.c`; flexcore by `csrc/sampler/fmt.c`). The release still needs the full gate: this
+is the merge-time check that keeps the failures out of it (`test/test_gate_affected.py`).
+
+## 2026-12-27: `--jobs` in the Wishes profile (the final full run in parallel)
+
+Until now `ship_gate.py --jobs N` ran emulator steps side by side only under `--profile stage1`; the Wishes profile's
+full run took its emulator steps one after another, so a step whose pass could not be reused cost its whole time in a
+queue. Now `--jobs N` (or `$DNFW_GATE_JOBS`, so `gate_parallel.py`'s final run gets it from the environment) runs them
+up to N at once in the Wishes profile too, with stage 1's rules: the brick-risk steps first, side by side, all of them
+before the unit tests and blocking; then the unit tests; then the rest, a failed SHARC part starting no new step. The
+longest go first and `--mem-gb G` keeps the steps' measured peaks (`gate_times.json`) under G (`run_pool`, the scheduler
+`run_parts` had). Each step goes through `cached()` exactly as before: the same commands and reuse key, the RAM guard
+(its log is now one file a run, `logs/ramguard_<run>.jsonl`), the wild-read traps (kept by thread). A failure, or a
+feature step's known issue, is reported as before; the verdicts go to the gate in its own order once the batch has
+ended, so the first failure in that order stops it. Two things guard against steps disturbing each other: steps whose
+commands name the same new file or folder under the work folder run one after another in one group (`emu_units`), and
+after the batch every file a step's traced processes wrote is compared with what the steps of the other groups wrote
+and read (`trace_clashes`): a clash fails the gate and those steps' records are not kept. CLEARED TO FLASH still comes
+only from a full run, which `--jobs` does not change (`test/test_gate_emu_jobs.py`).
+
+Measured on the sandbox (build 6d84c1c9 of claude/gatecut, one container of 4 CPUs and 8 GiB, other runs beside it,
+`--only` the preflight steps + bootpoison, engine, paravoice, dronehold + tunerec, wishes, wishitems, drivemove,
+insmove, insowner, mirror; two copies of the tree with empty reuse caches, so every step ran): one after another the
+emulator steps took 263 s (brick 136 + the rest 127), with `--jobs 4 --mem-gb 7` 139 s (58 + 81: the longest step of
+each batch, bootpoison and mirror). The 38 verdict lines were the same, in the same order, and all 11 reuse records the
+same but their date. Memory: each emulator process 0.17 to 1.30 GiB RSS either way; the container's processes together
+1.48 GiB at most one after another, 3.92 GiB with four at once (its cgroup peak, page cache included, 2.0 and 5.6 GiB).
+
+## 2026-12-29: plan C (no step over 30 min): wsguard split, loader-lamplive not
+
+`wsguard` (5,494 s alone, killed at 7,200 s in the 2.1.0 clearing) is now its 15 parts in the Wishes profile too, as the
+stage-1 profile runs them (`WSG_PARTS`, `WSG_H_CASES`; `--only wsguard` names every part). On the same build the parts
+and the old single step gave the same verdicts; the parts took about 26 min at 8 jobs (the longest, k, about 1,550 s),
+the old step about 2 h.
+
+`loader-lamplive` (6,972 s alone, 2026-12-28) was split by units into five steps and the split was dropped: every share
+has to settle the release library first, 870 of the whole case's 2,140 blocks, so a share is 1,054 to 1,172 blocks.
+Measured beside the guard's parts (8 jobs): `loader-lamplive1` passed in 5,273 s. Five parts cost about 2.7 times the CPU
+for a longest step about a quarter shorter, still over 30 min. What would work: one settling, its runner state saved,
+and each share started from it (the settling alone is about 2,800 s, so it would be its own step, or the shares would
+wait on it). `loader-abi` (1,905 s, one SHARC case whose `--own-refs` makes pick's and pick_settled's references) is not
+split either: its parts would need those references shared between steps.

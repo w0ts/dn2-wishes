@@ -22,7 +22,7 @@
 
 typedef unsigned int u32;
 typedef unsigned char u8;
-#define D_ __attribute__((section(".data")))
+#define D_
 
 #if !defined(BANK_RAM)
 #error "BANK_RAM is passed by the build (dnfw.waverider.cpage)"

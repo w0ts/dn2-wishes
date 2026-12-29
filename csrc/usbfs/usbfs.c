@@ -19,7 +19,7 @@ typedef unsigned int u32;
 typedef unsigned char u8;
 typedef unsigned short u16;
 
-#define D __attribute__((section(".data")))
+#define D
 
 #define MODE   (*(volatile u32 *)0x4058F2A8u)           /* stock's USB mode word (getter 0x40006c4a): 5 AUDIO/MIDI, 6 Overbridge */
 #define ENTRY  (*(volatile u32 *)0x4058F2A4u)           /* the current mode's table entry */

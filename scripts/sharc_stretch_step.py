@@ -13,9 +13,14 @@ docs/design/dsp-load/voice-chain.md.
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import math
 import pathlib
 import random
+import resource
+import sys
+import time
 from concurrent.futures import ProcessPoolExecutor
 from typing import NamedTuple
 
@@ -23,6 +28,12 @@ import sharc_pair_step as PS
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FRAME = 666_667                                  # a block's cycles
+# 2.1.1: HITS' areas (dnfw.sampler.hitsrun) where the runner has room, as the loader would place them: L2 at the lamps' pool's
+# start (dnfw.waverider.lou.POOL_A), the store at the lamps' DDR pool's (lou.DDR_POOL); stock writes neither
+HITS_L2, HITS_STORE = 0x20098300, 0x81600000
+# 2026-12-27 (2.1.1, HITS and ONSET): what SMOOTH, BEATS and PADS played on main before the two new ALGOs came in, a sha256 of each case's
+# output words (digest()); the model must still play exactly that, whatever else STRETCH's code holds now
+GOLDEN = ROOT / "scripts" / "stretch_golden.json"
 
 
 class Case(NamedTuple):
@@ -67,6 +78,18 @@ ALGO_CASES = {
         "16 mono x2": Case(1, 2.0, 16, 140, play=FWD_LOOP), "16 stereo x2": Case(2, 2.0, 16, 140, play=FWD_LOOP),
         "16 stereo x4": Case(2, 4.0, 16, 100, play=FWD_LOOP), "16 mono x1.5 spread": Case(1, 1.5, 16, 140, play=FWD_LOOP, spread=4),
     }.items()}
+# 2.1.1: HITS and ONSET (no golden output: they are new). HITS' slowed cases run past its table's building (about 372 blocks for 24,000
+# frames: 1,488 measured for 96,000), into its grains and expander; ONSET plays as BEATS until its own code is in
+NEW_CASES = {f"hits {what}": case._replace(algos=((0, "HITS"),), drums=5000) for what, case in {
+    "x1.5": Case(1, 1.5, frames=24000, blocks=400), "x0.5": Case(1, 0.5, frames=24000, blocks=600),
+    "float x0.5": Case(0, 0.5, frames=24000, blocks=600), "stereo x0.5": Case(2, 0.5, frames=24000, blocks=600),
+    "16 stereo x0.5": Case(2, 0.5, 16, 500, play=FWD_LOOP, frames=12000),
+    "16 mono x0.5 spread": Case(1, 0.5, 16, 500, play=FWD_LOOP, spread=4, frames=12000)}.items()}
+NEW_CASES |= {f"onset {what}": case._replace(algos=((0, "ONSET"),), drums=5000) for what, case in {
+    "x1.5": Case(1, 1.5, frames=24000, blocks=700), "stereo x0.5": Case(2, 0.5, frames=24000, blocks=600),
+    "16 stereo x2": Case(2, 2.0, 16, 500, play=FWD_LOOP, frames=12000),
+    "16 mono x0.5 spread": Case(1, 0.5, 16, 500, play=FWD_LOOP, spread=4, frames=12000)}.items()}
+ALGO_CASES |= NEW_CASES
 TURNS = tuple((b, ("BEATS", "PADS", "SMOOTH", "PADS", "BEATS", "SMOOTH")[k % 6]) for k, b in enumerate(range(0, 500, 23)))
 CASES |= ALGO_CASES | {
     "algo turned mono": Case(1, 1.5, blocks=500, frames=30000, algos=TURNS, drums=5000),
@@ -111,6 +134,7 @@ def model(case: Case):
     x = list(zip(left, (one(2) * (n // few + 1))[:n], strict=True)) if case.fmt == SM.FMT_I16S else left
     h = SL.Harness(0, samples=[x], rates=[1.0], fmts=[case.fmt])
     L, mem, kind = h.L, h.mem, SM.TYPE_OF[case.machine]
+    L.hits, L.hstore = HITS_L2, HITS_STORE
     L.right = pair.Sides(PS.MASK, PS.BLOCKS, PS.DEC)
     g = random.Random(5)
     for t in range(case.voices):
@@ -157,7 +181,9 @@ def model(case: Case):
                 rows.append((before, last, p.steps))
     finally:
         P.out_guard = guard
-    return L, h.words, rows
+    from dnfw.sampler import hitsrun
+    zeros = dict.fromkeys(range(HITS_L2, HITS_L2 + hitsrun.AREA_BYTES, 4), 0)     # (the loader zeroes area 0; the store is
+    return L, {**zeros, **h.words}, rows                                         # read only where it was written)
 
 
 def measured(case: Case, L, rows: list) -> float:
@@ -171,40 +197,97 @@ def measured(case: Case, L, rows: list) -> float:
     return (went + ahead) / (32 * (len(rows) - 3))
 
 
+def digest(rows: list) -> str:
+    """a sha256 of what the voices played: block by block, the words of the track's buffer, the right blocks and their mask"""
+    from dnfw.sampler import live as SL
+    out = ((SL.BUF, SL.BUF + 128), (PS.BLOCKS, PS.BLOCKS + 16 * 128), (PS.MASK, PS.MASK + 4))
+    h = hashlib.sha256()
+    for _before, after, _steps in rows:
+        for a in sorted(a for a in after if any(lo <= a < hi for lo, hi in out)):
+            h.update(a.to_bytes(4, "little") + after[a].to_bytes(4, "little"))
+    return h.hexdigest()
+
+
+def golden(name: str) -> str | None:
+    """the case's output on main before HITS and ONSET (GOLDEN); None: a case that has none"""
+    return json.loads(GOLDEN.read_text(encoding="utf-8")).get(name)     # (no file: the step fails, never passes unchecked)
+
+
+def _usage() -> tuple[float, int]:
+    """(CPU seconds, peak resident MiB) of this worker and its children so far (Linux: ru_maxrss in KiB, macOS in bytes)"""
+    me, kids = resource.getrusage(resource.RUSAGE_SELF), resource.getrusage(resource.RUSAGE_CHILDREN)
+    unit = 1 << 20 if sys.platform == "darwin" else 1 << 10
+    return (me.ru_utime + me.ru_stime + kids.ru_utime + kids.ru_stime,
+            max(me.ru_maxrss, kids.ru_maxrss) * unit >> 20)
+
+
 def run(job: tuple) -> dict:
     name, image, digikit = job
     case = CASES[name]
+    t0, (c0, _m) = time.monotonic(), _usage()
     L, words, rows = model(case)
+    played = digest(rows)
+    if image is None:                            # (--write-golden: the model alone)
+        return {"case": name, "digest": played}
     r = PS.run_rows(name, image, digikit, L, words, rows)
-    return r if case.word is None else {**r, "speed": measured(case, L, rows)}
+    r = {**r, "digest": played, "golden": golden(name)}
+    r = r if case.word is None else {**r, "speed": measured(case, L, rows)}
+    c1, peak = _usage()
+    return {**r, "wall_s": time.monotonic() - t0, "cpu_s": c1 - c0, "peak_mb": peak}
+
+
+def weight(name: str) -> int:
+    """a case's work, voices x blocks (its time grows with it, measured 2026-12-28): the heaviest are given out first, so the last
+    lane to finish is not a long case started last"""
+    return CASES[name].voices * CASES[name].blocks
+
+
+def write_golden(names: list[str], jobs: int) -> int:
+    """GOLDEN from this tree's model, every case named (run it on the revision whose output is the reference)"""
+    with ProcessPoolExecutor(jobs) as pool:
+        got = {r["case"]: r["digest"] for r in pool.map(run, [(c, None, None) for c in names])}
+    GOLDEN.write_text(json.dumps(dict(sorted(got.items())), indent=1) + "\n", encoding="utf-8")
+    print(f"{len(got)} cases written to {GOLDEN.relative_to(ROOT)}")
+    return 0
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--image", type=pathlib.Path, required=True)
-    ap.add_argument("--digikit", type=pathlib.Path, required=True)
+    ap.add_argument("--image", type=pathlib.Path)
+    ap.add_argument("--digikit", type=pathlib.Path)
     ap.add_argument("--case", choices=CASES, action="append")
     ap.add_argument("--jobs", type=int, default=3)
+    ap.add_argument("--write-golden", action="store_true", help="write GOLDEN from the model alone (no runner)")
     a = ap.parse_args()
+    if a.write_golden:
+        return write_golden(a.case or list(CASES), a.jobs)
+    if not (a.image and a.digikit):
+        ap.error("--image and --digikit are needed to run the cases")
     failed = False
+    t0 = time.monotonic()
+    names = sorted(a.case or CASES, key=weight, reverse=True)
     with ProcessPoolExecutor(a.jobs) as pool:
-        for r in pool.map(run, [(c, a.image, a.digikit) for c in a.case or CASES]):
+        for r in pool.map(run, [(c, a.image, a.digikit) for c in names]):
             if "halt" in r:
                 print(f"FAIL {r['case']}: {r['halt']}", flush=True)
                 failed = True
                 continue
             n = CASES[r["case"]].voices
             off = abs(r.get("speed", 0) - CASES[r["case"]].speed) if "speed" in r else 0
-            ok = not r["diff"] and r["sounding"] >= 3 and off < 5e-4
+            same = r["golden"] is None or r["golden"] == r["digest"]
+            ok = not r["diff"] and r["sounding"] >= 3 and off < 5e-4 and same
             failed |= not ok
             blocks = [[sum(c[k] for c in r["costs"][b:b + n]) for k in (0, 1, 2, 3, 4)] for b in range(n, len(r["costs"]), n)]
             cost = [b[4] for b in blocks]
             worst = max(blocks, key=lambda b: b[4])
             print(f"{'PASS' if ok else 'FAIL'} {r['case']}: {'differs' if r['diff'] else 'every word the model wrote'}, {len(blocks)} blocks of {n}; "
                   f"a block costs {sum(cost) / len(cost):,.0f} on average, {worst[4]:,} at worst ({100 * worst[4] / FRAME:.1f} % of the DSP; "
-                  f"{worst[0]:,} instructions, {worst[2]:,} L2, {worst[3]:,} DDR reads)" + (f"; it ran at {r['speed']:.4f}, {CASES[r['case']].speed:.4f} asked" if "speed" in r else ""), flush=True)
+                  f"{worst[0]:,} instructions, {worst[2]:,} L2, {worst[3]:,} DDR reads)"
+                  + ("" if r["golden"] is None else "; as main played it" if same else "; NOT as main played it (scripts/stretch_golden.json)") + (f"; it ran at {r['speed']:.4f}, {CASES[r['case']].speed:.4f} asked" if "speed" in r else "")
+                  + f"; {r['wall_s']:,.0f} s, {r['cpu_s']:,.0f} s CPU, worker peak {r['peak_mb']:,} MiB", flush=True)
             for row in r["diff"][:2]:
                 print(f"     block {row[0] // n} voice {row[0] % n}: {row[1]} words {row[2]}")
+    print(f"{len(names)} cases in {time.monotonic() - t0:,.0f} s with --jobs {a.jobs}", flush=True)
     return 1 if failed else 0
 
 

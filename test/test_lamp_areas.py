@@ -146,5 +146,5 @@ def test_the_lamp_builder_refuses_a_genie_with_too_many_relocations(monkeypatch,
     monkeypatch.setattr(LD, "relocs", lambda k: [6 * j for j in range(RL.RELOC_MAX)])
     assert LD.lamp_record(0)[6] == RL.RELOC_MAX
     monkeypatch.setattr(LD, "relocs", lambda k: [6 * j for j in range(RL.RELOC_MAX + 1)])
-    with pytest.raises(ValueError, match="1025 relocations, the loader takes 1024"):
+    with pytest.raises(ValueError, match=f"{RL.RELOC_MAX + 1} relocations, the loader takes {RL.RELOC_MAX}"):
         LD.lamp_record(0)

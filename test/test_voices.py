@@ -59,11 +59,14 @@ def test_rows_are_well_formed():
 
 def test_the_values_main_measured():
     """main 8cdf310f on the DN2, 2026-12-26, init sounds: FM+ all three under 16, SILT 9 -> 8, JUNCTION 6, FASCIA 2;
-    every other RIFT machine 16. digikit's PLUCK: 4, then 16 with its line cleared lazily (claude/pluckfast, main
+    every other RIFT machine 16. (2026-12-28, the coordinator's ruling B) a machine row is the fewest any measured sound
+    played: on 2.1.0 SILT 4 and ORGAN, CONTOUR 12 (the 12-25 worst kits), LIGATURE 13, JUNCTION 4 and STRATA 14 (the
+    bench kit). digikit's PLUCK: 4, then 16 with its line cleared lazily (claude/pluckfast, main
     544d41e5 on slot 5, 2026-12-26). SOPHIE (KICK): 13, then 16 held (claude/sophiefast 10505b4a, 2026-12-26)"""
     t = V.by_type()
-    assert (t[18], t[19], t[20], t[53], t[38], t[40], t[36]) == (10, 8, 10, 16, 8, 6, 2)
-    assert all(t[ty] == 16 for ty in (37, 39, 41, 42, 43, 44, 47, 5, 6, 51, 55, 56, 57, 58))
+    assert (t[18], t[19], t[20], t[53], t[38], t[40], t[36]) == (10, 8, 10, 16, 4, 4, 2)
+    assert (t[37], t[39], t[41], t[47]) == (12, 12, 12, 14)          # LIGATURE 13: published 12
+    assert all(t[ty] == 16 for ty in (42, 43, 44, 5, 6, 51, 55, 56, 57, 58))
     assert sorted(V.wide_words().values()) == [16] * 5                # PD, ANALOG, BD, PLUCK, TERRAIN
     assert t[17] == 16 and V.star_byte(t[17]) == 0                 # BOUNCE: not measured, 16, never a MAX
 
@@ -85,7 +88,7 @@ def test_filter2_without_a_count_stops_the_build(monkeypatch):
 
 def test_steady_star_is_max_under_16():
     assert OS.steady() == V.steady() == {ty for ty, n in V.by_type().items() if n is not None and n < 16}
-    assert {18, 19, 20} <= OS.steady() and not {37, 42, 43, 44, 53} & OS.steady()
+    assert {18, 19, 20, 37, 38, 39, 40, 41, 47} <= OS.steady() and not {42, 43, 44, 53} & OS.steady()
 
 
 def test_machine_sel_star_bytes_are_the_published_counts():
@@ -130,7 +133,8 @@ def test_the_lamp_split_follows_the_table():
         types = {ty for u, ty in T._family_units(fam) if u in units}
         assert (types <= star) if "*" in name.split(" ")[0] else not types & star, name
     assert "fm16" not in split and set(split["fmx"][2]) == {"FM+PAR", "FM+STAT", "FM+DYN"}
-    assert {"SPALL", "CONTACT", "CHORUS", "ORGAN"} <= set(split["rift16"][2])
+    assert {"SPALL", "CONTACT", "CHORUS"} == set(split["rift16"][2])
+    assert {"CONTOUR", "ORGAN", "STRATA", "LIGATURE"} <= set(split["riftx"][2])   # (2026-12-28: their counts dropped)
 
 
 def test_the_page_is_what_the_table_gives():
@@ -140,13 +144,14 @@ def test_the_page_is_what_the_table_gives():
     assert "## Synth" in text and "### Machines" in text and "## FX" in text and "## With a star" not in text
     assert text.index("### FILTER 2") < text.index("## FX") < text.index("### Inserts") < text.index("### Send FX")
     assert "<p>Every machine and model not listed plays 16 voices.</p>" in text
-    # the star (MACHINE SEL's) on FM+ PAR at 8; FASCIA alone at 2; JUNCTION's init drum KICK on its count's line
+    # the star (MACHINE SEL's) on FM+ PAR at 8; FASCIA alone at 2; JUNCTION's drums each at its fewest
     assert 'FM+ PAR<span class="star">*</span></td><td class="n v8">8<' in text
     assert 'FASCIA<span class="star">*</span></td><td class="n v0">2<' in text
-    assert '<span class="ind">HAT, KICK</span></td><td class="n v0">6<' in text
+    assert '<span class="ind">HAT</span></td><td class="n v0">6<' in text
+    assert '<span class="ind">CLAP, KICK, TOM</span></td><td class="n v0">5<' in text
     assert '<span class="ind">EFM-HH, PI-HH, PI-RS, PI-SD, TRX-S2</span></td><td class="n v12">14<' in text
     # no bench-kit rows, no row being counted again, no 16 inside a machine
-    assert "knobs turned up" not in text and "re-counting" not in text and "ORGAN" not in text
+    assert "knobs turned up" not in text and "re-counting" not in text and text.count("ORGAN") == 1
     assert ">16<" not in g.machines_block() and "SOPHIE" not in g.machines_block()
     assert "estimate" not in text
     assert ("~:" in text) == any(g.SWINGS in r.note for r in V.places())   # the mark comes with a swinging row
@@ -156,11 +161,11 @@ def test_a_machine_under_16_with_models_needs_its_init_model(monkeypatch):
     g = _gen()
     junction = next(r for r in V.machines() if r.name == "JUNCTION")
     import dataclasses
-    bare = dataclasses.replace(junction, note="6, repeat 6")
+    bare = dataclasses.replace(junction, note="6, repeat 6", sound="init", measured=6)
     with pytest.raises(SystemExit, match="init model"):
         g.machine_lines(bare)
     n, lines = g.machine_lines(junction)
-    assert n is None and lines[0] == ("HAT, KICK", 6, "6")
+    assert n is None and lines[0] == ("HAT", 6, "6")
 
 
 def test_fx_costs_rows_have_their_source_and_date():

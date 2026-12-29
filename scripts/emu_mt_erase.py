@@ -10,7 +10,7 @@ played by Python (each call logged; the sectors then read as zeros until written
 
   slot      SLOT 5 with its plan id (2.6.2: 87752d36): DONE; TRIM calls exactly cover 0x4EC000..0x4EFFFF in 2,048s; the
             result MTEZ (DONE, 16,384 of 16,384, 64 of 64 checks, its CRC), the request cleared
-  samples   SAMPLES (629d6310): DONE; the calls cover exactly DN2X, DN2F and DN2L to the ceiling; the pool kept
+  samples   SAMPLES (58c20536; DN2F 0x6FF800..0x6FF80E since stage 1 1.3.0): DONE; the calls cover exactly DN2X, DN2F and DN2L to the ceiling; the pool kept
   samplestop SAMPLES with a library extent END-0x1FFF..END (2026-12-12, the registry's top ranges): phase 0 erases
             END-0x1FFF..END-0x1800 alone; Overtone's, DigiRust's and RIFT's ranges (END-0x17FF..END, their settings
             OVSS, DRSS, RSET) kept byte for byte; an extent inside RIFT's range erases nothing
@@ -62,7 +62,7 @@ SLOT5 = (DRV_BASE + 5 * PART, DRV_BASE + 6 * PART - 1)
 PLANS = {   # 2.6.2's worked examples (48,340,992 sectors)
     "slot": (3, 5, 0x87752D36, [SLOT5]),
     "everything": (4, 0, 0x59B5F3B5, [(0x4D8000, 0x5FFBFF), (0x5FFC01, DEV - 1)]),
-    "samples": (1, 0, 0x629D6310, [(0x6F0000, 0x6F0700), (0x6FF800, 0x6FF804), (0x700000, CEIL - 1)]),
+    "samples": (1, 0, 0x58C20536, [(0x6F0000, 0x6F0700), (0x6FF800, 0x6FF80E), (0x700000, CEIL - 1)]),
     "data3": (2, 3, 0x02326120, [(0x5EE800, 0x5FFBFF), (0x5FFC01, 0x6C8000), (0x6D0000, 0x6D0001),
                                  (0x6D0100, 0x6E02FF), (0x6E0400, 0x6EEDFF), (0x6F0800, 0x6FF000)]),
     # 2026-12-12: the registry's lines 4..6 (multitone ec41c57; ids from site/multitone-fw.js planErase)

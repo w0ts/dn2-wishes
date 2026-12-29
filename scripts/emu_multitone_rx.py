@@ -46,9 +46,16 @@ that check's reason (code << 8 | index), the slot's header still zeros (BEGIN ze
 The truncated firmwares keep stock's first 1.25 MiB of MAIN OS (every site inside) and the container's head as their
 only range; rx_trunc, the same unchanged, passes (status 0, reason 0, then FORGET). rx_ram: stock's whole MAIN OS
 with a DNFW area whose CODE chunk loads at 0x47F00000 (Multitone's RAM). rx_guest (--guest): the Wishes build, whole,
-passes; rx_stage1: the same with its descriptor made registry line 0's (Multitone's stage 1) is refused (IDENT 8),
-while rx_trunc (stock 1.12, no descriptor) still installs. With --guest also ROUTE in that build's own receiver
-(scripts/emu_mt_route.py: the jump only under an early stage 1, status 5 otherwise).
+passes (with --big also rx_big: the same padded to a MAIN OS of s1.h MT1_IMG_MAX, 5 MiB since stage 1 1.3.0, over
+1.2.x's 4 MiB: scripts/emu_mt_big.py); rx_stage1: the same with its descriptor made registry line 0's (Multitone's stage 1) is refused (IDENT 8),
+while rx_trunc (stock 1.12, no descriptor) still installs. rx_version (stage 1 1.3.0, MT111): the container's
+header text changed is taken (the base is the sites', never the text). With --stock111 (stock 1.11): rx_111 (stock
+1.11 truncated, base 0x0111) taken; rx_111_as112 (the same sent as 0x0112) and rx_112_as111 (stock 1.12 sent as
+0x0111) refused at ANCHOR 1 (the first check the read-back reaches: 0x400004E8, the flags word's address), rx_111_r1
+(1.11 with its R1 changed) at SITE 1. With --guest also ROUTE in that build's own receiver
+(scripts/emu_mt_route.py: the jump only under an early stage 1, status 5 otherwise). Then (stage 1 1.3.0) v1_pick: a
+v1 header whose container is over the v1 room (s1.h MT1_CONT_MAX - 512) placed in CHECK_SLOT: PICK refused, the root
+unchanged; one at the room exactly: PICK taken.
 
 With --checks also the slot-header recorder (the User, 2026-11-30; csrc/multitone/hlrec.h: stage 1's copy lives in
 the debug chunk, placed here with the kernel as the loader copies both), run_hdrlog: an install into HL_SLOT (BEGIN2,
@@ -90,7 +97,7 @@ PROTO = 7
 LOCK_SECTOR = 0x800                               # stock's protection bitmap (docs/design/multitone/lock.md 2)
 ER_REQ, ER_RES = 0x4D80F0, 0x4D80F3                # MTER, MTEZ (docs/design/multitone/erase-split2.md 2.6.3)
 SMPL, DATA, SLOTW, EVRY, STOPW = 0x534D504C, 0x44415441, 0x534C4F54, 0x45565259, 0x53544F50
-PLAN_SAMPLES = 0x629D6310                         # 2.6.2's worked id (48,340,992 sectors)
+PLAN_SAMPLES = 0x58C20536                         # 2.6.2's worked id (48,340,992 sectors)
 OPEN_SLOT = 7
 WSET_SECTOR, WSET_MAGIC = 0x5FFD00, 0x57534554   # Wishes' settings (csrc/jump/jump.c): REMOTE CONTROL OFF = flags bit 1
 DRV_BASE, PART, DRV_END = 0x4D8000, 0x4000, 0x5D8000
@@ -247,6 +254,10 @@ def main() -> int:
     ap.add_argument("--json", type=pathlib.Path)
     ap.add_argument("--checks", action="store_true", help="the install checks' cases (rx_*) instead of the main run")
     ap.add_argument("--guest", type=pathlib.Path, help="--checks: a Wishes build that must pass them (rx_guest)")
+    ap.add_argument("--stock111", type=pathlib.Path, help="--checks: stock Digitone II OS 1.11 (.syx): the 1.11 base's "
+                    "cases (rx_111*, MT111)")
+    ap.add_argument("--big", action="store_true", help="--checks with --guest: also the guest padded to a MAIN OS of "
+                    "s1.h MT1_IMG_MAX (scripts/emu_mt_big.py), installed (rx_big); stage 1 1.3.0")
     ap.add_argument("--lock-only", action="store_true", help="after INFO: LOCK's cases alone (no install), with counts")
     a = ap.parse_args()
     slot = a.slot
@@ -761,8 +772,8 @@ def route_guest(a, out: dict) -> None:
           "header recorder (hlrec.h, 2026-11-30): a FORGET recorded with who 2 or 3, number 3, the head's build id; LOG; "
           "then BEGIN2 against the booting stage 1's guest-size limits (services MT_SV_LIMITS, else the compiled ones); "
           "(2.0.1) RESTART in the guest's receiver kept while busy or held, cancelled by an install opened since, reset "
-          "after an install and after lamp writes (8 checks: 25 in all)",
-          p.returncode == 0 and r.get("ok") is True and len(r.get("checks", {})) == 25,
+          "after an install and after lamp writes (9 checks, lim:old since stage 1 1.3.0: 26 in all)",
+          p.returncode == 0 and r.get("ok") is True and len(r.get("checks", {})) == 26,
           "; ".join(bad) or p.stdout.strip()[-300:])
 
 
@@ -881,19 +892,21 @@ def run_checks(a, mt, words, machine, card, s2, cont: bytes, sym: dict, out: dic
     img = s2.payload[:s2.img_len]
     r0 = cont[:s2.ranges[0][1]]                       # range 0: the container's head (ELE3 header, table, ...)
 
-    def slot2(image: bytes, ranges: list[bytes]) -> "mt_slot.Slot2":
+    def slot2(image: bytes, ranges: list[bytes], offs=None, base: int = mt_slot.BASE) -> "mt_slot.Slot2":
         pay = bytearray(image + bytes(-len(image) % 512))
-        rr, off = [], 0
+        rr = []
         for k, data in enumerate(ranges):
-            rr.append((s2.ranges[k][0], len(data), zlib.crc32(data)))
+            rr.append(((offs or s2.ranges)[k][0], len(data), zlib.crc32(data)))
             pay += data + bytes(-len(data) % 4)
-        return mt_slot.Slot2(len(image), zlib.crc32(image), tuple(rr), bytes(pay))
+        return mt_slot.Slot2(len(image), zlib.crc32(image), tuple(rr), bytes(pay), base)
 
-    def trunc(edit=None) -> "mt_slot.Slot2":
-        image, head = bytearray(img[:TRUNC]), bytearray(r0)
+    def trunc(edit=None, of=None, base: int = mt_slot.BASE) -> "mt_slot.Slot2":
+        """the first TRUNC bytes of a MAIN OS (stock 1.12's, or OF's: (image, range 0, its slot)) and range 0"""
+        src_img, src_r0, src = of or (img, r0, s2)
+        image, head = bytearray(src_img[:TRUNC]), bytearray(src_r0)
         if edit is not None:
             edit(image, head)
-        return slot2(bytes(image), [bytes(head)])
+        return slot2(bytes(image), [bytes(head)], src.ranges, base)
 
     def flip(va: int, n: int):
         def e(image, head):
@@ -912,21 +925,38 @@ def run_checks(a, mt, words, machine, card, s2, cont: bytes, sym: dict, out: dic
              ("rx_header", trunc(setb(0, b"ELE4")), 0x0201),
              ("rx_count", trunc(setb(0x1C, bytes(4))), 0x0201),
              ("rx_product", trunc(setb(4, struct.pack(">I", 53))), 0x0301),
-             ("rx_version", trunc(setb(0x14, b"2")), 0x0401),
+             ("rx_version", trunc(setb(0x14, b"2")), 0),          # (1.3.0: the text is not the base)
              ("rx_entry", trunc(lambda image, head: image.__setitem__(3, image[3] | 1)), 0x0501)]
     cases += [(nm, trunc(flip(va, n)), why) for nm, va, n, why in _site_cases()]
     cases.append(("rx_ram", slot2(img + area, full_ranges), 0x0801))
+    if a.stock111 is not None:                         # MT111 (2026-12-28): the 1.11 base, by its sites
+        import mt_cli
+        c111 = mt_cli.container(a.stock111)
+        s111 = mt_slot.slot_v2(c111)
+        if s111.base != 0x0111:
+            check("rx_111: --stock111 is built on stock 1.11 (its sites)", False, f"base {s111.base:#06x}")
+        of = (s111.payload[:s111.img_len], c111[:s111.ranges[0][1]], s111)
+        cases += [("rx_111", trunc(of=of, base=0x0111), 0), ("rx_111_as112", trunc(of=of), 0x0701),
+                  ("rx_112_as111", trunc(base=0x0111), 0x0701),       # (ANCHOR 1 is in the first sector)
+                  ("rx_111_r1", trunc(flip(0x401350CE, 8), of=of, base=0x0111), 0x0601)]
     if a.guest is not None:
         import mt_cli
         g2 = mt_slot.slot_v2(mt_cli.container(a.guest))
         cases.append(("rx_guest", g2, 0))
+        if a.big:                                  # stage 1 1.3.0: a MAIN OS over 1.2.x's 4 MiB, installed whole
+            import emu_mt_big
+            big = emu_mt_big.padded(a.guest, a.card.with_name(a.card.stem + "_guest_big.syx"))
+            bad = emu_mt_big.big_errors(big)
+            check(f"rx_big: the padded guest is over stage 1 1.2.x's 4 MiB image and inside this stage 1's bounds",
+                  not bad, "; ".join(bad))
+            cases.append(("rx_big", mt_slot.slot_v2(mt_cli.container(big)), 0))
         cases.append(("rx_ident", g2, 0x0C01))                       # desc_off 4 past it: not 'MTFW' (IDENT 1)
         cases.append(("rx_stage1", _as_stage1(g2), 0x0C08))          # line 0 (stage 1): never a slot's (IDENT 8)
     base = (DRV_BASE + CHECK_SLOT * PART + 1) * 512
     first = DRV_BASE + CHECK_SLOT * PART
     out["checks"] = {}
     for nm, sl, why in cases:
-        desc = sl.desc_off() if nm in ("rx_guest", "rx_ident", "rx_stage1") else None
+        desc = sl.desc_off() if nm in ("rx_guest", "rx_big", "rx_ident", "rx_stage1") else None
         if nm == "rx_ident" and desc is not None:
             desc += 4
         r = mt(BEGIN2, sl.begin2_args(CHECK_SLOT, nm.encode(), desc))
@@ -965,6 +995,33 @@ def run_checks(a, mt, words, machine, card, s2, cont: bytes, sym: dict, out: dic
             mt(PICK, struct.pack(">I", 0))
             f = mt(FORGET, struct.pack(">I", CHECK_SLOT))
             check(f"{nm}: FORGET: its header zeroed", f.get("status") == 0 and card.data_for(18, first, 512) == bytes(512))
+    v1_pick(mt, card, first, check)
+
+
+def v1_pick(mt, card, first: int, check) -> None:
+    """stage 1 1.3.0 (the User, 2026-12-27: the window's container part 2 MiB - 64 KiB): a v1 header (an install made
+    before protocol 4) whose container is over the v1 room is not a valid slot for the receiver: PICK refused (1), the
+    root unchanged, as stage 1 refuses it at power-on; at the room exactly, PICK taken. The header alone is placed on
+    the card (PICK reads only the header); then PICK 0 and FORGET"""
+    from dnfw.multitone import guestfit
+    room = guestfit.limits()["MT1_CONT_MAX"] - 512
+    root_before = card.data_for(18, DRV_BASE, 512)
+    for length, taken in ((room + 1, False), (2_135_334, False), (room, True)):
+        body = struct.pack(">6I", 0x4D54534C, 1, 0x0112, length, 0, 0) + b"v1".ljust(32, b"\0") + bytes(4)
+        hdr = body + struct.pack(">I", zlib.crc32(body))
+        for i, b_ in enumerate(hdr.ljust(512, b"\0")):
+            card.overlay[first * 512 + i] = b_
+        pk = mt(PICK, struct.pack(">I", CHECK_SLOT))
+        root = card.data_for(18, DRV_BASE, 512)
+        if taken:
+            check(f"v1 slot, container {length:,} B (the v1 room exactly): PICK taken (0)", pk.get("status") == 0,
+                  f"{pk.get('status')}")
+        else:
+            check(f"v1 slot, container {length:,} B (over the v1 room {room:,} B): PICK refused (1), the root unchanged",
+                  pk.get("status") == 1 and root == root_before, f"{pk.get('status')}")
+    mt(PICK, struct.pack(">I", 0))
+    f = mt(FORGET, struct.pack(">I", CHECK_SLOT))
+    check("v1 slot: FORGET: its header zeroed", f.get("status") == 0 and card.data_for(18, first, 512) == bytes(512))
 
 
 if __name__ == "__main__":

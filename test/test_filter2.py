@@ -169,6 +169,42 @@ def test_no_magic_runs_no_envelope():
     assert img.env_state(0) == (0.0, 0, 0)
 
 
+def _tracks(img: L.Image, tracks) -> None:
+    """the frame's slot map (design.TRACK_OF): slot s plays track tracks[s]"""
+    for s, t in enumerate(tracks):
+        a = D.FRAME + D.TRACK_OF + 2 * s
+        sh = 16 if a & 2 else 0
+        img.mem.put(a & ~3, (img.mem.get(a & ~3) & ~(0xFFFF << sh)) | t << sh)
+
+
+def _first_on(tag_at, old_tag: int, gate_off_at=None, blocks: int = 40):
+    """slot 0 (track 0, the frame's trigger at block 1): the block its envelope leaves its release, its words tagged
+    OLD_TAG until block TAG_AT (None: never), then its own (1)"""
+    img = L.Image()
+    _tracks(img, [0] * 16)
+    for b in range(blocks):
+        tag = 1 if tag_at is not None and b >= tag_at else old_tag
+        img.words(0, 0, {0: dict(SLOT, atk=0, sus=127, tag=tag)})
+        img.masks(1 if b == 1 else 0, 1 if b == gate_off_at else 0)
+        L.run(img.mem)
+        if img.env_state(0)[1] != 0:
+            return b
+    return None
+
+
+def test_a_trigger_waits_for_its_voices_own_words():
+    """(2026-12-29, F2ATK) the envelope takes the frame's trigger a block late (block 2); words tagged with another track
+    (16: a MIDI track's) hold it until the voice's own come, at most TRIG_WAIT blocks; untagged words take it at once; a
+    gate off on a later block drops a held trigger"""
+    assert _first_on(None, 0) == 2                      # untagged: as before the tags
+    assert _first_on(0, 16) == 2                        # its own words in time
+    assert _first_on(5, 16) == 5                        # three blocks late: taken with them
+    assert _first_on(None, 16) == 2 + D.TRIG_WAIT       # never: taken when the wait runs out
+    assert _first_on(6, 16, gate_off_at=3) is None      # the note ended before its words
+    assert _first_on(3, 16, gate_off_at=1) == 3         # (a gate off in the trigger's own frame: kept)
+    assert _first_on(2, D.TAG_NONE) == 2                # no track's words, then its own
+
+
 def test_stock_index_rule():
     """a knob's index is stock's trunc(record float x 127): k for most knobs, k - 1 where the 1/32512 product rounds
     below k / 127"""

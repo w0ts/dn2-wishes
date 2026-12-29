@@ -29,7 +29,7 @@
  * TRANSFER: ENGINE PAUSED and INSTALLING SLOT n  42% / CHECKING SLOT n / INSTALLED SLOT n / INSTALL FAILED. */
 #include "../devtest/devtest.h"
 
-#define D __attribute__((section(".data")))
+#define D
 
 #define TEXT ((void (*)(void *, u32, int, int, int, const char *, ...))0x4011573Cu)
 #define FONT 0x44508ED8u                                    /* the grid's label font (popup.c's, msg.c's) */

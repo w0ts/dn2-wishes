@@ -37,7 +37,7 @@
  * All addresses stock OS 1.12, their bytes checked at build time (coldfire.py LC_GUARDS). */
 #include "../devtest/devtest.h"
 
-#define D __attribute__((section(".data")))
+#define D
 #define NOJT __attribute__((optimize("no-jump-tables")))
 
 #define APP ((u32 (*)(void))0x4018AC5Au)

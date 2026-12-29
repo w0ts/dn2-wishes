@@ -111,7 +111,8 @@
  *
  * 2026-12-16 (the User: "the keys dont work while in the cpu/dsp meter ... (the trk, ptn, song, the 16 pads, the
  * keyboard button etc)"; "like on other pages. this page should not be special"): with the meter on, every key but
- * NO and [TEMPO] goes on to stock as over any page (meter.c mtr_key; until now all were dropped), and a stock menu,
+ * NO and [TEMPO] goes on to stock as over any page (meter.c mtr_key; until now all were dropped; since 2026-12-27 plain
+ * LEFT and RIGHT are the meter's too: its READY page, csrc/meter/ready.c), and a stock menu,
  * popup or screen of its own (PTN's pattern select, SONG's) wins the glass while it is up (meter.c covered); the meter
  * comes back after it. A page key does its stock thing, which leaves the page: the meter goes off with it. [TEMPO]
  * held a second switches to the numbers page only while the meter is on the glass; under a stock view it shows the
@@ -122,7 +123,7 @@
 typedef unsigned int u32;
 typedef unsigned short u16;
 typedef unsigned char u8;
-#define D __attribute__((section(".data")))
+#define D
 
 #include "../waverider/amp_pages.h"
 
@@ -219,6 +220,49 @@ u32 ovw_tempo_holds D = 0;               /* (the checks) [TEMPO] held a second: 
 static int tempo_tapped D = 0;           /* the last [TEMPO] item was a plain tap's release */
 static int tempo_second D = 0;           /* this [TEMPO] press came within DTAP_TICKS of a tap: a second tap if let go */
 static u32 tempo_rel_at D = 0;           /* the last plain tap's release, in ticks */
+/* (2.2.0, 2.1.0's known issue "the system meter is not drawn at 100 % CPU"; the User, 2026-12-20, the CPU at 100 %: "double
+ * tap on tempo button does not bring the load monitor anymore. but long press does") A UI running behind hands the key items
+ * over late and spread out: measured in the emulator with each UI pass held 20 ticks, a 12 + 25-tick double tap came as items
+ * 65, 138 and 60 ticks apart (nothing toggled), while the panel's own button byte (PANEL_LAST, written as the panel's bytes
+ * arrive) moved at 1784 / 1805 / 1826 / 1845: the person's timing. So [TEMPO]'s byte is sampled at every UI pass and every
+ * item, its edges kept, and a press item also counts as the second of a double tap when its own down edge came within
+ * DTAP_TICKS of the up edge before it */
+#define TP_CH         1u                 /* [TEMPO]: code 9, channel (9 - 1) >> 3, bit 0 */
+#define TP_N          8u                 /* the edges kept */
+static u32 tp_at[TP_N] D = {0};          /* each edge's tick */
+static u8 tp_lv[TP_N] D = {0};           /* ... and the level after it (1 down) */
+static u32 tp_w D = 0, tp_r D = 0;       /* edges written; the next one a press item may take */
+static u32 tp_now D = 0;                 /* the byte's bit as last sampled */
+u32 ovw_dtap_late D = 0;                 /* (the checks) double taps counted by the edges, the items' ticks too far apart */
+
+static void tp_sample(void)
+{
+    u32 v = PANEL_LAST[TP_CH] & 1u;
+    if (v == tp_now)
+        return;
+    tp_now = v;
+    tp_at[tp_w % TP_N] = TICK;
+    tp_lv[tp_w % TP_N] = (u8)v;
+    tp_w++;
+}
+
+static u32 ticks_since(u32 at);
+
+/* a [TEMPO] press item: the next down edge (taken; none older than two seconds: a press this code never saw) and the up
+ * edge just before it -> the ticks between, or -1 */
+static int tp_gap(void)
+{
+    if (tp_w - tp_r > TP_N)
+        tp_r = tp_w - TP_N;
+    while (tp_r < tp_w && (!tp_lv[tp_r % TP_N] || ticks_since(tp_at[tp_r % TP_N]) > 2u * LONG_TICKS))
+        tp_r++;
+    if (tp_r >= tp_w)
+        return -1;
+    u32 k = tp_r++;
+    if (k == 0u || tp_w - (k - 1u) > TP_N || tp_lv[(k - 1u) % TP_N])
+        return -1;
+    return (int)((tp_at[k % TP_N] - tp_at[(k - 1u) % TP_N]) & 0xFFFu);
+}
 u32 ovw_tempo_pages D = 0;               /* (the checks) [TEMPO] held with the meter on: meter <-> numbers page */
 static int preset_tapped D = 0;          /* the last [PRESET] item was a plain tap's release */
 static u32 preset_rel_at D = 0;          /* ... its release, in ticks */
@@ -440,7 +484,15 @@ static int voice_item(u32 code, u32 flags, int down)
     if (down && !(flags & F_REPEAT)) {
         fx_own = KEY_HELD(K_FUNC) || smp_question_up() ? OWN_STOCK : OWN_WATCH;
         if (code == K_TEMPO) {
-            tempo_second = fx_own == OWN_WATCH && tempo_tapped && ticks_since(tempo_rel_at) <= DTAP_TICKS;
+            int gap = tp_gap(), in_time = ticks_since(tempo_rel_at) <= DTAP_TICKS;
+#ifndef OVW_NO_TP_EDGES
+            int late = gap >= 0 && (u32)gap <= DTAP_TICKS;
+#else                                    /* (the negative control: 2.1.0's rule, the items' ticks alone) */
+            int late = 0;
+#endif
+            tempo_second = fx_own == OWN_WATCH && tempo_tapped && (in_time || late);
+            if (tempo_second && !in_time)
+                ovw_dtap_late++;
             tempo_tapped = 0;
         }
         hk = code;
@@ -563,6 +615,7 @@ static int mix_item(u32 flags, int down)
 int ovw_key(const u8 *it, u32 code, u32 flags)
 {
     int down = (flags & F_PRESS) && !(flags & F_RELEASE);
+    tp_sample();                         /* (2.2.0) [TEMPO]'s byte as this item is handed over */
     if (it[0] == IT_KEY && code == K_FX) {      /* 2026-11-29 (the User): FX 1/3's swap list up: [FX] closes it, no more */
         extern int fxs_fx_key(u32 flags);
         if (fxs_fx_key(flags))
@@ -674,6 +727,7 @@ static void play_mix(void)
 /* page.c wr_poll, once a UI pass */
 void ovw_poll(void *screen)
 {
+    tp_sample();
     if (replay && ticks_since(replay_at) > REPLAY_TICKS)
         replay = 0;                      /* never came: the next FX is the panel's own */
     if (mix_play)
@@ -744,7 +798,8 @@ void ovw_poll(void *screen)
         } else if (KEY_HELD(hk)) {
             fx_long = 1;                 /* a long hold: no tap on its release */
             ovw_shown = 1;               /* (once a hold) */
-            ovw_up = ovw_mix_k ? OV_MIX : kind_of(hk);
+            extern int ovw_drawn(void);  /* (2.2.0, POOL22) ovw_draw.c, the wish-ins lamp's module: 0 without it */
+            ovw_up = !ovw_drawn() ? 0 : ovw_mix_k ? OV_MIX : kind_of(hk);   /* (no lamp: no overview, the page stays) */
             voice_drop = hk == K_VOICE;  /* (its release: dropped, the screen left as before the press) */
             ovw_opens++;
             redraw_at = TICK;

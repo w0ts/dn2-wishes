@@ -55,7 +55,7 @@ extern int lou_host_pv;                         /* (the host's preview: a type, 
 #define pv_type() lou_host_pv
 #define UI_TRACK_ 0u
 #else
-#define D_ __attribute__((section(".data")))
+#define D_
 #define L_KIT (*(volatile u32 *)0x800052A0u)
 #define L_TYPE(t) (*(volatile signed char *)(L_KIT + 52u + 1163u * (u32)(t) + 0xDEu))
 #define UI_TRACK_ ((u32)(*(volatile u8 *)0x42432A6Cu & 15u))
@@ -119,14 +119,19 @@ static u32 *q_at D_;                            /* (plan) where op writes the ne
 static u32 leaving D_;                          /* (plan, 10.9) the slots this request UNLOADs, refused before or not */
 u32 lou_seq D_ = 0, lou_sent_at D_ = 0, lou_new D_ = 0;   /* lou_new: link.c sends the page (lou_take) */
 u32 lou_reqs D_ = 0, lou_notes D_ = 0;           /* (the checks) requests made; notices shown */
+u32 lou_resent D_ = 0;                          /* (the LAMPS page) the request in flight's resends: no answer in RESEND */
 u32 lou_full[MW] D_;                            /* units the plan refuses (bit k) */
+u32 lou_noslot[MW] D_;                          /* (2026-12-29) ... of them, those refused for want of a slot: every one of
+                                                 * the LOU_LAMP_SLOTS held (no LOAD is sent: wr_ld's REFUSED stays 0) */
+u32 lou_noslots D_ = 0;                         /* (the checks) plans where a genie was newly refused for want of a slot */
+static u32 no_slot D_;                          /* (try_genie) its genie failed for want of a free slot */
 static u32 lou_said[MW] D_;                     /* units POOL FULL was said for, still waiting (bit k) */
 static u32 last_at D_ = 0, note_due D_ = 0;
 static u32 sig_epoch D_ = 1;                    /* (plan_due) answered's count: what the pool holds may have changed */
 u32 note_new[MW] D_;                            /* (POOL FULL's text) units newly refused since it was last said */
 static u32 note_box[MW] D_;                     /* (note_true) the units the box last told of */
 static u32 note_seq D_ = 0, note_key D_ = 0;    /* its message's number, and the key it names + 1 (0: nothing to take down) */
-static u8 w_t[LD_MAX_UNITS] D_;                 /* (plan) unit k's first track + 1, 0: no track wants it (want_all) */
+u8 lou_want[LD_MAX_UNITS] D_;                        /* (plan) unit k's first track + 1, 0: no track wants it (want_all) */
 u16 u_key[LD_MAX_UNITS] D_;                     /* (want_all) unit k's key (g_key), its part */
 static u8 u_part[LD_MAX_UNITS] D_;
 
@@ -259,8 +264,8 @@ static int later_held(u32 k)
     return 0;
 }
 
-#define LOCKS_T 17u                             /* (w_t) wanted by a sound lock alone: planned after the 16 tracks' */
-/* w_t[k] = the first track (+ 1) whose machine type, insert slot or FX swap uses unit k, 0 if none: one pass over the
+#define LOCKS_T 17u                             /* (lou_want) wanted by a sound lock alone: planned after the 16 tracks' */
+/* lou_want[k] = the first track (+ 1) whose machine type, insert slot or FX swap uses unit k, 0 if none: one pass over the
  * tracks, each track's six words read once (the planner asked a 16-track scan per unit and track before: ~16 x units
  * scans a plan) */
 /* (2.1, the dt2 lamp) the type alias (dnfw.waverider.lou ALIAS): machine type TY as a machine genie's key sees it: a
@@ -274,11 +279,11 @@ static void want_all(void)
 {
     u32 n = units_n(), left = 0;
     for (u32 k = 0; k < n; k++) {
-        w_t[k] = 0;
+        lou_want[k] = 0;
         u_key[k] = (u16)g_key(smp_lamps_umach[k]);
         u_part[k] = (u8)(smp_lamps_umach[k] >> LOU_PART_SHIFT);
         if (u_key[k] >= LOU_INS_KEY && fxg_wants_global(u_key[k]))
-            w_t[k] = 1;                         /* (a send FX's TYPE: as the first track's) */
+            lou_want[k] = 1;                         /* (a send FX's TYPE: as the first track's) */
         else if (u_key[k] != NOKEY)
             left++;
     }
@@ -291,7 +296,7 @@ static void want_all(void)
         if (L_KIT)
             ty = (u32)(int)L_TYPE(t);
         for (u32 k = 0; k < n; k++) {
-            if (w_t[k] || u_key[k] == NOKEY)
+            if (lou_want[k] || u_key[k] == NOKEY)
                 continue;
             u32 key = u_key[k], hit = 0;
             if (key < LOU_INS_KEY)              /* a machine genie: the track's type */
@@ -302,7 +307,7 @@ static void want_all(void)
             } else                              /* a filter genie, FILTER 2 */
                 hit = fxg_wants_track(t, key) != 0;
             if (hit) {
-                w_t[k] = (u8)(t + 1);
+                lou_want[k] = (u8)(t + 1);
                 left--;
             }
         }
@@ -312,8 +317,8 @@ static void want_all(void)
     if (lk[0] & LOU_ALIAS)                      /* (the alias) a lock that plays a sample type wants the engines' genie */
         lk[LOU_ALIAS_KEY >> 5] |= 1u << (LOU_ALIAS_KEY & 31u);
     for (u32 k = 0; k < n; k++)
-        if (!w_t[k] && u_key[k] != NOKEY && u_key[k] < 128u && lk[u_key[k] >> 5] >> (u_key[k] & 31u) & 1u)
-            w_t[k] = LOCKS_T;
+        if (!lou_want[k] && u_key[k] != NOKEY && u_key[k] < 128u && lk[u_key[k] >> 5] >> (u_key[k] & 31u) & 1u)
+            lou_want[k] = LOCKS_T;
     int pv = pv_type();                         /* the preset list's preview: its type, on the active track */
     lou_pv_type = pv;
     if (pv < 0)
@@ -322,8 +327,8 @@ static void want_all(void)
     for (u32 k = 0; k < n; k++)
         if (u_key[k] != NOKEY && u_key[k] < LOU_INS_KEY && u_key[k] == t_key((u32)pv)) {
             any = 1;
-            if (!w_t[k])
-                w_t[k] = (u8)(UI_TRACK_ + 1u);
+            if (!lou_want[k])
+                lou_want[k] = (u8)(UI_TRACK_ + 1u);
         }
     lou_pv_wants += any;
 }
@@ -529,6 +534,7 @@ static void take_back(u32 m0, const u8 *pk, u32 np)
 static u32 try_genie(const u8 *pk, u32 np, u32 gone, u32 *waiting)
 {
     u32 m0 = lou_req[2], fail = 0;
+    no_slot = 0;
     for (u32 i = 0; i < np; i++) {
         u32 j = pk[i];
         int held = 0;
@@ -541,9 +547,12 @@ static u32 try_genie(const u8 *pk, u32 np, u32 gone, u32 *waiting)
         for (u32 s = 0; s < LOU_LAMP_SLOTS && slot == LOU_LAMP_SLOTS; s++)
             if (!s_unit[s] && !q_unit[s])       /* (not a slot unloaded now: its UNLOAD may be refused) */
                 slot = s;
-        u32 at = slot < LOU_LAMP_SLOTS && !fail ? first_fit(span(j), gone, u_key[j] == LOU_ALIAS_KEY && LOU_ALIAS) : 0u;
-        if (!at) {
-            fail = fail ? fail : 1u;
+        u32 at = slot < LOU_LAMP_SLOTS && !fail ? first_fit(span(j), gone, u_key[j] == LOU_ALIAS_KEY && LOU_ALIAS != 0u) : 0u;
+        if (!at) {                              /* (2026-12-29) every lamp slot held: not a matter of room. One this request
+                                                 * UNLOADs is free at its answer: the genie waits for it, nothing said */
+            u32 why = !fail && slot == LOU_LAMP_SLOTS && leaving << (32u - LOU_LAMP_SLOTS) ? (u32)WAIT : 1u;
+            no_slot |= !fail && slot == LOU_LAMP_SLOTS && why == 1u;
+            fail = fail ? fail : why;
             continue;
         }
         q_unit[slot] = (u8)(j + 1u);
@@ -567,15 +576,15 @@ static u32 try_genie(const u8 *pk, u32 np, u32 gone, u32 *waiting)
 
 /* (plan) every wanted genie in track order: the first track's first, the sound locks' last. FX_FIRST: the effects' before
  * the machines' (the tables' room is the last one placed: a machine nobody plays goes there before a sounding effect).
- * -> a genie was refused */
-static int place_all(int fx_first, u32 gone, u32 *refused, u32 *waiting)
+ * NOSLOT: the refused for want of a slot. -> a genie was refused */
+static int place_all(int fx_first, u32 gone, u32 *refused, u32 *waiting, u32 *noslot)
 {
     int any = 0;
     for (u32 ps = 0; ps < (fx_first ? 2u : 1u); ps++)
         for (u32 t = 1; t <= LOCKS_T; t++)
             for (u32 k = 0; k < units_n(); k++) {
                 u8 pk[LOU_PARTS_MAX];
-                if (w_t[k] != t || (fx_first && (u_key[k] < LOU_INS_KEY) != (ps == 1u)))
+                if (lou_want[k] != t || (fx_first && (u_key[k] < LOU_INS_KEY) != (ps == 1u)))
                     continue;
                 u32 np = parts_of(k, pk), nops = np;
                 for (u32 i = 0; i < np; i++)
@@ -596,8 +605,11 @@ static int place_all(int fx_first, u32 gone, u32 *refused, u32 *waiting)
                     continue;
                 any = 1;
                 for (u32 i = 0; i < np; i++)
-                    if (BIT(waiting, pk[i]))
+                    if (BIT(waiting, pk[i])) {
                         SETB(refused, pk[i]);
+                        if (no_slot)
+                            SETB(noslot, pk[i]);
+                    }
             }
     return any;
 }
@@ -615,6 +627,7 @@ static void request(u32 now)
         sum += lou_req[4u + i];
     lou_req[3] = sum;
     lou_sent_at = now;
+    lou_resent = 0;
     lou_reqs++;
     LOU_ORDER();                                /* (the interrupt reads the page once lou_new is set: stored first) */
     lou_req_n = 4u + 2u * m;
@@ -625,16 +638,16 @@ static void request(u32 now)
 /* the plan and its request (dnfw.waverider.lou.plan; the tables' room: lou_tab.h) */
 static void plan(u32 now)
 {
-    u32 gone = 0, refused[MW], waiting[MW];
+    u32 gone = 0, refused[MW], waiting[MW], noslot[MW];
     leaving = tab_leave = 0;
     for (u32 i = 0; i < MW; i++)
-        refused[i] = waiting[i] = 0;
+        refused[i] = waiting[i] = noslot[i] = 0;
     take_back(0, 0, 0);
     want_all();
     for (u32 s = 0; s < LOU_LAMP_SLOTS; s++) {
         if (!s_unit[s])
             continue;
-        if (s_unit[s] - 1u < units_n() && w_t[s_unit[s] - 1u])
+        if (s_unit[s] - 1u < units_n() && lou_want[s_unit[s] - 1u])
             s_wait[s] = 0;                      /* (wanted again: a later UNLOAD starts from KEEP) */
         else if (s_unit[s] - 1u < units_n() && later_held(s_unit[s] - 1u))
             continue;                           /* (its genie's later part first) */
@@ -647,14 +660,15 @@ static void plan(u32 now)
     }
     u32 m0 = lou_req[2];
     tab_use = lou_tab_seen && !tab_in();
-    if (place_all((int)lou_tab_seen, gone, refused, waiting) && lou_tab_seen) {   /* (no room for all: in track order, as ever) */
+    if (place_all((int)lou_tab_seen, gone, refused, waiting, noslot) && lou_tab_seen) {   /* (no room for all: in track order, as ever) */
         take_back(m0, 0, 0);
         for (u32 i = 0; i < MW; i++)
-            refused[i] = waiting[i] = 0;
+            refused[i] = waiting[i] = noslot[i] = 0;
         tab_use = !tab_in(), tab_leave = 0;
-        place_all(0, gone, refused, waiting);
+        place_all(0, gone, refused, waiting, noslot);
     }
     tab_end(now);
+    u32 short_ = 0;
     for (u32 i = 0; i < MW; i++) {
         lou_said[i] &= waiting[i];              /* (a unit no longer waiting: its next refusal is a new one) */
         if (refused[i] & ~lou_said[i])
@@ -662,9 +676,16 @@ static void plan(u32 now)
         note_new[i] |= refused[i] & ~lou_said[i];
         lou_said[i] |= refused[i];
         lou_full[i] = refused[i];
+        short_ |= refused[i] & noslot[i] & ~lou_noslot[i];
+        lou_noslot[i] = refused[i] & noslot[i];
     }
+    lou_noslots += short_ != 0u;                /* (a plan where a genie newly found no slot) */
     request(now);
 }
+
+#ifndef LOU_HOST
+extern void lp_answer(const u32 *req, u32 live, u32 refd, u32 why);   /* (issue 10) csrc/meter/lamps_page.c */
+#endif
 
 /* the answer to the request in flight: what the pool holds is LIVE's */
 static void answered(u32 now)
@@ -672,6 +693,9 @@ static void answered(u32 now)
     tab_answered(now);
     ISR_(lou_new) = 0;                          /* (a resend not taken yet: dropped; one taken: lou_left holds the plan) */
     u32 live_w = ISR_(lou_live);
+#ifndef LOU_HOST
+    lp_answer(lou_req, live_w, ISR_(lou_refd), ISR_(lou_why));   /* (the LAMPS page) each refused LOAD's unit and why */
+#endif
     for (u32 s = 0; s < LOU_SLOTS; s++) {
         int live = (int)(live_w >> s & 1u);
         if (live && q_unit[s]) {                /* a LOAD done */
@@ -774,6 +798,7 @@ void lou_period(u32 now)
             answered(now);
         else if (now - lou_sent_at >= RESEND && !ISR_(lou_new) && !ISR_(lou_left)) {
             lou_sent_at = now;
+            lou_resent++;
             ISR_(lou_new) = 1;                  /* the same page again (the DSP acts on a seq once) */
         }
         return;
@@ -798,6 +823,12 @@ u32 lou_unit_state(u32 k)
         if (lou_req_n && q_unit[s] == k + 1u)
             return 1u;
     return k < LD_MAX_UNITS && BIT(lou_full, k) ? 3u : 0u;
+}
+
+/* (2026-12-29, the LAMPS page) unit K refused by the plan for want of a slot, not of room: every lamp slot held */
+u32 lou_unit_noslot(u32 k)
+{
+    return k < LD_MAX_UNITS && lou_unit_state(k) == 3u && BIT(lou_noslot, k);
 }
 
 /* a genie of key KEY is refused by the plan (one of its units) */
@@ -910,6 +941,32 @@ static const u8 *genie_name(u32 k, u32 *n)
             return smp_lamps_desc[j] + (cls == 2u ? 65u : 8u);
         }
     return 0;
+}
+
+/* (issue 10, the LAMPS page: csrc/meter/lamps_page.c) unit K's slot (-1 none), its room in the pool (its span and its
+ * areas' bytes) and its genie's name (genie_name: N characters, 0 none) */
+int lou_unit_slot(u32 k)
+{
+    for (u32 s = 0; s < LOU_SLOTS; s++)
+        if (s_unit[s] == k + 1u)
+            return (int)s;
+    return -1;
+}
+
+u32 lou_unit_room(u32 k)
+{
+    if (k >= units_n())
+        return 0;
+    u32 r = span(k);
+    for (u32 j = 0; j < LD_AREA_MAX; j++)
+        r += a_bytes(k, j);
+    return r;
+}
+
+const u8 *lou_unit_name(u32 k, u32 *n)
+{
+    *n = 0;
+    return k < units_n() ? genie_name(k, n) : 0;
 }
 
 /* the box's text: "POOL FULL: NAME" for the first genie newly refused, " +M" when M more were (each genie once, its parts

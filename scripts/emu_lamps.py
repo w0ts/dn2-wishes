@@ -47,11 +47,15 @@ gate's `link16` step). csrc/sampler/lamps.c is held to dnfw.waverider.lamp, the 
 - (ABI 1.0, 2026-12-22) ABI lamps (scripts/emu_lamps_abi.py): TRX-SD's unit as an ABI lamp in, word for word lamp.py's;
   (2.1) an older minor, a later one, another major skipped (LS_OTHER); an import past the list, of the other kind, on another import's field, a site
   past its table, a version 2 unit in an ABI lamp: that unit refused; keyed lamps (format 1, and 2 with the key) in.
+- (lamp ABI 1.2) ColdFire parts (kind 3, scripts/emu_lamps_abi.py cf_run): the test module (csrc/cfmods/probe.c) in, its
+  hook answering as probe.c on STATUS op 5; another build's, a hook taken, a relocation past it, a bad CRC: the lamp whole
+  refused (LS_CF, a DSP unit beside it not in); none: the hook the stub.
 (The DSP's side is scripts/sharc_loader_step.py's.)
 """
 
 from __future__ import annotations
 
+import json
 import pathlib
 import random
 import struct
@@ -565,8 +569,19 @@ def run(cx: dict) -> dict:
     lib_at = SM.LIB_AREA // 4                        # pool words (2026-12-20: the library's own store)
     base_words = {k: struct.unpack_from("<I", m.read(tbl + 8 + 4 * k, 4))[0] for k in range(0, tlen // 4, 97)}
 
+    from dnfw.waverider import cflamp as CFL
+    cfl = json.loads(CFL.SPEC.read_text())["layout"]       # (the build's own: ship_gate's link16 symbols are smp_ and lou_)
+
+    def cf_reset() -> None:                     # as a power-on reloads the C chunk: cfmods.c's state as linked
+        for name in ("cf_mods_in", "cf_pool_used", "cf_key", "cf_chain_n"):   # (2.2.0: the shared hooks' chain too)
+            m.write(cfl[name], bytes(4))
+        m.write(cfl["cf_hook"], struct.pack(">I", cfl["cf_stub"]) * CFL.HOOK_N)
+
     def power_on(tag: str) -> dict:
-        """as at power-on: the RAM check, the library's index, the tables and the lamps' library sent, READY checked"""
+        """as at power-on: the RAM check, the library's index, the tables and the lamps' library sent, READY checked.
+        (2.2.0) cfmods.c's state too, as a power-on reloads the C chunk: smp_boot builds the lamps once a power-on, so
+        without it a ColdFire part placed at the last power-on (wish-fx's CMP3 module) holds its hook at the next, W_CF_DUP"""
+        cf_reset()
         pool.clear()
         put("smp_lib_state", 0)
         put("smp_tables", 0)
@@ -811,8 +826,13 @@ def run(cx: dict) -> dict:
         # 5b. (ABI 1.0, plugins.md 12) ABI lamps: imports and sites resolved, the hostile ones refused (emu_lamps_abi)
         import emu_lamps_abi
         checks.update(emu_lamps_abi.run(cx, sx, send, power_on, same, rec, base_key, out))
+        # 5b'. (lamp ABI 1.2) ColdFire parts (kind 3): the test module in, refused, missing (emu_lamps_abi.cf_run)
+        checks.update(emu_lamps_abi.cf_run(cx, sx, send, power_on, rec, base_key, out, cf_reset))
         # 5c. (2.0.1) the newest lamp of an id replaces the older
         checks.update(replace_lamp(cx, sx, send, power_on, same, lamp, rec, free, out, L))
+        # 5d. (2.2, Voyce) big lamps: past LAMP_FILE_MAX, read in windows; the voyce lamp itself (emu_lamps_big)
+        import emu_lamps_big
+        checks.update(emu_lamps_big.run(cx, sx, send, power_on, same, rec, base_key, free, out, cf_reset, cfl))
         # 6. (2026-12-19) every lamp of ours at once, and one too many
         checks.update(all_lamps(cx, sx, send, power_on, same, lambda name, g, n: lamp(name, rec(g, 0, [9] * n)), room, out, L))
         out["checks"] = checks

@@ -242,10 +242,14 @@ int ins_field(u32 live, u8 *v)
     if (!kit || o % 1163u || o / 1163u >= 16u)
         return -1;
     int t = (int)(o / 1163u);
-    u8 f[F_N], l[F_N];
-    if (imp_on || sync_at[t] != live || !field(live, f) || !same(f, sync[t]))
+    u8 f[F_N], *l = sync[t];
+    if (imp_on || sync_at[t] != live || !field(live, f) || !same(f, l))
         return -1;
-    ins_track_get(t, l);
+    ins_track_get(t, l);                        /* (2026-12-27, the User's DN2 2026-12-26: TAPE's MIX 127 read back 0) into
+                                                 * the poll's own copy: the field the save writes is the track's, as a put's.
+                                                 * Else the next poll took it for a new sound and set the track back to it,
+                                                 * undoing an edit made in between (a host's SET, applied before ins_snd_poll),
+                                                 * and a second save before that poll left the record as the first wrote it */
     if (same(l, f))
         return -1;
     if (!(l[0] | l[8]))

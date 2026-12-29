@@ -226,6 +226,19 @@ def test_envelope_four_and_record_sixteen(m):
     assert m.mxr_add(0, 4, 70, 0x5000) == FULL
 
 
+def test_followers_routes_go_to_the_record_in_the_lfos_pool(m):
+    """(2.2.0) FOL1 / FOL2 (sources 5, 6): always the record's, never into an LFO's controls, counted in the 11 and the 8"""
+    assert m.mxr_add(0, 5, 40, 0x6000) == DONE and m.mxr_add(0, 6, 41, 0x3000) == DONE
+    assert get(m, 0) == routes((5, 40, 0x6000), (6, 41, 0x3000))
+    assert dest(m, 0, 0) == 0                                            # no LFO's DEST taken
+    assert m.mxr_add(0, 5, 10, 0x5000) in (DEST, CTRL) and m.mxr_dest_ok(0, 5, 10) == DEST
+    assert m.mxr_pool(0) == 2
+    for k in range(6):
+        assert m.mxr_add(0, 5 + k % 2, 50 + k, 0x5000) == DONE
+    assert m.mxr_add(0, 5, 70, 0x5000) == FULL                           # the record's 8 LFO-pool routes
+    assert m.mxr_add(0, 3, 70, 0x5000) == DONE                           # ENV1's own four stay
+
+
 def test_env2_never_into_itself(m):
     assert m.mxr_add(0, 4, 0xE1, 0x5000) == SELF
     assert m.mxr_add(0, 3, 0xE1, 0x5000) == DONE
@@ -296,7 +309,7 @@ def test_dest_ok(m):
     assert all(m.mxr_dest_ok(0, 3, d) == DONE for d in range(0xCF, 0xDB))
     assert m.mxr_dest_ok(0, 4, 0xDC) == DONE                                           # SPREAD
     assert m.mxr_dest_ok(0, 0, 0) == DEST and m.mxr_dest_ok(0, 0, 101) == DEST and m.mxr_dest_ok(0, 0, 0xBF) == DEST
-    assert m.mxr_dest_ok(0, 5, 40) == DEST
+    assert m.mxr_dest_ok(0, 7, 40) == DEST                                              # (2.2.0) 5, 6 the followers
     assert m.mxr_dest_ok(0, 0, 40) == DONE and m.mxr_dest_ok(0, 3, 40) == DONE          # a sound page's
     pages[40] = 21
     assert m.mxr_dest_ok(0, 0, 40) == DEST
@@ -381,7 +394,7 @@ def test_add_queued_then_applied_and_listed(m):
 def test_bad_arguments(m):
     assert rx(m, 9)[0] == 2
     assert edit(m, 1, 16, 0, 40, *dep(0x5000), 0xFF)[0] == 2             # track
-    assert edit(m, 1, 0, 5, 40, *dep(0x5000), 0xFF)[0] == 2              # source
+    assert edit(m, 1, 0, 7, 40, *dep(0x5000), 0xFF)[0] == 2              # source (2.2.0: 5, 6 the followers)
     assert edit(m, 1, 0, 0, 0, *dep(0x5000), 0xFF)[0] == 2               # destination 0
     assert edit(m, 1, 0, 0, 40, *dep(NONE), 0xFF)[0] == 2                # ADD at no depth
     assert edit(m, 2, 0, 0, 40, *dep(0x7FFF), 0xFF)[0] == 2              # past the top

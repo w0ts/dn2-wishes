@@ -61,6 +61,7 @@ typedef unsigned char u8;
 /* UI-queue items (16 bytes): type, then code, flags (keys) or index, delta (knobs) */
 #define IT_KEY 0
 #define IT_KNOB 1
+#define FB_IDLE_DRAW 375u                       /* the browser's redraw with nothing pressed: 4 a second (1,500 frames a second) */
 #define IT_DROP 0xFF                                                 /* past every case: the loop skips it */
 #define F_PRESS 0x01
 #define F_REPEAT 0x08                           /* v0.35: a held key's repeat (stock's "fresh press" is bit 0 and not this) */
@@ -93,13 +94,13 @@ extern void smp_fb_delete(int slot, int folder);
 extern int smp_fb_store, smp_fb_last_store;                         /* v0.31: +DRIVE / PROJECT RAM */
 extern int smp_fb_action(int on_folder, int a), smp_fb_load_project(int slot, int folder);
 extern int smp_lib_slot_of(int k), smp_lib_used(int k), smp_lib_pending(void), smp_lib_load(int k);
-static int trk_pend_k __attribute__((section(".data"))) = -1;       /* LOAD TO TRK from +DRIVE: the entry, */
-static int trk_pend_t __attribute__((section(".data"))) = 0;        /* and the track, until it is in the pool */
-static u32 no_at __attribute__((section(".data"))) = 0;             /* NO pressed (held: to the top) */
+static int trk_pend_k = -1;       /* LOAD TO TRK from +DRIVE: the entry, */
+static int trk_pend_t = 0;        /* and the track, until it is in the pool */
+static u32 no_at = 0;             /* NO pressed (held: to the top) */
 extern void smp_discard(int k);
 static void rename_start(int slot);
 static void sn_poll(void);                     /* v0.54: the stock NAME screen */
-static int lst_func __attribute__((section(".data"))) = 0;
+static int lst_func = 0;
 #define UI_TRACK_NOW (*(volatile unsigned char *)0x42432A6Cu)
 int smp_set_samp(int track, int value);
 int smp_samp_of(int track);
@@ -117,75 +118,75 @@ int smp_assign(int track, int slot);                 /* below: 0 done */
 /* v0.22: after a recording, the DT2's steps (manual 13.2, 9..11): TRIM, then NAME, then
  * ASSIGN (a [TRIG] key: that track plays it; NO: none). rec_phase 0 is the RECORDER. */
 enum { PH_REC, PH_TRIM, PH_NAME, PH_ASSIGN, PH_WORK, PH_SNAME };   /* v0.25: WORK, NORMALIZING; v0.54: SNAME, the stock NAME screen up */
-int rec_phase __attribute__((section(".data"))) = PH_REC;
-int trim_slot __attribute__((section(".data"))) = -1;
-u32 trim_n __attribute__((section(".data"))) = 0;           /* its frames, as recorded */
-u32 trim_s __attribute__((section(".data"))) = 0;
-u32 trim_e __attribute__((section(".data"))) = 0;
+int rec_phase = PH_REC;
+int trim_slot = -1;
+u32 trim_n = 0;           /* its frames, as recorded */
+u32 trim_s = 0;
+u32 trim_e = 0;
 /* v0.46: names up to 35 characters (the +Drive library's and the pool's long names; the
  * owner: as long as the DT2's), 14 in view, the field scrolling with the cursor */
 #define NM_LONG 35
-char nm_text[NM_LONG + 1] __attribute__((section(".data")));  /* the name being edited */
-int nm_cur __attribute__((section(".data"))) = 0;
-int nm_max __attribute__((section(".data"))) = 7;             /* this name's limit */
-int as_done __attribute__((section(".data"))) = -1;          /* the track it went to, for the screen */
+char nm_text[NM_LONG + 1];  /* the name being edited */
+int nm_cur = 0;
+int nm_max = 7;             /* this name's limit */
+int as_done = -1;          /* the track it went to, for the screen */
 static const char NM_SET[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_";
 /* v0.25: the DT2's character grid, while FUNC is held on FILE NAME (the owner's photo):
  * FUNC + the arrows move through it, and letting FUNC go puts the character at the cursor */
 const char nm_grid[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ-_0123456789 ";
 #define NM_GRID_W 14
-int nm_gsel __attribute__((section(".data"))) = 0;          /* the grid's cell */
-static int nm_gpicked __attribute__((section(".data"))) = 0;  /* an arrow moved it this hold */
+int nm_gsel = 0;          /* the grid's cell */
+static int nm_gpicked = 0;  /* an arrow moved it this hold */
 
 /* the recorder's settings: the instrument's, not a sound's (none of it is saved) */
-int rec_overlay __attribute__((section(".data"))) = 0;      /* the screen is up */
-int rec_src __attribute__((section(".data"))) = 0;          /* SMP_REC_SOURCES choices */
-int rec_thres __attribute__((section(".data"))) = 0;        /* 0..120 */
-int rec_dest __attribute__((section(".data"))) = -1;        /* slot 0..126 (SAMP 1..127); -1 not chosen */
-static u32 work_at __attribute__((section(".data"))) = 0;   /* v0.33: when the save last moved */
-static u32 work_mark __attribute__((section(".data"))) = 0;
-int trim_zoom __attribute__((section(".data"))) = 0;      /* v0.33: TRIM's zoom, 0..3: 1x..8x */
-u32 trim_pos __attribute__((section(".data"))) = 0;       /* v0.33: its window's first frame */
-int rec_rlen __attribute__((section(".data"))) = 0;         /* 0 MAX, else steps */
-int rec_rstrt __attribute__((section(".data"))) = 0;        /* 0 THRES, 1 PLAY */
+int rec_overlay = 0;      /* the screen is up */
+int rec_src = 0;          /* SMP_REC_SOURCES choices */
+int rec_thres = 0;        /* 0..120 */
+int rec_dest = -1;        /* slot 0..126 (SAMP 1..127); -1 not chosen */
+static u32 work_at = 0;   /* v0.33: when the save last moved */
+static u32 work_mark = 0;
+int trim_zoom = 0;      /* v0.33: TRIM's zoom, 0..3: 1x..8x */
+u32 trim_pos = 0;       /* v0.33: its window's first frame */
+int rec_rlen = 0;         /* 0 MAX, else steps */
+int rec_rstrt = 0;        /* 0 THRES, 1 PLAY */
 /* v0.59 MON (the RECORDER's C, owner 2026-11-17): hear SRC IN through the main out while armed or
  * recording (the DSP's pvmix adds it at unity); every recorder command carries it (bit 30 of the
  * channel word); FLEX REC never sets it. OFF at power-on. */
-int rec_mon __attribute__((section(".data"))) = 0;
+int rec_mon = 0;
 #define MON_BIT (1u << 30)
-u32 rec_sent_chan __attribute__((section(".data"))) = 0;   /* the last command's channel word (the gate's) */
+u32 rec_sent_chan = 0;   /* the last command's channel word (the gate's) */
 /* v0.50 FLEX REC's G: a buffer take's GAIN in dB, -24..+38 (0: unity at the FLEX track's defaults).
  * Sent as the record command's channel word bits 24..29, GAIN + 25 (1..63); 0 there, the RECORDER's
  * own commands, keeps the DSP's v0.49 scaling exactly (dnfw.sampler.program settings()) */
-int rec_gain __attribute__((section(".data"))) = 0;
+int rec_gain = 0;
 u32 rec_gain_bits(void)
 {
     int g = rec_gain < -24 ? -24 : rec_gain > 38 ? 38 : rec_gain;
     return (u32)(g + 25) << 24;
 }
-u32 rec_room __attribute__((section(".data"))) = 0;         /* bytes free for the next recording */
+u32 rec_room = 0;         /* bytes free for the next recording */
 
 /* what the DSP last said */
-int rec_state __attribute__((section(".data"))) = 0;        /* 0 idle, 1 armed, 2 recording, 3 done */
-u32 rec_frames __attribute__((section(".data"))) = 0;
-int rec_peak __attribute__((section(".data"))) = 0;         /* 0..32767 */
-u32 rec_heard __attribute__((section(".data"))) = 0;        /* FRAMES of the last good status, + 1 */
-int rec_link __attribute__((section(".data"))) = 0;         /* the DSP took our last command: 1, -1 no, 0 ? */
-int rec_saved_slot __attribute__((section(".data"))) = -1;  /* the last recording's slot, for the screen */
+int rec_state = 0;        /* 0 idle, 1 armed, 2 recording, 3 done */
+u32 rec_frames = 0;
+int rec_peak = 0;         /* 0..32767 */
+u32 rec_heard = 0;        /* FRAMES of the last good status, + 1 */
+int rec_link = 0;         /* the DSP took our last command: 1, -1 no, 0 ? */
+int rec_saved_slot = -1;  /* the last recording's slot, for the screen */
 
-static u32 sent_seq __attribute__((section(".data"))) = 0;
-static u32 sent_at __attribute__((section(".data"))) = 0;
-static int mon_known __attribute__((section(".data"))) = 0;
-static int mon_src __attribute__((section(".data"))) = -1;
-static u16 st[16] __attribute__((section(".data")));
-static int rec_taken __attribute__((section(".data"))) = -1;   /* the slot the recording goes into */
-static u32 rec_off __attribute__((section(".data"))) = 0;      /* .. its place in the area */
-static int was_recording __attribute__((section(".data"))) = 0;
-static u32 eaten __attribute__((section(".data"))) = 0;        /* keys whose press we took: their release too */
-static u32 paged __attribute__((section(".data"))) = 0;        /* (2026-11-20) UP / DOWN whose press stepped a page of
+static u32 sent_seq = 0;
+static u32 sent_at = 0;
+static int mon_known = 0;
+static int mon_src = -1;
+static u16 st[16];
+static int rec_taken = -1;   /* the slot the recording goes into */
+static u32 rec_off = 0;      /* .. its place in the area */
+static int was_recording = 0;
+static u32 eaten = 0;        /* keys whose press we took: their release too */
+static u32 paged = 0;        /* (2026-11-20) UP / DOWN whose press stepped a page of
                                                                 * ours (ins_pop, scope_pop, fxp_pop): their repeats go
                                                                 * on to those again, as stock's pages step on a repeat */
-static u32 enc_eaten __attribute__((section(".data"))) = 0;    /* v0.39: the encoders' (K_ENC_A + bit) */
+static u32 enc_eaten = 0;    /* v0.39: the encoders' (K_ENC_A + bit) */
 
 int rec_visible(void)
 {
@@ -194,7 +195,7 @@ int rec_visible(void)
 
 /* the DSP's source and channel: v0.33, SRC (IN, MAIN, TRK1..16: the DSP's 0, 1, 2 + t) and
  * CHAN (L+R, L, R) apart, as the DT2's newer OS */
-int rec_chan __attribute__((section(".data"))) = 0;
+int rec_chan = 0;
 static void src_of(int s, u32 *src, u32 *chan)
 {
     *src = (u32)(s < 0 ? 0 : s);
@@ -260,7 +261,7 @@ static u32 thr_word(int t)
     return v < 64u ? 64u : v;
 }
 
-static int mon_thres __attribute__((section(".data"))) = -1;   /* v0.48: the THRES last sent */
+static int mon_thres = -1;   /* v0.48: the THRES last sent */
 
 static void send(int cmd)
 {
@@ -347,25 +348,25 @@ void rec_halt(void)
         send(CMD_STOP);
 }
 
-int rec_rt_take __attribute__((section(".data"))) = 0;   /* v0.41: the DSP's take is a buffer's */
-int rec_view __attribute__((section(".data"))) = 0;      /* v0.41's REC TRIGS view; v0.44: always 0 (the
+int rec_rt_take = 0;   /* v0.41: the DSP's take is a buffer's */
+int rec_view = 0;      /* v0.41's REC TRIGS view; v0.44: always 0 (the
                                                          * RECORDER has one page; BOUNCE tracks their panel) */
 /* v0.44 BOUNCE (rectrig.c): on a BOUNCE track's RECORDER the sixteen [TRIG] keys are the
  * track's recorder trigs on the page shown (bn_page: PAGE steps it, the playing page when
  * the screen opens while the sequencer plays), FUNC + [TRIG] one-shots; YES YES (two within
  * 0.4 s) arms the spent one-shots again; a single YES is RECORD NOW, taken once the 0.4 s
  * have passed with no second YES */
-int bn_page __attribute__((section(".data"))) = 0;
-int bn_sub __attribute__((section(".data"))) = 0;          /* v0.49 FLEX REC: 0 REC TRIGS, 1 REC SETUP */
+int bn_page = 0;
+int bn_sub = 0;          /* v0.49 FLEX REC: 0 REC TRIGS, 1 REC SETUP */
 /* v0.51 (owner; Error Kit: "how do I delete a buffer?"): FUNC + NO on REC SETUP asks CLEAR BUF n?
  * for the track's buffer (the one BUF names); YES empties it (rectrig.c rt_clear), NO or any
  * other key leaves it. bn_cleared: 1 emptied, 2 refused (it was recording), at bn_cleared_at */
-int bn_clear_ask __attribute__((section(".data"))) = 0;
-int bn_cleared __attribute__((section(".data"))) = 0;
-u32 bn_cleared_at __attribute__((section(".data"))) = 0;
-u32 bn_yes_at __attribute__((section(".data"))) = 0;    /* a YES waiting for a second (0: none) */
-u32 bn_said_at __attribute__((section(".data"))) = 0;   /* the line's last word, when (ARMED n) */
-int bn_said_n __attribute__((section(".data"))) = 0;
+int bn_clear_ask = 0;
+int bn_cleared = 0;
+u32 bn_cleared_at = 0;
+u32 bn_yes_at = 0;    /* a YES waiting for a second (0: none) */
+u32 bn_said_at = 0;   /* the line's last word, when (ARMED n) */
+int bn_said_n = 0;
 extern int rt_is_bounce(u32 t);
 extern unsigned char *sl_ui_table_now(void);
 extern u32 rt_trig_toggle(unsigned char *table, u32 t, u32 step, int oneshot);
@@ -423,8 +424,8 @@ u32 bn_pages(void)
 #define LED_PG_EDIT 33u
 #define LED_PG_ON 10u
 #define LED_PG_OFF 2u
-u32 bn_led_claims __attribute__((section(".data"))) = 0;      /* refreshes claimed (for the gate) */
-static u32 bn_led_sig __attribute__((section(".data"))) = 0xFFFFFFFFu;
+u32 bn_led_claims = 0;      /* refreshes claimed (for the gate) */
+static u32 bn_led_sig = 0xFFFFFFFFu;
 
 static u32 bn_led_val(u32 k, u32 *mode)         /* step k of the page shown -> palette index */
 {
@@ -519,7 +520,7 @@ void rec_yes(void)
 /* v0.30: H's turn, as one action a turn (a user: "the knob acceleration is wonky on ARM":
  * every detent toggled it, so a quick turn armed, stopped and armed again). Right arms,
  * left stops; after an action the knob is left alone for 0.4 s. */
-static u32 arm_at __attribute__((section(".data"))) = 0;
+static u32 arm_at = 0;
 
 static void rec_arm_turn(int delta)
 {
@@ -541,7 +542,7 @@ static void rec_arm_turn(int delta)
  * named as a manual recording is (SAVING, TRIM, FILE NAME, ASSIGN). v0.63 (the owner): never
  * normalised -- the playing buffer shares those frames, and normalising them made it jump to
  * full scale; a FLEX take is recorded at its source's level, so it is kept as it is. Nothing to save, or a take still recording or waiting: the line says so */
-u32 bn_nothing_at __attribute__((section(".data"))) = 0;
+u32 bn_nothing_at = 0;
 void bn_save(void)
 {
     extern u32 rt_take_handover(u32 t, u32 *bytes, u32 *steps);
@@ -597,8 +598,8 @@ void rec_combo(void)
  * peak of each column's stretch, REC_WAVE_W columns of rec_wave_span frames; when the
  * recording passes the last, the columns pair up and each spans twice as long */
 #define REC_WAVE_W 120
-u8 rec_wave[REC_WAVE_W] __attribute__((section(".data")));
-u32 rec_wave_span __attribute__((section(".data"))) = 2400;    /* 50 ms a column to start */
+u8 rec_wave[REC_WAVE_W];
+u32 rec_wave_span = 2400;    /* 50 ms a column to start */
 extern int smp_overlay_dirty;
 
 static void rec_wave_reset(void)
@@ -635,7 +636,7 @@ extern int fx_get(u32 t, int k);
 extern void fx_set(u32 t, int k, int v);
 extern int fx_valid(u32 t);
 extern int rt_qrec, rt_arm;
-int bn_mute __attribute__((section(".data"))) = 0;     /* v0.52: H MUTE SRC (FX_MUTE) as the panel shows it */
+int bn_mute = 0;     /* v0.52: H MUTE SRC (FX_MUTE) as the panel shows it */
 static void fx_load(void)
 {
     u32 t = UI_TRACK_B;
@@ -668,7 +669,7 @@ void rec_poll(void)
     pf_poll();
     /* v0.48: a turned control's value shows for a second (smp_page.c shows()); then its
      * label again, drawn once more when the second is up */
-    static int val_shown __attribute__((section(".data"))) = 0;
+    static int val_shown = 0;
     extern int smp_knob_code;
     extern u32 smp_knob_at;
     if (smp_knob_code && *(volatile u32 *)0x4058F8D4u - smp_knob_at < 1500u)
@@ -801,7 +802,7 @@ static int clamp(int v, int lo, int hi)
  * v0.26 (fmt.c smp_quant's CHOICE_DETENTS). A turn back, or a pause of 2 s, starts the
  * count again; a fast turn's item carries several detents and counts them all */
 #define REC_CHOICE_DETENTS 4
-static struct detents rk_count __attribute__((section(".data"))) = {0, 0, 0};
+static struct detents rk_count = {0, 0, 0};
 
 static int rec_choice_step(int index, int delta)    /* -> the choices to move */
 {
@@ -902,7 +903,7 @@ static int closes(u32 code)
  * record 244, through the knob's own path (setValue: undo, the kit, the frame all see it), a
  * buffer per four detents as every choice knob (the owner, v0.26). BUF n is the value
  * ceil(n x span / 8) of the record's range, the first value rt_buf_value reads as n */
-static struct detents bt_count __attribute__((section(".data"))) = {0, 0, 0};
+static struct detents bt_count = {0, 0, 0};
 static void buf_turn(int delta)
 {
     extern u32 rt_buf_of(u32 t);
@@ -1013,7 +1014,7 @@ int smp_set_samp(int track, int value)
 /* 2026-11-12 (the list popups' arrows, popup.c wpop_arrow): record ID on the active track set to VALUE (the
  * record's units, coarse << 8) as the knob sets it; CLICK (+1 / -1) has fmt.c smp_quant take it as one click of
  * our machines' choice controls (FUNC + turn's "one choice a click"), 0 as the value itself */
-int smp_click __attribute__((section(".data"))) = 0;
+int smp_click = 0;
 
 int smp_param_put(u32 id, int value, int click)
 {
@@ -1032,7 +1033,7 @@ int smp_param_put(u32 id, int value, int click)
 
 /* v0.78: a track's VOICES as the VOICE SETUP page reads it (-1 without a pattern); the
  * VoiceConfig it read kept in vc_cfg_seen (the gate's step "voices1" calls both) */
-u32 vc_cfg_seen __attribute__((section(".data"))) = 0;
+u32 vc_cfg_seen = 0;
 int vc_track_voices(u32 t)
 {
     u32 c = VC_OF(VC_PATTERN(VC_UI()));
@@ -1077,6 +1078,9 @@ void vc_keep(u32 t, int n)
     u8 v[2] = {(u8)t, (u8)n};
     wish_put(KIT + 52u + 1163u * t, WT_VOICES_WAS, v, n >= 0 ? 2u : 0u);
 }
+
+static void vc_rule(u32 track, int was, int type, int back);
+void vc_seen_now(u32 track);
 
 u32 smp_machine_commit(u32 model, u32 track, u32 type, u32 a, u32 b)
 {
@@ -1157,9 +1161,19 @@ u32 smp_machine_commit(u32 model, u32 track, u32 type, u32 a, u32 b)
      * to the voices still free, keeps the pattern's voice setup and its change notice). From one
      * of these to another, and on a pattern load, the track's VOICES stay as they are */
     /* v0.78 (owner, 2026-11-29: "slice should definitely be locked to one voice"): SLICE (13) too */
-    int heavy = vc_one_voice((int)type);
+    if (track < 16 && KIT && SOUND_TYPE(track) == (int)type && was != (int)type)
+        vc_rule(track, was, (int)type, back);
+    vc_seen_now(track);                         /* (2.2.0) the poll below: this change is the commit's, done */
+    return r;
+}
+
+/* the one-voice rule for track TRACK whose machine went from WAS to TYPE; BACK the VOICES kept before (vc_was, read
+ * before the change: the sound it was kept in may be gone), -1 none */
+static void vc_rule(u32 track, int was, int type, int back)
+{
+    int heavy = vc_one_voice(type);
     int was_heavy = vc_one_voice(was);
-    u32 cfg = track < 16 && KIT && SOUND_TYPE(track) == (int)type && was != (int)type ? VC_OF(VC_PATTERN(VC_UI())) : 0;
+    u32 cfg = heavy != was_heavy ? VC_OF(VC_PATTERN(VC_UI())) : 0;
     /* 1.0.1 (the User: leaving it gives back the VOICES the track had): the VOICES found when the rule sets 1 is kept
      * in the sound's wishes record (WT_VOICES_WAS, with the track's number). The record outlives stock's commit
      * (measured: AMP ON kept across MACHINE SEL), so from one one-voice machine to the next it stays */
@@ -1178,7 +1192,71 @@ u32 smp_machine_commit(u32 model, u32 track, u32 type, u32 a, u32 b)
             VC_SET_VOICES(cfg, track, back > 0 ? back : 0);
         vc_keep(track, -1);
     }
-    return r;
+}
+
+/* 2.2.0 (2.1.0's known issue: "VOICES follows the one-voice rule only through MACHINE SEL"): the rule holds however a
+ * track's machine changes in the kit that plays: a KIT LOAD, a sound or PRESET loaded onto a track (the panel, the app,
+ * live control), a sound pasted, UNDO. Those write the sound's type with the sound and never call the commit above, so
+ * the UI pass compares each track's type with the one it saw and runs the same rule for a change it did not see the
+ * commit make. The kit that plays, its pattern or the project changing (another pattern, a project LOAD, a new
+ * project, a Total Recall) starts a new count: those carry the VOICES they were saved with, the rule's 1 and any VOICES
+ * the user set after it. The VOICES kept is read each pass for one track, so a type gone with its sound still gives it
+ * back. vc_poll_on 0 is the build before (the gate's negative control) */
+static signed char vc_seen[16];
+static signed char vc_back[16];
+static u32 vc_seen_kit = 0, vc_seen_pat = 0, vc_seen_gen = 0, vc_turn = 0;
+u32 vc_poll_on = 1;
+u32 vc_poll_rules = 0;                       /* changes into or out of a one-voice machine the poll saw (the checks) */
+extern volatile u32 smp_pj_loads, smp_pj_news, smp_pj_begins, smp_pj_ends, trc_loads;
+
+void vc_seen_now(u32 track)
+{
+    if (track < 16 && KIT && KIT == vc_seen_kit) {
+        vc_seen[track] = SOUND_TYPE(track);
+        vc_back[track] = (signed char)(vc_one_voice(vc_seen[track]) ? vc_was(track) : -1);
+    }
+}
+
+/* KIT one of the project's kits (0x4210d08c + 23,921 n, n 0..128: wishes/item.c's list): the audio interrupt's copy,
+ * which a power-on or a rig without audio periods may not have set yet (the gate's widetype rig: read past RAM) */
+static int vc_kit_ok(u32 kit)
+{
+    u32 off = kit - 0x4210D08Cu;
+    return kit >= 0x4210D08Cu && off % 23921u == 0u && off / 23921u <= 128u;
+}
+
+static u32 vc_gen(void)
+{
+    return smp_pj_loads + smp_pj_news + trc_loads;
+}
+
+void vc_poll(void)
+{
+    u32 kit = KIT, pat = *(volatile u32 *)0x42C5B9A0u, gen = vc_gen();
+
+    if (!vc_kit_ok(kit) || smp_pj_begins != smp_pj_ends)
+        return;                                 /* no kit (yet), or a LOAD in progress: next pass */
+    if (kit != vc_seen_kit || pat != vc_seen_pat || gen != vc_seen_gen) {
+        vc_seen_kit = kit;
+        vc_seen_pat = pat;
+        vc_seen_gen = gen;
+        for (u32 t = 0; t < 16; t++)
+            vc_seen_now(t);
+        return;
+    }
+    for (u32 t = 0; t < 16; t++) {
+        int now = SOUND_TYPE(t), was = vc_seen[t];
+        if (now == was)
+            continue;
+        if (vc_poll_on) {
+            vc_rule(t, was, now, vc_back[t]);
+            vc_poll_rules += vc_one_voice(now) != vc_one_voice(was);
+        }
+        vc_seen_now(t);
+    }
+    vc_turn = (vc_turn + 1u) & 15u;             /* the VOICES kept, one track a pass (vc_keep from anywhere, a paste); */
+    if (SOUND_TYPE(vc_turn) == vc_seen[vc_turn])   /* a type changed since the loop is the next pass's */
+        vc_back[vc_turn] = (signed char)(vc_one_voice(vc_seen[vc_turn]) ? vc_was(vc_turn) : -1);
 }
 
 /* 2026-11-11 (the User: one MONOMACHINE, its engine on page 1 H as MACHINEDRUM's TYPE): ENGN turned to another
@@ -1187,12 +1265,12 @@ u32 smp_machine_commit(u32 model, u32 track, u32 type, u32 a, u32 b)
  * the setter; only on a track of the kit (a write into another sound is left) and only while that track's sound is
  * still MONOMACHINE on that engine. 2026-11-20 (the User: "own page per type"): every host (dnfw.mnm.machines HOSTS,
  * wr_gen.h mnm_host_*): DRUM's TYPE turned starts that type's place the same way. */
-static int mono_pend_t __attribute__((section(".data"))) = -1;
-static int mono_pend_h __attribute__((section(".data"))) = 0;
-static int mono_pend_e __attribute__((section(".data"))) = 0;
+static int mono_pend_t = -1;
+static int mono_pend_h = 0;
+static int mono_pend_e = 0;
 /* while mono_poll writes: the setter's smp_quant leaves the words as written (its detents would drop a choice that
  * moves by a few steps: one turn in four counts) */
-int mono_raw __attribute__((section(".data"))) = 0;
+int mono_raw = 0;
 
 void mono_engine_set(u8 *s, int h, int e)
 {
@@ -1275,12 +1353,12 @@ int smp_trig_track(u32 code)
 #define SN_BLOCK_VT  0x401E0FD8u                                        /* _Sp_counted_ptr_inplace<NameView> */
 #define SN_VIEW_VT   0x40206F78u                                        /* NameView */
 #define SN_BYTES     0xB0u                                              /* the block (16) and the view (160) */
-static char sn_name[NM_LONG + 1] __attribute__((section(".data")));
-static int sn_state __attribute__((section(".data"))) = 0;     /* 1 open, 2 named (YES) */
-static int sn_seen __attribute__((section(".data"))) = 0;      /* the view seen in the screen's list */
-static u32 sn_at __attribute__((section(".data"))) = 0;
-u32 sn_opens __attribute__((section(".data"))) = 0;            /* (the gate reads these) */
-u32 sn_results __attribute__((section(".data"))) = 0;
+static char sn_name[NM_LONG + 1];
+static int sn_state = 0;     /* 1 open, 2 named (YES) */
+static int sn_seen = 0;      /* the view seen in the screen's list */
+static u32 sn_at = 0;
+u32 sn_opens = 0;            /* (the gate reads these) */
+u32 sn_results = 0;
 
 static void sn_invoke(void *functor, u32 *str, int id)        /* the view's YES: the name */
 {
@@ -1420,7 +1498,7 @@ static void name_step(int d)
             nm_text[j] = ' ';
 }
 
-static int nm_only __attribute__((section(".data"))) = 0;   /* v0.25: the browser's RENAME */
+static int nm_only = 0;   /* v0.25: the browser's RENAME */
 
 /* v0.33: CREATE FOLDER's name, on the naming screen (nm_only 2); the browser stays under it */
 static void folder_name_start(void)
@@ -1506,7 +1584,7 @@ static void name_cancel(void)
 /* v0.54: the stock NAME screen's answer, once a UI pass: YES gave a name (the view's callback),
  * or the view closed without one (NO). Finished here, outside stock's key handling. */
 /* v0.69: the NAME screen for another of ours (PERFORM's macro names, perf.c): DONE gets the name */
-static void (*sn_client)(const char *) __attribute__((section(".data"))) = 0;
+static void (*sn_client)(const char *) = 0;
 int smp_name_screen(const char *title, const char *text, int max, void (*done)(const char *))
 {
     if (rec_overlay || !sn_open(title, text, max))
@@ -1559,18 +1637,18 @@ static void sn_poll(void)
  * carries (they all pass here, and on to stock). The DN2's own key items' bit 1 is not a
  * FUNC chord: on the instrument a plain YES carries it (the owner's v0.24: YES on TRIM and
  * on a SLICE track did nothing), so nothing here reads it. */
-int smp_func_held __attribute__((section(".data"))) = 0;
+int smp_func_held = 0;
 /* v0.35: SYN held long enough that stock's pages show their values (its held item, bit 3,
  * is what turns them on; the key's release turns them off): ours show theirs (O14) */
-int smp_syn_values __attribute__((section(".data"))) = 0;
+int smp_syn_values = 0;
 #define K_SRC 2
 int smp_values_held(void)                       /* (and SYN still down: a release that went elsewhere ends it) */
 {
     extern u32 smp_held_lo;
     return smp_syn_values && (smp_held_lo >> K_SRC & 1);
 }
-int rec_pv_on __attribute__((section(".data"))) = 0;      /* a preview playing, while held */
-static u32 knob_at __attribute__((section(".data"))) = 0;    /* the last trim knob's FRAMES */
+int rec_pv_on = 0;      /* a preview playing, while held */
+static u32 knob_at = 0;    /* the last trim knob's FRAMES */
 #define CMD_PREVIEW 9
 extern int smp_overlay_dirty;
 
@@ -1578,7 +1656,7 @@ extern int smp_overlay_dirty;
  * or a library sample already in the pool, from its slot; any other library sample through
  * link.c's +DRIVE preview. The first ten seconds, as the DT2's. */
 #define FB_PV_FRAMES (10u * 48000u)
-static int fb_pv __attribute__((section(".data"))) = 0;    /* 1 from a slot, 2 from the +Drive */
+static int fb_pv = 0;    /* 1 from a slot, 2 from the +Drive */
 extern int smp_lib_preview(int k);
 extern void smp_lib_preview_stop(void);
 extern u32 smp_lib_frames(int k);
@@ -1631,13 +1709,13 @@ static void fb_preview(int slot)
 #define FB_AUTO_BIT 0x800u                      /* WSET's bit 11 (jump.c set_flag) */
 extern int set_flag(u32 bit);
 extern void set_flag_put(u32 bit, int on);
-int smp_fb_auto __attribute__((section(".data"))) = 0;  /* the setting, as set_flag holds it (fb_pv_poll) */
-static int fb_auto_store __attribute__((section(".data"))) = -9;
-u32 smp_fb_auto_starts __attribute__((section(".data"))) = 0;   /* previews it started (the gate reads it) */
-static int fb_auto_cur __attribute__((section(".data"))) = -1;
-static int fb_auto_fold __attribute__((section(".data"))) = -100;
-static int fb_auto_slot __attribute__((section(".data"))) = -1;   /* the one last started */
-static u32 fb_auto_at __attribute__((section(".data"))) = 0;      /* when the cursor got there */
+int smp_fb_auto = 0;  /* the setting, as set_flag holds it (fb_pv_poll) */
+static int fb_auto_store = -9;
+u32 smp_fb_auto_starts = 0;   /* previews it started (the gate reads it) */
+static int fb_auto_cur = -1;
+static int fb_auto_fold = -100;
+static int fb_auto_slot = -1;   /* the one last started */
+static u32 fb_auto_at = 0;      /* when the cursor got there */
 extern int smp_fb_item(int i, int *slot);
 
 static void fb_auto_toggle(void)                /* FUNC + YES in +DRIVE, the menu's AUTO-PREVIEW row */
@@ -1712,9 +1790,9 @@ static void fb_pv_poll(void)                    /* the browser closed: its previ
  * none, so v0.25..v0.39's TRIM drew nothing that moved (the owner: "the playhead does not
  * move"). As the slice editor's (slice.c): 32 frames a 1.5 kHz tick since it started, from
  * the start it was sent with; -1 when none plays, once it is let go, and past its end. */
-static u32 pv_at __attribute__((section(".data"))) = 0;
-static u32 pv_s __attribute__((section(".data"))) = 0;
-static u32 pv_e __attribute__((section(".data"))) = 0;
+static u32 pv_at = 0;
+static u32 pv_s = 0;
+static u32 pv_e = 0;
 
 int rec_pv_frame(void)
 {
@@ -1840,9 +1918,9 @@ static void grid_move(u32 code)
  * short wait and then a steady step; rec_poll steps them, the key's release stops them */
 #define RPT_WAIT 600u                           /* 0.4 s, in the 1.5 kHz ticks of 0x4058f8d4 */
 #define RPT_STEP 120u                           /* then 12.5 a second */
-static u32 rpt_code __attribute__((section(".data"))) = 0;
-static u32 rpt_next __attribute__((section(".data"))) = 0;
-static int rpt_grid __attribute__((section(".data"))) = 0;
+static u32 rpt_code = 0;
+static u32 rpt_next = 0;
+static int rpt_grid = 0;
 
 static void rpt_start(u32 code)
 {
@@ -1853,9 +1931,9 @@ static void rpt_start(u32 code)
 
 /* v0.30: UP/DOWN held in the sample list or the folder browser step on by themselves, as
  * FILE NAME's arrows (owner): 0.4 s, then 12.5 a second, until let go */
-static u32 lrpt_code __attribute__((section(".data"))) = 0;
-static u32 lrpt_next __attribute__((section(".data"))) = 0;
-static u32 lrpt_reps __attribute__((section(".data"))) = 0;    /* upstream v0.80: steps the hold has made by itself */
+static u32 lrpt_code = 0;
+static u32 lrpt_next = 0;
+static u32 lrpt_reps = 0;    /* upstream v0.80: steps the hold has made by itself */
 static int lst_repeating(void)
 {
     return lrpt_code && lrpt_reps;
@@ -1881,8 +1959,8 @@ static void lst_press(u32 code)
  * in the way it last moved, and turned back it moves only once it is two detents back from
  * where it last moved. A jitter of a detent either way then moves it once at most; a turn
  * back by hand loses one detent. Reset when the browser opens. */
-static int fbk_pos[10] __attribute__((section(".data"))), fbk_at[10] __attribute__((section(".data")));
-static signed char fbk_dir[10] __attribute__((section(".data")));
+static int fbk_pos[10], fbk_at[10];
+static signed char fbk_dir[10];
 
 void fb_knob_reset(void)
 {
@@ -2136,8 +2214,8 @@ int smp_question_up(void)
 /* v0.30: the keys held now (codes 0..63), every key item seen here: TRIG + YES (stock's
  * sound preview) opened GRID's lock menu (a user's report); a YES with another key held is
  * stock's */
-u32 smp_held_lo __attribute__((section(".data"), aligned(4))) = 0;
-u32 smp_trig_at[16] __attribute__((section(".data"), aligned(4)));
+u32 smp_held_lo __attribute__((aligned(4))) = 0;
+u32 smp_trig_at[16] __attribute__((aligned(4)));
 
 /* v0.33: a [TRIG] held now: down, and pressed in the last 10 s (a release that went elsewhere
  * leaves its bit set; TRIG + YES is a quick chord, so an old one is not held) */
@@ -2153,18 +2231,18 @@ int smp_trig_held(void)
     }
     return 0;
 }
-u32 smp_held_hi __attribute__((section(".data"), aligned(4))) = 0;
+u32 smp_held_hi __attribute__((aligned(4))) = 0;
 
-int smp_knob_d __attribute__((section(".data"))) = 0;       /* v0.32: the last knob turn (fmt.c func_turn) */
-u32 smp_knob_at __attribute__((section(".data"))) = 0;
-int smp_knob_code __attribute__((section(".data"))) = 0;     /* v0.48: which knob (1..8: A..H), its value shown */
-u32 smp_knob_n __attribute__((section(".data"))) = 0;        /* upstream v0.80: knob events, one each (smp_page.c's read-outs) */
-int smp_pop_knob __attribute__((section(".data"))) = 0;      /* 2026-11-09: the same, for the list popup (popup.c): its
+int smp_knob_d = 0;       /* v0.32: the last knob turn (fmt.c func_turn) */
+u32 smp_knob_at = 0;
+int smp_knob_code = 0;     /* v0.48: which knob (1..8: A..H), its value shown */
+u32 smp_knob_n = 0;        /* upstream v0.80: knob events, one each (smp_page.c's read-outs) */
+int smp_pop_knob = 0;      /* 2026-11-09: the same, for the list popup (popup.c): its
                                                             * own copy, as v0.48 clears smp_knob_code after a second */
-u32 smp_ui_seq __attribute__((section(".data"))) = 0;      /* every item, counted: the order of the two (the */
-u32 smp_knob_seq __attribute__((section(".data"))) = 0;    /* frame counter can stand still between them) */
-u32 smp_key_seq __attribute__((section(".data"))) = 0;
-u32 smp_input_seq __attribute__((section(".data"))) = 0;  /* every key and knob item, presses, releases, repeats */
+u32 smp_ui_seq = 0;      /* every item, counted: the order of the two (the */
+u32 smp_knob_seq = 0;    /* frame counter can stand still between them) */
+u32 smp_key_seq = 0;
+u32 smp_input_seq = 0;  /* every key and knob item, presses, releases, repeats */
 
 /* v0.64 KEYBOARD HOLD (docs/design/ui/kbhold.md; the owner, 2026-11-19/20): PTN + KEYBOARD (below, in
  * smp_ui_pop) turns kh_on, and with it stock's own sustain (what MIDI CC 64 sets) on all 16
@@ -2176,9 +2254,9 @@ u32 smp_input_seq __attribute__((section(".data"))) = 0;  /* every key and knob 
  * back for the next call of the receive (PTN's release, after the NO that closes the PTN view) */
 #define KH_ITEM 16
 #define SUSTAIN ((void (*)(u32, u32))0x4012702Au)            /* (track, on): stock's CC 64 */
-u32 kh_on __attribute__((section(".data"))) = 0;
-static u32 kh_pend __attribute__((section(".data"))) = 0;
-static u8 kh_press[KH_ITEM] __attribute__((section(".data")));
+u32 kh_on = 0;
+static u32 kh_pend = 0;
+static u8 kh_press[KH_ITEM];
 
 void kh_set(u32 on)                             /* PTN + KEYBOARD */
 {
@@ -2402,6 +2480,15 @@ u32 smp_ui_pop(void *queue)                   /* -> the item, in d0 as the stock
      * FUNC + YES in +DRIVE restarted its preview on each (misterairplane, v0.33), a held
      * YES ticked and unticked, and a held arrow stepped twice (our own timed repeat, v0.30,
      * and stock's). A repeat of a key whose press we took is ours and does nothing. */
+    if (!rec_overlay && !bn_active()) {         /* 2.2.0: GROOVE, [PTN] held + [TEMPO], and its keys and knobs while open
+                                                 * (csrc/groove/page.c); before the meter's [TEMPO] taps (ovw_key); never
+                                                 * over the CUST picker (csrc/srcsel/pick.c: its keys first) */
+        extern int gr_key(const u8 *it), ssp_visible(void), fpg_key(const u8 *it);
+        if (!ssp_visible() && (gr_key(it) || fpg_key(it))) {   /* (2.2.0) FOLLOW's knobs (csrc/follow/page.c) too */
+            it[0] = IT_DROP;
+            return (u32)it;
+        }
+    }
     if (!rec_overlay) {                         /* 2026-12-01: the page's own key over the routes / DEST popup closes it, no
                                                  * page step (csrc/matrix/routes_pop.c); before ovw_key, which plays FX's
                                                  * and AMP's steps */
@@ -2492,6 +2579,14 @@ u32 smp_ui_pop(void *queue)                   /* -> the item, in d0 as the stock
     if (pages) {                                /* 2026-11-28: FX 1/3's A..C held 0.5 s, the swaps' list (csrc/fxswap) */
         extern int fxs_pop(const u8 *it);
         if (fxs_pop(it)) {
+            it[0] = IT_DROP;
+            return (u32)it;
+        }
+    }
+    if (!rec_overlay && !smp_lst_open && !smp_fb_open) {   /* (2.2) the CUST picker: SRC's plain push at CUST, before
+                                                 * the routes popup's (csrc/srcsel/pick.c) */
+        extern int ssp_pop(u8 *it);
+        if (ssp_pop(it)) {
             it[0] = IT_DROP;
             return (u32)it;
         }
@@ -2674,7 +2769,15 @@ u32 smp_ui_pop(void *queue)                   /* -> the item, in d0 as the stock
     lst_func = smp_func_held;                   /* v0.25: the list's FUNC + YES */
     /* v0.25: the folder browser (smp_page.c): over everything while it is up */
     if (smp_fb_open) {
-        smp_overlay_dirty = 1;
+        /* 2026-12-28 (issue 12, measured on the DN2): a key or a knob draws at once; any other item (stock's own come about
+         * 30 a second) FB_IDLE_DRAW apart at most, for the counts that move by themselves (LOADING TO PROJECT n). Every
+         * item asked for a full redraw before: 30 a second with nothing pressed, 15 to 30 % of the CPU */
+        static u32 fb_drawn_at = 0;
+        u32 fb_now = *(volatile u32 *)0x4058F8D4u;
+        if (it[0] == IT_KEY || it[0] == IT_KNOB || fb_now - fb_drawn_at >= FB_IDLE_DRAW) {
+            fb_drawn_at = fb_now;
+            smp_overlay_dirty = 1;
+        }
         /* v0.39: ERASE MOD DATA (erase.c) under way, or its result up: the screen takes every
          * key and knob; once it has ended, YES or NO closes the browser */
         extern int smp_er_state;

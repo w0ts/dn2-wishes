@@ -11,6 +11,12 @@
   earlier wording):**
   1. **Merge to `main`:** the tests relevant to the change pass (its own gate steps and checks). No
      brick-risk run per feature: finished features merge, then ONE build is checked.
+     **The relevant tests (the User, 2026-12-27)** are the steps `python scripts/gate_affected.py main..BRANCH
+     --records <the latest gate's records>` names; run its `--only` line. A range that changes ship_gate.py,
+     sharc_waverider_m5.py or csrc/ says so loudly with how many steps read it; the release gate still runs everything.
+     For a firmware change (csrc/, the generated code), whose list is nearly every emulator step, a merge runs the
+     brick-risk steps plus the steps the feature names itself (its own, and those of the files it changed); the batch
+     gate runs the rest. The full list is for script and test changes.
   2. **Flash on the User's DN2 (a test build):** the crash tests pass on that exact file: the
      brick-risk steps (preflight … overbridge, rammap, boot, bootpoison, machines, engine, fuzz, and the
      brick-risk feature steps), on the build's own snapshot.
@@ -104,7 +110,9 @@ reusable step alone (`--only`, each in its own copy of the tree mounted at the t
 longest first under each step's limit and memory peak (`scripts/gate_times.json`, shown by
 `ship_gate.py --list`), merges their reuse records, then runs ONE full `ship_gate.py`. That
 full run is the gate: it re-hashes every input before it reuses a pass, and only it can print
-CLEARED TO FLASH.
+CLEARED TO FLASH. **(The User, 2026-12-27)** The full run uses `--jobs N` (or `DNFW_GATE_JOBS`): the Wishes
+profile's emulator steps run side by side, the brick-risk steps first and blocking; verdicts, records and reuse are
+the same as one after another.
 
 - The pass is recorded in `BUILD.syx.gate.json` with the build's sha256. A file
   whose sha256 differs from its record has not been gated.

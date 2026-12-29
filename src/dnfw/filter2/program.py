@@ -314,6 +314,7 @@ def _envs(p: Prog, slots: int) -> None:
 
         def off():
             p.ifz(10, "NE", lambda: p.iconst(5, 0))
+        _held(p)
         p.ifz(11, "NE", trig, off)
         p.sti(D.ESTG, 2, 5)
         _step(p)
@@ -322,6 +323,62 @@ def _envs(p: Prog, slots: int) -> None:
         p.iop(8, 8, "+", 9)
         p.st(C["s"], 8)
     M.mloop(p, C["cnt"], each)
+
+
+def _held(p: Prog) -> None:
+    """(2026-12-29, F2ATK; design.TAG_SHIFT) the slot's trigger held while its words are not its note's: a trigger (R11)
+    arms the hold (PEND = TRIG_WAIT + 1); a held trigger is taken (R11 = 1) on the block the words' tag is the track the
+    frame gives the slot (untagged words: at once, as before), or when its wait runs out; held, the block's trigger is
+    cleared (R11 = 0), and a gate off (R10) on a later block drops it (the note ended before its words). I2: the slot's state; R4: w3; keeps
+    R4 R5 R10. Uses R0 R1 R3 R6 R7 R9 R12, I3"""
+    p.ldi(9, D.PEND, 2)
+    p.ifz(11, "NE", lambda: p.iconst(9, D.TRIG_WAIT + 1))
+
+    def pending():
+        p.iconst(12, 1)
+        p.iop(9, 9, "-", 12)
+        _tag_ok(p)
+        p.ifz(9, "EQ", lambda: p.iconst(6, 1))     # its wait over: taken, as before the tags
+
+        def take():
+            p.iconst(11, 1)
+            p.iconst(9, 0)
+
+        def hold():
+            p.iconst(11, 0)
+
+            def dropped():                       # a gate off after the trigger's block (not one ending the last note)
+                p.iconst(12, D.TRIG_WAIT)
+                p.if_(9, "NE", 12, lambda: p.iconst(9, 0), kind="i")
+            p.ifz(10, "NE", dropped)
+        p.ifz(6, "NE", take, hold)
+    p.ifz(9, "NE", pending)
+    p.sti(D.PEND, 2, 9)
+
+
+def _tag_ok(p: Prog) -> None:
+    """R6 = 1 when the slot's words (R4: w3) are tagged with the track the frame's slot map gives slot C[s], or untagged;
+    else 0. Uses R0 R1 R3 R7 R12, I3"""
+    _field(p, 6, 4, D.TAG_SHIFT, 0x1F)
+
+    def tagged():
+        p.ld(0, C["s"])
+        p.lsh(0, 0, 1)
+        p.iconst(12, D.FRAME + D.TRACK_OF)
+        p.iop(0, 12, "+", 0)
+        p.iconst(12, 2)
+        p.iop(1, 0, "AND", 12)                  # the halfword's place in its word (as perc.program.half)
+        p.iconst(12, -4)
+        p.iop(0, 0, "AND", 12)
+        p.seti(3, 0)
+        p.ldi(7, 0, 3)
+        p.ifz(1, "NE", lambda: p.lsh(7, 7, -16))
+        p.iconst(12, 15)
+        p.iop(7, 7, "AND", 12)
+        p.iconst(12, 1)
+        p.iop(7, 12, "+", 7)
+        p.if_(6, "EQ", 7, lambda: p.iconst(6, 1), lambda: p.iconst(6, 0), kind="i")
+    p.ifz(6, "NE", tagged, lambda: p.iconst(6, 1))
 
 
 def _neg(p: Prog, r: int) -> None:

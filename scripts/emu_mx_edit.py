@@ -226,7 +226,7 @@ def run_refusals(h: Host, k: Checks, T: int) -> None:
     st, tk = h.edit(1, T, 3, d2, *be(0x5000), g)
     why = h.result(T, tk)
     k.expect("refused: a stale generation", why == 13, f"reason {why}")
-    for label, args in (("source 5", bytes([T, 5, 40, 0x50, 0, 0xFF])), ("track 16", bytes([16, 0, 40, 0x50, 0, 0xFF])),
+    for label, args in (("source 7", bytes([T, 7, 40, 0x50, 0, 0xFF])), ("track 16", bytes([16, 0, 40, 0x50, 0, 0xFF])),
                         ("ADD at no depth", bytes([T, 0, 40, 0x40, 0, 0xFF])), ("short", bytes([T, 0]))):
         st, _d = h.rx(1, args)
         k.expect(f"bad arguments ({label}): status 2", st == 2, f"status {st}")

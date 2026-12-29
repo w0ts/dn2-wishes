@@ -1,0 +1,13 @@
+{
+  "source": "csrc/waverider/sharc/cmp3.asm",
+  "source_sha256": "86665dd82eb2834201095641c5cd85cfc154e172e03630d2213df75cb8f11842",
+  "toolchain": "selache selas -proc ADSP-21569 (js216/selache 2b26d3b, GPL-3.0, WSL)",
+  "section": "seg_pmco",
+  "load_sw": "0xbd4f80",
+  "object_parcels_be": "063e00bd4f830001063e00b8541d",
+  "instruction_offsets": [
+    0,
+    6,
+    8
+  ]
+}

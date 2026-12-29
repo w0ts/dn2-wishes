@@ -23,9 +23,9 @@ IMAGE = 0x40000400
 
 def test_limits_come_from_the_headers():
     L = guestfit.limits()
-    assert L["MT1_IMG_MAX"] == 4 * MIB and L["MT_IMG_MIN"] == MIB
+    assert L["MT1_IMG_MAX"] == 5 * MIB and L["MT_IMG_MIN"] == MIB       # stage 1 1.3.0 (the User, 2026-12-27)
     assert L["MT1_IMG_AT"] == L["MT_WIN"] and L["MT1_CONT_AT"] == L["MT_WIN"] + L["MT1_IMG_MAX"]
-    assert L["MT1_CONT_MAX"] == L["MT_WIN_END"] - L["MT1_CONT_AT"] == 3 * MIB - 64 * 1024
+    assert L["MT1_CONT_MAX"] == L["MT_WIN_END"] - L["MT1_CONT_AT"] == 2 * MIB - 64 * 1024
     assert L["MT1_V2_ROOM"] == L["MT1_CONT_MAX"] - 512
     assert (L["MT_CONT_LO"], L["MT_CONT_HI"], L["MT_RANGES"]) == (0x80000, 0x400000, 4)
     assert guestfit.window_errors(L) == []
@@ -85,16 +85,17 @@ def test_over_2_mib_but_inside_the_guest_limits_passes():
     assert _bad(safety.fit_checks(f, guestfit.limits())) == []
 
 
-def test_over_4_mib_unpacked_fails():
-    f = guestfit.measure_container(container(4 * MIB + 1024))
+def test_over_5_mib_unpacked_fails():
+    f = guestfit.measure_container(container(5 * MIB + 1024))
     assert f.img_len is None and f.error and f.staged == 0
     bad = _bad(safety.fit_checks(f, guestfit.limits()))
     assert any("MT1_IMG_MAX" in n for n in bad) and any("mt1_slot2_room" in n for n in bad)
 
 
-def test_exactly_4_mib_unpacked_passes():
-    f = guestfit.measure_container(container(4 * MIB))
-    assert f.img_len == 4 * MIB and _bad(safety.fit_checks(f, guestfit.limits())) == []
+def test_over_4_mib_and_exactly_5_mib_unpacked_pass():
+    for n in (4 * MIB + 512 * 1024, 5 * MIB):
+        f = guestfit.measure_container(container(n))
+        assert f.img_len == n and _bad(safety.fit_checks(f, guestfit.limits())) == [], n
 
 
 def test_under_the_image_minimum_fails():
@@ -102,10 +103,19 @@ def test_under_the_image_minimum_fails():
     assert any("MT1_IMG_MAX" in n for n in _bad(safety.fit_checks(f, guestfit.limits())))
 
 
-def test_a_container_over_its_part_fails():
+def test_a_container_over_its_span_fails():
     L = guestfit.limits()
-    f = guestfit.Fit(L["MT1_CONT_MAX"], 3 * MIB, ((0, 64, 0),), 64, 3 * MIB + 64)
+    f = guestfit.Fit(L["MT_CONT_HI"] - L["MT_CONT_LO"] + 1, 3 * MIB, ((0, 64, 0),), 64, 3 * MIB + 64)
     assert any("container fits" in n for n in _bad(safety.fit_checks(f, L)))
+
+
+def test_a_container_over_the_v1_room_passes_as_v2():
+    """stage 1 1.3.0: Wishes 2.1.0's container (2,135,334 B) is over a v1 slot's room (2,031,104 B); format v2, what
+    the kit installs, stages only its ranges"""
+    L = guestfit.limits()
+    assert 2_135_334 > L["MT1_CONT_MAX"] - 512
+    f = guestfit.Fit(2_135_334, 4_063_904, ((0, 16336, 0), (0x16D4DC, 639050, 0)), 655388, 4_719_644)
+    assert _bad(safety.fit_checks(f, L)) == []
 
 
 # -- which bound a build answers to: its MTFW descriptor (a line other than 0: a guest) --

@@ -18,7 +18,7 @@
  * All addresses stock OS 1.12, their bytes checked at build time (coldfire.py LC_GUARDS). */
 #include "../devtest/devtest.h"
 
-#define D __attribute__((section(".data")))
+#define D
 #define NOJT __attribute__((optimize("no-jump-tables")))
 
 #define SEQ_PATTERN (*(u8 *volatile *)0x42C5B9A0u)          /* the playing pattern (what STEPS reads) */

@@ -95,14 +95,15 @@ def test_fx1_swap_list_is_insert_sel_s_voice_types():
     name and swap icon (dnfw.fxswap.icons ORDER = fxs.c icon_type, by type)"""
     from dnfw.fxswap import icons as I
     fxs = (ROOT / "csrc/fxswap/fxs.c").read_text()
-    rows = [int(v) for v in re.search(r"row_type\[ROWS\] = \{(.*?)\};", fxs, re.S).group(1).split(",")]
+    core = (ROOT / "csrc/fxswap/core.c").read_text() + (ROOT / "csrc/fxswap/fxs_core.h").read_text()   # (2.2.0: resident)
+    rows = [int(v) for v in re.search(r"fxs_row_type\[FXS_ROWS\] = \{(.*?)\};", core, re.S).group(1).split(",")]
     voice = [y for y in M.fx_rows()[1:] if y in design.BUILT]
     assert rows == [0] + voice and len(rows) == 12
     assert [M.FX_NAMES[y] for y in rows[1:]] == ["DIST", "FILT", "FLNG", "FOLD", "FUZZ", "GATR", "HARM", "RECT", "RING",
                                                  "SUB", "TAPE"]
-    assert re.search(r"#define ROWS +12 ", fxs)
-    tname = re.findall(r'"([A-Z]*)"', re.search(r"tname\[TYPES\] = \{(.*?)\};", fxs, re.S).group(1))
-    tlong = re.findall(r'"([^"]*)"', re.search(r"tlong\[TYPES\] = \{(.*?)\};", fxs, re.S).group(1))
+    assert re.search(r"#define FXS_ROWS +12 ", core)
+    tname = re.findall(r'"([A-Z]*)"', re.search(r"tname\[FXS_TYPES\] = \{(.*?)\};", fxs, re.S).group(1))
+    tlong = re.findall(r'"([^"]*)"', re.search(r"tlong\[FXS_TYPES\] = \{(.*?)\};", fxs, re.S).group(1))
     assert len(tname) == len(tlong) == len(design.NAMES)
     # (2.0 stage 3 item 3) a genie's names are its lamp's description's (fxs.c short_of, long_of): none in the base
     # (stage 4) only the genies whose description carries their data (design.GDESC); the others keep the base's names

@@ -69,7 +69,9 @@ def exe(request, tmp_path_factory):
 @pytest.mark.parametrize("seed", range(1, 13))             # (2026-12-19: 3 seeds of 100,000 switches before; now side by side)
 def test_random_switches_keep_every_invariant(exe, seed):
     # (2026-12-24: 25,000 before; seed 9, and seed 6 with FILTER 2's right sides in DDR, meet their first shared area after 30,000)
-    r = subprocess.run([str(exe), str(seed), "50000"], capture_output=True, text=True, timeout=600)
+    # (2026-12-28) 50,000 switches at least, and on until every path below was met (lou_host.c covered(), 200,000 at
+    # most): ab's seed 7 meets its first shared area in L2 past 50,000 since the pools moved
+    r = subprocess.run([str(exe), str(seed), "50000"], capture_output=True, text=True, timeout=1800)
     assert r.returncode == 0, r.stdout[-4000:] + r.stderr[-2000:]
     assert " fails 0" in r.stdout
     assert " figures 0 " not in r.stdout and " shared 0 " not in r.stdout, "the meter's lamp space figure: never checked, or never with a shared area: " + r.stdout[-400:]
@@ -82,3 +84,11 @@ def test_random_switches_keep_every_invariant(exe, seed):
         assert f" {what} 0 " not in r.stdout, f"the tables' room: {what} never happened: " + r.stdout[-400:]
     # (2026-12-17, plan on change) plans were skipped, and every skipped one, run anyway, did nothing
     assert " skips 0 " not in r.stdout and " skip-bad 0 " in r.stdout, "plan on change: " + r.stdout[-400:]
+
+
+def test_every_lamp_slot_held_a_genie_is_refused_and_said_not_left_silent(exe):
+    """(2026-12-29, the DN2: 31 slots LIVE, TB-303 on T16 silent, wr_ld's REFUSED 0, no box seen) the 32nd genie: refused by
+    the plan for want of a slot (lou_full, lou_unit_noslot: the LAMPS page's NO SLOT), POOL FULL said by name; a slot freed:
+    it loads. A machine switched with every slot held waits for the slots its old genie leaves: placed, nothing said"""
+    r = subprocess.run([str(exe), "slots"], capture_output=True, text=True, timeout=300)
+    assert r.returncode == 0 and " fails 0" in r.stdout, r.stdout[-3000:] + r.stderr[-1000:]

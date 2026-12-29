@@ -8,6 +8,8 @@ extern void tn_export(u8 *o);                                   /* csrc/sampler/
 extern void pf_export(u8 *o);                                   /* csrc/sampler/perf.c */
 extern int pf_default(void);
 extern int tn_settled(void), pf_settled(void), ins_st_settled(void), smp_pl_settled(void);
+extern void cmp3_record(u8 *f);                                 /* (2.2.0) csrc/cmp3/cmp3.c */
+extern int cmp3_default(void);
 
 int trc_settled(void)
 {
@@ -28,7 +30,7 @@ int trc_ours_default(void)
     for (k = 0; k < RP_TUNING_N; k++)
         if (b[k])
             return 0;
-    return fxp_default() && pf_default();
+    return fxp_default() && pf_default() && cmp3_default();
 }
 
 int trc_ours(struct mrl_w *w)
@@ -51,5 +53,12 @@ int trc_ours(struct mrl_w *w)
     mrl_part(w, RP_PERFORM);
     pf_export(b);
     mrl_bytes(w, b, RP_PERFORM_N);
-    return trc_samples(w);
+    int r = trc_samples(w);
+    if (r != 0)
+        return r;
+    _Static_assert(RP_CMP3_N == CMP3_REC_BYTES && RP_CMP3_N <= RP_PERFORM_N, "CMP3's record, whole");
+    mrl_part(w, RP_CMP3);                       /* (2.2.0) after the sample list: the tags rise */
+    cmp3_record(b);
+    mrl_bytes(w, b, RP_CMP3_N);
+    return 0;
 }

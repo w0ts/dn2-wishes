@@ -29,7 +29,7 @@ extern u32 lk_host_type(u32 n);
 typedef unsigned int u32;
 typedef unsigned char u8;
 typedef u32 uptr;
-#define D_ __attribute__((section(".data")))
+#define D_
 #define LK_PLAYING (*(volatile u32 *)0x42C5B9A0u)   /* the playing pattern (lp-research.md (c)) */
 extern u32 lc_next_addr(void);                      /* (csrc/livectl/seq.c) the next one's address, 0 unknown */
 #define LK_NEXT() lc_next_addr()

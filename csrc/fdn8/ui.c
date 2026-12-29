@@ -46,11 +46,11 @@ typedef unsigned short u16;
 
 static const u16 rvt_ids[3] = {124, 125, 126};
 static const char *const rvt_long[3] = {"Size", "Damping", "Modulation"};
-static const char *rvt_stock_long[3] __attribute__((section(".data")));
-int rvt_state __attribute__((section(".data"))) = -1;   /* -1 not yet run, 0 stock, 1 FDN8 */
-u32 rvt_placed __attribute__((section(".data"))) = 0;   /* times G was written */
-int rvt_seen __attribute__((section(".data"))) = -1;    /* TYPE as the page last drew it (0 FDN8, 1 STOCK,
-                                                         * 2 LONG), -1 not yet */
+static const char *rvt_stock_long[3];
+/* (2.2.0, POOL22) this file is wish-fx's ColdFire module (dnfw.waverider.cfparts); its state stays resident: state.c */
+extern int rvt_state;   /* -1 not yet run, 0 stock, 1 FDN8 */
+extern u32 rvt_placed;  /* times G was written */
+extern int rvt_seen;    /* TYPE as the page last drew it (0 FDN8, 1 STOCK, 2 LONG), -1 not yet */
 
 static void rvt_put(char *buf, const char *s)
 {

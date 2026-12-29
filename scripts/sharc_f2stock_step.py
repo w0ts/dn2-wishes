@@ -75,6 +75,13 @@ BANDS = ((0, 127, 0), (40, 60, 0), (40, 60, 1), (90, 20, 1), (127, 0, 0), (10, 1
 BAND = {s: BANDS[s % len(BANDS)] for s in range(16)}
 F1_BW, F1_BW_STRIDE = 0x2533E0, 0x20            # filter 1's band words a slot (engine 0x241298 + 0x12148 + 0x20 s)
 F1_BW_RET = {0x1C95A6: False, 0x1C9B81: True}   # where filter 1's band render returns: before its filter, after it
+# (2026-12-29, F2ATK) LOWPASS 4's setup's cutoff (state word ST.LP4_CUT) follows the slot's cutoff 24 samples a step from
+# where it was: stock's boot leaves filter 1's at 1.0 (wide open), and FILTER 2's init starts it at the slot's own cutoff
+# (dnfw.filter2.stock._init: a slot taking LOWPASS 4 on a note let ~5 blocks through nearly open). So filter 1's word is
+# set to the one FILTER 2 starts from before block 0 (a one-block pass first reads it at the setup's last entry on block 0:
+# stock's init runs the setup once itself, still at 1.0, then FILTER 2 stores the cutoff, measured 0x3f2b7431 for slot 1);
+# every other word and slot as ever, bit for bit
+LP4 = 2
 
 
 def main() -> int:
@@ -179,7 +186,26 @@ def main() -> int:
     band_bad = {s: [] for s in CASES if s != CLEAR_SLOT}
     with tempfile.TemporaryDirectory(dir=M.OUT) as tmp:
         snap, m2mach = M.snapshot_path(dk, stock, pathlib.Path(tmp))
+        f1_lp4 = {s: ST.ENGINE + ST.TYPES[LP4]["state"] + ST.TYPES[LP4]["stride"] * s for s in CASES if typ[s] == LP4}
         state = M.init_on(snap, m2mach, M.Image(dk, img.stream), warm=True)
+        for k, w in enumerate(words):
+            m2.poke(state.state, D.pkt_ddr() + 4 * k if k < D.PKT_WORDS else D.slots_ddr() + 4 * (k - D.PKT_WORDS), w)
+        inited = {}
+
+        def at_setup(r):
+            st = m2.word_reg(r, "R4")
+            for s in f1_lp4:
+                if st == stock_state(s):        # the last entry of the block: init may run one itself
+                    inited.setdefault(s, []).append(m2.word(r.state, st + 4 * ST.LP4_CUT) or 0)
+        rr = M.run_blocks(state, lambda _b: frame(0), 1, extra_hooks={ST.TYPES[LP4]["setup"]: at_setup})
+        if not rr.get("ok") or set(inited) != set(f1_lp4):
+            print(f"FAIL the LOWPASS 4 pass: halt {rr.get('halt')}, FILTER 2's inits seen {sorted(inited)}")
+            return 1
+        state = M.init_on(snap, m2mach, M.Image(dk, img.stream), warm=True)
+        for s, adr in f1_lp4.items():
+            numbers[f"LOWPASS 4 slot {s}: filter 1's cutoff word (the boot's), set to FILTER 2's start"] = (
+                hex(m2.word(state.state, adr + 4 * ST.LP4_CUT) or 0), [hex(v) for v in inited[s]])
+            m2.poke(state.state, adr + 4 * ST.LP4_CUT, inited[s][-1])
         for k, w in enumerate(words):
             m2.poke(state.state, D.pkt_ddr() + 4 * k if k < D.PKT_WORDS else D.slots_ddr() + 4 * (k - D.PKT_WORDS), w)
         bufp = [m2.word(state.state, D.BUFFERS + 4 * s) or 0 for s in range(16)]

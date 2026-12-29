@@ -78,7 +78,7 @@ def main() -> int:
     def REC(i):
         return rec_base + 60 * i
     m.apply(differences(stock, sec3))
-    for va, blob in platform.runtime(sec3):
+    for va, blob in platform.emu_runtime(sec3):
         m.write(va, blob)
     from emulib import attkit
     attkit.store_kit(m)  # (2026-11-21) a converted kit stored back: converted once

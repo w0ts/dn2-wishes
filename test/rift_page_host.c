@@ -37,6 +37,7 @@ static u32_h kinds[321][17];                            /* stock's entry a recor
 #define CV_STRIDE(c) (((canvas_t *)(c))->stride)
 #define CV_BITS(c) (((canvas_t *)(c))->bits)
 static void host_label(int x, int y, const char *s);
+#include "../csrc/rift/core.c"                 /* (2.2.0, POOL22) the resident half, then the module's */
 #include "../csrc/rift/page.c"
 #include "detents_fmt.h"                    /* csrc/sampler/fmt.c smp_detents (test_rift_page.py detents_source) */
 

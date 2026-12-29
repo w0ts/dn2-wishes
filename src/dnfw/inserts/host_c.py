@@ -89,6 +89,10 @@ const char *mg_title(const char *t) { (void)t; return 0; }
 int fxp_chorus_type(void) { const char *e = getenv("HOST_CHORUS_JUNO"); return e && e[0] == '1'; }
 /* (stage 4 family 4) csrc/filter2/f2.c's FILTER 2 TYPE a track, which genies.c fxg_wants_track reads */
 unsigned char f2_type[16];
+/* (2.2.0) csrc/cmp3/cmp3.c's cmp3_on, which genies.c fxg_wants_global asks: HOST_CMP3=1 */
+int cmp3_on(void) { const char *e = getenv("HOST_CMP3"); return e && e[0] == '1'; }
+/* (2.2.0) csrc/cmp3/cmp3.c's cmp3_hook, which ins_page_title asks first: no CMP3 module on the host */
+int cmp3_hook(unsigned int op, unsigned int a, unsigned int b) { (void)op; (void)a; (void)b; return 0; }
 /* (2026-12-19) csrc/sampler/lou.c's lou_ins_refused: bit Y, the pool has no room for insert genie Y */
 unsigned int host_ins_refused;
 int lou_ins_refused(int y) { return (int)(host_ins_refused >> y & 1u); }
@@ -105,6 +109,12 @@ def a2f_defines() -> dict[str, str]:
     return {"A2F_GENIE_MASK": f"{mask:#x}u", "A2F_FILT_KEY": f"{lou.FILT_KEY:#x}u", "F2_GENIE_KEY": f"{f2:#x}u"}
 
 
+def cmp3_key() -> int:
+    """(2.2.0) genies.c's INS_CMP3_KEY: CMP3's unit key (lou.CMP3_KEY), 0 without the unit"""
+    from ..waverider import lou, loader as LD
+    return lou.CMP3_KEY if LD.CMP3_UNITS else 0
+
+
 def genie_flags() -> list[str]:
     """the compile line's defines for genies.c: the base's insert genie types, a description's bytes"""
     from . import design as D
@@ -113,6 +123,7 @@ def genie_flags() -> list[str]:
             f"-DINS_DESC_BYTES={LDS.BYTES}u", 
             *(f"-DINS_{n}_KEY={0x100 + y if y in D.GENIE else 0:#x}u" for n, y in (("JUNO", D.JUNO), ("FDN8", D.FDN8),
                                                                                   ("XDLY", D.XDLY))),
+            f"-DINS_CMP3_KEY={cmp3_key():#x}u",
             *(f"-D{k}={v}" for k, v in a2f_defines().items())]
 
 

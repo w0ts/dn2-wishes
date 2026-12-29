@@ -1176,8 +1176,8 @@ def main() -> int:
     code_json = json.loads(pathlib.Path(a.layout or HERE.parent / "src/dnfw/mods/waverider_code.json").read_text())
     lay = code_json["layout"]
     cc = code_json.get("c_chunk") or {}
-    a.chunk = ((cc["load"], cc["load"] + len(cc["code"]) // 2)          # (scope_area: the C chunk, scope.c's state in it;
-               if a.proof and "load" in cc else None)                   # its code a hex string)
+    a.chunk = ((cc["load"], cc["load"] + len(cc["code"]) // 2 + cc.get("bss", 0))   # (scope_area: the C chunk, scope.c's
+               if a.proof and "load" in cc else None)                   # state in it or its BSS; its code a hex string)
     for need in ("scope_draw", "scope_ring", "scope_pos", "scope_up", "smp_ui_pop", "wr_screen"):
         if need not in lay:
             print(f"FAIL: {need} not in the build's layout")

@@ -162,7 +162,7 @@ def _later() -> tuple[Code | Block, ...]:
                   "preview table, the inserts' area 2 (dnfw.sampler.machines POOL_DDR + TABLE_READY .. + REC_END)"),
             Block(VC_L1, chain.WORK, chain.L1_END - chain.WORK, "the voice chain's L1 words in block 2: the pairs' work, "
                   "MASK (the voices with a right side), MATCH (dnfw.voicechain.live WORK .. L1_END)"),
-            *_dt2(), *_ins_lbuf())
+            *_dt2(), *_ins_lbuf(), *_cmp3())
 
 
 def _ins_lbuf() -> tuple[Block, ...]:
@@ -172,6 +172,27 @@ def _ins_lbuf() -> tuple[Block, ...]:
     from ..inserts import program as INS
     return (Block(INS_LBUF, INS.LBUF, 4 * INS.D.BLOCK, "the insert pass's L1 block scratch, 32 floats: TAPE's y between its "
                   "two passes (dnfw.inserts.program LBUF)"),)
+
+
+def _cmp3() -> tuple[Code | Block, ...]:
+    """(2.2.0; lamp ABI 1.2, in no release yet, grew by these four: main's go 2026-12-28) what CMP3's unit (u_cmp3, the
+    wish-fx lamp; dnfw.cmp3) names in the base: stock 1.12's compressor, its way out while MAGIC is off; stock's compressor
+    tables in L1 it reads (the ratios, ATK, REL, MIX, SCF); its own words and its block buffers (dnfw.cmp3.design PAR ..
+    WORDS_END, BUFS .. BUFS_END: written by the unit only, no boot span)"""
+    from ..cmp3 import design as C3
+    if not C3.GENIE:
+        return ()
+    return (Code(CMP3_STOCK, "", "stock 1.12's master compressor, entered as the master called it (CMP3's way out to stock)",
+                 C3.STOCK_COMP),
+            Block(CMP3_TAB, C3.TAB, 4 * C3.TAB_WORDS, "stock's master compressor tables in L1: 1/r of the ratios, ATK, REL, MIX, "
+                  "the side-chain filter (dnfw.cmp3.design TAB)"),
+            Block(CMP3_L1, C3.PAR, C3.WORDS_END - C3.PAR, "CMP3's parameter block and words in L1 block 2 (dnfw.cmp3.design PAR "
+                  ".. WORDS_END)"),
+            Block(CMP3_BUF, C3.BUFS, C3.BUFS_END - C3.BUFS, "CMP3's block buffers in L1, 13 x 128 B (dnfw.cmp3.design BUFS .. "
+                  "BUFS_END)"))
+
+
+CMP3_STOCK, CMP3_TAB, CMP3_L1, CMP3_BUF = "stock_comp", "cmp3tab", "cmp3l1", "cmp3buf"     # (2.2.0) CMP3's unit's
 
 
 def _dt2() -> tuple[Code | Block, ...]:
@@ -254,6 +275,8 @@ ANCHOR_SRC = {
         SMP_TAB: "dnfw.waverider.dsp:SMP_TABLES_DM", PRE_TAB: "dnfw.inserts.program:PRE_TAB",
         ST_JOB: "dnfw.sampler.stretch:TEMPLATE", SMP_DIR: "dnfw.waverider.dsp:SMP_POOL_DDR"} if SMP_VOICE in {x.name for x in LATER} else {}),
     **({INS_LBUF: "dnfw.inserts.program:LBUF"} if INS_LBUF in {x.name for x in LATER} else {}),
+    **({CMP3_TAB: "dnfw.cmp3.design:TAB", CMP3_L1: "dnfw.cmp3.design:PAR", CMP3_BUF: "dnfw.cmp3.design:BUFS"}
+       if CMP3_L1 in {x.name for x in LATER} else {}),
 }
 
 NAMES = tuple(x.name for x in IMPORTS)
@@ -371,7 +394,8 @@ NOT_ADDRESSES = frozenset({0x200000, 0x20000000, 0x80000000})   # numbers the ge
 # (span -> values) numbers a unit loads that fall inside a block: FDN8's LFO phase steps, the Machinedrum ROM's 0x266666.
 # A generator that changes one of them makes unit_refs refuse the unit until it is listed here again (or named an import)
 CONSTANTS = {"u_fdn8": frozenset({0x2E41D8, 0x27801F, 0x21BB10}), "u_mde": frozenset({0x266666, 0x399999}),
-             "u_plaits": frozenset({0x83C6B450})}           # (PLAITS' noise: x * 0x77520441 + 0x83c6b450)
+             "u_plaits": frozenset({0x83C6B450}),          # (PLAITS' noise: x * 0x77520441 + 0x83c6b450)
+             "thru": frozenset({0x390000})}                # (THRU's refused taps: srcsel MAIN, CHO, DEL, REV bits)
 
 
 def address_like(v: int) -> bool:

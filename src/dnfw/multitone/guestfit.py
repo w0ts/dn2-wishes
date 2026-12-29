@@ -5,12 +5,14 @@ A guest is never received by stock's USB OS upgrade, so the 2 MiB of that buffer
 docs/research/os-file/usb-upgrade-limit.md) does not bind it. What binds it is what the installer sends and what
 stage 1 takes:
 
-- the kit's installer (scripts/mt_cli.py install) refuses a container over a slot's room (mt_slot.V1_ROOM), then
-  builds the format v2 slot with scripts/mt_slot.py slot_v2: section 3 unpacked by stage 1's own bounded depacker
-  (depack.S, into at most MT1_IMG_MAX), then the container's other bytes as ranges;
+- the kit's installer (scripts/mt_cli.py install) refuses a container over its span in the SPI NOR (NOR_SPAN; a
+  format v1 slot, the container staged whole, only up to mt_slot.V1_ROOM), then builds the format v2 slot with
+  scripts/mt_slot.py slot_v2: section 3 unpacked by stage 1's own bounded depacker (depack.S, into at most
+  MT1_IMG_MAX), then the container's other bytes as ranges;
 - stage 1 stages a guest in its RAM window (mt.h MT_WIN..MT_WIN_END), split in two (s1.h): the unpacked MAIN OS
-  at MT1_IMG_AT, up to MT1_IMG_MAX (4 MiB), and the container's bytes at MT1_CONT_AT, up to MT1_CONT_MAX
-  (3 MiB - 64 KiB). These two are what bind a guest (the Multitone session, which owns stage 1, 2026-12-12);
+  at MT1_IMG_AT, up to MT1_IMG_MAX (5 MiB since stage 1 1.3.0; 4 MiB until 1.2.x), and the container's staged bytes
+  (a v2 slot's ranges) at MT1_CONT_AT, up to MT1_CONT_MAX (2 MiB - 64 KiB since 1.3.0; 3 MiB - 64 KiB before).
+  These two are what bind a guest (the Multitone session, which owns stage 1, 2026-12-12);
 - the receiver (csrc/multitone/guestrx.c, BEGIN2) and stage 1 (stage1.c) refuse a slot that fails
   csrc/multitone/s1.h mt1_slot2_room: the unpacked MAIN OS within MT_IMG_MIN..MT1_IMG_MAX, 1..MT1_RANGES ranges,
   their padded bytes within MT1_V2_ROOM (MT1_CONT_MAX - 512), each range's offset and length inside

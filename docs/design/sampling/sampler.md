@@ -1063,9 +1063,9 @@ INFO's folder count is 224 (it was 128); TREE, FOLDERS and PAGE go on past 127 a
 sectors of their own (`0x6FF808`: a header like `0x6FF800`'s with count 224, then 6 sectors), so the older table is unchanged and an
 older firmware reads it as ever. A parent past 127 is kept as `parent - 127` (1..96) in its folder's record. A sample in a folder past 127 keeps
 byte +13 = 0 (INCOMING) and has the folder in byte +14: an older firmware shows it in INCOMING and never takes its sectors for free.
-Multitone's registry (`DN2F`: `0x6FF800..0x6FF804`) does not have these 7 sectors yet: its ranges are what stage 1's ERASE and the
-host both compute, so the line changes together with the next stage 1 (`s1erase.c`, `emu_mt_erase.py`). Until then ERASE of SAMPLES leaves
-them, and ERASE of Wishes' data clears them (those folders go; their samples stay, in INCOMING).
+Multitone's registry has these 7 sectors since stage 1 1.3.0 (`DN2F`: `0x6FF800..0x6FF80E`; MT111, 2026-12-28): ERASE of SAMPLES
+clears them with the library. Under an older stage 1 (`0x6FF800..0x6FF804`) ERASE of SAMPLES leaves them, and ERASE of Wishes' data
+clears them (those folders go; their samples stay, in INCOMING).
 
 ### The host tool
 

@@ -28,14 +28,14 @@
 
 static const signed char as_types[AS_NTYPES] = {AS_TYPES};
 
-u32 as_mask __attribute__((section(".data"))) = 0;      /* bit t: track t's sound is a drum with AMP OFF (link.c) */
-u32 as_gen __attribute__((section(".data"))) = 0;       /* moves when as_mask does */
-u32 as_turns __attribute__((section(".data"))) = 0;     /* (the checks read these) */
-u32 as_draws __attribute__((section(".data"))) = 0;
-static u32 seen_edits __attribute__((section(".data"))) = 0xFFFFFFFFu;
-static u32 seen_kit __attribute__((section(".data"))) = 0;
-static u32 seen_key[16] __attribute__((section(".data")));
-static u32 push_eaten __attribute__((section(".data"))) = 0;
+u32 as_mask = 0;      /* bit t: track t's sound is a drum with AMP OFF (link.c) */
+u32 as_gen = 0;       /* moves when as_mask does */
+u32 as_turns = 0;     /* (the checks read these) */
+u32 as_draws = 0;
+static u32 seen_edits = 0xFFFFFFFFu;
+static u32 seen_kit = 0;
+static u32 seen_key[16];
+static u32 push_eaten = 0;
 
 /* 1: TYPE on sound S is a drum machine (PLAITS by its MODL) */
 int as_drum(int type, u32 s)

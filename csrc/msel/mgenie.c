@@ -22,10 +22,10 @@
 extern u8 smp_lamps_desc[][DESC_BYTES];
 extern u32 smp_lamps_ndesc;
 
-static char mg_names[MG_N][8] __attribute__((section(".data")));
-static char mg_upper[MG_N][8] __attribute__((section(".data")));
-static char mg_short[MG_N][4] __attribute__((section(".data")));
-static u8 mg_on[MG_N] __attribute__((section(".data")));
+static char mg_names[MG_N][8];
+static char mg_upper[MG_N][8];
+static char mg_short[MG_N][4];
+static u8 mg_on[MG_N];
 
 const u8 *smp_lamps_d3(u32 type);               /* lamps.c */
 
@@ -53,9 +53,9 @@ static const u8 *mg_desc(int t)                 /* machine type T's description 
 /* (2026-12-18) the class 3 machines: RIFT's own types (mg3_type), then the wide machines' runtime types WIDE_FIRST.., which
  * a lamp's description fills the same way (lamps.c gives the type; the sound stores the machine's number, csrc/wishes/wide.c) */
 #define MG3_ALL (MG3_N + (int)WIDE_N)
-static char mg3_names[MG3_ALL][8] __attribute__((section(".data")));
-static char mg3_short[MG3_ALL][4] __attribute__((section(".data")));
-static u8 mg3_on[MG3_ALL] __attribute__((section(".data")));
+static char mg3_names[MG3_ALL][8];
+static char mg3_short[MG3_ALL][4];
+static u8 mg3_on[MG3_ALL];
 
 static int mg3_ix(int t)                        /* T's place among the class 3 types, or -1 */
 {
@@ -76,7 +76,7 @@ const char *mg3_rift_name(int t)                /* a RIFT type's whole name, its
 /* the two lamps of MACHINE SEL that are there only while a machine of theirs is: RIFT, and OTHER (the wide machines).
  * The first machine adds its lamp after the ones shown (mg_ready takes RIFT's machines first, so RIFT stands before
  * OTHER); a list never holds an empty lamp */
-static signed char mg_added[2] __attribute__((section(".data"))) = {-1, -1};
+static signed char mg_added[2] = {-1, -1};
 
 static int new_lamp(int wide)
 {
@@ -221,7 +221,7 @@ static void stock_list_again(void)
  * tables, one writable copy); the DSP keeps it silent (its lookup word stays on the MIDI machine's slot until its unit is
  * LIVE). The page and the track's values stay as they are */
 #if MG_SYN_N
-static u8 mg_syn_off[MG_SYN_N] __attribute__((section(".data")));
+static u8 mg_syn_off[MG_SYN_N];
 
 static int syn_ready(void)                      /* 1 when a type left msel_list */
 {
@@ -331,12 +331,12 @@ int mg3_npages(void)                            /* pages.py wr_count: the active
  * type was 7 KiB of RAM. Stock's SYN page setter takes any count (0x400168c8 clamps view +144 to count - 1) and its page
  * dots any count (0x4006598a) */
 #define MG3_PAGES 5
-static u32 mg3_desc[MG3_PAGES][11] __attribute__((section(".data")));
+static u32 mg3_desc[MG3_PAGES][11];
 
 /* the descriptor's title is a std::string: stock reads its length and counts its copies in the twelve bytes before the
  * characters (dnfw.waverider.pages _rep; riftsel found the count written into the code beside a bare name, 2026-12-18).
  * Count -1: a copy clones it. One for all: only the active machine's page is drawn */
-static struct { u32 len, cap; int refs; char s[12]; } mg3_title __attribute__((section(".data"))) = {0, 0, -1, ""};
+static struct { u32 len, cap; int refs; char s[12]; } mg3_title = {0, 0, -1, ""};
 
 static u32 title_of(const char *name)
 {
@@ -387,7 +387,7 @@ unsigned short mg3_word(int knob, int top)
  * lamp is in. Without it, at power-on, type 5 leaves MACHINE SEL's list (a track already on it shows MACHINE SEL's "?"
  * row: mlamp.c unknown) and its track box reads "?" (md_page.c, mg_md_missing); the DSP keeps it silent (its lookup word
  * stays on the MIDI machine's slot until MD-R is LIVE). The page and the track's values stay as they are */
-static u8 mg_md_off __attribute__((section(".data")));
+static u8 mg_md_off;
 
 int mg_md_missing(void)
 {
@@ -527,7 +527,7 @@ u32 mg_field(u32 live, u8 *v)                   /* wish_save: LIVE's WT_GENIE (M
 
 const char *mg_missing(u32 sound, int t)        /* MACHINE SEL's "?" row for SOUND on type T (no lamp has it) */
 {
-    static char out[8] __attribute__((section(".data")));
+    static char out[8];
     u8 v[MG_FIELD];
     u32 want = t == WT_UNKNOWN && wish_wide(sound) ? 0u : (u32)t;
     const char *rift = mg3_rift_name(t);        /* (the base names RIFT's types: the sound's record holds no name) */

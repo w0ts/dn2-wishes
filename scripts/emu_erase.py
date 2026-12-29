@@ -300,7 +300,7 @@ def install(a, machine):
     machine.apply(differences(stock, image))
     sys.path.insert(0, str(HERE.parent / "src"))
     from dnfw.mods import platform                         # noqa: PLC0415
-    for va, blob in platform.runtime(image):
+    for va, blob in platform.emu_runtime(image):
         machine.write(va, blob)
     from emulib import attkit
     attkit.store_kit(machine)  # (2026-11-21) a converted kit stored back: converted once

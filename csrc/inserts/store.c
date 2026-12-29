@@ -49,7 +49,7 @@
 
 typedef unsigned int u32;
 typedef unsigned char u8;
-#define D_ __attribute__((section(".data")))
+#define D_
 
 #define BLK_READ  ((int (*)(u32, u32, void *))0x4012C87Au)       /* pools.c's */
 #define BLK_WRITE ((int (*)(u32, u32, const void *))0x4012CA60u)
@@ -98,6 +98,23 @@ extern void fxp_defaults(void);
 #define W_SND (W_ID + 1u)                       /* 2026-12-22: 'SND1': the inserts live in the sounds (snd.c); the insert bytes are
                                                  * a copy for an older build, never imported into the sounds */
 #define SND_TAG 0x534E4431u
+/* (2.2.0) CMP3's record (csrc/cmp3/cmp3.c: 27 bytes in seven words), its own check: 'CMP3', the words, the check. A record
+ * without it (a project saved before) is STOCK and the defaults; an older build ignores it. Kept as saved whether or not
+ * CMP3's module is in */
+extern void cmp3_record(u8 *f);
+extern void cmp3_set_record(const u8 *f);
+extern void cmp3_defaults(void);
+#define C3_MAGIC 0x434D5033u
+#define W_C3 (W_SND + 1u)
+#define C3_WORDS 7u
+_Static_assert(4u * C3_WORDS == CMP3_REC_BYTES && W_C3 + C3_WORDS + 1u < 128u, "CMP3's block in the record's sector");
+static u32 c3_check(const u32 *w)
+{
+    u32 s = 0;
+    for (u32 k = 1; k <= C3_WORDS; k++)
+        s += (2u * k + 1u) * w[W_C3 + k];
+    return s ^ CHECK_XOR;
+}
 extern void ins_snd_import(const u8 *rec);
 extern void ins_snd_forget(void);
 extern void ins_track_get(int t, u8 *f);
@@ -215,6 +232,10 @@ static int load(int p, int own)
         fxp_set_record((const u8 *)(sec + W_FXP + 1));
     else
         fxp_defaults();
+    if (sec[W_C3] == C3_MAGIC && sec[W_C3 + 1u + C3_WORDS] == c3_check(sec))
+        cmp3_set_record((const u8 *)(sec + W_C3 + 1));
+    else
+        cmp3_defaults();
     ins_loaded();
     /* (2026-12-22) the sounds' fields are the inserts (snd.c): the track takes them again at its next pass. A record
      * without the mark is an older build's: its inserts, as the track holds them now (an old INSERT 2 moved by
@@ -256,6 +277,9 @@ static void save(int p)
     sec[W_OWN] = owner();
     sec[W_ID] = LIVE_ID;
     sec[W_SND] = SND_TAG;
+    sec[W_C3] = C3_MAGIC;
+    cmp3_record((u8 *)(sec + W_C3 + 1));
+    sec[W_C3 + 1u + C3_WORDS] = c3_check(sec);
     if (BLK_WRITE(INS_BASE + 2u * (u32)p + (u32)c, 512u, sec) == 0)
         ins_st_writes++;
     else
@@ -292,6 +316,7 @@ void ins_st_recall(int how, const u8 *ins, const u8 *fx, u32 old_writes)
         ins_defaults();
         fxp_defaults();
     }
+
     for (int k = 0; how == 1 && ins && k < 32; k++)
         ins_set_record(k >> 1, k & 1, ins + 8 * k);
     if (how == 1 && fx)
@@ -335,6 +360,7 @@ void ins_store_poll(void)
         if (smp_pj_last == 2) {                 /* NEW: the defaults */
             ins_defaults();
             fxp_defaults();
+            cmp3_defaults();
             ins_loaded();
             if (smp_pj_newslot >= 0 && smp_pj_newslot < 128)
                 save(smp_pj_newslot);
@@ -343,6 +369,7 @@ void ins_store_poll(void)
             if (!(s >= 0 && s < 128 && load(s, 0))) {
                 ins_defaults();                 /* a project saved before this build: every slot OFF */
                 fxp_defaults();
+                cmp3_defaults();
                 ins_loaded();
             }
         }

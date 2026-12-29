@@ -56,6 +56,14 @@ FM, WT = 0, 1
 FM_FINE = {3: {0: 58, 1: 59, 2: 60, 3: 61}}         # FM TONE: page: {encoder: slot}, COFF AOFF B1OF B2OF
 WT_FINE = {1: {0: 28, 4: 34}}                       # WAVETONE: OFS1, OFS2
 CHOICE_TURNS = 10
+# Stock 1.12's encoder driver (0x4011ff0c) drops a knob's counts while the panel tick less that knob's last push is 39 or
+# less (a nudge right after a push). The tick is 12 bits, 120 a second; on stock and up to 2.1.0 the push times are not taken
+# back at its wrap, so a knob not pushed since power-on (time 0) is deaf for the first 1/3 s after every wrap, 34 s apart, on
+# the DN2 as here (measured 2026-12-27: sliceoct's first turn came at tick 27 and was dropped, every run; 2.1.1 fixes the
+# wrap, csrc/knobs/wrap.S, scripts/emu_knob_wrap.py). Every turn waits that window out, as a person's next turn would land
+# after it, so no step lands in it by chance.
+PANEL_TICK, PUSHED_AT, PUSH_GUARD = 0x466768B0, 0x445A1D9C, 39
+GUARD_MARGIN, GUARD_STEP, GUARD_STEPS = 2, 500_000, 200
 
 
 def world(a, name: str):
@@ -83,7 +91,7 @@ def world(a, name: str):
              if va + len(b) <= 0x40000400 + len(stock)])
     sec3 = load(read_image(pathlib.Path(a.build))).container.find(3).unpack()
     m.apply(differences(stock, sec3))
-    for va, blob in platform.runtime(sec3):
+    for va, blob in platform.emu_runtime(sec3):
         m.write(va, blob)
     attkit.store_kit(m)
     emu_modulation.resume_ui(m, snap, sec3)          # (2026-12-25) the snapshot's UI task to this build's return address
@@ -185,8 +193,18 @@ class Turns:
             raise RuntimeError(f"the UI took {len(self.taken)} knob items, not {n}")
         self.panel.settle(1_500_000)
 
+    def guard_out(self, encs) -> None:
+        """until stock's push guard is past for every knob of ENCS (PUSH_GUARD below), as a person's next turn would be"""
+        for _ in range(GUARD_STEPS):
+            tick = self.m.long(PANEL_TICK)
+            if all((tick - self.m.long(PUSHED_AT + 4 * e)) & 0xFFFFFFFF > PUSH_GUARD + GUARD_MARGIN for e in encs):
+                return
+            self.panel.settle(GUARD_STEP)
+        raise RuntimeError(f"the panel tick stayed inside stock's push guard of knobs {encs}")
+
     def turn(self, encs, counts: int) -> dict[int, int]:
-        """ENCS turned by COUNTS each -> {slot: how far its word moved} on the active track"""
+        """ENCS turned by COUNTS each, once stock's push guard is past -> {slot: how far its word moved} on the active track"""
+        self.guard_out(encs)
         t, n = self.ui(), len(self.taken)
         was = self.words(t)
         self.feed(encs, counts)

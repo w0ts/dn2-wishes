@@ -8,6 +8,9 @@ pads, the keyboard button etc)"; how they should behave: "like on other pages. t
 then mtr_key dropped every key but the page keys, [TEMPO], PLAY and STOP while the meter was up (measured on c28bea10:
 each of the keys below dropped, press and release, stock's state unchanged).
 
+Since 2026-12-27 (2.1.1, the User: "Meter takes LEFT/RIGHT") plain LEFT and RIGHT are the meter's (its READY page):
+the gate step `ready` (scripts/emu_ready.py) checks them; every other key stays stock's, as below.
+
 Each key from the SYN page, on a fresh machine each time, the meter off and then on ([TEMPO] tapped twice):
  1. TRK + TRIG 3, TRIG 5, KEYBOARD: with the meter on nothing dropped, the meter still up; stock's state words (the
     active track 0x42432a6c and the word after it, 0x42432a9c) and the screen's views as with the meter off; NO: the

@@ -44,14 +44,15 @@ def test_the_lamp_abi_is_what_the_tree_has(chain, stereo, version, more):
     assert json.loads(r.stdout) == [list(version), more]
 
 
-def test_the_graphics_place_follows_and_the_gate_with_it():
-    """the gate, the pages and the scripts take one address, whatever the switch"""
+def test_the_graphics_place_and_the_gate_with_it():
+    """the gate, the pages and the scripts take one address, whatever the switch (2026-12-27, ROOM211: the MD graphics in cold RAM
+    below the C span, which ends at modulation's state, with or without stereo samples)"""
     code = ("import sys; sys.path[:0] = ['src', 'scripts']\nimport ship_gate as G\nfrom dnfw.waverider import pages as P\n"
-            "import emu_kitcmd as K\nprint(hex(P.MDUI_LOAD), P.MDUI_LOAD in G.DATA_ONLY, len(G.DATA_ONLY), K.C_HI <= P.MDUI_LOAD, K.C_LO == P.C_LOAD)")
-    for value, at in (("0", "0x46af3000"), ("1", "0x46af5000")):
+            "import emu_kitcmd as K\nprint(hex(P.MDUI_LOAD), P.MDUI_LOAD in G.DATA_ONLY, len(G.DATA_ONLY), P.MDUI_LOAD + P.MDUI_ROOM <= K.C_LO, K.C_LO == P.C_LOAD, hex(K.C_HI))")
+    for value, at in (("0", "0x46960000"), ("1", "0x46960000")):
         r = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env={**os.environ, "DN2_STEREO": value}, capture_output=True, text=True)
         assert r.returncode == 0, r.stderr[-1500:]
-        assert r.stdout.split() == [at, "True", "2", "True", "True"]
+        assert r.stdout.split() == [at, "True", "2", "True", "True", "0x46af8000"]
 
 
 def test_a_build_with_another_setting_than_the_code_is_refused(monkeypatch):

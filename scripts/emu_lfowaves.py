@@ -270,7 +270,7 @@ def without_lfowaves(build: str, out: pathlib.Path) -> str:
     fw = load(read_image(pathlib.Path(build)))
     base, chunks = platform.split(fw.container.find(3).unpack())
     content = bytearray(base)
-    for e in lfowaves.EDITS:
+    for e in lfowaves.edits_as_built(bytes(content)):  # (2.2.0) WAVE's max 23 with the build's Deja vu waves
         at, stock, new = e["va"] - lfowaves.BASE, bytes.fromhex(e["stock"]), bytes.fromhex(e["new"])
         if bytes(content[at:at + len(new)]) != new:
             raise SystemExit(f"{e['va']:#010x}: not lfowaves' bytes: is lfowaves in this build?")

@@ -13,93 +13,7 @@
  * machine's runtime type. A description with another count of knobs than the table's keeps stock's grid.
  *
  * Screen rows count from the top here (row r = canvas y 63 - r), as in RIFT's code. */
-#include "wr_gen.h"
-#include "../sampler/detents.h"
-#include "../knobs/knob.h"
-
-#ifndef RP_HOST                                         /* (test/rift_page_host.c gives its own) */
-#define D_ __attribute__((section(".data")))
-#define NO_JUMP_TABLE __attribute__((optimize("no-jump-tables")))
-#define ONE_CALL __attribute__((noipa))
-#define GET_VALUE  ((int (*)(void *, u32, u8 *))0x4006538E)         /* (view, id, &flag): flag: p-locked */
-#define LABEL_TEXT ((void (*)(void *, u32, int, int, int, int, const char *, const char *, ...))0x40115948)
-#define RECORD_FMT(id) (*(void **)(REC_BASE + 60u * (id) + 0x34u))
-#define SOUND_SLOT(id) ((u32)((const int *)(REC_BASE + 60u * (id)))[1])
-#define FRAMES_NOW (*(volatile u32 *)0x4058F8D4u)                   /* 1,500 a second */
-#define KIT        (*(u8 *volatile *)0x800052A0u)
-#define UI_TRACK   (*(volatile u8 *)0x42432A6Cu)
-#define STEP_WORDS(id) ((u32 *)(0x4243425Cu + 68u * (id) + 8u))     /* stock's 0x400c257c: the record's kind (rift_steps) */
-/* the canvas, as stock's 0x40113e70 reads it: +4 width, +8 height, +12 words a column, +16 the bits */
-#define CV_W(c) (((const int *)(c))[1])
-#define CV_H(c) (((const int *)(c))[2])
-#define CV_STRIDE(c) (((const int *)(c))[3])
-#define CV_BITS(c) (((u32 **)(c))[4])
-#endif
-#define LABEL_FONT 0x40291CA0u                          /* stock's cells' labels (csrc/waverider/widgets.h) */
-#define SOUND_VALUES 0x14u
-#define TRACK_SOUND(t) (KIT + 52u + 1163u * (t))
-
-extern const u8 *mg_desc3(int t);                       /* csrc/msel/mgenie.c */
-extern unsigned short mg3_word(int knob, int top);
-extern int smp_values_held(void);                       /* rec.c: SYN held long: the pages show their values */
-extern int smp_knob_code, smp_knob_d, smp_func_held, smp_click;
-extern u32 smp_knob_at, wr_draws;
-extern void mv_knob(void *canvas, int x, int y, int w, u32 id, int lo, int hi);     /* csrc/modulation/moving.c */
-extern void mxp_cell(int x0, int y0, u32 id);           /* csrc/matrix/routes_pop.c */
-typedef const char *(*rp_name_fn)(int i, int arg);
-typedef void (*rp_move_fn)(int d, int arg);
-extern void wpop_offer_mv(int slot, const char *label, int n, int cur, rp_name_fn name, rp_name_fn tag, int arg,
-                          rp_move_fn move);             /* csrc/waverider/popup.c */
-extern int smp_param_put(u32 id, int value, int click); /* rec.c */
-
-/* -- the machine --------------------------------------------------------------------------------------------------- */
-
-static const u8 *rp_desc D_ = 0;                        /* the last rp_of's description */
-
-static int rp_of(int t)                                 /* type T's place in the table (its description in rp_desc), or -1 */
-{
-    for (int g = 0; g < RP_N; g++)
-        if (rp_type[g] == t) {
-            const u8 *d = mg_desc3(t);
-            rp_desc = d;
-            return d && d[7] == rp_at[g + 1] - rp_at[g] ? g : -1;
-        }
-    return -1;
-}
-
-int rift_page_of(int t) { return rp_of(t) >= 0; }       /* page.c wr_grid3: type T's pages are drawn here */
-
-static int act_type(void)
-{
-    u8 tr = UI_TRACK;
-    return tr > 15 || !KIT ? -1 : (int)(signed char)TRACK_SOUND(tr)[0xDE];
-}
-
-static const u8 *kn_of(const u8 *d, int j) { return d + 24 + 10 * j; }          /* knob J's ten bytes */
-static u32 rid_of(const u8 *d, int j) { return (u32)(kn_of(d, j)[6] | kn_of(d, j)[7] << 8); }
-static int top_of(const u8 *d, int j) { return kn_of(d, j)[8] ? kn_of(d, j)[8] : 127; }
-static int cho_of(const u8 *d, int j) { return kn_of(d, j)[9]; }
-
-static const char *choice_of(const u8 *d, int j, int o) /* choice knob J's name O */
-{
-    const u8 *p = kn_of(d, d[7]);
-    for (int k = 0; k < j; k++)
-        p += 8 * cho_of(d, k);
-    return (const char *)p + 8 * o;
-}
-
-static int knob_of(int top, int v)                      /* a record's 0..top -> the panel's 0..127 */
-{
-    v = v < 0 ? 0 : v > top ? top : v;
-    return top == 127 ? v : (v * 254 + top) / (2 * top);
-}
-
-static int opt_of(int k, int n)
-{
-    int o = (k * n) >> 7;
-    return o > n - 1 ? n - 1 : o;
-}
-
+#include "rift.h"   /* (2.2.0, POOL22) the shared head; core.c the resident part: this file is the RIFT lamps' module */
 static int view_knob(void *view, const u8 *d, int j, u8 *lock)          /* knob J as the view has it (a held trig's lock too) */
 {
     *lock = 0;
@@ -165,25 +79,6 @@ const char *rift_label(int t, int j)                    /* mgenie.c mg_label: co
 
 /* -- the value texts ----------------------------------------------------------------------------------------------- */
 
-static int put(char *b, const char *s, int max)
-{
-    int n = 0;
-    for (; n < max && s[n]; n++)
-        b[n] = s[n];
-    b[n] = 0;
-    return n;
-}
-
-static int put_num(char *b, int v)                      /* 0..999 */
-{
-    int n = 0;
-    if (v >= 100) b[n++] = (char)('0' + v / 100 % 10);
-    if (v >= 10) b[n++] = (char)('0' + v / 10 % 10);
-    b[n++] = (char)('0' + v % 10);
-    b[n] = 0;
-    return n;
-}
-
 static void gain_text(int k, char *b)                   /* CONTACT's and CHORUS's GAIN: 0 OFF, else (k - 96) x 12/31 dB */
 {
     if (k <= 0) {
@@ -233,15 +128,14 @@ static void (*const rp_fns[RP_KNOBS])(int, char *) = {RP_EACH(RP_REF)};
 static void *rp_kept[RP_RECS] D_ = {0};                 /* the formatters found when ours went in */
 static u8 rp_swapped D_ = 0;
 
-/* page.c wr_names, around fmt.c smp_formats: T 0 before it (what was there goes back), the active track's type after it
- * (on one of RIFT's, its records read as its knobs do) */
-void rift_formats(int t)
+/* (2.2.0, POOL22) core.c rift_formats: T 0 puts RIFT's formatters back, one of RIFT's types swaps them in */
+void rift_swap(int t)
 {
     if (rp_swapped)
         for (int k = 0; k < RP_RECS; k++)
             RECORD_FMT(rp_recs[k]) = rp_kept[k];
     rp_swapped = 0;
-    if (rp_of(t) < 0)
+    if (!t || rp_of(t) < 0)
         return;
     for (int k = 0; k < RP_RECS; k++)
         rp_kept[k] = RECORD_FMT(rp_recs[k]);
@@ -252,43 +146,6 @@ void rift_formats(int t)
     rp_swapped = 1;
 }
 
-/* -- the knobs' steps ---------------------------------------------------------------------------------------------- */
-
-/* 2026-12-19 (the DN2: JUNCTION's WARP turned ten times slower than the knob beside it). Stock turns FM Tone's ratio
- * offsets (208..211) and WAVETONE's OFS1, OFS2 (246, 250) by 1/256 a count: three words of the record's kind say so (+8
- * the pushed turn's multiplier, +12 its grid, +16 the knob step's table). On a RIFT machine these records are plain
- * knobs: they turn as a normal record does, with that record's own three words (257, WAVETONE's noise base).
- * rec.c smp_ui_pop calls this for every knob item, before stock handles it: only a knob's handling reads the words, so
- * they always fit the active track's machine, also when the track or its machine changed and no page was drawn since.
- * What stood there is kept when ours go in, and goes back.
- * (2026-12-20, docs/design/dsp-load/wide-40.md) A wide machine's knobs are plain knobs too: its fine records turn as 257 does
- * while a wide machine with its description is on the active track: 208..211 (FM Tone's ratio offsets, slots 58..61) and FM
- * DRUM's 264 STIM, 270 FOLD, 271 DEC A, 272 END (slots 26, 28, 33, 34; 6 counts moved them 6/256, scripts/emu_wide40.py).
- * No RIFT machine rides 211 or FM DRUM's: on a RIFT machine their words change for nothing read */
-#define STEP_LIKE 257u
-#define STEP_N 3
-static const unsigned short rs_recs[] = {208, 209, 210, 211, 246, 250, 264, 270, 271, 272};
-#define RS_RECS (sizeof rs_recs / sizeof rs_recs[0])
-static u32 rs_kept[RS_RECS][STEP_N] D_ = {{0}};
-static u8 rs_in D_ = 0;
-
-void rift_steps(void)
-{
-    int t = act_type();
-    u8 in = rp_of(t) >= 0 || (t >= (int)WIDE_FIRST && t < (int)(WIDE_FIRST + WIDE_N) && mg_desc3(t));
-    if (in == rs_in)
-        return;
-    const u32 *like = STEP_WORDS(STEP_LIKE);
-    for (u32 k = 0; k < RS_RECS; k++) {
-        u32 *w = STEP_WORDS(rs_recs[k]);
-        for (u32 i = 0; i < STEP_N; i++) {
-            if (in)
-                rs_kept[k][i] = w[i];
-            w[i] = in ? like[i] : rs_kept[k][i];
-        }
-    }
-    rs_in = in;
-}
 
 #define KNOB_FRESH 150u                                 /* 100 ms: the turn this write comes from (fmt.c) */
 #define DETENTS 4                                       /* a choice: steps of the knob (RIFT's FSC_DETENTS) */

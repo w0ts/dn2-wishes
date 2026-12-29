@@ -68,6 +68,7 @@ u32 host_mx_compiles(void) { return mx_host_state.compiles; }
 u32 host_scratch_sum(void) { u32 s = 0; for (u32 v = 0; v < 16; v++) s += mx_host_krow[40u * v + 37u]; return s; }
 /* (2026-11-25) SPREAD: each voice slot's track (stock's 0x80005308) and each track's live SPREAD (0x4028884c + 1036 t) */
 u32 mx_host_vtrack[16];
+s32 fol_rows[16 * 8] __attribute__((aligned(16)));   /* (2.2.0) the followers' rows (csrc/follow fol_rows) */
 signed char mx_host_spread[16];
 void host_mx_reset(void)
 {
@@ -221,8 +222,8 @@ def test_lay_one_route_as_stock_route_1(m):
 
 
 def test_lay_skips_what_is_out_of_range(m):
-    n, e = lay(m, routes((5, 67, 0x6000), (0, 24, 0x6000), (0, 101, 0x6000), (0, 25, 0x7FFF), (2, 100, 0)))
-    assert n == 2                                                   # sources 0..4, slots 25..100 only
+    n, e = lay(m, routes((7, 67, 0x6000), (0, 24, 0x6000), (0, 101, 0x6000), (0, 25, 0x7FFF), (2, 100, 0)))
+    assert n == 2                                                   # sources 0..6 (2.2.0: 5, 6 the followers), slots 25..100 only
     assert e[0] == (50, -(0x7FFE - NONE) * 2, lsrc(m, 0))           # the depth clamped to DEP's top
     assert e[1] == (200, 2 * NONE, lsrc(m, 2))
 
@@ -328,6 +329,27 @@ def test_poll_without_a_kit_does_nothing(m):
     assert m.host_mx_compiles() == 0
 
 
+def fol_src(m, k: int) -> int:
+    """(2.2.0) a follower route's source: its word in the voice's row of fol_rows, from the voice's env_out row"""
+    return ctypes.addressof(ctypes.c_int32.in_dll(m, "fol_rows")) + 4 * k - ctypes.addressof(
+        ctypes.c_int32.in_dll(m, "mx_host_eo"))
+
+
+def test_lay_of_the_followers_routes(m):
+    """(2.2.0) FOL1 / FOL2 (sources 5, 6): in the LFOs' 8, their depth as ENV1's (not negated), their word in fol_rows"""
+    n, e = lay(m, routes((5, 67, 0x6000), (6, 30, 0x2000), (3, 40, 0x5000)))
+    assert n == 3
+    assert e[0] == (2 * 67, (0x6000 - NONE) * 2, fol_src(m, 0))
+    assert e[1] == (2 * 30, (0x2000 - NONE) * 2, fol_src(m, 1))
+    assert e[LFO][0] == 2 * 40                                       # ENV1's own four
+
+
+def test_the_followers_share_the_lfos_eight(m):
+    n, e = lay(m, routes(*[(k % 3, 25 + k, 0x5000) for k in range(7)], (5, 67, 0x6000), (6, 68, 0x6000)))
+    assert n == LFO                                                 # the 8th place to FOL1, FOL2 not heard
+    assert e[LFO - 1][0] == 2 * 67 and all(x[0] != 2 * 68 for x in e)
+
+
 # --- the frame ------------------------------------------------------------------------------
 def frame_setup(m, lfo_values, cells, deps=None):
     rows = arr(m, "mx_host_rows", ctypes.c_uint16, 17 + 16 * 101 + 8)
@@ -368,6 +390,19 @@ def test_frame_adds_each_route_as_the_model(m):
     changed = {(k // 101, k % 101) for k in range(len(after)) if after[k] != before[k]}
     assert changed <= {(0, 67), (1, 67), (1, 30)}
     assert m.host_scratch_sum() == 0                                # the unused routes added 0
+
+
+def test_frame_adds_a_followers_route(m):
+    """(2.2.0) a FOL1 route on track 0: the voice's fol_rows word x the depth, as ENV1's routes"""
+    lfo = {(v, l): 0 for v in range(16) for l in range(3)}
+    put(m, 0, routes((5, 67, 0x6000), (6, 30, 0x2000)))
+    m.mx_poll()
+    rows, vs = frame_setup(m, lfo, {})
+    fr = arr(m, "fol_rows", ctypes.c_int32, 16 * 8)
+    fr[0], fr[1] = 0x40000000, 0x7FFFFFFF
+    m.mx_eval(ctypes.addressof(rows))
+    assert cell(rows, 0, 67) == max(0, min(TOP, 0x3000 + mac((0x6000 - NONE) * 2, 0x40000000)))
+    assert cell(rows, 0, 30) == max(0, min(TOP, 0x3000 + mac((0x2000 - NONE) * 2, 0x7FFFFFFF)))
 
 
 def test_frame_voice_on_another_sound_gets_nothing(m):

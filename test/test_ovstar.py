@@ -12,10 +12,13 @@ T = LD.load()
 # (2.1, the User 2026-12-26) the steady star is the DN2's count under 16 at the init sound (dnfw.load.voices), main
 # 8cdf310f's numbers: FM+ STAT, PAR, DYN; FASCIA 2, SILT 9, JUNCTION 6 (SOPHIE: 16 held on sophiefast 10505b4a)
 STEADY_21 = {18, 19, 20, 36, 38, 40}
+# (2.2.0, 2026-12-28, the coordinator's ruling B: a machine row is the fewest any measured sound played) the 12-25 worst
+# kits on 2.1.0 and the bench kit add ORGAN 12, LIGATURE 13, CONTOUR 12 and STRATA 14
+STEADY_22 = STEADY_21 | {37, 39, 41, 47}
 
 
 def test_steady_list_is_the_design_notes():
-    assert OS.steady(T) == V.steady() == STEADY_21
+    assert OS.steady(T) == V.steady() == STEADY_22
 
 
 def test_contact_spall_chorus_have_no_steady_star_and_plaits_is_priced_at_its_default():
@@ -33,7 +36,8 @@ def test_header_tables_match_the_model():
     d = [int(x) for x in re.search(r"load_ovs_def\[64\] = \{([^}]*)\}", h).group(1).split(",")]
     own = [int(x) for x in re.search(r"load_ovs_own\[64\] = \{([^}]*)\}", h).group(1).split(",")]
     assert {ty for ty, v in enumerate(d) if v} == OS.steady(T)
-    assert own[37] == OS.cap(T) == 18_540 and own[43] == 3_943 and own[36] == OS.U16 and own[55] == 0
+    assert own[42] == OS.cap(T) == 18_540 and own[43] == 3_943 and own[36] == OS.U16 and own[55] == 0
+    assert own[37] == min(OS.init_prices(T)[37], OS.U16)            # ORGAN: under 16 now, its price kept
 
 
 def test_cap_follows_the_dn2_count():
@@ -43,7 +47,7 @@ def test_cap_follows_the_dn2_count():
     assert top == T["avail"] // 16 and 16 * top <= T["avail"] < 16 * (top + 1)
     own, prices, counts = OS.own_prices(T), OS.init_prices(T), V.by_type()
     capped = {ty for ty in own if own[ty] != min(prices[ty], OS.U16)}
-    assert capped == {37, 39, 41, 42, 44, 47}                  # ORGAN, LIGATURE, CONTOUR, SPALL, CHORUS, STRATA
+    assert capped == {42, 44}                                  # SPALL, CHORUS (ORGAN, LIGATURE, CONTOUR, STRATA: starred)
     for ty, c in own.items():
         if counts[ty] == V.FULL:
             assert c <= top and O.star_of(ty, 0, 0, 0) == O.NO_STAR       # 16 on the DN2: never blinks alone
@@ -55,7 +59,8 @@ def test_cap_follows_the_dn2_count():
 def test_capped_machines_still_add_what_they_run_beside():
     f, top = T["filter"]["10"], OS.cap(T)
     assert O.star_of(42, 0, f, 0) == O.BLINKING                # SPALL with a filter of ours: over the room
-    assert O.star_of(37, 0, T["f2"][7], T["f2_on"]) == O.BLINKING     # ORGAN with FILTER 2 on
+    assert O.star_of(44, 0, T["f2"][7], T["f2_on"]) == O.BLINKING     # CHORUS with FILTER 2 on
+    assert O.star_of(37, 0, 0, 0) == O.STEADY                  # ORGAN: 12 on the DN2 (2026-12-28)
     assert O.star_of(44, 0, 0, T["avail"] - 16 * top + 1) == O.BLINKING   # CHORUS beside the send FX
     assert O.star_of(19, 0, 0, 0) == O.STEADY                  # FM+ PAR: 8 on the DN2, unchanged
 

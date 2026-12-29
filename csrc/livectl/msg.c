@@ -11,7 +11,7 @@
  * draws in it [M] (the emulator: each one's pixels). */
 #include "../devtest/devtest.h"
 
-#define D __attribute__((section(".data")))
+#define D
 #define NOJT __attribute__((optimize("no-jump-tables")))
 
 #define TEXT ((void (*)(void *, u32, int, int, int, const char *, ...))0x4011573Cu)

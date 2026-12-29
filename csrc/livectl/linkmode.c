@@ -33,7 +33,7 @@
  * seq.c's "Live Rec" (the UI pass). */
 #include "../devtest/devtest.h"
 
-#define D __attribute__((section(".data")))
+#define D
 #define NOJT __attribute__((optimize("no-jump-tables")))
 
 #define FRAMES (*(volatile u32 *)0x4058F8D4u)               /* 1,500 a second */

@@ -39,7 +39,10 @@ ABI_RECORD = ROOT / "src" / "dnfw" / "waverider" / "lamp_abi.json"
 # whose command is SPLIT stands for that family's lamps, worked out when RELEASE_LAMPS is first read
 SPLIT = "split"
 RELEASE_GROUPS = (("wishes", "pack-wishes"), ("fm", SPLIT), ("dt2", "pack-dt2"), ("md", "pack-md"), ("wish-ins", "pack-ins"),
-                  ("wish-fx", "pack-fx"), ("rift", SPLIT), ("digikit", "pack-digikit"), ("terrain", "pack-terrain"))
+                  ("wish-fx", "pack-fx"), ("rift", SPLIT), ("digikit", "pack-digikit"), ("terrain", "pack-terrain"),
+                  ("voyce", "pack-voyce"),   # (2.2) a big lamp (lamp.BIG_MAX); its ColdFire part keyed to the build
+                  ("waverid", "pack-waverider"),   # (2.2) dn2mk2 v0.10's Waverider, the second big lamp (its tables)
+                  ("thru", "pack-thru"))     # (2.2) THRU's genie (dnfw.thru), its ColdFire part keyed to the build
 _RELEASE: list[tuple[str, str]] = []
 
 
@@ -60,7 +63,7 @@ def __getattr__(name: str):
         return release_lamps()
     raise AttributeError(name)
 LIB_LAMPS_MAX = 32                       # csrc/sampler/lib.c LIB_LAMPS_MAX: lamp entries the +Drive library holds
-MAGIC, FORMAT, FORMAT_ABI, HDR, FILE_MAX = 0x504D4C57, 1, 2, 64, 0x20000      # dnfw.waverider.lamp
+MAGIC, FORMAT, FORMAT_ABI, HDR, FILE_MAX = 0x504D4C57, 1, 2, 64, 0x200000     # dnfw.waverider.lamp BIG_MAX (2.2)
 LAMP_KEYS = frozenset({"lamps", "lamp_abi"})
 ENTRY_KEYS = frozenset({"id", "name", "file", "sha256", "bytes", "version"})
 INFO_KEYS = frozenset({"adds", "notes", "license", "source", "warn", "short16", "star16"})   # adds: what the lamp adds,

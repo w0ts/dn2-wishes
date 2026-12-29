@@ -26,7 +26,7 @@ typedef unsigned int u32;
 typedef unsigned short u16;
 typedef unsigned char u8;
 
-#define D __attribute__((section(".data")))
+#define D
 
 #define VOICE_TRACK ((volatile u32 *)0x80005308u)
 #define FRAME_NOTE(v) (1u + (v))                       /* u16 index: byte 2 + 2v */
@@ -149,7 +149,7 @@ void tn_publish(void)                           /* the UI's state into the idle 
     tn_sel = s;
 }
 
-volatile u32 tn_edits __attribute__((section(".data"))) = 0;    /* each edit (csrc/recall/host.c) */
+volatile u32 tn_edits = 0;    /* each edit (csrc/recall/host.c) */
 
 static void changed(void)
 {

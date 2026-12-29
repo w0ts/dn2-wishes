@@ -8,6 +8,8 @@ description = "Read-only client of dn2-wishes' own SysEx channel (GET, command 1
 [dependencies]
 midir = "0.11.2"
 obclient = { version = "0.1.0", path = "../obclient" }
+# the fast transfer's vendor interface (fastpipe.rs); the same nusb as obusb
+nusb = "0.2.9"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 core-foundation-sys = "0.8"

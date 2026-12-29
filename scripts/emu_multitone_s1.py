@@ -2,11 +2,13 @@
 
     (in the dn2mk2-bench container, DNFW_DDR_ALIAS=1)
     python scripts/emu_multitone_s1.py STAGE1.syx GUEST.syx --card OUT.img
-        [--case chain|chain2|stop|nopick|badcrc|badimg2|badhead2|fallback|play|play0|play1|play3|play62|playbad|
+        [--case chain|chain2|stop|nopick|badcrc|badimg2|badhead2|v1big|fallback|play|play0|play1|play3|play62|playbad|
                 fm_move|fm_pick|fm_stock|fm_no|fm_timeout|fm_held|fm_deep|fm_bounce|fm_repeat]
         [--limit N] --json OUT
         [--use-card --pick N]    (chain: the card as it is, e.g. the one scripts/emu_multitone_rx.py's receiver wrote;
                                   N the root's pick on it)
+        [--big]                  (GUEST padded first to a MAIN OS of s1.h MT1_IMG_MAX, 5 MiB: scripts/emu_mt_big.py;
+                                  the case then runs on that file, which must be over stage 1 1.2.x's 4 MiB)
 
 A sparse +Drive image holds the root (pick = slot 1) and slot 1 (GUEST's container, from its ELE3 magic). Then:
   run 1  STAGE1 boots from its entry with that card. A chain must reach our soft reset (the RCR write) with the root
@@ -21,7 +23,11 @@ The v2 cases hold slot 1 in format v2 (csrc/multitone/s1.h struct mt1_slot2, scr
 unpacked, then the container's other bytes): chain2 (as chain: run 1 stages it without unpacking, run 2 boots it,
 equal to the direct boot, every guest read of its container answered from a staged range), badimg2 (an image byte
 changed after its CRC was taken: stage 1 says img_crc, stock goes on), badhead2 (a header whose CRC holds but whose
-bounds stage 1 refuses, no range: stage 1 says slot, stock goes on).
+bounds stage 1 refuses, no range: stage 1 says slot, stock goes on). v1big (stage 1 1.3.0, the User 2026-12-27: the
+container part of the window is 2 MiB - 64 KiB): GUEST in format v1 with a container over the v1 room (s1.h
+MT1_CONT_MAX - 512; a Wishes 2.1 guest's is 2.14 MB): stage 1 says slot, nothing on the screen, stock goes on, nothing
+written (the root untouched: no try counted), as for any header stage 1 refuses; the case fails when GUEST's container
+fits the room (nothing would be tested).
 The PLAY cases (PLAY held: the fast menu, csrc/multitone/menu.c and list.c's scan; scripts/emu_multitone_fm.py holds
 their cards, key scripts and the clock, key and UART stand-ins) use a card of their own. play (1 slot), play0 (no root,
 no slot), play1 (one slot with no MTID record: "SLOT nn"), play3 (slots 1, 2, 5), play62 (every slot a root may pick,
@@ -76,7 +82,9 @@ from unicorn.m68k_const import UC_M68K_REG_A7
 SPEC = json.loads((HERE.parent / "src/dnfw/mods/multitone_code.json").read_text())
 SYM = SPEC["symbols"]
 MT_WIN, MT_WIN_END, MT_MARK, MT_LOAD, MT_TOP = 0x47800000, 0x47F00000, 0x47F0FF00, 0x47F00000, 0x47F10000
-IMG_AT, CONT_AT = 0x47800000, 0x47C00000
+from dnfw.multitone import guestfit                  # (src/ on sys.path above) the split as s1.h lays it out
+IMG_AT, CONT_AT = guestfit.limits()["MT1_IMG_AT"], guestfit.limits()["MT1_CONT_AT"]   # 0x47D00000 since 1.3.0
+V1_ROOM = guestfit.limits()["MT1_CONT_MAX"] - 512   # the largest v1 container stage 1 stages whole (slot_check)
 DRV_BASE, PART = 0x4D8000, 0x4000
 RCR = 0xEC090000
 UPLOADER = 0x400CF4B0
@@ -212,6 +220,7 @@ def screen_lines(case: str, label: bytes, slot: int) -> list[str] | None:
         return failed_lines(label, slot)
     return MSG.get(case)
 P_GROUP, P_SHOW = 0x40131F04, 0x40131EEC         # stock's panel group sender and show (0xB8)
+PANEL_AT = {0x0112: (P_GROUP, P_SHOW), 0x0111: (0x40131C24, 0x40131C0C)}   # per guest base (MT111: stock 1.11's)
 P_BACK = 0x402A10CC                              # stock's BACK pointer: the frame on the glass
 
 
@@ -551,8 +560,8 @@ def run2(s1: pathlib.Path, guest: pathlib.Path, window: bytes, mark: bytes, limi
     restore, keep = quickboot._alias_ddr()
     try:
         with P3._Swap(P3.flash_of(s1, False), SYM["mt_tramp"]):
-            m, st, start = dspboot.prepare(str(s1), s1_img, extra_hook=extra,
-                                           **({"card_image": str(card)} if card is not None else {}))
+            m, st, start = P3.prepare_handover(s1, s1_img, g_img, extra_hook=extra,
+                                               **({"card_image": str(card)} if card is not None else {}))
     except Exception:
         restore()
         raise
@@ -631,12 +640,13 @@ def run2(s1: pathlib.Path, guest: pathlib.Path, window: bytes, mark: bytes, limi
     uc.hook_add(UC_HOOK_MEM_WRITE, on_rcr2, begin=RCR, end=RCR)
     uc.hook_add(UC_HOOK_CODE, on_init, begin=SYM["mt_init"], end=SYM["mt_init"])
     uc.hook_add(UC_HOOK_BLOCK, on_block)
-    uc.hook_add(UC_HOOK_CODE, on_group2, begin=P_GROUP, end=P_GROUP)
-    uc.hook_add(UC_HOOK_CODE, on_show2, begin=P_SHOW, end=P_SHOW)
+    g_group, g_show = PANEL_AT[base]
+    uc.hook_add(UC_HOOK_CODE, on_group2, begin=g_group, end=g_group)
+    uc.hook_add(UC_HOOK_CODE, on_show2, begin=g_show, end=g_show)
     for lo, hi in P1.MMIO:
         uc.hook_add(UC_HOOK_MEM_WRITE, on_mmio, begin=lo, end=hi)
     uc.hook_add(UC_HOOK_CODE, checkpoint("main"), begin=P1.MAIN, end=P1.MAIN)
-    uc.hook_add(UC_HOOK_CODE, checkpoint("decision"), begin=P1.DECISION, end=P1.DECISION)
+    uc.hook_add(UC_HOOK_CODE, checkpoint("decision"), begin=P3.DECISION_VA[base], end=P3.DECISION_VA[base])
     uc.hook_add(UC_HOOK_CODE, on_request, begin=read_va, end=read_va)
     try:
         uc.emu_start(start, 0, count=limit * 3)
@@ -664,7 +674,7 @@ def run2(s1: pathlib.Path, guest: pathlib.Path, window: bytes, mark: bytes, limi
     rec["state"] = P3.state(uc, SYM)
     rec["peek"] = {k: struct.unpack(">I", bytes(uc.mem_read(v, 4)))[0] for k, v in (peek or {}).items()}
     rec["host_container_reads"] = [(hex(o), n) for o, n in rec["chip"] if o < 0x400000 and o + n > P3.NOR]
-    rec["models"] = honest.report(m)                   # nobs2 B0: the guest's own pin check and eSDHC rules
+    rec["models"] = honest.report(m, base)             # nobs2 B0: the guest's own pin check and eSDHC rules
     ov = m.esdhc.card.overlay                         # (nobs2 B2: the root a guest writes after an early chain)
     rec["root_after"] = bytes(ov.get(DRV_BASE * 512 + i, 0) for i in range(32)).hex() if ov else None
     return rec
@@ -676,6 +686,7 @@ def check_chain(r: dict, guest: pathlib.Path, fmt: int, slot: int) -> dict:
     c = {}
     win = r["window"]
     mk = struct.unpack(">9I", r["mark"][:36])
+    base = 0x0112 if fmt == 1 else mt_slot.slot_v2(cont).base     # (v2: the image's own base, MT111)
     c["stopped at our soft reset"] = r["stop"] == "soft reset"
     c["stage 1 says chained"] = r["state"]["why"] == "chained"
     c[f"stage 1 read a v{fmt} slot"] = r["state"]["fmt"] == fmt
@@ -694,8 +705,8 @@ def check_chain(r: dict, guest: pathlib.Path, fmt: int, slot: int) -> dict:
         c["mark: the image's CRC = the slot's"] = mk[7] == s2.img_crc
     got = [struct.unpack_from(">4I", r["mark"], 36 + 16 * k) for k in range(mk[8])]
     c["mark: the ranges (container offset, length, window address, CRC)"] = got == want
-    c[f"mark: MBHO, slot {slot}, base 0x0112, image length"] = (mk[0], mk[3], mk[4], mk[6]) == \
-        (0x4D42484F, slot, 0x0112, len(g_img))
+    c[f"mark: MBHO, slot {slot}, base {base:#06x}, image length"] = (mk[0], mk[3], mk[4], mk[6]) == \
+        (0x4D42484F, slot, base, len(g_img))
     c["mark CRC"] = struct.unpack(">I", r["mark"][108:112])[0] == zlib.crc32(r["mark"][:108])
     c["mark names a build (not 0)"] = mk[2] != 0
     c[f"root written: pick {slot}, pending 1, tries 1, last why chained"] = \
@@ -748,7 +759,7 @@ def check_run1(r: dict, guest: pathlib.Path, case: str, pick: int = 1, fmt: int 
         c = check_menu(r, guest, case)
     else:
         want = {"stop": "stop", "nopick": "no_pick", "badcrc": "cont_crc", "fallback": "fallback",
-                "badimg2": "img_crc", "badhead2": "slot"}[case]
+                "badimg2": "img_crc", "badhead2": "slot", "v1big": "slot"}[case]
         c = {"stock goes on (the DSP upload reached)": r["stop"] == "stock goes on (the DSP upload)",
              f"stage 1 says {want}": r["state"]["why"] == want,
              "nothing written to the +Drive": r["written_bytes"] == 0,
@@ -773,7 +784,7 @@ def main() -> int:
     ap.add_argument("stage1", type=pathlib.Path)
     ap.add_argument("guest", type=pathlib.Path)
     ap.add_argument("--card", type=pathlib.Path, required=True)
-    ap.add_argument("--case", default="chain", choices=("chain", "stop", "nopick", "badcrc", "fallback", "badmtid")
+    ap.add_argument("--case", default="chain", choices=("chain", "stop", "nopick", "badcrc", "fallback", "badmtid", "v1big")
                     + V2_CASES
                     + tuple(FM.CASES))
     ap.add_argument("--limit", type=int, default=150_000_000, help="run 2 and the direct boot: the guest's instructions")
@@ -784,7 +795,15 @@ def main() -> int:
     ap.add_argument("--pick", type=int, default=1, help="with --use-card: the root's pick on that card")
     ap.add_argument("--drive2", action="store_true",
                     help="chain: run 2 (and the direct boot it is compared with) boots with the +Drive run 1 left")
+    ap.add_argument("--big", action="store_true", help="GUEST padded to a MAIN OS of MT1_IMG_MAX first (emu_mt_big.py)")
     a = ap.parse_args()
+    big = None
+    if a.big:                                         # stage 1 1.3.0: a guest over 4 MiB unpacked
+        import emu_mt_big
+        a.guest = emu_mt_big.padded(a.guest, a.card.with_name(a.card.stem + "_guest_big.syx"))
+        big = emu_mt_big.big_errors(a.guest)
+        print(f"--big: {a.guest.name}: MAIN OS {len(P3.guest_parts(a.guest)[0]):,} B; "
+              f"{'; '.join(big) if big else 'over 4 MiB, inside this stage 1 bounds'}", flush=True)
     if a.use_card and a.case != "chain":
         raise SystemExit("--use-card: the chain case only")
     fm = FM.CASES.get(a.case)
@@ -803,6 +822,13 @@ def main() -> int:
     out["run1"]["mark"] = r1["mark"].hex()
     out["checks1"] = check_run1(r1, a.guest, a.case, a.pick if a.use_card else 1,
                                 card_fmt(a.card, a.pick) if a.use_card else None)
+    if big is not None:
+        out["checks1"][f"the guest is over stage 1 1.2.x's 4 MiB image bound and inside this stage 1's "
+                       f"({guestfit.limits()['MT1_IMG_MAX']:,} B)"] = not big
+    if a.case == "v1big":
+        n = out["card"]["cont_len"]
+        out["checks1"][f"the case's slot: format v1, its container {n:,} B over the v1 room {V1_ROOM:,} B"] = \
+            out["card"]["fmt"] == 1 and n > V1_ROOM
     if fm is None:
         pick = a.pick if a.use_card else 1
         label = card_label(a.card, pick)

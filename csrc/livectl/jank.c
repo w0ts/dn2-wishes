@@ -48,7 +48,7 @@
  * control came back). The pushes go out from live.c lc_poll (one push a UI pass, the shared push seq). */
 #include "../devtest/devtest.h"
 
-#define D __attribute__((section(".data")))
+#define D
 #define NOJT __attribute__((optimize("no-jump-tables")))
 
 #define FRAMES (*(volatile u32 *)0x4058F8D4u)               /* 1,500 a second */

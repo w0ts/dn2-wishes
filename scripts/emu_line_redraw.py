@@ -471,8 +471,9 @@ WORD_GLYPHS = {"D": (6, 5, 5, 5, 6), "S": (7, 4, 7, 1, 7), "P": (6, 5, 6, 4, 4),
                "L": (4, 4, 4, 4, 7),
                " ": (0, 0, 0, 0, 0)}
 # the rows top to bottom: glass rows 42..53, 30..41, 18..29, 6..17 (2026-12-16); the DSP's RAM (2026-12-18, the User) has
-# two small names instead of a large word, one a line: (word, from the row's top), in 3 x 5 from x 9 (meter.c THIN_X0)
-ROW_WORDS = ("DSP", (("DSP RAM", 0), ("LAMPS", 6)), "CPU", "RAM")
+# two small names instead of a large word, one a line: (word, from the row's top), in 3 x 5 from x 9 (meter.c THIN_X0);
+# the ColdFire's RAM the same (2.2.0, the User 2026-12-28: "a second line in cpu meter like for dsp lamps")
+ROW_WORDS = ("DSP", (("DSP RAM", 0), ("LAMPS", 6)), "CPU", (("CPU RAM", 0), ("LAMPS", 6)))
 THIN_X0 = 9
 ROW_Y0, ROW_H = (42, 30, 18, 6), 12     # each row's lowest glass row (meter.c BAND_Y0); the bottom line 0..5
 # the bottom line's letters and digits (meter.c GLYPH: N T E F X added 2026-11-22; O is the digit 0)
@@ -604,7 +605,7 @@ def scenario_bigmeter(r, rep):
     r.check("bigmeter: [TEMPO] tapped twice: the meter", up() and body_rows(shown) != body_rows(before))
     r.check("bigmeter: the meter leaves the title bar as it was", title_rows(shown) == title_rows(before))
     r.check("bigmeter: the meter came with one full draw", draws["n"] - d0 >= 1, f"{draws['n'] - d0}")
-    r.check("bigmeter: its rows are named DSP, DSP RAM and LAMPS (small), CPU, RAM", word_rows(shown) == [True] * 4, f"{word_rows(shown)}")
+    r.check("bigmeter: its rows are named DSP, DSP RAM and LAMPS (small), CPU, CPU RAM and LAMPS (small)", word_rows(shown) == [True] * 4, f"{word_rows(shown)}")
     want = line_want((3, 12 + stolen(), 43))
     r.check("bigmeter: the bottom line reads NOTE 3, CUT 12, FX 43 (40 drops and 3 A2 runs)",
             line_have(shown) == want, f"{len(line_have(shown) ^ want)} pixels differ")

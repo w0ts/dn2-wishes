@@ -97,6 +97,9 @@ def ranges() -> list[tuple[int, int, str]]:
         sw = 0xB80000 + (VL.CODE - 0x20000000) // 2
         out += [(sw, sw + len(obj["voicechain"]) // 2, "voicechain.asm"),
                 (VR.PAN_SW, VD.TAIL_SW + 48, "the voice chain's JUMPs at stock's pan and after it")]
+    if "cmp3" in obj:                            # (2.2.0) CMP3's host in L2 (dnfw.cmp3.program host_program), and the master's
+        out += [(dsp.CMP3_SW, dsp.CMP3_SW + len(obj["cmp3"]) // 2, "cmp3.asm"),   # CJUMP of the stock compressor it re-points
+                (dsp.COMP_SITE_SW - 48, dsp.COMP_SITE_SW + 48, "round the master's CJUMP of the stock compressor (CMP3's site)")]
     if "a2f" in obj:                             # 2026-11-10: the A2 filter machines' pass
         out.append((dsp.A2F_SW, dsp.A2F_SW + len(obj["a2f"]) // 2, "a2f.asm"))
     if "ampsw" in obj:                           # 2026-11-20: AMP ON/OFF's two hooks (dnfw.waverider.ampsw)

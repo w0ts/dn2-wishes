@@ -36,7 +36,7 @@ _Static_assert(PERFORM_AT + RP_PERFORM_N <= CHECK_AT, "both fit the header's sec
 #ifdef WR_SEC_RECALL                    /* stock's block read fills it by DMA: outside the C chunk (pages.py DMA_SEC) */
 static u8 *const sec = (u8 *)WR_SEC_RECALL;
 #else
-static u8 sec[512] __attribute__((section(".data"), aligned(16)));
+static u8 sec[512] __attribute__((aligned(16)));
 #endif
 #define W(k) (((u32 *)sec)[k])
 

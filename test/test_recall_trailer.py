@@ -131,7 +131,7 @@ RECORDS = [T.Record(1, 1, a_record(1)), T.Record(2, 1, a_record(2, 60)),
 SAMPLES = [T.Sample(0, (0x84001000, 1200, 0x3F800000, 1), 0x1234, 0xABCDEF01, "KICK", "Kick long name"),
            T.Sample(130, (0x84100000, 900, 0x3F800000, 1 | 2 << 8 | 1 << 16), 7, 0, "REC", "", 3, ((0, 450, 0), (450, 900, 1)))]
 PARTS = {T.INSERTS: bytes(range(256)), T.SEND2: bytes(range(16)), T.TUNING: bytes(196), T.PERFORM: bytes(201),
-         T.FOLDERS: b"DRUMS".ljust(32, b"\0"), T.SAMPLES: T.write_samples(SAMPLES)}
+         T.FOLDERS: b"DRUMS".ljust(32, b"\0"), T.SAMPLES: T.write_samples(SAMPLES), T.CMP3: bytes(range(T.CMP3_BYTES))}
 UNKNOWN = T.Section(7, b"another firmware's bytes", T.MUST)
 
 

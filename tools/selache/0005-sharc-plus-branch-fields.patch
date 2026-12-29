@@ -1,0 +1,411 @@
+diff --git a/selas/src/asmparse.rs b/selas/src/asmparse.rs
+index ac24d427a..2b13b1f4d 100644
+--- a/selas/src/asmparse.rs
++++ b/selas/src/asmparse.rs
+@@ -1084,9 +1084,27 @@ fn parse_branch(text: &str, line: u32) -> Result<(Instruction, Option<String>)>
+                     (p1, p0)
+                 };
+                 if let (Some(m_code), Some(i_code)) = (ureg_code(m_str), ureg_code(i_str)) {
+-                    // Check for (DB) after the closing paren
+-                    let after = rest[close + 1..].trim();
+-                    let delayed = after.starts_with("(DB)");
++                    // the PM DAG only: I8-I15, M8-M15 (PMI / PMM are 3 bits)
++                    if (i_code & 0xF) < 8 || (m_code & 0xF) < 8 {
++                        return Err(Error::Parse {
++                            line,
++                            msg: format!("indirect JUMP/CALL needs I8-I15 and M8-M15: `{inner}`"),
++                        });
++                    }
++                    // Only (DB) may follow the closing paren: (LA), (CI), (DB, LA) and a compute after a
++                    // comma were dropped in silence before (the word then ran as another instruction), so
++                    // they are refused until they are encoded
++                    let after = rest[close + 1..].trim().trim_end_matches(';').trim();
++                    let delayed = match after.replace(' ', "").as_str() {
++                        "" => false,
++                        "(DB)" => true,
++                        _ => {
++                            return Err(Error::Parse {
++                                line,
++                                msg: format!("indirect JUMP/CALL: only (DB) is encoded, not `{after}`"),
++                            })
++                        }
++                    };
+                     return Ok((
+                         Instruction::IndirectBranch {
+                             call,
+@@ -1103,7 +1121,14 @@ fn parse_branch(text: &str, line: u32) -> Result<(Instruction, Option<String>)>
+         }
+     }
+ 
+-    // PC-relative or absolute — check for (DB) suffix
++    // PC-relative or absolute — check for (DB) suffix; (LA) and (CI) are not encoded: refused, never dropped
++    let flat = rest.replace(' ', "");
++    if flat.contains("(LA") || flat.contains(",LA)") || flat.contains("(CI") || flat.contains(",CI)") {
++        return Err(Error::Parse {
++            line,
++            msg: format!("JUMP/CALL: (LA) and (CI) are not encoded: `{text}`"),
++        });
++    }
+     let delayed = rest.contains("(DB)");
+     let target_text = rest.replace("(DB)", "").trim().to_string();
+     let (target, label_ref) = parse_branch_target(&target_text, line)?;
+diff --git a/selas/src/assemble.rs b/selas/src/assemble.rs
+index 0681ec0bf..6b050029d 100644
+--- a/selas/src/assemble.rs
++++ b/selas/src/assemble.rs
+@@ -1861,6 +1861,112 @@ mod tests {
+         );
+     }
+ 
++    /// One instruction assembled alone -> its bytes in seg_pmco (VISA parcels, big-endian)
++    fn one_instruction(line: &str, nocompress: bool) -> Result<Vec<u8>> {
++        let mode = if nocompress { ".NOCOMPRESS;\n" } else { "" };
++        let src = format!(".SECTION/PM seg_pmco;\n{mode}{line}\n.ENDSEG;\n");
++        let data = assemble_source(&src, true)?;
++        let hdr = selelf::elf::parse_header(&data).unwrap();
++        let shdr = find_section_by_name(&data, &hdr, "seg_pmco").expect("seg_pmco");
++        Ok(data[shdr.sh_offset as usize..(shdr.sh_offset + shdr.sh_size) as usize].to_vec())
++    }
++
++    fn word_of(bytes: &[u8]) -> u64 {
++        bytes.iter().fold(0u64, |w, b| (w << 8) | *b as u64)
++    }
++
++    /// The SHARC+ PRM's branch layouts (Core Programming Reference rev 1.5, the 48-bit figures; the classic PGR
++    /// rev 2.4 pp. 455-459 has the same bits), written field by field, independent of selinstr's encoder
++    fn prm_type8a(rel: bool, b: u64, cond: u64, j: u64, addr: u64) -> u64 {
++        // Type 8a: 000 0011 R(0 abs, 1 rel) 40, B 39, A 38, COND 37:33, J 26, CI 24, ADDR 23:0
++        ((0x06 | rel as u64) << 40) | (b << 39) | (cond << 33) | (j << 26) | (addr & 0xFF_FFFF)
++    }
++    fn prm_type9a(b: u64, cond: u64, pmi: u64, pmm: u64, j: u64) -> u64 {
++        // Type 9a: 000 01000, B 39, A 38, COND 37:33, PMI 32:30, PMM 29:27, J 26, E 25, CI 24, COMPUTE 22:0
++        (0x08 << 40) | (b << 39) | (cond << 33) | ((pmi - 8) << 30) | ((pmm - 8) << 27) | (j << 26)
++    }
++    fn prm_type11a(x: u64, cond: u64, j: u64, lr: u64) -> u64 {
++        // Type 11a: 000 0101 X 40 (0 RTS, 1 RTI), COND 37:33, J 26, E 25, LR 24, COMPUTE 22:0
++        (0x0A << 40) | (x << 40) | (cond << 33) | (j << 26) | (lr << 24)
++    }
++
++    /// Every JUMP/CALL form selas writes, field by field against the manual: direct (Type 8a, absolute and
++    /// PC-relative), indirect through (Mm, Ii) (Type 9a 48-bit, Type 9b 32-bit), RTS/RTI (Type 11a, 11c), with
++    /// and without (DB) and a condition. Until patch 0005 the 48-bit `JUMP (M14, I12);` read as
++    /// `JUMP (M14, I8) (DB)` (PMI written at 26:24) and the 32-bit `CALL (Mm, Ii)` as `JUMP (Mm, Ii) (LA)`.
++    #[test]
++    fn test_every_branch_form_matches_the_manual() {
++        const T: u64 = 31; // the TRUE condition
++        const EQ: u64 = 0;
++        const NE: u64 = 16;
++        let w48: &[(&str, u64)] = &[
++            ("JUMP 0x123456;", prm_type8a(false, 0, T, 0, 0x123456)),
++            ("JUMP 0x123456 (DB);", prm_type8a(false, 0, T, 1, 0x123456)),
++            ("CALL 0x123456;", prm_type8a(false, 1, T, 0, 0x123456)),
++            ("CALL 0x123456 (DB);", prm_type8a(false, 1, T, 1, 0x123456)),
++            ("IF EQ JUMP 0x10;", prm_type8a(false, 0, EQ, 0, 0x10)),
++            ("IF NE CALL 0x10 (DB);", prm_type8a(false, 1, NE, 1, 0x10)),
++            ("JUMP (PC, 0x10);", prm_type8a(true, 0, T, 0, 0x10)),
++            ("CALL (PC, -0x4) (DB);", prm_type8a(true, 1, T, 1, (-4i64) as u64)),
++            ("JUMP (M14, I12);", prm_type9a(0, T, 12, 14, 0)),
++            ("JUMP (M14, I12) (DB);", prm_type9a(0, T, 12, 14, 1)),
++            ("CALL (M14, I12);", prm_type9a(1, T, 12, 14, 0)),
++            ("CALL (M14, I12) (DB);", prm_type9a(1, T, 12, 14, 1)),
++            ("JUMP (M14, I13);", prm_type9a(0, T, 13, 14, 0)),
++            ("JUMP (M8, I8);", prm_type9a(0, T, 8, 8, 0)),
++            ("CALL (M9, I10);", prm_type9a(1, T, 10, 9, 0)),
++            ("JUMP (M15, I15) (DB);", prm_type9a(0, T, 15, 15, 1)),
++            ("JUMP (I12, M14);", prm_type9a(0, T, 12, 14, 0)),
++            ("IF EQ JUMP (M14, I12);", prm_type9a(0, EQ, 12, 14, 0)),
++            ("IF NE CALL (M13, I11) (DB);", prm_type9a(1, NE, 11, 13, 1)),
++            ("RTS;", prm_type11a(0, T, 0, 0)),
++            ("RTI;", prm_type11a(1, T, 0, 0)),
++            ("RTI (DB);", prm_type11a(1, T, 1, 0)),
++            ("RTS (LR);", prm_type11a(0, T, 0, 1)),
++            ("IF EQ RTS;", prm_type11a(0, EQ, 0, 0)),
++        ];
++        // the ADI words of stock code: `JUMP (M14, I12);` 0x083F30000000 (Digitone II 1.12's 32-bit form is its
++        // high half), `JUMP (M14, I12) (DB);` 0x083F34000000
++        assert_eq!(prm_type9a(0, T, 12, 14, 0), 0x083F_3000_0000);
++        assert_eq!(prm_type9a(0, T, 12, 14, 1), 0x083F_3400_0000);
++        for &(line, want) in w48 {
++            let got = one_instruction(line, true).unwrap_or_else(|e| panic!("{line}: {e:?}"));
++            assert_eq!(got.len(), 6, "{line}: {} bytes", got.len());
++            assert_eq!(word_of(&got), want, "{line}: {:012X} != the manual's {want:012X}", word_of(&got));
++        }
++        // compressed: Type 9b is bits 47:16 of the 48-bit word with 0111111 at 22:16 (I12-I15 only);
++        // Type 11c (16 bits) is 000 01010 1 J COND LR
++        let w_short: &[(&str, u64)] = &[
++            ("JUMP (M14, I12);", (prm_type9a(0, T, 12, 14, 0) >> 16) | 0x3F),
++            ("JUMP (M14, I12) (DB);", (prm_type9a(0, T, 12, 14, 1) >> 16) | 0x3F),
++            ("CALL (M14, I12);", (prm_type9a(1, T, 12, 14, 0) >> 16) | 0x3F),
++            ("CALL (M8, I15) (DB);", (prm_type9a(1, T, 15, 8, 1) >> 16) | 0x3F),
++            ("IF EQ JUMP (M14, I13);", (prm_type9a(0, EQ, 13, 14, 0) >> 16) | 0x3F),
++            ("RTS (DB);", 0x0A80 | (1 << 6) | (T << 1)),
++        ];
++        assert_eq!(w_short[0].1, 0x083F_303F);
++        for &(line, want) in w_short {
++            let got = one_instruction(line, false).unwrap_or_else(|e| panic!("{line}: {e:?}"));
++            assert_eq!(word_of(&got), want, "{line}: {:X} != the manual's {want:X}", word_of(&got));
++        }
++        // no 32-bit form below I12: the 48-bit word, right
++        let got = one_instruction("JUMP (M14, I8);", false).unwrap();
++        assert_eq!(word_of(&got), prm_type9a(0, T, 8, 14, 0));
++        // what is not encoded is refused, never dropped
++        for line in [
++            "JUMP (M14, I12) (LA);",
++            "JUMP (M14, I12) (CI);",
++            "JUMP (M14, I12) (DB, LA);",
++            "JUMP (M14, I12), R0 = R1 + R2;",
++            "JUMP (M6, I4);",
++            "JUMP 0x10 (LA);",
++            "CALL 0x10 (DB, CI);",
++        ] {
++            assert!(one_instruction(line, true).is_err(), "accepted: {line}");
++            assert!(one_instruction(line, false).is_err(), "accepted (compressed): {line}");
++        }
++    }
++
+     /// A (SW)/(SWSE) load has only the 32-bit Type 3b form: it stays 32-bit in .NOCOMPRESS and in a DO loop
+     /// body, where stock's own code has it (Digitone II 1.12: 14 of its 180 DO loops), but never among the
+     /// body's last two instructions, which are 48-bit in every one of stock's loops
+diff --git a/selinstr/src/disasm.rs b/selinstr/src/disasm.rs
+index 71d3029ba..258fd0a6a 100644
+--- a/selinstr/src/disasm.rs
++++ b/selinstr/src/disasm.rs
+@@ -1224,11 +1224,14 @@ fn decode_type8b(word: u64) -> String {
+ // ---------------------------------------------------------------------------
+ 
+ fn decode_type9a(word: u64) -> String {
++    // SHARC+ PRM Type 9a: B 39, A 38, COND 37:33, PMI 32:30, PMM 29:27, J (DB) 26, E 25, CI 24
+     let j = bit(word, 39); // 0=JUMP, 1=CALL
++    let la = bit(word, 38);
+     let cond = bits(word, 37, 33);
+-    let db = bit(word, 32);
++    let pmi = bits(word, 32, 30);
+     let pmm = bits(word, 29, 27);
+-    let pmi = bits(word, 26, 24);
++    let db = bit(word, 26);
++    let ci = bit(word, 24);
+     let compute = bits(word, 22, 0);
+ 
+     let op = if j { "CALL" } else { "JUMP" };
+@@ -1240,6 +1243,12 @@ fn decode_type9a(word: u64) -> String {
+     if db {
+         out.push_str(" (DB)");
+     }
++    if la {
++        out.push_str(" (LA)");
++    }
++    if ci {
++        out.push_str(" (CI)");
++    }
+     append_compute(&mut out, compute);
+     out
+ }
+@@ -1386,10 +1395,10 @@ fn decode_type10b(word: u64) -> String {
+ // ---------------------------------------------------------------------------
+ 
+ fn decode_type11a(word: u64) -> String {
+-    let x = bit(word, 39); // 0=RTS, 1=RTI
++    let x = bit(word, 40); // 0=RTS (0x0A), 1=RTI (0x0B): SHARC+ PRM Type 11a
+     let cond = bits(word, 37, 33);
+     let db = bit(word, 26);
+-    let lr = bit(word, 25);
++    let lr = bit(word, 24);
+     let compute = bits(word, 22, 0);
+ 
+     let op = if x { "RTI" } else { "RTS" };
+@@ -1413,10 +1422,10 @@ fn decode_type11a(word: u64) -> String {
+ // ---------------------------------------------------------------------------
+ 
+ fn decode_type11b(word: u64) -> String {
+-    let x = bit(word, 39);
++    let x = bit(word, 40); // SHARC+ PRM Type 11a: X 40, J 26, E 25, LR 24
+     let cond = bits(word, 37, 33);
+     let db = bit(word, 26);
+-    let lr = bit(word, 25);
++    let lr = bit(word, 24);
+     let compute = bits(word, 22, 0);
+ 
+     let op = if x { "RTI" } else { "RTS" };
+@@ -1967,8 +1976,8 @@ mod tests {
+ 
+     #[test]
+     fn test_rti() {
+-        // Type 11a: 000_01010, J=1 (RTI), COND=31
+-        let word: u64 = (0x0Au64 << 40) | (1u64 << 39) | (31u64 << 33);
++        // Type 11a: 000_0101 X=1 (RTI, SHARC+ PRM bit 40), COND=31
++        let word: u64 = (0x0Bu64 << 40) | (31u64 << 33);
+         assert_eq!(dis(word), "RTI");
+     }
+ 
+@@ -2069,9 +2078,9 @@ mod tests {
+ 
+     #[test]
+     fn test_indirect_call_type9a() {
+-        // CALL (M9, I10) — pmm=1(M9) at bits[29:27], pmi=2(I10) at bits[26:24]
++        // CALL (M9, I10) — pmm=1(M9) at bits[29:27], pmi=2(I10) at bits[32:30] (SHARC+ PRM Type 9a)
+         let word: u64 =
+-            (0x08u64 << 40) | (1u64 << 39) | (31u64 << 33) | (1u64 << 27) | (2u64 << 24);
++            (0x08u64 << 40) | (1u64 << 39) | (31u64 << 33) | (2u64 << 30) | (1u64 << 27);
+         assert_eq!(dis(word), "CALL (M9,I10)");
+     }
+ 
+diff --git a/selinstr/src/encode.rs b/selinstr/src/encode.rs
+index e5117df66..6d84fed82 100644
+--- a/selinstr/src/encode.rs
++++ b/selinstr/src/encode.rs
+@@ -680,8 +680,8 @@ pub fn encode_word(instr: &Instruction) -> Result<u64, EncodeError> {
+             pm_i,
+             pm_m,
+             delayed,
+-            ..
+-        } => encode_type9a(call, cond, pm_i, pm_m, delayed),
++            ref compute,
++        } => encode_type9a(call, cond, pm_i, pm_m, delayed, compute),
+         Instruction::EmuIdle => Ok((1u64 << 39) | (1u64 << 38)),
+         Instruction::Sync => Ok(1u64 << 38),
+         Instruction::BitOp { op, sreg, data } => {
+@@ -1273,10 +1273,10 @@ fn encode_type17(ureg: u16, value: u32) -> Result<u64, EncodeError> {
+ }
+ 
+ // ---------------------------------------------------------------------------
+-// Type 11a: RTS / RTI
+-// bits[47:40] = 000_01010 = 0x0A
+-// bit[39] = J: 0=RTS, 1=RTI
++// Type 11a: RTS / RTI (SHARC+ PRM Type 11a; the classic PGR p. 459)
++// bits[47:41] = 000_0101, bit[40] = X: 0=RTS (0x0A), 1=RTI (0x0B)
+ // bits[37:33] = cond (31 = unconditional)
++// bit[26] = J (DB), bit[25] = E (ELSE compute: not emitted), bit[24] = LR
+ // bits[22:0] = compute
+ // ---------------------------------------------------------------------------
+ 
+@@ -1292,10 +1292,10 @@ fn encode_type11a(
+     let j = if delayed { 1u64 } else { 0u64 };
+     let lr_bit = if lr { 1u64 } else { 0u64 };
+     let word = (0x0Au64 << 40)
+-        | (x << 39)
++        | (x << 40)
+         | ((cond as u64 & 0x1F) << 33)
+         | (j << 26)
+-        | (lr_bit << 25)
++        | (lr_bit << 24)
+         | (comp as u64);
+     Ok(word)
+ }
+@@ -1354,12 +1354,17 @@ fn encode_branch(
+ }
+ 
+ // ---------------------------------------------------------------------------
+-// Type 9a: Indirect Jump|Call through PM register pair
++// Type 9a: Indirect Jump|Call through PM register pair (SHARC+ PRM Type 9a,
++// the classic PGR p. 456: the same fields)
+ // bits[47:40] = 000_01000
+-// bit[39] = J (0=JUMP, 1=CALL)
+-// bits[38:34] = condition
+-// bits[33:31] = PM I-register (I8-I15 -> 0-7)
+-// bits[30:28] = PM M-register (M8-M15 -> 0-7)
++// bit[39] = B (0=JUMP, 1=CALL)
++// bit[38] = A (loop abort, (LA): not emitted)
++// bits[37:33] = condition
++// bits[32:30] = PMI (I8-I15 -> 0-7)
++// bits[29:27] = PMM (M8-M15 -> 0-7)
++// bit[26] = J (1 = delayed, (DB))
++// bit[25] = E (ELSE compute: not emitted)
++// bit[24] = CI (not emitted)
+ // bits[22:0] = compute (0 for no compute)
+ // ---------------------------------------------------------------------------
+ 
+@@ -1369,13 +1374,20 @@ fn encode_type9a(
+     pm_i: u8,
+     pm_m: u8,
+     delayed: bool,
++    compute: &Option<ComputeOp>,
+ ) -> Result<u64, EncodeError> {
+-    let j = if call { 1u64 } else { 0u64 };
+-    let db = if delayed { 1u64 } else { 0u64 };
++    if !(8..=15).contains(&pm_i) || !(8..=15).contains(&pm_m) {
++        return Err(EncodeError {
++            msg: format!("indirect branch needs I8-I15 and M8-M15, got I{pm_i}, M{pm_m}"),
++        });
++    }
++    let comp = encode_compute_opt(compute)? as u64;
++    let b = if call { 1u64 } else { 0u64 };
++    let j = if delayed { 1u64 } else { 0u64 };
+     let cond_bits = (cond as u64 & 0x1F) << 33;
+-    let pmi_bits = ((pm_i & 0x07) as u64) << 24;
+-    let pmm_bits = ((pm_m & 0x07) as u64) << 27;
+-    let word = (0x08u64 << 40) | (j << 39) | cond_bits | (db << 32) | pmi_bits | pmm_bits;
++    let pmi_bits = ((pm_i - 8) as u64) << 30;
++    let pmm_bits = ((pm_m - 8) as u64) << 27;
++    let word = (0x08u64 << 40) | (b << 39) | cond_bits | pmi_bits | pmm_bits | (j << 26) | comp;
+     Ok(word)
+ }
+ 
+diff --git a/selinstr/src/visa.rs b/selinstr/src/visa.rs
+index 300b94fa0..db46ae465 100644
+--- a/selinstr/src/visa.rs
++++ b/selinstr/src/visa.rs
+@@ -733,15 +733,19 @@ fn decode_32_type7b(p1: u16, p2: u16) -> String {
+ ///   - `p2[15:14]` = pmi offset (I register = I(12+offset))
+ ///   - `p2[10]`    = DB (delayed branch) flag
+ fn decode_32_type9b(p1: u16, p2: u16) -> String {
+-    let j = (p1 >> 6) & 1;
++    // SHARC+ PRM Type 9b = bits 47:16 of Type 9a: p1[7] B, p1[6] A (LA), p1[5:1] COND, p1[0] PMI[2],
++    // p2[15:14] PMI[1:0], p2[13:11] PMM, p2[10] J (DB), p2[8] CI
++    let j = (p1 >> 7) & 1;
++    let la = (p1 >> 6) & 1;
+     let cond = (p1 >> 1) & 0x1F;
+-    let pmi_off = (p2 >> 14) & 3;
++    let pmi = ((p1 & 1) << 2) | ((p2 >> 14) & 3);
+     let pmm = (p2 >> 11) & 7;
+     let db = (p2 >> 10) & 1;
++    let ci = (p2 >> 8) & 1;
+ 
+     let op = if j == 1 { "call" } else { "jump" };
+     let m_reg = format!("m{}", 8 + pmm);
+-    let i_reg = format!("i{}", 12 + pmi_off);
++    let i_reg = format!("i{}", 8 + pmi);
+ 
+     let mut out = String::new();
+     if cond != 31 {
+@@ -754,6 +758,12 @@ fn decode_32_type9b(p1: u16, p2: u16) -> String {
+     if db == 1 {
+         out.push_str(" (db)");
+     }
++    if la == 1 {
++        out.push_str(" (la)");
++    }
++    if ci == 1 {
++        out.push_str(" (ci)");
++    }
+     out
+ }
+ 
+diff --git a/selinstr/src/visa_encode.rs b/selinstr/src/visa_encode.rs
+index 81ac9dea1..8b75cdb2f 100644
+--- a/selinstr/src/visa_encode.rs
++++ b/selinstr/src/visa_encode.rs
+@@ -364,10 +364,11 @@ fn try_32bit(instr: &Instruction) -> Option<u32> {
+ /// Type 9a: 32-bit VISA indirect jump/call through a PM DAG register pair.
+ ///
+ /// Layout:
+-///   p1[15:13]=000, p1[12:8]=01000 (Type 9a), p1[7]=0 (32-bit flag),
+-///   p1[6]=J, p1[5:1]=cond, p1[0]=1 (reserved-set)
+-///   p2[15:14]=pmi_off (I12-I15 → 0-3), p2[13:11]=pmm (M8-M15 → 0-7),
+-///   p2[10]=db, p2[5:0]=0x3f (W32 marker)
++///   (SHARC+ PRM Type 9b, the classic PGR p. 457: bits 47:16 of the 48-bit layout)
++///   p1[15:13]=000, p1[12:8]=01000 (Type 9), p1[7]=B (0=JUMP, 1=CALL),
++///   p1[6]=A (loop abort: never set here), p1[5:1]=cond, p1[0]=PMI[2] (1: I12-I15)
++///   p2[15:14]=PMI[1:0] (I12-I15 → 0-3), p2[13:11]=pmm (M8-M15 → 0-7),
++///   p2[10]=J (db), p2[8]=CI (never set here), p2[6:0]=0111111 (the 32-bit marker)
+ ///
+ /// Only reachable for I12-I15; other PM I-registers fall through to 48-bit.
+ /// `pm_i` and `pm_m` arrive as the full register index (0-15) from the
+@@ -380,7 +381,7 @@ fn try_type9a_32bit(call: bool, cond: u8, pm_i: u8, pm_m: u8, delayed: bool) ->
+     let pmm_off = pm_m - 8;
+     let j = if call { 1u16 } else { 0 };
+     let db = if delayed { 1u16 } else { 0 };
+-    let p1 = (0b01000u16 << 8) | (j << 6) | ((cond as u16 & 0x1F) << 1) | 1;
++    let p1 = (0b01000u16 << 8) | (j << 7) | ((cond as u16 & 0x1F) << 1) | 1;
+     let p2 = ((pmi_off as u16 & 3) << 14) | ((pmm_off as u16 & 7) << 11) | (db << 10) | 0x3f;
+     Some((p1 as u32) << 16 | p2 as u32)
+ }

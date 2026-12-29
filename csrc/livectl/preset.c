@@ -24,7 +24,7 @@
  * The PRESET view's own YES lambda 0x400b05a4 is NOT this path: it copies the track's sound out (a save), measured by reading it. */
 #include "../devtest/devtest.h"
 
-#define D __attribute__((section(".data")))
+#define D
 #define NOJT __attribute__((optimize("no-jump-tables")))
 
 #define FRAMES (*(volatile u32 *)0x4058F8D4u)               /* 1,500 a second */

@@ -637,8 +637,8 @@ def test_seventeen_types_in_every_table():
         ("DLY", "DPTH", "RATE", "FDBK", "", ""), (127, 127, 45, 64, 0, 0), 0x0F, (1, 0))
     assert (t.labels, t.defaults, t.route_mask, t.swap_mix_always) == (
         ("FILT", "RESO", "", "", "", ""), (64, 36, 0, 0, 0, 0), 0x03, True)
-    fxs = (ROOT / "csrc" / "fxswap" / "fxs.c").read_text()
-    assert re.search(r"#define TYPES +17 ", fxs)
+    fxs = (ROOT / "csrc" / "fxswap" / "fxs_core.h").read_text()   # (2.2.0, POOL22: fxs.c's resident half)
+    assert re.search(r"#define FXS_TYPES +17 ", fxs)
 
 
 def test_the_new_types_load_send_and_save(exe):

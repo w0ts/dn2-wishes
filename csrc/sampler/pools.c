@@ -38,7 +38,7 @@ typedef unsigned char u8;
 #include "banks.h"                              /* v0.65: global slots, the banks */
 #include "frame.h"
 #include "../recall/stage.h"                    /* (2026-12-18) a recalled project's list */
-#define D_ __attribute__((section(".data")))
+#define D_
 
 #if !defined(SMP_MIRROR) || !defined(POOL_BYTES) || !defined(META_PTR) || !defined(SLICE_AREA)
 #error "the sampler's constants are passed by the build (dnfw.waverider.cpage)"
@@ -1089,7 +1089,7 @@ static int write_owner(void)
 }
 
 /* from link.c when it has written the image's directory (an edit, a recording kept) */
-volatile u32 smp_pl_edits __attribute__((section(".data"))) = 0;        /* each of them (csrc/recall/host.c) */
+volatile u32 smp_pl_edits = 0;        /* each of them (csrc/recall/host.c) */
 
 void smp_pl_changed(void)
 {

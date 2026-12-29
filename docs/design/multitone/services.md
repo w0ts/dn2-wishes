@@ -5,7 +5,7 @@ cost Wishes about 1.6 KB of its 2 MiB USB image. The User: "Can we call multiton
 better". Stage 1 keeps the code resident; a guest carries 8-byte forwarders.
 
 **Where.** A third CODE chunk of stage 1's image at `MT_SV_AT` 0x47EF0000, the top 64 KiB of the window's container
-part. `mt.h MT_WIN_END` is lowered to it, so `MT1_CONT_MAX` is 3 MiB - 64 KiB (nothing staged is near it: Wishes'
+part. `mt.h MT_WIN_END` is lowered to it, so `MT1_CONT_MAX` is 3 MiB - 64 KiB (2 MiB - 64 KiB since stage 1 1.3.0, MT1_IMG_MAX 5 MiB; nothing staged is near it: Wishes'
 ranges 703,417 B, RIFT's 820,863 B, stock's 754,718 B). The platform loader copies it at every boot, before the
 kernel's chunk (`dnfw.mods.multitone.apply` joins [services, kernel, debug channel]): the kernel's `mt_init` may chain
 a guest from the loader's call (nobs2 B2). Measured: no guest writes the window (Wishes boot + engine, RIFT boot).
@@ -75,9 +75,9 @@ the record (the ColdFire check scans from there; `gen_multitone_code.py SV_FRONT
 | 0 | magic `MTLM` 0x4D544C4D | |
 | 1 | version, major << 16 \| minor | 0x00010000 (1.0) |
 | 2 | size, the record's bytes | 64 |
-| 3 | `img_max`: the unpacked MAIN OS of a v2 slot (`s1.h MT1_IMG_MAX`) | 0x400000 |
-| 4 | `v2_room`: the v2 ranges' staged bytes, each padded to 4 (`MT1_V2_ROOM`) | 0x2EFE00 |
-| 5 | `v1_room`: a v1 container's bytes (`MT1_CONT_MAX - 512`) | 0x2EFE00 |
+| 3 | `img_max`: the unpacked MAIN OS of a v2 slot (`s1.h MT1_IMG_MAX`) | 0x500000 (stage 1 1.3.0; 0x400000 in 1.1..1.2.x) |
+| 4 | `v2_room`: the v2 ranges' staged bytes, each padded to 4 (`MT1_V2_ROOM`) | 0x1EFE00 (1.3.0; 0x2EFE00 before) |
+| 5 | `v1_room`: a v1 container's bytes (`MT1_CONT_MAX - 512`) | 0x1EFE00 (1.3.0; 0x2EFE00 before) |
 | 6..14 | spare, 0: a later minor gives them a meaning (e.g. the slot span a guest may use) | 0 |
 | 15 | check: ~ (XOR of words 0..14) | |
 

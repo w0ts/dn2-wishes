@@ -40,7 +40,7 @@ typedef unsigned short u16;
 typedef short s16;
 typedef unsigned char u8;
 
-#define D __attribute__((section(".data")))
+#define D
 
 #define FRAMES (*(volatile u32 *)0x4058F8D4u)           /* frames since boot, 1,500 a second */
 #define CTL_FRAME ((volatile u16 *)0x80005E60u)
@@ -777,13 +777,13 @@ typedef void (*copy_fn)(void *, const void *, u32);
  * first try: a FLEX voice's take loops on silently after its release, so they never end. */
 #define FRAME_NOTE_ON 17u                       /* u16 index: byte 34 */
 #define FRAME_NOTE_OFF 18u                      /* u16 index: byte 36 */
-static u32 ms_gate __attribute__((section(".data"))) = 0;      /* voices whose note is on */
-static u32 ms_play_at[16] __attribute__((section(".data"))) = {0};
+static u32 ms_gate = 0;      /* voices whose note is on */
+static u32 ms_play_at[16] = {0};
 #define MS_HOLD 300u                            /* frames: about 0.2 s */
-u32 ms_playing_mask __attribute__((section(".data"))) = 0;   /* (the gate reads it) */
+u32 ms_playing_mask = 0;   /* (the gate reads it) */
 /* the gate's emu_coupled_mute: FLEX tracks taken as playing (0 on the unit: nothing writes
  * it); the playing itself is emu_coupled_flex --pool's, with a real take */
-u32 ms_play_force __attribute__((section(".data"))) = 0;
+u32 ms_play_force = 0;
 
 static int ms_track_plays(u32 t)
 {
@@ -825,6 +825,22 @@ static u32 ms_mask_now(void)
     return m;
 }
 
+/* the frame's last steps, out of ms_frame (whose pinned room in cpage.HOT is full; this one is resident, after the
+ * hot text): (2.2, THRU) a lamp's frame hook (dnfw.waverider.cflamp HOOK_FRAME), the THRU lamp's module
+ * (csrc/thru/th_frame.c) sends the source's LEVEL and sends down by MIX and layers the notes (no module: the stub,
+ * nothing changes); then the cue switch's crossfade */
+void ms_frame_end(void);
+__attribute__((noinline)) void ms_frame_end(void)
+{
+#if defined(CF_HOOK_FRAME)
+    typedef int (*ms_hook_fn)(int a, int b, int c, int d);
+    extern ms_hook_fn cf_hook[];
+    cf_hook[CF_HOOK_FRAME]((int)(unsigned long)CTL_FRAME, 0, 0, 0);
+#endif
+    extern void cue_fade(volatile u16 *f);
+    cue_fade(CTL_FRAME);                              /* v1.0.1: the cue switch's crossfade (csrc/cue/cue.c) */
+}
+
 void ms_frame(void *dst, const void *src, u32 n)
 {
     STOCK_COPY(dst, src, n);                          /* the stock call this replaces */
@@ -854,8 +870,7 @@ void ms_frame(void *dst, const void *src, u32 n)
         for (u32 s = 86; s <= 88; s++)
             f[FRAME_SLOT(v, s)] = (u16)((f[FRAME_SLOT(v, s)] * g) >> 8);
     }
-    extern void cue_fade(volatile u16 *f);
-    cue_fade(CTL_FRAME);                              /* v1.0.1: the cue switch's crossfade (csrc/cue/cue.c) */
+    ms_frame_end();
 }
 
 int rt_q_waiting(void)                          /* a QREC take not started yet */

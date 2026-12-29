@@ -18,8 +18,11 @@ from dnfw.waverider import pages
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CSRC = ROOT / "csrc"
 SIZES = {"u8": 1, "uint8_t": 1, "mt_u8": 1, "char": 1, "u16": 2, "uint16_t": 2, "u32": 4, "uint32_t": 4, "mt_u32": 4}
-DECL = re.compile(r"^\s*(?:static\s+)?(u8|u16|u32|uint8_t|uint16_t|uint32_t|mt_u8|mt_u32|char)\s+(\w+)\[(\d+)u?\]"
-                  r"[^;]*?(?:section\(\"\.data\"\)|\bD_?\b)", re.M)
+# (2026-12-27, cfcold) .data or BSS: both are inside the C chunk (its zero state is BSS now), and the RAM guard fails a
+# DMA write into either; a file-scope or static array, or one placed in .data / by a D macro inside a function
+DECL = re.compile(r"^(\s*)(static\s+)?(u8|u16|u32|uint8_t|uint16_t|uint32_t|mt_u8|mt_u32|char)\s+(\w+)\[(\d+)u?\]"
+                  r"([^;]*);", re.M)
+STATIC = re.compile(r"section\(\"\.data\"\)|\bD_?\b")
 READ = re.compile(r"(?:READ|_RD|\brd\w*|_rd|image_read|lib_rd|pl_rd|hl_record|mt_sp_cmd)\s*\(")
 PLACED = r"(?:WR_SEC|MT1_SEC)_"
 
@@ -67,9 +70,14 @@ def drive_buffers(sources=None) -> list[tuple[pathlib.Path, int, str]]:
         text = f.read_text(errors="replace")
         lines = text.splitlines()
         for m in DECL.finditer(text):
-            if int(m.group(3)) * SIZES[m.group(1)] < 512:
+            if m.group(1) and not m.group(2) and not STATIC.search(m.group(6)):   # a function's own array: its stack
                 continue
-            name = m.group(2)
+            at = text.count("\n", 0, m.start())
+            if next((ln.strip() for ln in reversed(lines[:at]) if ln.lstrip().startswith("#")), "") == GUEST_ELIF:
+                continue                                              # the kit's guest-only branch (never ours)
+            if int(m.group(5)) * SIZES[m.group(3)] < 512:
+                continue
+            name = m.group(4)
             if any(re.search(rf"\b{name}\b", ln) and READ.search(ln) and not ln.lstrip().startswith("#define")
                    for ln in lines):
                 out.append((f, text.count("\n", 0, m.start()), name))
@@ -132,7 +140,7 @@ def _unplaced(found) -> list[str]:
     return bad
 
 
-_DATA = "static u8 buf[512] __attribute__((section(\".data\"), aligned(16)));"
+_DATA = "static u8 buf[512] __attribute__((aligned(16)));"
 
 
 def test_placed_forms():

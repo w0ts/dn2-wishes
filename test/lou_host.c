@@ -447,7 +447,7 @@ static void serve(void)
             if (kind == LOU_UNLOAD) {
                 unloads = 1;
                 CHECK(!at, "UNLOAD with a place word %#x", at);
-                if (x < smp_lamps_units && w_t[x]) {   /* a lamp a track plays: sent home */
+                if (x < smp_lamps_units && lou_want[x]) {   /* a lamp a track plays: sent home */
                     CHECK(!d_tab && !lou_host_play && room0[x], "unit %u, wanted, asked to leave: live %d, plays %u", x, d_tab, lou_host_play);
                     n_home++;
                 }
@@ -456,7 +456,7 @@ static void serve(void)
                 later = 0;
                 for (u32 q = p + 1u; g < n_gen && q < g_parts[g]; q++)
                     later |= d_holds(g_unit[g][q]);
-                CHECK(!later || w_t[x], "UNLOAD of part %u while a later one is held", p);   /* (home: all in one request) */
+                CHECK(!later || lou_want[x], "UNLOAD of part %u while a later one is held", p);   /* (home: all in one request) */
                 if (s < LOU_SLOTS && d_unit[s] == x + 1u && !later && rnd(1000u) >= p_inuse)
                     d_unit[s] = 0, memset(d_ap[s], 0, sizeof d_ap[s]);
                 else if (s < LOU_SLOTS)
@@ -649,6 +649,7 @@ static void alone(void)
         else if (!all)                          /* not placed alone: refused (POOL FULL), never left waiting */
             CHECK(BIT(lou_full, g_unit[g][0]) && msgs > said, "genie %u: not placed alone and not refused", g);
         CHECK(lou_type_refused(g_type[g]) == !all, "genie %u: its page says %s", g, all ? "NOT LOADED, yet it is LIVE" : "nothing, yet it is refused");
+        CHECK(!lou_unit_noslot(g_unit[g][0]), "genie %u alone in an empty pool: refused for want of a slot", g);
         if (g_big[g]) {                         /* the cursor on its way: nothing said; gone on before it rested: never said */
             reset_all();
             said = msgs;
@@ -840,16 +841,159 @@ static int song(const char *path, int nocopy)
     return fails != 0;
 }
 
+/* (2026-12-29, the DN2: 31 slots LIVE, a 32nd genie silent) small genies fill every lamp slot: fifteen of two parts on
+ * T1..T15, one of a part only a sound lock plays; then a one-part genie on T16 finds no slot. Refused and said (POOL FULL,
+ * lou_unit_state 3), never left out in silence; with the lock gone (a slot free) it loads. Prints what it saw */
+static void tiny_unit(u32 u, u32 type, u32 part)
+{
+    smp_lamps_umach[u] = (LOU_MACH_ID + type) | part << LOU_PART_SHIFT;
+    smp_lamps_ucode[u] = 64u;
+    for (u32 j = 0; j < LD_AREA_MAX; j++)
+        smp_lamps_uarea[u][j] = 0, smp_lamps_ukey[u][j] = 0;
+}
+
+static int slots(void)
+{
+    u32 u = 0;
+    n_gen = 0;
+    for (u32 g = 0; g < 18u; g++) {             /* types 32..46 two parts; 47 (the lock's), 48 (T16's), 49 (T1's next) one */
+        u32 np = g < 15u ? 2u : 1u, type = 32u + g;
+        g_type[g] = type, g_parts[g] = np, g_big[g] = 0;
+        u8 *d = d3[g];
+        memset(d, 0, D3_HDR);
+        d[4] = 3u, d[5] = (u8)type, d[8] = 'G', d[9] = (u8)('0' + type / 10u), d[10] = (u8)('0' + type % 10u);
+        for (u32 p = 0; p < np; p++)
+            g_unit[g][p] = u, tiny_unit(u++, type, p);
+        n_gen++;
+    }
+    smp_lamps_units = u, n_d3 = n_gen;
+    smp_lamps_gen += 2u;
+    p_inuse = 0, p_dmaerr = 0;
+    reset_all();
+    run(64);
+    for (u32 t = 0; t < 15u; t++)
+        lou_host_type[t] = (signed char)g_type[t];
+    memset(h_lock, 0, sizeof h_lock), slk_gen++;
+    h_lock[g_type[15] >> 5] |= 1u << (g_type[15] & 31u);
+    run(2000);
+    u32 held = (u32)__builtin_popcount(lou_live & ~(1u << LOU_TAB_SLOT)), k = g_unit[16][0], said = msgs;
+    printf("full: %u slots LIVE of %u\n", held, LOU_LAMP_SLOTS);
+    CHECK(held == LOU_LAMP_SLOTS, "the fifteen and the lock's genie: %u slots LIVE, not every lamp slot", held);
+    lou_host_type[15] = (signed char)g_type[16];
+    run(2000);
+    printf("T16: held %d state %u full %d noslot %u page-refused %d said %u (%s) no-slot plans %u\n", d_holds(k),
+           lou_unit_state(k), BIT(lou_full, k) != 0, lou_unit_noslot(k), lou_type_refused((int)g_type[16]), msgs - said,
+           msg_last, lou_noslots);
+    CHECK(!d_holds(k) && lou_unit_state(k) == 3u && lou_type_refused((int)g_type[16]), "T16's genie: no slot, and not refused");
+    CHECK(lou_unit_noslot(k) && lou_noslots >= 1u, "T16's genie: refused, not for want of a slot");
+    for (u32 j = 0; j < smp_lamps_units; j++)
+        CHECK(j == k || !lou_unit_noslot(j), "unit %u: no slot, yet it is held", j);
+    CHECK(msgs > said && !strcmp(msg_last, "POOL FULL: G48"), "T16's genie: refused and not said by name (%s)", msg_last);
+    memset(h_lock, 0, sizeof h_lock), slk_gen++;    /* the control: the lock's genie goes, its slot is free */
+    run(4u * KEEP_MAX);
+    printf("lock gone: T16 held %d state %u full %d\n", d_holds(k), lou_unit_state(k), BIT(lou_full, k) != 0);
+    CHECK(d_holds(k) && lou_unit_state(k) == 2u && !lou_type_refused((int)g_type[16]), "a slot free: T16's genie still out");
+    u32 h = (u32)__builtin_popcount(lou_live & ~(1u << LOU_TAB_SLOT)), k2 = g_unit[17][0], said2 = msgs, plans = lou_noslots;
+    lou_host_type[0] = (signed char)g_type[17];    /* every slot held again: T1 from its two-part genie to a one-part one */
+    run(2000);
+    printf("T1 switched at %u slots: held %d state %u said %u (%s) no-slot plans %u\n", h, d_holds(k2), lou_unit_state(k2),
+           msgs - said2, msgs - said2 ? msg_last : "-", lou_noslots - plans);
+    CHECK(h == LOU_LAMP_SLOTS && d_holds(k2) && msgs == said2 && lou_noslots == plans,
+          "a genie in place of one leaving its slots: not placed, or POOL FULL said while it waited for them");
+    printf("checks %lu fails %lu\n", checks, fails);
+    return fails != 0;
+}
+
+/* (2026-12-29) a DN2 project on the real library: the units as song's, the 16 tracks' types, their first insert slots, then
+ * changes "TRACK TYPE" each followed by 2,000 UI passes. After the start and each change prints every wanted unit's state */
+static void project_state(const char *when)
+{
+    printf("%s: LIVE %#x, %u slots, said %u (%s)\n", when, lou_live, __builtin_popcount(lou_live & ~(1u << LOU_TAB_SLOT)), msgs,
+           msgs ? msg_last : "-");
+    for (u32 k = 0; k < units_n(); k++)
+        if (lou_want[k])
+            printf("  unit %u key %#x part %u track %u state %u full %d\n", k, u_key[k], u_part[k], lou_want[k],
+                   lou_unit_state(k), BIT(lou_full, k) != 0);
+}
+
+static int project(const char *path)
+{
+    FILE *f = fopen(path, "r");
+    u32 n = 0;
+    int type, ins, ok = f && fscanf(f, "%u", &n) == 1 && n <= LD_MAX_UNITS;
+    smp_lamps_units = n;
+    for (u32 k = 0; ok && k < n; k++) {
+        ok = fscanf(f, "%u %u", &smp_lamps_umach[k], &smp_lamps_ucode[k]) == 2;
+        for (u32 j = 0; ok && j < LD_AREA_MAX; j++)
+            ok = fscanf(f, "%u %hu", &smp_lamps_uarea[k][j], &smp_lamps_ukey[k][j]) == 2;
+    }
+    n_gen = 0;                                   /* (the DSP model's genies: the units of one genie word, by part) */
+    for (u32 k = 0; ok && k < n; k++) {
+        u32 w = smp_lamps_umach[k] & ~(0xFFu << LOU_PART_SHIFT), p = smp_lamps_umach[k] >> LOU_PART_SHIFT, g = 0;
+        while (g < n_gen && (smp_lamps_umach[g_unit[g][0]] & ~(0xFFu << LOU_PART_SHIFT)) != w)
+            g++;
+        if (g == n_gen)
+            g_type[n_gen] = w & 0x7Fu, g_parts[n_gen] = 0, g_big[n_gen++] = 0;
+        ok = p < LOU_PARTS_MAX;
+        if (ok) {
+            g_unit[g][p] = k;
+            g_parts[g] = p + 1u > g_parts[g] ? p + 1u : g_parts[g];
+        }
+    }
+    smp_lamps_gen += 2u;
+    reset_all();
+    run(64);
+    for (int t = 0; ok && t < 16; t++)
+        if ((ok = fscanf(f, "%d", &type) == 1))
+            lou_host_type[t] = (signed char)type;
+    for (int t = 0; ok && t < 16; t++)
+        if ((ok = fscanf(f, "%d", &ins) == 1))
+            ins_sel[t][0] = (u8)ins;
+    if (!ok)
+        return printf("the file does not read\n"), 2;
+    run(2000);
+    project_state("start");
+    while (fscanf(f, "%d %d", &ins, &type) == 2 && ins >= 0 && ins < 16) {
+        char when[32];
+        lou_host_type[ins] = (signed char)type;
+        run(2000);
+        snprintf(when, sizeof when, "T%d to %d", ins + 1, type);
+        project_state(when);
+    }
+    fclose(f);
+    return fails != 0;
+}
+
+extern u32 lou_pv_wants;
+
+/* (2026-12-28) every path test_lou_c asserts was met at least once: the meter's figure with a shared area, the preview,
+ * POOL FULL's name and its taking down, a sound lock, the tables' room, plan on change. A seed meets the rarest of them
+ * (ab, seed 7: a shared area in L2) at its own pace, so a run goes past its STEPS until each was met, 4 x STEPS at most */
+static int covered(void)
+{
+    return n_pct && n_pct_shared && lou_pv_wants && n_named && n_taken_down && n_locked && n_tab_out && n_tab_back
+        && n_home && n_stay && n_in_tab && n_last && n_tab_checked && n_skips;
+}
+
+static int more(unsigned long done, unsigned long steps)
+{
+    return done < steps || (!covered() && done < 4ul * steps);
+}
+
 int main(int argc, char **argv)
 {
     if (argc == 4 && !strcmp(argv[1], "song"))
         return song(argv[2], !strcmp(argv[3], "copy-failed"));
+    if (argc == 3 && !strcmp(argv[1], "project"))
+        return project(argv[2]);
+    if (argc == 2 && !strcmp(argv[1], "slots"))
+        return slots();
     unsigned seed = argc > 1 ? (unsigned)atoi(argv[1]) : 1u;
     unsigned long steps = argc > 2 ? strtoul(argv[2], 0, 10) : 300000ul, done = 0;
     srand(seed);
     u32 libs = 0;
     tab_cases();
-    while (done < steps) {
+    while (more(done, steps)) {
         make_library();
         if (!n_gen)
             continue;
@@ -857,7 +1001,7 @@ int main(int argc, char **argv)
         h_nocopy = !rnd(8u);                     /* (a boot whose copy of the tables failed) */
         reset_all();
         p_inuse = rnd(3u) ? 50u : 300u, p_dmaerr = rnd(3u) ? 0u : 20u;
-        for (u32 k = 0; k < 2000u && done < steps; k++, done++) {
+        for (u32 k = 0; k < 2000u && more(done, steps); k++, done++) {
             u32 nt = 1u + rnd(3u);
             for (u32 i = 0; i < nt; i++)
                 lou_host_type[rnd(16u)] = rnd(4u) ? (signed char)g_type[rnd(n_gen)] : (signed char)rnd(12u);
@@ -887,7 +1031,6 @@ int main(int argc, char **argv)
         CHECK(empty(), "library %u: the pool did not empty", libs);
         alone();
     }
-    extern u32 lou_pv_wants;
     printf("libraries %u switches %lu refused-over %lu preview-wants %u figures %lu shared %lu skips %lu skip-bad %lu named %lu taken-down %lu locked %lu tab-out %lu tab-back %lu home %lu stay %lu in-tab %lu last %lu tab-checked %lu checks %lu fails %lu\n",
            libs, done, n_over, (unsigned)lou_pv_wants, n_pct, n_pct_shared, n_skips, n_skip_bad, n_named, n_taken_down, n_locked,
            n_tab_out, n_tab_back, n_home, n_stay, n_in_tab, n_last, n_tab_checked,

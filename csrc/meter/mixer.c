@@ -34,7 +34,7 @@ typedef int s32;
 #ifdef MIX_HOST
 #define D
 #else
-#define D __attribute__((section(".data")))
+#define D
 #endif
 
 #ifndef MIX_HOST                                /* (test/test_mixmeter.py compiles this file for the host) */
@@ -97,6 +97,8 @@ void mix_lvl_in(const u16 *u)                   /* link.c: a levels packet's LV_
         if (u[k] > a[k])
             a[k] = u[k];
     mix_lvl_n++;
+    extern void fol_lvl_in(const u16 *u);
+    fol_lvl_in(u);                              /* (2.2.0) the envelope followers' levels (csrc/follow fol.c) */
 }
 
 void mix_clip_in(void)                          /* link.c: every period, the DSP's clip word */
@@ -638,7 +640,8 @@ void mix_poll(void *screen)
         shown_pg = pg;
         shown_at = f | 1u;
     }
-    mix_want = pg > 0;
+    extern volatile u32 fol_want;
+    mix_want = pg > 0 || fol_want;              /* (2.2.0) a follower with a source asks the levels too (csrc/follow) */
     if (pg < 0)
         return;
     if (((TICK - poll_tick) & 0xFFFu) < POLL_TICKS)

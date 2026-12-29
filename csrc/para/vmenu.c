@@ -30,17 +30,17 @@ typedef signed char s8;
 #define B_X1 73
 #define B_LABEL_Y 27
 
-u32 vm_seen __attribute__((section(".data"))) = 0;     /* VoiceMenuView drew in the last screen drawn (hooks.S) */
-static int acc __attribute__((section(".data"))) = 0;   /* detents toward the next step */
-static u32 acc_at __attribute__((section(".data"))) = 0;
-u32 vm_sets __attribute__((section(".data"))) = 0;      /* PARA values set (the emulator reads it) */
+u32 vm_seen = 0;     /* VoiceMenuView drew in the last screen drawn (hooks.S) */
+static int acc = 0;   /* detents toward the next step */
+static u32 acc_at = 0;
+u32 vm_sets = 0;      /* PARA values set (the emulator reads it) */
 /* what the emulator reads to see why a turn of B was or was not taken: the screens begun, VoiceMenuView's draws (hooks.S
  * counts them), the knob B items seen, and the last one's answer: 1 taken, 2 the menu not seen in the last screen, 3
  * not a PARA track */
-u32 vm_frames __attribute__((section(".data"))) = 0;
-u32 vm_hooks __attribute__((section(".data"))) = 0;
-u32 vm_bs __attribute__((section(".data"))) = 0;
-u32 vm_why __attribute__((section(".data"))) = 0;
+u32 vm_frames = 0;
+u32 vm_hooks = 0;
+u32 vm_bs = 0;
+u32 vm_why = 0;
 
 extern int smp_overlay_dirty;
 

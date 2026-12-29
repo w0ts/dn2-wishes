@@ -47,13 +47,16 @@ def descs() -> tuple[list[int], list[str], list[bytes]]:
 
 
 def chunk_reader(spec: dict):
-    """text_at(VA): the string at VA in the build's compiled C (its constants, never written)"""
-    c = spec["c_chunk"]
-    code = bytes.fromhex(c["code"])
+    """text_at(VA): the string at VA in the build's compiled C (its constants, never written), in either half of the
+    C link (2026-12-28, layer A: the resident c_chunk, the cold c_cold_chunk)"""
+    halves = [(c["load"], bytes.fromhex(c["code"])) for c in (spec.get(k) for k in ("c_chunk", "c_cold_chunk")) if c]
 
     def text_at(va: int) -> str:
-        o = va - c["load"]
-        return code[o:o + 16].split(b"\0")[0].decode("ascii", "replace") if 0 <= o < len(code) else f"? {va:#x}"
+        for load, code in halves:
+            o = va - load
+            if 0 <= o < len(code):
+                return code[o:o + 16].split(b"\0")[0].decode("ascii", "replace")
+        return f"? {va:#x}"
     return text_at
 
 

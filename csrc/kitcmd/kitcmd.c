@@ -36,7 +36,7 @@
  * 129 live names hashed). A host reads STATE, its pages, STATE again: the same serial = the pages are one directory. */
 #include "../wishes/wish.h"
 
-#define D __attribute__((section(".data")))
+#define D
 #define FRAMES      (*(volatile u32 *)0x4058F8D4u)          /* 1,500 a second */
 #define UI_TRACK    (*(volatile u8 *)0x42432A6Cu)
 

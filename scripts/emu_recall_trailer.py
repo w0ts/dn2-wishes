@@ -117,6 +117,7 @@ class Bench:
         from dnfw.mods import waverider as W
         from dnfw.waverider import pages
         self.wish_ram = pages.WISH_RAM
+        self.in_c = W.in_c_code                              # (2026-12-27, cfcold) a PC in either half of our C
         self.__dict__.update(cx)
         self.uc = self.m.uc
         self.syms = {**W.SPEC["c_text_symbols"], **self.syms}
@@ -154,7 +155,7 @@ class Bench:
 
     def on_ask(self, *_):                                    # operator new: is it our code that asks?
         back = self.words(self.uc.reg_read(self.A7), 1)[0]
-        self.ours = self.inside and self.layout["c_load"] <= back < self.layout["c_text_end"]
+        self.ours = self.inside and self.in_c(back, self.layout)       # (cfcold) either half of our C
 
     def on_new(self, *_):
         self.sizes.append(self.args(1)[0])
@@ -182,10 +183,10 @@ class Bench:
     @contextlib.contextmanager
     def watch(self, name):
         """our code's writes, from its C chunk's program counters, between NAME's entry and its return"""
-        lo, hi, writes = self.layout["c_load"], self.layout["c_text_end"], []
+        writes = []
 
         def on_write(u, access, address, size, value, user):
-            if lo <= u.reg_read(self.PC) < hi:
+            if self.in_c(u.reg_read(self.PC), self.layout):          # (cfcold) either half of our C
                 writes.append((address, size))
 
         def on_entry(*_):
@@ -326,7 +327,22 @@ def expected(b, image):
     folders = folders_of(b)
     if folders:
         parts[T.FOLDERS] = folders
+    parts[T.CMP3] = cmp3_of(ins)                 # (2.2.0) after the sample list (csrc/recall/ours.c): the tags rise
     return [T.kernel_section(stamp, records), T.parts_section(T.WISHES, parts)], lost
+
+
+C3_WORD, C3_WORDS, C3_MAGIC, C3_XOR = 78, 7, b"CMP3", 0x494E5331   # csrc/inserts/store.c W_C3, C3_WORDS, C3_MAGIC, CHECK_XOR
+
+
+def cmp3_of(ins: bytes) -> bytes:
+    """CMP3's record as the project's record sector holds it (csrc/inserts/store.c: 'CMP3', seven words, the check), what
+    LOAD made live and GET sends as part 7; a sector without it (or a bad check): the defaults, as LOAD sets them"""
+    from dnfw.cmp3 import design as D
+    at = 4 * C3_WORD
+    words = struct.unpack_from(f">{C3_WORDS}I", ins, at + 4)
+    check = sum((2 * k + 3) * w for k, w in enumerate(words)) & 0xFFFFFFFF ^ C3_XOR
+    good = ins[at:at + 4] == C3_MAGIC and struct.unpack_from(">I", ins, at + 4 + 4 * C3_WORDS)[0] == check
+    return ins[at + 4:at + 4 + 4 * C3_WORDS] if good else D.record_defaults()
 
 
 def samples_of(b):

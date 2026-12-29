@@ -1,0 +1,48 @@
+{
+  "about": "The DN2's own price of each item a voice can hold, DSP cycles a block a voice, measured on the DN2 (dnfw.load.points DN2 prices; the coordinator's ruling B, 2026-12-28: each item the higher of the model's price x CALIB and this). Build 2.1.0 in slot 6 (code CRC 7a12c1bc), project 005 BENCH, the bench tools (worktrees/bench-plan bench_plus.py: prime, idle, 16 voices, then a bisect below 16; clean = no voice skipped, every voice sounding). A voice's price = (the DSP's peak D at the most voices that played clean - the least idle, 251,905) / those voices; an extra (a filter, FILTER 2) = that minus a plain FM TONE voice (11,756, the cheapest of three FM TONE tracks). A sample machine: the dearer of mono and stereo (the READY page does not know which a voice plays). runs: worktrees/bench-plan/runs/rel210-177b2f96/KIT/TRACK. Edit here only from a new DN2 run, then run scripts/gen_load_table.py --check and scripts/gen_waverider_code.py.",
+  "build": "2.1.0 7a12c1bc",
+  "date": "2026-12-28",
+  "base": 251905,
+  "fm_tone_plain": 11756,
+  "type": {
+    "0": {"name": "FM TONE", "cycles": 11798, "run": "bench-stockopt/T04", "note": "T2-T4 11,756-11,798, FDBK 127 the same; T1 12,589 holds insert type 1 (not a plain voice)"},
+    "1": {"name": "WAVETONE", "cycles": 8839, "run": "bench-stockopt/T11"},
+    "2": {"name": "FM DRUM", "cycles": 10798, "run": "bench-stockopt/T08"},
+    "3": {"name": "SWARMER", "cycles": 10673, "run": "bench-stockopt/T13", "note": "1.78 x the model"},
+    "8": {"name": "ONESHOT", "cycles": 8881, "run": "bench-7-st/T11", "note": "stereo; mono 4,756"},
+    "9": {"name": "WERP", "cycles": 9798, "run": "bench-7-st/T12", "note": "stereo; mono 5,339"},
+    "10": {"name": "STRETCH", "cycles": 11631, "run": "bench-7-st/T13", "note": "stereo; mono 7,714"},
+    "11": {"name": "REPITCH", "cycles": 8881, "run": "bench-7-st/T14", "note": "stereo; mono 4,756"},
+    "12": {"name": "GRID", "cycles": 8048, "run": "bench-7-st/T16", "note": "stereo; mono 4,173"},
+    "13": {"name": "SLICE", "cycles": 8631, "run": "bench-7-st/T15", "note": "stereo; mono 4,631"},
+    "36": {"name": "FASCIA", "cycles": 105365, "run": "bench-7-st/T04", "note": "its defaults in the bench kit, 3 clean; the 12-25 WORST A kit's S/H: 14 clean at ~14,300 (its worst settings are stale on 2.1)"},
+    "37": {"name": "ORGAN", "cycles": 25397, "run": "worst-a/T08", "note": "12 clean"},
+    "38": {"name": "SILT", "cycles": 76024, "run": "worst-a/T13", "note": "4 clean"},
+    "39": {"name": "LIGATURE", "cycles": 26315, "run": "worst-a/T12", "note": "13 clean"},
+    "40": {"name": "JUNCTION", "cycles": 61752, "run": "worst-b/T06", "note": "CYMBAL S, 5 clean; the dearest drum"},
+    "41": {"name": "CONTOUR", "cycles": 26564, "run": "worst-a/T04", "note": "12 clean"},
+    "42": {"name": "SPALL", "cycles": 13007, "run": "worst-a/T06", "note": "14 clean: all the kit could sound"},
+    "47": {"name": "STRATA", "cycles": 21816, "run": "worst-a/T09", "note": "14 clean: all the kit could sound"}
+  },
+  "filter": {
+    "7": {"name": "SVF", "cycles": 2500, "run": "bench-8/T12"},
+    "8": {"name": "LADR", "cycles": 4792, "run": "bench-8/T13"},
+    "9": {"name": "OTA", "cycles": 6625, "run": "bench-8/T14"},
+    "10": {"name": "DIOD", "cycles": 5333, "run": "bench-8/T15"},
+    "11": {"name": "MS20", "cycles": 6042, "run": "bench-8/T16"}
+  },
+  "f2": {
+    "1": {"name": "MULTI-MODE", "cycles": 2917, "run": "bench-8/T01"},
+    "2": {"name": "LOWPASS 4", "cycles": 4292, "run": "bench-8/T02"},
+    "3": {"name": "EQUALIZER", "cycles": 3208, "run": "bench-8/T06"},
+    "4": {"name": "COMB -", "cycles": 3792, "run": "bench-8/T04"},
+    "5": {"name": "LEGACY LP/HP", "cycles": 3333, "run": "bench-8/T03"},
+    "6": {"name": "COMB +", "cycles": 3667, "run": "bench-8/T05"},
+    "7": {"name": "SVF", "cycles": 3500, "run": "bench-8/T07"},
+    "8": {"name": "LADR", "cycles": 4375, "run": "bench-8/T08"},
+    "9": {"name": "OTA", "cycles": 4667, "run": "bench-8/T09"},
+    "10": {"name": "DIOD", "cycles": 4417, "run": "bench-8/T10"},
+    "11": {"name": "MS20", "cycles": 4208, "run": "bench-8/T11"}
+  },
+  "sends_note": "The send FX on the DN2 (scratch sendcost.py on BENCH STOCKOPT, the meter's D mean / max %): stock off 62.5-63.2 / 65.3-65.7; reverb stock 61.7-63.1 / 65.5-66.1, FDN8 60.2-60.7 / 62.8-63.1; delay stock 62.8-63.3 / 64.9-66.4, XDLY 62.2-62.7 / 64.0-64.1; chorus stock 62.0-63.5 / 64.7-65.4, JUNO 59.8-60.5 / 61.7-62.5. Ours cost no more than stock's they replace, so no send has a DN2 price above zero: the model's price stays (over-counting). The inserts, the a/b/c swaps and the FDN8 / XDLY FX inserts have theirs in fx_costs.json (2026-12-26)."
+}

@@ -19,8 +19,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 
 def test_the_words():
-    assert SM.ALGOS == ("SMOOTH", "BEATS", "PADS")                       # (a stored value is a place here: new ones go last)
-    assert [SM.algo_word(n) for n in SM.ALGOS] == [0x005B, 0x015B, 0x025B]
+    assert SM.ALGOS == ("SMOOTH", "BEATS", "PADS", "HITS", "ONSET")                       # (a stored value is a place here: new ones go last)
+    assert [SM.algo_word(n) for n in SM.ALGOS] == [0x005B, 0x015B, 0x025B, 0x035B, 0x045B]
     assert SM.ALGO_MARK != SM.OCT_TAG, "an octave SLICE left in the slot is no algorithm"
     assert 0x4000 & 0xFF != SM.ALGO_MARK, "the record's default is SMOOTH"
     assert SM.PAGES["STRETCH"][2][:2] == (SM.ALGO_REC, "ALGO") and all(len(n) <= 7 for n in SM.ALGOS)

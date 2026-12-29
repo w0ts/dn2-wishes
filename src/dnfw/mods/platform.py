@@ -212,6 +212,17 @@ def runtime(content: bytes) -> list[tuple[int, bytes]]:
     return out
 
 
+def emu_runtime(content: bytes) -> list[tuple[int, bytes]]:
+    """(for the emulator) `runtime` and then what the lamp loader leaves at power-on with every Wishes lamp's ColdFire
+    module in (2.2.0, POOL22: dnfw.waverider.cfparts.emu_runtime; env DNFW_EMU_CF_ABSENT leaves lamps out). Only this
+    tree's build gets them: another build's modules would be refused on the DN2 (W_CF_KEY)."""
+    writes = runtime(content)
+    if not writes:
+        return writes
+    from ..waverider import cfparts
+    return cfparts.emu_runtime(writes)
+
+
 DISP = b"DISP"
 
 

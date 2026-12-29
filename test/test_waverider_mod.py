@@ -65,6 +65,7 @@ def test_applies_to_both_sections(applied, dn2_111):
     want = 5 if md_rom.available() else 3
     # 2026-11-10: and, with the A2 filters, their FLTR-list chunk (dnfw.engines.analog2.filters.coldfire)
     want += "flt_chunk" in waverider.SPEC
+    want += "c_cold_chunk" in waverider.SPEC     # 2026-12-27 (cfcold): the C link's cold half, a chunk of its own
     # v0.37: and the start-up animation: the stamp's code and its frames (ANIZ); v0.39: and
     # the mod's version label over its last frame (ANZL)
     kinds = [kind for kind, _ in chunks]
@@ -108,7 +109,9 @@ def test_the_fast_link_hook_replays_the_isr_instructions(applied, stock):
 def _chunked(va: int, n: int) -> bytes:
     """N bytes at VA from the RAM chunks the mod loads (the machines chunk holds the
     name table, the attribute rows and the list since RESONATOR)."""
-    for name in ("machines_chunk", "chunk", "c_chunk"):              # (v0.45: ping_chunk gone)
+    for name in ("machines_chunk", "chunk", "c_chunk", "c_cold_chunk"):    # (v0.45: ping_chunk gone; 2026-12-27 the cold half)
+        if name not in waverider.SPEC:
+            continue
         c = waverider.SPEC[name]
         code = bytes.fromhex(c["code"])
         if c["load"] <= va and va + n <= c["load"] + len(code):
@@ -328,14 +331,12 @@ def test_trk_clear_reads_the_real_machine():
 def test_v023_keyboard_notes_ask_slc_keynotes_which_asks_stock():
     # the KeyboardView's call for a trig key's notes goes to slc_keynotes (slice.c), which
     # gives slice k's note on a SLICE track and otherwise calls stock's 0x40034460
-    c = waverider.SPEC["c_chunk"]
-    lo, hi = c["load"], c["load"] + len(bytes.fromhex(c["code"]))
     e = _edit(CF.KEYNOTES_SITE)
     assert bytes.fromhex(e["stock"]) == CF.KEYNOTES_STOCK
     new = bytes.fromhex(e["new"])
     assert new[:2] == bytes.fromhex("4eb9") and len(new) == 6
     target = struct.unpack(">I", new[2:])[0]
-    assert lo <= target < hi
+    assert waverider.in_c_code(target)          # (2026-12-27, cfcold) our C's code, either half: slice.c is cold (UI task)
     # v0.90: the slices-fold rule (fold_slot, inlined) comes before stock's call: a wider window
     assert struct.pack(">I", 0x40034460) in _chunked(target, 1024)
 

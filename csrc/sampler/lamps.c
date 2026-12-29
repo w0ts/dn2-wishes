@@ -75,7 +75,7 @@ typedef unsigned char u8;
 #endif
 
 #ifndef D_                                      /* (test/lamps3_host.c: empty) */
-#define D_ __attribute__((section(".data")))
+#define D_
 #endif
 
 u32 le32(const u8 *p);
@@ -96,6 +96,27 @@ extern int smp_lib_lamp_set_order(int i, u32 order);
 #define LAMP_BUF (LAMP_STAT - LAMP_FILE_MAX)
 #define ST(i) ((u8 *)(unsigned long)(LAMP_STAT + LAMP_STAT_BYTES * (u32)(i)))
 _Static_assert((LAMP_BUF & 511u) == 0u, "a lamp file is read into whole, aligned sectors");
+/* (2.2, Voyce: a 0.85 MB lamp) a big lamp: a file past LAMP_FILE_MAX, up to the library's store. Its first LAMP_FILE_MAX
+ * bytes (piece 0) hold the header, the entry table, every entry but the last whole, and the last entry's start: a unit
+ * whose record runs to the file's end, its code, patches, relocations and areas' table in piece 0 (unit_take), only its
+ * constant data and its import words past it. The rest is read 64 KB at a time (a window) into the ring: the CRCs, the
+ * record's sum past piece 0 and each window's word sum, as one pass; the import words kept in the ring (BIG_IMP). As
+ * link.c sends the library, piece 0 is read again and patched as a small lamp's file is, and the windows past it two at a
+ * time, each window held to its sum: the bytes sent are the bytes checked (dnfw.waverider.lamp BIG_MAX) */
+#define LIB_CACHE ((LAMP_LIB_RAM + 4u * LD_LIB_HDR + 511u) & ~511u)
+#define LAMP_BIG_MAX LIB_STORE
+#define BIG_WIN 0x10000u
+#define BIG_WINS (LAMP_BIG_MAX / BIG_WIN)
+#define BIG_LAMPS 2u
+#define BIG_BUF (LIB_CACHE + LAMP_FILE_MAX)     /* two windows: the stream's at power-on, the send's after it */
+#define BIG_IMP(b) ((u8 *)(unsigned long)(BIG_BUF + 2u * BIG_WIN + 4u * LD_IMPORTS_MAX * (u32)(b)))
+_Static_assert(BIG_BUF + 2u * BIG_WIN + 4u * LD_IMPORTS_MAX * BIG_LAMPS <= LAMP_LIB_RAM + LAMP_LIB_BYTES,
+               "piece 0, two windows and the big lamps' imports fit the ring past the header");
+_Static_assert(LAMP_FILE_MAX % BIG_WIN == 0u && LAMP_BIG_MAX % BIG_WIN == 0u, "piece 0 and the store: whole windows");
+static u32 big_n D_;                            /* the big lamps read at this power-on */
+static int big_lamp[BIG_LAMPS] D_;              /* each one's lamp (index) */
+static u32 big_foff[BIG_LAMPS] D_;              /* its big unit's record (offset in the file) */
+static u32 big_wsum[BIG_LAMPS][BIG_WINS] D_;    /* each window's word sum, as read at power-on */
 /* (LAMPS STATUS op 3) the genies' records (lampgen.c), every lamp's, in the order they were read: below the file's buffer,
  * the library's room ends there */
 #define LAMP_GEN_MAX 256u                       /* (2026-12-20: 128 until the store) */
@@ -118,6 +139,12 @@ extern u32 lou_unit_state(u32 k);
 #define LAMP_ENTRIES_MAX 64u
 #define KIND_UNIT 1u
 #define KIND_DESC 2u                            /* (2.0 stage 3 item 3) an insert genie's description (dnfw.waverider.lampdesc) */
+#define KIND_CF 3u                              /* (lamp ABI 1.2, layer B) a ColdFire module (cfmods.c, dnfw.waverider.cflamp) */
+u32 cf_check(const u8 *r, u32 len);
+int cf_same(const u8 *r, u32 len);
+void cf_commit(const u8 *r);
+u32 cf_base_key(void);
+extern u32 cf_mods_in, cf_pool_used;
 #define DESC_MAGIC 0x43534457u                  /* "WDSC" in memory */
 #define DESC_BYTES INS_DESC_BYTES           /* (item 6) 72: the place map at 66 */
 #define DESC_MAX 64u                            /* (2026-12-20: 48 until the store) */
@@ -144,19 +171,25 @@ _Static_assert(DESC3_BYTES == DESC3_HDR + DESC3_KNOB * DESC3_KNOBS + DESC3_CNAME
 #define LS_FORM 3                               /* not a lamp: header, format, sizes */
 #define LS_CRC 4                                /* a CRC failed (header or body) */
 #define LS_BASE 5                               /* built for another base */
-#define LS_BIG 6                                /* larger than LAMP_FILE_MAX */
+#define LS_BIG 6                                /* larger than the store (LAMP_BIG_MAX), a big lamp not laid out as one,
+                                                   or past BIG_LAMPS */
 #define LS_LIB 7                                /* a lib it needs is missing */
 #define LS_UNSEEN 8                             /* past LAMP_MAX: not read */
 #define LS_DUP 9                                /* a lamp with the same id is in already (earlier in LAMP ORDER) */
 #define LS_ABI 10                               /* (2.0.0 only: never given since 2.1, LS_OTHER) */
 #define LS_OTHER 11                             /* (2.1) an ABI lamp of another lamp ABI: for another Wishes version, skipped
                                                    quietly (no error, no notice) */
+#define LS_CF 12                                /* (lamp ABI 1.2) its ColdFire part refused (the record's byte 150: why): the
+                                                   lamp whole, nothing of it taken */
 
 /* the status record (LAMP_STAT_BYTES each, lamp index order): 0 entry k (u16), 2 state, 3 genies (kind-1 entries),
  * 4 genies in, 5 libs, 6 version major, 8 minor (u16), 10 order hint, 11 0, 12 order (LAMP ORDER), 16 id (8),
  * 24 name (12), 36 base key in the file, 40 its bytes, 44 the refused entries' mask (entry j: bit j, 0..31),
- * 48 the libs, 12 bytes each (as in the file), (ABI 1.0) 144 the lamp ABI it needs (0: a keyed lamp) */
+ * 48 the libs, 12 bytes each (as in the file), (ABI 1.0) 144 the lamp ABI it needs (0: a keyed lamp), (lamp ABI 1.2) 148
+ * 1 when it has a ColdFire part (a kind 3 entry), 149 1 when that part is in, 150 its why when refused (W_ENTRY, W_CF...:
+ * the lamp LS_CF), 151 0 */
 #define ST_ABI 144u
+#define ST_CF 148u
 
 u32 smp_lamps_lib D_ = 0;                       /* the library's bytes after the tables (link.c sends them too) */
 u32 smp_lamps_key D_ = 0;                       /* this base's key: the tables' checksum, READY's */
@@ -229,9 +262,9 @@ static const u32 crc_nib[16] = {
     0x00000000u, 0x1DB71064u, 0x3B6E20C8u, 0x26D930ACu, 0x76DC4190u, 0x6B6B51F4u, 0x4DB26158u, 0x5005713Cu,
     0xEDB88320u, 0xF00F9344u, 0xD6D6A3E8u, 0xCB61B38Cu, 0x9B64C2B0u, 0x86D3D2D4u, 0xA00AE278u, 0xBDBDF21Cu};
 
-static u32 crc32(const u8 *p, u32 n)            /* CRC-32 (zlib's), a nibble at a time */
+static u32 crc32_on(u32 crc, const u8 *p, u32 n)   /* zlib's crc32(p, crc): CRC-32 on from CRC, a nibble at a time */
 {
-    u32 c = 0xFFFFFFFFu;
+    u32 c = ~crc;
     for (u32 k = 0; k < n; k++) {
         c ^= p[k];
         c = (c >> 4) ^ crc_nib[c & 15u];
@@ -239,6 +272,8 @@ static u32 crc32(const u8 *p, u32 n)            /* CRC-32 (zlib's), a nibble at 
     }
     return ~c;
 }
+
+static u32 crc32(const u8 *p, u32 n) { return crc32_on(0u, p, n); }   /* CRC-32 (zlib's) */
 
 static u16 le16(const u8 *p) { return (u16)(p[0] | p[1] << 8); }
 
@@ -408,6 +443,10 @@ static int reloc_check(const u8 *r, u32 n, u32 p, u32 nr, u32 place, const u32 *
 #define W_DESC_DUP 7
 #define W_WIDE 8                                /* (2026-12-18) WIDE_N wide machines are in: no runtime slot left */
 #define W_IMPORT 9                              /* (ABI 1.0) an import or a site that does not resolve (abi_resolve) */
+#define W_CF 10u                                /* (lamp ABI 1.2) the ColdFire part: its record (cfmods.c), */
+#define W_CF_KEY 11u                            /* ... another build's, */
+#define W_CF_ROOM 12u                           /* ... no room left in the pool, */
+#define W_CF_DUP 13u                            /* ... a hook an earlier lamp took */
 
 /* (2026-12-18) a wide unit's way into the dispatch: ONE entry of the walk's table, its slot's JUMP (6 bytes: 3E 06 hh 00 ll
  * mm, the unit's address hh mm ll) at LD_WIDE_GTAB + 6 (slot - WIDE_FIRST). The lamp's record is built for slot WIDE_FIRST.
@@ -575,22 +614,30 @@ static int abi_resolve(u8 *r, u32 len, const u8 *imp, u32 ni)
 /* entry E's unit record (R, LEN bytes, word aligned; VERSION the entry's) -> 0 taken into the library, else why (W_*).
  * (format 3, load on use) taken whole, its relocations kept; its header on LD_PAD_ALIGN bytes in DDR (MDMA1's bursts):
  * zero words before it, counted in the room and the sum. (ABI 1.0) ABI: the lamp is an ABI lamp, its units version 3
- * (NI import words after the record, resolved here first: abi_resolve, in the lamp's buffer); a keyed lamp's version 2 */
-static int unit_take(u8 *r, u32 len, u32 version, u32 ni, int abi)
+ * (NI import words after the record, resolved here first: abi_resolve, in the lamp's buffer); a keyed lamp's version 2.
+ * (2.2, a big lamp's last unit) only its first HAVE bytes are in the buffer: its code, patches, relocations and areas'
+ * table must lie there (else W_RECORD), the import words are at IMP (0: after the record) and TAIL is the sum of the
+ * record's words past HAVE (the stream's) */
+static int unit_take(u8 *r, u32 len, u32 have, const u8 *imp, u32 tail, u32 version, u32 ni, int abi)
 {
     if (version != (abi ? LD_UNIT_ENTRY_ABI : LD_UNIT_ENTRY_VERSION) || len < 4u * LD_UNIT_HDR || (len & 3u)
         || le32(r) != LD_UNIT_MAGIC || (!abi && ni) || ni > LD_IMPORTS_MAX || 4u * ni > len - 4u * LD_UNIT_HDR)
         return W_RECORD;
     len -= 4u * ni;
-    if (abi && abi_resolve(r, len, r + len, ni))
+    have = have < len ? have : len;             /* (a small lamp's unit: all of it) */
+    if (have < 4u * LD_UNIT_HDR || (have & 3u))
+        return W_RECORD;
+    if (abi && abi_resolve(r, have, imp ? imp : r + len, ni))   /* (its code and patches in the buffer, or refused) */
         return W_IMPORT;
     u32 mach = le32(r + 4), place = le32(r + 8), n = le32(r + 12), p = le32(r + 16), sum = le32(r + 20);
-    u32 nr = le32(r + 24), total[LD_AREA_MAX], aw[LD_AREA_MAX], na = 0;
+    u32 nr = le32(r + 24), na_w = le32(r + 28) & 0xFFu, total[LD_AREA_MAX], aw[LD_AREA_MAX], na = 0;
     u16 ak[LD_AREA_MAX];
     for (u32 j = 0; j < LD_AREA_MAX; j++)       /* (one by one: an initialiser of both is a memset call) */
         aw[j] = 0, ak[j] = 0;
     if (n == 0u || n > LD_POOL_BYTES / 4u || p > LD_MAX_PATCHES || nr > LD_RELOC_MAX
-        || 4u * (LD_UNIT_HDR + n + 3u * p + nr) > len || areas_check(r, len, n, p, nr, total, aw, ak, &na))
+        || 4u * (LD_UNIT_HDR + n + 3u * p + nr) > len || na_w > LD_AREA_MAX
+        || 4u * (LD_UNIT_HDR + n + 3u * p + nr) + 8u * na_w > have      /* (a small lamp's: areas_check's own bound) */
+        || areas_check(r, len, n, p, nr, total, aw, ak, &na))
         return W_RECORD;
     u32 off = place - LD_POOL_DM;               /* the link place, as an offset from the pool: never a signed address */
     if ((place & 3u) || off >= LD_POOL_BYTES || 4u * n > LD_POOL_BYTES - off)
@@ -628,8 +675,9 @@ static int unit_take(u8 *r, u32 len, u32 version, u32 ni, int abi)
     u_adr[k0] = adr;
     u_ni[k0] = (u16)ni;
     u_abi[k0] = (u8)abi;
-    for (u32 k = 0; k < len; k += 4u)           /* the record's sum as the library has it (the pad's zeros add nothing) */
+    for (u32 k = 0; k < have; k += 4u)          /* the record's sum as the library has it (the pad's zeros add nothing) */
         lib_sum += le32(r + k);
+    lib_sum += tail;                            /* (a big lamp's last unit: its words past piece 0, summed as they were read) */
     if (wide) {                                 /* the library's record: the slot's word, its JUMP, the JUMP's relocation */
         u32 a = LD_WIDE_GTAB + 6u * (slot - WIDE_FIRST), w[6];
         const u8 *pat = r + 4u * (LD_UNIT_HDR + n);
@@ -838,16 +886,100 @@ static int abi_fits(u32 a)
     return a == LD_ABI;
 }
 
+/* (lamp ABI 1.2) the lamp's ColdFire part: at most one kind 3 entry, inside the file, its CRC good, and cf_check's yes ->
+ * 0 (*R the record, or 0 when the lamp has none), else the why (the entry's bit set in *MASK). (2.2.0, POOL22) A record
+ * already in byte for byte (cf_same: RIFT's page in each RIFT lamp) -> 0, *R 0 and *SAME 1: nothing more to take */
+static u32 cf_part(const u8 *f, u32 table_end, u32 total, u32 ents, const u8 **r, u32 *mask, int *same)
+{
+    for (u32 j = 0; j < ents; j++) {
+        const u8 *e = f + LAMP_HDR + LAMP_ENTRY * j;   /* (no libs here: LS_LIB came first) */
+        if (e[0] != KIND_CF)
+            continue;
+        u32 off = le32(e + 8), len = le32(e + 12);
+        u32 why = *r || *same ? W_CF
+                : off < table_end || (off & 3u) || len > total || off > total - len || crc32(f + off, len) != le32(e + 16)
+                ? W_ENTRY : cf_same(f + off, len) ? 0u : cf_check(f + off, len);
+        if (why) {
+            if (j < 32u)
+                *mask |= 1u << j;
+            *r = 0;
+            *same = 0;
+            return why;
+        }
+        if (cf_same(f + off, len))
+            *same = 1;
+        else
+            *r = f + off;
+    }
+    return 0;
+}
+
+static u32 word_sum(const u8 *p, u32 n)
+{
+    u32 s = 0;
+    for (u32 k = 0; k < n; k += 4u)
+        s += le32(p + k);
+    return s;
+}
+
+/* (2.2) a big lamp's layout, F its piece 0 (TAB_END its entry table's end, ENTS entries, BYTES the file): the last entry a
+ * unit from piece 0 to the file's end, every other entry inside piece 0 -> 1 */
+static int big_laid_out(const u8 *f, u32 table_end, u32 ents, u32 bytes)
+{
+    for (u32 j = 0; j < ents; j++) {
+        const u8 *e = f + LAMP_HDR + LAMP_ENTRY * j;   /* (no libs: LS_LIB comes before any entry is read) */
+        u32 off = le32(e + 8), len = le32(e + 12);
+        if (off < table_end || (off & 3u) || len > bytes || off > bytes - len)
+            return 0;
+        if (j + 1u < ents ? off + len > LAMP_FILE_MAX : e[0] != KIND_UNIT || off + len != bytes || off >= LAMP_FILE_MAX)
+            return 0;
+    }
+    return 1;
+}
+
+/* (2.2) big lamp B (lamp I, BYTES, piece 0 in F): the whole file read once, a window at a time (piece 0's two from F, the
+ * rest into BIG_BUF): the body's CRC, its last entry's CRC (at OFF, LEN bytes with NI import words), the record's words
+ * past piece 0 summed into *TAIL, its import words copied to BIG_IMP(B), each window's word sum noted -> 0, LS_READ */
+static int big_stream(int i, u32 b, const u8 *f, u32 bytes, u32 off, u32 len, u32 ni, u32 *body, u32 *ent, u32 *tail)
+{
+    u32 cb = 0, ce = 0, t = 0, ie = off + len, ia = ie - 4u * ni;   /* [ia, ie): the import words */
+    u8 *imp = BIG_IMP(b);
+    for (u32 w = 0; w < bytes / BIG_WIN + (bytes % BIG_WIN != 0u); w++) {
+        u32 a = w * BIG_WIN, n = bytes - a < BIG_WIN ? bytes - a : BIG_WIN;
+        const u8 *p = f + a;
+        if (a >= LAMP_FILE_MAX) {
+            if (smp_lib_lamp_read(i, a, n, (void *)(unsigned long)BIG_BUF) != 0)
+                return LS_READ;
+            p = (const u8 *)(unsigned long)BIG_BUF;
+        }
+        big_wsum[b][w] = word_sum(p, n);
+        u32 h = a < LAMP_HDR ? LAMP_HDR - a : 0u;                   /* the body: past the header */
+        cb = crc32_on(cb, p + h, n - h);
+        u32 lo = a > off ? a : off, hi = a + n < ie ? a + n : ie;  /* the last entry's part in this window */
+        if (lo < hi)
+            ce = crc32_on(ce, p + (lo - a), hi - lo);
+        lo = a > LAMP_FILE_MAX ? a : LAMP_FILE_MAX, hi = a + n < ia ? a + n : ia;   /* its record's words past piece 0 */
+        if (lo < hi)
+            t += word_sum(p + (lo - a), hi - lo);
+        lo = a > ia ? a : ia, hi = a + n < ie ? a + n : ie;        /* its import words */
+        for (u32 k = lo; k < hi; k++)
+            imp[k - ia] = p[k - a];
+    }
+    *body = cb, *ent = ce, *tail = t;
+    return 0;
+}
+
 static int lamp_one(int i, u8 *st)
 {
     u8 *f = (u8 *)LAMP_BUF;
     u32 bytes = smp_lib_lamp_bytes(i);
     put_le32(st + 40, bytes);
-    if (bytes > LAMP_FILE_MAX)
+    int big = bytes > LAMP_FILE_MAX;            /* (2.2) a big lamp: piece 0 here, the rest streamed (big_stream) */
+    if (bytes > LAMP_BIG_MAX || (big && big_n >= BIG_LAMPS))
         return LS_BIG;
     if (bytes < LAMP_HDR)
         return LS_FORM;
-    if (smp_lib_lamp_read(i, 0, bytes, (void *)LAMP_BUF) != 0)
+    if (smp_lib_lamp_read(i, 0, big ? LAMP_FILE_MAX : bytes, (void *)LAMP_BUF) != 0)
         return LS_READ;
     lib_lamp = i;                               /* (2026-12-20) unit_take notes each unit's lamp */
     u32 libs = f[33], ents = le16(f + 34), total = le32(f + 44);
@@ -855,7 +987,24 @@ static int lamp_one(int i, u8 *st)
     if (le32(f) != LAMP_MAGIC || form < 1u || form > 2u || le16(f + 6) != LAMP_HDR || total != bytes
         || libs > LAMP_LIBS_MAX || ents == 0u || ents > LAMP_ENTRIES_MAX || LAMP_HDR + LAMP_LIB * libs + LAMP_ENTRY * ents > total)
         return LS_FORM;
-    if (crc32(f, 52u) != le32(f + 52) || crc32(f + LAMP_HDR, total - LAMP_HDR) != le32(f + 48))
+    u32 big_ent = 0, big_tail = 0, big_b = big_n;  /* (2.2) the big lamp's last entry: its CRC and its words past piece 0 */
+    if (big) {
+        u32 tab_end = LAMP_HDR + LAMP_ENTRY * ents;
+        if (libs || !big_laid_out(f, tab_end, ents, bytes))
+            return LS_BIG;
+        const u8 *e = f + LAMP_HDR + LAMP_ENTRY * (ents - 1u);
+        u32 off = le32(e + 8), body = 0;
+        if (le16(e + 6) > LD_IMPORTS_MAX || 4u * le16(e + 6) > le32(e + 12))
+            return LS_BIG;                      /* (its import words: within the entry, BIG_IMP's room) */
+        int rs = big_stream(i, big_b, f, bytes, off, le32(e + 12), le16(e + 6), &body, &big_ent, &big_tail);
+        if (rs)
+            return rs;
+        if (crc32(f, 52u) != le32(f + 52) || body != le32(f + 48))
+            return LS_CRC;
+        big_lamp[big_b] = i;
+        big_foff[big_b] = off;
+        big_n++;
+    } else if (crc32(f, 52u) != le32(f + 52) || crc32(f + LAMP_HDR, total - LAMP_HDR) != le32(f + 48))
         return LS_CRC;
     copy(st + 16, f + 8, 8u);                   /* id, version, name, order hint, libs, base key */
     put_le32(st + 6, le32(f + 16));
@@ -875,15 +1024,26 @@ static int lamp_one(int i, u8 *st)
     if (id_in(st))                              /* the gate's hostile lamps (plugins.md 9): one id, one lamp in */
         return LS_DUP;
     u32 table_end = LAMP_HDR + LAMP_LIB * libs + LAMP_ENTRY * ents, mask = 0, genies = 0, in = 0, dbad = 0;
+    const u8 *cfr = 0;                          /* (lamp ABI 1.2) its ColdFire part, checked before any part is taken */
+    int cfsame = 0;                             /* (2.2.0) ... or already in (cf_same) */
+    u32 cfwhy = cf_part(f, table_end, total, ents, &cfr, &mask, &cfsame);
+    st[ST_CF] = (u8)(cfr != 0 || cfsame || cfwhy);
+    st[ST_CF + 2u] = (u8)cfwhy;
+    if (cfwhy) {
+        put_le32(st + 44, mask);
+        return LS_CF;
+    }
     u32 gen0 = smp_lamps_ngen;                  /* (op 3) this lamp's genie records from here */
     u8 dwhy[LAMP_ENTRIES_MAX];                  /* (op 3) each description's why (0 taken) */
     for (u32 q = 0; q < 2u * ents; q++) {       /* the units first, then the descriptions (a genie's parts may follow its own) */
         u32 j = q < ents ? q : q - ents;
         const u8 *e = f + LAMP_HDR + LAMP_LIB * libs + LAMP_ENTRY * j;
-        if (e[0] != (q < ents ? KIND_UNIT : KIND_DESC)) /* kinds 3.. (CF code, presets): later stages */
+        if (e[0] != (q < ents ? KIND_UNIT : KIND_DESC)) /* kinds 3 (cf_part, above) and 4.. (presets: later stages) */
             continue;
         u32 off = le32(e + 8), len = le32(e + 12);
-        int bad = off < table_end || (off & 3u) || len > total || off > total - len || crc32(f + off, len) != le32(e + 16);
+        int last = big && j + 1u == ents;       /* (2.2) the big lamp's last unit: its CRC is the stream's */
+        int bad = off < table_end || (off & 3u) || len > total || off > total - len
+                  || (last ? big_ent : crc32(f + off, len)) != le32(e + 16);
         if (e[0] == KIND_DESC) {                /* (item 3) a description: no genie of its own (its unit is one) */
             u32 why = bad ? W_ENTRY : unit_out(gen0, e[2], e[3]);
             if (!why)
@@ -896,7 +1056,9 @@ static int lamp_one(int i, u8 *st)
             continue;
         }
         genies++;
-        u32 why = bad ? W_ENTRY : (u32)unit_take(f + off, len, le16(e + 4), le16(e + 6), abi);
+        u32 why = bad ? W_ENTRY
+                : last ? (u32)unit_take(f + off, len, LAMP_FILE_MAX - off, BIG_IMP(big_b), big_tail, le16(e + 4), le16(e + 6), abi)
+                : (u32)unit_take(f + off, len, len, 0, 0u, le16(e + 4), le16(e + 6), abi);
         in += !why;
         if (why && j < 32u)
             mask |= 1u << j;
@@ -924,6 +1086,11 @@ static int lamp_one(int i, u8 *st)
     st[3] = (u8)genies;
     st[4] = (u8)in;
     put_le32(st + 44, mask);
+    if (cfr) {                                  /* last: the ColdFire part (its hooks' words written last of all) */
+        cf_commit(cfr);
+        st[ST_CF + 1u] = 1;
+    } else if (cfsame)
+        st[ST_CF + 1u] = 1;                     /* (its module in already, from an earlier lamp) */
     return in == genies && !dbad ? LS_OK : LS_PART;
 }
 
@@ -947,7 +1114,6 @@ static void ring_take(void)
  * holds one lamp's file at a time, read again from the +Drive and checked as lamp_one checked it (sizes, both CRCs: the
  * bytes it took), its wide units patched as unit_take counted them in the sum. The units lie in lamp order (LAMP ORDER),
  * so each file is read once a power-on */
-#define LIB_CACHE ((LAMP_LIB_RAM + 4u * LD_LIB_HDR + 511u) & ~511u)
 _Static_assert(LIB_CACHE + LAMP_FILE_MAX <= LAMP_LIB_RAM + LAMP_LIB_BYTES, "a lamp's file fits the ring past the header");
 static int lib_cached D_ = -1;                  /* the lamp whose file the ring holds, -1 none */
 static int lib_failed D_ = -1;                  /* the lamp whose file did not read back, -1 none */
@@ -955,16 +1121,38 @@ static int lib_failed D_ = -1;                  /* the lamp whose file did not r
 #define LIB_TRIES 3                             /* (issue 10) one bad read would keep EVERY lamp out (the body has one sum) */
 u32 smp_lamps_reread D_ = 0;                    /* (the checks) files read again after a read that did not check */
 
+static int big_of(int i)                        /* (2.2) lamp I's place among the big lamps, or -1 */
+{
+    for (u32 b = 0; b < big_n; b++)
+        if (big_lamp[b] == i)
+            return (int)b;
+    return -1;
+}
+
 static int cache_read(int i)                    /* one try at cache_lamp: the file read whole, so nothing of a try before stays */
 {
     u8 *f = (u8 *)(unsigned long)LIB_CACHE;
     u32 bytes = smp_lib_lamp_bytes(i);
-    if (bytes < LAMP_HDR || bytes > LAMP_FILE_MAX || smp_lib_lamp_read(i, 0, bytes, f) != 0 || le32(f + 44) != bytes
-        || crc32(f, 52u) != le32(f + 52) || crc32(f + LAMP_HDR, bytes - LAMP_HDR) != le32(f + 48))
-        return -1;
-    for (u32 k = 0; k < smp_lamps_units; k++)   /* (ABI 1.0) its ABI units resolved again, as unit_take did */
-        if (u_lamp[k] == (u8)i && u_abi[k] && abi_resolve(f + u_foff[k], u_len[k], f + u_foff[k] + u_len[k], u_ni[k]))
+    int b = big_of(i);                          /* (2.2) a big lamp: piece 0 alone, each of its two windows held to its sum */
+    if (b >= 0) {
+        if (bytes <= LAMP_FILE_MAX || bytes > LAMP_BIG_MAX || smp_lib_lamp_read(i, 0, LAMP_FILE_MAX, f) != 0
+            || le32(f + 44) != bytes || crc32(f, 52u) != le32(f + 52))
             return -1;
+        for (u32 w = 0; w < LAMP_FILE_MAX / BIG_WIN; w++)
+            if (word_sum(f + w * BIG_WIN, BIG_WIN) != big_wsum[b][w])
+                return -1;
+    } else if (bytes < LAMP_HDR || bytes > LAMP_FILE_MAX || smp_lib_lamp_read(i, 0, bytes, f) != 0 || le32(f + 44) != bytes
+               || crc32(f, 52u) != le32(f + 52) || crc32(f + LAMP_HDR, bytes - LAMP_HDR) != le32(f + 48))
+        return -1;
+    for (u32 k = 0; k < smp_lamps_units; k++) { /* (ABI 1.0) its ABI units resolved again, as unit_take did */
+        if (u_lamp[k] != (u8)i || !u_abi[k])
+            continue;
+        int bu = b >= 0 && u_foff[k] == big_foff[b];  /* (the big unit: piece 0's part of it, its imports in BIG_IMP) */
+        u32 have = bu ? LAMP_FILE_MAX - u_foff[k] : u_len[k];
+        if (abi_resolve(f + u_foff[k], have < u_len[k] ? have : u_len[k],
+                        bu ? BIG_IMP(b) : f + u_foff[k] + u_len[k], u_ni[k]))
+            return -1;
+    }
     for (u32 k = 0; k < smp_lamps_units; k++) {
         if (u_lamp[k] != (u8)i || !u_slot[k])
             continue;
@@ -998,6 +1186,47 @@ static int cache_lamp(int i)                    /* -> 0 lamp I's file in the rin
     return -1;
 }
 
+/* (2.2) a big lamp's windows past piece 0: two at a time in BIG_BUF, each held to the sum big_stream noted */
+static int win_lamp D_ = -1;                    /* the lamp whose windows BIG_BUF holds, -1 none */
+static u32 win_at D_;                           /* ... from this file offset (two windows) */
+
+static int win_read(int i, int b, u32 at)       /* one try: the windows from AT (a window's start) -> 0 */
+{
+    u32 bytes = smp_lib_lamp_bytes(i), n = bytes - at < 2u * BIG_WIN ? bytes - at : 2u * BIG_WIN;
+    const u8 *p = (const u8 *)(unsigned long)BIG_BUF;
+    if (at < LAMP_FILE_MAX || at >= bytes || smp_lib_lamp_read(i, at, n, (void *)(unsigned long)BIG_BUF) != 0)
+        return -1;
+    for (u32 o = 0; o < n; o += BIG_WIN) {
+        u32 m = n - o < BIG_WIN ? n - o : BIG_WIN;
+        if (word_sum(p + o, m) != big_wsum[b][(at + o) / BIG_WIN])
+            return -1;
+    }
+    return 0;
+}
+
+/* the big lamp I's (B) bytes [FO, FO + N) of its file, N at most a window, into DST -> 0, else -1 */
+static int big_copy(int i, int b, u32 fo, u32 n, u8 *dst)
+{
+    if (fo < LAMP_FILE_MAX) {                   /* piece 0's part: from the ring's patched copy */
+        u32 c = LAMP_FILE_MAX - fo < n ? LAMP_FILE_MAX - fo : n;
+        copy(dst, (const u8 *)(unsigned long)LIB_CACHE + fo, c);
+        fo += c, dst += c, n -= c;
+        if (!n)
+            return 0;
+    }
+    if (win_lamp != i || fo < win_at || fo + n > win_at + 2u * BIG_WIN) {
+        u32 at = fo / BIG_WIN * BIG_WIN, t = 0;
+        win_lamp = -1;
+        for (; t < LIB_TRIES && win_read(i, b, at) != 0; t++)
+            smp_lamps_reread++;
+        if (t == LIB_TRIES)
+            return -1;
+        win_lamp = i, win_at = at;
+    }
+    copy(dst, (const u8 *)(unsigned long)BIG_BUF + (fo - win_at), n);
+    return 0;
+}
+
 /* link.c (K_LIB): the library's bytes [OFF, OFF + N) (its header, then the body; zeros past its end) into DST -> 0, else -1:
  * a lamp's file did not read back as it was (its units' bytes are zeros there: the DSP's body sum refuses the library, the
  * lamps stay out, the samples load as ever) */
@@ -1020,7 +1249,11 @@ int smp_lamps_lib_get(u32 off, u32 n, u8 *dst)
             continue;
         }
         u32 s = a > lo ? a : lo, e = z < hi ? z : hi;
-        copy(dst + (s + h - off), (const u8 *)(unsigned long)LIB_CACHE + u_foff[k] + (s - a), e - s);
+        int b = big_of(u_lamp[k]);
+        if (b < 0)
+            copy(dst + (s + h - off), (const u8 *)(unsigned long)LIB_CACHE + u_foff[k] + (s - a), e - s);
+        else if (big_copy(u_lamp[k], b, u_foff[k] + (s - a), e - s, dst + (s + h - off)) != 0)
+            bad = 1;                            /* (2.2) a window that did not read back: zeros there, as a small lamp's */
     }
     return bad ? -1 : 0;
 }
@@ -1053,6 +1286,8 @@ static void lamps_build(u32 key)
     ring_take();
     lib_cached = -1;
     lib_failed = -1;
+    big_n = 0;                                  /* (2.2) no big lamp read yet, no window held */
+    win_lamp = -1;
     lib_room = LIB_STORE - 4u * LD_LIB_HDR;
     lib_used = 0;
     lib_ddr = LIB_AREA + 4u * LD_LIB_HDR;       /* the body's place in the pool (the pool itself on LD_PAD_ALIGN) */
@@ -1159,6 +1394,32 @@ static u32 wide_reply(u32 first, u8 *rp, u32 r)
     return r;
 }
 
+u32 lamps_crc32_on(u32 crc, const u8 *p, u32 n) { return crc32_on(crc, p, n); }   /* (cfmods.c: the CF base key) */
+
+/* (lamp ABI 1.2) STATUS op 5 A B (u32 each, little-endian): 0 format (1), 1 modules in, 2 0 (u16), 4 the pool's bytes
+ * used, 8 the pool's place, 12 its bytes, 16 this build's CF base key, 20 1 when the probe hook is a module's (0: the
+ * stub), 21..23 0, 24 the probe's answer to (A, B) (the stub's 0). The DN2 check of the cache steps: a module's answer
+ * is cflamp.probe_want's */
+typedef int (*cf_fn)(int a, int b, int c, int d);
+extern cf_fn cf_hook[];
+int cf_stub(int a, int b, int c, int d);
+static u32 cf_reply(const u8 *rq, u32 n, u8 *rp, u32 r)
+{
+    u32 a = n >= 8u ? le32(rq + 4) : 0u, b = n >= 12u ? le32(rq + 8) : 0u;
+    rp[r] = 1;
+    rp[r + 1u] = (u8)cf_mods_in;
+    rp[r + 2u] = rp[r + 3u] = 0;
+    put_le32(rp + r + 4u, cf_pool_used);
+    put_le32(rp + r + 8u, CF_POOL);
+    put_le32(rp + r + 12u, CF_POOL_BYTES);
+    put_le32(rp + r + 16u, cf_base_key());
+    cf_fn h = cf_hook[CF_HOOK_PROBE];
+    rp[r + 20u] = (u8)(h != cf_stub);
+    rp[r + 21u] = rp[r + 22u] = rp[r + 23u] = 0;
+    put_le32(rp + r + 24u, (u32)h((int)a, (int)b, 0, 0));
+    return r + 28u;
+}
+
 /* the SysEx commands (link.c's smp_rx): 84 LAMPS STATUS, 85 LAMP ORDER -> the reply's length; *ST its status */
 u32 smp_lamps_rx(u32 cmd, const u8 *rq, u32 n, u8 *rp, u32 r, u8 *st)
 {
@@ -1177,6 +1438,8 @@ u32 smp_lamps_rx(u32 cmd, const u8 *rq, u32 n, u8 *rp, u32 r, u8 *st)
         }
         if (op == 4)
             return wide_reply(i, rp, r);
+        if (op == 5)                            /* (lamp ABI 1.2) 5 A B: the ColdFire modules, and the probe hook called */
+            return cf_reply(rq, n, rp, r);
         if (i >= (u32)smp_lamps_n || op > 4) {
             *st = 1;
             return r;
@@ -1186,7 +1449,8 @@ u32 smp_lamps_rx(u32 cmd, const u8 *rq, u32 n, u8 *rp, u32 r, u8 *st)
         if (op == 1) {                          /* its record, then (ABI 1.0) the lamp ABI it needs (0: a keyed lamp) */
             copy(rp + r, ST(i), 48u);
             copy(rp + r + 48u, ST(i) + ST_ABI, 4u);
-            return r + 52u;
+            copy(rp + r + 52u, ST(i) + ST_CF, 4u);  /* (lamp ABI 1.2) its ColdFire modules, taken, the first why */
+            return r + 56u;
         }
         u32 libs = ST(i)[5];                    /* each lib: as the file names it, then its state: 1 missing */
         rp[r++] = (u8)libs;

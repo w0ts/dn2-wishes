@@ -23,7 +23,7 @@ typedef unsigned char u8;
 #error "the sampler's constants are passed by the build (dnfw.waverider.cpage)"
 #endif
 
-#define D_ __attribute__((section(".data")))
+#define D_
 #define BLK_READ  ((int (*)(u32, u32, void *))0x4012C87Au)
 #define BLK_WRITE ((int (*)(u32, u32, const void *))0x4012CA60u)
 #define BLK_READY (*(volatile u32 *)0x4461C68Cu)

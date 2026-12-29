@@ -4,8 +4,8 @@
 > User, 2026-12-12): it is installed into a +Drive slot through Multitone stage 1's receiver (SysEx 7D 03: BEGIN2,
 > WRITE, END) and never reaches stock's USB OS upgrade, so this buffer does not bound it. What bounds a guest is
 > what stage 1 stages: its RAM window (`mt.h` `MT_WIN..MT_WIN_END`) split in two (`csrc/multitone/s1.h`), the
-> unpacked MAIN OS at `MT1_IMG_AT` up to `MT1_IMG_MAX` (4 MiB) and the container's bytes at `MT1_CONT_AT` up to
-> `MT1_CONT_MAX` (3 MiB - 64 KiB), plus what `mt1_slot2_room` checks on the ranges the installer sends
+> unpacked MAIN OS at `MT1_IMG_AT` up to `MT1_IMG_MAX` (5 MiB since stage 1 1.3.0; 4 MiB until 1.2.x) and the container's bytes at `MT1_CONT_AT` up to
+> `MT1_CONT_MAX` (2 MiB - 64 KiB since 1.3.0, 3 MiB - 64 KiB before; the container itself is bound by its span, `MT_CONT_HI - MT_CONT_LO`, and only a v1 slot stages it whole), plus what `mt1_slot2_room` checks on the ranges the installer sends
 > (`docs/design/multitone/multiboot.md`, "guests leave the 2 MiB USB limit"). `mt.h`'s `MT_CONT_LO..MT_CONT_HI`
 > is the SPI NOR's OS container: it binds a flashed OS, not a guest. The preflight checks a guest against
 > those, read from the headers (`src/dnfw/multitone/guestfit.py`, `dnfw.safety` rule 6), and prints its 2 MiB

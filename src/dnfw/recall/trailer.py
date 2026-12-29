@@ -29,7 +29,8 @@ IMAGE_BYTES = 12_890_116
 MARK_AT, MARK_BYTES = 12_836_864 + 558, 16      # in the image: the project settings' free bytes
 FOLLOWS, NOT_MADE = 1, 2                        # the mark's flags
 
-INSERTS, SEND2, TUNING, PERFORM, FOLDERS, SAMPLES = range(1, 7)     # Wishes' parts (csrc/recall/recall.h RP_*)
+INSERTS, SEND2, TUNING, PERFORM, FOLDERS, SAMPLES, CMP3 = range(1, 8)   # Wishes' parts (csrc/recall/recall.h RP_*;
+CMP3_BYTES = 28                                                         # 2.2.0: CMP3's record, dnfw.cmp3.design REC_BYTES)
 FOLDER_BYTES, SHORT_NAME, LONG_NAME, SLOT_HEAD = 32, 8, 36, 72
 
 

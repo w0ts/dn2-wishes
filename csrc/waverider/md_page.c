@@ -20,226 +20,7 @@ void wg_label(void *c, int s, const char *name)  /* one copy in the chunk (room,
     WG_LABEL(c, WG_FONT_LABEL, wg_x(s) + 9, wg_y(s), 1, 0, "XXXX", "%s", name);
 }
 
-typedef unsigned int u32;
-typedef unsigned short u16;
-typedef unsigned char u8;
-
-#define GET_VALUE ((int (*)(void *, u32, u8 *))0x4006538E)
-#define SET_PIXEL ((void (*)(void *, int, int, int))0x40113E70)
-#define RECORD(id) ((const int *)(REC_BASE + 60u * (id)))
-#define FRAMES (*(volatile u32 *)0x4058F8D4u)                      /* 1,500 a second */
-#define UI_TRACK (*(volatile u8 *)0x42432A6Cu)
-#define MDUI ((const u8 *)MDUI_LOAD)
-#define NAME_SHORT_OF(id) (*(const char **)(REC_BASE + 60u * (id) + 0x30u))
-
-enum { SMALL, SYM, BIG };
-
-/* csrc/modulation/moving.c: a modulated control's line, as on stock's pages (2026-11-12) */
-extern void mv_cell(void *canvas, int x0, int y0, u32 id);
-extern void mv_cell_span(void *canvas, int x0, int y0, u32 id, int lo, int hi);
-extern void mxp_note(u32 id);
-
-static int ok(void)
-{
-    return MDUI[0] == 'M' && MDUI[1] == 'D' && MDUI[2] == 'U' && MDUI[3] == 'I'
-           && (MDUI[4] << 8 | MDUI[5]) == MDUI_VERSION;
-}
-
-static void put(void *c, int x, int y, int on)
-{
-    if (x >= 0 && x < 128 && y >= 0 && y < 64)
-        SET_PIXEL(c, x, y, on);
-}
-
-static void fill(void *c, int x0, int y0, int x1, int y1, int on)
-{
-    extern void cv_fill(void *cv, int x0, int y0, int x1, int y1, int on);
-    cv_fill(c, x0, y0, x1 > 127 ? 127 : x1, y1 > 63 ? 63 : y1, on);   /* put's 128 x 64 clip, then SET_PIXEL's:
-                                                         * the same pixels a column word at a time (2026-11-17) */
-}
-
-static const u8 *glyph(int font, int ch)
-{
-    if (ch < 32 || ch > 127)
-        ch = '?';
-    return MDUI + MDUI_FONT + MDUI_FONT_BYTES * font + 1 + MDUI_FONT_STRIDE * (ch - 32);
-}
-
-static int text_w(int font, const char *s, int n)
-{
-    int w = 0;
-    for (int k = 0; k < n && s[k]; k++)
-        w += glyph(font, (u8)s[k])[0] + 1;
-    return w;
-}
-
-/* text from X, its bottom row at Y; LIT 0 cuts it out of a filled area. -> its width */
-static int text(void *c, int font, int x, int y, const char *s, int n, int lit)
-{
-    int x0 = x, rows = MDUI[MDUI_FONT + MDUI_FONT_BYTES * font];
-    for (int k = 0; k < n && s[k]; k++) {
-        const u8 *g = glyph(font, (u8)s[k]);
-        for (int col = 0; col < g[0]; col++)
-            for (int r = 0; r < rows; r++)
-                if (g[1 + col] >> r & 1)
-                    put(c, x + col, y + r, lit);
-        x += g[0] + 1;
-    }
-    return x - x0;
-}
-
-/* v0.34: FUNC held, within two seconds of the DSP's output guard wiping a voice: "V" + the
- * voice (1..16, as VOICE SETUP counts; 'A'..'G' for 10..16 in three characters) + where its
- * memory first went non-finite: D its delay lines, S its stream, X neither (the input or the
- * effects) -> 1; else 0. docs/research/coldfire/timing-model.md: the unit says what poisons a voice */
-static int blown_text(char *b)
-{
-    extern int smp_blown_recent(void);
-    extern volatile u32 smp_blown_info, smp_blown_where;
-    if (!smp_blown_recent())
-        return 0;
-    u32 t = smp_blown_info & 15u, w = smp_blown_where;
-    b[0] = 'V';
-    b[1] = t < 9 ? (char)('1' + t) : (char)('A' + t - 9);
-    b[2] = w == 0xFFFFu ? 'X' : (w & 0x8000u) ? 'D' : 'S';
-    b[3] = 0;
-    return 1;
-}
-
-static int fmt_int(char *b, int v, int sign)
-{
-    int n = 0;
-    if (v < 0) { b[n++] = '-'; v = -v; }
-    else if (sign && v > 0) b[n++] = '+';
-    char t[4];
-    int k = 0;
-    do { t[k++] = (char)('0' + v % 10); v /= 10; } while (v && k < 4);
-    while (k)
-        b[n++] = t[--k];
-    b[n] = 0;
-    return n;
-}
-
-/* a control's knob position 0..127, as the DSP reads it (dnfw.perc.live: the nearest of
- * the Machinedrum's 128) */
-static int knob(void *view, u32 id)
-{
-    u8 flag;
-    const int *r = RECORD(id);
-    int lo = r[2] >> 8, top = (r[3] >> 8) - lo;
-    int v = (GET_VALUE(view, id, &flag) >> 8) - lo;
-    if (top <= 0) return 0;
-    if (v < 0) v = 0;
-    if (v > top) v = top;
-    return (v * 127 + top / 2) / top;
-}
-
-/* v0.27: a p-locked control drawn as stock draws it, its cell inverted (owner's photo: a
- * trig held, its locked parameters lit). The stock getter's flag (0x4006538e's third
- * argument) is what the stock grid (0x40017498) tests to draw a cell highlighted. The
- * canvas, as 0x40113e70 reads it: +4 width, +8 height, +12 words a column, +16 the bits
- * (a column's words, bit 31 - (y & 31) of word y >> 5). */
-static int locked(void *view, u32 id)
-{
-    u8 flag = 0;
-    if (!id)
-        return 0;
-    (void)GET_VALUE(view, id, &flag);
-    return flag != 0;
-}
-
-static void invert(void *c, int x0, int y0, int x1, int y1)
-{
-    const int *cv = (const int *)c;
-    u32 *bits = (u32 *)cv[4];
-    for (int x = x0; x <= x1; x++)
-        for (int y = y0; y <= y1; y++)
-            if (x >= 0 && y >= 0 && x < cv[1] && y < cv[2] && y <= 53)
-                bits[x * cv[3] + (y >> 5)] ^= 0x80000000u >> (y & 31);
-}
-
-/* v0.44 (owner, 2026-11-08: "bigger knobs, a bigger value font; no BPM, no >MNM, no
- * machine line"): the pages laid out as the DN2's own SYN pages are, for reading at a
- * glance. Under the DN2's header (y 54..63, its title: stock's, untouched):
- *
- *   left, x 0..30: the track box (inverted: TRK:nn and the machine's name) over LEV;
- *   right, x 32..127: two rows of four cells 24 wide, each its control (a knob of
- *     radius 8, or a choice's picture and its value) over its name, both names and values
- *     in stock's own grid font (0x4011573c with the font page.c's grid uses).
- *
- * A row is 27 high: the name at its bottom (from base + 2), the control above it (the
- * knob centred at base + 18). The top row's base is 27, the bottom row's 0. The FUNC-held
- * readout (DSP %, CPU %, free heap) is the system meter's, in the title bar's corner
- * (csrc/meter): drawn over stock's header while FUNC is held, never here. */
-#define TEXT ((void (*)(void *, u32, int, int, int, const char *, ...))0x4011573C)   /* (1.11: 0x4011545c) */
-#define FONT 0x44508ED8u                /* the grid's label font (page.c's FONT) */
-#define CENTRED 2
-/* 2026-11-09: the cells' geometry, knob, name and lit cell are stock's own (widgets.h; until
- * then drawn here: CELL_X 32, CELL_W 24, a radius-8 knob) */
-
-/* the left column as stock draws it (2026-11-09, docs/design/ui/widgets.md): the track box (stock's frame
- * for the track, NAME3 where stock writes SYN; the guard's V<n><where> while FUNC is held just
- * after it wiped a voice) and LEV (stock's fader; until 2026-11-10 "CPU" as its label while the DSP
- * left voices out for time, v0.30: now the title bar's DSP label, on every page, csrc/meter) */
-static void left_panel(void *view, void *c, const char *name3)
-{
-    extern int smp_func_held;
-    char v[4];
-    if (smp_func_held && blown_text(v))
-        name3 = v;
-    u8 flag;
-    wg_left_panel(c, UI_TRACK, name3, GET_VALUE(view, TRACK_LEVEL_ID, &flag), "LEV");
-}
-
-/* p-locked: the cell inverted, as stock lights it (its widget and label) */
-static void wg_lit(void *c, int s)
-{
-    invert(c, wg_x(s) - 3, wg_y(s), wg_x(s) + 21, wg_y(s) + 26);
-}
-
-/* PAGE 0: the machine's first seven, TYPE; PAGE 1: AMD AMF EQF EQG / FLTF FLTW FLTQ, the machine's eighth
- * (2026-11-11, the User: the engine on page 1 knob H on every machine with engines) */
-int md_page_draw(void *view, void *c, int page, int type)
-{
-    if (!ok() || page < 0 || page > 1 || type < 0 || type >= PERC_N)
-        return 0;
-    const u8 *mach = MDUI + MDUI_MACH + MDUI_MACH_BYTES * type;
-    u32 mnib = (u32)mach[0] << 24 | (u32)mach[1] << 16 | (u32)mach[2] << 8 | mach[3], nib = mnib;
-    if (page == 1)
-        nib = MD_FX_NIBBLES;
-    nib = (nib & ~15u) | (page == 0 ? 1u : (mnib & 15u));   /* H: TYPE always; the eighth where the machine has it */
-    fill(c, 0, 0, 127, 53, 0);
-    for (int s = 0; s < 8; s++) {
-        int n = nib >> (28 - 4 * s) & 15, x0 = wg_x(s), base = wg_y(s);
-        u32 id = wr_ids[page][s];
-        if (!(n & 1) || !id)
-            continue;
-        const char *name = NAME_SHORT_OF(id);
-        char vb[8];
-        extern int smp_values_held(void);
-        if (smp_values_held() && id != PERC_TYPE_ID) {     /* v0.35: SYN held: the value (O14) */
-            fmt_int(vb, knob(view, id), 0);
-            name = vb;
-        }
-        wg_label(c, s, name);
-        if (id == PERC_TYPE_ID) {                       /* TYPE: the machine, not a knob */
-            const char *syn = (const char *)mach + 4, *m = (const char *)mach + 7;
-            WG_RECT(c, x0, base + 7, x0 + 18, base + 23, 1);
-            TEXT(c, FONT, x0 + 9, base + 16, CENTRED, "%.3s", syn);
-            text(c, SYM, x0 + (19 - text_w(SYM, m, 2)) / 2, base + 9, m, 2, 1);
-        } else {
-            wg_knob(c, s, knob(view, id));              /* 2026-11-09: stock's knob */
-        }
-        mv_cell(c, x0, base, id);                       /* 2026-11-12: the heard value's line (csrc/modulation) */
-        if (id == PERC_TYPE_ID)                         /* (2026-11-20) a machine swap: read at the note's start only */
-            mxp_note(id);                               /* (the routes popup says PER NOTE, csrc/matrix/routes_pop.c) */
-        if (locked(view, id))                           /* v0.27: p-locked, as stock lights it */
-            wg_lit(c, s);
-    }
-    extern int mg_md_missing(void);                 /* (2.0 stage 4) csrc/msel/mgenie.c: no md lamp -> "?" */
-    left_panel(view, c, mg_md_missing() ? "?" : (const char *)mach + 4);
-    return 1;
-}
+#include "md_util.h"                   /* (2.2.0, POOL22) the MD screen's helpers; PERC's pages: md_draw.c */
 
 /* -- v0.27: the Monomachine machines' page, drawn as the Monomachine draws it ---------------
  * (owner's screenshots of its manual, docs/design/md-mnm/mnm-pages-plan.md). The same screen as PERC's
@@ -302,7 +83,7 @@ static const char *const gt_rate[8] = {"1/2", "1/4", "1/8", "1/8T", "1/16", "16T
 __attribute__((optimize("no-jump-tables")))
 static const char *unit_text_of(int kind, int curve, int k)
 {
-    static char ub[8] __attribute__((section(".data")));
+    static char ub[8];
     if (!(kind & 127))
         return 0;
     if ((kind & 0x80) && k == 0) {
@@ -575,7 +356,7 @@ static const char *mnm_value_text(int mi, int j, int c)
 {
     int w = mnm_widget[mi][j];
     if (w == MW_SEMIS || w == MW_CENTS) {       /* 2026-11-09: PLAITS' TUNE (+7, -12, 0), FINE (+12c) */
-        static char sg[6] __attribute__((section(".data")));
+        static char sg[6];
         int v = c - mnm_choices[mi][j] / 2;
         int k = fmt_int(sg, v, 1);              /* the User (build #3): semitones, not the note */
         if (w == MW_CENTS) {
@@ -585,7 +366,7 @@ static const char *mnm_value_text(int mi, int j, int c)
         }
         return sg;
     }
-    static char num[6] __attribute__((section(".data")));
+    static char num[6];
     int n = mnm_choices[mi][j];
     if (mnm_cont(n))                            /* v0.60: DYN's 1FRQ / 2FRQ: the value, x.x / x.xx */
         return mnm_cont_text(n, c, num);
@@ -653,7 +434,7 @@ typedef void (*wpop_move_fn)(int d, int arg);
 extern void wpop_offer_mv(int slot, const char *label, int n, int cur, wpop_name_fn name, wpop_name_fn tag, int arg,
                           wpop_move_fn move);
 extern int smp_param_put(u32 id, int value, int click);   /* rec.c */
-static void *mnm_pop_view __attribute__((section(".data"))) = 0;
+static void *mnm_pop_view = 0;
 
 static void mnm_pop_move(int d, int arg)
 {
@@ -709,6 +490,20 @@ int mu_has(int mi, int j)
     return w != MW_EMPTY && (mnm_unit[mi][j] & 127 ? 1 : (w != MW_KNOB && mnm_choices[mi][j] ? 1 : 0));
 }
 
+/* 2026-12-28 (the User, for 2.2.0: "maybe we can implement their wav1 and wav2 selector"): a list of waves (DDRW's
+ * WAV1 / WAV2, DENS's WAVE: MW_SLIDE over MNM_WAVES or 2 x MNM_WAVES choices) drawn as dn2mk2's bar along a line, the
+ * wave's name under it in the choice box's font, in place of the box. The bar's arithmetic is dn2mk2's
+ * (upstream csrc/waverider/md_page.c, mnm_widget_draw's MW_SLIDE: the bar at x0 + 2 + ch x 15 / last, 2 wide), on
+ * stock's cell geometry (widgets.h: 19 x 17 at (x, y + 7)): the line at y + 19 across the cell, the bar 7 high. */
+static void wg_waves(void *c, int s, int ch, int count, const char *text)
+{
+    int x = wg_x(s), y = wg_y(s), last = count > 1 ? count - 1 : 1;
+    int bx = x + ch * 16 / last;
+    fill(c, x, y + 19, x + 17, y + 19, 1);
+    fill(c, bx, y + 16, bx + 1, y + 22, 1);
+    WG_TEXT(c, (unsigned int)wg_font_choice, x + 9, y + 7, 2, "%.4s", text);
+}
+
 int mnm_page_draw(void *view, void *c, int mi, int page)
 {
     if (!ok() || mi < 0 || mi >= MNM_N)
@@ -738,7 +533,11 @@ int mnm_page_draw(void *view, void *c, int mi, int page)
          * (MODL: SWRM, TUNE: +7, FINE: +28c), else the knob */
         if (w != MW_KNOB && n) {
             int cnt = mnm_choice_count(n), ch = mnm_choice_of(n, k);
-            wg_choice(c, s, mnm_value_text(mi, j, ch > cnt - 1 ? cnt - 1 : ch));
+            ch = ch > cnt - 1 ? cnt - 1 : ch;
+            if (w == MW_SLIDE && (n == MNM_WAVES || n == 2 * MNM_WAVES))
+                wg_waves(c, s, ch, cnt, mnm_value_text(mi, j, ch));
+            else
+                wg_choice(c, s, mnm_value_text(mi, j, ch));
         } else {
             wg_knob(c, s, k);
         }

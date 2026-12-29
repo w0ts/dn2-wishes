@@ -10,6 +10,64 @@ MACHINE SEL shows how many it plays beside the star: MAX 12. Give its track that
 
 <img src="img/shot-msel-star.png" alt="MACHINE SEL on the DN2: FM+ STAT marked with a star, MAX 10 beside it" width="512" height="256" style="image-rendering: pixelated; max-width: 100%; height: auto">
 
+## Will it fit? Three safe rules
+
+The DN2 plays 16 voices at once over all its tracks. Count each voice in points: 16 points fit, whatever you play.
+
+<!-- voices:rules -->
+<ol>
+<li><b>Nothing to count:</b> machines without a star, FILTER 2 OFF, no FX insert and no a/b/c swap of ours, stock's send FX. Then every note plays, whatever you play.</li>
+<li><b>Count the points.</b> A voice is 1 point on a machine without a star (some cost less: the card below), 16 / MAX on a starred machine (MAX 8: 2 points). Each extra on a track adds half a point to every voice of that track: FILTER 2 ON, an ANALOG 2 filter, the FX insert of ours, each a/b/c slot swapped. Once for the project: FILTER 2 ON on any track half a point, an FDN8 or XDLY FX insert 1.5 points each, our reverb FDN8 1 point, our delay XDLY half a point and our chorus JUNO half a point.</li>
+<li><b>Add up the 16 dearest voices</b> the project can play at once: each track up to its VOICES (DYN: up to 16), the dearest first, then the once-only points. 16 or less: it fits, whatever you play. Over: give the dearest tracks fewer VOICES, or drop an extra. The system meter's READY page ([TEMPO] tapped twice, then RIGHT) does this sum for you and names the changes that gain the most.</li>
+</ol>
+<!-- /voices:rules -->
+
+### The points card
+
+<!-- voices:points -->
+<p>1 point is one voice's share of the DSP when 16 must fit (18,541 DSP cycles a block). <b>DN2</b>: measured on the DN2 (a machine that plays n voices costs at most 16 / n points); <b>model</b>: the DSP model's price, which the VOICE BUDGET uses; where both exist, the higher one.</p>
+<div class="wrapt"><table class="vt"><thead><tr><th>A voice</th><th>Points</th><th>From</th></tr></thead><tbody>
+<tr><td class="v16">a machine without a star</td><td class="n v16">1 at most</td><td>DN2</td></tr>
+<tr><td class="v12">a starred machine, MAX 14</td><td class="n v12">1.1</td><td>DN2</td></tr>
+<tr><td class="v12">a starred machine, MAX 12</td><td class="n v12">1.3</td><td>DN2</td></tr>
+<tr><td class="v8">a starred machine, MAX 10</td><td class="n v8">1.6</td><td>DN2</td></tr>
+<tr><td class="v8">a starred machine, MAX 8</td><td class="n v8">2</td><td>DN2</td></tr>
+<tr><td class="v0">a starred machine, MAX 6</td><td class="n v0">2.7</td><td>DN2</td></tr>
+<tr><td class="v0">a starred machine, MAX 5</td><td class="n v0">3.2</td><td>DN2</td></tr>
+<tr><td class="v0">a starred machine, MAX 4</td><td class="n v0">4</td><td>DN2</td></tr>
+<tr><td class="v0">a starred machine, MAX 3</td><td class="n v0">5.3</td><td>DN2</td></tr>
+<tr><td class="v0">a starred machine, MAX 2</td><td class="n v0">8</td><td>DN2</td></tr>
+<tr><td class="v16"><span class="ind">FM DRUM</span></td><td class="n v16">0.58</td><td>DN2</td></tr>
+<tr><td class="v16"><span class="ind">FM TONE</span></td><td class="n v16">0.64</td><td>DN2</td></tr>
+<tr><td class="v16"><span class="ind">GRID</span></td><td class="n v16">0.43</td><td>DN2</td></tr>
+<tr><td class="v16"><span class="ind">ONESHOT</span></td><td class="n v16">0.48</td><td>DN2</td></tr>
+<tr><td class="v16"><span class="ind">REPITCH</span></td><td class="n v16">0.48</td><td>DN2</td></tr>
+<tr><td class="v16"><span class="ind">SLICE</span></td><td class="n v16">0.47</td><td>DN2</td></tr>
+<tr><td class="v16"><span class="ind">STRETCH</span></td><td class="n v16">0.63</td><td>DN2</td></tr>
+<tr><td class="v16"><span class="ind">SWARMER</span></td><td class="n v16">0.58</td><td>DN2</td></tr>
+<tr><td class="v16"><span class="ind">WAVETONE</span></td><td class="n v16">0.48</td><td>DN2</td></tr>
+<tr><td class="v16"><span class="ind">WERP</span></td><td class="n v16">0.53</td><td>DN2</td></tr>
+</tbody></table></div>
+<div class="wrapt"><table class="vt"><thead><tr><th>Extra</th><th>Points</th><th>Counts as</th><th>From</th></tr></thead><tbody>
+<tr><td>FILTER 2 on the track (its TYPE)</td><td class="n f2" style="width:auto">0.16 to 0.25 (OTA), each voice</td><td class="n f2">0.5</td><td>DN2 / model</td></tr>
+<tr><td>an ANALOG 2 filter on the FLTR page</td><td class="n f2" style="width:auto">0.13 to 0.36 (A2 OTA), each voice</td><td class="n f2">0.5</td><td>DN2 / model</td></tr>
+<tr><td>the FX insert (one of ours)</td><td class="n f2" style="width:auto">0.17 to 0.43 (CHOR), each voice</td><td class="n f2">0.5</td><td>DN2 / model</td></tr>
+<tr><td>each a/b/c slot swapped from stock</td><td class="n f2" style="width:auto">0.17 to 0.41 (SUB), each voice</td><td class="n f2">0.5</td><td>DN2 / model</td></tr>
+<tr><td>FILTER 2 ON on any track</td><td class="n f2" style="width:auto">0.20, once</td><td class="n f2">0.5</td><td>model</td></tr>
+<tr><td>an FDN8 FX insert</td><td class="n f2" style="width:auto">1.3, once</td><td class="n f2">1.5</td><td>DN2 / model</td></tr>
+<tr><td>an XDLY FX insert</td><td class="n f2" style="width:auto">1.2, once</td><td class="n f2">1.5</td><td>DN2 / model</td></tr>
+<tr><td>the send reverb FDN8</td><td class="n f2" style="width:auto">0.94, once</td><td class="n f2">1</td><td>model</td></tr>
+<tr><td>the send delay XDLY</td><td class="n f2" style="width:auto">0.41, once</td><td class="n f2">0.5</td><td>model</td></tr>
+<tr><td>the send chorus JUNO</td><td class="n f2" style="width:auto">0.26, once</td><td class="n f2">0.5</td><td>model</td></tr>
+</tbody></table></div>
+<div class="wrapt"><table class="vt"><thead><tr><th>Example</th><th>The 16 dearest voices</th><th>READY page</th></tr></thead><tbody>
+<tr><td>16 tracks of FM TONE, VOICES DYN, nothing of ours</td><td>16 x 0.64 (FM TONE)</td><td class="v16">READY 10.2 / 16</td></tr>
+<tr><td>T1 FM+ PAR at VOICES 4, T2..T16 ONESHOT at DYN, the reverb FDN8</td><td>4 x 2 (FM+ PAR) + 12 x 0.48 (ONESHOT) + 0.94 (FDN8)</td><td class="v16">READY 14.7 / 16</td></tr>
+<tr><td>the same, T1 at VOICES DYN</td><td>16 x 2 (FM+ PAR) + 0.94 (FDN8)</td><td class="v0">OVER 33.0 / 16: up to 9 voices left out</td></tr>
+</tbody></table></div>
+<p>Each count is the fewest voices the DN2 played at any sound measured: the machine's first sound, the bench kit's, the worst-settings kits'. The worst settings of every machine are still being searched, so a few counts may drop in a later update.</p>
+<!-- /voices:points -->
+
 ## Synth
 
 ### Machines
@@ -29,12 +87,16 @@ MACHINE SEL shows how many it plays beside the star: MAX 12. Give its track that
 <tr class="t"><td class="v12"><span class="ind">EFM-CB</span></td><td class="n v12">12</td></tr>
 <tr class="t"><td class="v8"><span class="ind">EFM-RS</span></td><td class="n v8">10</td></tr>
 <tr class="t"><td class="v0"><span class="ind">EFM-CY</span></td><td class="n v0">5</td></tr>
-<tr class="m"><td class="grp" rowspan="6">RIFT</td><td class="v0">FASCIA<span class="star">*</span></td><td class="n v0">2</td></tr>
+<tr class="m"><td class="grp" rowspan="10">RIFT</td><td class="v12">CONTOUR<span class="star">*</span></td><td class="n v12">12</td></tr>
+<tr class="m"><td class="v0">FASCIA<span class="star">*</span></td><td class="n v0">2</td></tr>
 <tr class="m"><td class="vh">JUNCTION<span class="star">*</span></td><td class="n vh"></td></tr>
-<tr class="t"><td class="v0"><span class="ind">HAT, KICK</span></td><td class="n v0">6</td></tr>
-<tr class="t"><td class="v0"><span class="ind">CLAP, TOM</span></td><td class="n v0">5</td></tr>
+<tr class="t"><td class="v0"><span class="ind">HAT</span></td><td class="n v0">6</td></tr>
+<tr class="t"><td class="v0"><span class="ind">CLAP, KICK, TOM</span></td><td class="n v0">5</td></tr>
 <tr class="t"><td class="v0"><span class="ind">CYMBAL, SNARE</span></td><td class="n v0">4</td></tr>
-<tr class="m"><td class="v8">SILT<span class="star">*</span></td><td class="n v8">8</td></tr>
+<tr class="m"><td class="v12">LIGATURE<span class="star">*</span></td><td class="n v12">12</td></tr>
+<tr class="m"><td class="v12">ORGAN<span class="star">*</span></td><td class="n v12">12</td></tr>
+<tr class="m"><td class="v0">SILT<span class="star">*</span></td><td class="n v0">4</td></tr>
+<tr class="m"><td class="v12">STRATA<span class="star">*</span></td><td class="n v12">14</td></tr>
 </tbody></table></div>
 <!-- /voices:machines -->
 

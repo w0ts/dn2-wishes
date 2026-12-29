@@ -85,21 +85,21 @@ struct fxp_param {
 /* page 2's places A..H of each page; a parameter's mapping is in the DSP (dnfw.xdly / dnfw.fdn8 design) */
 #include "fxp_params.h"
 
-u8 fxp_v[2][8] __attribute__((section(".data")));       /* [page - 1][place]: the knobs 0..127 */
-u32 fxp_gen __attribute__((section(".data"))) = 0;      /* moves on every change: the link sends */
-int fxp_up __attribute__((section(".data"))) = 0;       /* page 2 up: 0 none, PAGE_DELAY or PAGE_REVERB */
-static int seen __attribute__((section(".data"))) = 0;  /* the page stock drew this time (0 none, or not ours) */
-static int armed __attribute__((section(".data"))) = 0; /* FUNC went down on one of our pages and nothing since */
-static int want __attribute__((section(".data"))) = 0;  /* UP / DOWN from a page 2: the page whose page 2 opens once
+u8 fxp_v[2][8];       /* [page - 1][place]: the knobs 0..127 */
+u32 fxp_gen = 0;      /* moves on every change: the link sends */
+int fxp_up = 0;       /* page 2 up: 0 none, PAGE_DELAY or PAGE_REVERB */
+static int seen = 0;  /* the page stock drew this time (0 none, or not ours) */
+static int armed = 0; /* FUNC went down on one of our pages and nothing since */
+static int want = 0;  /* UP / DOWN from a page 2: the page whose page 2 opens once
                                                          * stock has drawn it (fxp_draw) */
-static int touched __attribute__((section(".data"))) = -1;
-static int inited __attribute__((section(".data"))) = 0;
-static int chr_seen __attribute__((section(".data"))) = 0;     /* stock drew the Chorus (1) / Reverb (2) page this time */
-static int chr_touched __attribute__((section(".data"))) = 0;
-static u32 chr_kit __attribute__((section(".data"))) = 0;       /* chr_get's cache: the kit and wish_edits it read */
-static u32 chr_ed __attribute__((section(".data"))) = 0xFFFFFFFFu;
-static u8 chr_val __attribute__((section(".data"))) = 0;
-static int chr_sent __attribute__((section(".data"))) = 0;     /* the TYPE | BOOST << 8 the last words carried */
+static int touched = -1;
+static int inited = 0;
+static int chr_seen = 0;     /* stock drew the Chorus (1) / Reverb (2) page this time */
+static int chr_touched = 0;
+static u32 chr_kit = 0;       /* chr_get's cache: the kit and wish_edits it read */
+static u32 chr_ed = 0xFFFFFFFFu;
+static u8 chr_val = 0;
+static int chr_sent = 0;     /* the TYPE | BOOST << 8 the last words carried */
 
 /* the playing kit's chorus TYPE (0 STOCK, 1 JUNO): read again only when the kit or a record changed */
 static int chr_get(void)
@@ -292,7 +292,7 @@ void fxp_words(u32 *w)
 #define REC_LONG(id)  (*(const char **)(REC_AT(id) + 0x28u))
 #define REC_FMT(id)   (*(void **)(REC_AT(id) + 0x34u))
 #define STOCK_FMT     0x400E3030u
-static int chr_state __attribute__((section(".data"))) = -1;
+static int chr_state = -1;
 
 static void put(char *b, const char *s)
 {
@@ -350,10 +350,23 @@ int fxp_active(void)
 }
 
 /* page.c wr_screen: before stock draws */
+extern int cmp3_hook(u32 op, u32 a, u32 b);     /* (2.2.0, csrc/cmp3/cmp3.c) CMP3's module: 0 without it */
+#define C3_BEGIN 1u
+#define C3_CELL 2u
+#define C3_POP 3u
+#define C3_DRAW 4u
+
 void fxp_begin(void)
 {
     seen = 0;
     chr_seen = 0;
+    cmp3_hook(C3_BEGIN, 0, 0);
+}
+
+/* (2.2.0) page.c wr_cell, beside fxp_cell (which sits in the hot text's padding): CMP3's module sees the cell stock drew */
+void fxp_cmp3_cell(u32 id)
+{
+    cmp3_hook(C3_CELL, id, 0);
 }
 
 /* page.c wr_cell: stock drew cell ID (the Chorus page's DPTH: that page is up) */
@@ -450,6 +463,8 @@ static FXP_GC void rvb_turn(int d)
 /* rec.c smp_ui_pop, after ins_pop: 1 when the item is ours (it is dropped) */
 int fxp_pop(u8 *it)
 {
+    if (cmp3_hook(C3_POP, (u32)it, 0))
+        return 1;                               /* (2.2.0) the Compressor page's FUNC tap and pages 2..5 (CMP3's module) */
     u32 code = (u32)it[4] << 24 | (u32)it[5] << 16 | (u32)it[6] << 8 | it[7];
     u32 flags = (u32)it[8] << 24 | (u32)it[9] << 16 | (u32)it[10] << 8 | it[11];
     int down = (flags & 1u) && !(flags & 0x10u);
@@ -568,7 +583,7 @@ extern const char *mu_fxp(int page, int place, int k);
 
 static const char *text(int page, int i, int v)
 {
-    static char b[8] __attribute__((section(".data")));
+    static char b[8];
     const char *u = page == PAGE_DELAY || page == PAGE_REVERB ? mu_fxp(page - 1, i, v) : 0;   /* (0: JUNO's chorus MIX, a %) */
     if (u)
         return u;
@@ -617,6 +632,7 @@ static FXP_GA void boost_draw(void *c)
 void fxp_draw(void *c)
 {
     init();
+    cmp3_hook(C3_DRAW, (u32)c, 0);              /* (2.2.0) CMP3's module: its title and pages on the Compressor page */
     if (chr_seen == 1)
         chorus_draw(c);
     else if (chr_seen && !fxp_visible())

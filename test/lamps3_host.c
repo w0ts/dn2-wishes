@@ -5,6 +5,13 @@
 
 #define D_
 #include "../csrc/sampler/lamps.c"
+/* (lamp ABI 1.2) cfmods.c on the host: its pool a buffer, its key the host test's, no cache steps */
+#define CF_HOST
+static unsigned char host_pool[CF_POOL_BYTES];
+static u32 host_key = 1u;
+#define CF_AT(a) (host_pool + ((a) - CF_POOL))
+#define CF_KEY_OF() host_key
+#include "../csrc/sampler/cfmods.c"
 
 u32 le32(const u8 *p) { return (u32)p[0] | (u32)p[1] << 8 | (u32)p[2] << 16 | (u32)p[3] << 24; }
 void put_le32(u8 *p, u32 v) { p[0] = (u8)v, p[1] = (u8)(v >> 8), p[2] = (u8)(v >> 16), p[3] = (u8)(v >> 24); }
@@ -105,3 +112,31 @@ int host_ls_other(void) { return LS_OTHER; }
 int host_ls_abi(void) { return LS_ABI; }
 
 u32 host_base_abi(void) { return LD_ABI; }
+
+/* (lamp ABI 1.2) cf_take, cfmods.c, held to dnfw.waverider.cflamp.load */
+void host_cf_reset(u32 key)
+{
+    host_key = key;
+    cf_key = 0;
+    cf_mods_in = cf_pool_used = cf_chain_n = 0;
+    for (u32 k = 0; k < CF_HOOK_N; k++)
+        cf_hook[k] = cf_stub;
+    memset(host_pool, 0xA5, sizeof host_pool);
+}
+u32 host_cf_take(const u8 *r, u32 len)            /* as lamps.c cf_part: in already (cf_same) taken as it is, else cf_check,
+                                                 * then cf_commit when it passes */
+{
+    if (cf_same(r, len))
+        return 0;
+    u32 why = cf_check(r, len);
+    if (!why)
+        cf_commit(r);
+    return why;
+}
+u32 host_cf_hook(u32 k) { return cf_hook[k] == cf_stub ? 0u : (u32)(unsigned long)cf_hook[k]; }
+u32 host_cf_used(void) { return cf_pool_used; }
+/* (2.2.0, POOL22) the shared hooks' chain: its length, each taker's id and entry */
+u32 host_cf_chain_n(void) { return cf_chain_n; }
+u32 host_cf_chain_id(u32 j) { return cf_chain_id[j]; }
+u32 host_cf_chain_fn(u32 j) { return (u32)(unsigned long)cf_chain_fn[j]; }
+const u8 *host_cf_pool(void) { return host_pool; }

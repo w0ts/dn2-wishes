@@ -41,6 +41,9 @@
 #include "../wishes/wish.h"
 #include "env_table.h"
 #include "../include/sram_pool.h"
+#include "../follow/fol.h"                    /* (2.2.0) the followers: FOL1, FOL2 (fol_rows) */
+#define FOL_ROWS fol_rows
+_Static_assert(FOL_ROW_W == 8u, "fol_rows: env_out's stride (EO_W), so a route's source offset holds for every voice");
 
 typedef signed short s16;
 typedef unsigned long mx_addr;          /* an address: 32 bits here, the host's width in the host tests */
@@ -58,7 +61,8 @@ _Static_assert(MX_SLOTS % 2 == 0, "the frame's route loop: pairs");
 #if defined(DN2_ROUTE8) || defined(DN2_ROUTE_PROBE)
 #error "DN2_ROUTE8 / DN2_ROUTE_PROBE (A/B switches, off) are laid out for 23 slots: not updated to 16"
 #endif
-#define MX_SRCS 5                       /* LFO1, LFO2, LFO3, ENV1, ENV2 */
+#define MX_SRCS 7                       /* LFO1, LFO2, LFO3, ENV1, ENV2, (2.2.0) FOL1, FOL2 (csrc/follow) */
+#define MX_FOL 5u                       /* the followers: the LFOs' 8 routes, their level as ENV1's (no attenuverter) */
 #define MX_E2_DEST 0xE0u                /* (2026-11-18, the User) ENV2's knobs as destinations: 0xE0 ATK, 0xE1 HOLD, 0xE2 DEC,
                                          * 0xE3 SUS, 0xE4 REL; (2026-11-20, the User) 0xE5 MODE, 0xE6 RSET, 0xE7 H (its
                                          * attenuverter): 0xE0 + the knob's K_ index. A route of the record only (never an
@@ -339,6 +343,9 @@ static s32 none_cell(void)
 static s32 src_of(u32 src)               /* (2026-11-19) LFO l: its output x DEP, negated (lfo_fast, W_OUT); (2026-12-02)
                                          * the byte offset from the voice's env_out row, in both layouts of a route */
 {
+    if (src >= MX_FOL)                  /* (2.2.0) a follower: its word in the voice's row of fol_rows (csrc/follow, the
+                                         * same 32-byte stride as env_out's), as an offset from the voice's env_out row */
+        return (s32)((const volatile u8 *)(FOL_ROWS + (src - MX_FOL)) - (const volatile u8 *)EOUT);
     return src < 3u ? (s32)(4u * W_OUT(src)) : (s32)(4u * (src - 3u));
 }
 
@@ -418,7 +425,7 @@ u32 mx_lay(const u8 *val, int n, const u8 *env, int en, struct mx_tab *tab)
         int sp = slot == MX_SP_DEST;
         if (src >= MX_SRCS || (!e2 && !ins && !f2 && !sp && (slot < 25u || slot > 100u)) || (e2 && src == 4u))
             continue;
-        if (src < 3u) {
+        if (src < 3u || src >= MX_FOL) {
             if (lfo >= MX_LFO)
                 continue;
             k = lfo++;
@@ -432,7 +439,7 @@ u32 mx_lay(const u8 *val, int n, const u8 *env, int en, struct mx_tab *tab)
         if (val[at] & MX_MUTED)
             dep = MX_NONE;
         s32 d1 = ((s32)dep - (s32)MX_NONE) * 2;
-        if (src != 3u)                  /* (2026-11-19) LFO1-3 and ENV2 are heard through their attenuverter: their
+        if (src != 3u && src < MX_FOL)  /* (2026-11-19) LFO1-3 and ENV2 are heard through their attenuverter: their
                                          * source is -level x DEP (H), so the depth is laid negated: the product is
                                          * stock's route 1's, bit for bit, at 100 % */
             d1 = -d1;
@@ -1012,8 +1019,10 @@ static inline __attribute__((always_inline)) s32 env_step(struct mx_env *e, cons
 /* a source's value on voice V now (the routes popup's moving bar): LFO1-3's output, ENV1's and ENV2's level, 1.31 */
 int mx_route_level(u32 v, u32 src)
 {
-    if (MX->magic != MX_MAGIC || !mx_loaded || v > 15u || src > 4u)
+    if (MX->magic != MX_MAGIC || !mx_loaded || v > 15u || src >= MX_SRCS)
         return 0;
+    if (src >= MX_FOL)                  /* (2.2.0) a follower's level, as ENV1's */
+        return FOL_ROWS[FOL_ROW_W * v + (src - MX_FOL)];
     if (src == 3u)
         return EOUT[EO_W * v];
     s32 x = EOUT[EO_W * v + (src < 3u ? W_OUT(src) : 1u)];   /* (2026-11-19) as heard: x DEP (H), negated */

@@ -3,7 +3,7 @@ docs/design/multitone/format-guard.md, section 6.2). Emulator only: nothing is f
 
     (in the dn2mk2-bench container, DNFW_DDR_ALIAS=1)
     python scripts/emu_multitone_fg.py STAGE1.syx STOCK_1.12.syx --case CASE --card OUT.img --json OUT
-        [--guest W.syx]     (fg_guest_w: the Wishes guest)
+        [--guest W.syx]     (fg_guest_w: the Wishes guest, or any guest; a stock 1.11-based one too, MT111)
         [--png OUT.png]
 
 Each case boots STAGE1 from reset with its own card (a sparse +Drive image) and its own key script, and runs on past
@@ -46,7 +46,14 @@ leaves. The cases:
   fg_drill       formatted, STOP and NO held at power-on: FORMAT GUARD TEST; YES: acts as NO (DRILL_YES), no job
   fg_guest       stock 1.12 chained from slot 1, the guest's card without the header: the kernel's patch in the
                  guest (mt_fg_state, mt1_fg.guest 1): state 1 -> 0, MT_READY 0, no job, nothing written
-  fg_guest_w     the same with --guest (a Wishes build)
+  fg_guest_w     the same with --guest (a Wishes build; its slot in format v2 since stage 1 1.3.0: its container is
+                 over the v1 room). MT111 (2026-12-28): any guest, a stock 1.11-based one too (stock 1.11, dn2mk2
+                 1.16, RIFT 0.61): its base read from its code (P3.base_of), the hooks at that base's addresses (AT),
+                 the kernel's FG patch at the same site 0x4002ED5E calling mt_fg_state with 1.11's addresses
+  fg_guest_kept  --guest (any guest) on a formatted +Drive holding the User's project (MT111, 2026-12-28: the data a
+                 1.12 boot left): the guest's boot task calls mt_fg_state, stock's verdict state 2 let through (nothing
+                 refused, the flags word's bits 4 and 1 clear at the guest's own address), MT_READY 1, no job, no
+                 format, no factory content, nothing written into stock's store, the project's header unchanged
   fg_guest_site  a v2 slot whose image has one byte changed at 0x4002ED5E (written past the receiver): stage 1
                  chains it, the kernel refuses it (MT_WHY_SITE) and stage 1 boots again (its decision point reached)
 """
@@ -92,7 +99,17 @@ DECISION = 0x400CF0F2                             # the decision point (stage 1'
 # about the +Drive, starts only after it. A test stand-in, written at the decision point (before 0x400CF11C runs)
 NOINTRO_SITE, NOINTRO_STOCK, NOINTRO_NEW = 0x400CF11C, bytes.fromhex("4a8056c071004480"), bytes.fromhex(
     "70014e714e714e71")
+# a guest's addresses per stock base (MT111, 2026-12-28: a 1.11-based guest booted by the kernel; measured on stock
+# 1.11: the boot task's own addresses are the same in both, everything else below is its own)
+AT = {0x0112: dict(ready=MT_READY, flags=FLAGS_VA, drv_read=DRV_READ, drv_write=DRV_WRITE, drv_trim=DRV_TRIM,
+                   format_fn=FORMAT_FN, factory_fn=FACTORY_FN, reporter=REPORTER, decision=DECISION,
+                   after=AFTER_DECISION, nointro=NOINTRO_SITE, group=S1.P_GROUP, show=S1.P_SHOW),
+      0x0111: dict(ready=0x4461B68C, flags=0x40287520, drv_read=0x4012C59A, drv_write=0x4012C780,
+                   drv_trim=0x4012C4B2, format_fn=0x4012F332, factory_fn=0x4012F608, reporter=0x4011EA6A,
+                   decision=0x400CEF8E, after=0x400CEF94, nointro=0x400CEFB8, group=S1.PANEL_AT[0x0111][0],
+                   show=S1.PANEL_AT[0x0111][1])}
 PROJECT0, WS_A = 0x58000, 0x40000
+USER_PROJECT = drive_card.STORE_HEADER[:4] + struct.pack(">I", 5) + b"USER PROJECT".ljust(24, b"\0")   # its header
 FG_FIELDS = ["want", "answer", "end", "late", "word0", "rec", "flags_in", "data", "polls", "presses", "shows",
              "deferred", "t_open", "t_release", "t_end", "calls", "state", "guest"]
 END = ["none", "yes", "no", "timeout", "held", "spin", "clean", "noready", "readfail", "bit6", "drill_yes"]
@@ -170,6 +187,7 @@ CASES: dict[str, dict] = {
                      answer=2, job="none", title="FORMAT GUARD TEST", data_line="DATA FOUND ON IT"),
     "fg_guest": dict(guest=True),
     "fg_guest_w": dict(guest=True, wishes=True),
+    "fg_guest_kept": dict(guest=True, wishes=True, kept=True),
     "fg_guest_site": dict(guest_site=True),
 }
 
@@ -194,7 +212,7 @@ def make_card(path: pathlib.Path, spec: dict, stock: pathlib.Path) -> dict:
             f.write(S1.root_bytes(spec.get("pick", 0)))
         if spec.get("data"):
             f.seek(PROJECT0 * 512)                                # a project in slot 1 (stock's slot 0): its header
-            f.write(drive_card.STORE_HEADER[:4] + struct.pack(">I", 5) + b"USER PROJECT".ljust(24, b"\0"))
+            f.write(USER_PROJECT)
         if spec.get("pick"):
             cont = dspboot.container(str(stock))
             f.seek((DRV_BASE + PART) * 512)
@@ -257,14 +275,18 @@ class Run:
     """one boot from reset of IMG (a stage-1 build's MAIN OS, or a guest booted by the kernel: SETUP places it)"""
 
     def __init__(self, syx: pathlib.Path, img: bytes, card: pathlib.Path, case: dict | None, flags: int,
-                 swap=None):
+                 swap=None, base: int = 0x0112, guest_img: bytes | None = None):
         self.out: dict = {"stop": None, "path": None, "job_d4d5": None, "format_fn": 0, "factory_fn": 0,
                           "writes": [], "trims": [], "decision": 0, "soft_reset": 0, "frames": [], "groups": 0,
                           "after_frame": 0, "state_seen": []}
         self.glass = bytearray(1024)
         self.restore, self.keep = quickboot._alias_ddr()
         try:
-            if swap is not None:
+            if swap is not None and guest_img is not None:          # the kernel's handover (P3.prepare_handover)
+                with swap:
+                    self.m, self.st, self.start = P3.prepare_handover(syx, img, guest_img, card_image=str(card),
+                                                                      coverage=False)
+            elif swap is not None:
                 with swap:
                     self.m, self.st, self.start = dspboot.prepare(str(syx), img, card_image=str(card), coverage=False)
             else:
@@ -276,6 +298,7 @@ class Run:
         self.uc.mem_write(0x40800004, struct.pack(">I", flags))   # the bootstrap's flags word at the entry's 4(sp)
         self.bench = Bench(self.uc, case, SYM)
         self.img = img
+        self.base, self.at = base, AT[base]          # (the code that runs: stage 1's, or the guest's stock base)
 
     def ours(self, uc) -> bool:
         """the call came from stage 1's chunk (its return address there)"""
@@ -283,27 +306,27 @@ class Run:
         return MT_LOAD <= ra < MT_TOP
 
     def install(self, spec: dict) -> None:
-        uc, out = self.uc, self.out
+        uc, out, at = self.uc, self.out, self.at
         until = spec.get("until")
         run_on = spec.get("run_on")
 
         def at_decision(u, a, s, d):                 # (stage 1, or a guest) the intro skipped (NOINTRO above)
-            out["ready_at_decision"] = struct.unpack(">I", bytes(u.mem_read(MT_READY, 4)))[0]
-            if bytes(u.mem_read(NOINTRO_SITE, 8)) == NOINTRO_STOCK:
-                u.mem_write(NOINTRO_SITE, NOINTRO_NEW)
-                u.ctl_remove_cache(NOINTRO_SITE, NOINTRO_SITE + 8)
+            out["ready_at_decision"] = struct.unpack(">I", bytes(u.mem_read(at["ready"], 4)))[0]
+            if bytes(u.mem_read(at["nointro"], 8)) == NOINTRO_STOCK:
+                u.mem_write(at["nointro"], NOINTRO_NEW)
+                u.ctl_remove_cache(at["nointro"], at["nointro"] + 8)
                 out["nointro"] = out.get("nointro", 0) + 1
 
         def at_late(u, a, s, d):                     # mt1_late: the probes, the keys, the clock
             out["decision"] += 1
             self.bench.at_decision(u)
             if spec.get("noready"):
-                u.mem_write(MT_READY, bytes(4))
+                u.mem_write(at["ready"], bytes(4))
 
         def after_decision(u, a, s, d):              # back from mt1_hook: the late changes
             if spec.get("late") == "flags":
-                f = struct.unpack(">I", bytes(u.mem_read(FLAGS_VA, 4)))[0]
-                u.mem_write(FLAGS_VA, struct.pack(">I", f | spec["late_or"]))
+                f = struct.unpack(">I", bytes(u.mem_read(at["flags"], 4)))[0]
+                u.mem_write(at["flags"], struct.pack(">I", f | spec["late_or"]))
             elif spec.get("late") == "sector0":
                 ov = self.m.esdhc.card.overlay
                 for i in range(512):
@@ -353,7 +376,7 @@ class Run:
             return h
 
         def on_fault(u, a, s, d):
-            out["stop"] = "FAULT (stock's reporter 0x4011ed4a)"
+            out["stop"] = f"FAULT (stock's reporter {at['reporter']:#x})"
             u.emu_stop()
 
         def on_rcr(u, acc, a, size, v, d):
@@ -383,28 +406,28 @@ class Run:
                 out["stop"] = "stock drew its UI after the boot task's decision"
                 u.emu_stop()
 
-        uc.hook_add(UC_HOOK_CODE, at_decision, begin=DECISION, end=DECISION)
+        uc.hook_add(UC_HOOK_CODE, at_decision, begin=at["decision"], end=at["decision"])
         uc.hook_add(UC_HOOK_CODE, at_late, begin=SYM["mt1_late"], end=SYM["mt1_late"])
-        uc.hook_add(UC_HOOK_CODE, after_decision, begin=AFTER_DECISION, end=AFTER_DECISION)
+        uc.hook_add(UC_HOOK_CODE, after_decision, begin=at["after"], end=at["after"])
         if spec.get("readfail"):
-            uc.hook_add(UC_HOOK_CODE, on_read, begin=DRV_READ, end=DRV_READ)
+            uc.hook_add(UC_HOOK_CODE, on_read, begin=at["drv_read"], end=at["drv_read"])
         uc.hook_add(UC_HOOK_CODE, on_state, begin=STATE_RET, end=STATE_RET)
         uc.hook_add(UC_HOOK_CODE, on_path("format"), begin=BOOT_FMT, end=BOOT_FMT)
         uc.hook_add(UC_HOOK_CODE, on_path("job"), begin=BOOT_JOB, end=BOOT_JOB)
         uc.hook_add(UC_HOOK_CODE, on_path("nojob"), begin=BOOT_NOJOB, end=BOOT_NOJOB)
-        uc.hook_add(UC_HOOK_CODE, on_fn("format_fn"), begin=FORMAT_FN, end=FORMAT_FN)
-        uc.hook_add(UC_HOOK_CODE, on_fn("factory_fn"), begin=FACTORY_FN, end=FACTORY_FN)
-        uc.hook_add(UC_HOOK_CODE, on_io("writes"), begin=DRV_WRITE, end=DRV_WRITE)
-        uc.hook_add(UC_HOOK_CODE, on_io("trims"), begin=DRV_TRIM, end=DRV_TRIM)
-        uc.hook_add(UC_HOOK_CODE, on_fault, begin=REPORTER, end=REPORTER)
+        uc.hook_add(UC_HOOK_CODE, on_fn("format_fn"), begin=at["format_fn"], end=at["format_fn"])
+        uc.hook_add(UC_HOOK_CODE, on_fn("factory_fn"), begin=at["factory_fn"], end=at["factory_fn"])
+        uc.hook_add(UC_HOOK_CODE, on_io("writes"), begin=at["drv_write"], end=at["drv_write"])
+        uc.hook_add(UC_HOOK_CODE, on_io("trims"), begin=at["drv_trim"], end=at["drv_trim"])
+        uc.hook_add(UC_HOOK_CODE, on_fault, begin=at["reporter"], end=at["reporter"])
         uc.hook_add(UC_HOOK_MEM_WRITE, on_rcr, begin=S1.RCR, end=S1.RCR)
-        uc.hook_add(UC_HOOK_CODE, on_group, begin=S1.P_GROUP, end=S1.P_GROUP)
-        uc.hook_add(UC_HOOK_CODE, on_show, begin=S1.P_SHOW, end=S1.P_SHOW)
+        uc.hook_add(UC_HOOK_CODE, on_group, begin=at["group"], end=at["group"])
+        uc.hook_add(UC_HOOK_CODE, on_show, begin=at["show"], end=at["show"])
         if run_on:
             from emu import symbols
             pd = symbols.resolve(self.img).panel_diff
             uc.hook_add(UC_HOOK_CODE, on_frame, begin=pd, end=pd)
-        self.bench.install(uc, bytearray(1024), S1.P_SHOW)   # (its own show list unused here)
+        self.bench.install(uc, bytearray(1024), at["show"])  # (its own show list unused here)
 
     def go(self, limit: int, chunk: int = 100_000_000) -> dict:
         """the run, CHUNK instructions at a time (a progress line each) up to LIMIT or a stop"""
@@ -433,14 +456,14 @@ class Run:
         self.out["fg"] = fg
         why = struct.unpack(">I", bytes(uc.mem_read(SYM["mt1_state"], 4)))[0]
         self.out["why"] = S1.WHY1[why] if why < len(S1.WHY1) else why
-        self.out["mt_ready"] = struct.unpack(">I", bytes(uc.mem_read(MT_READY, 4)))[0]
-        self.out["flags"] = struct.unpack(">I", bytes(uc.mem_read(FLAGS_VA, 4)))[0]
+        self.out["mt_ready"] = struct.unpack(">I", bytes(uc.mem_read(self.at["ready"], 4)))[0]
+        self.out["flags"] = struct.unpack(">I", bytes(uc.mem_read(self.at["flags"], 4)))[0]
         self.out["fm_state"] = struct.unpack(">I", bytes(uc.mem_read(SYM["mt1_fm"], 4)))[0]
         self.out["kernel_why"] = P3.state(uc, SYM)["why"]
         self.out["font"] = bytes(uc.mem_read(SYM["mt1_font"], 320))
         skip = self.out.get("injected", 0)
         self.out["overlay"] = {o: b for o, b in self.m.esdhc.card.overlay.items() if o >= skip}
-        self.out["models"] = honest.report(self.m)   # nobs2 B0: the pin check, the eSDHC's rules
+        self.out["models"] = honest.report(self.m, self.base)   # nobs2 B0: the pin check, the eSDHC's rules
         self.out["n"] = self.st.get("n")
         return self.out
 
@@ -607,7 +630,10 @@ def guest_boot(a, stage1: pathlib.Path, guest: pathlib.Path, card: pathlib.Path,
     """the boot after our soft reset: STAGE1's loader and the kernel's init over run 1's window and mark; the
     kernel boots GUEST (or refuses it); run to the guest's boot-task decision, or stage 1's decision point"""
     s1_img = P1.sections(stage1)[1]
-    run = Run(stage1, s1_img, card, None, P3.FLAGS, swap=P3._Swap(P3.flash_of(stage1, False), SYM["mt_tramp"]))
+    g_img = P3.guest_parts(guest)[0]
+    base = P3.base_of(g_img) if not spec.get("guest_site") else 0x0112
+    run = Run(stage1, s1_img, card, None, P3.FLAGS, swap=P3._Swap(P3.flash_of(stage1, False), SYM["mt_tramp"]),
+              base=base, guest_img=g_img if not spec.get("guest_site") else None)
     uc = run.uc
     uc.mem_write(MT_WIN, r1["window"])
     uc.mem_write(MT_MARK, r1["mark"])
@@ -628,7 +654,7 @@ def run_guest(a, name: str) -> dict:
     spec = CASES[name]
     guest = a.guest if spec.get("wishes") else a.stock
     if spec.get("wishes") and guest is None:
-        raise SystemExit("fg_guest_w needs --guest W.syx")
+        raise SystemExit(f"{name} needs --guest W.syx")
     out: dict = {"case": name, "guest": str(guest)}
     if spec.get("guest_site"):
         cont = dspboot.container(str(guest))
@@ -647,14 +673,18 @@ def run_guest(a, name: str) -> dict:
             f.seek((DRV_BASE + PART + 1) * 512)
             f.write(bad.payload)
         out["card"] = {"fmt": 2, "changed": hex(0x4002ED5E + 1)}
-    else:
-        out["card"] = S1.make_card(a.card, guest, "chain")
+    else:   # (stage 1 1.3.0: a Wishes guest's container is over the v1 room: format v2, as the kit installs it)
+        out["card"] = S1.make_card(a.card, guest, "chain2" if spec.get("wishes") else "chain")
+        if spec.get("kept"):                                  # the User's project in slot 1 (stock's slot 0)
+            with open(a.card, "r+b") as f:
+                f.seek(PROJECT0 * 512)
+                f.write(USER_PROJECT)
     r1 = S1.run1(a.stage1, a.card, 1_000_000_000, 0)
     c: dict = {"run 1: stage 1 chained slot 1 (our soft reset)": r1["stop"] == "soft reset"
                and r1["state"]["why"] == "chained"}
     card2 = a.card.with_name(a.card.stem + "_run2" + a.card.suffix)
     ov = dict(r1["overlay"])
-    if not spec.get("guest_site"):
+    if not spec.get("guest_site") and not spec.get("kept"):
         ov.update({i: 0 for i in range(512)})              # the guest's mount finds no header (sector 0 changed)
     apply_overlay(a.card, ov, card2)
     r2 = guest_boot(a, a.stage1, guest, card2, r1, spec)
@@ -667,6 +697,22 @@ def run_guest(a, name: str) -> dict:
         c["the kernel refused the guest (MT_WHY_SITE): the host, stage 1, booted to its decision point"] = \
             r2["kernel_why"] == "site" and r2["decision"] >= 1
         c["no fault"] = "FAULT" not in (r2["stop"] or "")
+    elif spec.get("kept"):
+        c["the kernel booted the guest"] = r2["kernel_why"] == "booted"
+        c["the guest's boot task called mt_fg_state (the kernel's patch): mt1_fg.guest 1, no answer"] = \
+            fg["guest"] == 1 and fg["calls"] >= 1 and fg["answer"] == 0
+        c["stock's verdict state 2 let through (nothing refused), flags bits 4 and 1 clear"] = \
+            fg["state"] == 2 and fg["late"] == 0 and not r2["flags"] & 0x12
+        c["the +Drive stays mounted: MT_READY 1, the boot task took 2, no job, no format, no factory content"] = \
+            r2["mt_ready"] == 1 and r2["state_seen"][:1] == [2] and r2["path"] == "nojob" \
+            and r2["format_fn"] == 0 and r2["factory_fn"] == 0
+        store = [w for w in r2["writes"] if w[0] < DRV_BASE]
+        c["nothing written into stock's store (below Multitone's range) by the guest, no TRIM call"] = \
+            not store and not [o for o in r2["overlay"] if o < DRV_BASE * 512] and not r2["trims"]
+        out["guest_writes"] = sorted({w[0] for w in r2["writes"]})[:16]
+        c["the User's project header unchanged"] = all(
+            r2["overlay"].get(PROJECT0 * 512 + i, b) == b for i, b in enumerate(USER_PROJECT))
+        c["no fault, no soft reset in the guest's boot"] = "FAULT" not in (r2["stop"] or "") and r2["soft_reset"] == 0
     else:
         c["the kernel booted the guest"] = r2["kernel_why"] == "booted"
         c["the guest's boot task called mt_fg_state (the kernel's patch): mt1_fg.guest 1, no answer"] = \

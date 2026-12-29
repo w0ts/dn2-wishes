@@ -116,21 +116,21 @@ static const char *const GAIN_TEXT[GAINS + 1] = {"x1/8", "x1/4", "x1/2", "x1", "
 
 #include "../waverider/amp_pages.h"
 
-int amp_sub __attribute__((section(".data"))) = AMP_STOCK;   /* the AMP page up (amp_pages.h) */
-int scope_up __attribute__((section(".data"))) = 0;            /* the scope up (amp_sub == AMP_SCOPE): the tap runs */
-u32 scope_taps __attribute__((section(".data"))) = 0;   /* blocks tapped (the checks read it) */
+int amp_sub = AMP_STOCK;   /* the AMP page up (amp_pages.h) */
+int scope_up = 0;            /* the scope up (amp_sub == AMP_SCOPE): the tap runs */
+u32 scope_taps = 0;   /* blocks tapped (the checks read it) */
 #define ZOOM_DEFAULT 2                          /* 8 ms */
-int scope_zoom __attribute__((section(".data"))) = ZOOM_DEFAULT;   /* the span: 0..ZOOMS-1 (the checks read it) */
+int scope_zoom = ZOOM_DEFAULT;   /* the span: 0..ZOOMS-1 (the checks read it) */
 #define zoom scope_zoom
-int scope_gain __attribute__((section(".data"))) = GAINS;     /* 0..GAINS-1: x1/8..x16; GAINS is AUTO, the default
+int scope_gain = GAINS;     /* 0..GAINS-1: x1/8..x16; GAINS is AUTO, the default
                                                                 * (the checks read it) */
-int scope_auto __attribute__((section(".data"))) = -1;        /* the gain AUTO took, -1 none yet (the checks read it) */
-static int auto_in __attribute__((section(".data"))) = 0;     /* frames in a row AUTO could zoom in */
-static int auto_to __attribute__((section(".data"))) = 0;     /* the largest gain all of them allowed */
-s16 scope_ring[RING] __attribute__((section(".data")));
-u32 scope_pos __attribute__((section(".data"))) = 0;
-static u32 phase __attribute__((section(".data"))) = 0;
-static u32 next_draw __attribute__((section(".data"))) = 0;
+int scope_auto = -1;        /* the gain AUTO took, -1 none yet (the checks read it) */
+static int auto_in = 0;     /* frames in a row AUTO could zoom in */
+static int auto_to = 0;     /* the largest gain all of them allowed */
+s16 scope_ring[RING];
+u32 scope_pos = 0;
+static u32 phase = 0;
+static u32 next_draw = 0;
 
 extern int smp_overlay_dirty;
 extern u32 ins_view_of(u32 cls);                /* csrc/inserts/ins.c */
@@ -248,9 +248,9 @@ extern int jmp_loaded;                          /* the sector read (or found abs
 #define SET_SPAN_SHIFT 8                        /* bits 8..10: 0 the default span, 1..6 the spans 2..67 ms */
 #define SET_SCOPE (15u << SET_GAIN_SHIFT | 7u << SET_SPAN_SHIFT)
 #define SAVE_HOLD 1500u                         /* frames (1 s) after the last turn: then written */
-int scope_set_taken __attribute__((section(".data"))) = 0;    /* the stored values taken (or a knob turned first) */
-static int save_due __attribute__((section(".data"))) = 0;
-static u32 save_at __attribute__((section(".data"))) = 0;
+int scope_set_taken = 0;    /* the stored values taken (or a knob turned first) */
+static int save_due = 0;
+static u32 save_at = 0;
 
 /* SET_SCOPE's bits as the gain and the span: anything else (a value out of range) reads AUTO and 8 ms */
 void scope_settings_from(u32 bits)
@@ -398,12 +398,12 @@ static u32 uart_backlog(void)
     return inflight + UART_PEND;
 }
 
-static u8 *scope_back __attribute__((section(".data"))) = 0;   /* the last full draw's buffer, the scope on top of it */
-static u8 *scope_drew __attribute__((section(".data"))) = 0;   /* scope_draw's canvas buffer in the draw going on */
-u32 scope_frames __attribute__((section(".data"))) = 0;   /* scope frames: full redraws asked, alone, dropped (the checks) */
-u32 scope_alone __attribute__((section(".data"))) = 0;
-u32 scope_dropped __attribute__((section(".data"))) = 0;
-static int title_msg_drawn __attribute__((section(".data"))) = 0;   /* the last full draw had the title's message up */
+static u8 *scope_back = 0;   /* the last full draw's buffer, the scope on top of it */
+static u8 *scope_drew = 0;   /* scope_draw's canvas buffer in the draw going on */
+u32 scope_frames = 0;   /* scope frames: full redraws asked, alone, dropped (the checks) */
+u32 scope_alone = 0;
+u32 scope_dropped = 0;
+static int title_msg_drawn = 0;   /* the last full draw had the title's message up */
 
 #define TITLE_VTABLE 0x401E1D28u                /* the title bar's view class (csrc/inserts/ins.c) */
 
@@ -544,13 +544,13 @@ static int auto_gain(int peak)
 }
 
 /* the trace on the frame drawn last (on the glass while scope_back is): each column's rows lo..hi */
-static u8 span_lo[SHOWN] __attribute__((section(".data")));
-static u8 span_hi[SHOWN] __attribute__((section(".data")));
+static u8 span_lo[SHOWN];
+static u8 span_hi[SHOWN];
 
 /* this frame's trace from the ring as the ISR left it: each column's rows into LO, HI (AUTO's gain taken) */
 static void trace(u8 *lo, u8 *hi)
 {
-    static s16 snap[RING] __attribute__((section(".data")));
+    static s16 snap[RING];
     u32 end = scope_pos;                              /* the ring as the ISR left it (a sample may move under us) */
     for (int i = 0; i < RING; i++)
         snap[i] = scope_ring[(end + (u32)i) & (RING - 1)];   /* oldest first */

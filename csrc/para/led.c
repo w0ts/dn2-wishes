@@ -32,9 +32,9 @@ typedef unsigned char u8;
 #define LED_STEADY 2u
 #define PARA_MAGENTA 91u                                /* palette: magenta 82..97; 91 = 32/0/32 at LED INTENSITY's middle */
 
-u32 pu_led_sets __attribute__((section(".data"))) = 0;   /* VOICE lit magenta (the emulator reads it) */
-u32 pu_led_marks __attribute__((section(".data"))) = 0;  /* refreshes asked */
-u32 pu_led_state __attribute__((section(".data"))) = 0xFFu;   /* the active track's PARA state last seen (0xFF: none) */
+u32 pu_led_sets = 0;   /* VOICE lit magenta (the emulator reads it) */
+u32 pu_led_marks = 0;  /* refreshes asked */
+u32 pu_led_state = 0xFFu;   /* the active track's PARA state last seen (0xFF: none) */
 
 static int para_on(u32 t)
 {

@@ -28,13 +28,17 @@ extern void wpop_offer_stock(int slot, const char *label, int n, int cur, wpop_n
 extern int smp_param_put(u32 id, int value, int click);   /* rec.c */
 extern int wpop_slot_of(int x0, int y0);
 
-static u32 seen_id __attribute__((section(".data"))) = 0xFFFFFFFFu;   /* the last record judged */
-static int seen_n __attribute__((section(".data"))) = 0;              /* its entries, 0 not a list */
+static u32 seen_id = 0xFFFFFFFFu;   /* the last record judged */
+static int seen_n = 0;              /* its entries, 0 not a list */
+
+extern int dv_fmt(int v, char *out);                    /* (2.2.0) csrc/dwmods/dejavu.c: the WAVE records' names */
 
 static void (*fmt_of(u32 id))(int, char *)
 {
     void (*f)(int, char *) = FORMATTER(id);
     u32 a = (u32)f;
+    if (a == (u32)dv_fmt)                               /* (2.2.0) WAVE (79, 89, 99): stock's names, Deja vu's after */
+        return f;
     return a >= 0x40000000u && a < 0x40400000u && !(a & 1u) ? f : 0;   /* code in the OS image */
 }
 
@@ -75,16 +79,18 @@ static int list_n(u32 id)
 /* (also LFO 4's WAVE and MODE lists, csrc/matrix/env2_page.c: LFO1's records' names) */
 const char *wpop_stock_name(int i, int id)
 {
-    static char b[32] __attribute__((section(".data")));
+    static char b[32];
+    void (*f)(int, char *) = fmt_of((u32)id);
     b[0] = 0;
-    fmt_of((u32)id)(RECORD(id)[2] + i * 0x100, b);
+    if (f)                                              /* (2.2.0) never a call through 0: no formatter, no name */
+        f(RECORD(id)[2] + i * 0x100, b);
     b[31] = 0;
     return b;
 }
 
 /* the arrows (popup.c wpop_arrow): record ID's value D entries on, as the page shows it (the view of the
  * offer's draw), written as the knob writes it */
-static void *pop_view __attribute__((section(".data"))) = 0;
+static void *pop_view = 0;
 
 static void stock_move(int d, int id)
 {

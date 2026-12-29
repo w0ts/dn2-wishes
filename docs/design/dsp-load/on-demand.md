@@ -70,13 +70,13 @@ without help. The probe (section 8) measures them.
 ### 2.3 The guest's limits (was "the 4 MiB barrier")
 
 - From 1.1.0 Wishes ships only as a Multitone guest (the User, 2026-12-12). `claude/guest-only` (25570fe5, merged
-  here) makes preflight check stage 1's guest limits (`src/dnfw/multitone/guestfit.py`: MT1_IMG_MAX 4 MiB unpacked,
-  MT1_CONT_MAX 3 MiB - 64 KiB container); the 2 MiB USB buffer is information only for Wishes builds [D].
+  here) makes preflight check stage 1's guest limits (`src/dnfw/multitone/guestfit.py`: MT1_IMG_MAX 5 MiB unpacked since stage 1 1.3.0, 4 MiB before;
+  the container within its span, MT_CONT_HI - MT_CONT_LO, as a v2 slot stages only its ranges); the 2 MiB USB buffer is information only for Wishes builds [D].
   Guest headroom today ~337 KB unpacked, ~980 KB container [D, coordinator].
 - Measured before that change: main's image had **+493 B** left in the 2 MiB check (2,096,659 B), and this probe
   costs +707 B there (its 1,292 B payload ~490 B compressed, like zlib [M]; section 7 +220 B stored) [M]. The flash
   path cannot carry 2.0; the guest path can.
-- The 4 MiB itself is stage 1's split (stage1.c / s1.h), not the kernel's: the kernel checks only the window. The
+- The 5 MiB (4 MiB until 1.2.x) itself is stage 1's split (stage1.c / s1.h), not the kernel's: the kernel checks only the window. The
   binding limit is staging: the window holds 7,274,496 B for the image plus the ranges (rc10's ranges ~703 KB), so a
   dynamic split would allow ~6.5 MB; the ranges must stay for mt_read. Changing it means new stage-1 code, a flash,
   the page and mt_cli, and the stage-1 gate [D]. Multitone 1.2 (the User, 2026-12-12) brings guests over several

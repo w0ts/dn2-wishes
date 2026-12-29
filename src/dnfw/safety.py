@@ -222,10 +222,14 @@ def fit_checks(f: guestfit.Fit, L: dict[str, int]) -> list[Check]:
                      f.img_len is not None and lo <= f.img_len <= hi,
                      f"does not unpack within {hi:,} B (no MAIN OS stage 1 takes, or larger)" if f.img_len is None
                      else f"{f.img_len:,} of {hi:,} B, {hi - f.img_len:+,} (at least {lo:,})"))
-    room = L["MT1_CONT_MAX"] - 512
-    out.append(Check("guest: the OS container fits its part as the kit's installer sends it (MT1_CONT_MAX - 512)",
-                     f.container_len <= room, f"{f.container_len:,} of {room:,} B, {room - f.container_len:+,}"))
+    # (stage 1 1.3.0: the kit installs format v2, which stages only the container's ranges; the container itself is
+    # bound by its span in the SPI NOR, MT_CONT_HI - MT_CONT_LO; MT1_CONT_MAX - 512 binds only a v1 slot, which no
+    # receiver since protocol 4 installs)
     span, v2 = L["MT_CONT_HI"] - L["MT_CONT_LO"], L["MT1_V2_ROOM"]
+    out.append(Check("guest: the OS container fits its span as the kit's installer sends it (MT_CONT_HI - MT_CONT_LO; "
+                     "format v2)", f.container_len <= span,
+                     f"{f.container_len:,} of {span:,} B, {span - f.container_len:+,} (a v1 slot would take "
+                     f"{L['MT1_CONT_MAX'] - 512:,} B)"))
     end = max((o + n for o, n, _ in f.ranges), default=0)
     out.append(Check("guest: the installer's ranges (mt_slot.slot_v2) pass mt1_slot2_room (staged within "
                      "MT1_V2_ROOM = MT1_CONT_MAX - 512; offsets inside MT_CONT_HI - MT_CONT_LO)",

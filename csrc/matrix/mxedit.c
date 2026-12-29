@@ -34,7 +34,7 @@
 #include "routes.h"
 
 #ifndef MXE_HOST
-#define D __attribute__((section(".data")))
+#define D
 #define FRAMES     (*(volatile u32 *)0x4058F8D4u)       /* 1,500 a second */
 #define UI_TRACK   (*(volatile u8 *)0x42432A6Cu)
 #define KIT_NOW    ((u32)(*(u8 *volatile *)0x800052A0u))
@@ -408,7 +408,7 @@ static u32 silent(u32 src, u32 dest, u32 *lfo, u32 *envs)
                 || (dest >= MXR_F2_DEST && dest < MXR_F2_DEST + MXR_F2_N) || dest == MXR_SP_DEST;
     if (src >= MXR_SRCS || (!e2 && !other && (dest < 25u || dest > 100u)) || (e2 && src == 4u))
         return R_SILENT;
-    if (src < 3u)
+    if (MXR_POOLED(src))                                /* (2.2.0) the followers share the LFOs' 8 */
         return (*lfo)++ >= MXR_LFO ? R_SILENT : 0u;
     return envs[src - 3u]++ >= MXR_ENV ? R_SILENT : 0u;
 }

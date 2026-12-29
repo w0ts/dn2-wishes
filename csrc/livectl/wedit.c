@@ -25,7 +25,7 @@
 #include "../matrix/routes.h"
 
 #ifndef WE_HOST
-#define D __attribute__((section(".data")))
+#define D
 #define FRAMES     (*(volatile u32 *)0x4058F8D4u)       /* 1,500 a second */
 #define UI_TRACK   (*(volatile u8 *)0x42432A6Cu)
 #define KIT_NOW    ((u32)(*(u8 *volatile *)0x800052A0u))

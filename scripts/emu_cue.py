@@ -69,6 +69,7 @@ import argparse
 import importlib
 import json
 import pathlib
+import re
 import struct
 import sys
 
@@ -389,6 +390,20 @@ def overbridge(c, lay, report, h) -> None:
     report["ob"] = {"passed": True}
 
 
+CUE_SOURCES = HERE.parent / "csrc" / "cue"
+_DEFINED = re.compile(r"^(?:static\s+)?(?:__attribute__\(\([^)]*\)\)\s+)?(?:const\s+)?\w+[\s*]+(\w+)\s*\([^;]*$", re.M)
+
+
+def cue_code_spans(syms: dict, span) -> list[tuple[int, int]]:
+    """the address spans of every function defined in csrc/cue/*.c that the chunk has (the static ones too; a name
+    another file also defines counts once, wherever the chunk put it)"""
+    names = {m.group(1) for f in sorted(CUE_SOURCES.glob("*.c")) for m in _DEFINED.finditer(f.read_text())}
+    spans = sorted(span(n) for n in names if n in syms)
+    if not any(syms[n] == lo for n in ("cue_frame", "cue_key") for lo, _hi in spans):
+        raise SystemExit(f"cue_code_spans: cue_frame / cue_key not among {sorted(names)[:8]}")
+    return spans
+
+
 def main() -> int:  # noqa: C901, PLR0915
     p = argparse.ArgumentParser()
     p.add_argument("--build", required=True)
@@ -428,13 +443,15 @@ def main() -> int:  # noqa: C901, PLR0915
         return struct.unpack(">H", c.read(va, 2))[0]
 
     # the cue's code: its writes to stock's words, its instructions, the items it dropped
-    cue_lo = min(syms[n] for n in syms if n.startswith("cue_"))
-    cue_hi = max(span(n)[1] for n in syms if n.startswith("cue_"))
+    # (2026-12-29) the spans of the functions csrc/cue/*.c defines, not [the lowest cue_*, the highest cue_*'s end):
+    # cue_visible / cue_draw link at the chunk's start and cue_choose near its end, so that range held 2,361 other
+    # functions, sm_fast's sk_half among them, whose smoother pairs (0x80006908..) failed "none" and "fader"
+    cue_spans = cue_code_spans(syms, span)
     writes: list = []
 
     def on_write(uc_, access, address, size, value, user):
         pc = uc_.reg_read(r.K.UC_M68K_REG_PC)
-        if cue_lo <= pc < cue_hi:
+        if any(lo <= pc < hi for lo, hi in cue_spans):
             writes.append((address, size, value))
     uc.hook_add(UC_HOOK_MEM_WRITE, on_write, begin=ISR_TO_MAIN, end=ISR_TO_MAIN + 3)
     uc.hook_add(UC_HOOK_MEM_WRITE, on_write, begin=USB_BYTES, end=USB_BYTES + 3)

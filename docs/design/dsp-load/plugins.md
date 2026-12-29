@@ -2401,6 +2401,19 @@ yes):
   SIMD pass and the ring's copy, since a SIMD store cannot reach the DDR ring. No other code uses those words (the DSP claims'
   inserts area; the lamps' L1 pool starts after XBUF). A 1.1 lamp packed before it keeps every number and loads; a TAPE unit
   packed after it needs 75 imports, so an older 2.1 base refuses that unit.
+- **1.2 (2026-12-27, for Wishes 2.1.x; the User)** raises one format limit and nothing else: `reloc_max` 1,024 -> 4,096 relocations a
+  unit (`reloc.RELOC_MAX`: lamps.c's `LD_RELOC_MAX`, wr_ld's index check in ldr, the lamp builders). It is a check, not a table: wr_ld
+  relocates from the record in DDR, `lou.RCHUNK` (32) a block, so a 4,096 LOAD spends 128 blocks relocating, each block's work as
+  before (the runner's `loader-reloc4k`). A limit that only rises is a minor (`abi1.GROW_FORMATS`); lowering it, or any other format
+  changed, stays a major. The two lines never meet: 2.1's base (1.1) skips every 1.2 lamp and this base every 1.1 lamp (LS_OTHER,
+  the exact-ABI rule above), so a 1.1 lamp next to its 1.2 copy on one +Drive loads on its own Wishes only. STRETCH's merged DT2
+  (1,019) and Voyce (1,017) had reached the old wall.
+- **1.2's ColdFire parts (2026-12-27, layer B; the User: "all our lamps must be using this pool")**: a lamp may also
+  carry one entry of kind 3, a WCFM module (`cflamp.py`, `csrc/sampler/cfmods.c`): code, constants, data, bss, its
+  relocations and its hooks, keyed to one build (the C chunk's CRC-32). It is checked before the lamp's units and a
+  refused part refuses the whole lamp (LS_CF, why W_CF / W_CF_KEY / W_CF_ROOM / W_CF_DUP); it is placed first fit in
+  the 512 KB pool at power-on, its hooks written last, and a hook no module took stays the stub. The order the lamps move
+  in: `docs/design/system/cf-lamps-migration.md`.
 
 ### 12.3 Steps, each with its check (one agent, wall clock [E])
 

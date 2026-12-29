@@ -84,7 +84,7 @@ Every non-obvious key combination and setting of the custom Digitone II firmware
 - **TB-303 SLIDE**: only acts while the previous note is still held (legato).
 - **DRONE glide**: set the track's voice mode to REUSE to get glide between separate trigs.
 - **DRONE HOLD (page 2, knob G; unverified)**: HOLD ON keeps the note after key-up; the same key again lets it go; another key plays and releases the others. Since 2026-11-19 notes on other tracks never take a held DRONE note's voice; if every voice they could use is held by DRONE HOLD, such a note plays no voice (as on a muted track).
-- **Arp MODE past CYCL: SHUF and RAND (unverified)**: a separate mod, confirmed on a unit in September, but not confirmed to be in this build.
+- **Arp MODE past CYCL: SHUF, RAND, TM** (2.2.0, Digiwerk's): in TM, knob E is LOOP CHANGE (0: the loop repeats, 100: a new note every step) instead of the step offset. **LFO WAVE past WTB3**: DV-F, DV-T, the scale waves and KEY (a looping random melody; MODE is the loop's length, SPH how it changes; the scale waves and KEY round to their scale when the LFO's DEST is the machine's tuning).
 
 ## SYSTEM settings
 
@@ -110,4 +110,4 @@ Every non-obvious key combination and setting of the custom Digitone II firmware
 
 Used: FIRMWARE.md (v0.4x to v0.52 test lists), docs/design/modulation/matrix.md, live-select.md, popups.md, inserts.md, fxpage.md, jump.md, scope.md, slides.md, sampler.md, flex-design.md, mnm.md, tb303.md, sophie.md, plaits.md, load-budget.md, remote-ui.md, erase-mod-data.md, meter.md, modulation-more.md, arp-hidden-modes.md, and a few comments in csrc/ (msel.c, ins.c, hold.c, rec.c).
 Taken as given by you, not in those docs: the matrix popup text, ENV1 / ENV2 notes, list popup keys, inserts' PGAIN / AUTO LEVEL / page 2, TB-303 SLIDE, DRONE REUSE glide, power cycle after flashing.
-Seen but not confirmed: FLEX REC SETUP's other knob letters (not listed); DRONE HOLD's location; where LIVE SELECT lives (PERSONALIZE vs SYSTEM); whether FUNC + YES in +DRIVE holds or toggles preview; whether arp SHUF / RAND is in this build; the FUNC + SYN switch in MACHINE SEL; the sample list / browser keys come from older release notes (v0.25 to v0.40) and may have changed since.
+Seen but not confirmed: FLEX REC SETUP's other knob letters (not listed); DRONE HOLD's location; where LIVE SELECT lives (PERSONALIZE vs SYSTEM); whether FUNC + YES in +DRIVE holds or toggles preview; the FUNC + SYN switch in MACHINE SEL; the sample list / browser keys come from older release notes (v0.25 to v0.40) and may have changed since.

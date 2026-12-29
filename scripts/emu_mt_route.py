@@ -28,18 +28,20 @@ header empty before, the head's build id or 0 without a head), written before th
 
 The guest-size limits (2026-12-12, stage 1 1.1.0; the User: a later change of them needs only a new stage 1): BEGIN2 in
 the receiver checks a v2 slot against the limits of the stage 1 that booted it, its services entry MT_SV_LIMITS
-(csrc/mtdata/services.h struct mt_sv_limits, read by s1.h mt1_lim_get), else the compiled ones (s1.h MT1_IMG_MAX
-4 MiB). On one machine, a BEGIN2 of an image of RAISED - 512 B (over the compiled 4 MiB) and one of exactly 4 MiB, under
-each services area:
+(csrc/mtdata/services.h struct mt_sv_limits, read by s1.h mt1_lim_get), else the compiled ones (s1.h MT1_IMG_MAX:
+5 MiB since stage 1 1.3.0, the User 2026-12-27; 4 MiB until 1.2.x). On one machine, a BEGIN2 of an image of RAISED - 512
+B (RAISED = MT1_IMG_MAX + 1 MiB: over the compiled bound) and one of exactly MT1_IMG_MAX, under each services area:
 
-  lim:none     no table (zeros, as with no stage 1): RAISED - 512 refused (status 1, ROOM 2), 4 MiB taken
+  lim:none     no table (zeros, as with no stage 1): RAISED - 512 refused (status 1, ROOM 2), MT1_IMG_MAX taken
   lim:v10      a table of services 1.0 (16 entries, no MT_SV_LIMITS; a stage 1 1.0.x): the same
-  lim:raised   services 1.1, the record's img_max RAISED: RAISED - 512 taken, 4 MiB taken
+  lim:raised   services 1.1, the record's img_max RAISED: RAISED - 512 taken, MT1_IMG_MAX taken
   lim:badcheck the same record with its check word wrong: the compiled limits (refused, taken)
   lim:toobig   a record whose img_max is over 16 MiB (s1.h MT1_LIM_CAP, a bound against nonsense): the compiled limits
+  lim:old      stage 1 1.1..1.2.x's record (img_max 4 MiB, rooms 3 MiB - 64 KiB - 512): both refused (a guest of this
+               tree under the stage 1 the DN2 had before 1.3.0 keeps that stage 1's 4 MiB)
   lim:real     this tree's own services chunk (dnfw.mods.multitone SPEC sv), its record's img_max set to RAISED (check
                word and chunk CRC redone): RAISED - 512 taken (the reader reads the real layout)
-  lim:real112  the same chunk as built (img_max 4 MiB): RAISED - 512 refused, 4 MiB taken
+  lim:real112  the same chunk as built (img_max MT1_IMG_MAX): RAISED - 512 refused, MT1_IMG_MAX taken
 
 RESTART (7D 03 command 10; Wishes 2.0.1, scripts/emu_mt_restart.py) in Wishes' receiver, on a machine of its own (booted
 as a guest, REMOTE CONTROL ON, this tree's services chunk): an INFO's root read runs with rx_busy 1 (read at stock's
@@ -80,17 +82,26 @@ CASES = {  # name: (head present, build id, capabilities, state why, ROUTE 1 tak
 
 SV_AT, SV_BODY = 0x47EF0000, 24                  # services.h MT_SV_AT, MT_SV_BODY
 LIM_MAGIC, LIM_WORDS, LIM_ENTRY = 0x4D544C4D, 16, 16   # 'MTLM', MT_SV_LIM_WORDS, MT_SV_LIMITS
-IMG_MAX, V2_ROOM = 0x400000, 0x2F0000 - 512      # s1.h MT1_IMG_MAX, MT1_V2_ROOM (today's compiled values)
-RAISED = 0x500000                                # a raised img_max a later stage 1 could publish
+def _compiled() -> tuple[int, int]:
+    """s1.h MT1_IMG_MAX and MT1_V2_ROOM, the compiled values (dnfw.multitone.guestfit reads the headers)"""
+    from dnfw.multitone import guestfit
+    L = guestfit.limits()
+    return L["MT1_IMG_MAX"], L["MT1_V2_ROOM"]
+
+
+IMG_MAX, V2_ROOM = _compiled()                   # 5 MiB and 2 MiB - 64 KiB - 512 since stage 1 1.3.0
+RAISED = IMG_MAX + 0x100000                      # a raised img_max a later stage 1 could publish
+OLD = (0x400000, 0x2F0000 - 512, 0x2F0000 - 512)   # stage 1 1.1..1.2.x's record (img_max 4 MiB): the DN2 before 1.3.0
 LIM_SLOT, BEGIN2, ROOM2 = 5, 8, 11 << 8 | 2      # BEGIN2's refusal: fgsites.h MT_RX_WHY(MT_RX_ROOM, 2)
-LIM_CASES = {  # name: (services_area's spec, RAISED - 512 taken)
-    "none": (None, False),
-    "v10": ((1, 0, None), False),
-    "raised": ((1, 1, (RAISED, V2_ROOM, V2_ROOM)), True),
-    "badcheck": ((1, 1, (RAISED, V2_ROOM, V2_ROOM), 1), False),
-    "toobig": ((1, 1, (0x2000000, V2_ROOM, V2_ROOM)), False),   # over s1.h MT1_LIM_CAP (16 MiB)
-    "real": ("real", True),
-    "real112": ("real112", False),
+LIM_CASES = {  # name: (services_area's spec, RAISED - 512 taken, IMG_MAX taken)
+    "none": (None, False, True),
+    "v10": ((1, 0, None), False, True),
+    "raised": ((1, 1, (RAISED, V2_ROOM, V2_ROOM)), True, True),
+    "badcheck": ((1, 1, (RAISED, V2_ROOM, V2_ROOM), 1), False, True),
+    "toobig": ((1, 1, (0x2000000, V2_ROOM, V2_ROOM)), False, True),   # over s1.h MT1_LIM_CAP (16 MiB)
+    "old": ((1, 1, OLD), False, False),           # a guest of this tree under stage 1 1.2.x: its 4 MiB, not 5
+    "real": ("real", True, True),
+    "real112": ("real112", False, True),
 }
 
 failures: list[str] = []
@@ -233,15 +244,16 @@ def limits(a, bdir: pathlib.Path) -> None:
         r = got[0] if len(got) == 1 and got[0].get("seq") == seq[0] else {}
         d = r.get("data", b"")
         return r.get("status"), struct.unpack_from(">I", d, 0)[0] if len(d) >= 4 else None
-    for name, (spec, taken) in LIM_CASES.items():
+    for name, (spec, taken, max_taken) in LIM_CASES.items():
         machine.write(SV_AT, services_area(spec))
         machine.flush()
         big, mx = begin2(RAISED - 512), begin2(IMG_MAX)
-        report["lim:" + name] = {"raised-512": big, "4MiB": mx, "errors": st.get("errors")}
+        report["lim:" + name] = {"raised-512": big, "img_max": mx, "errors": st.get("errors")}
         want_big = (0, 0) if taken else (1, ROOM2)
+        want_mx = (0, 0) if max_taken else (1, ROOM2)
         check(f"lim:{name}: BEGIN2 of {RAISED - 512:#x} B {'taken' if taken else 'refused (status 1, ROOM 2)'}; "
-              f"{IMG_MAX:#x} B taken", big == want_big and mx[0] == 0 and not st.get("errors"),
-              f"{big} {mx} {st.get('errors')}")
+              f"{IMG_MAX:#x} B {'taken' if max_taken else 'refused (status 1, ROOM 2)'}",
+              big == want_big and mx == want_mx and not st.get("errors"), f"{big} {mx} {st.get('errors')}")
 
 
 def restart(a, bdir: pathlib.Path) -> None:

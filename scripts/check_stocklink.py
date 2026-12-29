@@ -98,7 +98,7 @@ class Machine:
             uc.mem_map(lo, hi - lo)
         uc.mem_write(BASE, bytes(img))
         self.chunks = []
-        for k in ("chunk", "c_chunk", "machines_chunk", "flt_chunk"):
+        for k in ("chunk", "c_chunk", "c_cold_chunk", "machines_chunk", "flt_chunk"):   # 2026-12-28: + the cold half (layer A)
             if k in code:
                 b = bytes.fromhex(code[k]["code"])
                 uc.mem_write(code[k]["load"], b)

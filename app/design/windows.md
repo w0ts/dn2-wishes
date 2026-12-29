@@ -184,7 +184,9 @@ driver `[activated disabled]` (measured 2026-12-17, option-b-direct-usb.md: a re
    drivers may still give a port to one program only.
 4. WASAPI shared mode plays blocks of about 10 ms: the app's own monitor has more latency than on the Mac. The plugin
    is not affected (the host's audio driver).
-5. The app's own package, an installer, code signing.
+5. The app's own package, an installer. Code signing (2.2.0): `packaging\sign-windows.ps1` signs every program of the zip
+   (Authenticode, SHA-256, time-stamped) once the User adds an identity (the workflow's `WINDOWS_CERTIFICATE_PFX` and
+   `WINDOWS_CERTIFICATE_PWD`, or `WINDOWS_SIGN_THUMBPRINT`); never run with a real certificate yet.
 6. Elektron-only support: the start timing of host sync through the Engine (`sync_check`), the Mac's Engine path
    (built from reading, to measure with Elektron's driver on). Audio to the DN2: a possible later feature (the User,
    "maybe, later").

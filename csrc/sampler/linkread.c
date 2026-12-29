@@ -42,7 +42,7 @@ extern int smp_pl_put_write(u32 at, const u8 *d, u32 n, u32 *next);
 extern int smp_pl_put_end(u32 *seq, u32 *copy);
 extern void smp_pl_reread(int p);
 
-u32 smp_lr_reads __attribute__((section(".data"))) = 0;    /* sectors read, for the gate */
+u32 smp_lr_reads = 0;    /* sectors read, for the gate */
 
 u32 le32(const u8 *p);                          /* one copy in the chunk (room, 2026-12-05): sampler/link.c */
 void put_le32(u8 *p, u32 v);
@@ -128,6 +128,15 @@ static u32 lr_pool(const u8 *rq, u32 n, u8 *rp, u32 r, u8 *st)
     }
     *st = 1;
     return r;
+}
+
+/* usbxfer.c's READ (2026-12-28, fast transfer reading back): READ 11's bounds and its "nothing of ours writing" for COUNT
+ * sectors from SECTOR -> 0 ok, 1 out of bounds (none, or past the device), 4 busy */
+int smp_lr_may(u32 sector, u32 count)
+{
+    if (!count || !lr_in(sector, count))
+        return 1;
+    return lr_busy() || smp_pl_put_active() ? 4 : 0;
 }
 
 u32 smp_lr_rx(u32 cmd, const u8 *rq, u32 n, u8 *rp, u32 r, u8 *st)

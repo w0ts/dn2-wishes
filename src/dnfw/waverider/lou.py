@@ -221,6 +221,8 @@ INS_KEY = 0x100                             # an insert genie's key: INS_KEY + i
 MACH_ID = 0x200                             # a machine genie's id: MACH_ID + its type (lampdesc.MACHINE_GENIE_ID)
 FILT_KEY = 0x400                            # an A2 filter model's: FILT_KEY + its ColdFire filter type
 F2_KEY = 0x480                              # FILTER 2's
+CMP3_KEY = INS_KEY + 0x30                   # (2.2.0) CMP3's (dnfw.cmp3): on the inserts' page, past every insert type
+                                            # (inserts.design: TYPE_BITS + EXT_BASE keep them under 32), so no insert genie's
 ID_MASK = 0xFFF
 PART_SHIFT = 12
 PARTS_MAX = 4
@@ -414,7 +416,8 @@ def plan(wanted: list[int], slots: dict[int, Slot], spans: dict[int, int], pool:
     their room is given to no LOAD of the same request, so a waiting unit is placed only once the slot is really free
     (the answer says it), never asked for again and again beside an UNLOAD that may be refused. -> the request's ops:
     every unload first (a held unit no one wants), then a load of each wanted unit not held, placed first-fit in a free
-    slot; a unit that does not fit is refused (no op).
+    slot; a unit that does not fit is refused (no op), and one with no slot free too, unless this request unloads a slot:
+    then it waits for the answer (2026-12-29: a machine switched with all LAMP_SLOTS held said POOL FULL for a plan).
     GENIES (2.0 stage 2): unit -> its genie's units in part order (a genie of several units; a unit not in it is a genie
     of its own). A genie is placed whole or not at all: its parts not held are loaded in part order (the DSP refuses a
     later part while no part of its genie is LIVE), each first-fit; if one does not fit, none of them is asked for and
@@ -458,7 +461,10 @@ def plan(wanted: list[int], slots: dict[int, Slot], spans: dict[int, int], pool:
         loads = 0
         placed: list | None | _Wait = None
         for u in need:
-            at = fit(taken + room, spans[u], backward(pool) if u in back else pool) if len(free) > loads else None
+            if len(free) <= loads:                           # (2026-12-29) every lamp slot held: one this request
+                placed = WAIT if gone else None              # UNLOADs is free at its answer, the genie waits for it
+                break
+            at = fit(taken + room, spans[u], backward(pool) if u in back else pool)
             if at is None:
                 break
             placed = place_areas(areas.get(u, ()), taken + room + [(at, at + spans[u])], pool, mine_g, leaving)

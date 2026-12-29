@@ -83,7 +83,7 @@ static int meter_px(int v)                      /* level 0..32767 -> 0..61 px, a
 
 /* the header: RECORDER, the input meter (a lit box, the level cut out of it in dark: CHAN L+R
  * both bars, L the top one, R the bottom one) and THRES's tick through it, inverted */
-static int pk_hold __attribute__((section(".data"))) = 0;
+static int pk_hold = 0;
 static void header(void *c, int heard)
 {
     D_TITLE(c, FR_BIG, 0, 54, 0, -1, "RECORDER");
@@ -321,7 +321,7 @@ static void assign_page(void *c)
 
 /* FILE NAME (the DT2's NameView): the title, the name with the cursor's letter inverted, the keys */
 #define NM_VIEW_DT2 20
-static int nm_first __attribute__((section(".data"))) = 0;
+static int nm_first = 0;
 static void name_page(void *c)
 {
     char t[2];

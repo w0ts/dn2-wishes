@@ -10,7 +10,7 @@ typedef unsigned char u8;
 
 #if !defined(INS_GENIE_MASK) || !defined(INS_GDESC_MASK) || !defined(INS_DESC_BYTES) || !defined(INS_JUNO_KEY) \
     || !defined(A2F_GENIE_MASK) || !defined(A2F_FILT_KEY) || !defined(F2_GENIE_KEY) || !defined(INS_FDN8_KEY) \
-    || !defined(INS_XDLY_KEY)
+    || !defined(INS_XDLY_KEY) || !defined(INS_CMP3_KEY)
 #error "the constants are passed by the build (dnfw.waverider.cpage)"
 #endif
 
@@ -45,7 +45,7 @@ const u8 *ins_gdesc(int y)                      /* genie type Y's description, o
 
 const char *ins_gname(int y)                    /* its name (4 characters at most), "?" with no description */
 {
-    static char names[TYPES_MAX][5] __attribute__((section(".data")));
+    static char names[TYPES_MAX][5];
     const u8 *d = ins_gdesc(y);
     if (!d)
         return "?";
@@ -134,8 +134,12 @@ extern int fxp_chorus_type(void);              /* (csrc/fxpage/fxp.c) 1 when the
 /* (stage 4 family 2) the chorus send's TYPE JUNO wants JUNO's unit (INS_JUNO_KEY: its genie key, 0 when JUNO is built
  * in); not LIVE, the send plays the stock chorus (jsend). (family 6) the reverb send's TYPE FDN8 or LONG wants FDN8's, the
  * delay send's XDLY wants XDLY's (INS_FDN8_KEY, INS_XDLY_KEY: the bus inserts' units too); not LIVE, stock's reverb, delay */
+extern int cmp3_on(void);                       /* (csrc/cmp3/cmp3.c) CMP3's module is in and the master's TYPE is CMP3 */
+
 int fxg_wants_global(u32 key)
 {
+    if (INS_CMP3_KEY != 0u && key == INS_CMP3_KEY)
+        return cmp3_on();                       /* (2.2.0) CMP3's unit; not LIVE, the master's stock compressor */
     if (INS_JUNO_KEY != 0u && key == INS_JUNO_KEY)
         return fxp_chorus_type() == 1;
     if (!KIT_P)                                 /* (no kit yet: the frame's words say nothing) */
@@ -157,7 +161,7 @@ u32 fxg_track_word(int t)
     return (u32)f2_type[t] | (kit ? (u32)*(volatile unsigned char *)(kit + 52u + 1163u * (u32)t + 0xDFu) : 0x100u) << 8;
 }
 
-/* (lou.c plan_due) all that fxg_wants_global decides on, in one word: the answer for each of its three keys */
+/* (lou.c plan_due) all that fxg_wants_global decides on, in one word: the answer for each of its keys */
 u32 fxg_global_word(void)
 {
     u32 w = fxp_chorus_type() == 1 ? 1u : 0u;
@@ -165,5 +169,5 @@ u32 fxg_global_word(void)
         u32 y = REV_TYPE;
         w |= (y == 0u || y == 0x200u ? 2u : 0u) | (DLY_TYPE == 0u ? 4u : 0u) | 8u;
     }
-    return w;
+    return w | (INS_CMP3_KEY != 0u && cmp3_on() ? 16u : 0u);
 }

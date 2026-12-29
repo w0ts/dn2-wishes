@@ -19,7 +19,7 @@ def install() -> None:
         main_os, stream = cf.unpack(), ds.unpack()
         main_os, others = platform.split(main_os)
         section7 = W.dsp.section7(stream)
-        codes = [(platform.area.CODE, platform.area.CodeChunk(load, code).pack())
+        codes = [(platform.area.CODE, platform.area.CodeChunk(load, code, W.chunk_bss(load)).pack())
                  for load, code, _ in W._chunks()]
         base_os = bytearray(W._main_os(main_os))
         # v0.67 (upstream): the arp on MIDI tracks (midiarp), its sites checked stock in this image first, as the

@@ -67,7 +67,7 @@ def install(tmp_path, files: dict[str, bytes], link: FakeLink, restart: bool = T
 
 def test_the_cli_reads_headers_as_the_lamp_module_does():
     assert ((LC.FORMAT_KEYED, LC.FORMAT_ABI, LC.MAGIC, LC.HDR, LC.FILE_MAX)
-            == (L.FORMAT, L.FORMAT_ABI, L.MAGIC, L.HDR, L.FILE_MAX))
+            == (L.FORMAT, L.FORMAT_ABI, L.MAGIC, L.HDR, L.BIG_MAX))
     assert LC.STATE == [L.STATE_TEXT[i] for i in range(len(L.STATE_TEXT))]
     h = LC.read_lamp(lamp_file(L.FORMAT_ABI, 0, BASE_ABI))
     assert h["abi"] == BASE_ABI and h["id"] == "TESTLAMP" and h["version"] == "1.1.0"

@@ -64,18 +64,21 @@ def install() -> bool:
 
 
 PIN_RESULT, MT_READY = 0x4243989C, 0x4461C68C   # stock 1.12: 0x4012bddc's result (0x400cf0f2), the drive up
+# per stock base (MT111, 2026-12-28: a 1.11-based guest; measured on stock 1.11, its decision point 0x400cef8e)
+VERDICT_AT = {0x0112: (PIN_RESULT, MT_READY), 0x0111: (0x4243889C, 0x4461B68C)}
 
 
-def report(m) -> dict:
-    """the models' record of one machine: the pin check's reads, the eSDHC's state and violations, and stock 1.12's
-    own verdict (its pin check's result word and MT_READY; meaningful on a stock 1.12-based image past its eMMC init)"""
+def report(m, base: int = 0x0112) -> dict:
+    """the models' record of one machine: the pin check's reads, the eSDHC's state and violations, and stock's own
+    verdict (its pin check's result word and MT_READY, at BASE's addresses; meaningful on a stock-based image past its
+    eMMC init)"""
     import struct
 
     from unicorn import UcError
     out = {}
     try:
         out["pin_check"], out["mt_ready"] = (struct.unpack(">I", bytes(m.uc.mem_read(a, 4)))[0]
-                                             for a in (PIN_RESULT, MT_READY))
+                                             for a in VERDICT_AT[base])
     except UcError:            # a page never touched: no verdict
         out["pin_check"] = out["mt_ready"] = None
     gate = getattr(m, "sdgate", None)

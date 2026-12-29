@@ -149,6 +149,11 @@ u32 smp_wide_slot(u32 word);                                            /* a wid
                                          * with TAPE's PGAIN in their bit 7; an OFF slot all 0). No field = both OFF. Written from the
                                          * track when its knobs settle and at every save, read into the track when the sound changes
                                          * (csrc/inserts/snd.c; docs/design/effects/inserts.md "Saving (with the sound)") */
+#define WT_FOL 0x001Du                 /* (2.2.0) the envelope followers FOL1, FOL2: 9 bytes, version 1, then SRC ATK DEC THR each
+                                         * (SRC 0 OFF, 1..16 T1..T16, 17 MAIN, 18 IN); no field = both OFF (csrc/follow, dnfw.follow) */
+/* a PATTERN's fields (0x02xx; a kit's are 0x01xx: csrc/fxpage/fxp.c) */
+#define WT_GROOVE 0x0201u              /* (2.2.0) GROOVE: 20 bytes, version 1, LEN 1..16, DRIFT 0..127, PRESET (255 edited), 16 weights 1..96
+                                         * (24 straight); no field = OFF, stock's swing (csrc/groove, dnfw.groove) */
 #define INS_FIELD 17u
 int ins_field(u32 live, u8 *v);                                         /* snd.c: LIVE's track's field -> 17, 0 none, -1 leave it */
 
@@ -169,7 +174,7 @@ static inline int wish_home(u32 at) { return at - WISH_HOME0 < WISH_HOME1 - WISH
 #define WISH_KITS 129u
 
 /* wide.c */
-extern u32 wish_wide_set;
+extern u32 wish_wide_set, wish_wide_fresh;     /* (2.2.0) wide.c: sounds whose missing record gave way to a machine */
 void wish_wide_ask(void);
 u32 wish_wide_now(u32 live);
 int wish_wide_put(struct wish *w, u32 word);

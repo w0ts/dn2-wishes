@@ -66,12 +66,12 @@ static struct {
     wpop_name_fn name, tag;
     wpop_icon_fn icon;
     wpop_move_fn move;
-} pop __attribute__((section(".data")));
-static int pop_offered __attribute__((section(".data"))) = 0;    /* in this draw */
-static u32 pop_listing __attribute__((section(".data"))) = 0;    /* the places offered as lists in this draw */
-static u32 pop_listed __attribute__((section(".data"))) = 0;     /* ... in the last draw the popup could show on */
-static int pop_shown __attribute__((section(".data"))) = 0;      /* drawn in the last draw */
-static u32 pop_knob_seen __attribute__((section(".data"))) = 0;  /* smp_knob_seq at the last poll */
+} pop;
+static int pop_offered = 0;    /* in this draw */
+static u32 pop_listing = 0;    /* the places offered as lists in this draw */
+static u32 pop_listed = 0;     /* ... in the last draw the popup could show on */
+static int pop_shown = 0;      /* drawn in the last draw */
+static u32 pop_knob_seen = 0;  /* smp_knob_seq at the last poll */
 
 /* the knob is turning: the last turn within POP_HOLD, no key pressed since */
 static int pop_live(void)
@@ -100,7 +100,7 @@ int wpop_first_turn(int knob)
 /* a page draws place SLOT (0..7, knob A..H) as a list of N names, CUR the value (0..N-1, as the
  * page shows it); NAME(i, ARG) the i-th's text, TAG(i, ARG) an optional second column; MOVE(d, ARG) the
  * value moved d entries (the arrows, wpop_arrow; 0: the arrows close it as any key) */
-wpop_icon_fn wpop_icons __attribute__((section(".data"))) = 0;  /* (2026-11-30) the next offer's icons (ins.c sets it
+wpop_icon_fn wpop_icons = 0;  /* (2026-11-30) the next offer's icons (ins.c sets it
                                                                   * right before its offer), taken by it */
 
 static void offer(int slot, const char *label, int n, int cur, wpop_name_fn name, wpop_name_fn tag, int arg,
@@ -174,8 +174,8 @@ static struct {
     int n, cur, arg;
     wpop_name_fn name;
     wpop_icon_fn icon;
-} modal __attribute__((section(".data")));
-static int modal_dirty __attribute__((section(".data"))) = 0;
+} modal;
+static int modal_dirty = 0;
 extern u32 smp_ui_seq;                                  /* rec.c */
 
 void wpop_modal(const char *label, int n, int cur, wpop_name_fn name, int arg, wpop_icon_fn icon)

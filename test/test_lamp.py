@@ -63,7 +63,7 @@ def test_no_lamp_is_an_empty_library():
     (lambda f: b"WLMQ" + f[4:], L.LS_FORM),
     (lambda f: f[:40], L.LS_FORM),
     (lambda f: f + bytes(4), L.LS_FORM),                                       # total no longer the file's length
-    (lambda f: f + bytes(L.FILE_MAX), L.LS_BIG),
+    (lambda f: f + bytes(L.BIG_MAX), L.LS_BIG),                                # (2.2: past a big lamp's limit)
 ])
 def test_a_broken_file_is_refused_whole(bad, state):
     good = record(3, 0, [1, 2])
@@ -206,6 +206,27 @@ def test_abi1_entries_extend_within_a_major():
     moved = {**one, "version": "1.1", "pool": [[k, v ^ 1] for k, v in one["pool"]]}
     assert abi1.extends(one, moved)
     assert abi1.problems(es + [bad]) and abi1.problems(es + [{**bad, "version": "2.0"}]) == []
+
+
+def test_abi1_a_minor_may_raise_the_relocation_limit_only():
+    """(lamp ABI 1.2) reloc_max may rise within a major (every lamp of the minor before still fits); lowering it, or any
+    other format changed, is a major"""
+    abi1, es, _tree = _abi1()
+    one = es[-1]
+    up = {**one, "version": "9.9", "formats": {**one["formats"], "reloc_max": one["formats"]["reloc_max"] * 4}}
+    assert abi1.extends(one, up) == []
+    down = {**one, "version": "9.9", "formats": {**one["formats"], "reloc_max": one["formats"]["reloc_max"] - 1}}
+    assert any("lowers the format limit reloc_max" in b for b in abi1.extends(one, down))
+    other = {**one, "version": "9.9", "formats": {**one["formats"], "max_patches": one["formats"]["max_patches"] + 1}}
+    assert any("changes the formats" in b for b in abi1.extends(one, other))
+
+
+def test_abi_1_2_raised_the_relocation_limit_to_4096():
+    """the record's 1.1 -> 1.2 step (the User, 2026-12-27): reloc_max 1,024 -> 4,096, everything else 1.1's"""
+    abi1, es, _tree = _abi1()
+    v = {e["version"]: e for e in es}
+    assert v["1.1"]["formats"]["reloc_max"] == 1024 and v["1.2"]["formats"]["reloc_max"] == RL.RELOC_MAX == 4096
+    assert abi1.extends(v["1.1"], v["1.2"]) == []
 
 
 # -- (2.0 stage 3 item 3) kind 2: an insert genie's description (dnfw.waverider.lampdesc, lamps.c desc_take) --------------

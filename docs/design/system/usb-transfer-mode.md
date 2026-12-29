@@ -29,8 +29,12 @@ Stock's USB MIDI device plus one vendor interface:
 Listings and downloads need the IN endpoint; the transfer's state is also read with a control request (section 4), which
 answers even when the bulk pipes are stuck.
 
-**Open, the User decides before any release: the USB ID.** The vendor ID 0x1935 is Elektron's. The prototype uses it with
-an unused product ID, on the User's DN2 only.
+**The USB ID (the User, 2026-12-25: "A free pid.codes ID").** The vendor ID 0x1935 is Elektron's; the prototype uses it with
+an unused product ID 0x5758. Requested (2026-12-28, not yet sent: the User's go first): **0x1209:0x5758** from pid.codes, the
+same product number, so only the vendor ID changes. Each side writes it once: `csrc/usbfs/usbxfer.c` `XF_VID` / `XF_PID`,
+Multitone's `site/manager/fastlink.js` `DEVICE`, the app's `crates/wishmidi/src/fastusb.rs` `FAST_VID` / `FAST_PID`;
+`test/test_usb_id.py` fails when the three differ. The prototype ID stays until the ID is granted. A new ID is a new device to
+the browser: Chrome asks for it once more.
 
 ## 3. Inside stock
 
@@ -95,6 +99,53 @@ moves after the transfer or to the host. To settle by counting.
 
 Unplug, suspend, lease, SWITCH BACK, a USB CONFIG row: the transfer dropped (`w_idx` -1), a write in progress finished,
 then the mode left. A bad header, sum or order: state "error", everything after it read and dropped until the host starts again.
+
+### Reconnecting (the User, 2026-12-25: "the browser could be disconnected, or pc go to sleep. better to try to reconnect cleanly")
+
+A dropped link must leave nothing behind that refuses the next try. On the DN2 (2026-12-28):
+
+| the drop | before | now |
+|---|---|---|
+| the host enumerates the DN2 again inside a send (a bus reset, then SET_CONFIGURATION: a computer waking, a hub) | stock's reset re-initialised the descriptor pool under the send, which stayed "running" with nothing posted: START refused (busy), the BEGIN held the library and the switch back | `xf_setup` ends it: error 9, the BEGIN dropped; the next START is taken at once |
+| the host goes away without an unplug (a closed or reloaded page, a crashed browser) | the send ran for good: same as above, until an unplug | 10 s without a header, a piece or a write: `xf_poll` (UI pass) ends it as STOP does, error 8, EP2 stalled so a late block fails at once |
+| the lease runs out over a BEGIN that never got a byte | the BEGIN held the library, so the lease's switch back was refused every pass | the lease's end drops it (`smp_lib_host_gone`), then switches back |
+
+On the host (Multitone `fastlink.js`): every open clears EP2's halt (an earlier page's error may have left it stalled); a block
+not taken within 10 s makes the page ask the DN2 on the control pipe, and when its count does not move the connection is
+given up, closed (which cancels what is pending: WebUSB has no timeout) and opened again; `reopenFast` waits for the MIDI link
+and turns the mode on again, the Samples tab goes on from the same sample (it did since 2026-12-25 for a cable or the
+computer's sleep), and after three tries without progress it asks, never on to MIDI by itself. Checked by `usbxfer`'s part
+`reconnect` and Multitone's `web_fast_many_check.mjs` parts `stalled` and `hang`; on the DN2: not yet.
+
+### Reading back (2026-12-28: "fast mode for the big things", the coordinator's ruling on the User's 12-25 "not only for samples")
+
+What is big on the DN2 is sample data: a backup with samples, a project downloaded with its samples. Those read back as
+blocks; everything small goes by MIDI with no mode switch, so it works in every browser and in the app:
+
+| what | how | why |
+|---|---|---|
+| sample data (Samples tab's backup, a backup with samples, a project downloaded with its samples) | 101 READ on EP2 IN | megabytes: about 37 s by MIDI for a 12.9 MB region |
+| projects (download, rename) | MIDI, their **stored** form (`dnx.js` `readProjectStored`: `readStoredFile` with the project's read form, as the backup already did) | tens of KB stored against 12.9 MB read raw |
+| kits, presets | MIDI, stored form (as before) | small |
+
+101 op 3 READ (u32 sector, u32 count, little-endian): taken only in TRANSFER mode with nothing open (no send, no BEGIN, no
+write of our own: `smp_lr_may`, status 4) and only inside READ 11's bounds (our region, status 1); count at most 0x7FFFFF.
+The task then reads with stock's block read (`0x4012C87A`) into the same two 64 KB buffers, one block at a time, and posts
+each as its 32-byte header (the same `WX01` block header as a send: kind 1, sequence, offset, length, both sums) and
+four 16 KB pieces on **pipe 6** (EP2 IN; stock's tables: pipes 0-3 are EP0-3 OUT, 4-7 EP0-3 IN, prime bit 0x40000).
+At most two blocks are ahead of the host; nothing more is posted until it takes one, so the controller NAKs and the host
+sets the pace. A failed read ends it with error 10 ("the +Drive refused a read") and a stall of EP2 IN (TXS); STOP, the
+10 s idle end and a bus reset end it as they end a send, by direction. STATUS byte 3 bit 2 says a read runs; while it
+runs, library writes are refused as during a send.
+
+The host (`fastlink.js` `read`, `samplesback.js`, `readfast.js`; the app's `fastread.rs` + `fastpipe.rs`): a read of
+128 sectors or more goes as blocks when fast mode opened, smaller ones by MIDI. Each block's header is checked against
+its data (sums, sequence, offset). The mode is opened in a job that does not hold the engine (the DN2 refuses the switch
+while it is held), then the reads run; a drop connects again and reads the same sectors again, after three drops in a
+row without a read done it asks (yes: three more tries; no: the rest by MIDI, said in the result). A firmware without
+READ answers status 2 and everything goes by MIDI. Checked by `usbxfer`'s part `read`, Multitone's
+`web_fast_many_check.mjs` part `read` and `web_samplesback_check.mjs`, and the app's `fastread` unit tests; on the DN2:
+not yet.
 
 ## 7. Room
 

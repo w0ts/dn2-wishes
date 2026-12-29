@@ -65,7 +65,7 @@ FRAME_TYPES = 0x25C48C + 148                    # the frame copy's machine types
 
 # the code in L2's gap after PI-RS's strike table, before fdn8.asm (test/test_dsp_claims.py), 128 B of NOPs after it;
 # the data in L1 (F2's tail, 0x2E1B40..0x2E1C00)
-CODE_L2_LOAD, CODE_SPAN = 0x200A9C90, 0x200AA000 - 0x200A9C90
+CODE_L2_LOAD, CODE_SPAN = 0x200A9C90, 0x200A9F00 - 0x200A9C90    # (2.2.0) 0x200AA000 until then: CMP3's host takes the last 256 B (dsp.CMP3_L2_LOAD)
 CODE_SW = 0xB80000 + (CODE_L2_LOAD - 0x20000000) // 2
 DATA_DM = 0x2E1B40
 SV = DATA_DM                                    # 4 words, 4 apart: hook A's saved R3 R5 I0 I1 (DM(k, I5): I5 + 4 k)

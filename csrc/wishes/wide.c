@@ -31,6 +31,7 @@ extern void lc_msg_local(const char *text, u32 dur_100ms);  /* csrc/livectl/msg.
 static u32 walk_on D_ = 0, walk_at D_ = 0;      /* the walk over the index: on, the next key (an address: keys move) */
 static u32 gen_seen D_ = 0, lost_said D_ = 0, keep_t D_ = 0;
 u32 wish_wide_set D_ = 0;                       /* sounds put on their machine's slot (the checks) */
+u32 wish_wide_fresh D_ = 0;                     /* (2.2.0) sounds whose missing record gave way to a machine picked */
 
 /* the project's sounds have changed or the slots are given: look at them again (any task, under the lock or not) */
 void wish_wide_ask(void)
@@ -73,8 +74,21 @@ int wish_wide_put(struct wish *w, u32 word)
     u32 v = (owner & 0x7Fu) << 9 | machine;
     u8 byte = (u8)(MT_WIDE_FLAG | owner >> 7), b[2];
 
+    if ((w->flags & (W_WANT | W_MISSING)) == W_WANT)
+        return -1;                              /* its record not read yet: the next pass (keep_one) */
+#ifdef WISH_NO_FRESH                            /* (the host tests' negative control: the build before) */
     if (w->flags & W_WANT)
         return -1;
+#endif
+    if (w->flags & W_WANT) {                    /* (2.2.0) no cell of this +Drive holds its record (store.c fill): the
+                                                 * machine just picked wins over the link, which names fields this sound
+                                                 * never played (it plays stock). A record of its own starts here; until
+                                                 * 2.1 the machine was refused ("MACHINE NOT SAVED") */
+        w->h0 = w->h1 = 0;
+        w->len = 0;
+        w->flags = 0;
+        wish_wide_fresh++;
+    }
     if (w->len && mt_wtype_read(byte, w->rec, w->len, (w->flags & W_V2) ? 2u : 1u, &o, &m) == MT_WIDE && o == owner
         && m == machine) {
         w->pad = byte;

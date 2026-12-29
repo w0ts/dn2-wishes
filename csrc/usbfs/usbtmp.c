@@ -22,7 +22,7 @@
  * usbnote.c, with the automatic switch's notes. */
 #include "../devtest/devtest.h"
 
-#define D __attribute__((section(".data")))
+#define D
 #define NOJT __attribute__((optimize("no-jump-tables")))
 
 #define FRAMES     (*(volatile u32 *)0x4058F8D4u)          /* audio frames, 1,500 a second */
@@ -72,7 +72,7 @@ u32 ut_last D = 0;                                          /* the last switch's
 u32 ut_reqs D = 0, ut_switches D = 0, ut_backs D = 0, ut_refused D = 0, ut_dropped D = 0, ut_ends D = 0;   /* (the checks) */
 
 extern u32 usbfs_saved, xf_on;
-extern void xf_ready(void), usbcue_again(void);
+extern void xf_ready(void), xf_poll(void), smp_lib_host_gone(void), usbcue_again(void);
 extern u32 usbcue_on(void), usbcue_chosen(void);
 extern u8 set_remote;
 extern int smp_link_sending(void), smp_lib_busy(void), smp_lib_pending(void), smp_pl_put_active(void), smp_bulk_recent(void);
@@ -297,7 +297,9 @@ static void ut_make(void)
 /* page.c wr_poll, once a UI pass */
 NOJT void ut_poll(void)
 {
+    xf_poll();                                              /* (2026-12-28) a raw send whose host went away ends (usbxfer.c) */
     if (!ut_pend && ut_mode && ut_lease && age(ut_lease_at) >= (int)(ut_lease * 1500u)) {
+        smp_lib_host_gone();                                /* (2026-12-28) a BEGIN its host left unstarted holds nothing */
         pend(saved_word(), 0u, 1u, R_LEASE);                /* the lease ran out: back, the streams not asked (no owner) */
         ut_sent_at = FRAMES | 1u;                           /* (no reply to wait for) */
         ut_ends++;

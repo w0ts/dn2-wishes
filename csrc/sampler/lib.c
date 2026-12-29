@@ -112,8 +112,8 @@ _Static_assert(0x300000u + (LIB_CAP - LIB_CAP_LO) * LIB_ENTRY <= 0x3E0000u
 _Static_assert(0x200u + LIB_CAP_LO * LIB_ENTRY + LIB_FOLDERS * LIB_FOLDER_BYTES <= 0x24000u, "the index fits before the stage");
 _Static_assert(0x100000u + 0x24000u + 0x10000u <= 0x500000u, "inside the mirror's 5 MB");
 
-int smp_lib_state __attribute__((section(".data"))) = 0;   /* 0 not read, 1 none (no superblock), 2 ready, -1 the device refused */
-u32 smp_lib_writes __attribute__((section(".data"))) = 0;  /* sectors written, for the gate */
+int smp_lib_state = 0;   /* 0 not read, 1 none (no superblock), 2 ready, -1 the device refused */
+u32 smp_lib_writes = 0;  /* sectors written, for the gate */
 
 u32 le32(const u8 *p);                          /* one copy in the chunk (room, 2026-12-05): sampler/link.c */
 int smp_lib_lamp_of(int k);
@@ -193,8 +193,8 @@ _Static_assert(0x7D400u + LIB_CAP / 8u <= 0x7E000u, "the library's used bits lie
 #define fold_n ((u16 *)(SMP_MIRROR + 0x7DC00u))     /* samples in each folder (used_all fills it, as used_bits) */
 _Static_assert(0x7DC00u + 2u * LIB_FOLDERS <= 0x7E000u, "after the used bits, below LOAD TO PROJECT's queue");
 /* v0.40: each folder's parent as the browser takes it (-1: the top), and its depth (1: top) */
-static u8 fold_par[LIB_FOLDERS] __attribute__((section(".data")));     /* (0xFF: the top) */
-static u8 fold_dep[LIB_FOLDERS + 64] __attribute__((section(".data")));    /* (+ 64: .data as long as with 128 folders, the hot data after it in its cache sets) */
+static u8 fold_par[LIB_FOLDERS];     /* (0xFF: the top) */
+static u8 fold_dep[LIB_FOLDERS + 64];    /* (+ 64: .data as long as with 128 folders, the hot data after it in its cache sets) */
 static int fpar(int f) { return fold_par[f] == 0xFFu ? -1 : fold_par[f]; }
 
 /* the folder of entry E (byte 14: one past 127, while it has a name; else INCOMING, as an older build shows it) */
@@ -255,8 +255,8 @@ static void folder_tree(void)
  * this one reads a lamp entry as a 16-bit sample in the LAMPS folder */
 #define LIB_LAMP_FMT 0x4Cu
 #define LIB_LAMPS_MAX 32
-static short lamp_k[LIB_LAMPS_MAX] __attribute__((section(".data")));
-static int lamp_n __attribute__((section(".data"))) = 0;
+static short lamp_k[LIB_LAMPS_MAX];
+static int lamp_n = 0;
 
 static int entry_ok(const u8 *e)
 {
@@ -273,7 +273,7 @@ static void used_set(int k)
         used_bits[k >> 5] &= ~b;
 }
 
-u32 smp_lib_rev __attribute__((section(".data"))) = 0;   /* v0.33: bumped whenever the index may have changed */
+u32 smp_lib_rev = 0;   /* v0.33: bumped whenever the index may have changed */
 
 static void used_all(void)
 {
@@ -305,9 +305,9 @@ int smp_lib_used(int k)                         /* entry K holds a sample */
 #ifdef WR_SEC_LIB_HI                                  /* stock's block read fills it by DMA: outside the C chunk (pages.py DMA_SEC, 2026-12-12) */
 static u32 *const hi_sec = (u32 *)WR_SEC_LIB_HI;
 #else
-static u32 hi_sec[128] __attribute__((section(".data"), aligned(16)));
+static u32 hi_sec[128] __attribute__((aligned(16)));
 #endif
-int smp_lib_hi __attribute__((section(".data"))) = 0;        /* 1: the header checks (records read) */
+int smp_lib_hi = 0;        /* 1: the header checks (records read) */
 static u32 hi_check(void) { return ~hi_sec[0] ^ hi_sec[1] ^ hi_sec[2] ^ 0x3CC35AA5u; }
 
 /* the folders past 63: H 0 the records 64..127, H 1 128..223 (2026-12-25), each a header, then its sectors */
@@ -364,9 +364,9 @@ static int sb_write(void)
 #ifdef WR_SEC_LIB_X                                  /* stock's block read fills it by DMA: outside the C chunk (pages.py DMA_SEC, 2026-12-12) */
 static u32 *const x_sec = (u32 *)WR_SEC_LIB_X;
 #else
-static u32 x_sec[128] __attribute__((section(".data"), aligned(16)));
+static u32 x_sec[128] __attribute__((aligned(16)));
 #endif
-int smp_lib_x __attribute__((section(".data"))) = 0;         /* 1: the header checks (entries read) */
+int smp_lib_x = 0;         /* 1: the header checks (entries read) */
 static u32 x_check(void) { return ~x_sec[0] ^ x_sec[1] ^ x_sec[2] ^ 0xA55AC33Cu; }
 
 static void x_read(void)
@@ -566,19 +566,19 @@ static u32 lib_room(u32 sectors)
 }
 
 /* -- a send from the computer: BEGIN, WRITE in order, END ------------------------------- */
-static int w_idx __attribute__((section(".data"))) = -1;
-static u32 w_start __attribute__((section(".data"))) = 0;
-static u32 w_bytes __attribute__((section(".data"))) = 0;   /* the frames' bytes */
-static u32 w_at __attribute__((section(".data"))) = 0;      /* how many came, in order */
-static u32 w_sum __attribute__((section(".data"))) = 1;
-static u32 w_block __attribute__((section(".data"))) = 0xFFFFFFFFu;
-static u8 w_entry[64] __attribute__((section(".data")));
-static u32 w_raw __attribute__((section(".data"))) = 0;   /* 1: its frames come by USB TRANSFER */
-static int w_own __attribute__((section(".data"))) = 0;      /* v0.46: 0 a send from the computer, 1 a recording (link.c) */
+static int w_idx = -1;
+static u32 w_start = 0;
+static u32 w_bytes = 0;   /* the frames' bytes */
+static u32 w_at = 0;      /* how many came, in order */
+static u32 w_sum = 1;
+static u32 w_block = 0xFFFFFFFFu;
+static u8 w_entry[64];
+static u32 w_raw = 0;   /* 1: its frames come by USB TRANSFER */
+static int w_own = 0;      /* v0.46: 0 a send from the computer, 1 a recording (link.c) */
 /* 2026-12-10: the sample's identity (the Multitone standard, ident.c), computed as its frames pass: int16 only */
 #include "../mtdata/services.h"                   /* (through Multitone's services: svstub.c; none: no identity) */
-static struct mt_l3 w_l3 __attribute__((section(".data")));
-static u32 w_id_on __attribute__((section(".data"))) = 0, w_id_carry __attribute__((section(".data"))) = 0;
+static struct mt_l3 w_l3;
+static u32 w_id_on = 0, w_id_carry = 0;
 extern void smp_id_lib_put(int k, u32 hash);
 
 /* v0.46: the send's three steps as functions, so a recording (link.c's rs_poll) goes into the
@@ -711,6 +711,14 @@ void smp_lib_raw_drop(void)
     if (w_raw && w_own == 0)
         w_idx = -1;
     w_raw = 0;
+}
+
+/* USB MODE's lease ran out (usbtmp.c): the host that holds the mode is gone. A BEGIN of its that never got a byte would hold
+ * the library, and the switch back with it, for good (2026-12-28). One that got bytes is the raw send's (usbxfer.c ends it) */
+void smp_lib_host_gone(void)
+{
+    if (w_idx >= 0 && w_own == 0 && !w_raw && w_at == 0 && w_block == 0xFFFFFFFFu)
+        w_idx = -1;
 }
 
 /* the N bytes at AT, in order, BUF filled with zeros to the sector -> 0 written */

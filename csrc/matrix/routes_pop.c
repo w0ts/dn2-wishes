@@ -11,7 +11,7 @@
  *
  * The popup covers the screen. A slim header with the parameter's name (and PER NOTE at its right on a control read
  * only at the note's start, 2026-11-20: TB-303 ACC SLID, DRONE HOLD, ...; pages.py MNM_PER_NOTE); a row a source: LFO1-3, ENV1, ENV2, then MOD
- * SETUP's VEL MW PB AT BC KEY, five rows shown at a time (the list scrolls with the lit row). A row with no route is
+ * SETUP's VEL MW PB AT BC KEY, then (2.2.0) the envelope followers FOL1, FOL2 (the LFOs' pool), five rows shown at a time (the list scrolls with the lit row). A row with no route is
  * an empty line (its icon and name); a route shows its depth and the moving bar: the outline is the reach (0 to the
  * depth, and to minus it for an LFO, which swings both ways), a tall tick the depth, the solid bar the offset the
  * source applies now, on the voice the track last played. The lit row's count: the LFOs' shared pool ("13/16", FULL
@@ -119,7 +119,12 @@ typedef short s16;
                                                          * redraw 25 times a second; the scope's rate, 2026-11-18) */
 #define SAY_TIME   1500u                                /* 1 s: DELETED, ALL CLEARED, NOT IN SETUP */
 #define OWN_ROWS   5                                    /* LFO1-3, ENV1, ENV2: the record's (and DEST / DEP) */
-#define ROWS       11                                   /* then MOD SETUP's six: stock's entries (setup.c) */
+#define SETUP_ROW0 5u                                   /* then MOD SETUP's six: stock's entries (setup.c), rows 5..10 */
+#define FOL_ROW0   11u                                  /* (2.2.0) then FOL1, FOL2 (sources 5, 6: csrc/follow), rows 11, 12:
+                                                         * after MOD SETUP's, so every row before keeps its number */
+#define ROWS       13
+#define IS_SETUP(r) ((r) >= SETUP_ROW0 && (r) < FOL_ROW0)
+#define RSRC(r)    ((r) >= FOL_ROW0 ? (r) - FOL_ROW0 + MXR_FOL : (r))   /* an own row's source (matrix.c) */
 #define SHOWN      5                                    /* the rows on screen */
 #define LFO_CAP    MXR_POOL                       /* (2026-11-30) 11: 8 routes and the three DESTs */
 #define ENV_CAP    4
@@ -161,7 +166,8 @@ extern const u8 *sl_f2_record(const u8 *table, u32 t, u32 k);   /* csrc/slides *
 int mx_route_level(u32 v, u32 src);                    /* matrix.c: a source's value on voice V, 1.31 */
 
 extern int env2_lfo4(u32 t);                            /* (lfo4) env2_page.c: track T's ENV2 OFF, its LFO 4 on */
-static const char *const NAME[ROWS] = {"LFO1", "LFO2", "LFO3", "ENV1", "ENV2", "VEL", "MW", "PB", "AT", "BC", "KEY"};
+static const char *const NAME[ROWS] = {"LFO1", "LFO2", "LFO3", "ENV1", "ENV2", "VEL", "MW", "PB", "AT", "BC", "KEY",
+                                       "FOL1", "FOL2"};
 static const u8 DEST_REC[3] = {78, 88, 98};             /* LFO1-3 DEST and DEP (stock's records) */
 static const u8 DEP_REC[3] = {83, 93, 103};
 
@@ -188,7 +194,7 @@ static struct {
     const char *iname;                                  /* (2026-11-20) an insert's knob: its label (P.rid 0) */
 } P D_;
 
-/* the rows' order while up, made at the open: place -> source row (0 LFO1 .. 4 ENV2, 5 VEL .. 10 KEY); the checks
+/* the rows' order while up, made at the open: place -> source row (0 LFO1 .. 4 ENV2, 5 VEL .. 10 KEY, 11 FOL1, 12 FOL2); the checks
  * read it */
 u8 mxp_order[ROWS] D_ = {0};
 #define SRC(place) ((u32)mxp_order[place])
@@ -309,7 +315,7 @@ static u32 row_depth(u32 r, int *where, int *at)
 {
     int muted;
     u32 dep;
-    *where = mxr_find(P.track, r, P.slot, at, &muted, &dep);
+    *where = mxr_find(P.track, RSRC(r), P.slot, at, &muted, &dep);
     return dep;
 }
 
@@ -318,19 +324,19 @@ static int row_muted(u32 r)                             /* the row's route is mu
 {
     int at, muted;
     u32 dep;
-    return mxr_find(P.track, r, P.slot, &at, &muted, &dep) ? muted : 0;
+    return mxr_find(P.track, RSRC(r), P.slot, &at, &muted, &dep) ? muted : 0;
 }
 
 /* routes in use: the LFOs' shared pool (stock's route 1s and the record's), an envelope's, a MOD SETUP source's */
 static u32 used_of(u32 r)
 {
     u8 v[MXR_BUF + 4];
-    if (r >= OWN_ROWS)
-        return mxs_used(P.track, r - OWN_ROWS);
+    if (IS_SETUP(r))
+        return mxs_used(P.track, r - SETUP_ROW0);
     int n = routes_get(P.track, v);
     u32 c = 0;
-    if (r < 3u)
-        c = mxr_pool(P.track);                          /* their DESTs and the record's LFO routes (a mark is none) */
+    if (MXR_POOLED(RSRC(r)))
+        c = mxr_pool(P.track);                          /* their DESTs and the record's LFO and FOL routes (a mark is none) */
     else
         for (int i = 0; i + 4 <= n; i += 4)
             c += (v[i] & ~MUTED) == r;
@@ -359,7 +365,7 @@ int mxp_ovw_counts(u32 t, int *marks, int *active, int *muted)
         u32 src = v[i] & ~MUTED;
         if (mxr_is_mark(v + i))
             continue;
-        pool += src < 3u;
+        pool += MXR_POOLED(src);
         if (v[i] & MUTED) {
             mu++;
         } else {
@@ -380,11 +386,11 @@ int mxp_ovw_counts(u32 t, int *marks, int *active, int *muted)
 static int full_for(u32 r)
 {
     int where, at;
-    if (r >= OWN_ROWS)                                  /* MOD SETUP: its four places, none into this slot */
-        return mxs_find(P.track, r - OWN_ROWS, P.slot) < 0 && mxs_used(P.track, r - OWN_ROWS) >= MXS_PLACES;
+    if (IS_SETUP(r))                                    /* MOD SETUP: its four places, none into this slot */
+        return mxs_find(P.track, r - SETUP_ROW0, P.slot) < 0 && mxs_used(P.track, r - SETUP_ROW0) >= MXS_PLACES;
     if (row_depth(r, &where, &at) != NONE || where)
         return 0;
-    return mxr_add_kind(P.track, r, P.slot) == -(int)MXE_FULL;
+    return mxr_add_kind(P.track, RSRC(r), P.slot) == -(int)MXE_FULL;
 }
 
 static void record_put(u8 *v, int n)
@@ -401,7 +407,7 @@ static void record_put(u8 *v, int n)
 static void say(const char *w);
 static void set_depth(u32 r, u32 dep)
 {
-    if (mxr_turn(P.track, r, P.slot, dep) == MXE_SELF)
+    if (mxr_turn(P.track, RSRC(r), P.slot, dep) == MXE_SELF)
         say("NOT ITSELF");
 }
 
@@ -434,7 +440,7 @@ static int set_mute(u32 r, int on)
     dep = row_depth(r, &where, &at);
     if (!where || dep == NONE)                          /* a route at 0 is none here */
         return 0;
-    mxr_mute(P.track, r, P.slot, on, &changed);
+    mxr_mute(P.track, RSRC(r), P.slot, on, &changed);
     return changed;
 }
 
@@ -454,7 +460,7 @@ static u8 *lock_pool(void)
 /* row R's route into this slot deleted -> 1 when there was one */
 static int del_route(u32 r)
 {
-    return mxr_remove(P.track, r, P.slot) == MXE_DONE;  /* the first route: routes.c (DEST 0, its depth none, the LFO's
+    return mxr_remove(P.track, RSRC(r), P.slot) == MXE_DONE;  /* the first route: routes.c (DEST 0, its depth none, the LFO's
                                                          * next route of the record there); (2026-11-19) DEP and its
                                                          * p-locks are the LFO's attenuverter: kept */
 }
@@ -469,8 +475,8 @@ static void say(const char *w)
 /* FUNC + NO let go within 0.6 s: the lit row's route deleted (an empty row: nothing) */
 static void erase(void)
 {
-    if (SRC(mxp_lit) >= OWN_ROWS) {
-        if (mxs_delete(P.track, SRC(mxp_lit) - OWN_ROWS, P.slot)) {
+    if (IS_SETUP(SRC(mxp_lit))) {
+        if (mxs_delete(P.track, SRC(mxp_lit) - SETUP_ROW0, P.slot)) {
             mxp_erased++;
             say("DELETED");
         }
@@ -487,8 +493,9 @@ static void erase(void)
  * into it too */
 static void clear_all(void)
 {
-    for (u32 r = 0; r < OWN_ROWS; r++)
-        mxp_erased += (u32)del_route(r);
+    for (u32 r = 0; r < ROWS; r++)
+        if (!IS_SETUP(r))
+            mxp_erased += (u32)del_route(r);
     for (u32 j = 0; j < MXS_SOURCES; j++)
         mxp_erased += (u32)mxs_delete(P.track, j, P.slot);
     say("ALL CLEARED");
@@ -523,7 +530,7 @@ static void setup_said(int r)
 static void setup_turn(u32 r, int d)
 {
     int n;
-    u32 j = r - OWN_ROWS;
+    u32 j = r - SETUP_ROW0;
     s32 w = mxs_sum(P.track, j, P.slot, &n);
     w = w > MXS_TOP ? MXS_TOP : w < MXS_BOTTOM ? MXS_BOTTOM : w;
     s32 old = w + SETUP_ZERO, dep = kn_whole(old, kn_units(d), MXS_TOP + SETUP_ZERO);
@@ -573,9 +580,9 @@ static s32 mod_value(u32 j, u32 v)                      /* row 5 + J's source no
 static int row_used(u32 r)                              /* a route into this slot, at a depth other than 0 */
 {
     int where, at, any;
-    if (r < OWN_ROWS)
+    if (!IS_SETUP(r))
         return row_depth(r, &where, &at) != NONE && !row_muted(r);
-    return mod_depth(r - OWN_ROWS, &any) != 0 && !mxs_muted(P.track, r - OWN_ROWS, P.slot);
+    return mod_depth(r - SETUP_ROW0, &any) != 0 && !mxs_muted(P.track, r - SETUP_ROW0, P.slot);
 }
 
 static void make_order(void)                            /* the used rows first, then the others; each in usual order */
@@ -763,11 +770,11 @@ static void step_lit(u32 code)                          /* UP or DOWN: the lit r
     smp_overlay_dirty = 1;
 }
 
-/* a row's section: 0 the LFOs, 1 the envelopes, 2 MOD SETUP's */
+/* a row's section: 0 the LFOs, 1 the envelopes, 2 MOD SETUP's, 3 the followers */
 static u32 section_of(u32 place)
 {
     u32 r = SRC(place);
-    return r < 3u ? 0u : r < OWN_ROWS ? 1u : 2u;
+    return r < 3u ? 0u : r < SETUP_ROW0 ? 1u : IS_SETUP(r) ? 2u : 3u;
 }
 
 /* FUNC + UP or DOWN (the User, 2026-11-19): the lit row to the previous / next section, a section being a run of
@@ -933,7 +940,7 @@ int mxp_pop(u8 *it)
             P.turned = 1;
             int r = (int)mxp_lit + (d > 0 ? 1 : d < 0 ? -1 : 0);
             mxp_lit = (u32)(r < 0 ? 0 : r >= ROWS ? ROWS - 1 : r);
-        } else if (SRC(mxp_lit) >= OWN_ROWS) {          /* (2026-11-21) MOD SETUP: stock's entry (setup.c) */
+        } else if (IS_SETUP(SRC(mxp_lit))) {            /* (2026-11-21) MOD SETUP: stock's entry (setup.c) */
             setup_turn(SRC(mxp_lit), d);
         } else {                                        /* (2026-11-19, the User: knob precision, csrc/knobs) a slow */
             int where, at;                              /* turn 1 unit every 3 counts, whole units, the notch at 0 */
@@ -976,8 +983,8 @@ int mxp_pop(u8 *it)
         if (code == K_YES) {                            /* YES: the lit row's route muted / unmuted; on an empty row a route */
             int where, at;                              /* at +32 (the User, 2026-11-18: as the LFO DEST popup; the */
             u32 r = SRC(mxp_lit);                       /* knob then sets it; route 1 first, as a turn from 0) */
-            if (r >= OWN_ROWS) {                        /* (2026-11-21) MOD SETUP: unmute, or a new entry at +32 */
-                u32 j = r - OWN_ROWS;
+            if (IS_SETUP(r)) {                          /* (2026-11-21) MOD SETUP: unmute, or a new entry at +32 */
+                u32 j = r - SETUP_ROW0;
                 if (mxs_find(P.track, j, P.slot) < 0)
                     setup_said(mxs_set(P.track, j, P.slot, YES_DEPTH * 0x100));
                 else {
@@ -1314,7 +1321,7 @@ static void stock_num(char *b, s32 w)
 static void mod_row(void *c, int i, u32 r, int y, int lit)
 {
     int any;
-    u32 j = r - OWN_ROWS;
+    u32 j = r - SETUP_ROW0;
     s32 d = mod_depth(j, &any);
     int muted = any && mxs_muted(P.track, j, P.slot), both = mod_both(j), x0 = both ? SETUP_X0 : SETUP_MID;
     TEXT(c, FONT, 13, y, 0, "%s/%s", NAME[r], j == 0u || j == 5u ? "V" : "T");
@@ -1421,9 +1428,9 @@ static void locks_draw(void *c, const struct mxp_dyn *st)
 static s32 source_now(u32 r, s32 v)                     /* row R's source on voice V, in the bars' units (0x7ffe full) */
 {
     s32 x;
-    if (r < OWN_ROWS)
-        return mx_route_level((u32)v, r) >> 16;
-    x = mod_value(r - OWN_ROWS, (u32)v);
+    if (!IS_SETUP(r))
+        return mx_route_level((u32)v, RSRC(r)) >> 16;
+    x = mod_value(r - SETUP_ROW0, (u32)v);
     return x > DEP_TOP ? DEP_TOP : x < -DEP_TOP ? -DEP_TOP : x;
 }
 
@@ -1437,9 +1444,9 @@ static void mxp_dyn(struct mxp_dyn *st, int all)
         const struct mxp_place *p = &place[i];
         s32 now = 0;
         if (live && p->kind == 1)                       /* 32-bit: |d| < 2^14 */
-            now = (p->d * (mx_route_level((u32)v, (u32)p->r) >> 16)) >> 15;
+            now = (p->d * (mx_route_level((u32)v, RSRC((u32)p->r)) >> 16)) >> 15;
         else if (live && p->kind == 2) {
-            now = ((mod_value((u32)p->r - OWN_ROWS, (u32)v) >> 4) * p->d) >> 8;
+            now = ((mod_value((u32)p->r - SETUP_ROW0, (u32)v) >> 4) * p->d) >> 8;
             now = now > DEP_TOP ? DEP_TOP : now < -DEP_TOP ? -DEP_TOP : now;
         }
         if (p->kind == 3) {
@@ -1547,7 +1554,7 @@ void mxp_draw(void *c)
         place[i].kind = 0;
         if (pl == mxp_lit)
             lit_y = y;
-        if (r >= OWN_ROWS) {
+        if (IS_SETUP(r)) {
             mod_row(c, i, r, y, pl == mxp_lit);
             continue;
         }
@@ -1578,7 +1585,7 @@ void mxp_draw(void *c)
             else if (full_for(r))
                 TEXT(c, FONT, 104, y, 0, "FULL");
             else
-                TEXT(c, FONT, 104, y, 0, "%d/%d", (int)used_of(r), r < 3u ? LFO_CAP : ENV_CAP);
+                TEXT(c, FONT, 104, y, 0, "%d/%d", (int)used_of(r), MXR_POOLED(RSRC(r)) ? LFO_CAP : ENV_CAP);
         }
     }
     struct mxp_dyn st;

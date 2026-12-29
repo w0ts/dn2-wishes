@@ -145,7 +145,7 @@ _Static_assert(__builtin_offsetof(struct mv_state, asks) == 16 && __builtin_offs
  * "the bar/line that display is slow ... sometimes it works sometimes not": on the DN2 after a restart, MV->next was
  * 14,689,142 against a clock of 2,301,111, so mv_poll waited 2 h 17 min and the lines moved only with stock's own
  * redraw, once a second; scratch/env2-mod.md) */
-u32 mv_loaded __attribute__((section(".data"))) = 0;
+u32 mv_loaded = 0;
 
 static void mv_ready(void)
 {

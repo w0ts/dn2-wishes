@@ -55,9 +55,16 @@ def test_the_step_wraps_and_skips_all():
     assert "lc_msg_local(note, NOTE_100MS);" in c                              # our message box, never stock's SAY
 
 
+def _state(lay: dict, name: str) -> bool:
+    """(2026-12-27, cfcold) NAME is run-time state: the renderer's .data or BSS, or the cold half's"""
+    at = lay[name]
+    return (lay["c_data_start"] <= at < lay["c_bss_end"]
+            or lay.get("c_cold_rodata_end", 0) <= at < lay.get("c_cold_bss_end", 0))
+
+
 def test_the_checks_find_the_state():
     lay = CODE["layout"]
-    assert lay["c_data_start"] <= lay["bks_steps"] < lay["c_image_end"]
+    assert _state(lay, "bks_steps")                       # written at run time: .data or BSS, either half
 
 
 def test_no_other_edit_touches_the_sites():

@@ -19,11 +19,12 @@
 #define TRC_LIVE_FRAMES (*(volatile u32 *)0x4058F8D4u)         /* 1,500 a second */
 
 /* Wishes' section (number 3): its parts */
-enum { RP_INSERTS = 1, RP_SEND2, RP_TUNING, RP_PERFORM, RP_FOLDERS, RP_SAMPLES };
+enum { RP_INSERTS = 1, RP_SEND2, RP_TUNING, RP_PERFORM, RP_FOLDERS, RP_SAMPLES, RP_CMP3 };
 #define RP_INSERTS_N 256u
 #define RP_SEND2_N 16u
 #define RP_TUNING_N 196u
 #define RP_PERFORM_N 201u
+#define RP_CMP3_N 28u                   /* (2.2.0) CMP3's record (csrc/cmp3/cmp3.c cmp3_rec), last: after the sample list */
 #define RP_SLOT 72u                     /* a sample slot's entry without its slices */
 
 struct trc_vec { u32 begin, end, cap; };                        /* stock's std::vector<u8> */

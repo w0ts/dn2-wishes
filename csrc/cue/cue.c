@@ -119,7 +119,7 @@ typedef unsigned short u16;
 typedef unsigned char u8;
 typedef signed char s8;
 
-#define D __attribute__((section(".data")))
+#define D
 
 #define FRAMES       (*(volatile u32 *)0x4058F8D4u)       /* 1,500 a second */
 #define USB_MODE     (*(volatile u32 *)0x4058F2A8u)       /* stock's USB mode word: 5 AUDIO/MIDI, 6 Overbridge (usbfs.c) */

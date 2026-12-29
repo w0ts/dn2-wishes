@@ -770,7 +770,7 @@ def _cold_prog():
 
     class ColdProg(FP_.FProg):
         """FProg with a second window (Engine.window): while COLD is set, a word of the engine's cold words is DM(k, I0). An
-        absolute address there is a relocation (reloc.RELOC_MAX 1,024 a unit; SILT had 1,542) and 2 bytes more"""
+        absolute address there is a relocation (reloc.RELOC_MAX 1,024 a unit until lamp ABI 1.2, 4,096 since; SILT had 1,542) and 2 bytes more"""
         cold: tuple[int, int, int] | None = None       # (from, to, I0's value)
         near_jumps = False                             # (Engine.near_jumps)
 

@@ -83,9 +83,22 @@ def extents(firmware=None, area_length: int = 0) -> list[Extent]:
     return out
 
 
+def chunk_bss(load: int) -> int:
+    """(2026-12-27, cfcold) the BSS of the chunk at LOAD: zero state right after its image, zeroed by the platform loader
+    at every boot (csrc/runtime/loader.S); only the C chunk and its cold half have one"""
+    for key in ("c_chunk", "c_cold_chunk"):
+        cc = SPEC.get(key) or {}
+        if cc.get("load") == load:
+            return int(cc.get("bss", 0))
+    return 0
+
+
 def _chunks() -> list[tuple[int, bytes, str]]:
     out = [(SPEC["chunk"]["load"], bytes.fromhex(SPEC["chunk"]["code"]),
             "our machines' SYN pages: code, descriptors, labels")]
+    if "c_cold_chunk" in SPEC:                   # 2026-12-27 (cfcold, layer A): before the renderer it serves
+        out.append((SPEC["c_cold_chunk"]["load"], bytes.fromhex(SPEC["c_cold_chunk"]["code"]),
+                    "the page renderer's cold half: the UI task's code and state (cpage.COLD)"))
     if "c_chunk" in SPEC:
         out.append((SPEC["c_chunk"]["load"], bytes.fromhex(SPEC["c_chunk"]["code"]),
                     "our machines' page renderer (csrc/waverider/page.c)"))
@@ -147,7 +160,7 @@ def ram() -> list[Extent]:
     from ..sampler import machines as SM
     from ..waverider import pages as PG
     from . import bootscreen as B
-    return ([Extent(RAM, load, len(code), what) for load, code, what in _chunks()]
+    return ([Extent(RAM, load, len(code) + chunk_bss(load), what) for load, code, what in _chunks()]
             + B.ram()
             + [Extent(RAM, SM.MIRROR, SM.MIRROR_BYTES,
                       "the sample link's mirror of the pool (csrc/sampler/link.c, v0.14)")]
@@ -168,6 +181,9 @@ def ram() -> list[Extent]:
             + [Extent(RAM, PG.PROF_RAM, PG.PROF_BYTES,
                       "the CPU profiler's state and samples (csrc/devtest/prof.c), while PROFILE runs; at power-on, until "
                       "the DSP has it, the library of the lamps' DSP units (csrc/sampler/lamps.c, pages.LAMP_LIB_RAM)")]
+            + [Extent(RAM, PG.CF_POOL, PG.CF_POOL_BYTES,
+                      "the ColdFire lamps' module pool (kind 3, lamp ABI 1.2): every lamp's ColdFire part, placed by the "
+                      "lamp loader at power-on (docs/design/system/cf-pool.md)")]
             + _inkey_ram()
             + _shared_ram())
 
@@ -186,11 +202,28 @@ def _inkey_ram() -> list[Extent]:
 NOT_RAM = (0x400285C4,)
 
 
+def c_code_ranges(lay: dict | None = None) -> list[tuple[int, int]]:
+    """(2026-12-27, cfcold) [start, end) of our C's code: the renderer's chunk, then its cold half (pages.C_COLD_LOAD,
+    cpage.COLD) when the layout has one. LAY: a build's layout (default the committed one)"""
+    lay = SPEC.get("layout", {}) if lay is None else lay
+    out = [(lay["c_load"], lay["c_text_end"])]
+    if "c_cold_text_end" in lay:
+        out.append((lay["c_cold_load"], lay["c_cold_text_end"]))
+    return out
+
+
+def in_c_code(pc: int, lay: dict | None = None) -> bool:
+    """is PC in our C's code (c_code_ranges)"""
+    return any(lo <= pc < hi for lo, hi in c_code_ranges(lay))
+
+
 def word_spans() -> list[tuple[int, int, str]]:
     """For ramcheck (`not_addresses`, 2026-11-17): our C's text is code (gcc's, read by disassembly); the DSP's
     tables chunk (0x47000000, the Machinedrum's and Monomachine's) is opaque: sent to the DSP, no ColdFire pointer"""
     lay = SPEC.get("layout", {})
     out = [(lay["c_load"], lay["c_text_end"], "code")] if "c_text_end" in lay else []
+    if "c_cold_text_end" in lay:                 # 2026-12-27 (cfcold): the cold half's code
+        out.append((lay["c_cold_load"], lay["c_cold_text_end"], "code"))
     out += [(lo, hi, "opaque") for lo, hi in lay.get("c_number_tables", ())]      # the header's number tables
     out += [(p, p + 4, "pointer") for p in lay.get("c_pointer_sites", ())]      # ... and its relocated pointers
     out += [(p, p + 4, "pointer") for lo, hi in lay.get("c_word_tables", ()) for p in range(lo, hi, 4)]  # u32 tables
@@ -240,7 +273,7 @@ def apply(firmware) -> Result:
         section7 = dsp.section7(stream)
     except dsp.DspError as exc:
         raise ModError(f"the DSP boot stream: {exc}") from exc
-    codes = [(platform.area.CODE, platform.area.CodeChunk(load, code).pack())
+    codes = [(platform.area.CODE, platform.area.CodeChunk(load, code, chunk_bss(load)).pack())
              for load, code, _ in _chunks()]
     # v0.37: the start-up animation: the intro routine's first 8 bytes jump to the stamp
     bspec, aniz = _boot()

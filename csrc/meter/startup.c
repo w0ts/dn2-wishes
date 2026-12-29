@@ -23,7 +23,7 @@ typedef unsigned int u32;
 #define START_SETTLE 3000u              /* frames (1,500 a second): the DSP reporting 2 s after stock's loading */
 
 #ifndef START_HOST
-#define D __attribute__((section(".data")))
+#define D
 #else
 #define D
 #endif

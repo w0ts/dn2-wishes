@@ -105,7 +105,7 @@ static void glyph(void *c, int x, int y, char ch, int lit)
 
 /* v0.65: the bank of the SAMP value read last (value() keeps it), and a SAMP value's global slot
  * in it (-1: OFF or a FLEX buffer) */
-static int samp_bank __attribute__((section(".data"))) = 0;
+static int samp_bank = 0;
 #define GSLOT(v) ((v) >= 1 && (v) <= 127 ? G_OF(samp_bank, (v) - 1) : -1)
 int smp_view_bank(void *view)                   /* (page.c's value text) */
 {
@@ -488,7 +488,7 @@ static void invert(void *c, int x0, int y0, int x1, int y1)
  * value or, with a trig held, its lock) shows its value in its label's place for a second;
  * with SYN held, every control's (v0.35). CELL_I is the cell being drawn: knob A..H's place */
 #define VALUE_SHOW 1500u                        /* a second of frames */
-static int cell_i __attribute__((section(".data"))) = -1;
+static int cell_i = -1;
 static int shows(int i)
 {
     extern int smp_knob_code;
@@ -587,7 +587,7 @@ static void cell(void *c, void *view, int kind, u32 id, int x, int y, int labell
         w_seg(c, x, y, 32 >> steps_index(v, smp_seg_steps));    /* v0.18: a segment, 1/32 .. 1/8 */
     else if (w == W_BARS) {
         if (kind == SMP_GRID_KIND && id == SMP_GRID_ID) {
-            static char g[4] __attribute__((section(".data")));
+            static char g[4];
             int gi = v / 24, n = smp_grids[gi > 4 ? 4 : gi];
             g[0] = n >= 10 ? '0' + n / 10 : '0' + n;
             g[1] = n >= 10 ? '0' + n % 10 : 0;
@@ -663,7 +663,7 @@ static void waveform(void *c, int slot, int x0, int cy)
         int named = slot >= 1 && slot <= smp_bank_count(samp_bank) && smp_name(GSLOT(slot))[0];
         int loading = named && smp_lstate != 0 && smp_lstate != 4;
         extern u32 smp_walk, smp_walk_total;    /* v0.31: how far the pool's load is */
-        static char pc[12] __attribute__((section(".data")));
+        static char pc[12];
         if (loading && smp_walk_total) {
             u32 p = smp_walk_total > 0x01000000u ? smp_walk / (smp_walk_total / 100u)
                                                  : smp_walk * 100u / smp_walk_total;
@@ -682,7 +682,7 @@ static void waveform(void *c, int slot, int x0, int cy)
         extern u32 rt_buf_bytes(u32 b);
         int fbw = rt_samp_buf((u32)slot);      /* v0.55: a FLEX buffer: what it holds */
         if (fbw >= 0) {
-            static char fl[16] __attribute__((section(".data")));
+            static char fl[16];
             const char *t = rt_buf_bytes((u32)fbw) ? "FLEX BUF " : "FLEX EMPTY ";
             int i = 0;
             while (t[i]) { fl[i] = t[i]; i++; }
@@ -717,7 +717,7 @@ static void marker(void *c, int x, int cy, int dotted)
 extern int smp_playhead(int t);
 #define UI_TRACK (*(volatile u8 *)0x42432A6Cu)
 
-static int ph_was __attribute__((section(".data"))) = -1;         /* the playhead it drew (-1 none) */
+static int ph_was = -1;         /* the playhead it drew (-1 none) */
 /* v0.40 (owner: "the slice machine's on-screen indicators are a little slow to catch up"; the
  * main cause was the voice drawn, link.c's smp_playhead): v0.25..v0.39 asked for a redraw 25
  * times a second while anything played, and took the page as up while drawn in the last
@@ -727,9 +727,9 @@ static int ph_was __attribute__((section(".data"))) = -1;         /* the playhea
  * drawn from the position: the playhead, SLICE / GRID's playing-slice bar), 37 a second at
  * most; a still playhead asks for none */
 extern u32 wr_draws;
-static u32 ph_draw_n __attribute__((section(".data"))) = 0xFFFFFFFFu;   /* wr_draws when last drawn */
-static int ph_x0 __attribute__((section(".data"))) = 0, ph_w __attribute__((section(".data"))) = 2;
-static int ph_col __attribute__((section(".data"))) = -1;        /* the column drawn (-1 none) */
+static u32 ph_draw_n = 0xFFFFFFFFu;   /* wr_draws when last drawn */
+static int ph_x0 = 0, ph_w = 2;
+static int ph_col = -1;        /* the column drawn (-1 none) */
 
 static int ph_column(int ph)                    /* the playhead's column, or -1 */
 {
@@ -795,12 +795,12 @@ extern int smp_folder_count(void);
 extern const char *smp_folder_name(int f);
 extern int smp_folder_of(int k);
 #define LIST_IDLE 30000u                         /* FRAMES (~1500 a second): 20 s untouched, it closes */
-int smp_lst_open __attribute__((section(".data"))) = 0;
-int smp_lst_orig __attribute__((section(".data"))) = 0;   /* SAMP when it came up (v0.65: its whole word) */
-void *smp_list_view __attribute__((section(".data"))) = 0;   /* the page it is on */
-static int list_slot __attribute__((section(".data"))) = -1;   /* v0.65: the row (banks.h) */
-static u32 list_at __attribute__((section(".data"))) = 0;
-int smp_overlay_dirty __attribute__((section(".data"))) = 0;   /* page.c's wr_poll redraws */
+int smp_lst_open = 0;
+int smp_lst_orig = 0;   /* SAMP when it came up (v0.65: its whole word) */
+void *smp_list_view = 0;   /* the page it is on */
+static int list_slot = -1;   /* v0.65: the row (banks.h) */
+static u32 list_at = 0;
+int smp_overlay_dirty = 0;   /* page.c's wr_poll redraws */
 
 extern int rt_samp_buf(u32 samp);
 extern u32 rt_buf_code(u32 b), rt_buf_bytes(u32 b);
@@ -856,7 +856,7 @@ static void slot_name(int r, char *out, int max)   /* row R's (0 OFF; v0.65: thr
     int g = r > 0 && r < ROW_FLEX ? G_OF((r - ROW_BANK0) / 127, (r - ROW_BANK0) % 127) : -1;
     int cnt = g >= 0 ? smp_bank_count((int)G_BANK(g)) : 0;
     if (fb >= 0) {                              /* v0.55: a FLEX buffer */
-        static char bn[16] __attribute__((section(".data")));
+        static char bn[16];
         const char *t = rt_buf_bytes((u32)fb) ? "FLEX BUF" : "FLEX EMPTY";
         int j = 0;
         for (; t[j] && j < 12; j++)
@@ -936,14 +936,14 @@ static void fit_name(const char *n, int w, int off, char *out)
  * (rec_poll, every UI pass) asks for a redraw only when the shown part moves */
 #define MQ_REST 1500u                           /* the 1.5 kHz ticks of 0x4058f8d4: a second */
 #define MQ_STEP 300u                            /* a character each 0.2 s */
-static u32 mq_key __attribute__((section(".data"))) = 0xFFFFFFFFu;
-static u32 mq_at __attribute__((section(".data"))) = 0;
-int smp_mq_off __attribute__((section(".data"))) = 0;      /* the selected row's first character */
+static u32 mq_key = 0xFFFFFFFFu;
+static u32 mq_at = 0;
+int smp_mq_off = 0;      /* the selected row's first character */
 /* the shown part of the row selected now: from its start until the poll has seen it */
 static int mq_off(u32 key) { return key == mq_key ? smp_mq_off : 0; }
 #define LIST_KEY(slot) (0x40000000u | (u32)(slot))
 
-static int mq_steps __attribute__((section(".data"))) = 0;  /* its characters past the row's */
+static int mq_steps = 0;  /* its characters past the row's */
 
 /* the row KEY selected now (its name N in W characters; N 0: none) */
 static void mq_follow(u32 key, const char *n, int w)
@@ -1014,11 +1014,11 @@ static void scrollbar(void *c, int x, int y0, int y1, int at, int n)
     fill(c, x - 1, ty, x + 1, ty + th - 1);
 }
 
-static u32 lst_seen_at __attribute__((section(".data"))) = 0;    /* the page under it, last drawn */
+static u32 lst_seen_at = 0;    /* the page under it, last drawn */
 
-u32 smp_samp_turned __attribute__((section(".data"))) = 0x80000000u;   /* when SAMP was last turned (fmt.c) */
-static int list_trk __attribute__((section(".data"))) = -1;     /* the track it last saw */
-static int list_kind __attribute__((section(".data"))) = -1;    /* and its machine */
+u32 smp_samp_turned = 0x80000000u;   /* when SAMP was last turned (fmt.c) */
+static int list_trk = -1;     /* the track it last saw */
+static int list_kind = -1;    /* and its machine */
 
 static void sample_list(void *c, void *view, int slot, int kind)
 {
@@ -1152,31 +1152,31 @@ void smp_list_draw(void *c)
 extern int smp_is_recording(int k);
 #define FB_INCOMING (-2)
 #define FB_RECORDED (-3)
-int smp_fb_open __attribute__((section(".data"))) = 0;
-int smp_fb_browse __attribute__((section(".data"))) = 0;   /* 2026-11-21: opened by a long [PRESET] on a track with no
+int smp_fb_open = 0;
+int smp_fb_browse = 0;   /* 2026-11-21: opened by a long [PRESET] on a track with no
                                                              * sample machine: browse only, no LOAD TO TRK */
-int smp_fb_folder __attribute__((section(".data"))) = -1;   /* -1 the top */
-int smp_fb_cur __attribute__((section(".data"))) = 0;
-int smp_fb_menu __attribute__((section(".data"))) = 0;      /* the SAMPLE ACTION menu: 0 shut, 1 up, 2 DELETE asked;
+int smp_fb_folder = -1;   /* -1 the top */
+int smp_fb_cur = 0;
+int smp_fb_menu = 0;      /* the SAMPLE ACTION menu: 0 shut, 1 up, 2 DELETE asked;
                                                                * v0.39: 3 +DRIVE's ERASE MOD DATA, 4 and 5 its questions, 6 erasing */
-int smp_fb_mcur __attribute__((section(".data"))) = 0;
+int smp_fb_mcur = 0;
 /* v0.29: multi-select (zugada_'s report: no way to delete all the samples sent in). FUNC +
  * YES marks a sample, or every sample of a folder at the top; SELECT ALL in the SAMPLE
  * ACTION menu marks the folder's; DELETE takes the marked ones if any, else the sample (or,
  * on a folder, the folder's samples). Marks last until the browser closes. */
-static u32 fb_marks[SMP_ALL / 32] __attribute__((section(".data"))) = {0};   /* v0.65: global slots */
+static u32 fb_marks[SMP_ALL / 32] = {0};   /* v0.65: global slots */
 /* v0.31: the browser's two stores, as the DT2's SAMPLES menu (docs/design/sampling/drive-library-plan.md):
  * -1 the top (+DRIVE, PROJECT RAM), 0 PROJECT RAM (the pool, as before), 1 +DRIVE (the
  * library, lib.c). In +DRIVE an item's "slot" is a library entry. */
-int smp_fb_store __attribute__((section(".data"))) = -1;
-int smp_fb_last_store __attribute__((section(".data"))) = 0;   /* where the top's cursor lands (PROJECT RAM until +DRIVE is used) */
+int smp_fb_store = -1;
+int smp_fb_last_store = 0;   /* where the top's cursor lands (PROJECT RAM until +DRIVE is used) */
 #define FB_DRIVE (-4)
 #define FB_RAM (-5)
 /* v0.43: the +Drive library's folders (lib.c LIB_FOLDERS: 64 until v0.42, 128 since; a
  * static assert in lib.c holds the two together) */
 #define SMP_LIB_FOLDERS 224
 #define LB_CAP 16384                            /* v0.45: the library's 16,384 (lib.c) */
-static u32 lb_marks[LB_CAP / 32] __attribute__((section(".data")));
+static u32 lb_marks[LB_CAP / 32];
 extern int smp_lib_used(int k), smp_lib_folder_of(int k), smp_lib_slot_of(int k);
 extern const char *smp_lib_name(int k), *smp_lib_folder_name(int f);
 extern int smp_lib_delete(int k), smp_lib_load(int k), smp_lib_pending(void);
@@ -1517,7 +1517,7 @@ void smp_fb_delete(int slot, int folder)
     smp_fb_unmark_all();
 }
 
-int smp_lp_skipped __attribute__((section(".data"))) = 0;   /* asked but not queued (queue full): on the title line */
+int smp_lp_skipped = 0;   /* asked but not queued (queue full): on the title line */
 
 int smp_fb_load_project(int slot, int folder)
 {
@@ -1558,9 +1558,9 @@ int smp_fb_load_project(int slot, int folder)
 extern u32 smp_lib_rev;
 /* v0.45: 32 KB at 16,384 entries: in the mirror (lib.c's free part, + 0x3E0000) */
 #define lb_list ((u16 *)(SMP_MIRROR + 0x3E0000u))
-static int lb_list_n __attribute__((section(".data"))) = 0;
-static int lb_list_folder __attribute__((section(".data"))) = -100;
-static u32 lb_list_rev __attribute__((section(".data"))) = 0xFFFFFFFFu;
+static int lb_list_n = 0;
+static int lb_list_folder = -100;
+static u32 lb_list_rev = 0xFFFFFFFFu;
 
 static void lb_list_make(void)
 {
@@ -1702,7 +1702,7 @@ int smp_fb_visible(void)
  * (v0.29) SELECT ALL, DELETE */
 /* v0.33: +DRIVE's MOVE SELECTED (the ticked samples remembered), then MOVE HERE in the
  * folder they go to; CREATE FOLDER (the DT2's 13.6.5) */
-int smp_fb_moving __attribute__((section(".data"))) = 0;
+int smp_fb_moving = 0;
 
 static int lib_actions(int on_folder, signed char *out)
 {
@@ -1761,7 +1761,7 @@ static void hex6(char *o, u32 v)
 #include "../mtdata/services.h"
 /* 2026-12-10: USED IN (ident.c): the projects whose sidecar lists the sample, four rows from smp_uin_top; while it
  * searches, how far; a sample with no identity yet says so. -> 1 if drawn */
-int smp_uin_top __attribute__((section(".data"))) = 0;
+int smp_uin_top = 0;
 static int used_in_draw(void *c)
 {
     extern struct mt_ids *smp_uin_ids(void);
@@ -1862,10 +1862,10 @@ static int er_draw(void *c)
 #define FB_SLOT_W 21
 #define FB_MENU_W 11
 _Static_assert(FB_SLOT_W <= FB_W && FB_MENU_W <= FB_W && FB_W < 24, "a row's name fits its buffers (FB_W + 3, the record's 24)");
-char smp_fb_rowtext[6][24] __attribute__((section(".data")));   /* each row's name as drawn, once all are (the gate reads it) */
+char smp_fb_rowtext[6][24];   /* each row's name as drawn, once all are (the gate reads it) */
 #define FB_TITLE_W 22                           /* v0.40: +DRIVE's title, the open folder's path */
-char smp_fb_titletext[24] __attribute__((section(".data")));    /* as last drawn (the gate reads it) */
-static char rows_drawn[6][24] __attribute__((section(".data")));
+char smp_fb_titletext[24];    /* as last drawn (the gate reads it) */
+static char rows_drawn[6][24];
 static void row_text(int r, const char *nm)
 {
     int j = 0;
@@ -2132,7 +2132,7 @@ typedef void (*wpop_move_fn)(int d, int arg);
 extern void wpop_offer_mv(int slot, const char *label, int n, int cur, wpop_name_fn name, wpop_name_fn tag, int arg,
                           wpop_move_fn move);
 extern int smp_param_put(u32 id, int value, int click);   /* rec.c */
-static void *play_view __attribute__((section(".data"))) = 0;
+static void *play_view = 0;
 
 static void play_move(int d, int id)
 {
@@ -2162,12 +2162,12 @@ static void pop_offer(void *view, int kind, const u32 *ids, int places)
  * trig held, its lock). */
 #define POPUP_SHOW ((void (*)(u32, const char *, ...))0x400562E6u)
 #define POPUP_HOLDER (*(volatile u32 *)0x446488C8u)
-u32 sl_readouts __attribute__((section(".data"))) = 0;      /* (for the gate) */
+u32 sl_readouts = 0;      /* (for the gate) */
 static void slice_readout(void *view, int kind, const u32 *ids)
 {
     extern int smp_knob_code, rec_overlay;
     extern u32 smp_knob_at, smp_knob_n;
-    static u32 shown_n __attribute__((section(".data"))) = 0;
+    static u32 shown_n = 0;
     if (kind != SMP_SLICE_KIND && kind != SMP_GRID_KIND)
         return;
     int i = smp_knob_code - 1;
@@ -2388,7 +2388,7 @@ extern int nm_max;
 /* v0.46: the name field shows 14 of up to 35 characters, scrolled to keep the cursor in view;
  * << and >> where there is more of the field either side (the DT2's >>) */
 #define NM_VIEW 14
-static int nm_off __attribute__((section(".data"))) = 0;
+static int nm_off = 0;
 static void name_field(void *c, int y, int bar_y0, int bar_y1)
 {
     if (nm_cur < nm_off)
@@ -2412,7 +2412,7 @@ static void name_field(void *c, int y, int bar_y0, int bar_y1)
 }
 
 /* v0.40: the TRIM preview's playhead column drawn (-1 none), for the checks; rec_dt2.c sets it */
-int trim_head_x __attribute__((section(".data"))) = -1;
+int trim_head_x = -1;
 
 /* v0.25: FUNC held on FILE NAME: the DT2's character grid under the name */
 extern const char nm_grid[];

@@ -129,13 +129,14 @@ def pack_md() -> bytes:
     e, r = (LD.unit_index(n) for n in MG.UNITS)
     entries = (*L.genie_entries(LD.lamp_record(e), LDS.machine_entry(LDS.MACHINEDRUM)),
                L.unit_entry(LD.lamp_record(r), genie=LD.genie_id(r)),
-               *L.genie_entries(LD.lamp_record(LD.unit_index("TRX-SD")), LDS.machine_entry(LDS.TRXSD)))
+               *L.genie_entries(LD.lamp_record(LD.unit_index("TRX-SD")), LDS.machine_entry(LDS.TRXSD)),
+               L.Entry(L.KIND_CF, 0, _cf_part("md")))     # (2.2.0) PERC's pages: csrc/waverider/md_draw.c
     assert entries[0].genie == LD.genie_id(e), (hex(entries[0].genie), hex(LD.genie_id(e)))
     return packed(L.Lamp(id="md", name=LAMP_NAMES["md"], base_key=L.base_key(), entries=entries))
 
 
 def pack_genies(names: tuple[str, ...], name: str, test_label: bool = False, lamp_id: str = INS_LAMP_ID,
-                bare: tuple[str, ...] = ()) -> bytes:
+                bare: tuple[str, ...] = (), cf: bytes | None = None) -> bytes:
     """the "wish-ins" lamp (WISHES INS) with the insert genies NAMES, each its unit and its description (the base has none built in:
     without the lamp a genie is not listed, and a slot holding it plays dry). Its id is the TRX-SD test lamp's: one lamp
     of an id is taken, so that one comes out of the library first. TEST_LABEL: RECT's knob B labelled DRV2 (DRIV)"""
@@ -154,6 +155,8 @@ def pack_genies(names: tuple[str, ...], name: str, test_label: bool = False, lam
     for g in bare:                                              # (stage 4 family 4) a unit with no description
         k = LD.unit_index(g)
         entries.append(L.unit_entry(LD.lamp_record(k), genie=LD.genie_id(k)))
+    if cf is not None:                                          # (lamp ABI 1.2) its one ColdFire module, kind 3, last
+        entries.append(L.Entry(L.KIND_CF, 0, cf))
     return packed(L.Lamp(id=lamp_id, name=name, base_key=L.base_key(), entries=tuple(entries)))
 
 
@@ -166,7 +169,13 @@ def pack_ins() -> bytes:
     """(item 6) every insert genie of the base: RECT, FLNG, FILT and (stage 4) the eight moved voice inserts
     (loader.VOICE_UNITS): WISHES INS"""
     from dnfw.waverider import loader as LD
-    return pack_genies(LD.VOICE_UNITS, INS_NAME)
+    return pack_genies(LD.VOICE_UNITS, INS_NAME, cf=_cf_part("wish-ins"))   # (2.2.0) the overviews' drawing (ovw_draw.c)
+
+
+def _cf_part(lamp: str) -> bytes:
+    """(2.2.0, POOL22) LAMP's ColdFire module (dnfw.waverider.cfparts: its pages, out of the base), for this build's base"""
+    from dnfw.waverider import cfparts
+    return cfparts.packed(lamp)
 
 
 def pack_fx() -> bytes:
@@ -176,7 +185,9 @@ def pack_fx() -> bytes:
     FILTER 2's pass the same way (loader.F2_UNITS, lou.F2_KEY; no lamp: FILTER 2 does nothing); (family 6) FDN8 and XDLY
     (loader.BUS_UNITS), with a presence description each (no lamp: not listed as inserts, the sends play stock's)"""
     from dnfw.waverider import loader as LD
-    return pack_genies(LD.POST_UNITS + LD.BUS_UNITS, FX_LAMP_NAME, lamp_id=FX_LAMP_ID, bare=LD.FILT_UNITS + LD.F2_UNITS)
+    return pack_genies(LD.POST_UNITS + LD.BUS_UNITS, FX_LAMP_NAME, lamp_id=FX_LAMP_ID,
+                       bare=LD.FILT_UNITS + LD.F2_UNITS + LD.CMP3_UNITS,     # (2.2.0) CMP3: its unit alone, lou.CMP3_KEY,
+                       cf=_cf_part("wish-fx"))          # (2.2.0) its pages' ColdFire module: XDLY, FDN8, CMP3
 
 
 def pack_wishes(names: tuple[str, ...] = (), lid: str = "wishes") -> bytes:
@@ -252,6 +263,8 @@ def pack_rift(lid: str = "rift") -> bytes:
     for g in (u for u in LD.RIFT_UNITS if u in units):
         d = by_type[LD.RIFT_TYPE[g]]
         entries += L.genie_entries(LD.lamp_record(LD.unit_index(g)), LDS.machine3_entry(RD.machine3(d)))
+    # (2.2.0) no ColdFire module here: RIFT's pages (18.5 KB) would take both 2.0 lamps past FILE_MAX (measured: 144,204
+    # and 133,520 B); the release's RIFT lamps are the split ones (pack_split), which carry it
     return packed(L.Lamp(id=lid, name=name, base_key=L.base_key(), entries=tuple(entries)))
 
 
@@ -303,11 +316,12 @@ def _chunks(fam: str, units: tuple[str, ...]) -> list[tuple[str, ...]]:
     lamp of several machines is exactly the sum of one-machine lamps less their headers)"""
     out: list[list[str]] = []
     size = 0
+    cf = len(_cf_part("rift")) + L.ENTRY if fam == "rift" else 0   # (2.2.0) RIFT's pages' module in each of its lamps
     for u in units:
         own = len(L.pack(L.Lamp(id="size", name="SIZE", base_key=0, entries=tuple(_split_entries(fam, (u,)))))) - L.HDR
         if not out or size + own > L.FILE_MAX:
             out.append([])
-            size = L.HDR + 4096              # (room for what abify adds: its import words, the ABI header)
+            size = L.HDR + 4096 + cf         # (room for what abify adds: its import words, the ABI header)
         out[-1].append(u)
         size += own
     return [tuple(c) for c in out]
@@ -354,7 +368,10 @@ def pack_split(lid: str) -> bytes:
     if lid not in lamps:
         raise SystemExit(f"{lid}: no such lamp with this tree's star table (its lamps: {', '.join(lamps)})")
     name, fam, units = lamps[lid]
-    data = packed(L.Lamp(id=lid, name=name, base_key=L.base_key(), entries=tuple(_split_entries(fam, units))))
+    entries = _split_entries(fam, units)
+    if fam == "rift":                          # (2.2.0) RIFT's pages: one module in every RIFT lamp (cfmods.c cf_same)
+        entries.append(L.Entry(L.KIND_CF, 0, _cf_part("rift")))
+    data = packed(L.Lamp(id=lid, name=name, base_key=L.base_key(), entries=tuple(entries)))
     if len(data) > L.FILE_MAX:
         raise SystemExit(f"{lid}: {len(data):,} B, more than one lamp's {L.FILE_MAX:,} B")
     return data
@@ -414,6 +431,89 @@ def pack_terrain() -> bytes:
     return data
 
 
+VOYCE_ID, VOYCE_NAME = "voyce", "VOYCE"
+VOYCE_SOURCE = "https://github.com/shhimhuntingrabbits/digivoice-voyce"
+VOYCE_COMMIT = "f5f3f61"
+LAMP_NAMES[VOYCE_ID] = VOYCE_NAME
+INFO[VOYCE_ID] = {"notes": f"VOYCE, a singing voice, by shhimhuntingrabbits ({VOYCE_SOURCE}, commit {VOYCE_COMMIT}), AGPL-3.0; "
+                           "its voices from VocalSet (CC BY 4.0). A big lamp (about 0.85 MB): it adds about 3.5 s to every "
+                           "power-on, and a Voyce track stays silent for about 5 s after it while the DSP unpacks its "
+                           "sound. Licence and notices: third_party/voyce (LICENSE, NOTICE.md, CREDITS.md) and "
+                           "THIRD-PARTY.md in the corresponding source: https://github.com/w0ts/dn2-wishes",
+                  "license": "AGPL-3.0-or-later", "source": "https://github.com/w0ts/dn2-wishes"}
+
+
+def pack_voyce() -> bytes:
+    """(2.2) the "voyce" lamp (VOYCE): Voyce's genie as one wide machine with its class 4 page and its ColdFire module
+    (dnfw.voyce.lamp), owner 0x2007, machine 0. A big lamp (lamp.BIG_MAX). Needs the bench (selas, as
+    scripts/voyce_genie_check.py)"""
+    import tempfile
+
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "scripts"))
+    import voyce_genie_check as VC
+    from dnfw.voyce import lamp as VL
+    with tempfile.TemporaryDirectory(prefix="voyce-lamp-") as tmp:
+        data = VL.lamp_file(VC.resolve_unit, pathlib.Path(tmp))
+    if VC.UNPROVEN:
+        raise SystemExit(f"{VOYCE_ID}: multifunction lines not proven: {VC.UNPROVEN[:3]}")
+    if len(data) > L.BIG_MAX:
+        raise SystemExit(f"{VOYCE_ID}: {len(data):,} B, more than a big lamp's {L.BIG_MAX:,} B")
+    return data
+
+
+THRU_ID, THRU_NAME = "thru", "THRU"
+LAMP_NAMES[THRU_ID] = THRU_NAME
+INFO[THRU_ID] = {"notes": "THRU, another track's sound through this track's chain (Wishes' own; after the idea of Overtone's "
+                          "THRU, complex-ping, AGPL-3.0: no code of it). It hears its source one block (0.67 ms) late. "
+                          "Its ColdFire module runs in the audio interrupt every frame (MIX's cut, the layering): at most "
+                          "2,973 instructions a frame, 8 THRU tracks layering (scripts/thru_cf_cost.py).",
+                 "license": "AGPL-3.0-or-later", "source": "https://github.com/w0ts/dn2-wishes"}
+
+
+def pack_thru() -> bytes:
+    """(2.2) the "thru" lamp (THRU): THRU's genie as one wide machine with its class 4 page and its ColdFire module
+    (dnfw.thru.lamp), owner 0x200A, machine 0. Needs the bench (selas and m68k gcc, as scripts/thru_genie_check.py)"""
+    import tempfile
+
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "scripts"))
+    import thru_genie_check as TC
+    from dnfw.thru import lamp as TL
+    with tempfile.TemporaryDirectory(prefix="thru-lamp-") as tmp:
+        data = TL.lamp_file(TC.resolve_unit, pathlib.Path(tmp))
+    if TC.UNPROVEN:
+        raise SystemExit(f"{THRU_ID}: multifunction lines not proven: {TC.UNPROVEN[:3]}")
+    if len(data) > L.FILE_MAX:
+        raise SystemExit(f"{THRU_ID}: {len(data):,} B, more than one lamp's {L.FILE_MAX:,} B")
+    return data
+
+
+WAVERIDER_ID, WAVERIDER_NAME = "waverid", "WAVERIDER"
+WAVERIDER_COMMIT = "88d8b7bc"
+LAMP_NAMES[WAVERIDER_ID] = WAVERIDER_NAME
+INFO[WAVERIDER_ID] = {"notes": "WAVERIDER: Waverider, dn2mk2's wavetable machine up to its v0.10 (De-Pattern, "
+                               f"https://github.com/De-Pattern/dn2mk2-firmware, commit {WAVERIDER_COMMIT}), AGPL-3.0, "
+                               "with its nine wavetables. A big lamp (about 0.15 MB). Notices: "
+                               "src/dnfw/wavegenie/v010/NOTICE.md and THIRD-PARTY.md in the corresponding source: "
+                               "https://github.com/w0ts/dn2-wishes",
+                      "license": "AGPL-3.0-or-later", "source": "https://github.com/w0ts/dn2-wishes"}
+
+
+def pack_waverider() -> bytes:
+    """(2.2) the "waverid" lamp (WAVERIDER): dn2mk2 v0.10's Waverider as one wide machine with its class 4 page
+    (dnfw.wavegenie.lamp), owner 0x2008, machine 0. A big lamp (lamp.BIG_MAX): its nine tables are its const area. Needs
+    the bench (selas with tools/selache's patches, as scripts/waverider_genie_check.py)"""
+    import tempfile
+
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "scripts"))
+    import waverider_genie_check as WC
+    from dnfw.wavegenie import lamp as WL
+    with tempfile.TemporaryDirectory(prefix="waverider-lamp-") as tmp:
+        data = WL.lamp_file(WC.resolve_unit, pathlib.Path(tmp))
+    if len(data) > L.BIG_MAX:
+        raise SystemExit(f"{WAVERIDER_ID}: {len(data):,} B, more than a big lamp's {L.BIG_MAX:,} B")
+    return data
+
+
 def _count(n: int, one: str, many: str) -> str:
     return f"{n} {one if n == 1 else many}"
 
@@ -458,6 +558,12 @@ def lamp_adds(lid: str, genies: tuple[str, ...] = ()) -> str:
         mods = [DK.read(DK.vendored(mid)) for mid in (P.DIGIKIT_LAMP if lid == DIGIKIT_ID else P.TERRAIN_LAMP)]
         names = [m.name.upper() if m.id in P.NAMES else P.names(m)[0] for m in mods]
         return f"{_count(len(names), 'machine', 'machines')}: {', '.join(names)}"
+    if lid == VOYCE_ID:
+        return "1 machine: VOYCE (a singing voice)"
+    if lid == THRU_ID:
+        return "1 machine: THRU (another track through this one)"
+    if lid == WAVERIDER_ID:
+        return "1 machine: WAVERIDER (dn2mk2's wavetable machine, two oscillators, nine tables)"
     raise KeyError(lid)
 
 
@@ -521,8 +627,8 @@ def _wide_words() -> dict[int, str]:
 
 # the release's lamps by their pack command (their info.json beside the file: "adds", and the notice where INFO has one)
 PACK_IDS = {"pack-wishes": "wishes", "pack-dn2mk2": "dn2mk2", "pack-dt2": "dt2", "pack-md": "md", "pack-ins": INS_LAMP_ID, "pack-fx": FX_LAMP_ID,
-            "pack-rift": "rift", "pack-rift2": "rift2", "pack-digikit": DIGIKIT_ID, "pack-terrain": TERRAIN_ID,
-            **{f"pack-{i}": i for i in SPLIT_IDS}}
+            "pack-rift": "rift", "pack-rift2": "rift2", "pack-digikit": DIGIKIT_ID, "pack-terrain": TERRAIN_ID, "pack-voyce": VOYCE_ID,
+            "pack-waverider": WAVERIDER_ID, "pack-thru": THRU_ID, **{f"pack-{i}": i for i in SPLIT_IDS}}
 LAMP_NAMES.update({"md": "MACHINEDRUM", INS_LAMP_ID: INS_NAME, FX_LAMP_ID: FX_LAMP_NAME})
 
 
@@ -584,8 +690,8 @@ def lib_adler(b: bytes, s: int = 1) -> int:
 
 def install(link, path: pathlib.Path, chunk: int) -> None:
     data = path.read_bytes()
-    if not 64 <= len(data) <= L.FILE_MAX or data[:4] != b"WLMP":
-        raise SystemExit(f"{path}: not a lamp file (or over {L.FILE_MAX} bytes)")
+    if not 64 <= len(data) <= L.BIG_MAX or data[:4] != b"WLMP":   # (2.2: a big lamp too)
+        raise SystemExit(f"{path}: not a lamp file (or over {L.BIG_MAX} bytes)")
     name = path.stem.upper()[:35].encode("ascii", "replace")
     b = link.call(L_BEGIN, struct.pack("<IBBI", len(data), L.FMT, 0, 0) + name)
     idx = struct.unpack_from("<I", b)[0]
@@ -730,7 +836,7 @@ def run_command(link, command: str, args: list[str], chunk: int = 512) -> None:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0], formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("command", choices=("pack-md", "pack-trxsd", "pack-rect", "pack-wishes", "pack-dn2mk2", "pack-dt2", "pack-ins", "pack-fx", "pack-rift", "pack-rift2",
-                                        *(f"pack-{i}" for i in SPLIT_IDS), "pack-digikit", "pack-terrain", "pack-widetest", "pack-poolfill", "install", "status",
+                                        *(f"pack-{i}" for i in SPLIT_IDS), "pack-digikit", "pack-terrain", "pack-voyce", "pack-waverider", "pack-thru", "pack-widetest", "pack-poolfill", "install", "status",
                                         "order", "delete"))
     ap.add_argument("args", nargs="*")
     ap.add_argument("-o", "--out", default="trxsd.lamp")
@@ -746,7 +852,7 @@ def main(argv: list[str] | None = None) -> int:
                    "pack-dt2": pack_dt2,
                    "pack-ins": lambda: pack_genies(tuple(a.genies.split(",")), INS_NAME) if a.genies else pack_ins(),
                    **{f"pack-{i}": (lambda i=i: pack_split(i)) for i in SPLIT_IDS},
-                   "pack-fx": pack_fx, "pack-rift": pack_rift, "pack-rift2": lambda: pack_rift("rift2"), "pack-digikit": pack_digikit, "pack-terrain": pack_terrain, "pack-widetest": pack_widetest, "pack-md": pack_md, "pack-poolfill": pack_poolfill}
+                   "pack-fx": pack_fx, "pack-rift": pack_rift, "pack-rift2": lambda: pack_rift("rift2"), "pack-digikit": pack_digikit, "pack-terrain": pack_terrain, "pack-voyce": pack_voyce, "pack-waverider": pack_waverider, "pack-thru": pack_thru, "pack-widetest": pack_widetest, "pack-md": pack_md, "pack-poolfill": pack_poolfill}
         data = packers[a.command]()
         pathlib.Path(a.out).write_bytes(data)
         lid = PACK_IDS.get(a.command)

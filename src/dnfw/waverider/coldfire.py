@@ -468,6 +468,40 @@ colsw:
 """
 SHIM_LABELS = ("slot_shim", "canon_arg", "canon_page", "canon_track", "raw_track", "colsw")
 
+# -- 2026-12-27 (2.1.1, the User: keep the 1/3 s after a push, fix the wrap) stock's push guard without its wrap ------
+# Stock's encoder driver 0x4011ff0c drops a knob's counts while the panel tick 0x466768b0 less that knob's last push time
+# 0x445a1d9c[i] (i 0..8; its one writer 0x4011ff02, when encoder push code 41 + i is let go after 9 counts or less turned
+# while held: a plain push) is 39 or less, unsigned (0x4011ff44..0x4011ff52): a nudge in the 1/3 s after a push. The tick is 12 bits, 120 a second: the panel tick 0x4011f8bc
+# takes 4,096 off it at 4,096 (0x4011f9aa), and the last key's time 0x46676810 with it, but not the push times. So after
+# every wrap, 34 s apart, the tick came back to each push time: a knob never pushed (time 0) was deaf in the 1/3 s after
+# each wrap, a pushed one 34 s, 68 s, ... after its push (measured 2026-12-27, sliceoct). At the wrap the push times now
+# go back by 4,096 with the tick, as stock's last key's time does, so tick - time stays the true time since the push; one
+# already negative (from before an earlier wrap) stays at -4,096, which no tick of 0..4095 comes within 39 of. Nothing else
+# reads the push times: the driver alone (its callers: stock's panel parser 0x40120074 and our remote turns, devtest.c).
+# In the machines chunk (the C chunk's 2 KB data windows had no room, 2026-12-27). scripts/emu_knob_wrap.py, step knobwrap.
+KNOBWRAP_PUSHED, KNOBWRAP_KNOBS, KNOBWRAP_WRAP = 0x445A1D9C, 9, 4096
+KNOBWRAP_SHIM = f"""
+| at {0x4011F9C4:#010x} by jsr, the tick just wrapped (was: move.l #-4096,%d0, then stock's add.l %d0,0x46676810): every
+| push time back by {KNOBWRAP_WRAP} (one already negative to -{KNOBWRAP_WRAP}); d0 = -{KNOBWRAP_WRAP} as before, every other
+| register as it was
+kw_wrap_hook:
+    lea     %sp@(-8),%sp
+    movem.l %d1/%a0,%sp@
+    lea     {KNOBWRAP_PUSHED:#x},%a0
+    moveq   #{KNOBWRAP_KNOBS},%d1
+1:  move.l  %a0@,%d0
+    bpl.s   2f
+    moveq   #0,%d0
+2:  addi.l  #-{KNOBWRAP_WRAP},%d0
+    move.l  %d0,%a0@+
+    subq.l  #1,%d1
+    bne.s   1b
+    movem.l %sp@,%d1/%a0
+    lea     %sp@(8),%sp
+    move.l  #-{KNOBWRAP_WRAP},%d0
+    rts
+"""
+
 # -- 8. the sound's "is this parameter mine?" (vtable +0x50, 0x40036bfa) --------------------
 # For a machine parameter it answers `sound+0xDE == record[param].page`. WaveTone's
 # records are page 1, so a Waverider sound would disown its own machine parameters
@@ -516,8 +550,8 @@ canon_valid:
 1:  movea.l %sp@+,%a1
     move.l  %d2,%sp@-
     jmp     %a1@
-"""
-SHIM2_LABELS = ("canon_valid",)
+""" + KNOBWRAP_SHIM
+SHIM2_LABELS = ("canon_valid", "kw_wrap_hook")
 
 # -- 7. getMachineType(track): WaveTone for the UI, the real type for identity ----------
 TRACK_TYPE_READ = 0x4004B816            # mvs.b %a0@(222),%d0 ; bra.s exit
@@ -662,6 +696,18 @@ USBRX_STATUS_SITE = 0x4011F422
 USBRX_STATUS_STOCK = bytes.fromhex("20020280000000f0")
 USBRX_TAKE_SITE = 0x4011F5C2
 USBRX_TAKE_STOCK = bytes.fromhex("48794664c37c4e96588f")
+# 2026-12-27 (2.1.1, KNOBWRAP_SHIM): the panel tick's wrap (0x4011f9aa: the tick and the last key's time 0x46676810 back
+# by 4,096): move.l #-4096,%d0, before stock's add.l %d0,0x46676810; kw_wrap_hook takes the encoders' push times back too
+KNOBWRAP_SITE = 0x4011F9C4
+KNOBWRAP_STOCK = bytes.fromhex("203cfffff000")
+KNOBWRAP_GUARDS = ((0x4011F9AA, "2039466768b00c8000000fff6f18",
+                    "the wrap's test: move.l 0x466768b0,%d0 ; cmpi.l #4095,%d0 ; ble.s 0x4011f9d0"),
+                   (0x4011F9B8, "0680fffff00023c0466768b0", "the tick back by 4,096: addi.l #-4096,%d0 ; move.l %d0,0x466768b0"),
+                   (0x4011F9CA, "d1b946676810", "stock's own rebase after it: add.l %d0,0x46676810 (the last key's time)"),
+                   (0x4011FEF6, "41f9445a1d9c43f9466768b021910c00",
+                    "the push time's one writer: lea 0x445a1d9c,%a0 ; lea 0x466768b0,%a1 ; move.l (%a1),0(%a0,%d0.l*4)"),
+                   (0x4011FF2A, "41f9445a1d9c", "the push time's one reader, the encoder driver: lea 0x445a1d9c,%a0"),
+                   (0x4011FF44, "2039466768b090b02c00b2806504", "... its guard: tick - time, unsigned, 39 or less drops"))
 LINK_FEED_SITE = 0x400276A2             # lea 0x40006c4a,%a2: the frame is built
 LINK_FEED_STOCK = bytes.fromhex("45f940006c4a")
 AMP_DRAW_SLOT = 0x401E2330               # 2026-11-18: stock's AMP page view's draw, in its vtable (+0x10)
@@ -827,6 +873,19 @@ JUMP_ISR_SITES = (                       # (site, stock bytes, its symbol, the i
     (0x400DA5BE, "737942c5bab4", "jmp_arm", "mvs.w 0x42c5bab4,%d1: the change-length test before arming"),
     (0x400DA84A, "43f942c5b9c4", "jmp_switch", "lea 0x42c5b9c4,%a1: the switch's start step"),
     (0x400DAA30, "4879401f6f35", "jmp_tracks", "pea 0x401f6f35: the per-track positions' end"),
+)
+# GROOVE (2.2.0, csrc/groove, docs/design/modulation/groove.md): the tick ISR's per-track trigger, after the step is
+# built and its micro timing scaled into 92(%sp): the step's offset in stock swing's place, 96(%sp) (off: the replay)
+GROOVE_SITE = 0x400DA0E0
+GROOVE_STOCK = bytes.fromhex("2c3942c5b9a8")      # move.l 0x42c5b9a8,%d6 (the next pattern)
+GROOVE_GUARDS = (                        # what the shim relies on and jumps back to
+    (0x400DA0BE, "6720", "the site is the beq.s target of a step with no record (d5 0) and the micro scaling's end"),
+    (0x400DA0DC, "2f41005c", "... the scaled micro timing stored at 92(%sp) just before it"),
+    (0x400DA0E6, "bcb942c5b9a0", "gr_tick resumes: cmp.l 0x42c5b9a0,%d6 (sets its own flags)"),
+    (0x400DA13A, "206f0068", "the step's callback reads the swing at 104(%sp), 96 before its two pushes"),
+    (0x400DA14C, "d1ef0064", "... and the micro timing at 100(%sp), 92 before them"),
+    (0x400DA166, "202f0060", "the record's base time reads the swing at 96(%sp)"),
+    (0x400DA176, "d88021440008", "... adds it to (d4 - 1) x 900000 + now and stores it at the record's + 8"),
 )
 # live control (csrc/livectl, docs/design/live-control/live-control.md, 2026-11-23): right after the sequencer's note builders return,
 # in the tick ISR's per-track trigger and in 0x400d907a's (PLAY's first step, previews); read-only (the notes pushed)
@@ -1223,6 +1282,27 @@ FLTSEL_COMMIT_SITE = 0x4005BBE0         # 2026-12-04: FILTER SEL's YES: jsr 0x40
 FLTSEL_COMMIT_STOCK = bytes.fromhex("4eb940031a56")
 MODAPPLY_SITE = 0x40027196              # v0.25: the per-frame driver's jsr 0x400db390 (apply modulation)
 MODAPPLY_STOCK = bytes.fromhex("4eb9400db390")
+# (2.2.0) Digiwerk's Deja vu LFO waves and arp modes (csrc/dwmods; Digiwerk's own sites on 1.12, lfo-dejavu-dn2 and
+# arp-modes-dn2's mod.json, read again here: none is another edit's). The WAVE records' formatter (+0x34 of records 79,
+# 89, 99), the short twin's two table entries, evaluator B's MODE/WAVE reads, the [MOD] page's glyph arguments.
+DV_FMT_SITES, DV_FMT_STOCK = (0x401F965C, 0x401F98B4, 0x401F9B0C), 0x400E3610
+DV_FMTS_SITES, DV_FMTS_STOCK = (0x401D1B7C, 0x401D1D98), 0x4000766C
+DV_MODEB_SITE, DV_MODEB_STOCK = 0x40137770, "7f2c002e772c002a"     # mvs.b 46(%a4),%d7 ; mvs.b 42(%a4),%d3
+DV_GLYPH_SITE, DV_GLYPH_STOCK = 0x4010E5AC, "e086e085e084"         # asr.l #8 of %d6, %d5, %d4 (MODE, SPH, WAVE)
+# the arp's step dispatch (moveq #3,%d0 ; cmp.l %d4,%d0 ; beq.w DOWN ; bra.w CYCL), MODE's bound 4 in setMode, FUNC +
+# ARP's restore and the project loader (moveq #4 / #4 -> #107), the menu's name table entry 7, its vtable slots 4 and 11,
+# and the menu's getMode / setMode / setOffset calls
+AM_STEP_SITE, AM_STEP_STOCK = 0x4002A13C, "7003b084670000c660000144"
+AM_MODE_TOP = 107                       # TM: MODE 7..107 = LOOP CHANGE 0..100
+AM_CLAMPS = ((0x4004BEFA, 0x04, "setMode's moveq #4,%d2"), (0x4004BF00, 0x04, "setMode's moveq #4,%d1"),
+             (0x4004BFB4, 0x04, "FUNC + ARP's restore, moveq #4,%d0"), (0x4004BFC6, 0x04, "the restore's moveq #4,%d1"),
+             (0x400DD694, 0x04, "the project loader's moveq #4,%d2"))
+AM_NAME_SITE, AM_NAME_STOCK = 0x401D4F38, 0x40212DC0
+AM_DRAW_SITE, AM_DRAW_STOCK = 0x401D5090, 0x40018818
+AM_TICK_SITE, AM_TICK_STOCK = 0x401D50AC, 0x40019A72
+AM_CALLS = ((0x400188DE, 0x4004BE74, "am_mode_name", "MODE's name"),
+            (0x40018EEE, 0x4004BEA4, "am_knob_mode", "knob A: OFF .. RAND, TM"),
+            (0x400190AE, 0x4004BC84, "am_knob_e", "knob E: LOOP CHANGE in TM"))
 HOLD_NOTE_SITE = 0x40026AFC             # the ISR's note-on gate store (csrc/hold/hooks.S), 12 bytes
 HOLD_NOTE_STOCK = "20020680000005cc278c0c00"   # move.l %d2,%d0 ; addi.l #1484,%d0 ; move.l %a4,(%a3,%d0.l*4)
 HOLD_KEYS_SITE = 0x40026F6A             # lea 0x4002a3a6,%a2: the ISR's "a key is held on track t" (released if not)
@@ -1423,10 +1503,28 @@ def compose(stock: bytes, assemble, compile_c) -> dict:
     built_c = compile_c(c_hdr, base=pages.C_LOAD)
     cimage, csyms, cbss = built_c[:3]
     c_abs32 = built_c[3] if len(built_c) > 3 else ()        # 2026-11-18: the link's initialised pointers
-    if cbss:
-        raise ComposeError(f"the page renderer has {cbss} bytes of BSS; nothing zeroes it")
-    if len(cimage) > pages.C_SPAN:
-        raise ComposeError(f"the page renderer ({len(cimage)} B) is larger than its {pages.C_SPAN:#x}")
+    # 2026-12-27 (cfcold, the User: "make it BSS"): the renderer's zero state is BSS, outside the image: the platform
+    # loader (csrc/runtime/loader.S) zeroes a CODE chunk's BSS right after its image at every boot, before the
+    # firmware's own clear (dnfw.patch.area); the chunk carries the length (dnfw.mods.waverider.chunk_bss)
+    # the loader clears from the image's end: the BSS counted from there (any alignment pad before .bss cleared too)
+    cbss = (csyms["__bss_end"] - csyms["__image_end"]) if cbss else 0
+    if cbss % 4 or csyms["__image_end"] % 4:
+        raise ComposeError(f"the page renderer's BSS ({cbss} B) is not whole longwords: the loader clears longwords")
+    if len(cimage) + cbss > pages.C_SPAN:
+        raise ComposeError(f"the page renderer ({len(cimage)} B + {cbss} B BSS) is larger than its {pages.C_SPAN:#x}")
+    # 2026-12-27 (cfcold, layer A): the cold half (cpage.COLD) is a CODE chunk of its own at pages.C_COLD_LOAD, its BSS
+    # zeroed by the loader after its image like the renderer's
+    ccold = dict(built_c[4]) if len(built_c) > 4 else None
+    # (2.2.0, POOL22) the C link's global symbols and its wr_gen.h, for our lamps' keyed modules (dnfw.waverider.cfparts)
+    c_globals = ccold.pop("globals", []) if ccold else []
+    if not ccold or not ccold["code"]:
+        raise ComposeError("the C link has no cold half (cpage.COLD): its routines would be missing from the build")
+    if ccold["load"] != pages.C_COLD_LOAD or ccold["bss"] % 4 or len(ccold["code"]) % 4:
+        raise ComposeError(f"the cold half at {ccold['load']:#x}, {len(ccold['code'])} B + {ccold['bss']} B BSS: not "
+                           f"at {pages.C_COLD_LOAD:#x} in whole longwords")
+    if len(ccold["code"]) + ccold["bss"] > pages.C_COLD_ROOM:
+        raise ComposeError(f"the cold half ({len(ccold['code'])} B + {ccold['bss']} B BSS) is larger than its "
+                           f"{pages.C_COLD_ROOM:#x}")
     ptable = "\n    .align 2\n" + "\n".join(f"    .long {n}" for n in pages.LABELS_OUT) + "\n"
     pblob = assemble(pages.source(csyms["wr_page_draw"], csyms["wr_cell"], csyms["mxp_placed"],
                                   {n: csyms[n] for n in pages.C3_ENTRIES}) + ptable,
@@ -1728,6 +1826,31 @@ def compose(stock: bytes, assemble, compile_c) -> dict:
         edit(_lf.EVAL_VA, bytes.fromhex("4ef9") + _long(csyms["lfo_fast"]) + bytes.fromhex("4e71"),
              "the LFO evaluator A: stock's (lfowaves') instructions, its calls and stubs inline (lfo_fast)",
              _lf.EVAL_ENTRY)
+    # (2.2.0, the User 2026-12-27: "Yes, all in 2.2.0") Digiwerk's Deja vu LFO waves (WAVE 14..23 after lfowaves' 7..13,
+    # lfo_fast runs them: csrc/dwmods/dejavu.c) and its arp modes SHUF, RAND, TM (csrc/dwmods/tmarp.c): their stock
+    # sites, each checked stock first (docs/design/modulation/dejavu-tm.md)
+    for va in DV_FMT_SITES:
+        edit(va, _long(csyms["dv_fmt"]), "a WAVE record's value text: the Deja vu waves' names (dv_fmt)",
+             _long(DV_FMT_STOCK))
+    for va in DV_FMTS_SITES:
+        edit(va, _long(csyms["dv_fmt_short"]), "WAVE's short value text: the Deja vu waves' (dv_fmt_short)",
+             _long(DV_FMTS_STOCK))
+    edit(DV_MODEB_SITE, bytes.fromhex("4eb9") + _long(csyms["dv_mode_b"]) + bytes.fromhex("4e71"),
+         "evaluator B (a MIDI track's LFOs): a Deja vu wave plays RAND (dv_mode_b)", bytes.fromhex(DV_MODEB_STOCK))
+    edit(DV_GLYPH_SITE, bytes.fromhex("4eb9") + _long(csyms["dv_glyph"]),
+         "the [MOD] page's LFO glyph: a Deja vu wave draws RAND's (dv_glyph)", bytes.fromhex(DV_GLYPH_STOCK))
+    edit(AM_STEP_SITE, bytes.fromhex("4ef9") + _long(csyms["am_mode"]) + bytes.fromhex("4e714e714e71"),
+         "the arp's step: DOWN, CYCL as stock, SHUF RAND TM (am_mode)", bytes.fromhex(AM_STEP_STOCK))
+    for va, imm, what in AM_CLAMPS:
+        edit(va + 1, bytes([AM_MODE_TOP]), f"the arp's MODE bound 4 -> {AM_MODE_TOP} ({what})", bytes([imm]))
+    edit(AM_NAME_SITE, _long(csyms["am_s_tm"]), "the arp MODE's eighth name: TM", _long(AM_NAME_STOCK))
+    edit(AM_DRAW_SITE, _long(csyms["am_menu_draw"]), "ArpSetupMenuView slot 4: TM's LOOP CHANGE and loop graph",
+         _long(AM_DRAW_STOCK))
+    edit(AM_TICK_SITE, _long(csyms["am_menu_tick"]), "ArpSetupMenuView slot 11: TM's graph redrawn",
+         _long(AM_TICK_STOCK))
+    for va, was, name, what in AM_CALLS:
+        edit(va, bytes.fromhex("4eb9") + _long(csyms[name]), f"the ARP menu: {what} ({name})",
+             bytes.fromhex("4eb9") + _long(was))
     _need(content, MODS_SITE + 8, bytes.fromhex("246f0040428324"), "MOD SETUP's own start, as mods_fast replays it")
     _need(content, 0x400DB340, bytes.fromhex("4feffff0700448d7003c"), "MOD SETUP's kernel, as mods_fast inlines it")
     edit(MODS_SITE, bytes.fromhex("4ef9") + _long(csyms["mods_fast"]) + bytes.fromhex("4e71"),
@@ -1990,6 +2113,12 @@ def compose(stock: bytes, assemble, compile_c) -> dict:
     edit(USBRX_TAKE_SITE, bytes.fromhex("4eb9") + _long(csyms["ubx_take_hook"]) + bytes.fromhex("4e714e71"),
          "the USB MIDI receive parser, a whole SysEx: counted down, or left out when 128 wait (no wait inside the "
          "interrupt; ubx_take_hook)", USBRX_TAKE_STOCK)
+    # 2026-12-27 (2.1.1, KNOBWRAP_SHIM in the machines chunk): the panel tick's wrap takes the encoders' push times back with it, so a
+    # knob is deaf only in the 1/3 s after its push, never after a wrap (stock's guard kept, the User's)
+    for va, want, why in KNOBWRAP_GUARDS:
+        _need(content, va, bytes.fromhex(want), why)
+    edit(KNOBWRAP_SITE, bytes.fromhex("4eb9") + _long(layout["kw_wrap_hook"]),
+         "the panel tick's wrap: the encoders' push times back by 4,096 with the tick (kw_wrap_hook)", KNOBWRAP_STOCK)
 
     # the fast link (v0.16): the SSI ISR, its transmit fill done, through smp_tdm_hook
     _need(content, TDM_SITE + 8, bytes.fromhex("2f024eb94012a7c6"), "the ISR goes on: push d2 ; jsr 0x4012a7c6")
@@ -2066,6 +2195,13 @@ def compose(stock: bytes, assemble, compile_c) -> dict:
     edit(JUMP_KEY_SLOT, _long(csyms["jmp_key"]),
          "DIRECT JUMP: the PTN view's key handler (vtable): PTN held + YES / NO sets it on / off; "
          "everything else to stock's 0x400fa88a", _long(JUMP_KEY_STOCK))
+
+    # GROOVE (csrc/groove, docs/design/modulation/groove.md): off unless the playing pattern has a GROOVE field
+    for va, want, why in GROOVE_GUARDS:
+        _need(content, va, bytes.fromhex(want), why)
+    edit(GROOVE_SITE, bytes.fromhex("4ef9") + _long(csyms["gr_tick"]),
+         "GROOVE, the sequencer tick: move.l 0x42c5b9a8,%d6 -> gr_tick, which puts the step's groove offset in stock "
+         "swing's place (96(%sp)) and replays it", GROOVE_STOCK)
 
     # live control (csrc/livectl, docs/design/live-control/live-control.md): two jmps after the note builders; push off by default
     for va, want, why in LC_GUARDS:
@@ -2230,7 +2366,7 @@ def compose(stock: bytes, assemble, compile_c) -> dict:
     for name in ("wish_voice_type", "wish_vt_midi"):
         layout[name] = csyms[name]              # 2026-12-14: the voices' types of an all-MIDI kit (the midiv checks)
     for name in ("wish_memcpy_stub", "wish_memset_stub", "wish_load_stub", "wish_save_stub", "wish_load_displaced",
-                 "wish_type_load_stub", "wish_type_save_stub", "wish_wide", "wish_wide_set", "smp_wide", "smp_wide_n", "smp_wide_gen", "msel_row_names", "msel_row_attrs", "wish_project_uses", "wish_wide_in", "wish_wide_out", "wish_wide_lost",
+                 "wish_type_load_stub", "wish_type_save_stub", "wish_wide", "wish_wide_set", "smp_wide", "smp_wide_n", "smp_wide_gen", "msel_row_names", "msel_row_attrs", "wish_project_uses", "wish_wide_in", "wish_wide_out", "wish_wide_lost", "wish_wide_fresh",
                  "wish_save_displaced", "wish_poll", "wish_n", "wish_ready",
                  "wish_loads", "wish_links_in", "wish_saves", "wish_links_out", "wish_reentered", "wish_full",
                  "wish_copies", "wish_carries", "wish_clears", "wish_get", "wish_put", "wish_find",
@@ -2259,6 +2395,9 @@ def compose(stock: bytes, assemble, compile_c) -> dict:
                  "mxs_delete", "mxs_offers", "mxp_dims", "mxp_ticks",
                  "env2_visible", "l4m_poll", "mx_env2_locks", "sl_e2_held", "sl_e2_set", "env2_amp_draw", "wr_turn_held", "wr_drawn_at"):
         layout[name] = csyms[name]              # 2026-11-12: the matrix (csrc/matrix): the checks call them
+    from . import cpage as _cp
+    for name in _cp.DW2_ENTRIES:               # (2.2.0) the Deja vu waves and the arp modes: the gate's steps read them
+        layout[name] = csyms[name]
     for name in ("mod_mask_hook", "mod_lfo_mask", "mod_eval", "mod_eval_pre", "mod_wb", "mod_wb_cell",
                  "sm_fast", "lfo_fast", "mods_fast", "tobj_cmp", "tobj_val", "tobj_chg", "sp_kbad", "mv_begin", "mv_cell", "mv_cell_span", "mv_knob", "mv_poll", "mv_end", "sl_lastv", "wr_screen"):
         layout[name] = csyms[name]              # 2026-11-11: csrc/modulation (the checks call them)
@@ -2315,9 +2454,15 @@ def compose(stock: bytes, assemble, compile_c) -> dict:
         layout[name] = csyms[name]              # 2026-11-19: the load labels' blinks alone / by a full redraw (the checks)
     for name in ("mtr_big", "mtr_big_shows", "mtr_big_alone", "mtr_big_full", "mtr_big_due", "mtr_big_groups", "mtr_key",
                  "mtr_on", "mtr_box", "mtr_toggles", "mtr_page_offs",   # 2026-11-28: [TEMPO] tapped twice toggles it; a page key turns it off; held 6 s the black box
-                 "mtr_hold", "mtr_no_offs", "mtr_dropped", "mtr_covers", "ovw_tempo_holds",   # 2026-12-01: NO turns it off, the knobs dropped while up (2026-12-16: the keys stock's; covered by a stock view); [TEMPO] held 1 s
-                 "mtr_nums", "ovw_tempo_pages"):   # 2026-12-01: the meter on, [TEMPO] held 1 s: its numbers page (and back)
+                 "mtr_hold", "mtr_no_offs", "mtr_dropped", "mtr_covers", "ovw_tempo_holds", "ovw_dtap_late",   # 2026-12-01: NO turns it off, the knobs dropped while up (2026-12-16: the keys stock's; covered by a stock view); [TEMPO] held 1 s
+                 "mtr_nums", "ovw_tempo_pages",   # 2026-12-01: the meter on, [TEMPO] held 1 s: its numbers page (and back)
+                 "mtr_ready", "mtr_pages", "rdy_st", "rdy_v", "rdy_n", "rdy_k", "rdy_p", "rdy_d", "rdy_polls", "rdy_draws", "rdy_room",   # 2.1.1 (2.2.0: rdy_room, rdy_d):
+                 "mtr_lamps", "lp_why", "lp_nos", "lp_answers", "lp_polls", "lp_draws", "lp_n", "lp_more", "lp_row",
+                 "lp_head", "lou_resent"):   # (issue 10) the LAMPS page (LEFT on the meter; csrc/meter/lamps_page.c)
+                                                # the READY page (RIGHT on the meter; csrc/meter/ready.c), the gate step ready
         layout[name] = csyms[name]              # 2026-11-19: the big meter, FUNC tapped then held (the checks)
+    for name in ("ssp_ui", "ssp_mask", "ssp_cur", "ssp_opens", "ssp_sets", "ssp_seen", "ssp_seen_page"):
+        layout[name] = csyms[name]              # (2.2) the CUST picker (csrc/srcsel/pick.c): the gate step custpick
     for name in ("mv_loaded", "mc_loaded", "mtr_loaded", "mx_loaded", "prof_mine", "prof_audio", "env2_field_drawn", "mx_e2_knob"):
         layout[name] = csyms[name]              # 2026-11-18: each RAM block's "cleared since this load" word (code data,
                                                 # 0 after every load): the restart check sets them back to 0
@@ -2333,11 +2478,34 @@ def compose(stock: bytes, assemble, compile_c) -> dict:
     # remoteui-6: the end of its rodata; [C_LOAD, c_rodata_end) is never written at run time (every emulator
     # step watches it, scripts/emulib/codeguard.py), the range the test channel's identity CRC covers
     layout["c_rodata_end"] = csyms["__rodata_end"]
+    # 2026-12-27 (cfcold): the cold half, [c_cold_load, c_cold_text_end) code, then its constants up to
+    # c_cold_rodata_end (never written either), its data, then its BSS [c_cold_bss_start, c_cold_bss_end)
+    layout["c_cold_load"] = pages.C_COLD_LOAD
+    layout["c_cold_text_end"] = csyms["__ctext_end"]
+    layout["c_cold_rodata_end"] = csyms["__crodata_end"]
+    layout["c_cold_image_end"] = csyms["__cold_image_end"]
+    layout["c_cold_bss_start"], layout["c_cold_bss_end"] = csyms["__cbss_start"], csyms["__cbss_end"]
+    # (lamp ABI 1.2) the ColdFire module pool (csrc/sampler/cfmods.c): its place, its modules' list (each one's place and
+    # the end of its code and constants), and the one routine that may write their code (cf_commit, to the next symbol):
+    # the RAM guard's pool row (scripts/emulib/ramguard.py)
+    from . import cflamp as _cfl
+    commit = csyms["cf_commit"]
+    layout["cf_pool"] = [_cfl.POOL, _cfl.POOL_BYTES]
+    layout["cf_mods"] = [csyms["cf_mod_at"], csyms["cf_mod_cend"]]
+    layout["cf_mods_in"], layout["cf_mods_max"] = csyms["cf_mods_in"], _cfl.MODS_MAX
+    layout["cf_commit"] = [commit, min(v for v in csyms.values() if v > commit)]
+    # (2.2.0, POOL22) the base's doors into our lamps' modules (dnfw.waverider.cfparts): each trampoline's address by
+    # name (the boot steps name those called before the lamps are in), and the shared hooks' chain
+    from . import cfparts as _cfp
+    layout["cf_tramps"] = {n: csyms[n] for n in _cfp.moved_hooks()}
+    layout["cf_chain"] = [csyms["cf_chain_n"], csyms["cf_chain_id"], csyms["cf_chain_fn"], _cfl.CHAIN_MAX]
+    layout["cf_mod_ids"] = [csyms["cf_mod_crc"], csyms["cf_mod_len"]]   # (cf_same: each module's record, its CRC and length)
     # 2026-11-17 (dnfw.mods.ramcheck, waverider.word_spans): the generated header's number tables (load_md's u16
     # cycles ...), [start, end) each, where they were linked: numbers, never a pointer
     layout["c_number_tables"] = _number_tables(c_hdr, csyms)
     # 2026-11-18 (the User's rule, dnfw.mods.ramcheck "pointer"): every pointer the link filled in, in our C's data
-    layout["c_pointer_sites"] = [a for a in sorted(c_abs32) if pages.C_LOAD <= a < pages.C_LOAD + len(cimage)]
+    layout["c_pointer_sites"] = [a for a in sorted(c_abs32) if pages.C_LOAD <= a < pages.C_LOAD + len(cimage)
+                                 or pages.C_COLD_LOAD <= a < pages.C_COLD_LOAD + len(ccold["code"])]
     # 2026-12-23 (dnfw.mods.ramcheck "pointer"): our C's u32 address tables, one site per entry. lamps.c's imp_adr
     # (LD_IMPORTS, the imports' stock addresses) is filled by the compiler, not the link, so it is not in
     # c_pointer_sites; a 2-byte scan read the low half of one entry with the next one's high half (0x467400bd at
@@ -2353,7 +2521,7 @@ def compose(stock: bytes, assemble, compile_c) -> dict:
                  "rec_overlay", "rec_src", "rec_dest", "smp_ram", "smp_ram_at", "rec_phase", "trim_slot",
                  "trim_n", "trim_s", "trim_e", "nm_cur", "nm_text", "slc_state", "slc_page_seen", "slc_seen_draw", "slc_letgo", "slc_open_track",
                  "smp_analyse", "smp_analysis", "smp_onsets", "smp_slices_set", "smp_slices_get",
-                 "slc_nfr", "slc_sl", "slc_ns", "slc_cur", "slc_grid_n", "smp_pos", "smp_pos_at", "smp_periods", "smp_dir_ok", "smp_meta_ok", "smp_lst_open", "smp_fb_open", "smp_fb_folder", "smp_fb_cur", "smp_fb_count", "smp_fb_mark_count", "smp_fb_mark_unused", "smp_fb_marked", "smp_fb_menu", "smp_mod_apply", "smp_quant", "smp_samp_turned", "smp_overlay_dirty", "rec_pv_on", "smp_func_held", "smp_question_up", "sl_readouts", "sn_opens", "sn_results", "sn_up", "smp_machine_commit", "smp_rx", "smp_fb_store", "smp_lib_refresh", "smp_lib_pending", "smp_lp_queued", "smp_lib_state", "smp_lib_writes", "smp_lib_load", "smp_fb_load_project", "smp_fb_load_poll", "smp_fb_mark", "smp_lib_slot_of", "smp_lib_preview", "smp_lib_preview_stop", "smp_fb_rowtext", "smp_mq_off", "smp_fb_mcur", "smp_lp_done", "smp_lp_full", "smp_fb_auto", "smp_fb_auto_starts", "smp_lp_skipped", "smp_rec_store_named", "smp_name_set", "smp_formats", "smp_rs_done", "smp_rs_last", "smp_trim", "smp_l_order", "smp_walk_total", "smp_held_lo", "smp_held_hi", "smp_knob_d", "smp_knob_at", "smp_dsp_load", "smp_load_peak", "smp_load_seen", "smp_load_at", "wr_screen_obj", "rec_state", "rec_heard", "slc_kb_c", "slc_fold_n", "slc_keynotes", "slc_alloc_n", "smp_tables", "smp_pv_state", "trim_zoom", "trim_head_x", "sl_ui_table_now", "smp_push_slot", "sl_rec_knob", "sl_rec_held", "sl_rec_table", "rec_view", "rec_rlen", "rec_link", "rec_room", "as_done", "rec_saved_slot", "rec_rstrt", "rec_thres", "rec_src", "rec_chan", "sl_rec_page", "smp_rec_place", "smp_pl_reload", "smp_pl_soft", "smp_pl_soft_used", "smp_pool_room", "smp_pl_res_soft", "smp_bk_queued", "smp_bk_back", "smp_bk_lost", "smp_bk_told", "smp_bk_busy", "smp_pl_res_count", "smp_bk_why", "smp_pl_again", "smp_pl_changed", "smp_rec_held", "rec_any_empty", "smp_slot_empty", "smp_pl_dirp", "rec_combo", "rec_overlay", "rt_on", "rt_play", "rt_rplace", "rt_rbytes", "rt_pend", "rt_cur", "rt_cur_end", "rt_manual", "rt_qrec", "rt_qplay", "rt_pos", "rt_steps", "rt_nx_place", "rt_nx_room", "rt_nx_need", "rt_w", "rt_gen", "q_gen", "q_fire", "q_cancel", "rt_fired", "rt_refused", "rt_swaps", "rt_qfired", "rt_why", "rt_why_at", "rt_trig", "rt_bounce_samp", "rt_is_bounce", "rt_buf_of", "rt_trig_get", "rt_trig_toggle", "rt_rearm", "rt_count", "rt_take_handover", "rt_regions", "rt_rsteps", "rt_last_step", "rt_used", "rt_fired_at", "rt_fired_trk", "rt_why_trk", "rt_last_key", "rt_late", "bn_page", "bn_yes_at", "bn_active", "bn_led_walk", "bn_led_poll", "bn_led_claims", "bn_open", "bn_save", "bn_pages", "bn_said_at", "bn_said_n", "bn_nothing_at", "rt_frame", "rt_poll", "rt_cut", "smp_rt_sent", "rec_rt_take", "rt_q_set", "rt_q_waiting", "rt_knob", "rt_state", "rt_arm", "rt_req", "bn_sub", "rt_flex_req", "rt_req_waiting", "rt_buf_value", "rt_buf_code", "rt_samp_buf", "smp_samp_direct", "rec_gain", "sl_knob_push", "rt_clear", "bn_clear_ask", "bn_cleared", "bn_cleared_at", "fx_get", "fx_set", "fx_valid", "ms_frame", "ms_mask", "ms_frames", "ms_playing_mask", "ms_play_force", "rt_mute_knob", "bn_mute", "rec_peak", "rec_mon", "rec_sent_chan", "slc_view0", "slc_fv_n", "slc_fv_lo", "slc_fv_hi", "slc_fine_views", "slc_live_sends", "slc_grid_jumps", "smp_save_keep", "smp_save_head", "kh_on", "kh_close", "kh_set", "slc_follows", "slc_snaps", "smp_fine_reads", "smp_frames_read", "tn_retune", "tn_poll", "tn_pop", "tn_draw", "tn_kb_draw", "tn_kb_up", "tn_visible", "tn_set", "tn_offset", "tn_publish", "tn_cur", "tn_root", "tn_mask", "tn_ui", "tn_user", "tn_snap", "tn_sel", "tn_frames", "tn_writes", "tn_reads", "tn_bad", "tn_owner", "tn_opens", "tn_note", "tn_from", "pf_ui", "pf_refused", "pf_sel", "pf_col", "pf_mute", "pf_opens", "pf_frames", "pf_writes", "pf_reads", "pf_bad", "pf_owner", "pf", "pf_set", "pf_tab", "pf_tsel", "pf_dbg", "pf_poll", "pf_publish", "pf_apply", "pf_mark", "vc_track_voices", "vc_cfg_seen", "vc_one_voice", "vc_keep", "vc_was",
+                 "slc_nfr", "slc_sl", "slc_ns", "slc_cur", "slc_grid_n", "smp_pos", "smp_pos_at", "smp_periods", "smp_dir_ok", "smp_meta_ok", "smp_lst_open", "smp_fb_open", "smp_fb_folder", "smp_fb_cur", "smp_fb_count", "smp_fb_mark_count", "smp_fb_mark_unused", "smp_fb_marked", "smp_fb_menu", "smp_mod_apply", "smp_quant", "smp_samp_turned", "smp_overlay_dirty", "rec_pv_on", "smp_func_held", "smp_question_up", "sl_readouts", "sn_opens", "sn_results", "sn_up", "smp_machine_commit", "smp_rx", "smp_fb_store", "smp_lib_refresh", "smp_lib_pending", "smp_lp_queued", "smp_lib_state", "smp_lib_writes", "smp_lib_load", "smp_fb_load_project", "smp_fb_load_poll", "smp_fb_mark", "smp_lib_slot_of", "smp_lib_preview", "smp_lib_preview_stop", "smp_fb_rowtext", "smp_mq_off", "smp_fb_mcur", "smp_lp_done", "smp_lp_full", "smp_fb_auto", "smp_fb_auto_starts", "smp_lp_skipped", "smp_rec_store_named", "smp_name_set", "smp_formats", "smp_rs_done", "smp_rs_last", "smp_trim", "smp_l_order", "smp_walk_total", "smp_held_lo", "smp_held_hi", "smp_knob_d", "smp_knob_at", "smp_dsp_load", "smp_load_peak", "smp_load_seen", "smp_load_at", "wr_screen_obj", "rec_state", "rec_heard", "slc_kb_c", "slc_fold_n", "slc_keynotes", "slc_alloc_n", "smp_tables", "smp_pv_state", "trim_zoom", "trim_head_x", "sl_ui_table_now", "smp_push_slot", "sl_rec_knob", "sl_rec_held", "sl_rec_table", "rec_view", "rec_rlen", "rec_link", "rec_room", "as_done", "rec_saved_slot", "rec_rstrt", "rec_thres", "rec_src", "rec_chan", "sl_rec_page", "smp_rec_place", "smp_pl_reload", "smp_pl_soft", "smp_pl_soft_used", "smp_pool_room", "smp_pl_res_soft", "smp_bk_queued", "smp_bk_back", "smp_bk_lost", "smp_bk_told", "smp_bk_busy", "smp_pl_res_count", "smp_bk_why", "smp_pl_again", "smp_pl_changed", "smp_rec_held", "rec_any_empty", "smp_slot_empty", "smp_pl_dirp", "rec_combo", "rec_overlay", "rt_on", "rt_play", "rt_rplace", "rt_rbytes", "rt_pend", "rt_cur", "rt_cur_end", "rt_manual", "rt_qrec", "rt_qplay", "rt_pos", "rt_steps", "rt_nx_place", "rt_nx_room", "rt_nx_need", "rt_w", "rt_gen", "q_gen", "q_fire", "q_cancel", "rt_fired", "rt_refused", "rt_swaps", "rt_qfired", "rt_why", "rt_why_at", "rt_trig", "rt_bounce_samp", "rt_is_bounce", "rt_buf_of", "rt_trig_get", "rt_trig_toggle", "rt_rearm", "rt_count", "rt_take_handover", "rt_regions", "rt_rsteps", "rt_last_step", "rt_used", "rt_fired_at", "rt_fired_trk", "rt_why_trk", "rt_last_key", "rt_late", "bn_page", "bn_yes_at", "bn_active", "bn_led_walk", "bn_led_poll", "bn_led_claims", "bn_open", "bn_save", "bn_pages", "bn_said_at", "bn_said_n", "bn_nothing_at", "rt_frame", "rt_poll", "rt_cut", "smp_rt_sent", "rec_rt_take", "rt_q_set", "rt_q_waiting", "rt_knob", "rt_state", "rt_arm", "rt_req", "bn_sub", "rt_flex_req", "rt_req_waiting", "rt_buf_value", "rt_buf_code", "rt_samp_buf", "smp_samp_direct", "rec_gain", "sl_knob_push", "rt_clear", "bn_clear_ask", "bn_cleared", "bn_cleared_at", "fx_get", "fx_set", "fx_valid", "ms_frame", "ms_mask", "ms_frames", "ms_playing_mask", "ms_play_force", "rt_mute_knob", "bn_mute", "rec_peak", "rec_mon", "rec_sent_chan", "slc_view0", "slc_fv_n", "slc_fv_lo", "slc_fv_hi", "slc_fine_views", "slc_live_sends", "slc_grid_jumps", "smp_save_keep", "smp_save_head", "kh_on", "kh_close", "kh_set", "slc_follows", "slc_snaps", "smp_fine_reads", "smp_frames_read", "tn_retune", "tn_poll", "tn_pop", "tn_draw", "tn_kb_draw", "tn_kb_up", "tn_visible", "tn_set", "tn_offset", "tn_publish", "tn_cur", "tn_root", "tn_mask", "tn_ui", "tn_user", "tn_snap", "tn_sel", "tn_frames", "tn_writes", "tn_reads", "tn_bad", "tn_owner", "tn_opens", "tn_note", "tn_from", "pf_ui", "pf_refused", "pf_sel", "pf_col", "pf_mute", "pf_opens", "pf_frames", "pf_writes", "pf_reads", "pf_bad", "pf_owner", "pf", "pf_set", "pf_tab", "pf_tsel", "pf_dbg", "pf_poll", "pf_publish", "pf_apply", "pf_mark", "vc_track_voices", "vc_cfg_seen", "vc_one_voice", "vc_keep", "vc_was", "vc_poll_on", "vc_poll_rules", "vc_seen_now",
                  "jmp_on", "jmp_armed", "jmp_pending", "jmp_count", "jmp_last", "jmp_loaded", "jmp_dirty", "boot_rec", "boot_shown", "smp_lp_told", "smp_lp_left",
                  "jmp_reads", "jmp_writes", "jmp_to", "jmp_from", "jmp_key", "jmp_poll", "jmp_forced",
                  "set_move", "set_moves",   # 2026-11-25: the WSET move (jump.c; gate: jump, its move case)
@@ -2384,12 +2552,15 @@ def compose(stock: bytes, assemble, compile_c) -> dict:
                  "smp_lamps_d3pool", "smp_lamps_d3at", "smp_lamps_ndesc3",   # (10.9 #6) the class 3 ones (gate: rift knobs)
                  "smp_lamps_umach", "smp_lamps_ucode",         # (2.0 load on use) the units in, lou.c's table
                  "smp_lamps_uarea", "smp_lamps_ukey",          # (10.9) their areas and F_SHARED keys (gate: link16 lou)
+                 "lou_want",                                   # (2.2.0) the units the last plan wanted (READY's lamp room; gate: ready)
                  # 2.0 load on use (lou.c; gate: link16 lou): the DSP's answer, the request, the counts the checks read
                  "lou_period", "lou_poll", "lou_in", "lou_st", "lou_done", "lou_live", "lou_loading", "lou_why",
                  "lou_inuse", "lou_refd", "lou_pages", "lou_req", "lou_req_n", "lou_seq", "lou_reqs", "lou_full",
                  "lou_type_refused", "u_key", "note_new", "lc_msg_end",   # (2026-12-19) POOL FULL on the machine's page, and its box
                  "lou_dead_told", "smp_lamps_reread", "smp_lamps_lib_bad",   # (issue 10)
-                 "lou_notes",
+                 "lou_notes", "lou_noslot", "lou_noslots",      # (2026-12-29) refused for want of a slot (gate: link16 lou)
+                 "cf_mods_in", "cf_pool_used", "cf_key", "cf_hook", "cf_stub",   # (lamp ABI 1.2) the ColdFire modules (gate: link16 cf)
+                 "cf_chain_n", "cf_chain_id", "cf_chain_fn", "cf_ask",   # (2.2.0, POOL22) the shared hooks' chain
                  "lou_pool_pct", "lou_fast_bytes",           # the meter's " RAM" row (2026-12-16/17; gate: pvlamp)
                  "lou_pv_type", "lou_pv_wants", "lou_new",   # (2026-12-16) the preset list's preview wanted (gate: pvlamp)
                  "msel_mset", "msel_mlamp", "smp_wide_d3", "wish_project_wuses",   # wide machines, RIFT (gate: widetype, widesel, riftsel)
@@ -2464,6 +2635,10 @@ def compose(stock: bytes, assemble, compile_c) -> dict:
     for name in ("cue_key", "cue_frame", "cue_led", "cue_poll", "cue_rx", "cue_status", "cue_set", "cue_state",
                  "cue_sets", "cue_frames", "cue_led_claims", "cue_usb", "cue_on", "cue_vol", "cue_bal", "cue_out", "cue_usbon", "cue_outs", "cue_dac", "cue_refused", "cue_drops", "cue_saves", "cue_trk_claims", "cue_route", "cue_fade_g", "cue_fade_mask", "cue_fades", "cue_fade", "cue_visible", "cue_draw", "set_cue", "set_cue_gen", "jmp_loaded", "jmp_writes", "cue_avail", "cue_setm", "cue_md", "cue_rmask", "cue_msks"):   # 2026-11-30: CUE to USB (csrc/cue/cue.c; gate: cue)
         layout[name] = csyms[name]
+    for name in ("gr_tick", "gr_offset", "gr_cur", "gr_tabs", "gr_ticks", "gr_clamped", "gr_poll", "gr_key",
+                 "gr_visible", "gr_draw", "gr_layouts", "gr_puts", "gr_refused", "gr_opens",   # 2.2.0: GROOVE (csrc/groove; gate: groove)
+                 "fol_pre", "fol_frame", "fol_poll", "fol_tap", "fol_rows", "fol_out", "fol_cfg", "fol_frames", "fol_layouts", "fol_want", "fol_lvls", "fol_lvl_in", "fol_mask", "fpg_visible", "fpg_key", "fpg_draw", "fpg_turns", "fpg_draws", "l4m_fol_visible", "l4m_pages", "ssp_visible"):   # ... the followers (csrc/follow; gate: follow)
+        layout[name] = csyms[name]
     for name in ("ml_led", "ml_poll", "ml_claims", "ml_marks"):   # 2026-12-02: the play mode on PTN / SONG (csrc/modeled; gate: cue)
         layout[name] = csyms[name]
     for name in ("dl_rx", "dl_poll", "dl_ring", "dl_seq", "dl_dropped"):   # 2026-12-11: 100 DEBUG LOG (csrc/livectl/dbglog.c; gate: cue; scripts/dn2_debuglog.py)
@@ -2502,6 +2677,8 @@ def compose(stock: bytes, assemble, compile_c) -> dict:
     # 2026-11-11: where the page renderer's writable data starts and its image ends (its `.data`: every D_
     # variable, written at run time), so the engine gate holds the code and rodata before it to the loaded copy
     layout["c_data_start"], layout["c_image_end"] = csyms["__data_start"], csyms["__image_end"]
+    # 2026-12-27 (cfcold): its BSS (zero state, outside the image; the loader zeroes it): [c_bss_start, c_bss_end)
+    layout["c_bss_start"], layout["c_bss_end"] = csyms["__bss_start"], csyms["__bss_end"]
     # 2026-11-11: the Monomachine-style machines' unit formatters (csrc/sampler/fmt.c mnm_fmts, "no bare 0..127"),
     # so a gate can tell them from v0.47's signed TUNE formatter on record 240
     layout["mnm_fmts"] = csyms["mnm_fmts"]
@@ -2512,12 +2689,15 @@ def compose(stock: bytes, assemble, compile_c) -> dict:
     # 2026-11-11: every function of the C chunk by name, for the CPU profiler's symbolizer (tools/dn2tools
     # profile.py); the image does not change with it
     c_text = {n: a for n, a in sorted(csyms.items(), key=lambda kv: (kv[1], kv[0]))
-              if pages.C_LOAD <= a < csyms["__text_end"] and not n.startswith("__")}
+              if (pages.C_LOAD <= a < csyms["__text_end"] or pages.C_COLD_LOAD <= a < csyms["__ctext_end"])
+              and not n.startswith("__")}
     layout.update(sram_homes())                 # 2026-12-02 (round 2 B): the data moved into on-chip SRAM, by name
     layout["ob_ring"] = 12 if pages.ob_ring12_on() else 16   # ... and stock's Overbridge ring's buffers (OBRING_SITES)
     out = {"content": None, "edits": edits, "layout": layout, "c_text_symbols": c_text,
            "chunk": {"load": pages.LOAD, "code": chunk},
-           "c_chunk": {"load": pages.C_LOAD, "code": cimage},
+           "c_chunk": {"load": pages.C_LOAD, "code": cimage, "bss": cbss},
+           "c_cold_chunk": dict(ccold),
+           "c_symbols": {n: csyms[n] for n in c_globals}, "c_header": c_hdr,
            "machines_chunk": {"load": MCHUNK, "code": bytes(mchunk)}}
     if flt_cf.NEW_FILTERS:
         fbuilt = flt_cf.compose(content, edit, assemble)

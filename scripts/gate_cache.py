@@ -392,13 +392,18 @@ def lookup(root: pathlib.Path, name: str, cmds, work: pathlib.Path):
     return None
 
 
-def store(root: pathlib.Path, name: str, cmds, ins: dict[str, str], detail: str, build_sha: str) -> None:
+def store(root: pathlib.Path, name: str, cmds, ins: dict[str, str], detail: str, build_sha: str,
+          step: str | None = None) -> None:
+    """keep a record of NAME. STEP (2026-12-27): the gate step's id (ship_gate.py --list), so scripts/gate_affected.py
+    knows whose record it is; never part of what lookup() compares"""
     f = _cache(root, name)
     f.parent.mkdir(parents=True, exist_ok=True)
     try:
         records = json.loads(f.read_text()) if f.exists() else []
     except ValueError:
         records = []
-    records.append({"cmds": cmds, "inputs": ins, "detail": detail, "build": build_sha,
-                    "date": time.strftime("%Y-%m-%dT%H:%M:%S")})
+    rec = {"cmds": cmds, "inputs": ins, "detail": detail, "build": build_sha, "date": time.strftime("%Y-%m-%dT%H:%M:%S")}
+    if step:
+        rec["step"] = step
+    records.append(rec)
     f.write_text(json.dumps(records[-KEEP:], indent=1))

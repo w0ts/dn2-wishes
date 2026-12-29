@@ -126,9 +126,9 @@ x_inrange.:
       R10 = 0x3;
       R10 = R9 AND R10;
       IF NE JUMP 0xbcc27b;                  // -> x_no.
-      R10 = 0x20099478;
+      R10 = 0x20099470;
       I2 = R10;
-      R11 = 0x11;
+      R11 = 0x12;
 .GLOBAL x_rl.;
 x_rl.:
       R10 = DM(I2, M6);
@@ -914,7 +914,7 @@ x_inpool.:
 x_ip0.:
       R11 = 0x1;
       R11 = LSHIFT R11 BY R10;
-      R10 = 0x20099418;
+      R10 = 0x20099410;
       I2 = R10;
       R10 = 0x8;
 .GLOBAL x_ipl.;

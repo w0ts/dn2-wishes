@@ -10,6 +10,8 @@
 # measured yet); the generator publishes it rounded down to 16, 14, 12, 10 or 8, and under
 # 8 as measured. sound: init (the machine's init sound), bench (the bench kit's own sound, heavier than init), none (no
 # DSP voice). run: the bench's result, worktrees/bench-plan/runs/RUN/KIT/TRACK (the bench tools, bench_plus.py).
+# worst (2026-12-28, the coordinator's ruling B: MAX n says what the DN2 measured): a machine row holds the FEWEST
+# voices any measured sound played (init, the bench kit, the worst-settings kits), its run and the others in the note.
 # TYPE.BENCH: a RIFT machine at the bench kit's own sound (its loud panel). A note with "swings": two runs differed by
 # more than 2 at the guard cut, the lower kept (the page marks it).
 id,lamp,name,measured,sound,run,date,note
@@ -39,15 +41,15 @@ id,lamp,name,measured,sound,run,date,note
 6,MD+MNM,MONOMACHINE,16,init,main-8cdf310f/bench-3/T09,2026-12-26,init engine SID 6581
 58,MD+MNM,TRX-SD,16,init,main-8cdf310f/bench-2/T16,2026-12-26,
 36,RIFT,FASCIA,2,init,main-8cdf310f-dyn/bench-13-dyn/T01,2026-12-26,2; repeat 2
-37,RIFT,ORGAN,16,init,main-8cdf310f-dyn/bench-13-dyn/T02,2026-12-26,
-38,RIFT,SILT,9,init,main-8cdf310f-dyn/bench-13-dyn/T03,2026-12-26,9; repeat 10 (@r2): the lower
-39,RIFT,LIGATURE,16,init,main-8cdf310f-dyn/bench-13-dyn/T04,2026-12-26,
-40,RIFT,JUNCTION,6,init,main-8cdf310f-dyn/bench-13-dyn/T10,2026-12-26,init drum KICK; 6, repeat 6
-41,RIFT,CONTOUR,16,init,main-8cdf310f-dyn/bench-13-dyn/T05,2026-12-26,
+37,RIFT,ORGAN,12,worst,rel210-177b2f96/worst-a/T07,2026-12-28,the fewest measured: the 12-25 WORST A kit (S and H) on 2.1.0; the bench panel 12 too; init 16 (main-8cdf310f-dyn/bench-13-dyn/T02)
+38,RIFT,SILT,4,worst,rel210-177b2f96/worst-a/T13,2026-12-28,the fewest measured: the 12-25 WORST A kit (S and H) on 2.1.0; the bench panel 4 too; init 9 (main-8cdf310f-dyn/bench-13-dyn/T03; repeat 10)
+39,RIFT,LIGATURE,13,worst,rel210-177b2f96/worst-a/T12,2026-12-28,the fewest measured: the 12-25 WORST A kit on 2.1.0; the bench panel 13 too; init 16 (main-8cdf310f-dyn/bench-13-dyn/T04)
+40,RIFT,JUNCTION,4,bench,main-8cdf310f/bench-6/T16,2026-12-28,the fewest measured: SNARE and CYMBAL at the bench kit (40.SNARE 40.CYMBAL); the 12-25 WORST B kit on 2.1.0 5 (CLAP S and CYMBAL S); init drum KICK 6 (main-8cdf310f-dyn/bench-13-dyn/T10; repeat 6)
+41,RIFT,CONTOUR,12,worst,rel210-177b2f96/worst-a/T03,2026-12-28,the fewest measured: the 12-25 WORST A kit (S and H) on 2.1.0; the bench panel 14; init 16 (main-8cdf310f-dyn/bench-13-dyn/T05)
 42,RIFT,SPALL,16,init,main-8cdf310f-dyn/bench-13-dyn/T06,2026-12-26,
 43,RIFT,CONTACT,16,init,main-8cdf310f-dyn/bench-13-dyn/T07,2026-12-26,
 44,RIFT,CHORUS,16,init,main-8cdf310f-dyn/bench-13-dyn/T08,2026-12-26,
-47,RIFT,STRATA,16,init,main-8cdf310f-dyn/bench-13-dyn/T09,2026-12-26,
+47,RIFT,STRATA,14,bench,main-8cdf310f/bench-6/T13,2026-12-28,the fewest measured: the bench panel (16 played one by one); the 12-25 WORST A kit 14 on 2.1.0 (all it could sound); init 16 (main-8cdf310f-dyn/bench-13-dyn/T09)
 w:fadedlimes/pd,OTHER,PD,16,init,main-8cdf310f/bench-3/T14,2026-12-26,
 w:fadedlimes/analog,OTHER,ANALOG,16,init,main-8cdf310f/bench-3/T15,2026-12-26,
 w:fadedlimes/bd,OTHER,BD,16,init,main-8cdf310f/bench-3/T16,2026-12-26,
@@ -74,6 +76,7 @@ w:em/terreno,OTHER,TERRN,16,init,main-8cdf310f/bench-6/T04,2026-12-26,its saved 
 40.SNARE,RIFT,JUNCTION SNARE,4,bench,main-8cdf310f/bench-6/T16,2026-12-26,
 40.HAT,RIFT,JUNCTION HAT,6,bench,main-8cdf310f/bench-7-st/T01,2026-12-26,
 40.TOM,RIFT,JUNCTION TOM,5,bench,main-8cdf310f/bench-7-st/T02,2026-12-26,
+40.KICK,RIFT,JUNCTION KICK,5,bench,main-8cdf310f/bench-7-st/T03,2026-12-28,the fewest measured: the kick panel (40.BENCH); init 6 (the machine row before 2026-12-28); the 12-25 WORST A kit 11
 36.PANEL,RIFT,FASCIA (bench panel),16,bench,main-8cdf310f/bench-6/T05,2026-12-26,DOUBT: 1.7 % a voice against 13.8 % at its defaults
 0.F2,DN2,FM TONE + FILTER 2 (every type),16,bench,main-8cdf310f/bench-8/T01,2026-12-26,T01-T11: each FILTER 2 type on FM TONE at its default knobs, 16 each; at the heaviest corner (SVF FREQ 0, LOWPASS 4, COMB + with PAR; RES DRIV ENV 127, MIX 64) 16 each (f2c-544d/bench-8 T07 T02 T05)
 51.FDN8,WISHES,ANALOG + FDN8,16,bench,main-8cdf310f/bench-9/T03,2026-12-26,

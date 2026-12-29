@@ -21,7 +21,7 @@ typedef unsigned short u16;
 typedef unsigned char u8;
 typedef signed char s8;
 
-#define D __attribute__((section(".data")))
+#define D
 
 #define UI_TRACK (*(volatile u8 *)0x42432A6Cu)
 #define NOW (*(volatile u32 *)0x4058F8D4u)
@@ -96,7 +96,7 @@ struct pf_macro pf[PF_N] D;
  * PERFORM can come back by setting PF_ON. The gate's perform and performrec steps check the off state. */
 #define PF_ON 1                                 /* v1.14: back (the owner, 2026-12-20), with SETUP's names checked */
 #if !PF_ON
-u32 pf_off __attribute__((section(".data"), used)) = 1;   /* (the gate reads it: off) */
+u32 pf_off __attribute__((used)) = 1;   /* (the gate reads it: off) */
 #endif
 int pf_mute D = 0;
 int pf_ui D = 0;                                /* 0 closed, 1 PERFORM, 2 MODULATION SETUP */

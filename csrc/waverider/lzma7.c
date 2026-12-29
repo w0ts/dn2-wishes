@@ -57,10 +57,10 @@ typedef void (*free_fn)(void *p);
  * 0 never called, 1 handed to stock, 2 decoded and checked, 3..7 refused (the reason), 8 read from
  * the +Drive's copy (lzma7cache.c).
  * In .data: the page renderer's chunk has no BSS (nothing zeroes it). */
-volatile uint32_t dn7_status __attribute__((section(".data"))) = 0;
-volatile uint32_t dn7_length __attribute__((section(".data"))) = 0;
+volatile uint32_t dn7_status = 0;
+volatile uint32_t dn7_length = 0;
 /* the probability table, NPROBS words (16 KB), from the heap for the one call */
-static uint16_t *probs __attribute__((section(".data"))) = 0;
+static uint16_t *probs = 0;
 
 #define TOP (1u << 24)
 #define NBITS 11

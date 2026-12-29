@@ -85,7 +85,7 @@ char lm_back[LM_TEXT + 12] D_;                              /* its last line */
 #ifdef WR_SEC_LMISS                                 /* stock's block read fills it by DMA: outside the C chunk (pages.py DMA_SEC) */
 static u8 *const hdr = (u8 *)WR_SEC_LMISS;
 #else
-static u8 hdr[512] __attribute__((section(".data"), aligned(4)));
+static u8 hdr[512] __attribute__((aligned(4)));
 #endif
 static u32 eat D_ = 0;                                      /* keys whose press the box took (their releases too) */
 volatile u32 lm_shown D_ = 0;                               /* boxes opened (the checks read them) */

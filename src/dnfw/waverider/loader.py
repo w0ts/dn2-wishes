@@ -83,15 +83,21 @@ assert not set(FILT_UNITS) & set(INS_UNITS + UNITS), FILT_UNITS
 from ..filter2 import design as _F2D
 F2_UNITS = ("FILTER2",) if _F2D.BUILT and _F2D.GENIE and _A2D.BUILT_MODELS else ()
 TABLE_UNITS = INS_UNITS + FILT_UNITS + F2_UNITS   # the genies called through a host's genie table (one entry a step)
+# (2.2.0) CMP3, the 3-band master compressor (dnfw.cmp3): a genie of the wish-fx lamp, called through cmp3.asm's one-entry
+# genie table (wr_cm3_gtab; not LIVE: the stock compressor). Placed after every other unit (all_units), so no unit's link
+# place moves. Its genie word: lou.CMP3_KEY
+from ..cmp3 import design as _C3D
+CMP3_UNITS = ("CMP3",) if _C3D.GENIE else ()
 HOSTS = {"inserts": ("in", VOICE_UNITS), "inspost": ("ip", POST_UNITS), "a2f": ("a2f", FILT_UNITS),
          "f2": ("f2", F2_UNITS),            # object -> its label prefix, its genies
-         **{n.lower(): (n.lower()[:3], (n,)) for n in BUS_UNITS}}     # (family 6) fdn8 "fdn", xdly "xdl"
-FALL_HOSTS = ("f2", *(n.lower() for n in BUS_UNITS))    # their table's one entry is reached by falling through, not by a JUMP
+         **{n.lower(): (n.lower()[:3], (n,)) for n in BUS_UNITS},     # (family 6) fdn8 "fdn", xdly "xdl"
+         "cmp3": ("cm3", CMP3_UNITS)}
+FALL_HOSTS = ("f2", *(n.lower() for n in BUS_UNITS), "cmp3")    # their table's one entry is reached by falling through
 
 
 def host_of(name: str) -> str:
-    """the object whose genie table calls genie NAME (inserts, inspost, a2f, f2, fdn8 or xdly)"""
-    return (name.lower() if name in BUS_UNITS else "f2" if name in F2_UNITS else "a2f" if name in FILT_UNITS
+    """the object whose genie table calls genie NAME (inserts, inspost, a2f, f2, fdn8, xdly or cmp3)"""
+    return ("cmp3" if name in CMP3_UNITS else name.lower() if name in BUS_UNITS else "f2" if name in F2_UNITS else "a2f" if name in FILT_UNITS
             else "inspost" if name in POST_UNITS else "inserts")
 
 
@@ -329,7 +335,7 @@ def all_units() -> tuple[str, ...]:
     """every unit this build makes, in place order: the machine units (UNITS), the genies called through a host's
     genie table (TABLE_UNITS: the insert genies, the A2 models, FILTER 2), (2.0 stage 4) the wishes lamp's engines
     (dnfw.waverider.syngenie), RIFT's (RIFT_UNITS), then (2.0 stage 4) MACHINEDRUM's two (dnfw.waverider.mdgenie)"""
-    return UNITS + TABLE_UNITS + SG.UNITS + RIFT_UNITS + (MG.UNITS if MG.ENABLED else ()) + DT2_UNITS
+    return UNITS + TABLE_UNITS + SG.UNITS + RIFT_UNITS + (MG.UNITS if MG.ENABLED else ()) + DT2_UNITS + CMP3_UNITS
 
 
 DT2_UNITS = (DT.UNIT,) if DT.ENABLED else ()   # (2.1) the sample engines' unit (dnfw.sampler.dt2lamp), placed last
@@ -344,8 +350,13 @@ def check_names() -> None:
 
 
 def is_insert(k: int) -> bool:
-    """unit k is called through a host's genie table: an insert genie or (stage 4 family 4) an A2 filter model"""
-    return len(UNITS) <= k < len(UNITS) + len(TABLE_UNITS)
+    """unit k is called through a host's genie table: an insert genie, (stage 4 family 4) an A2 filter model or (2.2.0) CMP3"""
+    return len(UNITS) <= k < len(UNITS) + len(TABLE_UNITS) or is_cmp3(k)
+
+
+def is_cmp3(k: int) -> bool:
+    """(2.2.0) unit k is CMP3's (CMP3_UNITS), placed last"""
+    return bool(CMP3_UNITS) and k == len(all_units()) - 1
 
 
 def is_filter(k: int) -> bool:
@@ -378,8 +389,8 @@ def is_md(k: int) -> bool:
 
 
 def is_dt2(k: int) -> bool:
-    """(2.1) unit k is the sample engines' (dnfw.sampler.dt2lamp), placed last"""
-    return bool(DT2_UNITS) and k == len(all_units()) - 1
+    """(2.1) unit k is the sample engines' (dnfw.sampler.dt2lamp), placed last but CMP3_UNITS"""
+    return bool(DT2_UNITS) and k == len(all_units()) - 1 - len(CMP3_UNITS)
 
 
 def unit_steps(k: int) -> tuple[str, ...]:
@@ -413,6 +424,12 @@ def ins_unit_spans() -> dict[str, int]:
 def bus_unit_spans() -> dict[str, int]:
     """(stage 4 family 6) FDN8's and XDLY's unit spans -> their sw (scripts/gen_fdn8_asm.py, gen_xdly_asm.py resolve them)"""
     return {s: sw for s, sw in ins_unit_spans().items() if s in {span_name(n) for n in BUS_UNITS}}
+
+
+def cmp3_unit_spans() -> dict[str, int]:
+    """(2.2.0) CMP3's unit span -> its sw (scripts/gen_cmp3_asm.py resolves it)"""
+    k0 = len(all_units()) - len(CMP3_UNITS)
+    return {span_name(n): ddr_sw(unit_place(k0 + i)) for i, n in enumerate(CMP3_UNITS)} if ENABLED else {}
 
 
 def filt_unit_spans() -> dict[str, int]:
@@ -557,7 +574,7 @@ def host_sw(host: str) -> int:
     from . import dsp
     from ..filter2 import design as F2
     return {"inserts": dsp.INS_SW, "inspost": dsp.POST_SW, "a2f": dsp.A2F_SW, "f2": F2.F2_SW,
-            "fdn8": dsp.FDN8_SW, "xdly": dsp.XDLY_SW}[host]
+            "fdn8": dsp.FDN8_SW, "xdly": dsp.XDLY_SW, "cmp3": dsp.CMP3_SW}[host]
 
 
 def gtab_sw(host: str = "inserts") -> tuple[int, int]:
@@ -593,9 +610,10 @@ def table_ranges() -> list[tuple[int, int]]:
         lo, hi = l2_dm(sws[0]), l2_dm(sws[-1] + 3)
         out.append((lo & ~3, (hi + 3) & ~3))
         out.append((lookup_dm(MG.TYPE), lookup_dm(MG.TYPE) + 4))
-    # (stage 4) XDLY's, FDN8's, FILTER 2's, the A2 models', the post pass's, then the insert pass's, last
-    for host in (*(n.lower() for n in reversed(BUS_UNITS)), "f2", "a2f", "inspost", "inserts"):
-        if HOSTS[host][1]:
+    # (stage 4) (2.2.0: CMP3's,) XDLY's, FDN8's, FILTER 2's, the A2 models', the post pass's, then the insert pass's, last
+    for host in ("cmp3", *(n.lower() for n in reversed(BUS_UNITS)), "f2", "a2f", "inspost", "inserts"):
+        if HOSTS[host][1] and (host != "cmp3" or (SHARC / "cmp3.json").exists()):   # (2.2.0: cmp3.asm assembled after
+            #                                     the generators that read this the first time, scripts/gen_waverider_sharc.py)
             sw, n = gtab_sw(host)
             lo, hi = l2_dm(sw), l2_dm(sw + 3 * n)
             out.append((lo & ~3, (hi + 3) & ~3))
@@ -770,6 +788,8 @@ def genie_id(k: int) -> int:
     insert genie's INS_GENIE_ID + its type"""
     from ..inserts import design as D
     from . import lou
+    if is_cmp3(k):                                              # (2.2.0) CMP3: lou.CMP3_KEY
+        return lou.genie_word(lou.CMP3_KEY)
     if is_f2(k):                                                # (family 5) FILTER 2: lou.F2_KEY
         return lou.genie_word(lou.F2_KEY)
     if is_filter(k):                                            # (family 4) lou.FILT_KEY + its ColdFire filter type
@@ -869,6 +889,10 @@ def unit_areas(k: int) -> tuple[list, list[tuple[int, int]]]:
         from ..engines.analog2 import para
         size, log, key = para.area_spec()
         return [reloc.Area(reloc.A_L2, reloc.F_NOZERO | reloc.F_SHARED, log, size, key=key)], []
+    if is_dt2(k):                                               # (2.1.1) HITS' job and its tables (dnfw.sampler.hitsrun)
+        from ..sampler import hitsrun
+        areas = hitsrun.areas()
+        return areas, data_refs(k, areas)
     if name == "FDN8":                                          # (option 4) the bus instances 1..7's diffusers
         from ..fdn8 import program as FDP
         areas = [reloc.Area(reloc.A_L2, 0, FDP.DIFF_BUSK_ALIGN, FDP.DIFF_BUSK_BYTES)]
@@ -1046,6 +1070,30 @@ def preloaded_sw(span: str, sw: int) -> int:
 
 
 RUNNER_SPILL = (0x20089000, 0x20098200)     # between FILTER 2's code and the floor (dsp.L2_LOW): the SHARC runner's images only
+# (2026-12-28, claude/preloadfix) STRETCH211's DT2 unit (22,752 -> 40,640 B: HITS / ONSET) left nine of the 35 preloaded units
+# with no place (FM+STAT, HARM, GATER, FILT, SUB, FLNG, RECT, RING, DIST: 5,536 B; measured with lou.fit). Two more runner-only
+# rooms, which no build places anything in and the DN2's planner never sees (it plans lou.pool_blocks(): blocks A..D and
+# stock's tables' room): the floor's run below RUNNER_SPILL, from FILTER 2's code and its tail (dsp.f2_l2_spans) up, and L2's
+# top after VO-6's pulse table (dsp.VO6_BLIT_L2), which no object of ours and nothing of stock's touches
+# (docs/memmap-footprint.json; scripts/sharc_l2_ceiling.py). 0x200F9000..0x200FA000 (the User's reserve) is left alone:
+# scripts/sharc_f2stereo_step.py puts its own code there
+RUNNER_TOP = 0x20100000                     # L2's end
+
+
+def runner_spill() -> list[tuple[int, int]]:
+    """the runner-only rooms preloaded() adds to the pool's blocks (RUNNER_SPILL and the two above), each on lou.PLACE_ALIGN"""
+    from . import dsp, lou
+    al = lou.PLACE_ALIGN
+    f2_end = max((at + len(b) for _w, at, b in dsp.f2_l2_spans()), default=dsp.L2_LOW[0])
+    low = (-(-f2_end // al) * al, RUNNER_SPILL[0])
+    top = (-(-(dsp.VO6_BLIT_L2 + dsp.VO6_BLIT_BYTES) // al) * al, RUNNER_TOP)
+    base = [(at, at + len(b)) for _w, at, b in dsp.l2_spans()] + [(dsp.VO6_BLIT_L2, dsp.VO6_BLIT_L2 + dsp.VO6_BLIT_BYTES)]
+    out = [r for r in (low, RUNNER_SPILL, top) if r[0] < r[1]]
+    for lo, hi in out:                          # clear of every L2 span the build places
+        assert not any(a < hi and lo < b for a, b in base), (hex(lo), hex(hi))
+    assert not any(lo < dsp.L2_NOCACHE + 0x4000 and dsp.L2_NOCACHE < hi for lo, hi in out)   # nor stock's non-cacheable window
+    assert not any(lo < dsp.POOL_D[1] + 0x1000 and dsp.POOL_D[1] < hi for lo, hi in out)       # nor the User's reserve
+    return sorted(out)
 
 
 def preload_places() -> dict[int, int]:
@@ -1062,7 +1110,7 @@ def preload_places() -> dict[int, int]:
     # (2026-12-24) with the voice chain in the build the pool is 17 KB smaller: all 34 at once, which only this image holds, go on
     # into the reserve above stock's image. The DN2 lends stock's tables' room (lou.TAB) then; it never places a unit there
     from . import dsp
-    blocks = [*lou.blocks(), RUNNER_SPILL] if dsp.CHAIN_ROOM else lou.blocks()
+    blocks = [*lou.blocks(), *runner_spill()] if dsp.CHAIN_ROOM else lou.blocks()
     at: dict[int, int] = {}
     for k in sorted(ks, key=lambda u: -spans[u]):
         p = lou.fit(taken, spans[k], blocks)

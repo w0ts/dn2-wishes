@@ -200,12 +200,38 @@ def test_an_old_project_is_imported_once_into_every_kit(w):
 def test_a_save_gets_the_track_as_it_is(w):
     put(w, snd(6), DIST)
     w.ins_snd_poll()
+    sets = var(w, "host_sets").value
     buf = (ctypes.c_uint8 * 17)()
     assert w.ins_field(snd(6), buf) == -1         # the field is the track already
     set_live(w, 6, FUZZ)
     assert w.ins_field(snd(6), buf) == 17 and bytes(buf) == bytes([1]) + FUZZ
+    put(w, snd(6), FUZZ)                          # (table.c save_link writes it: ins_keep)
     set_live(w, 6, OFF)
     assert w.ins_field(snd(6), buf) == 0          # both OFF: no field
+    put(w, snd(6), None)
+    w.ins_snd_poll()
+    assert live(w, 6) == OFF and var(w, "host_sets").value == sets   # the saves' fields are the track's: not set again
     put(w, snd(6), TAPE)                          # the sound changed, the poll has not looked: leave it
     assert w.ins_field(snd(6), buf) == -1
     assert w.ins_field(snd(6, 3), buf) == -1      # not a track of the kit that plays
+
+
+def test_an_edit_right_after_a_save_is_kept(w):
+    """(2026-12-26, the User's DN2: TAPE's MIX 127 read back 0) a save (table.c save_link) writes the track as it is into
+    its sound's record; an edit made before the next poll looks (the UI pass applies a host's SET before ins_snd_poll) is
+    the track's, not undone by the field the save wrote"""
+    put(w, snd(6), DIST)
+    w.ins_snd_poll()
+    set_live(w, 6, TAPE)                          # edited, not settled yet
+    w.ins_snd_poll()
+    buf = (ctypes.c_uint8 * 17)()
+    n = w.ins_field(snd(6), buf)                  # stock saves the sound: save_link writes what ins_field gives
+    assert n == 17
+    assert w.wish_put(snd(6), WT_INS, buf, n) == 0
+    newer = bytes([2, 127]) + TAPE[2:]
+    set_live(w, 6, newer)                         # MIX 127, applied in the same UI pass before ins_snd_poll
+    w.ins_snd_poll()
+    assert live(w, 6) == newer
+    frames(w, SETTLE + 1)
+    w.ins_snd_poll()
+    assert live(w, 6) == newer and field(w, snd(6)) == bytes([1]) + newer

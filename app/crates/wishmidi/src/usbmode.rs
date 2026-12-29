@@ -63,6 +63,8 @@ pub enum Mode {
     Overbridge,
     UsbCue,
     Class42,
+    /// USB TRANSFER (18, dn2-wishes usbxfer.c): USB MIDI plus the fast transfer vendor interface
+    Transfer,
     /// 0, 1, 3, 4 (the unit refuses them) and any other code.
     Other(u8),
 }
@@ -75,6 +77,7 @@ impl Mode {
             Mode::Overbridge => 6,
             Mode::UsbCue => 16,
             Mode::Class42 => 17,
+            Mode::Transfer => 18,
             Mode::Other(c) => c,
         }
     }
@@ -86,6 +89,7 @@ impl Mode {
             6 => Mode::Overbridge,
             16 => Mode::UsbCue,
             17 => Mode::Class42,
+            18 => Mode::Transfer,
             o => Mode::Other(o),
         }
     }
@@ -97,6 +101,7 @@ impl Mode {
             Mode::Overbridge => "OVERBRIDGE".into(),
             Mode::UsbCue => "USB CUE".into(),
             Mode::Class42 => "42-channel class compliant".into(),
+            Mode::Transfer => "USB TRANSFER".into(),
             Mode::Other(c) => format!("mode {c}"),
         }
     }

@@ -96,17 +96,17 @@ class Rig:
         self.g(self.sym["wish_put"], self.snd[0], T_ROUTES, buf, 4 * len(ROUTES))
 
 
-def code_range(sym: dict) -> tuple[int, int]:
-    funcs = [v for k, v in sym.items() if isinstance(v, int) and 0x46000000 <= v < sym["wish_n"] and k.startswith(
-        ("wish_", "mx_", "mxa_"))]
-    return min(funcs), sym["wish_n"]
-
-
 def tas_sites(r: Rig) -> list[int]:
-    lo, hi = code_range(r.sym)
-    code = r.m.read(lo, hi - lo)
+    """(2026-12-29) our C's code only (the renderer's chunk and its cold half, waverider.c_code_ranges): the span from the
+    first wish_/mx_ symbol to wish_n took in the gap between them too, where the emulator's own call stack and scratch
+    (emulib/machine.py STACK, SCRATCH) sit, and the control writes 1.1.1's try_take there (0x46a10210 on mod22)"""
+    from dnfw.mods import waverider as W
     pat = b"\x4a\xf9" + struct.pack(">I", r.sym["wish_busy"])
-    return [lo + i for i in range(0, len(code) - 6, 2) if code[i:i + 6] == pat]
+    out = []
+    for lo, hi in W.c_code_ranges(r.sym):
+        code = r.m.read(lo, hi - lo)
+        out += [lo + i for i in range(0, len(code) - 6, 2) if code[i:i + 6] == pat]
+    return out
 
 
 def cache_model(r: Rig, sites: list[int]) -> dict:

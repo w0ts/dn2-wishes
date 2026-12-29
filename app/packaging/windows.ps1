@@ -1,4 +1,5 @@
-# The release for Windows (x64): the app and the plugin (VST3, CLAP) in one zip. Not signed.
+# The release for Windows (x64): the app and the plugin (VST3, CLAP) in one zip, signed when a signing identity is set
+# (packaging\sign-windows.ps1: WISHES_SIGN_*; none: not signed, as until 2.1).
 #   packaging\windows.ps1  -> target\release-windows\Wishes-VERSION-windows-x64.zip and its .sha256
 $ErrorActionPreference = "Stop"
 Set-Location (Join-Path $PSScriptRoot "..")
@@ -21,7 +22,10 @@ Copy-Item "target\release\dn2d.exe" $dir
 $plug = "crates\dn2plug\target\dist"
 Copy-Item -Recurse (Join-Path $plug "Wishes.vst3") (Join-Path $dir "VST3\Wishes.vst3")
 Copy-Item -Recurse (Join-Path $plug "CLAP") (Join-Path $dir "CLAP")
-(Get-Content -Raw "packaging\readme-windows.txt").Replace("@VERSION@", $version) | Set-Content -Encoding utf8 (Join-Path $dir "Read me.txt")
+$signed = [bool]($env:WISHES_SIGN_PFX -or $env:WISHES_SIGN_THUMBPRINT -or $env:WISHES_SIGN_DLIB)
+$signNote = if ($signed) { "It is signed." } else { "It is not signed: Windows asks before it starts it." }
+(Get-Content -Raw "packaging\readme-windows.txt").Replace("@VERSION@", $version).Replace("@SIGNED@", $signNote) | Set-Content -Encoding utf8 (Join-Path $dir "Read me.txt")
+& "packaging\sign-windows.ps1" $dir   # (2.2.0) the programs signed before they are zipped, or "not signed"
 Push-Location "crates\dn2plug"
 cargo xtask licences (Join-Path $PSScriptRoot "..\$dir\Licences.txt")
 Pop-Location

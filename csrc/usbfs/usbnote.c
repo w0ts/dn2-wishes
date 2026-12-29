@@ -27,7 +27,7 @@
 typedef unsigned int u32;
 typedef unsigned char u8;
 
-#define D __attribute__((section(".data")))
+#define D
 
 #define FRAMES     (*(volatile u32 *)0x4058F8D4u)          /* audio frames, 1,500 a second */
 #define MODE       (*(volatile u32 *)0x4058F2A8u)          /* stock's USB mode word: 2 MIDI, 5 AUDIO/MIDI, 6 Overbridge */

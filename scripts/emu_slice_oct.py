@@ -10,8 +10,8 @@
           with SYN held, as it does at rest: the text once, over its name; the others (TUNE, GRID, SLCE at NOTE) say their value;
   mod     after the LFOs a SLICE or GRID voice's OCT is its target's word whatever was added; a ONESHOT voice's slot 48 is
           left alone.
-Every turn first waits out stock's push guard (PUSH_GUARD below: a knob is deaf 1/3 s after its push and after each wrap of
-the panel tick).
+Every turn first waits out stock's push guard (emu_rift_pick.py Turns.turn: a knob is deaf 1/3 s after its push and, up to
+2.1.0, after each wrap of the panel tick).
 
 Every check prints PASS or FAIL; exit 0 when every one passes.
 
@@ -44,24 +44,6 @@ FUNC_TURNS = 14
 DETENTS = 4                                          # csrc/sampler/fmt.c CHOICE_DETENTS
 VOICE_SOUND, MIRROR, TARGET = 0x800052A8, 0x800068E4 + 34, 0x80003AF0 + 34            # csrc/sampler/link.c, voice 0's
 CELL = (range(70, 100), range(10, 26))               # C's place, its label left out (both screens draw the box in here)
-# Stock 1.12's encoder driver (0x4011ff0c) drops an encoder's counts while the panel tick less that encoder's last push is 39
-# or less (a nudge right after a push). The tick is 12 bits, 120 a second, so a knob not pushed since power-on (push time 0) is
-# deaf for the first 1/3 s after every wrap, 34 s apart, on the DN2 as here (measured 2026-12-27: this script's first SAYS turn
-# came at tick 27 and was dropped, every run). A turn waits that window out, as a person's next turn would land after it.
-PANEL_TICK, PUSHED_AT, PUSH_GUARD = 0x466768B0, 0x445A1D9C, 39
-GUARD_MARGIN, GUARD_STEP, GUARD_STEPS = 2, 500_000, 200
-
-
-class Turns(RP.Turns):
-    def turn(self, encs, counts: int) -> dict[int, int]:
-        for _ in range(GUARD_STEPS):
-            tick = self.m.long(PANEL_TICK)
-            if all((tick - self.m.long(PUSHED_AT + 4 * e)) & 0xFFFFFFFF > PUSH_GUARD + GUARD_MARGIN for e in encs):
-                return super().turn(encs, counts)
-            self.panel.settle(GUARD_STEP)
-        raise RuntimeError(f"the panel tick stayed inside stock's push guard of knobs {encs}")
-
-
 def _oct(o: int) -> int:
     return SM.oct_word(o)
 
@@ -327,7 +309,7 @@ def main() -> int:
         m.uc.mem_map(SCRATCH & ~0xFFFFF, 0x100000, UC_PROT_ALL)
     except UcError:                                  # (the snapshot holds it already)
         pass
-    w = Turns(m, panel, lay, kit, commit)
+    w = RP.Turns(m, panel, lay, kit, commit)
     w.rift, w.lay = {d.type for d in descs}, lay
     t = w.ui()
     other = 9 if t != 9 else 8

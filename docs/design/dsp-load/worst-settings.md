@@ -120,3 +120,7 @@ Each ask is the entry's S strike x what the DN2 took over the model x 1.15, neve
   idle, not FASCIA's cost.)
 
 `test_rift_asks.py` checks each ask against its entry here, so an entry searched again and found dearer fails it.
+
+## Candidate known issue for 2.2.0 (2026-12-29)
+
+- **A track at knobs far dearer than its defaults loses voices on its first notes.** load.c prices a voice at its table cost (the defaults) until the DSP has measured the track (load_meas); notes struck before that all get in, and the frame guard then leaves some out. Runner, 16 DPRO-DENS voices at its dearest kit (24,392 a voice against 6,942) struck at once: 6 left out, then 3, our voices end at 0.62 of the frame at most, no overrun; the measure prices the next notes.

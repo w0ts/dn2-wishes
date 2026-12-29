@@ -75,6 +75,7 @@ def table(eng: dict, fxr: dict, extra: dict) -> dict:
     from dnfw.engines.analog2.filters import design as A2D
     from dnfw.filter2 import design as F2D
     from dnfw.inserts import design as ID
+    from dnfw.load import points as LP
     from dnfw.md import voice as MDV
     from dnfw.mnm import machines as MM
     from dnfw.engines.plaits import plaits as PLT
@@ -101,7 +102,8 @@ def table(eng: dict, fxr: dict, extra: dict) -> dict:
         # whatever FILTER 2 is, and the pass's save and restore) is fixed work: in the fixed part, out of what is left
         "margin": LD.MARGIN, "per_voice": LD.PER_VOICE, "avail": LD.AVAIL - m(fxr["(F2 pass, none ON)"]["idle"]),
         "fixed": LD.FIXED + m(fxr["(F2 pass, none ON)"]["idle"]), "ours": LD.OURS,
-        "md": [eng[M.NAME] for M in MDV.MM.MACHINES],
+        # 2026-12-29: plus what the model misses of a Machinedrum voice (dnfw.load.points.RUNNER_ADD, the runner's measure)
+        "md": [eng[M.NAME] + m(LP.RUNNER_ADD["md"]) for M in MDV.MM.MACHINES],
         "mnm": mnm, "mnm_names": [M.NAME for M in MM.CF_ALL],
         "plaits": plaits, "sophie": sophie, "mono": mono,
         "type": {str(k): v for k, v in sorted(types.items())},

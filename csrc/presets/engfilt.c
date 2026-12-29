@@ -42,10 +42,10 @@ typedef unsigned char u8;
 
 struct fn { u32 store, pad, mgr, inv; };    /* a std::function: its closure's storage, manager, invoker */
 
-u32 eng_mask __attribute__((section(".data"))) = 0;      /* bit r: the engine of row r (eng_types[r]) ticked (2026-11-18:
+u32 eng_mask = 0;      /* bit r: the engine of row r (eng_types[r]) ticked (2026-11-18:
                                                            a bit a row, not a type: our types are 50..55) */
-u32 eng_tests __attribute__((section(".data"))) = 0;     /* presets tested while a set was on (the checks read it) */
-u32 eng_lists __attribute__((section(".data"))) = 0;     /* ENGINE lists opened (the checks read it) */
+u32 eng_tests = 0;     /* presets tested while a set was on (the checks read it) */
+u32 eng_lists = 0;     /* ENGINE lists opened (the checks read it) */
 const int eng_n = ENG_N;
 /* (2026-12-18) then two rows for a lamp's machines, whichever: RIFT, the presets on RIFT's types, listed only while a
  * RIFT machine's lamp is in (as its lamp in MACHINE SEL), and (2026-12-20, the User: third-party lamps are ONE entry, not
@@ -61,9 +61,9 @@ extern int mg3_rift_in(void);               /* csrc/msel/mgenie.c */
 extern u32 smp_wide_word(u32 type);         /* csrc/sampler/lamps.c: a runtime slot's wide machine, 0 none */
 extern u32 smp_wide_gen;                    /* lamps.c: counts the slots' builds */
 
-u32 eng_other[4] __attribute__((section(".data"))) = {0, 0, 0, 0};   /* bit b: byte 0x80 + b is an installed OTHER's */
-u32 eng_other_gen __attribute__((section(".data"))) = 0xFFFFFFFFu;  /* the build eng_other was made from */
-u32 eng_shown __attribute__((section(".data"))) = 0;  /* bit r: row r in the list last opened (the checks read it) */
+u32 eng_other[4] = {0, 0, 0, 0};   /* bit b: byte 0x80 + b is an installed OTHER's */
+u32 eng_other_gen = 0xFFFFFFFFu;  /* the build eng_other was made from */
+u32 eng_shown = 0;  /* bit r: row r in the list last opened (the checks read it) */
 
 /* eng_other from lamps.c's slots, again when they were built again -> 1 when an OTHER machine is in */
 int eng_other_in(void)
@@ -145,7 +145,7 @@ static void empty(struct fn *f)
 /* the ENGINE row's text: FILTER's, "ENGINE *" while an engine is ticked */
 const char *eng_title_text(void)
 {
-    static char t[] __attribute__((section(".data"))) = "ENGINE  ";
+    static char t[] = "ENGINE  ";
     t[7] = eng_mask ? '*' : ' ';
     return t;
 }
@@ -154,7 +154,7 @@ const char *eng_title_text(void)
 const char *eng_name(int row)
 {
     static const char unknown[] = "  ?";
-    static char buf[16] __attribute__((section(".data")));
+    static char buf[16];
     const char *n;
     int i;
     if (row == ROW_RIFT)

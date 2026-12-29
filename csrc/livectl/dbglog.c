@@ -20,7 +20,7 @@
  * rate word 0x40287a84 (frames per packet, 16.16), usbfs_on << 8 | usbcue4, stock's USB mode word. */
 #include "../devtest/devtest.h"
 
-#define D __attribute__((section(".data")))
+#define D
 #define NOJT __attribute__((optimize("no-jump-tables")))
 #define FRAMES (*(volatile u32 *)0x4058F8D4u)               /* audio frames, 1,500 a second */
 #define USB_MODE (*(volatile u32 *)0x4058F2A8u)             /* stock's USB mode word: 5 AUDIO/MIDI */

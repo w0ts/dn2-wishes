@@ -51,6 +51,9 @@ RATE_MAX = 31.0                                 # frames a sample the head may m
 LEAST = 32.0                                    # frames between the search's ends, below which there is none
 FLOOR = 1e-6
 PADS_GRAIN, PADS_FADE = 2560, 2048
+# 2.1.1: the ALGOs that play as BEATS (their own analysis is not there yet: a note plays BEATS until its table is ready)
+AS_BEATS = ("BEATS", "HITS", "ONSET")
+BEATS_K = {"HITS": 2, "ONSET": 3}               # K['beats'] (not 0: BEATS' finder and jumps); 2 and more also keep a table (hitsrun)
 # BEATS (scripts/stretch_algo_model.py): the finder's points a block (the first is the last block's last), its frames ahead of the grid
 SCAN, LOOK = 32, 4096
 OVER, HOLD = 2.0, 0.93                          # an attack: this much over the largest of late, which counts HOLD times less a block
@@ -63,9 +66,12 @@ TOP = 0xFFFF0000 - (1 << 32)                    # a word's upper half
 # -- the code's and the job's memory: L2 0x200A0000..0x200A1800 (free since the interpolator's coefficients went to L1) ------
 SPAN = "smpsr"                                  # csrc/waverider/sharc/smpsr.asm, a span of smp.asm's program
 AT, ROOM = 0x200A0000, 0x1800
-JOB_WORDS = ("owner", "ran", "stage", "a", "low", "high", "start", "et")
-JOB = {w: AT + ROOM - 0x20 + 4 * k for k, w in enumerate(JOB_WORDS)}      # owner: the voice + 1, 0 none; ran: a stage ran this block
-SUMS = AT + ROOM - 0x20 - 8 * FINE - 0x10       # the first half's sums: a pair of numerators, a pair of energies
+# 2.1.1: hran, HITS' table job has had its step this block (dnfw.sampler.hitsrun; new_block clears it: smp.asm cannot reach the unit's areas)
+JOB_WORDS = ("owner", "ran", "stage", "a", "low", "high", "start", "et", "hran")
+JOB_ROOM = 0x40
+JOB = {w: AT + ROOM - JOB_ROOM + 4 * k for k, w in enumerate(JOB_WORDS)}  # owner: the voice + 1, 0 none; ran: a stage ran this block
+assert 4 * len(JOB_WORDS) <= JOB_ROOM
+SUMS = AT + ROOM - JOB_ROOM - 8 * FINE - 0x10       # the first half's sums: a pair of numerators, a pair of energies
 TEMPLATE = SUMS - 4 * POINTS
 CODE_ROOM = TEMPLATE - AT
 TAIL = 64                                       # zeros kept after the code (the last branch's prefetch)
@@ -139,6 +145,7 @@ def new_block(p: Prog) -> None:
     p.ifz(0, "EQ", lambda: p.st(JOB["owner"], 1))
     p.iconst(1, 0)
     p.st(JOB["ran"], 1)
+    p.st(JOB["hran"], 1)
 
 
 def _v(p: Prog, d: int, w: str) -> None:
@@ -983,8 +990,10 @@ def _algo(p: Prog, L) -> None:
     p.fconst(9, 1.0 / FADE)
     p.iconst(12, SM.algo_word("PADS"))
     p.if_(8, "EQ", 12, lambda: (p.fconst(6, float(PADS_GRAIN)), p.fconst(7, float(PADS_FADE)), p.fconst(9, 1.0 / PADS_FADE)), kind="i")
-    p.iconst(12, SM.algo_word("BEATS"))
-    p.if_(8, "EQ", 12, lambda: p.iconst(5, 1), lambda: (p.fconst(0, TURNED), _vs(p, "hstep", 0)), kind="i")
+    for name in AS_BEATS:
+        p.iconst(12, SM.algo_word(name))
+        p.if_(8, "EQ", 12, lambda name=name: p.iconst(5, BEATS_K.get(name, 1)), kind="i")
+    p.ifz(5, "EQ", lambda: (p.fconst(0, TURNED), _vs(p, "hstep", 0)))
     for w, d in (("beats", 5), ("grain", 6), ("fade", 7), ("fi", 9)):
         p.st(K[w], d)
 
@@ -1317,9 +1326,17 @@ def jump(p: Prog, L) -> None:
     """a jump, when one is due (BEATS: on to an attack; the grain's end, when its jump is ready): the head goes on there, the old one fades"""
     K = scratch(L)
 
-    def beats():
+    def finder():
         p.call("st_scan_at", lambda: _scan_at(p, L))
         p.ifz(15, "NE", lambda: (_place(p, K), p.ipass(1, 10), gather(p, L)))
+
+    def beats():
+        if L.hits:                               # 2.1.1: HITS with its table: the attacks are the table's (dnfw.sampler.hitsplay)
+            from . import hitsplay
+            hitsplay.forward(p, L, 0)
+            p.ifz(0, "NE", lambda: p.call("st_hits_attacks", lambda: hitsplay.attacks(p, L)), finder)
+        else:
+            finder()
         p.call("st_beats", lambda: _beats(p, L))
 
     def go():
@@ -1340,10 +1357,17 @@ def jump(p: Prog, L) -> None:
         p.iconst(0, 0)
         _vs(p, "ph", 0)
         _vs(p, "ready", 0)
+    def due():
+        p.call("st_due", lambda: _due(p, L))
+
+    def next_():                                 # 2.1.1: ONSET with its table: its leash, not the search's jump
+        from . import onsetplay
+        onsetplay.on(p, L, 0)
+        p.ifz(0, "NE", lambda: onsetplay.leash(p, L), due)
     p.iconst(15, 0)
     p.ld(0, K["beats"])
     p.ifz(0, "NE", beats)
-    p.ifz(15, "EQ", lambda: p.call("st_due", lambda: _due(p, L)))
+    p.ifz(15, "EQ", next_ if L.hits else due)
     p.ifz(15, "NE", go)
 
 
@@ -1478,15 +1502,44 @@ def out(p: Prog, L) -> None:
     p.if_(0, "EQ", 12, stereo, mono, kind="i")
 
 
+def tables(p: Prog, L) -> None:
+    """2.1.1: a HITS or ONSET voice's table, kept and built (dnfw.sampler.hitsrun), after its output (its L1 scratch is the builder's
+    then)"""
+    from . import hitsrun
+    p.ld(0, scratch(L)["beats"])
+    p.iconst(12, BEATS_K["HITS"])
+    p.if_(0, "GE", 12, lambda: hitsrun.table(p, L), kind="i")
+
+
+def hits_play(p: Prog, L) -> None:
+    """2.1.1: a HITS voice's grains and expander on OUT, and a voice's fading out of them after a turn of ALGO (hitsplay.play)"""
+    from . import hitsplay
+    hitsplay.play(p, L)
+
+
+def searched(p: Prog, L) -> None:
+    """the search's stage (`stage`), but for an ONSET voice with its table (2.1.1: its leash has no search)"""
+    if not L.hits:
+        stage(p, L)
+        return
+    from . import onsetplay
+    onsetplay.on(p, L, 0)
+    p.ifz(0, "EQ", lambda: stage(p, L))
+
+
 def render(p: Prog, L) -> None:
     """the voice's block"""
     def block():
         setup(p, L)
         p.call("st_ends", lambda: ends(p, L))
         p.ld(0, L.C["kill"])
-        p.ifz(0, "EQ", lambda: (jump(p, L), stage(p, L)))
+        p.ifz(0, "EQ", lambda: (jump(p, L), searched(p, L)))
         read(p, L)
+        if L.hits:
+            hits_play(p, L)
         out(p, L)
+        if L.hits:
+            tables(p, L)
         p.iconst(0, 0)
         P.vs(p, "fin", 0)
         P.v(p, 0, "fade")

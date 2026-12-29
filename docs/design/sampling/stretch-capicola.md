@@ -492,3 +492,116 @@ On a DN2: nothing. The drum loops are synthetic. An attack softer than twice wha
 
 Two candidates in the manner of the Akai samplers, computed offline: CYCLE (pieces of 1,000 frames repeated, an S950's flutter) and METAL
 (320 frames, rings). The User listened to them beside SMOOTH and chose neither: ALGO stays SMOOTH, BEATS, PADS.
+
+## 15. HITS and ONSET (2.1.1, in work on claude/stretch211)
+
+2026-12-27, the User and main: two more ALGOs, after PADS: **HITS** (the listening page's C3c) and **ONSET** (a KEY-PCM leash with
+attacks). `machines.ALGOS = SMOOTH, BEATS, PADS, HITS, ONSET`. BEATS stays as it is. Prototypes: `worktrees/stretchab` (c3fix.py,
+cfix.py, beats_fix.py; offline, whole-file).
+
+**State on the branch.** HITS and ONSET play (below). A HITS or ONSET note plays BEATS (`stretch.AS_BEATS`) while its sample's table
+is not ready yet, and when it plays backward.
+
+### The gate step
+
+`stretch` (`scripts/sharc_stretch_step.py`): every case's words as its model's, tolerance 0, in the SHARC runner. SMOOTH's, BEATS'
+and PADS' output are held to what main played before HITS and ONSET came in: a sha256 of each case's output words
+(`scripts/stretch_golden.json`, written by `--write-golden` on main be8575bb's model).
+
+### Costs: measured on main, estimated for the new ones
+
+The runner on the User's three recordings (3 s stereo int16), main be8575bb, every case bit-exact to its model [M]. Medians of a voice's
+block: one head 3,087 (SMOOTH) / 3,165 (BEATS), two heads 4,897 / 4,957, a search stage about 16,700. 16 voices started together, the
+worst block: SMOOTH drums x2 91,863, BEATS drums x2 103,021 (STRETCH's limit: 160,000).
+
+| HITS, the worst block [E] | a voice | 16 voices |
+|---|---:|---:|
+| 6 grains, today's 2-tap reader | 15.2k | 244k |
+| **4 grains, a 1-tap grain reader (chosen)** | **8.4k** | **134k** |
+| tonal tails (the search) | | about 142k |
+
+ONSET [E]: about 5.3k a voice, 85k for 16.
+
+ONSET as built, in the runner (`stretch`'s ONSET cases, every word as the model's) [M]: **16 voices 130,789 at worst** (stereo x2,
+started together; 83,491 on average), 116,998 (mono x0.5, started 4 blocks apart; 81,537 on average); one voice 38.9k / 44.3k at
+worst. The average is the estimate's; the worst blocks are those of the table's building and of BEATS before it (BEATS alone, 16
+stereo x2: 97,920). The User's recordings 1.5 and 2 x slower, one voice, through the runner block by block (every word as the
+model's in all 6,750 / 9,000 blocks): median 5.4k, worst 45.2-55.3k [M] (`out/onset-dsp/*_onset-dsp.wav`, beside the model's
+`out/onset-model`; against the model on the same 3 s sources: every attack found, within 2 ms but one at 10 ms, mean loudness
+apart 1.2-1.6 dB).
+
+HITS as built, in the runner (`stretch`'s HITS cases, synthetic drums at half speed, past the table's building, every word as the
+model's) [M]: one voice 35-44k at worst; **16 voices 148,822 at worst** (stereo, started together; 114,524 on average), 137,939 (mono,
+started 4 blocks apart), with ONSET's keyframe counts in the table's building and the fade at a turn of ALGO (before them: 143,927
+and 125,811). 4 grains fit: no fall back to 3. The User's recordings 1.5 x slower, one voice, through the runner block by
+block (every word as the model's in all 6,750 blocks): median 8.1-11.1k, worst 45.2k [M] (`out/hits-dsp/*_hits-dsp.wav`, beside the
+model's `out/hits-model`).
+
+### The table: one a sample, built on the DSP when a note first needs it
+
+- **What**: the hits (frame, attack length, tonal flag, the three bands' peaks; about 24 B each), the three expander bands' levels every
+  1 ms (8-bit dB, 3 KB a second of sample) and ONSET's keyframe count every 64 frames (1.5 KB a second). About 4.7 KB a second.
+- **Who**: one job at a time for all voices (`hitsbuild`, `hitsfind`, `hitsseg`, `hitskeys`, driven by `hitsrun`), one step a block in
+  the first HITS or ONSET voice that finds the job busy, at most 16.1k instructions a step [M, run mode: filter with ONSET's counts 16.1k
+  on noise (the counts about 6k of it), finder 11.0k, the tonal lags 11.6k]: 1,488
+  blocks for 2 s of drums, about 0.5 s of building a second of sample [M]. Run mode equals the reference (`hitstab`) word for word on
+  drums, synth and field (14/14, 7/7, 5/5 hits) [M]. A note whose table is not ready plays BEATS.
+- **The hit finder** keeps its own bands (under 150 Hz, 150-2,500, over 5 kHz): on the expander's (200 / 2,500) the field recording kept
+  9 of its 15 hits [M]. The tonal test on means of 4 frames, lags 24..300 (coarse every 2nd, then +-1), 3,072 frames (so its vector fits L1) gave
+  the prototype's decision in 77 of 78 tails (drums 49/49, synth 17/18, field 11/11) [M].
+- **Key**: the slot entry (address, frames, format) and a fingerprint (3 of its words), checked each block of a HITS voice
+  (`hitsrun`: 16 entries, a least-recently-used stamp each).
+- **Where**: an area of the dt2 lamp, placed by the loader from the lamps' DDR pool (`lou.DDR_POOL`, 0x81600000..0x81EF1000, 9,375,744 B),
+  its bounds checked as every lamp area's (main, 2026-12-27: no other place). Its size, 1 MB, from the 2.1.0 lamps all loaded at once
+  [M, `rel210/out/lamps`]: DDR areas 1,064,960 B (rift16 278,528, riftx 786,432), 551,444 B more if every L2 area that may fall back to
+  DDR does; 7.40 MB left at worst, so 6.40 MB with the store. When the store is full the least recently used table is dropped whole
+  before a new one is written; nothing is written past the area's end.
+- **The ColdFire**: two names more in fmt.c's `smp_algos` (.data, 16 B). Main's C image is 739,508 B of its 741,376 B span: 1,868 B
+  left [M], nothing moves.
+
+### HITS, as it plays
+
+The code: `hitsplay` (the table's attacks in place of BEATS' finder, `reset`, `play`), `hitsgrain` (segments, the grains' share,
+placing and scheduling), `hitsmix` (the head's share, the makeup gain, the 4 grains through a 1-tap reader), `hitsexp` (the 3-band
+expander), `hitsmath` (window, rsqrt, exp2 by polynomials), each voice's words in the dt2 unit's L2 area (`hitsrun`, 256 B a voice).
+`stretch.render` calls `hits_play` between the head's read and `out`, for HITS voices only: SMOOTH, BEATS and PADS are held to main's
+output by the step's golden digests. The finder's constants are at the top of `hitsgrain`, `hitsexp` and `hitsplay` (main: keep them easy
+to change after the User's A/B listening).
+
+Relocations: the tables' code reads the area's words through I5 (`Prog.based`, `hitsrun.BASE_I`), so the area's address is in the code a
+few times, not once a word: the dt2 unit had 1,300 relocations with plain addresses (the loader takes `reloc.RELOC_MAX` = 1,024), 38 area
+literals are left [M]. The store's end is written as end - 4 + 4: an address at an area's end is in no area's link window
+(`genie.text_refs`).
+
+Segments begin 96 frames before each hit. Slower than the source: the attack as it is (20-40 ms), then a 384-sample fade into the tail.
+A tonal tail goes on with the search (SMOOTH's, its grid moved so that it comes to the next hit on time). A noisy tail is 4 soft grains
+(Hann 2,880, hop 480 x U(0.6, 1.4), +-384 frames of jitter, 240 frames from the places read in the last 100 ms, the best of 4 tries),
+read with one tap. Three bands (under 200 Hz, 200-2,500, over 2,500; two 2-pole filters a side) are pulled down by (the source's level
+there / the hit's peak) ^ 0.3, the gains set once a block and moved to sample by sample. A turn of ALGO to HITS or away from it fades
+the grains and the expander in or out over 512 samples (`hitsplay.WET_STEP`; they go on while they fade out): before, a turn under a
+stereo note clicked, up to 0.8 on a 90 Hz sine (`test_hits_play`), found once ONSET's table made HITS' table ready in
+`test_sampler_stretch`'s turns. A 128-sample fade into the next attack. Faster than the source: each
+segment as it is, cut at the next one. Backward: BEATS. A seed a voice for the random numbers.
+
+### ONSET, as it plays
+
+The User's choice (2026-12-27, after listening to `out/onset-model`'s "onset-a"): the attacks are the table's hits, as HITS' (not the
+prototype's peak rule alone), and the splice limit is the prototype's: 2,400 frames when the sample has more than 4 of the peak rule's
+hits, else 4,800 (the table's header keeps that count). The sound's reference: `scripts/stretch_onset_model.py` (numpy).
+
+**The keyframe counts** (`hitskeys`): the listening page's keyframes (the B-spline's extrema of the sides' mean, EPS 0.001, a frame
+apart, a flat part over 64 frames held to its end) are counted as the filter step reads each chunk; the table keeps the count at every
+64th frame (4 B, 3 KB a second of sample) after the hits, its address in the header. The reference `hitskeys.counts` equals the
+prototype's keyframes exactly; the DSP's (float32, a reciprocal by three Newton steps) within 5 of 18,232 on noise, exact on a tone [M].
+
+**The player** (`onsetplay`, in `stretch.jump` where SMOOTH's search jump would be; no search stage for an ONSET voice with its table).
+BEATS' landing on the table's attacks as HITS' (`hitsplay.attacks`, `stretch._beats`). Each block with no fade going on and at least
+1,024 samples after the last attack (or the note's start): the head jumps to the grid when the counts at the head and at the grid
+(each read in a straight line between two counts) are over 128 apart, when the two are over the limit apart, when the head is at the
+region's end and the grid is not, or when the head is within 128 frames of the next attack before its landing. The jump never goes to
+within 128 + 1,200 frames before the next attack, nor before the region's start (whole frames: the head keeps its fraction). Its fade is
+the frames of the next 128 keyframes from the grid (48 .. the limit), at the head's rate, over before the landing and 128 samples
+before the attack; with less than 32 samples of room there is no splice. A loop: the grid round the loop.
+
+Against the numpy model on the User's drums 1.5 x slower (run mode, after the table): every attack within 2 ms of the model's, 100
+splices against the model's about 95, median fade 466 frames against 457 [M].

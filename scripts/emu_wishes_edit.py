@@ -26,7 +26,9 @@ sound's wishes record, stock's cell, the kit's FX word, the insert's and page 2'
     notice    NOTICES on: a 91 push with every track's generation; the DN2's own edit on another track: one more 91 with
               that track's bit, not before 200 ms; NOTICES off: none
     smp_rx    READ as the USB host's frame through link.c smp_rx: reply 0xDA, status 0
+    tapeseq   the DN2's 2026-12-26 run: SUB, CHOR, TAPE with TYPE, K1..K6, MIX, AUTO (PGAIN) 80 ms apart: MIX 127 each
     drive     90 itself queues no +Drive cell and writes none (wish_pend_tail, wish_cells_written, wish_saves unchanged)
+    saverace  stock's sound saver mid-edit, then MIX 127 in the next UI pass: kept (csrc/inserts/snd.c's saved field)
 
 Usage (bench): python -u scripts/emu_wishes_edit.py --build X.syx --stock-image STOCK.syx --snapshot S [--json OUT]"""
 
@@ -49,7 +51,7 @@ FRAMES, SCRATCH = L1.FRAMES, L1.SCRATCH
 UI_TRACK = 0x42432A6C
 KIT_PTR = 0x800052A0
 HDR = bytes([0xF0, 0x00, 0x20, 0x3C, 0x7D, 0x01])
-WT_FLT2, WT_MX_ENV, WT_FX1 = 0x0015, 0x0011, 0x0016
+WT_FLT2, WT_MX_ENV, WT_FX1, WT_INS = 0x0015, 0x0011, 0x0016, 0x001C
 BUF = SCRATCH + 0x400
 DONE, NOTOFF, POPUP, STALE, SUPER = 0, 2, 12, 13, 16
 DRIVE = ("wish_pend_tail", "wish_cells_written", "wish_saves")
@@ -200,6 +202,83 @@ def run_insert(h: Host, k: Checks, T: int) -> None:
     h.result(T, h.set_(T, 4, 0, 1)[1])                                   # FUZZ: no PGAIN
     why = h.result(T, h.set_(T, 4, 9, 60)[1])
     k.expect("INSERT PGAIN on FUZZ: reason 2", why == NOTOFF, f"reason {why}")
+    h.result(T, h.set_(T, 4, 0, 0)[1])
+
+
+SEQ_GAP = 120                                                            # periods: 80 ms (1,500 a second)
+SEQ_TYPES = (9, 4, 2)                                                    # SUB, CHOR, TAPE: the DN2's run, in its order
+
+
+def seq_of(typ: int) -> list[tuple[int, int]]:
+    """the items the DN2 run sent (worktrees' dn2now inscorner.py, 2026-12-26): TYPE, K1..K6 127, MIX 127, AUTO 127,
+    TAPE's PGAIN 95"""
+    return [(0, typ)] + [(f, 127) for f in range(1, 7)] + [(7, 127), (8, 127)] + ([(9, 95)] if typ == 2 else [])
+
+
+def run_tape_seq(h: Host, k: Checks, T: int) -> None:
+    """(2026-12-26, the User's DN2: TAPE's MIX 127, sent 80 ms after the TYPE, read back 0 with reason 0; SUB and CHOR
+    before it took theirs) the DN2's run: for SUB, CHOR, TAPE in turn, FILTER 2 OFF, 100 ms, then TYPE, K1..K6, MIX, AUTO
+    (PGAIN) 80 ms apart, 600 ms, READ: MIX 127 each time, TAPE's PGAIN 95 and AUTO on; and still 1.5 s later (the inserts'
+    sound field written by then, csrc/inserts/snd.c)"""
+    mod = h.lay["ins_mod"] + 2 * T
+    for typ in SEQ_TYPES:
+        h.set_(T, 0, 0, 0)
+        h.passes(150)
+        trace = []
+        for item, v in seq_of(typ):
+            _st, tk = h.set_(T, 4, item, v)
+            h.passes(SEQ_GAP)
+            trace.append(h.c.read(mod, 1)[0])
+        h.passes(900)
+        rd = h.read(T)
+        ins = rd["ins"]
+        ok = ins[:1] == bytes([typ]) and ins[2:3] == b"\x7f" and (typ != 2 or ins[9:11] == bytes([127, 95]))
+        k.expect(f"INSERT type {typ} as the DN2 run set it, 80 ms apart: READ shows MIX 127" + (", AUTO, PGAIN 95" if typ == 2 else ""),
+                 ok, f"READ {ins.hex()}, MIX after each item {trace}, results {rd['results']}")
+    h.passes(2250)
+    rd = h.read(T)
+    k.expect("INSERT TAPE: 1.5 s later MIX still 127 (the sound's field written, the track not set back from it)",
+             rd["ins"][2:3] == b"\x7f" and rd["ins"][:1] == b"\x02",
+             f"READ {rd['ins'].hex()}, ins_snd applied {h.var('ins_snd_applied')} written {h.var('ins_snd_written')}, "
+             f"field {h.field(T, WT_INS, 32).hex()}")
+    h.result(T, h.set_(T, 4, 0, 0)[1])
+
+
+SAVER = 0x400DD80A                                                       # stock's live -> stored sound (emu_lanezero.py)
+STORED = SCRATCH + 0x1000                                                # a stored sound's 359 bytes
+
+
+def run_save_race(h: Host, k: Checks, T: int) -> None:
+    """(2026-12-26, the cause of the DN2's TAPE MIX 0) stock saves the sound (its SAVE, a kit's save, the OS's project
+    autosave: the saver 0x400dd80a, table.c save_link) while the track's edits have not settled: the track as it is goes
+    into the sound's record. A SET applied in the next UI pass (we_poll runs before ins_snd_poll) must stay: TYPE TAPE and
+    K1..K6, K1 100, 20 ms, the save, MIX 127 queued at once, 80 ms: READ MIX 127; 1.5 s later still 127 (K1 100) and in
+    the sound's field. (The build before the fix reads MIX 0 here: the field the save wrote was taken back.)"""
+    mod = h.lay["ins_mod"] + 2 * T
+    s = h.fn("mxr_sound", T)
+    h.set_(T, 4, 0, 0)
+    h.passes(300)
+    for item, v in seq_of(2)[:7]:
+        h.set_(T, 4, item, v)
+        h.passes(SEQ_GAP)
+    h.set_(T, 4, 1, 100)                                                 # K1 moved: the track not settled at the save
+    h.passes(30)
+    saves = h.var("wish_saves")
+    h.c.call(SAVER, STORED, s, 1)
+    h.set_(T, 4, 7, 127)
+    h.passes(SEQ_GAP)
+    after = h.c.read(mod, 1)[0]
+    rd = h.read(T)
+    k.expect("INSERT: a SET right after stock saved the sound mid-edit stays (MIX 127)",
+             h.var("wish_saves") == saves + 1 and rd["ins"][:1] == b"\x02" and rd["ins"][2:3] == b"\x7f" and after == 127,
+             f"saves +{h.var('wish_saves') - saves}, MIX {after}, READ {rd['ins'].hex()}, results {rd['results'][:2]}, "
+             f"ins_snd applied {h.var('ins_snd_applied')}")
+    h.passes(2250)
+    rd = h.read(T)
+    fld = h.field(T, WT_INS, 32)
+    k.expect("INSERT: 1.5 s after the save, MIX still 127 and K1 100, in the sound's field too (bit 7 of K1..K6: PGAIN)",
+             rd["ins"][2:4] == bytes([127, 100]) and bytes(b & 0x7F for b in fld[1:5]) == bytes([2, 127, 100, 127]),
+             f"READ {rd['ins'].hex()}, field {fld.hex()}")
     h.result(T, h.set_(T, 4, 0, 0)[1])
 
 
@@ -371,6 +450,7 @@ def main() -> int:
     run_swap(h, k, T)
     run_amount(h, k, T)
     run_insert(h, k, T)
+    run_tape_seq(h, k, T)
     run_kit(h, k, T)
     run_refusals(h, k, T, T2)
     run_drag(h, k, T)
@@ -379,6 +459,7 @@ def main() -> int:
     run_smp_rx(h, k, T)
     drive1 = {n: h.var(n) for n in DRIVE}
     k.expect("90 itself queued and wrote no +Drive cell", drive1 == drive0, f"{drive0} -> {drive1}")
+    run_save_race(h, k, T)
     counters = {n: h.var(n) for n in ("we_reqs", "we_queued", "we_applied", "we_done", "we_notices", "we_waits", "we_scans",
                                       "we_supers")}
     print("counters", counters)

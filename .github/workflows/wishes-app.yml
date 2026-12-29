@@ -133,9 +133,33 @@ jobs:
           & (Join-Path $bin 'rustup.exe') toolchain install stable --profile minimal --no-self-update
           if ($LASTEXITCODE -ne 0) { throw "no Rust toolchain: $LASTEXITCODE" }
           "RUSTUP_TOOLCHAIN=stable" >> $env:GITHUB_ENV
+      # (2.2.0) Authenticode, when the User has added a code-signing identity (app/packaging/sign-windows.ps1): the secret
+      # WINDOWS_CERTIFICATE_PFX (the .pfx, base64) with WINDOWS_CERTIFICATE_PWD, or WINDOWS_SIGN_THUMBPRINT (a certificate in
+      # the runner's store, an EV token's). None: the zip is not signed, as until 2.1. The repository variable
+      # WINDOWS_SIGN_REQUIRED = 1 makes a missing identity stop the build, as the macOS job always does
+      - name: Signing certificate
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE_PFX: ${{ secrets.WINDOWS_CERTIFICATE_PFX }}
+        run: |
+          if ($env:WINDOWS_CERTIFICATE_PFX) {
+            $pfx = Join-Path $env:RUNNER_TEMP 'wishes-sign.pfx'
+            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE_PFX))
+            "WISHES_SIGN_PFX=$pfx" >> $env:GITHUB_ENV
+          }
       - name: Build
         shell: pwsh
+        env:
+          WISHES_SIGN_PWD: ${{ secrets.WINDOWS_CERTIFICATE_PWD }}
+          WISHES_SIGN_THUMBPRINT: ${{ secrets.WINDOWS_SIGN_THUMBPRINT }}
+          WISHES_SIGN_REQUIRED: ${{ vars.WINDOWS_SIGN_REQUIRED }}
         run: app\packaging\windows.ps1
+      - name: Remove the signing certificate
+        if: always()
+        shell: pwsh
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP 'wishes-sign.pfx'
+          if (Test-Path $pfx) { Remove-Item -Force $pfx }
       - uses: actions/upload-artifact@v4
         with:
           name: windows

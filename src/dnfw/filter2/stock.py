@@ -31,6 +31,7 @@ from . import design as D
 C = D.C
 ENGINE = 0x241298                               # the chain's I9: stock's DSP engine block
 RECORDS, RECORD_STRIDE = 0x2554B8, 0x234        # the slots' records (as the A2 pass reads them)
+LP4_CUT = 15                                    # (2026-12-29) LOWPASS 4's state word: its setup's cutoff (follows the slot's)
 R_D8 = 0x1D8                                    # the record word the Multi-Mode's setup takes last (0 in every frame seen)
 REC_SCALE = 0x38010204                          # 1 / 32512
 U_SCALE = 0x38000000                            # 1 / 32768 (2^-15)
@@ -331,6 +332,15 @@ def _init(p: Prog, t: int) -> None:
         p.fconst(8, 1.0)
         p.iconst(12, 0)
         _ccall(p, TYPES[2]["init"], pushes=(1,), reserve=True)
+        # (2026-12-29, F2ATK, the User's DN2: LOWPASS 4 with a slow ATK, each voice's first note a burst of -39 dBFS for
+        # ~150 ms) the init leaves the setup's cutoff, state word LP4_CUT, at 1.0 (wide open: stock's boot), and the setup
+        # follows the slot's cutoff from there 24 samples a step (0.26 a block): a slot taking the type on a note's first
+        # block let ~5 blocks through nearly open, ringing out at the low cutoff (the runner: 14 dB over a settled slot).
+        # Here the word starts at the slot's own cutoff: settled from the first block
+        p.ld(4, C["st"])
+        p.seti(1, 4)
+        p.ld(0, C["cut"])
+        p.sti(LP4_CUT, 1, 0)
     elif t == 3:                                 # (state; FS, FS)
         _ccall(p, TYPES[3]["init"], pushes=(1, 1))
     elif t == 5:                                 # (state; FS)

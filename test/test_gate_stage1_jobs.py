@@ -1,6 +1,7 @@
 """gate_stage1.py --jobs N (2026-11-26, the User: "speed things up"): the emulator steps run N at once, longest first,
 and the gate's verdicts are still printed in its own order; any failure fails the gate. Fake steps, no emulator."""
 import ast
+import hashlib
 import importlib
 import json
 import pathlib
@@ -246,7 +247,7 @@ def test_run_capture_times_out(tmp_path):
 
 def test_format_guard_is_one_step_per_case(tmp_path):
     """2026-11-28 (the format guard): every case of emu_multitone_fg.py is a gate step fg:<case>, in its order, each
-    with its own card, JSON and PNG; the Wishes guest's case gets --guest; rx-checks runs the receiver's checks"""
+    with its own card, JSON and PNG; the Wishes guest's cases get --guest; rx-checks runs the receiver's checks"""
     tree = ast.parse((ROOT / "scripts/emu_multitone_fg.py").read_text())
     cases = next(node.value for node in tree.body if isinstance(node, ast.AnnAssign)
                  and getattr(node.target, "id", None) == "CASES")
@@ -262,7 +263,7 @@ def test_format_guard_is_one_step_per_case(tmp_path):
     for st in fg:
         cmd = [str(c) for c in st.cmd]
         assert cmd[2:5] == ["scripts/emu_multitone_fg.py", str(A.build), str(A.stock)]
-        assert ("--guest" in cmd) == (st.name == "fg:fg_guest_w")
+        assert ("--guest" in cmd) == (st.name in ("fg:fg_guest_w", "fg:fg_guest_kept"))
         cards.add(cmd[cmd.index("--card") + 1])
         assert st.judge is G.judge_checks
     assert len(cards) == len(fg)
@@ -270,6 +271,38 @@ def test_format_guard_is_one_step_per_case(tmp_path):
     cmd = [str(c) for c in rxc.cmd]
     assert "--checks" in cmd and cmd[cmd.index("--guest") + 1] == str(A.guest)
     assert G.shared_outputs(G.units_of(steps), work, (work / "build",)) == []
+
+
+def test_the_111_guests_are_found_by_sha256_and_each_gets_three_steps(tmp_path, monkeypatch):
+    """MT111 (2026-12-28): DNFW_GUESTS111's files are matched by sha256 (a renamed file still counts, another file
+    does not); each found guest gets s1:g111-<g> (chain2, run 2 on run 1's +Drive), fg:g111-<g> and fg:g111kept-<g>
+    on its own file; a missing guest is named"""
+    names = sorted(G.GUESTS111.values())
+    monkeypatch.setattr(G, "GUESTS111", {hashlib.sha256(n.encode()).hexdigest(): n for n in names})
+    (tmp_path / "g").mkdir()
+    for n in names[:2]:
+        (tmp_path / "g" / f"renamed_{n}.syx").write_bytes(n.encode())
+    (tmp_path / "g" / "other.syx").write_bytes(b"other")
+    found, missing = G.guests111(str(tmp_path / "g"))
+    assert sorted(found) == names[:2] and missing == [names[2]]
+    assert G.guests111(None) == ({}, names)
+
+    class A:
+        stock, build, guest = tmp_path / "stock.syx", tmp_path / "s1.syx", tmp_path / "w.syx"
+    monkeypatch.setenv("DNFW_GUESTS111", str(tmp_path / "g"))
+    work = tmp_path / "work"
+    steps = {s.name: s for s in G.emu_steps(A, sys.executable, work, work / "build")}
+    for n in names[:2]:
+        path = str(found[n])
+        chain = [str(c) for c in steps[f"s1:g111-{n}"].cmd]
+        assert chain[2:4] == ["scripts/emu_multitone_s1.py", str(A.build)] and chain[4] == path
+        assert chain[chain.index("--case") + 1] == "chain2" and "--drive2" in chain
+        for tag, case in (("g111", "fg_guest_w"), ("g111kept", "fg_guest_kept")):
+            cmd = [str(c) for c in steps[f"fg:{tag}-{n}"].cmd]
+            assert cmd[cmd.index("--case") + 1] == case and cmd[cmd.index("--guest") + 1] == path
+        assert G.expect_s(f"s1:g111-{n}") == 950 and G.expect_s(f"fg:g111kept-{n}") == 900
+    assert not [s for s in steps if names[2] in s]
+    assert G.shared_outputs(G.units_of(list(steps.values())), work, (work / "build",)) == []
 
 
 def test_every_emulator_step_runs_under_the_ram_guard(tmp_path):

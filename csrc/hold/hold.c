@@ -16,7 +16,7 @@
 typedef unsigned int u32;
 typedef unsigned short u16;
 typedef unsigned char u8;
-#define D __attribute__((section(".data")))
+#define D
 
 #define KIT_POINTER (*(u8 *volatile *)0x800052A0u)
 #define SOUND_STRIDE 1163u

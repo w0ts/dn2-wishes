@@ -61,8 +61,8 @@ def test_the_title_message_running_out_redraws():
 
 def test_auto_is_the_default_and_the_settings_are_kept():
     # 2026-11-18 (the User: "auto should be default for oscilator and we should rfememebr the values set for it")
-    assert 'int scope_gain __attribute__((section(".data"))) = GAINS;' in SCOPE
-    assert 'int scope_auto __attribute__((section(".data"))) = -1;' in SCOPE
+    assert 'int scope_gain = GAINS;' in SCOPE
+    assert 'int scope_auto = -1;' in SCOPE
     # kept in jump.c's settings sector, in flags bits no other setting uses (jump.c's own bits 0, 1; LIVE SELECT 2;
     # the VOICE BUDGET 3)
     assert "#define SET_GAIN_SHIFT 4" in SCOPE and "#define SET_SPAN_SHIFT 8" in SCOPE

@@ -110,7 +110,7 @@ void host_zero(void)                /* every counter, between tests */
     wish_pend_lost = wish_io_fails = 0;
     wish_queued = wish_q_max = 0;
     wish_save_busy = wish_save_lost = wish_save_stale = 0;
-    wish_wide_in = wish_wide_out = wish_wide_lost = wish_wide_set = 0;
+    wish_wide_in = wish_wide_out = wish_wide_lost = wish_wide_set = wish_wide_fresh = 0;
     smp_wide_n = 0;
     host_wide_kit = 0;
     wish_wide_poll();                   /* (what it has said before is said) */
@@ -1527,6 +1527,78 @@ def test_a_machine_picked_in_machine_sel_is_saved_by_its_number(w):
     put(w, S0, 0x11, b"env")
     save_sound(w, S0)
     assert wtype(entry(w, S0)[4]) == b""
+
+
+def missing_record_sound(lib, sound):
+    """a sound whose record this +Drive does not have (its cell never written: a power cut, another unit's preset),
+    loaded and looked for -> its stored bytes (2.1.0's known issue "MACHINE NOT SAVED")"""
+    put(lib, sound, 0x10, b"routes")
+    stored = save(lib, sound)
+    lib.host_reboot()                                               # before the cell was written
+    load_sound(lib, sound, stored)
+    settle(lib, 2)
+    assert entry(lib, sound)[3] & W_MISSING and u32(lib, "wish_missing") == 1
+    return stored
+
+
+@pytest.mark.parametrize("by", ["save", "ui pass"])
+def test_a_machine_picked_on_a_sound_whose_record_is_missing_is_saved(w, by):
+    """2.2.0: the machine picked wins over a link no cell answers; until 2.1 the save said MACHINE NOT SAVED and stored 50"""
+    stored = missing_record_sound(w, S0)
+    lamps(w, (0x2005, 300))
+    play(w, KIT0)
+    set_type(w, S0, 64)                                             # MACHINE SEL: the lamp's machine
+    if by == "ui pass":
+        settle(w, 16)                                               # (keep_one: the number in before any save)
+    out = save_sound(w, S0)
+    settle(w, 16)
+    assert out[TYPE_AT] == 0x80 | 0x2005 >> 7 and wtype(entry(w, S0)[4]) == ((0x2005 & 0x7F) << 9 | 300).to_bytes(2, "big")
+    assert read_link(w, out) is not None and read_link(w, out) != read_link(w, stored)   # a record of its own, linked
+    assert u32(w, "wish_wide_lost") == 0 and u32(w, "wish_wide_fresh") == 1
+    assert ctypes.c_uint32.in_dll(w, "host_said").value == 0        # no MACHINE NOT SAVED
+    missed = u32(w, "wish_missing")
+    w.host_reboot()                                                 # and it comes back from its own cell
+    lamps(w, (0x2005, 300))
+    load_sound(w, S0, out)
+    settle(w, 3)
+    assert type_of(w, S0) == 64 and u32(w, "wish_missing") == missed
+
+
+def test_a_record_still_being_read_is_waited_for_not_replaced(w):
+    """a link not looked for yet (W_WANT without W_MISSING): its record may still come, so nothing replaces it"""
+    put(w, S0, 0x10, b"routes")
+    stored = save(w, S0)
+    settle(w)                                                       # its cell on the +Drive
+    w.host_reboot()
+    lamps(w, (0x2005, 300))
+    play(w, KIT0)
+    load_sound(w, S0, stored)
+    set_type(w, S0, 64)
+    e = entry(w, S0)
+    assert e[3] & W_WANT and not e[3] & W_MISSING
+    assert u32(w, "wish_wide_fresh") == 0
+    settle(w, 16)                                                   # read, then the number put into it
+    assert get(w, S0, 0x10) == b"routes" and wtype(entry(w, S0)[4]) == ((0x2005 & 0x7F) << 9 | 300).to_bytes(2, "big")
+    assert u32(w, "wish_wide_fresh") == 0
+
+
+def test_negative_control_the_build_before_says_machine_not_saved(tmp_path_factory):
+    r, out = _build(tmp_path_factory, "wishes_no_fresh", ["-DWISH_NO_FRESH"])
+    assert r.returncode == 0, r.stderr
+    w = ctypes.CDLL(str(out))
+    w.wish_find.restype = w.wish_add.restype = ctypes.c_void_p
+    w.host_erase()
+    w.host_reboot()
+    w.host_zero()
+    missing_record_sound(w, S0)
+    lamps(w, (0x2005, 300))
+    play(w, KIT0)
+    set_type(w, S0, 64)
+    settle(w, 16)
+    out = save_sound(w, S0)
+    settle(w, 2)
+    assert out[TYPE_AT] == UNKNOWN and u32(w, "wish_wide_lost") >= 1
+    assert ctypes.c_uint32.in_dll(w, "host_said").value == 1        # MACHINE NOT SAVED, as on 2.1.0
 
 
 @pytest.mark.parametrize("busy", [False, True])

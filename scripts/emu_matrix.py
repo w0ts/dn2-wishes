@@ -37,7 +37,7 @@ popsort  the routes popup's rows sorted at the open (routes on LFO3, ENV1, MW: t
          in the usual order); the lit row edits and deletes its own source; MW's row edits stock's entry (2026-11-21:
          scripts/emu_setuprows.py for the rest); the rows kept while up, sorted anew at the next open. Screenshots popsort_*.png beside the json.
 popjump  FUNC + UP / DOWN in the routes popup (2026-11-19): the lit row to the previous / next section (a run of rows of
-         one kind as shown: LFOs, envelopes, MOD SETUP's), on five route layouts (sorted and not), each jump from every
+         one kind as shown: LFOs, envelopes, MOD SETUP's, (2.2.0) the followers), on five route layouts (sorted and not), each jump from every
          place against the model; the ends stay; plain UP / DOWN one row; no UP / DOWN item reaches stock while up;
          FUNC + NO and FUNC + push while up as before; FUNC + DOWN held jumps on with its repeats. env2jump: the same on
          a popup opened on ENV2's page (ENV1 routed into ENV2 DEC, first).
@@ -757,8 +757,8 @@ def scenario_env2pop(a, report, sym):
     for key in (DOWN, DOWN, DOWN, UP, UP, UP):
         func_key(m, panel, key)
         seq.append(m.long(sym["mxp_lit"]) if "mxp_lit" in sym else None)
-    check("env2pop: FUNC + DOWN / UP jump by sections on ENV2's page too (LFO1 -> ENV1 -> VEL, stays; ENV1, LFO1, "
-          "stays)", seq == [3, 5, 5, 3, 0, 0], f"lit places {seq} (want [3, 5, 5, 3, 0, 0])")
+    check("env2pop: FUNC + DOWN / UP jump by sections on ENV2's page too (LFO1 -> ENV1 -> VEL -> FOL1; VEL, ENV1, "
+          "LFO1)", seq == [3, 5, 11, 5, 3, 0], f"lit places {seq} (want [3, 5, 11, 5, 3, 0])")
     for _ in range(4):                                  # the lit row down to ENV2 (LFO1 is used: first; then LFO2, LFO3,
         panel.tap(DOWN)                                 # ENV1, ENV2)
         panel.settle(5_000_000)
@@ -1703,9 +1703,13 @@ JUMP_FUNC = (2, 0)
 MOD_LIST = (0, 2, 1, 4, 3, 5)           # row VEL MW PB AT BC KEY -> the sound's MOD SETUP list (setup.c mxs_list; 2026-11-21)
 
 
+ROWS = 13                               # (2.2.0) the popup's rows: LFO1-3, ENV1-2, MOD SETUP's six, FOL1 FOL2
+
+
 def section(r):
-    """a row's section: 0 the LFOs (rows 0..2), 1 the envelopes (3, 4), 2 MOD SETUP's (5..10)"""
-    return 0 if r < 3 else 1 if r < 5 else 2
+    """a row's section: 0 the LFOs (rows 0..2), 1 the envelopes (3, 4), 2 MOD SETUP's (5..10), (2.2.0) 3 the
+    followers (11, 12: csrc/matrix/routes_pop.c FOL_ROW0; unused, they sort last)"""
+    return 0 if r < 3 else 1 if r < 5 else 2 if r < 11 else 3
 
 
 def jump_model(order, lit, down):
@@ -1775,7 +1779,7 @@ def scenario_popjump(a, report, sym):
         check("popjump: the build has the lit row's word (mxp_lit)", False, "no mxp_lit: a build without the jumps")
         return
     lit = lambda: m.long(sym["mxp_lit"])                                               # noqa: E731
-    order = lambda: list(m.read(sym["mxp_order"], 11))                                 # noqa: E731
+    order = lambda: list(m.read(sym["mxp_order"], ROWS))                               # noqa: E731
     seen, arm = watch_returns(m, sym["mxp_pop"])
     dests = [MO.record(m, r_)[1] for r_ in (78, 88, 98)]
     deps = [MO.record(m, r_)[1] for r_ in (83, 93, 103)]
@@ -1797,7 +1801,7 @@ def scenario_popjump(a, report, sym):
         put_routes(m, sym, 0, [(r_, 67, 0x4400) for r_ in envs], lambda fn, *args: MO.guest(m, fn, *args))
 
     def go(place):
-        for _ in range(12):
+        for _ in range(ROWS + 1):
             if lit() == place:
                 break
             panel.tap(DOWN if lit() < place else UP)
@@ -1820,7 +1824,7 @@ def scenario_popjump(a, report, sym):
     def sweep(name, o):
         """from every place, FUNC + DOWN and FUNC + UP against the model"""
         bad = []
-        for p_ in range(11):
+        for p_ in range(ROWS):
             for key, down in ((DOWN, True), (UP, False)):
                 if go(p_) != p_:
                     bad.append((p_, "go", lit()))
@@ -1828,19 +1832,19 @@ def scenario_popjump(a, report, sym):
                 func_key(m, panel, key)
                 if lit() != jump_model(o, p_, down):
                     bad.append((p_, "DOWN" if down else "UP", lit(), jump_model(o, p_, down)))
-        check(f"popjump {name}: FUNC + DOWN / UP from each of the 11 places as the model", not bad and rig.visible() == 1,
+        check(f"popjump {name}: FUNC + DOWN / UP from each of the {ROWS} places as the model", not bad and rig.visible() == 1,
               f"wrong (place, key, got, want): {bad[:6]}")
 
     D, U = DOWN, UP
     # 1. no route: LFO1 LFO2 LFO3 | ENV1 ENV2 | VEL MW PB AT BC KEY
     layout()
-    if not opened("none", list(range(11))):
+    if not opened("none", list(range(ROWS))):
         return
     arm()                                               # the call site known: the returns from here on
     n0 = len(seen)
     got = walk((D, D, D, U, U, U))
-    check("popjump none: FUNC + DOWN LFO1 -> ENV1 -> VEL, stays at the last section; FUNC + UP -> ENV1 -> LFO1, stays",
-          got == [3, 5, 5, 3, 0, 0], f"lit {got}")
+    check("popjump none: FUNC + DOWN LFO1 -> ENV1 -> VEL -> FOL1 (the last section); FUNC + UP -> VEL -> ENV1 -> LFO1",
+          got == [3, 5, 11, 5, 3, 0], f"lit {got}")
     panel.tap(DOWN)
     one = lit()
     func_key(m, panel, UP)
@@ -1856,8 +1860,8 @@ def scenario_popjump(a, report, sym):
     func_key(m, panel, DOWN)
     a10 = lit()
     func_key(m, panel, UP)
-    check("popjump none: FUNC + UP from ENV2 -> ENV1, from PB -> VEL; FUNC + DOWN on KEY (the last row) stays, then "
-          "FUNC + UP -> VEL", (a4, a7, a10, lit()) == (3, 5, 10, 5), f"{(a4, a7, a10, lit())} (want (3, 5, 10, 5))")
+    check("popjump none: FUNC + UP from ENV2 -> ENV1, from PB -> VEL; FUNC + DOWN on KEY -> FOL1, then "
+          "FUNC + UP -> VEL", (a4, a7, a10, lit()) == (3, 5, 11, 5), f"{(a4, a7, a10, lit())} (want (3, 5, 11, 5))")
     go(3)
     panel.tap(UP)
     p_up = lit()
@@ -1871,17 +1875,17 @@ def scenario_popjump(a, report, sym):
           and funcs and all(x[3] == 0 for x in funcs),
           f"{len(arrows)} arrow items, on to stock {[x for x in arrows if x[3] != 1][:4]}; FUNC items {len(funcs)}, "
           f"taken {[x for x in funcs if x[3] != 0][:4]}")
-    sweep("none", list(range(11)))
+    sweep("none", list(range(ROWS)))
     rig.close()
     # 2. LFO2, ENV1, PB used: LFO2 | ENV1 | PB | LFO1 LFO3 | ENV2 | VEL MW AT BC KEY
-    want2 = [1, 3, 7, 0, 2, 4, 5, 6, 8, 9, 10]
+    want2 = [1, 3, 7, 0, 2, 4, 5, 6, 8, 9, 10, 11, 12]
     layout(lfos=(1,), envs=(3,), mods=(7,))
     if not opened("LFO2+ENV1+PB", want2):
         return
     got = walk((D, D, D, D, D, D))
     back = walk((U, U, U, U, U, U))
-    check("popjump LFO2+ENV1+PB: FUNC + DOWN by the runs as shown (LFO2, ENV1, PB, LFO1, ENV2, VEL, stays), FUNC + UP "
-          "back (ENV2, LFO1, PB, ENV1, LFO2, stays)", got == [1, 2, 3, 5, 6, 6] and back == [5, 3, 2, 1, 0, 0],
+    check("popjump LFO2+ENV1+PB: FUNC + DOWN by the runs as shown (LFO2, ENV1, PB, LFO1, ENV2, VEL, FOL1), FUNC + UP "
+          "back (VEL, ENV2, LFO1, PB, ENV1, LFO2)", got == [1, 2, 3, 5, 6, 11] and back == [6, 5, 3, 2, 1, 0],
           f"down {got}, up {back}")
     sweep("LFO2+ENV1+PB", want2)
     e0 = m.long(sym["mxp_erased"])
@@ -1898,30 +1902,30 @@ def scenario_popjump(a, report, sym):
     rig.close()
     # 3. LFO3 alone: LFO3 LFO1 LFO2 (one run) | ENV1 ENV2 | VEL ...
     layout(lfos=(2,))
-    if opened("LFO3", [2, 0, 1, 3, 4, 5, 6, 7, 8, 9, 10]):
+    if opened("LFO3", [2, 0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]):
         got = walk((D, D, U, U))
         check("popjump LFO3: the used LFO3 and the unused LFO1 LFO2 one section (LFO3 -> ENV1 -> VEL; ENV1, LFO3)",
               got == [3, 5, 3, 0], f"lit {got}")
         rig.close()
     # 4. VEL alone: VEL | LFO1 LFO2 LFO3 | ENV1 ENV2 | MW PB AT BC KEY
     layout(mods=(5,))
-    want4 = [5, 0, 1, 2, 3, 4, 6, 7, 8, 9, 10]
+    want4 = [5, 0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12]
     if opened("VEL", want4):
         got = walk((D, D, D, D, U, U, U, U))
-        check("popjump VEL: VEL -> LFO1 -> ENV1 -> MW, stays; ENV1, LFO1, VEL, stays", got == [1, 4, 6, 6, 4, 1, 0, 0],
+        check("popjump VEL: VEL -> LFO1 -> ENV1 -> MW -> FOL1; MW, ENV1, LFO1, VEL", got == [1, 4, 6, 11, 6, 4, 1, 0],
               f"lit {got}")
         sweep("VEL", want4)
         rig.close()
     # 5. ENV2 and KEY: ENV2 | KEY | LFO1 LFO2 LFO3 | ENV1 | VEL MW PB AT BC
     layout(envs=(4,), mods=(10,))
-    if opened("ENV2+KEY", [4, 10, 0, 1, 2, 3, 5, 6, 7, 8, 9]):
+    if opened("ENV2+KEY", [4, 10, 0, 1, 2, 3, 5, 6, 7, 8, 9, 11, 12]):
         got = walk((D, D, D, D, D, U, U, U, U, U))
-        check("popjump ENV2+KEY: ENV2 -> KEY -> LFO1 -> ENV1 -> VEL, stays; ENV1, LFO1, KEY, ENV2, stays",
-              got == [1, 2, 5, 6, 6, 5, 2, 1, 0, 0], f"lit {got}")
+        check("popjump ENV2+KEY: ENV2 -> KEY -> LFO1 -> ENV1 -> VEL -> FOL1; VEL, ENV1, LFO1, KEY, ENV2",
+              got == [1, 2, 5, 6, 11, 6, 5, 2, 1, 0], f"lit {got}")
         rig.close()
     # 6. FUNC + DOWN held (the unit's key task: repeats 24 ticks after the press, then every 8): jumps on with them
     layout()
-    if opened("held", list(range(11))):
+    if opened("held", list(range(ROWS))):
         panel.tick_clock(MO.FRAMES)
         items = panel.watch_items(sym["mxp_pop"])
         n0, s0 = len(items), len(seen)
@@ -1932,8 +1936,8 @@ def scenario_popjump(a, report, sym):
         panel.release_for(JUMP_FUNC, 20)
         reps = repeats_of(items, 14, n0)
         downs = [x for x in seen[s0:] if x[0] == 0 and x[1] == 14]
-        check("popjump held: FUNC + DOWN held: its repeats jump on (LFO1 -> ENV1 -> VEL), the last section kept, every "
-              "item taken, still up", len(reps) >= 1 and mid == 5 and lit() == 5 and downs
+        check("popjump held: FUNC + DOWN held: its repeats jump on (LFO1 -> ENV1 -> VEL -> FOL1), the last section "
+              "kept, every item taken, still up", len(reps) >= 2 and mid == 11 and lit() == 11 and downs
               and all(x[3] == 1 for x in downs) and rig.visible() == 1,
               f"repeats {len(reps)}, lit while held {mid}, after {lit()}, on to stock "
               f"{[x for x in downs if x[3] != 1][:4]}")
@@ -1956,8 +1960,8 @@ def scenario_env2jump(a, report, sym):
         return
     lit = lambda: m.long(sym["mxp_lit"])                                               # noqa: E731
     up = rig.open()
-    o = list(m.read(sym["mxp_order"], 11))
-    want = [3, 0, 1, 2, 4, 5, 6, 7, 8, 9, 10]
+    o = list(m.read(sym["mxp_order"], ROWS))
+    want = [3, 0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     check("env2jump: a plain push on ENV2's DEC opens it, ENV1 (routed there) first", up == 1 and o == want
           and m.long(sym["mxp_rid"]) == 64, f"up {up}, order {o}, rid {m.long(sym['mxp_rid'])}")
     if up != 1:
@@ -1966,19 +1970,19 @@ def scenario_env2jump(a, report, sym):
     for key in (DOWN,) * 4 + (UP,) * 4:
         func_key(m, panel, key)
         got.append(lit())
-    check("env2jump: ENV1 -> LFO1 -> ENV2 -> VEL, stays; ENV2, LFO1, ENV1, stays", got == [1, 4, 5, 5, 4, 1, 0, 0],
+    check("env2jump: ENV1 -> LFO1 -> ENV2 -> VEL -> FOL1; VEL, ENV2, LFO1, ENV1", got == [1, 4, 5, 11, 5, 4, 1, 0],
           f"lit {got}")
     bad = []
-    for p_ in range(11):
+    for p_ in range(ROWS):
         for key, down in ((DOWN, True), (UP, False)):
-            for _ in range(12):
+            for _ in range(ROWS + 1):
                 if lit() == p_:
                     break
                 panel.tap(DOWN if lit() < p_ else UP)
             func_key(m, panel, key)
             if lit() != jump_model(want, p_, down):
                 bad.append((p_, "DOWN" if down else "UP", lit(), jump_model(want, p_, down)))
-    check("env2jump: FUNC + DOWN / UP from each of the 11 places as the model", not bad and
+    check(f"env2jump: FUNC + DOWN / UP from each of the {ROWS} places as the model", not bad and
           MO.guest(m, sym["mxp_visible"]) & 0xFFFFFFFF == 1, f"wrong (place, key, got, want): {bad[:6]}")
     report["env2jump"] = {"order": o}
 

@@ -175,4 +175,6 @@ def c_header(t: dict | None = None) -> str:
              arr("load_para_juno_add", t["para_juno"]["add"])]
     from . import ovstar                         # (2026-12-26) the SYN and FILTER overviews' star (load.c load_ovs)
     lines += ovstar.c_lines(t)
+    from . import points                         # (2026-12-27) the READY page's calibration (csrc/meter/ready.c)
+    lines += points.c_lines()
     return "\n".join(lines) + "\n"

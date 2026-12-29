@@ -1,6 +1,6 @@
 {
  "note": "each step alone (ship_gate.py --only) on the farm; expect_s the measured seconds, mem_gb the measured peak of the step's processes (GB); limit_s, if not given, max(limit_min_s, limit_factor x expect_s): past it gate_parallel.py kills the step (a failed step). Read by ship_gate.py --list and gate_parallel.py only (no step's verdict).; sharc:ghost-z/-d/-h estimated from the 2026-11-20 audit runs (4.6 s a block on the farm, 1.9 GB seen); limit_s raised 2026-12-11 for wsguard, unit, dialogs, livectl-loops and mute (not measured alone): the 1.1.0 rc1 gate on the sandbox (about ten steps at once, every emulator step under the heap trap since v0.93) killed them at their old limits (wsguard and dialogs 1,800 s, unit 3,710 s, livectl-loops 5,550 s, mute 8,870 s in the rerun); wsguard now carries parts k and r (k alone 1,546 s); cuebus limit_s 9,000 (2026-12-11): since its test turns USB CUE on (the cue is cleared without it, f129b1de) it runs every link and took about 4,550 s on the sandbox in rc5's relevant steps (PASS, then killed at the old 4,275 s limit); sharc:mtune (upstream v0.96, 2026-12-11) not measured alone yet: the 1.1.0 rc8 relevant steps on the sandbox (six at once) killed it at the default's 1,800 s, still running; limit_s 9,000 until measured",
- "source": "modulation and lfowaves mem_gb measured 2026-11-18 on the farm (each step alone in its own systemd scope, the scope's MemoryPeak, page cache included, build 20f0f0f9 of claude/cpu-cuts): 13.2 and 15.6 GB; four steps sharing one 30 GB scope had both killed by the OOM killer; v0.54.2 rr gate on the farm (32 jobs at once); mnm parts and the split insert steps estimated (2026-11-16); flexplay taken as long as flex (not measured on v0.54.2); coupled steps 6.5 GB (seen 3-6 GB on the farm); v0.56.3 candidate: rammap, paravoice and flexpool estimated (not measured on the farm: rammap 600 s, the ColdFire emulator steps paravoice and flexpool 1800 s, 4.5 GB as the other emulator steps), mnm-para-a2/juno kept at the slot-chord estimate (PARA as one voice runs fewer blocks); sharc:sendfx estimated 2026-11-21 (272 runner blocks at about 4.6 s a block, not measured on the farm); jump measured 2026-11-26 on the sandbox (ship_gate --only jump alone in a docker --memory 8g container, its memory.peak; claude/mt-main 1cade895): 2.11 GB, 2,105 s (its 11 runs one after another; one alone 1.95 GB); 46 GB was recorded before, source not found; erase measured the same way 2026-11-26 (ui1200M, the alias mapped, machines collected; build fae57a98): 3.44 GB, 1,143 s; the stage-1 wsguard parts (wsguard:c .. wsguard:d, gate_stage1.py) measured 2026-11-26 on sandbox in the stage-1 gate of claude/mt-name a19e069d (--jobs 4, four steps at once): each step's seconds and its process's peak resident memory (wait4's ru_maxrss); sharc:ghost-z and sharc:ghost-d measured 2026-12-04 on the sandbox (ship_gate --only alone, each in a docker --memory 6g container, its memory.peak; v1.0.0 build 639fb8e9, both PASS): 5.80 GB each, 2,169 s and 2,250 s (the runner's own seconds); sharc:tableready measured 2026-12-04 on the sandbox (ship_gate --only sharc:tableready alone in a docker --memory 8g container, its memory.peak; v1.0.0 build 639fb8e9, tableready on ANALOG 2): 6.67 GB, passed (the v1.0.0 gate's driver capped it at 5 GB from the old 4.5 and the run was killed, rc -9); livectl split in ten steps 2026-12-04: each part's seconds from the v1.0.0 gate run of 2026-12-03 on the sandbox (the one-step livectl, its runs' log times; 16,520 s in all, container peak 2.50 GB), lp15ref not timed (lp15 763 s, the part taken as twice it); sharc:drum split in eight parts 2026-12-04 (sharc_drum_step.PARTS), each part measured 2026-12-04 on the sandbox (ship_gate --only PART alone in a docker --memory 5g container, 1 CPU, its memory.peak; v1.0.0 build 5ac87d69, all eight PASS; up to four at once beside the v1.0.0 gate): the one-step drum took 10,610 s; sharc:cuemain measured 2026-12-04 on the sandbox (the runner --steps cuemain alone in a docker container, 2 CPUs, its memory.peak; v1.0.0 build 5ac87d69, PASS): 3.1 GB, 1,504 s; cuebus the same way (emu_coupled_cue.py alone, ui800M-v014): 3.6 GB, 1,710 s; sharc:partstale measured 2026-12-08 on the sandbox (ship_gate --only partstale alone in a docker --memory 7g container, 2 CPUs, its memory.peak; build 7a4e7842 plaitsfix, PASS): 5.35 GB, 424 s; wsguard:k and wsguard:r (the kept stamp, 2026-12-10) measured 2026-12-11 on the sandbox in the stage-1 steps of claude/bootstamp-s1 (ship_gate --profile stage1 --only, --jobs 7, seven steps at once): each step's seconds and its process's peak resident memory (wait4's ru_maxrss), both PASS; sharc:flexlevel, sharc:mainmark, sharc:clipinner, flexrestart, flexlag and flexlag0 measured 2026-12-14 on the sandbox (the 1.1.0 batch's gate_parallel, build e41977ac, ship_gate --only STEP alone in a docker --cpus 1 container beside about seven others; past their old limits the containers ran on to the end: five PASS, flexlag ran to its end and failed its link 4, the lag): expect_s = the step's start to its pass record; mem_gb = the container's memory.peak in the 1.1.0 rel110 run (build f6303ca5, the same steps), rounded up; unit measured in the same run, 1 CPU (pytest -n 2): 4,863 s; sharc:slotedge (v0.99) measured 2026-12-13 on the sandbox (ship_gate --only sharc:slotedge alone in a docker --memory 8g container, 1 CPU, its memory.peak, under sharc_memmap.py's recorder; up099 build 9188911a): 3.44 GB, 4,357 s (the default 600 s estimate's 1,800 s limit killed it in gate_parallel); pararow measured 2026-12-14 on the sandbox (ship_gate --only pararow alone in a docker --memory 6g container, 2 CPUs, its memory.peak; up099 build 20589b5f): 3.42 GB, 61 s; sharc:mnm-a2, sharc:mnm-para-a2, sharc:mnm-plaits and sharc:decode+map+voice+guard measured 2026-12-14 on the sandbox (opt16-drum, each alone in a docker container, its memory.peak): 5.5 to 7.9 GB, so all four at 8.0 (the three mnm parts were at the 4.0 estimate); wsguard measured 2026-12-16 on the sandbox (sandbox_crash.sh: ship_gate --only wsguard alone in its own capped container beside five other steps, container peak 3.48 GiB; claude/preset2xno merged with main 3bfa7ac9, build fe1d66ae, PASS): 5,494 s, past its 5,400 s limit, so limit_s 7,200; loader measured 2026-12-12 on the sandbox (ship_gate --only preflight,code-fresh,rebuild,link16,loader in a docker --memory 8g container, 2 CPUs; build b30cb5d8 of claude/dsp-ondemand, PASS): its log's 9 min (8 runner runs), the container's memory.peak 2.6 GB with link16 beside it; louisr measured 2026-12-15 on the sandbox (ship_gate --only with nine other steps in one docker --memory 8g container, 2 CPUs, the build's own snapshot; build 67970ded, PASS): 145 s, the container's memory.peak 3.46 GB (link16 in the same container); preset2x measured 2026-12-17 on the sandbox (ship_gate --only preset2x alone in a docker --cpus 1 --memory 10g container beside three other steps; claude/preset2xyes d69e1af6, its YES part added, PASS): about 1,000 s, container peak 2.19 GB; remoteturn measured 2026-12-17 on the sandbox (ship_gate --only remoteturn in a docker --memory 4g container, 1 CPU, its memory.peak, beside three other steps; claude/remoteturn build 92b7abf0, PASS): 2.12 GB, 473 s (the harness alone: 1.95 GB, about 330 s); usbtmp (87 USB MODE, claude/usbtmp) measured 2026-12-17 on the sandbox (scripts/emu_usb_tmp.py alone in a docker --memory 8g container, 2 CPUs, the build's own snapshot, the gate's emulator environment; PASS): 50 s, the container's memory.peak 3.25 GB; mxedit measured 2026-12-17 on the sandbox (ship_gate --only mxedit alone in a docker --cpus 2 --memory 8g container beside the 2.0 batch; claude/mxedit dd0eb568, PASS): 26 s, container peak 2.12 GB; the loader-* and recall* steps and bootpoison, banks, drivemove, dronehold, drumamp, engine, fuzz, kbhold, link16, lmiss, mirror, newproj, paravoice, performrec, presettrack, spreadmod, tunerec, voiceled, wedit measured 2026-12-18 on the sandbox (scripts/sandbox_crash.sh, one CPU and a container each, its memory.peak, beside other sessions' runs, load 14 to 31 of 50; claude/mt120 build 1d42ad7d, every one PASS); clears, newclean, spreadmod, paralive, machines and usbtmp (build 08c741ab), pools, mxedit, louisr, dmasecs, mgsel, slotchk, lockcache, lanezero, genietype, wishes, wishitems, pararow, paravmenu, insowner, insmove, insovw and msel (build c02c75ab) measured there the same way on the same evening, load 19 to 30 of 50, every one PASS; parachord and paraunison (2.0: the lamps' machines loaded, build 08c741ab) the same way on 2026-12-18/19, load 10 to 16; lmiss with a LOAD that fails (build b785eb9c) there on 2026-12-19; the sharc:rift-* parts measured 2026-12-19 on the sandbox (the runner's part alone in a docker --cpus 1 --memory 5g container, its memory.peak, beside 3 to 7 others; claude/rift10, ten machines, every one PASS); sharc:xdly at 8.0 is an estimate (2026-12-19, the sandbox, claude/rift10): without the memory map recorder its container's memory.peak was 5.00 GB (2,630 s, PASS, test build h), with the recorder, as the gate runs it, it was killed at a cap of 5.37 GB (test build g); to be replaced by the first measured run with the recorder; sharc:scenes from its parts measured 2026-12-19 on the sandbox (claude/tabroom, audit_guard_scenes.py, one case of 40 blocks alone in a docker --cpus 1 container beside 30 others, its memory.peak): 300 to 318 s and 1.35 GB, so 902 blocks take about 6,800 s; limit twice that; expect_s of every step that ran more than 1.5x its expected time in the 1.1.1 clearing of 2026-12-16 on the sandbox (gate_parallel, 20 jobs, each step alone in a docker --cpus 1 container beside up to 19 others; main 8b33cd9e, all PASS) set to that run's seconds (its results.tsv), 2026-12-17: flexplay, mute, livectl-loops, paraunison, parachord, cuebus, dialogs, sharc:sendfx, usbnote, sharc:stress, sharc:mainmix, sharc:mnm-mb, livectl-chain, pools, longkeys, link16, mbxdsp, destpop, f2seq, link16-dead, f2stock, presettrack, samplist, boot, rectext, livesel, engine, multisel, meter, keepsamp, recorder, flexcore, mnmpages, hooks, recflow, fineswap, kbrec, unused, wishes, wishitems, functurn, playdet, aniz; their mem_gb kept (that run recorded no peaks), a new entry with the default's; sharc:boost (2026-12-23, the send reverb's BOOST): 472 runner blocks measured on the sandbox at 2,797 s (one container, 4 CPUs, beside the gate's other steps; build dffb246b); now 992 blocks (FDN8 176, LONG 264), so about 5,900 s; wsguard limit_s 10,800 (2026-12-27: the 2.1.0 clearing on the sandbox killed it at 7,200 s in part q of ten, about 1.3x its 5,494 s beside some 20 other steps, no check failed)",
+ "source": "modulation and lfowaves mem_gb measured 2026-11-18 on the farm (each step alone in its own systemd scope, the scope's MemoryPeak, page cache included, build 20f0f0f9 of claude/cpu-cuts): 13.2 and 15.6 GB; four steps sharing one 30 GB scope had both killed by the OOM killer; v0.54.2 rr gate on the farm (32 jobs at once); mnm parts and the split insert steps estimated (2026-11-16); flexplay taken as long as flex (not measured on v0.54.2); coupled steps 6.5 GB (seen 3-6 GB on the farm); v0.56.3 candidate: rammap, paravoice and flexpool estimated (not measured on the farm: rammap 600 s, the ColdFire emulator steps paravoice and flexpool 1800 s, 4.5 GB as the other emulator steps), mnm-para-a2/juno kept at the slot-chord estimate (PARA as one voice runs fewer blocks); sharc:sendfx estimated 2026-11-21 (272 runner blocks at about 4.6 s a block, not measured on the farm); jump measured 2026-11-26 on the sandbox (ship_gate --only jump alone in a docker --memory 8g container, its memory.peak; claude/mt-main 1cade895): 2.11 GB, 2,105 s (its 11 runs one after another; one alone 1.95 GB); 46 GB was recorded before, source not found; erase measured the same way 2026-11-26 (ui1200M, the alias mapped, machines collected; build fae57a98): 3.44 GB, 1,143 s; the stage-1 wsguard parts (wsguard:c .. wsguard:d, gate_stage1.py) measured 2026-11-26 on sandbox in the stage-1 gate of claude/mt-name a19e069d (--jobs 4, four steps at once): each step's seconds and its process's peak resident memory (wait4's ru_maxrss); sharc:ghost-z and sharc:ghost-d measured 2026-12-04 on the sandbox (ship_gate --only alone, each in a docker --memory 6g container, its memory.peak; v1.0.0 build 639fb8e9, both PASS): 5.80 GB each, 2,169 s and 2,250 s (the runner's own seconds); sharc:tableready measured 2026-12-04 on the sandbox (ship_gate --only sharc:tableready alone in a docker --memory 8g container, its memory.peak; v1.0.0 build 639fb8e9, tableready on ANALOG 2): 6.67 GB, passed (the v1.0.0 gate's driver capped it at 5 GB from the old 4.5 and the run was killed, rc -9); livectl split in ten steps 2026-12-04: each part's seconds from the v1.0.0 gate run of 2026-12-03 on the sandbox (the one-step livectl, its runs' log times; 16,520 s in all, container peak 2.50 GB), lp15ref not timed (lp15 763 s, the part taken as twice it); sharc:drum split in eight parts 2026-12-04 (sharc_drum_step.PARTS), each part measured 2026-12-04 on the sandbox (ship_gate --only PART alone in a docker --memory 5g container, 1 CPU, its memory.peak; v1.0.0 build 5ac87d69, all eight PASS; up to four at once beside the v1.0.0 gate): the one-step drum took 10,610 s; sharc:cuemain measured 2026-12-04 on the sandbox (the runner --steps cuemain alone in a docker container, 2 CPUs, its memory.peak; v1.0.0 build 5ac87d69, PASS): 3.1 GB, 1,504 s; cuebus the same way (emu_coupled_cue.py alone, ui800M-v014): 3.6 GB, 1,710 s; sharc:partstale measured 2026-12-08 on the sandbox (ship_gate --only partstale alone in a docker --memory 7g container, 2 CPUs, its memory.peak; build 7a4e7842 plaitsfix, PASS): 5.35 GB, 424 s; wsguard:k and wsguard:r (the kept stamp, 2026-12-10) measured 2026-12-11 on the sandbox in the stage-1 steps of claude/bootstamp-s1 (ship_gate --profile stage1 --only, --jobs 7, seven steps at once): each step's seconds and its process's peak resident memory (wait4's ru_maxrss), both PASS; sharc:flexlevel, sharc:mainmark, sharc:clipinner, flexrestart, flexlag and flexlag0 measured 2026-12-14 on the sandbox (the 1.1.0 batch's gate_parallel, build e41977ac, ship_gate --only STEP alone in a docker --cpus 1 container beside about seven others; past their old limits the containers ran on to the end: five PASS, flexlag ran to its end and failed its link 4, the lag): expect_s = the step's start to its pass record; mem_gb = the container's memory.peak in the 1.1.0 rel110 run (build f6303ca5, the same steps), rounded up; unit measured in the same run, 1 CPU (pytest -n 2): 4,863 s; sharc:slotedge (v0.99) measured 2026-12-13 on the sandbox (ship_gate --only sharc:slotedge alone in a docker --memory 8g container, 1 CPU, its memory.peak, under sharc_memmap.py's recorder; up099 build 9188911a): 3.44 GB, 4,357 s (the default 600 s estimate's 1,800 s limit killed it in gate_parallel); pararow measured 2026-12-14 on the sandbox (ship_gate --only pararow alone in a docker --memory 6g container, 2 CPUs, its memory.peak; up099 build 20589b5f): 3.42 GB, 61 s; sharc:mnm-a2, sharc:mnm-para-a2, sharc:mnm-plaits and sharc:decode+map+voice+guard measured 2026-12-14 on the sandbox (opt16-drum, each alone in a docker container, its memory.peak): 5.5 to 7.9 GB, so all four at 8.0 (the three mnm parts were at the 4.0 estimate); wsguard measured 2026-12-16 on the sandbox (sandbox_crash.sh: ship_gate --only wsguard alone in its own capped container beside five other steps, container peak 3.48 GiB; claude/preset2xno merged with main 3bfa7ac9, build fe1d66ae, PASS): 5,494 s, past its 5,400 s limit, so limit_s 7,200; loader measured 2026-12-12 on the sandbox (ship_gate --only preflight,code-fresh,rebuild,link16,loader in a docker --memory 8g container, 2 CPUs; build b30cb5d8 of claude/dsp-ondemand, PASS): its log's 9 min (8 runner runs), the container's memory.peak 2.6 GB with link16 beside it; louisr measured 2026-12-15 on the sandbox (ship_gate --only with nine other steps in one docker --memory 8g container, 2 CPUs, the build's own snapshot; build 67970ded, PASS): 145 s, the container's memory.peak 3.46 GB (link16 in the same container); preset2x measured 2026-12-17 on the sandbox (ship_gate --only preset2x alone in a docker --cpus 1 --memory 10g container beside three other steps; claude/preset2xyes d69e1af6, its YES part added, PASS): about 1,000 s, container peak 2.19 GB; remoteturn measured 2026-12-17 on the sandbox (ship_gate --only remoteturn in a docker --memory 4g container, 1 CPU, its memory.peak, beside three other steps; claude/remoteturn build 92b7abf0, PASS): 2.12 GB, 473 s (the harness alone: 1.95 GB, about 330 s); usbtmp (87 USB MODE, claude/usbtmp) measured 2026-12-17 on the sandbox (scripts/emu_usb_tmp.py alone in a docker --memory 8g container, 2 CPUs, the build's own snapshot, the gate's emulator environment; PASS): 50 s, the container's memory.peak 3.25 GB; mxedit measured 2026-12-17 on the sandbox (ship_gate --only mxedit alone in a docker --cpus 2 --memory 8g container beside the 2.0 batch; claude/mxedit dd0eb568, PASS): 26 s, container peak 2.12 GB; the loader-* and recall* steps and bootpoison, banks, drivemove, dronehold, drumamp, engine, fuzz, kbhold, link16, lmiss, mirror, newproj, paravoice, performrec, presettrack, spreadmod, tunerec, voiceled, wedit measured 2026-12-18 on the sandbox (scripts/sandbox_crash.sh, one CPU and a container each, its memory.peak, beside other sessions' runs, load 14 to 31 of 50; claude/mt120 build 1d42ad7d, every one PASS); clears, newclean, spreadmod, paralive, machines and usbtmp (build 08c741ab), pools, mxedit, louisr, dmasecs, mgsel, slotchk, lockcache, lanezero, genietype, wishes, wishitems, pararow, paravmenu, insowner, insmove, insovw and msel (build c02c75ab) measured there the same way on the same evening, load 19 to 30 of 50, every one PASS; parachord and paraunison (2.0: the lamps' machines loaded, build 08c741ab) the same way on 2026-12-18/19, load 10 to 16; lmiss with a LOAD that fails (build b785eb9c) there on 2026-12-19; the sharc:rift-* parts measured 2026-12-19 on the sandbox (the runner's part alone in a docker --cpus 1 --memory 5g container, its memory.peak, beside 3 to 7 others; claude/rift10, ten machines, every one PASS); sharc:xdly at 8.0 is an estimate (2026-12-19, the sandbox, claude/rift10): without the memory map recorder its container's memory.peak was 5.00 GB (2,630 s, PASS, test build h), with the recorder, as the gate runs it, it was killed at a cap of 5.37 GB (test build g); to be replaced by the first measured run with the recorder; sharc:scenes from its parts measured 2026-12-19 on the sandbox (claude/tabroom, audit_guard_scenes.py, one case of 40 blocks alone in a docker --cpus 1 container beside 30 others, its memory.peak): 300 to 318 s and 1.35 GB, so 902 blocks take about 6,800 s; limit twice that; expect_s of every step that ran more than 1.5x its expected time in the 1.1.1 clearing of 2026-12-16 on the sandbox (gate_parallel, 20 jobs, each step alone in a docker --cpus 1 container beside up to 19 others; main 8b33cd9e, all PASS) set to that run's seconds (its results.tsv), 2026-12-17: flexplay, mute, livectl-loops, paraunison, parachord, cuebus, dialogs, sharc:sendfx, usbnote, sharc:stress, sharc:mainmix, sharc:mnm-mb, livectl-chain, pools, longkeys, link16, mbxdsp, destpop, f2seq, link16-dead, f2stock, presettrack, samplist, boot, rectext, livesel, engine, multisel, meter, keepsamp, recorder, flexcore, mnmpages, hooks, recflow, fineswap, kbrec, unused, wishes, wishitems, functurn, playdet, aniz; their mem_gb kept (that run recorded no peaks), a new entry with the default's; sharc:boost (2026-12-23, the send reverb's BOOST): 472 runner blocks measured on the sandbox at 2,797 s (one container, 4 CPUs, beside the gate's other steps; build dffb246b); now 992 blocks (FDN8 176, LONG 264), so about 5,900 s; wsguard limit_s 10,800 (2026-12-27: the 2.1.0 clearing on the sandbox killed it at 7,200 s in part q of ten, about 1.3x its 5,494 s beside some 20 other steps, no check failed); cmp3dsp (2.2.0) estimated as ampdsp (the same runner, the stage-1 checks: one master block, 48 + 24 blocks; not measured yet)",
  "limit_min_s": 1800,
  "limit_factor": 2.5,
  "default": {
@@ -28,10 +28,22 @@
    "expect_s": 263,
    "mem_gb": 15.6
   },
+  "dejavu": {
+   "expect_s": 230,
+   "mem_gb": 2.5
+  },
+  "tmarp": {
+   "expect_s": 40,
+   "mem_gb": 2.5
+  },
   "erase": {
    "expect_s": 1143,
    "mem_gb": 3.44
-  }, "peaks": {"expect_s": 300, "mem_gb": 0.5},
+  },
+  "peaks": {
+   "expect_s": 300,
+   "mem_gb": 0.5
+  },
   "slotchk": {
    "expect_s": 48,
    "mem_gb": 3.5
@@ -161,6 +173,11 @@
    "expect_s": 60,
    "mem_gb": 2.5,
    "why": "2026-12-20 a wide machine of 40 knobs: measured on the server (1 CPU, the script alone): 31 s, peak 1.86 GiB"
+  },
+  "custpick": {
+   "expect_s": 90,
+   "mem_gb": 3.0,
+   "why": "(2.2) the CUST picker: from wide40 (the same world, more key taps), to be measured"
   },
   "riftpick": {
    "expect_s": 75,
@@ -316,6 +333,18 @@
    "expect_s": 900,
    "mem_gb": 2.5
   },
+  "ready": {
+   "expect_s": 400,
+   "mem_gb": 2.5
+  },
+  "cmp3pages": {
+   "expect_s": 150,
+   "mem_gb": 3.5
+  },
+  "cfabsent": {
+   "expect_s": 680,
+   "mem_gb": 6.0
+  },
   "preset2x": {
    "expect_s": 1000,
    "mem_gb": 2.2
@@ -434,6 +463,11 @@
    "expect_s": 902,
    "mem_gb": 6.5
   },
+  "f2onset": {
+   "expect_s": 1295,
+   "mem_gb": 3.3,
+   "why": "first run (build e94e833f, 2026-12-27) on the sandbox, docker --cpus 1, beside one other run: 1,295 s, peak 3.3 GB"
+  },
   "sharc:smp": {
    "expect_s": 979,
    "mem_gb": 4.5
@@ -476,8 +510,9 @@
    "mem_gb": 3.1
   },
   "sharc:rift-guard": {
-   "expect_s": 1228,
-   "mem_gb": 2.0
+   "expect_s": 2987,
+   "mem_gb": 2.5,
+   "why": "2.1.0 clearing (build 177b2f96, 2026-12-26/27) on the sandbox, docker --cpus 1 with about 40 jobs beside it: 2,884 / 2,987 s, peak 2.5 GiB; before: 1228 s"
   },
   "sharc:rift-fascia": {
    "expect_s": 736,
@@ -510,6 +545,18 @@
   "ampdsp": {
    "expect_s": 1500,
    "mem_gb": 6.5
+  },
+  "thru": {
+   "expect_s": 400,
+   "mem_gb": 2.5
+  },
+  "voyce": {
+   "expect_s": 1300,
+   "mem_gb": 1.0
+  },
+  "waverider": {
+   "expect_s": 400,
+   "mem_gb": 1.0
   },
   "midivdsp": {
    "expect_s": 1500,
@@ -624,39 +671,48 @@
    "mem_gb": 2.3
   },
   "loader-empty": {
-   "expect_s": 3764,
-   "mem_gb": 2.6
+   "expect_s": 7025,
+   "mem_gb": 2.6,
+   "why": "2.1.0 clearing (build 177b2f96, 2026-12-26/27) on the sandbox, docker --cpus 1 with about 40 jobs beside it: 6,918 / 7,025 s, peak 2.5 GiB; before: 3764 s"
   },
   "loader-pick": {
-   "expect_s": 978,
-   "mem_gb": 2.6
+   "expect_s": 1939,
+   "mem_gb": 2.6,
+   "why": "2.1.0 clearing (build 177b2f96, 2026-12-26/27) on the sandbox, docker --cpus 1 with about 40 jobs beside it: 1,939 s, peak 2.5 GiB; before: 978 s"
   },
   "loader-moved": {
    "expect_s": 1905,
    "mem_gb": 2.6
   },
   "loader-stale": {
-   "expect_s": 972,
-   "mem_gb": 2.6
+   "expect_s": 1972,
+   "mem_gb": 2.6,
+   "why": "2.1.0 clearing (build 177b2f96, 2026-12-26/27) on the sandbox, docker --cpus 1 with about 40 jobs beside it: 1,972 s, peak 2.5 GiB; before: 972 s"
   },
   "loader-rift": {
-   "expect_s": 4101,
+   "expect_s": 4974,
    "mem_gb": 2.6,
-   "why": "2026-12-19 SILT, JUNCTION, ORGAN and STRATA in one request, then its reference run: 4,101 s on the server (1 CPU), peak 2.24 GiB"
+   "why": "2.1.0 clearing (build 177b2f96, 2026-12-26/27) on the sandbox, docker --cpus 1 with about 40 jobs beside it: 4,898 / 4,974 s, peak 2.5 GiB; before: 2026-12-19 SILT, JUNCTION, ORGAN and STRATA in one request, then its reference run: 4,101 s on the server (1 CPU), peak 2.24 GiB"
   },
   "loader-abi": {
    "expect_s": 1905,
    "mem_gb": 2.6,
    "why": "2026-12-22 not measured yet: moved's (a pick, then its pick reference run)"
   },
-  "loader-tables": {
-   "expect_s": 1400,
+  "loader-reloc4k": {
+   "expect_s": 4135,
    "mem_gb": 2.6,
-   "why": "2026-12-19 the tables' room lent and given back, then its reference run: 17 pages side by side on the server (1 CPU each), about 1,350 s, peak 2.27 GiB"
+   "why": "2026-12-27/28 (lamp ABI 1.2) on the sandbox, docker --cpus 1, load 20-30 of 50: 4,135 s, peak 2.25 GiB (the grown library sums about 300 blocks before the LOAD of 184)"
+  },
+  "loader-tables": {
+   "expect_s": 1565,
+   "mem_gb": 2.6,
+   "why": "2.1.0 clearing (build 177b2f96, 2026-12-26/27) on the sandbox, docker --cpus 1 with about 40 jobs beside it: 1,407 / 1,565 s, peak 2.5 GiB; before: 2026-12-19 the tables' room lent and given back, then its reference run: 17 pages side by side on the server (1 CPU each), about 1,350 s, peak 2.27 GiB"
   },
   "loader-copy": {
-   "expect_s": 6142,
-   "mem_gb": 2.6
+   "expect_s": 6453,
+   "mem_gb": 2.6,
+   "why": "2.1.0 clearing (build 177b2f96, 2026-12-26/27) on the sandbox, docker --cpus 1 with about 40 jobs beside it: 6,342 / 6,453 s, peak 2.5 GiB; before: 6142 s"
   },
   "loader-switch": {
    "expect_s": 1919,
@@ -667,40 +723,48 @@
    "mem_gb": 2.6
   },
   "loader-rests": {
-   "expect_s": 3546,
-   "mem_gb": 2.6
+   "expect_s": 2679,
+   "mem_gb": 2.6,
+   "why": "2.1.0 clearing (build 177b2f96, 2026-12-26/27) on the sandbox, docker --cpus 1 with about 40 jobs beside it: 2,545..2,679 s, peak 2.5 GiB; before: 3546 s"
   },
   "loader-filtuse": {
-   "expect_s": 3759,
-   "mem_gb": 2.6
+   "expect_s": 4478,
+   "mem_gb": 2.6,
+   "why": "2.1.0 clearing (build 177b2f96, 2026-12-26/27) on the sandbox, docker --cpus 1 with about 40 jobs beside it: 4,424 / 4,478 s, peak 2.5 GiB; before: 3759 s"
   },
   "loader-hostile": {
-   "expect_s": 2536,
-   "mem_gb": 2.6
+   "expect_s": 4600,
+   "mem_gb": 2.6,
+   "why": "2.1.0 clearing (build 177b2f96, 2026-12-26/27) on the sandbox, docker --cpus 1 with about 40 jobs beside it: 4,600 s, peak 2.5 GiB; before: 2536 s"
   },
   "loader-patch": {
    "expect_s": 1834,
    "mem_gb": 2.6
   },
   "loader-badsum": {
-   "expect_s": 3603,
-   "mem_gb": 2.6
+   "expect_s": 7706,
+   "mem_gb": 2.6,
+   "why": "2.1.0 clearing (build 177b2f96, 2026-12-26/27) on the sandbox, docker --cpus 1 with about 40 jobs beside it: 7,706 s, peak 2.5 GiB; before: 3603 s"
   },
   "loader-badhdr": {
-   "expect_s": 1348,
-   "mem_gb": 2.6
+   "expect_s": 2767,
+   "mem_gb": 2.6,
+   "why": "2.1.0 clearing (build 177b2f96, 2026-12-26/27) on the sandbox, docker --cpus 1 with about 40 jobs beside it: 2,767 s, peak 2.5 GiB; before: 1348 s"
   },
   "loader-bootbad": {
-   "expect_s": 256,
-   "mem_gb": 2.6
+   "expect_s": 276,
+   "mem_gb": 2.6,
+   "why": "2.1.0 clearing (build 177b2f96, 2026-12-26/27) on the sandbox, docker --cpus 1 with about 40 jobs beside it: 276 s, peak 2.5 GiB; before: 256 s"
   },
   "loader-restart": {
-   "expect_s": 275,
-   "mem_gb": 2.6
+   "expect_s": 709,
+   "mem_gb": 2.6,
+   "why": "2.1.0 clearing (build 177b2f96, 2026-12-26/27) on the sandbox, docker --cpus 1 with about 40 jobs beside it: 709 s, peak 2.5 GiB; before: 275 s"
   },
   "loader-areas": {
-   "expect_s": 2571,
-   "mem_gb": 2.6
+   "expect_s": 4438,
+   "mem_gb": 2.6,
+   "why": "2.1.0 clearing (build 177b2f96, 2026-12-26/27) on the sandbox, docker --cpus 1 with about 40 jobs beside it: 4,428 / 4,438 s, peak 2.5 GiB; before: 2571 s"
   },
   "loader-wide": {
    "expect_s": 2162,
@@ -722,6 +786,11 @@
    "expect_s": 1800,
    "mem_gb": 6.5
   },
+  "f2atk": {
+   "expect_s": 2040,
+   "mem_gb": 2.5,
+   "why": "measured 2026-12-29 (F2ATK) on the sandbox, its own container beside some 25 other jobs: 2,039 s, peak 2.37 GiB (247 runner blocks)"
+  },
   "f2stock": {
    "expect_s": 247,
    "mem_gb": 2.5
@@ -731,12 +800,14 @@
    "mem_gb": 2.0
   },
   "f2pairs": {
-   "expect_s": 860,
-   "mem_gb": 4.5
+   "expect_s": 3208,
+   "mem_gb": 4.5,
+   "why": "2.1.0 clearing (build 177b2f96, 2026-12-27) on the sandbox, docker --cpus 1, alone, no limit: 3,208 s (08:10:06 to 09:03:34 UTC); before: 860 s"
   },
   "f2play": {
-   "expect_s": 900,
-   "mem_gb": 7.0
+   "expect_s": 2732,
+   "mem_gb": 7.0,
+   "why": "2.1.0 clearing (build 177b2f96, 2026-12-26/27) on the sandbox, docker --cpus 1, alone, no limit: 2,732 s; before: 900 s"
   },
   "sharc:link+rec+mainrec+pvmix+tdm": {
    "expect_s": 2106,
@@ -856,8 +927,9 @@
    "mem_gb": 4.0
   },
   "flexplay": {
-   "expect_s": 14072,
-   "mem_gb": 6.5
+   "expect_s": 10098,
+   "mem_gb": 6.5,
+   "why": "2.1.0 clearing (build 177b2f96, 2026-12-26/27) on the sandbox, docker --cpus 1 with about 40 jobs beside it: 9,816 / 10,098 s, peak 3.6 GiB; before: 14072 s"
   },
   "rammap": {
    "expect_s": 600,
@@ -1041,6 +1113,16 @@
    "expect_s": 60,
    "mem_gb": 2.5
   },
+  "groove": {
+   "expect_s": 90,
+   "mem_gb": 2.5,
+   "limit_s": 600
+  },
+  "follow": {
+   "expect_s": 120,
+   "mem_gb": 2.5,
+   "limit_s": 900
+  },
   "dialogs": {
    "expect_s": 3751,
    "mem_gb": 4.0,
@@ -1064,12 +1146,14 @@
    "mem_gb": 3.5
   },
   "flexlag": {
-   "expect_s": 10185,
-   "mem_gb": 3.5
+   "expect_s": 8141,
+   "mem_gb": 3.7,
+   "why": "2.1.0 clearing (build 177b2f96, 2026-12-26/27) on the sandbox, docker --cpus 1 with about 40 jobs beside it: 7,837 / 8,141 s, peak 3.7 GiB; before: 10185 s"
   },
   "flexlag0": {
-   "expect_s": 10413,
-   "mem_gb": 3.5
+   "expect_s": 8016,
+   "mem_gb": 3.6,
+   "why": "2.1.0 clearing (build 177b2f96, 2026-12-26/27) on the sandbox, docker --cpus 1 with about 40 jobs beside it: 7,889 / 8,016 s, peak 3.6 GiB; before: 10413 s"
   },
   "sharc:park": {
    "expect_s": 3571,
@@ -1127,6 +1211,24 @@
   "sharc:boost": {
    "expect_s": 5900,
    "mem_gb": 4.5
+  },
+  "stretch": {
+   "expect_s": 1900,
+   "mem_gb": 28.0,
+   "why": "2026-12-28 (claude/stretch211, ONSET) on the sandbox, its 99 cases with --jobs 12 in one docker --cpus 12 container, the heaviest first: 1,900 s, container peak 26.0 GiB; per case (the step prints each one's seconds, CPU seconds and worker peak): one core each (CPU = wall), 16,600 s in all, median 62 s, the four 16-voice HITS and ONSET cases 1,900 / 1,570 / 1,547 / 1,308 s, a worker's peak 2.7 GiB. The gate runs it with ship_gate.py's STRETCH_LANES (10): the floor, its longest case, from 10 lanes on (8: about 2,100 s, 2: 8,300 s, from these times); mem_gb 10 x 2.7 GiB. Before (2026-12-27, --jobs 2): 99 cases took about 2.3 h in the gate"
+  },
+  "isrcold": {
+   "expect_s": 127,
+   "mem_gb": 2.1
+  },
+  "loader-lamplive": {
+   "expect_s": 6972,
+   "mem_gb": 2.6,
+   "why": "2026-12-28 (issue 10) on the sandbox, docker --cpus 4, alone, build e3b1d037 (with Voyce: 52 units): 6,972 s; before Voyce (build 4a7aec94, 51 units) 4,729 s; its process seen at 1.7 GB RSS (its peak alone not measured: 2.6 as the other loader cases)"
+  },
+  "cmp3dsp": {
+   "expect_s": 1500,
+   "mem_gb": 6.5
   }
  },
  "louisr": {

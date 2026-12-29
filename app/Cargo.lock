@@ -4652,6 +4652,7 @@ dependencies = [
  "core-foundation-sys",
  "coremidi-sys",
  "midir",
+ "nusb",
  "obclient",
 ]
 

@@ -91,7 +91,7 @@ BARS_REC, SEG_REC, MODE_REC = 240, 242, 255
 # its place here in the high byte and ALGO_MARK (not OCT_TAG) in the low one; every other word (an older project's, SLICE's OCT) is the
 # first. The names are here alone (the ColdFire's come from this table)
 ALGO_REC = OCT_REC
-ALGOS = ("SMOOTH", "BEATS", "PADS")
+ALGOS = ("SMOOTH", "BEATS", "PADS", "HITS", "ONSET")     # (2.1.1: HITS and ONSET, docs/design/sampling/stretch-capicola.md section 15; new ones go last)
 ALGO_MARK = 0x5B
 
 

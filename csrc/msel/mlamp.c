@@ -41,17 +41,17 @@ typedef signed char s8;
 static const u32 F_LIST[2] = {FONT_VT, FR_VAL};
 
 /* the list stock reads (coldfire LIST_ALLOC / LIST_END / LIST_CAP / LIST_BEGIN) */
-u32 msel_list[MSEL_LIST_MAX] __attribute__((section(".data"))) = MSEL_LIST_INIT;
-u32 *msel_list_end __attribute__((section(".data"))) = msel_list + MSEL_LIST0;
+u32 msel_list[MSEL_LIST_MAX] = MSEL_LIST_INIT;
+u32 *msel_list_end = msel_list + MSEL_LIST0;
 
 /* (2026-12-18) the rows stock's name and attribute accessors read (coldfire rows_header): long, short and third name by
  * type; mgenie.c gives a wide machine's row its lamp's names */
-const char *msel_row_names[MSEL_ROWS_N][3] __attribute__((section(".data"))) = MSEL_ROW_NAMES;
-unsigned char msel_row_attrs[MSEL_ROWS_N][4] __attribute__((section(".data"))) = MSEL_ROW_ATTRS;
+const char *msel_row_names[MSEL_ROWS_N][3] = MSEL_ROW_NAMES;
+unsigned char msel_row_attrs[MSEL_ROWS_N][4] = MSEL_ROW_ATTRS;
 
 /* the last two lamps, RIFT and OTHER (the wide machines'), join when their first machine is in (mgenie.c new_lamp):
  * msel_mset.n counts the lamps shown */
-struct ml_set msel_mset __attribute__((section(".data"))) = {msel_mlamp, MSEL_MLAMPS - 2, msel_mlamp_of, MSEL_MLAMP_TOP, msel_mstar};
+struct ml_set msel_mset = {msel_mlamp, MSEL_MLAMPS - 2, msel_mlamp_of, MSEL_MLAMP_TOP, msel_mstar};
 const struct ml_set msel_fset = {msel_flamp, MSEL_FLAMPS, msel_flamp_of, MSEL_FLAMP_TOP, msel_fstar};
 const struct ml_set msel_iset = {msel_ilamp, MSEL_ILAMPS, msel_ilamp_of, MSEL_ILAMP_TOP, msel_istar};
 const struct ml_set msel_f2set = {msel_f2lamp, MSEL_F2LAMPS, msel_f2lamp_of, MSEL_F2LAMP_TOP, msel_f2star};
@@ -198,7 +198,7 @@ static void scrollbar(void *c, int first, int shown)   /* x 124..127, y 12..47: 
  * member's, a retired or a left-out one; it plays silent and is saved back as it came): a "?" after the lamps, with the
  * track's dot, on the lamps' last page when it has room (five built-in lamps: it has); never a cursor's place. (2.0
  * stage 3 item 8) a machine genie's sound saved with its lamp in shows "?NAME" there (ml_unknown, mgenie.c mg_missing) */
-const char *ml_unknown __attribute__((section(".data")));
+const char *ml_unknown;
 
 static void unknown(void *c, const s8 *rows, int n, const struct ml_set *s, int lit)
 {

@@ -72,7 +72,16 @@ STEREO_ROOM = 0x2000 if stereo_on() else 0    # 2026-12-24: stereo's C (2.0 KB) 
 XFER_ROOM = 0x3000                # 2026-12-25: USB TRANSFER's C (csrc/usbfs/usbxfer.c) and USED IN's (csrc/sampler/usedin.c: .text ends
                                   # past .rodata's place in its 2 KB window, so .rodata and .data are a window higher), from the
                                   # MD graphics' room too
-C_SPAN += STEREO_ROOM + XFER_ROOM
+READY_ROOM = 0x1000               # 2026-12-27 (2.1.1, main's go): the READY page's C (csrc/meter/ready.c; .text was 30 B from
+                                  # .rodata's place in its 2 KB window, so .rodata and .data are a window higher), 4 KB
+                                  # from the MD graphics' room too (12 KB to 8 KB, 6.8 KB used)
+C_SPAN += STEREO_ROOM + XFER_ROOM + READY_ROOM
+ROOM211 = 0x46AF8000 - (C_LOAD + C_SPAN)   # 2026-12-27 (2.1.x, the User: "move only the MD graphics"; "graphics should never
+                                  # be in fast ram"): the span ends at modulation's state (MOD_RAM) whatever the stereo switch;
+                                  # the MD graphics moved out to cold RAM (MDUI_LOAD below): 8 KB more for the 2.1.x features
+                                  # (16 KB without stereo samples). Nothing hot moves: the hot pins, .rodata's and .data's
+                                  # offsets, MOD_RAM and METER_RAM stay
+C_SPAN += ROOM211
 C_END = 0x46710000                # the platform runtime starts here
 ACTIVE_TRACK = 0x42432A6C         # byte: the UI's active track, 0..15
 KIT_POINTER = 0x800052A0          # the live kit; sound t at + 52 + 1163 t
@@ -1176,17 +1185,32 @@ def perc_c_header() -> str:
             + md_c_header())
 
 
-MDUI_LOAD = 0x46AF0000 + STEREO_ROOM + XFER_ROOM            # the Machinedrum's screen graphics (dnfw.md.ui; 6.8 KB;
-                                                # v0.41: up 64 KB, past the renderer's larger span)
-MDUI_ROOM = 0x8000 - STEREO_ROOM - XFER_ROOM
-assert C_LOAD + C_SPAN <= MDUI_LOAD and MDUI_LOAD + MDUI_ROOM <= 0x46B00000, "renderer, MD graphics, the pool's mirror"
 METER_RAM = 0x46AFF000                          # the system meter's state (csrc/meter), 256 B: its counters change
 METER_BYTES = 0x100                             # at every context switch, so they live outside every CODE chunk
-assert MDUI_LOAD + MDUI_ROOM <= METER_RAM and METER_RAM + METER_BYTES <= 0x46B00000, "MD graphics, meter, mirror"
 MOD_RAM = 0x46AF8000                            # 2026-11-11: csrc/modulation's state (the LFO cascade's
 MOD_BYTES = 0x800                               # shadow cells, written in the audio ISR; the moving controls'
 MOD_CASCADE_BYTES = 0x500                       # cells): RAM above BSS, like the meter's
-assert MDUI_LOAD + MDUI_ROOM <= MOD_RAM and MOD_RAM + MOD_BYTES <= METER_RAM, "MD graphics, modulation, meter"
+MDUI_LOAD = 0x46960000                          # the Machinedrum's screen graphics (dnfw.md.ui; 6.8 KB; data, read by md_page.c).
+MDUI_ROOM = 0x2000                              # 2026-12-27 (ROOM211): in cold RAM no one else claims or names (stockram: no stock
+                                                # write; below the emulator harnesses' 0x46980000.. and call stack 0x469e0000..;
+                                                # Overtone's registry RAM ends at 0x46920000), never beside the audio interrupt's
+                                                # data (MOD_RAM, the meter). Until then right after the C span (0x46AF0000 + the
+                                                # STEREO / XFER / READY rooms; v0.41: up 64 KB, past the renderer's larger span)
+assert 0x46920000 <= MDUI_LOAD and MDUI_LOAD + MDUI_ROOM <= 0x46980000 and MDUI_LOAD + MDUI_ROOM <= C_LOAD, "MD graphics: cold RAM"
+# 2026-12-27 (cfcold, layer A; the User: "both now"): the C link's cold half, the UI task's code and state that the audio
+# interrupt and the sequencer never run or read (cpage.COLD), a CODE chunk of its own in the cold RAM no one else claims
+# (stockram: no stock 1.12 write in 0x467B8684..0x46960000; Wishes' registry RAM is 0x4670C000..0x47800000, members
+# share RAM, one firmware runs at a time). The C span keeps the hot half; this one only grows the 4 MiB guest image.
+C_COLD_LOAD = 0x46800000
+C_COLD_ROOM = 0x80000                           # 512 KB: image + BSS (dnfw.waverider.coldfire refuses more); 231,508 B used
+                                                # on 2026-12-27 (main, the same day: 1 MiB was far more than the core needs)
+# the ColdFire lamps' module pool (kind 3, lamp ABI 1.2, docs/design/system/cf-pool.md): 512 KB right after the cold
+# half (main, 2026-12-27: about 196 KB of lamp-owned UI code measured, about 20 KB planned), written only by the lamp loader at power-on (csrc/sampler/lamps.c); declared RAM of ours (dnfw.mods.waverider.ram)
+CF_POOL = C_COLD_LOAD + C_COLD_ROOM
+CF_POOL_BYTES = 0x80000
+assert 0x467B8684 <= C_COLD_LOAD and CF_POOL + CF_POOL_BYTES <= MDUI_LOAD, "cold half + lamp pool: the free cold RAM"
+assert C_LOAD + C_SPAN <= MOD_RAM and MOD_RAM + MOD_BYTES <= METER_RAM and METER_RAM + METER_BYTES <= 0x46B00000, \
+    "renderer, modulation, meter, the pool's mirror"
 # 2026-11-11, remoteui-5: the CPU profiler's state and sample ring (csrc/devtest/prof.c), written only while
 # PROFILE runs. Above the DSP's tables (sampler.machines.TABLE_LOAD 0x47000000, up to 512 KB) and 14 MB under
 # the boot stack's top (0x48000000; the tasks run on their own stacks in BSS, docs/research/coldfire/coldfire-tasks.md)

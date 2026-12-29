@@ -93,7 +93,7 @@ def main() -> int:
              if va + len(b) <= 0x40000400 + len(stock)])
     sec3 = load(read_image(pathlib.Path(a.build))).container.find(3).unpack()
     m.apply(differences(stock, sec3))
-    for va, blob in platform.runtime(sec3):
+    for va, blob in platform.emu_runtime(sec3):
         m.write(va, blob)
     from emulib import attkit
     attkit.store_kit(m)

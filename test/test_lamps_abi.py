@@ -145,7 +145,7 @@ def lamps_c(tmp_path_factory):
         pytest.fail("no host C compiler")
     defs = cpage.page_defines()
     libs = {}
-    for tag, abi in (("base", defs["LD_ABI"]), ("minor3", "0x10003u")):
+    for tag, abi in (("base", defs["LD_ABI"]), ("minor3", "0x10003u"), ("minor1", "0x10001u")):
         out = tmp_path_factory.mktemp("lampsabi") / f"liblampsabi_{tag}.so"
         d = [f"-D{k}={v}" for k, v in {**defs, "LD_ABI": abi}.items()]
         r = subprocess.run([cc, "-shared", "-fPIC", "-O1", "-std=gnu11", "-Wall", "-Wextra", "-Werror", *d,
@@ -219,6 +219,35 @@ def test_lamps_c_abi_rule(lamps_c):
     assert m3.host_abi_fits(0x10003) and not any(m3.host_abi_fits(0x10000 + k) for k in (0, 1, 2, 4))
     assert not m3.host_abi_fits(0x20000) and not m3.host_abi_fits(0x00018)
     assert lamps_c["base"].host_ls_other() == L.LS_OTHER and lamps_c["base"].host_ls_abi() == L.LS_ABI
+
+
+def test_lamp_abi_1_2_against_2_1s_base(lamps_c):
+    """(lamp ABI 1.2, the User 2026-12-27) this base is 1.2; 2.1's (1.1) takes a 1.1 lamp and refuses a 1.2 one, this one
+    the other way round (lamps.c abi_fits; the whole lamp, LS_OTHER: never half in)"""
+    base = lamps_c["base"]
+    assert base.host_base_abi() == 0x10002 and L.abi() == (1, 2)
+    assert base.host_abi_fits(0x10002) and not base.host_abi_fits(0x10001)
+    assert lamps_c["minor1"].host_abi_fits(0x10001) and not lamps_c["minor1"].host_abi_fits(0x10002)
+
+
+def test_a_unit_of_4096_relocations_loads_on_1_2_only(records, tables, monkeypatch):
+    """(lamp ABI 1.2) TRX-SD's ABI record grown to RELOC_MAX (4,096) relocations (reloc.grown_record): its 1.2 lamp loads
+    here, one more relocation is that genie refused (W_RECORD, the rest of the lamp plays on); at 2.1's limit (1,024) the
+    same 1.2 lamp would be refused whole on 2.1's base anyway (another lamp ABI), and a 1.1 lamp of 1,025 has its genie
+    refused (W_RECORD), as 2.1 does"""
+    from dnfw.waverider import reloc as RL
+    name, rec, ar, ws = records[0]
+    assert RL.RELOC_MAX == 4096
+    big = RL.grown_record(ar, LD.UNIT_HDR, RL.RELOC_MAX)
+    assert big[6] == RL.RELOC_MAX and len(big) == LD.UNIT_HDR + big[3] + 3 * big[4] + RL.RELOC_MAX
+    assert _state(_lamp(name, big, ws, rec[1], (1, 2)), tables, (1, 2)) == (L.LS_OK, [0])
+    over = RL.grown_record(ar, LD.UNIT_HDR, RL.RELOC_MAX + 1)
+    assert _state(_lamp(name, over, ws, rec[1], (1, 2)), tables, (1, 2)) == (L.LS_PART, [L.W_RECORD])
+    assert _state(_lamp(name, big, ws, rec[1], (1, 2)), tables, (1, 1)) == (L.LS_OTHER, [])
+    monkeypatch.setattr(RL, "RELOC_MAX", 1024)
+    mid = RL.grown_record(ar, LD.UNIT_HDR, 1025)
+    assert _state(_lamp(name, mid, ws, rec[1], (1, 1)), tables, (1, 1)) == (L.LS_PART, [L.W_RECORD])
+    assert _state(_lamp(name, RL.grown_record(ar, LD.UNIT_HDR, 1024), ws, rec[1], (1, 1)), tables, (1, 1)) == (L.LS_OK, [0])
 
 
 # -- (2.1) csrc/sampler/lamps.c smp_lamp_replace: only the same id AND the same lamp ABI word (+40) ---------------------

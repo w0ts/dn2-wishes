@@ -67,7 +67,8 @@ static int parts_fit(const struct mrl_sec *s)
            && (!mrl_part_find(s, RP_TUNING, &d, &n) || (n == RP_TUNING_N && tn_ok(d)))
            && (!mrl_part_find(s, RP_PERFORM, &d, &n) || (n == RP_PERFORM_N && pf_ok(d)))
            && (!mrl_part_find(s, RP_FOLDERS, &d, &n) || (!(n % META_FOLDER_BYTES) && n <= META_FOLDERS * META_FOLDER_BYTES))
-           && (!mrl_part_find(s, RP_SAMPLES, &d, &n) || trc_list_ok(d, n));
+           && (!mrl_part_find(s, RP_SAMPLES, &d, &n) || trc_list_ok(d, n))
+           && (!mrl_part_find(s, RP_CMP3, &d, &n) || n == RP_CMP3_N);
 }
 
 /* section 1's records by their hash, each with its place in the trailer -> 1, 0: not whole */
@@ -342,8 +343,12 @@ static void apply(void)
     /* 0: what is live stays (an image without our data), 1: the trailer's, 2: a project that had nothing of ours */
     int how = trc_result == TR_WHOLE ? 1 : trc_result == TR_EMPTY ? 2 : 0;
     u32 n, nf;
-    const u8 *a = part(RP_INSERTS, &n), *b = part(RP_SEND2, &n), *folders;
+    extern void cmp3_recall(int how, const u8 *f);  /* (2.2.0) csrc/cmp3/cmp3.c */
+    const u8 *a, *b = part(RP_CMP3, &n), *folders;
 
+    cmp3_recall(how == 1 && !b ? 0 : how, b);   /* (before ins_st_recall: its record 128 keeps CMP3's too) */
+    a = part(RP_INSERTS, &n);
+    b = part(RP_SEND2, &n);
     ins_st_recall(how, a, b, ring_at);
     b = part(RP_TUNING, &n);
     tn_recall(how == 1 && !b ? 0 : how, b);

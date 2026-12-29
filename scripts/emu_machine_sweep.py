@@ -65,7 +65,7 @@ class Run:
         if len(image) > len(stock):
             sys.path.insert(0, str(HERE.parent / "src"))
             from dnfw.mods import platform       # noqa: PLC0415
-            for va, blob in platform.runtime(image):
+            for va, blob in platform.emu_runtime(image):
                 self.m.write(va, blob)
             from emulib import attkit
             attkit.store_kit(self.m)  # (2026-11-21) a converted kit stored back: converted once

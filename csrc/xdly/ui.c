@@ -39,10 +39,11 @@ typedef unsigned short u16;
 
 static const u16 dlt_ids[N_NAMES] = {113, 115, 116, 117, 118};
 static const char *const dlt_long[N_NAMES] = {"Time 1", "Time 2", "Feedback", "Modulation", "Tone"};
-static const char *dlt_stock_long[N_NAMES] __attribute__((section(".data")));
-int dlt_state __attribute__((section(".data"))) = -1;   /* -1 not yet run, 0 stock, 1 XDLY */
-u32 dlt_placed __attribute__((section(".data"))) = 0;   /* times G was written */
-int dlt_seen __attribute__((section(".data"))) = -1;    /* TYPE as the page last drew it, -1 not yet */
+static const char *dlt_stock_long[N_NAMES];
+/* (2.2.0, POOL22) this file is wish-fx's ColdFire module (dnfw.waverider.cfparts); its state stays resident: state.c */
+extern int dlt_state;   /* -1 not yet run, 0 stock, 1 XDLY */
+extern u32 dlt_placed;  /* times G was written */
+extern int dlt_seen;    /* TYPE as the page last drew it, -1 not yet */
 
 static void dlt_put(char *buf, const char *s)
 {

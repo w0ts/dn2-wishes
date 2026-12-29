@@ -29,6 +29,7 @@ a worktree of its own, or with `CARGO_TARGET_DIR` outside the repository.
 `packaging/macos.sh` and `packaging\windows.ps1` make the release files; the version is the repository's `VERSION`.
 `crates/dn2app/package.sh --install` and `crates/dn2plug/package.sh --install` put them on this Mac.
 The workflow `wishes-app` builds both on GitHub from 2.0.0 on, when a release is made, and attaches them to it: macOS (Apple silicon)
-signed and notarized, Windows (x64) unsigned.
+signed and notarized, Windows (x64) signed once the User has added a code-signing identity (`packaging\sign-windows.ps1`;
+until then unsigned).
 
 Licence: AGPL-3.0-or-later, as the rest of this repository. Credits: `THIRD-PARTY.md`, "The Wishes app and plugin".

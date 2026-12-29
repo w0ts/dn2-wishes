@@ -204,7 +204,7 @@ static u32 page_off(u32 b) { return b ? BPAGE_OFF(b) : 0u; }
 #define SLOFF(k) ((G_BANK(k) ? BPAGE_OFF(G_BANK(k)) + BANK_SLICES : SLICE_AREA) + SLICE_TB * G_SLOT(k))
 _Static_assert(BANK_SLICES + SLAREA_BYTES <= BANK_PAGE && BANK_META + 0x2000u <= BANK_SLICES, "a bank's page");
 /* banks B..D in use: not while an old recording lies where their pages go (smp_bank_blocked) */
-int smp_bank_blocked __attribute__((section(".data"))) = 0;
+int smp_bank_blocked = 0;
 extern int smp_dir_ok;
 int smp_bank_live(int b)
 {
@@ -233,37 +233,37 @@ static u8 *ram_of(u32 off)
     return 0;
 }
 
-static u8 rq[RQ_MAX] __attribute__((section(".data")));
+static u8 rq[RQ_MAX];
 /* v0.40: the longest reply, LIST's four entries, is 132 bytes (4 + 4 + 4 x 31): rp was 96 and
  * LIST ran on into rq (read before, so harmless, but never meant). Packed, 132 fits TX_MAX */
-static u8 rp[RP_MAX] __attribute__((section(".data")));   /* 2026-11-11: 160, the test channel's (devtest.c); RP_MAX above */
-static u8 tx[TX_MAX] __attribute__((section(".data")));
+static u8 rp[RP_MAX];   /* 2026-11-11: 160, the test channel's (devtest.c); RP_MAX above */
+static u8 tx[TX_MAX];
 #ifdef WR_SEC_LINK_HDR                                  /* stock's block read fills it by DMA: outside the C chunk (pages.py DMA_SEC, 2026-12-12); one sector */
 static u32 *const hdr = (u32 *)WR_SEC_LINK_HDR;
 #else
-static u32 hdr[128] __attribute__((section(".data"), aligned(16)));   /* one sector */
+static u32 hdr[128] __attribute__((aligned(16)));   /* one sector */
 #endif
-int smp_booted __attribute__((section(".data"))) = 0;
-u32 smp_cmds __attribute__((section(".data"))) = 0;                /* commands sent */
-u32 smp_hi __attribute__((section(".data"))) = 0;                  /* the image's bytes (0: none) */
-u32 smp_walk __attribute__((section(".data"))) = 0;                /* bytes loaded into the DSP */
-int smp_dir_ok __attribute__((section(".data"))) = 0;            /* DIR holds a whole directory */
+int smp_booted = 0;
+u32 smp_cmds = 0;                /* commands sent */
+u32 smp_hi = 0;                  /* the image's bytes (0: none) */
+u32 smp_walk = 0;                /* bytes loaded into the DSP */
+int smp_dir_ok = 0;            /* DIR holds a whole directory */
 #define dir_ok smp_dir_ok
 /* v0.22: the DSP's RAM check this power-on (dnfw.sampler.machines.CMD_PROBE): until it has
  * passed, nothing loads past RAM_PROVEN (what ran on the instrument before v0.22) */
 /* 2026-11-19: the check is sent only once the DSP's status checks out (our DSP program runs: on the unit
  * it came up ~1,500 periods after the ColdFire's first, and the one probe sent at period 92 was lost),
  * and sent again, a new sequence, while the DSP has not taken it */
-int smp_ram __attribute__((section(".data"))) = 0;               /* 0 not yet, 1 passed, 2 failed, 3 no answer */
-static u32 ram_top __attribute__((section(".data"))) = RAM_PROVEN;
+int smp_ram = 0;               /* 0 not yet, 1 passed, 2 failed, 3 no answer */
+static u32 ram_top = RAM_PROVEN;
 #define RAM_SEQS 8u                                              /* the probes sent lately: any may be the one taken */
-static u32 ram_seqs[RAM_SEQS] __attribute__((section(".data"))) = {0};
-static u32 ram_sent_n __attribute__((section(".data"))) = 0;     /* probes sent this power-on */
-static u32 ram_boot __attribute__((section(".data"))) = 0;       /* periods at smp_boot's start */
-static u32 ram_first __attribute__((section(".data"))) = 0;      /* periods at the first probe sent */
-static u32 ram_last __attribute__((section(".data"))) = 0;       /* periods at the last probe sent */
-u32 smp_ram_at __attribute__((section(".data"))) = 0;            /* periods at the verdict (for the checks) */
-static int rec_keep __attribute__((section(".data"))) = 0;        /* a send merges DIR's recordings (v0.22) */
+static u32 ram_seqs[RAM_SEQS] = {0};
+static u32 ram_sent_n = 0;     /* probes sent this power-on */
+static u32 ram_boot = 0;       /* periods at smp_boot's start */
+static u32 ram_first = 0;      /* periods at the first probe sent */
+static u32 ram_last = 0;       /* periods at the last probe sent */
+u32 smp_ram_at = 0;            /* periods at the verdict (for the checks) */
+static int rec_keep = 0;        /* a send merges DIR's recordings (v0.22) */
 
 static u32 checksum(const u8 *p, u32 n)
 {
@@ -292,11 +292,11 @@ void put_le32(u8 *p, u32 v)
 #define CMD_WORDS 6u
 #endif
 #define CMD_REPEAT 8u
-static volatile u32 cmdq[CMDQ][6] __attribute__((section(".data")));
-static volatile u32 cmd_head __attribute__((section(".data"))) = 0;   /* written by the UI */
-static volatile u32 cmd_tail __attribute__((section(".data"))) = 0;   /* by the audio ISR */
-static volatile u32 cmd_left __attribute__((section(".data"))) = 0;
-static u32 cmd_seq __attribute__((section(".data"))) = 0;
+static volatile u32 cmdq[CMDQ][6];
+static volatile u32 cmd_head = 0;   /* written by the UI */
+static volatile u32 cmd_tail = 0;   /* by the audio ISR */
+static volatile u32 cmd_left = 0;
+static u32 cmd_seq = 0;
 
 /* the DSP's next command (dnfw.sampler.program.recorder); -> its sequence number, which
  * the DSP acts on once. A full queue drops the oldest. */
@@ -363,32 +363,32 @@ int smp_status(u16 *out)
 
 /* -- what is being sent to the DSP: a job of pool words, from a stage ------------------------ */
 
-static const u8 *volatile job_data __attribute__((section(".data"))) = 0;
-static volatile u32 job_base __attribute__((section(".data"))) = 0;   /* its first word's offset */
-static volatile u32 job_n __attribute__((section(".data"))) = 0;      /* its words */
-static volatile u32 job_fast_next __attribute__((section(".data"))) = 0;
-static volatile int fast_on __attribute__((section(".data"))) = 1;   /* the TDM link: 0 once a load gave up */
-static volatile u32 rx_seq __attribute__((section(".data"))) = 0;
-u32 smp_tdm_sent __attribute__((section(".data"))) = 0;
-u32 smp_tdm_heard __attribute__((section(".data"))) = 0;
+static const u8 *volatile job_data = 0;
+static volatile u32 job_base = 0;   /* its first word's offset */
+static volatile u32 job_n = 0;      /* its words */
+static volatile u32 job_fast_next = 0;
+static volatile int fast_on = 1;   /* the TDM link: 0 once a load gave up */
+static volatile u32 rx_seq = 0;
+u32 smp_tdm_sent = 0;
+u32 smp_tdm_heard = 0;
 
 /* from the audio ISR (hooks.S, smp_tdm_hook), every period, after stock has filled its
  * half H of the transmit window: our packet into slots 8..15; and the DSP's, if any, out
  * of slots 14..15 of the receive window */
-static volatile u8 *rx_dest __attribute__((section(".data"))) = 0; /* where SEND's words go */
-static volatile u32 rx_base __attribute__((section(".data"))) = 0;   /* their first word's offset */
-static volatile u32 rx_n __attribute__((section(".data"))) = 0;
-static volatile u32 rx_have[CHUNK_WORDS / TX_WORDS / 32 + 1] __attribute__((section(".data")));
+static volatile u8 *rx_dest = 0; /* where SEND's words go */
+static volatile u32 rx_base = 0;   /* their first word's offset */
+static volatile u32 rx_n = 0;
+static volatile u32 rx_have[CHUNK_WORDS / TX_WORDS / 32 + 1];
 
-volatile u32 smp_periods __attribute__((section(".data"))) = 0;   /* smp_tdm's calls */
+volatile u32 smp_periods = 0;   /* smp_tdm's calls */
 #define periods smp_periods
 /* v0.25: each track's play position as the DSP last sent it (POS_NONE: none; else its
  * fraction of the sample x POS_ONE), and when (periods) */
-volatile u16 smp_pos[16] __attribute__((section(".data"))) = {0};
-volatile u32 smp_pos_at __attribute__((section(".data"))) = 0;
+volatile u16 smp_pos[16] = {0};
+volatile u32 smp_pos_at = 0;
 /* v0.40: when each voice's note began (periods): its position appeared, or jumped (a new
  * note on the same voice), as the DSP's packets show it */
-volatile u32 smp_pos_born[16] __attribute__((section(".data"))) = {0};
+volatile u32 smp_pos_born[16] = {0};
 #define POS_JUMP (POS_ONE / 8u)                 /* more than any packet's advance: a new note */
 
 void smp_pos_in(const volatile u16 *p)          /* the 16 voices' positions of a DSP packet */
@@ -404,7 +404,7 @@ void smp_pos_in(const volatile u16 *p)          /* the 16 voices' positions of a
 /* v0.30: when the DSP's frame guard last left each slot silent (periods, 0 never): the
  * PERC and Monomachine pages show CPU, in place of the tempo, while any is recent (a user: VO-6 went silent after a
  * second -- this tells a DSP-time skip from anything else) */
-volatile u32 smp_skip_at[16] __attribute__((section(".data"))) = {0};
+volatile u32 smp_skip_at[16] = {0};
 
 int smp_skipped(int t)                          /* skipped within the last half second */
 {
@@ -415,20 +415,20 @@ int smp_skipped(int t)                          /* skipped within the last half 
 
 /* v0.32: the DSP's load, the peak of the last half second, from the idle packets (unit 18,
  * permille; dnfw.perc.guard.meter); -1 while none came in the last second */
-volatile u32 smp_load_peak __attribute__((section(".data"))) = 0;
-volatile u32 smp_load_at __attribute__((section(".data"))) = 0;
-volatile u32 smp_load_seen __attribute__((section(".data"))) = 0;
+volatile u32 smp_load_peak = 0;
+volatile u32 smp_load_at = 0;
+volatile u32 smp_load_seen = 0;
 
 /* v0.34: the DSP's output guard's record (dnfw.perc.guard BLOWN_*; docs/research/coldfire/timing-model.md):
  * from the idle packets' units 19..22. A voice that went non-finite was wiped; this says
  * which, its machine, and where its memory first held a non-finite word, so the unit itself
  * can say what poisons a voice (the owner's O13: P-I machines dead on the same voices) */
-volatile u32 smp_blown_count __attribute__((section(".data"))) = 0;   /* the DSP's count (16-bit) */
-volatile u32 smp_blown_info __attribute__((section(".data"))) = 0;    /* slot | type << 8 */
-volatile u32 smp_blown_where __attribute__((section(".data"))) = 0xFFFF;
-volatile u32 smp_blown_mask __attribute__((section(".data"))) = 0;    /* slots, cumulative this power-on */
-volatile u32 smp_blown_at __attribute__((section(".data"))) = 0;      /* periods | 1 when the count last moved */
-static u32 scan_seq __attribute__((section(".data"))) = 0;           /* the last SCAN's sequence (SysEx 25) */
+volatile u32 smp_blown_count = 0;   /* the DSP's count (16-bit) */
+volatile u32 smp_blown_info = 0;    /* slot | type << 8 */
+volatile u32 smp_blown_where = 0xFFFF;
+volatile u32 smp_blown_mask = 0;    /* slots, cumulative this power-on */
+volatile u32 smp_blown_at = 0;      /* periods | 1 when the count last moved */
+static u32 scan_seq = 0;           /* the last SCAN's sequence (SysEx 25) */
 
 int smp_blown_recent(void)                      /* the last two seconds */
 {
@@ -444,19 +444,19 @@ int smp_dsp_load(void)
 
 /* 2026-11-10: the DSP's count of insert blocks passed through for time (unit 23, guard INS_SKIPS),
  * and when it last moved (periods | 1, 0 never) */
-volatile u32 smp_ins_skips __attribute__((section(".data"))) = 0;
-volatile u32 smp_ins_skip_at __attribute__((section(".data"))) = 0;
+volatile u32 smp_ins_skips = 0;
+volatile u32 smp_ins_skip_at = 0;
 /* 2026-11-12 (round 13): units 42..57, the insert blocks left out per type (guard.INS_TSKIP: types 0..13, then the
  * inserts' gate's two counts), low 16 bits, cumulative; DIAG (cmd 24) sends them after its words */
-volatile u16 smp_ins_tskip[16] __attribute__((section(".data"))) = {0};
+volatile u16 smp_ins_tskip[16] = {0};
 /* units 58..61, each insert pass's least room before its deadline since the last packet (the A2 filters, pre, post,
  * bus: room = unit x 16 - 2^19 cycles; 0xFFFF none seen), unit 62 the guard's TAIL / 16 (DIAG sends them too) */
-volatile u16 smp_ins_room[4] __attribute__((section(".data"))) = {0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF};
-volatile u16 smp_ins_tail __attribute__((section(".data"))) = 0;
+volatile u16 smp_ins_room[4] = {0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF};
+volatile u16 smp_ins_tail = 0;
 /* 2026-11-13 (the VOICE BUDGET, csrc/load): the same rooms as the LAST idle packet gave them (not held to the least),
  * and when (periods | 1; 0 never): the budget's measure of what the DSP can still take */
-volatile u16 smp_room_now[4] __attribute__((section(".data"))) = {0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF};
-volatile u32 smp_room_at __attribute__((section(".data"))) = 0;
+volatile u16 smp_room_now[4] = {0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF};
+volatile u32 smp_room_at = 0;
 
 int smp_skipped_any(void)                       /* any voice, or an insert block, within the last half second */
 {
@@ -473,17 +473,17 @@ int smp_skipped_any(void)                       /* any voice, or an insert block
  * 2,880), a held note 16,000..28,000, just after its release 2,300..3,300). So the frame's "slots
  * sounding" (word 23) counts the slots over TLM_SOUNDING, not the slots with a cost. */
 #define TLM_SOUNDING (8000u / 16u)
-volatile u16 smp_tlm_cost[16] __attribute__((section(".data"))) = {0};
+volatile u16 smp_tlm_cost[16] = {0};
 /* 2026-11-26 (link-wd): the DSP's frame guard record from its link packets (LK_MAGIC, every 64th idle packet, on the
  * TDM link: it arrives with the SPI link dead): DROPS, DROP_MASK, SAME, SPI_PAGE, SPI_NEW, SPI_RUN, SPI_RUN_MAX, the
  * last frame counter, blocks with no new frame now and the most, STALE, FADES, FADE_MASK, IN_MASK (dnfw.perc.fresh,
  * each held at 0xFFFF);
  * smp_lk_at the period of the last one (| 1), smp_lk_n how many came. Nothing in the firmware reads them. */
-volatile u16 smp_lk[LK_UNITS] __attribute__((section(".data"))) = {0};
-volatile u32 smp_lk_at __attribute__((section(".data"))) = 0;
-volatile u32 smp_lk_n __attribute__((section(".data"))) = 0;
-volatile u16 smp_tlm_nfil __attribute__((section(".data"))) = 0;
-volatile u16 smp_tlm_ndry __attribute__((section(".data"))) = 0;
+volatile u16 smp_lk[LK_UNITS] = {0};
+volatile u32 smp_lk_at = 0;
+volatile u32 smp_lk_n = 0;
+volatile u16 smp_tlm_nfil = 0;
+volatile u16 smp_tlm_ndry = 0;
 
 /* track T's playhead as a fraction x POS_ONE, or -1: none (nothing playing, or no news from
  * the DSP for a while) */
@@ -522,22 +522,22 @@ int smp_playhead(int t)
  * the next packets, ahead of any job, empty the DSP's 128 directory entries, so from the
  * moment the OS starts on another project no sample track plays the old pool's samples.
  * Not checked (pools.c's K_BLANK, checked, follows); the job in flight is sent again. */
-volatile u32 smp_blank_req __attribute__((section(".data"))) = 0;
-static u32 blank_seen __attribute__((section(".data"))) = 0;
-static u32 blank_left __attribute__((section(".data"))) = 0;
+volatile u32 smp_blank_req = 0;
+static u32 blank_seen = 0;
+static u32 blank_left = 0;
 #define ENTRY_WORDS (4u * POOL_SLOTS)
 #define BLANK_PACKETS ((ENTRY_WORDS + RX_WORDS - 1u) / RX_WORDS)
-u32 smp_blank_sent __attribute__((section(".data"))) = 0;
+u32 smp_blank_sent = 0;
 
 /* v0.41 (rectrig.c): a REC trig's command, and a QREC take's at its boundary, each sent as a
  * queued one is (CMD_REPEAT packets), ahead of the queue but never in the middle of a queued
  * command's repeats (the DSP would take that one again after: a STOP would end the take) */
 extern volatile u32 rt_w[6], rt_gen, q_w[6], q_fire;
-static u32 rt_seen __attribute__((section(".data"))) = 0;
-static u32 q_seen __attribute__((section(".data"))) = 0;
-static u32 rt_left __attribute__((section(".data"))) = 0;
-static u32 rt_cw[CMD_WORDS] __attribute__((section(".data")));
-u32 smp_rt_sent __attribute__((section(".data"))) = 0;     /* (for the checks) */
+static u32 rt_seen = 0;
+static u32 q_seen = 0;
+static u32 rt_left = 0;
+static u32 rt_cw[CMD_WORDS];
+u32 smp_rt_sent = 0;     /* (for the checks) */
 
 static int rt_take(volatile u32 *w, volatile u32 *gen, u32 *seen)
 {
@@ -553,15 +553,15 @@ static int rt_take(volatile u32 *w, volatile u32 *gen, u32 *seen)
     return 1;
 }
 
-u32 smp_rx_sh __attribute__((section(".data"))) = 0;
-u32 f2_sent __attribute__((section(".data"))) = 0;      /* 2026-11-22: FILTER 2's packets sent (the checks; 2026-11-26:
+u32 smp_rx_sh = 0;
+u32 f2_sent = 0;      /* 2026-11-22: FILTER 2's packets sent (the checks; 2026-11-26:
                                                          * two a change, the slots and the header) */
-u32 as_sent __attribute__((section(".data"))) = 0;     /* 2026-11-20: AMP ON/OFF's mask the DSP was last sent (the checks) */   /* the receive slots' justification (scope.c) */
+u32 as_sent = 0;     /* 2026-11-20: AMP ON/OFF's mask the DSP was last sent (the checks) */   /* the receive slots' justification (scope.c) */
 
 /* the second page's words: a directory page job (loads, the power-on page) wrote over them, send again after it;
  * and whether the DSP holds non-default ones (smp_tdm) */
-static u32 fxp_pending __attribute__((section(".data"))) = 0;
-static int fxp_sent_active __attribute__((section(".data"))) = 0;
+static u32 fxp_pending = 0;
+static int fxp_sent_active = 0;
 
 /* (2.0 load on use, smp_tdm) the inserts' packet is due: taken here (*W, *OFF); CAN a request page waits and no other kind
  * does -> 2 the page goes in its place, the packet being only a refresh (neither change word moved; one of them moves by 1
@@ -578,6 +578,40 @@ __attribute__((noinline)) int lou_ride(const u32 **w, u32 *off, int can)
 
 /* csrc/stocklink (skl_tx_after): a packet sent writes every unit 0..255, all of slots 8..15 in all 32 frames */
 _Static_assert(4u + 2u * RX_WORDS == 252u, "stocklink: a sent packet fills TDM slots 8..15 of every frame");
+
+/* (smp_tdm, the monitor's kind; 2.2.0) the READY page's words due after every other kind: the debug monitor's two
+ * request words (csrc/devtest/monitor.c mbx_take) when it has a new request; else CMP3's change word and 22 words
+ * (csrc/cmp3/cmp3.c cmp3_w) when the change word moved since they were sent, or 3000 periods (2 s) after (the heal: K_READY
+ * zeroes the page at a boot; without CMP3's module the word stays 0 and nothing goes). -> the words (*SRC, at the
+ * word offset *OFF), 0 none. Cold, outside smp_tdm's pin */
+static __attribute__((noinline, cold)) u32 page_take(const u32 **src, u32 *off)
+{
+    extern int mbx_take(u32 *w);
+    extern u32 cmp3_w[];
+    static u32 mbx_w[2], c3_sent = 0, c3_at = 0;
+    if (mbx_take(mbx_w)) {
+        *src = mbx_w;
+        *off = MBX_POOL_OFF / 4u;
+        return 2u;
+    }
+    if (!cmp3_w[0] || (cmp3_w[0] == c3_sent && smp_periods - c3_at < 3000u))
+        return 0u;
+    c3_sent = cmp3_w[0];
+    c3_at = smp_periods;
+    *src = cmp3_w;
+    *off = CMP3_POOL_OFF / 4u;
+    return 1u + CMP3_PAR_WORDS;
+}
+
+/* 2026-11-26 (link-wd): the DSP's frame guard record, kept as sent (dnfw.sampler.machines LK_*: read by the host,
+ * scripts/link_capture). (2026-12-27) out of smp_tdm, cold: the hot text's room went to FILTER 2's urgent packet */
+static __attribute__((noinline, cold)) void lk_in(const u16 *u)
+{
+    for (u32 k = 0; k < LK_UNITS; k++)
+        smp_lk[k] = u[k];
+    smp_lk_at = periods | 1u;
+    smp_lk_n++;
+}
 
 void smp_tdm(u32 h)
 {
@@ -614,9 +648,9 @@ void smp_tdm(u32 h)
     extern u32 fxp_gen;
     extern void fxp_words(u32 *w);
     extern int fxp_active(void);
-    static u32 fxp_seen_gen __attribute__((section(".data"))) = 0;
-    static u32 fxp_left __attribute__((section(".data"))) = 0;
-    static u32 fxp_w[FXP_WORDS] __attribute__((section(".data")));
+    static u32 fxp_seen_gen = 0;
+    static u32 fxp_left = 0;
+    static u32 fxp_w[FXP_WORDS];
     int job_running = job_data && job_fast_next < job_n;
     if (!is_cmd && !ins_left && !fxp_left && (fxp_gen != fxp_seen_gen || (fxp_pending && !job_running))) {
         fxp_seen_gen = fxp_gen;
@@ -630,10 +664,10 @@ void smp_tdm(u32 h)
     }
     extern u32 ins_tpg_gen, ins_tpg_w[TPG_WORDS];   /* (2026-11-20) TAPE's PGAIN, its own change word (csrc/inserts) */
     extern int smp_tables;
-    static u32 tpg_seen __attribute__((section(".data"))) = 0;
-    static u32 tpg_left __attribute__((section(".data"))) = 0;
-    static int tpg_after_ready __attribute__((section(".data"))) = 0;
-    static u32 tpg_w[TPG_WORDS] __attribute__((section(".data")));
+    static u32 tpg_seen = 0;
+    static u32 tpg_left = 0;
+    static int tpg_after_ready = 0;
+    static u32 tpg_w[TPG_WORDS];
     if (!is_cmd && !ins_left && !fxp_left && !tpg_left && smp_tables == 2 && (ins_tpg_gen != tpg_seen || !tpg_after_ready)) {
         tpg_seen = ins_tpg_gen;
         tpg_after_ready = 1;
@@ -646,10 +680,10 @@ void smp_tdm(u32 h)
      * READY page (smp_tables 2, which zeroes it), at each change, INS_REPEAT times; and again every 2 s while asked
      * (a lost packet heals) */
     extern volatile u32 mix_want;
-    static u32 lvw_sent __attribute__((section(".data"))) = 0;
-    static u32 lvw_left __attribute__((section(".data"))) = 0;
-    static u32 lvw_at __attribute__((section(".data"))) = 0;
-    static u32 lvw_w __attribute__((section(".data"))) = 0;
+    static u32 lvw_sent = 0;
+    static u32 lvw_left = 0;
+    static u32 lvw_at = 0;
+    static u32 lvw_w = 0;
     if (!is_cmd && !ins_left && !fxp_left && !tpg_left && !lvw_left && smp_tables == 2) {
         u32 want = mix_want ? 1u : 0u;
         if (want != lvw_sent || (want && periods - lvw_at >= 3000u)) {
@@ -663,10 +697,10 @@ void smp_tdm(u32 h)
      * AS_POOL_OFF, the READY page's word after LV_WANT's (ampsw.asm reads it every block). After the READY page
      * (smp_tables 2, which zeroes it), at each change, INS_REPEAT times; and every 2 s while a bit is set */
     extern u32 as_mask;
-    static u32 asw_left __attribute__((section(".data"))) = 0;
-    static u32 asw_at __attribute__((section(".data"))) = 0;
-    static u32 asw_w __attribute__((section(".data"))) = 0;
-    static int asw_ready __attribute__((section(".data"))) = 0;
+    static u32 asw_left = 0;
+    static u32 asw_at = 0;
+    static u32 asw_w = 0;
+    static int asw_ready = 0;
     if (!is_cmd && !ins_left && !fxp_left && !tpg_left && !lvw_left && !asw_left && smp_tables == 2) {
         u32 m = as_mask & 0xFFFFu;
         if (!asw_ready || m != as_sent || (m && periods - asw_at >= 3000u)) {
@@ -684,37 +718,44 @@ void smp_tdm(u32 h)
      * at F2_SLOTS_OFF (the pool's area after PARA's rows, not zeroed at boot) first, then the header's F2_HDR_WORDS
      * (MAGIC | counter, ON | PAR) at F2_POOL_OFF (the READY page's words after AMP ON/OFF's): a header never reaches the
      * DSP ahead of its slots */
+    /* (2026-12-27, csrc/filter2/f2.c f2_urgent: a new note's voice) urgent: taken whatever else waits and without the
+     * 2-period wait; then sent before the FX page's, TAPE's, the levels' and the ASSIGN's packets (f2_hot) */
     extern int f2_take(u32 *w, u32 *seen);
-    static u32 f2_seen __attribute__((section(".data"))) = 0;
-    static u32 f2_left __attribute__((section(".data"))) = 0;
-    static u32 f2_at __attribute__((section(".data"))) = 0;
-    static u32 f2_heal __attribute__((section(".data"))) = 0;
-    static u32 f2_w[F2_WORDS] __attribute__((section(".data")));
-    if (!is_cmd && !ins_left && !fxp_left && !tpg_left && !lvw_left && !asw_left && !f2_left && smp_tables == 2
-        && periods - f2_at >= (job_running ? 4u : 2u)) {
+    extern u32 f2_urgent;
+    static u32 f2_hot = 0;
+    static u32 f2_seen = 0;
+    static u32 f2_left = 0;
+    static u32 f2_at = 0;
+    static u32 f2_heal = 0;
+    static u32 f2_w[F2_WORDS];
+    if (!is_cmd && !ins_left && !f2_left && smp_tables == 2 && (f2_urgent || (!fxp_left && !tpg_left && !lvw_left
+        && !asw_left && periods - f2_at >= (job_running ? 4u : 2u)))) {
         if (f2_w[1] && periods - f2_heal >= 3000u)
             f2_seen--;                          /* (the heal: the same words again) */
         if (f2_take(f2_w, &f2_seen)) {
             f2_at = f2_heal = periods;
             f2_left = 2;                        /* the slots, then the header */
+            f2_hot = f2_urgent;
+            f2_urgent >>= 1;
         }
     }
     /* 2026-11-28 (the debug monitor's DSP mailbox, csrc/devtest/monitor.c, dnfw.waverider.mbx): its two request words
      * for mbx.asm (it reads them every block) at MBX_POOL_OFF, the READY page's words after FILTER 2's. Sent when the
      * monitor has a new request, INS_REPEAT times (a lost packet: the next ones), after every other kind */
-    extern int mbx_take(u32 *w);
-    static u32 mbx_left __attribute__((section(".data"))) = 0;
-    static u32 mbx_w[2] __attribute__((section(".data")));
+    /* (2.2.0) the same kind carries CMP3's words (csrc/cmp3/cmp3.c cmp3_w) at CMP3_POOL_OFF: page_take (cold) picks the
+     * page, the monitor's first */
+    static u32 mbx_left = 0, mbx_n = 0, mbx_off = 0;
+    static const u32 *mbx_src = 0;
     if (!is_cmd && !ins_left && !fxp_left && !tpg_left && !lvw_left && !asw_left && !f2_left && !mbx_left && smp_tables == 2
-        && mbx_take(mbx_w))
+        && (mbx_n = page_take(&mbx_src, &mbx_off)) != 0u)
         mbx_left = INS_REPEAT;
     /* (2.0 load on use, csrc/sampler/lou.c) its request page, 4 + 2 m words at LOU_REQ_OFF (wr_ld reads it every block
      * and acts on a seq once): INS_REPEAT times (a lost packet: the next ones; no answer in 1 s: lou.c asks again); taken
      * here, sent below */
     extern u32 lou_take(const u32 **w);
     extern u32 lou_left;                        /* (lou.c's: it plans nothing while the last page still goes out) */
-    static u32 lou_n __attribute__((section(".data"))) = 0;
-    static const u32 *lou_w __attribute__((section(".data"))) = 0;
+    static u32 lou_n = 0;
+    static const u32 *lou_w = 0;
     if (!lou_left && smp_tables == 2 && (lou_n = lou_take(&lou_w)) != 0u)
         lou_left = INS_REPEAT;
     /* (2026-11-16..17 the TDM link sent PARA's chord rows here; since 2026-11-17 they ride in each voice's own frame
@@ -729,10 +770,11 @@ void smp_tdm(u32 h)
     int can = lou_left && !is_cmd && !(fxp_left | tpg_left | lvw_left | asw_left | f2_left | mbx_left);
     int slot = ins_left ? lou_ride(&ins_w, &ins_off, can) : can && periods - lou_sent_at >= LOU_WAIT ? 2 : 0;
     int is_ins = slot & 1;
-    int is_fxp = !is_cmd && !is_ins && fxp_left;
-    int is_tpg = !is_cmd && !is_ins && !is_fxp && tpg_left;
-    int is_lvw = !is_cmd && !is_ins && !is_fxp && !is_tpg && lvw_left;
-    int is_asw = !is_cmd && !is_ins && !is_fxp && !is_tpg && !is_lvw && asw_left;
+    const u32 lo = is_cmd || is_ins || (f2_left && f2_hot) ? 0u : ~0u;   /* (an urgent FILTER 2 packet first) */
+    int is_fxp = (fxp_left & lo) != 0u;
+    int is_tpg = !is_fxp && (tpg_left & lo) != 0u;
+    int is_lvw = !is_fxp && !is_tpg && (lvw_left & lo) != 0u;
+    int is_asw = !is_fxp && !is_tpg && !is_lvw && (asw_left & lo) != 0u;
     int is_f2 = !is_cmd && !is_ins && !is_fxp && !is_tpg && !is_lvw && !is_asw && f2_left;
     int is_mbx = !is_cmd && !is_ins && !is_fxp && !is_tpg && !is_lvw && !is_asw && !is_f2 && mbx_left;
     int is_lou = slot >> 1;                     /* (lou_ride: no other kind waits) */
@@ -778,8 +820,8 @@ void smp_tdm(u32 h)
             off = (f2_left == 2u ? F2_SLOTS_OFF : F2_POOL_OFF) / 4u;
         } else if (is_mbx) {
             k = 0;
-            n = 2;
-            off = MBX_POOL_OFF / 4u;
+            n = mbx_n;
+            off = mbx_off;
         } else if (is_lou) {
             k = 0;
             n = lou_n;
@@ -793,7 +835,7 @@ void smp_tdm(u32 h)
             n = RX_WORDS;
         }
         u32 sum = LINK_SEED, u;
-        static u32 seq __attribute__((section(".data"))) = 0;
+        static u32 seq = 0;
 #define UNIT(i, v) do { u = (v) & 0xFFFFu; t[16 * ((i) >> 3) + 8 + ((i) & 7)] = TDM_TAG << 16 | u; sum += u; } while (0)
         UNIT(0, RX_MAGIC);
         UNIT(1, seq);
@@ -804,7 +846,7 @@ void smp_tdm(u32 h)
              * same stores in the same order, the same sum */
             extern u32 tdm_units(volatile u32 *q, const u32 *src, u32 nn, const u8 *job, u32 sum, u32 tag);
             const u32 *src = is_cmd ? cw : is_ins ? ins_w : is_fxp ? fxp_w : is_tpg ? tpg_w : is_lvw ? &lvw_w
-                             : is_asw ? &asw_w : is_f2 ? (f2_left == 2u ? f2_w + F2_HDR_WORDS : f2_w) : is_mbx ? mbx_w : is_lou ? lou_w : 0;
+                             : is_asw ? &asw_w : is_f2 ? (f2_left == 2u ? f2_w + F2_HDR_WORDS : f2_w) : is_mbx ? mbx_src : is_lou ? lou_w : 0;
             u32 nn = is_blank ? 0u : n < RX_WORDS ? n : RX_WORDS;
             sum = tdm_units(t + 8 + 4, src, nn, src || !nn ? (const u8 *)0 : job_data + 4u * k, sum,
                             (u32)TDM_TAG << 16);
@@ -913,10 +955,7 @@ void smp_tdm(u32 h)
         return;
     }
     if (v[0] == LK_MAGIC) {                     /* 2026-11-26 (link-wd): the DSP's frame guard record, kept as sent */
-        for (u32 k = 0; k < LK_UNITS; k++)      /* (dnfw.sampler.machines LK_*: read by the host, scripts/link_capture) */
-            smp_lk[k] = v[1 + k];
-        smp_lk_at = periods | 1u;
-        smp_lk_n++;
+        lk_in(v + 1);                           /* (2026-12-27: out of the hot text, room for FILTER 2's urgent packet) */
         return;
     }
     if (v[0] == LV_MAGIC) {                     /* 2026-11-20: the mixer meters' peaks (csrc/meter/mixer.c) */
@@ -1045,7 +1084,7 @@ static void bank_blank(u32 b)
 }
 
 static int is_recording(u32 k);
-static u32 bimg_sum[BANK_N] __attribute__((section(".data")));   /* each page's sum as the image holds it (0: not known) */
+static u32 bimg_sum[BANK_N];   /* each page's sum as the image holds it (0: not known) */
 #define PAGE_USED (BANK_SLICES + SLAREA_BYTES)
 /* v0.65: the pages as the image's header names them (after DIR checked out): each whole page read
  * from the image, its directory part checked against the header; an older image's, or one that
@@ -1255,17 +1294,17 @@ static void overview_add(u32 off, u32 bytes, const u8 *buf)
 /* -- loading the image into the DSP -------------------------------------------------------- */
 
 enum { L_IDLE, L_READ, L_SEND, L_VERIFY, L_DONE };
-int smp_lstate __attribute__((section(".data"))) = L_IDLE;
-static u32 l_slot __attribute__((section(".data"))) = 0;        /* the range being loaded */
-static u32 l_off __attribute__((section(".data"))) = 0;         /* in it, bytes */
-static u32 l_end __attribute__((section(".data"))) = 0;
-static u32 l_chunk_off __attribute__((section(".data"))) = 0;   /* the chunk in the stage */
-static u32 l_chunk_bytes __attribute__((section(".data"))) = 0;
-static u32 l_vseq __attribute__((section(".data"))) = 0;
-static u32 l_since __attribute__((section(".data"))) = 0;
-static u32 l_tries __attribute__((section(".data"))) = 0;
-u32 smp_retries __attribute__((section(".data"))) = 0;
-static u16 st[16] __attribute__((section(".data")));
+int smp_lstate = L_IDLE;
+static u32 l_slot = 0;        /* the range being loaded */
+static u32 l_off = 0;         /* in it, bytes */
+static u32 l_end = 0;
+static u32 l_chunk_off = 0;   /* the chunk in the stage */
+static u32 l_chunk_bytes = 0;
+static u32 l_vseq = 0;
+static u32 l_since = 0;
+static u32 l_tries = 0;
+u32 smp_retries = 0;
+static u16 st[16];
 
 /* the next range to load: first the directory page with every entry empty (the names and
  * the count, so the page can name the slots, and nothing points at frames not yet there);
@@ -1280,25 +1319,25 @@ enum { K_BLANK, K_FRAMES, K_ENTRY, K_FULL, K_AREA, K_TABLES, K_READY, K_PREVIEW,
  * first empty slot, mostly the one at the count. K_HEAD: the page's first 8 bytes (the
  * magic and the count, at least smp_head_min), sent after every live entry and when a
  * recording starts. */
-int smp_head_due __attribute__((section(".data"))) = 0;
-u32 smp_head_min __attribute__((section(".data"))) = 0;     /* a recording's slot + 1 */
-u32 smp_heads __attribute__((section(".data"))) = 0;        /* heads that checked out (the gate) */
-static int area_push __attribute__((section(".data"))) = -1;    /* one slot's table to the DSP */
-static int l_area_read __attribute__((section(".data"))) = 0;   /* K_AREA from the +Drive (else from the copy) */
+int smp_head_due = 0;
+u32 smp_head_min = 0;     /* a recording's slot + 1 */
+u32 smp_heads = 0;        /* heads that checked out (the gate) */
+static int area_push = -1;    /* one slot's table to the DSP */
+static int l_area_read = 0;   /* K_AREA from the +Drive (else from the copy) */
 int smp_area_ok(void);
-static int l_kind __attribute__((section(".data"))) = K_BLANK;
-static int l_entry __attribute__((section(".data"))) = -1;       /* the entry due next (a global slot) */
+static int l_kind = K_BLANK;
+static int l_entry = -1;       /* the entry due next (a global slot) */
 /* v0.92: a slot that fails its sum is read once more before it counts as bad (RIFT's v0.36 K-B6 second read):
  * one bad read of the +Drive never marks a slot or moves its sample */
-static int l_again_due __attribute__((section(".data"))) = -1;   /* the slot to read again next */
-static int l_again __attribute__((section(".data"))) = -1;       /* the slot last read again */
-u32 smp_pl_again __attribute__((section(".data"))) = 0;           /* second reads (the gate's) */
+static int l_again_due = -1;   /* the slot to read again next */
+static int l_again = -1;       /* the slot last read again */
+u32 smp_pl_again = 0;           /* second reads (the gate's) */
 /* v0.65: the pages whose blank (power-on, a switch), whole (the load's end) copy, count (a live
  * entry) or slice area is still to go to the DSP: bit b, bank b */
-static u32 l_blank_m __attribute__((section(".data"))) = 0;
-static u32 l_full_m __attribute__((section(".data"))) = 0;
-static u32 head_m __attribute__((section(".data"))) = 0;
-static u32 area_m __attribute__((section(".data"))) = 0;
+static u32 l_blank_m = 0;
+static u32 l_full_m = 0;
+static u32 head_m = 0;
+static u32 area_m = 0;
 static u32 live_pages(void)
 {
     u32 m = 0;
@@ -1318,12 +1357,12 @@ static u32 low_bit(u32 m)
 /* v0.26: the tables (TABLE_LOAD: magic, length, data), sent before anything else at
  * power-on, the +Drive's image or not; READY's magic once every chunk checked out */
 #define TBL ((const u8 *)TABLE_LOAD)
-int smp_tables __attribute__((section(".data"))) = 0;   /* 0 not yet, 1 sending, 2 sent, -1 none */
-static u32 tbl_sum __attribute__((section(".data"))) = 0;   /* the shipped bytes' checksum, sent in READY */
+int smp_tables = 0;   /* 0 not yet, 1 sending, 2 sent, -1 none */
+static u32 tbl_sum = 0;   /* the shipped bytes' checksum, sent in READY */
 extern u32 smp_lamps_lib;                       /* 2.0 lamps (lamps.c): the library's bytes, sent right after the tables */
 /* (2026-12-20, plugins.md 3.7) into its own store (LIB_AREA, K_LIB), each piece rebuilt from the lamps' files */
 extern int smp_lamps_lib_get(u32 off, u32 n, u8 *dst);
-u32 smp_lamps_lib_bad __attribute__((section(".data"))) = 0;   /* pieces a lamp's file did not read back for (PEEK) */
+u32 smp_lamps_lib_bad = 0;   /* pieces a lamp's file did not read back for (PEEK) */
 extern int smp_lamps_ring;                      /* lamps.c: the ring is taken (PROFILE START refused until smp_tables 2) */
 _Static_assert(LIB_AREA % 512u == 0 && LIB_STORE % 512u == 0 && LIB_AREA + LIB_STORE == BANK_AREA, "the lamps' store");
 static u32 tbl_bytes(void)
@@ -1345,9 +1384,9 @@ static u32 lib_bytes(void)                      /* the library's bytes as sent: 
  * first the samples the kit's sample tracks are set to (SAMP, as the page reads it), so the
  * pattern plays while the rest comes in; then every other slot, in order. A slot plays as
  * soon as it is in (its entry follows its frames), whatever the order. No kit yet: in order. */
-u16 smp_l_order[SMP_ALL] __attribute__((section(".data")));   /* v0.65: global slots */
-static int l_order_ok __attribute__((section(".data"))) = 0;
-u32 smp_walk_total __attribute__((section(".data"))) = 0;   /* the frames' bytes due this load */
+u16 smp_l_order[SMP_ALL];   /* v0.65: global slots */
+static int l_order_ok = 0;
+u32 smp_walk_total = 0;   /* the frames' bytes due this load */
 #define L_KIT (*(volatile u32 *)0x800052A0u)
 #define L_TYPE(t) (*(volatile signed char *)(L_KIT + 52u + 1163u * (u32)(t) + 0xDEu))
 extern int smp_samp_of(int track);
@@ -1389,13 +1428,13 @@ static void load_order(void)
 _Static_assert(0x220000u + SPAN_MAX * SPAN_BYTES <= 0x22C000u && 0x22C000u + 20u * POOL_SLOTS <= SMP_MIRROR_BYTES,
                "the spans and the sums fit");
 _Static_assert(12u + OVERVIEW_W + SLICE_MAX <= SPAN_BYTES, "a span holds its columns");
-static u32 span_n __attribute__((section(".data"))) = 0;
-static u32 span_next __attribute__((section(".data"))) = 0;
-static u32 l_sa __attribute__((section(".data"))) = 1, l_sb __attribute__((section(".data"))) = 0;
-static u32 l_span_lo __attribute__((section(".data"))) = 0;
-static u32 pl_bad[SMP_ALL / 32] __attribute__((section(".data"))) = {0};   /* slots whose frames did not match (v0.65: global) */
-u32 smp_pl_skipped __attribute__((section(".data"))) = 0;   /* slots a switch did not need to send */
-u32 smp_pl_mismatch __attribute__((section(".data"))) = 0;  /* slots whose sum did not match */
+static u32 span_n = 0;
+static u32 span_next = 0;
+static u32 l_sa = 1, l_sb = 0;
+static u32 l_span_lo = 0;
+static u32 pl_bad[SMP_ALL / 32] = {0};   /* slots whose frames did not match (v0.65: global) */
+u32 smp_pl_skipped = 0;   /* slots a switch did not need to send */
+u32 smp_pl_mismatch = 0;  /* slots whose sum did not match */
 extern u32 smp_pl_expect(int k, const u8 *e);
 extern int smp_pl_busy(void);
 extern void smp_pl_changed(void);
@@ -1478,13 +1517,13 @@ static int bad(u32 k) { return k < (u32)SMP_ALL && (pl_bad[k >> 5] >> (k & 31) &
  * Bank A's slots below the recorder's and (2026-12-18, csrc/recall: a recall on another DN2) banks B..D's; a recording, a slot with no library identity, or
  * one with a slice table after its frames is emptied as before. smp_pl_reload 0: none of this
  * (the gate's control) */
-int smp_pl_reload __attribute__((section(".data"))) = 1;
-static u32 bk_m[SMP_ALL / 32] __attribute__((section(".data"))) = {0};    /* slots to come back (their entries kept) */
-static u32 bk_gen __attribute__((section(".data"))) = 1;               /* a load voids the queue */
-u32 smp_bk_queued __attribute__((section(".data"))) = 0;               /* the gate reads these */
-u32 smp_bk_back __attribute__((section(".data"))) = 0;
-u32 smp_bk_lost __attribute__((section(".data"))) = 0;
-u32 smp_bk_why __attribute__((section(".data"))) = 0;                 /* the last let go's reason (the gate's notes) */
+int smp_pl_reload = 1;
+static u32 bk_m[SMP_ALL / 32] = {0};    /* slots to come back (their entries kept) */
+static u32 bk_gen = 1;               /* a load voids the queue */
+u32 smp_bk_queued = 0;               /* the gate reads these */
+u32 smp_bk_back = 0;
+u32 smp_bk_lost = 0;
+u32 smp_bk_why = 0;                 /* the last let go's reason (the gate's notes) */
 static u32 lib_id(u32 sum, u32 addr);
 
 static int bk_on(u32 k) { return k < (u32)SMP_ALL && (bk_m[k >> 5] >> (k & 31) & 1u); }
@@ -1764,7 +1803,7 @@ int smp_is_recording(int k)                     /* v0.25: the browser's "recorde
 #define META_ROOM 0x2000u
 _Static_assert(META_BYTES <= META_ROOM && 0x80000u + META_ROOM <= SMP_MIRROR_BYTES, "the meta block fits");
 _Static_assert(META_PTR + 12u <= CMD_OFFSET, "the meta pointer lies before the command block");
-int smp_meta_ok __attribute__((section(".data"))) = 0;
+int smp_meta_ok = 0;
 #define meta_ok smp_meta_ok
 
 static void meta_read(void)
@@ -1913,24 +1952,24 @@ void smp_load(void)                             /* load (again) whatever the ima
 #define PV_START 0x8000u                    /* playback starts once 32 KB are in (44 ms of link; it plays 96 KB/s,
                                              * the link fills ~744 KB/s, so the lead only grows). Was 128 KB */
 #define PV_CHUNK 0x4000u                    /* a preview moves in 16 KB pieces: a move cuts the one in flight sooner */
-static int pv_k __attribute__((section(".data"))) = -1;     /* the library entry, -1 none */
-static u32 pv_off __attribute__((section(".data"))) = 0;
-static u32 pv_bytes __attribute__((section(".data"))) = 0;
-int smp_pv_state __attribute__((section(".data"))) = 0;  /* 0 none, 1 asked, 2 loading, 3 playing */
+static int pv_k = -1;     /* the library entry, -1 none */
+static u32 pv_off = 0;
+static u32 pv_bytes = 0;
+int smp_pv_state = 0;  /* 0 none, 1 asked, 2 loading, 3 playing */
 /* The transfer's own copy of which library sample and where (taken when it starts). A move asks
  * the next preview while the last one's transfer still runs; that transfer used to read pv_k and
  * pv_off, by then the next one's, failed, and cancelled the NEXT preview (pv_k = -1): silence. */
-static int lpv_k __attribute__((section(".data"))) = -1;
-static u32 lpv_off __attribute__((section(".data"))) = 0;
+static int lpv_k = -1;
+static u32 lpv_off = 0;
 #if STEREO
 /* a stereo sample's preview: its mono mix goes to the DSP (its preview player reads one int16 a frame), by the +DRIVE
  * preview's own way. PV_K is a stereo library entry, or PV_SLOT + a stereo slot of the pool (its frames from the image);
  * the DSP is never asked to play a stereo slot in place. PV_SRC: its first byte in the pool's image (a slot's; 0 for an
  * entry), PV_FR: its frames, 0 for a mono sample (then every line below is as it was); LPV_* the transfer's own, as above */
 #define PV_SLOT 0x10000
-static u32 pv_src __attribute__((section(".data"))) = 0, pv_fr __attribute__((section(".data"))) = 0;
-static u32 pv_lp __attribute__((section(".data"))) = 0;
-static u32 lpv_src __attribute__((section(".data"))) = 0, lpv_fr __attribute__((section(".data"))) = 0;
+static u32 pv_src = 0, pv_fr = 0;
+static u32 pv_lp = 0;
+static u32 lpv_src = 0, lpv_fr = 0;
 
 /* bytes [AT, AT + N) of the mix of the preview in transfer into BUF, N a multiple of 512 up to PV_CHUNK -> 0, or -1.
  * BUF (a stage, 64 KB) holds the frames read, then the mix over them: a frame's mix lies at or below the frame */
@@ -1964,17 +2003,17 @@ static int pv_mix(u32 at, u32 n, u8 *buf)
 #define K_PROBE (K_LIB + 1)
 #define SP_DTCN0 (*(volatile u32 *)0xFC07000Cu)
 enum { SP_IDLE, SP_ASKED, SP_RUNNING, SP_DONE, SP_FAILED, SP_NOROOM };
-static int sp_state __attribute__((section(".data"))) = SP_IDLE;
-static u32 sp_src __attribute__((section(".data"))) = 0;          /* 1 RAM, 2 +Drive */
-static int sp_k __attribute__((section(".data"))) = -1;
-static u32 sp_bytes __attribute__((section(".data"))) = 0;
-static u32 sp_off __attribute__((section(".data"))) = 0;
-static u32 sp_p0 __attribute__((section(".data"))) = 0, sp_p1 __attribute__((section(".data"))) = 0;   /* periods */
-static u32 sp_c0 __attribute__((section(".data"))) = 0, sp_c1 __attribute__((section(".data"))) = 0;   /* DTCN0 */
-static u32 sp_read __attribute__((section(".data"))) = 0;         /* DTCN0 ticks inside smp_lib_read */
-static u32 sp_reads __attribute__((section(".data"))) = 0;
-static u32 sp_retry0 __attribute__((section(".data"))) = 0, sp_retries __attribute__((section(".data"))) = 0;
-static u32 sp_skc[2][4] __attribute__((section(".data"))) = {{0}};  /* before, after: notes, cuts, blocks out, wipes */
+static int sp_state = SP_IDLE;
+static u32 sp_src = 0;          /* 1 RAM, 2 +Drive */
+static int sp_k = -1;
+static u32 sp_bytes = 0;
+static u32 sp_off = 0;
+static u32 sp_p0 = 0, sp_p1 = 0;   /* periods */
+static u32 sp_c0 = 0, sp_c1 = 0;   /* DTCN0 */
+static u32 sp_read = 0;         /* DTCN0 ticks inside smp_lib_read */
+static u32 sp_reads = 0;
+static u32 sp_retry0 = 0, sp_retries = 0;
+static u32 sp_skc[2][4] = {{0}};  /* before, after: notes, cuts, blocks out, wipes */
 void put32(u8 *p, u32 v);
 
 static void sp_counts(u32 *c)
@@ -2006,14 +2045,14 @@ static void sp_end(int ok)
 #define STAGE_B ((u8 *)(SMP_MIRROR + 0x230000u))   /* the second stage: the mirror's free part above the sums */
 _Static_assert(0x22C000u + 20u * POOL_SLOTS <= 0x230000u && 0x230000u + CHUNK <= 0x300000u,
                "the second stage lies between the slots' sums and the library's extension");
-static u8 *l_buf __attribute__((section(".data"))) = 0;          /* the chunk in flight's bytes: STAGE(0) or STAGE_B */
-static u32 l_wa __attribute__((section(".data"))), l_wb __attribute__((section(".data")));   /* their VERIFY sums */
-static u32 l_bx __attribute__((section(".data"))), l_by __attribute__((section(".data")));   /* their byte sums */
-static int a_on __attribute__((section(".data"))) = 0;           /* the chunk ahead: 0 none, 1 read, 2 read and its job on */
-static u8 *a_buf __attribute__((section(".data"))) = 0;
-static u32 a_off __attribute__((section(".data"))) = 0, a_bytes __attribute__((section(".data"))) = 0;
-static u32 a_wa __attribute__((section(".data"))), a_wb __attribute__((section(".data")));
-static u32 a_bx __attribute__((section(".data"))), a_by __attribute__((section(".data")));
+static u8 *l_buf = 0;          /* the chunk in flight's bytes: STAGE(0) or STAGE_B */
+static u32 l_wa, l_wb;   /* their VERIFY sums */
+static u32 l_bx, l_by;   /* their byte sums */
+static int a_on = 0;           /* the chunk ahead: 0 none, 1 read, 2 read and its job on */
+static u8 *a_buf = 0;
+static u32 a_off = 0, a_bytes = 0;
+static u32 a_wa, a_wb;
+static u32 a_bx, a_by;
 
 static void ahead_drop(u32 lo, u32 hi)          /* (image_write) the image changes in [LO, HI) */
 {
@@ -2259,30 +2298,30 @@ static void load_poll(void)
 extern int rec_state;
 extern u32 rec_frames;
 extern int rec_dest_taken;                      /* the slot the last recording went into */
-int smp_saved __attribute__((section(".data"))) = 0;      /* 1 saved, -1 failed, 0 neither */
-static int sstate __attribute__((section(".data"))) = 0;
-static u32 s_slot __attribute__((section(".data"))) = 0;
-static u32 s_off __attribute__((section(".data"))) = 0;  /* bytes, in the pool */
-static u32 s_end __attribute__((section(".data"))) = 0;
-static u32 s_n __attribute__((section(".data"))) = 0;    /* this window's words */
-static u32 s_since __attribute__((section(".data"))) = 0;
-static u32 s_tries __attribute__((section(".data"))) = 0;
-static u32 s_frames __attribute__((section(".data"))) = 0;
-static u32 s_peak __attribute__((section(".data"))) = 0;      /* v0.25: for the normalising */
+int smp_saved = 0;      /* 1 saved, -1 failed, 0 neither */
+static int sstate = 0;
+static u32 s_slot = 0;
+static u32 s_off = 0;  /* bytes, in the pool */
+static u32 s_end = 0;
+static u32 s_n = 0;    /* this window's words */
+static u32 s_since = 0;
+static u32 s_tries = 0;
+static u32 s_frames = 0;
+static u32 s_peak = 0;      /* v0.25: for the normalising */
 /* v0.63 (the owner: saving a FLEX buffer normalised it, and the slot shares the frames the
  * buffer is still playing, so the playing take jumped to full scale): set by rec.c's bn_save
  * before smp_save_recording, the save keeps its frames as they lie -- saved, never normalised.
  * The RECORDER's own saves still normalise (v0.41). s_keep is the save's copy */
-u32 smp_save_keep __attribute__((section(".data"))) = 0;
+u32 smp_save_keep = 0;
 /* v0.64.1 merge: set with smp_save_keep when the kept take is stored 1 / TAKE_HEAD of its level (a FLEX
  * take of a track, machines.py TAKE_HEAD): its entry's format word gets TAKE_HEAD_BIT (bit 17), which the
  * DSP reads as it reads a FLEX buffer's mark, so the slot plays at the buffer's level (never normalised).
  * s_head is the save's copy */
-u32 smp_save_head __attribute__((section(".data"))) = 0;
-static u32 s_head __attribute__((section(".data"))) = 0;
+u32 smp_save_head = 0;
+static u32 s_head = 0;
 #define TAKE_HEAD_BIT (1u << 17)
-static u32 s_keep __attribute__((section(".data"))) = 0;
-static u32 s_place __attribute__((section(".data"))) = 0;
+static u32 s_keep = 0;
+static u32 s_place = 0;
 
 /* v0.33: where the recorder's save is (the recorder's NORMALIZING waits on it): a value that
  * changes while it moves, 0 when none runs */
@@ -2653,12 +2692,12 @@ static void save_poll(void)
 
 /* -- v0.22: after a recording, the DT2's TRIM and NAME (rec.c) -------------------------------- */
 
-static int dir_due __attribute__((section(".data"))) = 0;       /* DIR to the +Drive when idle (v0.65: bit b, bank b's page) */
+static int dir_due = 0;       /* DIR to the +Drive when idle (v0.65: bit b, bank b's page) */
 #define DUE(k) (1 << G_BANK(k))
-static int push_slot __attribute__((section(".data"))) = -1;    /* an entry the DSP must take */
+static int push_slot = -1;    /* an entry the DSP must take */
 /* v0.29: and the ones behind it (a multi-select DELETE changes many at once; each goes to
  * the DSP in turn, as one does) */
-static u32 push_more[SMP_ALL / 32] __attribute__((section(".data"))) = {0};   /* (v0.65: global slots) */
+static u32 push_more[SMP_ALL / 32] = {0};   /* (v0.65: global slots) */
 
 static void push_entry(int k)
 {
@@ -2667,7 +2706,7 @@ static void push_entry(int k)
     else if (k >= 0 && k < SMP_ALL)
         push_more[k >> 5] |= 1u << (k & 31);
 }
-static int area_slot_due __attribute__((section(".data"))) = -1; /* v0.23: a slot's slice table to the +Drive and the DSP */
+static int area_slot_due = -1; /* v0.23: a slot's slice table to the +Drive and the DSP */
 
 void smp_push_slot(int k)                       /* v0.44: a slot's entry to the DSP (a BOUNCE take saved) */
 {
@@ -2743,7 +2782,7 @@ void smp_rename(int k, const char *name)
  * pool keeps long names, the whole of it, so smp_long_name shows it and the +DRIVE browser
  * matches it to its library copy (smp_lib_slot_of) */
 static void stem7(const char *ln, char *st);
-static int meta_due __attribute__((section(".data"))) = 0;    /* META to the +Drive when idle (v0.65: bit b, bank b's) */
+static int meta_due = 0;    /* META to the +Drive when idle (v0.65: bit b, bank b's) */
 void smp_name_set(int k, const char *name)
 {
     if (!g_ok(k) || !dir_ok || !name[0])
@@ -2764,9 +2803,9 @@ void smp_name_set(int k, const char *name)
 
 /* -- v0.23: the slice editor's side (slice.c) ------------------------------------------------ */
 
-static int an_state __attribute__((section(".data"))) = 0;      /* 0 idle, 1 running, 2 done, -1 failed */
-static int an_slot __attribute__((section(".data"))) = -1;
-#define D_ __attribute__((section(".data")))
+static int an_state = 0;      /* 0 idle, 1 running, 2 done, -1 failed */
+static int an_slot = -1;
+#define D_
 static u32 an_lo D_ = 0, an_hi D_ = 0, an_at D_ = 0;           /* bytes into the image */
 static u32 an_hop D_ = 64, an_n D_ = 0, an_acc D_ = 0, an_cnt D_ = 0;   /* frames a step; steps */
 static int an_tries D_ = 0;                                      /* v0.40: the chunk's refused reads */
@@ -2801,7 +2840,7 @@ u32 smp_slot_frames(int k, int *i16)
 #define FINE ((u8 *)(SMP_MIRROR + 0x79000u))
 _Static_assert(0x78000u + HIRES_W <= 0x79000u && 0x79000u + 2u * FINE_MAX + 512u <= 0x80000u,
                "the editor's frames lie between the fine waveform and the meta block");
-u32 smp_fine_reads __attribute__((section(".data"))) = 0;
+u32 smp_fine_reads = 0;
 #if STEREO
 /* a stereo slot's come as one side's: their mix (LOUD 0: the zero-crossing snap), or the louder side's sample of each
  * frame (LOUD 1: the drawing, as the waveforms are). Read into the analysis' stage, idle whenever this runs */
@@ -2824,7 +2863,7 @@ static const u8 *fine_st(u32 lo, u32 n, int loud)
     smp_fine_reads++;
     return FINE;
 }
-int smp_fine_loud __attribute__((section(".data"))) = 0;   /* slice.c's fine_view sets it around its read */
+int smp_fine_loud = 0;   /* slice.c's fine_view sets it around its read */
 #endif
 const u8 *smp_frames_read(int k, u32 f0, u32 n)
 {
@@ -2849,7 +2888,7 @@ const u8 *smp_frames_read(int k, u32 f0, u32 n)
  * analysed slot's first AN_ONS transients, as energy steps (the frame: the step x an_hop), made once at the analysis'
  * end, or read with its fine waveform from the slot's record at its start (then no frame is read) */
 #define AN_ONS 128u
-static u16 an_ons[AN_ONS] __attribute__((section(".data")));
+static u16 an_ons[AN_ONS];
 static u32 an_ons_n D_ = 0;
 static u32 an_key D_ = 0;                                        /* the slot's identity when the analysis started */
 extern u32 smp_pk_key(int k);
@@ -3258,18 +3297,18 @@ extern int smp_lib_busy(void);
 #define lp_q ((short *)(SMP_MIRROR + 0x7E000u))
 _Static_assert(0x79000u + 2u * 8192u + 512u <= 0x7E000u && 0x7E000u + 2u * LPQ <= 0x80000u,
                "LOAD TO PROJECT's queue lies between the editor's frames and the meta block");
-static u32 lp_head __attribute__((section(".data"))) = 0, lp_tail __attribute__((section(".data"))) = 0;
-static int lp_k __attribute__((section(".data"))) = -1;      /* the library entry being copied */
-static int lp_slot __attribute__((section(".data"))) = -1;
+static u32 lp_head = 0, lp_tail = 0;
+static int lp_k = -1;      /* the library entry being copied */
+static int lp_slot = -1;
 static int lp_into(int k) { return lp_k >= 0 && lp_slot == k; }   /* v0.40: LOAD TO PROJECT copying into K */
-static u32 lp_off __attribute__((section(".data"))) = 0, lp_bytes __attribute__((section(".data"))) = 0;
-static u32 lp_at __attribute__((section(".data"))) = 0;
-int smp_lp_done __attribute__((section(".data"))) = 0;       /* loaded since the browser asked */
-int smp_lp_full __attribute__((section(".data"))) = 0;       /* refused: no slot or no room */
-int smp_lp_bank __attribute__((section(".data"))) = 0;       /* v0.65: the bank LOAD TO PROJECT fills first */
-static int one_due __attribute__((section(".data"))) = -1;    /* a slot for the DSP, when idle */
+static u32 lp_off = 0, lp_bytes = 0;
+static u32 lp_at = 0;
+int smp_lp_done = 0;       /* loaded since the browser asked */
+int smp_lp_full = 0;       /* refused: no slot or no room */
+int smp_lp_bank = 0;       /* v0.65: the bank LOAD TO PROJECT fills first */
+static int one_due = -1;    /* a slot for the DSP, when idle */
 
-u32 smp_lp_queued __attribute__((section(".data"))) = 0;    /* ever queued (the gate reads it) */
+u32 smp_lp_queued = 0;    /* ever queued (the gate reads it) */
 
 int smp_lib_load(int k)                          /* -> 0 queued */
 {
@@ -3287,14 +3326,14 @@ int smp_lib_pending(void) { return (int)(lp_head - lp_tail) + (lp_k >= 0); }
  * the rest of a LOAD TO PROJECT without a word; it holds 512 now, more than the pool's slots.
  * When the pool has no slot or no room left (smp_lp_full, set by lp_poll), what is still queued
  * is let go and our MESSAGE box says so, once: "FULL: n NOT LOADED" (rec_poll calls this) */
-u32 smp_lp_told __attribute__((section(".data"))) = 0;      /* POOL FULL said (for the gate) */
-u32 smp_lp_left __attribute__((section(".data"))) = 0;      /* how many it let go, the last time */
+u32 smp_lp_told = 0;      /* POOL FULL said (for the gate) */
+u32 smp_lp_left = 0;      /* how many it let go, the last time */
 int smp_bk_busy(void);
-u32 smp_bk_told __attribute__((section(".data"))) = 0;      /* SAMPLES COMING BACK said (for the gate) */
+u32 smp_bk_told = 0;      /* SAMPLES COMING BACK said (for the gate) */
 void smp_fb_load_poll(void)
 {
-    static u32 told_at __attribute__((section(".data"))) = 0;
-    static u32 bk_told_gen __attribute__((section(".data"))) = 0;
+    static u32 told_at = 0;
+    static u32 bk_told_gen = 0;
     if (bk_told_gen != bk_gen && smp_bk_busy()) {  /* v0.92: once a load, while its samples come back */
         bk_told_gen = bk_gen;
         /* in our MESSAGE box, as every notice of ours (msg.c lc_msg_local; the User, 2026-12-02/03), not stock's
@@ -3477,7 +3516,7 @@ static u32 pool_room_in(u32 bytes)
  * project's samples, the room another project's library sample holds (pools.c smp_pl_soft): that
  * sample comes back from the library when its project is loaded again (bk_queue). A LOAD TO
  * PROJECT and a sample coming back may; a preview never does */
-u32 smp_pl_soft_used __attribute__((section(".data"))) = 0;      /* rooms so found (the gate reads it) */
+u32 smp_pl_soft_used = 0;      /* rooms so found (the gate reads it) */
 static u32 pool_room(u32 bytes, int soft)
 {
     extern int smp_pl_on, smp_pl_soft;
@@ -3647,8 +3686,8 @@ static void pv_poll(void)
  * entry by its LIBID (the library sum mixed with the address it had) and its frames and format;
  * its room by pool_room's second look too. Not found, no room, or the slot changed since it was
  * queued: let go (counted), and the next smp_pl_bad_fix empties it as before */
-static int lp_back __attribute__((section(".data"))) = 0;       /* 1: lp_k comes back into lp_slot */
-static u32 lp_back_gen __attribute__((section(".data"))) = 0;
+static int lp_back = 0;       /* 1: lp_k comes back into lp_slot */
+static u32 lp_back_gen = 0;
 /* slot K still names library entry LI as it did (its address and LIBID the pair, its frames and
  * format the entry's) and is still held silent: else it changed since */
 static int bk_same(u32 k, int li)
@@ -3885,14 +3924,14 @@ extern int smp_lib_put_end(void);
 extern void smp_lib_put_abort(void);
 #define RSQ 8
 #define LIB_NAME_MAX 35                             /* lib.c's LIB_NAME - 1 */
-static signed char rs_q[RSQ] __attribute__((section(".data")));
-static char rs_nm[RSQ][LIB_NAME_MAX + 1] __attribute__((section(".data")));   /* the name it goes in under */
-static u32 rs_head __attribute__((section(".data"))) = 0, rs_tail __attribute__((section(".data"))) = 0;
-static int rs_slot __attribute__((section(".data"))) = -1;    /* the recording being copied */
-static u32 rs_addr __attribute__((section(".data"))) = 0, rs_frames __attribute__((section(".data"))) = 0;
-static u32 rs_bytes __attribute__((section(".data"))) = 0, rs_at __attribute__((section(".data"))) = 0;
-u32 smp_rs_done __attribute__((section(".data"))) = 0;        /* recordings put into RECORDED (the gate reads it) */
-int smp_rs_last __attribute__((section(".data"))) = 0;        /* 1 on the +Drive, 2 the library full, 3 not now (no library) */
+static signed char rs_q[RSQ];
+static char rs_nm[RSQ][LIB_NAME_MAX + 1];   /* the name it goes in under */
+static u32 rs_head = 0, rs_tail = 0;
+static int rs_slot = -1;    /* the recording being copied */
+static u32 rs_addr = 0, rs_frames = 0;
+static u32 rs_bytes = 0, rs_at = 0;
+u32 smp_rs_done = 0;        /* recordings put into RECORDED (the gate reads it) */
+int smp_rs_last = 0;        /* 1 on the +Drive, 2 the library full, 3 not now (no library) */
 
 void smp_rec_store_named(int k, const char *name)   /* rec.c: recording K is named NAME */
 {
@@ -4052,7 +4091,7 @@ void smp_boot(void)
     smp_pl_poll();                                      /* v0.38: a LOAD, a NEW, a slot changed */
     {                                                   /* v0.41: a buffer take writes the recordings' area */
         extern volatile u32 rt_gen;
-        static u32 rt_span_seen __attribute__((section(".data"))) = 0;
+        static u32 rt_span_seen = 0;
         if (rt_gen != rt_span_seen) {
             rt_span_seen = rt_gen;
             span_drop(REC_OFFSET, REC_END);
@@ -4269,9 +4308,9 @@ void smp_pl_bad_fix(void)
 
 /* -- USB ------------------------------------------------------------------------------------ */
 
-static u32 up_bytes __attribute__((section(".data"))) = 0;       /* BEGIN's size; 0: none */
-static u32 up_block __attribute__((section(".data"))) = 0xFFFFFFFFu;   /* STAGE(2)'s offset */
-static u32 up_fill __attribute__((section(".data"))) = 0;
+static u32 up_bytes = 0;       /* BEGIN's size; 0: none */
+static u32 up_block = 0xFFFFFFFFu;   /* STAGE(2)'s offset */
+static u32 up_fill = 0;
 
 static int up_flush(void)
 {
@@ -4366,7 +4405,7 @@ static const u8 sx_hdr[6] = {0xF0, 0x00, 0x20, 0x3C, 0x7D, 0x01};
 /* 2026-11-11 (the User: the load labels while flashing are "not relevant and scary"): FRAMES | 1 when the last
  * large Elektron SysEx that is not ours arrived (an OS upgrade from Transfer is a stream of them, the RPC's
  * OsUpgradeWrite; a sample or project transfer too); meter.c shows no load label within 2 s of one */
-volatile u32 smp_bulk_at __attribute__((section(".data"))) = 0;
+volatile u32 smp_bulk_at = 0;
 #define BULK_BYTES 128u
 
 int smp_link_sending(void) { return up_bytes != 0; }   /* link 8: a whole-image send between BEGIN and END */
@@ -4669,9 +4708,9 @@ void smp_rx(const u8 *msg, u32 len, u32 source)
 #ifdef WR_SEC_LINK_PEEK                                  /* stock's block read fills it by DMA: outside the C chunk (pages.py DMA_SEC, 2026-12-12) */
         static u8 *const pk_sec = (u8 *)WR_SEC_LINK_PEEK;
 #else
-        static u8 pk_sec[512] __attribute__((section(".data")));
+        static u8 pk_sec[512];
 #endif
-        static u32 pk_at __attribute__((section(".data"))) = 0xFFFFFFFFu;
+        static u32 pk_at = 0xFFFFFFFFu;
         u32 off = n >= 7 ? get32(rq + 3) : 0xFFFFFFFFu;
         if (off >= POOL_BYTES || off + 112u > POOL_BYTES || up_bytes) {
             rp[3] = 1;

@@ -434,6 +434,26 @@ impl StorageWire for WishesLink {
     }
 }
 
+impl crate::fastread::XferWire for WishesLink {
+    fn exchange_xfer(&mut self, req: &crate::fastread::XferRequest) -> Result<Option<Reply>, String> {
+        self.drain();
+        // the sixth send in this crate: an XferRequest (fastread.rs: 101 STATUS, READ, STOP; never START), nothing else
+        self.out.send(req.bytes()).map_err(|e| e.to_string())?;
+        let end = Instant::now() + crate::fastread::XFER_TIMEOUT;
+        loop {
+            let left = end.saturating_duration_since(Instant::now());
+            match self.rx.recv_timeout(left) {
+                Ok(raw) => match frame::decode_reply(&raw) {
+                    Some(r) if r.cmd == crate::fastusb::CMD_XFER && r.seq == req.seq() => return Ok(Some(r)),
+                    _ => self.keep_push(&raw),
+                },
+                Err(RecvTimeoutError::Timeout) => return Ok(None),
+                Err(RecvTimeoutError::Disconnected) => return Err("the input closed".into()),
+            }
+        }
+    }
+}
+
 /// Is a port named like the DN2 (`want`, case blind; `DEFAULT_PORT` for the usual one) there now? Enumeration only:
 /// nothing is opened. The name changes with the USB mode, so the app finds the port again by this.
 pub fn port_present(want: &str) -> Result<bool, Error> {
@@ -770,20 +790,23 @@ mod tests {
         let link = non_test(include_str!("link.rs"));
         // exactly five: the read-only Request in Wire::exchange, the UsbModeRequest in UsbModeWire::exchange_usb_mode,
         // the LiveRequest (live.rs allow-list) in LiveWire::exchange_live, the StorageRequest (storage.rs: List only)
-        // in StorageWire::exchange_storage, the RecallRequest (recall.rs: two questions) in RecallWire::exchange_recall
-        assert_eq!(sends(link), 5);
+        // in StorageWire::exchange_storage, the RecallRequest (recall.rs: two questions) in RecallWire::exchange_recall, the
+        // XferRequest (fastread.rs: 101 STATUS, READ, STOP) in XferWire::exchange_xfer
+        assert_eq!(sends(link), 6);
         let wire = link.split("impl Wire for WishesLink").nth(1).unwrap().split("impl UsbModeWire for WishesLink").next().unwrap();
         let usb = link.split("impl UsbModeWire for WishesLink").nth(1).unwrap().split("RecallWire for WishesLink").next().unwrap();
         let recall = link.split("RecallWire for WishesLink").nth(1).unwrap().split("impl LiveWire for WishesLink").next().unwrap();
         let live = link.split("impl LiveWire for WishesLink").nth(1).unwrap().split("impl StorageWire for WishesLink").next().unwrap();
-        let store = link.split("impl StorageWire for WishesLink").nth(1).unwrap().split("pub fn port_present").next().unwrap();
-        assert_eq!((sends(wire), sends(usb), sends(recall), sends(live), sends(store)), (1, 1, 1, 1, 1));
+        let store = link.split("impl StorageWire for WishesLink").nth(1).unwrap().split("impl crate::fastread::XferWire for WishesLink").next().unwrap();
+        let xfer = link.split("impl crate::fastread::XferWire for WishesLink").nth(1).unwrap().split("pub fn port_present").next().unwrap();
+        assert_eq!((sends(wire), sends(usb), sends(recall), sends(live), sends(store), sends(xfer)), (1, 1, 1, 1, 1, 1));
+        assert!(xfer.contains("fn exchange_xfer(&mut self, req: &crate::fastread::XferRequest)") && xfer.contains("self.out.send(req.bytes())"));
         assert!(recall.contains("fn exchange_recall(&mut self, req: &crate::recall::RecallRequest)") && recall.contains("self.out.send(req.bytes())"));
         assert!(wire.contains("fn exchange(&mut self, req: &Request)") && wire.contains("self.out.send(req.bytes())"));
         assert!(usb.contains("fn exchange_usb_mode(&mut self, req: &UsbModeRequest)") && usb.contains("self.out.send(req.bytes())"));
         assert!(live.contains("fn exchange_live(&mut self, req: &LiveRequest)") && live.contains("self.out.send(req.bytes())"));
         assert!(store.contains("fn exchange_storage(&mut self, req: &StorageRequest)") && store.contains("self.out.send(req.bytes())"));
-        for other in [include_str!("frame.rs"), include_str!("record.rs"), include_str!("request.rs"), include_str!("usbmode.rs"), include_str!("keeper.rs"), include_str!("live.rs"), include_str!("recall.rs"), include_str!("lamps.rs"), include_str!("storage.rs"), include_str!("wedit.rs")] {
+        for other in [include_str!("frame.rs"), include_str!("record.rs"), include_str!("request.rs"), include_str!("usbmode.rs"), include_str!("keeper.rs"), include_str!("live.rs"), include_str!("recall.rs"), include_str!("lamps.rs"), include_str!("storage.rs"), include_str!("wedit.rs"), include_str!("fastusb.rs"), include_str!("fastread.rs")] {
             assert_eq!(sends(non_test(other)), 0, "a send outside link.rs");
         }
         // the Launchpad's way out: one gated send

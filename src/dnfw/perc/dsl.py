@@ -159,7 +159,7 @@ class Prog:
         self.call_via = None
         self.spill: int | None = None           # a DM word `ash` may use (see ash)
         self.known: dict[int, int] = {}         # emit mode: register -> the constant it holds
-        self.ibias: dict[int, int] = {}         # 2026-11-10 (shrink): Ii -> its bias in words (seti)
+        self.ibias: dict = {}                   # 2026-11-10 (shrink): Ii -> its bias in words (seti); "base": based()'s area
         self._alu: int | None = None            # 2026-11-10: the last instruction's ALU result (fop_lt)
         # 2026-11-10 (poly16): the last instruction, if a plain compute a following memory move may
         # ride on (MERGE): (its line's index, text, note, destination register)
@@ -545,14 +545,45 @@ class Prog:
 
     # -- memory -------------------------------------------------------------------------
     def ld(self, d: int, addr: int, note: str = "") -> None:
+        through = self._through(addr)
+        if through:
+            self.ldi(d, through[1], through[0], note)
+            return
         self.e(f"R{d} = DM({imm(addr)});", note)
         if self.run:
             self.r[d] = self.mem.get(addr)
 
     def st(self, addr: int, s: int, note: str = "") -> None:
+        through = self._through(addr)
+        if through:
+            self.sti(through[1], through[0], s, note)
+            return
         self.e(f"DM({imm(addr)}) = R{s};", note)
         if self.run:
             self.mem.put(addr, self.r[s])
+
+    @contextlib.contextmanager
+    def based(self, base: int, size: int, i: int):
+        """(2.1.1, HITS) inside: ld / st of a word in [BASE, BASE + SIZE) go through Ii, which the caller has set to BASE, unbiased:
+        no absolute address of the area in the code (a lamp area's address is a relocation, and the loader takes reloc.RELOC_MAX a
+        unit). Kept with the I biases, so a subroutine's body is emitted the same way as its calls (emit_subs)"""
+        assert i not in self.ibias, f"I{i} is biased"
+        was = self.ibias.get("base")
+        self.ibias["base"] = (base, size, i)
+        try:
+            yield
+        finally:
+            if was is None:
+                self.ibias.pop("base", None)
+            else:
+                self.ibias["base"] = was
+
+    def _through(self, addr: int) -> tuple[int, int] | None:
+        """(I, word offset) when ADDR is a word of based()'s area, else None"""
+        b = self.ibias.get("base")
+        if b is None or not b[0] <= addr < b[0] + b[1] or (addr - b[0]) & 3:
+            return None
+        return b[2], (addr - b[0]) >> 2
 
     def bk(self, i: int, k: int) -> int:
         """2026-11-10 (shrink): word offset K from Ii's unbiased base as the instruction's

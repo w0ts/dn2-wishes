@@ -398,7 +398,7 @@ SMP_TABLES_DDR = 0x81218000                             # until 2026-11-12
 # 2026-12-24: from L2 (0x200A0000..0x200A1800, STRETCH's since) to the start of L1 block 2 (l1b2_spans): 16 stereo voices read them
 # 12,288 times a block (docs/design/dsp-load/voice-chain.md section 19). Only smp.asm reads them
 SMP_TABLES_DM, SMP_TABLES_BYTES = 0x300000, 6 * 4 * 256   # .. 0x301800
-L1B2_FREE = (SMP_TABLES_DM + SMP_TABLES_BYTES, 0x301A80)  # nothing of a build's (the sampler model's slot buffer, sampler.live.BUF)
+L1B2_FREE = (SMP_TABLES_DM + SMP_TABLES_BYTES, 0x301A80)  # no boot span of a build: the sampler model's slot buffer (sampler.live.BUF) and, at run time, CMP3's words (2.2.0, dnfw.cmp3.design PAR .. WORDS_END, written by its unit only)
 assert L1B2_FREE[1] <= MD_DELAY_L1
 SMP_DEC_DM = SMP_LINK_DM + 0x500                        # 16 x 48 bytes, to 0x2e0080 (W2_RND_DM is 0x2e0100)
 SMP_DTAB_DM = SMP_DEC_DM + 16 * 48                      # 0x2e0080: 20 B (sampler.program.RELATCH is 0x2e0100)
@@ -554,6 +554,13 @@ from . import ampsw as _ampsw                   # noqa: E402
 AMPSW_L2_LOAD, AMPSW_L2_SPAN, AMPSW_SW = _ampsw.CODE_L2_LOAD, _ampsw.CODE_SPAN, _ampsw.CODE_SW
 AMPSW_DATA_DM, AMPSW_DATA_END = _ampsw.DATA_DM, _ampsw.END
 AMPSW_A_SW, AMPSW_B_SW = _ampsw.SITE_A_SW, _ampsw.SITE_B_SW
+# (2.2.0) CMP3's host (cmp3.asm: dnfw.cmp3.program host_program; the engine a unit of the wish-fx lamp) in the last 256 B of
+# ampsw's old span, before fdn8.asm; the master's CJUMP of the stock compressor (sw 0x1c215c) retargeted to it
+from ..cmp3 import design as _cmp3                 # noqa: E402
+CMP3_L2_LOAD, CMP3_L2_SPAN = AMPSW_L2_LOAD + AMPSW_L2_SPAN, 0x100
+CMP3_SW = 0xB80000 + (CMP3_L2_LOAD - 0x20000000) // 2
+COMP_SITE_SW, COMP_SITE_STOCK = _cmp3.SITE_SW, _cmp3.SITE_STOCK
+assert CMP3_L2_LOAD + CMP3_L2_SPAN <= FDN8_L2_LOAD
 AMPSW_A_STOCK = bytes.fromhex("089cdf07089ce80a")    # R15 = DM(I6 - 33); I5 = DM(I6 - 24) (parcels, LSB first)
 AMPSW_B_STOCK = bytes.fromhex("010f804f0000")        # R1 = 0x4f800000
 
@@ -626,7 +633,7 @@ def objects() -> dict[str, bytes]:
     return {name: sharc_object.load_bytes(bytes.fromhex(spec[name]["object_parcels_be"]))
             for name in ("perc", *PERC_SPANS, "smp", "entry_jump", "idle_load", "idle_jump", "block_count",
                          "entry_mark", "emark_jump", "page_slip", "slip_jump", "lookup_ptr", "ping", "trackbuf",
-                         "pvmix", "pvmix_jump", "fdn8", "xdly", "inserts", "inspost", "insbus", "insbus_jump", "a2f",
+                         "pvmix", "pvmix_jump", "fdn8", "xdly", "cmp3", "inserts", "inspost", "insbus", "insbus_jump", "a2f",
                          "jsend", "rift", "ampsw", "ampsw_a_jump", "ampsw_b_jump", "mbx", "f2cap", "f2", "ldboot", "ldrb", "ldr", "ldrl1", "park", "voicechain", _smp_stereo.SPAN, _smp_stretch.SPAN)
             if name in spec}
 
@@ -844,6 +851,16 @@ def byp_patches() -> list[tuple[int, str, bytes, bytes]]:
             raise DspError(f"the {name} entry is beyond a 24-bit address")
         out.append((site, name, byp_stock(stage), byp_stock(entry)))
     return out
+
+
+def comp_cjump() -> bytes:
+    """(2.2.0) the master's CJUMP (DB) of the stock compressor at COMP_SITE_SW with wr_cmp3 as its target: the same
+    instruction, only the 24-bit address changed; the stock CJUMP when this build has no CMP3 host"""
+    if "cmp3" not in _code():
+        return COMP_SITE_STOCK
+    if CMP3_SW >> 24:
+        raise DspError("wr_cmp3 is beyond a 24-bit address")
+    return COMP_SITE_STOCK[:2] + struct.pack("<HH", CMP3_SW >> 16, CMP3_SW & 0xFFFF)
 
 
 def reverb_cjump() -> bytes:
@@ -1146,6 +1163,11 @@ def l2_spans() -> list[tuple[str, int, bytes]]:
         if AMPSW_L2_SPAN - len(code) < L2_TAIL:
             raise DspError(f"ampsw.asm ({len(code)} bytes) leaves fewer than {L2_TAIL} bytes of its L2 span")
         out.append(("ampsw.asm (wr_asw: AMP ON/OFF's two hooks), in L2", AMPSW_L2_LOAD, code + bytes(L2_TAIL)))
+    if "cmp3" in obj:                            # (2.2.0) CMP3's host (dnfw.cmp3.program host_program)
+        code = obj["cmp3"]
+        if CMP3_L2_SPAN - len(code) < L2_TAIL:
+            raise DspError(f"cmp3.asm ({len(code)} bytes) leaves fewer than {L2_TAIL} bytes of its L2 span")
+        out.append(("cmp3.asm (wr_cmp3: CMP3's host, the master compressor's slot), in L2", CMP3_L2_LOAD, code + bytes(L2_TAIL)))
     from ..inserts import bus as ins_bus
     assert ins_bus.STATE == INSBUS_STATE_L2 and ins_bus.END <= PERC_L2_LOAD
     assert (ins_bus.SITE_SW, ins_bus.RESUME_SW) == (ROUTE_SITE_SW, ROUTE_RESUME_SW)
@@ -1306,6 +1328,10 @@ def placements() -> list[dict]:
                      "(FDN8, which JUMPs on to the stock reverb when TYPE asks for it)",
              "load_address": f"{sw_to_load(REVERB_SITE_SW):#010x}", "bytes": len(REVERB_SITE_STOCK),
              "stock": REVERB_SITE_STOCK.hex(), "new": reverb_cjump().hex()},
+            {"what": f"patch: the master's CJUMP of the stock compressor at sw {COMP_SITE_SW:#x} -> target {CMP3_SW:#x} "
+                     "(CMP3's host, which JUMPs on to the stock compressor while CMP3's unit is not LIVE)",
+             "load_address": f"{sw_to_load(COMP_SITE_SW):#010x}", "bytes": len(COMP_SITE_STOCK),
+             "stock": COMP_SITE_STOCK.hex(), "new": comp_cjump().hex()},
             {"what": f"patch: the FX bus's call of the stock delay at sw {DELAY_SITE_SW:#x} -> target {XDLY_SW:#x} "
                      "(XDLY, which JUMPs on to the stock delay when TYPE asks for it)",
              "load_address": f"{sw_to_load(DELAY_SITE_SW):#010x}", "bytes": len(DELAY_SITE_STOCK),
@@ -1695,6 +1721,8 @@ def section7(stock: bytes) -> bytes:
         raise DspError("the preview's JUMP is not one 48-bit instruction")
     if bootstream.read_span(stock, sw_to_load(REVERB_SITE_SW), len(REVERB_SITE_STOCK)) != REVERB_SITE_STOCK:
         raise DspError("sw 0x1c1d11 is not the stock `CJUMP 0xb836bc (DB)`")
+    if bootstream.read_span(stock, sw_to_load(COMP_SITE_SW), len(COMP_SITE_STOCK)) != COMP_SITE_STOCK:
+        raise DspError("sw 0x1c215c is not the stock `CJUMP 0xb8541d (DB)`")
     if bootstream.read_span(stock, sw_to_load(DELAY_SITE_SW), len(DELAY_SITE_STOCK)) != DELAY_SITE_STOCK:
         raise DspError("sw 0x1c1c58 is not the stock `CALL 0xb8482c (DB)`")
     if bootstream.read_span(stock, sw_to_load(CHORUS_SITE_SW), len(CHORUS_SITE_STOCK)) != CHORUS_SITE_STOCK:

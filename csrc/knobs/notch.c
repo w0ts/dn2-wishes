@@ -17,7 +17,7 @@
 #include "knob.h"
 
 #ifdef __m68k__
-#define D_ __attribute__((section(".data")))
+#define D_
 #else
 #define D_
 #endif

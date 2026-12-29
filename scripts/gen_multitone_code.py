@@ -45,12 +45,15 @@ S1_SECS_KERNEL = (("WR_SEC_GUESTRX", "guestrx.c sec (s1rx.c): the 7D 03 receiver
                   ("WR_SEC_SLOTCHK_STAMP", "slotchk112.c stamp: its stamp"),
                   ("MT1_SEC_STAGE1", "stage1.c sector: the root, the slots' headers"),
                   ("MT1_SEC_MEMBER", "s1member.c csec: the UI loop's cells"),
-                  ("MT1_SEC_BOOT112", "boot112.c's sector (s1boot.c MT112_DMA; was s1member.c mt1_dma)"),
-                  ("MT1_SEC_FMTGUARD", "fmtguard.c fgsec: the format guard's reads"))
-S1_SEC_KERNEL = MT_MARK - 0x200 * len(S1_SECS_KERNEL)          # 0x47F0F100
+                  ("MT1_SEC_BOOT112", "boot112.c's sector (s1boot.c MT112_DMA; was s1member.c mt1_dma)"))
+S1_SEC_KERNEL = MT_MARK - 0x200 * len(S1_SECS_KERNEL)          # 0x47F0F300
+# (MT111, 2026-12-28: the 1.11 guests' tables needed 88 B the kernel did not have) the format guard's sector moved to the
+# debug window's top: only stage 1's own decision reads into it (fmtguard.c, the host's power-on, never a guest), and the
+# debug window is stage 1's RAM then. The kernel's build gets these addresses too.
 S1_SECS_DBG = (("MT1_SEC_SP_W", "s1sp.c wsec: the sidecar, stock's saver task"),
                ("MT1_SEC_SP_R", "s1sp.c rsec: the sidecar, the MIDI task"),
-               ("MT1_SEC_HLOG", "s1dbg.c hl_sec: the slot-header recorder"))
+               ("MT1_SEC_HLOG", "s1dbg.c hl_sec: the slot-header recorder"),
+               ("MT1_SEC_FMTGUARD", "fmtguard.c fgsec (the kernel's): the format guard's reads"))
 ENTRIES = ["mt_init", "mt_read", "mt1_hook", "mt1_late", "mt_head", "mt1_poll", "mt1_rx_hook", "mt_fg_state",
            "mt1_ps_load_stub", "mt1_ps_save_stub", "mt112_mram_store", "mt112_next", "mt112_slot_tail",
            "mt_slotchk_load_hook", "mt_ro_wp_hook", "mt1_pj_loaded_stub", "mt1_pj_new_stub", "mt1_screen"]
@@ -85,7 +88,7 @@ MEMBER = ["s1member.c", "s1quest.c", "s1rec.c", "s1stp.c", "s1bootc.c", "s1boot.
 # built with DT_STAGE1) in its own CODE chunk at DBG_LOAD (Wishes' C chunk's address: RAM stock 1.12 never writes,
 # src/dnfw/mods/stock112_writes.json; the gate's rammap checks it), linked first: the kernel gets its bounds
 DBG_LOAD, DBG_TOP = 0x46A40000, 0x46A50000
-S1_SEC_DBG = DBG_TOP - 0x200 * len(S1_SECS_DBG)                # 0x46A4FA00 (S1_SECS_KERNEL's comment)
+S1_SEC_DBG = DBG_TOP - 0x200 * len(S1_SECS_DBG)                # 0x46A4F800 (S1_SECS_KERNEL's comment)
 
 
 def s1_secs(rows, base: int) -> dict[str, int]:
@@ -227,7 +230,8 @@ def main() -> int:
                         defines={"MT_FW_DESC": mtfw.c_initializer(mtfw.stock_descriptor()),
                                  "MT1_DATE": f'"{date}"', "MT1_EARLY": "1", "MT1_KERNEL": "1",
                                  "S1DBG_LOAD": f"0x{DBG_LOAD:08x}u", "S1DBG_END": f"0x{DBG_TOP:08x}u",
-                                 **{k: f"0x{v:08x}u" for k, v in s1_secs(S1_SECS_KERNEL, S1_SEC_KERNEL).items()}})
+                                 **{k: f"0x{v:08x}u" for k, v in s1_secs(S1_SECS_KERNEL, S1_SEC_KERNEL).items()},
+                                 **{k: f"0x{v:08x}u" for k, v in s1_secs(S1_SECS_DBG, S1_SEC_DBG).items()}})
     dbg = build_dbg(cbuild, date, code)
     sv_image, sv = build_sv(cbuild)
     if code["mt_head"] != MT_LOAD:

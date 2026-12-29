@@ -20,6 +20,9 @@
  *
  * Knobs act on what is on the screen; with the meter up they do nothing (the User, 2026-12-16: "the knob do what is on
  * the screen! so knob should not act on hidden page."): mtr_key drops a knob's turn while the meter is on the glass.
+ * Every key goes on to stock as over any page but NO (the meter off), and since 2.1.1 plain LEFT and RIGHT (the User,
+ * 2026-12-27): RIGHT shows the READY page (csrc/meter/ready.c: will the project fit the DSP, and what gains the most),
+ * LEFT the meter again. FUNC + an arrow, an arrow with another key held, and UP / DOWN stay stock's.
  *
  * Nothing is drawn while the meter is down. Called from page.c: mtr_poll (the UI loop's redraw test), mtr_draw
  * (after stock's screen); from rec.c: mtr_key (every UI item, first). */
@@ -68,7 +71,7 @@ enum {
 };
 _Static_assert(MTR_WORDS * 4 <= 256, "the meter's block");
 #define MTR_MAGIC 0x4D545231u           /* 'MTR1' */
-u32 mtr_loaded __attribute__((section(".data"))) = 0;   /* the block cleared since this load (mtr_poll) */
+u32 mtr_loaded = 0;   /* the block cleared since this load (mtr_poll) */
 extern int mtr_big;                     /* the box over the page body is up: the meter or the black box (mtr_poll) */
 extern int mtr_on, mtr_box, mtr_held, mtr_hold;   /* the toggle, the black box held, a stock dialog this pass, [TEMPO]
                                          * held past a second (below) */
@@ -287,7 +290,7 @@ static void icons_draw(void *canvas);
 #define LBL_X0  64
 #define LBL_M6  0x03u                   /* page 6's rows 54, 55 */
 #define LBL_M7  0xFEu                   /* page 7's rows 56..62 */
-#define LD_ __attribute__((section(".data")))
+#define LD_
 static u8 lbl_img[2][2 * (128 - LBL_X0)] LD_;   /* [lit, dark][2 x column + page 6 / 7]: the label rows only */
 static u8 *lbl_buf LD_ = 0;             /* the buffer they were taken from (0: none; code data: 0 after every load) */
 static u32 lbl_on LD_;                  /* the labels the lit phase shows */
@@ -390,6 +393,8 @@ static u32 cov_n LD_ = 0, cov_cls LD_ = 0;   /* (covered, below) the base: the v
 static int cov_based LD_ = 0;
 extern u32 mtr_covers;
 static void big_poll(void *screen, u32 f);
+extern int mtr_ready, mtr_lamps, mtr_nums;   /* (below, with mtr_key) the READY page, the LAMPS page (issue 10) instead of
+                                         * the meter's rows; the numbers page */
 static void big_heap(u32 f);
 static u8 *big_buf LD_ = 0;             /* the buffer the last full draw drew the meter into (0: none) */
 extern u32 mtr_big_at;
@@ -403,6 +408,9 @@ void mtr_poll(void *screen)
 {
     if (!mtr_on)
         cov_based = 0;                          /* (each coming takes its own base: covered is not called while off) */
+    if (!mtr_on || mtr_nums)
+        mtr_ready = mtr_lamps = 0;              /* (2.1.1) the meter turned on starts on its first page; the numbers
+                                                 * page takes the READY page's place too */
     int cov = mtr_on && covered();
     mtr_big = big_now() && !mtr_held;           /* the box: the toggle, [TEMPO] held or the black box, not over a stock
                                                  * dialog (mtr_yield this pass), a stock view of its own (covered) nor
@@ -477,8 +485,16 @@ static void __attribute__((noinline)) big_heap(u32 f)
 static void __attribute__((noinline)) big_poll(void *screen, u32 f)
 {
     extern int ubx_view(void);
-    u32 big = !mtr_big ? 0u : ubx_view() ? 2u : 1u;   /* what the box shows: 1 the meter, 2 the USB black box */
+    extern int ready_poll(void);
+    extern int lp_poll(void);
+    u32 big = !mtr_big ? 0u : ubx_view() ? 2u : mtr_ready ? 3u : mtr_lamps ? 4u : 1u;   /* what the box shows: 1 the
+                                                 * meter, 4 the LAMPS page (issue 10), 2 the USB
+                                                 * black box, 3 the READY page (2.1.1) */
     if (big != big_was) {                       /* come, gone or changed: one full redraw */
+        if (big == 3u)
+            ready_poll();                       /* (its figures before its first draw) */
+        if (big == 4u)
+            lp_poll();                          /* (its rows before its first draw) */
         big_was = big;
         mtr_big_at = big ? (f | 1u) : 0;
         big_buf = 0;                            /* (no update alone before the full draw has drawn the box) */
@@ -489,6 +505,11 @@ static void __attribute__((noinline)) big_poll(void *screen, u32 f)
         if (big == 2u) {                        /* the USB black box: its lines drawn whole, a quarter second on */
             big_buf = 0;
             SET_DIRTY(screen);
+        } else if (big == 3u || big == 4u) {    /* the READY / LAMPS page: drawn whole when a figure or a line changed */
+            if (big == 3u ? ready_poll() : lp_poll()) {
+                big_buf = 0;
+                SET_DIRTY(screen);
+            }
         } else {
             big_update(screen);                 /* the rows that changed, alone */
         }
@@ -674,7 +695,8 @@ static int percent(char *b, int n, int pm_or_pct, int is_pm)
  * knobs until [TEMPO] is tapped twice again or a page key is pressed (mtr_key: the page opens as usual) (csrc/inserts/ovw.c: both taps go on to stock, whose TEMPO screen the
  * first opens and the second closes). A stock dialog (an OS upgrade's screens, the NAME screen, the screen saver), a stock
  * menu, popup or screen of its own (PTN's, SONG's: covered, 2026-12-16) and the transfer pause (csrc/sampler/pause.c) hide
- * it while they are up; it comes back after. Every key but NO does what it does on any page (2026-12-16, mtr_key). 2026-11-21..27 it was up only
+ * it while they are up; it comes back after. Every key but NO, plain LEFT and plain RIGHT does what it does on any page
+ * (2026-12-16, 2026-12-27, mtr_key). 2026-11-21..27 it was up only
  * while [TEMPO] was held past a second, and any other key took it down. [TEMPO] held 6 s shows the USB black box instead
  * (csrc/livectl/usbbox.c) until [TEMPO] is let go.
  *
@@ -683,7 +705,9 @@ static int percent(char *b, int n, int pm_or_pct, int is_pm)
  * NOTE, CUT, FX, what the guard left out since power-on, csrc/meter/skips.c): the word and the figure at twice the labels'
  * 3 x 5 glyphs, then a bar of BAR_W px filled to the figure, a dotted floor past it, and on DSP and CPU a tick at the 3 s
  * peak; "--" and the floor alone while not known. The DSP's " RAM" (2026-12-17) has two lines instead of one figure: the
- * whole memory's (DSP RAM) and the lamp space's (LAMPS), each a name and a figure in 3 x 5 and a bar 3 px high (thin_line). A full draw (its coming, stock's own redraws while it is up) draws
+ * whole memory's (DSP RAM) and the lamp space's (LAMPS), each a name and a figure in 3 x 5 and a bar 3 px high (thin_line).
+ * The ColdFire's RAM (2.2.0, the User 2026-12-28: "a second line in cpu meter like for dsp lamps") the same: the main heap
+ * (CPU RAM) and the ColdFire lamps' module pool (LAMPS, cfmods.c cf_pool_used of CF_POOL_BYTES). A full draw (its coming, stock's own redraws while it is up) draws
  * it whole; every REDRAW frames (a quarter second) the rows whose figures changed are drawn again into BACK, the frame on
  * the glass, and only their changed 8-pixel groups sent (stock's sender, as the labels' blink and moving.c's lines);
  * nothing changed, nothing sent. Its going: one full redraw, stock's page back whole. */
@@ -725,7 +749,13 @@ static int page_key(u32 code)
  * take it down.
  * 2026-12-16 (the User: "the keys dont work while in the cpu/dsp meter ... (the trk, ptn, song, the 16 pads, the
  * keyboard button etc)"; how they should behave: "like on other pages. this page should not be special"): every key
- * but NO goes on to stock, as over any page: TRK, PTN, SONG, the trigs, KEYBOARD, YES, FUNC, the arrows, the pushes.
+ * but NO goes on to stock, as over any page: TRK, PTN, SONG, the trigs, KEYBOARD, YES, FUNC, UP, DOWN, the pushes.
+ * 2026-12-27 (2.1.1, the User: "Meter takes LEFT/RIGHT"): with the meter on the glass (turned on, not covered, not on
+ * the numbers page), plain LEFT and RIGHT are the meter's: RIGHT the READY page, LEFT the meter page (issue 10: the
+ * pages in a row, LAMPS < meter > READY, an arrow one page, the last one kept; LEFT on the meter: LAMPS); their repeats and
+ * releases dropped with them. Plain: no other key held (held_lo / held_hi, every key's press and release seen here
+ * first). FUNC + an arrow, an arrow with a trig or TRK held, stay stock's. Until then the arrows went on to stock (and
+ * on our own pages under the meter, SLICE, PERFORM, TUNE, moved their hidden cursors).
  * 2026-12-01..15 they were all dropped (measured on c28bea10 in the emulator, scratch probe: TRK + TRIG 3, PTN,
  * SONG, TRIG 5 and KEYBOARD each dropped, press and release, mtr_dropped +2 a key, stock's state unchanged). */
 #define K_NO      12u
@@ -733,6 +763,12 @@ int mtr_hold LD_ = 0;                   /* [TEMPO] held past a second: the meter
 u32 mtr_no_offs LD_ = 0, mtr_dropped LD_ = 0;   /* (the checks) the meter turned off by NO; items dropped */
 u32 mtr_covers LD_ = 0;                 /* (the checks) passes the turned-on meter gave way to a stock view of its own */
 static u32 eat_lo LD_ = 0, eat_hi LD_ = 0;      /* keys (codes 0..63) whose press the meter took */
+static u32 held_lo LD_ = 0, held_hi LD_ = 0;    /* (2.1.1) keys (codes 0..63) down now */
+#define K_LEFT    13u
+#define K_RIGHT   15u
+int mtr_ready LD_ = 0;                  /* (2.1.1) the READY page instead of the meter page (RIGHT; LEFT back) */
+int mtr_lamps LD_ = 0;                  /* (issue 10) the LAMPS page instead of the meter page (LEFT; RIGHT back) */
+u32 mtr_pages LD_ = 0;                  /* (the checks) LEFT / RIGHT presses the meter took */
 
 /* 2026-12-16: a stock menu, popup or screen of its own wins the glass over the meter, as it would over a stock page.
  * Stock puts each on its screen's view list, after the page's own views (measured in the emulator from the SYN page:
@@ -804,6 +840,16 @@ int mtr_key(const u8 *it)
     u32 fl = it[11];
     int down = (fl & F_PRESS) && !(fl & F_RELEASE), fresh = down && !(fl & F_REPEAT);
     mtr_func_ended = 0;                         /* (FUNC no longer ends the meter: fxp.c's taps are all its own) */
+    int plain = 0;
+    if (it[0] == 0 && code < 64u) {
+        u32 *h = code < 32u ? &held_lo : &held_hi, hb = 1u << (code & 31u);
+        if (fresh)
+            plain = !(held_lo | held_hi);       /* nothing else down at this press */
+        if (down)
+            *h |= hb;
+        else
+            *h &= ~hb;
+    }
     if (it[0] == 0 && code < 64u) {
         u32 *w = code < 32u ? &eat_lo : &eat_hi, b = 1u << (code & 31u);
         if (*w & b) {
@@ -835,6 +881,18 @@ int mtr_key(const u8 *it)
     if (!up)
         return 0;
     if (it[0] == 0) {                           /* a key: stock's, as over any page (2026-12-16), but NO's press */
+        if ((code == K_LEFT || code == K_RIGHT) && fresh && plain && mtr_on && !mtr_hold && !mtr_nums) {
+            if (code == K_RIGHT && !mtr_lamps)  /* (2.1.1, issue 10) the pages in a row, LAMPS < meter > READY: an arrow */
+                mtr_ready = 1;                  /* moves one page, the last one stays (mtr_poll redraws it) */
+            else if (code == K_LEFT && !mtr_ready)
+                mtr_lamps = 1;
+            else
+                mtr_ready = mtr_lamps = 0;
+            mtr_pages++;
+            eat_lo |= 1u << code;               /* (its repeats and release: dropped) */
+            mtr_dropped++;
+            return 1;
+        }
         if (code != K_NO || !fresh || !mtr_on)
             return 0;
         mtr_on = 0;                             /* NO: the meter off, the page as it was (mtr_poll's full redraw) */
@@ -877,6 +935,15 @@ static int dsp_mem_pct(void)
     return (int)((100u * (used > DSPM_TOTAL ? DSPM_TOTAL : used) + DSPM_TOTAL / 2u) / DSPM_TOTAL);
 }
 
+/* (2.2.0, the User 2026-12-28: "add a second line in cpu meter like for dsp lamps") the ColdFire lamps' module pool in
+ * use (cfmods.c cf_pool_used of CF_POOL_BYTES), percent, rounded up as lou_pool_pct (a module in never reads 0) */
+static int cf_pool_pct(void)
+{
+    extern u32 cf_pool_used;
+    u32 used = cf_pool_used > CF_POOL_BYTES ? CF_POOL_BYTES : cf_pool_used;    /* (100 x 512 KB: no overflow) */
+    return (int)((100u * used + CF_POOL_BYTES - 1u) / CF_POOL_BYTES);
+}
+
 static void big_vals(int v[NROWS][2])
 {
     extern int lou_pool_pct(void);
@@ -886,8 +953,8 @@ static void big_vals(int v[NROWS][2])
     v[1][1] = lou_pool_pct();
     v[2][0] = pct_of_pm(mtr_cpu);
     v[2][1] = cpk;
-    v[3][0] = heap_pct();
-    v[3][1] = -1;
+    v[3][0] = heap_pct();                       /* the ColdFire's RAM: the main heap, and in [1] its lamps' module pool */
+    v[3][1] = cf_pool_pct();
 }
 
 static void line_vals(u32 *f)           /* skips.c: notes left out, voices cut short, effects dropped */
@@ -961,12 +1028,12 @@ static void big_row_img(u8 *img, int r, const int *v)
 {
     for (int k = 0; k < 384; k++)
         img[k] = 0;
-    if (r == 1) {                               /* the DSP's RAM: two small lines, each with its name */
-        thin_line(img, r, "DSP RAM", 7, v[0], 0);
+    if (r == 1 || r == 3) {                     /* the DSP's RAM, the ColdFire's: two small lines, each with its name */
+        thin_line(img, r, r == 1 ? "DSP RAM" : "CPU RAM", 7, v[0], 0);
         thin_line(img, r, "LAMPS", 5, v[1], 6);
         return;
     }
-    static const char *const NAME[NROWS] = {"DSP", "", "CPU", "RAM"};   /* (the User, 2026-11-19: words) */
+    static const char *const NAME[NROWS] = {"DSP", "", "CPU", ""};   /* (the User, 2026-11-19: words; the RAM rows: thin lines) */
     for (int i = 0, x = 1; NAME[r][i]; i++) {
         char ch = NAME[r][i];
         int w = letter_w(ch);                   /* RAM's M 5 wide: a 3-wide M reads as an H */
@@ -1122,8 +1189,14 @@ void mtr_draw(void *canvas)
     if (mtr_big) {
         extern int ubx_view(void);
         extern void ubx_draw(void *canvas);
+        extern void ready_draw(void *canvas);
+        extern void lamps_draw(void *canvas);
         if (ubx_view())
             ubx_draw(canvas);                   /* [TEMPO] held 6 s: the USB black box (over the meter if it is on) */
+        else if (mtr_ready)
+            ready_draw(canvas);                 /* (2.1.1) RIGHT on the meter: the READY page */
+        else if (mtr_lamps)
+            lamps_draw(canvas);                 /* (issue 10) LEFT on the meter: the LAMPS page */
         else
             big_draw(canvas);
     }

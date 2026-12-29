@@ -26,7 +26,7 @@
  * All addresses stock OS 1.12, their bytes checked at build time (coldfire.py LC_GUARDS). */
 #include "../devtest/devtest.h"
 
-#define D __attribute__((section(".data")))
+#define D
 #define NOJT __attribute__((optimize("no-jump-tables")))
 
 #define REC_OBJ (*(u8 *volatile *)0x446488C8u)             /* stock's record state object (0x4018b2a4's) */

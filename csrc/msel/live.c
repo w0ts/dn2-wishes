@@ -23,7 +23,7 @@ extern int set_flag(u32 bit);               /* jump.c */
 extern void set_flag_put(u32 bit, int on);
 extern char live_label[], live_box[];       /* live.S: the label (a std::string) and stock's box with our value */
 
-u32 live_rows __attribute__((section(".data"))) = 0;      /* rows made (the checks read it) */
+u32 live_rows = 0;      /* rows made (the checks read it) */
 
 int live_on(void)
 {

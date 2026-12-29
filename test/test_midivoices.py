@@ -40,6 +40,8 @@ class Hook:
         self.uc.mem_map(0x40000000, 0x08000000)
         self.uc.mem_map(0x80000000, 0x00010000)
         self.uc.mem_write(SPEC["c_chunk"]["load"], bytes.fromhex(SPEC["c_chunk"]["code"]))
+        if "c_cold_chunk" in SPEC:                   # (2026-12-27, cfcold) the cold half: its own chunk
+            self.uc.mem_write(SPEC["c_cold_chunk"]["load"], bytes.fromhex(SPEC["c_cold_chunk"]["code"]))
         self.uc.mem_write(RET, bytes.fromhex("4e71"))
         self.at = SPEC["layout"]["wish_voice_type"]
         self.flag = SPEC["layout"]["wish_vt_midi"]

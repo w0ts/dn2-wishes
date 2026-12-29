@@ -185,7 +185,7 @@ def main() -> int:
         m.apply(differences(stock, image))
         if len(image) > len(stock):
             from dnfw.mods import platform      # noqa: PLC0415
-            for va, blob in platform.runtime(image):
+            for va, blob in platform.emu_runtime(image):
                 m.write(va, blob)
         if a.types_last is not None:
             last = a.types_last

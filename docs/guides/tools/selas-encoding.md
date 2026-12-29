@@ -138,6 +138,76 @@ The runner's ISA decodes selas's bytes for these lines as follows [M]:
 
 On the DN2, probe 3's `CALL (M14, I12)` behaved as the JUMP (LA): the called code's RTS returned two levels up. It
 matches the runner. Our code calls through direct `CALL addr` only. `ldprobe.check_branches` refuses the indirect
-form in the probe. selas itself is not fixed; whether ADI's tools write a different word is not checked (stock has
-no such line to compare).
+form in the probe. Fixed by patch 0005 (below).
+
+## Branch fields: patch 0005 (2026-12-29)
+
+**What selas did [M]** (each word decoded with digikit's table of the SHARC+ PRM's figures,
+`tools/sharcspec/decode_table.json`; the classic PGR rev 2.4 pp. 455-459 has the same bits):
+
+| line | selas wrote | read by the DSP as |
+|---|---|---|
+| `JUMP (M14, I12);` (48-bit) | 0x083E34000000: PMI at 26:24 | `JUMP (M14, I8) (DB)` |
+| `JUMP (M14, I13);` (48-bit) | 0x083E35000000 | `JUMP (M14, I8) (DB) (CI)` |
+| `CALL (M9, I10);` (48-bit) | 0x08BE0A000000 | `CALL (M9, I8)`, E (ELSE compute) set |
+| `CALL (Mm, Ii);` (32-bit) | B in bit 38 (A) | `JUMP (Mm, Ii) (LA)` |
+| `RTI;` | 0x0ABE00000000: X at 39 | `RTS` |
+| `RTS (LR);` | LR at 25 (E) | `RTS`, E set |
+
+`JUMP (M14, I12) (DB);` came out right by chance: DB was written in bit 32, which is PMI's top bit. The 32-bit
+`JUMP (Mm, Ii)` and every direct `JUMP` / `CALL` (Type 8a, absolute and `(PC, n)`) were right. selas writes the 48-bit
+Type 9a in `.NOCOMPRESS` code and in a DO loop's body (where it writes every instruction 48-bit), and when the index
+is I8-I11. A compute after `JUMP (Mm, Ii),` was dropped; so were `(LA)` and `(CI)`, and `(DB, LA)` lost its DB.
+
+**Patch 0005** (`tools/selache/0005-sharc-plus-branch-fields.patch`, on 0001-0004): Type 9a written field by field
+(B 39, COND 37:33, PMI 32:30, PMM 29:27, J 26, the compute 22:0); Type 9b with B in p1 bit 7; RTI as 0x0B (X 40),
+LR in bit 24; both decoders (selinstr's 48-bit and VISA, so selmap) read the same fields. The parser refuses what it
+does not encode instead of dropping it: an index outside I8-I15 / M8-M15, `(LA)`, `(CI)`, `(DB, LA)` and a compute
+after an indirect branch. Its test (`test_every_branch_form_matches_the_manual`, run by `apply.sh`) assembles every
+JUMP / CALL / RTS / RTI form, 48-bit and compressed, with and without (DB) and a condition, and holds each word to
+the manual's fields written out in the test, and two to stock's own words (0x083F30000000, 0x083F34000000).
+
+**What it changes [M]** (the build and every release lamp packed once with selas 0001-0004 and once with 0001-0005,
+the same tree, main db6f85ce): the build is byte for byte the same (its DSP objects are committed), and so are 11 of
+the 13 lamps. Only the two lamps whose units are `.NOCOMPRESS` change: **Voyce** and **Waverider** (2.2, not
+released), each in its return to the RIFT walk (`JUMP (M14, I12);`). Neither has shipped: no released build or lamp
+(1.x, 2.0.0, 2.1.0) holds the bad word `0x083E34000000` / `0x083E35000000` (searched in each build's sections and
+each lamp file).
+
+**The benches now check where the return lands.** The SHARC runner takes a delayed `JUMP (Mm, Ix) (DB)` for the
+compiler's return and halts on it when no call is on its stack, so `voyce_genie_check.py` and
+`waverider_genie_check.py` accepted a halt on the unit's own return and never saw where it went. Both now require
+the halt on the stub's RTS (RET_WORD + M14), which only a jump through I12 reaches. `lampise_check.py` and THRU's
+check already did.
+
+## Short-word loads (SW) / (SWSE): patch 0004 (2026-12-27, the Voyce genie's 16-bit sound)
+
+**What selas did:** it dropped every width qualifier in silence. `R1 = DM(I5, M6) (SWSE)` assembled as a plain 32-bit
+word load (the 48-bit Type 3a has no width bits; the width lives only in the 32-bit VISA Type 3b / 4b / 14d forms).
+Found by the Voyce genie's 16-bit sound (scat1 differed from the model from block 9 on).
+
+**Patch 0004** (`tools/selache/0004-sharc-plus-type3b-short-word-width.patch`, on 0001-0003):
+- `ureg = DM(Ii, Mm) (SW|SWSE)` and `DM(Ii, Mm) = ureg (SW)`, DAG1, I0..I7, M4..M7, either operand order (post / pre
+  modify), conditional or not, are a new instruction (`UregDagMoveShort`) with only its 32-bit Type 3b word:
+  010 31:29, u 28, i 27:25, m 24:22, cond 21:17, g 16, d 15, l 14, ureg 13:7, 01111 6:2, w 1, x 0, with (l, x, w) =
+  SW (1, 0, 0), SWSE (1, 1, 0) (digikit's `sharcspec`, the SHARC+ programming reference). A selas test holds seven forms
+  to ADI's own words (stock 1.12, e.g. sw 0x1c2940 `r1 = dm (i5, m6) (swse)` = parcels 0x5BBE 0x40BD).
+- Every other form with these widths (a compute beside it, an immediate offset, DAG2 / PM, M0..M3, an SWSE store) is
+  refused, never assembled without its width. M0..M3: stock's words with bit 24 clear read as M0..M3 in digikit and as
+  M4..M7 in selmap; nothing decides which, so they are left out. (BW), (BWSE) and (LW) are untouched (still dropped:
+  voicechain/driver.py works around BW).
+- The word is emitted even in `.NOCOMPRESS` and in a DO loop body, but **never as one of a DO body's last two
+  instructions** (refused there). Measured on stock 1.12 (a linear walk of its code blocks by digikit's lengths): 180
+  DO loops, 61 with 16/32-bit words in the body, 14 with Type 3b SW or SWSE; the last two instructions are 48-bit in
+  all 180. selache forces every DO body to 48 bits after a hang on an ADSP-21569 whose compressed instruction was the
+  loop's last; this patch keeps that for the end and allows what ADI's code does before it.
+- selmap's decoder (selinstr) is unchanged: it still prints SWSE words without the suffix.
+
+**The recheck (every existing object the same bytes):** a DNFW_SELAS shim ran the bench's selas and the patched one
+on every call and compared the outputs: every DSP generator of code-fresh (voicechain, ampsw, fdn8, inserts, perc,
+ping, smp, xdly, waverider_sharc, mbx, loader) and every 2.1 lamp packer (11 lamps): 633 selas calls, 231 distinct
+sources; the only 4 that differ are the Voyce genie's unit (its SWSE loads, the reason for the patch): **227 existing
+sources, 0 differ**; the committed objects regenerate unchanged. `selas_form_check.py` gives the same report with
+both selas ((a) 27 objects, 22,982 instructions, 146 disagreements; (b) 190 forms, 7 mismatched: the tree's state
+today, not this patch's).
 

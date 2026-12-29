@@ -51,6 +51,17 @@ class Cache:
         return True
 
 
+def _ranges(pcs: list[int]) -> list[list[int]]:
+    """sorted PCs -> [lo, hi] runs (a gap of 64 B or more starts a new one)"""
+    out = []
+    for pc in pcs:
+        if out and pc - out[-1][1] < 64:
+            out[-1][1] = pc
+        else:
+            out.append([pc, pc])
+    return out
+
+
 def main() -> int:  # (one run: trace, then replay; its parts share the trace arrays)
     ap = argparse.ArgumentParser()
     ap.add_argument("--build", required=True)
@@ -89,6 +100,7 @@ def main() -> int:  # (one run: trace, then replay; its parts share the trace ar
     dfn = array.array("H")
     dwr = array.array("B")
     ui = collections.Counter()
+    seq = collections.Counter()      # (2026-12-27, cfcold) the sequencer tick's PCs: which of our routines it runs
 
     def on_code(uc, pc, size, _):
         ph = st["ph"]
@@ -97,6 +109,8 @@ def main() -> int:  # (one run: trace, then replay; its parts share the trace ar
             st["pc"] = pc
         elif ph == "ui":
             ui[pc] += 1
+        elif ph == "seq":
+            seq[pc] += 1
 
     def on_r(uc, acc, addr, size, v, _):
         if st["ph"] == "isr":
@@ -174,9 +188,15 @@ def main() -> int:  # (one run: trace, then replay; its parts share the trace ar
     uif = collections.Counter()
     for pc, v in ui.items():
         uif[sym.lookup(pc)[0]] += v
+    seqf = collections.Counter()
+    for pc, v in seq.items():
+        seqf[sym.lookup(pc)[0]] += v
+    pcs = sorted(set(code) | set(seq))           # (cfcold) every PC the ISR or the sequencer ran: none may be cold
     rep = {"frames": n, "total": {k: v / n for k, v in tot.items()}, "fn": out,
            "miss": {fn: {f"{ad:#x}": v / n for ad, v in cn.most_common(40)} for fn, cn in missat.items()},
-           "ui": {k: v / a.frames for k, v in uif.most_common(60)}}
+           "ui": {k: v / a.frames for k, v in uif.most_common(60)},
+           "seq": {k: v / a.frames for k, v in seqf.most_common()},
+           "isr_seq_pc_ranges": _ranges(pcs)}
     pathlib.Path(a.out).write_text(json.dumps(rep, indent=1))
     print("total per frame", {k: round(v / n) for k, v in tot.items()})
     rows = sorted(out.items(), key=lambda kv: -(kv[1].get("instr", 0) + 20 * kv[1].get("ifill", 0)

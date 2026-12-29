@@ -21,7 +21,7 @@
  * obr_on (default 1): 0 = every report goes at once, as stock (what is waiting is sent at the next UI pass). */
 #include "../wishes/wish.h"
 
-#define D __attribute__((section(".data")))
+#define D
 #define PANEL_TICK  (*(volatile u32 *)0x466768B0u)          /* 121 a second, wraps at 4,096 */
 #define OBR_SLOTS   128u                                    /* (track, id) waiting at most */
 #define OBR_TICKS   4u                                      /* panel ticks a message: 30.25 a second */

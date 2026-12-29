@@ -253,6 +253,8 @@ def seed_steps(lay, seed: int, n: int, real_isr: bool = False, lamps: bool = Fal
 
 def our_ranges(lay) -> list[tuple[int, int]]:
     out = [(lay["c_load"], lay["c_text_end"])]
+    if "c_cold_load" in lay:                     # 2026-12-27 (cfcold): the cold half's code
+        out.append((lay["c_cold_load"], lay["c_cold_text_end"]))
     if "ping_slot" in lay:
         out.append((lay["ping_slot"], lay["ping_code_end"]))
     if "slot_shim" in lay:

@@ -72,7 +72,7 @@ static void tab_home(u32 now)
         return;
     for (u32 s = 0; s < LOU_LAMP_SLOTS; s++)
         if (h >> s & 1u)
-            ok &= s_unit[s] - 1u < n && w_t[s_unit[s] - 1u]
+            ok &= s_unit[s] - 1u < n && lou_want[s_unit[s] - 1u]
                   && (u_key[s_unit[s] - 1u] < LOU_INS_KEY || u_key[s_unit[s] - 1u] >= LOU_MACH_ID);
     tab_use = 0;
     tab_try = 1;

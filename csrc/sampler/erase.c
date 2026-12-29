@@ -61,7 +61,7 @@
 typedef unsigned int u32;
 typedef unsigned short u16;
 typedef unsigned char u8;
-#define D_ __attribute__((section(".data")))
+#define D_
 
 #if !defined(POOL_BYTES)
 #error "the sampler's constants are passed by the build (dnfw.waverider.cpage)"
@@ -183,7 +183,7 @@ static u32 er_pos D_ = 0;               /* the next sector of the job */
 #ifdef WR_SEC_ERASE                                  /* stock's block read fills it by DMA: outside the C chunk (pages.py DMA_SEC, 2026-12-12) */
 static u8 *const er_buf = (u8 *)WR_SEC_ERASE;
 #else
-static u8 er_buf[512] __attribute__((section(".data"), aligned(16)));
+static u8 er_buf[512] __attribute__((aligned(16)));
 #endif
 
 /* job -> [start, end) */

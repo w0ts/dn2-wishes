@@ -302,22 +302,25 @@ def _dn2lamps():
 def test_pack_digikit_packs_the_four_modules_in_the_apps_order(monkeypatch, tmp_path):
     """tools/dn2lamps.py pack-digikit: the lamp "digikit" (DIGIKIT) of pack.DIGIKIT_LAMP's modules in that order, under the
     lamp's registry number 0x2005 from machine 0 (lamps/digikit.json's numbers); its notice beside it names each module's author
-    (module.toml) and digikit's commit (VENDOR.json). lamp_file itself needs selas: replaced here, its record and lamp
-    are checked by scripts/lampise_check.py on the bench"""
+    (module.toml) and digikit's commit (VENDOR.json). lamp_file itself needs selas: replaced here by a lamp file with one
+    placeholder entry and no description (the info's star16 reads the file's descriptions); its record and lamp are
+    checked by scripts/lampise_check.py on the bench"""
     import json
     import pathlib
     m = _dn2lamps()
     seen = {}
+    empty = m.L.pack(m.L.Lamp(id="digikit", name="DIGIKIT", base_key=0x89E6BE3E,
+                              entries=(m.L.Entry(m.L.KIND_UNIT, 0, bytes(4)),)))
 
     def fake(mods, work, lamp_id, name, owner, first):
         seen.update(ids=[x.id for x in mods], lamp=(lamp_id, name, owner, first), work=pathlib.Path(work).is_dir())
-        return b"LAMP", {}
+        return empty, {}
     monkeypatch.setattr(P, "lamp_file", fake)
     monkeypatch.setattr(m.L, "base_key", lambda: 0x89E6BE3E)   # (the build's tables: the MD ROM; the bench's pack prints it)
     out = tmp_path / "digikit.lamp"
     assert m.main(["pack-digikit", "-o", str(out)]) == 0
     assert seen == {"ids": list(P.DIGIKIT_LAMP), "lamp": ("digikit", "DIGIKIT", 0x2005, 0), "work": True}
-    assert out.read_bytes() == b"LAMP"
+    assert out.read_bytes() == empty
     app = json.loads((pathlib.Path(P.__file__).parent / "lamps" / "digikit.json").read_text(encoding="utf-8"))
     assert [(x["module"], x["owner"], x["machine"]) for x in app["machines"]] == \
         [(mid, 0x2005, k) for k, mid in enumerate(P.DIGIKIT_LAMP)]

@@ -117,11 +117,18 @@ def test_other_is_every_lamp_but_wishes_own():
     assert 0x3F7F not in E.WISHES_OWNERS and any(int(r[0], 16) == 0x3F7F for r in rows)
 
 
+def _state(lay: dict, name: str) -> bool:
+    """(2026-12-27, cfcold) NAME is run-time state: the renderer's .data or BSS, or the cold half's"""
+    at = lay[name]
+    return (lay["c_data_start"] <= at < lay["c_bss_end"]
+            or lay.get("c_cold_rodata_end", 0) <= at < lay.get("c_cold_bss_end", 0))
+
+
 def test_the_checks_find_the_state():
     lay = CODE["layout"]
     for name in ("eng_mask", "eng_tests", "eng_lists", "eng_n", "eng_other", "eng_shown"):
         assert name in lay
-    assert lay["c_data_start"] <= lay["eng_mask"] < lay["c_image_end"]       # written at run time: .data
+    assert _state(lay, "eng_mask")                       # written at run time: .data or BSS, either half
 
 
 def test_no_other_edit_touches_the_sites():

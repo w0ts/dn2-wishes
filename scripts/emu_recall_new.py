@@ -56,7 +56,9 @@ def links(image):
 
 def writers(b, run, *offsets):
     """RUN, and who writes these bytes of the working image: {offset: [(our code or stock's, the value after)]}"""
-    ours = range(b.layout["c_load"], b.layout["c_text_end"])
+    from dnfw.mods import waverider as W          # (local: the harness sets the path first)
+    ranges = W.c_code_ranges(b.layout)               # (2026-12-27, cfcold) the renderer's chunk and its cold half
+    ours = type("Ours", (), {"__contains__": lambda self, pc: any(lo <= pc < hi for lo, hi in ranges)})()
     seen = {at: [] for at in offsets}
     hooks = []
     for at in offsets:

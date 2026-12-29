@@ -28,6 +28,7 @@
 /* the words (dnfw.filter2.design; cpage.py defines F2_MAGIC, F2_HDR_WORDS 2, F2_SLOT_WORDS 64, F2_WORDS 66): f2_pkt
  * holds the header's 2 words, then 4 a voice slot */
 _Static_assert(F2_WORDS == F2_HDR_WORDS + F2_SLOT_WORDS && F2_SLOT_WORDS == 4 * 16, "FILTER 2's words: 2 + 4 x 16");
+_Static_assert(F2_TAG_NONE == 16 + 1, "f2_frame: a voice of no track (16) is tagged 16 + 1");
 
 /* by TYPE (f2.h): OFF shows MULTI-MODE's page (its values kept for when a type is picked) */
 const u16 f2_rec_freq[N_TYPES] = {36, 36, 39, 41, 54, 57, 318, 36, 36, 36, 36, 36};
@@ -71,6 +72,12 @@ static u32 seen_edits F2D = 0xFFFFFFFFu;
 static u32 seen_kit F2D = 0;
 static int retry F2D = 0;                       /* a conversion not written yet (the record not read): again */
 static int phase F2D = 0;
+/* (2026-12-27, the User's DN2: 20-50 ms of a new note unfiltered) a voice whose track changed since the last frame (a new
+ * note): f2_prep turns the frame's half to the voice's, so f2_frame packs it in this frame (it waited up to a frame),
+ * and asks link.c for an urgent packet: sent after a command or the inserts' packet, without the 2-period wait and
+ * ahead of the FX page's, TAPE's, the levels' and the ASSIGN's (they waited for those: under traffic, never). 2: the
+ * packet of this frame and of the next (a note whose voices are in both halves); link.c halves it at each packet */
+u32 f2_urgent F2D = 0;
 
 /* -- the values ----------------------------------------------------------------------------------------------- */
 
@@ -401,6 +408,10 @@ void f2_prep(u32 kit52)
             if (off == 1163u * q)
                 t = q;
         }
+        if (f2_vtrack[v] != t) {
+            phase = (int)(v >> 3) ^ 1;              /* (f2_frame turns it first) */
+            f2_urgent = 2;
+        }
         f2_vtrack[v] = (u8)t;
         typedef u32 u32a __attribute__((may_alias));
         const u32a *src = (const u32a *)(const void *)f2_tcell[t];
@@ -433,22 +444,26 @@ static u32 hi(u16 c, u32 top)                   /* a cell's knob, clamped to TOP
  *   w0 = FREQ (15 bits) | RES << 15 | G << 22 | RSET << 29 | BW.RT << 30
  *   w1 = ENV | KEY.T << 7 | DRIV << 14 | MIX << 21 | TYPE << 28
  *   w2 = ATK | DEC << 7 | SUS << 14 | REL << 21      (ANALOG: ATK DEC; SUS REL unread, FRQ2 RES2 until 2026-12-20)
- *   w3 = DEL | BASE << 7 | WDTH << 14                (ANALOG: DEL its delay, MOD2 until 2026-12-20) */
+ *   w3 = DEL | BASE << 7 | WDTH << 14 | TAG << 21    (ANALOG: DEL its delay, MOD2 until 2026-12-20)
+ * (2026-12-29, F2ATK) TAG: the voice's track + 1 (F2_TAG_NONE: no track of the kit). The DSP holds a voice's filter-envelope
+ * trigger until its words carry the track the frame's slot map gives that slot (at most design.TRIG_WAIT blocks): a word
+ * arriving after the note no longer starts the envelope on another track's knobs (the User's DN2: ATK 0 there, the level at
+ * 1.0 at once, held by SUS 127: the note not filtered at all) */
 void f2_frame(const u16 *krow)
 {
-    phase ^= 1;
     if (!krow) {                                /* (no matrix pass this frame: f2_prep did not run either) */
         u32 kit = KIT;
         if (!kit)
             return;
         f2_prep(kit + 52u);
     }
+    phase ^= 1;                                 /* (2026-12-27: after f2_prep, which may set it for a new voice) */
     u32 v0 = phase ? 8u : 0u, on = 0, par = 0, changed = 0;
     const u16 *c = F2_VROW(v0);                 /* (sram-p0) the knob rows: the SET, the routes added if any;
                                                  * (cpucut2) a pointer stepped, was a multiply a voice */
     for (u32 v = v0; v < v0 + 8u; v++, c += SP_B_CELLS) {
         u32 t = f2_vtrack[v];
-        u32 w0 = 0, w1 = 0, w2 = 0, w3 = 0;
+        u32 w0 = 0, w1 = 0, w2 = 0, w3 = (t + 1u) << F2_TAG_SHIFT;   /* (t 16: F2_TAG_NONE) */
         if (t < 16u) {
             u32 ty = f2_type[t] < N_TYPES ? f2_type[t] : 0u, f = c[K_FREQ] > 0x7F00u ? 0x7F00u : c[K_FREQ];
             w0 = f | hi(c[K_RES], 127) << 15 | hi(c[K_G], f2_g_top[ty]) << 22 | (f2_rset >> t & 1u) << 29
@@ -456,7 +471,7 @@ void f2_frame(const u16 *krow)
             w1 = hi(c[K_ENV], 127) | hi(c[K_KEYT], KEYT_TOP) << 7 | hi(c[K_DRIV], 127) << 14 | hi(c[K_MIX], 127) << 21
                  | ty << 28;
             w2 = hi(c[K_ATK], 127) | hi(c[K_DEC], 127) << 7 | hi(c[K_SUS], 127) << 14 | hi(c[K_REL], 127) << 21;
-            w3 = hi(c[K_DEL], 127) | (u32)f2_tbw[t][0] << 7 | (u32)f2_tbw[t][1] << 14;
+            w3 |= hi(c[K_DEL], 127) | (u32)f2_tbw[t][0] << 7 | (u32)f2_tbw[t][1] << 14;
             if (ty) {
                 on |= 1u << v;
                 par |= (f2_par >> t & 1u) << v;

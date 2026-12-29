@@ -54,9 +54,9 @@ def spec_for(build: int) -> tuple[dict, int]:
     seen: dict[str, int] = {}
 
     def compile_c(header: str, *, base: int):
-        image, symbols, bss, _abs32 = cpage.compile_page(defines + header, base=base)
-        seen.update(symbols)
-        return image, symbols, bss
+        built = cpage.compile_page(defines + header, base=base)
+        seen.update(built[1])
+        return built                  # (2026-12-27, cfcold) whole: the cold half is a chunk of its own
 
     built = CF.compose(stock, assemble, compile_c)
     spec = dict(waverider_mod.SPEC)

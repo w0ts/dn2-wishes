@@ -67,8 +67,8 @@ extern const u8 *smp_frames_read(int k, u32 f0, u32 n);   /* v0.62: the sample's
 #define FINE_MAX 8192u
 
 enum { S_OFF, S_MENU, S_GRID, S_WAIT, S_EDIT, S_ALLOC };   /* v0.25: ALLOC, GRID's ALLOCATE SLICE */
-int slc_state __attribute__((section(".data"))) = S_OFF;
-int slc_page_seen __attribute__((section(".data"))) = 0;   /* smp_page.c: 1 a SLICE page is up, 2 GRID's */
+int slc_state = S_OFF;
+int slc_page_seen = 0;   /* smp_page.c: 1 a SLICE page is up, 2 GRID's */
 /* v0.42 (NiKo, v0.40: "CREATE RANDOM LOCKS ... stays over the other layers when I'm switching
  * to VOICES ... coming back every time I'm using the YES button, including on other tracks"):
  * slc_page_seen said which page was drawn LAST, and only a page key cleared it, so after
@@ -76,76 +76,76 @@ int slc_page_seen __attribute__((section(".data"))) = 0;   /* smp_page.c: 1 a SL
  * dialog stayed up over any page (its YES then locked the other track's trigs). Now a page
  * counts only when the screen last drawn drew it (wr_draws, as the playhead's redraw test),
  * and a dialog lets go when its page is not drawn or the active track is not its own. */
-u32 slc_seen_draw __attribute__((section(".data"))) = 0xFFFFFFFFu;   /* wr_draws when a SLICE/GRID page was drawn */
-u32 slc_open_track __attribute__((section(".data"))) = 0;            /* the track a menu opened on */
-u32 slc_letgo __attribute__((section(".data"))) = 0;                  /* (count: the gate reads it) */
+u32 slc_seen_draw = 0xFFFFFFFFu;   /* wr_draws when a SLICE/GRID page was drawn */
+u32 slc_open_track = 0;            /* the track a menu opened on */
+u32 slc_letgo = 0;                  /* (count: the gate reads it) */
 
 static int page_up(void)                        /* the screen last drawn drew a SLICE/GRID page */
 {
     extern u32 wr_draws;
     return slc_seen_draw == wr_draws;
 }
-static int menu_sel __attribute__((section(".data"))) = 0;
-int slc_stock_asked __attribute__((section(".data"), aligned(4))) = 0;   /* v0.29: FUNC + a key since the last YES/NO */
+static int menu_sel = 0;
+int slc_stock_asked __attribute__((aligned(4))) = 0;   /* v0.29: FUNC + a key since the last YES/NO */
 #define MENU_N 5                                /* v0.29: and CLEAR SLICE GRID (owner) */
-int slc_grid_n __attribute__((section(".data"))) = 16;
-u32 slc_grid_jumps __attribute__((section(".data"))) = 0;   /* v0.62: FUNC + E's jumps (the gate counts them) */
-static int grid_tr __attribute__((section(".data"))) = 0;
-static int slot __attribute__((section(".data"))) = -1;
-u32 slc_nfr __attribute__((section(".data"))) = 0;
-static int wait_for __attribute__((section(".data"))) = 0;   /* S_GRID or S_EDIT: what the analysis is for */
-static int wait_go __attribute__((section(".data"))) = 0;    /* v0.40: 0 waiting to start the read, 1 reading */
-static int wait_made __attribute__((section(".data"))) = 0;  /* v0.40: the grid made already (TR.DET OFF) */
-static int wait_again __attribute__((section(".data"))) = 0; /* v0.40: reads started again after a failure */
-int slc_fails __attribute__((section(".data"))) = 0;         /* v0.40: CANNOT READ IT shown (the gate counts) */
-static int func __attribute__((section(".data"))) = 0;
-static const char *msg __attribute__((section(".data"))) = 0;
-static u32 msg_at __attribute__((section(".data"))) = 0;
+int slc_grid_n = 16;
+u32 slc_grid_jumps = 0;   /* v0.62: FUNC + E's jumps (the gate counts them) */
+static int grid_tr = 0;
+static int slot = -1;
+u32 slc_nfr = 0;
+static int wait_for = 0;   /* S_GRID or S_EDIT: what the analysis is for */
+static int wait_go = 0;    /* v0.40: 0 waiting to start the read, 1 reading */
+static int wait_made = 0;  /* v0.40: the grid made already (TR.DET OFF) */
+static int wait_again = 0; /* v0.40: reads started again after a failure */
+int slc_fails = 0;         /* v0.40: CANNOT READ IT shown (the gate counts) */
+static int func = 0;
+static const char *msg = 0;
+static u32 msg_at = 0;
 /* the editor */
-u32 slc_sl[3 * SLMAX] __attribute__((section(".data")));
-int slc_ns __attribute__((section(".data"))) = 0;
-int slc_cur __attribute__((section(".data"))) = 0;
-static int zoom __attribute__((section(".data"))) = 0;      /* 0..zmax(): the view is frames >> zoom */
+u32 slc_sl[3 * SLMAX];
+int slc_ns = 0;
+int slc_cur = 0;
+static int zoom = 0;      /* 0..zmax(): the view is frames >> zoom */
 /* v0.62 (impbox: "finer zoom"): the zoom goes on until the view is 128 frames (v0.23..v0.61:
  * a 32nd of the sample at most); once the view is FINE_MAX frames or fewer, the sample's own
  * frames are read for it and drawn above and below the middle (the fine waveform's 1,024
  * columns are coarser than the screen there) */
-static u32 fv_slot __attribute__((section(".data"))) = 0xFFFFFFFFu, fv_f0 __attribute__((section(".data"))) = 0;
-u32 slc_fv_n __attribute__((section(".data"))) = 0;            /* the frames read for the view (0 none) */
-int slc_fv_lo[126] __attribute__((section(".data")));
-int slc_fv_hi[126] __attribute__((section(".data")));
+static u32 fv_slot = 0xFFFFFFFFu, fv_f0 = 0;
+u32 slc_fv_n = 0;            /* the frames read for the view (0 none) */
+int slc_fv_lo[126];
+int slc_fv_hi[126];
 #define fv_n slc_fv_n
 #define fv_lo slc_fv_lo
 #define fv_hi slc_fv_hi
-u32 slc_fine_views __attribute__((section(".data"))) = 0;      /* (the gate counts) */
-static int fine_was __attribute__((section(".data"))) = 0;
+u32 slc_fine_views = 0;      /* (the gate counts) */
+static int fine_was = 0;
 extern int smp_overlay_dirty;
 /* v0.62 (impbox): the edit plays as it is made: two tenths of a second after the last change it
  * goes to the DSP (and the +Drive), so a trig or a key plays the slice as edited without YES */
-static u32 live_at __attribute__((section(".data"))) = 0;
-u32 slc_live_sends __attribute__((section(".data"))) = 0;
+static u32 live_at = 0;
+u32 slc_live_sends = 0;
 /* v0.62 (impbox): a slice played (a trig, the keyboard) is picked in the editor: the voices of
  * the editor's track, their notes as the frame last had them */
 #define VOICE_TRACK ((volatile u32 *)0x80005308u)
 #define CTL_FRAME ((volatile u16 *)0x80005E60u)
 #define VOICE_OCT(v) (*(volatile u16 *)(0x80003AF0u + 34u + 202u * (u32)(v) + 2u * SMP_OCT_SLOT))  /* link.c TARGET_CELL */
-static u16 pl_note[16] __attribute__((section(".data")));
-u32 slc_follows __attribute__((section(".data"))) = 0;
-u32 slc_snaps __attribute__((section(".data"))) = 0;
-static int vzoom __attribute__((section(".data"))) = 0;     /* 0..3: the height x 1, 2, 4, 8 */
-u32 slc_view0 __attribute__((section(".data"))) = 0;        /* the view's first frame (v0.62: the gate reads it) */
+static u16 pl_note[16];
+u32 slc_follows = 0;
+u32 slc_snaps = 0;
+static int vzoom = 0;     /* 0..3: the height x 1, 2, 4, 8 */
+u32 slc_view0 = 0;        /* the view's first frame (v0.62: the gate reads it) */
 #define view0 slc_view0
-static int dirty __attribute__((section(".data"))) = 0;
-static int pv_on __attribute__((section(".data"))) = 0;      /* FUNC + YES's preview playing */
-static u32 pv_at __attribute__((section(".data"))) = 0;      /* v0.30: FRAMES when it started */
-static int pv_loop __attribute__((section(".data"))) = 0;    /* v0.30: D: 0 once, 1 looping */
+static int dirty = 0;
+static int pv_on = 0;      /* FUNC + YES's preview playing */
+static u32 pv_at = 0;      /* v0.30: FRAMES when it started */
+static int pv_loop = 0;    /* v0.30: D: 0 once, 1 looping */
 /* v0.40, the DT2's LINKED / UNLINKED END AND START POINTS (its manual, A.2.5 USING THE SLICE
  * EDITOR, 4: "By default, adjacent slices' end and start points are linked, meaning that by
  * moving the current slice's endpoint, you also move the next slice's start point. Use DATA
  * ENTRY knob A if you want to break this coupling"; the editor's screen, 1: its icon at the
  * top left). 1 linked (the DT2's default), 0 unlinked (v0.23..v0.39's only way); kept from
  * one opening of the editor to the next */
-int slc_linked __attribute__((section(".data"))) = 1;
+int slc_linked = 1;
 
 int slc_visible(void)
 {
@@ -217,10 +217,10 @@ static void secs(void *c, int x, int y, u32 f)
 #define PTRACK_NOTE ((u32 (*)(u32, u32))0x4004F0F4u)
 #define GRID_TYPE 12
 #define STEPS 128
-static short lk_old[STEPS] __attribute__((section(".data")));       /* the SLICE locks before */
-static int lk_kept __attribute__((section(".data"))) = 0;            /* lk_old holds them */
-static u32 lk_rand __attribute__((section(".data"))) = 0x2545F491u;
-int slc_alloc_n __attribute__((section(".data"))) = 0;               /* the trigs it locked */
+static short lk_old[STEPS];       /* the SLICE locks before */
+static int lk_kept = 0;            /* lk_old holds them */
+static u32 lk_rand = 0x2545F491u;
+int slc_alloc_n = 0;               /* the trigs it locked */
 
 static u32 ptrack(void)
 {
@@ -630,7 +630,7 @@ static void follow_view(void)                   /* the picked slice's start in v
  * while the slot is not final), starts it again if something dropped it (a project switch,
  * or a failed read: three times), and says CANNOT READ IT only when the sample cannot be
  * read; a grid once made always opens the editor (its waveform blank if the read failed). */
-static u32 wait_at __attribute__((section(".data"))) = 0;
+static u32 wait_at = 0;
 
 static void wait_failed(void)
 {
@@ -889,7 +889,7 @@ extern u32 smp_command(u32 cmd, u32 src, u32 chan, u32 thres, u32 dest_frames);
 #if STEREO
 extern int smp_slot_st(int k), smp_st_preview(int k, u32 s, u32 e, int loop);
 extern void smp_lib_preview_stop(void);
-static int pv_st __attribute__((section(".data"))) = 0;      /* the preview playing is a stereo sample's mix */
+static int pv_st = 0;      /* the preview playing is a stereo sample's mix */
 #endif
 
 static void slice_preview(int on)
@@ -1161,7 +1161,7 @@ int slc_pop(u8 *it)
  * the note stock gives [TRIG 9] (the octave's lowest; KB_C0 at the middle octave). */
 #define GRID_TYPE 12                            /* dnfw.sampler.machines.TYPE_OF["GRID"] */
 #define KB_C0 60u
-u32 slc_kb_c __attribute__((section(".data"))) = 0;
+u32 slc_kb_c = 0;
 /* v0.90 (the owner, 2026-12-06: "map to trig keys sequentially (and across pages) when keyboard
  * mode is folded in a certain key" -- "c chromatic"): KEYBOARD's setup at MODE FOLDED, SCALE
  * CHROMATIC and ROOT C (stock lays that out as the plain, unfolded keyboard: a chromatic scale
@@ -1183,7 +1183,7 @@ u32 slc_kb_c __attribute__((section(".data"))) = 0;
 #define KB_OCT ((u32 (*)(u32))0x40050564u)
 #define KB_FOLDED 1
 #define KB_MID_OCT 5
-u32 slc_fold_n __attribute__((section(".data"))) = 0;      /* keys answered by the rule (the gate counts) */
+u32 slc_fold_n = 0;      /* keys answered by the rule (the gate counts) */
 
 static int fold_note(u32 k)                     /* key K's note under the rule; -1 stock's notes, -2 silent */
 {

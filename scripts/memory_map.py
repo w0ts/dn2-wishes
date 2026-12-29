@@ -97,9 +97,6 @@ IMAGE_END = 0x4030B980
 BSS = (0x402FC000, 0x466B74D0)
 SDRAM_TOP = 0x48000000
 RAM_TENANTS = [
-    (0x46808000, 0x46808000 + 3 * 0x1000, "lfo4-tick6a",
-     "three 2,560-byte LFO state arrays (LIVE/SECOND/BACKUP), 4 KB slots",
-     "scripts/build_lfo4_tick.py"),
     (0x46710000, 0x46710000 + 2056, "bootscreen-bang",
      "the appended data area, copied here before the BSS clear (size of intro-bang's)",
      "src/dnfw/mods/bootscreen.py"),
@@ -107,12 +104,13 @@ RAM_TENANTS = [
      "NOIS per-LFO loop state: 1,024 keys x 8 bytes", "scripts/build_lfo_waveshapes.py"),
     (0x46750000, 0x46750000 + 3 * 112, "lfo-waveshapes8 / lfo-wavetable4",
      "rendered glyph tiles, 112 bytes per new waveform", "scripts/lfo_wave_glyph.py"),
-    (0x46800000, 0x46800000 + 0x2800, "lfo4-table / lfo4-page / lfo4-value",
-     "the compiled C, then its BSS: the extension table and the per-track rows",
-     "scripts/build_lfo4_ext.py"),
-    (0x46900000, 0x46900000 + 60 * 330 + 8, "lfo4-table / lfo4-page / lfo4-value",
-     "the relocated parameter table: 320 stock records, LFO4's ten, and the "
-     "page label they point at", "scripts/build_lfo4_table.py"),
+    # 2026-12-27 (cfcold): lfo4's three tenants here (0x46800000, 0x46808000, 0x46900000) went with lfo4 (removed
+    # 2026-11-29, its build scripts too); that RAM is the C link's cold half and the lamps' module pool now
+    (0x46800000, 0x46800000 + 0x80000, "waverider",
+     "the C link's cold half: the UI task's code and state (cpage.COLD), a CODE chunk of its own",
+     "src/dnfw/waverider/pages.py C_COLD_LOAD"),
+    (0x46880000, 0x46880000 + 0x80000, "waverider",
+     "the ColdFire lamps' module pool (kind 3, docs/design/system/cf-pool.md)", "src/dnfw/waverider/pages.py CF_POOL"),
 ]
 
 

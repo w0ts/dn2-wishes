@@ -198,6 +198,43 @@ TERRAIN for Digitone II, <https://github.com/ycmdynp9vw-coder/terrain-dn2>, comm
 - `dnfw.lampise` rewrites its assembly into a lamp unit (docs/design/dsp-load/lampise.md section 7); it ships in a lamp,
   not in the base.
 
+## Voyce (AGPL-3.0-or-later) and VocalSet (CC BY 4.0): the Voyce genie
+
+Voyce, a singing voice machine for the Digitone II, <https://github.com/shhimhuntingrabbits/digivoice-voyce>, commit
+f5f3f61e54ab; derived from dnfw (angellinares/dn2_firmware_explore, AGPL-3.0-or-later).
+
+- **Its engine** (`src/dnfw/voyce/vendor/`, `NOTICE.md` there): Voyce's DSP engine and its compiler, changed for the
+  genie and the 16-bit sound (each change named there). It ships in a lamp, not in the base.
+- **Its Python reference and sound bank** (`third_party/voyce/`, unchanged, with Voyce's own `LICENSE`, `README.md`,
+  `CREDITS.md` and a `NOTICE.md` listing every file and its sha256): the model the gate step `voyce` holds the genie to.
+- **Its page texts** (`csrc/voyce/vy_text.c`, 2.2): from Voyce's ColdFire page code (`engine/voyce/cf/vy_page.c`,
+  `vy_pages.py`: the syllable lists, PTCH in tenths), put on this base's wide-machine page as the voyce lamp's ColdFire
+  module (`dnfw.voyce.lamp`). It ships in the voyce lamp, not in the base.
+- **The voices: VocalSet**, a singing voice dataset by Julia Wilkins, Prem Seetharaman, Alison Wahl and Bryan Pardo,
+  ISMIR 2018, doi:10.5281/zenodo.1442513, licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Voyce cut,
+  levelled, resampled and compressed them; Wishes stores them as 16-bit samples in the Voyce lamp. This credit travels
+  with the sound bank and with any lamp or firmware that holds it.
+
+## Overtone (AGPL-3.0): the idea of the THRU genie
+
+Overtone, a firmware for the Digitone II by complex-ping, <https://github.com/complex-ping/overtone>, 2.3.
+
+- **The idea of THRU** (`src/dnfw/thru/`, `csrc/thru/`, `docs/design/sampling/thru.md`, 2.2): a machine that plays
+  another track's sound through its own track's chain, as Overtone's README describes its THRU machine. Overtone's
+  repository holds no source of it; the genie and its ColdFire part are written here from that description, and no code
+  of Overtone's is in them.
+
+## dn2mk2's Waverider (AGPL-3.0-or-later): the Waverider genie
+
+Waverider, the wavetable machine of dn2mk2 up to its v0.10 (De-Pattern, <https://github.com/De-Pattern/dn2mk2-firmware>,
+commit 88d8b7bcd7f3), the upstream project Wishes is built on.
+
+- **Its model and tables** (`src/dnfw/wavegenie/v010/`, `NOTICE.md` there listing every file, its sha256 and the one
+  import line changed in two of them): v0.10's Python model of its DSP code, the model the gate step `waverider` holds
+  the genie to, and its nine generated wavetables (no Elektron data).
+- **Its machine, written again as a genie** (`src/dnfw/wavegenie/genie.py`, `lamp.py`, 2.2): the same computation and
+  the same pages for the RIFT walk, owner 0x2008 in Multitone's registry. It ships in the waverid lamp, not in the base.
+
 ## digihealth (GPL-2.0-or-later)
 
 <https://github.com/irpina/digihealth> -- irpina.
@@ -216,6 +253,27 @@ here under GPL-3.0, which section 13 of the AGPL-3.0 allows to be combined with
 this project. Those parts remain under the GPL-3.0's terms.
 
 > Copyright (C) 2026 irpina and contributors
+
+## Digiwerk / dn2-cfw (GPL-2.0-or-later): CMP3, the Turing-machine arp, the Deja vu LFO waves
+
+<https://github.com/naturarum/dn2-cfw> (`2559cc2`) and its elekloader fork's `dn2-1.12` branch
+(`examples/arp-modes-dn2` 0.3, `examples/lfo-dejavu-dn2` 0.2) -- naturarum and contributors.
+
+- **CMP3**, the 3-band master compressor (`fx/mbcomp.c`, `fx/fxmath.h`, `notes/T6.4-compressor-map-and-plan.md`):
+  ported as our own DSL program in `src/dnfw/cmp3/` (`docs/design/effects/cmp3.md` lists where it differs);
+  `scripts/sharc_cmp3_step.py`, `test/test_cmp3.py`.
+- **TM** (the arp's Turing Machine loop of notes, after Tom Whitwell's Turing Machine) and the **Deja vu** waves
+  (DV-F, DV-T, seven scales, KEY: loops in the spirit of Emilie Gillet's Marbles, no code of it, with the behaviour
+  and names of Kari Gardarsson's Digitakt II "Musical WAVE / Deja Vu"; its KEYBOARD SETUP reading after research
+  findings of dn2_firmware_explore; the Deja vu idea after Bezronczek's for the Syntakt): ported in 2.2.0
+  from arp-modes-dn2 0.4 and lfo-dejavu-dn2 0.2 and linked from `csrc/dwmods/` (a first, unlinked port in
+  `csrc/digiwerk/` was removed) (`docs/design/modulation/dejavu-tm.md`). Digiwerk's two
+  files, unchanged, are test fixtures (`test/fixtures/digiwerk/`, GPL-2.0-or-later, their own headers kept).
+
+dn2-cfw is licensed GPL-2.0-or-later. It is used here under GPL-3.0, which section 13 of the AGPL-3.0 allows to be
+combined with this project. Those parts remain under the GPL-3.0's terms; each derived file says so in its header.
+
+> Copyright (C) 2026 naturarum and contributors
 
 ## selache's selas (GPL-3.0), a build tool
 

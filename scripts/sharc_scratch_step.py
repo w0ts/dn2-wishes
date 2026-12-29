@@ -30,10 +30,15 @@ import struct
 
 PARTS = ("scratch-1", "scratch-2", "scratch-3", "scratch-4")
 BLOCKS, STRIKES = 12, (1, 7)
-OWED_EXTRA = 200_000            # the owed-notes kit (clocked): cycles before our voices, every block, a heavier stock side, so
+OWED_EXTRA = 300_000            # the owed-notes kit (clocked): cycles before our voices, every block, a heavier stock side, so
 # its JUNCTION kit leaves a note out. 2.1 (2026-12-27, the 2.1.0 clearing on the sandbox, every check of the kit): at 0 and 60,000
 # nothing is left out (2.1's faster voices); 120,000 leaves 3 out; 200,000 leaves 18 out, track 14 silent, all pass; 300,000 leaves
-# 88 out with ten tracks silent and the sample voices are no longer bit-exact to their model (not looked into yet)
+# 88 out with ten tracks silent and the sample voices were no longer bit-exact to their model. 2.2.0 (measured on the sandbox,
+# 2026-12-28): at 300,000 the guard leaves the sample voices of tracks 9 and 10 out at their second strike (block 7: SKIPMASK
+# 0x3e00, STRUCK 0x600): dnfw.perc.guard zeroes their buffers, or fades from the last sample when the voice ran the block
+# before (v0.91); the model, which has no guard, plays them: those two (block, track) pairs were the only ones that differed
+# (32 words each). The model is now held only where the guard ran the voice, and a block left out must stay finite and no
+# louder than full scale; 300,000 so that the kit leaves sample voices out too
 MN, SMP, RIFT, MD = range(0, 5), range(5, 11), range(11, 14), (14, 15)
 
 
@@ -113,7 +118,7 @@ def _one(M5, init, frames, fill, infos, clocked: bool) -> dict:
     import sharc_rift_step as S
     m2, dsp = M5.m2, M5.dsp
     counts, undo = M5._count_memory()
-    now, filled, ready, left = {"b": 0}, [0], set(), []
+    now, filled, ready, left, skipped = {"b": 0}, [0], set(), [], []
     lo, cursor = dsp.MNM_RENDER_DM, range(dsp.MNM_RENDER_DM + MC.DG_AT, dsp.MNM_RENDER_DM + MC.RENDER_BYTES, 4)
     last: dict[int, int] = {}                    # what the last fill left in each word
     cursors, top = set(), [0]                    # the cursor's values seen; the highest offset a voice wrote
@@ -161,6 +166,7 @@ def _one(M5, init, frames, fill, infos, clocked: bool) -> dict:
     def at_end(r) -> None:
         at_clock(r)
         left.append(m2.word(r.state, G.SKIPS) or 0)
+        skipped.append(m2.word(r.state, G.SKIPMASK) or 0)     # (bit t: slot t left out this block; the idle packet clears it)
     hooks = {dsp.PERC_SW: at_perc, M5.m3.DISPATCH: at_dispatch, **{i["entry_sw"]: entry_of(k) for k, i in infos.items()},
              **dict.fromkeys(own, at_own), **dict.fromkeys(M5._voice_clock_sites(), at_clock), end: at_end}
     try:
@@ -173,7 +179,34 @@ def _one(M5, init, frames, fill, infos, clocked: bool) -> dict:
     state = [m2.word(st.state, a + k) for a, n in spans for k in range(0, n, 4)] if rr["ok"] else []
     loud = {t for blk in rr["buffer_bits"] for t in range(16) if any((w or 0) & 0x7FFFFFFF for w in blk[t])}
     return {"ok": rr["ok"], "halt": rr.get("halt"), "bits": rr["buffer_bits"], "state": state, "filled": filled[0], "loud": loud,
-            "left": left, "model": M5.smp_exact(rr), "cursors": cursors, "top": top[0]}
+            "left": left, "model": _smp_exact_run(rr, skipped), "out": _left_out(rr, skipped), "cursors": cursors,
+            "top": top[0]}
+
+
+def _smp_exact_run(rr, skipped) -> tuple[int, int, int]:
+    """(sample voice blocks, output words, state words differing from the model) over the blocks the guard ran each voice
+    (SKIPPED[b] bit t: slot t left out in block b, its buffer zeroed; the model has no guard)"""
+    n = o = st = 0
+    for b, blk in enumerate(rr.get("smp", [])):
+        for t, v in blk.items():
+            if b < len(skipped) and skipped[b] >> t & 1:
+                continue
+            n += 1
+            o += v["out_mismatches"]
+            st += v["state_mismatches"]
+    return n, o, st
+
+
+def _left_out(rr, skipped) -> list[tuple[int, int, bool]]:
+    """(block, track, tame): each sample voice the guard left out, and whether its block is finite and within full scale
+    (zeroed, or the fade from its last sample)"""
+    out = []
+    for b, blk in enumerate(rr.get("smp", [])):
+        for t in blk:
+            if b < len(skipped) and skipped[b] >> t & 1:
+                bits = rr["buffer_bits"][b][t] if b < len(rr.get("buffer_bits", [])) else None
+                out.append((b, t, bits is not None and all(((w or 0) >> 23 & 0xFF) < 0x7F for w in bits)))   # |x| < 1.0
+    return out
 
 
 KIT_GONE = ("PLAITS", "DRUM")              # the machines no kit with RIFT plays (their room was RIFT's until 2026-12-23)
@@ -237,7 +270,10 @@ def run(M5, snap, m2mach, m5img, sound, machines, part: str) -> dict:
                   "the wave bank's cursor never moved": all(len(g["cursors"]) == 1 for g in got.values()),
                   **({"the sample voices' buffer used to its end": TOP_REACH <= got["nan"]["top"] < MC.DG_AT} if high else {}),
                   "the sample voices bit-exact to their model": all(g["model"][0] and g["model"][1:] == (0, 0) for g in got.values()),
-                  **({"notes were left out": a["left"][-1] > 0} if clocked else {"every track sounds": not mute})}
+                  **({"notes were left out": a["left"][-1] > 0,
+                      "a sample voice left out": bool(a["out"]),
+                      "each sample voice left out finite and under full scale": all(z for _b, _t, z in a["out"])}
+                     if clocked else {"every track sounds": not mute})}
         differ = {w: sorted({(b, t) for b, (x, y) in enumerate(zip(got[w]["bits"], a["bits"])) for t in range(16) if x[t] != y[t]})[:12]
                   for w in ("nan", "random")}
         res[name] = {"ok": all(checks.values()), "checks": checks, "differ": differ}

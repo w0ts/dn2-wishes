@@ -33,6 +33,9 @@ never beside TRX-SD, RECT and FLNG).
   wrap      (s_keep) the clock past 2^31 (the DN2 up 16.6 days): a genie no one wants is still unloaded (a slot never
             refused before was kept forever there: s_keep was never set but for a refused UNLOAD)
   resend    a request with no answer is sent again after RESEND periods, the same seq
+  slots     (2026-12-29) every lamp slot held (31 small genies): the 32nd is asked for in no request, refused for want of a
+            slot (lou_full, lou_noslot: the LAMPS page's NO SLOT), POOL FULL said once; a slot freed, it LOADs; a track
+            switched with every slot held: the UNLOAD, then the LOAD at its answer, nothing said
 """
 
 from __future__ import annotations
@@ -461,6 +464,11 @@ def run(cx: dict) -> dict:
     dsp["silent"] = False
     run_periods(40)
     checks["... and is answered then"] = long("lou_done") == seq0 + 1
+    set_ins(5, 1, 0)
+    for j in range(len(fillers)):
+        set_ins(fill_track(j, len(fillers)), 1, 0)
+
+    slots_checks(checks, out, put, set_type, set_ins, run_periods, long, dsp, lou, units, spans, shown)
 
     uc.hook_del(hm)
     uc.hook_del(he)
@@ -612,6 +620,70 @@ def silent_checks(checks, out, set_type, set_ins, run_periods, want_plan, long, 
         and any(x.unit == 0 for x in dsp["slots"].values()))
     set_type(0, 5)
     run_periods(40)
+
+
+SLOT_TYPES = tuple(range(32, 48))           # (slots) a machine genie of its own on each track
+SLOT_INS = tuple(range(1, 17))              # ... and an insert genie (FUZZ..FILT) on each track's first slot
+SLOT_WORDS = 64                             # each unit's code words: the pool's room never the matter
+
+
+def slots_checks(checks, out, put, set_type, set_ins, run_periods, long, dsp, lou, units, spans, shown) -> None:
+    """(2026-12-29, the DN2: 31 slots LIVE, TB-303 on T16 silent, wr_ld's REFUSED 0) 32 small genies, the pool empty first:
+    16 machines on the tracks and 15 inserts hold every lamp slot; the 16th insert asks for none (no request), is refused
+    for want of a slot (lou_full, lou_noslot) and POOL FULL is said once. The control: a machine off, its slot free, the
+    insert LOADed. Then a track switched while every slot is held: its old genie's UNLOAD, then the new one's LOAD, and
+    nothing said in between"""
+    for t in range(16):
+        set_type(t, 5)
+        for j in range(2):
+            set_ins(t, j, 0)
+    run_periods(lou.KEEP_MAX + 80)
+    empty = not dsp["slots"]
+    table = [lou.genie_word(lou.MACH_ID + y) for y in SLOT_TYPES] + [lou.INS_KEY + y for y in SLOT_INS]
+    units[:] = table
+    spans.clear()
+    spans.update({k: lou.span(SLOT_WORDS) for k in range(len(table))})
+    for k, g in enumerate(table):
+        put("smp_lamps_umach", g, k)
+        put("smp_lamps_ucode", SLOT_WORDS, k)
+    put("smp_lamps_units", len(table))
+    for t in range(16):
+        set_type(t, SLOT_TYPES[t])
+        if t < 15:
+            set_ins(t, 0, SLOT_INS[t])
+    run_periods(200)
+    held = len(dsp["slots"])
+    last = len(table) - 1                       # (FILT, the 16th insert)
+    notes0, shown0, reqs0 = long("lou_notes"), len(shown), long("lou_reqs")
+    set_ins(15, 0, SLOT_INS[15])
+    reqs = run_periods(80)
+    bit = 1 << last                             # (unit 31: the first word of lou_full, lou_noslot)
+    out["slots"] = {"held": held, "requests": [[str(o) for o in r] for r in reqs], "box": shown[shown0:],
+                    "full": hex(long("lou_full")), "noslot": hex(long("lou_noslot"))}
+    checks["slots: the pool emptied, then 16 machines and 15 inserts hold every lamp slot"] = (
+        empty and held == lou.LAMP_SLOTS)
+    checks["slots: the 32nd genie: no request, refused for want of a slot (lou_full, lou_noslot), POOL FULL said once"] = (
+        reqs == [] and long("lou_reqs") == reqs0 and long("lou_full") & bit != 0
+        and long("lou_noslot") & bit != 0 and long("lou_notes") == notes0 + 1 and shown[shown0:] == ["POOL FULL"]
+        and long("lou_noslots") >= 1)
+    set_type(0, 5)                              # the control: T1's machine off, its slot free
+    reqs = run_periods(80)
+    loads = [o for r in reqs for o in r if o.kind == lou.LOAD]
+    checks["slots: a slot free: the 32nd genie LOADed, no longer refused"] = (
+        [o.unit for o in loads] == [last] and any(x.unit == last for x in dsp["slots"].values())
+        and long("lou_full") & bit == 0 and long("lou_noslot") & bit == 0)
+    notes1, noslots1 = long("lou_notes"), long("lou_noslots")
+    set_type(1, SLOT_TYPES[0])                  # every slot held again: T2 from its own genie to T1's old one
+    reqs = run_periods(80)
+    out["slots"]["switch"] = [[str(o) for o in r] for r in reqs]
+    checks["slots: a track switched with every slot held: its UNLOAD, then the LOAD at the answer, nothing said"] = (
+        [[o.kind for o in r] for r in reqs] == [[lou.UNLOAD], [lou.LOAD]] and reqs[1][0].unit == 0
+        and long("lou_notes") == notes1 and long("lou_noslots") == noslots1 and len(dsp["slots"]) == lou.LAMP_SLOTS)
+    for t in range(16):
+        set_type(t, 5)
+        for j in range(2):
+            set_ins(t, j, 0)
+    run_periods(lou.KEEP_MAX + 80)
 
 
 def long_at(m, addr: int) -> int:

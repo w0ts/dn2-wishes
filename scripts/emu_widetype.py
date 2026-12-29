@@ -32,6 +32,8 @@ be saved as it was loaded. Every routine is stock's, entered directly, through o
  12. a machine picked on a track (ANALOG 2 -> type 65): WTYPE in its record within 16 UI passes, SAVE gives the wide byte and
      a link, never 65; that sound loaded on another track with its record known is on 65 at once; a slot no machine has (90) is
      never stored (50), and the message's counter counts it;
+ 13. (2.2.0) a sound whose record this +Drive does not have, a lamp's machine picked on it: saved by its number in a record of
+     its own, nothing lost, MACHINE NOT SAVED not said (2.1.0 stored 50 and said it);
  10. (--png-dir) MACHINE SEL on a track of type 50: the '?' after the lamps, as genietype's (emu_genie_type.msel_question).
 """
 
@@ -51,7 +53,7 @@ sys.path.insert(0, str(HERE.parent / "src"))
 sys.path.insert(0, str(HERE.parent / "test"))
 
 from emu_erase import Disk, faults, guest_call, harness            # noqa: E402
-from test_wishes_c import CELL0, CELLS, LANE, spell, wide_parts, xxh32       # noqa: E402 -- one reference, host-tested
+from test_wishes_c import CELL0, CELLS, LANE, lane_link, spell, wide_parts, xxh32       # noqa: E402 -- one reference, host-tested
 
 LOAD, SAVE, KIT_SAVE, KIT_LOAD, TRACK_SYNC = 0x400DD34E, 0x400DD80A, 0x400DDFA8, 0x400DDDB6, 0x4002549C
 KIT, KIT_BYTES, KIT_STORED, KIT_SOUNDS = 0x4210D08C, 23921, 10752, 60
@@ -199,6 +201,38 @@ def lamps_in(b: Bench, sounds: list[bytes], tracks: list[int]) -> None:
     gone = b.save(t)
     check("12 a slot no machine has: stored as 50, counted for the message", gone[TYPE_STORED] == UNKNOWN
           and b.u32("wish_wide_lost") == 1, f"{gone[TYPE_STORED]} {b.u32('wish_wide_lost')}")
+    b.write(b.sound(t) + TYPE_LIVE, bytes([CONTROL]))
+    missing_record(b, owner, machine)
+
+
+def missing_record(b: Bench, owner: int, machine: int) -> None:
+    """13. (2.2.0; 2.1.0's known issue "MACHINE NOT SAVED") a sound whose record no cell of this +Drive holds (a preset from
+    another unit, a power cut before the cell): the UI pass finds it missing; a lamp's machine picked on it (ANALOG 2 -> 65)
+    has its number in a record of its own within 16 UI passes, SAVE gives the wide byte and that record's link, nothing is
+    counted lost and the message stays unsaid. On 2.1.0 the save stored 50 and said MACHINE NOT SAVED"""
+    from dnfw.engines.machines import WIDE_FIRST
+    t, lost, said = 13, b.u32("wish_wide_lost"), b.u32("wish_missing")
+    gone = bytearray(lane_link(spell({OURS: b"never filed"}), 1))
+    gone[TYPE_STORED] = CONTROL
+    b.load(t, b.over(bytes(gone)))
+    b.ui_pass(4)
+    check("13 a sound whose record this +Drive does not have: found missing", b.u32("wish_missing") == said + 1,
+          f"missing {b.u32('wish_missing')}, was {said}")
+    b.write(b.sound(t) + TYPE_LIVE, bytes([WIDE_FIRST + 1]))
+    b.ui_pass(17)
+    rec = b.record(t)
+    number = struct.pack(">HHH", 0x4006, 2, (owner & 0x7F) << 9 | machine)
+    check("13 ... a lamp's machine picked on it: its number in a record of its own", rec is not None and number in rec,
+          str(rec and rec.hex()))
+    out = b.save(t)
+    fresh = b.u32("wish_wide_fresh") if "wish_wide_fresh" in b.lay else -1     # (-1: a build before 2.2.0)
+    links = [out[at:at + 2] for at in LANE.values()]
+    check("13 ... SAVE: the wide byte and the new record's link; nothing lost, MACHINE NOT SAVED not said",
+          out[TYPE_STORED] == 0x80 | owner >> 7 and any(map(any, links)) and links != [gone[at:at + 2] for at in LANE.values()]
+          and b.u32("wish_wide_lost") == lost and fresh == 1,
+          f"{out[TYPE_STORED]:#x} lost {b.u32('wish_wide_lost')} (was {lost}) fresh {fresh}")
+    b.load(12, out)
+    check("13 ... loaded on another track: on its slot at once", b.type_of(12) == WIDE_FIRST + 1, str(b.type_of(12)))
     b.write(b.sound(t) + TYPE_LIVE, bytes([CONTROL]))
 
 

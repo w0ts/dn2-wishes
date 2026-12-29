@@ -13,7 +13,8 @@ CSRC = ROOT / "csrc"
 WISH_H = CSRC / "wishes" / "wish.h"
 FLAGS = {"WT_MUST", "WT_MACHINE"}                  # bits 15 and 14 of a tag, not fields
 # tags of another item's record (wish_item): the kit's, keyed by the kit's own address, never a sound's
-OTHER_RECORDS = {"CHR_TAG": ("csrc/fxpage/fxp.c", 0x0101)}
+OTHER_RECORDS = {"CHR_TAG": ("csrc/fxpage/fxp.c", 0x0101),      # the chorus send's TYPE
+                 "RVB_TAG": ("csrc/fxpage/fxp.c", 0x0102)}      # the send reverb's BOOST (6133e9e0)
 CALL = re.compile(r"\bwish_(?:get|put)\s*\(([^;]*?),\s*([A-Za-z_][A-Za-z0-9_]*|0x[0-9A-Fa-f]+|\d+)\s*,", re.S)
 
 
@@ -48,6 +49,14 @@ def test_no_two_fields_share_a_tag():
             seen[v] = name
     for name, (_, v) in OTHER_RECORDS.items():
         assert v not in seen, f"{name} {v:#06x} (another item's record) and {seen[v]} share a number"
+        seen[v] = name
+
+
+def test_other_records_are_their_defines():
+    """each OTHER_RECORDS tag is #defined once, in its file, with the number listed"""
+    for name, (rel, v) in OTHER_RECORDS.items():
+        got = re.findall(rf"^#define\s+{name}\s+(0x[0-9A-Fa-f]+)u?\b", (ROOT / rel).read_text(), re.M)
+        assert [int(x, 16) for x in got] == [v], f"{rel}: {name} {got}"
 
 
 def test_every_get_and_put_names_a_wish_h_tag():

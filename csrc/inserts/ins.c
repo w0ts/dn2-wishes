@@ -142,6 +142,10 @@ static const char *name_of(int y)
 {
     return ins_gfull(y) || (ins_genie(y) && !ins_gdesc(y)) ? ins_gname(y) : NAME[y];   /* (stage 4) the base's, presence only */
 }
+const char *ins_tname(int y)                    /* (2026-12-27) the READY page's lines (csrc/meter/ready.c) */
+{
+    return y >= 0 && y < (int)(sizeof NAME / sizeof NAME[0]) ? name_of(y) : "";
+}
 static const char *label_of(int y, int k)
 {
     return ins_gfull(y) ? ins_glabel(y, k) : LABEL[y][k];
@@ -1489,8 +1493,9 @@ void ins_page_title(void *s)
     static u32 str[4] __attribute__((section(".data")));
     static u32 alloc __attribute__((section(".data")));
     static char out[40] __attribute__((section(".data")));
+    extern int cmp3_hook(u32 op, u32 a, u32 b);     /* (2.2.0, csrc/cmp3/cmp3.c) the module: with CMP3, "CMP3" on its page */
     const char *t = s && ram_ok((u32)s) ? *(const char *volatile *)s : 0, *name;
-    if (!(t && ram_ok((u32)t & ~3u)) || !(name = mg_title(t)))
+    if (!(t && ram_ok((u32)t & ~3u)) || cmp3_hook(6u, (u32)s, 0) || !(name = mg_title(t)))
         return;
     u32 k = 0;
     while (k < 8u && name[k])

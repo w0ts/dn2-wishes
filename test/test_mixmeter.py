@@ -34,6 +34,10 @@ volatile u32 host_rx[16 * 32];
 volatile u32 mix_host_owner[16];
 u32 smp_rx_sh;
 int mtr_big;
+volatile u32 fol_want;                  /* (2.2.0) csrc/follow fol.c: a follower asks the levels; its feed counted */
+u32 host_fol_feeds;
+unsigned short host_fol_first;
+void fol_lvl_in(const unsigned short *u) { host_fol_feeds++; host_fol_first = u[0]; }
 u32 ins_view_of(u32 cls) { (void)cls; return 0; }
 int smp_question_up(void) { return 0; }
 int wpop_shown(void) { return 0; }
@@ -260,6 +264,24 @@ def test_levels_keep_each_channels_largest(lib):
     lib.mix_lvl_in(u)
     got = [acc[MIX_CH * sel + k] for k in range(SM.LV_CH)]
     assert got == [max(100 * (k + 1), 3000 - 100 * k) for k in range(SM.LV_CH)]
+
+
+def test_levels_feed_the_followers(lib):
+    """(2.2.0) every levels packet goes on to the envelope followers (csrc/follow fol_lvl_in), as it came"""
+    n = var(lib, "host_fol_feeds").value
+    lib.mix_lvl_in((ctypes.c_ushort * SM.LV_CH)(*[777 + k for k in range(SM.LV_CH)]))
+    assert var(lib, "host_fol_feeds").value == n + 1
+    assert ctypes.c_ushort.in_dll(lib, "host_fol_first").value == 777
+
+
+def test_a_follower_asks_the_levels_with_no_mixer_page(lib):
+    """(2.2.0) no mixer page up: the DSP's levels are asked only while a follower has a source (fol_want)"""
+    want = var(lib, "mix_want")
+    fw = ctypes.c_uint32.in_dll(lib, "fol_want")
+    for f, w in ((0, 0), (1, 1), (0, 0)):
+        fw.value = f
+        lib.mix_poll(None)
+        assert want.value == w
 
 
 def test_dsp_main_ob_bit_is_taken(lib):

@@ -104,7 +104,7 @@ def test_the_frames_evaluator_call_goes_through_the_pre_pass_into_stocks_then_th
             + bytes.fromhex("2ea80004")                                # move.l 4(%a0),(%sp): the first argument again
             + b"".join(bytes.fromhex("2f68") + struct.pack(">HH", 4 + 4 * n, 4 * n) for n in range(1, 7))
             + put_guard + bytes.fromhex("20c1") * 3 + bytes.fromhex("2081")   # the guard: move.l %d1,(%a0)+ x3, (%a0)
-            + bytes.fromhex("4eb9") + struct.pack(">I", lay["mod_eval_pre"])
+            + bytes.fromhex("4eb9") + struct.pack(">I", lay.get("fol_pre", lay["mod_eval_pre"]))   # (2.2.0) fol_pre: mod_eval_pre, the followers
             + _halfrate_args()                                         # (DN2_LFO_HALFRATE: lh_args on the copies)
             + bytes.fromhex("4eb940137a06")                            # stock's evaluator, the seven arguments in place
             + _route_probe()                                           # (DN2_ROUTE_PROBE: mx_probe)
@@ -153,7 +153,8 @@ def test_the_dest_kinds_are_the_old_tests():
 def test_the_cascade_state_lives_in_its_own_ram_block():
     from dnfw.mods import waverider
     from dnfw.waverider import pages as PG
-    assert PG.MDUI_LOAD + PG.MDUI_ROOM <= PG.MOD_RAM and PG.MOD_RAM + PG.MOD_BYTES <= PG.METER_RAM
+    assert PG.C_LOAD + PG.C_SPAN <= PG.MOD_RAM and PG.MOD_RAM + PG.MOD_BYTES <= PG.METER_RAM
+    assert PG.MDUI_LOAD + PG.MDUI_ROOM <= PG.C_LOAD     # (ROOM211: the MD graphics in cold RAM, never beside it)
     assert PG.MOD_CASCADE_BYTES < PG.MOD_BYTES
     assert any(x.start == PG.MOD_RAM and x.length == PG.MOD_BYTES for x in waverider.ram())
 

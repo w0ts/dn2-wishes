@@ -13,7 +13,9 @@ A 1.x entry holds no base key. It holds what a lamp of that ABI may use of the b
   formats       the file's limits and versions
   contract      the registers' rules a unit keeps (its text and the text's sha256)
 Rules (`problems`): within a major, each entry extends the one before (an import, a field, a pool word, a site appended:
-minor + 1); a change or a removal is a major. The tree's lists must be the last entry's: a tree that uses something the
+minor + 1), or a format's limit in GROW_FORMATS raised (1.2: reloc_max 1,024 -> 4,096; a lamp within the old limit is within
+the new one, and a base of the old minor never takes a lamp of the new one: lamps.c's exact-ABI rule); a change or a removal
+is a major. The tree's lists must be the last entry's: a tree that uses something the
 last entry lacks needs a new entry; a tree that lost an entry's import, field or pool word changed the ABI, but for a field the
 entry keeps, with its reason.
 """
@@ -46,6 +48,18 @@ def formats() -> dict:
 
 
 IMPORTS_MAX = 1024                          # a unit's import words at most (lamps.c LD_IMPORTS_MAX)
+# (lamp ABI 1.2, the User 2026-12-27) the formats' limits a minor may raise, never lower: every lamp of the minor before still fits
+GROW_FORMATS = ("reloc_max",)
+
+
+def formats_problems(a: dict, b: dict) -> list[str]:
+    """why entry B's formats (the later, same major) do not extend A's: every format the same, but a GROW_FORMATS limit,
+    which may only rise"""
+    fa, fb = a["formats"], b["formats"]
+    if set(fa) != set(fb) or any(fa[k] != fb[k] for k in fa if k not in GROW_FORMATS):
+        return [f"{b['version']} changes the formats: a new major"]
+    return [f"{b['version']} lowers the format limit {k} ({fa[k]} -> {fb[k]}): a new major"
+            for k in GROW_FORMATS if k in fa and int(fb[k]) < int(fa[k])]
 
 
 def tree_lists() -> dict:
@@ -111,9 +125,9 @@ def extends(a: dict, b: dict) -> list[str]:
         bad.append(f"{b['version']}'s sites do not begin with {a['version']}'s")
     if b["dsp_services"][:len(a["dsp_services"])] != a["dsp_services"]:
         bad.append(f"{b['version']}'s DSP services do not extend {a['version']}'s")
-    if a["contract"]["sha256"] != b["contract"]["sha256"] or a["formats"] != b["formats"]:
-        bad.append(f"{b['version']} changes the contract or the formats: a new major")
-    return bad
+    if a["contract"]["sha256"] != b["contract"]["sha256"]:
+        bad.append(f"{b['version']} changes the contract: a new major")
+    return bad + formats_problems(a, b)
 
 
 def problems(versions: list[dict], tree: dict | None = None, pool_words: list[int] | None = None) -> list[str]:

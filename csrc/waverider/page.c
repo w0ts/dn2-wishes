@@ -151,7 +151,7 @@ static int perc_of(int v)
 /* the machine the PERC page last read from TYPE (GET_VALUE, as the page draws it). v0.11
  * read the sound's target array instead, and on the instrument that did not follow TYPE:
  * every machine kept one set of names. */
-static int perc_seen __attribute__((section(".data"))) = 0;
+static int perc_seen = 0;
 
 /* v0.35: the names follow the ACTIVE track's TYPE, read from its sound in the kit (the value
  * word at +0x14 + 2 slot, as smp_quant reads and the setter writes it). perc_seen alone was
@@ -174,9 +174,9 @@ static int perc_type(void)
  * (perc_short / perc_long). Only the two name pointers of the records in wr_named_ids are
  * written, and only on a change. The table is in RAM, and ACR0 (0x4007e020, set at
  * 0x40000564) leaves 0x40000000-0x47ffffff writable: its W bit is clear. */
-static const char *stock_long[WR_NAMED] __attribute__((section(".data")));
-static const char *stock_short[WR_NAMED] __attribute__((section(".data")));
-static int names_on __attribute__((section(".data"))) = -1;
+static const char *stock_long[WR_NAMED];
+static const char *stock_short[WR_NAMED];
+static int names_on = -1;
 
 /* the active track's Monomachine place (KIND as is_wr answers it): a host's (MONOMACHINE by ENGN, DRUM by TYPE,
  * 2026-11-20: the word of its SEL in the track's sound, as perc_type reads TYPE's) its choice's place (fmt.c
@@ -236,9 +236,9 @@ static void wr_names(void)
     }
     /* (RIFT's lamps) FM Tone's records a class 3 machine's knobs ride (msel.py mgenie3_c): its labels while it is on
      * the active track, the stock names otherwise */
-    static const char *fm_long[MG3_FM_N] __attribute__((section(".data")));
-    static const char *fm_short[MG3_FM_N] __attribute__((section(".data")));
-    static u8 fm_kept __attribute__((section(".data")));
+    static const char *fm_long[MG3_FM_N];
+    static const char *fm_short[MG3_FM_N];
+    static u8 fm_kept;
     for (int k = 0; k < MG3_FM_N; k++) {
         u32 id = mg3_fm_ids[k];
         if (!fm_kept) {
@@ -256,15 +256,22 @@ static void wr_names(void)
 /* (RIFT's lamps, option A) pages.py wr_grid: the active track's machine is a class 3 one -> its names (wr_names), and 1:
  * stock's grid draws its page from the descriptor mg3_page gave; 0 otherwise, and on RIFT's own machines (2026-12-19):
  * wr_page_draw draws their pages (csrc/rift/page.c) */
-int wr_grid3(void)
+static void *method(void *obj, int offset);
+int wr_grid3(void *view, void *canvas)          /* (pages.py wr_grid pushes the view and the canvas) */
 {
     extern const unsigned char *mg3_active(void);
     extern int rift_page_of(int t);
+    (void)canvas;
     if (!mg3_active())
         return 0;
     wr_names();
     extern int lou_type_refused(int t);
-    return !rift_page_of(act_type()) && !lou_type_refused(act_type());   /* (a refused one: wr_page_draw says so) */
+    int grid = !rift_page_of(act_type()) && !lou_type_refused(act_type());   /* (a refused one: wr_page_draw says so) */
+    if (grid) {                                 /* (2.2) the CUST picker: which page the SRC knob's push finds up */
+        extern void ssp_page_seen(int page);
+        ssp_page_seen(((int (*)(void *))method(view, 132))(view));
+    }
+    return grid;
 }
 
 #if FLT_SETS
@@ -273,9 +280,9 @@ static void px(void *c, int x, int y);
  * the active track's filter is one of them (types 7..11, the byte at sound+0xDF), Multi-Mode's and the
  * filter envelope's records whose meaning they change carry their names; the stock pointers go back
  * when it is not. The same mechanism as wr_names, on records it does not touch. */
-static const char *flt_stock_long[FLT_NAMED] __attribute__((section(".data")));
-static const char *flt_stock_short[FLT_NAMED] __attribute__((section(".data")));
-static int flt_on __attribute__((section(".data"))) = -2;   /* -2: not yet run */
+static const char *flt_stock_long[FLT_NAMED];
+static const char *flt_stock_short[FLT_NAMED];
+static int flt_on = -2;   /* -2: not yet run */
 
 /* the same records' formatters (the header's value as a knob turns, the SYN-held cells): in Hz, ms, %, the modes'
  * names (csrc/waverider/md_page.c mu_flt, dnfw.engines.units FLT_UNITS); stock's go back with the names */
@@ -283,7 +290,7 @@ extern const char *mu_flt(int w, int k);
 static const unsigned short flt_fmt_ids[] = FLT_UNIT_IDS;
 #define NFFMT ((int)(sizeof flt_fmt_ids / sizeof flt_fmt_ids[0]))
 #define RECORD_FMT_AT(id) (*(void **)(REC_BASE + 60u * (id) + 0x34u))
-static void *flt_stock_fmt[NFFMT] __attribute__((section(".data")));
+static void *flt_stock_fmt[NFFMT];
 static void flt_fmt(int w, int v, char *buf)
 {
     int k = (v >> 8) & 0xFF;
@@ -302,7 +309,7 @@ _Static_assert(NFFMT == 6, "one formatter (flf0..flf5) a FLT_UNIT_IDS record");
 
 /* 2026-11-26 (csrc/filter2/f2_page.c): while FILTER 2's page draws, the records' names and texts are its type's,
  * not filter 1's: wr_flt_as(filter type) for the draw, wr_flt_as(-2) after it (-2: the active track's filter again) */
-static int flt_as_type __attribute__((section(".data"))) = -2;
+static int flt_as_type = -2;
 
 static int flt_set_of(int f)                    /* filter type F -> which of flt_filters it is, or -1 */
 {
@@ -406,7 +413,7 @@ typedef void (*wpop_move_fn)(int d, int arg);
 extern void wpop_offer_mv(int slot, const char *label, int n, int cur, wpop_name_fn name, wpop_name_fn tag, int arg,
                           wpop_move_fn move);
 extern int smp_param_put(u32 id, int value, int click);   /* rec.c */
-static void *flt_pop_view __attribute__((section(".data"))) = 0;
+static void *flt_pop_view = 0;
 
 static void flt_pop_move(int d, int arg)        /* filter 1's MODE: the record, as its knob writes it */
 {
@@ -469,9 +476,9 @@ int wr_flt_mode_step(int arg, int v, int d)
 /* v0.22: the UI loop's draw of its screen (0x4011d60a(screen, canvas), at 0x4002e4ca),
  * then, while it is up, the RECORDER over all of it (rec.c, smp_page.c) */
 #define SCREEN_DRAW ((void (*)(void *, void *))0x4011D60Au)
-u32 wr_drawn_at __attribute__((section(".data"), aligned(4))) = 0;    /* the panel tick at the end of the last full draw */
-void *wr_screen_obj __attribute__((section(".data"), aligned(4))) = 0;   /* v0.30: its views (rec.c) */
-u32 wr_draws __attribute__((section(".data"), aligned(4))) = 0;   /* v0.40: the screen's draws (smp_page.c) */
+u32 wr_drawn_at __attribute__((aligned(4))) = 0;    /* the panel tick at the end of the last full draw */
+void *wr_screen_obj __attribute__((aligned(4))) = 0;   /* v0.30: its views (rec.c) */
+u32 wr_draws __attribute__((aligned(4))) = 0;   /* v0.40: the screen's draws (smp_page.c) */
 
 /* 2026-11-22 (the User, an OS upgrade sent with the scope up: "UPGRADE OS NOW?" not shown, the scope drawn on top: "we
  * should make sure all our screens are not showing on top of the upgrade stuff for sure. bug!"). ONE check for every
@@ -482,7 +489,7 @@ u32 wr_draws __attribute__((section(".data"), aligned(4))) = 0;   /* v0.40: the 
  * sit on top of a page close (the scope, the page keys' overviews, the big system meter); our own full pages (RECORDER,
  * browser, PERFORM, ...) are only hidden and come back when the dialog is gone. emu_dialogs.py proves it (gate step
  * `dialogs`). */
-u32 wr_dialog_draws __attribute__((section(".data"), aligned(4))) = 0;   /* draws with a dialog up (the checks read it) */
+u32 wr_dialog_draws __attribute__((aligned(4))) = 0;   /* draws with a dialog up (the checks read it) */
 
 /* 2026-11-25 (the User: "some of our page resist the screen saver. the paging dots remained while the rest of the
  * screen was off. sometime other parts"). Stock 1.12's screen saver: the UI loop (0x4002e322) counts idle passes at
@@ -587,13 +594,21 @@ void wr_screen(void *screen, void *canvas)
     extern void jk_draw(void *canvas);
     extern int cue_visible(void);               /* v1.0.1: the cue screen (csrc/cue/page.c) */
     extern void cue_draw(void *canvas);
+    extern int gr_visible(void);                /* 2.2.0: the GROOVE page (csrc/groove/page.c) */
+    extern void gr_draw(void *canvas);
+    extern int ssp_visible(void);               /* (2.2) the CUST picker (csrc/srcsel/pick.c) */
+    extern void ssp_draw(void *canvas);
     {   /* (2026-11-19: the scope covers TRIG page 2's SLD and SLEN too: E and F are its, not the slides') */
         extern int scope_visible(void);
         sl_screen(1, rec_visible() || slc_visible() || smp_fb_visible() || smp_list_visible() || scope_visible()
-                     || tn_visible() || pf_visible() || jk_visible() || cue_visible());
+                     || tn_visible() || pf_visible() || jk_visible() || cue_visible() || gr_visible() || ssp_visible());
     }
-    if (cue_visible())                          /* v1.0.1: the cue screen while cue mode is held (csrc/cue/page.c) */
+    if (ssp_visible())                          /* (2.2) the CUST picker, over its machine's SYN page (pick.c) */
+        ssp_draw(canvas);
+    else if (cue_visible())                          /* v1.0.1: the cue screen while cue mode is held (csrc/cue/page.c) */
         cue_draw(canvas);
+    else if (gr_visible())                      /* 2.2.0: the GROOVE page (csrc/groove/page.c) */
+        gr_draw(canvas);
     else if (jk_visible())                      /* the JANK page, over SETTINGS (jank.c) */
         jk_draw(canvas);
     else if (pf_visible())                      /* v0.69: PERFORM (csrc/sampler/perf.c) */
@@ -620,6 +635,8 @@ void wr_screen(void *screen, void *canvas)
         extern void scope_dots(void *canvas);
         extern int env2_visible(void);
         extern void env2_draw(void *canvas);
+        extern int fpg_visible(void);
+        extern void fpg_draw(void *canvas);
         extern int msel_visible(void);
         extern void msel_draw(void *canvas);
         extern int f2_visible(void);
@@ -633,6 +650,9 @@ void wr_screen(void *screen, void *canvas)
         } else if (scope_visible()) {           /* the oscilloscope, over stock's TRIG page (csrc/scope) */
             wpop_begin();
             scope_draw(canvas);
+        } else if (fpg_visible()) {             /* (2.2.0) FOLLOW, the MOD key's last page (csrc/follow/page.c) */
+            wpop_begin();
+            fpg_draw(canvas);
         } else if (env2_visible()) {            /* AMP's ENV2 page (csrc/matrix/env2_page.c) */
             wpop_begin();
             env2_draw(canvas);
@@ -670,7 +690,7 @@ void wr_screen(void *screen, void *canvas)
      * the overview and live control's messages, which stay over everything. Not over the browser and the sample
      * list: they own the title bar (the path, AUTO) and the keys, so a pop-up there is the page's underneath
      * ("Oneshot (1/2)" over the browser's path, measured 2026-12-02) */
-    if (!smp_fb_visible() && !smp_list_visible() && !cue_visible()) {   /* (v1.0.1: nor over the cue screen) */
+    if (!smp_fb_visible() && !smp_list_visible() && !cue_visible() && !gr_visible()) {   /* (v1.0.1: nor over the cue screen; 2.2.0: GROOVE) */
         extern u32 smp_view_of(u32 want);
         u32 popv = smp_view_of(0x402008E8u);
         if (popv) {
@@ -694,7 +714,7 @@ void wr_screen(void *screen, void *canvas)
     extern void pt_draw(void *canvas);
     extern int lm_visible(void);                /* 2.0: the missing-lamp dialog after a LOAD (csrc/msel/lmiss.c) */
     extern void lm_draw(void *canvas);
-    int lcm = lc_msg_visible() || jk_visible() || cue_visible() || ps_visible() || pt_visible() || lm_visible();   /* (2026-11-25: and nothing alone over the JANK page either) */
+    int lcm = lc_msg_visible() || jk_visible() || cue_visible() || gr_visible() || ps_visible() || pt_visible() || lm_visible();   /* (2026-11-25: and nothing alone over the JANK page either) */
     { extern int ovw_visible(void); extern void ovw_draw(void *canvas); extern void ovw_end(void *canvas, int drew);
       if (ovw_visible()) ovw_draw(canvas);     /* a page key's overview, held a second, over the meter's icons too
                                                  * (its own title bar carries its figures; csrc/inserts/ovw.c) */
@@ -733,8 +753,8 @@ int wr_env2_covers(void)
 {
     extern int sn_up(void), rec_visible(void), slc_visible(void), smp_fb_visible(void), smp_list_visible(void);
     extern int msel_visible(void), ins_visible(void), scope_visible(void), env2_visible(void);
-    extern int tn_visible(void), jk_visible(void), cue_visible(void);
-    return !sn_up() && !cue_visible() && !jk_visible() && !tn_visible() && !rec_visible() && !slc_visible() && !smp_fb_visible() && !smp_list_visible()
+    extern int tn_visible(void), jk_visible(void), cue_visible(void), gr_visible(void);
+    return !sn_up() && !cue_visible() && !gr_visible() && !jk_visible() && !tn_visible() && !rec_visible() && !slc_visible() && !smp_fb_visible() && !smp_list_visible()
            && !msel_visible() && !ins_visible() && !scope_visible() && env2_visible();
 }
 
@@ -761,10 +781,10 @@ int wr_env2_covers(void)
 #define TURN_LIVE  36u                          /* ticks: a knob item taken within 300 ms: a turn */
 #define TURN_GAP   5u                           /* ticks: 41 ms from the end of a full draw */
 #define TURN_STALE 10u                          /* ticks: drawn 83 ms after the last draw, items waiting or not */
-u32 wr_turn_held __attribute__((section(".data"), aligned(4))) = 0;   /* redraws held back (the checks) */
-static u32 turn_seq __attribute__((section(".data"))) = 0;    /* smp_knob_seq when last seen */
-static u32 turn_at __attribute__((section(".data"))) = 0;     /* the tick it moved at */
-static u32 turn_live __attribute__((section(".data"))) = 0;   /* a turn going on (cleared once TURN_LIVE has passed,
+u32 wr_turn_held __attribute__((aligned(4))) = 0;   /* redraws held back (the checks) */
+static u32 turn_seq = 0;    /* smp_knob_seq when last seen */
+static u32 turn_at = 0;     /* the tick it moved at */
+static u32 turn_live = 0;   /* a turn going on (cleared once TURN_LIVE has passed,
                                                                * looked at every UI pass: the tick's wrap never
                                                                * brings an old turn back) */
 
@@ -801,7 +821,7 @@ static int knob_waiting(void)
 /* -> 1: this pass's redraw waits. Never more than TURN_PASSES passes in a row, whatever the tick says (should it ever
  * stand still, a turn's redraws still come, one pass in TURN_PASSES + 1) */
 #define TURN_PASSES 4u
-static u32 turn_row __attribute__((section(".data"))) = 0;    /* passes held in a row */
+static u32 turn_row = 0;    /* passes held in a row */
 static int turn_hold(void)
 {
     u32 since = TICKS(PANEL_TICK, wr_drawn_at);
@@ -840,6 +860,7 @@ int wr_poll(void *screen)
     { extern int ins_strip_moving(void); if (ins_strip_moving()) SET_DIRTY(screen); }   /* stock's title strip sliding:
                                                  * drawn in full, never left half way by the alone updates below (ins.c) */
     { extern void obr_poll(void); obr_poll(); }   /* 2026-12-20: the parameter reports to the host, one fixed rate (csrc/obrate) */
+    { extern void vc_poll(void); vc_poll(); }   /* 2.2.0: the one-voice rule however a machine changes (sampler/rec.c) */
     mtr_poll(screen);                           /* the system meter, FUNC tapped then held, every page (csrc/meter) */
     { extern void ovw_poll(void *screen); ovw_poll(screen); }   /* the page keys' overviews, FX's tap (csrc/inserts/ovw.c) */
     extern void wpop_poll(void *screen);
@@ -885,6 +906,8 @@ int wr_poll(void *screen)
     { extern void lc_poll(void); lc_poll(); }       /* 2026-11-23: live control's note push, one message a pass at most (csrc/livectl) */
     { extern void lc_msg_poll(void *screen, int dialog); lc_msg_poll(screen, dlg); }   /* 2026-11-24: its MESSAGE up or gone (msg.c) */
     { extern void jk_poll(void *screen, int dialog); jk_poll(screen, dlg); }   /* 2026-11-25: its JANK page (jank.c) */
+    { extern void gr_poll(void *screen); gr_poll(screen); }
+    { extern void fol_poll(void); fol_poll(); }     /* 2.2.0: the followers' settings from each track's sound (csrc/follow) */   /* 2.2.0: GROOVE: the playing pattern's laid out for the tick (csrc/groove) */
     { extern void un_poll(int dialog); un_poll(dlg); }   /* 2026-12-02: what the USB link switched to, in the MESSAGE box (csrc/usbfs/usbnote.c) */
     { extern void lou_poll(int dialog); lou_poll(dlg); }
     refused_poll(screen);                       /* (2026-12-19) NOT LOADED on the machine's page, or its knobs again */
@@ -906,21 +929,23 @@ int wr_poll(void *screen)
     dlt_poll();                                 /* XDLY: the Delay page's TYPE and names (csrc/xdly) */
     extern void fxp_chorus_poll(void);
     fxp_chorus_poll();                          /* the chorus send's JUNO: DPTH / SPD names and values (csrc/fxpage) */
+    extern void cmp3_poll(void);
+    cmp3_poll();                                /* (2.2.0) CMP3's words for the DSP, from its module (csrc/cmp3) */
     /* the RECORDER's meter and state move: a redraw asked for as stock asks (the dirty
      * byte), 25 times a second. v0.15..v0.19 answered 1 here without setting the byte:
      * the loop then pushed its other buffer undrawn (0x4011d60a draws only when the byte
      * is set), and the page flashed between the last two screens it had (owner, v0.19) */
-    static u32 rec_next __attribute__((section(".data"))) = 0;
+    static u32 rec_next = 0;
     extern void slc_poll(void);
     extern int slc_visible(void);
     extern int slc_busy(void);
     slc_poll();
-    static int slc_was __attribute__((section(".data"))) = 0;
+    static int slc_was = 0;
     int slc = slc_visible() || slc_busy();      /* v0.23: SLICE's menus, and their notes */
     extern int smp_wants_redraw(void);          /* v0.25: a sample page's moving playhead */
     extern int smp_overlay_dirty;               /* v0.25: the sample list and the browser */
     extern int slc_state;                       /* v0.25: a SLICE/GRID menu opening or moving */
-    static int slc_last __attribute__((section(".data"))) = 0;   /* on is drawn at once, not */
+    static int slc_last = 0;   /* on is drawn at once, not */
     if (smp_overlay_dirty || slc_state != slc_last) {            /* at the next redraw tick */
         smp_overlay_dirty = 0;
         slc_last = slc_state;
@@ -934,7 +959,7 @@ int wr_poll(void *screen)
     /* v0.40: a sample page's playhead (and SLICE / GRID's playing slice): redrawn as soon as
      * its column moves (smp_page.c), 37 a second at most; v0.25..v0.39: 25 a second, and
      * not at all once the page had gone 1.2 s undrawn (the owner: the marker lagged) */
-    static u32 ph_next __attribute__((section(".data"))) = 0;
+    static u32 ph_next = 0;
     extern int rift_wants_redraw(void);         /* (2026-12-19) a RIFT choice's word scrolling in (csrc/rift/page.c) */
     if ((smp_wants_redraw() || rift_wants_redraw()) && (int)(FRAMES_NOW - ph_next) >= 0) {
         ph_next = FRAMES_NOW + PH_REDRAW;
@@ -1059,7 +1084,7 @@ static const char *mnm_text(void *view, int m, int j)
 
 static const char *mnm_text_k(int m, int j, int k)  /* machine M's control J at knob K, by name */
 {
-    static char num[6] __attribute__((section(".data")));
+    static char num[6];
     int n = mnm_choices[m][j];
     if (mnm_cont(n))                                /* v0.60: DYN's 1FRQ / 2FRQ: x.x / x.xx */
         return mnm_cont_text(n, k > 127 ? 127 : k, num);
@@ -1114,7 +1139,7 @@ static const char *sound_name(void *view, int k)  /* v0.65: in SAMP's bank */
 
 static const char *smp_text(void *view, u32 id, int kind, const char *label)
 {
-    static char buf[6] __attribute__((section(".data")));
+    static char buf[6];
     if (id == SMP_PLAY_ID) {
         int k = smp_get(view, id) * 4 / 128;
         return smp_play[k > 3 ? 3 : k];
@@ -1227,6 +1252,8 @@ void wr_cell(void *view, void *canvas, int x0, int y0, u32 id)
     dlt_cell(view, canvas, x0, y0, id);         /* XDLY: the Delay page's TYPE (csrc/xdly) */
     extern void fxp_cell(u32 id);
     fxp_cell(id);                               /* the Chorus page is up (its TYPE, csrc/fxpage) */
+    extern void fxp_cmp3_cell(u32 id);
+    fxp_cmp3_cell(id);                          /* (2.2.0) CMP3's module: the Compressor page is up (csrc/cmp3) */
 #if FLT_SETS
     flt_cell(view, canvas, x0, y0, id);         /* the A2 filter machines' MODE (2026-11-10) */
 #endif
@@ -1271,7 +1298,7 @@ static const char *perc_tag(int i, int arg)
     (void)arg;
     if (v)
         return v;
-    static char up[12] __attribute__((section(".data")));   /* (2026-12-08, room) the description in capitals, made here
+    static char up[12];   /* (2026-12-08, room) the description in capitals, made here
                                                              * (the popup draws each tag before it asks for the next) */
     for (int k = 0; k < 11; k++) {
         char ch = perc_what[i][k];
@@ -1282,7 +1309,7 @@ static const char *perc_tag(int i, int arg)
 
 /* (2026-12-19) a machine the pool has no room for (POOL FULL, csrc/sampler/lou.c): its track is silent, and its page says so
  * in place of its knobs for as long as it is refused. The box says it once, for two seconds */
-static int refused_seen __attribute__((section(".data"))) = 0;
+static int refused_seen = 0;
 static int refused_draw(void *view, void *canvas)
 {
     extern int lou_type_refused(int t);
@@ -1441,7 +1468,7 @@ static const char *ovw_choice(int t, int mi, int j)
 
 void wr_ovw_names(int t, const char **mach, const char **eng)
 {
-    static char md[2][4] __attribute__((section(".data")));
+    static char md[2][4];
     *mach = *eng = 0;
     if (!KIT_POINTER || t < 0 || t > 15)
         return;

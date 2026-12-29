@@ -337,7 +337,7 @@ def ui_machine(b: Build, png_dir: pathlib.Path):
         m.apply([(va, stock[va - 0x40000400:va - 0x40000400 + len(x)])
                  for va, x in differences(stock, snap_img.read_bytes()) if va + len(x) <= 0x40000400 + len(stock)])
     m.apply(differences(b.stock3, b.sec3))
-    for va, blob in platform.runtime(b.sec3):
+    for va, blob in platform.emu_runtime(b.sec3):
         m.write(va, blob)
     if getattr(b, "member", None):                  # stage 1: a member boot (mt1_late's mt1_member_boot)
         m.write(b.sym[b.member], struct.pack(">I", 1))

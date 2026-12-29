@@ -60,7 +60,7 @@ def main() -> int:
     image = (a.build / "section_3_MAIN_OS.bin").read_bytes()
     runs = differences(stock, image)
     from dnfw.mods import platform
-    copies = list(platform.runtime(image)) if len(image) > len(stock) else []
+    copies = list(platform.emu_runtime(image)) if len(image) > len(stock) else []
     print(f"install: {len(runs)} run(s), {sum(len(d) for _, d in runs)} bytes; "
           f"{len(copies)} run-time copies", flush=True)
 

@@ -113,7 +113,7 @@ def main() -> int:
         from dnfw.patch import paramtable
         rec_base = paramtable.live_base(stock, sec3, 0x40000400)   # lfo4 moves the table (0x468fffcc)
         m.apply(differences(stock, sec3))
-        for va_, blob in platform.runtime(sec3):
+        for va_, blob in platform.emu_runtime(sec3):
             m.write(va_, blob)
         from emulib import attkit
         attkit.store_kit(m)  # (2026-11-21) a converted kit stored back: converted once

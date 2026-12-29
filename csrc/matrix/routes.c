@@ -260,7 +260,7 @@ u32 mxr_pool(u32 t)
     for (u32 l = 0; l < 3u; l++)
         c += mxr_dest(t, l) != 0u;
     for (int i = 0; i + 4 <= n; i += 4)
-        c += !mxr_is_mark(v + i) && (v[i] & ~MXR_MUTED) < 3u;
+        c += !mxr_is_mark(v + i) && MXR_POOLED(v[i] & ~MXR_MUTED);
     return c;
 }
 
@@ -270,7 +270,7 @@ u32 mxr_count(const u8 *v, int n, int lfo_only)
     u32 c = 0;
     for (int i = 0; i + 4 <= n; i += 4)
         if (!mxr_is_mark(v + i))
-            c += !lfo_only || (v[i] & ~MXR_MUTED) < 3u;
+            c += !lfo_only || MXR_POOLED(v[i] & ~MXR_MUTED);
     return c;
 }
 
@@ -366,11 +366,13 @@ int mxr_add_kind(u32 t, u32 src, u32 dest)
     if (src == 4u && in_range(dest, MXR_E2_DEST, MXR_E2_N))
         return -(int)MXE_SELF;
     int n = mxr_get(t, v);
-    if (src < 3u) {
+    if (MXR_POOLED(src)) {                              /* (2.2.0) a follower: the LFOs' pool, the record's routes only */
         if (mxr_pool(t) >= MXR_POOL)
             return -(int)MXE_FULL;
-        if (!mxr_dest(t, src) && dest <= 100u)
+        if (src < 3u && !mxr_dest(t, src) && dest <= 100u)
             return MXR_K_FIRST;
+        if (src >= MXR_FOL && dest <= 24u)
+            return -(int)MXE_DEST;                      /* the record never routes into an LFO's controls */
         if (mxr_ctrl_slot(dest))
             return -(int)MXE_CTRL;
         if (mxr_count(v, n, 1) >= MXR_LFO)

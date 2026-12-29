@@ -279,11 +279,12 @@ def _writes(b, payload):
         o = b.send(payload, ui=False)
         sp, _ = b.entry
         news = list(b.news)
-    data = b.layout["c_text_end"], b.layout["c_image_end"]
+    data = b.layout["c_text_end"], b.layout.get("c_bss_end", b.layout["c_image_end"])   # (cfcold) its BSS is state too
+    cold = (b.layout.get("c_cold_text_end", 0), b.layout.get("c_cold_bss_end", 0))     # ... and the cold half's state
     wish = b.wish_ram, b.wish_ram + ET.SLAB + 512 * 8192     # (the records table)
     kinds, left, pages = {"state": 0, "blocks": 0, "stack": 0, "table": 0}, set(), {}
     for at, n in writes:
-        if data[0] <= at < data[1]:
+        if data[0] <= at < data[1] or cold[0] <= at < cold[1]:
             kinds["state"] += n
         elif any(a <= at and at + n <= a + size for size, a in news if a):
             kinds["blocks"] += n
@@ -628,15 +629,16 @@ def others(b, facts, notes, say, frame, rest, image):
 
 def cost(b, notes, say):
     """instructions our code adds to a UI pass without a recall"""
-    lo, hi = b.layout["c_load"], b.layout["c_text_end"]
+    from dnfw.mods import waverider as W          # (local: the harness sets the path first)
     count = [0]
 
     def on_code(*_):
         count[0] += 1
-    h = b.uc.hook_add(b.CODE, on_code, begin=lo, end=hi)
+    hs = [b.uc.hook_add(b.CODE, on_code, begin=lo, end=hi) for lo, hi in W.c_code_ranges(b.layout)]   # (cfcold) both
     b.call("trc_poll")
     idle = count[0]
-    b.uc.hook_del(h)
+    for h in hs:
+        b.uc.hook_del(h)
     notes["instructions of trc_poll in a UI pass without a recall"] = idle
     say("trc_poll idle", idle, "instructions")
 

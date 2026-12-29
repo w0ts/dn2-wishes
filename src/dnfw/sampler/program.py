@@ -56,7 +56,11 @@ TEMPO_OFFSET = 216                        # the frame's tempo word: BPM x 120 (d
 
 class Layout:
     def __init__(self, state: int, scratch: int, pool: int, exp2: int, tables: int = 0, dec: int = 0,
-                 dtab: int | None = None, line: int = 0, fast: int = 0, dcoef: int | None = None, right=None):
+                 dtab: int | None = None, line: int = 0, fast: int = 0, dcoef: int | None = None, right=None,
+                 hits: int = 0, hstore: int = 0):
+        # 2.1.1: HITS' table job, index and store (dnfw.sampler.hitsrun: the dt2 unit's areas 0 and 1, at their link addresses in a
+        # build); 0: no tables, HITS plays as BEATS
+        self.hits, self.hstore = hits, hstore
         self.right = right                   # 2026-12-24: the right sides of stereo samples (sampler.pair.Sides); None: a mono reader
         self.state, self.pool, self.exp2, self.dec = state, pool, exp2, dec
         self.line = line                     # 2026-11-12: the taps' L1 line (LINE_WORDS), its tag the word before; 0: none

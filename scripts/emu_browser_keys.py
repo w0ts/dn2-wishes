@@ -25,6 +25,10 @@ PAGES = tuple((what, ((c - 1) >> 3, (c - 1) & 7), n) for what, c, n in (      # 
     ("SYN 1", 2, 0), ("FLTR 1", 3, 1), ("FLTR 2", 3, 2), ("FLTR 3", 3, 3), ("AMP", 4, 1), ("FX 1/3", 5, 1), ("FX 2/3", 5, 2),
     ("FX 3/3", 5, 3), ("MOD", 6, 1)))
 
+TICKS_S, REST_S = 120, 3        # the panel's ticks a second; the seconds at rest
+REST_DRAWS = 6                  # a second: the browser's own 4 and stock's
+KEY_TICKS = 12                  # 0.1 s
+
 
 def browser_over_pages(r, pages) -> None:
     """2026-12-25 (the User, on the DN2: "sample browser got unresponsive. up/down is not working"): the browser opened from
@@ -50,6 +54,27 @@ def browser_over_pages(r, pages) -> None:
     LK.to_syn(r)
 
 
+def browser_at_rest(r) -> None:
+    """2026-12-28 (issue 12, "sample browsing very laggy"): the browser asked for a full redraw at every item of the UI queue,
+    30 a second on the DN2 with nothing pressed. At rest it draws 4 times a second at most, and a key's press still at once"""
+    LK.to_syn(r)
+    r.p.press_for(LK.PRESET, LK.HOLD)
+    r.p.release_for(LK.PRESET, 60)
+    r.ticks(TICKS_S)
+    n0 = r.long("wr_draws")
+    r.ticks(REST_S * TICKS_S)
+    rest = r.long("wr_draws") - n0
+    LK.fact(f"the browser at rest: at most {REST_DRAWS} draws a second", r.long("smp_fb_open") == 1
+            and rest <= REST_DRAWS * REST_S, f"{rest} draws in {REST_S} s")
+    drawn = []
+    for arrow in (UP, DOWN, UP, DOWN):
+        n0 = r.long("wr_draws")
+        LK.tap(r, arrow, KEY_TICKS)
+        drawn.append(r.long("wr_draws") - n0)
+    LK.fact("each key's press is drawn at once", min(drawn) >= 1, f"draws a press {drawn}")
+    LK.close_browser(r)
+
+
 def main() -> int:
     p = argparse.ArgumentParser()
     p.add_argument("--build", required=True)
@@ -68,6 +93,7 @@ def main() -> int:
     r = LK.rig(a.build, a.snapshot, work, lay)
     r.m.write(lay["mtr_start_done"], (1).to_bytes(4, "big"))
     LK.set_type(r, 8)                               # ONESHOT: a sample track
+    browser_at_rest(r)
     browser_over_pages(r, pages)
     faults = list(getattr(r.m, "faults", []))
     LK.fact("no fault (no guest exception)", not faults, str(faults[:3]))

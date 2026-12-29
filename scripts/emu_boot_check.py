@@ -140,14 +140,52 @@ def poison_ram(m, seed):
             m.uc.mem_write(a, rnd.randbytes(0x10000))
 
 
-def run(image_path, limit, frame_at, entries=(), aniz=None, guard=False, bounce=None, poison=None):
+# (2026-12-27, cfcold) every CODE chunk's BSS: zeroed by our loader (csrc/runtime/loader.S) right after its image, before
+# it tail-jumps to stock's own BSS clear. At that clear's first instruction each chunk's BSS must read all zero: with
+# --poison the RAM held garbage before, so only the loader can have zeroed it
+def bss_clear_va() -> int:
+    import re                                                   # noqa: PLC0415
+    text = (pathlib.Path(__file__).resolve().parents[1] / "csrc/include/dn2_111.h").read_text()
+    return int(re.search(r"#define DN2_BSS_CLEAR\s+(0x[0-9A-Fa-f]+)", text).group(1), 16)
+
+
+def chunk_bss(image: bytes) -> list[tuple[int, int]]:
+    """(start, length) of each CODE chunk's BSS in a built MAIN OS"""
+    from dnfw.mods import platform                              # noqa: PLC0415
+    from dnfw.patch import area                                 # noqa: PLC0415
+    out = []
+    for cid, data in platform.split(image)[1]:
+        if cid == area.CODE:
+            c = area.CodeChunk.unpack(data)
+            if c.bss:
+                out.append((c.load + len(c.image), c.bss))
+    return out
+
+
+def cf_tramps(image_path) -> dict[str, int]:
+    """(2.2.0, POOL22) the base's doors into our lamps' ColdFire modules (waverider_code.json cf_tramps), when IMAGE is
+    this tree's build (its C chunk where the layout says): a boot from reset has no lamp in, so each one called answers
+    with cfmods.c's stub (0, the stock page). {} for any other image"""
+    here = pathlib.Path(__file__).resolve().parent
+    spec = json.loads((here.parent / "src/dnfw/mods/waverider_code.json").read_text())
+    lay = spec.get("layout", {})
+    if "cf_tramps" not in lay:
+        return {}
+    code = bytes.fromhex(spec["c_chunk"]["code"])
+    image = open(image_path, "rb").read()
+    return dict(lay["cf_tramps"]) if code[:4096] in image else {}
+
+
+def run(image_path, limit, frame_at, entries=(), aniz=None, guard=False, bounce=None, poison=None, tramps=None):
     """Boot from reset. -> (instructions, frames, the fault or None, reached, the code guard's failure or None).
 
     `entries` are the build's own routines. Whether they ran is as much a part
     of the result as whether it crashed: see `coverage` below.
     """
-    holder, state = {}, {"frames": 0, "fault": None, "guard": None}
+    holder, state = {}, {"frames": 0, "fault": None, "guard": None, "bss": None}
     reached = {name: 0 for name, _ in entries}
+    state["tramps"] = {name: 0 for name in (tramps or {})}
+    bss = chunk_bss(open(image_path, "rb").read()) if guard else []
 
     def pre_start(m):
         st = holder["st"]
@@ -173,12 +211,21 @@ def run(image_path, limit, frame_at, entries=(), aniz=None, guard=False, bounce=
 
         m.uc.hook_add(UC_HOOK_CODE, at_frame, begin=frame_at, end=frame_at)
         m.uc.hook_add(UC_HOOK_CODE, at_reporter, begin=REPORTER, end=REPORTER)
+        if bss:
+            def at_clear(uc, address, size, user):
+                if state["bss"] is None:
+                    state["bss"] = sum(len(bytes(uc.mem_read(lo, n)).replace(b"\0", b"")) for lo, n in bss)
+            m.uc.hook_add(UC_HOOK_CODE, at_clear, begin=bss_clear_va(), end=bss_clear_va())
         if bounce is not None:
             bounce_read(m.uc, bounce, state)
         for name, addr in entries:
             def hit(uc, address, size, user, name=name):
                 reached[name] += 1
             m.uc.hook_add(UC_HOOK_CODE, hit, begin=addr, end=addr)
+        for name, addr in (tramps or {}).items():
+            def door(uc, address, size, user, name=name):
+                state["tramps"][name] += 1
+            m.uc.hook_add(UC_HOOK_CODE, door, begin=addr, end=addr)
         if aniz is not None:
             # v0.37, the start-up animation: each time the stamp's decoder has a frame
             # ready to show (aniz_show), the frame it decoded (zst + 16, 1 KB) against the
@@ -206,6 +253,13 @@ def run(image_path, limit, frame_at, entries=(), aniz=None, guard=False, bounce=
         from emulib import codeguard                         # noqa: PLC0415
         state["guard"] = codeguard.after_boot(m.uc)
     print(f"  the run stopped on: {stop}", flush=True)
+    if bss:
+        total = sum(n for _, n in bss)
+        print(f"  BSS at the loader's end: {len(bss)} chunk(s), {total:,} B, {state['bss']} nonzero byte(s)"
+              + (" (the RAM poisoned before)" if poison is not None else ""))
+        if state["bss"] != 0:
+            state["guard"] = state["guard"] or (f"CODEGUARD FAIL: a chunk's BSS was not zeroed by the loader "
+                                                f"({state['bss']} nonzero byte(s), None = never reached the clear)")
     if bounce is not None:
         print(f"  +Drive read through the bounce buffer at power-on: {state.get('bounce', 'NOT MADE')}")
         if "bounce" not in state:
@@ -217,6 +271,9 @@ def run(image_path, limit, frame_at, entries=(), aniz=None, guard=False, bounce=
         if not honest.storage_ok(rep):
             state["guard"] = state["guard"] or ("MODELS FAIL: the +Drive start-up broke a board rule or did not come "
                                                 f"up: {rep}")
+    if tramps:
+        called = ", ".join(f"{n} x{c}" for n, c in sorted(state["tramps"].items()) if c) or "none"
+        print(f"  ColdFire module hooks called before any lamp is in (each answered by the stub, the stock page): {called}")
     return st["n"], state["frames"], state["fault"], reached, state["guard"]
 
 
@@ -308,7 +365,7 @@ def main() -> int:
         args.limit = max(args.limit, ANIZ_LIMIT)
     bounce = bounce_spec()
     ran, frames, fault, reached, guard = run(args.image, args.limit, frame_at, entries, aniz, guard=True,
-                                             bounce=bounce, poison=args.poison)
+                                             bounce=bounce, poison=args.poison, tramps=cf_tramps(args.image))
     print(f"  {os.path.basename(os.path.dirname(args.image))}: {frames} frame(s) in "
           f"{ran:,} instruction(s), {round(time.time() - started, 1)}s\n")
 

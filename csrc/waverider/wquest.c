@@ -31,7 +31,7 @@ typedef unsigned int u32;
 #define IDLE_PASSES 3u
 #define LATE_TICKS  1210u                            /* ~10 s: the question opens anyway */
 
-#define D_ __attribute__((section(".data")))
+#define D_
 volatile u32 wr_q_idle D_ = 0;                       /* ticks the main page has been quiet (the checks read them) */
 volatile u32 wr_q_passes D_ = 0;                     /* quiet passes in a row */
 volatile u32 wr_q_up D_ = 0;                         /* ticks since MainScreenView was first this screen's */

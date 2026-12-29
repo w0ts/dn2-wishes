@@ -26,6 +26,9 @@
 //! long-running process sees the DN2's port after its USB re-enumeration; `WishesLink::reopen`).
 
 pub mod devname;
+pub mod fastpipe;
+pub mod fastread;
+pub mod fastusb;
 pub mod frame;
 pub mod keeper;
 pub mod kitstore;

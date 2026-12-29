@@ -20,6 +20,12 @@ code): a transfer started lands when wr_ld next reads MDMA1's STAT, or HOLD read
           the same output words as pick's, block for block, from the library's settling on: the wide form's extra patch
           words make the library longer, so it settles later by exactly its extra chunks (measured 2026-12-23: one), and
           every step of the script follows the settling
+  reloc4k (lamp ABI 1.2, the User 2026-12-27) as pick, TRX-SD's record grown to reloc.RELOC_MAX (4,096) relocations
+          (reloc.grown_record: copies of one of its relocated instructions after its code, never run) and placed in block
+          B: LIVE, its render plays from L2, every copy's field moved by exactly the move, the original code's words as
+          pick's at its place; the LOAD's blocks (the load time; measured 2026-12-28: 160 relocating blocks, the LOAD 184,
+          122.7 ms) and wr_ld's instructions in each relocation block, never above the LOAD's other blocks' worst (the
+          copy and verify every LOAD has: the frame guard's room)
   stale   the boot before's library, LIB_READY and request page in DDR from the start: as pick, its request never served
   copy    the built-in plays (track 0 on type 5); every genie loaded meanwhile, each copy held 2 blocks: all LIVE, every block's
           output = empty's (the other tracks bit-identical while copies run)
@@ -63,6 +69,12 @@ code): a transfer started lands when wr_ld next reads MDMA1's STAT, or HOLD read
           all LIVE; track 0 on each in turn, a note: every block the unit the loader put in L2, its code and its references
           to its areas moved, leaves the words its host model (dnfw.rift.genie.run) leaves on the DSP's memory; the UNLOAD of
           all while the last one sounds: the last refused (W_INUSE), the others done; track 0 on 5: done, every word as built
+  lamplive (issue 10, 2026-12-28: every RIFT machine silent on a reporter's DN2 with 2.1.0's released lamps, while the
+          gate had passed) the library csrc/sampler/lamps.c makes of THIS build's release lamps (scripts/wishes_lamps.py
+          pack_release, in their order on the DN2; dnfw.waverider.lamp.library, which the lamps step holds lamps.c to), not
+          the build's own records: each RIFT unit of it in turn, alone in the pool as the ColdFire plans it (its areas'
+          AREA ops, then its LOAD), then its UNLOAD: every LOAD LIVE with no reason (WHY 0), every UNLOAD done; the run's
+          other words as any case's (every block returns, TRX-SD's voice the model's)
 
 The runner decodes code from the boot stream's memory only (sharc_core). The harness stands in for the caches: when the
 loader's INV word moves (it ran its cache steps, ldrl1.asm), the runner's code memory is rebuilt from the stream plus what
@@ -95,8 +107,8 @@ LOAD_BLOCKS = 9                             # blocks one LOAD may take (measured
 RETURN_SW = 0x1C9FBC                        # the per-block call (the cjump): the handler's path ends there
 AFTER = 8                                   # blocks run after the last step of a case's script
 CASES = ("empty", "pick", "moved", "stale", "copy", "switch", "insuse", "rests", "filtuse", "hostile", "patch", "badsum", "badhdr", "bootbad",
-         "restart", "areas", "wide", "rift", "tables", "abi")
-GENIE_CASES = ("pick", "moved", "stale", "switch", "rests", "filtuse", "abi")   # track 0 on TRX-SD's genie type (58)
+         "restart", "areas", "wide", "rift", "tables", "abi", "reloc4k", "lamplive")
+GENIE_CASES = ("pick", "moved", "stale", "switch", "rests", "filtuse", "abi", "reloc4k")   # track 0 on TRX-SD's genie type (58)
 # what judge() compares a case with: empty's output words block for block, the dispatch tables as empty leaves them, pick's words
 AS_EMPTY = ("copy", "hostile", "patch", "badsum", "badhdr", "bootbad", "restart", "areas")
 AS_BUILT = ("switch", "insuse", "filtuse", "hostile", "patch", "wide", "rift")
@@ -215,6 +227,11 @@ def library(LD, case: str) -> dict[int, int]:
         return {lib + 4 * k: w for k, w in enumerate(LD.library_words(records=wide_records(LD)))}
     if case == "abi":
         return {lib + 4 * k: w for k, w in enumerate(LD.library_words(records=abi_records(LD)))}
+    if case == "reloc4k":
+        return {lib + 4 * k: w for k, w in enumerate(LD.library_words(records=grown_records(LD)))}
+    if case == "lamplive":
+        data = lamp_library()[0]
+        return {lib + 4 * k: w for k, w in enumerate(struct.unpack(f"<{len(data) // 4}I", data))}
     ws = LD.library_words()
     new = list(ws)
     first = record_at(LD, ws, 0)                    # TRX-SD's header
@@ -229,6 +246,80 @@ def library(LD, case: str) -> dict[int, int]:
     if case in ("badhdr", "patch"):
         new[4] = sum(new[LD.LIB_HDR:]) & 0xFFFFFFFF
     return {lib + 4 * k: w for k, w in enumerate(new)}
+
+
+@functools.lru_cache(maxsize=None)
+def lamp_library() -> tuple[bytes, tuple[tuple[int, ...], ...]]:
+    """(lamplive) the library lamps.c makes of this build's release lamps (scripts/wishes_lamps.py pack_release, in their
+    order on the DN2; dnfw.waverider.lamp.library) and its unit records, in the library's order (a unit's index there is
+    the one a request names). Every lamp must be taken whole"""
+    import wishes_lamps
+    from dnfw.waverider import lamp as L, loader as LD
+    with tempfile.TemporaryDirectory() as tmp:
+        packed = wishes_lamps.pack_release(pathlib.Path(tmp))
+        files = [(path.read_bytes(), i) for i, path in enumerate(packed.values())]
+    data, status = L.library(files, L.base_key(), L.room())
+    short = [(s.genies, s.accepted) for s in status if s.accepted != s.genies]
+    assert not short, f"a release lamp not taken whole: {short}"
+    body, at, recs = data[LD.LIB_HDR * 4:], 0, []
+    while at + 4 * LD.UNIT_HDR <= len(body):
+        if struct.unpack_from("<I", body, at)[0] != LD.UNIT_MAGIC:     # (the zero words before each record)
+            at += 4
+            continue
+        h = struct.unpack_from(f"<{LD.UNIT_HDR}I", body, at)
+        n = LD.UNIT_HDR + h[3] + 3 * h[4] + h[6] + (h[7] >> 8)
+        recs.append(struct.unpack_from(f"<{n}I", body, at))
+        at += 4 * n
+    return data, tuple(recs)
+
+
+def lamplive_units(LD, lou) -> list[tuple[int, str]]:
+    """(lamplive) the RIFT units of the release lamps' library: (its index there, its machine)"""
+    byword = {lou.MACH_ID + t: name for name, t in LD.RIFT_TYPE.items()}
+    return [(k, byword[r[1]]) for k, r in enumerate(lamp_library()[1]) if r[1] in byword]
+
+
+def lamplive_limit(LD, lou, rec) -> int:
+    """(lamplive) the blocks the LOAD of record REC may take: load_blocks' bound from the record's own words (its code's
+    verify, its relocations, its areas' clear and one block an area), doubled"""
+    from dnfw.waverider import reloc
+    areas = reloc.parse_areas(struct.pack(f"<{len(rec)}I", *rec), LD.UNIT_HDR) or []
+    clear = sum(-(-a.total() // (4 * LD.CHUNK)) for a in areas if a.kind != reloc.A_CONST and not a.flags & reloc.F_NOZERO)
+    one = (LOAD_BLOCKS + max(0, -(-rec[3] // LD.CHUNK) - 1) + max(0, -(-rec[6] // lou.RCHUNK) - 1) + clear + len(areas))
+    return 2 * (one + len(areas))
+
+
+def lamplive_plan(LD, lou, k: int) -> list:
+    """(lamplive) the request that loads unit K of the release lamps' library alone, as the ColdFire plans it"""
+    from dnfw.waverider import reloc
+    rec = lamp_library()[1][k]
+    areas = reloc.parse_areas(struct.pack(f"<{len(rec)}I", *rec), LD.UNIT_HDR) or []
+    pl = lou.plan([k], {}, {k: lou.span(rec[3])}, lou.blocks(), areas={k: lou.needs_of(areas)} if areas else None)
+    assert not pl.refused, f"unit {k}: the plan refused it alone"
+    return pl.ops
+
+
+def lamplive_blocks(LD, lou) -> int:
+    """(lamplive) the run's blocks: the release library's settling, every LOAD's limit and each UNLOAD's"""
+    recs = lamp_library()[1]
+    settle = 3 + -(-len(lamp_library()[0]) // (4 * LD.CHUNK)) + len(recs) + 1 + TAB_BLOCKS
+    return settle + SETTLE_MARGIN + sum(lamplive_limit(LD, lou, recs[k]) + STUCK for k, _n in lamplive_units(LD, lou)) + AFTER
+
+
+def grown_records(LD) -> list[list[int]]:
+    """(reloc4k) every unit's lamp record, TRX-SD's (unit 0) grown to reloc.RELOC_MAX relocations (reloc.grown_record)"""
+    from dnfw.waverider import reloc
+    recs = [LD.lamp_record(k) for k in range(len(LD.all_units()))]
+    return [reloc.grown_record(recs[0], LD.UNIT_HDR, reloc.RELOC_MAX), *recs[1:]]
+
+
+def grown_plan(LD, lou) -> tuple[int, list[int], int]:
+    """(reloc4k) the grown unit's place (block B's start, as moved), its record, and the blocks its LOAD may take:
+    load_blocks' rule on its own sizes (the verify CHUNK words a block, the relocations lou.RCHUNK a block)"""
+    rec = grown_records(LD)[0]
+    n, nr = rec[3], rec[6]
+    limit = LOAD_BLOCKS + max(0, -(-n // LD.CHUNK) - 1) + max(0, -(-nr // lou.RCHUNK) - 1)
+    return lou.blocks()[1][0], rec, max(STUCK, 4 + limit)
 
 
 def abi_records(LD) -> list[list[int]]:
@@ -501,6 +592,9 @@ def script(LD, lou, case: str) -> list[tuple]:
         return sharc_tabroom.script(LD, lou)
     if case == "moved":
         return [("req", [lou.Op(lou.LOAD, 3, sd, pool[1][0])]), ("note",)]
+    if case == "reloc4k":
+        place, _rec, limit = grown_plan(LD, lou)
+        return [("req", [lou.Op(lou.LOAD, 3, sd, place)], None, limit), ("note",)]
     if case == "copy":
         units, pl = copy_plan(LD, lou)
         return [("mdma", "hold", 2), ("req", pl.ops)]
@@ -531,6 +625,14 @@ def script(LD, lou, case: str) -> list[tuple]:
         gone = [lou.Op(lou.UNLOAD, s0, u0), lou.Op(lou.UNLOAD, s1, u1)]
         return [("req", ops), ("t0", WIDE_SLOTS_T[0]), ("note",), ("wait", 5), ("t0", WIDE_SLOTS_T[1]), ("note",), ("wait", 5),
                 ("req", gone), ("t0", 5), ("wait", 2), ("req", gone[1:]), ("wait", 3)]
+    if case == "lamplive":
+        out = []
+        for k, _name in lamplive_units(LD, lou):
+            ops = lamplive_plan(LD, lou, k)
+            load = next(o for o in ops if o.kind == lou.LOAD)
+            out += [("req", ops, None, lamplive_limit(LD, lou, lamp_library()[1][k])), ("wait", 2),
+                    ("req", [lou.Op(lou.UNLOAD, load.slot, k)]), ("wait", 2)]
+        return out
     if case == "rift":
         ops, types = rift_plan(LD, lou), list(rift_types(LD))
         gone = [lou.Op(lou.UNLOAD, o.slot, o.unit) for o in ops if o.kind == lou.LOAD]
@@ -647,6 +749,7 @@ def main() -> int:
         fix.skips.update(skip)
         fix.hooks.update(env["mdma"].hooks(env["at"], m2, M.fx))   # MDMA1 (MdmaModel)
         res = M.fx.run(sub, 20_000_000, fix, stop_at=[RETURN_SW])
+        env["hp_instr"][b] = res[2] if len(res) > 2 else None   # (reloc4k) this path's instructions, wr_ld's in it
         if res[0] != "stop" and "block" not in why:
             at = res[1].pc_sw if res[0] == "halt" else res[1]
             why.update({"block": b, "how": res[0], "pc": hex(at), "reason": str(getattr(res[1], "reason", "")),
@@ -668,7 +771,7 @@ def main() -> int:
     env = {"M": M, "m2": m2, "LD": LD, "lou": lou, "dsp": dsp, "dk": dk, "base": base, "why": why,
            "handler_path": handler_path, "pages": pages, "code_image": code_image, "table_ranges": table_ranges,
            "at": {**labels(LD, "ldr", LD.LDR2_SW), **labels(LD, "ldr2", ldserve.x2_sw()), **labels(LD, "ldrt", ldtables.boot_sw())},
-           "k_sd": k_sd, "t_genie": LD.MACHINE_GENIES["TRX-SD"], "built_in": builtin_render_sw(LD, k_sd)}
+           "k_sd": k_sd, "t_genie": LD.MACHINE_GENIES["TRX-SD"], "built_in": builtin_render_sw(LD, k_sd), "hp_instr": {}}
     env["sound"], env["machines"] = M.m4.init_sound(a.image)
     results, numbers = {}, {}
     if "moved" in a.only.split(","):                # the relocation lists complete (scripts/reloc_proof.py)
@@ -815,7 +918,7 @@ def run_case(case: str, env: dict, n_max: int | None = None) -> dict:
     why = env["why"]
     watch = sharc_tabroom.Watch(env, case) if case in sharc_tabroom.CASES else None
     tab_frame = sharc_tabroom.frames(env["sound"], env["machines"]) if watch else None
-    n_blocks = n_max or blocks(len(LD.all_units()))
+    n_blocks = n_max or (lamplive_blocks(LD, lou) if case == "lamplive" else blocks(len(LD.all_units())))
     limit = STUCK
     for b in range(n_blocks + (REST_MAX if case in ("rests", "filtuse") else 0)):
         st = state.state
@@ -838,12 +941,12 @@ def run_case(case: str, env: dict, n_max: int | None = None) -> dict:
                 waiting = None
             while waiting is None and steps and b >= wait_until and rest_since is None:
                 step = steps.pop(0)
-                if step[0] == "req":
-                    words = step[2] if len(step) > 2 else lou.pack(seq + 1, step[1])
+                if step[0] == "req":                    # ("req", ops [, raw words or None [, its block limit]])
+                    words = step[2] if len(step) > 2 and step[2] is not None else lou.pack(seq + 1, step[1])
                     seq = words[1]
                     for k, w in enumerate(words):
                         m2.poke(st, lou.req_ddr() + 4 * k, w)
-                    waiting, asked_at, limit = seq, b, stuck_after(step[1])
+                    waiting, asked_at, limit = seq, b, step[3] if len(step) > 3 else stuck_after(step[1])
                 elif step[0] == "t0":
                     t0 = step[1]
                 elif step[0] in ("filt", "rev"):
@@ -923,6 +1026,7 @@ def run_case(case: str, env: dict, n_max: int | None = None) -> dict:
             row["named"] = int(any(word(PP.MNM_SCRATCH + PP.TYPES_OFF + 4 * u) == env["t_genie"] for u in range(16)))
         row["slots"] = [word(lou.slot_ddr(s)) for s in range(lou.SLOTS)]
         row["page"] = env["pages"](st)
+        row["ld_instr"] = env["hp_instr"].get(b)          # the handler path before the call: wr_ld's instructions with it
         n, o, s = M.perc_exact(res)
         row["block"] = b
         row.update({"voices": n, "out_diff": o, "state_diff": s, **blk, "bits": res["buffer_bits"][0][0], "t0": t0,
@@ -952,6 +1056,9 @@ def run_case(case: str, env: dict, n_max: int | None = None) -> dict:
         look += [at[0] + 4 * w for w in range(16 * 16)] + [at[1] + 4 * w for w in range(64)]
         look += [code + o + d for o in offs for d in (-2, 0, 2, 4, 6)] + [lou.slot_ddr(0) + 16]
         mem = {x: (m2.word(st, x & ~3) or 0) & 0xFFFFFFFF for x in look if x % 4 == 0}
+    if case == "reloc4k":                           # the grown unit's code words where wr_ld left it
+        place, rec, _limit = grown_plan(LD, lou)
+        mem = {place + 4 * j: (m2.word(st, place + 4 * j) or 0) & 0xFFFFFFFF for j in range(rec[3])}
     if case == "copy":                              # (2026-12-18) where PARA's pass found its shadows' pool
         from dnfw.engines.analog2 import para
         mem = {para.POOLP: (m2.word(st, para.POOLP) or 0) & 0xFFFFFFFF}
@@ -1048,6 +1155,8 @@ def judge(LD, lou, case: str, run: dict, refs: dict) -> dict[str, bool]:
         same_as(refs["empty"], "the no-lamp run's (empty)")
         return out
     out["BOOT_OK, ST 5 (serving)"] = (last["BOOT"], last["ST"]) == (LD.BOOT_OK, LD.ST_DONE)
+    if case == "lamplive":
+        return {**out, **judge_lamplive(LD, lou, log)}
     if case == "restart":
         l1, code = LD._words(LD.l1_image()), LD._words(LD._w4(LD._obj("ldr")))
         want = {LD.X_DM + 4 * j: w for j, w in enumerate(l1)} | {LD.LDR2_DM + 4 * j: w for j, w in enumerate(code)}
@@ -1075,8 +1184,10 @@ def judge(LD, lou, case: str, run: dict, refs: dict) -> dict[str, bool]:
         out["both pages go out (OUT_TAG page 0 and page 1)"] = {0, 1} <= {p["page"] for p in pg}
         return out
     live = next((b for b, r in enumerate(rows) if r["LIVE"]), None)
-    if case in ("pick", "moved", "stale", "abi"):
-        slot = 3 if case == "moved" else 0
+    if case in ("pick", "moved", "stale", "abi", "reloc4k"):
+        slot = 3 if case in ("moved", "reloc4k") else 0
+        if case == "reloc4k":
+            judge_reloc4k(LD, lou, run, out)
         out["the request DONE, nothing refused; the slot LIVE, its LIVE bit, nothing LOADING, one copy"] = (
             len(log) == 1 and log[0]["REFUSED"] == 0 and last["LIVE"] == 1 << slot and last["LOADING"] == 0
             and slot_state(slot) == lou.S_LIVE and run["copies"] == 1)
@@ -1236,6 +1347,63 @@ def judge(LD, lou, case: str, run: dict, refs: dict) -> dict[str, bool]:
         same_as(refs["empty"], "the no-lamp run's (empty)")
         return out
     return out
+
+
+PH_RELOC = 4                                # wr_ld's relocation step (ldserve: 4 reloc)
+# (reloc4k) measured 2026-12-28 on the sandbox (build e158bdc6): the 4,096 relocations spent 160 blocks in PH 4, not
+# RELOC_MAX / RCHUNK = 128: 126 blocks of 3,122..3,209 runner instructions, 31 of 23,573..23,660 and 3 between; the LOAD
+# took 184 blocks (122.7 ms at 2/3 ms a block). The bound: the measured count and 4 blocks of margin
+RELOC4K_BLOCKS = 160 + 4
+
+
+def judge_lamplive(LD, lou, log: list) -> dict[str, bool]:
+    """(lamplive) each RIFT unit's LOAD then UNLOAD: their answers in that order"""
+    units, out = lamplive_units(LD, lou), {}
+    out[f"the release lamps' library: {len(lamp_library()[1])} units, {len(units)} of RIFT's"] = len(units) == len(LD.RIFT_UNITS)
+    for i, (k, name) in enumerate(units):
+        slot = next(o.slot for o in lamplive_plan(LD, lou, k) if o.kind == lou.LOAD)
+        got, gone = (log[2 * i] if 2 * i < len(log) else None), (log[2 * i + 1] if 2 * i + 1 < len(log) else None)
+        why = "no answer" if got is None else f"WHY {got['WHY']:#x} ({lou.WHY_TEXT.get(got['WHY'] >> 8, 'none')})"
+        print(f"[lamplive] {name} (unit {k}, slot {slot}): {why}, LIVE {got['LIVE'] if got else 0:#x}", flush=True)
+        out[f"{name} (the release library's unit {k}): its LOAD LIVE in slot {slot}, no reason"] = (
+            got is not None and got["WHY"] == 0 and got["REFUSED"] == 0 and bool(got["LIVE"] >> slot & 1))
+        out[f"{name}: its UNLOAD done, the slot free"] = (
+            gone is not None and gone["WHY"] == 0 and not gone["LIVE"] >> slot & 1)
+    return out
+
+
+def judge_reloc4k(LD, lou, run: dict, out: dict) -> None:
+    """(reloc4k, lamp ABI 1.2) the grown unit where wr_ld left it, the blocks its LOAD took, wr_ld's cost a block"""
+    from dnfw.waverider import reloc
+    rows, log = run["rows"], run["log"]
+    place, rec, _limit = grown_plan(LD, lou)
+    n, nr = rec[3], rec[6]
+    want = reloc.place_record(struct.pack(f"<{len(rec)}I", *rec), place, LD.UNIT_HDR, l2=True)
+    code = struct.unpack_from(f"<{n}I", want, 4 * LD.UNIT_HDR) if want else ()
+    diff = [j for j in range(n) if run["mem"].get(place + 4 * j) != (code[j] if code else None)]
+    out[f"the grown unit's {n} code words in L2 are reloc.place_record's at {place:#x}: all {nr} relocations moved "
+        f"({len(diff)} words differ)"] = bool(code) and nr == reloc.RELOC_MAX and not diff
+    done = log[0]["block"] if log else None
+    busy = [r["block"] for r in rows if r["PH"] != 0 and (done is None or r["block"] <= done)]
+    start = busy[0] if busy else None
+    rel = [r for r in rows if r["PH"] == PH_RELOC]
+    want_rel = -(-nr // lou.RCHUNK)
+    load = None if start is None or done is None else done - start + 1
+    out[f"its relocations took {len(rel)} blocks (at least {nr} / RCHUNK {lou.RCHUNK} = {want_rel}, at most "
+        f"{RELOC4K_BLOCKS}, measured); the LOAD {load} blocks, {load * 2 / 3 if load else 0:.1f} ms at 2/3 ms a block"] = \
+        want_rel <= len(rel) <= RELOC4K_BLOCKS and load is not None
+    ri = [r["ld_instr"] for r in rel if r["ld_instr"] is not None]
+    other = [r["ld_instr"] for r in rows if r["PH"] not in (0, PH_RELOC) and r["ld_instr"] is not None
+             and start is not None and start <= r["block"] <= (done or r["block"])]
+    full = ri[:-1] if len(ri) > 1 else ri
+    # the frame guard's question: a relocating block costs no more than a block every LOAD already has (its copy and
+    # verify, as a 1.1 LOAD); the frame guard reserves that one
+    out[f"wr_ld's path a relocation block: {min(full) if full else 0}..{max(full) if full else 0} runner instructions "
+        f"({len(full)} full blocks), never above the LOAD's other blocks' worst ({max(other) if other else 0})"] = \
+        bool(full) and bool(other) and max(ri) <= max(other)
+    print(f"[reloc4k] numbers: code words {n}, relocations {nr}, LOAD blocks {load} (from {start} to {done}), relocation "
+          f"blocks {len(rel)}, wr_ld path instructions a relocation block {sorted(set(ri))}, other LOAD blocks "
+          f"{sorted(other)}", flush=True)
 
 
 def field32(mem: dict, at: int) -> int:

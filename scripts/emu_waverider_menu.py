@@ -1616,7 +1616,9 @@ def link16(machine, uc, K, guest_call, syms, scenario, SL, SM, WD):
         res = emu_lamps.run({"machine": machine, "call": call, "d0": returned_d0, "long": long, "period": period,
                              "disk": disk, "io": io, "syms": syms, "uc": uc, "K": K, "pool": pool, "SM": SM,
                              "pack7": pack7, "unpack7": unpack7, "UC_HOOK_CODE": UC_HOOK_CODE,
-                             "sender": SYSEX_SENDER, "scratch": SENTINEL + 0x1000})
+                             "sender": SYSEX_SENDER, "scratch": SENTINEL + 0x1000,
+                             # (2.2, emu_lamps_big) a call by address: a ColdFire module's hook -> its d0
+                             "call_at": lambda a, *x: (guest_call(a, *x, limit=50_000_000), guest_call.returned["d0"])[1]})
         disk.clear()
         out.update(res)
         out["ok"] = bool(res["ok"]) and not route.get("changed")
@@ -2373,7 +2375,7 @@ def main() -> int:
         if len(image) > len(stock):
             sys.path.insert(0, str(HERE.parent / "src"))
             from dnfw.mods import platform       # noqa: PLC0415
-            for va, blob in platform.runtime(image):
+            for va, blob in platform.emu_runtime(image):
                 machine.write(va, blob)
                 print(f"  placed {len(blob)} bytes at {va:#010x} (the platform loader's copy)")
             from emulib import attkit

@@ -2,10 +2,13 @@
 Digitone II OS 1.12 + the Multitone kernel only (dnfw.mods.multitone). The User, 2026-11-25: "Add a stage-1 gate
 profile". Run through ship_gate.py, never alone:
 
-    DT2_SECTIONS=../sec112 python scripts/ship_gate.py --profile stage1 STOCK_1.12.syx STAGE1.syx --guest W.syx
-        [--jobs N]
+    DT2_SECTIONS=../sec112 DNFW_GUESTS111=DIR python scripts/ship_gate.py --profile stage1 STOCK_1.12.syx \
+        STAGE1.syx --guest W.syx [--jobs N]
 
 --guest (a Wishes build of this tree) is required (2026-11-27, the User: guest-hang): without one the gate fails.
+DNFW_GUESTS111 (MT111, 2026-12-28: stage 1 boots guests built on stock 1.11) is required too: a folder holding the
+three 1.11-based guests of GUESTS111 below (stock 1.11, dn2mk2 1.16, RIFT 0.61), found by their sha256; a missing
+one fails the gate.
 
 It stops at the first failure; only a pass of every step writes STAGE1.syx.gate.json and prints CLEARED TO FLASH.
 Every emulator step (boot onwards, 2026-12-12, the User: "guard + fix") runs under the RAM guard
@@ -131,9 +134,13 @@ modes. The container then needs about the N biggest step peaks (PEAK_GB below, p
                    1.12 as the guest: jump (P-N1..P-N6: the guest on the host's machine equal to its direct boot),
                    jump2 (the same from a v2 slot), off, startup, uart, edma (the reset route taken, and why, in the
                    stamps and the mark)
-  8 s1:wishes      the chain with the --guest Wishes build as the guest, v1 and v2 (s1:wishes2), run 2 booting it
-                   with the +Drive run 1 left (--drive2, 2026-11-27): no soft reset in its boot, its SAFE MODE stood
-                   down (sm_state 10); nobs:wishes and nobs:wishes2 the same without the reset
+  8 s1:wishes2     the chain with the --guest Wishes build as the guest, v2, run 2 booting it with the +Drive run 1
+                   left (--drive2, 2026-11-27): no soft reset in its boot, its SAFE MODE stood down (sm_state 10);
+                   nobs:wishes2 the same without the reset. Stage 1 1.3.0 (the User, 2026-12-27: MT1_IMG_MAX 5 MiB,
+                   the window's container part 2 MiB - 64 KiB): s1:wishes-v1big, the guest in format v1 (its
+                   container over the v1 room): stage 1 refuses it, stock goes on, nothing written; s1:big2, the guest
+                   padded to a 5 MiB MAIN OS (scripts/emu_mt_big.py: over 1.2.x's 4 MiB), chained and booted as
+                   s1:wishes2; rx-checks installs the same padded guest through the receiver (rx_big)
   8b s1:panelquiet:<case>  stage 1's soft reset with UART8's transmitter modelled (scripts/emu_panel_quiet.py;
                    guest-hang 2026-11-27, cause A): chain, chain2, fm_pick: at the RCR write mt1_panel_quiet ended
                    quiet, stock's panel ring idle and no byte left in UART8; cut (the control): without the wait the
@@ -155,10 +162,17 @@ modes. The container then needs about the N biggest step peaks (PEAK_GB below, p
                    data3 (the design's plan ids), resume (from a checkpoint), changed, refused, inuse, stop: each
                    write and TRIM inside the plan or the request's sectors, the result record, then stock boots on
   8e rx-checks     the receiver's install checks (protocol 4; scripts/emu_multitone_rx.py --checks): one firmware
-                   per check of fgsites.h (the sites, the guard's anchors, the container's header, product, version,
-                   the entry, the RAM), each refused at END with its reason, the slot left empty; stock 1.12
+                   per check of fgsites.h (the sites, the guard's anchors, the container's header, product, the entry,
+                   the RAM; the header's version text taken since 1.3.0; with DNFW_GUESTS111 the 1.11 base's cases), each refused at END with its reason, the slot left empty; stock 1.12
                    (truncated) and the --guest build taken; then ROUTE in the --guest build's own receiver
                    (scripts/emu_mt_route.py, 2026-11-29): the jump only under an early stage 1, status 5 otherwise
+  8f g111:<guest>  (MT111, 2026-12-28) each 1.11-based guest of DNFW_GUESTS111 (stock 1.11, dn2mk2 1.16, RIFT
+                   0.61; its base read from its code): s1:g111-<guest> as s1:wishes2 (format v2, chained by stage 1,
+                   booted by the kernel with its 1.11 sites, equal to its direct boot, run 2 on run 1's +Drive);
+                   fg:g111-<guest> (fg_guest_w: no header on its +Drive, the kernel's FG patch calls mt_fg_state with
+                   1.11's addresses: nothing formatted, nothing written into stock's store); fg:g111kept-<guest>
+                   (fg_guest_kept: a formatted +Drive holding the User's project: mounted and kept, no job, no
+                   format, no factory content, nothing written into the store, the project unchanged)
   9 guest-p8       the guest's protections on the stock 1.12 UI (scripts/emu_multitone_p8.py): the update request
                    refused, and the UI fuzz: no NOR program or erase command (the logger's self-test first)
 The UI of stage 1 is stock 1.12's own; stage 1's code runs at the decision point (steps 6-8; the PLAY menu there,
@@ -204,11 +218,11 @@ EARLY_CASES = ("stock", "jump", "jump2", "reset", "menu")   # scripts/emu_multit
 # step's own seconds ("secs") and peak resident memory ("peak_gb") in the record to correct them.
 EXPECT_S = {"dmasecs": 400, "rx": 2000, "rx-box": 120, "rx-checks": 1500, "guest-p8:fuzz": 600, "slotchk": 400, "guest-p8:rpc": 200, "depack-eq": 200, "nobs-ref": 10}
 LONG_CASES = {"stock": 500, "menu": 310, "reset": 2300,     # early:* (measured on sandbox, 2026-11-28; jump 830)
-              "chain": 950, "chain2": 950, "wishes": 950, "wishes2": 950, "rx-chain": 950, "jump": 950, "jump2": 2900,
+              "chain": 950, "chain2": 950, "wishes2": 950, "big2": 1000, "rx-chain": 950, "jump": 950, "jump2": 2900,
               "fm_timeout": 300, "fm_held": 300, "fm_no": 300, "guest2x": 1500, "panelquiet:chain": 400,
               "panelquiet:chain2": 400, "panelquiet:fm_pick": 400, "panelquiet:cut": 400,
               "panelquiet:fm_cut": 400, "fg_yes": 900, "fg_timeout": 600, "fg_held": 600, "fg_guest": 900,
-              "fg_guest_w": 900, "fg_guest_site": 900, "fg_factory_yes": 600, "fg_no": 500}
+              "fg_guest_w": 900, "fg_guest_kept": 900, "fg_guest_site": 900, "fg_factory_yes": 600, "fg_no": 500}
 PANELQUIET_CASES = ("chain", "chain2", "fm_pick", "cut", "fm_cut")
 ERASE_CASES = ("slot", "samples", "data3", "resume", "changed", "refused", "inuse", "stop", "gone", "slotpick",
                "everything", "samplestop", "data4", "data5", "data6")   # scripts/emu_mt_erase.py (2026-12-12: the
@@ -217,7 +231,24 @@ ERASE_CASES = ("slot", "samples", "data3", "resume", "changed", "refused", "inus
 FG_CASES = ("fg_ok", "fg_no", "fg_timeout", "fg_yes", "fg_empty", "fg_held", "fg_heldrel", "fg_func3", "fg_func3_yes",
             "fg_factory", "fg_factory_yes", "fg_factory_rec", "fg_record", "fg_late", "fg_late1", "fg_late4",
             "fg_noready", "fg_readfail", "fg_stop", "fg_play", "fg_pick", "fg_pick_yes", "fg_drill", "fg_guest",
-            "fg_guest_w", "fg_guest_site")   # cut, fm_cut: the controls (no wait: the model must see the cut)
+            "fg_guest_w", "fg_guest_kept", "fg_guest_site")   # cut, fm_cut: the controls (no wait: the model must
+                                                                # see the cut)
+FG_WITH_GUEST = ("fg_guest_w", "fg_guest_kept")                # the cases run on --guest
+# MT111 (2026-12-28): the 1.11-based guests the stage-1 gate boots (DNFW_GUESTS111), by sha256: step name, file
+GUESTS111 = {"2af43e65e3d8390b41c9f66222620f8cce027d73ed87db00c80b440f628472e0": "stock111",    # Digitone_II_OS1.11
+             "de031df44a9d7a08bc7d8e0e822d4fce951a5393c51f0ae72dd306a363a3712a": "dn2mk2-116",  # dn2mk2_v1.16
+             "5acd66b896dcac86a7c9f3c847243352a93b2ff6a52b5eada7f16dd31fe5c60b": "rift-061"}    # RIFT_v0.61_SEED_OS1.11
+
+
+def guests111(folder: str | None) -> tuple[dict[str, pathlib.Path], list[str]]:
+    """DNFW_GUESTS111's 1.11 guests found by sha256 (name -> path), and the names missing"""
+    found: dict[str, pathlib.Path] = {}
+    if folder:
+        for p in sorted(pathlib.Path(folder).glob("*.syx")):
+            name = GUESTS111.get(hashlib.sha256(p.read_bytes()).hexdigest())
+            if name is not None:
+                found.setdefault(name, p)
+    return found, [n for n in GUESTS111.values() if n not in found]
 GUEST2X_TOTAL = 1_000_000_000                  # each guest boot of s1:guest2x: past its first UI pass
 PEAK_GB: dict[str, float] = {}
 DEFAULT_S, DEFAULT_GB = 120, 4.5
@@ -255,6 +286,8 @@ def expect_s(name: str) -> int:
     kind, _, case = name.partition(":")
     if case in LONG_CASES:
         return LONG_CASES[case]
+    if case.startswith(("g111-", "g111kept-")):         # MT111: as s1:wishes2 and fg:fg_guest_w
+        return LONG_CASES["chain2" if kind == "s1" else "fg_guest_w"]
     return 150 if kind == "member" else DEFAULT_S
 
 
@@ -462,13 +495,15 @@ def emu_steps(a, py: str, work: pathlib.Path, bdir: pathlib.Path) -> list[Step]:
                                   "--work", work / "dmasecs"), judge_dmasecs))
 
     def s1(case: str, guest: pathlib.Path, name: str, card: pathlib.Path | None = None, pick: int = 1,
-           after: str | None = None, drive2: bool = False) -> Step:
+           after: str | None = None, drive2: bool = False, big: bool = False) -> Step:
         given = card is not None
         card = card or work / f"card_{_safe(name)}.img"     # (one card per step: two may run at once)
         cmd = (py, "-u", "scripts/emu_multitone_s1.py", a.build, guest, "--card", card, "--case", case,
                "--json", work / f"{_safe(name)}.json", "--png", work / "screens" / f"{_safe(name)}.png")
-        return Step(name, cmd + (("--use-card", "--pick", str(pick)) if given else ()) + (("--drive2",) if drive2 else ()),
-                    judge_checks, cleanup=(card, card.with_name(card.stem + "_run2" + card.suffix)), after=after)
+        return Step(name, cmd + (("--use-card", "--pick", str(pick)) if given else ()) + (("--drive2",) if drive2 else ())
+                    + (("--big",) if big else ()), judge_checks,
+                    cleanup=(card, card.with_name(card.stem + "_run2" + card.suffix))
+                    + ((card.with_name(card.stem + "_guest_big.syx"),) if big else ()), after=after)
 
     def nobs(case: str, guest: pathlib.Path, name: str) -> Step:
         card = work / f"card_{_safe(name)}.img"
@@ -515,9 +550,13 @@ def emu_steps(a, py: str, work: pathlib.Path, bdir: pathlib.Path) -> list[Step]:
                                  "--json", work / f"{_safe(name)}.json"), judge_checks, cleanup=(card,)))
     steps.append(Step("nobs-ref", (py, "scripts/gen_multitone_nobs_ref.py", a.stock, "--check"), judge_rc))
     steps += [nobs(c, a.stock, f"nobs:{c}") for c in NOBS_CASES]
-    # the --guest Wishes build (required since 2026-11-27): run 2 with run 1's +Drive (--drive2)
-    steps += [s1("chain", a.guest, "s1:wishes", drive2=True), s1("chain2", a.guest, "s1:wishes2", drive2=True),
-              nobs("jump", a.guest, "nobs:wishes"), nobs("jump2", a.guest, "nobs:wishes2")]
+    # the --guest Wishes build (required since 2026-11-27): run 2 with run 1's +Drive (--drive2). Stage 1 1.3.0 (the
+    # User, 2026-12-27: MT1_IMG_MAX 5 MiB, the container part 2 MiB - 64 KiB): the guest's container (2.14 MB for
+    # 2.1) is over the v1 room, so in format v1 it is the refusal (s1:wishes-v1big: stock goes on, nothing written;
+    # nobs:wishes, its v1 jump, is gone: the v1 route is stock's nobs:jump, the guest's nobs:wishes2), and s1:big2
+    # chains it padded to a 5 MiB MAIN OS (scripts/emu_mt_big.py), staged and booted like s1:wishes2
+    steps += [s1("v1big", a.guest, "s1:wishes-v1big"), s1("chain2", a.guest, "s1:wishes2", drive2=True),
+              s1("chain2", a.guest, "s1:big2", drive2=True, big=True), nobs("jump2", a.guest, "nobs:wishes2")]
     # 2026-11-27 (guest-hang): cause A, the panel link at our soft reset (UART8 modelled), and cause B, two chains
     for c in PANELQUIET_CASES:
         name = f"s1:panelquiet:{c}"
@@ -529,11 +568,22 @@ def emu_steps(a, py: str, work: pathlib.Path, bdir: pathlib.Path) -> list[Step]:
         card = work / f"card_{_safe(name)}.img"
         steps.append(Step(name, (py, "-u", "scripts/emu_multitone_fg.py", a.build, a.stock, "--case", c, "--card", card,
                                  "--json", work / f"{_safe(name)}.json", "--png", work / "screens" / f"{_safe(name)}.png")
-                          + (("--guest", a.guest) if c == "fg_guest_w" else ()), judge_checks,
+                          + (("--guest", a.guest) if c in FG_WITH_GUEST else ()), judge_checks,
                           cleanup=(card, card.with_name(card.stem + "_run2" + card.suffix))))
+    # MT111 (2026-12-28): the 1.11-based guests: the chain and boot, the format guard with no header, a kept +Drive
+    for g, path in sorted(guests111(os.environ.get("DNFW_GUESTS111"))[0].items()):
+        steps.append(s1("chain2", path, f"s1:g111-{g}", drive2=True))
+        for c, tag in (("fg_guest_w", "g111"), ("fg_guest_kept", "g111kept")):
+            name = f"fg:{tag}-{g}"
+            card = work / f"card_{_safe(name)}.img"
+            steps.append(Step(name, (py, "-u", "scripts/emu_multitone_fg.py", a.build, a.stock, "--case", c,
+                                     "--card", card, "--guest", path, "--json", work / f"{_safe(name)}.json"),
+                              judge_checks, cleanup=(card, card.with_name(card.stem + "_run2" + card.suffix))))
+    s111 = guests111(os.environ.get("DNFW_GUESTS111"))[0].get("stock111")    # (MT111: the 1.11 base's cases)
     steps.append(Step("rx-checks", (py, "-u", "scripts/emu_multitone_rx.py", a.build, a.stock, "--checks", "--guest",
-                                    a.guest, "--card", work / "card_rxc.img", "--json", work / "rx_checks.json"),
-                      judge_checks, cleanup=(work / "card_rxc.img",)))
+                                    a.guest, "--big", "--card", work / "card_rxc.img", "--json", work / "rx_checks.json")
+                      + (("--stock111", s111) if s111 is not None else ()),
+                      judge_checks, cleanup=(work / "card_rxc.img", work / "card_rxc_guest_big.syx")))
     g2x = work / "guest2x"
     steps.append(Step("s1:guest2x", (py, "-u", "scripts/emu_guest_long.py", a.build, a.guest, "--syms",
                                      "src/dnfw/mods/waverider_code.json", "--mode", "guest2x", "--total",
@@ -721,8 +771,12 @@ def main(a) -> int:
 
     try:
         if not a.guest:                         # 2026-11-27 (the User, guest-hang): the stage-1 clearing needs a guest
-            gate("guest", False, "--guest W.syx is required: a Wishes build of this tree to chain (s1:wishes, "
+            gate("guest", False, "--guest W.syx is required: a Wishes build of this tree to chain (s1:wishes2, "
                  "s1:guest2x)")
+        missing = guests111(os.environ.get("DNFW_GUESTS111"))[1]
+        if missing:                             # MT111 (2026-12-28): the 1.11-based guests are required too
+            gate("guests111", False, "DNFW_GUESTS111 must name a folder holding the 1.11 guests (by sha256, "
+                 f"GUESTS111): missing {', '.join(missing)}")
         ok, text = safety.report(safety.preflight(load(read_image(a.stock)), build_bytes))
         (logs / "preflight.log").write_text(text)
         gate("preflight", ok, "bootstrap/updater/meta/Outbox untouched, signature, DSP size" if ok else text[-400:])

@@ -28,7 +28,7 @@ UNKNOWN = 255                   # msel_mstar / MSEL_WIDE_STAR: the star, no coun
 # (main, 2026-12-26) '?' rows are allowed until the DN2's counts for them come; then False: a machine with no count stops
 # the build
 OPEN_ALLOWED = False
-SOUNDS = ("init", "bench", "none")
+SOUNDS = ("init", "bench", "worst", "none")   # worst: a worst-settings kit (dnfw.load worst_settings.json)
 F2 = "0.F2"                     # FILTER 2's one row: FM TONE with FILTER 2 on each voice, every TYPE
 
 

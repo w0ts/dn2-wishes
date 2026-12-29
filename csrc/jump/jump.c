@@ -102,33 +102,33 @@ _Static_assert(WSET_SECTOR > 0x5FFC00u && WSET_SECTOR < 0x600000u,
                "WSET: Wishes' range, after the move record (0x5FFC00), below upstream's 0x600000");
 
 /* the state, exported for the emulator check (scripts/emu_jump.py) */
-u8 jmp_on __attribute__((section(".data"))) = 0;          /* the setting */
-u8 jmp_armed __attribute__((section(".data"))) = 0;       /* a cue to take on the next tick */
-u8 jmp_pending __attribute__((section(".data"))) = 0;     /* armed by us: the switch is ours */
-u8 jmp_fix __attribute__((section(".data"))) = 0;         /* the tracks' steps to wrap */
-u8 jmp_forced __attribute__((section(".data"))) = 0;      /* v0.40: the queue's path run past tick 2 */
-u32 jmp_from __attribute__((section(".data"))) = 0;       /* the pattern playing when armed */
-u32 jmp_to __attribute__((section(".data"))) = 0;         /* the pattern armed */
-u32 jmp_count __attribute__((section(".data"))) = 0;      /* jumps made */
-u32 jmp_last __attribute__((section(".data"))) = 0;       /* the last one's start step */
-int jmp_loaded __attribute__((section(".data"))) = 0;     /* the sector read (or found absent) */
-u8 jmp_dirty __attribute__((section(".data"))) = 0;       /* to be written */
-u32 jmp_reads __attribute__((section(".data"))) = 0;      /* sectors read / written, for the check */
-u32 jmp_writes __attribute__((section(".data"))) = 0;
+u8 jmp_on = 0;          /* the setting */
+u8 jmp_armed = 0;       /* a cue to take on the next tick */
+u8 jmp_pending = 0;     /* armed by us: the switch is ours */
+u8 jmp_fix = 0;         /* the tracks' steps to wrap */
+u8 jmp_forced = 0;      /* v0.40: the queue's path run past tick 2 */
+u32 jmp_from = 0;       /* the pattern playing when armed */
+u32 jmp_to = 0;         /* the pattern armed */
+u32 jmp_count = 0;      /* jumps made */
+u32 jmp_last = 0;       /* the last one's start step */
+int jmp_loaded = 0;     /* the sector read (or found absent) */
+u8 jmp_dirty = 0;       /* to be written */
+u32 jmp_reads = 0;      /* sectors read / written, for the check */
+u32 jmp_writes = 0;
 /* 2026-11-12: REMOTE CONTROL (USB CONFIG, csrc/devtest/usbcfg.c): ON until the sector says OFF; a FACTORY RESET
  * turns it OFF. The sector keeps it inverted (bit 1 set = OFF), so a sector written before it, or none, reads ON */
-u8 set_remote __attribute__((section(".data"))) = 1;
-u8 set_reset_seen __attribute__((section(".data"))) = 0;   /* this boot was a FACTORY RESET (and it was applied) */
+u8 set_remote = 1;
+u8 set_reset_seen = 0;   /* this boot was a FACTORY RESET (and it was applied) */
 #ifdef WR_SEC_JUMP                                  /* stock's block read fills it by DMA: outside the C chunk (pages.py DMA_SEC, 2026-12-12) */
 static u32 *const sector = (u32 *)WR_SEC_JUMP;
 #else
-static u32 sector[128] __attribute__((section(".data")));
+static u32 sector[128];
 #endif
-u32 set_bits __attribute__((section(".data"))) = 0;      /* the flags as read, kept when written */
-static u32 dn2s_rest __attribute__((section(".data"))) = 0;   /* DN2S's bits 4.. as read: not ours, kept */
-u8 set_move __attribute__((section(".data"))) = 0;       /* 2026-11-25: our bits found in DN2S: move them to WSET */
-u32 set_moves __attribute__((section(".data"))) = 0;     /* moves made (the gate step reads it) */
-static u32 set_changed __attribute__((section(".data"))) = 0;   /* bits set_flag_put changed before the sectors were
+u32 set_bits = 0;      /* the flags as read, kept when written */
+static u32 dn2s_rest = 0;   /* DN2S's bits 4.. as read: not ours, kept */
+u8 set_move = 0;       /* 2026-11-25: our bits found in DN2S: move them to WSET */
+u32 set_moves = 0;     /* moves made (the gate step reads it) */
+static u32 set_changed = 0;   /* bits set_flag_put changed before the sectors were
                                                                 * read: the read keeps them, takes only the others */
 /* 2026-12-04 (v1.0.1, the User: the cue screen's two knobs "remember the setting globally"): the cue's MIX and VOL in
  * WSET's word 4 (SET_CUE_TAG | vol << 8 | mix) with ~word 4 in word 5; words 0..3 as before, so an earlier build reads
@@ -138,13 +138,13 @@ static u32 set_changed __attribute__((section(".data"))) = 0;   /* bits set_flag
 #define SET_CUE_MASK 0xFFFF0000u                                /* the tag; bit 15 the cue screen's MAIN, bit 7 its USB
                                                                 * (2026-12-21: 1 ON; a build before reads such a word as
                                                                 * none, its MIX and VOL at their defaults) */
-u32 set_cue __attribute__((section(".data"))) = 0;      /* the word (0: none read or put) */
-u32 set_cue_gen __attribute__((section(".data"))) = 0;  /* bumped when a read found one: cue.c takes it */
-static u8 cue_put_early __attribute__((section(".data"))) = 0;   /* put before the read: the read keeps ours */
+u32 set_cue = 0;      /* the word (0: none read or put) */
+u32 set_cue_gen = 0;  /* bumped when a read found one: cue.c takes it */
+static u8 cue_put_early = 0;   /* put before the read: the read keeps ours */
 
 /* 2026-12-26 (csrc/wishes/mk2.c): a bit a slot, its project came from dn2mk2: one of dn2mk2's, or ours saved from one. WSET's
  * words 6..9. An earlier build writes them as 0: none */
-u32 set_mk2[4] __attribute__((section(".data"))) = {0, 0, 0, 0};
+u32 set_mk2[4] = {0, 0, 0, 0};
 
 void set_cue_put(u32 vol, u32 mix)
 {
@@ -282,7 +282,7 @@ static void say(const char *text)
  * any view): its message on the PTN view's line, that view found in the screen's list by its
  * class (0x40200cd4, measured: put at the list's end when PTN goes down; rec.c smp_view_of) */
 #define PTN_VIEW_VT 0x40200CD4u
-u32 kh_close __attribute__((section(".data"))) = 0;
+u32 kh_close = 0;
 void jmp_hold_say(u32 on)
 {
     extern u32 smp_view_of(u32 want);
@@ -309,8 +309,8 @@ void jmp_hold_say(u32 on)
 #define MIRROR_KITS ((const volatile u8 *)(0x405CE96Cu + 0xAE0200u))
 #define POPUP_SHOW ((void (*)(u32, const char *, ...))0x400562E6u)
 #define POPUP_HOLDER (*(volatile u32 *)0x446488C8u)
-u32 boot_rec[6] __attribute__((section(".data"))) = {0, 0, 0, 0, 0, 0};  /* taken, flags, bank, failed, rejected, kits not all FM TONE */
-u32 boot_shown __attribute__((section(".data"))) = 0;                    /* (for the gate) */
+u32 boot_rec[6] = {0, 0, 0, 0, 0, 0};  /* taken, flags, bank, failed, rejected, kits not all FM TONE */
+u32 boot_shown = 0;                    /* (for the gate) */
 
 void boot_rec_take(void)
 {

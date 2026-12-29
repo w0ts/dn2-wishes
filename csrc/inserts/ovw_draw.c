@@ -377,7 +377,7 @@ static void amp_view(void *c, struct cell (*cells)[2])
     extern int load_ovw(int t, u32 *cycles);   /* load.c: track t's voices sounding, its DSP cycles */
     extern int smp_dsp_load(void);
     extern int mtr_cpu_pct(void);              /* meter.c: C, -1 none */
-    static char txt[16][2][6] __attribute__((section(".data")));
+    static char txt[16][2][6];
     u32 cyc[16], top = 0;
     int v[16], nv = 0, busiest = -1;
     for (int t = 0; t < 16; t++) {
@@ -560,6 +560,13 @@ static void mix_view(void *c)
         p = put(p, m);
     }
     text(c, 126 - width(t), 2, t, 0);
+}
+
+/* (2.2.0, POOL22) this file is the wish-ins lamp's ColdFire module (dnfw.waverider.cfparts): ovw.c opens an overview
+ * only when it is loaded (its hook's stub answers 0) */
+int ovw_drawn(void)
+{
+    return 1;
 }
 
 /* page.c wr_screen and ovw.c's frame alone: overview KIND over the whole canvas */

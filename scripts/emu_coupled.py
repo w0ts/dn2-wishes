@@ -186,7 +186,7 @@ class Coupled:
             m.apply(back)
         m.apply(differences(stock, self.sec3))
         # the build's runtime (code, .data, zeroed BSS) as the loader leaves it at boot: our state starts afresh
-        for va, blob in platform.runtime(self.sec3):
+        for va, blob in platform.emu_runtime(self.sec3):
             m.write(va, blob)
         if own:
             self.kit_stored = self._store_kit(m, snapshot)

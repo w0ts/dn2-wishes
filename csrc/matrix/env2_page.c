@@ -72,7 +72,7 @@ static const u8 REC_OF[8] = {62, 63, 64, 65, 66, 73, 74, REC_H};
 static const u8 L4_PLACE[8] = {75, 76, 77, L_DEST, L_WAVE, L_SPH, 82, 83};
 static const s8 L4_FIELD[8] = {F_ATK, F_HOLD, F_DEC, -1, F_SUS, F_REL, F_MODE, F_H};   /* place -> the record's byte */
 
-static int l4_shown __attribute__((section(".data"))) = 0;                             /* the page drawn last is LFO 4's (the walk's own answer) */
+static int l4_shown = 0;                             /* the page drawn last is LFO 4's (the walk's own answer) */
 extern int l4m_visible(void);
 extern void l4m_off(void);                                                              /* (E turned LFO 4 off) */                                                           /* csrc/matrix/l4mod.c: MOD (4/4) is up */
 
@@ -333,7 +333,7 @@ void env2_amp_draw(u32 view, void *canvas)
  * cell of that record: ENV1's (the amp's), not ENV2's. ENV2's knobs are no destination (docs/design/modulation/matrix.md), so they get
  * no line; the sound's PAN and VOL, drawn in the same walk, keep theirs. (lfo4) LFO 4's knobs are LFO1's records: the
  * same, no line (the row's cells are LFO1's) */
-static u32 env2_drawing __attribute__((section(".data"))) = 0;
+static u32 env2_drawing = 0;
 
 int env2_field_drawn(u32 id)
 {
@@ -472,7 +472,8 @@ void env2_draw(void *c)
     if (l4_shown) {
         l4_draw(c, page, sound, v, locked);
         env2_drawing = 0;
-        PAGE_DOTS(0, c, 4, 3, 7);                       /* (MOD's four dots, the 4th lit: ours cleared stock's) */
+        PAGE_DOTS(0, c, 5, 3, 7);                       /* (MOD's five dots, the 4th lit: ours cleared stock's; 2.2.0 FOLLOW
+                                                         * the 5th) */
         return;
     }
     for (u32 col = 0; col < 4u; col++)

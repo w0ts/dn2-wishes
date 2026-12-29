@@ -79,7 +79,7 @@ typedef signed char s8;
 #define A2D_FRQ2  47u                                /* the records (Multi-Mode's SUS REL DLY) and their values */
 #define A2D_RES2  48u
 #define A2D_MOD2  44u
-u32 flt_defaults __attribute__((section(".data"))) = 0;  /* commits that set them (the gate's step a2fdef reads it) */
+u32 flt_defaults = 0;  /* commits that set them (the gate's step a2fdef reads it) */
 
 static int a2_machine(int f)
 {
@@ -242,7 +242,7 @@ static struct {
     const signed char *rows;
     const char *const *name;
     const u8 (*icon)[5];
-} sd __attribute__((section(".data")));
+} sd;
 
 static int sd_ent(int i, int arg, const char **name, const u8 **icon)
 {
@@ -301,10 +301,10 @@ static int ins_gbase(int y)
     return ins_genie(y) && !ins_gfull(y) && ins_gdesc(y);
 }
 #define NI ((int)(sizeof msel_iname / sizeof msel_iname[0]))
-static const char *iname_now[NI] __attribute__((section(".data")));
-static u8 iicon_now[NI][5] __attribute__((section(".data")));
-static signed char irows_now[MSEL_IROWS] __attribute__((section(".data")));
-static int irows_n __attribute__((section(".data"))) = MSEL_IROWS;
+static const char *iname_now[NI];
+static u8 iicon_now[NI][5];
+static signed char irows_now[MSEL_IROWS];
+static int irows_n = MSEL_IROWS;
 static const signed char *msel_irows_now(void)
 {
     return irows_now;
@@ -335,7 +335,7 @@ static void irows_build(int held)
 void msel_swap_list(void *c, const char *label, int track, const signed char *rows, int n, int at, int mine,
                     const char *stock_name)
 {
-    static const char *names[NI] __attribute__((section(".data")));
+    static const char *names[NI];
     inames_now();
     for (int i = 0; i < NI; i++)
         names[i] = iname_now[i];
@@ -351,7 +351,7 @@ void msel_swap_list(void *c, const char *label, int track, const signed char *ro
 static struct {
     msel_name_fn name;
     msel_icon_fn icon;
-} gp __attribute__((section(".data")));
+} gp;
 
 static int gp_ent(int i, int arg, const char **name, const u8 **icon)
 {
@@ -395,7 +395,7 @@ void msel_draw(void *c)
         title(c, "FILTER SEL \x9b TRACK %d", TRK_INDEX(TRK_OBJ(TRK_CUR())) + 1, 0);
         sel_draw(c, msel_frows, MSEL_FROWS, msel_fname, msel_ficon, at, mine, 1, 3, &msel_fset);
     } else {
-        static s8 rows[2 * MSEL_LIST_MAX] __attribute__((section(".data")));   /* stock's rows (mlamp.c) */
+        static s8 rows[2 * MSEL_LIST_MAX];   /* stock's rows (mlamp.c) */
         ml_unknown = mg_missing(ls_live_sound(v), mine);   /* (2.0 stage 3 item 8) the "?" row's "?NAME" */
         sel_draw(c, rows, msel_mrows_now(rows), msel_mname, msel_micon, at, mine, 0, 3, &msel_mset);
     }
@@ -442,10 +442,10 @@ static void f2s_shut(void);
  * there: the press dropped. Its release goes the same way. -> as msel_key */
 static int mk_jump(u8 *it, u32 code, int down)
 {
-    static int took __attribute__((section(".data"))) = 0;   /* 0, the code handed on, or TOOK_DROP */
+    static int took = 0;   /* 0, the code handed on, or TOOK_DROP */
     u32 v = view();
     if (down && smp_func_held && v && !f2s_up()) {
-        static s8 rows[2 * MSEL_LIST_MAX] __attribute__((section(".data")));
+        static s8 rows[2 * MSEL_LIST_MAX];
         int page = *(volatile int *)(v + V_PAGE) ? 1 : 0, at = *(volatile int *)(v + V_CURSOR);
         int n = page ? MSEL_FROWS : msel_mrows_now(rows);
         const s8 *r = page ? msel_frows : rows;
@@ -471,7 +471,7 @@ static void ls_moved(void);                     /* (below) a key that moves the 
 
 int msel_key(u8 *it, u32 code, int down)
 {
-    static int took __attribute__((section(".data"))) = 0;
+    static int took = 0;
     if (down && (code == K_YES || code == K_NO))
         ls_key(code);
     if (down && (code == K_UP || code == K_DOWN || code == K_LEFT || code == K_RIGHT))
@@ -544,26 +544,26 @@ extern int f2_sel_pick(int t, int row);         /* ... set to TYPE ROW -> 1 when
 extern int f2_visible(void);                    /* ... FILTER 2's pages up */
 extern void wish_copy(u32 dst, u32 src);        /* csrc/wishes/table.c: DST's wishes record made SRC's (none: none) */
 
-static u8 ls_sound[SOUND_LEN] __attribute__((section(".data")));
-static u8 *ls_at __attribute__((section(".data"))) = 0;     /* the saved track's sound (0: none saved) */
-static int ls_type __attribute__((section(".data"))) = 0;    /* its machine and filter when saved */
-static int ls_filter __attribute__((section(".data"))) = 0;
-static int ls_track __attribute__((section(".data"))) = 0;
-static int ls_voices __attribute__((section(".data"))) = -1;  /* v0.79: its track's VOICES when saved (-1 none) */
-static u32 ls_model __attribute__((section(".data"))) = 0;   /* the saved track's model (the view's +132 when saved) */
-static int ls_dirty __attribute__((section(".data"))) = 0;   /* a LIVE SELECT commit since the save: a close reverts */
-static int ls_again __attribute__((section(".data"))) = 0;   /* YES pressed: saved again on the next pass if still up */
-static u8 ls_f2[32] __attribute__((section(".data")));       /* the track's FILTER 2 field when saved (2026-11-25; f2.c
+static u8 ls_sound[SOUND_LEN];
+static u8 *ls_at = 0;     /* the saved track's sound (0: none saved) */
+static int ls_type = 0;    /* its machine and filter when saved */
+static int ls_filter = 0;
+static int ls_track = 0;
+static int ls_voices = -1;  /* v0.79: its track's VOICES when saved (-1 none) */
+static u32 ls_model = 0;   /* the saved track's model (the view's +132 when saved) */
+static int ls_dirty = 0;   /* a LIVE SELECT commit since the save: a close reverts */
+static int ls_again = 0;   /* YES pressed: saved again on the next pass if still up */
+static u8 ls_f2[32];       /* the track's FILTER 2 field when saved (2026-11-25; f2.c
                                                               * f2_save copies up to its V_N, 20 since 2026-11-26) */
-static int ls_f2n __attribute__((section(".data"))) = -1;    /* its length, -1 none */
-static u32 ls_v __attribute__((section(".data"))) = 0;       /* the MACHINE SEL view seen open */
-static int ls_page __attribute__((section(".data"))) = 0, ls_cur __attribute__((section(".data"))) = 0;
-static int ls_due __attribute__((section(".data"))) = 0;     /* a commit waiting for the rest */
-static u32 ls_when __attribute__((section(".data"))) = 0;
-static u32 ls_mono __attribute__((section(".data"))) = 0, ls_tick __attribute__((section(".data"))) = 0;
-u32 ls_commits __attribute__((section(".data"))) = 0;        /* the checks read these */
-u32 ls_reverts __attribute__((section(".data"))) = 0;
-u32 ls_stock_moves __attribute__((section(".data"))) = 0;    /* cursor moves of stock's own, not previewed */
+static int ls_f2n = -1;    /* its length, -1 none */
+static u32 ls_v = 0;       /* the MACHINE SEL view seen open */
+static int ls_page = 0, ls_cur = 0;
+static int ls_due = 0;     /* a commit waiting for the rest */
+static u32 ls_when = 0;
+static u32 ls_mono = 0, ls_tick = 0;
+u32 ls_commits = 0;        /* the checks read these */
+u32 ls_reverts = 0;
+u32 ls_stock_moves = 0;    /* cursor moves of stock's own, not previewed */
 
 static u32 ls_now(void)                         /* the tick, unwrapped (every UI pass reads it) */
 {
@@ -599,9 +599,9 @@ static u32 ls_live_sound(u32 v)
  * FM TONE) after the view was seen, and on a model change; LIVE SELECT previewed that row (FM TONE committed, NO put
  * the type back) */
 #define MOVE_WINDOW (TICK_HZ / 2)               /* 0.5 s in ticks */
-static u32 ls_move_at __attribute__((section(".data"))) = 0;
-static int ls_move_seen __attribute__((section(".data"))) = 0;   /* a moving input since the baseline */
-static u32 ls_knobs __attribute__((section(".data"))) = 0;      /* rec.c smp_knob_n as last seen */
+static u32 ls_move_at = 0;
+static int ls_move_seen = 0;   /* a moving input since the baseline */
+static u32 ls_knobs = 0;      /* rec.c smp_knob_n as last seen */
 extern u32 smp_knob_n;                          /* rec.c: knob events, one each */
 
 static void ls_moved(void)
@@ -654,6 +654,8 @@ static void ls_revert(u32 model, u32 view)
     if (ls_voices >= 0)                        /* v0.79: VOICES as they were (a preview on PERC set 1; stock's commit does not undo it) */
         vc_set_track_voices((u32)ls_track, ls_voices);
     f2_restore(ls_track, ls_f2, ls_f2n);       /* FILTER 2 as it was (its own record field, not the sound's bytes) */
+    { extern void vc_seen_now(u32 track);      /* (2.2.0) the type back is NO's: the one-voice poll (rec.c vc_poll) */
+      vc_seen_now((u32)ls_track); }            /* leaves it and the VOICES kept as put back here */
     ls_reverts++;
 }
 
@@ -718,9 +720,9 @@ static void ls_closed(void)
 
 static int rows_again(u32 v, int opening)
 {
-    static s8 rows[2 * MSEL_LIST_MAX] __attribute__((section(".data")));
-    static u32 built_v __attribute__((section(".data"))) = 0;   /* the view and row count last made again: never again on */
-    static int built_n __attribute__((section(".data"))) = -1;  /* every pass if stock's count still differs (its copy) */
+    static s8 rows[2 * MSEL_LIST_MAX];
+    static u32 built_v = 0;   /* the view and row count last made again: never again on */
+    static int built_n = -1;  /* every pass if stock's count still differs (its copy) */
     int n = msel_mrows_now(rows);
     u32 b = *(volatile u32 *)(v + V_ROWS), e = *(volatile u32 *)(v + V_ROWS + 4);
     if (e >= b && (e - b) / ROW_BYTES == (u32)n)
@@ -829,10 +831,10 @@ static void ls_key(u32 code)
 extern void wpop_modal(const char *label, int n, int cur, const char *(*name)(int, int), int arg, msel_icon_fn icon);
 extern int smp_fb_open, smp_lst_open;           /* the folder browser, the sample list (over the page) */
 
-static int fp_open __attribute__((section(".data"))) = 0;    /* 1 the filter types (FLT1), 2 FILTER 2's (FLT2) */
-static int fp_at __attribute__((section(".data"))) = 0;      /* the lit row of msel_frows (FLT2: of msel_f2rows) */
-static int fp_was __attribute__((section(".data"))) = 0;     /* the track's type when it opened */
-static u32 fp_eat __attribute__((section(".data"))) = 0;     /* YES, NO, G pushed: taken, their repeats and release too */
+static int fp_open = 0;    /* 1 the filter types (FLT1), 2 FILTER 2's (FLT2) */
+static int fp_at = 0;      /* the lit row of msel_frows (FLT2: of msel_f2rows) */
+static int fp_was = 0;     /* the track's type when it opened */
+static u32 fp_eat = 0;     /* YES, NO, G pushed: taken, their repeats and release too */
 
 static const char *fp_name(int i, int arg)
 {
@@ -873,8 +875,8 @@ void msel_fp_draw(void *c, const char *label, int n, int at, int arg)
     D_BADGE(c, 0, 57, 127, 63, -1);
 }
 
-static int fp_due __attribute__((section(".data"))) = 0;      /* LIVE SELECT: a commit waiting for the rest */
-static u32 fp_when __attribute__((section(".data"))) = 0;
+static int fp_due = 0;      /* LIVE SELECT: a commit waiting for the rest */
+static u32 fp_when = 0;
 
 /* the lit row's type committed, if it is not the track's already (FLT2: FILTER 2 SEL's pick, f2.c) */
 static void fp_commit(void)
@@ -1047,16 +1049,16 @@ extern int ins_up;
 extern int smp_overlay_dirty;
 extern u32 smp_key_seq, smp_ui_seq;             /* rec.c: a key's order (the knob popup goes on a key) */
 
-int isel_open __attribute__((section(".data"))) = 0;      /* the checks read these three */
-int isel_slot __attribute__((section(".data"))) = 0;      /* 0, 1: INSERT 1, 2 */
-static int is_track __attribute__((section(".data"))) = 0;
-int isel_at __attribute__((section(".data"))) = 0;        /* the cursor's row of irows_now */
-static int is_due __attribute__((section(".data"))) = 0;      /* LIVE SELECT: a pick waiting for the rest */
-static int is_live __attribute__((section(".data"))) = 0;     /* LIVE SELECT: a pick since it opened (a close puts back) */
-static u32 is_when __attribute__((section(".data"))) = 0;
-static u32 is_eat __attribute__((section(".data"))) = 0;      /* keys taken: their repeats and their release too */
-u32 isel_opens __attribute__((section(".data"))) = 0;         /* the checks read these */
-u32 isel_picks __attribute__((section(".data"))) = 0;
+int isel_open = 0;      /* the checks read these three */
+int isel_slot = 0;      /* 0, 1: INSERT 1, 2 */
+static int is_track = 0;
+int isel_at = 0;        /* the cursor's row of irows_now */
+static int is_due = 0;      /* LIVE SELECT: a pick waiting for the rest */
+static int is_live = 0;     /* LIVE SELECT: a pick since it opened (a close puts back) */
+static u32 is_when = 0;
+static u32 is_eat = 0;      /* keys taken: their repeats and their release too */
+u32 isel_opens = 0;         /* the checks read these */
+u32 isel_picks = 0;
 
 /* (2026-12-19, lou.c lou_poll) LIVE SELECT: the cursor of MACHINE SEL or INSERT SEL has moved and its row is not picked yet */
 int msel_moving(void)
@@ -1268,14 +1270,14 @@ static int isel_item(const u8 *it, u32 code, int down, int func_held)
  * key, FUNC and the knobs go on as ever, it stays; any other key closes it and goes on. A pick writes FILTER 2's TYPE
  * (f2.c f2_sel_pick: the type's RES and G defaults when they mean something else). LIVE SELECT: the row under a cursor that rested REST_MS is picked, YES picks what
  * is pending. */
-int f2sel_open __attribute__((section(".data"))) = 0;     /* the checks read these */
-int f2sel_at __attribute__((section(".data"))) = 0;       /* the cursor's row (msel_f2rows: its TYPE) */
-static int f2s_track __attribute__((section(".data"))) = 0;
-static int f2s_due __attribute__((section(".data"))) = 0;     /* LIVE SELECT: a pick waiting for the rest */
-static u32 f2s_when __attribute__((section(".data"))) = 0;
-static u32 f2s_eat __attribute__((section(".data"))) = 0;     /* keys taken: their repeats and their release too */
-u32 f2sel_opens __attribute__((section(".data"))) = 0;        /* the checks read these */
-u32 f2sel_picks __attribute__((section(".data"))) = 0;
+int f2sel_open = 0;     /* the checks read these */
+int f2sel_at = 0;       /* the cursor's row (msel_f2rows: its TYPE) */
+static int f2s_track = 0;
+static int f2s_due = 0;     /* LIVE SELECT: a pick waiting for the rest */
+static u32 f2s_when = 0;
+static u32 f2s_eat = 0;     /* keys taken: their repeats and their release too */
+u32 f2sel_opens = 0;        /* the checks read these */
+u32 f2sel_picks = 0;
 
 static int f2s_track_of(u32 v)
 {

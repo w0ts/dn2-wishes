@@ -48,7 +48,8 @@ def table(tmp_path_factory):
     (d / "h.c").write_text(HARNESS)
     out = d / "h"
     r = subprocess.run([cc, "-O1", "-w", "-Dsection(x)=aligned(4)", _rec_base(), "-o", str(out), str(d / "h.c"),
-                        str(ROOT / "csrc" / "fdn8" / "ui.c"), str(ROOT / "csrc" / "xdly" / "ui.c")],
+                        str(ROOT / "csrc" / "fdn8" / "ui.c"), str(ROOT / "csrc" / "xdly" / "ui.c"),
+                        str(ROOT / "csrc" / "fdn8" / "state.c"), str(ROOT / "csrc" / "xdly" / "state.c")],
                        capture_output=True, text=True)
     if r.returncode:
         pytest.fail(r.stderr[-2000:])
@@ -125,8 +126,8 @@ def _quant_exe(tmp_path):
     prog = prog.replace("int id, old, d, knob", "int value_in, id, old, d, knob").replace("typedef unsigned char u8;", "typedef unsigned char u8; typedef unsigned short u16;")
     (tmp_path / "q.c").write_text(prog)
     out = tmp_path / "q"
-    r = subprocess.run([cc, "-O1", "-w", "-Dsection(x)=aligned(4)", _rec_base(), "-o", str(out), str(tmp_path / "q.c"), str(ROOT / "csrc" / "fdn8" / "ui.c"),
-                        str(ROOT / "csrc" / "xdly" / "ui.c")], capture_output=True, text=True)
+    r = subprocess.run([cc, "-O1", "-w", "-Dsection(x)=aligned(4)", _rec_base(), "-o", str(out), str(tmp_path / "q.c"), str(ROOT / "csrc" / "fdn8" / "ui.c"), str(ROOT / "csrc" / "fdn8" / "state.c"),
+                        str(ROOT / "csrc" / "xdly" / "ui.c"), str(ROOT / "csrc" / "xdly" / "state.c")], capture_output=True, text=True)
     if r.returncode:
         pytest.fail(r.stderr[-2000:])
     return out

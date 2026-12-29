@@ -113,6 +113,7 @@ EXTRA = {
     "pvlamp": ("pvlamp", True, 840, 2.1, 1),   # (2026-12-16) the preset preview's genie (gate_times.json 420 s x 2)
     "presetload": ("presetload", True, 600, 2.0, 1),   # (2026-12-22) a preset sets the whole track (gate_times.json 300 s x 2)
     "meterkeys": ("meterkeys", True, 900, 2.5, 1),
+    "ready": ("ready", True, 400, 2.5, 1),   # (2026-12-27) the READY page: one rig of ours and stock's (not measured yet)
     "lineonly": ("lineonly", True, 1200, 4.5, 1),   # (2026-12-16) the system meter's rows on the glass (bigmeter)
     "noexits": ("noexits", True, 600, 4.5, 1),
     # CUE to USB and the play mode dim on PTN / SONG (claude/modeled, 2026-12-02): on the stock-booted ui1200M (two
@@ -248,6 +249,12 @@ EXTRA = {
     "livectl-pages": ("livectl-pages", False, 12762, 2.6, 1),
     "livectl-loops": ("livectl-loops", False, 4440, 2.6, 1),
     "livectl-lp15": ("livectl-lp15", False, 3060, 2.6, 1),     # (2.0) the missing-lamp box, from the stock-booted ui1200M (as usbnote); not in gate_times.json
+    # (2.2.0, claude/mod22) GROOVE and the envelope followers' own steps and the steps they touch: times x 2 and peaks from
+    # gate_times.json (groove 90 s, follow 120 s measured ~60 s / 3.2 GiB alone on this server; isrcold 127 s, recall 796 s)
+    "groove": ("groove", True, 180, 2.5, 1),
+    "follow": ("follow", True, 240, 3.5, 1),
+    "isrcold": ("isrcold", True, 254, 2.1, 1),
+    "recall": ("recall", True, 1592, 2.2, 1),
 }
 # (2026-12-17) the SHARC and FILTER 2 units' seconds and peaks: measured on the sandbox that day (run 081013, build
 # cddf0683 of claude/v2-next, each unit in its own capped container, its memory.peak)

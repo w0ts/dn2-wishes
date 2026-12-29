@@ -23,10 +23,10 @@ typedef uint32_t u32;
 #define SM_TICK   (*(volatile u32 *)0x466768B0u)                     /* the panel module's tick, 0..4095, wraps */
 #define SM_STATE_GUEST 10u
 
-u32 sm_state __attribute__((section(".data"))) = 0;     /* 0 flashed as the OS, 10 a Multitone guest */
-static u32 sm_mono __attribute__((section(".data"))) = 0, sm_last __attribute__((section(".data"))) = 0;
-static u32 sm_polls __attribute__((section(".data"))) = 0, sm_done __attribute__((section(".data"))) = 0;
-static u32 mtp_ui __attribute__((section(".data"))) = 0;
+u32 sm_state = 0;     /* 0 flashed as the OS, 10 a Multitone guest */
+static u32 sm_mono = 0, sm_last = 0;
+static u32 sm_polls = 0, sm_done = 0;
+static u32 mtp_ui = 0;
 
 void sm_late(void)
 {

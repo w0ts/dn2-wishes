@@ -53,7 +53,10 @@ u32 mxr_count(const u8 *v, int n, int lfo_only);
 #define MXE_DROPPED 14u                 /* (mxedit.c) the kit changed between the request and its turn */
 #define MXE_NOTNOW  15u                 /* (mxedit.c) not now (ERASE MOD DATA, a project switch) */
 
-#define MXR_SRCS 5u                     /* LFO1-3, ENV1, ENV2 */
+#define MXR_SRCS 7u                     /* LFO1-3, ENV1, ENV2, (2.2.0) FOL1, FOL2 (csrc/follow) */
+#define MXR_FOL 5u                      /* the followers' first source byte */
+#define MXR_POOLED(src) ((src) < 3u || (src) >= MXR_FOL)   /* a source of the LFO routes' pool (the followers share it) */
+#define MXR_OWN4(src) ((src) == 3u || (src) == 4u)          /* an envelope: its own four routes */
 #define MXR_ENV 4u                      /* each envelope's routes (matrix.c MX_ENVR) */
 #define MXR_DEP_TOP 0x7FFEu             /* a depth's top (stock DEP's) */
 #define MXR_E2_DEST 0xE0u               /* ENV2's (LFO 4's) knobs, 0xE0..0xE7 (matrix.c MX_E2_DEST) */

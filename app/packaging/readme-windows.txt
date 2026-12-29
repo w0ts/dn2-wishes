@@ -2,7 +2,7 @@ Wishes @VERSION@ for Windows (64-bit): the Digitone II on your PC, as an app and
 
 NOT TESTED WITH A REAL DIGITONE II ON WINDOWS YET. It was tested there with a simulated one.
 
-App:      keep Wishes.exe and dn2d.exe in one folder, start Wishes.exe. It is not signed: Windows asks before it starts it.
+App:      keep Wishes.exe and dn2d.exe in one folder, start Wishes.exe. @SIGNED@
 Plugin:   copy what your host uses, then restart the host.
             VST3\Wishes.vst3 (the whole folder)  to  %LOCALAPPDATA%\Programs\Common\VST3
             CLAP\Wishes.clap and CLAP\dn2d.exe   to  %LOCALAPPDATA%\Programs\Common\CLAP

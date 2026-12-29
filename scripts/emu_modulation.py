@@ -122,7 +122,7 @@ def machine(build, snapshot, sec3_in=None):
         from unicorn import UC_PROT_ALL, UcError
         sec3 = sec3_in if sec3_in is not None else load(read_image(pathlib.Path(build))).container.find(3).unpack()
         m.apply(differences(stock, sec3))
-        for va, blob in platform.runtime(sec3):
+        for va, blob in platform.emu_runtime(sec3):
             m.write(va, blob)
         from emulib import attkit
         attkit.store_kit(m)  # (2026-11-21) a converted kit stored back: converted once
@@ -156,8 +156,8 @@ def resume_ui(m, snap_sec, sec3):
     from dnfw.waverider import pages
 
     def chunk(sec):
-        for va, blob in platform.runtime(sec):
-            if pages.C_LOAD <= va < pages.MDUI_LOAD and blob.count(QRECV_CALL) == 1:   # (v0.48's 0x46ac0000 within)
+        for va, blob in platform.emu_runtime(sec):
+            if pages.C_LOAD <= va < pages.C_LOAD + pages.C_SPAN and blob.count(QRECV_CALL) == 1:   # (v0.48's 0x46ac0000 within; the C span, ROOM211: the MD graphics are no longer above it)
                 return va, blob
         return 0, b""
 
@@ -447,10 +447,11 @@ def lfowaves_edits(build):
     sec3 = load(read_image(pathlib.Path(build))).container.find(3).unpack()
     if not any(va == LW.RUNTIME_VA for va, _ in platform.runtime(sec3)):
         return []
-    bad = [e["va"] for e in LW.EDITS if sec3[e["va"] - BASE:e["va"] - BASE + len(e["new"]) // 2].hex() != e["new"]]
+    edits = LW.edits_as_built(sec3)                 # (2.2.0) WAVE's max 23 with the build's Deja vu waves
+    bad = [e["va"] for e in edits if sec3[e["va"] - BASE:e["va"] - BASE + len(e["new"]) // 2].hex() != e["new"]]
     if bad:
         raise SystemExit(f"the build carries lfowaves' chunk but not its edits at {[hex(v) for v in bad]}")
-    return LW.EDITS
+    return edits
 
 
 LFO_FAST_JMP = bytes.fromhex("4ef9")             # 0x40137a06: jmp lfo_fast ; nop (dnfw.waverider.lfofast)

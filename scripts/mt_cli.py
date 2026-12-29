@@ -65,8 +65,8 @@ NOTE_MAX = 32
 # protocol 2: BEGIN2 and SLOT's 128 B; protocol 3: ROUTE and INFO's 12th word (the root's flags); protocol 4: the
 # install checks (BEGIN refused; BEGIN, BEGIN2 and END answer a reason word: csrc/multitone/fgsites.h MT_RX_*)
 REASONS = {1: "format v1 (send v2: this receiver checks the firmware)", 2: "the container's header", 3: "the product",
-           4: "the base version (1.12)", 5: "the entry vector", 6: "a site the kernel patches", 7: "an anchor the format "
-           "guard relies on", 8: "a code chunk in Multitone's RAM", 9: "the slot", 10: "the base", 11: "the room",
+           4: "the header's version text (not checked since stage 1 1.3.0)", 5: "the entry vector",
+           6: "a site the kernel patches", 7: "an anchor the format guard relies on", 8: "a code chunk in Multitone's RAM", 9: "the slot", 10: "the base", 11: "the room",
            12: "the identity (the MTFW descriptor at desc_off: 1 magic, 2 layout, 3 size, 4 outside the image, 5 CRC, "
            "6 number, 7 brand/name)"}
 
@@ -76,7 +76,10 @@ def reason(word: int) -> str:
     code, index = word >> 8, word & 0xFF
     return f"{REASONS.get(code, f'code {code}')} (index {index:#x})" if word else "none"
 SLOTS = 63
-ROOM = 0x2F0000 - 512                          # csrc/multitone/s1.h MT1_CONT_MAX - 512 (0x300000 until stage 1 1.1)
+ROOM = 0x1F0000 - 512                          # csrc/multitone/s1.h MT1_CONT_MAX - 512: a v1 container, staged whole
+                                               # (2 MiB - 64 KiB since stage 1 1.3.0; 0x2F0000 in 1.1..1.2.x; 0x300000
+                                               # until 1.1)
+NOR_SPAN = 0x00400000 - 0x00080000             # mt.h MT_CONT_HI - MT_CONT_LO: a container's span (v2 stages its ranges)
 
 
 def container(path: pathlib.Path) -> bytes:
@@ -90,9 +93,21 @@ def container(path: pathlib.Path) -> bytes:
     c = bytes(raw[at:])
     if fw.container.find(3) is None:
         raise SystemExit("that file has no MAIN OS (section 3)")
-    if len(c) > ROOM:
-        raise SystemExit(f"the container is {len(c):,} B, more than a slot takes ({ROOM:,} B)")
+    if len(c) > NOR_SPAN:
+        raise SystemExit(f"the container is {len(c):,} B, more than the OS container's span ({NOR_SPAN:,} B)")
     return c
+
+
+def v1_fits(c: bytes) -> str:
+    """'' when C can go into a format v1 slot (the container staged whole); else why not (stage 1 1.3.0: a v1
+    container is at most ROOM; a v2 slot stages only the container's ranges)"""
+    return "" if len(c) <= ROOM else f"the container is {len(c):,} B, more than a v1 slot takes ({ROOM:,} B)"
+
+
+def v1_big(s: dict) -> bool:
+    """a slot() reading of a v1 slot whose container is over ROOM: stage 1 1.3.0 and later boot stock instead of it
+    and the receiver refuses its PICK; it is installed again (format v2)"""
+    return bool(s.get("used")) and s.get("format") == 1 and s.get("len", 0) > ROOM
 
 
 def build_name(path: pathlib.Path) -> str | None:
@@ -344,7 +359,8 @@ def _install(lk, c: bytes, n: int, name: str, s2=None, note: bytes = b"") -> Non
     if s:
         if len(_) >= 4 and struct.unpack(">I", _[:4])[0]:
             raise SystemExit(f"BEGIN{'2' if s2 else ''} refused (status {s}): {reason(struct.unpack('>I', _[:4])[0])}")
-        raise SystemExit(f"BEGIN{'2' if s2 else ''} refused (status {s}): slot 1..{SLOTS - 1}, base 1.12, "
+        raise SystemExit(f"BEGIN{'2' if s2 else ''} refused (status {s}): slot 1..{SLOTS - 1}, base "
+                         + (f"{s2.base:#06x}" if s2 else "1.12") + ", "
                          + ("the image and ranges inside stage 1's bounds" if s2 else f"a container up to {ROOM:,} B"))
     t0, last = time.monotonic(), -1
     for off in range(0, len(c), 512):
@@ -401,6 +417,8 @@ def main(argv: list[str] | None = None) -> int:
         if why:
             raise SystemExit(f"refused: {why}")
         s2 = None
+        if a.v1 and v1_fits(c):
+            raise SystemExit(f"format v1: {v1_fits(c)}")
         if not a.v1:
             try:
                 s2 = mt_slot.slot_v2(c)
@@ -414,6 +432,8 @@ def main(argv: list[str] | None = None) -> int:
             raise SystemExit(f"slot 1..{SLOTS - 1}")
         lk = link()
         if s2 is not None and info(lk).get("proto", 1) < 2:
+            if v1_fits(c):
+                raise SystemExit(f"the receiver speaks protocol 1 (format v1 only): {v1_fits(c)}")
             print("  the receiver speaks protocol 1: format v1")
             s2 = None
         install(lk, c, a.slot, name, s2, note)
@@ -426,6 +446,9 @@ def main(argv: list[str] | None = None) -> int:
             s = slot(lk, n)
             if s.get("used"):
                 print(s)
+                if v1_big(s):
+                    print(f"  slot {n}: format v1, {s['len']:,} B: stage 1 1.3.0 and later boot a v1 slot only up to "
+                          f"{ROOM:,} B (stock goes on instead) and refuse its PICK: install it again (format v2)")
     elif a.cmd == "note":
         p = info(lk).get("proto", 1)
         if p < 7:
@@ -460,6 +483,9 @@ def main(argv: list[str] | None = None) -> int:
     else:
         st, _ = lk.request(PICK if a.cmd == "pick" else FORGET, struct.pack(">I", a.slot))
         print(f"{a.cmd} {a.slot}: {'done' if st == 0 else f'refused (status {st})'}")
+        if st == 1 and a.cmd == "pick" and a.slot and v1_big(slot(lk, a.slot)):
+            print(f"  slot {a.slot} is format v1 with a container over {ROOM:,} B: stage 1 1.3.0 and later do not "
+                  "boot it; install it again (format v2)")
         if st == 0:
             print(info(lk))
     return 0

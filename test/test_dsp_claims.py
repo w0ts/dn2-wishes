@@ -71,10 +71,16 @@ def _chain_claims() -> list[tuple]:
 # (name, lo, hi, owners, spans): owners are module names (any constant of theirs may lie inside) or, for
 # dnfw.waverider.dsp, "dnfw.waverider.dsp.NAME" (that constant only); spans: dsp.py may load a span starting here
 CLAIMS = [
-    # L1 block 2 (2026-11-16; 0x300000..0x301A80 is the SHARC runner harness's frame, never in a build)
+    # L1 block 2 (2026-11-16; 0x300000..0x301A80 was the SHARC runner harness's frame: the coefficients since 2026-12-24,
+    # then (2.2.0) CMP3's words; the harness's frame reaches 0x9c bytes past 0x300000, sharc_waverider_m4 STACK_LOW)
     # (2026-12-18: MACHINEDRUM's lamp's area, in lou.L1_POOL; VO-6's ring has its own place, block 1 below)
     ("the sample reader's interpolator coefficients (2026-12-24; from L2 0x200A0000)", 0x300000, 0x301800,
      ("dnfw.waverider.dsp.SMP_TABLES_DM", "dnfw.waverider.dsp.L1B2_FREE"), True),
+    # (2.2.0, the User 2026-12-28: "split it in two holes") CMP3's parameter block and words: written by its unit at run
+    # time only (no boot span: dsp.L1B2_FREE stays free of the build's image; the sampler model's slot buffer,
+    # sampler.live.BUF, is in the model's own memory, never the DSP's). No object's footprint touches it
+    # (docs/memmap-footprint.json, 2026-12-28)
+    ("CMP3's parameter block and words (dnfw.cmp3.design PAR, STATE)", 0x301800, 0x301A80, ("dnfw.cmp3.design",), False),
     ("the voice chain's work memory, its mask, its match words (2026-12-24; not loaded with DN2_CHAIN=0)", 0x301A80, 0x301E60,
      ("dnfw.voicechain.live",), True),
     ("the P-I delay lines, 16 slots x 6 KB", 0x302000, 0x31A000,
@@ -100,6 +106,7 @@ CLAIMS = [
       # 2026-11-21: block_count.asm's block count (its own word, 0x2de118, written there each block); the MD voices
       # read it (dnfw.md.voice, live note-start knobs 7155f643)
       "dnfw.md.core.BLOCKS_WORD",
+      "dnfw.cmp3.design.BLOCKS",           # (2.2.0) CMP3 reads it too: a gap starts it fresh (dnfw.cmp3.program gap)
       # 2026-12-19 (claude/rift10): RIFT's machines read the same words under DN2-Rift's names: the block count, and the frame
       # guard's mark and limit (test_rift_deadline holds each equal to ours; none writes them)
       "dnfw.rift.walk.BLOCKS", "dnfw.rift.contact.program.BLOCKS", "dnfw.rift.chorus.program.BLOCKS",
@@ -156,8 +163,11 @@ CLAIMS = [
      ("dnfw.waverider.ampsw", "dnfw.waverider.dsp.AMPSW_DATA_DM"), False),
     ("the stock track buffers in L1", 0x2E1C00, 0x2E2500,
      ("dnfw.waverider.dsp.TRACKAUX_DM", "dnfw.waverider.dsp.TRACKBUF_DM"), True),
-    ("F4: SIMD voice pairs' words and snapshots (the arbiter, 2026-11-12)", 0x2E2500, 0x2E3000,
+    ("F4: SIMD voice pairs' words and snapshots (the arbiter, 2026-11-12)", 0x2E2500, 0x2E2980,
      ("dnfw.perc.pairs",), True),
+    # (2.2.0) F4's unused tail (dnfw.perc.pairs uses it to 0x2E2980): CMP3's block buffers, scratch written before it is
+    # read every block (dnfw.cmp3.design BUFS); run time only, no boot span
+    ("CMP3's block buffers (dnfw.cmp3.design BUFS: 13 x 128 B)", 0x2E2980, 0x2E3000, ("dnfw.cmp3.design",), False),
     ("the inserts' state", 0x2E3000, 0x2E3A80, ("dnfw.inserts.program", "dnfw.inserts.design",
                                                  "dnfw.waverider.dsp.INS_STATE_DM"), True),
     # (2026-12-24: split where post.py's own assert puts the border: WD_TAB's end is paragain.AREA)
@@ -213,8 +223,11 @@ CLAIMS = [
     ("opt-md: PI-RS's strike table (copied at power-on)", 0x200A9200, 0x200A9C88,
      ("dnfw.waverider.dsp.PIRS_TAB_L2",), False),
     # 2026-11-20 (claude/drum-ampsw): the gap after PI-RS's table (unclaimed until then)
-    ("ampsw.asm (AMP ON/OFF's hooks)", 0x200A9C90, 0x200AA000,
+    ("ampsw.asm (AMP ON/OFF's hooks)", 0x200A9C90, 0x200A9F00,
      ("dnfw.waverider.ampsw", "dnfw.waverider.dsp.AMPSW_L2_LOAD"), True),
+    # (2.2.0) ampsw's last 256 B (its code 406 B + its 128 B tail end at 0x200A9EA6): CMP3's host, cmp3.asm
+    ("cmp3.asm (CMP3's host: the master compressor's slot)", 0x200A9F00, 0x200AA000,
+     ("dnfw.waverider.dsp.CMP3_L2_LOAD",), True),
     # 2026-12-16 (2.0 stage 4 family 6): FDN8 and XDLY are units; their hosts and the other effects packed down to here
     ("fdn8.asm", 0x200AA000, 0x200AA580, ("dnfw.waverider.dsp.FDN8_L2_LOAD",), True),
     ("inserts.asm", 0x200AA580, 0x200ABF00, ("dnfw.waverider.dsp.INS_L2_LOAD",), True),

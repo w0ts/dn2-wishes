@@ -21,21 +21,31 @@ LIB = 12
 ENTRY = 24
 LIBS_MAX = 8
 ENTRIES_MAX = 64
-FILE_MAX = 0x20000                          # lamps.c LAMP_FILE_MAX
+FILE_MAX = 0x20000                          # lamps.c LAMP_FILE_MAX: a small lamp, read whole; a big lamp's piece 0
+# (2.2, Voyce: a 0.85 MB lamp) a big lamp: FILE_MAX < its bytes <= BIG_MAX (lamps.c LAMP_BIG_MAX, the library's store
+# sampler.machines LIB_STORE), at most BIG_LAMPS of them a power-on (those that passed their CRCs; past them LS_BIG).
+# Laid out (else LS_BIG): no libs, every entry but the last inside piece 0, the last a unit from piece 0 to the file's
+# end, its import words within it; that unit's code, patches, relocations and areas' table inside piece 0 (else its
+# abi_resolve refuses it, W_IMPORT, or unit_take, W_RECORD). lamps.c reads the rest 64 KB at a time (BIG_WIN)
+BIG_MAX = 0x200000
+BIG_WIN = 0x10000
+BIG_LAMPS = 2
 LAMPS_MAX = 32
 FMT = 0x4C                                  # the library entry's format (lib.c LIB_LAMP_FMT)
 KIND_UNIT = 1
+KIND_CF = 3                                 # (lamp ABI 1.2) a ColdFire module (dnfw.waverider.cflamp, lamps.c cf_part)
 KIND_DESC = 2                               # (2.0 stage 3 item 3) an insert genie's description (dnfw.waverider.lampdesc)
 
 # a lamp's state (LAMPS STATUS)
 # LS_ABI: 2.0.0's only (a lamp of another major or a later minor); since 2.1 a lamp of another lamp ABI is LS_OTHER: for
 # another Wishes version, skipped quietly (no error, no notice: the User, 2026-12-25, "at power we load the lamps we can")
 LS_OK, LS_PART, LS_READ, LS_FORM, LS_CRC, LS_BASE, LS_BIG, LS_LIB, LS_UNSEEN, LS_DUP, LS_ABI, LS_OTHER = range(12)
+LS_CF = 12                                  # (lamp ABI 1.2) its ColdFire part refused (Status.cf_why): the lamp whole
 STATE_TEXT = {LS_OK: "accepted", LS_PART: "accepted, some genies refused", LS_READ: "the +Drive refused the read",
               LS_FORM: "not a lamp file", LS_CRC: "a CRC failed", LS_BASE: "built for another base",
               LS_BIG: "too large", LS_LIB: "a lib it needs is missing", LS_UNSEEN: "not read",
               LS_DUP: "a lamp with this id is in already", LS_ABI: "needs another lamp ABI",
-              LS_OTHER: "for another Wishes version"}
+              LS_OTHER: "for another Wishes version", LS_CF: "its ColdFire part refused"}
 QUIET_STATES = frozenset({LS_OTHER})        # states that are no error: a lamp another slot's Wishes uses
 
 
@@ -295,6 +305,21 @@ class Status:
     accepted: int = 0
     refused_mask: int = 0
     genie_list: list[GenieStatus] = field(default_factory=list)   # (op 3) as recorded (GEN_MAX in all at most)
+    cf: int = 0                             # (lamp ABI 1.2, the record's 148..150) 1: it has a ColdFire part (kind 3),
+    cf_in: int = 0                          # 1: that part is in,
+    cf_why: int = 0                         # its why when refused (W_ENTRY, cflamp.W_CF...)
+
+
+@dataclass
+class CfPool:
+    """(lamp ABI 1.2) the ColdFire modules taken so far at one power-on (cfmods.c): this build's CF base key, the pool's
+    bytes used, the hooks' table (id -> entry address) and the modules' bytes (address -> bytes)"""
+    key: int = 0
+    used: int = 0
+    table: dict = field(default_factory=dict)
+    mem: dict = field(default_factory=dict)
+    chain: list = field(default_factory=list)   # (2.2.0) the shared hooks' takers, in order: (id, entry) (cflamp.SHARED)
+    recs: list = field(default_factory=list)    # (2.2.0) each module in: its record's (length, CRC-32) (cfmods.c cf_same)
 
 
 def genies_reply(gs: list[GenieStatus], first: int, pool) -> bytes:
@@ -523,14 +548,16 @@ def _unit_take(r: bytes, taken: list[tuple[int, int]], room_left: int, LD) -> by
 def library(files: list[tuple[bytes, int]], base_key: int, room: int,
             unreadable: frozenset[int] = frozenset(), descs: list[bytes] | None = None,
             lib_at: int | None = None, wide: Wide | None = None, base_abi: tuple[int, int] | None = None,
-            tables=None) -> tuple[bytes, list[Status]]:
+            tables=None, cf: CfPool | None = None) -> tuple[bytes, list[Status]]:
     """what lamps.c makes of FILES (each a lamp file and its LAMP ORDER value, in the library's index order) -> the
     library's bytes after the tables, and each file's status. ROOM: the body's bytes it may take. UNREADABLE: the
     files (indices) whose +Drive read fails (LS_READ: nothing of them taken, its id not held). DESCS (item 3), when
     given, gets the insert descriptions taken (kind 2), in order: lamps.c's smp_lamps_desc. LIB_AT: the library's DDR
     address (each record's zero words before it depend on it; default this build's, dnfw.waverider.loader.lib_ddr). WIDE,
     when given, gets the wide machines' slots (lamps.c smp_wide). (ABI 1.0) BASE_ABI: the base's lamp ABI (default this
-    tree's, abi()); TABLES: its imports' and sites' tables (default this build's, abirec.build_tables())"""
+    tree's, abi()); TABLES: its imports' and sites' tables (default this build's, abirec.build_tables()). (lamp ABI 1.2)
+    CF, when given, gets the ColdFire modules taken (its key: the base's CF key; default: this build's, cflamp.base_key(),
+    read only when a lamp has a ColdFire part)"""
     descs = [] if descs is None else descs
     wide = Wide() if wide is None else wide
     from . import loader as LD
@@ -540,14 +567,16 @@ def library(files: list[tuple[bytes, int]], base_key: int, room: int,
     taken: list[tuple[int, int]] = []        # (machine, code words): the units in, in library order
     ids: set[bytes] = set()                 # the ids of the lamps in (LAMP ORDER): a second lamp of one id is refused
     ngen = [0]                              # (op 3) the genie records so far, every lamp's (GEN_MAX at most)
+    bigs = [0]                              # (2.2) the big lamps read so far (BIG_LAMPS at most)
     body = b""
     for i in order:
         f, st = files[i][0], status[i]
-        if i in unreadable and HDR <= len(f) <= FILE_MAX:      # (lamps.c: the sizes come from the index, then the read)
+        if (i in unreadable and HDR <= len(f) <= BIG_MAX        # (lamps.c: the sizes come from the index, then the read)
+                and not (len(f) > FILE_MAX and bigs[0] >= BIG_LAMPS)):
             st.state = LS_READ
             continue
         st.state, body = _one(f, st, base_key, taken, body, room, LD, ids, descs, at, i, ngen, wide,
-                              abi() if base_abi is None else base_abi, tables)
+                              abi() if base_abi is None else base_abi, tables, cf, bigs)
         if st.state in (LS_OK, LS_PART):
             ids.add(f[8:16])
     words = struct.unpack(f"<{len(body) // 4}I", body)
@@ -648,12 +677,15 @@ def _genie_descs(f: bytes, ents_at: int, ents: int, gs: list[GenieStatus], dwhy:
 def _one(f: bytes, st: Status, base_key: int, taken: list, body: bytes, room: int, LD,
          ids: set[bytes] = frozenset(), descs: list[bytes] | None = None, body_at: int = 0, lamp: int = 0,
          ngen: list[int] | None = None, wide: Wide | None = None, base_abi: tuple[int, int] = (0, 0),
-         tables=None) -> tuple[int, bytes]:
+         tables=None, cf: CfPool | None = None, bigs: list[int] | None = None) -> tuple[int, bytes]:
     """one lamp file -> its state and the library's body (at DDR BODY_AT) with its units added (TAKEN grows with them).
-    (op 3) its genies' records in ST.genie_list, while NGEN[0] (every lamp's so far) is under GEN_MAX"""
+    (op 3) its genies' records in ST.genie_list, while NGEN[0] (every lamp's so far) is under GEN_MAX. (2.2) BIGS[0]: the
+    big lamps read so far (it grows by one with this one when it is big and passes its CRCs)"""
     ngen = [0] if ngen is None else ngen
+    bigs = [0] if bigs is None else bigs
     wide = Wide() if wide is None else wide
-    if len(f) > FILE_MAX:
+    big = len(f) > FILE_MAX
+    if len(f) > BIG_MAX or (big and bigs[0] >= BIG_LAMPS):
         return LS_BIG, body
     if len(f) < HDR:
         return LS_FORM, body
@@ -663,8 +695,11 @@ def _one(f: bytes, st: Status, base_key: int, taken: list, body: bytes, room: in
     if (magic != MAGIC or fmt not in (FORMAT, FORMAT_ABI) or hdr != HDR or total != len(f) or libs > LIBS_MAX or not 1 <= ents <= ENTRIES_MAX
             or HDR + LIB * libs + ENTRY * ents > total):
         return LS_FORM, body
+    if big and not _big_laid_out(f, libs, ents):
+        return LS_BIG, body
     if zlib.crc32(f[:52]) != crc_head or zlib.crc32(f[HDR:total]) != crc_body:
         return LS_CRC, body
+    bigs[0] += big
     is_abi = fmt == FORMAT_ABI and key == 0
     if is_abi and labi != (base_abi[0] << 16 | base_abi[1]):     # (2.1) exactly this base's lamp ABI, else skipped
         return LS_OTHER, body
@@ -675,6 +710,12 @@ def _one(f: bytes, st: Status, base_key: int, taken: list, body: bytes, room: in
     if f[8:16] in ids:
         return LS_DUP, body
     end = HDR + LIB * libs + ENTRY * ents
+    cfm, why, cfj = _cf_part(f, end, total, ents, cf)
+    same = cfm is None and not why and cfj < 0  # (2.2.0) its module in already (cf_same)
+    st.cf, st.cf_why = int(cfm is not None or same or bool(why)), why
+    if why:
+        st.refused_mask |= 1 << cfj if cfj < 32 else 0
+        return LS_CF, body
     dbad = False
     dwhy: dict[int, int] = {}
     from . import reloc
@@ -700,10 +741,15 @@ def _one(f: bytes, st: Status, base_key: int, taken: list, body: bytes, room: in
               or len(r) % 4 or (ni and not is_abi) or ni > IMPORTS_MAX or 4 * ni > len(r) - 4 * LD.UNIT_HDR):
             why = W_RECORD
         else:
-            why = 0
-            if is_abi:                          # (ABI 1.0) resolved first, in place (lamps.c abi_resolve)
-                r = _abi_resolve(r, ni, tables)
+            # (2.2) a big lamp's last unit: only its first HAVE bytes are in piece 0 (lamps.c unit_take)
+            have = min(FILE_MAX - off, ln - 4 * ni) if big and j == ents - 1 else ln - 4 * ni
+            own = _own_bytes(r, LD)                 # (its code .. relocations, then its areas' table)
+            why = W_RECORD if have < 4 * LD.UNIT_HDR else 0
+            if is_abi and not why:              # (ABI 1.0) resolved first, in place (lamps.c abi_resolve)
+                r = _abi_resolve(r, ni, tables) if own[0] <= have else None
                 why = W_IMPORT if r is None else 0
+            if not why and own[1] > have:
+                why = W_RECORD
             why = why or _unit_why(r, taken, room - len(body) - pad, LD, wide)
         if not why:
             word = struct.unpack_from("<I", r, 4)[0]
@@ -716,4 +762,76 @@ def _one(f: bytes, st: Status, base_key: int, taken: list, body: bytes, room: in
             st.genie_list.append(GenieStatus(j, genie, GS_OUT if why else GS_IN, why,
                                              POOL_NONE if why else len(taken) - 1, name=filter_name(genie)))
     _genie_descs(f, HDR + LIB * libs, ents, st.genie_list, dwhy, wide)
+    if cfm is not None:                     # last: the ColdFire part (lamps.c cf_commit)
+        _cf_commit(cfm, cf)
+        st.cf_in = 1
+    elif same:
+        st.cf_in = 1
     return (LS_OK if st.accepted == st.genies and not dbad else LS_PART), body
+
+
+def _own_bytes(r: bytes, LD) -> tuple[int, int]:
+    """a unit record's (bytes up to its relocations' end, ... and its areas' table): what lamps.c needs in its buffer"""
+    _m, _mach, _place, n, p, _s, nr, w7 = struct.unpack_from("<8I", r)
+    head = 4 * (LD.UNIT_HDR + n + 3 * p + nr)
+    return head, head + 8 * (w7 & 0xFF)
+
+
+def _big_laid_out(f: bytes, libs: int, ents: int) -> bool:
+    """(2.2, lamps.c big_laid_out) a big lamp: no libs, its last entry a unit from piece 0 to the file's end with its
+    import words inside it, every other entry inside piece 0"""
+    if libs:
+        return False
+    end, total = HDR + ENTRY * ents, len(f)
+    for j in range(ents):
+        kind, _z, _g, _v, ni, off, ln, _crc, _z3 = struct.unpack_from("<BBHHHIIII", f, HDR + ENTRY * j)
+        if off < end or off % 4 or ln > total or off > total - ln:
+            return False
+        if j + 1 < ents and off + ln > FILE_MAX:
+            return False
+        if j + 1 == ents and (kind != KIND_UNIT or off + ln != total or off >= FILE_MAX or ni > IMPORTS_MAX
+                              or 4 * ni > ln):
+            return False
+    return True
+
+
+def _cf_part(f: bytes, end: int, total: int, ents: int, cf):
+    """(lamp ABI 1.2, lamps.c cf_part) the lamp's ColdFire part: at most one kind 3 entry -> (its module or None, 0, 0), or
+    (None, its why, its entry), checked against CF's pool and hooks before any part of the lamp is taken; (2.2.0) a record
+    already in byte for byte (cf_same) -> (None, 0, -1)"""
+    from . import cflamp
+    m, why, same = None, 0, False
+    for j in range(ents):
+        kind, _z, _g, _v, _i, off, ln, crc, _z3 = struct.unpack_from("<BBHHHIIII", f, HDR + ENTRY * j)
+        if kind != KIND_CF:
+            continue
+        if cf is not None and not cf.key:
+            cf.key = cflamp.base_key()
+        if m is not None or same:
+            why = cflamp.W_CF
+        elif off < end or off % 4 or ln > total or off > total - ln or zlib.crc32(f[off:off + ln]) != crc:
+            why = W_ENTRY
+        elif cf is not None and cflamp.same(f[off:off + ln], cf.recs):
+            same = True
+        else:
+            why, m = cflamp.check(f[off:off + ln], cf.key if cf is not None else cflamp.base_key(), cflamp.HOOK_N)
+            if not why and cf is not None and cflamp.dup(m, cf.table):
+                why = cflamp.W_CF_DUP
+            if not why and (cflamp.span(m) > cflamp.POOL_BYTES - (cf.used if cf is not None else 0)
+                            or cf is not None and len(cf.mem) >= cflamp.MODS_MAX
+                            or cflamp.shared_n(m) > cflamp.CHAIN_MAX - (len(cf.chain) if cf is not None else 0)):
+                why = cflamp.W_CF_ROOM
+        if why:
+            return None, why, j
+    return (None, 0, -1) if same else (m, 0, 0)
+
+
+def _cf_commit(m, cf) -> None:
+    from . import cflamp
+    if cf is None:
+        return
+    at = cflamp.POOL + cf.used
+    cf.mem[at] = cflamp.placed(m, at)
+    cflamp.take(m, at, cf.table, cf.chain)
+    cf.used += cflamp.span(m)
+    cf.recs.append(cflamp.rec_id(cflamp.pack(m)))

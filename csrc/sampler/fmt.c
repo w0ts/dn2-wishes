@@ -152,7 +152,7 @@ static int mnm_frq_step(int j, int n, int old, int dir)
     return v < 0 ? old : v << 8;
 }
 
-static int fq_click __attribute__((section(".data"))) = 0;      /* v0.32: a FUNC click (+1/-1), else 0 */
+static int fq_click = 0;      /* v0.32: a FUNC click (+1/-1), else 0 */
 
 static int mnm_quant(int mi, int slot, int old, int value)
 {
@@ -167,7 +167,7 @@ static int mnm_quant(int mi, int slot, int old, int value)
         return value;
     int c;
     if (d >= -8 && d <= 8) {
-        static struct detents m_count __attribute__((section(".data"))) = {0, 0, ~0u};
+        static struct detents m_count = {0, 0, ~0u};
         int dir = d > 0 ? 1 : -1;               /* v0.32: FUNC: one a click */
         if (!smp_detents(&m_count, dir, (u32)slot, fq_click ? 1 : count <= 8 ? 4 : 1))
             return old;                         /* not yet: the choice stays */
@@ -247,7 +247,7 @@ static int func_kind(u8 *s, int slot, u32 id)
 
 /* from the setter's write (hooks.S, smp_quant_hook): S = the sound, SLOT, VALUE the
  * value about to be written (coarse << 8 | fine), ID its record -> the value to write */
-int smp_samp_direct __attribute__((section(".data"))) = 0;   /* v0.55: smp_set_samp's own write */
+int smp_samp_direct = 0;   /* v0.55: smp_set_samp's own write */
 
 int smp_detents(struct detents *c, int delta, unsigned int key, int need)      /* detents.h */
 {
@@ -261,13 +261,13 @@ int smp_detents(struct detents *c, int delta, unsigned int key, int need)      /
     c->acc -= n * need;
     return n;
 }
-static struct detents q_count __attribute__((section(".data"))) = {0, 0, ~0u};       /* the choice controls', by slot */
+static struct detents q_count = {0, 0, ~0u};       /* the choice controls', by slot */
 
 /* a turn of SLOT toward DIR, NEED detents a choice -> the choices to move. A knob's turn counts once however many words it writes
  * (several trigs held: each lock its own choice on); a click (NEED 1) and a write that is no knob's count each */
 extern u32 smp_knob_n;                          /* rec.c smp_ui_pop: the knob turns, counted */
-static u16 turn_n __attribute__((section(".data"))) = 0;
-static short turn_move __attribute__((section(".data"))) = 0;
+static u16 turn_n = 0;
+static short turn_move = 0;
 static __attribute__((noinline)) int turn_detents(int slot, int dir, int need)
 {
     u16 turn = (u16)smp_knob_n;
@@ -580,7 +580,7 @@ static void f_play(int v, char *buf)             /* PLAY, and WERP's MODE (both 
     put(buf, n[c > 3 ? 3 : c], 9);
 }
 
-static u8 bars_type __attribute__((section(".data"))) = 0;         /* the active track's machine (smp_formats) */
+static u8 bars_type = 0;         /* the active track's machine (smp_formats) */
 __attribute__((noinline)) int smp_bars_at(unsigned int word, int ty)
 {
     return smp_bars_index(word, ty);
@@ -636,7 +636,7 @@ static void f_slen(int v, char *buf)            /* GRID's LEN: how many slices, 
     put_num(buf, (coarse(v, SMP_SLEN_ID) >> 1) + 1);
 }
 
-static char smp_algos[SMP_ALGO_N][8] __attribute__((section(".data"))) = SMP_ALGO_NAMES;       /* (.rodata has no room) */
+static char smp_algos[SMP_ALGO_N][8] = SMP_ALGO_NAMES;       /* (.rodata has no room) */
 
 static void f_oct(int v, char *buf)             /* OCT: the C of the first slice as the DN2 names it (note / 12): C0..C10. ALGO's name */
 {
@@ -692,8 +692,8 @@ static void (*const fmt_fns[])(int, char *) = {f_slce, f_slen, f_oct, f_play, f_
 #define FMT_MTUNE 10                            /* f_mtune's row */
 _Static_assert(MNM_TUNE_REC == SMP_BARS_REC, "f_mtune's row leaves its record's text to BARS' row");
 #define NFMT (int)(sizeof fmt_ids / sizeof fmt_ids[0])
-static void *stock_fmt[NFMT] __attribute__((section(".data")));
-static int fmt_saved __attribute__((section(".data"))) = 0;
+static void *stock_fmt[NFMT];
+static int fmt_saved = 0;
 
 void smp_fine(int kind);
 /* 2026-11-10 (the User: no bare 0..127): the header's value as a Monomachine-style machine's control turns
@@ -701,7 +701,7 @@ void smp_fine(int kind);
  * swapped with the active track's machine as the sample machines' are */
 extern const char *mu_value(int mi, int j, int k);
 extern int mu_has(int mi, int j);
-static int mf_mi __attribute__((section(".data"))) = -1;
+static int mf_mi = -1;
 __attribute__((used)) static void mf(int j, int v, char *buf)
 {
     int k = mnm_kn(j, (v >> 8) & 0xFF);
@@ -731,8 +731,8 @@ MFN(16) MFN(17) MFN(18) MFN(19) MFN(20) MFN(21) MFN(22) MFN(23)                 
 static void (*const mnm_fmts[MNM_J])(int, char *) = {mf0, mf1, mf2, mf3, mf4, mf5, mf6, mf7, mf8, mf9, mf10,
                                                        mf11, mf12, mf13, mf14, mf15, mf16, mf17, mf18, mf19,
                                                        mf20, mf21, mf22, mf23};
-static void *mnm_stock[MNM_J] __attribute__((section(".data")));
-static int mnm_saved __attribute__((section(".data"))) = 0;
+static void *mnm_stock[MNM_J];
+static int mnm_saved = 0;
 
 /* from wr_names, when the active track's machine changes: KIND as is_wr answers it
  * (SMP_KIND0.. for the sample machines) */
@@ -810,11 +810,11 @@ extern void *stu_stock_of(int id);
 #define REC_W(id) ((int *)(REC_BASE + 60u * (id)))
 #define ENTRY_TYPE(id) ((u32 *)(0x4243425Cu + 68u * (id) + 4u))   /* the value type, 4 words */
 static const u16 pos_ids[3] = {SMP_STRT_ID, SMP_LEN_ID, SMP_LOOP_ID};
-static int pos_rec[3][3] __attribute__((section(".data")));   /* stock range, default, flag */
-static u32 pos_type[3][4] __attribute__((section(".data")));
-static void *pos_fmt[3] __attribute__((section(".data")));
-static int pos_saved __attribute__((section(".data"))) = 0;
-int smp_fine_on __attribute__((section(".data"))) = 0;   /* which of the three are fine now (bits) */
+static int pos_rec[3][3];   /* stock range, default, flag */
+static u32 pos_type[3][4];
+static void *pos_fmt[3];
+static int pos_saved = 0;
+int smp_fine_on = 0;   /* which of the three are fine now (bits) */
 
 int smp_fine_mask(int kind)
 {

@@ -55,7 +55,7 @@ repository's `spec/data-rule.md`, `identity.md`, `envelope.md`, `boot-rule.md`, 
 | 0x5D8000 .. 0x5EE7FF | DN2W the cells | 1 | every member that runs the kernel | kernel, **sections per firmware** |
 | 0x5EE800 .. 0x5FFFFF | DN7S, DN2I, DN2M, DN7C, DN2B-SM, **DN2V**, WSET | 3 WISH | none | Wishes' own |
 | 0x600000 .. 0x6FFFFF | DN2Q, DN2J, DN2K, DN2T, DN2P, DN2B, DN2S | 2 DPAT | **Wishes** (its line implements them) | DPAT's, shared with Wishes |
-| 0x6F0000 .. 0x6F0700, 0x6FF800 .. 0x6FF804 | DN2X, DN2F (the library's index extension, folders 64..127) | 2 | Wishes | **samples** |
+| 0x6F0000 .. 0x6F0700, 0x6FF800 .. 0x6FF80E | DN2X, DN2F (the library's index extension, folders 64..223; 64..127 until stage 1 1.3.0) | 2 | Wishes | **samples** |
 | 0x700000 .. CEIL-1 | DN2L the library | 2 | Wishes | **samples** |
 | CEIL .. END | the top 1 GiB, registered ranges from the end down (2026-12-12: 4 RIFT END-0x7FF..END with RSET, 6 DigiRust END-0xFFF..END-0x800 with DRSS, 5 Overtone END-0x17FF..END-0x1000 with OVSS); old samples above the ceiling | 4, 5, 6 | - | per line; SAMPLES' phase 0 keeps them (4.4) |
 
@@ -213,11 +213,11 @@ for this note):
 
 | case | spans (first..last) | sectors | id |
 |---|---|---|---|
-| SAMPLES | 0x6F0000..0x6F0700, 0x6FF800..0x6FF804, 0x700000..0x2C19FFF | 38,905,606 | `629d6310` |
+| SAMPLES | 0x6F0000..0x6F0700, 0x6FF800..0x6FF80E, 0x700000..0x2C19FFF | 38,905,616 | `58c20536` |
 | DATA(3), no other slot identified | 0x5EE800..0x5FFBFF, 0x5FFC01..0x6C8000, 0x6D0000..0x6D0001, 0x6D0100..0x6E02FF, 0x6E0400..0x6EEDFF, 0x6F0800..0x6FF000 | 1,076,227 | `02326120` |
 | DATA(3), a dn2mk2 slot identified | 0x5EE800..0x5FFBFF, 0x5FFC01..0x5FFFFF | 71,679 | `4462ca43` |
-| DATA(2), a Wishes slot identified | 0x6C8001..0x6CFFFF, 0x6D0002..0x6D00FF, 0x6E0300..0x6E03FF, 0x6EEE00..0x6EFFFF, 0x6F0701..0x6F07FF, 0x6FF001..0x6FF7FF, 0x6FF805..0x6FFFFF | 42,230 | `3ce9955d` |
-| DATA(2), no other slot identified | 0x600000..0x6EFFFF, 0x6F0701..0x6FF7FF, 0x6FF805..0x6FFFFF | 1,046,778 | `dc1b88de` |
+| DATA(2), a Wishes slot identified | 0x6C8001..0x6CFFFF, 0x6D0002..0x6D00FF, 0x6E0300..0x6E03FF, 0x6EEE00..0x6EFFFF, 0x6F0701..0x6F07FF, 0x6FF001..0x6FF7FF, 0x6FF80F..0x6FFFFF | 42,220 | `a9c71fc3` |
+| DATA(2), no other slot identified | 0x600000..0x6EFFFF, 0x6F0701..0x6FF7FF, 0x6FF80F..0x6FFFFF | 1,046,768 | `49350240` |
 | SLOT 5 | 0x4EC000..0x4EFFFF | 16,384 | `87752d36` |
 | EVERYTHING | 0x4D8000..0x5FFBFF, 0x5FFC01..0x2E19FFF | 43,261,951 | `59b5f3b5` |
 
@@ -372,8 +372,8 @@ same plan code, run by Wishes itself with its writers locked (it erases only its
 | SAMPLES | 38,903,808 (DN2L to the ceiling) + 1,798 (DN2X, DN2F) + the extents above the ceiling | about 19,000 | the index (257) first; read-back ~450 |
 | DATA(3) Wishes, a dn2mk2 slot identified | 71,679 (Wishes' range, less DN2V) + its cells | 36 + one per run of cells | slots 62 + 92,160 cells in 720 reads of 64 KiB; read-back ~200 |
 | DATA(3), no identified slot writes DPAT's formats | 1,076,227: + 1,004,548 (the ranges of DN2Q, DN2J, DN2K, DN2T, DN2P, DN2B, DN2S; not DPAT's gaps, which are DPAT's alone) | about 530 | the same |
-| DATA(2) dn2mk2, a Wishes slot identified | 42,230 (DPAT's gaps: sectors of its line no format names) | 24 | slots 62 + the cells |
-| DATA(2), no other slot identified | 1,046,778 (DPAT's line less DN2X, DN2F; DN2L is samples) | 512 | the same |
+| DATA(2) dn2mk2, a Wishes slot identified | 42,220 (DPAT's gaps: sectors of its line no format names) | 24 | slots 62 + the cells |
+| DATA(2), no other slot identified | 1,046,768 (DPAT's line less DN2X, DN2F; DN2L is samples) | 512 | the same |
 | SLOT n | 16,384 | 8 | 64 |
 | EVERYTHING | 43,261,951 (0x4D8000 .. END, less DN2V) | about 21,125 | read-back ~1,000 |
 

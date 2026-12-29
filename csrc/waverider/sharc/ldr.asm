@@ -208,7 +208,7 @@ ix_hdr.:
       R15 = DM(6, I4);
       R15 = PASS R15;
       IF LT JUMP 0xbf49e6;                  // -> ld_badlib.
-      R10 = 0x400;
+      R10 = 0x1000;
       COMP(R15, R10);
       IF GT JUMP 0xbf49e6;                  // -> ld_badlib.
       R9 = DM(2, I4);
@@ -290,7 +290,7 @@ ix_c.:
       R11 = 0x5a0;
       R10 = 0x0;
       CALL 0xbf4fc5;                  // -> ld_sm.
-      R9 = 0xc706136f;
+      R9 = 0x7135180;
       COMP(R9, R10);
       IF NE JUMP 0xbf4b5f;                  // -> ix_x2bad.
       R9 = 0x26f800;

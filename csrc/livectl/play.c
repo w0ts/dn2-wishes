@@ -19,7 +19,7 @@
  * CONTROL OFF, USB down; live.c) the next UI pass sends a note off for each, so nothing stays held. */
 #include "../devtest/devtest.h"
 
-#define D __attribute__((section(".data")))
+#define D
 #define NOJT __attribute__((optimize("no-jump-tables")))
 
 #define SEQ_PATTERN (*(u8 *volatile *)0x42C5B9A0u)          /* the playing pattern */

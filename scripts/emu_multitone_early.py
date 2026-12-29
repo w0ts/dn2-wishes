@@ -37,7 +37,7 @@ Cases:
           own new data first and reaches its boot task only past the budget: see the note above case_jump)
   jump2   GUEST (the gate's Wishes build) in a v2 slot: the same, run on to the guest's boot task, where the guest
           writes the root through stock's driver (option D), once
-  reset   GUEST in a v1 slot, the root without the bit: the early decision's soft reset (the card untouched, the mark,
+  reset   GUEST in a v2 slot (v1 until stage 1 1.2.x), the root without the bit: the early decision's soft reset (the card untouched, the mark,
           the stamps); run 2 boots the guest from the window (equal to its direct boot at main and the decision point);
           run 3, the same boot on to the guest's boot task: the root written by the guest
   menu    three boots, PLAY held (the fast menu at the early decision point; scripts/emu_multitone_fm.py's cases and
@@ -795,7 +795,9 @@ def case_jump(a, out: dict, guest: pathlib.Path, fmt: int) -> bool:
 
 
 def case_reset(a, out: dict) -> bool:
-    out["card"] = card_nobs(a.card, a.guest, 0, 1)    # (the Wishes guest: see the note above case_jump)
+    # (the Wishes guest: see the note above case_jump; format v2 since stage 1 1.3.0, the User 2026-12-27: its container
+    # is over the v1 room, MT1_CONT_MAX - 512, and stage 1 refuses it in v1)
+    out["card"] = card_nobs(a.card, a.guest, 0, 2)
     pristine = a.card.with_name(a.card.stem + "_direct" + a.card.suffix)
     shutil.copyfile(a.card, pristine)
     r = boot(a.stage1, a.card, {}, stop_at="reset")

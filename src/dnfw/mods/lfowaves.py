@@ -74,6 +74,29 @@ EDITS = [e for e in SPEC["edits"] if _own(e)]
 # getShortName's first two instructions, replayed by the hook and then a jump back.
 SHORT_NAME, SHORT_NAME_DISPLACED = 0x400372DA, 10
 
+# (Wishes 2.2.0) WAVE's maximum in the three LFO WAVE records (79, 89, 99: the byte of +0x0c's word), which this mod
+# raises from 6 to 13. A build that already carries Wishes' Deja vu waves (waverider, applied before this mod: WAVE
+# 14..23, run by its lfo_fast; csrc/dwmods/dejavu.c) has repointed the three records' formatter (+0x34) from stock's
+# 0x400e3610 to its own, which names 14..23 and hands the rest on to this mod's; on such an image the maximum is 23.
+# The same bytes as always (nothing else changes, the extents are the same); on any other image 13 as before.
+WAVE_MAX_SITES = (0x401F9636, 0x401F988E, 0x401F9AE6)
+WAVE_FMT_SITES, WAVE_FMT_STOCK = (0x401F965C, 0x401F98B4, 0x401F9B0C), bytes.fromhex("400e3610")
+WAVE_MAX, WAVE_MAX_DEJAVU = 13, 23
+
+
+def _wave_max(content: bytes) -> int:
+    """13, or 23 when the WAVE records' formatters all point past stock's to one routine (Wishes' Deja vu)"""
+    fmts = {bytes(content[va - BASE:va - BASE + 4]) for va in WAVE_FMT_SITES}
+    return WAVE_MAX_DEJAVU if len(fmts) == 1 and WAVE_FMT_STOCK not in fmts else WAVE_MAX
+
+
+def edits_as_built(content: bytes) -> list[dict]:
+    """EDITS as this mod wrote them on CONTENT (section 3 of a build): WAVE's maximum 13, or 23 on an image with the
+    Deja vu waves (the max bytes are the only edit that depends on the image). For the harnesses that check the
+    build's bytes or put them back to stock's"""
+    top = _wave_max(content)
+    return [dict(e, new=f"{top:02x}") if e["va"] in WAVE_MAX_SITES and len(e["new"]) == 2 else e for e in EDITS]
+
 
 def _displaced_copy(blob: bytes) -> int:
     """Where in RAM the hook replays the displaced instructions."""
@@ -136,16 +159,22 @@ def apply(firmware, tables: list[bytes | None] | None = None) -> Result:
         blob[t["offset"]:t["offset"] + TABLE_BYTES] = table
         custom.append(t["name"])
 
+    top = _wave_max(content)
     for e in EDITS:
         at = e["va"] - BASE
         new = bytes.fromhex(e["new"])
         content[at:at + len(new)] = new
+    for va in WAVE_MAX_SITES:
+        if content[va - BASE] != WAVE_MAX:
+            raise ModError(f"lfowaves_code.json is damaged: WAVE's maximum at 0x{va:08x} is not {WAVE_MAX}")
+        content[va - BASE] = top
     chunk = platform.area.CodeChunk(RUNTIME_VA, bytes(blob)).pack()
     content = platform.join(bytes(content), others + [
         (platform.area.CODE, chunk),
         platform.displace(SHORT_NAME, SHORT_NAME_DISPLACED, _displaced_copy(bytes(blob)))])
 
-    notes = [f"waves after RAND: {' '.join(SPEC['waves'])}",
+    notes = [f"waves after RAND: {' '.join(SPEC['waves'])}" + (" (WAVE up to 23: the build's Deja vu waves)"
+                                                              if top == WAVE_MAX_DEJAVU else ""),
              "wavetables: " + ", ".join(f"{t['name']} {'custom' if t['name'] in custom else 'ours'}"
                                         for t in SPEC["tables"]),
              f"a {len(blob):,} B CODE chunk at 0x{RUNTIME_VA:08x} in the platform's area; "

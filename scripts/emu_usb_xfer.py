@@ -1,9 +1,10 @@
 """USB TRANSFER, a USB mode of our own with raw blocks (docs/design/system/usb-transfer-mode.md, 2026-12-25): `usbxfer`.
 
-    emu_usb_xfer.py --build BUILD.syx --snapshot SNAP --work DIR [--parts mode,desc,send,stereo,bad1,bad2,ends]
+    emu_usb_xfer.py --build BUILD.syx --snapshot SNAP --work DIR [--parts mode,desc,send,stereo,bad1,bad2,ends,reconnect,read]
 
 emu_usb_tmp.py's host and device. This script is the USB controller of EP2 OUT (each posted descriptor filled and its
-callback called, as stock's bottom half does) and the +Drive (stock's block read and write, by sector).
+callback called, as stock's bottom half does), of EP2 IN (each posted descriptor's bytes taken, in order) and the +Drive
+(stock's block read and write, by sector).
 
   mode   87 SWITCH 18 from USB MIDI and from OVERBRIDGE, and back: the entry, stock's mode word, a new enumeration
   desc   the device, configuration, BOS and Microsoft OS 2.0 descriptors parsed; stock's own requests as before; with
@@ -13,6 +14,11 @@ callback called, as stock's bottom half does) and the +Drive (stock's block read
   stereo a stereo sample keeps its two sides; a build without stereo samples refuses it
   bad1,2 a wrong magic, order, length, sum, a refused write: the error named, EP2 stalled, nothing more written; END refused
   ends   the mode left, or STOP, inside a block: END refused, the library still works
+  reconnect  a host gone without an unplug (10 s idle), the DN2 enumerated again inside a block, a lease run out over an
+         unstarted BEGIN: no send left open, the next send works (2026-12-28)
+  read   101 READ: sectors of the library back on EP2 IN as blocks (header, then data), byte for byte, the sums right, two
+         blocks ahead and no more, nothing written; READ 11's bounds and busy; STOP, idle 10 s and a refused read end it with
+         EP2 IN stalled and empty, and the next READ works (2026-12-28)
 Exit 0 and "USBXFER OK" when every fact holds (WORK/usbxfer.json)."""
 
 from __future__ import annotations
@@ -40,6 +46,8 @@ BLK_READ, BLK_WRITE, READY, SECTORS = 0x4012C87A, 0x4012CA60, 0x4461C68C, 0x4461
 DRIVE_SECTORS = 0x3A00000                              # about 30 GB, as the DN2's
 LIB_FIRST = 0x6E0000                                   # below the library's extension: nothing of a send goes under it
 BLOCK, HDR, CTRL2 = 0x10000, 32, 0xFC0B01C8
+PIPE_IN, STALL_IN = 6, 0x10000                         # stock's pipe of EP2 IN; ENDPTCTRL2's TXS
+DTD_FREE = 0x40005878                                   # stock's: a descriptor back into the pool (usbxfer.c DTD_FREE)
 IDLE, RUN, DONE, ERROR = 0, 1, 2, 3
 
 
@@ -51,12 +59,15 @@ class Xfer(UT.Dev):
         self.drive: dict[int, bytes] = {}
         self.writes: list[tuple[int, int]] = []
         self.refuse = False
+        self.refuse_read = False
 
         def block(uc_, address, size, user):
             sp = uc_.reg_read(K.UC_M68K_REG_A7)
             ret, sector, n, buf = struct.unpack(">IIII", bytes(uc_.mem_read(sp, 16)))
             rc = 0
-            if address == BLK_READ:
+            if address == BLK_READ and self.refuse_read:
+                rc = 0xFFFFFFFF
+            elif address == BLK_READ:
                 uc_.mem_write(buf, b"".join(self.drive.get(sector + i, bytes(512)) for i in range(n // 512)))
             elif self.refuse:
                 rc = 0xFFFFFFFF
@@ -124,6 +135,39 @@ class Xfer(UT.Dev):
             self.r.run(q["cb"], len(part), q["buf"], budget=2_000_000)
             if not data:
                 return True
+
+    def ins(self):
+        return [q for q in self.h.queued if q["pipe"] == PIPE_IN]
+
+    def take(self, n=1):
+        """the host's reads on EP2 IN: the first N posted descriptors' bytes, each callback called as the transfer ends"""
+        out = []
+        for _ in range(n):
+            q = next((x for x in self.h.queued if x["pipe"] == PIPE_IN), None)
+            if q is None:
+                break
+            self.h.queued.remove(q)
+            out.append(bytes(self.m.uc.mem_read(q["buf"], q["len"])))
+            self.r.run(q["cb"], q["len"], q["buf"], budget=2_000_000)
+            self.free(q)
+        return out
+
+    def free(self, q):
+        """what stock does with a descriptor once it completed or its pipe was flushed (RETIRE): the controller cleared its
+        active bit, the pool takes it back. The rig records descriptors instead of queueing them, so without this a part
+        that posts many runs the pool (32) dry"""
+        tok = self.L(q["dtd"] + 4)
+        self.m.uc.mem_write(q["dtd"] + 4, struct.pack(">I", tok & ~0x80))
+        self.r.run(DTD_FREE, q["dtd"], budget=200_000)
+
+    def retire_in(self):
+        """EP2 IN's descriptors left after a flush, freed as RETIRE frees them on the DN2"""
+        for q in self.ins():
+            self.h.queued.remove(q)
+            self.free(q)
+
+    def read_back(self, sector, count):
+        return self.cmd(101, b"\x03" + struct.pack("<II", sector, count))[0]
 
     def work(self):
         return self.r.run(self.lay["xf_work"], budget=60_000_000)
@@ -388,8 +432,181 @@ def part_ends(a, lay):
         gc.collect()
 
 
+def bus_reset(d):
+    """the host enumerates the DN2 again (a computer waking, a hub, a driver's reset): stock's bus reset, then the enumeration"""
+    d.m.write(0xFC0B0144, struct.pack(">I", d.L(0xFC0B0144) | 0x40))
+    d.m.flush()
+    d.r.interrupt(0x40)
+    d.h.get_descriptor(1, 18)
+    d.h.set_config(1)
+    d.h.queued.clear()
+
+
+def whole(d, data, sector, what):
+    """the rest of a send that just STARTed on D: every block given and written, END taken, the bytes on the +Drive"""
+    for i, at in enumerate(range(0, len(data), BLOCK)):
+        d.give(header(data[at:at + BLOCK], i, at))
+        d.give(data[at:at + BLOCK])
+        d.work()
+    s, (st, _) = d.status(), d.end(data)
+    got = b"".join(d.drive.get(sector + i, b"") for i in range((len(data) + 511) // 512))[:len(data)]
+    fact(f"reconnect: {what}: the next send lands whole", s.get("state") == DONE and st == 0 and got == data, f"{s} END {st}")
+
+
+def part_reconnect(a, lay):
+    """2026-12-28, the User: "the browser could be disconnected, or pc go to sleep. better to try to reconnect cleanly". A host
+    that went away without an unplug (a closed page, a crashed browser), or that enumerated the DN2 again (a computer waking,
+    a bus reset), leaves no send open: the next START is taken and works, and the lease can still switch back"""
+    d, data, sector, _ = ready(a, lay, 2 * BLOCK)
+    d.give(header(data[:BLOCK], 0, 0))
+    d.advance(14_000)
+    d.poll()
+    fact("reconnect: idle 9 s: the send still runs", d.sym("xf_state") == RUN)
+    d.advance(1_100)
+    d.poll()
+    s = d.status()
+    fact("reconnect: idle 10 s: the send ends (error 8), EP2 stalled, nothing written, END refused", s.get("state") == ERROR
+         and s["err"] == 8 and d.L(CTRL2) & 1 and not d.writes and d.end(data)[0] == 1, f"{s} ctrl2 {d.L(CTRL2):#x} {d.writes}")
+    fact("reconnect: idle: no send left open (USB MODE could switch back)", d.sym_busy() == 0)
+    d, data, sector, st = ready(a, lay, BLOCK + 778, seed=2, d=d)
+    fact("reconnect: idle: a new page's START (after its clearHalt) is taken", st == 0 and d.sym("xf_state") == RUN, str(st))
+    whole(d, data, sector, "idle")
+    del d
+    gc.collect()
+
+    d, data, sector, _ = ready(a, lay, 3 * BLOCK, seed=3)
+    d.give(header(data[:BLOCK], 0, 0))
+    d.give(data[:BLOCK])
+    d.give(header(data[BLOCK:2 * BLOCK], 1, BLOCK))
+    bus_reset(d)
+    s = d.status()
+    fact("reconnect: enumerated again inside a block: error 9, the mode still on, no send open, EP2 ready", s.get("state") == ERROR
+         and s["err"] == 9 and d.sym("xf_on") == 1 and d.L(CTRL2) == 0x00C800C8 and d.sym_busy() == 0,
+         f"{s} on {d.sym('xf_on')} ctrl2 {d.L(CTRL2):#x}")
+    d.work()
+    fact("reconnect: enumerated again: what was received before is not written", not d.writes and d.end(data)[0] == 1, str(d.writes))
+    d.quiet()
+    st, b = d.begin(len(data) // 2, b"AGAIN")
+    sector = struct.unpack("<I", b[4:8])[0] if st == 0 else 0
+    d.writes.clear()
+    fact("reconnect: enumerated again: BEGIN and START taken at once", st == 0 and d.start() == 0, str(st))
+    whole(d, data, sector, "enumerated again")
+    del d
+    gc.collect()
+
+    d = Xfer(a, lay)
+    d.quiet()
+    ok = d.switch(18, lease=10).status == 0
+    d.settle()
+    d.tick_down()
+    d.h.get_descriptor(1, 18)
+    d.h.set_config(1)
+    d.quiet()
+    st, _ = d.begin(1000, b"LEFT")
+    d.advance(10 * 1500 + 1)
+    d.poll()
+    d.settle()
+    d.tick_down()
+    fact("reconnect: the lease runs out with a BEGIN never started: the BEGIN dropped, back to USB MIDI", ok and st == 0
+         and d.sym("xf_on") == 0 and d.sym("ut_mode") == 0 and d.mode() == 2 and d.sym_busy() == 0,
+         f"on {d.sym('xf_on')} ut_mode {d.sym('ut_mode')} mode {d.mode()} busy {d.sym_busy()}")
+    del d
+    gc.collect()
+
+
+def check_block(h, data, seq, at):
+    """a read block's header as the host checks it: magic, kind, number, place, length, both sums"""
+    if len(h) != HDR:
+        return False
+    return h == header(data, seq, at)
+
+
+def drive_fill(d, sector, n, seed):
+    data = random.Random(seed).randbytes(512 * n)
+    for i in range(n):
+        d.drive[sector + i] = data[512 * i:512 * i + 512]
+    return data
+
+
+def read_all(d, total):
+    """the host's side of a whole READ: header, then the block's data, the task woken after each block -> (bytes, all ok)"""
+    got, ok, seq = b"", True, 0
+    while len(got) < total:
+        d.work()
+        h = d.take(1)
+        if not h:
+            return got, False
+        n = min(BLOCK, total - len(got))
+        body = b"".join(d.take(-(-n // 0x4000)))
+        ok = ok and check_block(h[0], body, seq, len(got)) and len(body) == n
+        got += body
+        seq += 1
+    return got, ok
+
+
+def part_read(a, lay):
+    """2026-12-28, the User: fast mode for the big things, samples read back. The DN2 reads; nothing is written"""
+    d = Xfer(a, lay)
+    if not d.enter():
+        raise RuntimeError("the mode was not entered")
+    d.quiet()
+    first, count = LIB_FIRST + 0x1000, 3 * 128 + 37
+    data = drive_fill(d, first, count, 5)
+    d.writes.clear()
+    st = d.read_back(first, count)
+    d.work()
+    posted = [q["len"] for q in d.ins()]
+    fact("read: READ taken; two blocks posted ahead (a header, four 16 KB pieces, each), nothing on EP2 OUT", st == 0
+         and posted == [HDR] + [0x4000] * 4 + [HDR] + [0x4000] * 4 and not d.ep2(), f"{st} {posted}")
+    fact("read: while it runs a library write is refused, a LIST answered", d.cmd(18, struct.pack("<IBBI", 100, 1, 1, 0) + b"NO")[0] == 4
+         and d.cmd(21, b"\0\0")[0] == 0)
+    d.work()
+    fact("read: no third block before the host takes one", len(d.ins()) == 10, str(len(d.ins())))
+    got, ok = read_all(d, 512 * count)
+    s = d.status()
+    fact("read: the host gets every sector byte for byte, each block's header and sums right", ok and got == data,
+         f"{len(got)} of {len(data)}")
+    fact("read: done, no error, nothing left posted, nothing written", s.get("state") == DONE and s["done"] == 512 * count
+         and not s["err"] and s["flags"] & 4 and not d.ins() and not d.writes, f"{s} {len(d.ins())} {d.writes}")
+    fact("read: over: nothing open (USB MODE could switch back)", d.sym_busy() == 0)
+    refused = {"below our region": d.read_back(0x5FFFFF, 2), "no sector": d.read_back(first, 0),
+               "past the device": d.read_back(DRIVE_SECTORS - 1, 2)}
+
+    for what in ("STOP", "idle", "refused"):
+        d.retire_in()
+        d.writes.clear()
+        if d.read_back(first, 2 * 128) != 0:
+            fact(f"read: {what}: READ taken", False)
+            continue
+        if what == "refused":
+            d.refuse_read = True
+        d.work()
+        d.take(1)
+        if what == "STOP":
+            d.cmd(101, b"\x02")
+        elif what == "idle":
+            d.advance(15_100)
+            d.poll()
+        d.refuse_read = False
+        s, want = d.status(), {"STOP": 7, "idle": 8, "refused": 10}[what]
+        stalled = what == "STOP" or d.L(CTRL2) & STALL_IN
+        fact(f"read: {what} inside a read: error {want}, EP2 IN stalled, nothing open, nothing written", s.get("state") == ERROR
+             and s["err"] == want and stalled and d.sym_busy() == 0 and not d.writes, f"{s} ctrl2 {d.L(CTRL2):#x}")
+        d.request(bytes([0x02, 1, 0, 0, 0x82, 0, 0, 0]))     # the host's clearHalt on EP2 IN
+        d.retire_in()
+        st = d.read_back(first + 7, 3)
+        got, ok = read_all(d, 3 * 512)
+        fact(f"read: {what}: the next READ works", st == 0 and ok and got == data[7 * 512:10 * 512], f"{st} {len(got)}")
+    d.quiet()
+    d.begin(300, b"OPEN")
+    refused["a BEGIN open"] = d.read_back(first, 1)
+    fact("read: refused out of bounds (1) and while a BEGIN is open (4)", list(refused.values()) == [1, 1, 1, 4], str(refused))
+    del d
+    gc.collect()
+
+
 PARTS = {"mode": part_mode, "desc": part_desc, "send": part_send, "stereo": part_stereo, "bad1": lambda a, lay: part_bad(a, lay, 0),
-         "bad2": lambda a, lay: part_bad(a, lay, 1), "ends": part_ends}
+         "bad2": lambda a, lay: part_bad(a, lay, 1), "ends": part_ends, "reconnect": part_reconnect, "read": part_read}
 
 
 def main() -> int:

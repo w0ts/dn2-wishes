@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import html
+import importlib
 import json
 import pathlib
 import re
@@ -30,6 +31,7 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tools")]
 
 from dnfw.load import voices as V                       # noqa: E402
 
+P = importlib.import_module("dnfw.load.points")       # the points card and the safe rules (after the path is set)
 PAGE = ROOT / "site" / "glitches.md"
 APP = ROOT / "app" / "design" / "machine_voices.json"
 # place rows the page leaves out: FILTER 2 and the inserts have their own lines there (they stay in FIRMWARE's table)
@@ -121,7 +123,7 @@ def machine_lines(r: V.Row) -> tuple[int | None, list[tuple[str, int | None, str
             groups.setdefault((n, sw), []).append(what)
     n = r.published
     if groups:
-        if n is not None and n < V.FULL:
+        if n is not None and n < V.FULL and r.sound == "init":   # (a fewest-of-all count is its places' own)
             init = INIT.search(r.note)
             if not init:
                 raise SystemExit(f"gen_voices: {r.name} plays {n} with models under it: its note needs 'init model X'")
@@ -165,9 +167,7 @@ def machines_block() -> str:
 
 
 TABLE = ROOT / "src" / "dnfw" / "load" / "table.json"
-# FILTER 2 SEL's TYPEs as the page names them, in TYPE order (table.json f2[1:])
-F2_NAMES = ("MULTI-MODE", "LOWPASS 4", "EQUALIZER", "COMB -", "LEGACY LP/HP", "COMB +", "SVF", "LADR", "OTA", "DIOD",
-            "MS20")
+F2_NAMES = P.F2_NAMES                                  # FILTER 2 SEL's TYPEs as the page names them (dnfw.load.points)
 
 
 def voice_cycles() -> float:
@@ -277,6 +277,92 @@ def send_block() -> str:
     return "\n".join(out)
 
 
+# the points card and the safe rules (dnfw.load.points; docs/design/ui/ready-page.md) ----------------------------------
+
+def _pts(v: float) -> str:
+    """points as the card shows them: two decimals under 1, one from 1"""
+    return f"{v:.2f}" if v < 1 else f"{v:.1f}".removesuffix(".0")
+
+
+def _half(v: float) -> str:
+    """a rule's price in words: half, 1, 1.5 ..."""
+    return "half a point" if v == P.HALF else f"{v:g} {'point' if v == 1 else 'points'}"
+
+
+def _once(what: str) -> float:
+    return next(p.rule for p in P.extras() if p.what == what)
+
+
+def rules_block() -> str:
+    """the three safe rules, their numbers from the card's"""
+    P.check()
+    stars = P.star_counts()
+    eg = 8 if 8 in stars else stars[-1]
+    send = {n: _once(f"the send {P.SENDS[n]} {n}") for n in P.SENDS}
+    bus = max(p.rule for p in P.extras() if p.what.endswith("FX insert"))
+    f2 = _once("FILTER 2 ON on any track")
+    sends = _and([f"our {P.SENDS[n]} {n} {_half(v)}" for n, v in sorted(send.items(), key=lambda kv: -kv[1])])
+    return "\n".join([
+        "<ol>",
+        "<li><b>Nothing to count:</b> machines without a star, FILTER 2 OFF, no FX insert and no a/b/c swap of ours, "
+        "stock's send FX. Then every note plays, whatever you play.</li>",
+        f"<li><b>Count the points.</b> A voice is 1 point on a machine without a star (some cost less: the card below), "
+        f"16 / MAX on a starred machine (MAX {eg}: {_pts(P.voice_points(eg))} points). Each extra on a track adds "
+        f"{_half(P.HALF)} to every voice of that track: FILTER 2 ON, an ANALOG 2 filter, the FX insert of ours, each a/b/c "
+        f"slot swapped. Once for the project: FILTER 2 ON on any track {_half(f2)}, an FDN8 or XDLY FX insert "
+        f"{_half(bus)} each, {sends}.</li>",
+        "<li><b>Add up the 16 dearest voices</b> the project can play at once: each track up to its VOICES (DYN: up to "
+        "16), the dearest first, then the once-only points. 16 or less: it fits, whatever you play. Over: give the "
+        "dearest tracks fewer VOICES, or drop an extra. The system meter's READY page ([TEMPO] tapped twice, then RIGHT) "
+        "does this sum for you and names the changes that gain the most.</li>",
+        "</ol>"])
+
+
+def points_block() -> str:
+    """the points card: a voice's points, the extras with their sources, the worked examples"""
+    pt = P.point()
+    out = [f"<p>1 point is one voice's share of the DSP when 16 must fit ({pt:,.0f} DSP cycles a block). "
+           "<b>DN2</b>: measured on the DN2 (a machine that plays n voices costs at most 16 / n points); <b>model</b>: the "
+           "DSP model's price, which the VOICE BUDGET uses; where both exist, the higher one.</p>",
+           '<div class="wrapt"><table class="vt"><thead><tr><th>A voice</th><th>Points</th><th>From</th></tr></thead>'
+           "<tbody>",
+           f'<tr><td class="v16">a machine without a star</td><td class="n v16">1 at most</td><td>{P.DN2}</td></tr>']
+    out += [f'<tr><td class="{band(n)}">a starred machine, MAX {n}</td><td class="n {band(n)}">'
+            f"{_pts(P.voice_points(n))}</td><td>{P.DN2}</td></tr>" for n in reversed(P.star_counts())]
+    out += [f'<tr><td class="v16"><span class="ind">{html.escape(name)}</span></td><td class="n v16">{_pts(v)}</td>'
+            f"<td>{src}</td></tr>" for name, v, src in P.machine_rows()]
+    out += ["</tbody></table></div>",
+            '<div class="wrapt"><table class="vt"><thead><tr><th>Extra</th><th>Points</th><th>Counts as</th>'
+            "<th>From</th></tr></thead><tbody>"]
+    for p in P.extras():
+        pts = _pts(p.hi) if not p.dearest else f"{_pts(p.lo)} to {_pts(p.hi)} ({html.escape(p.dearest)})"
+        per = "each voice" if p.per == "voice" else "once"
+        out.append(f'<tr><td>{html.escape(p.what)}</td><td class="n f2" style="width:auto">{pts}, {per}</td>'
+                   f'<td class="n f2">{p.rule:g}</td><td>{html.escape(p.source)}</td></tr>')
+    out += ["</tbody></table></div>",
+            '<div class="wrapt"><table class="vt"><thead><tr><th>Example</th><th>The 16 dearest voices</th>'
+            "<th>READY page</th></tr></thead><tbody>"]
+    for e in P.examples():
+        parts, left = [], P.TOTAL
+        for tr in sorted(e.tracks, key=lambda x: -x.voice):
+            n = min(tr.voices, left)
+            if n:
+                parts.append(f"{n} x {_pts(tr.voice)} ({html.escape(tr.name)})")
+            left -= n
+        if e.once_what:
+            parts.append(f"{_pts(e.once)} ({html.escape(e.once_what)})")
+        w, k = P.worst(list(e.tracks), e.once), P.left_out(list(e.tracks), e.once)
+        verdict = f"READY {P.shown(w)} / 16" if not k else f"OVER {P.shown(w)} / 16: up to {k} voices left out"
+        c = "v16" if not k else "v0"
+        out.append(f"<tr><td>{html.escape(e.what)}</td><td>{' + '.join(parts)}</td>"
+                   f'<td class="{c}">{verdict}</td></tr>')
+    out += ["</tbody></table></div>",
+            "<p>Each count is the fewest voices the DN2 played at any sound measured: the machine's first sound, the "
+            "bench kit's, the worst-settings kits'. The worst settings of every machine are still being searched, so a "
+            "few counts may drop in a later update.</p>"]
+    return "\n".join(out)
+
+
 def put_block(text: str, name: str, body: str) -> str:
     a, b = f"<!-- voices:{name} -->", f"<!-- /voices:{name} -->"
     pat = re.compile(re.escape(a) + r"\n(?:.*?\n)?" + re.escape(b), re.S)
@@ -285,7 +371,8 @@ def put_block(text: str, name: str, body: str) -> str:
     return pat.sub(lambda _m: f"{a}\n{body}\n{b}", text, count=1)
 
 
-BLOCKS = {"machines": machines_block, "filter2": filter2_block, "inserts": inserts_block, "send": send_block}
+BLOCKS = {"rules": rules_block, "points": points_block, "machines": machines_block, "filter2": filter2_block,
+          "inserts": inserts_block, "send": send_block}
 
 
 def page(text: str) -> str:

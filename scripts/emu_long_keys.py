@@ -35,6 +35,8 @@ On the build and its own snapshot, from a SYN page, and stock 1.12 on its own sn
  8. negative control, stock 1.12: [TEMPO] and [PRESET] held 1.3 s: no meter, no browser (the screen unchanged while
     held), their release the TEMPO screen and the PRESET menu, pixel for pixel ours; [TEMPO] tapped twice: the screen
     before, no meter (ours draws the meter there);
+ 9. (2.2.0) every UI pass held 20 ticks (a full CPU): a person's double tap turns the meter on and it is drawn; the
+    control: its items were handed over more than 48 ticks apart, so the ticks alone (2.1.0) would not have counted it;
  and no fault. Exit 0 and "LONG KEYS OK" when every fact holds (WORK/longkeys.json, PNGs).
 """
 
@@ -59,6 +61,7 @@ KIT_PTR, UI_TRACK = 0x800052A0, 0x42432A6C
 HOLD, HALF, SETTLE = 160, 60, 1000      # panel ticks (121 a second)
 FUNC_SETTLE = 100                       # ticks after FUNC's release: stock's title message has stopped sliding
 BOX_HOLD = 760                          # past ovw.c's BOX_TICKS (726, 6 s)
+DTAP_TICKS_OURS = 48                    # ovw.c DTAP_TICKS
 DTAP_GAP, SLOW_GAP = 10, 70             # ticks from the first release (an 8-tick press) to the second press: ours counts a
                                         # double within 48 ticks (0.4 s) of the first release (ovw.c DTAP_TICKS); stock's
                                         # own 0x04 mark needs the second press within about 30 ticks of the first PRESS
@@ -407,6 +410,83 @@ def human_taps(r) -> None:
              and D_(off, pre) == 0, f"on {on}, after {r.long('mtr_on')} {D_(off, pre)} px")
 
 
+STARVE_SPIN = 0x47FFFF00                 # (starved_taps) bra.s * (0x60FE) at the top of the DDR, the check's own
+STARVE_TICKS = 20                        # each UI pass held 20 ticks (165 ms): the UI task with a full CPU's leftovers
+
+
+class Starve:
+    """every UI pass (ovw_poll's entry) held STARVE_TICKS panel ticks in a spin, while the panel's key task goes on
+    queueing the items; the key items ovw_key is handed, with the tick each is handed over at"""
+
+    def __init__(self, r, lay):
+        from unicorn import UC_HOOK_CODE
+        self.r, self.entry, self.on, self.until, self.through, self.items = r, lay["ovw_poll"], False, -1, False, []
+        r.m.write(STARVE_SPIN, bytes([0x60, 0xFE]))
+        r.m.uc.hook_add(UC_HOOK_CODE, self.at_entry, begin=self.entry, end=self.entry)
+        r.m.uc.hook_add(UC_HOOK_CODE, self.at_spin, begin=STARVE_SPIN, end=STARVE_SPIN)
+        r.m.uc.hook_add(UC_HOOK_CODE, self.at_key, begin=lay["ovw_key"], end=lay["ovw_key"])
+        r.m.flush()
+
+    def tick(self, uc) -> int:
+        return int.from_bytes(uc.mem_read(0x466768B0, 4), "big")
+
+    def at_entry(self, uc, ad, sz, us):
+        from unicorn.m68k_const import UC_M68K_REG_PC
+        if not self.on:
+            return
+        if self.through:                 # (the pass the spin let go runs whole)
+            self.through = False
+            return
+        self.until = self.tick(uc) + STARVE_TICKS
+        uc.reg_write(UC_M68K_REG_PC, STARVE_SPIN)
+
+    def at_spin(self, uc, ad, sz, us):
+        from unicorn.m68k_const import UC_M68K_REG_PC
+        if not self.on or self.tick(uc) >= self.until:
+            self.through = True
+            uc.reg_write(UC_M68K_REG_PC, self.entry)
+
+    def at_key(self, uc, ad, sz, us):
+        from unicorn.m68k_const import UC_M68K_REG_A7
+        it = int.from_bytes(uc.mem_read(uc.reg_read(UC_M68K_REG_A7) + 4, 4), "big")
+        b = bytes(uc.mem_read(it, 12))
+        if b[0] == 0 and int.from_bytes(b[4:8], "big") == 9:
+            self.items.append((self.tick(uc), b[11]))
+
+
+def starved_taps(a, work, lay) -> None:
+    """2.2.0 (2.1.0's known issue "the system meter is not drawn at 100 % CPU"; the User, 2026-12-20: "double tap on tempo
+    button does not bring the load monitor anymore. but long press does", the CPU at 100 %): with every UI pass held
+    STARVE_TICKS, a person's double tap (12-tick presses 25 ticks apart) turns the meter on and draws it; the control in the
+    same run: the items were handed over further apart than DTAP_TICKS (the ticks alone, 2.1.0's rule, would not have
+    counted it), and the panel byte's edges counted it (ovw_dtap_late)"""
+    r = rig(a.build, a.snapshot, work / "starved", lay)
+    r.m.write(lay["mtr_start_done"], (1).to_bytes(4, "big"))
+    s = Starve(r, lay)
+    to_syn(r)
+    pre = r.shot("s_pre")
+    t0, b0 = r.long("mtr_toggles"), r.long("ovw_dtap_late")
+    s.on = True
+    press, gap = HUMAN[0]
+    dtap_at(r, press, gap)
+    r.p.run_ticks(400)
+    on_loaded = (r.long("mtr_on"), r.long("mtr_big"), r.long("mtr_toggles") - t0)
+    s.on = False
+    r.ticks(SETTLE)
+    shot = r.shot("s_on")
+    rel = [t for t, f in s.items if f & 0x10]
+    prs = [t for t, f in s.items if f & 0x01 and not f & 0x10]
+    handed = (prs[1] - rel[0]) & 0xFFF if len(rel) >= 1 and len(prs) >= 2 else -1
+    fact(f"each UI pass held {STARVE_TICKS} ticks (a full CPU): a person's double tap ({press} + {gap} ticks) turns the "
+         "meter on while starved, and it is drawn", on_loaded == (1, 1, 1) and r.long("mtr_big") == 1
+         and MO.diff(shot, pre) > 300 and title(shot) == title(pre), f"on {on_loaded}, {MO.diff(shot, pre)} px")
+    fact(f"... the control: its first release and second press were handed over more than {DTAP_TICKS_OURS} ticks "
+         "apart (the ticks alone would not count it), the panel byte's edges did (ovw_dtap_late)",
+         handed > DTAP_TICKS_OURS and r.long("ovw_dtap_late") == b0 + 1,
+         f"handed {handed} ticks apart, by the edges {r.long('ovw_dtap_late') - b0}, items {s.items}")
+    r.m = r.p = None
+
+
 def D_(a, b):
     return MO.diff(a, b)
 
@@ -517,7 +597,8 @@ def main() -> int:
     need = [k for k in ("ovw_tempo_opens", "ovw_preset_opens", "mtr_big", "mtr_big_shows", "mtr_start_done",
                         "mtr_on", "mtr_box", "mtr_toggles", "mtr_page_offs", "ubx_draws",
                         "mtr_hold", "mtr_no_offs", "mtr_dropped", "ovw_tempo_holds", "mtr_nums", "ovw_tempo_pages",
-                        "smp_fb_open", "smp_fb_browse", "smp_fb_store", "smp_fb_nactions", "smp_fb_action")
+                        "smp_fb_open", "smp_fb_browse", "smp_fb_store", "smp_fb_nactions", "smp_fb_action",
+                        "ovw_poll", "ovw_key", "ovw_dtap_late")
             if k not in lay]
     if need:
         print(f"LONG KEYS FAILED: not in the layout: {need}")
@@ -529,6 +610,11 @@ def main() -> int:
     except Exception as e:  # a guest fault or a harness error: the step fails with it
         fact(f"ours ran to the end ({type(e).__name__}: {e})", False)
         o = None
+    gc.collect()
+    try:
+        starved_taps(a, work, lay)
+    except Exception as e:  # a guest fault or a harness error: the step fails with it
+        fact(f"the starved double tap ran to the end ({type(e).__name__}: {e})", False)
     gc.collect()
     if o:
         stock(a, work, o)

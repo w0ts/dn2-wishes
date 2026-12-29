@@ -110,7 +110,11 @@ def layout(sec3: bytes) -> dict[str, int]:
     edit = next(e for e in spec["edits"] if e["va"] == SITE)
     if struct.unpack(">I", bytes.fromhex(edit["new"])[2:6])[0] != entry:
         raise SystemExit("FAIL: the build's hook is not this tree's")
-    load, code = spec["c_chunk"]["load"], bytes.fromhex(spec["c_chunk"]["code"])
+    # (2026-12-28, layer A) the half of the C link rc_batch was linked in: the resident c_chunk or the cold half
+    halves = [(c["load"], bytes.fromhex(c["code"])) for c in (spec.get(k) for k in ("c_chunk", "c_cold_chunk")) if c]
+    load, code = next(((lo, b) for lo, b in halves if lo <= entry < lo + len(b)), (None, b""))
+    if load is None:
+        raise SystemExit(f"FAIL: rc_batch {entry:#x} is in neither half of the C link")
     o = entry - load
     at = code.index(bytes.fromhex("52b9"), o)                   # addq.l #1, rc_batched
     mask = code.index(bytes.fromhex("48787801"), o)             # pea 0x7801

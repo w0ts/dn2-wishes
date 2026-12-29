@@ -14,7 +14,7 @@
  */
 typedef unsigned int u32;
 
-#define D __attribute__((section(".data")))
+#define D
 
 #define BANK_SEL   (*(volatile int *)0x4028C654u)          /* stock's bank filter: -1 ALL, 0..7 A..H */
 #define BANKS      8

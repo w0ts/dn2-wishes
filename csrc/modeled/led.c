@@ -25,7 +25,7 @@
 typedef unsigned int u32;
 typedef unsigned char u8;
 
-#define D __attribute__((section(".data")))
+#define D
 
 #define LED_MGR     ((u32 (*)(void))0x4018AD9Cu)
 #define LED_SET     ((void (*)(u32, u32, u32, u32))0x4002C318u)

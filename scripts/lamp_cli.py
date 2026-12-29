@@ -27,11 +27,12 @@ from pathlib import Path
 
 HEADER = [0xF0, 0x00, 0x20, 0x3C, 0x7D, 0x01]
 STATUS, BEGIN, WRITE, END, DELETE = 84, 18, 19, 20, 22
-FMT_LAMP, MAGIC, HDR, FILE_MAX = 0x4C, 0x504D4C57, 64, 0x20000  # lamps.c LAMP_FILE_MAX
+FMT_LAMP, MAGIC, HDR, FILE_MAX = 0x4C, 0x504D4C57, 64, 0x200000  # lamps.c LAMP_BIG_MAX (2.2: a big lamp; 128 KiB before)
 FORMAT_KEYED, FORMAT_ABI = 1, 2                 # dnfw.waverider.lamp FORMAT / FORMAT_ABI: a lamp header's +4
 STATE = ["accepted", "accepted, some genies refused", "the +Drive refused the read", "not a lamp file",
          "a CRC failed", "built for another base", "too large", "a lib it needs is missing", "not read",
-         "a lamp with this id is in already", "needs another lamp ABI", "for another Wishes version"]  # lamp.py LS_*
+         "a lamp with this id is in already", "needs another lamp ABI", "for another Wishes version",
+         "its ColdFire part refused"]  # lamp.py LS_*
 WHY = ["", "its entry is damaged", "its unit record", "a relocation", "another lamp has this machine", "no room", "its description",
        "its description's type is taken", "all 32 places for wide machines are taken"]   # lamps.c W_*
 REPLY = ["ok", "refused", "unknown command", "the +Drive refused the write"]

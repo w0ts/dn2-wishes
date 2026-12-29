@@ -551,7 +551,7 @@ def main() -> int:
     image = (pathlib.Path(a.build) / "section_3_MAIN_OS.bin").read_bytes()
     machine.apply(differences(stock, image))
     from dnfw.mods import platform
-    for va, blob in platform.runtime(image):
+    for va, blob in platform.emu_runtime(image):
         machine.write(va, blob)
     from emulib import attkit
     attkit.store_kit(machine)  # (2026-11-21) a converted kit stored back: converted once

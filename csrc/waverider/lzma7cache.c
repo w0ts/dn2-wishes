@@ -34,7 +34,7 @@
 #endif
 
 /* v0.69.2: DM_DSP_NEW (0x5FF200) once dmove.c has moved it, DM_DSP_OLD (0x6E8000) before (csrc/include/dmove.h) */
-static uint32_t c_hdr __attribute__((section(".data"))) = 0;                        /* (dn7c_load's place() sets it) */
+static uint32_t c_hdr = 0;                        /* (dn7c_load's place() sets it) */
 #define C_HDR c_hdr
 #define C_DATA (C_HDR + 1u)
 #define C_ROOM 0xFFFFFu                              /* the uploader's buffer after its 0x03 (DN7_MAX) */
@@ -54,15 +54,15 @@ void mt_prog_dsp(uint32_t done, uint32_t total);   /* 2026-11-26: Multitone's ba
  * 0 not tried (the +Drive not up, or a stock section 7), 1 loaded, 2 none valid (dn7c_why: 1 header
  * magic or version, 2 id, 3 length or CRC field, 4 header check, 5 the program's CRC), 3 written,
  * 4 a write failed, 5 a read failed */
-volatile uint32_t dn7c_state __attribute__((section(".data"))) = 0;
-volatile uint32_t dn7c_why __attribute__((section(".data"))) = 0;
+volatile uint32_t dn7c_state = 0;
+volatile uint32_t dn7c_why = 0;
 /* v0.69.2: the +Drive's DMA lands here, outside the C chunk (emulib/ramguard.py: no DMA into a chunk the build
  * places): the unused tail of pools.c's bank list staging (BL_W ends at +0x3A000 of BANK_RAM + 0x80000, BL_H is at
  * +0x40000), one 512-byte slot each: SAFE MODE's record +0x3F000, the DSP copy's header +0x3F200, the inserts +0x3F400 */
 #ifdef BANK_RAM
 #define hdr ((uint8_t *)(BANK_RAM + 0x80000u + 0x3F200u))
 #else
-static uint8_t hdr[512] __attribute__((section(".data"), aligned(16)));   /* (the host test) */
+static uint8_t hdr[512] __attribute__((aligned(16)));   /* (the host test) */
 #endif
 
 static int drive_ok(void)
@@ -74,7 +74,7 @@ static int drive_ok(void)
  * dn7c_load before the decode (BUF, the uploader's buffer, is free then): the old copy (when its header is one)
  * copied sector for sector through BUF, its header last, the bit set (the other bits kept), then DM_DSP_NEW. Any
  * read or write that fails: the old place, as before. The old sectors are only read. */
-volatile uint32_t dn7c_moved __attribute__((section(".data"))) = 0;   /* 1 found moved, 2 moved now (a copy), 3 moved */
+volatile uint32_t dn7c_moved = 0;   /* 1 found moved, 2 moved now (a copy), 3 moved */
 static uint32_t get32(const uint8_t *p);
 #define C_HALF 1024u                                 /* sectors through BUF at once (C_ROOM holds 2,047) */
 static void place(uint8_t *buf)

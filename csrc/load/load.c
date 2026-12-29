@@ -128,54 +128,54 @@ static u32 f2_slot(int t)
     return load_f2[m < sizeof load_f2 / sizeof load_f2[0] ? m : 0u];
 }
 
-u16 load_voice[16] __attribute__((section(".data"))) = {0};   /* a voice of track t (one of ours), cycles; 0 stock, MIDI */
-u16 load_extra[16] __attribute__((section(".data"))) = {0};   /* what a note of track t's block costs over its voice
+u16 load_voice[16] = {0};   /* a voice of track t (one of ours), cycles; 0 stock, MIDI */
+u16 load_extra[16] = {0};   /* what a note of track t's block costs over its voice
                                                                * (a sample machine's retrigger, load_type_extra; 2026-12-07) */
-u16 load_stock[16] __attribute__((section(".data"))) = {0};   /* a slot of track t (a stock machine's), cycles, always */
-u32 load_fx __attribute__((section(".data"))) = 0;            /* the send FX and the bus inserts */
-u32 load_busins __attribute__((section(".data"))) = 0;        /* the bus inserts alone (they run after the rooms' pass) */
-u16 load_meas[16] __attribute__((section(".data"))) = {0};    /* track t's voices as the DSP measured them, cycles, the
+u16 load_stock[16] = {0};   /* a slot of track t (a stock machine's), cycles, always */
+u32 load_fx = 0;            /* the send FX and the bus inserts */
+u32 load_busins = 0;        /* the bus inserts alone (they run after the rooms' pass) */
+u16 load_meas[16] = {0};    /* track t's voices as the DSP measured them, cycles, the
                                                                * largest lately (eased by 1/64 a UI loop) */
-u32 load_pend __attribute__((section(".data"))) = 0;          /* cycles the notes took since the rooms' packet */
-u32 load_pend_at __attribute__((section(".data"))) = 0;       /* ... that packet (smp_room_at) */
-u32 load_tails __attribute__((section(".data"))) = 0;         /* steals made of released voices still sounding */
-u32 load_by_room __attribute__((section(".data"))) = 0;       /* note-ons judged by the DSP's room (not LOAD_AVAIL) */
-int load_last_free __attribute__((section(".data"))) = 0;     /* the last note's room (cycles; LOAD_AVAIL's if none) */
-int load_last_vfree __attribute__((section(".data"))) = 0;    /* ... and the voices' own room (2026-11-25) */
-u8 load_off __attribute__((section(".data"))) = 0;            /* the setting: 1 off */
+u32 load_pend = 0;          /* cycles the notes took since the rooms' packet */
+u32 load_pend_at = 0;       /* ... that packet (smp_room_at) */
+u32 load_tails = 0;         /* steals made of released voices still sounding */
+u32 load_by_room = 0;       /* note-ons judged by the DSP's room (not LOAD_AVAIL) */
+int load_last_free = 0;     /* the last note's room (cycles; LOAD_AVAIL's if none) */
+int load_last_vfree = 0;    /* ... and the voices' own room (2026-11-25) */
+u8 load_off = 0;            /* the setting: 1 off */
 /* the checks read these */
-u32 load_checks __attribute__((section(".data"))) = 0;        /* note-ons on our tracks looked at */
-u32 load_over __attribute__((section(".data"))) = 0;          /* ... that did not fit: made to steal */
-u32 load_keyups __attribute__((section(".data"))) = 0;        /* further voices released for a heavy note */
-u32 load_last_sum __attribute__((section(".data"))) = 0;      /* the last note's slots' cost before it, and its need */
-u32 load_last_need __attribute__((section(".data"))) = 0;
-u32 load_sp_min __attribute__((section(".data"))) = 0xFFFFFFFFu;   /* the lowest stack pointer seen in the interrupt */
-u32 load_ret __attribute__((section(".data"))) = 0;           /* hooks.S: the call site's return address */
-static u32 hid_pool __attribute__((section(".data"))) = 0;    /* the free slots hidden for this call (0: none) */
-static u32 hid_mask __attribute__((section(".data"))) = 0;
-static int hid_t __attribute__((section(".data"))) = -1;
-static u32 need_now __attribute__((section(".data"))) = 0;
-static u32 pend_now __attribute__((section(".data"))) = 0;    /* ... and what it takes of the rooms till the next packet */
-static u32 extra_got __attribute__((section(".data"))) = 0;   /* track_cost: the track's note-block extra */
-static u32 one_now __attribute__((section(".data"))) = 0;
-static u32 floor_now __attribute__((section(".data"))) = 0;
-static u32 sum_now __attribute__((section(".data"))) = 0;
+u32 load_checks = 0;        /* note-ons on our tracks looked at */
+u32 load_over = 0;          /* ... that did not fit: made to steal */
+u32 load_keyups = 0;        /* further voices released for a heavy note */
+u32 load_last_sum = 0;      /* the last note's slots' cost before it, and its need */
+u32 load_last_need = 0;
+u32 load_sp_min = 0xFFFFFFFFu;   /* the lowest stack pointer seen in the interrupt */
+u32 load_ret = 0;           /* hooks.S: the call site's return address */
+static u32 hid_pool = 0;    /* the free slots hidden for this call (0: none) */
+static u32 hid_mask = 0;
+static int hid_t = -1;
+static u32 need_now = 0;
+static u32 pend_now = 0;    /* ... and what it takes of the rooms till the next packet */
+static u32 extra_got = 0;   /* track_cost: the track's note-block extra */
+static u32 one_now = 0;
+static u32 floor_now = 0;
+static u32 sum_now = 0;
 /* 2026-12-26 (mddrop, the User's option 2): the note was made to steal a release tail (keep == tails). Its slot's tail
  * gives way to the note, about cost for cost; a held voice released for it would free nothing, as the DSP renders a
  * released voice through its release (measured on the DN2: TRX-CY's tails at ~17,100 cycles each for ~1.5 s after the
  * note-off). So load_post releases nothing more for such a note (the guard stays the safety net). Before, at 16 notes
  * struck again while their tails still sounded, each note released the oldest held one: 1 voice held of 16 */
-static u8 tail_now __attribute__((section(".data"))) = 0;
-static u16 cost_was[16] __attribute__((section(".data"))) = {0};
-static u16 voice_was[16] __attribute__((section(".data"))) = {0};
+static u8 tail_now = 0;
+static u16 cost_was[16] = {0};
+static u16 voice_was[16] = {0};
 /* 2026-11-22 (the system meter's CUT, csrc/meter/skips.c): stock's own steals. Before each note-on's allocation, the
  * slots sounding (held, latched by DRONE HOLD / HOLD, or one of our machines' release tails the DSP still reports) that
  * another track owns, and their start stamps; after it, those whose stamp changed were taken by the note: a steal.
  * Counted only when VOICE BUDGET did not make it (load_over counts those). A track taking back its own voice (a mono
  * retrigger, or a track over its VOICES) is not counted, nor a stock machine's release tail taken (not known here). */
-u32 load_stock_steals __attribute__((section(".data"))) = 0;
-static u32 stl_cand __attribute__((section(".data"))) = 0;
-static u32 stl_at[16] __attribute__((section(".data"))) = {0};
+u32 load_stock_steals = 0;
+static u32 stl_cand = 0;
+static u32 stl_at[16] = {0};
 
 static void stl_pre(const u32 *a)
 {
@@ -364,6 +364,47 @@ int load_ovs(int t)
     u32 c = load_ovs_own[ty] ? load_ovs_own[ty] + voice_extras(t) : load_voice[t];
     u32 room = LOAD_AVAIL > load_fx ? LOAD_AVAIL - load_fx : 0u;
     return c && (u32)LOAD_VOICES * c > room ? 2 : 0;
+}
+
+/* the READY page (csrc/meter/ready.c, 2026-12-27): track T's voice in the model's parts, cycles, as load_poll last
+ * priced it: P[0] its machine (a RIFT voice: its init price, as load_ovs), P[1] the FLTR page's filter, P[2] INSERT 1
+ * (a voice insert), P[3] the a/b/c swaps, P[4] FILTER 2, P[5] its type (SOUND +0xDE). -> 0 no voice (MIDI, none), 1 a
+ * machine priced by its type (stock's, the sample machines), 2 one of ours (a wide machine: no model price, P[0] 0) */
+int load_parts(int t, u32 *p)
+{
+    volatile u8 *s = SOUND(t);
+    int ty = (signed char)s[0xDE], f = s[0xDF];
+    p[5] = (u32)ty;
+    p[1] = f >= 0 && f < 16 ? load_filter[f] : 0u;
+    p[2] = p[3] = 0;
+    for (int j = 0; j < 4; j++) {               /* as voice_extras */
+        int y = j ? fxs_pick[t][j - 1] : ins_sel[t][0];
+        if (y < LOAD_INS_N && !(LOAD_BUS_MASK & (1u << y)))
+            p[j ? 3 : 2] += load_ins[y];
+    }
+    p[4] = f2_slot(t);
+    u32 x = p[1] + p[2] + p[3] + p[4], c = load_stock[t] ? load_stock[t] : load_voice[t];
+    if (!c && ty >= 5 && ty < LOAD_OVS_TYPES && load_ovs_own[ty])
+        c = load_ovs_own[ty] + x;
+    p[0] = c > x ? c - x : 0u;
+    if (ty < 0 || ty == 4 || (!c && ty < LOAD_OVS_TYPES)) {
+        p[0] = p[1] = p[2] = p[3] = p[4] = 0;
+        return 0;
+    }
+    return ty <= 3 || (ty != 5 && ty < LOAD_OVS_TYPES && mnm_index(ty - 4) < 0) ? 1 : 2;
+}
+
+/* (2.2.0, the DN2's prices: csrc/meter/ready.c dn2_parts) track T's items as load_parts reads them: IT[0] its type
+ * (SOUND +0xDE), IT[1] the FLTR page's filter (+0xDF), IT[2] INSERT 1, IT[3..5] the a/b/c swaps, IT[6] FILTER 2's TYPE */
+void load_items(int t, u8 *it)
+{
+    volatile u8 *s = SOUND(t);
+    it[0] = s[0xDE];
+    it[1] = s[0xDF];
+    it[2] = ins_sel[t][0];
+    for (int j = 0; j < 3; j++)
+        it[3 + j] = fxs_pick[t][j];
+    it[6] = f2_type[t];
 }
 
 /* how many voices of a variant costing C fit with the kit's stock slots and sends (the lists' tag, informational) */
@@ -669,7 +710,7 @@ struct fn { u32 store, pad, mgr, inv; };
 extern void set_flag_put(u32 bit, int on);      /* jump.c */
 extern char load_label[], load_box[];           /* hooks.S */
 
-u32 load_rows __attribute__((section(".data"))) = 0;
+u32 load_rows = 0;
 
 int load_on(void)
 {
@@ -729,7 +770,7 @@ void load_row(u32 view)
 /* -- the lists' tag: how many voices of a choice fit (informational) --------------------------------------------- */
 
 #define UI_TRACK_NOW (*(volatile u8 *)0x42432A6Cu)   /* the active track (page.c UI_TRACK) */
-static char tagbuf[12] __attribute__((section(".data")));
+static char tagbuf[12];
 
 static const char *fits(u32 c)
 {

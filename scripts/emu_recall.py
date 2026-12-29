@@ -479,7 +479,7 @@ def plugin_test_case(m, uc, guest_call, syms, proj, image, img, scratch, facts, 
 
     # every write of our code (by its program counter), while WATCH is on
     text = W.SPEC["c_text_symbols"]
-    starts = sorted({*text.values(), W.SPEC["layout"]["c_text_end"]})
+    starts = sorted({*text.values(), *(hi for _lo, hi in W.c_code_ranges())})   # (cfcold) each half's end
     ours = sorted((text[n], starts[bisect.bisect(starts, text[n])]) for n in text if n.startswith("rcl_"))
     lows, writes, entry = [a for a, _ in ours], [], []
     for name in ("rcl_get", "rcl_set"):

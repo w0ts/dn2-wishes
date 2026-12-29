@@ -49,6 +49,7 @@ KINDS = (
     Kind("gtab.xdly", JUMP, "XDLY's genie table"),
     Kind("walk", JUMP, "the RIFT walk's genie table: index = the type - 36, then the wide slots"),
     Kind("smp", JUMP, "(1.1) smp.asm's sample voice site (index 0): the sample engines' unit, dnfw.sampler.dt2lamp"),
+    Kind("gtab.cmp3", JUMP, "(1.2, Wishes 2.2.0) CMP3's genie table: the master compressor's slot (dnfw.cmp3, cmp3.asm)"),
 )
 NAMES = tuple(k.name for k in KINDS)
 
@@ -79,6 +80,8 @@ def table() -> list[tuple[int, int]]:
     sw, n = LD.rift_gtab_sw() if LD.RIFT_UNITS else (0, 0)
     out.append((LD.l2_dm(sw) if n else 0, n))
     out.append((LD.l2_dm(LD.dt2_site_sw()), 1) if LD.DT2_UNITS and LD.dt2_built() else (0, 0))
+    sw, n = LD.gtab_sw("cmp3") if LD.CMP3_UNITS else (0, 0)          # (1.2, 2.2.0) last: the kinds are appended
+    out.append((LD.l2_dm(sw) if n else 0, n))
     assert len(out) == len(KINDS)
     return out
 
@@ -101,7 +104,7 @@ def index_names() -> dict[str, dict[int, str]]:
     out: dict[str, dict[int, str]] = {}
     for st in ("render", "trig", "host", "init"):
         out[f"perc.{st}"] = {i: M.NAME for i, M in enumerate(V.ALL)}
-    for host in ("inserts", "inspost", "a2f", "f2", "fdn8", "xdly"):
+    for host in ("inserts", "inspost", "a2f", "f2", "fdn8", "xdly", *(("cmp3",) if LD.CMP3_UNITS else ())):
         out[f"gtab.{host}"] = {i: f"{g}.{s}" for i, (g, s) in enumerate(LD.gtab_order(host))}
     return out
 

@@ -88,7 +88,7 @@ def test_the_item_uses_stocks_own_pieces():
 
 def test_the_setting_lives_in_the_settings_sector_and_a_factory_reset_turns_it_off():
     assert "#define SET_REMOTE_OFF 2u" in JUMP_C                # DN2S flags bit 1 set = OFF: no sector reads ON
-    assert "u8 set_remote __attribute__((section(\".data\"))) = 1;" in JUMP_C
+    assert "u8 set_remote = 1;" in JUMP_C
     assert "#define BOOT_FLAGS (*(volatile u32 *)0x40287A60u)" in JUMP_C
     assert "#define BOOT_FACTORY_RESET 2u" in JUMP_C
     # written with DIRECT JUMP's bit and the other settings' (LIVE SELECT's bit 2, csrc/msel/live.c) beside it

@@ -47,6 +47,8 @@ const unsigned char *msel_fx_icon(int type) { (void)type; return 0; }
 int isel_up(void) { return 0; }
 void isel_draw(void *c) { (void)c; }
 const char *mu_fxp(int page, int place, int k) { return 0; }
+/* (2.2.0) csrc/cmp3/cmp3.c: CMP3's module, absent here (every op "not handled", as cf_stub) */
+int cmp3_hook(u32 op, u32 a, u32 b) { (void)op; (void)a; (void)b; return 0; }
 extern u8 fxp_v[2][8];
 extern void fxp_set_record(const u8 *f);
 extern void fxp_defaults(void);
@@ -228,6 +230,9 @@ class ColdFire:
         self.uc.ctl_set_cpu_model(UC_CPU_M68K_CFV4E)
         self.uc.mem_map(0x40000000, 0x08000000)                     # the DDR, zeroed
         self.uc.mem_write(load, image if image is not None else bytes.fromhex(spec["c_chunk"]["code"]))
+        if "c_cold_chunk" in spec:                   # (2026-12-27, cfcold) the cold half: its own chunk
+            self.uc.mem_write(spec["c_cold_chunk"]["load"], bytes.fromhex(spec["c_cold_chunk"]["code"]))
+            self.uc.hook_add(UC_HOOK_CODE, self._fline, begin=lay["c_cold_load"], end=lay["c_cold_text_end"] - 1)
         self.uc.mem_write(self.RET, bytes.fromhex("4e71"))          # nop: the return address, never run
         self.fault = None
         self.uc.hook_add(UC_HOOK_CODE, self._fline, begin=load, end=lay["c_text_end"] - 1)
@@ -341,6 +346,8 @@ const unsigned char *msel_fx_icon(int type) { (void)type; return 0; }
 int isel_up(void) { return 0; }
 void isel_draw(void *c) { (void)c; }
 const char *mu_fxp(int page, int place, int k) { return 0; }
+/* (2.2.0) csrc/cmp3/cmp3.c: CMP3's module, absent here (every op "not handled", as cf_stub) */
+int cmp3_hook(u32 op, u32 a, u32 b) { (void)op; (void)a; (void)b; return 0; }
 int func_down = 0;
 /* the kit wishes record, faked (csrc/wishes): two kits, a field per kit, -1 when it has none */
 volatile u32 wish_edits = 0;
@@ -522,7 +529,7 @@ def test_the_mirror_page_is_not_written_and_nothing_goes_at_power_on():
     body = src[src.index("void smp_tdm(u32 h)"):]
     body = body[:body.index("smp_tdm_sent++;")]
     assert "DIR + FXP_OFFSET" not in body                       # the mirror is the checksummed image
-    assert "fxp_seen_gen __attribute__((section(\".data\"))) = 0;" in body    # no send at power-on
+    assert "fxp_seen_gen = 0;" in body                         # no send at power-on (zero at load: BSS)
     assert "fxp_active()" in body
 
 
@@ -557,6 +564,8 @@ const unsigned char *msel_fx_icon(int type) { (void)type; return 0; }
 int isel_up(void) { return 0; }
 void isel_draw(void *c) { (void)c; }
 const char *mu_fxp(int page, int place, int k) { return 0; }
+/* (2.2.0) csrc/cmp3/cmp3.c: CMP3's module, absent here (every op "not handled", as cf_stub) */
+int cmp3_hook(u32 op, u32 a, u32 b) { (void)op; (void)a; (void)b; return 0; }
 extern void fxp_defaults(void);
 extern void fxp_set_record(const u8 *f);
 extern int fxp_active(void);

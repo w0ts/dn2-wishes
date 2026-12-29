@@ -1,0 +1,328 @@
+diff --git a/selas/src/asmparse.rs b/selas/src/asmparse.rs
+index 2f41e9744..ac24d427a 100644
+--- a/selas/src/asmparse.rs
++++ b/selas/src/asmparse.rs
+@@ -1474,6 +1474,23 @@ fn parse_conditional_mem(text: &str, cond: u8, line: u32) -> Result<Instruction>
+             compute,
+             post_modify,
+         }),
++        Instruction::UregDagMoveShort {
++            write,
++            ureg,
++            i_reg,
++            m_reg,
++            post_modify,
++            sign_extend,
++            ..
++        } => Ok(Instruction::UregDagMoveShort {
++            write,
++            ureg,
++            i_reg,
++            m_reg,
++            cond,
++            post_modify,
++            sign_extend,
++        }),
+         other => Ok(other),
+     }
+ }
+@@ -2046,6 +2063,9 @@ fn parse_mem_access(text: &str, line: u32) -> Result<(Instruction, Option<String
+     // Extract memory width modifier before stripping
+     let (text, width_mod) = extract_width_modifier(text);
+     let is_lw = width_mod == Some("(LW)");
++    if matches!(width_mod, Some("(SW)") | Some("(SWSE)")) {
++        return parse_short_access(text, width_mod == Some("(SWSE)"), line).map(|i| (i, None));
++    }
+ 
+     // Check for dual DM+PM move without compute
+     if let Some(dual) = try_parse_dual_move("", text, line)? {
+@@ -2128,6 +2148,51 @@ fn parse_mem_access(text: &str, line: u32) -> Result<(Instruction, Option<String
+     }
+ }
+ 
++/// `ureg = DM(Ii, Mm) (SW|SWSE)` / `DM(Ii, Mm) = ureg (SW)` (either operand order): the SHARC+ Type 3b
++/// short-word access. The width used to be dropped silently (a normal 32-bit word access was assembled);
++/// any other form with these widths is refused rather than assembled without its width.
++fn parse_short_access(text: &str, sign_extend: bool, line: u32) -> Result<Instruction> {
++    let refuse = |why: &str| Error::Parse {
++        line,
++        msg: format!("{text}: (SW)/(SWSE) {why}; only `ureg = DM(Ii, Mm)` / `DM(Ii, Mm) = ureg` of DAG1 (Type 3b)"),
++    };
++    let eq_pos = find_eq_outside_parens(text).ok_or_else(|| refuse("needs an '='"))?;
++    let (lhs, rhs) = (text[..eq_pos].trim(), text[eq_pos + 1..].trim());
++    let write = has_mem_prefix(lhs);
++    let (mem, reg) = if write { (lhs, rhs) } else { (rhs, lhs) };
++    if !has_mem_prefix(mem) || has_mem_prefix(reg) || reg.contains(',') {
++        return Err(refuse("with a compute or a second move"));
++    }
++    if write && sign_extend {
++        return Err(refuse("SWSE is a read width"));
++    }
++    let (pm, inner) = extract_mem_inner(mem, line)?;
++    let parts: Vec<&str> = inner.split(',').map(str::trim).collect();
++    if pm || parts.len() != 2 {
++        return Err(refuse("of PM or an absolute address"));
++    }
++    match try_build_dag_move(parts[0], parts[1], reg, write, None, line)? {
++        Some(Instruction::UregDagMove {
++            pm: false,
++            ureg,
++            i_reg,
++            m_reg,
++            cond,
++            post_modify,
++            ..
++        }) if i_reg < 8 && (4..8).contains(&m_reg) => Ok(Instruction::UregDagMoveShort {
++            write,
++            ureg,
++            i_reg,
++            m_reg,
++            cond,
++            post_modify,
++            sign_extend,
++        }),
++        _ => Err(refuse("with an immediate offset, a DAG2 register or M0..M3")),
++    }
++}
++
+ /// Check if a string starts with a DM/PM memory reference.
+ fn has_mem_prefix(s: &str) -> bool {
+     s.starts_with("DM(") || s.starts_with("PM(") || s.starts_with("DM (") || s.starts_with("PM (")
+@@ -6051,6 +6116,44 @@ mod tests {
+         }
+     }
+ 
++    /// SHARC+ Type 3b (SW)/(SWSE) against ADI's own 32-bit words (Digitone II OS 1.12's DSP code, sw 0x1c2940,
++    /// 0x1c29ae, 0x1c29d3, 0x1c2b54, 0x1c2c4a, 0x1c2c5a, 0x1c1fab; the parcels as the boot stream holds them,
++    /// each little-endian)
++    #[test]
++    fn short_word_is_adi_type3b() {
++        for (src, want) in [
++            ("R1 = DM(I5, M6) (SWSE)", 0x5BBE_40BDu32),
++            ("R2 = DM(I4, M6) (SWSE)", 0x59BE_413D),
++            ("R0 = DM(I4, M6) (SWSE)", 0x59BE_403D),
++            ("R7 = DM(M7, I5) (SWSE)", 0x4BFE_43BD),
++            ("IF SZ R7 = DM(M5, I0) (SWSE)", 0x4150_43BD),
++            ("IF SZ R4 = DM(M5, I4) (SWSE)", 0x4950_423D),
++            ("R2 = DM(I2, M6) (SW)", 0x55BE_413C),
++        ] {
++            let instr = parse_instruction(src).unwrap_or_else(|e| panic!("{src}: {e}"));
++            let got = selinstr::visa_encode::type3b_short(&instr).unwrap_or_else(|| panic!("{src}: no 3b word"));
++            assert_eq!(got, want, "{src}: {got:#010x}, ADI's {want:#010x}");
++            assert!(encode::encode(&instr).is_err(), "{src}: a 48-bit form");
++        }
++    }
++
++    /// a width selas cannot encode is refused, never dropped
++    #[test]
++    fn short_word_other_forms_refused() {
++        for src in [
++            "R1 = DM(I4, 2) (SWSE)",
++            "DM(I4, M6) = R1 (SWSE)",
++            "R1 = R2 + R3, R4 = DM(I4, M6) (SWSE)",
++            "R1 = DM(I12, M14) (SW)",
++            "R1 = DM(I4, M1) (SW)",
++            "R1 = PM(I12, M14) (SW)",
++        ] {
++            assert!(parse_instruction(src).is_err(), "{src}: accepted");
++        }
++        let store = parse_instruction("DM(I4, M6) = R1 (SW)").expect("SW store");
++        assert_eq!(selinstr::visa_encode::type3b_short(&store), Some(0x59BE_C0BC));
++    }
++
+     #[test]
+     fn roundtrip_dag_modify() {
+         roundtrip(&Instruction::DagModify {
+diff --git a/selas/src/assemble.rs b/selas/src/assemble.rs
+index e4a57e8a8..0681ec0bf 100644
+--- a/selas/src/assemble.rs
++++ b/selas/src/assemble.rs
+@@ -441,6 +441,8 @@ fn assemble_source_inner(raw_src: &str, visa: bool) -> Result<Vec<u8>> {
+     // body and is still forced to 48-bit.
+     let mut no_compress_label: Option<String> = None;
+     let mut end_label_seen: bool = false;
++    // the instruction just encoded was a (SW)/(SWSE) Type 3b word inside a DO loop body
++    let mut prev_short_in_loop: bool = false;
+     // Set by `.NOCOMPRESS;`, cleared by `.COMPRESS;`.  While true, every
+     // PM-code instruction is emitted in 48-bit ISA form even in a VISA
+     // section.  This is required around hardware errata sequences where
+@@ -512,7 +514,41 @@ fn assemble_source_inner(raw_src: &str, visa: bool) -> Result<Vec<u8>> {
+             } else {
+                 sec.word_offset()
+             };
+-            if sec.is_visa {
++            // a (SW)/(SWSE) access exists only as the 32-bit Type 3b word: it is emitted as that word
++            // even in .NOCOMPRESS and inside a DO loop body, but never as one of a DO body's last two
++            // instructions (stock Digitone II 1.12: 61 of its 180 DO loops hold 16/32-bit words, 14 of
++            // them Type 3b SW/SWSE, and the last two instructions of every one of the 180 are 48-bit)
++            let short3b = selinstr::visa_encode::type3b_short(instr);
++            let in_loop = no_compress_label.is_some();
++            if matches!(instr, selinstr::encode::Instruction::UregDagMoveShort { .. }) {
++                if !sec.is_visa || short3b.is_none() || line.label_ref.is_some() {
++                    return Err(crate::error::Error::Parse {
++                        line: 0,
++                        msg: format!("{instr:?}: a (SW)/(SWSE) access needs VISA code and DAG1 (Type 3b)"),
++                    });
++                }
++                if in_loop && end_label_seen {
++                    return Err(crate::error::Error::Parse {
++                        line: 0,
++                        msg: format!("{instr:?}: a DO loop body's last two instructions stay 48-bit; \
++                                      a (SW)/(SWSE) access has no 48-bit form: move it up"),
++                    });
++                }
++            } else if in_loop && end_label_seen && prev_short_in_loop {
++                return Err(crate::error::Error::Parse {
++                    line: 0,
++                    msg: "a DO loop body's last two instructions stay 48-bit; the (SW)/(SWSE) access \
++                          before the last one has no 48-bit form: move it up"
++                        .to_string(),
++                });
++            }
++            prev_short_in_loop = in_loop && short3b.is_some();
++            if let Some(w32) = short3b {
++                let encoded = selinstr::visa_encode::VisaEncoded::W32(w32);
++                let bytes = encoded.to_bytes();
++                sec.parcel_count += encoded.parcels();
++                sec.code.extend_from_slice(&bytes);
++            } else if sec.is_visa {
+                 let isa_bytes =
+                     selinstr::encode::encode(instr).expect("instruction encoding failed");
+                 // Force the 48-bit ISA form under either of two
+@@ -1825,6 +1861,34 @@ mod tests {
+         );
+     }
+ 
++    /// A (SW)/(SWSE) load has only the 32-bit Type 3b form: it stays 32-bit in .NOCOMPRESS and in a DO loop
++    /// body, where stock's own code has it (Digitone II 1.12: 14 of its 180 DO loops), but never among the
++    /// body's last two instructions, which are 48-bit in every one of stock's loops
++    #[test]
++    fn test_short_word_load_is_32_bit_in_loop_body() {
++        let src = ".SECTION/PM seg_pmco;\n\
++                   .NOCOMPRESS;\n\
++                   LCNTR = 0xA, DO l_end UNTIL LCE;\n\
++                   R1 = DM(M4, I4) (SWSE);\n\
++                   R0 = R0 + R1;\n\
++                   l_end:\n\
++                   R3 = R2 + R1;\n\
++                   RTS;\n\
++                   .ENDSEG;\n";
++        let data = assemble_source(src, true).expect("assemble");
++        let hdr = selelf::elf::parse_header(&data).unwrap();
++        let shdr = find_section_by_name(&data, &hdr, "seg_pmco").expect("seg_pmco");
++        // DO 6 + the load 4 + two 48-bit body words 12 + RTS 6
++        assert_eq!(shdr.sh_size, 28, "section size {}", shdr.sh_size);
++        for body in [
++            "R0 = R0 + R1;\nR1 = DM(M4, I4) (SWSE);\nl_end:\nR3 = R2 + R1;\n",
++            "R0 = R0 + R1;\nR3 = R2 + R1;\nl_end:\nR1 = DM(M4, I4) (SWSE);\n",
++        ] {
++            let src = format!(".SECTION/PM seg_pmco;\nLCNTR = 0xA, DO l_end UNTIL LCE;\n{body}RTS;\n.ENDSEG;\n");
++            assert!(assemble_source(&src, true).is_err(), "accepted:\n{body}");
++        }
++    }
++
+     /// A LoadImm of an external symbol's address has to end up in the
+     /// full 48-bit Type 17 form, with an R_SHARC_PM32 relocation whose
+     /// `r_offset` is in parcel units. The old code path emitted
+diff --git a/selcc/src/regalloc.rs b/selcc/src/regalloc.rs
+index d6b9bdab1..c2288a577 100644
+--- a/selcc/src/regalloc.rs
++++ b/selcc/src/regalloc.rs
+@@ -1497,6 +1497,7 @@ impl Allocator {
+             | Instruction::StackOp { .. }
+             | Instruction::DagModify { .. }
+             | Instruction::DagModifyNw { .. }
++            | Instruction::UregDagMoveShort { .. }
+             | Instruction::RegisterSwap { .. }
+             | Instruction::ImmShift { .. }
+             | Instruction::ImmStore { .. }
+diff --git a/selinstr/src/encode.rs b/selinstr/src/encode.rs
+index b8608795f..e5117df66 100644
+--- a/selinstr/src/encode.rs
++++ b/selinstr/src/encode.rs
+@@ -436,6 +436,27 @@ pub enum Instruction {
+         /// false=DM(Mm,Ii) pre-modify  (addr=Ii+Mm, Ii unchanged)
+         post_modify: bool,
+     },
++    /// SHARC+ Type 3b with a short-word width: `ureg = DM(Ii, Mm) (SW|SWSE)`, `DM(Ii, Mm) = ureg (SW)`.
++    /// The width exists only in the 32-bit VISA Type 3b form (the 48-bit Type 3a has no width bits), so
++    /// this has no 48-bit encoding. Fields of ADI's own code (Digitone II OS 1.12, sw 0x1c2940
++    /// `r1 = dm(i5, m6) (swse)` = parcels 0x5BBE 0x40BD): 010 31:29, u 28, i 27:25, m 24:22, cond 21:17,
++    /// g 16, d 15, l 14, ureg 13:7, 01111 6:2, w 1, x 0; (l, x, w) = SW (1, 0, 0), SWSE (1, 1, 0).
++    UregDagMoveShort {
++        /// true=write (mem=ureg), false=read (ureg=mem)
++        write: bool,
++        /// Universal register code (8-bit)
++        ureg: u16,
++        /// I register index within DAG1 (0-7)
++        i_reg: u8,
++        /// M register index within DAG1 (4-7: stock's words with M0..M3 are read two ways, so refused)
++        m_reg: u8,
++        /// Condition code (31=TRUE)
++        cond: u8,
++        /// true=DM(Ii,Mm) post-modify, false=DM(Mm,Ii) pre-modify
++        post_modify: bool,
++        /// SWSE (sign-extended read) rather than SW
++        sign_extend: bool,
++    },
+     /// Type 7: Compute + MODIFY(Ii, Mm) with DAG register.
+     DagModify {
+         /// 0=DAG1, 1=DAG2
+@@ -699,6 +720,9 @@ pub fn encode_word(instr: &Instruction) -> Result<u64, EncodeError> {
+             },
+             &compute,
+         ),
++        Instruction::UregDagMoveShort { .. } => Err(EncodeError {
++            msg: "a (SW)/(SWSE) access has only the 32-bit SHARC+ Type 3b form (VISA code)".to_string(),
++        }),
+         Instruction::DagModify {
+             pm,
+             i_reg,
+diff --git a/selinstr/src/visa_encode.rs b/selinstr/src/visa_encode.rs
+index dd211e574..81ac9dea1 100644
+--- a/selinstr/src/visa_encode.rs
++++ b/selinstr/src/visa_encode.rs
+@@ -259,8 +259,43 @@ fn try_type3c(write: bool, ureg: u16, i_reg: u8, m_reg: u8) -> Option<u16> {
+ // 32-bit forms
+ // ---------------------------------------------------------------------------
+ 
++/// The 32-bit Type 3b word of a short-word access (`Instruction::UregDagMoveShort`): its only form, so the
++/// assembler emits it even where it would otherwise keep the 48-bit form. None for any other instruction.
++pub fn type3b_short(instr: &Instruction) -> Option<u32> {
++    match *instr {
++        Instruction::UregDagMoveShort {
++            write,
++            ureg,
++            i_reg,
++            m_reg,
++            cond,
++            post_modify,
++            sign_extend,
++        } => {
++            if i_reg > 7 || !(4..8).contains(&m_reg) || (write && sign_extend) {
++                return None;
++            }
++            let ureg = visa_ureg_code(ureg)?;
++            let p1 = (0b010u16 << 13)
++                | (u16::from(post_modify) << 12)
++                | ((i_reg as u16) << 9)
++                | ((m_reg as u16) << 6)
++                | ((cond as u16 & 0x1F) << 1);
++            // d, l = 1 (short word), ureg, 01111, w = 0, x = sign extension
++            let p2 = (u16::from(write) << 15)
++                | (1u16 << 14)
++                | ((ureg & 0x7F) << 7)
++                | (0b01111u16 << 2)
++                | u16::from(sign_extend);
++            Some((p1 as u32) << 16 | p2 as u32)
++        }
++        _ => None,
++    }
++}
++
+ fn try_32bit(instr: &Instruction) -> Option<u32> {
+     match *instr {
++        Instruction::UregDagMoveShort { .. } => type3b_short(instr),
+         Instruction::Compute { cond, compute } => try_type2b(cond, &compute),
+         Instruction::DagModify {
+             pm,

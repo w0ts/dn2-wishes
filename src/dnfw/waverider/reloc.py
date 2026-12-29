@@ -28,7 +28,7 @@ import struct
 
 UNIT_ENTRY_VERSION = 2                      # a kind 1 entry's version: a unit with its relocations (1, item 3's: none)
 UNIT_ENTRY_ABI = 3                          # (ABI 1.0) an ABI lamp's unit: its import words after the record (abirec)
-RELOC_MAX = 1024
+RELOC_MAX = 4096                            # (lamp ABI 1.2, the User 2026-12-27; 1,024 from 0.10 to 1.1) a check, not a table: wr_ld relocates from the record in DDR, lou.RCHUNK a block
 PLACE_ALIGN = 0x100                         # a unit's place in the pool: a multiple of this from the pool's start
 FIELD = (4, 5, 2)                           # the low 24 bits' bytes in a 48-bit instruction: bits 0-7, 8-15, 16-23
 _LABEL_NOTE = re.compile(r"//\s*(->|return address)")
@@ -285,3 +285,23 @@ def first_fit(taken: list[tuple[int, int]], nbytes: int, pool_bytes: int) -> int
         if c + nbytes <= pool_bytes and not any(c < hi and c + nbytes > lo for lo, hi in taken):
             return c
     return None
+
+
+def grown_record(rec: list[int], hdr: int, total: int) -> list[int]:
+    """(lamp ABI 1.2, the limit's own test unit) the lamp record REC (HDR header words, no areas) with TOTAL relocations: copies
+    of the instruction its first code relocation names appended after its code, each one more relocation (its field an
+    address inside the unit, as the original's). Never run: the unit's own code ends before them. Its code words, sum and
+    relocations fixed up; its patches as they were"""
+    _magic, _mach, _place, n, p, _s, nr, w7 = rec[:8]
+    if w7 or not nr <= total:
+        raise ValueError(f"grown_record: areas {w7:#x} or {nr} relocations already, {total} asked")
+    code = bytearray(struct.pack(f"<{n}I", *rec[hdr:hdr + n]))
+    pats, rs = rec[hdr + n:hdr + n + 3 * p], rec[hdr + n + 3 * p:hdr + n + 3 * p + nr]
+    x0 = next(w for w in rs if not w & DATA_BIT and w < 4 * n)
+    one, first = bytes(code[x0:x0 + 6]), len(code)
+    code += one * (total - nr)
+    code += bytes(-len(code) % 4)
+    n2 = len(code) // 4
+    words = list(struct.unpack(f"<{n2}I", code))
+    new = in_order(list(rs) + [first + 6 * j for j in range(total - nr)])
+    return [*rec[:3], n2, p, sum(words) & 0xFFFFFFFF, total, 0, *words, *pats, *new]

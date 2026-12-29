@@ -25,7 +25,7 @@
 typedef unsigned int u32;
 typedef unsigned char u8;
 
-#define D __attribute__((section(".data")))
+#define D
 
 #define IT_KEY     0
 #define IT_KNOB    1

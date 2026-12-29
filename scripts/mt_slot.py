@@ -9,7 +9,9 @@ The unpacking happens here (and in the page's module, site/wishes-multitone.js),
   depack(stream, out_max)  depack.S's bounded depacker, step for step: it fails (None) where depack.S returns 0
                            (a byte past the stream, a literal or a copy past out_max, a gamma over 0x02000000, an
                            offset of 0 or before the output, the end marker not the stream's last byte);
-  slot_v2(container)       -> the v2 header's fields and the payload, every bound of s1.h mt1_slot2_room checked.
+  slot_v2(container)       -> the v2 header's fields and the payload, every bound of s1.h mt1_slot2_room checked;
+                           its base (base_of: 0x0112 or 0x0111, read from the code, never from the header's text;
+                           MT111, 2026-12-28: the kit's mtkit/bases.py, fgsites.h's two tables).
 
     python scripts/mt_slot.py FIRMWARE.syx      (prints both formats' sizes and CRCs; writes nothing)
 """
@@ -25,14 +27,16 @@ from dataclasses import dataclass
 ELE3 = 0x454C4533
 IMAGE = 0x40000400                     # mt.h MT_IMAGE
 IMG_MIN = 0x00100000                   # mt.h MT_IMG_MIN
-IMG_MAX = 0x00400000                   # s1.h MT1_IMG_MAX
-CONT_MAX = 0x002F0000                  # s1.h MT1_CONT_MAX (0x300000 until stage 1 1.1: the services below the kernel)
+IMG_MAX = 0x00500000                   # s1.h MT1_IMG_MAX (5 MiB since stage 1 1.3.0; 4 MiB until 1.2.x)
+CONT_MAX = 0x001F0000                  # s1.h MT1_CONT_MAX (2 MiB - 64 KiB since 1.3.0; 0x2F0000 in 1.1..1.2.x; 0x300000
+                                       # until 1.1: the services below the kernel)
 V1_ROOM = CONT_MAX - 512               # s1.h: a v1 container's bytes (guestrx.c CONT_ROOM)
 V2_ROOM = CONT_MAX - 512               # s1.h MT1_V2_ROOM: a v2 slot's ranges (each padded to 4)
 NOR_SPAN = 0x00400000 - 0x00080000     # mt.h MT_CONT_HI - MT_CONT_LO
 RANGES = 4                             # mt.h MT_RANGES
 MAGIC_SLOT = 0x4D54534C                # 'MTSL'
-BASE = 0x0112
+BASE = 0x0112                          # a v1 slot's (1.12 only); a v2 slot's is its image's (base_of)
+CONFORMANCE = pathlib.Path(__file__).resolve().parent.parent / "third_party/multitone/conformance"
 GAMMA_MAX = 0x02000000
 BIAS, REUSE, FAR = 767, 2, 3328
 
@@ -144,6 +148,7 @@ class Slot2:
     img_crc: int
     ranges: tuple[tuple[int, int, int], ...]       # (off in the container, len, crc)
     payload: bytes
+    base: int = BASE                               # the stock OS the image is built on (base_of)
 
     @property
     def length(self) -> int:
@@ -156,7 +161,7 @@ class Slot2:
     def header(self, name: bytes = b"", flags: int = 0) -> bytes:
         """the 128-byte header stage 1 reads (guestrx.c writes the same from BEGIN2's fields)"""
         rr = list(self.ranges) + [(0, 0, 0)] * (RANGES - len(self.ranges))
-        body = struct.pack(">6I", MAGIC_SLOT, 2, BASE, self.length, self.crc, flags) + name[:31].ljust(32, b"\0")
+        body = struct.pack(">6I", MAGIC_SLOT, 2, self.base, self.length, self.crc, flags) + name[:31].ljust(32, b"\0")
         body += struct.pack(">3I", self.img_len, self.img_crc, len(self.ranges))
         body += b"".join(struct.pack(">3I", *r) for r in rr) + bytes(8)
         return body + struct.pack(">I", zlib.crc32(body))
@@ -169,7 +174,7 @@ class Slot2:
         rr = list(self.ranges) + [(0, 0, 0)] * (RANGES - len(self.ranges))
         if note is not None and desc_off is None:
             desc_off = 0xFFFFFFFF
-        return (struct.pack(">4I", slot, self.length, self.crc, BASE) + name[:31].ljust(32, b"\0")
+        return (struct.pack(">4I", slot, self.length, self.crc, self.base) + name[:31].ljust(32, b"\0")
                 + struct.pack(">3I", self.img_len, self.img_crc, len(self.ranges))
                 + b"".join(struct.pack(">3I", *r) for r in rr)
                 + (struct.pack(">I", desc_off) if desc_off is not None else b"")
@@ -198,6 +203,15 @@ def room(img_len: int, ranges, length: int) -> int:
     return total if length == ((img_len + 511) & ~511) + total else 0
 
 
+def base_of(img: bytes) -> int:
+    """BEGIN2's base word for IMG (the kit's mtkit.slot.base_of): the stock OS whose every site and anchor it holds,
+    else the one whose MAIN OS sectors it keeps, else 0x0112 (the receiver then names the site that differs)"""
+    if str(CONFORMANCE) not in sys.path:
+        sys.path.insert(0, str(CONFORMANCE))
+    from mtkit import slot as kit_slot
+    return kit_slot.base_of(img)
+
+
 def slot_v2(c: bytes) -> Slot2:
     """the container C (from its ELE3 magic) -> its v2 slot; ValueError when stage 1 would refuse it"""
     found = main_os(c)
@@ -216,7 +230,7 @@ def slot_v2(c: bytes) -> Slot2:
     for o, data in parts:
         ranges.append((o, len(data), zlib.crc32(data)))
         payload += data + bytes(-len(data) % 4)
-    s = Slot2(len(img), zlib.crc32(img), tuple(ranges), bytes(payload))
+    s = Slot2(len(img), zlib.crc32(img), tuple(ranges), bytes(payload), base_of(bytes(img)))
     if not room(s.img_len, s.ranges, s.length):
         raise ValueError(f"the v2 slot is out of stage 1's bounds (image {s.img_len:,} B, ranges "
                          f"{sum(r[1] for r in s.ranges):,} B)")

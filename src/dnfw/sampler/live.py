@@ -20,9 +20,12 @@ def layout() -> P.Layout:
     from ..perc import live as PL
     from ..waverider import dsp
     from . import stereo
+    from . import dt2lamp, hitsrun
+    hits, store = hitsrun.areas_at() if dt2lamp.on() else (0, 0)     # (2.1.1: HITS' tables, the dt2 unit's areas)
     return P.Layout(state=dsp.SMP_STATE_DM, scratch=dsp.SMP_SCRATCH_DM, pool=dsp.SMP_POOL_DDR,
                     exp2=PL.layout().T["exp2"], tables=dsp.SMP_TABLES_DM, dec=dsp.SMP_DEC_DM,
-                    dtab=dsp.SMP_DTAB_DM, line=dsp.SMP_LINE_DM, fast=dsp.SMP_FAST_DM, right=stereo.sides())
+                    dtab=dsp.SMP_DTAB_DM, line=dsp.SMP_LINE_DM, fast=dsp.SMP_FAST_DM, right=stereo.sides(),
+                    hits=hits, hstore=store)
 
 
 def pool_bytes(samples, base: int, rates=None, fmts=None, names=None, slices=None, hole=None) -> bytes:

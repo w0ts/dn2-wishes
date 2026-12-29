@@ -78,6 +78,9 @@ def say_state(d: dict) -> None:
     room = pool_room(not home)
     of = f" of {room:,} B" if room is not None else " (its room not computed here: no MD ROM)"
     print(f"  the pool: {used:,} B in use{of}, {n} slot(s)")
+    if n >= LOU.LAMP_SLOTS:                     # (2026-12-29) the ColdFire's plan refuses the next genie: no LOAD is sent
+        print(f"  every lamp slot held ({LOU.LAMP_SLOTS}): a genie wanted now is refused before any request (the LAMPS "
+              "page: NO SLOT); REFUSED counts the DSP's refusals only")
     cyc = ", ".join(f"{n} {d[n]:,}" + (f" ({SP.us(d[n]):.1f} us)" if n != "NCOLD" else "") for n in CYCLES)
     print(f"  cycles: {cyc}")
     print(f"  frame guard: LIMIT {d['G_LIMIT']:,} (after MARK0), PERIOD {d['G_PERIOD']:,}, TAIL {d['G_TAIL']:,}, "

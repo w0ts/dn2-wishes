@@ -12,6 +12,7 @@ header, held to dnfw.waverider.lamp / abirec (the reference), and the hostile la
 """
 from __future__ import annotations
 
+import dataclasses
 import struct
 import zlib
 
@@ -108,4 +109,89 @@ def run(cx: dict, sx, send, power_on, same, rec, base_key: int, out: dict) -> di
     for k in ks:
         if k is not None:
             sx(22, struct.pack("<H", k))
+    return checks
+
+
+def cf_run(cx: dict, sx, send, power_on, rec, base_key: int, out: dict, cf_reset) -> dict[str, bool]:
+    """(lamp ABI 1.2) ColdFire parts (kind 3, dnfw.waverider.cflamp; csrc/sampler/cfmods.c), the test module
+    (csrc/cfmods/probe.c) built here with cbuild for this build's CF base key. Every lamp deleted first, then one power-on
+    with: CFOK (the module alone: in), CFUNIT (a DSP unit and the module for another build: LS_CF, the lamp whole, its unit
+    not in the library), CFDUP (a differing record taking the module's hook: its hook taken, LS_CF; 2.2.0), CFREL (a relocation past the module: LS_CF),
+    CFCRC (its entry's CRC: LS_CF), CFSAME (the module's record again, byte for byte: taken as it is, LS_OK, its part
+    in with nothing more loaded: cfmods.c cf_same, 2.2.0 POOL22). STATUS op 5: one module in, the probe hook a module's, its answer probe.c's on two
+    calls (the moved table, the zeroed bss); op 1's bytes 52..55 each lamp's part, in, why. Then every lamp deleted and a
+    power-on with none: the probe hook the stub (answer 0). Missing, refused and present: the hook word is the module's
+    only when it is in"""
+    from dnfw.waverider import cflamp as CF, lamp as L
+    checks: dict[str, bool] = {}
+    for c in power_on("before CF")["status"]:
+        sx(22, struct.pack("<H", c["k"]))
+    key = CF.base_key()
+    mod, _link = CF.probe_module(key)
+    rec_ok = CF.pack(mod)
+    other = CF.pack(dataclasses.replace(mod, key=key ^ 0x5A5A5A5A))
+    rec_dup = CF.pack(dataclasses.replace(mod, bss=mod.bss + 16))   # (not byte for byte the first: no cf_same)
+    bad_rel = bytearray(rec_ok)
+    struct.pack_into("<I", bad_rel, len(bad_rel) - 4, len(mod.image))     # its last relocation past the image
+
+    def cf_lamp(lid: str, part: bytes, unit: list[int] | None = None, crc_off: bool = False) -> bytes:
+        es = ((L.unit_entry(unit, 0),) if unit else ()) + (L.Entry(CF.KIND_CF, 0, part),)
+        f = bytearray(L.pack(L.Lamp(id=lid, name=lid, base_key=base_key, entries=es)))
+        if crc_off:                                 # the part's entry CRC wrong (then the file's own CRCs made right)
+            e = L.HDR + L.ENTRY * (len(es) - 1)
+            struct.pack_into("<I", f, e + 16, struct.unpack_from("<I", f, e + 16)[0] ^ 1)
+            struct.pack_into("<I", f, 48, zlib.crc32(bytes(f[L.HDR:])))
+            struct.pack_into("<I", f, 52, zlib.crc32(bytes(f[:52])))
+        return bytes(f)
+
+    from dnfw.waverider import loader as LD
+    free = LD.POOL_BYTES - 0x1000
+    cases = [("CFOK", cf_lamp("CFOK", rec_ok), L.LS_OK, 0), ("CFUNIT", cf_lamp("CFUNIT", other, rec(232, free + 0x280, [9])), L.LS_CF, CF.W_CF_KEY),
+             ("CFDUP", cf_lamp("CFDUP", rec_dup), L.LS_CF, CF.W_CF_DUP), ("CFREL", cf_lamp("CFREL", bytes(bad_rel)), L.LS_CF, CF.W_CF),
+             ("CFCRC", cf_lamp("CFCRC", rec_ok, crc_off=True), L.LS_CF, L.W_ENTRY), ("CFSAME", cf_lamp("CFSAME", rec_ok), L.LS_OK, 0)]
+    ks = [send(nm, L.FMT, len(f), 0, f) for nm, f, _s, _w in cases]
+    checks["CF: the lamps with ColdFire parts go in through BEGIN / WRITE / END"] = None not in ks
+    cf_reset()
+    po = power_on("cf")
+    st = {c["name"]: c for c in po["status"]}
+    out["cf_states"] = {nm: L.STATE_TEXT.get(c["state"], c["state"]) for nm, c in st.items()}
+    checks["CF: CFOK in; CFUNIT (another build's part), CFDUP (its hook taken), CFREL (a relocation past it), CFCRC (its "
+           "entry's CRC): the lamp whole refused (LS_CF); CFSAME (CFOK's record again) in"] = all(nm in st and st[nm]["state"] == s for nm, _f, s, _w in cases)
+    checks["CF: CFUNIT's DSP unit not in the library (a refused part refuses the lamp whole)"] = (
+        po["units"] == 0 and "CFUNIT" in st and st["CFUNIT"]["in"] == 0)
+    files = [(f, 0) for _nm, f, _s, _w in cases]
+    cfp = L.CfPool(key=key)
+    _lib, want = L.library(files, base_key, L.room(0), cf=cfp)
+    checks["CF: every lamp's state, genies, in and refused mask are lamp.py's (its CfPool)"] = all(
+        nm in st and (s.state, s.genies, s.accepted, s.refused_mask) == (st[nm]["state"], st[nm]["genies"], st[nm]["in"], st[nm]["mask"])
+        for (nm, _f, _s, _w), s in zip(cases, want))
+    reps = {c["name"]: sx(84, bytes([1, i]))[1] for i, c in enumerate(po["status"])}
+    out["cf_op1"] = {nm: list(r[52:56]) for nm, r in reps.items()}
+    checks["CF: STATUS op 1's bytes 52..55 (has a part, in, why) are lamp.py's (W_CF_KEY, W_CF_DUP, W_CF, W_ENTRY)"] = all(
+        len(reps.get(nm, b"")) >= 56 and list(reps[nm][52:55]) == [s.cf, s.cf_in, s.cf_why] and s.cf_why == w
+        for (nm, _f, _s, w), s in zip(cases, want))
+    # before the probe runs (its bss counts its calls); placed's bytes: the image and its bss (the span rounds up to ALIGN)
+    mem = bytes(cx["machine"].read(CF.POOL, len(mod.image) + mod.bss))
+    a, b = 0x1234, 0x0BAD
+    r1, r2 = sx(84, bytes([5]) + struct.pack("<II", a, b)), sx(84, bytes([5]) + struct.pack("<II", a, b))
+    out["cf_op5"] = [r1[1].hex(), r2[1].hex()]
+
+    def op5(r):
+        return struct.unpack_from("<BBHIIIIB3xI", r[1], 0) if r[0] == 0 and len(r[1]) >= 28 else None
+    o1, o2 = op5(r1), op5(r2)
+    checks["CF: STATUS op 5: one module in, its bytes the pool's first, this build's CF key, the probe hook the module's"] = (
+        o1 is not None and o1[:7] == (1, 1, 0, CF.span(mod), CF.POOL, CF.POOL_BYTES, key) and o1[7] == 1)
+    checks["CF: the probe's answers, two calls, are probe.c's (its moved table and constant, its zeroed bss)"] = (
+        o1 is not None and o2 is not None and o1[8] == CF.probe_want(a, b, 1) and o2[8] == CF.probe_want(a, b, 2))
+    after = bytes(cx["machine"].read(CF.POOL, mod.const))
+    checks["CF: the pool holds the module moved to its place, word for word cflamp.placed's (before its calls), and its "
+           "code and constants the same after them"] = mem == cfp.mem.get(CF.POOL) and after == mem[:mod.const]
+    for k in ks:
+        if k is not None:
+            sx(22, struct.pack("<H", k))
+    cf_reset()
+    power_on("cf none")
+    o3 = op5(sx(84, bytes([5]) + struct.pack("<II", a, b)))
+    checks["CF: no lamp with a part (missing): no module in, the probe hook the stub (its answer 0)"] = (
+        o3 is not None and o3[1] == 0 and o3[3] == 0 and o3[7] == 0 and o3[8] == 0)
     return checks

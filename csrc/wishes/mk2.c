@@ -70,7 +70,7 @@ int mk2_ro(int p)
 #ifdef WR_SEC_MK2                               /* stock's block read fills it by DMA: outside the C chunk (pages.py DMA_SEC) */
 static u8 *const sec = (u8 *)WR_SEC_MK2;
 #else
-static u8 sec[512] __attribute__((section(".data"), aligned(4)));
+static u8 sec[512] __attribute__((aligned(4)));
 #endif
 #define ACTIVE (*(volatile signed char *)0x405CE899u)           /* the live project's slot (pools.c) */
 #define LOOK 1500u                                              /* a second after the LOAD: the kit is its own */

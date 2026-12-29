@@ -1153,6 +1153,7 @@ def test_loader_library_format():
         # (stage 4 family 4) an A2 model's lou.FILT_KEY + its ColdFire filter type
         from dnfw.engines.analog2.filters import design as AD
         who = (LD.F2_UNITS[0] if LD.is_f2(k) and mach == lou.genie_word(lou.F2_KEY)   # (family 5) FILTER 2: lou.F2_KEY
+               else LD.CMP3_UNITS[0] if LD.is_cmp3(k) and mach == lou.genie_word(lou.CMP3_KEY)   # (2.2.0) CMP3: lou.CMP3_KEY
                else AD.TYPES.get(mach - lou.FILT_KEY) if LD.is_filter(k) else D.NAMES[mach - LD.INS_GENIE_ID] if LD.is_insert(k)
                else types.get(lou.key_of(mach)))
         assert (magic, who, mach) == (LD.UNIT_MAGIC, name, LD.genie_id(k))

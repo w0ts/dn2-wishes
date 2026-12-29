@@ -26,6 +26,11 @@ The guard closes both holes, for every chunk the build places (the gate writes t
     holds no reference to the emulator, so a harness that makes many in turn -- emu_lfowaves.py makes 34
     -- frees each as before; holding all of them to the process's end ran lfowaves past 15 GB.)
 
+(lamp ABI 1.2) The ColdFire module pool (csrc/sampler/cfmods.c, a `pool` row): its bytes are no build's, so nothing is
+armed. Writes from cf_commit's own code (the loader: the copy, the bss, the move) pass; any other CPU or alias write into
+a module's code and constants (cf_mod_at, cf_mod_cend: each module's place and the end of its constant span, cf_mods_in of them, read
+at the write) fails, and so does any DMA into the pool. A module's own data and bss are its state.
+
 A failure prints `CODEGUARD FAIL ...` (ship_gate fails the step that printed it) and exits 98. With
 DNFW_RAMGUARD_LOG=FILE each process appends one JSON line (chunks, armed bytes, writes seen), the
 evidence the guard ran.
@@ -67,8 +72,11 @@ def build_rows(content: bytes | None = None) -> list[dict]:
     rows = []
     for load, code, what in waverider._chunks():          # noqa: SLF001 -- the loader's own list
         end = load + len(code)
+        code = code + bytes(waverider.chunk_bss(load))     # (2026-12-27, cfcold) its BSS: state, zero at load
         if load == lay.get("c_load"):
             end = lay.get("c_rodata_end", lay["c_text_end"])     # an older layout: its code alone
+        elif load == lay.get("c_cold_load"):                    # (2026-12-27, cfcold) the cold half: code + constants
+            end = lay["c_cold_rodata_end"]
         rows.append({"name": what, "load": load, "code": code.hex(), "const_end": end})
     s = bootscreen.SPEC
     stamp = bytes.fromhex(s["code"])
@@ -76,6 +84,12 @@ def build_rows(content: bytes | None = None) -> list[dict]:
                  "const_end": s.get("zst", s["load"] + len(stamp))})
     if content is not None:
         rows += _image_rows(content, {r["load"] for r in rows})
+    if "cf_pool" in lay:                                  # (lamp ABI 1.2) the ColdFire module pool
+        # (no build bytes: "code" empty, so the chunk rows' readers, ship_gate.py and emu_dma_secs.py, see no span)
+        rows.append({"name": "the ColdFire module pool", "pool": True, "load": lay["cf_pool"][0], "size": lay["cf_pool"][1],
+                     "code": "", "const_end": lay["cf_pool"][0],
+                     "mods": lay["cf_mods"], "mods_n": lay["cf_mods_in"], "mods_max": lay["cf_mods_max"],
+                     "writer": lay["cf_commit"]})
     return rows
 
 
@@ -100,6 +114,8 @@ def _image_rows(content: bytes, have: set[int]) -> list[dict]:
 
 class Guard:
     def __init__(self, rows: list[dict]):
+        self.pools = [r for r in rows if r.get("pool")]
+        rows = [r for r in rows if not r.get("pool")]
         self.rows = [(r["name"], r["load"], bytes.fromhex(r["code"]), r["const_end"]) for r in rows]
         self.no_dma = [bool(r.get("no_dma")) for r in rows]
         self.armed = [bytearray(len(c)) for _, _, c, _ in self.rows]
@@ -153,6 +169,26 @@ class Guard:
                 self._fail(name, lo + j + (ALIAS if alias else 0), how, pc, v, code[j], uc)
                 break
 
+    def _pool_check(self, addr: int, size: int, how: str, pc=None, uc=None) -> None:
+        """(lamp ABI 1.2) a write into the module pool or its alias: cf_commit's own (the CPU, not the alias) passes; DMA
+        anywhere in it fails; any other into a module's code and constants fails"""
+        for r in self.pools:
+            for alias in (False, True):
+                base = r["load"] + (ALIAS if alias else 0)
+                if not (addr < base + r["size"] and addr + size > base):
+                    continue
+                at = addr - (ALIAS if alias else 0)
+                if how == "dma":
+                    self._fail(r["name"], addr, how, pc, 0, 0, uc)
+                    continue
+                if not alias and pc is not None and r["writer"][0] <= pc < r["writer"][1]:
+                    continue
+                n = min(struct.unpack(">I", self._read(r["mods_n"], 4))[0], r["mods_max"])
+                los = struct.unpack(f">{n}I", self._read(r["mods"][0], 4 * n)) if n else ()
+                his = struct.unpack(f">{n}I", self._read(r["mods"][1], 4 * n)) if n else ()
+                if any(lo < at + size and at < hi for lo, hi in zip(los, his)):
+                    self._fail(r["name"], addr, how, pc, 0, 0, uc)
+
     def _fail(self, name, addr, how, pc, got, want, uc=None):
         self.n_bad += 1
         if len(self.bad) < 8:
@@ -160,7 +196,7 @@ class Guard:
                    "build": f"{want:#04x}"}
             if pc is not None:
                 rec["pc"] = f"{pc:#010x}"
-                rec["callers"] = self._callers(uc)
+                rec["callers"] = self._callers(uc) if uc is not None else []
             self.bad.append(rec)
 
     def _callers(self, uc):
@@ -195,6 +231,14 @@ class Guard:
             for base in (lo, lo + ALIAS):
                 uc.hook_add(UC_HOOK_MEM_WRITE, wrote, begin=base, end=base + len(code) - 1)
 
+        def wrote_pool(uc, access, address, size, value, user):
+            self.writes += 1
+            self._pool_check(address, size, "cpu", uc.reg_read(K.UC_M68K_REG_PC), uc)
+
+        for r in self.pools:
+            for base in (r["load"], r["load"] + ALIAS):
+                uc.hook_add(UC_HOOK_MEM_WRITE, wrote_pool, begin=base, end=base + r["size"] - 1)
+
     def host_write(self, addr: int, data: bytes, dma: bool) -> None:
         """uc.mem_write. DMA (the emulator's peripherals, once the run started): checked. Anyone else
         (a harness loading the build's chunks, a test poking a value): arms the bytes it writes equal to
@@ -203,6 +247,7 @@ class Guard:
         if dma:
             if self.started:
                 self._check(addr, data, "dma")
+                self._pool_check(addr, len(data), "dma")
             return
         for i, off, at, n, alias in self._hit(addr, len(data)):
             if alias:

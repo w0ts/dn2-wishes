@@ -52,8 +52,6 @@ from unicorn.m68k_const import (UC_M68K_REG_A2, UC_M68K_REG_A6,   # noqa: E402
 # (2026-11-29) the evaluator's call as emu_lfo4_tick.py made it, that script removed with LFO4: the same values here
 EVAL_A = 0x40137a06
 MIRROR_BYTES = 202
-STATE = (0x46808000, 0x46809000, 0x4680A000)   # lfo4's relocated LFO state (live, second, backup): zeroed, as before
-STATE_LEN = 2560
 TRACKS = 16
 REST = 0x4000                                   # every slot starts centred
 MIRROR_AT = 34                                  # the prologue's `lea %a0@(34),%a0`
@@ -242,8 +240,8 @@ def main() -> int:
     span = MIRROR_AT + TRACKS * MIRROR_BYTES + 32
     buf = after.alloc(span)
     after.write(buf, struct.pack(">H", REST) * (span // 2))
-    for base in STATE:
-        after.write(base, bytes(STATE_LEN))
+    # (2026-12-27, cfcold) no more zeroing of lfo4's old LFO state at 0x46808000.. (lfo4 was removed 2026-11-29): that RAM is
+    # the C chunk's cold half now (pages.C_COLD_LOAD)
     frac = after.alloc(len(SET_FRAC))
     after.write(frac, SET_FRAC)
     after.call(frac)
@@ -326,6 +324,9 @@ def main() -> int:
         lay = wl.get("layout") or {}
         if "c_data_start" in lay:
             data_at[cc["load"]] = (bytes.fromhex(cc["code"]), lay["c_data_start"])
+        kc = wl.get("c_cold_chunk") or {}       # (2026-12-27, cfcold) the cold half: code and constants held, its data free
+        if "c_cold_rodata_end" in lay and kc:
+            data_at[kc["load"]] = (bytes.fromhex(kc["code"]), lay["c_cold_rodata_end"])
     except (OSError, ValueError, KeyError):
         pass
     image = open(f"{build}/section_3_MAIN_OS.bin", "rb").read()
@@ -340,8 +341,9 @@ def main() -> int:
         if known and known[0] == code.image and code.load <= known[1] <= code.load + len(code.image):
             held = known[1] - code.load
         diff = sum(a != b for a, b in zip(have[:held], code.image[:held]))
+        first = next((i for i, (a, b) in enumerate(zip(have[:held], code.image[:held])) if a != b), None)
         ddiff = sum(a != b for a, b in zip(have[held:], code.image[held:]))
-        print(f"  CODE at 0x{code.load:08x}: {'intact' if not diff else f'{diff:,} B changed'}"
+        print(f"  CODE at 0x{code.load:08x}: {'intact' if not diff else f'{diff:,} B changed, the first at {code.load + first:#010x}'}"
               + (" (has an init)" if code.init and diff else "")
               + (f"; its .data from 0x{code.load + held:08x}: {ddiff:,} B written (run-time variables)"
                  if held < len(code.image) else ""))

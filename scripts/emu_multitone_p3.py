@@ -66,6 +66,9 @@ COKI_AT = 0x400000
 WHY = ["none", "booted", "magic", "crc", "build", "slot", "img_range", "img_crc", "ranges", "range_crc", "entry",
        "base", "site", "version"]
 VERS = {0x0112: (0x401353AE, 0x4012681C), 0x0111: (0x401350CE, 0x4012653C)}
+# the decision point (the DSP upload's pin check) per base: 1.11's 0x164 lower (MT111, 2026-12-28, measured on stock
+# 1.11: the same bytes but its absolute addresses); main (0x40000568) is at the same address in both
+DECISION_VA = {0x0112: P1.DECISION, 0x0111: 0x400CEF8E}
 # The NOR chip's JEDEC ID read (buf, len): every erase and program path asks it first (0x40135a7c on 1.12: the
 # geometry; an unknown maker -> -1, nothing erased). digikit models no chip there, so without an answer no erase can
 # ever be seen and "no NOR write" proves nothing. Played as a Winbond W25Q128 (EF 40 18): a maker stock knows.
@@ -178,11 +181,14 @@ def stage(img: bytes, ranges, base: int, **bad):
 
 
 def base_of(img: bytes) -> int:
-    for base, (read_va, _) in VERS.items():
-        if img[read_va - 0x40000400:read_va - 0x40000400 + 4] == bytes.fromhex("4feffff4") and \
-                (base == 0x0112) == (len(img) != 3192192):
-            return base
-    raise SystemExit("unknown stock base")
+    """the stock base whose every site and anchor IMG holds (the kit's mtkit/bases.py, as the receiver and the kernel
+    check them; MT111, 2026-12-28: by the code, not the image's length, so dn2mk2 and RIFT, built on 1.11, are 1.11)"""
+    sys.path.insert(0, str(ROOT / "third_party/multitone/conformance"))
+    from mtkit import bases
+    b = bases.by_sites(img)
+    if b is None:
+        raise SystemExit("unknown stock base: no stock OS's sites hold")
+    return b.version
 
 
 class _Swap:
@@ -205,6 +211,23 @@ class _Swap:
 
     def __exit__(self, *exc):
         dspboot.build_flash, dspboot.symbols.resolve = self.bf, self.res
+
+
+def prepare_handover(host: pathlib.Path, host_img: bytes, g_img: bytes, **kw):
+    """dspboot.prepare for a boot that starts in HOST_IMG (stage 1, from reset) and that the kernel hands over to G_IMG
+    -> (m, st, start). dspboot finds its hooks in the image it is given and loads that image (emu/symbols.py: the
+    scheduler tick at the idle spins, the completion semaphore, FF1 / MOVEC, the eSDHC model's status word and
+    semaphores); after the handover the code that runs is the guest's, before it only the host's start-up (no task, no
+    +Drive). A guest on stock 1.12, the host's base, keeps the host's image as before. One on another base (MT111,
+    2026-12-28: a 1.11 guest, whose RAM addresses all differ) gets its own image's hooks, the host's MAIN OS written over
+    it (zeros to the guest image's end) and the start at the host's entry"""
+    if base_of(g_img) == 0x0112:
+        return dspboot.prepare(str(host), host_img, **kw)
+    m, st, _ = dspboot.prepare(str(host), g_img, **kw)
+    for p in range(0, max(len(host_img), len(g_img)) + 0x100000, 0x100000):
+        m.ensure(dspboot.MAIN_LOAD + p)
+    m.uc.mem_write(dspboot.MAIN_LOAD, host_img + bytes(max(0, len(g_img) - len(host_img))))
+    return m, st, dspboot.symbols.resolve(host_img, load_addr=dspboot.MAIN_LOAD).entry
 
 
 def flash_of(syx: pathlib.Path, coki: bool) -> bytes:
@@ -312,7 +335,7 @@ def run(kind, host, guest, limit, kernel=None, flags_host=FLAGS, coki=False, rbw
     for lo, hi in P1.MMIO:
         uc.hook_add(UC_HOOK_MEM_WRITE, on_mmio, begin=lo, end=hi)
     uc.hook_add(UC_HOOK_CODE, checkpoint("main"), begin=P1.MAIN, end=P1.MAIN)
-    uc.hook_add(UC_HOOK_CODE, checkpoint("decision"), begin=P1.DECISION, end=P1.DECISION)
+    uc.hook_add(UC_HOOK_CODE, checkpoint("decision"), begin=DECISION_VA[base], end=DECISION_VA[base])
     if is_k:                                    # (on a direct boot dspboot's own hook answers there first)
         uc.hook_add(UC_HOOK_CODE, on_request, begin=read_va, end=read_va)
     if rbw:
